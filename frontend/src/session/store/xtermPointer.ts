@@ -1,16 +1,24 @@
 import type { Terminal } from "@xterm/xterm";
+import { copyToClipboard } from "../../shared/lib/clipboard";
 import {
   clipboardKeyAction,
   forcedSelectionEvent,
   isMacPlatform,
+  selectedText,
   swallowsMotionReport,
 } from "../model/terminalClipboard";
 import { ALT_ENTER, newlineKeyAction } from "../model/terminalKeys";
 
 /**
+ * #1046: how long after a keyboard copy a native `copy` event with no
+ * selection left still belongs to that copy (macOS's Edit-menu delivery).
+ */
+const LATE_COPY_MS = 1000;
+
+/**
  * The mouse, the clipboard keys and the wheel of a terminal pane, on its
  * `container`: selection owned by the browser even under tmux mouse mode,
- * Ctrl+C / Ctrl+V handed to the browser's copy and paste, the wheel scrolling
+ * Ctrl+C writing the cleaned selection, Ctrl+V handed to the browser's paste, the wheel scrolling
  * xterm's own buffer unless tmux tracks the mouse, Shift+Enter sent as a new
  * line (Alt+Enter's sequence). Returns the cleanup.
  */
@@ -52,11 +60,31 @@ export function wirePointerAndKeys(term: Terminal, container: HTMLElement): () =
   };
   container.addEventListener("mousemove", handleMouseMove, { capture: true });
 
+  // #1046: the last keyboard copy, so a native `copy` that arrives after the
+  // selection is gone (macOS delivers Cmd+C through the Edit menu, late) puts
+  // the same text on the clipboard instead of the empty string xterm would.
+  let lastKeyboardCopy: { text: string; at: number } | null = null;
+
+  // #1046: every other copy (Ctrl+Shift+C, the context menu) goes through the
+  // native copy event. Serve it before xterm does, with the same cleaned text
+  // as the shortcut and the Copy button.
+  const handleNativeCopy = (e: ClipboardEvent) => {
+    if (!e.clipboardData) return;
+    let text: string;
+    if (term.hasSelection()) text = selectedText(term);
+    else if (lastKeyboardCopy && Date.now() - lastKeyboardCopy.at < LATE_COPY_MS) text = lastKeyboardCopy.text;
+    else return;
+    e.clipboardData.setData("text/plain", text);
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  container.addEventListener("copy", handleNativeCopy, { capture: true });
+
   // Ctrl+C with a selection copies it (SIGINT otherwise); Ctrl+V pastes like
   // Ctrl+Shift+V instead of sending ^V, which Claude Code reads as "paste
-  // image". Returning `false` hands the key to the browser, whose native
-  // copy/paste events xterm already serves — no navigator.clipboard, so this
-  // works over plain http on a remote daemon.
+  // image". Paste hands the key to the browser, whose native paste event
+  // xterm already serves; copy goes through copyToClipboard, whose
+  // execCommand fallback works over plain http on a remote daemon.
   term.attachCustomKeyEventHandler((ev) => {
     // CORE-284: Shift+Enter inserts a new line instead of submitting. Inject
     // ESC CR through term.input, so it reaches the socket via the usual onData
@@ -75,9 +103,16 @@ export function wirePointerAndKeys(term: Terminal, container: HTMLElement): () =
       isMac,
     });
     if (action === "copy") {
-      // Let the native copy event read the selection first, then drop it so
-      // the next Ctrl+C is a SIGINT again.
-      window.setTimeout(() => term.clearSelection(), 0);
+      // #1046: write the selection ourselves, then drop it so the next Ctrl+C
+      // is a SIGINT again. Waiting for the native copy event lost it on
+      // macOS: Cmd+C reaches the page through the Edit menu, after the
+      // selection was cleared, and xterm copied an empty string. The key is
+      // consumed, and a late native copy gets the same text (above).
+      ev.preventDefault();
+      const text = selectedText(term);
+      lastKeyboardCopy = { text, at: Date.now() };
+      void copyToClipboard(text);
+      term.clearSelection();
       return false;
     }
     if (action === "paste") return false;
@@ -115,5 +150,6 @@ export function wirePointerAndKeys(term: Terminal, container: HTMLElement): () =
     container.removeEventListener("wheel", handleWheel, { capture: true });
     container.removeEventListener("mousedown", handleMouseDown, { capture: true });
     container.removeEventListener("mousemove", handleMouseMove, { capture: true });
+    container.removeEventListener("copy", handleNativeCopy, { capture: true });
   };
 }

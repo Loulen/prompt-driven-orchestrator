@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { Terminal } from "@xterm/xterm";
 import { copyToClipboard } from "../../shared/lib/clipboard";
+import { selectedText } from "../model/terminalClipboard";
 
 /** How long « copied » / « failed » stays on the Copy button. */
 const FEEDBACK_MS = 1500;
@@ -23,7 +24,7 @@ export function useCopySelection(terminalRef: RefObject<Terminal | null>) {
   const copySelection = useCallback(async () => {
     const term = terminalRef.current;
     if (!term || !term.hasSelection()) return;
-    const ok = await copyToClipboard(term.getSelection());
+    const ok = await copyToClipboard(selectedText(term));
     setCopyFeedback(ok ? "copied" : "failed");
     if (ok) term.clearSelection();
     if (timer.current !== null) window.clearTimeout(timer.current);

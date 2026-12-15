@@ -103,7 +103,10 @@ pub(super) async fn mark_node_done(
     let delivered = if rs_ref.place.no_repo || never_started {
         Ok(None)
     } else {
-        crate::application::complete_node::deliver_node_run(
+        // Boxed: the delivery future is large, and the HTTP layers above this
+        // handler (CORE-516's compression, outermost) leave a debug build's
+        // stack little room for it.
+        Box::pin(crate::application::complete_node::deliver_node_run(
             &state,
             &events,
             rs_ref,
@@ -111,7 +114,7 @@ pub(super) async fn mark_node_done(
             &run_id,
             &node_id,
             iter,
-        )
+        ))
         .await
     };
     let ended = match delivered {
@@ -190,13 +193,14 @@ pub(super) async fn mark_node_done(
     // single completion gate. flag = true because the just-finished node was
     // interactive, so the run can still project `AwaitingUser` at the gate
     // and must still complete — unlike the other sites (flag = false).
-    run_advance::complete_node(
+    // Boxed for the same reason as the delivery above.
+    Box::pin(run_advance::complete_node(
         &state,
         &run_id,
         &node_id,
         run_advance::CompletionOrder::SweepFirst,
         true,
-    )
+    ))
     .await;
 
     info!("mark_node_done: node {node_id} in run {run_id}");

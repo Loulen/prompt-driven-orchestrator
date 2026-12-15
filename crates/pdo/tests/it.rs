@@ -631,6 +631,9 @@ mod restart_node_truth;
 #[path = "retry_loop_member.rs"]
 mod retry_loop_member;
 
+#[path = "loop_member_first_lap.rs"]
+mod loop_member_first_lap;
+
 #[path = "run_diff_range.rs"]
 mod run_diff_range;
 

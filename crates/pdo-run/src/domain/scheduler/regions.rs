@@ -158,6 +158,8 @@ pub(super) fn handle_region_reentry(
     // in one pass, so a lagging member would spawn the entry a lap ahead of the
     // frontier, forking the loop into two concurrent branches over the same
     // worktree. The frontier member's forward edge drives the legitimate resume.
+    // It relies on every member running the region's lap (`forward_spawn_iter`):
+    // a member on an older lap would see its genuine back-edge dropped (#1072).
     // An `ended`/force-routed region still routes its exit — terminal routing, not
     // a lap advance — so the guard scopes to the plain NextLap path only.
     if !ended && forced_region_route.is_none() && current_iter > source_iter {

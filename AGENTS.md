@@ -12,6 +12,18 @@ Git flow — every instance must know it:
 **Next step: run `/build-factory`** to wire this project's backlogs, triage, and domain.
 <!-- PDSF:END -->
 
+## Form rules
+
+Checked by the gates; follow them before writing, a miss costs a gate rerun.
+
+- **CHANGELOG**: English ASCII, no ticket id (`CORE-158`), no issue number (`#12`), no « » quotes
+  (write `"…"`). Checked by `crates/tidy/tests/changelog.rs`, in `make fast`.
+- **File size**: at most 400 lines per production file, Rust and TypeScript (tests not counted).
+  Checked by `crates/tidy/tests/file_size.rs`, in `make fast`.
+- **Product name**: never written in the front's source; read it through `brandName()`. Checked by
+  `frontend/src/designSystem.guards.test.ts` (vitest), in `make scoped` on a frontend diff and in
+  `make gate`.
+
 ## Contributing
 
 For any feature, bug fix or other contribution, follow @CONTRIBUTING.md

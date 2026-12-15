@@ -48,7 +48,7 @@ help:
 	@echo "Targets:"
 	@echo "  make dev     Run dev daemon (port $(PORT)) + Vite (port $(VITE_PORT)) for chrome-MCP testing"
 	@echo "  make build   cargo build (build.rs runs pnpm run build, frontend embedded into daemon)"
-	@echo "  make fast    The fast gate (< 1 min, even on a cold target/): cargo fmt --check + the structural checks of crates/tidy"
+	@echo "  make fast    The fast gate (< 1 min, even on a cold target/): cargo fmt --check + the structural checks of crates/tidy (file size, CHANGELOG language...)"
 	@echo "  make scoped [BASE=<ref>] [DRY_RUN=1]  The scoped gate: make fast, then only the checks the diff since the merge-base touches (plan printed first)"
 	@echo "  make gate    The full gate, once per ticket: every CI step but the E2E, without fail-fast, + vitest + script tests; lists every failure"
 	@echo "  make stress FILTER='<filterset>' [RUNS=3] [LOAD=<n>] [THREADS=<n>]  Run the tests FILTER selects RUNS times on a loaded CPU; how many runs each failed in"
@@ -106,7 +106,7 @@ NO_PDO_ENV := env $(foreach v,$(filter-out PDO_FRONTEND_DIST PDO_SKIP_FRONTEND_B
 
 # Le fast gate : le format, puis les contrôles structurels (taille des fichiers,
 # couverture des routes, règle hexagonale, liens de la doc, version du module
-# partagé du front). `tidy` ne dépend que de std : il compile en quelques
+# partagé du front, langue du CHANGELOG). `tidy` ne dépend que de std : il compile en quelques
 # secondes même sur un target/ froid, avant toute suite longue.
 fast:
 	cargo fmt --all --check

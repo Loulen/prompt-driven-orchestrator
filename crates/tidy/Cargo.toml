@@ -9,7 +9,7 @@ version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "PDO's structural checks: file size, route coverage, hexagonal rule, doc links, shared front module version"
+description = "PDO's structural checks: file size, route coverage, hexagonal rule, doc links, shared front module version, CHANGELOG language"
 publish = false
 
 [dependencies]

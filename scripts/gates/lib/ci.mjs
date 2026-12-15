@@ -65,15 +65,16 @@ export function ciRunSteps(text, { skipJobs = [] } = {}) {
 }
 
 const EXTRA = [
-  // Not in the CI, run by `make test`: vitest and the node tests of the scripts.
+  // Run by `make test`. Vitest is also a step of the CI's frontend job, deduped then;
+  // the node tests of the scripts are not in the CI.
   { name: "vitest", command: VITEST },
   { name: "scripts tests", command: nodeTests("scripts/*/test/*.test.mjs") },
 ];
 
 /**
  * The full gate: each CI step once (an install both jobs do runs once), nextest
- * listing every failure instead of stopping at the first, then vitest and the
- * script tests. `[{ name, command, source }]`.
+ * listing every failure instead of stopping at the first, then vitest (unless the
+ * CI already runs it) and the script tests. `[{ name, command, source }]`.
  */
 export function gateSteps(ciSteps) {
   const seen = new Set();

@@ -26,8 +26,8 @@ this file and the skill disagree, **this file wins**; the skill describes the fu
     exported to the front -> `types-check`; doc only -> nothing more.
   - `make gate`, the **gate of a ticket**, once, after the FP and its minor fixes (those go
     through `make scoped` on the delta, replaying only the FP steps they touch): every step
-    `.github/workflows/ci.yml` declares except the E2E, without fail-fast, plus vitest and the
-    script tests. It lists every failure at the end.
+    `.github/workflows/ci.yml` declares except the E2E, without fail-fast (vitest is a CI step), plus
+    the script tests. It lists every failure at the end.
 
   On a Runner, as orders of magnitude: `make fast` under a minute, `make scoped` 10 to 30 min,
   `make gate` 30 to 45 min, above the 10-minute cap of a Bash call. Run the last two as below.

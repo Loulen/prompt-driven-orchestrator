@@ -16,6 +16,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Extensions: contract version 1.4. The catalogue no longer lists the operation `open_assistant`
+  of the pipelines, and the core starts no session of the kind `library_assistant` any more: the
+  Pipeline assistant opens the support agent. The kind stays readable, so an extension written for
+  1.0 to 1.3 that names either still compiles and runs unchanged.
 - The edge panel edits a condition holding an `any` without losing it: an "Any of" group lists
   its clauses, each edited as a row, next to the AND rows; "Add "Any of"" starts one from
   scratch, and the X on its header removes it. A member the panel cannot represent is shown as

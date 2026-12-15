@@ -28,6 +28,14 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   up when `--timeout` elapses (exit 2, or 1 if the daemon never answered); without `--timeout` it
   keeps trying. **Breaking** for scripts: exit 1 now means the daemon never answered or refused
   the call, no longer a connection lost mid-wait. The `pdo-orchestrate` skill says so (version 5).
+## Unreleased
+
+- A bounded loop no longer stalls when a member that runs on some laps only (a human validation
+  reached after a reviewer's GO, a fixer run on a FAIL) rejects on its first run: that member now
+  runs the region's lap (iteration 2 on lap 2, session `…-iter-2`, artifacts under `iter-2/`), and
+  its `else` edge starts the loop's next lap. Before, it ran iteration 1, its return edge was
+  dropped and the Run stayed `running` with nothing alive. Runs already stuck stay stuck: start
+  the loop's entry node again. Thanks to Taklin1.
 
 ## 2.133.1
 

@@ -121,10 +121,17 @@ async fn command(f: &Fixture, run_id: &str, body: Value) -> Value {
     post(f, &format!("/runs/{run_id}/commands"), body).await
 }
 
-/// Kill whatever a failed test left.
-struct Reaper(&'static str);
+/// `base`, made unique to this test process: the gates of several Runs on one
+/// host run these tests at once, and a process name shared between them lets
+/// one gate wait on, or kill, the process of another.
+fn unique(base: &str) -> String {
+    format!("{base}-{}", std::process::id())
+}
 
-impl Drop for Reaper {
+/// Kill whatever a failed test left.
+struct Reaper<'a>(&'a str);
+
+impl Drop for Reaper<'_> {
     fn drop(&mut self) {
         for (pid, _) in processes_named(self.0) {
             let _ = std::process::Command::new("kill")
@@ -137,9 +144,9 @@ impl Drop for Reaper {
 #[tokio::test]
 async fn a_run_that_ends_on_a_provided_runner_leaves_nothing_running_and_its_archive_nothing_at_all(
 ) {
-    const TAG: &str = "pdo-eor-ended";
-    let _reaper = Reaper(TAG);
-    let f = fixture([leaves_a_process(TAG, false), script("b")], |_| {}).await;
+    let tag = &unique("pdo-eor-ended");
+    let _reaper = Reaper(tag);
+    let f = fixture([leaves_a_process(tag, false), script("b")], |_| {}).await;
     let run_id = create_run(&f.daemon).await;
     let run = finished(&f, &run_id).await;
     assert_eq!(run["status"], "completed", "{run:#}");
@@ -147,17 +154,17 @@ async fn a_run_that_ends_on_a_provided_runner_leaves_nothing_running_and_its_arc
 
     // Its process ran in the clone, and stops with the end of the Run.
     let workspace = workspace_of(&f, &run_id).await;
-    until_gone(TAG, "the end of the Run").await;
+    until_gone(tag, "the end of the Run").await;
     assert!(workspace.is_dir(), "a Run ended keeps its workspace");
 
     // Archived: what still ran there stops, the workspace goes.
     let worktree = workspace.join(".pdo/runs").join(&run_id).join("worktree");
-    const LEFT: &str = "pdo-eor-archived";
-    let _left = Reaper(LEFT);
-    detached_in(&worktree, LEFT);
-    until_running(LEFT).await;
+    let left = &unique("pdo-eor-archived");
+    let _left = Reaper(left);
+    detached_in(&worktree, left);
+    until_running(left).await;
     command(&f, &run_id, json!({ "kind": "cleanup_run" })).await;
-    until_gone(LEFT, "the archive of the Run").await;
+    until_gone(left, "the archive of the Run").await;
     let deadline = Instant::now() + Duration::from_secs(30);
     while workspace.exists() {
         assert!(Instant::now() < deadline, "the workspace stays");
@@ -167,12 +174,12 @@ async fn a_run_that_ends_on_a_provided_runner_leaves_nothing_running_and_its_arc
 
 #[tokio::test]
 async fn a_run_that_ended_while_its_runner_was_down_is_tidied_when_it_links_again() {
-    const TAG: &str = "pdo-eor-restarted";
-    let _reaper = Reaper(TAG);
-    let f = fixture([leaves_a_process(TAG, true), script("b")], |_| {}).await;
+    let tag = &unique("pdo-eor-restarted");
+    let _reaper = Reaper(tag);
+    let f = fixture([leaves_a_process(tag, true), script("b")], |_| {}).await;
     let run_id = create_run(&f.daemon).await;
     wait_node(&f.daemon, &run_id, "a", "running").await;
-    let running = until_running(TAG).await;
+    let running = until_running(tag).await;
     let workspace = workspace_of(&f, &run_id).await;
     assert!(
         running
@@ -189,14 +196,14 @@ async fn a_run_that_ended_while_its_runner_was_down_is_tidied_when_it_links_agai
     let run = finished(&f, &run_id).await;
     assert_eq!(run["status"], "halted", "{run:#}");
     assert!(
-        !processes_named(TAG).is_empty(),
+        !processes_named(tag).is_empty(),
         "nobody tidied it yet: the Runner is down"
     );
 
     // A Runner process starts again on the same root, linked by a new Run:
     // the Run that ended is tidied there, its workspace kept.
     let next = create_run(&f.daemon).await;
-    until_gone(TAG, "the Runner linking again").await;
+    until_gone(tag, "the Runner linking again").await;
     assert!(workspace.is_dir(), "a Run ended keeps its workspace");
     let run = finished(&f, &next).await;
     assert_eq!(run["runner"], RUNNER, "{run:#}");
@@ -204,18 +211,18 @@ async fn a_run_that_ended_while_its_runner_was_down_is_tidied_when_it_links_agai
 
 #[tokio::test]
 async fn a_run_reopened_after_its_end_runs_again_in_the_workspace_it_kept() {
-    const TAG: &str = "pdo-eor-reopened";
-    let _reaper = Reaper(TAG);
-    let f = fixture([leaves_a_process(TAG, false), script("b")], |_| {}).await;
+    let tag = &unique("pdo-eor-reopened");
+    let _reaper = Reaper(tag);
+    let f = fixture([leaves_a_process(tag, false), script("b")], |_| {}).await;
     let run_id = create_run(&f.daemon).await;
     assert_eq!(finished(&f, &run_id).await["status"], "completed");
     let workspace = workspace_of(&f, &run_id).await;
-    until_gone(TAG, "the end of the Run").await;
+    until_gone(tag, "the end of the Run").await;
 
     // Retried, `a` runs again where the Run was cloned, and leaves its
     // process again: the second end stops it again.
     post(&f, &format!("/runs/{run_id}/nodes/a/retry"), json!({})).await;
-    until_running(TAG).await;
+    until_running(tag).await;
     let run = wait_for(
         &f.daemon,
         &run_id,
@@ -233,28 +240,28 @@ async fn a_run_reopened_after_its_end_runs_again_in_the_workspace_it_kept() {
         output.contains(&workspace.to_string_lossy().to_string()),
         "ran in the clone it kept: {output}"
     );
-    until_gone(TAG, "the second end of the Run").await;
+    until_gone(tag, "the second end of the Run").await;
 }
 
 #[tokio::test]
 async fn the_embedded_runner_follows_the_same_rule() {
-    const TAG: &str = "pdo-eor-embedded";
-    let _reaper = Reaper(TAG);
-    let f = fixture([leaves_a_process(TAG, false), script("b")], |_| {}).await;
+    let tag = &unique("pdo-eor-embedded");
+    let _reaper = Reaper(tag);
+    let f = fixture([leaves_a_process(tag, false), script("b")], |_| {}).await;
     f.control.runners.answer(Answer::Embedded);
     let run_id = create_run(&f.daemon).await;
     let run = finished(&f, &run_id).await;
     assert_eq!(run["status"], "completed", "{run:#}");
     assert!(run.get("runner").is_none(), "embedded: {run:#}");
-    until_gone(TAG, "the end of the Run").await;
+    until_gone(tag, "the end of the Run").await;
 
     let tree = worktree(&f.daemon, &run_id);
     assert!(tree.is_dir(), "a Run ended keeps its worktree");
-    const LEFT: &str = "pdo-eor-embedded-archived";
-    let _left = Reaper(LEFT);
-    detached_in(&tree, LEFT);
-    until_running(LEFT).await;
+    let left = &unique("pdo-eor-embedded-archived");
+    let _left = Reaper(left);
+    detached_in(&tree, left);
+    until_running(left).await;
     command(&f, &run_id, json!({ "kind": "cleanup_run" })).await;
-    until_gone(LEFT, "the archive of the Run").await;
+    until_gone(left, "the archive of the Run").await;
     assert!(!tree.exists(), "its worktree goes");
 }

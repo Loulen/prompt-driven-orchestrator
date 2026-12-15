@@ -20,7 +20,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   Cmd+C on a selection, the Copy button, Ctrl+Shift+C) gives the same text: Claude Code's
   two-column margin, its `●`/`⏺` bullet and the trailing spaces are dropped, so a command pastes
   straight into a shell, and a YAML or code block keeps its relative indentation. Ctrl+C without
-  a selection still interrupts the session. Thanks to Hedgencia (#1046).
+  a selection still interrupts the session. Thanks to Hedgencia.
 
 ## 2.133.0
 

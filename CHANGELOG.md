@@ -14,6 +14,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- For contributors: `make scoped` and `make gate` end their log with a stable `GATE: OK` or
+  `GATE: FAILED <steps>` line, and the agent docs give their duration and the command that runs
+  them in the background without cutting them.
+
 ## 2.134.1
 
 - For contributors: `make fast` now checks the CHANGELOG language (English ASCII, no ticket id,

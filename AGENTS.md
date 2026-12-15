@@ -62,7 +62,10 @@ sequential `/tdd → /code-review → /agentic-tests` run otherwise.
 
 Simplified vanilla git flow, relaxed for a solo repo: **`docs/agents/git-flow.md` overrides the
 skill** (no `develop`, `integration/*` → `main`, ticket gate = `make gate`; `make fast` and
-`make scoped` while you work; `make stress` for a test that fails only under load).
+`make scoped` while you work; `make stress` for a test that fails only under load). `make scoped`
+takes 10 to 30 min and `make gate` 30 to 45 min, above the 10-minute Bash cap: run them in the
+background, verdict from the exit file and the `GATE:` line, per `docs/agents/git-flow.md` ›
+Running a long gate.
 
 ## Agent skills
 

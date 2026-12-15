@@ -2,13 +2,15 @@
 // `make gate`, the full gate: every step the CI declares (.github/workflows/ci.yml),
 // the E2E job aside (`make e2e`, before `integration -> main`), nextest without
 // fail-fast, plus vitest and the script tests. Run once per ticket, after the FP.
-// A failed step does not stop the others: every failure is listed at the end.
+// A failed step does not stop the others: every failure is listed at the end,
+// then the last line gives the verdict: `GATE: OK`, `GATE: FAILED <steps>`, or
+// `GATE: ERROR <message>` when the gate could not run its steps (exit 2).
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ciRunSteps, gateSteps } from "./lib/ci.mjs";
-import { runSteps, shellExec } from "./lib/run.mjs";
+import { errorLine, runSteps, shellExec } from "./lib/run.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CI = ".github/workflows/ci.yml";
@@ -20,5 +22,6 @@ try {
   process.exit(await runSteps(steps, { exec: shellExec(root) }));
 } catch (err) {
   console.error(`full gate: ${err.message}`);
+  console.log(errorLine(err.message));
   process.exit(2);
 }

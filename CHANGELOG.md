@@ -14,6 +14,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- For contributors: `make fast` now checks the CHANGELOG language (English ASCII, no ticket id,
+  no issue number) in seconds, and its error names the line and the fix. `AGENTS.md` lists the
+  form rules the gates check.
+
 ## 2.134.0
 
 - The daemon compresses its answers (gzip) for the clients that accept it: the interface and the

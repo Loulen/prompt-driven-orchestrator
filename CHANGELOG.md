@@ -14,11 +14,21 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## 2.134.0
+## Unreleased
 
 - The daemon compresses its answers (gzip) for the clients that accept it: the interface and the
   lists load faster on a remote instance. A client that asks for no compression, such as the `pdo`
   command line, gets its answers as before.
+
+## 2.133.4
+
+- A bounded loop no longer stalls when a member that runs on some laps only (a human validation
+  reached after a reviewer's GO, a fixer run on a FAIL) rejects on its first run: that member now
+  runs the region's lap (iteration 2 on lap 2, session `…-iter-2`, artifacts under `iter-2/`), and
+  its `else` edge starts the loop's next lap. Before, it ran iteration 1, its return edge was
+  dropped and the Run stayed `running` with nothing alive. Runs already stuck stay stuck: start
+  the loop's entry node again. The node's iteration selector counts up to the last lap it ran
+  (`3/3` for laps 1 and 3), never `3/2`. Thanks to Taklin1.
 
 ## 2.133.3
 

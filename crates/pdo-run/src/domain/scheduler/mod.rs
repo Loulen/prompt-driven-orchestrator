@@ -22,6 +22,8 @@ pub mod dispatcher;
 mod edges;
 mod end_wait;
 mod forward;
+#[cfg(test)]
+mod lap_alignment_tests;
 mod liveness;
 #[cfg(test)]
 mod loop_exit_tests;

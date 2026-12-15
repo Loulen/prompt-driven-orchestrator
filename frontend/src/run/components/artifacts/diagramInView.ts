@@ -11,8 +11,8 @@ export function firstDiagramInView(modal: HTMLElement | null): HTMLElement | nul
   const body = modal?.querySelector(".art__body");
   if (!body) return null;
   const view = body.getBoundingClientRect();
-  for (const expand of body.querySelectorAll<HTMLElement>('[data-testid="mermaid-expand"]')) {
-    const box = (expand.closest('[data-testid="mermaid-zoom"]') ?? expand).getBoundingClientRect();
+  for (const expand of body.querySelectorAll<HTMLElement>("[data-viewer-expand]")) {
+    const box = (expand.closest(".mermaid-zoom") ?? expand).getBoundingClientRect();
     if (box.height > 0 && box.bottom > view.top && box.top < view.bottom) return expand;
   }
   return null;

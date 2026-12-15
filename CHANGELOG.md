@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.134.3
 
 - For contributors: a cargo build without the frontend dependencies says how to build without the
   UI; `make scoped` does it by itself on a diff without frontend, and `make gate` no longer lets an

@@ -61,8 +61,10 @@ this file and the skill disagree, **this file wins**; the skill describes the fu
   It writes its CHANGELOG entry under `## Unreleased`, the first entry, in English and without
   ticket ids: what changes on screen, the new seams, the breaking changes. A new ADR is born
   `docs/adr/draft-<slug>.md`. The binary embeds the CHANGELOG for "What's new", which hides
-  `Unreleased`. `.gitattributes` merges `CHANGELOG.md` with the `union` driver, so two tickets
-  adding a bullet at the same place merge without a conflict: both lines are kept.
+  `Unreleased`. `crates/tidy/tests/changelog.rs` checks it in `make fast`: English ASCII, no
+  ticket id, no issue number, no « » quotes. `.gitattributes` merges `CHANGELOG.md` with the
+  `union` driver, so two tickets adding a bullet at the same place merge without a conflict: both
+  lines are kept.
 - **Merged `integration/*` branches are throwaway** — delete once merged (skill's *Cleanup*); never
   pile new work onto an already-merged branch.
 

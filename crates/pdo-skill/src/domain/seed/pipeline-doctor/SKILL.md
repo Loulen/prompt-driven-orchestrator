@@ -1,12 +1,10 @@
 ---
 name: pipeline-doctor
 description: Best practices and feature guide for designing a PDO pipeline template, its layout, its node prompts and its declared outputs. Use whenever you create, edit or review a pipeline (nodes, edges, prompts, output ports, live artifacts), notably as the Pipeline Assistant.
-skill_version: 1
+skill_version: 2
 ---
 
 # Pipeline Doctor
-
-> v8 (validée en conversation)
 
 ## 0. Start from the human
 

@@ -14,6 +14,11 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- `pdo skill show` labels a skill PDO seeds itself "provided by PDO, read-only" instead of "provided
+  by an extension"; the pipeline-doctor skill loses a stray drafting note.
+
 ## 2.135.0
 
 - Agrandir shortcut: Ctrl+Shift+Enter (⌘⇧↩ on a Mac) enlarges the terminal or the Conversation of the

@@ -23,7 +23,7 @@ fn folder_name<'a>(folders: &'a Value, id: &Value) -> &'a str {
 }
 
 /// The bank: one tab-separated line per skill (id, name, folder, `locked`
-/// for a skill an extension provides).
+/// for a skill PDO or one of its extensions seeds).
 pub(super) fn list_lines(bank: &Value) -> String {
     let mut out = String::new();
     for skill in bank["skills"].as_array().into_iter().flatten() {
@@ -51,7 +51,11 @@ pub(super) fn show_text(skill: &Value, folders: &Value) -> String {
         folder_name(folders, &skill["folder_id"])
     );
     if skill["locked"] == true {
-        out.push_str("locked\tprovided by an extension, read-only\n");
+        out.push_str(if skill["extension"].is_object() {
+            "locked\tprovided by an extension, read-only\n"
+        } else {
+            "locked\tprovided by PDO, read-only\n"
+        });
     }
     if let Some(description) = skill["description"].as_str().filter(|d| !d.is_empty()) {
         out.push_str(&format!("description\t{description}\n"));
@@ -234,8 +238,29 @@ mod tests {
         let folders = json!({ "folders": [{ "id": "f1", "name": "Craft" }] });
         assert_eq!(
             show_text(&skill, &folders),
-            "s2\treview\nfolder\tCraft\nlocked\tprovided by an extension, read-only\n\
+            "s2\treview\nfolder\tCraft\nlocked\tprovided by PDO, read-only\n\
              description\tReview a diff\nfile\tchecklist.md\t12 bytes\n\n---\nname: review\n---\nBody\n"
+        );
+    }
+
+    #[test]
+    fn an_extension_skill_keeps_the_extension_label() {
+        let skill = json!({
+            "id": "s3", "name": "lint", "folder_id": null, "locked": true,
+            "extension": { "id": "demo", "version": "1.0.0" },
+        });
+        assert_eq!(
+            show_text(&skill, &json!({ "folders": [] })),
+            "s3\tlint\nfolder\t-\nlocked\tprovided by an extension, read-only\n"
+        );
+    }
+
+    #[test]
+    fn an_unlocked_skill_has_no_locked_line() {
+        let skill = json!({ "id": "s1", "name": "tdd", "folder_id": null, "locked": false });
+        assert_eq!(
+            show_text(&skill, &json!({ "folders": [] })),
+            "s1\ttdd\nfolder\t-\n"
         );
     }
 

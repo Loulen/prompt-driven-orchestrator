@@ -1,7 +1,7 @@
 //! `pdo skill`: the Banque de skills of the running daemon, gesture for
 //! gesture with Settings › Skills, over `/settings/skills*` and
-//! `/settings/skill-folders*`. A thin client: a locked skill (one an extension
-//! provides) is refused by the daemon, as in the UI, and so is a duplicate
+//! `/settings/skill-folders*`. A thin client: a locked skill (one PDO or an
+//! extension seeds) is refused by the daemon, as in the UI, and so is a duplicate
 //! name or an invalid `SKILL.md`.
 
 mod bank;
@@ -27,7 +27,7 @@ use render::{list_lines, show_text};
 #[derive(Subcommand, Debug)]
 pub enum SkillAction {
     /// The bank, one tab-separated line per skill: id, name, folder, and
-    /// `locked` for a skill an extension provides.
+    /// `locked` for a skill PDO or one of its extensions seeds.
     List {
         #[arg(long)]
         json: bool,

@@ -45,6 +45,7 @@ use application::release_run_pages::ReleaseRunPages;
 use application::route_port_mount::RoutePortMount;
 use application::unmount_page::UnmountPage;
 use application::update_context::{UpdateContext, UpdateOptions, UpdatePorts};
+use domain::page_mount::PageMount;
 use domain::service_health::ServiceHealth;
 
 pub use adapters::http::router;
@@ -98,6 +99,7 @@ pub struct Platform {
     page_mounts: Arc<dyn PageMountRepository>,
     audit: Arc<dyn AuditLog>,
     public_url: Arc<dyn PublicUrlSetting>,
+    runs: Arc<dyn Runs>,
     pub(crate) trusted_origins: Vec<String>,
     service_health: ServiceHealth,
 }
@@ -156,7 +158,7 @@ impl Platform {
             unmount_page: UnmountPage::new(
                 page_mounts.clone(),
                 page_files.clone(),
-                runs,
+                runs.clone(),
                 record_audit.clone(),
                 extensions.clone(),
                 lock.clone(),
@@ -194,6 +196,7 @@ impl Platform {
             page_mounts,
             audit,
             public_url,
+            runs,
             trusted_origins,
             service_health,
         })
@@ -260,6 +263,15 @@ impl Platform {
             Some(domain) => domain,
             None => pdo_kernel::pages_domain::default_pages_domain(&self.public_url().await),
         }
+    }
+
+    /// The provided Runner the Run of `mount` runs on; `None` for the
+    /// daemon's machine (a mount outside any Run, or a Run kept here).
+    pub(crate) fn runner_of(&self, mount: &PageMount) -> Option<String> {
+        mount
+            .run_id
+            .as_deref()
+            .and_then(|run_id| self.runs.provided_runner_of(run_id))
     }
 
     /// The persistent-service health observed at boot.

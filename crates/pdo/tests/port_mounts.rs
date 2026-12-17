@@ -468,3 +468,56 @@ async fn pdo_s_own_port_is_never_served_as_an_app() {
     assert_eq!(refused.status(), 502);
     assert!(refused.text().await.unwrap().contains("PDO&#39;s own"));
 }
+
+#[tokio::test]
+async fn the_list_gives_a_port_mount_its_origin_and_its_app_says_whether_it_answers() {
+    let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
+    let (port, _app) = start_app().await;
+    assert_eq!(mount_port(&daemon, "shop", port).await.status(), 201);
+    let down = free_port().await;
+    assert_eq!(mount_port(&daemon, "down", down).await.status(), 201);
+
+    let listed: Value = reqwest::get(format!("{}/pages", daemon.url()))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let shop = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|mount| mount["name"] == "shop")
+        .unwrap();
+    assert_eq!(shop["origin"], origin(&daemon, "shop.pages.localhost"));
+    assert_eq!(
+        shop["runner"],
+        Value::Null,
+        "a mount outside any Run is on the daemon's machine"
+    );
+
+    let answers = |name: &'static str| {
+        let url = format!("{}/pages/{name}/answers", daemon.url());
+        async move { reqwest::get(url).await.unwrap() }
+    };
+    let up = answers("shop").await;
+    assert_eq!(up.status(), 200);
+    assert_eq!(
+        up.json::<Value>().await.unwrap(),
+        json!({ "answers": true })
+    );
+    let silent: Value = answers("down").await.json().await.unwrap();
+    assert_eq!(silent["answers"], false);
+    assert!(
+        silent["reason"].as_str().unwrap().contains("refused"),
+        "{silent}"
+    );
+
+    let unmounted = reqwest::Client::new()
+        .delete(format!("{}/pages/shop", daemon.url()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unmounted.status(), 200);
+    assert_eq!(answers("shop").await.status(), 404);
+}

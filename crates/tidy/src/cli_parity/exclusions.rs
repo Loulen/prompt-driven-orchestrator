@@ -85,6 +85,11 @@ pub const EXCLUDED: &[Excluded] = &[
         routes: &[("GET", "/pages/{name}/open")],
     },
     Excluded {
+        reason: "what the UI's tab of a port mount polls: whether its app takes a \
+                 connection, for the tab's status chip. The CLI user opens the app",
+        routes: &[("GET", "/pages/{name}/answers")],
+    },
+    Excluded {
         reason: "what the UI draws its screens with: the catalogue of Ressources an \
                  extension's role editor lists. A command prints ids",
         routes: &[("GET", "/resources")],

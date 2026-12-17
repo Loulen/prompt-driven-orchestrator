@@ -61,13 +61,26 @@ struct MountedPage {
     entry: Option<String>,
 }
 
-/// A mount of the list, with the entry link of a mount de port.
+/// A mount of the list. A mount de port adds its entry link, its origin, and
+/// the provided Runner its app runs on (`None`: the daemon's machine).
 #[derive(Serialize)]
 struct ListedPage {
     #[serde(flatten)]
     mount: PageMount,
     #[serde(skip_serializing_if = "Option::is_none")]
     entry: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    origin: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    runner: Option<String>,
+}
+
+/// Whether the app of a mount de port takes a connection, and why not.
+#[derive(Serialize)]
+struct Answers {
+    answers: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
 }
 
 /// The link a person opens a mount de port by: through PDO, which gives the
@@ -95,11 +108,23 @@ pub(super) async fn list(
     match platform.read_pages.list(&actor).await {
         Ok(mounts) => {
             let public_url = platform.public_url().await;
+            let domain = platform.pages_domain().await;
             let listed: Vec<ListedPage> = mounts
                 .into_iter()
-                .map(|mount| ListedPage {
-                    entry: entry(&public_url, &mount),
-                    mount,
+                .map(|mount| {
+                    let port = mount.port().is_some();
+                    ListedPage {
+                        entry: entry(&public_url, &mount),
+                        origin: port.then(|| {
+                            pdo_kernel::pages_domain::mount_origin(
+                                &public_url,
+                                &domain,
+                                &mount.name,
+                            )
+                        }),
+                        runner: port.then(|| platform.runner_of(&mount)).flatten(),
+                        mount,
+                    }
                 })
                 .collect();
             Json(listed).into_response()
@@ -205,6 +230,35 @@ pub(super) async fn redirect(
         Ok(None) => page_not_found(),
         Err(error) => read_refused(error, "failed to resolve page mount"),
     }
+}
+
+/// `GET /pages/{name}/answers`: whether the app of a mount de port takes a
+/// connection now, what its tab in PDO polls (a light probe: one connection,
+/// closed at once). A mount de répertoire serves its file `answers`.
+pub(super) async fn answers(
+    State(platform): State<Arc<Platform>>,
+    Extension(actor): Extension<Actor>,
+    AxumPath(name): AxumPath<String>,
+) -> Response {
+    let mount = match platform.read_pages.get(&actor, &name).await {
+        Ok(Some(mount)) => mount,
+        Ok(None) => return page_not_found(),
+        Err(error) => return read_refused(error, "failed to read page mount"),
+    };
+    let Some(port) = mount.port() else {
+        return serve(&platform, &actor, &name, "answers").await;
+    };
+    let answers = match platform.route_port_mount.dial(&mount, port).await {
+        Ok(_) => Answers {
+            answers: true,
+            reason: None,
+        },
+        Err(e) => Answers {
+            answers: false,
+            reason: Some(e.reason),
+        },
+    };
+    Json(answers).into_response()
 }
 
 pub(super) async fn serve_root(

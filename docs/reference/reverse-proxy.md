@@ -44,7 +44,8 @@ The app receives its own `Host` (`127.0.0.1:<port>`), the mount's in `X-Forwarde
 in the proxy, so a client cannot claim `https` itself.
 
 The daemon replaces the app's `X-Frame-Options` and `frame-ancestors` with `frame-ancestors <Public
-URL>`: PDO may frame the app, no other site may.
+URL>`: PDO may frame the app, no other site may. PDO's frame is sandboxed without
+`allow-top-navigation`: an app that breaks out of frames cannot replace PDO.
 
 A person enters a mount by its entry link, `<Public URL>/pages/<name>/open`: PDO checks the right to
 read the page and redirects to `<name>.<Pages domain>/__pdo/enter` with a one-use ticket, which the

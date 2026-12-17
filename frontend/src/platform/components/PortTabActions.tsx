@@ -1,0 +1,87 @@
+import { useState } from "react";
+import { Check, ExternalLink, Link2, RotateCw } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import type { ListedPageMount } from "../api/pages";
+import { guidedPageUrl } from "../model/mountedPage";
+import { portEntryUrl, portWindowName } from "../model/portMount";
+import { useMountedPages } from "../store/mountedPages";
+import { Chip, IconButton, Menu, Tooltip } from "../../shared/ui/kit";
+import { usePublicUrlCopy } from "./usePublicUrlCopy";
+
+/**
+ * What the tab bar offers for a mount de port shown (CORE-595): where its app runs (the
+ * Runner, or this machine, and its port; red while the app does not answer), Reload, a
+ * menu to copy PDO's tab with its guide or the app alone, and the app alone in a browser
+ * tab of its own, reused (the way out for a login that refuses frames).
+ */
+export default function PortTabActions({ page, port }: { page: ListedPageMount; port: number }) {
+  const { t } = useTranslation("platform");
+  const answers = useMountedPages((s) => s.answers[page.name]);
+  const reloadPage = useMountedPages((s) => s.reloadPage);
+  const copy = usePublicUrlCopy();
+  const [copied, setCopied] = useState(false);
+  const copyLink = async (linkOf: (base: string) => string) => {
+    if (await copy(linkOf)) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    }
+  };
+  const down = answers?.answers === false;
+  const machine = page.runner ?? t("port.thisMachine");
+  return (
+    <>
+      <span data-testid="port-mount-chip" data-state={down ? "down" : "up"}>
+        <Chip
+          mono
+          tone={down ? "failed" : "running"}
+          title={down ? t("port.down", { reason: answers?.reason ?? "" }) : t("port.where", { port, machine })}
+        >
+          {`${machine} · :${port}`}
+        </Chip>
+      </span>
+      <IconButton
+        icon={RotateCw}
+        label={t("port.reload")}
+        description={t("port.reloadHint")}
+        onClick={() => reloadPage(page.name)}
+        data-testid="port-mount-reload"
+      />
+      <Menu
+        label={t("copy.menu")}
+        align="end"
+        trigger={({ toggle }) => (
+          <IconButton
+            icon={copied ? Check : Link2}
+            label={copied ? t("copy.copied") : t("copy.menu")}
+            onClick={toggle}
+            data-testid="page-copy-link"
+          />
+        )}
+        entries={[
+          {
+            label: t("copy.withGuide"),
+            onSelect: () => void copyLink((base) => guidedPageUrl(base, page.name)),
+          },
+          {
+            label: t("copy.appAlone"),
+            onSelect: () => void copyLink((base) => portEntryUrl(base, page.name)),
+          },
+        ]}
+      />
+      <Tooltip label={t("port.newTab")}>
+        <a
+          href={portEntryUrl("", page.name)}
+          // No `noopener`: a window without opener, at another origin than PDO's, is not
+          // found again by its name, and each click would open one more tab. The app is the
+          // Run's own, which PDO already frames.
+          target={portWindowName(page.name)}
+          aria-label={t("port.newTab")}
+          className="d-icon"
+          data-testid="page-open-alone"
+        >
+          <ExternalLink size={14} strokeWidth={1.5} aria-hidden />
+        </a>
+      </Tooltip>
+    </>
+  );
+}

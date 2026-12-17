@@ -31,6 +31,18 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   frame whose PDO is another site, as `localhost` is for `*.pages.localhost`) shows a page that
   opens the app in its own tab, instead of looping through PDO. A person who may not read the page
   gets a readable refusal page.
+- A port mount opens in a tab of PDO's center panel, beside its reading guide: the app in a frame
+  entered through PDO, which keeps its state while you look at another tab and cannot replace PDO.
+  Its tab shows where the app runs (the Runner, or this machine, and its port), red when the app
+  stops answering (the daemon's 502 shows in the frame), with Reload, a menu to copy the link to
+  the tab with its guide or to the app alone, and "Open in a new tab" for a login that refuses
+  frames. The guide's entries take the frame to their path at the app's own origin. A page
+  unmounted while you read it says so in its tab, which stays until you close it, a directory
+  mount included. `GET /pages` gives a port mount its `origin` and its `runner`; `GET
+  /pages/<name>/answers` says whether its app takes a connection.
+- Settings > General has a "Pages domain" row under the Public URL: its placeholder is the default
+  derived from the Public URL, its tooltip the wildcard DNS record and certificate it needs and
+  where the value comes from, the note under it the address a mount gets.
 - **Breaking** (API clients): at PDO's origin, a request that is not a GET, HEAD or OPTIONS and comes
   from another site or a neighbour one (`Sec-Fetch-Site` `same-site` or `cross-site`, else an
   `Origin` that is not PDO's) is refused with a 403, on every route, the extensions' included, and

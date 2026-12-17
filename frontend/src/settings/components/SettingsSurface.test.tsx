@@ -656,6 +656,54 @@ describe("SettingsSurface", () => {
     expect(updateSettingsMock).toHaveBeenCalledWith({ public_url: "https://pdo.example.net/" });
   });
 
+  it("General › Pages domain shows its derived default and source, refuses more than a domain, and saves (CORE-595)", async () => {
+    const pagesDomain = (over: Partial<InstanceSettings["public_url"]>) => ({
+      effective: "pages.ippon.example.net",
+      source: "default" as const,
+      stored: null,
+      env: null,
+      default: "pages.ippon.example.net",
+      ...over,
+    });
+    const publicUrl = {
+      effective: "https://ippon.example.net",
+      source: "stored" as const,
+      stored: "https://ippon.example.net",
+      env: null,
+      default: "http://localhost:5272",
+    };
+    fetchSettingsMock.mockResolvedValue(sample({ public_url: publicUrl, pages_domain: pagesDomain({}) }));
+    updateSettingsMock.mockResolvedValue(
+      sample({
+        public_url: publicUrl,
+        pages_domain: pagesDomain({ effective: "recette.example.com", source: "stored", stored: "recette.example.com" }),
+      }),
+    );
+    render(<SettingsSurface open onClose={() => {}} />);
+    const field = await screen.findByTestId("setting-pages-domain");
+    // In the Public URL section, empty, the derived default in its placeholder.
+    expect(screen.getByTestId("settings-section-body-public-url")).toContainElement(field);
+    expect(field).toHaveValue("");
+    expect(field).toHaveAttribute("placeholder", "pages.ippon.example.net");
+    expect(screen.getByTestId("setting-pages-domain-example")).toHaveTextContent("https://my-app.pages.ippon.example.net");
+    expect(await tipFor("pages-domain")).toMatch("Source: default, derived from the Public URL.");
+    expect(tipOf("pages-domain")).toContain("wildcard DNS record and certificate for *.pages.ippon.example.net");
+
+    fireEvent.change(field, { target: { value: "https://x" } });
+    expect(screen.getByTestId("setting-pages-domain-invalid")).toHaveTextContent("Domain only");
+    fireEvent.click(screen.getByTestId("settings-save"));
+    expect(await screen.findByTestId("settings-error")).toHaveTextContent(/domain only/);
+    expect(updateSettingsMock).not.toHaveBeenCalled();
+
+    fireEvent.change(field, { target: { value: "recette.example.com" } });
+    expect(screen.queryByTestId("setting-pages-domain-invalid")).toBeNull();
+    expect(screen.getByTestId("setting-pages-domain-example")).toHaveTextContent("https://my-app.recette.example.com");
+    fireEvent.click(screen.getByTestId("settings-save"));
+    await waitFor(() => expect(updateSettingsMock).toHaveBeenCalledTimes(1));
+    expect(updateSettingsMock).toHaveBeenCalledWith({ pages_domain: "recette.example.com" });
+    expect(await tipFor("pages-domain")).toMatch("Source: stored setting");
+  });
+
   it("General › Public URL names the tier its value comes from, and the placeholder what an empty field uses", async () => {
     fetchSettingsMock.mockResolvedValue(
       sample({

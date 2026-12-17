@@ -56,6 +56,26 @@ struct MountedPage {
     origin: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pages_domain: Option<String>,
+    /// The entry link of a mount de port, `<Public URL>/pages/<name>/open`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    entry: Option<String>,
+}
+
+/// A mount of the list, with the entry link of a mount de port.
+#[derive(Serialize)]
+struct ListedPage {
+    #[serde(flatten)]
+    mount: PageMount,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    entry: Option<String>,
+}
+
+/// The link a person opens a mount de port by: through PDO, which gives the
+/// ticket. `None` for a mount de répertoire.
+fn entry(public_url: &str, mount: &PageMount) -> Option<String> {
+    mount
+        .port()
+        .map(|_| crate::domain::mount_access::open_url(public_url, &mount.name, None))
 }
 
 /// What a request asks to serve: a directory or a port, exactly one.
@@ -73,7 +93,17 @@ pub(super) async fn list(
     Extension(actor): Extension<Actor>,
 ) -> Response {
     match platform.read_pages.list(&actor).await {
-        Ok(mounts) => Json(mounts).into_response(),
+        Ok(mounts) => {
+            let public_url = platform.public_url().await;
+            let listed: Vec<ListedPage> = mounts
+                .into_iter()
+                .map(|mount| ListedPage {
+                    entry: entry(&public_url, &mount),
+                    mount,
+                })
+                .collect();
+            Json(listed).into_response()
+        }
         Err(e) => {
             tracing::error!("failed to list page mounts: {e}");
             error(StatusCode::INTERNAL_SERVER_ERROR, STORAGE_ERROR)
@@ -112,6 +142,7 @@ pub(super) async fn mount(
                 None => (None, None),
             };
             let mounted = MountedPage {
+                entry: entry(&public_url, &mount),
                 mount,
                 public_url,
                 origin,
@@ -192,7 +223,7 @@ pub(super) async fn serve_file(
     serve(&platform, &actor, &name, &path).await
 }
 
-async fn serve(platform: &Platform, actor: &Actor, name: &str, path: &str) -> Response {
+pub(super) async fn serve(platform: &Platform, actor: &Actor, name: &str, path: &str) -> Response {
     match platform.read_pages.file(actor, name, path).await {
         Ok(Some(file)) => {
             let mime = mime_guess::from_path(&file.mime_path).first_or_octet_stream();

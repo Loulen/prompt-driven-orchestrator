@@ -47,7 +47,7 @@ pub fn run_page(action: PageAction) -> Result<()> {
         }
         PageAction::List => {
             let answer = daemon.get("/pages")?.ok()?;
-            let mounts: Vec<PageMount> =
+            let mounts: Vec<ListedPage> =
                 serde_json::from_slice(&answer.bytes).with_context(|| {
                     format!("unreadable success body from daemon: {}", answer.text())
                 })?;
@@ -63,14 +63,29 @@ pub fn run_page(action: PageAction) -> Result<()> {
     Ok(())
 }
 
+/// A mount of `GET /pages`, with the entry link of a mount de port (absent
+/// from an older daemon).
+#[derive(serde::Deserialize)]
+struct ListedPage {
+    #[serde(flatten)]
+    mount: PageMount,
+    #[serde(default)]
+    entry: Option<String>,
+}
+
 /// The lines `pdo page list` prints: name, directory (`:<port>` for a mount
-/// de port), Run, creation, Projet (`-` for none), tab-separated.
-fn list_text(mounts: &[PageMount]) -> String {
+/// de port), Run, creation, Projet (`-` for none), tab-separated; a mount de
+/// port adds its entry link.
+fn list_text(mounts: &[ListedPage]) -> String {
     mounts
         .iter()
-        .map(|mount| {
+        .map(|ListedPage { mount, entry }| {
+            let entry = entry
+                .as_deref()
+                .map(|e| format!("\t{e}"))
+                .unwrap_or_default();
             format!(
-                "{}\t{}\t{}\t{}\t{}\n",
+                "{}\t{}\t{}\t{}\t{}{entry}\n",
                 mount.name,
                 served(mount),
                 mount.run_id.as_deref().unwrap_or("-"),
@@ -102,6 +117,8 @@ struct MountedPage {
     origin: Option<String>,
     #[serde(default)]
     pages_domain: Option<String>,
+    #[serde(default)]
+    entry: Option<String>,
 }
 
 /// The lines `pdo page mount` prints: the full address of PDO's view with the
@@ -126,8 +143,9 @@ fn mounted_text(mounted: &MountedPage, daemon_url: &str) -> String {
     }
 }
 
-/// The lines `pdo page mount --port` prints: the mount's origin, and the
-/// prerequisite PDO does not check (a wildcard DNS record and certificate).
+/// The lines `pdo page mount --port` prints: the mount's origin, the entry
+/// link to open it by, and the prerequisite PDO does not check (a wildcard
+/// DNS record and certificate).
 fn port_mounted_text(mounted: &MountedPage, port: u16) -> String {
     let name = &mounted.mount.name;
     let domain = mounted.pages_domain.as_deref().unwrap_or("<Pages domain>");
@@ -135,8 +153,13 @@ fn port_mounted_text(mounted: &MountedPage, port: u16) -> String {
         .origin
         .clone()
         .unwrap_or_else(|| format!("http://{name}.{domain}"));
+    let entry = mounted
+        .entry
+        .as_deref()
+        .map(|entry| format!("Open it through PDO: {entry}\n"))
+        .unwrap_or_default();
     format!(
-        "Mounted {name} at {origin}/ (port {port}).\n\
+        "Mounted {name} at {origin}/ (port {port}).\n{entry}\
          Served at its own origin: *.{domain} needs a wildcard DNS record and certificate \
          pointing at PDO.\n"
     )
@@ -170,6 +193,14 @@ mod tests {
             public_url: public_url.map(str::to_string),
             origin: None,
             pages_domain: None,
+            entry: None,
+        }
+    }
+
+    fn listed(mount: PageMount, entry: Option<&str>) -> ListedPage {
+        ListedPage {
+            mount,
+            entry: entry.map(str::to_string),
         }
     }
 
@@ -179,13 +210,18 @@ mod tests {
         app.mount.source = PageSource::Port { port: 5150 };
         app.origin = Some("http://demo.pages.localhost:5172".into());
         app.pages_domain = Some("pages.localhost".into());
+        app.entry = Some("http://localhost:5172/pages/demo/open".into());
         assert_eq!(
             mounted_text(&app, "http://localhost:5172"),
             "Mounted demo at http://demo.pages.localhost:5172/ (port 5150).\n\
+             Open it through PDO: http://localhost:5172/pages/demo/open\n\
              Served at its own origin: *.pages.localhost needs a wildcard DNS record and \
              certificate pointing at PDO.\n"
         );
-        assert_eq!(list_text(&[app.mount]), "demo\t:5150\t-\tnow\t-\n");
+        assert_eq!(
+            list_text(&[listed(app.mount, app.entry.as_deref())]),
+            "demo\t:5150\t-\tnow\t-\thttp://localhost:5172/pages/demo/open\n"
+        );
     }
 
     #[test]
@@ -217,7 +253,7 @@ mod tests {
         in_p.run_id = Some("r1".into());
         let alone = mounted(false, None).mount;
         assert_eq!(
-            list_text(&[in_p, alone]),
+            list_text(&[listed(in_p, None), listed(alone, None)]),
             "demo\t/srv/demo\tr1\tnow\tp1\ndemo\t/srv/demo\t-\tnow\t-\n"
         );
     }

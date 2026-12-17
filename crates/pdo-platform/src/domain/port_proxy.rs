@@ -136,6 +136,19 @@ pub fn no_answer_page(port: u16, reason: &str) -> String {
     )
 }
 
+/// The 403 of an entry link used already, expired, or not this mount's:
+/// `again` opens the app anew through PDO.
+pub fn spent_ticket_page(again: &str) -> String {
+    page(
+        "This link was used already",
+        &format!(
+            "An entry link works once, within a minute. \
+             <a href=\"{}\">Open the app again</a> through PDO.",
+            escaped(again)
+        ),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,6 +213,11 @@ mod tests {
         assert!(
             missing.contains("&lt;x&gt;") && !missing.contains("<x>"),
             "{missing}"
+        );
+        let spent = spent_ticket_page("https://pdo.test/pages/a/open?to=/x&y");
+        assert!(
+            spent.contains("href=\"https://pdo.test/pages/a/open?to=/x&amp;y\""),
+            "{spent}"
         );
         let down = unreachable_page(5150, "atelier", "connection refused");
         assert!(down.contains("port 5150 on atelier"), "{down}");

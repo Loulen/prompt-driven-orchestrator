@@ -11,13 +11,14 @@ use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::common::TestDaemon;
 
 /// A small app: a page with an absolute link and framing headers that refuse
 /// any frame, the headers it receives, an echo of a body, a WebSocket echo.
-async fn start_app() -> (u16, tokio::task::JoinHandle<()>) {
+pub(crate) async fn start_app() -> (u16, tokio::task::JoinHandle<()>) {
     let app = Router::new()
         .route(
             "/",
@@ -82,7 +83,7 @@ async fn free_port() -> u16 {
     listener.local_addr().unwrap().port()
 }
 
-async fn mount_port(daemon: &TestDaemon, name: &str, port: u16) -> reqwest::Response {
+pub(crate) async fn mount_port(daemon: &TestDaemon, name: &str, port: u16) -> reqwest::Response {
     reqwest::Client::new()
         .post(format!("{}/pages", daemon.url()))
         .json(&json!({ "name": name, "port": port }))
@@ -93,7 +94,7 @@ async fn mount_port(daemon: &TestDaemon, name: &str, port: u16) -> reqwest::Resp
 
 /// A client that reaches `host` at the daemon, as a browser resolving
 /// `*.pages.localhost` to the loopback does.
-fn client_for(daemon: &TestDaemon, host: &str) -> reqwest::Client {
+pub(crate) fn client_for(daemon: &TestDaemon, host: &str) -> reqwest::Client {
     reqwest::Client::builder()
         .resolve(host, daemon.addr)
         .redirect(reqwest::redirect::Policy::none())
@@ -101,8 +102,32 @@ fn client_for(daemon: &TestDaemon, host: &str) -> reqwest::Client {
         .unwrap()
 }
 
-fn origin(daemon: &TestDaemon, host: &str) -> String {
+pub(crate) fn origin(daemon: &TestDaemon, host: &str) -> String {
     format!("http://{host}:{}", daemon.addr.port())
+}
+
+/// Enter the mount de port `name` at `host` as the daemon's caller does: its
+/// entry link at PDO, the ticket traded at the mount's origin. The cookie to
+/// send (`__pdo_mount=…`); `None` when the entry did not set one.
+pub(crate) async fn try_enter(daemon: &TestDaemon, name: &str, host: &str) -> Option<String> {
+    let client = client_for(daemon, host);
+    let open = client
+        .get(format!("{}/pages/{name}/open", daemon.url()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(open.status(), 302, "{:?}", open.text().await);
+    let ticket = open.headers()["location"].to_str().unwrap().to_string();
+    let entered = client.get(ticket).send().await.unwrap();
+    let cookie = entered.headers().get("set-cookie")?.to_str().unwrap();
+    Some(cookie.split(';').next().unwrap().to_string())
+}
+
+/// [`try_enter`] at `<name>.pages.localhost`, which must set the cookie.
+pub(crate) async fn enter(daemon: &TestDaemon, name: &str) -> String {
+    try_enter(daemon, name, &format!("{name}.pages.localhost"))
+        .await
+        .expect("the entry sets the mount's cookie")
 }
 
 #[tokio::test]
@@ -119,8 +144,14 @@ async fn a_port_mount_serves_its_app_at_the_root_of_its_own_origin() {
     assert_eq!(mounted["origin"], at);
     assert_eq!(mounted["pages_domain"], "pages.localhost");
 
+    let cookie = enter(&daemon, "demo").await;
     let client = client_for(&daemon, host);
-    let root = client.get(format!("{at}/")).send().await.unwrap();
+    let root = client
+        .get(format!("{at}/"))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(root.status(), 200);
     assert!(root.headers().get("x-frame-options").is_none());
     let pdo = format!("http://localhost:{}", daemon.addr.port());
@@ -130,17 +161,27 @@ async fn a_port_mount_serves_its_app_at_the_root_of_its_own_origin() {
         "only PDO may frame the app"
     );
     assert!(root.text().await.unwrap().contains("href=\"/about\""));
-    let about = client.get(format!("{at}/about")).send().await.unwrap();
+    let about = client
+        .get(format!("{at}/about"))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     assert!(about.text().await.unwrap().contains("About the app"));
 
     // PDO's own routes are the app's at the mount's origin.
-    let api = client.get(format!("{at}/pages")).send().await.unwrap();
+    let api = client
+        .get(format!("{at}/pages"))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(api.status(), 404);
     assert_eq!(api.text().await.unwrap(), "the app's own 404");
 
     let seen: Value = client
         .get(format!("{at}/headers"))
-        .header("cookie", "theme=dark; __pdo_mount=secret")
+        .header("cookie", format!("theme=dark; {cookie}"))
         .send()
         .await
         .unwrap()
@@ -162,6 +203,7 @@ async fn a_port_mount_serves_its_app_at_the_root_of_its_own_origin() {
     let body = vec![b'x'; 3 * 1024 * 1024];
     let echoed = client
         .post(format!("{at}/echo"))
+        .header("cookie", &cookie)
         .body(body.clone())
         .send()
         .await
@@ -177,9 +219,22 @@ async fn a_websocket_reaches_the_app_through_its_mount() {
     let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
     let (port, _app) = start_app().await;
     assert_eq!(mount_port(&daemon, "live", port).await.status(), 201);
-    let stream = tokio::net::TcpStream::connect(daemon.addr).await.unwrap();
     let url = format!("ws://live.pages.localhost:{}/ws", daemon.addr.port());
-    let (mut socket, _) = tokio_tungstenite::client_async(url, stream)
+    let stream = tokio::net::TcpStream::connect(daemon.addr).await.unwrap();
+    let refused = tokio_tungstenite::client_async(url.as_str(), stream).await;
+    match refused {
+        Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
+            assert_eq!(response.status(), 401, "no cookie, no WebSocket")
+        }
+        other => panic!("a WebSocket without the cookie is refused: {other:?}"),
+    }
+    let cookie = enter(&daemon, "live").await;
+    let mut request = url.into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("cookie", cookie.parse().unwrap());
+    let stream = tokio::net::TcpStream::connect(daemon.addr).await.unwrap();
+    let (mut socket, _) = tokio_tungstenite::client_async(request, stream)
         .await
         .expect("the upgrade crosses the proxy");
     socket.send(Message::Text("hello".into())).await.unwrap();
@@ -199,7 +254,13 @@ async fn nothing_listening_is_a_502_and_an_unknown_or_unmounted_name_a_404() {
     let host = "down.pages.localhost";
     let client = client_for(&daemon, host);
     let at = origin(&daemon, host);
-    let down = client.get(format!("{at}/")).send().await.unwrap();
+    let cookie = enter(&daemon, "down").await;
+    let down = client
+        .get(format!("{at}/"))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(down.status(), 502);
     let page = down.text().await.unwrap();
     assert!(
@@ -213,7 +274,12 @@ async fn nothing_listening_is_a_502_and_an_unknown_or_unmounted_name_a_404() {
         .await
         .unwrap();
     assert_eq!(unmounted.status(), 200);
-    let gone = client.get(format!("{at}/")).send().await.unwrap();
+    let gone = client
+        .get(format!("{at}/"))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(gone.status(), 404);
     assert!(gone
         .text()
@@ -317,8 +383,13 @@ async fn the_pages_domain_is_disclosed_derived_from_the_public_url_and_settable(
     let client = client_for(&daemon, host);
     let mut answered = String::new();
     for _ in 0..50 {
+        let Some(cookie) = try_enter(&daemon, "demo", host).await else {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            continue;
+        };
         answered = client
             .get(format!("{}/about", origin(&daemon, host)))
+            .header("cookie", cookie)
             .send()
             .await
             .unwrap()
@@ -369,6 +440,13 @@ async fn the_cli_mounts_a_port_and_prints_its_origin_and_the_wildcard_it_needs()
         "{stdout}"
     );
     assert!(
+        stdout.contains(&format!(
+            "Open it through PDO: http://localhost:{}/pages/cli-app/open",
+            daemon.addr.port()
+        )),
+        "{stdout}"
+    );
+    assert!(
         stdout.contains("*.pages.localhost needs a wildcard DNS record"),
         "{stdout}"
     );
@@ -380,8 +458,10 @@ async fn pdo_s_own_port_is_never_served_as_an_app() {
     let own = daemon.addr.port();
     assert_eq!(mount_port(&daemon, "loop", own).await.status(), 201);
     let host = "loop.pages.localhost";
+    let cookie = enter(&daemon, "loop").await;
     let refused = client_for(&daemon, host)
         .get(format!("{}/settings", origin(&daemon, host)))
+        .header("cookie", cookie)
         .send()
         .await
         .unwrap();

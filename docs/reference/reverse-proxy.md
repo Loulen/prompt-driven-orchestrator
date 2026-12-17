@@ -46,6 +46,20 @@ in the proxy, so a client cannot claim `https` itself.
 The daemon replaces the app's `X-Frame-Options` and `frame-ancestors` with `frame-ancestors <Public
 URL>`: PDO may frame the app, no other site may.
 
+A person enters a mount by its entry link, `<Public URL>/pages/<name>/open`: PDO checks the right to
+read the page and redirects to `<name>.<Pages domain>/__pdo/enter` with a one-use ticket, which the
+mount's origin trades for its cookie `__pdo_mount` (host-only, `Secure` when the Public URL is
+https). The proxy must pass the `Cookie` and `Set-Cookie` headers of both origins unchanged.
+
+Since a mount's origin is same-site with PDO, PDO refuses with a 403 any request that is not a GET,
+HEAD or OPTIONS, and any WebSocket, that a browser sends from another site or a neighbour one
+(`Sec-Fetch-Site`, else `Origin`); an origin listed in `PDO_ALLOWED_WS_ORIGINS` passes. The proxy
+must not strip those headers.
+
+PDO frames a mount only when the cookie can follow: `SameSite=Lax` is sent in a frame only when the
+Pages domain is same-site with PDO (`pages.pdo.example.net` under `pdo.example.net`). On a local
+daemon, `*.pages.localhost` is another site than `localhost`: open the app in its own tab there.
+
 ## WebSockets through a proxy
 
 The UI keeps two kinds of WebSocket open: `/ws` (the live stream of Runs, Triggers, Projets and

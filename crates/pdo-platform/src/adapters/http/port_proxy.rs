@@ -3,6 +3,9 @@
 //! (WebSocket), and never further into the daemon. Every other request goes
 //! on to PDO.
 //!
+//! Before the proxy, the request shows the mount's cookie (`mount_entry`):
+//! the entry through PDO. At PDO's own origin, the same-site guard.
+//!
 //! The proxy streams the bodies as they come and never rewrites them. It
 //! rewrites the `Host` (the app's own), adds the `X-Forwarded-*` headers, and
 //! replaces the app's framing headers so only PDO may frame it.
@@ -17,6 +20,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use hyper_util::rt::TokioIo;
 
+use super::mount_entry;
 use crate::application::ports::DialError;
 use crate::application::route_port_mount::HostRoute;
 use crate::domain::page_mount::PageMount;
@@ -40,18 +44,24 @@ pub async fn dispatch(
     next: Next,
 ) -> Response {
     let Some(host) = request_host(&request) else {
-        return next.run(request).await;
+        return pdo(&platform, request, next).await;
     };
     match platform.route_port_mount.route(&host).await {
-        Ok(HostRoute::Pdo) => next.run(request).await,
+        Ok(HostRoute::Pdo) => pdo(&platform, request, next).await,
         Ok(HostRoute::NotFound { label }) => html(StatusCode::NOT_FOUND, not_found_page(&label)),
         Ok(HostRoute::Mount {
             mount,
             port,
             pdo_origin,
         }) => {
+            let request = match mount_entry::admit(&platform, &mount, &pdo_origin, request).await {
+                Ok(admitted) => admitted,
+                Err(answer) => return *answer,
+            };
+            let (request, session) = request;
             let target = Target {
                 platform: &platform,
+                session: &session,
                 mount: &mount,
                 port,
                 host: &host,
@@ -66,6 +76,16 @@ pub async fn dispatch(
     }
 }
 
+/// A request to PDO's own origin: on into the daemon, unless the same-site
+/// guard refuses it.
+async fn pdo(platform: &Platform, request: Request, next: Next) -> Response {
+    let (parts, body) = request.into_parts();
+    if let Some(refusal) = mount_entry::same_site_refusal(platform, &parts).await {
+        return refusal;
+    }
+    next.run(Request::from_parts(parts, body)).await
+}
+
 /// The `Host` a request names: its header, else the authority of its URI.
 fn request_host(request: &Request) -> Option<String> {
     request
@@ -78,7 +98,9 @@ fn request_host(request: &Request) -> Option<String> {
 
 /// The mount a request goes to, and where it came from.
 struct Target<'a> {
-    platform: &'a Platform,
+    platform: &'a Arc<Platform>,
+    /// The session of the mount's cookie the request showed.
+    session: &'a str,
     mount: &'a PageMount,
     port: u16,
     /// The `Host` the browser asked for: the mount's origin.
@@ -125,11 +147,17 @@ async fn proxy(target: Target<'_>, mut request: Request) -> Response {
         if let Some(client_upgrade) = client_upgrade {
             let app_upgrade = hyper::upgrade::on(&mut response);
             let name = target.mount.name.clone();
+            let ended = session_ended(&target);
             tokio::spawn(async move {
                 match (client_upgrade.await, app_upgrade.await) {
                     (Ok(client), Ok(app)) => {
                         let (mut client, mut app) = (TokioIo::new(client), TokioIo::new(app));
-                        let _ = tokio::io::copy_bidirectional(&mut client, &mut app).await;
+                        tokio::select! {
+                            _ = tokio::io::copy_bidirectional(&mut client, &mut app) => {}
+                            () = ended => {
+                                tracing::info!("a WebSocket of port mount {name} closed: its session ended");
+                            }
+                        }
                     }
                     (Err(e), _) | (_, Err(e)) => {
                         tracing::debug!("the upgrade of port mount {name} failed: {e}");
@@ -139,6 +167,27 @@ async fn proxy(target: Target<'_>, mut request: Request) -> Response {
         }
     }
     downstream_response(response, target.pdo_origin)
+}
+
+/// How often an open WebSocket checks its session: an unmount, or a Droit
+/// withdrawn, closes it within that delay (and [`RIGHTS_KEPT`]).
+///
+/// [`RIGHTS_KEPT`]: crate::domain::mount_access::RIGHTS_KEPT
+const TUNNEL_CHECK: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Resolves once the session of `target` no longer lets it into its mount.
+fn session_ended(target: &Target<'_>) -> impl std::future::Future<Output = ()> + Send + 'static {
+    let platform = target.platform.clone();
+    let mount = target.mount.clone();
+    let session = target.session.to_string();
+    async move {
+        loop {
+            tokio::time::sleep(TUNNEL_CHECK).await;
+            if !platform.enter_port_mount.admits(&mount, &session) {
+                return;
+            }
+        }
+    }
 }
 
 /// The protocol a request asks to upgrade to (`Upgrade`, with a `Connection:
@@ -288,7 +337,7 @@ fn unreachable(error: &DialError) -> Response {
     )
 }
 
-fn html(status: StatusCode, page: String) -> Response {
+pub(super) fn html(status: StatusCode, page: String) -> Response {
     (
         status,
         [

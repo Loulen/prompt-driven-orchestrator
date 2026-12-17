@@ -1,5 +1,6 @@
 //! [`RunFiles`] over this daemon's disk: where a Run's transcripts and stores
-//! live (sandbox-aware, #408/#708; the mirror of a Run on a provided Runner),
+//! live (sandbox-aware, #408/#708; the Transcript gardé of an archived Run,
+//! the mirror of a Run on a provided Runner),
 //! its memoized cost (the run context's
 //! `run_cost`), its footprint, and the price table of the HOST home.
 
@@ -11,7 +12,7 @@ use pdo_run::adapters::run_cost::{
     compute_run_cost_breakdown_cached, event_fingerprint, max_transcript_mtime_millis,
     reported_stores_mtime_millis,
 };
-use pdo_run::application::paths::TranscriptLocations;
+use pdo_run::application::paths::kept_or_mirrored_transcripts;
 use pdo_run::domain::event::Event;
 use pdo_run::domain::prices::PriceTable;
 use pdo_run::domain::run_cost::CostContribution;
@@ -70,16 +71,18 @@ impl RunFiles for DiskRunFiles {
             });
         // A Run on a provided Runner is read from its mirror, as its detail
         // reads it: Stats count it like a Run on the embedded Runner.
-        let repo_root = payload
-            .get("target_repo")
-            .and_then(|v| v.as_str())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.repo_root.clone());
-        if let Some(mirror) = TranscriptLocations::mirrored(&repo_root, run_id) {
+        // An archived one, from its Transcript gardé: the run context's one
+        // read policy.
+        let repo_root = pdo_run::application::paths::effective_repo_of_started(
+            &self.repo_root,
+            run_id,
+            payload,
+        );
+        if let Some(kept) = kept_or_mirrored_transcripts(&repo_root, run_id) {
             return RunFilesRoots {
-                claude_root: mirror.projects_root,
+                claude_root: kept.projects_root,
                 run_dir,
-                stores: mirror.stores,
+                stores: kept.stores,
             };
         }
         RunFilesRoots {

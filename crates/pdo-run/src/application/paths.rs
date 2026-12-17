@@ -33,19 +33,51 @@ pub fn effective_repo_root(state: &Runs, run_state: &state::RunState) -> PathBuf
     effective_repo_of(state, run_state.target_repo.as_deref())
 }
 
-/// Where a Run's transcripts are read: its **mirror** when it ran on a
-/// provided Runner, which outlives the Runner's knowledge of the Run (a Run
-/// done, a daemon restarted); else where its Runner says (the staged home
-/// of a live sandboxed Run, the host stores). `repo_root` is the Run's
-/// effective repository.
+/// Where a Run's transcripts are read: its **Transcript gardé** once it is
+/// archived, else its **mirror** when it ran on a provided Runner, which
+/// outlives the Runner's knowledge of the Run (a Run done, a daemon
+/// restarted); else where its Runner says (the staged home of a live
+/// sandboxed Run, the host stores). `repo_root` is the Run's effective
+/// repository.
 pub fn transcript_locations(
     runner: &dyn pdo_runner::Runner,
     repo_root: &Path,
     run_state: &state::RunState,
 ) -> TranscriptLocations {
-    TranscriptLocations::mirrored(repo_root, &run_state.run_id).unwrap_or_else(|| {
+    kept_or_mirrored_transcripts(repo_root, &run_state.run_id).unwrap_or_else(|| {
         runner.transcript_locations(&run_state.run_id, !run_state.sandbox.is_off())
     })
+}
+
+/// The one read policy of a Run's transcripts once its Runner may no longer
+/// hold them, the archived variant first (as [`archived_or_live_artifacts_dir`]
+/// for its artifacts): its **Transcript gardé** (only its archiving writes
+/// it), else its **mirror**. `None`: neither, ask its Runner. The Run's
+/// detail, its search, its cost and Stats all read through it.
+pub fn kept_or_mirrored_transcripts(repo_root: &Path, run_id: &str) -> Option<TranscriptLocations> {
+    kept_transcripts_dir(run_id)
+        .filter(|kept| kept.is_dir())
+        .map(|kept| TranscriptLocations {
+            stores: pdo_runner::application::sandboxes::HarnessStores::from_home(&kept),
+            projects_root: kept,
+        })
+        .or_else(|| TranscriptLocations::mirrored(repo_root, run_id))
+}
+
+/// A Run's **Transcript gardé**: the masked copy of its mirror its archiving
+/// writes in its durable store. `None` when `$HOME` is unset.
+pub fn kept_transcripts_dir(run_id: &str) -> Option<PathBuf> {
+    durable_run_dir(run_id).map(|durable| durable.join(KEPT_TRANSCRIPTS))
+}
+
+/// The folder of the Transcript gardé in a Run's durable store.
+pub const KEPT_TRANSCRIPTS: &str = "transcripts";
+
+/// Where the daemon keeps a Run's **Miroir des transcripts**: in the Run's
+/// default folder of its repository, `repo_root`, whatever the Racine des
+/// Runs put its run dir.
+pub fn mirror_dir(repo_root: &Path, run_id: &str) -> PathBuf {
+    pdo_runner::application::sandboxes::mirror_transcripts_root(repo_root, run_id)
 }
 
 /// A Run's own folder (CONTEXT.md § *Racine des Runs*): the one its
@@ -94,6 +126,24 @@ pub fn run_dir_of_started(
 ) -> PathBuf {
     let text = |key: &str| payload.get(key).and_then(|v| v.as_str());
     run_dir_of(daemon_root, run_id, text("run_dir"), text("target_repo"))
+}
+
+/// The effective repository of a Run from its `RunStarted` payload (the
+/// reads that hold no projected state, Stats): its run dir for a Run sans
+/// dépôt, else its `target_repo`, else `daemon_root` ([`effective_repo_root`]).
+pub fn effective_repo_of_started(
+    daemon_root: &Path,
+    run_id: &str,
+    payload: &serde_json::Value,
+) -> PathBuf {
+    if no_repo_of_started(payload) {
+        return run_dir_of_started(daemon_root, run_id, payload);
+    }
+    payload
+        .get("target_repo")
+        .and_then(|v| v.as_str())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| daemon_root.to_path_buf())
 }
 
 /// A run dir from its frozen `run_dir` and `target_repo`.

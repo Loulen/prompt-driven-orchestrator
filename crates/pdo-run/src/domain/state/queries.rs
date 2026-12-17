@@ -69,6 +69,7 @@ impl RunState {
             sandbox_image: None,
             sandbox_prep: None,
             affectation: Default::default(),
+            archive_incomplete: None,
             source_branch: None,
             source_fetch_error: None,
             fork_sha: None,

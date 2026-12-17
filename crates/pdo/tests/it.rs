@@ -155,6 +155,9 @@ mod provided_runner_reconnect;
 mod provided_runner_end_of_run;
 
 // The transcript of a node there, read while it runs (CORE-439).
+// Its Transcript gardé, kept at its archive (CORE-579).
+#[path = "provided_runner_kept_transcript.rs"]
+mod provided_runner_kept_transcript;
 #[path = "provided_runner_transcript.rs"]
 mod provided_runner_transcript;
 

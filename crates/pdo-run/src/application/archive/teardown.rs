@@ -76,12 +76,25 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
     // `git worktree remove` wipes `worktree/.pdo/artifacts` well before the
     // `remove_dir_all(&run_dir)` at the end.
     preserve_run_outputs_on_archive(&run_dir, &shared_tree, run_id);
+    // Its Transcript gardé, from its mirror, before any folder goes: a copy
+    // that fails keeps its run dir and its mirror (Archivage incomplet).
+    // Boxed: its reads and its copy must not weigh on the archive's stack.
+    let kept = Box::pin(super::kept_transcript::keep(state, run_state)).await;
+    let complete = kept.as_ref().is_none_or(|kept| kept.failure.is_none());
 
     if run_state.place.no_repo {
         // A Run sans dépôt has no git to take back: no worktree, branch,
         // exclusion nor snapshot. Its folder goes, its outputs preserved.
-        remove_run_dir(&run_dir, run_id);
-        return append_archived(state, run_id, serde_json::Map::new()).await;
+        if complete {
+            remove_run_dir(&run_dir, run_id);
+        }
+        return Box::pin(finish_archive(
+            state,
+            run_state,
+            serde_json::Map::new(),
+            kept,
+        ))
+        .await;
     }
     let repo_root = effective_repo_root(state, run_state);
 
@@ -135,13 +148,52 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
         }
     }
 
-    remove_run_dir(&run_dir, run_id);
-    if run_state.place.run_dir.is_some() {
-        // CORE-383: a Run on a repository under the Racine des Runs lives in
-        // `<root>/<repository>/<id>/`; its repository's folder goes with its last Run.
-        prune_empty_parent(&run_dir);
+    if complete {
+        remove_run_dir(&run_dir, run_id);
+        if run_state.place.run_dir.is_some() {
+            // CORE-383: a Run on a repository under the Racine des Runs lives in
+            // `<root>/<repository>/<id>/`; its repository's folder goes with its last Run.
+            prune_empty_parent(&run_dir);
+        }
     }
-    append_archived(state, run_id, heads).await
+    Box::pin(finish_archive(state, run_state, heads, kept)).await
+}
+
+/// Append `RunArchived`, the mirror of the Run removed once kept; or, when
+/// its transcripts could not be kept, followed by its Archivage incomplet,
+/// naming the folders left on the disk.
+async fn finish_archive(
+    state: &Runs,
+    run_state: &RunState,
+    heads: serde_json::Map<String, serde_json::Value>,
+    kept: Option<super::kept_transcript::Kept>,
+) -> Result<(), Box<Response>> {
+    let run_id = run_state.run_id.as_str();
+    if let Some(kept) = &kept {
+        super::kept_transcript::drop_mirror(kept, run_id);
+    }
+    append_archived(state, run_id, heads).await?;
+    let Some((cause, mirror)) = kept.and_then(|kept| Some((kept.failure?, kept.mirror))) else {
+        return Ok(());
+    };
+    let run_dir = run_dir(state, run_state);
+    let mut left = vec![run_dir.to_string_lossy().into_owned()];
+    if !mirror.starts_with(&run_dir) {
+        left.push(mirror.to_string_lossy().into_owned());
+    }
+    let incomplete = Event {
+        id: None,
+        run_id: run_id.to_string(),
+        ts: pdo_kernel::clock::now_iso(),
+        kind: EventKind::RunArchiveIncomplete,
+        node_id: None,
+        iter: None,
+        payload: Some(serde_json::json!({ "cause": cause, "left_on_disk": left })),
+    };
+    if let Err(e) = append_event(state, &incomplete).await {
+        error!("run {run_id}: failed to append run_archive_incomplete: {e}");
+    }
+    Ok(())
 }
 
 /// Remove the folder holding `run_dir` if nothing else is left in it.
@@ -185,7 +237,12 @@ fn remove_run_dir(run_dir: &std::path::Path, run_id: &str) {
 }
 
 /// What the durable store keeps of a Run (ADR-0020).
-const DURABLE_ENTRIES: [&str; 3] = ["artifacts", "pipeline.yaml", "pipeline.prompts"];
+const DURABLE_ENTRIES: [&str; 4] = [
+    "artifacts",
+    "pipeline.yaml",
+    "pipeline.prompts",
+    crate::application::paths::KEPT_TRANSCRIPTS,
+];
 
 /// Append the Run's `RunArchived`, its teardown done, with the `heads` it had
 /// in each repository (none: no payload).

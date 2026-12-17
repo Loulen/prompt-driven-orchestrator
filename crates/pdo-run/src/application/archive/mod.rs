@@ -4,6 +4,7 @@
 //! retained ([`retention`]). A transition the command triggers: the command
 //! itself asked the Autorisation d'opération.
 
+mod kept_transcript;
 mod retention;
 mod teardown;
 

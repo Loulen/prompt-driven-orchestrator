@@ -225,6 +225,71 @@ async fn a_new_run_lives_under_the_runs_root_and_is_cleaned_there() {
     );
 }
 
+/// CORE-579: the Miroir des transcripts of a Run stays in its repository's
+/// default folder whatever the Racine des Runs; its archive keeps it in the
+/// Transcript gardé and leaves nothing of it in the repository.
+#[tokio::test]
+async fn the_mirror_of_a_run_under_the_runs_root_is_kept_and_does_not_leak() {
+    let daemon = daemon().await;
+    let root = tempfile::tempdir().unwrap();
+    set_runs_root(&daemon, &root.path().to_string_lossy()).await;
+    let run_id = create_ok(&daemon, json!({ "target_repo": daemon.target_repo() })).await;
+    let run = wait_completed(&daemon, &run_id).await;
+    assert_eq!(run["status"], "completed", "{run}");
+    let in_repo = daemon.repo_root().join(".pdo/runs").join(&run_id);
+    let conversation = in_repo.join("transcripts/-some-dir");
+    std::fs::create_dir_all(&conversation).unwrap();
+    std::fs::write(conversation.join("s.jsonl"), "{\"text\":\"hello\"}\n").unwrap();
+
+    cleanup(&daemon, &run_id).await;
+    assert!(!in_repo.exists(), "the mirror leaks in the repository");
+    let durable = PathBuf::from(std::env::var("HOME").unwrap())
+        .join(".pdo/runs")
+        .join(&run_id);
+    let kept = durable.join("transcripts/-some-dir/s.jsonl");
+    assert_eq!(
+        std::fs::read_to_string(&kept).unwrap(),
+        "{\"text\":\"hello\"}\n"
+    );
+    let _ = std::fs::remove_dir_all(durable);
+}
+
+/// CORE-579: under a Racine des Runs, a mirror that cannot be kept stays, and
+/// the Archivage incomplet names both the run dir and the mirror.
+#[tokio::test]
+async fn an_incomplete_archive_under_the_runs_root_names_the_mirror_it_leaves() {
+    let daemon = daemon().await;
+    let root = tempfile::tempdir().unwrap();
+    set_runs_root(&daemon, &root.path().to_string_lossy()).await;
+    let run_id = create_ok(&daemon, json!({ "target_repo": daemon.target_repo() })).await;
+    let run = wait_completed(&daemon, &run_id).await;
+    assert_eq!(run["status"], "completed", "{run}");
+    let run_dir = root.path().join(repo_name(&daemon)).join(&run_id);
+    let mirror = daemon
+        .repo_root()
+        .join(".pdo/runs")
+        .join(&run_id)
+        .join("transcripts");
+    std::fs::create_dir_all(mirror.join("-some-dir")).unwrap();
+    std::fs::write(mirror.join("-some-dir/s.jsonl"), "{}\n").unwrap();
+    let durable = PathBuf::from(std::env::var("HOME").unwrap())
+        .join(".pdo/runs")
+        .join(&run_id);
+    std::fs::create_dir_all(&durable).unwrap();
+    std::fs::write(durable.join("transcripts"), "in the way").unwrap();
+
+    cleanup(&daemon, &run_id).await;
+    let run = daemon.get_json(&format!("/runs/{run_id}")).await;
+    assert_eq!(
+        run["archive_incomplete"]["left_on_disk"],
+        json!([run_dir.to_string_lossy(), mirror.to_string_lossy()]),
+        "{run:#}"
+    );
+    assert!(run_dir.is_dir() && mirror.join("-some-dir/s.jsonl").is_file());
+    let _ = std::fs::remove_dir_all(durable);
+    let _ = std::fs::remove_dir_all(daemon.repo_root().join(".pdo/runs").join(&run_id));
+}
+
 #[tokio::test]
 async fn a_run_created_before_the_runs_root_stays_and_is_cleaned_in_place() {
     let daemon = daemon().await;

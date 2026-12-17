@@ -46,6 +46,16 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - The bulk Cleanup tells refused Runs apart from failures ("2 archived, 2 refused"): each refused
   Run lists what it would lose, folded to a summary past the first, "Archive anyway (2)" archives
   them only with force, and Close leaves them selected.
+- Archiving a Run no longer loses its transcript: its transcripts are copied into its durable store
+  (`~/.pdo/runs/<id>/transcripts`) before anything is removed, with the secrets PDO recognises
+  (Anthropic, GitHub, GitLab, PDO and AWS tokens, private keys, JWTs, authorization headers,
+  `*TOKEN*=`-style assignments, the Run's declared secret variables) replaced by a marker. The
+  Transcript panel, `pdo node transcript`, the transcript search, the cost and Stats of an archived
+  Run read that copy. Under a Racine des Runs, the transcripts no longer stay behind in the
+  repository once the Run is archived. `pdo run forget` removes the copy too.
+- If the copy cannot be written, the Run is archived but keeps its folder, and a new
+  `run_archive_incomplete` event (payload `cause`, `left_on_disk`) sets `archive_incomplete` on the
+  Run's state.
 
 ## 2.135.1
 

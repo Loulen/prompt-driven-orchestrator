@@ -151,6 +151,12 @@ pub enum EventKind {
     RunPaused,
     RunResumed,
     RunArchived,
+    /// An **Archivage incomplet**: the teardown of a Run archived could not
+    /// keep or remove everything (its Transcript gardé not written), and left
+    /// what it names on the disk. Payload: `cause`, `left_on_disk` (paths).
+    /// Projects `RunState::archive_incomplete`; the Run stays archived. Wire
+    /// form: `"run_archive_incomplete"`.
+    RunArchiveIncomplete,
     RunRenamed,
     /// The Run's read-only secondary list was edited mid-run (#465 slice 2,
     /// ADR-0042). The payload carries the **complete, re-frozen** active list under

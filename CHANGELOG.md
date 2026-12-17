@@ -16,6 +16,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- New seam: a Runner provider says why a Run waits for a place, `RunnerProvider::wait_reason`
+  (`WaitReason { reason, remedy, link }`), `None` by default. `POST /runs` answers it as `waiting`
+  beside `queue_rank`, and `pdo run create` prints it under "waiting for a Runner": the reason,
+  what to do so that the Run waits less, and the link where to do it.
 - A mounted page whose read an extension refuses as concealed answers exactly like a page nobody
   mounted (`404`, same body), so the answer no longer reveals that the page exists.
 - Pasting an image with Ctrl+V (Cmd+V) on a node's terminal opens the import window with the image

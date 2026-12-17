@@ -112,7 +112,12 @@ Without it, `POST /ext/test/runners/place-freed` has the core reach the Runner a
 bar's Capacité gauge needs no Runner process: `PUT /ext/test/runners/capacity` with a
 `RunnerCapacity` as JSON (`{"busy": 2, "places": 5, "waiting": 0, "lost": 0, "link":
 "#/ext/test/settings/page", "runners": [{"name": "r1", "state": "Connected", "tone": "done",
-"busy": 2, "places": 3}]}`) shows it and signals the change, `null` brings the sessions back. With a
+"busy": 2, "places": 3}]}`) shows it and signals the change, `null` brings the sessions back. Why a
+waiting Run waits, as `POST /runs` and `pdo run create` give it: `PUT /ext/test/runners/wait-reason`
+with a `WaitReason` as JSON (`{"reason": "Only one Runner carries it.", "remedy": "Save a token in
+your Profile.", "link": "#/profile"}`, `remedy` and `link` optional) for every Run that waits from
+then on, `null` for none, `{"panic": true}` for a provider that panics; pair it with `PUT
+/ext/test/runners` `{"answer": "wait"}`, whose own `reason` and `remedy` word a refusal, not a wait. With a
 second Runner, two `pdo runner` children run (`pgrep -f runner_child`): each one's `--name` is in
 its `PDO_TEST_RUNNER_ARGS` (`/proc/<pid>/environ`). The Runner's node sessions live on its own tmux
 socket, not the demo daemon's, under its own `TMUX_TMPDIR`, `/tmp/<dir>/tmux` (`/tmp/pdo-tmux-<hash>` for a

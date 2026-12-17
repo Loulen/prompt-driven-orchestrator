@@ -28,14 +28,17 @@ use crate::test_extension::runners::RUNNER;
 /// (`setsid`): the daemon stops the session of a completed node as soon as it
 /// applies the completion, before a shell of the session could say how
 /// `pdo complete` ended; its words go to a file, its terminal closing with
-/// the session.
+/// the session. It ignores `SIGTERM` (and so does `pdo complete`, which
+/// inherits it): a Run that ends with this completion has its Runner stop
+/// what runs in its workspace (ADR-0136), and under load `pdo complete` may
+/// not have returned yet; the `SIGKILL` ten seconds later still applies.
 pub(crate) const TAIL: &str =
     "H=\"$HOME/tentatives\"; T=\"$PDO_NODE_ITER.$PDO_ATTEMPT\"; mkdir -p \"$H\"; \
      echo $$ > \"$H/$T.pid\"; \
      while [ ! -f \"$H/go-$T\" ]; do sleep 0.2; done; \
      mkdir -p .pdo/artifacts/w/iter-$PDO_NODE_ITER/out; \
      echo \"done by $T\" > .pdo/artifacts/w/iter-$PDO_NODE_ITER/out/output.md; \
-     setsid sh -c 'pdo complete > \"$0.log\" 2>&1; echo \"complete=$?\" > \"$0\"' \"$H/$T.complete\"; \
+     setsid sh -c 'trap \"\" TERM; pdo complete > \"$0.log\" 2>&1; echo \"complete=$?\" > \"$0\"' \"$H/$T.complete\"; \
      sleep 600";
 
 /// `start → w → c`, `c → w` until the third lap: `w` and `c` a bounded loop.

@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Fixed: the First pipeline tour says to press Enter after naming the image_list output, and warns
+  that Escape drops the name and then closes the tour.
 - Each output of a node shows when it was written, the exact date on hover; the date survives
   archiving the Run.
 - New seam: a Runner provider says why a Run waits for a place, `RunnerProvider::wait_reason`

@@ -10,7 +10,7 @@ use pdo_workspace::domain::provisioning::{ProvisioningPlan, ProvisioningRules, S
 use super::RunnerRegistry;
 use crate::application::reads::{GitError, Integration, Reads};
 use crate::application::sandboxes::{
-    SandboxPrepError, SandboxRequest, Sandboxes, TranscriptLocations,
+    MirrorRequest, SandboxPrepError, SandboxRequest, Sandboxes, TranscriptLocations,
 };
 use crate::application::workspaces::{
     DeliverRequest, EnsuredSubWorktree, SubWorktreeState, Workspaces,
@@ -182,6 +182,14 @@ impl Sandboxes for RunnerRegistry {
 
     fn transcript_locations(&self, run_id: &str, sandboxed: bool) -> TranscriptLocations {
         self.of_run(run_id).transcript_locations(run_id, sandboxed)
+    }
+
+    fn mirror_conversations(&self, request: &MirrorRequest) -> anyhow::Result<usize> {
+        self.of_run(&request.run_id).mirror_conversations(request)
+    }
+
+    fn seal_mirror(&self, run_id: &str) {
+        self.of_run(run_id).seal_mirror(run_id);
     }
 }
 

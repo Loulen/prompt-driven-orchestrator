@@ -58,6 +58,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - If the copy cannot be written, the Run is archived but keeps its folder, and a new
   `run_archive_incomplete` event (payload `cause`, `left_on_disk`) sets `archive_incomplete` on the
   Run's state.
+- A Run on the embedded Runner keeps its transcripts when the harness deletes its own files (Claude
+  Code does after 30 days): at the end of each node attempt, and when the Run is archived, its
+  conversations are copied into its transcripts mirror, `<repo>/.pdo/runs/<id>/transcripts` (claude
+  project folders with subagents and the Pipeline Manager, pi and copilot sessions, a session given
+  its own `CLAUDE_CONFIG_DIR` included). Once the Run is no longer live, the Transcript panel, `pdo
+  node transcript`, the transcript search, the cost and Stats read the mirror; a sandboxed Run is
+  copied from its staged home. A copy already made is not written again.
+- `pdo disk` and `GET /disk/health` count the transcripts mirror in the footprint of a Run whose
+  folder is under a Racine des Runs, outside the repository.
 
 ## 2.135.1
 

@@ -141,13 +141,17 @@ pub struct RunFilesRoots {
     pub claude_root: PathBuf,
     pub run_dir: PathBuf,
     pub stores: HarnessStores,
+    /// Every conversation of the Run is under these roots (its mirror, its
+    /// Transcript gardé), whatever `CLAUDE_CONFIG_DIR` a launch was given.
+    pub ignores_config_dirs: bool,
 }
 
 /// The Runs' files on disk, as the harnesses wrote them.
 pub trait RunFiles: Send + Sync {
     /// Where the files of `run_id` are read from, from its `run_started`
-    /// payload (its repository, its sandbox).
-    fn roots(&self, run_id: &str, payload: &serde_json::Value) -> RunFilesRoots;
+    /// payload (its repository, its sandbox) and its `events` (whether it
+    /// lives, where it runs).
+    fn roots(&self, run_id: &str, payload: &serde_json::Value, events: &[Event]) -> RunFilesRoots;
     /// The Run's cost contributions, memoized per Run (ADR-0029).
     fn cost_contributions(
         &self,

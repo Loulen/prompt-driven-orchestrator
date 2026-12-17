@@ -72,7 +72,7 @@ use crate::domain::run_cost::usage::{aggregate_by_model, parse_line, Line, Model
 #[cfg(test)]
 use crate::domain::run_cost::usage::{line_cost, Usage};
 use crate::domain::state::{CostForm, CostStat, HarnessCost};
-pub use executions::node_claude_root;
+pub use executions::{as_read_from, node_claude_root};
 use executions::{
     claude_roots, collect_executions, collect_jsonl_file, collect_jsonl_paths, Execution,
 };

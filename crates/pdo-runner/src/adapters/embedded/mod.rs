@@ -5,6 +5,7 @@
 //! mechanics but through it.
 
 mod launch;
+mod mirror;
 mod reads;
 mod sandbox;
 mod sessions;

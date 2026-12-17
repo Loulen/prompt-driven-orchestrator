@@ -115,7 +115,7 @@ fn seed(repo: &Path) -> anyhow::Result<()> {
 /// the host, it would find `claude` only where it happens to be installed (a dev
 /// machine, not CI), and interrupt the node with `harness_binary_missing`.
 /// Logs every argv (one line per arg) to `argv.log`.
-fn write_live_docker() -> (TempDir, String, PathBuf) {
+pub(crate) fn write_live_docker() -> (TempDir, String, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("fake-docker");
     let log = dir.path().join("argv.log");

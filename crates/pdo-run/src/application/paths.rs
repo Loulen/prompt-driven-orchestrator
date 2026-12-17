@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::domain::state;
 use crate::Runs;
-pub use pdo_runner::application::sandboxes::TranscriptLocations;
+use pdo_runner::application::sandboxes::TranscriptLocations;
 pub use pdo_workspace::domain::worktree_layout::shared_tree_in;
 use pdo_workspace::domain::worktree_layout::{
     default_run_dir, node_tree_in, secondary_snapshot_in, sub_worktree_in,
@@ -27,41 +27,44 @@ use pdo_workspace::domain::worktree_layout::{
 /// is no git repository, so a git call there fails as outside a repository.
 /// Every git effect of the daemon checks `no_repo` first anyway.
 pub fn effective_repo_root(state: &Runs, run_state: &state::RunState) -> PathBuf {
-    if run_state.place.no_repo {
-        return run_dir(state, run_state);
-    }
-    effective_repo_of(state, run_state.target_repo.as_deref())
+    effective_repo_root_with(&state.repo_root, run_state)
 }
 
-/// Where a Run's transcripts are read: its **Transcript gardé** once it is
-/// archived, else its **mirror** when it ran on a provided Runner, which
-/// outlives the Runner's knowledge of the Run (a Run done, a daemon
-/// restarted); else where its Runner says (the staged home of a live
-/// sandboxed Run, the host stores). `repo_root` is the Run's effective
-/// repository.
-pub fn transcript_locations(
-    runner: &dyn pdo_runner::Runner,
-    repo_root: &Path,
-    run_state: &state::RunState,
-) -> TranscriptLocations {
-    kept_or_mirrored_transcripts(repo_root, &run_state.run_id).unwrap_or_else(|| {
-        runner.transcript_locations(&run_state.run_id, !run_state.sandbox.is_off())
-    })
+/// [`effective_repo_root`], the daemon's root being `daemon_root`.
+pub fn effective_repo_root_with(daemon_root: &Path, run_state: &state::RunState) -> PathBuf {
+    if run_state.place.no_repo {
+        return run_dir_with(daemon_root, run_state);
+    }
+    repo_of(daemon_root, run_state.target_repo.as_deref())
 }
 
 /// The one read policy of a Run's transcripts once its Runner may no longer
 /// hold them, the archived variant first (as [`archived_or_live_artifacts_dir`]
 /// for its artifacts): its **Transcript gardé** (only its archiving writes
-/// it), else its **mirror**. `None`: neither, ask its Runner. The Run's
-/// detail, its search, its cost and Stats all read through it.
-pub fn kept_or_mirrored_transcripts(repo_root: &Path, run_id: &str) -> Option<TranscriptLocations> {
-    kept_transcripts_dir(run_id)
+/// it), else its **mirror** when [`reads_its_mirror`]. `None`: neither, ask
+/// its Runner. The Run's detail, its search, its cost and Stats all read
+/// through it.
+pub fn kept_or_mirrored_transcripts(
+    repo_root: &Path,
+    run_state: &state::RunState,
+) -> Option<TranscriptLocations> {
+    kept_transcripts_dir(&run_state.run_id)
         .filter(|kept| kept.is_dir())
-        .map(|kept| TranscriptLocations {
-            stores: pdo_runner::application::sandboxes::HarnessStores::from_home(&kept),
-            projects_root: kept,
+        .map(TranscriptLocations::copied_under)
+        .or_else(|| {
+            reads_its_mirror(run_state)
+                .then(|| TranscriptLocations::mirrored(repo_root, &run_state.run_id))
+                .flatten()
         })
-        .or_else(|| TranscriptLocations::mirrored(repo_root, run_id))
+}
+
+/// Whether a Run's transcripts are read from its mirror, when it has one: a
+/// Run on a provided Runner always (nothing else of it is on the daemon's
+/// disk); a Run on the embedded Runner once it is no longer live. While it
+/// lives, its harness's own files are the live source: the mirror only gets
+/// a Tentative's conversation once it ended.
+pub fn reads_its_mirror(run_state: &state::RunState) -> bool {
+    run_state.affectation.runner.is_some() || !run_state.status.is_live()
 }
 
 /// A Run's **Transcript gardé**: the masked copy of its mirror its archiving
@@ -218,9 +221,14 @@ pub fn secondary_snapshot(state: &Runs, run_state: &state::RunState, alias: &str
 /// [`effective_repo_root`] of a Run whose `target_repo` is `target_repo` (a
 /// Résumé de Run's, ADR-0084).
 pub fn effective_repo_of(state: &Runs, target_repo: Option<&str>) -> PathBuf {
+    repo_of(&state.repo_root, target_repo)
+}
+
+/// A Run's `target_repo`, else the daemon's root `daemon_root` (ADR-0033).
+fn repo_of(daemon_root: &Path, target_repo: Option<&str>) -> PathBuf {
     target_repo
         .map(PathBuf::from)
-        .unwrap_or_else(|| state.repo_root.clone())
+        .unwrap_or_else(|| daemon_root.to_path_buf())
 }
 
 /// The `effective_repo` a Run's surfaces show (the Runs list, the disk

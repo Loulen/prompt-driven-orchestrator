@@ -31,25 +31,48 @@ pub struct SandboxRequest {
 pub struct TranscriptLocations {
     pub projects_root: PathBuf,
     pub stores: HarnessStores,
+    /// Every conversation of the Run is under these roots, whatever
+    /// `CLAUDE_CONFIG_DIR` its session was given (a mirror, a Transcript
+    /// gardé): a read ignores the launch's own `projects/` root.
+    pub ignores_config_dirs: bool,
 }
 
 impl TranscriptLocations {
-    /// The **mirror** of a Run that ran on a provided Runner: what the
-    /// Runner relayed and its Fins de nœud carried, kept by the daemon in
-    /// the Run's folder of its repository. `None` when the Run has none (it
-    /// ran on the embedded Runner): it outlives the Runner's knowledge of the
-    /// Run, so a Run's cost, Stats and Transcript read the same once it is
-    /// done or the daemon restarted.
-    pub fn mirrored(repo_root: &Path, run_id: &str) -> Option<Self> {
-        let root = mirror_transcripts_root(repo_root, run_id);
-        root.is_dir().then(|| Self {
+    /// The live stores a Runner reports, where each session writes: a launch
+    /// given a `CLAUDE_CONFIG_DIR` writes under it.
+    pub fn live(projects_root: PathBuf, stores: HarnessStores) -> Self {
+        Self {
+            projects_root,
+            stores,
+            ignores_config_dirs: false,
+        }
+    }
+
+    /// A copy of a Run's conversations laid out under `root` as a home
+    /// (`claude`'s projects at its root, the other stores in it): its
+    /// mirror, its Transcript gardé.
+    pub fn copied_under(root: PathBuf) -> Self {
+        Self {
             stores: HarnessStores::from_home(&root),
             projects_root: root,
-        })
+            ignores_config_dirs: true,
+        }
+    }
+
+    /// The **mirror** of a Run, kept by the daemon in the Run's folder of
+    /// its repository: on a provided Runner, what the Runner relayed and its
+    /// Fins de nœud carried; on the embedded Runner, the conversation of each
+    /// Tentative copied once it ended. `None` when the Run has none: it
+    /// outlives the Runner's knowledge of the Run and the harness's own
+    /// retention, so a Run's cost, Stats and Transcript read the same once it
+    /// is done or the daemon restarted.
+    pub fn mirrored(repo_root: &Path, run_id: &str) -> Option<Self> {
+        let root = mirror_transcripts_root(repo_root, run_id);
+        root.is_dir().then(|| Self::copied_under(root))
     }
 }
 
-/// Where the daemon keeps the transcripts of a Run on a provided Runner
+/// Where the daemon keeps the transcripts of a Run, its mirror
 /// (the projects root of `claude`, the home of the other harnesses' stores):
 /// `<repository>/.pdo/runs/<run>/transcripts`.
 pub fn mirror_transcripts_root(repo_root: &Path, run_id: &str) -> PathBuf {
@@ -74,6 +97,25 @@ pub fn mirrored_conversation(
         &query.working_dir,
         session_id,
     )
+}
+
+/// The conversations of a Run to copy into its mirror (every path the
+/// daemon's), on a Runner whose sessions write on the daemon's disk.
+#[derive(Debug, Clone)]
+pub struct MirrorRequest {
+    pub run_id: String,
+    pub sandboxed: bool,
+    /// Its run dir: every `claude` project folder of the Run is named after
+    /// it, its Pipeline Manager's included.
+    pub run_dir: PathBuf,
+    /// Its repository, whose default folder of the Run holds the mirror.
+    pub repo_root: PathBuf,
+    /// The `projects/` roots of the `CLAUDE_CONFIG_DIR` its launches were
+    /// given, beside the store's own.
+    pub claude_roots: Vec<PathBuf>,
+    /// The conversations its launches pinned, for the harnesses whose store
+    /// is not kept by run dir (`pi`, `copilot`).
+    pub sessions: Vec<crate::domain::contract::ConversationQuery>,
 }
 
 /// Why a Run's container is not up, in two categories the decision side
@@ -143,4 +185,16 @@ pub trait Sandboxes: Send + Sync {
 
     /// Where a Run's transcripts are.
     fn transcript_locations(&self, run_id: &str, sandboxed: bool) -> TranscriptLocations;
+
+    /// Copy what `request` names from where its harnesses wrote it into the
+    /// Run's mirror, what the mirror already holds left as it is: the files
+    /// written. A Runner whose sessions write elsewhere fills the mirror
+    /// itself (relay, Fin de nœud): nothing.
+    fn mirror_conversations(&self, _request: &MirrorRequest) -> anyhow::Result<usize> {
+        Ok(0)
+    }
+
+    /// The Run `run_id` is being archived: its mirror is kept then removed,
+    /// no copy writes it again.
+    fn seal_mirror(&self, _run_id: &str) {}
 }

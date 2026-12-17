@@ -376,10 +376,11 @@ mod tests {
         }
         assert!(path.exists(), "the socket is left");
 
-        assert_eq!(
-            stop_inherited_sessions_without(root.path(), &["TMUX"], Duration::ZERO),
-            Some(0)
-        );
+        // The socket directory is shared with the tests running alongside:
+        // one of their sockets may fail to list (`None`), never stop a session
+        // under this root.
+        let stopped = stop_inherited_sessions_without(root.path(), &["TMUX"], Duration::ZERO);
+        assert!(matches!(stopped, Some(0) | None), "{stopped:?}");
         assert!(!path.exists(), "the dead socket is removed");
     }
 }

@@ -55,6 +55,7 @@ pub fn fold_performance(
                 claude_root,
                 run_dir,
                 stores,
+                ..
             },
     } in contexts
     {

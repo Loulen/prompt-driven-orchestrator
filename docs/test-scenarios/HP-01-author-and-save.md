@@ -40,8 +40,9 @@ Features validated while crossing the editing screens:
 - **Validate** (CONTEXT.md « Pipeline validé »): next to Save, its modal turns the test pipeline into
   a validated one, and the tab bar's indicator follows.
 - **Import a workflow** (ADR-0016): a Claude Code `.js` workflow imported from the Pipelines list
-  becomes a draft pipeline on the canvas; the modal lists what it could not map as warnings, in the
-  language of the interface (CORE-228).
+  is written to the registry as a new **test pipeline** (version v1, no draft changes) and opens on
+  the canvas; the modal lists what it could not map as warnings, in the language of the interface
+  (CORE-228).
 
 ## Preconditions
 
@@ -111,9 +112,11 @@ Features validated while crossing the editing screens:
     (0) to the globe « All ».
 13. **Import a workflow**: the Pipelines tab's « Import a workflow » opens « Import a pipeline »;
     pick « Claude Code workflow » and load a `.js` file holding one line,
-    ``agent(`Fix the failing test.`, { label: 'implement' })`` → the import opens a draft pipeline
-    named after the file on the canvas, its agent node labelled `implement` between Start and End.
-    Anything the import could not map is listed as « Imported with N warnings », in English.
+    ``agent(`Fix the failing test.`, { label: 'implement' })`` → the import writes a new pipeline
+    named after the file and opens it on the canvas, its agent node labelled `implement` between
+    Start and End.
+    Anything the import could not map is listed as « Imported with N warnings », in English
+    (with zero warnings the modal closes by itself).
 
 ## Checks
 
@@ -130,8 +133,10 @@ Features validated while crossing the editing screens:
   still the duplicate's.
 - After step 10: unsaved dot gone, « Saved just now » visible, Save disabled, no draft banner.
 - After step 12: the copy reads « All » in the tab bar and on its row of the Pipelines tab.
-- After step 13: the imported pipeline has a row in the Pipelines tab, `draft` and never saved;
-  the modal's text and its warnings are in English.
+- After step 13: the imported pipeline has a row in the Pipelines tab reading `v1`, with no
+  `draft: N changes`; its canvas shows no « Draft · N changes » banner, and its validation
+  indicator is the flask (0): a test pipeline (CONTEXT.md « Pipeline validé »). The modal's text
+  and its warnings are in English.
 - The lint banner, when the pipeline has a warning, is drawn once, on the canvas.
 - The browser console shows no uncaught error along the journey.
 
@@ -148,6 +153,12 @@ Features validated while crossing the editing screens:
   - the loop region carries the `max_iter` set in step 6.
 - `GET /pipelines` gives the copy a version number one higher than before the Save and, after
   step 12, the validation `{"kind":"all"}`.
+- After step 13, the imported pipeline is a YAML under the demo `HOME`'s `~/.pdo/pipelines/`
+  (`<file-stem>.yaml`). Its prompt is one `<file-stem>.prompts/<node-id>.md` holding
+  `Fix the failing test.`, named after the node id the import derives from the label
+  (`ODQTcjOv` for `implement`), not after the label itself. `GET /pipelines` lists it with
+  version 1 and no validation; while its tab is open the row may carry `draft: {changes: 0}` (the
+  presence of the open tab), never a count above 0.
 
 ## Cleanup (best-effort)
 

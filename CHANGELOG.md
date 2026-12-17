@@ -18,6 +18,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 - Fixed: a Run on a remote Runner keeps its creator's git credentials after a daemon restart or once
   its Runner is back, so its nodes deliver again on a private HTTPS forge.
+- The "Import a pipeline" window no longer promises a draft for a Claude Code workflow: it says the
+  import creates a new test pipeline, which is what it writes (version v1, flask 0).
 
 ## 2.135.1
 

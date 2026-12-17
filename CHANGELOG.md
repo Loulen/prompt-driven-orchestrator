@@ -14,6 +14,11 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Fixed: a Run on a remote Runner keeps its creator's git credentials after a daemon restart or once
+  its Runner is back, so its nodes deliver again on a private HTTPS forge.
+
 ## 2.135.1
 
 - `pdo skill show` labels a skill PDO seeds itself "provided by PDO, read-only" instead of "provided

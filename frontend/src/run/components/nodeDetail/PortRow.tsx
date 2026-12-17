@@ -207,12 +207,10 @@ export default function PortRow({
         </span>
         {anyExists && totalSize > 0 && <span className="ri-port__size">{formatSize(totalSize)}</span>}
         {writtenAt && (
-          <RelativeDate
-            at={writtenAt}
-            dates={[{ label: "Written", at: writtenAt }]}
-            className="ri-port__date"
-            data-testid="port-written"
-          />
+          <span className="ri-port__date">
+            written{" "}
+            <RelativeDate at={writtenAt} form="long" dates={[{ label: "Written", at: writtenAt }]} data-testid="port-written" />
+          </span>
         )}
         <span className="ri-port__tools">
           {copyTarget && (

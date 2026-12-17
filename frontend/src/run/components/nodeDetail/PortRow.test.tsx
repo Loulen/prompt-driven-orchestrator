@@ -336,7 +336,8 @@ describe("PortRow — when an output was written", () => {
         ]),
       );
       const date = screen.getByTestId("port-written");
-      expect(date).toHaveTextContent("1h");
+      expect(date).toHaveTextContent("1 h ago");
+      expect(date.closest(".ri-port__date")).toHaveTextContent("written 1 h ago");
       fireEvent.pointerEnter(date);
       fireEvent.pointerMove(date);
       act(() => {
@@ -360,7 +361,7 @@ describe("PortRow — when an output was written", () => {
         port: "shots", repeated: false, port_type: "image_list",
         files: [shot(1, written(13, 0)), shot(2, written(15, 30))],
       });
-      expect(screen.getByTestId("port-written")).toHaveTextContent("30m");
+      expect(screen.getByTestId("port-written")).toHaveTextContent("30 min ago");
     } finally {
       vi.useRealTimers();
     }

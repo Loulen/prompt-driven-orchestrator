@@ -731,6 +731,10 @@ async fn an_invalid_guide_is_refused_with_its_reason_and_nothing_is_mounted() {
             "- title: t\n  link: /runs/r9/review\n",
             "guide entry 1: Run `r9` not found",
         ),
+        (
+            "- title: t\n  link: /index.html\n",
+            "guide entry 1: link `/index.html` leads nowhere: a path of a mounted directory is relative (`index.html`)",
+        ),
     ] {
         let (w, files) = guided_world();
         let err = w
@@ -869,13 +873,17 @@ async fn an_agent_mounts_the_port_of_its_app_and_it_is_journaled_with_the_port()
     };
     let w = World::new(runs, Host::allowing());
     let command = MountPageCommand {
-        guide: Some("- title: Login\n  text: The app's own page.\n  link: login/form\n".into()),
+        guide: Some(
+            "- title: Login\n  text: The app's own page.\n  link: login/form\n\
+             - title: Orders\n  link: /orders?id=3\n"
+                .into(),
+        ),
         ..port_command("app-1", 5150)
     };
     let mount = w.mount().execute(&agent(), command).await.unwrap();
     assert_eq!((mount.port(), mount.directory()), (Some(5150), None));
     assert_eq!(mount.run_id.as_deref(), Some("r1"));
-    assert_eq!(mount.guide.as_ref().map(Vec::len), Some(1));
+    assert_eq!(mount.guide.as_ref().map(Vec::len), Some(2));
     {
         let commands = w.runs.commands.lock().unwrap();
         assert_eq!(commands[0].2, "page_mount.mounted");

@@ -36,13 +36,21 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   Its tab shows where the app runs (the Runner, or this machine, and its port), red when the app
   stops answering (the daemon's 502 shows in the frame), with Reload, a menu to copy the link to
   the tab with its guide or to the app alone, and "Open in a new tab" for a login that refuses
-  frames. The guide's entries take the frame to their path at the app's own origin. A page
+  frames (a tab of its own, reused, which cannot reach back to PDO's). The guide's entries take
+  the frame to their path at the app's own origin, `/login` included; an anchor scrolls the page
+  the guide last led to. The daemon's pages at a mount's origin (502, refusals) are styled cards;
+  a 502 names the mount and its port. A page
   unmounted while you read it says so in its tab, which stays until you close it, a directory
   mount included. `GET /pages` gives a port mount its `origin` and its `runner`; `GET
   /pages/<name>/answers` says whether its app takes a connection.
 - Settings > General has a "Pages domain" row under the Public URL: its placeholder is the default
   derived from the Public URL, its tooltip the wildcard DNS record and certificate it needs and
-  where the value comes from, the note under it the address a mount gets.
+  where the value comes from, the note under it the address a mount gets. Save is greyed while
+  the Public URL or the Pages domain typed is not one.
+- PDO served at its Public URL on another host than `localhost` (`http://pdo.localhost:5172`, to
+  frame a port mount in local) opens its WebSockets without `PDO_ALLOWED_WS_ORIGINS`.
+- `pdo page mount --port` prints the link to PDO's tab (with its guide) before the app's entry link.
+- A tab of the tab bar narrows, its name ellipsed, before the strip scrolls.
 - **Breaking** (API clients): at PDO's origin, a request that is not a GET, HEAD or OPTIONS and comes
   from another site or a neighbour one (`Sec-Fetch-Site` `same-site` or `cross-site`, else an
   `Origin` that is not PDO's) is refused with a 403, on every route, the extensions' included, and

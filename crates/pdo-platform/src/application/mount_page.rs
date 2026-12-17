@@ -258,7 +258,8 @@ impl MountPage {
 
     /// The guide's entries, once its format is right and every link leads
     /// somewhere: a Run and node that exist, a file beneath a mounted
-    /// directory. A path of a mount de port is the app's: never checked.
+    /// directory. A path of a mount de port is the app's (relative or from its
+    /// root, `/login`): never checked.
     async fn checked_guide(
         &self,
         raw: &str,
@@ -280,6 +281,22 @@ impl MountPage {
                     let directory = std::path::Path::new(directory);
                     if !self.files.exists(directory, components).await {
                         return Err(at(format!("`{}` is not a file of the page", entry.link)));
+                    }
+                    continue;
+                }
+                GuideLink::AppPath => {
+                    if matches!(source, PageSource::Directory { .. }) {
+                        let relative = entry.link.trim_start_matches('/');
+                        let example = if relative.is_empty() {
+                            "index.html"
+                        } else {
+                            relative
+                        };
+                        return Err(at(format!(
+                            "link `{}` leads nowhere: a path of a mounted directory is relative \
+                             (`{example}`)",
+                            entry.link
+                        )));
                     }
                     continue;
                 }

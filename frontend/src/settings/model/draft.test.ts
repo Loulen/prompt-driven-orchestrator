@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPatch, computeDirty, isClonesFolder, isPublicUrl, isRunsRoot, missingDefaultProfile, seedFrom } from "./draft";
+import { buildPatch, computeDirty, invalidAddress, isClonesFolder, isPublicUrl, isRunsRoot, missingDefaultProfile, seedFrom } from "./draft";
 import type { InstanceSettings } from "./settings";
 
 const field = <T,>(effective: T, fallback: T) => ({
@@ -39,6 +39,15 @@ function settings(): InstanceSettings {
 }
 
 describe("the instance form's draft", () => {
+  it("says why a Public URL or a Pages domain typed cannot be saved, nothing for an empty one", () => {
+    const loaded = settings();
+    const seeded = seedFrom(loaded);
+    expect(invalidAddress(seeded, loaded)).toBeNull();
+    expect(invalidAddress({ ...seeded, publicUrl: "pdo.example.net" }, loaded)).toMatch(/Public URL/);
+    expect(invalidAddress({ ...seeded, pagesDomain: "https://x" }, loaded)).toMatch(/domain only/);
+    expect(invalidAddress({ ...seeded, pagesDomain: "pages.example.net." }, loaded)).toBeNull();
+  });
+
   it("is clean when seeded from the settings, and sends nothing", () => {
     const loaded = settings();
     const values = seedFrom(loaded);

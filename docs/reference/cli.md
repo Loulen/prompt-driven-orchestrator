@@ -246,10 +246,12 @@ A link leads into PDO or into the page:
 | `/runs/<run>/review?file=<path>` | The Run's Review, on that file (or the first file under that folder) |
 | `#/ext/<extension>/…` | An extension's page |
 | `#<anchor>` | That anchor of the page |
-| `<relative path>` | That file of the page, beneath the mounted directory |
+| `<relative path>` | That file of the page, beneath the mounted directory; for a port mount, that path of the app (`login` and `/login` alike) |
+| `/<path>` | Port mount only: that path from the app's root (`/login`, `/orders?id=3`); `/runs/…` stays a Review link |
 
 The daemon checks the guide before mounting: at most 50 entries, a title on each, every Run and
-node named exists, every path is a file of the page. A guide it refuses mounts nothing, and the
+node named exists, every path is a file of the page (a port mount's paths are the app's: never
+checked; an anchor scrolls the page the guide last led the app to). A guide it refuses mounts nothing, and the
 command prints why, for example ``guide entry 2: Run `r1` not found``. The guide is stored with the mount and
 goes with it: `pdo page unmount`, or the archive of the Run whose agent mounted the page.
 

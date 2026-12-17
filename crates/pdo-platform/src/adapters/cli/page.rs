@@ -130,7 +130,7 @@ fn mounted_text(mounted: &MountedPage, daemon_url: &str) -> String {
     let name = &mounted.mount.name;
     let directory = match &mounted.mount.source {
         PageSource::Directory { directory } => directory,
-        PageSource::Port { port } => return port_mounted_text(mounted, *port),
+        PageSource::Port { port } => return port_mounted_text(mounted, *port, base),
     };
     let page = page_url(base, name);
     if mounted.mount.guide.is_some() {
@@ -143,11 +143,18 @@ fn mounted_text(mounted: &MountedPage, daemon_url: &str) -> String {
     }
 }
 
-/// The lines `pdo page mount --port` prints: the mount's origin, the entry
-/// link to open it by, and the prerequisite PDO does not check (a wildcard
-/// DNS record and certificate).
-fn port_mounted_text(mounted: &MountedPage, port: u16) -> String {
+/// The lines `pdo page mount --port` prints: the mount's origin, PDO's tab
+/// that frames the app (with its guide, when there is one), the entry link to
+/// open the app alone, and the prerequisite PDO does not check (a wildcard DNS
+/// record and certificate).
+fn port_mounted_text(mounted: &MountedPage, port: u16, base: &str) -> String {
     let name = &mounted.mount.name;
+    let tab = guided_page_url(base, name);
+    let tab = if mounted.mount.guide.is_some() {
+        format!("With its guide: {tab}\n")
+    } else {
+        format!("In PDO: {tab}\n")
+    };
     let domain = mounted.pages_domain.as_deref().unwrap_or("<Pages domain>");
     let origin = mounted
         .origin
@@ -156,10 +163,10 @@ fn port_mounted_text(mounted: &MountedPage, port: u16) -> String {
     let entry = mounted
         .entry
         .as_deref()
-        .map(|entry| format!("Open it through PDO: {entry}\n"))
+        .map(|entry| format!("App alone: {entry}\n"))
         .unwrap_or_default();
     format!(
-        "Mounted {name} at {origin}/ (port {port}).\n{entry}\
+        "Mounted {name} at {origin}/ (port {port}).\n{tab}{entry}\
          Served at its own origin: *.{domain} needs a wildcard DNS record and certificate \
          pointing at PDO.\n"
     )
@@ -214,9 +221,17 @@ mod tests {
         assert_eq!(
             mounted_text(&app, "http://localhost:5172"),
             "Mounted demo at http://demo.pages.localhost:5172/ (port 5150).\n\
-             Open it through PDO: http://localhost:5172/pages/demo/open\n\
+             In PDO: http://localhost:5172/#/pages/demo\n\
+             App alone: http://localhost:5172/pages/demo/open\n\
              Served at its own origin: *.pages.localhost needs a wildcard DNS record and \
              certificate pointing at PDO.\n"
+        );
+        let mut guided = mounted(true, Some("https://pdo.example.net"));
+        guided.mount.source = PageSource::Port { port: 5150 };
+        assert!(
+            mounted_text(&guided, "http://localhost:5172")
+                .contains("\nWith its guide: https://pdo.example.net/#/pages/demo\n"),
+            "a guided port mount names PDO's tab, with its guide"
         );
         assert_eq!(
             list_text(&[listed(app.mount, app.entry.as_deref())]),

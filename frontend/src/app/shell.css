@@ -697,13 +697,15 @@
     color: var(--text-3);
     white-space: nowrap;
   }
+  /* A tab narrows (its label ellipsed) before the strip scrolls: the tools of the tab shown
+     (a mount de port's chip and buttons) never push the first tab out of sight. */
   .sh-tab {
     position: relative;
     display: inline-flex;
-    flex: none;
+    flex: 0 1 auto;
     align-items: center;
     gap: var(--g-3);
-    min-width: 0;
+    min-width: 96px;
     max-width: 220px;
     height: 100%;
     padding: 0 4px 0 10px;

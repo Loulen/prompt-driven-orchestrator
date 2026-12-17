@@ -30,13 +30,21 @@ function appPath(link: string): string {
 }
 
 /**
- * Where a guide entry's `link` (an anchor, a path relative to the app's root) takes the
- * frame of the mount de port `name`: the app's own origin, which the frame cannot be
- * scrolled into (it is cross-origin). Without the origin (an older daemon), the entry link
- * with `to`.
+ * The path of the app a guide entry's `link` leads to, from `from`, the path the guide last
+ * led the frame to (the app's root at first): an anchor scrolls that page (`#notifs` after
+ * `/demandes` -> `/demandes#notifs`); a path, relative or from the root, is the app's own.
+ * The frame is cross-origin: where the person went by hand is not known.
  */
-export function portFrameUrl(name: string, origin: string | undefined, link: string): string {
-  const path = link.startsWith("#") ? `/${link}` : appPath(link);
+export function guidedAppPath(link: string, from = "/"): string {
+  if (link.startsWith("#")) return `${from.split("#")[0]}${link}`;
+  return appPath(link);
+}
+
+/**
+ * Where the frame of the mount de port `name` goes to show `path`, a path of its app: the
+ * app's own origin. Without the origin (an older daemon), the entry link with `to`.
+ */
+export function portFrameUrl(name: string, origin: string | undefined, path: string): string {
   if (!origin) return portEntryUrl("", name, path);
   return `${origin.replace(/\/+$/, "")}${path}`;
 }

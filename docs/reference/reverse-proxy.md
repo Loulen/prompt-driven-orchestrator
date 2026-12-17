@@ -11,7 +11,7 @@ Set every public browser origin as an exact `scheme://host[:port]` value, for ex
 
 | Setting | Behavior |
 | --- | --- |
-| Default WebSocket origins | `localhost` and `127.0.0.1:<port>` |
+| Default WebSocket origins | `localhost` and `127.0.0.1:<port>`, and the origin of the Public URL |
 | Extra WebSocket origins | Comma-separated `PDO_ALLOWED_WS_ORIGINS` values |
 | WebSocket routes | `/ws` and `/sessions/<id>/pty` |
 | TLS proxy | The UI uses `wss://` automatically |
@@ -20,7 +20,10 @@ Set the **Public URL** (Settings › General › Public URL, or `PDO_PUBLIC_URL`
 browsers use, for example `https://pdo.example.tld`. Agents receive it and print their links with
 it, and `pdo page mount` prints page addresses under it. Without it, those links use the machine's
 address, `http://<host name>:<port>`, which bypasses the proxy (`http://localhost:<port>` for a
-daemon bound to the loopback, reachable from the daemon's machine only).
+daemon bound to the loopback, reachable from the daemon's machine only). The Public URL's origin
+opens the WebSockets without `PDO_ALLOWED_WS_ORIGINS`; list there the other origins browsers use.
+Whoever may change the Public URL (the right to update the instance settings) thus chooses a
+WebSocket origin too, terminals included: keep that right to administrators.
 
 Add `PDO_ALLOWED_WS_ORIGINS` to the service environment when the daemon runs as a service. Keep it
 in a `pdo.service.d/override.conf` drop-in, which survives unit rewrites including Update (see

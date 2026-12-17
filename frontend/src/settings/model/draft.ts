@@ -109,6 +109,22 @@ function pagesDomainEdit(values: DraftValues, settings: InstanceSettings): strin
   return typed.replace(/\.+$/, "").toLowerCase() === stored ? null : typed;
 }
 
+/**
+ * Why the Public URL or the Pages domain being typed cannot be saved, `null` when both can: the
+ * field already says it, so Save is greyed with this reason rather than refused after a click.
+ */
+export function invalidAddress(values: DraftValues, settings: InstanceSettings): string | null {
+  const publicUrl = values.publicUrl.trim();
+  if (publicUrl !== (settings.public_url.stored ?? "") && publicUrl !== "" && !isPublicUrl(publicUrl)) {
+    return "Public URL must be an http:// or https:// origin (host and port, no path).";
+  }
+  const pagesDomain = pagesDomainEdit(values, settings);
+  if (pagesDomain !== null && pagesDomain !== "" && !isPagesDomain(pagesDomain)) {
+    return i18n.t("pagesDomain.saveError", { ns: "settings" });
+  }
+  return null;
+}
+
 /** The per-harness map the daemon will store: trimmed, empty entries dropped. */
 function normaliseHarnessModels(map: Record<string, string>): Record<string, string> {
   const next: Record<string, string> = {};
@@ -317,22 +333,14 @@ export function buildPatch(
   if (values.managerProfile !== (settings.manager_profile.stored ?? "")) {
     patch.manager_profile = values.managerProfile.trim();
   }
+  const badAddress = invalidAddress(values, settings);
+  if (badAddress) return { error: badAddress };
   // `""` clears the stored Public URL (the env tier, then none, decide again).
   const publicUrl = values.publicUrl.trim();
-  if (publicUrl !== (settings.public_url.stored ?? "")) {
-    if (publicUrl !== "" && !isPublicUrl(publicUrl)) {
-      return { error: "Public URL must be an http:// or https:// origin (host and port, no path)." };
-    }
-    patch.public_url = publicUrl;
-  }
+  if (publicUrl !== (settings.public_url.stored ?? "")) patch.public_url = publicUrl;
   // CORE-595: `""` clears the stored Pages domain (the env tier, then the default, decide).
   const pagesDomain = pagesDomainEdit(values, settings);
-  if (pagesDomain !== null) {
-    if (pagesDomain !== "" && !isPagesDomain(pagesDomain)) {
-      return { error: i18n.t("pagesDomain.saveError", { ns: "settings" }) };
-    }
-    patch.pages_domain = pagesDomain;
-  }
+  if (pagesDomain !== null) patch.pages_domain = pagesDomain;
   // CORE-97: `""` goes back to the default folder.
   const clonesFolder = clonesFolderEdit(values, settings);
   if (clonesFolder !== null) {

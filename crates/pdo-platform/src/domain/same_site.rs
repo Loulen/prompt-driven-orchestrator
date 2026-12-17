@@ -75,6 +75,16 @@ pub fn origin_of(url: &str) -> String {
     }
 }
 
+/// Whether `origin` (an `Origin` header) is the one of `public_url`, the
+/// instance's Public URL: PDO's own origin, wherever the operator serves it.
+pub fn is_public_url_origin(origin: &str, public_url: &str) -> bool {
+    let origin = origin.trim().trim_end_matches('/');
+    !origin.is_empty()
+        && origin_of(public_url.trim())
+            .trim_end_matches('/')
+            .eq_ignore_ascii_case(origin)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,5 +173,18 @@ mod tests {
     fn the_origin_of_a_url_drops_its_path() {
         assert_eq!(origin_of("https://pdo.example.net/a/b"), PDO);
         assert_eq!(origin_of("http://localhost:5172"), "http://localhost:5172");
+    }
+
+    #[test]
+    fn the_public_url_s_origin_is_pdo_s_own() {
+        let url = "http://pdo.localhost:6591/";
+        assert!(is_public_url_origin("http://pdo.localhost:6591", url));
+        assert!(is_public_url_origin("HTTP://PDO.localhost:6591", url));
+        assert!(!is_public_url_origin(
+            "http://app.pages.pdo.localhost:6591",
+            url
+        ));
+        assert!(!is_public_url_origin("https://pdo.localhost:6591", url));
+        assert!(!is_public_url_origin("", url));
     }
 }

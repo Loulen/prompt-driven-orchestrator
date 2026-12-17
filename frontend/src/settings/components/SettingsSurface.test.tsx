@@ -645,8 +645,8 @@ describe("SettingsSurface", () => {
 
     fireEvent.change(field, { target: { value: "pdo.example.net" } });
     expect(screen.getByTestId("setting-public-url-invalid")).toBeInTheDocument();
+    expect(screen.getByTestId("settings-save")).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(screen.getByTestId("settings-save"));
-    expect(await screen.findByTestId("settings-error")).toHaveTextContent(/http:\/\/ or https:\/\/ origin/);
     expect(updateSettingsMock).not.toHaveBeenCalled();
 
     fireEvent.change(field, { target: { value: "https://pdo.example.net/" } });
@@ -656,7 +656,7 @@ describe("SettingsSurface", () => {
     expect(updateSettingsMock).toHaveBeenCalledWith({ public_url: "https://pdo.example.net/" });
   });
 
-  it("General › Pages domain shows its derived default and source, refuses more than a domain, and saves (CORE-595)", async () => {
+  it("General › Pages domain shows its derived default and source, greys Save on more than a domain, and saves (CORE-595)", async () => {
     const pagesDomain = (over: Partial<InstanceSettings["public_url"]>) => ({
       effective: "pages.ippon.example.net",
       source: "default" as const,
@@ -691,8 +691,8 @@ describe("SettingsSurface", () => {
 
     fireEvent.change(field, { target: { value: "https://x" } });
     expect(screen.getByTestId("setting-pages-domain-invalid")).toHaveTextContent("Domain only");
+    expect(screen.getByTestId("settings-save")).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(screen.getByTestId("settings-save"));
-    expect(await screen.findByTestId("settings-error")).toHaveTextContent(/domain only/);
     expect(updateSettingsMock).not.toHaveBeenCalled();
 
     fireEvent.change(field, { target: { value: "recette.example.com" } });

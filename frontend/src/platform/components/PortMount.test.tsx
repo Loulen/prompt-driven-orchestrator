@@ -75,7 +75,7 @@ describe("a mount de port's frame", () => {
     await waitFor(() => expect(fetchPortAnswersMock).toHaveBeenCalledWith("pbc-50"));
   });
 
-  it("follows the guide at the app's own origin, and Reload loads the last place again", () => {
+  it("follows the guide at the app's own origin, an anchor on its last page, and Reload loads the last place again", () => {
     useMountedPages.getState().openPage(shop);
     render(<MountedPageView page={shop} />);
     fireEvent.load(screen.getByTestId("mounted-page-frame"));
@@ -85,12 +85,15 @@ describe("a mount de port's frame", () => {
       "https://pbc-50.pages.pdo.example.net/login?as=manager",
     );
     act(() => useMountedPages.getState().goInPage("pbc-50", "#notifs"));
-    expect(screen.getByTestId("mounted-page-frame")).toHaveAttribute("src", "https://pbc-50.pages.pdo.example.net/#notifs");
+    expect(screen.getByTestId("mounted-page-frame")).toHaveAttribute(
+      "src",
+      "https://pbc-50.pages.pdo.example.net/login?as=manager#notifs",
+    );
     const before = screen.getByTestId("mounted-page-frame");
     act(() => useMountedPages.getState().reloadPage("pbc-50"));
     const after = screen.getByTestId("mounted-page-frame");
     expect(after).not.toBe(before);
-    expect(after).toHaveAttribute("src", "https://pbc-50.pages.pdo.example.net/#notifs");
+    expect(after).toHaveAttribute("src", "https://pbc-50.pages.pdo.example.net/login?as=manager#notifs");
     expect(screen.getByTestId("port-mount-opening")).toBeInTheDocument();
   });
 
@@ -205,6 +208,27 @@ describe("a mount de port's tools", () => {
     const open = screen.getByTestId("page-open-alone");
     expect(open).toHaveAttribute("href", "/pages/pbc-50/open");
     expect(open).toHaveAttribute("target", "pdo-page-pbc-50");
+    expect(open).toHaveAttribute("rel", "noopener");
+  });
+
+  it("open the app alone without an opener, and bring the same tab back at the next click", () => {
+    const tab = { opener: {} as unknown, location: { href: "" }, closed: false, focus: vi.fn() };
+    const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    useMountedPages.getState().openPage(shop);
+    render(<PageTabActions name="pbc-50" />);
+    fireEvent.click(screen.getByTestId("page-open-alone"), { ctrlKey: true });
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("page-open-alone"));
+    expect(open).toHaveBeenCalledWith("", "pdo-page-pbc-50");
+    expect(tab.opener).toBeNull();
+    expect(tab.location.href).toBe("/pages/pbc-50/open");
+    fireEvent.click(screen.getByTestId("page-open-alone"));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(tab.focus).toHaveBeenCalled();
+    tab.closed = true;
+    fireEvent.click(screen.getByTestId("page-open-alone"));
+    expect(open).toHaveBeenCalledTimes(2);
+    open.mockRestore();
   });
 
   it("are gone with the page", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { portEntryUrl, portFrameUrl, portOf } from "./portMount";
+import { guidedAppPath, portEntryUrl, portFrameUrl, portOf } from "./portMount";
 
 describe("a mount de port", () => {
   it("is told from a mount de répertoire by its port", () => {
@@ -15,10 +15,16 @@ describe("a mount de port", () => {
 
   it("takes a guide entry to its own origin, never another", () => {
     const origin = "https://shop.pages.example.net";
-    expect(portFrameUrl("shop", origin, "/orders?id=3")).toBe(`${origin}/orders?id=3`);
-    expect(portFrameUrl("shop", origin, "orders")).toBe(`${origin}/orders`);
-    expect(portFrameUrl("shop", origin, "#notifs")).toBe(`${origin}/#notifs`);
-    expect(portFrameUrl("shop", origin, "//evil.example/x")).toBe(`${origin}/x`);
-    expect(portFrameUrl("shop", undefined, "/login")).toBe("/pages/shop/open?to=%2Flogin");
+    expect(portFrameUrl("shop", origin, guidedAppPath("/orders?id=3"))).toBe(`${origin}/orders?id=3`);
+    expect(portFrameUrl("shop", origin, guidedAppPath("orders"))).toBe(`${origin}/orders`);
+    expect(portFrameUrl("shop", origin, guidedAppPath("#notifs"))).toBe(`${origin}/#notifs`);
+    expect(portFrameUrl("shop", origin, guidedAppPath("//evil.example/x"))).toBe(`${origin}/x`);
+    expect(portFrameUrl("shop", undefined, guidedAppPath("/login"))).toBe("/pages/shop/open?to=%2Flogin");
+  });
+
+  it("scrolls an anchor on the page the guide last led to", () => {
+    expect(guidedAppPath("#notifs", "/demandes")).toBe("/demandes#notifs");
+    expect(guidedAppPath("#b", "/demandes?x=1#a")).toBe("/demandes?x=1#b");
+    expect(guidedAppPath("login", "/demandes")).toBe("/login");
   });
 });

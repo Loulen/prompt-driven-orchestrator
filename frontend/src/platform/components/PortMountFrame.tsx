@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AppWindow } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { fetchPortAnswers, type ListedPageMount } from "../api/pages";
-import { PORT_FRAME_SANDBOX, portEntryUrl, portFrameUrl } from "../model/portMount";
+import { guidedAppPath, PORT_FRAME_SANDBOX, portEntryUrl, portFrameUrl } from "../model/portMount";
 import { useMountedPages } from "../store/mountedPages";
 import { EmptyState } from "../../shared/ui/kit";
 import { usePageGone } from "./usePageGone";
@@ -25,8 +25,10 @@ export default function PortMountFrame({ page, shown }: { page: ListedPageMount;
   const [load, setLoad] = useState(() => ({ key: 0, src: portEntryUrl("", page.name) }));
   const setAnswers = useMountedPages((s) => s.setAnswers);
   const reportGone = usePageGone();
-  // The last place the frame was sent to, which Reload loads again.
+  // The last place the frame was sent to, which Reload loads again, and the path of the app
+  // it was (an anchor of the guide scrolls that page).
   const last = useRef(load.src);
+  const lastPath = useRef("/");
 
   // A guide entry moves the frame; Reload mounts it again at the last place it was sent to.
   useEffect(
@@ -39,7 +41,8 @@ export default function PortMountFrame({ page, shown }: { page: ListedPageMount;
           setLoad((current) => ({ key: current.key + 1, src: last.current }));
           return;
         }
-        last.current = portFrameUrl(page.name, page.origin, request.link);
+        lastPath.current = guidedAppPath(request.link, lastPath.current);
+        last.current = portFrameUrl(page.name, page.origin, lastPath.current);
         if (frameRef.current) frameRef.current.src = last.current;
       }),
     [page.name, page.origin],

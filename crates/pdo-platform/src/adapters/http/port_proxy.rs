@@ -28,6 +28,7 @@ use crate::domain::port_proxy::{
     connection_names, framed_only_by, is_hop_by_hop, no_answer_page, not_found_page,
     unreachable_page, without_mount_cookie,
 };
+use crate::domain::same_site::is_public_url_origin;
 use crate::Platform;
 
 const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
@@ -79,11 +80,36 @@ pub async fn dispatch(
 /// A request to PDO's own origin: on into the daemon, unless the same-site
 /// guard refuses it.
 async fn pdo(platform: &Platform, request: Request, next: Next) -> Response {
-    let (parts, body) = request.into_parts();
+    let (mut parts, body) = request.into_parts();
     if let Some(refusal) = mount_entry::same_site_refusal(platform, &parts).await {
         return refusal;
     }
+    own_upgrade(platform, &mut parts).await;
     next.run(Request::from_parts(parts, body)).await
+}
+
+/// A WebSocket upgrade sent from the origin of the Public URL is PDO's own page: its
+/// `Origin` is dropped, so the WebSocket guards of the daemon (#564), which
+/// know only `localhost` and `PDO_ALLOWED_WS_ORIGINS`, take it as same-origin.
+/// PDO served at `http://pdo.localhost:<port>` (to frame a mount de port in
+/// local) keeps its live updates and its terminals without more setup.
+async fn own_upgrade(platform: &Platform, parts: &mut axum::http::request::Parts) {
+    let websocket = parts.method == axum::http::Method::GET
+        && parts
+            .headers
+            .get(header::UPGRADE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
+    if !websocket {
+        return;
+    }
+    let headers = &mut parts.headers;
+    let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
+        return;
+    };
+    if is_public_url_origin(origin, &platform.public_url().await) {
+        headers.remove(header::ORIGIN);
+    }
 }
 
 /// The `Host` a request names: its header, else the authority of its URI.
@@ -118,13 +144,13 @@ async fn proxy(target: Target<'_>, mut request: Request) -> Response {
         .await
     {
         Ok(stream) => stream,
-        Err(e) => return unreachable(&e),
+        Err(e) => return unreachable(&target.mount.name, &e),
     };
     let unanswered = |reason: String| {
         tracing::info!("port mount {} gave no answer: {reason}", target.mount.name);
         html(
             StatusCode::BAD_GATEWAY,
-            no_answer_page(target.port, &reason),
+            no_answer_page(&target.mount.name, target.port, &reason),
         )
     };
     let (mut sender, connection) =
@@ -329,11 +355,11 @@ fn downstream_response(
 }
 
 /// The 502 of an app that cannot be reached.
-fn unreachable(error: &DialError) -> Response {
+fn unreachable(name: &str, error: &DialError) -> Response {
     tracing::info!("port mount unreachable: {error}");
     html(
         StatusCode::BAD_GATEWAY,
-        unreachable_page(error.port, &error.machine, &error.reason),
+        unreachable_page(name, error.port, &error.machine, &error.reason),
     )
 }
 

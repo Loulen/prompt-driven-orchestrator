@@ -6,13 +6,14 @@ import { guidedPageUrl } from "../model/mountedPage";
 import { portEntryUrl, portWindowName } from "../model/portMount";
 import { useMountedPages } from "../store/mountedPages";
 import { Chip, IconButton, Menu, Tooltip } from "../../shared/ui/kit";
+import { openAppAlone } from "./openAppAlone";
 import { usePublicUrlCopy } from "./usePublicUrlCopy";
 
 /**
  * What the tab bar offers for a mount de port shown (CORE-595): where its app runs (the
  * Runner, or this machine, and its port; red while the app does not answer), Reload, a
  * menu to copy PDO's tab with its guide or the app alone, and the app alone in a browser
- * tab of its own, reused (the way out for a login that refuses frames).
+ * tab of its own, reused, without an opener (the way out for a login that refuses frames).
  */
 export default function PortTabActions({ page, port }: { page: ListedPageMount; port: number }) {
   const { t } = useTranslation("platform");
@@ -71,10 +72,13 @@ export default function PortTabActions({ page, port }: { page: ListedPageMount; 
       <Tooltip label={t("port.newTab")}>
         <a
           href={portEntryUrl("", page.name)}
-          // No `noopener`: a window without opener, at another origin than PDO's, is not
-          // found again by its name, and each click would open one more tab. The app is the
-          // Run's own, which PDO already frames.
           target={portWindowName(page.name)}
+          rel="noopener"
+          onClick={(event) => {
+            // A modified click (a background tab, a window) stays the browser's, `noopener`.
+            if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            if (openAppAlone(page.name)) event.preventDefault();
+          }}
           aria-label={t("port.newTab")}
           className="d-icon"
           data-testid="page-open-alone"

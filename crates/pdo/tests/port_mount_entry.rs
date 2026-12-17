@@ -465,3 +465,37 @@ async fn a_browser_that_drops_the_cookie_reads_why_instead_of_looping_through_pd
     let away = at_mount(&daemon, "/__pdo/check?to=//evil.example", Some(&cookie)).await;
     assert_eq!(location(&away), "/");
 }
+
+/// The page served at the Public URL opens PDO's WebSockets without
+/// `PDO_ALLOWED_WS_ORIGINS`: its origin is PDO's own. Another origin is still
+/// refused.
+#[tokio::test]
+async fn the_public_url_s_page_opens_pdo_s_websockets() {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    use tokio_tungstenite::tungstenite::Error;
+    let (daemon, _control) = daemon().await;
+    let public_url = origin(&daemon, "pdo.localhost");
+    let put = reqwest::Client::new()
+        .put(format!("{}/settings", daemon.url()))
+        .json(&json!({ "public_url": public_url }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(put.status(), 200);
+    let status = |from: String| {
+        let addr = daemon.addr;
+        async move {
+            let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
+            request
+                .headers_mut()
+                .insert("origin", from.parse().unwrap());
+            match tokio_tungstenite::connect_async(request).await {
+                Ok((_ws, response)) => response.status().as_u16(),
+                Err(Error::Http(response)) => response.status().as_u16(),
+                Err(other) => panic!("upgrade of /ws: {other}"),
+            }
+        }
+    };
+    assert_eq!(status(public_url.clone()).await, 101);
+    assert_eq!(status(origin(&daemon, "other.localhost")).await, 403);
+}

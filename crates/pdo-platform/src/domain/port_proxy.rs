@@ -91,17 +91,40 @@ fn escaped(text: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-fn page(title: &str, sentence: &str) -> String {
+/// The look of the daemon's own pages at a mount's origin: a card in PDO's
+/// dark colours, readable in PDO's frame and alone, no script, no file.
+const PAGE_STYLE: &str = "\
+:root{color-scheme:dark}\
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;\
+background:#17181b;color:#c9cbd1;font:14px/1.55 system-ui,-apple-system,'Segoe UI',sans-serif}\
+main{max-width:30rem;margin:1.5rem;padding:1.25rem 1.5rem;border:1px solid #2c2e33;\
+border-radius:6px;background:#1e1f23}\
+h1{margin:0 0 .5rem;font-size:15px;font-weight:600;color:#ececef}\
+p{margin:.4rem 0}\
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;color:#f2a7b4}\
+small{display:block;margin-top:.8rem;color:#8b8e96}\
+a{color:#7fa6ff}";
+
+/// A page of the daemon: `title` (text) in the tab, `heading` and `sentence`
+/// (HTML, already escaped) in its card.
+fn page(title: &str, heading: &str, sentence: &str) -> String {
     format!(
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
-         <title>{title}</title></head>\n<body><h1>{title}</h1>\n<p>{sentence}</p></body></html>\n"
+         <meta name=\"viewport\" content=\"width=device-width\">\
+         <title>{title}</title><style>{PAGE_STYLE}</style></head>\n\
+         <body><main><h1>{heading}</h1>\n<p>{sentence}</p></main></body></html>\n"
     )
+}
+
+/// A page whose heading is its title.
+fn titled(title: &str, sentence: &str) -> String {
+    page(title, title, sentence)
 }
 
 /// The 404 of a mount's origin: no mount de port has that name (never
 /// mounted, unmounted, or its Run archived).
 pub fn not_found_page(label: &str) -> String {
-    page(
+    titled(
         "No app mounted here",
         &format!(
             "No port mount is named <code>{}</code>: it was unmounted, its Run archived, \
@@ -111,13 +134,22 @@ pub fn not_found_page(label: &str) -> String {
     )
 }
 
+/// The heading of a 502: the mount whose app does not answer.
+fn no_answer_heading(name: &str) -> String {
+    format!(
+        "502 · The app of mount <code>{}</code> does not answer",
+        escaped(name)
+    )
+}
+
 /// The 502 of a mount's origin: its app cannot be reached.
-pub fn unreachable_page(port: u16, machine: &str, reason: &str) -> String {
+pub fn unreachable_page(name: &str, port: u16, machine: &str, reason: &str) -> String {
     page(
         "The app does not answer",
+        &no_answer_heading(name),
         &format!(
-            "Nothing listens on port {port} on {}: start the app, then reload. \
-             <small>({})</small>",
+            "Nothing listens on port <code>{port}</code> of <code>{}</code>. The app may have \
+             stopped, or not started yet: start it, then reload. <small>{}</small>",
             escaped(machine),
             escaped(reason)
         ),
@@ -125,12 +157,13 @@ pub fn unreachable_page(port: u16, machine: &str, reason: &str) -> String {
 }
 
 /// The 502 of an app that took the connection but gave no answer.
-pub fn no_answer_page(port: u16, reason: &str) -> String {
+pub fn no_answer_page(name: &str, port: u16, reason: &str) -> String {
     page(
         "The app does not answer",
+        &no_answer_heading(name),
         &format!(
-            "The app on port {port} took the connection but sent no answer: check its log, \
-             then reload. <small>({})</small>",
+            "The app on port <code>{port}</code> took the connection but sent no answer: \
+             check its log, then reload. <small>{}</small>",
             escaped(reason)
         ),
     )
@@ -139,7 +172,7 @@ pub fn no_answer_page(port: u16, reason: &str) -> String {
 /// The 403 of an entry link used already, expired, or not this mount's:
 /// `again` opens the app anew through PDO.
 pub fn spent_ticket_page(again: &str) -> String {
-    page(
+    titled(
         "This link was used already",
         &format!(
             "An entry link works once, within a minute. \
@@ -153,7 +186,7 @@ pub fn spent_ticket_page(again: &str) -> String {
 /// did not keep it, mostly in a frame whose PDO is another site than the
 /// mount (a local daemon on `localhost`). `again` opens the app in its own tab.
 pub fn cookie_lost_page(again: &str) -> String {
-    page(
+    titled(
         "The browser did not keep this app's cookie",
         &format!(
             "Here, the browser refuses the cookie the app needs, as it does in a frame of \
@@ -167,7 +200,7 @@ pub fn cookie_lost_page(again: &str) -> String {
 /// The 403 of an entry link opened by a person who may not read the mount:
 /// `sentence` is the refusal's, for a person.
 pub fn refused_page(sentence: &str) -> String {
-    page("You can't open this app", &escaped(sentence))
+    titled("You can't open this app", &escaped(sentence))
 }
 
 #[cfg(test)]
@@ -247,7 +280,15 @@ mod tests {
         );
         let refused = refused_page("No <read> here");
         assert!(refused.contains("<p>No &lt;read&gt; here</p>"), "{refused}");
-        let down = unreachable_page(5150, "atelier", "connection refused");
-        assert!(down.contains("port 5150 on atelier"), "{down}");
+        let down = unreachable_page("pbc-50", 5150, "aws-2", "connection refused");
+        assert!(
+            down.contains("502 · The app of mount <code>pbc-50</code> does not answer"),
+            "{down}"
+        );
+        assert!(
+            down.contains("port <code>5150</code> of <code>aws-2</code>"),
+            "{down}"
+        );
+        assert!(down.contains("<style>"), "a styled card, alone or framed");
     }
 }

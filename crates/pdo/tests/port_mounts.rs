@@ -264,7 +264,7 @@ async fn nothing_listening_is_a_502_and_an_unknown_or_unmounted_name_a_404() {
     assert_eq!(down.status(), 502);
     let page = down.text().await.unwrap();
     assert!(
-        page.contains(&format!("Nothing listens on port {port}")),
+        page.contains(&format!("Nothing listens on port <code>{port}</code>")),
         "{page}"
     );
 
@@ -441,7 +441,7 @@ async fn the_cli_mounts_a_port_and_prints_its_origin_and_the_wildcard_it_needs()
     );
     assert!(
         stdout.contains(&format!(
-            "Open it through PDO: http://localhost:{}/pages/cli-app/open",
+            "In PDO: http://localhost:{0}/#/pages/cli-app\nApp alone: http://localhost:{0}/pages/cli-app/open",
             daemon.addr.port()
         )),
         "{stdout}"

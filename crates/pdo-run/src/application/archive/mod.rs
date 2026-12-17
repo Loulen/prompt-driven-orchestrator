@@ -6,6 +6,7 @@
 
 mod kept_transcript;
 mod retention;
+mod runner_clone;
 mod teardown;
 
 use anyhow::Result;

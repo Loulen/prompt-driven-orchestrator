@@ -101,8 +101,10 @@ parent whose subtree still runs stays listed until it settles.
 **Work not retained.** Before touching anything, `cleanup_run` checks that the work
 of the run and of every descendant it archives is retained (CONTEXT.md, *Travail
 retenu*): no commit since the fork, or merged into its source, or held by another
-branch; and no uncommitted file. Otherwise it answers `409 work_not_retained` with,
-by run and repository, the commits and files that would be lost. `pdo reap` never
+branch; and no uncommitted file, nor anything the clone of a provided Runner holds
+unpushed. Otherwise it answers `409 work_not_retained` with, by run and repository,
+the commits and files that would be lost; a provided Runner that cannot be reached
+refuses it too (`runner_unreachable`). `pdo reap` never
 forces: it skips such a run and lists it at the end of its output; read the detail
 with `pdo run archive --dry-run <id>`, archive it with `pdo run archive --force <id>`
 once you know what goes.

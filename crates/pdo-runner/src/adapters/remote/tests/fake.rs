@@ -63,6 +63,8 @@ pub(super) struct FakeEnd {
     pub(super) broken: Mutex<u32>,
     /// The transcripts the Fin de nœud of a delivery carries.
     pub(super) ended_transcripts: Mutex<Vec<crate::domain::contract::FileBlob>>,
+    /// What the fake Runner answers a `CloneState` with.
+    pub(super) clone_state: Mutex<crate::domain::contract::CloneState>,
 }
 
 impl FakeEnd {
@@ -93,6 +95,7 @@ impl FakeEnd {
                 purged: vec![PathBuf::from("/runner").join(run_id).join("target")],
                 errors: vec![],
             }),
+            RunnerRequest::CloneState { .. } => Reply::ok(self.clone_state.lock().unwrap().clone()),
             RunnerRequest::PrepareRun(p) => Reply::ok(RunPrepared {
                 workspace_root: PathBuf::from("/runner").join(&p.run_id),
                 ..Default::default()

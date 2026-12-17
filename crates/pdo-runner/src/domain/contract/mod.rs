@@ -8,6 +8,7 @@
 //! speak it ([`negotiate`]).
 
 mod attempt;
+mod clone_state;
 mod codec;
 mod command;
 mod event;
@@ -16,6 +17,7 @@ pub mod wire;
 mod workspace;
 
 pub use attempt::{AttemptKey, Iterations};
+pub use clone_state::{CloneCommit, CloneState};
 pub use command::{NodeCommand, NodeTail, ResumeCommand, SandboxSpec};
 pub use event::{
     Delivery, DeliveryClass, EventSeq, LiveAttempt, NodeEnded, NodeOutcome, RunnerEvent, Sequenced,
@@ -83,7 +85,9 @@ pub fn carries_disk(protocol: u32) -> bool {
 ///   death of a session.
 /// - 7: the last delta of a Tentative ([`TranscriptDelta::last`]): once its
 ///   session stopped, what its transcript gained since the Fin de nœud.
-pub const PROTOCOL_REVISION: u32 = 7;
+/// - 8: the state of a Run's clone ([`RunnerRequest::CloneState`]): what it
+///   holds that its remote does not, read before an archive deletes it.
+pub const PROTOCOL_REVISION: u32 = 8;
 
 /// The revision from which a Runner relays its transcripts while a node runs.
 pub const TRANSCRIPT_RELAY_REVISION: u32 = 1;
@@ -126,6 +130,11 @@ pub const ENTRUSTED_RUNS_REVISION: u32 = 6;
 /// The revision from which a Runner sends the last delta of a Tentative
 /// ([`TranscriptDelta::last`]): a peer below it keeps the Fin de nœud alone.
 pub const LAST_DELTA_REVISION: u32 = 7;
+
+/// The revision from which a Runner tells the state of a Run's clone
+/// ([`RunnerRequest::CloneState`]): a peer below it is never asked, and its
+/// Run's work is not retained.
+pub const CLONE_STATE_REVISION: u32 = 8;
 
 /// The decision side opens the link with it: the versions it speaks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -249,6 +249,9 @@ fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
         // Answered in `dispatch`, in the order of the link: never here.
         RunnerRequest::EntrustedRuns { .. } => Reply::err("the Runs entrusted are told, not asked"),
         RunnerRequest::PurgeCaches { run_id } => Reply::ok(side.purge_caches(&run_id)),
+        RunnerRequest::CloneState { run_id, pushed } => {
+            Reply::ok(side.clone_state(&run_id, &pushed))
+        }
         RunnerRequest::ResendUnacknowledged => {
             side.embedded.resend_unacknowledged();
             Reply::ok(())

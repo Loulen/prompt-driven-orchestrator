@@ -71,6 +71,9 @@ fn losses(run_id: &str, body: &Value) -> String {
                 repo["repo"].as_str().unwrap_or_default(),
                 repo["reason"].as_str().unwrap_or_default(),
             ));
+            if let Some(runner) = repo["runner"].as_str() {
+                out.push_str(&format!(" in the clone on Runner {runner}"));
+            }
             if let Some(detail) = repo["detail"].as_str() {
                 out.push_str(&format!(" ({detail})"));
             }
@@ -122,6 +125,38 @@ mod tests {
              \x20   commit 0123456789ab add a\n\
              \x20   file b.txt\n\
              \x20 child\t/lib\tunreadable (fork point unknown)\n"
+        );
+    }
+
+    #[test]
+    fn the_losses_in_a_runners_clone_name_the_runner() {
+        let body = json!({
+            "error": "work_not_retained",
+            "runs": [{
+                "run_id": "r1",
+                "repos": [{
+                    "repo": "/repo",
+                    "reason": "runner_clone",
+                    "runner": "aws-1",
+                    "commits": [],
+                    "files": ["worktree/notes.txt"],
+                }, {
+                    "repo": "/repo",
+                    "reason": "runner_unreachable",
+                    "runner": "aws-2",
+                    "detail": "cannot reach the Runner `aws-2`",
+                    "commits": [],
+                    "files": [],
+                }],
+            }],
+        });
+        assert_eq!(
+            losses("r1", &body),
+            "r1: archiving would lose work\n\
+             \x20 r1\t/repo\trunner_clone in the clone on Runner aws-1\n\
+             \x20   file worktree/notes.txt\n\
+             \x20 r1\t/repo\trunner_unreachable in the clone on Runner aws-2 \
+             (cannot reach the Runner `aws-2`)\n"
         );
     }
 }

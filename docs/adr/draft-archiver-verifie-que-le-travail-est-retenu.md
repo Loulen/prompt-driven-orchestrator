@@ -27,8 +27,13 @@ clone bare dans `/tmp`, pour savoir si un Run pouvait être archivé.
    à perdre, seul un worktree encore présent compte.
 3. **Le Runner fourni est interrogé.** Son Espace de travail cloné peut tenir un travail jamais
    livré (nœud interrompu) que l'archivage efface. Le daemon lui demande l'état git du clone
-   (requête du contrat Runner, sous une révision négociée). Un Runner injoignable, ou un pair qui ne
-   parle pas cette révision, rend le Run non retenu.
+   (requête `CloneState` du contrat Runner, révision 8) : les fichiers non commités et les commits
+   non poussés de son worktree, des sous-worktrees de ses nœuds isolés et de ses secondaires. Le
+   Runner pousse par URL sans déplacer ses branches distantes suivies : le daemon lui dit les
+   commits qu'il sait poussés (la tête de la branche du Run dans son miroir). Le refus les nomme
+   avec la raison `runner_clone` et le Runner. Un Runner injoignable, muet plus de quelques
+   secondes, ou un pair qui ne parle pas cette révision, rend le Run non retenu
+   (`runner_unreachable`).
 4. **Illisible = non retenu.** On ne supprime jamais ce qu'on n'a pas pu vérifier.
 5. **Refus, avec un forçage explicite.** Un Run non retenu est refusé (409) avec, par dépôt, les
    commits et les fichiers concernés ; `pdo run archive --force` et « Archive anyway » dans l'UI

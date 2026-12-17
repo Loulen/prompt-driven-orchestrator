@@ -23,6 +23,7 @@ const { default: TranscriptTab } = await import("./TranscriptTab");
 const { RUN_SEARCH_EVENT } = await import("../../../model/runSearch");
 const { TRANSCRIPT_POLL_MS } = await import("../../../store/useTranscript");
 const { useTranscriptOrder } = await import("../../../store/transcriptOrderStore");
+const { noteArchived, resetArchivedSinceLoad } = await import("../../../store/runsList/archivedSinceLoad");
 
 const fetchPage = vi.mocked(api.fetchTranscriptPage);
 const fetchDetail = vi.mocked(api.fetchToolCallDetail);
@@ -58,6 +59,7 @@ beforeEach(() => {
   fetchDetail.mockReset();
   localStorage.clear();
   useTranscriptOrder.setState({ order: "oldest-first" });
+  resetArchivedSinceLoad();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -407,5 +409,38 @@ describe("TranscriptTab", () => {
     fireEvent.click(screen.getByTestId("transcript-new"));
     expect(el.scrollTop).toBe(2000);
     expect(screen.queryByTestId("transcript-new")).toBeNull();
+  });
+});
+
+describe("a Run archived while its transcript is open", () => {
+  it("reads the kept copy again: what was masked shows masked, without a reload", async () => {
+    const said = (text: string): TranscriptPage => ({
+      ...PAGE,
+      total: 1,
+      messages: 1,
+      tool_calls: 0,
+      entries: [{ kind: "message", index: 0, speaker: "agent", text }],
+    });
+    fetchPage.mockResolvedValue(said("Pushed with the token secret-in-clear."));
+    renderTab();
+    await screen.findByText(/secret-in-clear/);
+
+    fetchPage.mockResolvedValue(said("Pushed with the token [masked by PDO]."));
+    act(() => noteArchived("r1"));
+
+    await screen.findByText(/masked by PDO/);
+    expect(screen.queryByText(/secret-in-clear/)).toBeNull();
+  });
+
+  it("does not read again when another Run is archived", async () => {
+    fetchPage.mockResolvedValue(PAGE);
+    renderTab();
+    await screen.findByText("Which file holds the spec?");
+    const reads = fetchPage.mock.calls.length;
+
+    act(() => noteArchived("another-run"));
+
+    await act(async () => {});
+    expect(fetchPage.mock.calls.length).toBe(reads);
   });
 });

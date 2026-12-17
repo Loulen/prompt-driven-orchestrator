@@ -171,6 +171,15 @@ fn run_end(bytes: &[u8], from: usize, accept: impl Fn(u8) -> bool) -> usize {
         .map_or(bytes.len(), |n| from + n)
 }
 
+/// `end` moved back before the dots that close `from..end`: a dot ending a
+/// token is the full stop of its sentence, not part of the secret.
+fn without_final_dots(bytes: &[u8], from: usize, mut end: usize) -> usize {
+    while end > from && bytes[end - 1] == b'.' {
+        end -= 1;
+    }
+    end
+}
+
 /// Whether `at` starts a word: the byte before is no token character.
 fn word_start(bytes: &[u8], at: usize) -> bool {
     at == 0 || !token_char(bytes[at - 1])
@@ -199,7 +208,11 @@ fn prefix_spans(text: &str, spans: &mut Vec<(usize, usize)>) {
                     c.is_ascii_uppercase() || c.is_ascii_digit()
                 })
             } else {
-                run_end(bytes, body, |c| token_char(c) || c == b'.')
+                without_final_dots(
+                    bytes,
+                    body,
+                    run_end(bytes, body, |c| token_char(c) || c == b'.'),
+                )
             };
             let long_enough = if aws {
                 end - body == shortest && (end == bytes.len() || !token_char(bytes[end]))
@@ -349,6 +362,7 @@ fn value_span(bytes: &[u8], from: usize) -> Option<(usize, usize)> {
     let end = run_end(bytes, from, |c| {
         !c.is_ascii_whitespace() && !matches!(c, b'"' | b'\'' | b'\\' | b',' | b';' | b'&' | b'`')
     });
+    let end = without_final_dots(bytes, from, end);
     let value = &bytes[from..end];
     let reference = matches!(value.first(), Some(b'$' | b'<' | b'{' | b'*' | b'['));
     let number = value.iter().all(|c| c.is_ascii_digit() || *c == b'.');

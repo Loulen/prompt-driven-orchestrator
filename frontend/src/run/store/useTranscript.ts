@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchTranscriptPage } from "../api/transcript";
 import type { TranscriptOrder } from "../../lib/uiPrefs";
+import { useArchivedSinceLoad } from "./runsList/archivedSinceLoad";
 import {
   EMPTY_TRANSCRIPT,
   loadedEnd,
@@ -39,6 +40,10 @@ type ReadMode = "page" | "counts" | "head";
  *
  * One hook per node iteration and order: its caller remounts it (a `key`)
  * when the node, the iteration or the order changes.
+ *
+ * The Run archived under the reader's eyes: the daemon now reads the
+ * Transcript gardé, its secrets masked. The view starts over from it, so the
+ * entries read before do not stay on screen in clear.
  */
 export function useTranscript(
   runId: string,
@@ -55,6 +60,9 @@ export function useTranscript(
     viewRef.current = view;
   }, [view]);
   const busy = useRef(false);
+  // Bumped when the view starts over: a read begun before it is dropped.
+  const generation = useRef(0);
+  const archived = useArchivedSinceLoad(runId);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -67,9 +75,10 @@ export function useTranscript(
     async (after: number, limit: number, mode: ReadMode = "page") => {
       if (busy.current) return;
       busy.current = true;
+      const gen = generation.current;
       try {
         const page = await fetchTranscriptPage(runId, nodeId, iter, after, limit);
-        if (!mounted.current) return;
+        if (!mounted.current || gen !== generation.current) return;
         setView((v) => {
           const whole = mode === "page" || (mode === "head" && page.next == null);
           const next = whole ? mergePage(v, after, page) : mergeCounts(v, page);
@@ -79,19 +88,29 @@ export function useTranscript(
         setLoaded(true);
         setError(null);
       } catch (e) {
-        if (!mounted.current) return;
+        if (!mounted.current || gen !== generation.current) return;
         setError(e instanceof Error ? e.message : "cannot read the transcript");
         setLoaded(true);
       } finally {
-        busy.current = false;
+        if (gen === generation.current) busy.current = false;
       }
     },
     [runId, nodeId, iter],
   );
 
+  // The first read; again from scratch once the Run is archived.
+  const readSince = useRef(archived);
   useEffect(() => {
+    if (readSince.current !== archived) {
+      readSince.current = archived;
+      generation.current += 1;
+      busy.current = false;
+      viewRef.current = EMPTY_TRANSCRIPT;
+      setView(EMPTY_TRANSCRIPT);
+      setLoaded(false);
+    }
     void read(0, TRANSCRIPT_PAGE, order === "newest-first" ? "head" : "page");
-  }, [read, order]);
+  }, [read, order, archived]);
 
   const loadOlder = useCallback(() => {
     const at = olderPage(viewRef.current, TRANSCRIPT_PAGE);

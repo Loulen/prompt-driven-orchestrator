@@ -52,7 +52,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `*TOKEN*=`-style assignments, the Run's declared secret variables) replaced by a marker. The
   Transcript panel, `pdo node transcript`, the transcript search, the cost and Stats of an archived
   Run read that copy. Under a Racine des Runs, the transcripts no longer stay behind in the
-  repository once the Run is archived. `pdo run forget` removes the copy too.
+  repository once the Run is archived. `pdo run forget` removes the copy too. The full stop after
+  a masked token stays in the text. A Transcript panel open while its Run is archived reads the
+  masked copy again, with no page reload.
 - If the copy cannot be written, the Run is archived but keeps its folder, and a new
   `run_archive_incomplete` event (payload `cause`, `left_on_disk`) sets `archive_incomplete` on the
   Run's state.

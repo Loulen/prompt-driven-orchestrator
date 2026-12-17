@@ -188,3 +188,21 @@ fn the_value_of_a_key_naming_a_secret_is_masked() {
     );
     assert_eq!(value["input"]["max_tokens"], "4096");
 }
+
+#[test]
+fn the_full_stop_ending_a_sentence_stays_after_the_marker() {
+    assert_eq!(
+        masked(&f("Pushed using <GL>xY12_ab34-CD56ef78GH90.")),
+        m("Pushed using {M}.")
+    );
+    assert_eq!(
+        masked(&f("with <GL>xY12_ab34-CD56ef78GH90. Then")),
+        m("with {M}. Then")
+    );
+    assert_eq!(
+        masked("export GITHUB_TOKEN=abc123def456."),
+        m("export GITHUB_TOKEN={M}.")
+    );
+    // A dot inside the token is still part of it.
+    assert_eq!(masked(&f("<SKA>api03-AbCd.Ef0123456789xyz.")), m("{M}."));
+}

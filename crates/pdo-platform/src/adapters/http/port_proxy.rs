@@ -44,7 +44,9 @@ pub async fn dispatch(
     };
     match platform.route_port_mount.route(&host).await {
         Ok(HostRoute::Pdo) => next.run(request).await,
-        Ok(HostRoute::NotFound { label }) => html(StatusCode::NOT_FOUND, not_found_page(&label)),
+        Ok(HostRoute::NotFound { label, pdo_origin }) => {
+            html(StatusCode::NOT_FOUND, not_found_page(&label), &pdo_origin)
+        }
         Ok(HostRoute::Mount {
             mount,
             port,
@@ -96,13 +98,14 @@ async fn proxy(target: Target<'_>, mut request: Request) -> Response {
         .await
     {
         Ok(stream) => stream,
-        Err(e) => return unreachable(&e),
+        Err(e) => return unreachable(&e, target.pdo_origin),
     };
     let unanswered = |reason: String| {
         tracing::info!("port mount {} gave no answer: {reason}", target.mount.name);
         html(
             StatusCode::BAD_GATEWAY,
             no_answer_page(target.port, &reason),
+            target.pdo_origin,
         )
     };
     let (mut sender, connection) =
@@ -280,20 +283,26 @@ fn downstream_response(
 }
 
 /// The 502 of an app that cannot be reached.
-fn unreachable(error: &DialError) -> Response {
+fn unreachable(error: &DialError, pdo_origin: &str) -> Response {
     tracing::info!("port mount unreachable: {error}");
     html(
         StatusCode::BAD_GATEWAY,
         unreachable_page(error.cause, error.port, &error.machine, &error.reason),
+        pdo_origin,
     )
 }
 
-fn html(status: StatusCode, page: String) -> Response {
+/// A page of PDO's own at a mount's origin: framed by `pdo_origin` only, as
+/// the app it stands for, and nothing loaded but its inline style.
+fn html(status: StatusCode, page: String, pdo_origin: &str) -> Response {
+    let policy =
+        format!("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors {pdo_origin}");
     (
         status,
         [
-            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-            (header::CACHE_CONTROL, "no-store"),
+            (header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+            (header::CONTENT_SECURITY_POLICY, policy),
         ],
         page,
     )

@@ -18,8 +18,10 @@ pub struct RemoteTimeouts {
     /// connection to the app takes at most 2 s.
     pub port_open: Duration,
     /// The same, while the Runner left the last opening unanswered and sent
-    /// nothing since: a link that drops its frames gets its 502 at once, and
-    /// a Runner back answers well within it.
+    /// no frame since: a link that drops its frames both ways gets its 502
+    /// within a second, and a Runner back answers well within it. A link
+    /// that loses only the daemon's frames still carries the Runner's
+    /// heartbeats: each one brings the full wait back.
     pub port_open_silent: Duration,
 }
 

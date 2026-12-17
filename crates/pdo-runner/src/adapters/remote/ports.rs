@@ -79,7 +79,8 @@ impl RemoteRunner {
         if let Err(e) = self.send_on(&link, &request) {
             return fail(disconnected(format!("{e:#}")));
         }
-        let silent = self.silent.load(Ordering::SeqCst);
+        let heard = self.heard.load(Ordering::SeqCst);
+        let silent = self.silent_at.load(Ordering::SeqCst) == heard + 1;
         let wait = if silent {
             self.wiring.timeouts.port_open_silent
         } else {
@@ -101,7 +102,10 @@ impl RemoteRunner {
             }),
             Ok(Err(_)) => fail(disconnected("its link closed".into())),
             Err(_) => {
-                self.silent.store(true, Ordering::SeqCst);
+                // Silent only when nothing came during the whole wait: a
+                // frame meanwhile, even one racing this line, keeps the
+                // next wait full.
+                self.silent_at.store(heard + 1, Ordering::SeqCst);
                 let before = if silent {
                     ", nor the opening before"
                 } else {
@@ -140,10 +144,10 @@ impl RemoteRunner {
     }
 }
 
-/// `5 s`, or `300 ms` under a second.
+/// `5 s` for whole seconds, `300 ms` or `1500 ms` otherwise.
 fn said(wait: std::time::Duration) -> String {
-    match wait.as_secs() {
-        0 => format!("{} ms", wait.as_millis()),
-        secs => format!("{secs} s"),
+    match wait.subsec_millis() {
+        0 => format!("{} s", wait.as_secs()),
+        _ => format!("{} ms", wait.as_millis()),
     }
 }

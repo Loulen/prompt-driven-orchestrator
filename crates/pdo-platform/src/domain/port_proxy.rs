@@ -93,18 +93,20 @@ fn escaped(text: &str) -> String {
 
 /// `text` escaped, each span between backticks set as code: a name quoted
 /// as the logs quote it (`` Runner `aws-2` ``) reads as a name, never as a
-/// stray backtick. A lone backtick stays as written.
+/// stray backtick. An odd count of backticks cannot be paired for sure: the
+/// text is then only escaped, its backticks as written.
 fn quoted(text: &str) -> String {
-    let parts: Vec<String> = text.split('`').map(escaped).collect();
+    if text.matches('`').count() % 2 == 1 {
+        return escaped(text);
+    }
     let mut out = String::new();
-    for (i, part) in parts.iter().enumerate() {
+    for (i, part) in text.split('`').enumerate() {
         match i {
             0 => {}
-            _ if i % 2 == 0 => out.push_str("</code>"),
-            _ if i + 1 == parts.len() => out.push('`'),
-            _ => out.push_str("<code>"),
+            _ if i % 2 == 1 => out.push_str("<code>"),
+            _ => out.push_str("</code>"),
         }
-        out.push_str(part);
+        out.push_str(&escaped(part));
     }
     out
 }
@@ -300,10 +302,8 @@ mod tests {
     #[test]
     fn a_name_between_backticks_reads_as_code_and_stays_escaped() {
         assert_eq!(quoted("Runner `a<b`"), "Runner <code>a&lt;b</code>");
-        assert_eq!(
-            quoted("`x` and `y`, then `"),
-            "<code>x</code> and <code>y</code>, then `"
-        );
+        assert_eq!(quoted("`x` and `y`"), "<code>x</code> and <code>y</code>");
+        assert_eq!(quoted("a `b c `d` e"), "a `b c `d` e");
         assert_eq!(quoted("plain"), "plain");
     }
 }

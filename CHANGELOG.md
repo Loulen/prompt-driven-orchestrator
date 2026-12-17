@@ -21,8 +21,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   key nor cloud access. The mount follows the Runner its Run is on at each connection, so a Run set
   aside then taken up on another Runner keeps the same link. Its 502 says when nothing listens on
   the port of that Runner, when the Runner is disconnected, and when its `pdo` is too old to carry
-  it, within 5 s, and at once while the Runner stays silent. One mount carries at most 32
-  connections at once.
+  it. A Runner that does not answer is told disconnected after 5 s, then within a second while it
+  stays silent. One mount carries at most 32 connections at once.
 - **Breaking** (Runners): the runner contract reaches revision 7, a port stream of a mount de port.
   A Runner on an older `pdo` keeps running its Runs, but the port mounts of its Runs answer a 502
   until it is updated.
@@ -32,7 +32,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `PDO_PAGES_DOMAIN`), defaults to `pages.<host of the Public URL>`, `pages.localhost` for a local
   daemon; it needs a wildcard DNS record and certificate. Only PDO may frame the app. Nothing
   listening answers a 502 that names the port, an unmounted name a 404, both on a styled page that
-  follows the light or dark scheme. Until the entry through PDO
+  follows the light or dark scheme and that only PDO may frame. Until the entry through PDO
   lands, such a mount is not protected by a login.
 - **Breaking** (extension and API clients): a page mount sent by `GET /pages` has either a
   `directory` or a `port`, and a port mount has no `directory`.

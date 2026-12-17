@@ -26,8 +26,9 @@ use crate::domain::port_proxy::DialCause;
 pub enum HostRoute {
     /// PDO's own: its API, its interface.
     Pdo,
-    /// A sub-domain of the Pages domain no mount de port has: a 404.
-    NotFound { label: String },
+    /// A sub-domain of the Pages domain no mount de port has: a 404, which
+    /// only `pdo_origin` may frame.
+    NotFound { label: String, pdo_origin: String },
     /// The app of a mount de port, which only `pdo_origin` may frame.
     Mount {
         mount: Box<PageMount>,
@@ -111,7 +112,7 @@ impl RoutePortMount {
         }
         let mount = match self.pages.get(&label).await? {
             Some(mount) => mount,
-            None => return Ok(HostRoute::NotFound { label }),
+            None => return Ok(HostRoute::NotFound { label, pdo_origin }),
         };
         match mount.port() {
             Some(port) => Ok(HostRoute::Mount {
@@ -120,7 +121,7 @@ impl RoutePortMount {
                 pdo_origin,
             }),
             // A mount de répertoire is served under `/pages/`, at PDO's origin.
-            None => Ok(HostRoute::NotFound { label }),
+            None => Ok(HostRoute::NotFound { label, pdo_origin }),
         }
     }
 

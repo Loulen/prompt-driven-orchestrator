@@ -214,6 +214,12 @@ async fn nothing_listening_is_a_502_and_an_unknown_or_unmounted_name_a_404() {
     let at = origin(&daemon, host);
     let down = client.get(format!("{at}/")).send().await.unwrap();
     assert_eq!(down.status(), 502);
+    // PDO's own page stands for the app: framed by PDO only, as the app is.
+    let ours = format!(
+        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors http://localhost:{}",
+        daemon.addr.port()
+    );
+    assert_eq!(down.headers()["content-security-policy"], ours.as_str());
     let page = down.text().await.unwrap();
     assert!(
         page.contains(&format!("Nothing listens on port {port}")),
@@ -228,6 +234,7 @@ async fn nothing_listening_is_a_502_and_an_unknown_or_unmounted_name_a_404() {
     assert_eq!(unmounted.status(), 200);
     let gone = client.get(format!("{at}/")).send().await.unwrap();
     assert_eq!(gone.status(), 404);
+    assert_eq!(gone.headers()["content-security-policy"], ours.as_str());
     assert!(gone
         .text()
         .await

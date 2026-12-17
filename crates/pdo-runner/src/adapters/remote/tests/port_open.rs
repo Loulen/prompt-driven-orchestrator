@@ -53,3 +53,33 @@ async fn a_link_that_drops_its_frames_is_told_quickly_after_a_first_silence() {
     }));
     assert!(matches!(w.registry.open_port(RUN, 5150).await, Some(Ok(_))));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_frame_during_the_wait_keeps_the_next_wait_full() {
+    let w = world_timed(RemoteTimeouts {
+        port_open: Duration::from_millis(800),
+        port_open_silent: Duration::from_millis(100),
+        ..RemoteTimeouts::default()
+    });
+    *w.end.revision.lock().unwrap() = PORT_STREAM_REVISION;
+    assigned(&w, RUN);
+    assert!(matches!(w.registry.open_port(RUN, 5150).await, Some(Ok(_))));
+
+    // Only the reply is lost: the Runner's heartbeat still comes meanwhile.
+    *w.end.drops.lock().unwrap() = true;
+    let end = w.end.clone();
+    let beat = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        end.send_from_runner(FromRunner::Event(Sequenced {
+            seq: 0,
+            event: RunnerEvent::Heartbeat,
+        }));
+    });
+    let (_, reason) = refused(&w).await;
+    beat.await.unwrap();
+    assert_eq!(reason, "it did not answer within 800 ms");
+
+    let (next, reason) = refused(&w).await;
+    assert!(next >= Duration::from_millis(800), "{next:?}");
+    assert_eq!(reason, "it did not answer within 800 ms");
+}

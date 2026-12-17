@@ -26,6 +26,17 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   The Transcript tab shows the same command and its output as code blocks, without the tags.
 - `make demo-daemon` copies pi's `models.json` with its `auth.json`: a host whose only pi provider is
   a custom one runs pi nodes on a demo daemon.
+- **Breaking**: archiving a Run first checks that its work is retained, for the Run and every child
+  it archives: in each repository it writes to, no commit since its fork, or its work merged into its
+  source branch (merge, fast-forward, squash, rebase), or its head held by another branch (local or
+  remote-tracking); and no uncommitted file in its worktree. Otherwise the archive is refused with a
+  `409 {"error":"work_not_retained","runs":[...]}` listing, by Run and repository, the commits and
+  files that would be lost, and nothing is touched. What git cannot read counts as not retained.
+- `cleanup_run` takes `force: true` to archive anyway and `dry_run: true` to answer the same verdict
+  in a `200` without touching anything; `pdo run archive --force` and `pdo run archive --dry-run`
+  speak them. `retry_all` and `pdo run retry` are refused the same way and take `force` too.
+- `pdo reap` never forces: it skips the Runs whose work is not retained and lists them at the end of
+  its output.
 
 ## 2.135.1
 

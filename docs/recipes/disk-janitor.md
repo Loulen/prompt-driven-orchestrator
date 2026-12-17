@@ -98,6 +98,15 @@ body lists the `archived_children`. For `pdo reap` this means a reaped parent ma
 take along terminal children younger than their own TTL (they belong to it), and a
 parent whose subtree still runs stays listed until it settles.
 
+**Work not retained.** Before touching anything, `cleanup_run` checks that the work
+of the run and of every descendant it archives is retained (CONTEXT.md, *Travail
+retenu*): no commit since the fork, or merged into its source, or held by another
+branch; and no uncommitted file. Otherwise it answers `409 work_not_retained` with,
+by run and repository, the commits and files that would be lost. `pdo reap` never
+forces: it skips such a run and lists it at the end of its output; read the detail
+with `pdo run archive --dry-run <id>`, archive it with `pdo run archive --force <id>`
+once you know what goes.
+
 **Graded TTL policy** (`reap_policy::ReapPolicy`, all overridable):
 
 | category | default TTL | flag | rationale |

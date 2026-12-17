@@ -423,6 +423,9 @@ mod extension_merge_state;
 // provided Runner.
 #[path = "extension_merge_state_places.rs"]
 mod extension_merge_state_places;
+// Archiving a Run checks first that its work is retained.
+#[path = "archive_retained_work.rs"]
+mod archive_retained_work;
 // The history of the Runs (a period's Runs, a Run's events, its
 // Messages de pilotage), as an extension reads it through its Host.
 #[path = "extension_run_history.rs"]

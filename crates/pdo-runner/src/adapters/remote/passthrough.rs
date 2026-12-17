@@ -156,4 +156,21 @@ impl Reads for RemoteRunner {
     fn current_branch(&self, repo: &Path) -> Option<String> {
         self.wiring.local.current_branch(repo)
     }
+
+    fn refs_containing(&self, repo: &Path, commit: &str) -> Result<Vec<String>, String> {
+        self.wiring.local.refs_containing(repo, commit)
+    }
+
+    fn commits_between(
+        &self,
+        repo: &Path,
+        fork: &str,
+        head: &str,
+    ) -> Result<Vec<(String, String)>, String> {
+        self.wiring.local.commits_between(repo, fork, head)
+    }
+
+    fn uncommitted_paths(&self, worktree: &Path) -> Result<Vec<String>, String> {
+        self.wiring.local.uncommitted_paths(worktree)
+    }
 }

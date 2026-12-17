@@ -135,12 +135,14 @@ async fn wait_completed(daemon: &TestDaemon, run_id: &str) -> Value {
     run
 }
 
+/// Archive `run_id`, forced: its node's commit is merged nowhere (a work not
+/// retained), and where the teardown cleans is what these tests read.
 async fn cleanup(daemon: &TestDaemon, run_id: &str) {
     let (status, body) = send(
         daemon,
         reqwest::Method::POST,
         &format!("/runs/{run_id}/commands"),
-        json!({ "kind": "cleanup_run" }),
+        json!({ "kind": "cleanup_run", "force": true }),
     )
     .await;
     assert!((200..300).contains(&status), "cleanup_run: {status} {body}");

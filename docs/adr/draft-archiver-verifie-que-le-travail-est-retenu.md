@@ -20,7 +20,11 @@ clone bare dans `/tmp`, pour savoir si un Run pouvait être archivé.
    du Run (branche locale, branche distante suivie) ; et aucune modification non commitée. Elle ne
    suppose pas de remote : un travail fusionné dans une branche d'intégration locale est retenu.
    Elle couvre la HEAD détachée des secondaires : un commit qu'aucune branche ne tient est non
-   retenu.
+   retenu. Elle couvre aussi les sous-worktrees des nœuds isolés encore sur le disque (leurs commits
+   que la branche du Run ne tient pas, leurs fichiers non commités). La source est lue en local,
+   puis par la branche distante que suit sa branche locale (un travail fusionné sur le remote, la
+   source locale en retard). Un dépôt disparu a emporté la branche du Run : aucun commit n'y reste
+   à perdre, seul un worktree encore présent compte.
 3. **Le Runner fourni est interrogé.** Son Espace de travail cloné peut tenir un travail jamais
    livré (nœud interrompu) que l'archivage efface. Le daemon lui demande l'état git du clone
    (requête du contrat Runner, sous une révision négociée). Un Runner injoignable, ou un pair qui ne

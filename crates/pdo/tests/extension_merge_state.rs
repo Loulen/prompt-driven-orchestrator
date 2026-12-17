@@ -97,11 +97,13 @@ async fn run_writing(daemon: &TestDaemon, file: &str) -> String {
     run_id
 }
 
+/// Archive `run_id`, forced: these Runs' work is often not merged (not
+/// retained), and their État de fusion, not the check, is what is read.
 pub(crate) async fn archive(daemon: &TestDaemon, run_id: &str) {
     let (status, body) = post_json(
         daemon,
         &format!("/runs/{run_id}/commands"),
-        json!({ "kind": "cleanup_run" }),
+        json!({ "kind": "cleanup_run", "force": true }),
     )
     .await;
     assert!((200..300).contains(&status), "cleanup_run: {status} {body}");

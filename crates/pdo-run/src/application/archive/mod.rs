@@ -1,20 +1,23 @@
 //! Archiving a Run (`cleanup_run`, a Pipeline Manager command): the Run and its
 //! terminated descendants, grandchildren first, through one teardown
-//! ([`teardown::archive_single_run`]). A transition the command triggers: the
-//! command itself asked the Autorisation d'opération.
+//! ([`teardown::archive_single_run`]), once the work of every one of them is
+//! retained ([`retention`]). A transition the command triggers: the command
+//! itself asked the Autorisation d'opération.
 
+mod retention;
 mod teardown;
 
 use anyhow::Result;
 use axum::extract::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use tracing::error;
+use tracing::{error, warn};
 
 pub use teardown::archive_single_run;
 
 use crate::application::events::load_projected;
 use crate::domain::projection::project;
+use crate::domain::retained_work::refusal_body;
 use crate::domain::state::{RunState, RunStatus};
 use crate::Runs;
 
@@ -51,6 +54,21 @@ pub async fn load_all_projected_runs(state: &Runs) -> Result<Vec<RunState>> {
     Ok(states)
 }
 
+/// How an archive treats a work not retained.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ArchiveOptions {
+    /// Archive even a work not retained: it is lost.
+    pub force: bool,
+    /// Answer the verdict (`200`, the refusal's body with `dry_run` and
+    /// `retained`), touching nothing.
+    pub dry_run: bool,
+}
+
+/// [`cleanup_run_with`], a work not retained refused.
+pub async fn cleanup_run(state: &Runs, run_id: &str) -> Response {
+    cleanup_run_with(state, run_id, ArchiveOptions::default()).await
+}
+
 /// `POST /runs/{run_id}/commands {"kind":"cleanup_run"}` — archive a run **and
 /// its terminated descendants** (#815).
 ///
@@ -71,7 +89,13 @@ pub async fn load_all_projected_runs(state: &Runs) -> Result<Vec<RunState>> {
 /// Stop the child first, then archive. Already-archived descendants are
 /// skipped silently (idempotent): only the root itself being archived is a
 /// `409`, as before.
-pub async fn cleanup_run(state: &Runs, run_id: &str) -> Response {
+///
+/// Before anything is touched, the work of the whole cascade must be
+/// retained (ADR draft-archiver-verifie-que-le-travail-est-retenu): one Run
+/// whose work would be lost refuses it all, `409 work_not_retained` naming,
+/// by Run and repository, the commits and files. `force` archives anyway;
+/// `dry_run` answers the verdict and touches nothing.
+pub async fn cleanup_run_with(state: &Runs, run_id: &str, options: ArchiveOptions) -> Response {
     let _page_mount_guard = state.pages.hold().await;
     let (_, run_state) = match load_projected(state, run_id).await {
         Ok(t) => t,
@@ -116,6 +140,30 @@ pub async fn cleanup_run(state: &Runs, run_id: &str) -> Response {
             })),
         )
             .into_response();
+    }
+
+    let torn_down: Vec<&RunState> = descendants
+        .iter()
+        .filter(|d| d.status != RunStatus::Archived)
+        .chain(std::iter::once(&run_state))
+        .collect();
+    if options.dry_run || !options.force {
+        let losses = retention::losses(state, &torn_down).await;
+        if options.dry_run {
+            let mut body = refusal_body(&losses);
+            if losses.is_empty() {
+                body = serde_json::json!({ "runs": [] });
+            }
+            body["dry_run"] = true.into();
+            body["retained"] = losses.is_empty().into();
+            body["would_archive"] = torn_down.iter().map(|r| r.run_id.as_str()).collect();
+            return (StatusCode::OK, Json(body)).into_response();
+        }
+        if !losses.is_empty() {
+            return (StatusCode::CONFLICT, Json(refusal_body(&losses))).into_response();
+        }
+    } else {
+        warn!("cleanup_run: {run_id} archived with force, its work is not checked");
     }
 
     let mut archived_children: Vec<String> = Vec::new();

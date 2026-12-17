@@ -57,9 +57,13 @@ pub enum RunGesture {
         json: bool,
     },
     /// Retry a finished Run whole: it is archived and a new Run starts with the
-    /// same pipeline, input and repositories. Prints the new Run.
+    /// same pipeline, input and repositories. Prints the new Run. Refused as
+    /// the archive is, while the Run holds work archiving would lose.
     Retry {
         run_id: String,
+        /// Archive the Run even when its work is not retained: it is lost.
+        #[arg(long)]
+        force: bool,
         #[arg(long)]
         json: bool,
     },
@@ -70,9 +74,16 @@ pub enum RunGesture {
         json: bool,
     },
     /// Archive a Run and its finished child Runs: their worktrees go, their
-    /// history stays.
+    /// history stays. Refused while one of them holds work archiving would
+    /// lose (commits no other branch holds, uncommitted files), listed.
     Archive {
         run_id: String,
+        /// Archive even work that is not retained: it is lost.
+        #[arg(long)]
+        force: bool,
+        /// Print the verdict, archive nothing.
+        #[arg(long)]
+        dry_run: bool,
         #[arg(long)]
         json: bool,
     },
@@ -212,8 +223,13 @@ pub fn run_run_gesture(gesture: RunGesture) -> Result<()> {
             let answer = value(daemon.post(&path, Some(&body))?)?;
             said(&answer, json, &format!("{run_id} set aside"));
         }
-        RunGesture::Retry { run_id, json } => {
-            let answer = command(&daemon, &run_id, json!({ "kind": "retry_all" }))?;
+        RunGesture::Retry {
+            run_id,
+            force,
+            json,
+        } => {
+            let body = json!({ "kind": "retry_all", "force": force });
+            let answer = command(&daemon, &run_id, body)?;
             let new = answer["run_id"].as_str().unwrap_or_default();
             said(&answer, json, &format!("{run_id} retried as {new}"));
         }
@@ -221,15 +237,12 @@ pub fn run_run_gesture(gesture: RunGesture) -> Result<()> {
             let answer = command(&daemon, &run_id, json!({ "kind": "reopen_run" }))?;
             said(&answer, json, &format!("{run_id} reopened"));
         }
-        RunGesture::Archive { run_id, json } => {
-            let answer = command(&daemon, &run_id, json!({ "kind": "cleanup_run" }))?;
-            let children = answer["archived_children"].as_array().map_or(0, Vec::len);
-            let line = match children {
-                0 => format!("{run_id} archived"),
-                n => format!("{run_id} archived, with {n} child run(s)"),
-            };
-            said(&answer, json, &line);
-        }
+        RunGesture::Archive {
+            run_id,
+            force,
+            dry_run,
+            json,
+        } => super::run_archive::run_archive(&daemon, &run_id, force, dry_run, json)?,
         RunGesture::PurgeCaches { run_id, json } => {
             let answer = command(&daemon, &run_id, json!({ "kind": "purge_caches" }))?;
             said(&answer, json, &purged_line(&run_id, &answer));

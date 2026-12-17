@@ -2,6 +2,7 @@
 //! [`RunCommand`]. **Pure** — no store, no filesystem, no clock.
 
 use super::*;
+use crate::application::archive::ArchiveOptions;
 
 /// The wire shape of a command. `pub(crate)` only because axum's extractor puts
 /// this type in the handler's public signature; its fields stay private.
@@ -48,6 +49,12 @@ pub struct RunCommandRequest {
     pub(super) content: Option<String>,
     #[serde(default)]
     pub(super) name: Option<String>,
+    /// `cleanup_run`, `retry_all`: archive a work not retained anyway.
+    #[serde(default)]
+    pub(super) force: Option<bool>,
+    /// `cleanup_run`: answer the verdict, touch nothing.
+    #[serde(default)]
+    pub(super) dry_run: Option<bool>,
 }
 
 /// A command from the Pipeline Manager, already validated. The only way to build
@@ -153,10 +160,14 @@ pub(super) enum RunCommand {
     RenameRun {
         name: String,
     },
-    CleanupRun,
+    /// Archive the Run and its finished descendants, their work retained.
+    CleanupRun(ArchiveOptions),
     /// The Purge des caches of a Run that is not running.
     PurgeCaches,
-    RetryAll,
+    /// Archive the Run, then start its twin.
+    RetryAll {
+        force: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -236,9 +247,9 @@ impl RunCommand {
             RunCommand::StartNode { .. } => "start_node",
             RunCommand::InjectArtifact { .. } => "inject_artifact",
             RunCommand::RenameRun { .. } => "rename_run",
-            RunCommand::CleanupRun => "cleanup_run",
+            RunCommand::CleanupRun(_) => "cleanup_run",
             RunCommand::PurgeCaches => "purge_caches",
-            RunCommand::RetryAll => "retry_all",
+            RunCommand::RetryAll { .. } => "retry_all",
         }
     }
 }
@@ -376,9 +387,14 @@ pub(super) fn parse_run_command(req: RunCommandRequest) -> Result<RunCommand, Co
         "rename_run" => Ok(RunCommand::RenameRun {
             name: req.name.unwrap_or_default(),
         }),
-        "cleanup_run" => Ok(RunCommand::CleanupRun),
+        "cleanup_run" => Ok(RunCommand::CleanupRun(ArchiveOptions {
+            force: req.force.unwrap_or(false),
+            dry_run: req.dry_run.unwrap_or(false),
+        })),
         "purge_caches" => Ok(RunCommand::PurgeCaches),
-        "retry_all" => Ok(RunCommand::RetryAll),
+        "retry_all" => Ok(RunCommand::RetryAll {
+            force: req.force.unwrap_or(false),
+        }),
         other => Err(CommandParseError(format!("unknown command: {other}"))),
     }
 }

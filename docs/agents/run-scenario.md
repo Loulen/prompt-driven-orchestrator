@@ -220,8 +220,11 @@ seeded in a repo:
 
 ```bash
 curl -X POST http://127.0.0.1:<port>/runs/<run_id>/commands \
-  -H 'content-type: application/json' -d '{"kind":"cleanup_run"}'
+  -H 'content-type: application/json' -d '{"kind":"cleanup_run","force":true}'
 ```
+
+`force` because a journey's Run often holds commits nothing merged: without it, the archive is
+refused `409 work_not_retained`.
 
 Then stop the demo daemon you started, whatever the outcome of the journey:
 

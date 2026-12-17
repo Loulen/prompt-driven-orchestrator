@@ -37,6 +37,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   speak them. `retry_all` and `pdo run retry` are refused the same way and take `force` too.
 - `pdo reap` never forces: it skips the Runs whose work is not retained and lists them at the end of
   its output.
+- The archive dialog checks, as it opens, that the Run's work is kept elsewhere ("Checking that its
+  work is kept elsewhere...", Archive waits for the answer). A work not retained turns it into
+  "Archive this run and lose its work?": it lists, by Run then by repository, the branch, the
+  reason, the commits (short sha and subject), the uncommitted files and a provided Runner that did
+  not answer, a child run marked as such, and its button "Archive anyway" archives with force. An
+  archive refused at send (the state changed meanwhile) reopens the dialog on what would be lost.
+- The bulk Cleanup tells refused Runs apart from failures ("2 archived, 2 refused"): each refused
+  Run lists what it would lose, folded to a summary past the first, "Archive anyway (2)" archives
+  them only with force, and Close leaves them selected.
 
 ## 2.135.1
 

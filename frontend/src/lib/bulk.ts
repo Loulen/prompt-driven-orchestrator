@@ -19,6 +19,8 @@ export interface BulkItemResult extends BulkItem {
   ok: boolean;
   /** Present only on a failure — the per-item error message, surfaced verbatim. */
   error?: string;
+  /** Present only on a failure: what the call rejected with (an `ApiError` and its body). */
+  cause?: unknown;
 }
 
 export interface BulkOutcome {
@@ -42,7 +44,7 @@ export async function runBulk(
       await fn(item.id);
       succeeded.push({ ...item, ok: true });
     } catch (e) {
-      failed.push({ ...item, ok: false, error: e instanceof Error ? e.message : String(e) });
+      failed.push({ ...item, ok: false, error: e instanceof Error ? e.message : String(e), cause: e });
     }
     done += 1;
     onProgress?.(done, total);

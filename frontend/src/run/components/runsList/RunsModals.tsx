@@ -26,12 +26,15 @@ export default function RunsModals({ pane, runs }: Props) {
     <>
       {confirmCleanup && (
         <CleanupConfirmModal
+          key={`${confirmCleanup.runId}-${confirmCleanup.refused ? "refused" : "check"}`}
           runId={confirmCleanup.runId}
           isLive={
             isLiveRun(confirmCleanup.status)
           }
           cascade={cascadeImpact(runs, [confirmCleanup.runId])}
-          onConfirm={() => handleCleanup(confirmCleanup.runId)}
+          refused={confirmCleanup.refused}
+          nameOf={(id) => runs.find((r) => r.run_id === id)?.name}
+          onConfirm={(force) => handleCleanup(confirmCleanup.runId, confirmCleanup.status, force)}
           onCancel={() => setConfirmCleanup(null)}
         />
       )}

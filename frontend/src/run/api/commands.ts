@@ -6,6 +6,7 @@
 
 import type { CreateRunResponse } from "./createRun";
 import { request } from "../../shared/http/client";
+import { lossesOf, workNotRetainedOf, type RunLoss } from "../model/retainedWork";
 
 export function killNode(
   runId: string,
@@ -161,12 +162,45 @@ export function retryAll(runId: string): Promise<CreateRunResponse> {
   );
 }
 
-export function cleanupRun(runId: string): Promise<void> {
+/**
+ * Archive a Run and its finished descendants (`cleanup_run`). Unforced, the
+ * daemon first checks their work is retained: a refusal (`409
+ * work_not_retained`) is the caller's to say (the archive dialog reopens on
+ * it), never toasted. `force` archives anyway, losing that work.
+ */
+export function cleanupRun(runId: string, opts: { force?: boolean } = {}): Promise<void> {
   return request<void>(
     "POST",
     `/runs/${encodeURIComponent(runId)}/commands`,
-    { body: { kind: "cleanup_run" }, responseMode: "void", label: "Archiving run", done: "Run archived" },
+    {
+      body: opts.force ? { kind: "cleanup_run", force: true } : { kind: "cleanup_run" },
+      responseMode: "void",
+      label: "Archiving run",
+      done: "Run archived",
+      quietIf: (error) => workNotRetainedOf(error) !== null,
+    },
   );
+}
+
+/** The verdict of a dry-run archive: whether the work of the Run and its cascade is retained. */
+export interface ArchiveVerdict {
+  retained: boolean;
+  losses: RunLoss[];
+}
+
+/**
+ * Check, without archiving, that archiving `runId` loses nothing (`cleanup_run`
+ * with `dry_run`). A read: silent, no Opération en cours.
+ */
+export async function checkArchive(runId: string): Promise<ArchiveVerdict> {
+  const body = await request<unknown>(
+    "POST",
+    `/runs/${encodeURIComponent(runId)}/commands`,
+    { body: { kind: "cleanup_run", dry_run: true }, silent: true, label: "Checking the run's work" },
+  );
+  const losses = lossesOf(body);
+  const retained = (body as { retained?: unknown } | null)?.retained;
+  return { retained: retained === true || (retained === undefined && losses.length === 0), losses };
 }
 
 export function renameRun(runId: string, name: string): Promise<void> {

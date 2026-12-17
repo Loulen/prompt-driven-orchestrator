@@ -1,9 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
-import { runBulk, type BulkItem, type BulkOutcome } from "../../lib/bulk";
+import { runBulk, type BulkItem, type BulkItemResult, type BulkOutcome } from "../../lib/bulk";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
 import FramedDialog from "../../shared/ui/FramedDialog";
+
+/**
+ * A refusal the user may override, told apart from a failure in the result
+ * (an archive refused for a work not retained, CORE-584): the result says
+ * « N archived, M refused », renders what each refused item would lose, and
+ * offers the override on the refused items only.
+ */
+export interface BulkRefusal {
+  /** Whether a failure's cause is such a refusal. */
+  isRefused: (cause: unknown) => boolean;
+  /** The word of a success in the result's title: « archived ». */
+  doneWord: string;
+  /** The result's body for the refused items. */
+  render: (refused: BulkItemResult[]) => ReactNode;
+  /** The override's label, counted after it: « Archive anyway (2) ». */
+  overrideLabel: string;
+  /** Present-progressive verb while the override runs: « Archiving ». */
+  overrideRunningLabel: string;
+  /** The override's per-item call. */
+  override: (id: string) => Promise<void>;
+}
 
 interface Props {
   /** Confirm-dialog heading, e.g. "Cleanup 3 runs?". */
@@ -30,6 +51,18 @@ interface Props {
   /** Called once the run settles — the parent deselects the succeeded ids so a
    *  partial failure leaves exactly the failed rows selected for a retry. */
   onSettled: (outcome: BulkOutcome) => void;
+  /** The failures the user may override, kept apart in the result. */
+  refusal?: BulkRefusal;
+}
+
+/** The result's title: « 2 done, 1 failed », or with a refusal « 2 archived, 1 refused, 1 failed ». */
+function resultTitle(outcome: BulkOutcome, refused: BulkItemResult[], refusal: BulkRefusal | undefined): string {
+  if (!refusal) return `${outcome.succeeded.length} done, ${outcome.failed.length} failed`;
+  const failed = outcome.failed.length - refused.length;
+  const parts = [`${outcome.succeeded.length} ${refusal.doneWord}`];
+  if (refused.length > 0) parts.push(`${refused.length} refused`);
+  if (failed > 0) parts.push(`${failed} failed`);
+  return parts.join(", ");
 }
 
 type Phase = "confirm" | "running" | "result";
@@ -40,7 +73,9 @@ type Phase = "confirm" | "running" | "result";
  * ones (`skipConfirm`) open straight into "running". On an all-success run it
  * auto-closes; on a partial failure it stops on "result" so "N done, M failed:
  * …" is never swallowed. The parent mounts it only while an action is pending
- * (mount == active), so no `open` prop is needed.
+ * (mount == active), so no `open` prop is needed. A `refusal` keeps the
+ * failures the user may override apart (« 2 archived, 2 refused »), with an
+ * override acting on them only.
  */
 export default function BulkActionModal({
   title,
@@ -53,6 +88,7 @@ export default function BulkActionModal({
   run,
   onClose,
   onSettled,
+  refusal,
 }: Props) {
   const [phase, setPhase] = useState<Phase>(skipConfirm ? "running" : "confirm");
   // The total is fixed when the action starts (runBulk reports it); the parent's
@@ -86,12 +122,33 @@ export default function BulkActionModal({
   // Kick the executor. `onProgress` is passed as a progress callback (not called in
   // an effect body), and `settle` runs only after the run awaits — so neither the
   // confirm-click path nor the skipConfirm effect setStates synchronously.
+  const execute = useCallback(
+    (list: BulkItem[], fn: (id: string) => Promise<void>) => {
+      setPhase("running");
+      void runBulk(list, fn, onProgress).then(settle);
+    },
+    [onProgress, settle],
+  );
   const begin = useCallback(() => {
     if (startedRef.current) return;
     startedRef.current = true;
-    setPhase("running");
-    void runBulk(items, run, onProgress).then(settle);
-  }, [items, run, onProgress, settle]);
+    execute(items, run);
+  }, [items, run, execute]);
+
+  const refused = outcome && refusal ? outcome.failed.filter((f) => refusal.isRefused(f.cause)) : [];
+  const plainFailures = outcome ? outcome.failed.filter((f) => !refused.includes(f)) : [];
+  // The override runs once, on the refused items only.
+  const overriddenRef = useRef(false);
+  const [overriding, setOverriding] = useState(false);
+  const override = () => {
+    if (!refusal || refused.length === 0 || overriddenRef.current) return;
+    overriddenRef.current = true;
+    setOverriding(true);
+    execute(
+      refused.map(({ id, label }) => ({ id, label })),
+      refusal.override,
+    );
+  };
 
   useEffect(() => {
     // Reversible actions start immediately; the phase was already seeded to
@@ -112,6 +169,12 @@ export default function BulkActionModal({
     return () => document.removeEventListener("keydown", handleKey);
   }, [phase, onClose]);
 
+  const shownTitle =
+    phase === "result" && outcome
+      ? resultTitle(outcome, refused, refusal)
+      : phase === "running"
+        ? `${overriding && refusal ? refusal.overrideRunningLabel : runningLabel}…`
+        : title;
   const backdrop = useBackdropDismiss(onClose, phase !== "running");
   return (
     <div
@@ -120,20 +183,14 @@ export default function BulkActionModal({
       {...backdrop}
     >
       <FramedDialog
-        size="s"
+        size={refusal ? "m" : "s"}
         frameKey="bulk-action"
         role="dialog"
-        aria-label={title}
+        aria-label={shownTitle}
         onClick={(e) => e.stopPropagation()}
         data-testid="bulk-action-modal"
-        icon={phase === "confirm" && destructive ? <AlertTriangle size={14} className="shrink-0 text-st-failed" aria-hidden /> : undefined}
-        title={
-          phase === "result" && outcome
-            ? `${outcome.succeeded.length} done, ${outcome.failed.length} failed`
-            : phase === "running"
-              ? `${runningLabel}…`
-              : title
-        }
+        icon={(phase === "confirm" && destructive) || phase === "result" ? <AlertTriangle size={14} className="shrink-0 text-st-failed" aria-hidden /> : undefined}
+        title={shownTitle}
         onClose={onClose}
         closeDisabledReason={phase === "running" ? "Wait for the end of the batch" : undefined}
         bodyClassName="text-sm"
@@ -158,13 +215,24 @@ export default function BulkActionModal({
               </button>
             </>
           ) : phase === "result" && outcome ? (
-            <button
-              onClick={onClose}
-              data-testid="bulk-result-close"
-              className="cursor-pointer rounded-md bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
-            >
-              Close
-            </button>
+            <>
+              <button
+                onClick={onClose}
+                data-testid="bulk-result-close"
+                className="cursor-pointer rounded-md bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
+              >
+                Close
+              </button>
+              {refusal && refused.length > 0 && !overriding && (
+                <button
+                  onClick={override}
+                  data-testid="bulk-override"
+                  className="cursor-pointer rounded-md bg-st-failed px-3 py-1.5 text-primary-ink transition-colors hover:bg-st-failed/80 text-xs"
+                >
+                  {refusal.overrideLabel} ({refused.length})
+                </button>
+              )}
+            </>
           ) : undefined
         }
       >
@@ -174,17 +242,23 @@ export default function BulkActionModal({
           <div className="flex flex-col items-center gap-3 py-2" data-testid="bulk-progress">
             <Loader2 size={20} className="animate-spin text-primary" />
             <div className="text-text-2 text-sm">
-              {runningLabel}… {progress.done}/{progress.total}
+              {overriding && refusal ? refusal.overrideRunningLabel : runningLabel}… {progress.done}/{progress.total}
             </div>
           </div>
         )}
 
-        {phase === "result" && outcome && (
+        {phase === "result" && refusal && refused.length > 0 && (
+          <div className="flex flex-col gap-2" data-testid="bulk-refused">
+            {refusal.render(refused)}
+          </div>
+        )}
+
+        {phase === "result" && plainFailures.length > 0 && (
           <ul
             className="m-0 max-h-40 overflow-y-auto rounded border border-st-failed/40 bg-st-failed/10 px-2 py-1.5 text-text-2 text-xs"
             data-testid="bulk-failures"
           >
-            {outcome.failed.map((f) => (
+            {plainFailures.map((f) => (
               <li key={f.id} className="truncate">
                 <span className="font-medium text-text">{f.label}</span>
                 {f.error ? <span className="text-text-3"> — {f.error}</span> : null}

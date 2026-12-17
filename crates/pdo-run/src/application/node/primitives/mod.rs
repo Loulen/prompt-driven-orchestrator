@@ -805,6 +805,55 @@ mod tests {
     }
 
     #[test]
+    fn start_node_precreates_an_agents_output_dir() {
+        // CORE-575: the Start button spawns an agent whose `out` port folder
+        // already exists, as the scheduler's spawn does.
+        let pipeline = PipelineDef {
+            name: "test".into(),
+            version: None,
+            variables: HashMap::new(),
+            nodes: vec![make_node("builder", NodeType::Agent, &[], &["out"])],
+            edges: vec![],
+            loops: Vec::new(),
+            notes: Vec::new(),
+            prompt_required: true,
+            grid_size: None,
+            wait_for_started_nodes: false,
+        };
+        let run_state = empty_run_state();
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts_dir = tmp.path().join("artifacts");
+        let pipeline_path = tmp.path().join("pipeline.yaml");
+        let params = StartNodeParams {
+            run_id: "run-1",
+            node_id: "builder",
+            iter: 1,
+            overrides: None,
+            pipeline: &pipeline,
+            run_state: &run_state,
+            artifacts_dir: &artifacts_dir,
+            worktree_dir: tmp.path(),
+            repo_root: tmp.path(),
+            pipeline_path: &pipeline_path,
+            resolved_vars: &HashMap::new(),
+            daemon_port: 5172,
+            runner: test_runner(),
+            attempt: 1,
+            default_model: None,
+            default_harness: None,
+            default_harness_models: Default::default(),
+            project_harness: None,
+            inject_hook: false,
+            harness_registry: None,
+            extension: Default::default(),
+            declared_layers: Default::default(),
+        };
+        let result = start_node(&params);
+        assert_eq!(result.outcome, PrimitiveOutcome::Executed);
+        assert!(artifacts_dir.join("builder/iter-1/out").is_dir());
+    }
+
+    #[test]
     fn start_node_resolves_inputs_from_blackboard() {
         let pipeline = PipelineDef {
             name: "test".into(),

@@ -362,6 +362,8 @@ describe("PortRow — when an output was written", () => {
         files: [shot(1, written(13, 0)), shot(2, written(15, 30))],
       });
       expect(screen.getByTestId("port-written")).toHaveTextContent("30 min ago");
+      // A crowded row (an « N inherited » chip) cuts its path before its date.
+      expect(screen.getByText("2 files")).toHaveClass("ri-port__where--yield");
     } finally {
       vi.useRealTimers();
     }
@@ -373,6 +375,7 @@ describe("PortRow — when an output was written", () => {
     cleanup();
     renderRow(report([{ path: "w/iter-1/report/output.md", exists: true, size: 10, frontmatter: null }]));
     expect(screen.queryByTestId("port-written")).not.toBeInTheDocument();
+    expect(screen.getByText("w/iter-1/report/output.md")).not.toHaveClass("ri-port__where--yield");
     cleanup();
     render(
       <PortRow

@@ -202,7 +202,7 @@ export default function PortRow({
             missing
           </span>
         )}
-        <span className="ri-port__where" title={tip}>
+        <span className={`ri-port__where${writtenAt ? " ri-port__where--yield" : ""}`} title={tip}>
           {pendingCard ? null : displayPath}
         </span>
         {anyExists && totalSize > 0 && <span className="ri-port__size">{formatSize(totalSize)}</span>}

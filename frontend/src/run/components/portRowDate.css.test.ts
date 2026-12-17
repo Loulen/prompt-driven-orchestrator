@@ -2,8 +2,9 @@
  * The date an output was written gives way before the row's tools (CORE-282):
  * on an image list row (name, type chip, « 2 files », size, « written 1 min
  * ago »), a date that cannot shrink pushed « Open » out of the card. The tools
- * never shrink; the date does: its « written » prefix first, then the date
- * itself, each with an ellipsis. The exact instant stays in its tooltip.
+ * never shrink; the date does. Its « written » prefix goes first and whole: it
+ * wraps onto a second line the date's box hides, so the date is never cut
+ * while the prefix still shows a stub. The exact instant stays in its tooltip.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,14 +29,23 @@ describe("an output row's written date", () => {
     expect(rule(".ri-port__tools")).toMatch(/flex:\s*none/);
   });
 
-  it("drops its « written » prefix before the date", () => {
+  it("drops its « written » prefix whole before cutting the date", () => {
+    const date = rule(".ri-port__date");
+    // One line high, wrapping: what does not fit goes to the hidden line.
+    expect(date).toMatch(/flex-flow:\s*row-reverse wrap/);
+    expect(date).toMatch(/height:\s*1lh/);
+    // The date fills the line first (order 0), the prefix after it (order 1),
+    // shown before it by the reversed row.
     const prefix = rule(".ri-port__date-k");
     const when = rule(".ri-port__date .d-reldate");
-    const shrink = (decl: string) => Number(decl.match(/flex:\s*\S+\s+(\d+)/)?.[1]);
-    expect(shrink(prefix)).toBeGreaterThan(shrink(when));
-    for (const decl of [prefix, when]) {
-      expect(decl).toMatch(/min-width:\s*0/);
-      expect(decl).toMatch(/text-overflow:\s*ellipsis/);
-    }
+    expect(prefix).toMatch(/order:\s*1/);
+    expect(prefix).toMatch(/flex:\s*none/);
+    expect(when).toMatch(/order:\s*0/);
+    expect(when).toMatch(/min-width:\s*0/);
+    expect(when).toMatch(/text-overflow:\s*ellipsis/);
+  });
+
+  it("is kept before its row's path", () => {
+    expect(rule(".ri-port__where--yield")).toMatch(/min-width:\s*0/);
   });
 });

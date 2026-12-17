@@ -1,0 +1,203 @@
+//! The creator of a Run on a provided Runner runs it again once the daemon
+//! rebuilt what it knows of it: a restart reading its `RunAssigned`, a Runner
+//! back declaring its sessions. The Run's git operations ask that creator's
+//! credentials, never the local operator's.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use pdo_extension_api::{
+    Actor, Assignment, AssignmentRequest, FrameLink, FrameSink, RunnerId, RunnerProvider,
+};
+use pdo_kernel::extension_host::GitCredentials;
+use pdo_run::domain::event::EventKind;
+use pdo_runner::adapters::remote::{RemoteTimeouts, RemoteWiring};
+use pdo_runner::application::registry::Declaration;
+use pdo_runner::application::relay::{AgentApi, NetworkGit};
+use pdo_runner::application::{BoxFuture, RunnerConnector, RunnerRegistry};
+use pdo_runner::domain::contract::{AgentCall, AgentReply, DeclaredSession};
+
+use crate::fakes::*;
+
+const RUN: &str = "20261217-000001-abc0001";
+
+/// A `NetworkGit` recording the actor of every credentials asked.
+#[derive(Default)]
+struct SeenActors(Mutex<Vec<Option<Actor>>>);
+
+impl NetworkGit for SeenActors {
+    fn credentials(&self, _url: &str, actor: Option<&Actor>, _clone: bool) -> GitCredentials {
+        self.0.lock().unwrap().push(actor.cloned());
+        GitCredentials::daemon()
+    }
+}
+
+/// A provider whose Runner `r1` cannot be reached: only what the daemon
+/// knows of its Runs is at play.
+struct Unreachable;
+
+impl RunnerProvider for Unreachable {
+    fn assign(&self, _request: &AssignmentRequest) -> Assignment {
+        Assignment::Runner(RunnerId::new("r1"))
+    }
+
+    fn open_link(
+        &self,
+        _runner: &RunnerId,
+        _inbound: Arc<dyn FrameSink>,
+    ) -> Result<Box<dyn FrameLink>, String> {
+        Err("unreachable".into())
+    }
+}
+
+struct NoApi;
+
+impl AgentApi for NoApi {
+    fn call(&self, call: AgentCall) -> BoxFuture<'static, AgentReply> {
+        Box::pin(async move {
+            AgentReply {
+                id: call.id,
+                status: 503,
+                headers: vec![],
+                body: vec![],
+            }
+        })
+    }
+}
+
+fn wiring(git: Arc<SeenActors>) -> RemoteWiring {
+    let local: Arc<dyn pdo_runner::Runner> = pdo_runner::adapters::embedded::testing::runner(
+        Arc::new(pdo_runner::adapters::embedded::testing::FakeTmux::default()),
+        Arc::new(pdo_runner::application::transport::Discard),
+    );
+    RemoteWiring {
+        local,
+        provider: Arc::new(Unreachable),
+        api: Arc::new(NoApi),
+        git,
+        events: tokio::sync::mpsc::unbounded_channel().0,
+        declared: tokio::sync::mpsc::unbounded_channel().0,
+        runtime: tokio::runtime::Handle::current(),
+        timeouts: RemoteTimeouts {
+            heartbeat: Duration::from_millis(300),
+            ..RemoteTimeouts::default()
+        },
+        daemon_port: 6172,
+        drains: tokio::sync::mpsc::unbounded_channel().0,
+    }
+}
+
+/// A world whose Runner `r1` is provided, its git credentials seen by
+/// `seen`; the world's repository has an `origin`.
+fn world_seeing(seen: &Arc<SeenActors>) -> (World, RemoteWiring) {
+    let wiring = wiring(seen.clone());
+    let connector: Arc<dyn RunnerConnector> = Arc::new(wiring.clone());
+    let registry = RunnerRegistry::new(
+        wiring.local.clone(),
+        Some(wiring.provider.clone()),
+        Some(connector),
+    );
+    let w = world_on(registry);
+    let git = |args: &[&str]| {
+        let ok = std::process::Command::new("git")
+            .args(args)
+            .current_dir(w.repo.path())
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["remote", "add", "origin", "/nowhere.git"]);
+    (w, wiring)
+}
+
+fn alice() -> Actor {
+    Actor::Identified {
+        namespace: "iam".into(),
+        id: "alice".into(),
+    }
+}
+
+/// The relay Run `RUN`, created by `creator`, assigned to `r1`.
+async fn assigned_run(w: &World, creator: Option<Actor>) {
+    seed_relay_with(w, RUN, serde_json::json!({ "created_by": creator })).await;
+    let mut assigned = event(RUN, EventKind::RunAssigned, None);
+    assigned.payload = Some(serde_json::json!({
+        "runner": "r1",
+        "workspace_root": format!("/runner/{RUN}"),
+    }));
+    w.runs.append_event().execute(&assigned).await.unwrap();
+}
+
+/// The actor the next fetch of the Run's mirror asks credentials for.
+fn fetch_actor(seen: &SeenActors, fetch: impl FnOnce()) -> Option<Option<Actor>> {
+    seen.0.lock().unwrap().clear();
+    fetch();
+    seen.0.lock().unwrap().last().cloned()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_restores_the_run_with_its_creator() {
+    let seen = Arc::new(SeenActors::default());
+    let (w, _) = world_seeing(&seen);
+    assigned_run(&w, Some(alice())).await;
+
+    w.runs.load_assignments().await.unwrap();
+
+    assert_eq!(state(&w, RUN).created_by, Some(alice()));
+    let actor = fetch_actor(&seen, || {
+        let _ = w.runs.runners().reset_mirror(RUN, w.repo.path());
+    });
+    assert_eq!(actor, Some(Some(alice())));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_restores_a_run_without_creator_to_the_local_operator() {
+    let seen = Arc::new(SeenActors::default());
+    let (w, _) = world_seeing(&seen);
+    assigned_run(&w, None).await;
+
+    w.runs.load_assignments().await.unwrap();
+
+    let actor = fetch_actor(&seen, || {
+        let _ = w.runs.runners().reset_mirror(RUN, w.repo.path());
+    });
+    assert_eq!(actor, Some(None));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_back_reattaching_a_run_restores_it_with_its_creator() {
+    let seen = Arc::new(SeenActors::default());
+    let (w, wiring) = world_seeing(&seen);
+    assigned_run(&w, Some(alice())).await;
+    w.runs
+        .append_event()
+        .execute(&event(RUN, EventKind::NodeStarted, Some("worker")))
+        .await
+        .unwrap();
+    let r1 = RunnerId::new("r1");
+    w.runs.runners().record(RUN, Some(r1.clone()));
+    w.runs.runner_lost(&r1, "gone").await;
+
+    // The Runner back, fresh: it knows nothing of the Run yet.
+    let on = wiring.connect(&r1);
+    w.runs
+        .rule_on_declaration(Declaration {
+            runner: r1,
+            sessions: vec![DeclaredSession {
+                session: format!("pdo-{RUN}-worker-iter-1"),
+                run_id: RUN.into(),
+                node_id: "worker".into(),
+                iter: 1,
+                attempt: Some(1),
+            }],
+            on: on.clone(),
+        })
+        .await;
+
+    let actor = fetch_actor(&seen, || {
+        let _ = on.reset_mirror(RUN, w.repo.path());
+    });
+    assert_eq!(actor, Some(Some(alice())));
+}

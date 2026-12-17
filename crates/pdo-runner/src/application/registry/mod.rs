@@ -27,6 +27,7 @@ pub use placed::{runner_name, Affectation, Placed};
 pub use provided::{
     refused_by_runner, Declaration, ProvidedRunner, RunnerConnector, RunnerRefusedRun,
 };
+pub use reach::HeldRun;
 pub use sessions::run_of_session;
 
 use std::collections::HashMap;
@@ -253,9 +254,10 @@ impl RunnerRegistry {
         runner: &RunnerId,
         daemon_root: &Path,
         workspace_root: &Path,
+        actor: Option<pdo_extension_api::Actor>,
     ) {
         if let Some(provided) = self.provided(runner) {
-            provided.restore(run_id, daemon_root, workspace_root);
+            provided.restore(run_id, daemon_root, workspace_root, actor);
         }
         self.record(run_id, Some(runner.clone()));
     }

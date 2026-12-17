@@ -10,6 +10,7 @@ use pdo_workspace::domain::clone::is_remote_credential_refusal;
 use pdo_workspace::domain::remote::remote_host;
 
 use super::RemoteRunner;
+use crate::adapters::files;
 use crate::domain::contract::RunPrepared;
 use crate::domain::placement::Placement;
 
@@ -41,6 +42,25 @@ impl RemoteRunner {
             })
     }
 
+    /// The Run, cloned under `workspace_root`, back in what the daemon knows
+    /// (a daemon restart, a lost Runner reached again): `actor`, when known,
+    /// runs it again.
+    pub(super) fn restore_run(
+        &self,
+        run_id: &str,
+        daemon_root: &Path,
+        workspace_root: &Path,
+        actor: Option<Actor>,
+    ) {
+        let mut state = self.state();
+        let run = state.runs.entry(run_id.to_string()).or_default();
+        run.placement = Some(Placement::new(daemon_root, workspace_root));
+        run.url = files::push_url(daemon_root);
+        if actor.is_some() {
+            run.actor = actor;
+        }
+    }
+
     pub(super) fn run_actor(&self, run_id: &str) -> Option<Actor> {
         self.state().runs.get(run_id).and_then(|r| r.actor.clone())
     }
@@ -51,7 +71,7 @@ impl RemoteRunner {
         let known = self.state().runs.get(run_id).and_then(|r| r.url.clone());
         known.or_else(|| {
             let root = self.placement(run_id).ok()?.daemon_root;
-            crate::adapters::files::push_url(&root)
+            files::push_url(&root)
         })
     }
 
@@ -109,7 +129,7 @@ impl RemoteRunner {
             .run_url(run_id)
             .ok_or_else(|| anyhow!("run {run_id} has no remote to follow"))?;
         let env = self.git_env(run_id, &url, false);
-        crate::adapters::files::follow_branch(
+        files::follow_branch(
             &self.mirror_worktree(run_id)?,
             &url,
             &format!("pdo/run-{run_id}"),

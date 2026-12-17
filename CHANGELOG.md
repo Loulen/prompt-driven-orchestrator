@@ -16,6 +16,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- `pdo page mount <name> --port <port>` mounts the port of an app listening in loopback of the
+  daemon's machine and serves it, in HTTP and WebSocket and without any rewrite, at the root of its
+  own origin `<name>.<Pages domain>`. A new instance setting, "Pages domain" (`pages_domain`,
+  `PDO_PAGES_DOMAIN`), defaults to `pages.<host of the Public URL>`, `pages.localhost` for a local
+  daemon; it needs a wildcard DNS record and certificate. Only PDO may frame the app. Nothing
+  listening answers a 502 that names the port, an unmounted name a 404. Until the entry through PDO
+  lands, such a mount is not protected by a login.
+- **Breaking** (extension and API clients): a page mount sent by `GET /pages` has either a
+  `directory` or a `port`, and a port mount has no `directory`.
 - Fixed: a Run on a remote Runner keeps its creator's git credentials after a daemon restart or once
   its Runner is back, so its nodes deliver again on a private HTTPS forge.
 - The "Import a pipeline" window no longer promises a draft for a Claude Code workflow: it says the

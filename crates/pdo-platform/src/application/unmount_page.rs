@@ -108,8 +108,9 @@ impl UnmountPage {
             return Err(UnmountPageError::Journal(error));
         }
         // The copy of a page sent with its mount goes with it.
-        self.files
-            .discard_sent(std::path::Path::new(&mount.directory));
+        if let Some(directory) = mount.directory() {
+            self.files.discard_sent(std::path::Path::new(directory));
+        }
         Ok(mount)
     }
 }

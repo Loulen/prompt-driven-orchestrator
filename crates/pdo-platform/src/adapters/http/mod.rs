@@ -9,6 +9,7 @@ mod audit;
 mod bug_report;
 mod origin;
 mod pages;
+pub mod port_proxy;
 mod update;
 
 use std::sync::Arc;

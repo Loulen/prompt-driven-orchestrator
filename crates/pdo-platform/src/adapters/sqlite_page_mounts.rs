@@ -1,11 +1,12 @@
 //! Page mounts in SQLite: the `page_mounts` table of `pdo.db`. The guide and
-//! the owner are JSON columns of the mount's row, so they go with the row.
+//! the owner are JSON columns of the mount's row, so they go with the row. A
+//! row has its `directory` or its `port`, never both.
 
 use pdo_kernel::Actor;
 use sqlx::{Row, SqlitePool};
 
 use crate::application::ports::{BoxFuture, InsertError, PageMountRepository, StorageError};
-use crate::domain::page_mount::PageMount;
+use crate::domain::page_mount::{PageMount, PageSource};
 
 pub struct SqlitePageMounts {
     db: SqlitePool,
@@ -21,7 +22,22 @@ fn storage(error: sqlx::Error) -> StorageError {
     StorageError(error.to_string())
 }
 
-const COLUMNS: &str = "name, directory, run_id, node_id, created_at, guide, owner, project_id";
+const COLUMNS: &str =
+    "name, directory, port, run_id, node_id, created_at, guide, owner, project_id";
+
+/// The table as a database with mounts de port has it.
+const CREATE_TABLE: &str = "CREATE TABLE IF NOT EXISTS page_mounts (
+    name       TEXT PRIMARY KEY,
+    directory  TEXT,
+    port       INTEGER,
+    run_id     TEXT,
+    node_id    TEXT,
+    created_at TEXT NOT NULL,
+    guide      TEXT,
+    owner      TEXT,
+    project_id TEXT,
+    CHECK ((directory IS NULL) <> (port IS NULL))
+)";
 
 /// A JSON column, decoded.
 fn json_column<T: serde::de::DeserializeOwned>(
@@ -35,9 +51,22 @@ fn json_column<T: serde::de::DeserializeOwned>(
 }
 
 fn row_to_mount(row: &sqlx::sqlite::SqliteRow) -> Result<PageMount, sqlx::Error> {
+    let directory: Option<String> = row.try_get("directory")?;
+    let port: Option<i64> = row.try_get("port")?;
+    let source = match (directory, port) {
+        (Some(directory), _) => PageSource::Directory { directory },
+        (None, Some(port)) => PageSource::Port {
+            port: u16::try_from(port).map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
+        },
+        (None, None) => {
+            return Err(sqlx::Error::Decode(
+                "a page mount with neither directory nor port".into(),
+            ))
+        }
+    };
     Ok(PageMount {
         name: row.try_get("name")?,
-        directory: row.try_get("directory")?,
+        source,
         run_id: row.try_get("run_id")?,
         node_id: row.try_get("node_id")?,
         created_at: row.try_get("created_at")?,
@@ -63,14 +92,19 @@ async fn get(db: &SqlitePool, name: &str) -> Result<Option<PageMount>, sqlx::Err
     row.as_ref().map(row_to_mount).transpose()
 }
 
-/// Add `column` to `page_mounts` when a database older than it lacks it.
-async fn add_column(db: &SqlitePool, column: &str) -> Result<(), sqlx::Error> {
+/// Whether `page_mounts` has `column`.
+async fn has_column(db: &SqlitePool, column: &str) -> Result<bool, sqlx::Error> {
     let present: Option<(String,)> =
         sqlx::query_as("SELECT name FROM pragma_table_info('page_mounts') WHERE name = ?")
             .bind(column)
             .fetch_optional(db)
             .await?;
-    if present.is_none() {
+    Ok(present.is_some())
+}
+
+/// Add `column` to `page_mounts` when a database older than it lacks it.
+async fn add_column(db: &SqlitePool, column: &str) -> Result<(), sqlx::Error> {
+    if !has_column(db, column).await? {
         sqlx::query(&format!("ALTER TABLE page_mounts ADD COLUMN {column} TEXT"))
             .execute(db)
             .await?;
@@ -78,27 +112,46 @@ async fn add_column(db: &SqlitePool, column: &str) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// Rebuild a table older than the mounts de port, whose `directory` is `NOT
+/// NULL` and which has no `port`: SQLite cannot relax a constraint in place.
+/// Every mount is copied over, in one transaction.
+async fn add_port(db: &SqlitePool) -> Result<(), sqlx::Error> {
+    if has_column(db, "port").await? {
+        return Ok(());
+    }
+    let mut tx = db.begin().await?;
+    sqlx::query("ALTER TABLE page_mounts RENAME TO page_mounts_before_port")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(CREATE_TABLE).execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO page_mounts (name, directory, run_id, node_id, created_at, guide, owner, \
+         project_id) SELECT name, directory, run_id, node_id, created_at, guide, owner, \
+         project_id FROM page_mounts_before_port",
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DROP TABLE page_mounts_before_port")
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await
+}
+
 impl PageMountRepository for SqlitePageMounts {
     fn init(&self) -> BoxFuture<'_, Result<(), StorageError>> {
         Box::pin(async move {
-            sqlx::query(
-                "CREATE TABLE IF NOT EXISTS page_mounts (
-                    name       TEXT PRIMARY KEY,
-                    directory  TEXT NOT NULL,
-                    run_id     TEXT,
-                    created_at TEXT NOT NULL
-                )",
-            )
-            .execute(&self.db)
-            .await
-            .map_err(storage)?;
-            sqlx::query("CREATE INDEX IF NOT EXISTS idx_page_mounts_run_id ON page_mounts(run_id)")
+            sqlx::query(CREATE_TABLE)
                 .execute(&self.db)
                 .await
                 .map_err(storage)?;
             for column in ["node_id", "guide", "owner", "project_id"] {
                 add_column(&self.db, column).await.map_err(storage)?;
             }
+            add_port(&self.db).await.map_err(storage)?;
+            sqlx::query("CREATE INDEX IF NOT EXISTS idx_page_mounts_run_id ON page_mounts(run_id)")
+                .execute(&self.db)
+                .await
+                .map_err(storage)?;
             Ok(())
         })
     }
@@ -108,10 +161,11 @@ impl PageMountRepository for SqlitePageMounts {
             let guide = to_json(mount.guide.as_ref())?;
             let owner = to_json(mount.owner.as_ref())?;
             let result = sqlx::query(&format!(
-                "INSERT INTO page_mounts ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+                "INSERT INTO page_mounts ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
             ))
             .bind(&mount.name)
-            .bind(&mount.directory)
+            .bind(mount.directory())
+            .bind(mount.port().map(i64::from))
             .bind(&mount.run_id)
             .bind(&mount.node_id)
             .bind(&mount.created_at)
@@ -216,7 +270,9 @@ mod tests {
     fn mount(name: &str, run_id: Option<&str>) -> PageMount {
         PageMount {
             name: name.into(),
-            directory: format!("/srv/{name}"),
+            source: PageSource::Directory {
+                directory: format!("/srv/{name}"),
+            },
             run_id: run_id.map(str::to_string),
             node_id: run_id.map(|_| "n1".to_string()),
             created_at: "2026-09-26T00:00:00.000Z".into(),
@@ -283,8 +339,32 @@ mod tests {
         let repo = SqlitePageMounts::new(db);
         repo.init().await.unwrap();
         let old = repo.get("old").await.unwrap().unwrap();
+        assert_eq!(
+            old.directory(),
+            Some("/srv/old"),
+            "kept through the rebuild"
+        );
         assert_eq!((old.node_id, old.guide), (None, None));
         assert_eq!((old.owner, old.project_id), (None, None));
+        let mut app = mount("app", None);
+        app.source = PageSource::Port { port: 5150 };
+        repo.insert(&app).await.unwrap();
+        repo.init()
+            .await
+            .expect("init is idempotent after the rebuild");
+        assert_eq!(repo.get("app").await.unwrap(), Some(app));
+        assert_eq!(repo.list().await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_port_mount_round_trips_without_a_directory() {
+        let repo = repository().await;
+        let mut app = mount("app", Some("r1"));
+        app.source = PageSource::Port { port: 5150 };
+        repo.insert(&app).await.unwrap();
+        let read = repo.get("app").await.unwrap().unwrap();
+        assert_eq!((read.directory(), read.port()), (None, Some(5150)));
+        assert_eq!(read, app);
     }
 
     #[tokio::test]

@@ -8,6 +8,7 @@ pub mod changelog;
 pub mod install;
 pub mod page_guide;
 pub mod page_mount;
+pub mod port_proxy;
 pub mod release;
 pub mod release_channel;
 pub mod service_health;

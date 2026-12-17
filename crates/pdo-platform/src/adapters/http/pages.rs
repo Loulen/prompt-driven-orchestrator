@@ -1,4 +1,5 @@
-//! `/pages*` — list, mount, unmount, and serve the mounted pages.
+//! `/pages*` — list, mount, unmount, and serve the mounted directories. A
+//! mount de port is served at its own origin (`port_proxy`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use pdo_kernel::Actor;
 use serde::{Deserialize, Serialize};
 
 use super::{error, OriginHint};
-use crate::application::mount_page::{MountPageCommand, MountPageError};
+use crate::application::mount_page::{MountPageCommand, MountPageError, MountTarget};
 use crate::application::read_pages::ReadPageError;
 use crate::application::unmount_page::UnmountPageError;
 use crate::domain::page_mount::{MountError, PageMount};
@@ -24,7 +25,13 @@ const EVENT_LOG_ERROR: &str = "page mount event log error";
 #[derive(Deserialize)]
 pub(super) struct CreatePageMountRequest {
     name: String,
-    directory: PathBuf,
+    /// The directory to serve, or `port`, never both.
+    #[serde(default)]
+    directory: Option<PathBuf>,
+    /// The port of an app in loopback of the caller's machine (a mount de
+    /// port), served at `<name>.<Pages domain>`.
+    #[serde(default)]
+    port: Option<u16>,
     /// The guide file's text (YAML or JSON), checked before the mount.
     #[serde(default)]
     guide: Option<String>,
@@ -38,12 +45,27 @@ pub(super) struct CreatePageMountRequest {
 }
 
 /// The mount, and the instance's Public URL its links are printed under
-/// (always set: the machine's address by default).
+/// (always set: the machine's address by default). A mount de port adds its
+/// origin and the Pages domain it is under.
 #[derive(Serialize)]
 struct MountedPage {
     #[serde(flatten)]
     mount: PageMount,
     public_url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    origin: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pages_domain: Option<String>,
+}
+
+/// What a request asks to serve: a directory or a port, exactly one.
+fn target(request: &CreatePageMountRequest) -> Result<MountTarget, &'static str> {
+    match (&request.directory, request.port) {
+        (Some(directory), None) => Ok(MountTarget::Directory(directory.clone())),
+        (None, Some(port)) => Ok(MountTarget::Port(port)),
+        (Some(_), Some(_)) => Err("a page mount serves a directory or a port, not both"),
+        (None, None) => Err("a page mount needs a directory or a port"),
+    }
 }
 
 pub(super) async fn list(
@@ -65,9 +87,13 @@ pub(super) async fn mount(
     OriginHint(hint): OriginHint,
     Json(request): Json<CreatePageMountRequest>,
 ) -> Response {
+    let target = match target(&request) {
+        Ok(target) => target,
+        Err(why) => return error(StatusCode::BAD_REQUEST, why),
+    };
     let command = MountPageCommand {
         name: request.name,
-        directory: request.directory,
+        target,
         guide: request.guide,
         hint,
         project_id: request.project_id,
@@ -76,7 +102,22 @@ pub(super) async fn mount(
     match platform.mount_page.execute(&actor, command).await {
         Ok(mount) => {
             let public_url = platform.public_url().await;
-            (StatusCode::CREATED, Json(MountedPage { mount, public_url })).into_response()
+            let (origin, pages_domain) = match mount.port() {
+                Some(_) => {
+                    let domain = platform.pages_domain().await;
+                    let origin =
+                        pdo_kernel::pages_domain::mount_origin(&public_url, &domain, &mount.name);
+                    (Some(origin), Some(domain))
+                }
+                None => (None, None),
+            };
+            let mounted = MountedPage {
+                mount,
+                public_url,
+                origin,
+                pages_domain,
+            };
+            (StatusCode::CREATED, Json(mounted)).into_response()
         }
         Err(MountPageError::Refused(denied)) => denied.into_response(),
         Err(MountPageError::SessionRefused(message)) => error(StatusCode::FORBIDDEN, message),

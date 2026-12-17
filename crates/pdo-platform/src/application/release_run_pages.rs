@@ -44,7 +44,7 @@ impl ReleaseRunPages {
             .await?
             .into_iter()
             .filter(|mount| mount.run_id.as_deref() == Some(run_id))
-            .map(|mount| mount.directory)
+            .filter_map(|mount| mount.directory().map(str::to_string))
             .collect();
         let removed = self.pages.remove_for_run(run_id).await?;
         for directory in directories {

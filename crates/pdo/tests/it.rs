@@ -519,6 +519,9 @@ mod page_guide;
 #[path = "page_mounts.rs"]
 mod page_mounts;
 
+#[path = "port_mounts.rs"]
+mod port_mounts;
+
 #[path = "guard_dry_run.rs"]
 mod guard_dry_run;
 

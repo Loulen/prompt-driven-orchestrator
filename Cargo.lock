@@ -2316,6 +2316,8 @@ dependencies = [
  "base64",
  "chrono",
  "clap",
+ "hyper",
+ "hyper-util",
  "libc",
  "mime_guess",
  "pdo-extension-api",

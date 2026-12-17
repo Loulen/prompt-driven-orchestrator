@@ -115,7 +115,8 @@ impl pdo_trigger::application::ports::TriggerSettings for SettingsOfTriggers {
 }
 
 /// The Public URL, `stored → env → default`, for the platform's printed
-/// links. `default` is the machine's address, computed once at boot.
+/// links, and the Pages domain derived from it, for the mounts de port.
+/// `default` is the machine's address, computed once at boot.
 pub struct PublicUrlOfPlatform {
     pub config: Arc<dyn InstanceConfigStore>,
     pub default: String,
@@ -129,6 +130,22 @@ impl pdo_platform::application::ports::PublicUrlSetting for PublicUrlOfPlatform 
                 stored.as_deref(),
                 pdo_kernel::public_url::env_public_url(),
                 &self.default,
+            )
+        })
+    }
+
+    fn pages_domain(&self) -> pdo_platform::application::ports::BoxFuture<'_, String> {
+        Box::pin(async move {
+            let stored = self.config.get().await.ok();
+            let public_url = pdo_kernel::public_url::resolve(
+                stored.as_ref().and_then(|c| c.public_url.as_deref()),
+                pdo_kernel::public_url::env_public_url(),
+                &self.default,
+            );
+            pdo_kernel::pages_domain::resolve(
+                stored.as_ref().and_then(|c| c.pages_domain.as_deref()),
+                pdo_kernel::pages_domain::env_pages_domain(),
+                &public_url,
             )
         })
     }

@@ -29,10 +29,18 @@ use crate::domain::service_unit::DEFAULT_PORT;
 
 #[derive(Subcommand, Debug)]
 pub enum PageAction {
-    /// Bind a name to a directory and serve it under `/pages/<name>/`.
+    /// Bind a name to a directory and serve it under `/pages/<name>/`, or
+    /// to the port of an app (`--port`) and serve it at its own origin,
+    /// `<name>.<Pages domain>`.
     Mount {
         name: String,
-        directory: PathBuf,
+        #[arg(required_unless_present = "port")]
+        directory: Option<PathBuf>,
+        /// The port an app listens on, in loopback of this machine: the app
+        /// is served, in HTTP and WebSocket, at the root of
+        /// `<name>.<Pages domain>`. The name is then a DNS label.
+        #[arg(long, conflicts_with = "directory")]
+        port: Option<u16>,
         /// A reading guide (YAML or JSON): a list of entries `{title, text,
         /// link}`, shown beside the page in PDO. A link leads into PDO
         /// (`#/runs/<run>`, `#/runs/<run>/nodes/<node>`,

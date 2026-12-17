@@ -26,6 +26,22 @@ Add `PDO_ALLOWED_WS_ORIGINS` to the service environment when the daemon runs as 
 in a `pdo.service.d/override.conf` drop-in, which survives unit rewrites including Update (see
 [`pdo service install`](cli.md#cli-commands)).
 
+## Port mounts through a proxy
+
+A port mount (`pdo page mount <name> --port <port>`) is served at its own origin,
+`<name>.<Pages domain>`. The **Pages domain** is set in Settings › General (`pages_domain`), else
+`PDO_PAGES_DOMAIN`, else `pages.<host of the Public URL>` (`pages.localhost` for a daemon reached on
+`localhost`, which browsers resolve to the loopback with no DNS). Behind a proxy:
+
+| Requirement | Why |
+| --- | --- |
+| A DNS record and a TLS certificate for `*.<Pages domain>`, pointing at the proxy | Each mount has its own host name |
+| The proxy sends `*.<Pages domain>` to the daemon with the original `Host` | The daemon answers a mount by its `Host`; a request for a mount never reaches PDO's API |
+| The proxy forwards the upgrade, as for PDO's own WebSockets | The app's WebSockets go through the same proxy |
+
+The daemon replaces the app's `X-Frame-Options` and `frame-ancestors` with `frame-ancestors <Public
+URL>`: PDO may frame the app, no other site may.
+
 ## WebSockets through a proxy
 
 The UI keeps two kinds of WebSocket open: `/ws` (the live stream of Runs, Triggers, Projets and

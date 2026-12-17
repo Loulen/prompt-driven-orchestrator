@@ -1,0 +1,348 @@
+//! A mount de port, served at its own origin `<name>.<Pages domain>` by the
+//! daemon: HTTP and WebSocket to a test app on a free loopback port, the
+//! framing headers replaced, the 404 and the 502, the Pages domain setting.
+
+use std::process::Command;
+
+use axum::extract::ws::{Message as AppMessage, WebSocketUpgrade};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{Html, IntoResponse};
+use axum::routing::{any, get, post};
+use axum::{Json, Router};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use tokio_tungstenite::tungstenite::Message;
+
+use crate::common::TestDaemon;
+
+/// A small app: a page with an absolute link and framing headers that refuse
+/// any frame, the headers it receives, an echo of a body, a WebSocket echo.
+async fn start_app() -> (u16, tokio::task::JoinHandle<()>) {
+    let app = Router::new()
+        .route(
+            "/",
+            get(|| async {
+                (
+                    [
+                        ("x-frame-options", "DENY"),
+                        (
+                            "content-security-policy",
+                            "default-src 'self'; frame-ancestors 'none'",
+                        ),
+                    ],
+                    Html("<!doctype html><a href=\"/about\">About</a>"),
+                )
+            }),
+        )
+        .route("/about", get(|| async { Html("<h1>About the app</h1>") }))
+        .route(
+            "/headers",
+            get(|headers: HeaderMap| async move {
+                let seen: serde_json::Map<String, Value> = headers
+                    .iter()
+                    .map(|(name, value)| {
+                        (
+                            name.to_string(),
+                            Value::from(value.to_str().unwrap_or_default()),
+                        )
+                    })
+                    .collect();
+                Json(Value::Object(seen))
+            }),
+        )
+        .route("/echo", post(|body: axum::body::Bytes| async move { body }))
+        .route(
+            "/ws",
+            any(|ws: WebSocketUpgrade| async move {
+                ws.on_upgrade(|mut socket| async move {
+                    while let Some(Ok(message)) = socket.recv().await {
+                        if let AppMessage::Text(text) = message {
+                            let echo = format!("echo: {}", text.as_str());
+                            if socket.send(AppMessage::Text(echo.into())).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                })
+            }),
+        )
+        .fallback(|| async { (StatusCode::NOT_FOUND, "the app's own 404").into_response() })
+        .layer(axum::extract::DefaultBodyLimit::disable());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (port, task)
+}
+
+/// A loopback port nothing listens on.
+async fn free_port() -> u16 {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    listener.local_addr().unwrap().port()
+}
+
+async fn mount_port(daemon: &TestDaemon, name: &str, port: u16) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(format!("{}/pages", daemon.url()))
+        .json(&json!({ "name": name, "port": port }))
+        .send()
+        .await
+        .unwrap()
+}
+
+/// A client that reaches `host` at the daemon, as a browser resolving
+/// `*.pages.localhost` to the loopback does.
+fn client_for(daemon: &TestDaemon, host: &str) -> reqwest::Client {
+    reqwest::Client::builder()
+        .resolve(host, daemon.addr)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap()
+}
+
+fn origin(daemon: &TestDaemon, host: &str) -> String {
+    format!("http://{host}:{}", daemon.addr.port())
+}
+
+#[tokio::test]
+async fn a_port_mount_serves_its_app_at_the_root_of_its_own_origin() {
+    let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
+    let (port, _app) = start_app().await;
+    let response = mount_port(&daemon, "demo", port).await;
+    assert_eq!(response.status(), 201);
+    let mounted: Value = response.json().await.unwrap();
+    let host = "demo.pages.localhost";
+    let at = origin(&daemon, host);
+    assert_eq!(mounted["port"], port);
+    assert!(mounted.get("directory").is_none(), "{mounted}");
+    assert_eq!(mounted["origin"], at);
+    assert_eq!(mounted["pages_domain"], "pages.localhost");
+
+    let client = client_for(&daemon, host);
+    let root = client.get(format!("{at}/")).send().await.unwrap();
+    assert_eq!(root.status(), 200);
+    assert!(root.headers().get("x-frame-options").is_none());
+    let pdo = format!("http://localhost:{}", daemon.addr.port());
+    assert_eq!(
+        root.headers()["content-security-policy"],
+        format!("default-src 'self'; frame-ancestors {pdo}").as_str(),
+        "only PDO may frame the app"
+    );
+    assert!(root.text().await.unwrap().contains("href=\"/about\""));
+    let about = client.get(format!("{at}/about")).send().await.unwrap();
+    assert!(about.text().await.unwrap().contains("About the app"));
+
+    // PDO's own routes are the app's at the mount's origin.
+    let api = client.get(format!("{at}/pages")).send().await.unwrap();
+    assert_eq!(api.status(), 404);
+    assert_eq!(api.text().await.unwrap(), "the app's own 404");
+
+    let seen: Value = client
+        .get(format!("{at}/headers"))
+        .header("cookie", "theme=dark; __pdo_mount=secret")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(seen["host"], format!("127.0.0.1:{port}"));
+    assert_eq!(
+        seen["x-forwarded-host"],
+        format!("{host}:{}", daemon.addr.port())
+    );
+    assert_eq!(seen["x-forwarded-proto"], "http");
+    assert_eq!(seen["x-forwarded-for"], "127.0.0.1");
+    assert_eq!(
+        seen["cookie"], "theme=dark",
+        "the mount's cookie stays PDO's"
+    );
+
+    let body = vec![b'x'; 3 * 1024 * 1024];
+    let echoed = client
+        .post(format!("{at}/echo"))
+        .body(body.clone())
+        .send()
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(echoed.len(), body.len(), "the body crosses whole");
+}
+
+#[tokio::test]
+async fn a_websocket_reaches_the_app_through_its_mount() {
+    let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
+    let (port, _app) = start_app().await;
+    assert_eq!(mount_port(&daemon, "live", port).await.status(), 201);
+    let stream = tokio::net::TcpStream::connect(daemon.addr).await.unwrap();
+    let url = format!("ws://live.pages.localhost:{}/ws", daemon.addr.port());
+    let (mut socket, _) = tokio_tungstenite::client_async(url, stream)
+        .await
+        .expect("the upgrade crosses the proxy");
+    socket.send(Message::Text("hello".into())).await.unwrap();
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(5), socket.next())
+        .await
+        .expect("an answer")
+        .unwrap()
+        .unwrap();
+    assert_eq!(answer.into_text().unwrap().as_str(), "echo: hello");
+}
+
+#[tokio::test]
+async fn nothing_listening_is_a_502_and_an_unknown_or_unmounted_name_a_404() {
+    let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
+    let port = free_port().await;
+    assert_eq!(mount_port(&daemon, "down", port).await.status(), 201);
+    let host = "down.pages.localhost";
+    let client = client_for(&daemon, host);
+    let at = origin(&daemon, host);
+    let down = client.get(format!("{at}/")).send().await.unwrap();
+    assert_eq!(down.status(), 502);
+    let page = down.text().await.unwrap();
+    assert!(
+        page.contains(&format!("Nothing listens on port {port}")),
+        "{page}"
+    );
+
+    let unmounted = reqwest::Client::new()
+        .delete(format!("{}/pages/down", daemon.url()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unmounted.status(), 200);
+    let gone = client.get(format!("{at}/")).send().await.unwrap();
+    assert_eq!(gone.status(), 404);
+    assert!(gone
+        .text()
+        .await
+        .unwrap()
+        .contains("No port mount is named"));
+
+    let other = "nobody.pages.localhost";
+    let unknown = client_for(&daemon, other)
+        .get(format!("{}/", origin(&daemon, other)))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unknown.status(), 404);
+}
+
+#[tokio::test]
+async fn a_port_mount_is_refused_a_name_no_dns_label_and_a_directory_beside_its_port() {
+    let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
+    let refused = mount_port(&daemon, "my_app", 5150).await;
+    assert_eq!(refused.status(), 400);
+    let why: Value = refused.json().await.unwrap();
+    assert!(
+        why["error"].as_str().unwrap().contains("DNS label"),
+        "{why}"
+    );
+    let both = reqwest::Client::new()
+        .post(format!("{}/pages", daemon.url()))
+        .json(&json!({ "name": "app", "port": 5150, "directory": "/tmp" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(both.status(), 400);
+    assert_eq!(mount_port(&daemon, "app", 5150).await.status(), 201);
+    assert_eq!(mount_port(&daemon, "app", 5151).await.status(), 409);
+}
+
+#[tokio::test]
+async fn the_pages_domain_is_disclosed_derived_from_the_public_url_and_settable() {
+    let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
+    let settings: Value = reqwest::get(format!("{}/settings", daemon.url()))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let domain = &settings["pages_domain"];
+    assert_eq!(domain["effective"], "pages.localhost");
+    assert_eq!(domain["default"], "pages.localhost");
+    assert_eq!(domain["source"], "default");
+
+    let put = |body: Value| {
+        let url = format!("{}/settings", daemon.url());
+        async move {
+            reqwest::Client::new()
+                .put(url)
+                .json(&body)
+                .send()
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(
+        put(json!({ "pages_domain": "https://x.test" }))
+            .await
+            .status(),
+        400
+    );
+    let stored: Value = put(json!({ "pages_domain": "Apps.Example.Test" }))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(stored["pages_domain"]["effective"], "apps.example.test");
+    assert_eq!(stored["pages_domain"]["source"], "stored");
+
+    let (port, _app) = start_app().await;
+    let mounted: Value = mount_port(&daemon, "demo", port)
+        .await
+        .json()
+        .await
+        .unwrap();
+    let host = "demo.apps.example.test";
+    assert_eq!(mounted["origin"], origin(&daemon, host));
+    let about = client_for(&daemon, host)
+        .get(format!("{}/about", origin(&daemon, host)))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(about.status(), 200);
+    // The former domain is PDO's again: its host names no mount.
+    let former = "demo.pages.localhost";
+    let pdo = client_for(&daemon, former)
+        .get(format!("{}/settings", origin(&daemon, former)))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(pdo.status(), 200);
+}
+
+#[tokio::test]
+async fn the_cli_mounts_a_port_and_prints_its_origin_and_the_wildcard_it_needs() {
+    let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
+    let (port, _app) = start_app().await;
+    let daemon_url = daemon.url();
+    let output = tokio::task::spawn_blocking(move || {
+        Command::new(env!("CARGO_BIN_EXE_pdo"))
+            .args(["page", "mount", "cli-app", "--port", &port.to_string()])
+            .env("PDO_DAEMON_URL", daemon_url)
+            .env_remove("PDO_RUN_ID")
+            .env_remove("PDO_NODE_ID")
+            .output()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let at = origin(&daemon, "cli-app.pages.localhost");
+    assert!(
+        stdout.contains(&format!("Mounted cli-app at {at}/ (port {port}).")),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("*.pages.localhost needs a wildcard DNS record"),
+        "{stdout}"
+    );
+}

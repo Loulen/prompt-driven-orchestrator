@@ -10,6 +10,7 @@ use pdo_platform::adapters::detached_executor::DetachedExecutor;
 use pdo_platform::adapters::fs_update_journal::FsUpdateJournal;
 use pdo_platform::adapters::github_releases::{operator_credential, GithubReleases};
 use pdo_platform::adapters::host_installation::HostInstallation;
+use pdo_platform::adapters::loopback_dialer::LoopbackDialer;
 use pdo_platform::adapters::page_files::LocalPageFiles;
 use pdo_platform::adapters::service_health_probe;
 use pdo_platform::adapters::sqlite_audit_log::SqliteAuditLog;
@@ -37,6 +38,10 @@ pub(super) fn platform(
         // the daemon's database.
         page_files: Arc::new(LocalPageFiles::keeping_sent_pages_under(
             r.repo_root.join(".pdo").join("pages"),
+        )),
+        // The apps of the mounts de port, in loopback of the daemon.
+        port_dialer: Arc::new(LoopbackDialer::new(
+            pdo_telemetry::adapters::host::host_name(),
         )),
         audit: Arc::new(SqliteAuditLog::new(r.db.clone())),
         runs: Arc::new(RunsOfPlatform(run.clone())),

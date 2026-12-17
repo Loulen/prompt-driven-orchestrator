@@ -147,6 +147,36 @@ pub trait PublicUrlSetting: Send + Sync {
     /// The address humans open PDO at, resolved fresh (`stored → env →
     /// default`) so a change takes effect without a restart.
     fn resolve(&self) -> BoxFuture<'_, String>;
+
+    /// The Pages domain, the domain of the mounts de port, resolved fresh
+    /// (`stored → env → default`, the default derived from the Public URL).
+    fn pages_domain(&self) -> BoxFuture<'_, String>;
+}
+
+/// A byte stream to the app of a mount de port.
+pub trait PortStream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
+
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> PortStream for T {}
+
+/// Why the app of a mount de port cannot be reached: what its 502 says.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("cannot reach port {port} on {machine}: {reason}")]
+pub struct DialError {
+    pub port: u16,
+    /// The machine the app should run on, as a human names it.
+    pub machine: String,
+    pub reason: String,
+}
+
+/// Opens one connection to the port of a mount de port, on the machine of the
+/// session that mounted it: the daemon's loopback for now; a Runner's, through
+/// the link it opened, is a dialer of its own.
+pub trait PortDialer: Send + Sync {
+    fn dial<'a>(
+        &'a self,
+        mount: &'a PageMount,
+        port: u16,
+    ) -> BoxFuture<'a, Result<Box<dyn PortStream>, DialError>>;
 }
 
 /// The release source. `token`: the release channel's identifier, presented

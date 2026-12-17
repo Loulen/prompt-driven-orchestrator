@@ -1,7 +1,8 @@
 //! The `platform` bounded context (ADR-0079): the daemon as an installed piece
 //! of software.
 //!
-//! - **Page mounts**: a directory served live under `/pages/<name>/`.
+//! - **Page mounts**: a directory served live under `/pages/<name>/`, or the
+//!   port of an app served at its own origin, `<name>.<Pages domain>`.
 //! - **Update**: the version check, « What's new », the detached self-update.
 //! - **Audit**: the journal of the configuration mutations made outside a Run.
 //! - **Bug report**: the Destinations de bug report the extensions offer, and
@@ -32,14 +33,15 @@ use application::page_journal::PageMountLock;
 use application::place_older_pages::PlaceOlderPages;
 use application::place_page_mount::PlacePageMount;
 use application::ports::{
-    AuditLog, BugReportChoices, Installation, PageFiles, PageMountRepository, PublicUrlSetting,
-    ReleaseSource, Runs, StorageError, UpdateCheckSetting, UpdateExecutor, UpdateJournal,
-    UpdateSnapshotter,
+    AuditLog, BugReportChoices, Installation, PageFiles, PageMountRepository, PortDialer,
+    PublicUrlSetting, ReleaseSource, Runs, StorageError, UpdateCheckSetting, UpdateExecutor,
+    UpdateJournal, UpdateSnapshotter,
 };
 use application::read_attempt_log::ReadAttemptLog;
 use application::read_pages::ReadPages;
 use application::record_audit::RecordAudit;
 use application::release_run_pages::ReleaseRunPages;
+use application::route_port_mount::RoutePortMount;
 use application::unmount_page::UnmountPage;
 use application::update_context::{UpdateContext, UpdateOptions, UpdatePorts};
 use domain::service_health::ServiceHealth;
@@ -50,6 +52,8 @@ pub use adapters::http::router;
 pub struct PlatformPorts {
     pub page_mounts: Arc<dyn PageMountRepository>,
     pub page_files: Arc<dyn PageFiles>,
+    /// The connections to the apps of the mounts de port.
+    pub port_dialer: Arc<dyn PortDialer>,
     pub audit: Arc<dyn AuditLog>,
     /// The Runs (implemented by the `run` context).
     pub runs: Arc<dyn Runs>,
@@ -73,6 +77,7 @@ pub struct Platform {
     pub(crate) mount_page: MountPage,
     pub(crate) unmount_page: UnmountPage,
     pub(crate) read_pages: ReadPages,
+    pub(crate) route_port_mount: RoutePortMount,
     pub(crate) release_run_pages: ReleaseRunPages,
     pub(crate) record_audit: RecordAudit,
     pub(crate) list_audit: ListAudit,
@@ -101,6 +106,7 @@ impl Platform {
         let PlatformPorts {
             page_mounts,
             page_files,
+            port_dialer,
             audit,
             runs,
             update_setting,
@@ -150,6 +156,11 @@ impl Platform {
             ),
             place_page_mount,
             read_pages: ReadPages::new(page_mounts.clone(), page_files.clone(), extensions.clone()),
+            route_port_mount: RoutePortMount::new(
+                page_mounts.clone(),
+                public_url.clone(),
+                port_dialer,
+            ),
             release_run_pages: ReleaseRunPages::new(page_mounts.clone(), page_files, lock),
             record_audit,
             list_audit: ListAudit::new(audit.clone(), extensions.clone()),
@@ -218,6 +229,11 @@ impl Platform {
     /// The instance's Public URL, read fresh (`stored → env → default`).
     pub async fn public_url(&self) -> String {
         self.public_url.resolve().await
+    }
+
+    /// The instance's Pages domain, read fresh (`stored → env → default`).
+    pub async fn pages_domain(&self) -> String {
+        self.public_url.pages_domain().await
     }
 
     /// The persistent-service health observed at boot.

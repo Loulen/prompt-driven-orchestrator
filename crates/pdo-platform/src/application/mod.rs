@@ -19,6 +19,7 @@ pub mod read_pages;
 pub mod record_audit;
 pub mod refresh_service;
 pub mod release_run_pages;
+pub mod route_port_mount;
 pub mod service_status;
 pub mod uninstall_service;
 pub mod unmount_page;

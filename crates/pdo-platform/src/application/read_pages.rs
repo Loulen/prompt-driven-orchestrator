@@ -59,8 +59,8 @@ impl ReadPages {
     }
 
     /// The file `path` names under the mount `name`, for `actor`. `Ok(None)`
-    /// for an unknown mount, a path leaving the mount, or no such file — all
-    /// a 404.
+    /// for an unknown mount, a mount de port (served at its own origin), a
+    /// path leaving the mount, or no such file — all a 404.
     pub async fn file(
         &self,
         actor: &Actor,
@@ -70,13 +70,13 @@ impl ReadPages {
         let Some(mount) = self.get(actor, name).await? else {
             return Ok(None);
         };
+        let Some(directory) = mount.directory() else {
+            return Ok(None);
+        };
         let Some(components) = requested_components(path) else {
             return Ok(None);
         };
-        Ok(self
-            .files
-            .read(Path::new(&mount.directory), &components)
-            .await?)
+        Ok(self.files.read(Path::new(directory), &components).await?)
     }
 
     /// Whether `actor` may read `mount`: `page_mount` × `read` on it, in its

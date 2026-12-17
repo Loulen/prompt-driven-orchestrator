@@ -1,5 +1,6 @@
-//! Mount a directory as a live page (`pdo page mount`, `POST /pages`), with an
-//! optional reading guide checked before anything is stored.
+//! Mount a directory as a live page, or the port of an app served at its own
+//! origin (`pdo page mount`, `POST /pages`), with an optional reading guide
+//! checked before anything is stored.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -15,11 +16,23 @@ use super::ports::{InsertError, PageFiles, PageMountRepository, Runs, StorageErr
 use super::record_audit::RecordAudit;
 use crate::domain::audit::ActorHint;
 use crate::domain::page_guide::{self, GuideEntry, GuideLink};
-use crate::domain::page_mount::{check_mountable, validate_name, MountError, PageMount};
+use crate::domain::page_mount::{
+    check_mountable, validate_name, validate_port, validate_port_name, MountError, PageMount,
+    PageSource,
+};
+
+/// What a mount is asked to serve.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MountTarget {
+    /// A directory, as the caller names it.
+    Directory(PathBuf),
+    /// The port an app listens on, in loopback of the caller's machine.
+    Port(u16),
+}
 
 pub struct MountPageCommand {
     pub name: String,
-    pub directory: PathBuf,
+    pub target: MountTarget,
     /// The guide file's text, as written (YAML or JSON), if the page has one.
     pub guide: Option<String>,
     /// The origin the caller declared, for the audit row.
@@ -109,6 +122,24 @@ impl MountPage {
                 .map_err(MountPageError::SessionRefused)?;
         }
 
+        let directory = match &command.target {
+            MountTarget::Directory(directory) => directory.clone(),
+            // A mount de port: the app is the caller's, no file to keep.
+            MountTarget::Port(port) => {
+                let port = *port;
+                validate_port_name(&command.name).map_err(MountPageError::Invalid)?;
+                validate_port(port).map_err(MountPageError::Invalid)?;
+                if command.files.is_some() {
+                    return Err(MountPageError::Invalid(MountError::Invalid(
+                        "a port mount serves an app, not files: send no files with it".to_string(),
+                    )));
+                }
+                let source = PageSource::Port { port };
+                return self
+                    .mount(command, source, session, owner, project_id)
+                    .await;
+            }
+        };
         validate_name(&command.name).map_err(MountPageError::Invalid)?;
         let sent = match command.files.take() {
             Some(files) => {
@@ -132,33 +163,43 @@ impl MountPage {
             }
             None => None,
         };
-        let mounted = self
-            .mount(command, session, owner, project_id, sent.clone())
-            .await;
+        let mounted = match self.directory_of(sent.as_deref().unwrap_or(&directory)) {
+            Ok(source) => {
+                self.mount(command, source, session, owner, project_id)
+                    .await
+            }
+            Err(error) => Err(error),
+        };
         if let (Err(_), Some(sent)) = (&mounted, &sent) {
             self.files.discard_sent(sent);
         }
         mounted
     }
 
-    /// The mount of `command`, its directory the copy `sent` when its files
-    /// were sent.
+    /// The directory `asked` canonical, once it may be mounted.
+    fn directory_of(&self, asked: &std::path::Path) -> Result<PageSource, MountPageError> {
+        let directory = self
+            .files
+            .canonical_directory(asked)
+            .map_err(MountPageError::Invalid)?;
+        check_mountable(&directory).map_err(MountPageError::Invalid)?;
+        Ok(PageSource::Directory {
+            directory: directory.to_string_lossy().into_owned(),
+        })
+    }
+
+    /// The mount of `command`, serving `source`.
     async fn mount(
         &self,
         command: MountPageCommand,
+        source: PageSource,
         session: Option<SessionClaim>,
         owner: Option<Actor>,
         project_id: Option<String>,
-        sent: Option<PathBuf>,
     ) -> Result<PageMount, MountPageError> {
-        let directory = self
-            .files
-            .canonical_directory(sent.as_deref().unwrap_or(&command.directory))
-            .map_err(MountPageError::Invalid)?;
-        check_mountable(&directory).map_err(MountPageError::Invalid)?;
         let guide = match &command.guide {
             Some(raw) => Some(
-                self.checked_guide(raw, &directory)
+                self.checked_guide(raw, &source)
                     .await
                     .map_err(|why| MountPageError::Invalid(MountError::Invalid(why)))?,
             ),
@@ -166,7 +207,7 @@ impl MountPage {
         };
         let mount = PageMount {
             name: command.name.clone(),
-            directory: directory.to_string_lossy().into_owned(),
+            source,
             run_id: session.as_ref().map(|claim| claim.run_id.clone()),
             node_id: session.as_ref().map(|claim| claim.node_id.clone()),
             created_at: pdo_kernel::clock::now_iso(),
@@ -205,11 +246,12 @@ impl MountPage {
     }
 
     /// The guide's entries, once its format is right and every link leads
-    /// somewhere: a Run and node that exist, a file beneath the mount.
+    /// somewhere: a Run and node that exist, a file beneath a mounted
+    /// directory. A path of a mount de port is the app's: never checked.
     async fn checked_guide(
         &self,
         raw: &str,
-        directory: &std::path::Path,
+        source: &PageSource,
     ) -> Result<Vec<GuideEntry>, String> {
         let entries = page_guide::parse(raw)?;
         for (index, (entry, link)) in entries.iter().enumerate() {
@@ -221,6 +263,10 @@ impl MountPage {
                     run_id, node_id, ..
                 } => (run_id, Some(node_id)),
                 GuideLink::Path(components) => {
+                    let PageSource::Directory { directory } = source else {
+                        continue;
+                    };
+                    let directory = std::path::Path::new(directory);
                     if !self.files.exists(directory, components).await {
                         return Err(at(format!("`{}` is not a file of the page", entry.link)));
                     }

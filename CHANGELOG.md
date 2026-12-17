@@ -64,6 +64,18 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - If the copy cannot be written, the Run is archived but keeps its folder, and a new
   `run_archive_incomplete` event (payload `cause`, `left_on_disk`) sets `archive_incomplete` on the
   Run's state.
+- Archiving a Run answers once the Run and its children are archived, in a few seconds for a parent
+  of many children: `200 {"status":"archived","archived_children":[...]}`, every Run archived from
+  the answer on. Its teardown (end-of-run tidy, copies of its outputs and transcripts, then the
+  removal of its worktrees, branches, snapshots and folder) goes on in the background, at most 4 Runs
+  at a time; the disk is reclaimed a moment later, and `pdo disk` lists an archived Run as long as
+  its folder is still there. Meanwhile, the transcript, outputs and pipeline of an archived Run read
+  from its worktree until their durable copy is there. Its page mounts are released before the
+  answer.
+- A daemon stopped during a teardown resumes it at its next boot, for every archived Run whose
+  folder is still on the disk; an archive left incomplete is retried there too. A teardown that ends
+  after an incomplete archive appends a new `run_teardown_done` event, which clears
+  `archive_incomplete`.
 
 ## 2.135.1
 

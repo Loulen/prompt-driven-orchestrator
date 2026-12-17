@@ -117,8 +117,11 @@ async fn workspace_of(f: &Fixture, run_id: &str) -> PathBuf {
     )
 }
 
+/// A command on `run_id`, the teardown it queued done.
 async fn command(f: &Fixture, run_id: &str, body: Value) -> Value {
-    post(f, &format!("/runs/{run_id}/commands"), body).await
+    let answer = post(f, &format!("/runs/{run_id}/commands"), body).await;
+    f.daemon.teardowns_settled().await;
+    answer
 }
 
 /// `base`, made unique to this test process: the gates of several Runs on one

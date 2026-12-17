@@ -230,7 +230,8 @@ pub struct RunState {
     #[serde(flatten)]
     #[ts(flatten)]
     pub affectation: RunAffectation,
-    /// Its Archivage incomplet, from its last `RunArchiveIncomplete`.
+    /// Its Archivage incomplet, from its last `RunArchiveIncomplete`, until a
+    /// `RunTeardownDone`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub archive_incomplete: Option<ArchiveIncomplete>,

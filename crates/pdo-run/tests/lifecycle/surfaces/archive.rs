@@ -277,6 +277,7 @@ async fn cleanup_run_cascades_to_terminated_descendants() {
         event_log::RunStatus::Completed,
         "an unrelated run must not be archived by the cascade"
     );
+    state.run.teardowns_settled(None).await;
     for wt_dir in &worktrees {
         assert!(
             !wt_dir.exists(),
@@ -1009,6 +1010,7 @@ async fn cleanup_run_removes_surviving_sub_worktrees_and_branches() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
+    state.run.teardowns_settled(None).await;
 
     // Sub-worktree directory removed
     assert!(

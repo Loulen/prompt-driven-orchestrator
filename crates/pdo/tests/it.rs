@@ -432,6 +432,9 @@ mod archive_retained_work;
 // ... and asks a provided Runner what its clone holds.
 #[path = "provided_runner_archive_clone.rs"]
 mod provided_runner_archive_clone;
+
+#[path = "archive_before_teardown.rs"]
+mod archive_before_teardown;
 // The history of the Runs (a period's Runs, a Run's events, its
 // Messages de pilotage), as an extension reads it through its Host.
 #[path = "extension_run_history.rs"]

@@ -1,130 +1,205 @@
-//! The teardown of ONE Run: its sessions killed, its sandbox merged back and
-//! purged, its outputs preserved to the durable store (ADR-0020), its
-//! worktrees, branches, secondary snapshots and run directory removed, then
-//! `RunArchived` appended.
+//! The **Démontage d'un Run** (CONTEXT.md), archived: what its agents left
+//! running stopped, its sandbox merged back
+//! and purged, its outputs and its Transcript gardé copied to the durable
+//! store (ADR-0020), THEN its worktrees, branches, secondary snapshots and run
+//! directory removed. Idempotent: what is already gone is skipped, so a
+//! teardown stopped halfway is resumed whole ([`super::queue`]).
 
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use axum::Json;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
 use tracing::{error, info, warn};
 
+use super::kept_transcript::{drop_mirror, keep};
+use super::preserve::preserve_run_outputs_on_archive;
 use crate::application::create_run::repos::secondary_repos_dir;
-use crate::application::events::append_event;
+use crate::application::events::{append_event, load_projected};
 use crate::application::paths::{durable_run_dir, effective_repo_root, run_dir, run_worktree};
 use crate::domain::event::{Event, EventKind};
-use crate::domain::merge_state::ARCHIVED_HEADS;
-use crate::domain::run_refs::tip_branch;
 use crate::domain::state::RunState;
 use crate::Runs;
-use pdo_workspace::domain::worktree_layout::secondary_snapshot_in;
 
-/// Tear ONE run down and mark it `Archived`: kill its tmux sessions, merge and
-/// purge its sandbox, preserve its outputs to the durable store, remove its
-/// worktrees, branches, secondary snapshots and run dir, then append
-/// `RunArchived`. No cascade and no status precondition here — the caller
-/// ([`super::cleanup_run`]) holds the page-mount lock and has already decided this
-/// run must go.
-pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<(), Box<Response>> {
+/// Tear `run_state`, archived, down. A teardown that cannot keep or remove
+/// everything appends its Archivage incomplet (once per cause: a boot that
+/// meets the same failure says nothing new); one that ends after an
+/// Archivage incomplet appends `RunTeardownDone`.
+pub(super) async fn tear_down(state: &Arc<Runs>, run_state: &RunState) {
     let run_id = run_state.run_id.as_str();
-
-    if let Err(error) = state.pages.release(run_id).await {
-        error!("cleanup_run: failed to remove page mounts for run {run_id}: {error}");
-        return Err(Box::new(
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": "page mount cleanup failed" })),
-            )
-                .into_response(),
-        ));
+    let run_dir = run_dir(state, run_state);
+    let failure = match Box::pin(take_down(state, run_state)).await {
+        Err(cause) => Some((cause, None)),
+        Ok(Ended::Kept { left: false }) => None,
+        Ok(Ended::Kept { left: true }) => {
+            Some((format!("{} could not be removed", run_dir.display()), None))
+        }
+        Ok(Ended::NotKept { cause, mirror }) => Some((cause, Some(mirror))),
+    };
+    let incomplete = load_projected(state, run_id)
+        .await
+        .ok()
+        .and_then(|(_, run)| run.archive_incomplete);
+    let event = match failure {
+        Some((cause, _)) if incomplete.as_ref().is_some_and(|i| i.cause == cause) => {
+            warn!("run {run_id}: archiving still incomplete: {cause}");
+            return;
+        }
+        Some((cause, mirror)) => {
+            warn!("run {run_id}: archiving incomplete: {cause}");
+            let mut left = vec![run_dir.to_string_lossy().into_owned()];
+            if let Some(mirror) = mirror.filter(|mirror| !mirror.starts_with(&run_dir)) {
+                left.push(mirror.to_string_lossy().into_owned());
+            }
+            let payload = serde_json::json!({ "cause": cause, "left_on_disk": left });
+            run_event(run_id, EventKind::RunArchiveIncomplete, Some(payload))
+        }
+        None if incomplete.is_some() => run_event(run_id, EventKind::RunTeardownDone, None),
+        None => {
+            info!("run {run_id}: torn down");
+            return;
+        }
+    };
+    if let Err(e) = append_event(state, &event).await {
+        error!("run {run_id}: failed to append {:?}: {e}", event.kind);
     }
+}
 
-    let runner = state.runner();
-    for node in run_state.nodes.values() {
-        let session_name =
-            pdo_session::domain::names::node_session_name(run_id, &node.node_id, node.iter);
-        runner.kill_session(&session_name);
+/// How a teardown that ran every step ended.
+enum Ended {
+    /// What is kept was kept; `left`: its folders are still on the disk.
+    Kept { left: bool },
+    /// Its transcripts could not be kept: its run dir and its `mirror` stay.
+    NotKept { cause: String, mirror: PathBuf },
+}
+
+fn run_event(run_id: &str, kind: EventKind, payload: Option<serde_json::Value>) -> Event {
+    Event {
+        id: None,
+        run_id: run_id.to_string(),
+        ts: pdo_kernel::clock::now_iso(),
+        kind,
+        node_id: None,
+        iter: None,
+        payload,
     }
-    let mgr_session = pdo_session::domain::names::manager_session_name(run_id);
-    runner.kill_session(&mgr_session);
-    // Its Tentatives never come back: both ends of the link forget them.
-    state.runner_link().forget_run(run_id);
-    // Kill any ad-hoc run shell before the worktree is torn down.
-    let shell_session = pdo_session::domain::names::shell_session_name(run_id);
-    runner.kill_session(&shell_session);
+}
+
+/// Every step of the teardown, in order: what is kept is copied before
+/// anything is removed. `Err`: a step that stopped it, its folders left.
+async fn take_down(state: &Arc<Runs>, run_state: &RunState) -> Result<Ended, String> {
+    let run_id = run_state.run_id.as_str();
     // ADR-0136: what its agents left running (a detached server, a watcher)
     // stops before its workspace goes; a provided Runner is told it is
     // entrusted the Run no more.
     crate::application::end_of_run::tidy_on_archive(state, run_id, run_dir(state, run_state)).await;
 
-    // Merge the transcripts back, then destroy the container and purge its staging,
-    // all BEFORE any `git worktree remove` below: the container bind-mounts the repo,
-    // so removing a live worktree under it hits a busy mount. The tmux sessions were
-    // killed just above, so the staging is quiescent. `cleanup` merges FIRST —
-    // harvest before purge — capturing post-terminal growth the detached terminal
-    // merge missed; idempotent, so the double-merge is safe.
-    if !run_state.sandbox.is_off() {
-        runner.cleanup_sandbox(run_id);
-    }
-
-    // CORE-383: the run dir the Run froze, wherever the Racine des Runs put it
-    // (every Run created before the setting reads its default one).
-    let run_dir = run_dir(state, run_state);
-    let shared_tree = run_worktree(state, run_state);
-
-    // Copy the run's outputs to the durable store BEFORE any worktree is destroyed,
-    // so an archived run stays inspectable (ADR-0020). Ordering is load-bearing:
-    // `git worktree remove` wipes `worktree/.pdo/artifacts` well before the
-    // `remove_dir_all(&run_dir)` at the end.
-    preserve_run_outputs_on_archive(&run_dir, &shared_tree, run_id);
+    let (copying, copied) = (state.clone(), run_state.clone());
+    blocking(move || keep_outputs(&copying, &copied)).await?;
     // Its Transcript gardé, from its mirror, before any folder goes: a copy
     // that fails keeps its run dir and its mirror (Archivage incomplet).
-    // Boxed: its reads and its copy must not weigh on the archive's stack.
-    let kept = Box::pin(super::kept_transcript::keep(state, run_state)).await;
-    let complete = kept.as_ref().is_none_or(|kept| kept.failure.is_none());
+    let kept = Box::pin(keep(state, run_state)).await;
+    let not_kept = kept
+        .as_ref()
+        .and_then(|kept| Some((kept.failure.clone()?, kept.mirror.clone())));
+    let complete = not_kept.is_none();
 
-    if run_state.place.no_repo {
-        // A Run sans dépôt has no git to take back: no worktree, branch,
-        // exclusion nor snapshot. Its folder goes, its outputs preserved.
-        if complete {
-            remove_run_dir(&run_dir, run_id);
+    let (removing, removed) = (state.clone(), run_state.clone());
+    let left = blocking(move || {
+        remove_folders(&removing, &removed, complete);
+        if !complete {
+            return true;
         }
-        return Box::pin(finish_archive(
+        if let Some(kept) = &kept {
+            drop_mirror(kept, &removed.run_id);
+        }
+        needs_teardown(&run_dir(&removing, &removed), &removed.run_id)
+    })
+    .await?;
+    Ok(match not_kept {
+        Some((cause, mirror)) => Ended::NotKept { cause, mirror },
+        None => Ended::Kept { left },
+    })
+}
+
+async fn blocking<T: Send + 'static>(
+    step: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(step)
+        .await
+        .map_err(|e| format!("its teardown stopped: {e}"))
+}
+
+/// Merge the sandbox's transcripts back and purge it, then copy the Run's
+/// outputs to the durable store, BEFORE any worktree is destroyed (ADR-0020).
+fn keep_outputs(state: &Runs, run_state: &RunState) {
+    // The container bind-mounts the repo: it goes before any `git worktree
+    // remove`, its transcripts merged FIRST (harvest before purge),
+    // idempotent. Its sessions were stopped by the archive, so its staging
+    // is quiescent.
+    if !run_state.sandbox.is_off() {
+        state.runner().cleanup_sandbox(&run_state.run_id);
+    }
+    preserve_run_outputs_on_archive(
+        &run_dir(state, run_state),
+        &run_worktree(state, run_state),
+        &run_state.run_id,
+    );
+}
+
+/// Remove the Run's worktrees, branches, exclusions and secondary snapshots,
+/// then, when everything was `complete`ly kept, its run dir.
+fn remove_folders(state: &Runs, run_state: &RunState, complete: bool) {
+    let run_id = run_state.run_id.as_str();
+    // CORE-383: the run dir the Run froze, wherever the Racine des Runs put it.
+    let run_dir = run_dir(state, run_state);
+    if !run_state.place.no_repo {
+        remove_git_workspace(
             state,
-            run_state,
-            serde_json::Map::new(),
-            kept,
-        ))
-        .await;
+            &effective_repo_root(state, run_state),
+            &run_dir,
+            run_id,
+        );
     }
-    let repo_root = effective_repo_root(state, run_state);
-
-    // The heads the Run has in each repository, read BEFORE the Runner removes
-    // its workspace (a provided Runner forgets the Run) and before its branch
-    // and its snapshots go: `RunArchived` keeps them, so its État de fusion
-    // stays readable once they are cleaned.
-    let heads = heads_before_teardown(runner, &repo_root, &run_dir, run_state);
-
-    // Its worktrees — the sub-worktrees (nodes/) before the main one.
-    runner.remove_run_workspace(&repo_root, &run_dir, run_id);
-
-    // #672 / ADR-0062: take back the per-skill exclusions this Run wrote in the target
-    // repo's `info/exclude` (its `# pdo <run-id>` marked lines only — every other
-    // line, PDO's for another Run or the user's, stays intact).
-    if let Err(e) = state.skills.withdraw(&repo_root, run_id) {
-        warn!("cleanup_run: cannot remove skill exclusions for run {run_id}: {e:#}");
+    if !complete {
+        return;
     }
+    remove_run_dir(&run_dir, run_id);
+    if run_state.place.run_dir.is_some() {
+        // CORE-383: a Run under the Racine des Runs lives in
+        // `<root>/<repository>/<id>/`; its repository's folder goes with its last Run.
+        prune_empty_parent(&run_dir);
+    }
+}
 
-    // Tear down every secondary snapshot BEFORE `remove_dir_all`, and from inside the
-    // SECONDARY repo: the `--detach` registration lives in the secondary's `.git`,
-    // OUTSIDE `repo_root`, so `remove_dir_all(run_dir)` cannot clear it. Without the
-    // per-secondary `prune`, every multi-repo Run leaks a dangling registration and a
-    // future `worktree add` at the same path fails 255.
+/// Run `step` alone among the teardowns' git steps in `repo`: they share its
+/// `.git` (its `packed-refs`, its worktree registrations). One lock at a time
+/// is ever held, so two teardowns never wait on each other's.
+fn in_repository<T>(state: &Runs, repo: &Path, step: impl FnOnce() -> T) -> T {
+    let lock = state.teardowns.repository(repo);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
+    step()
+}
+
+/// The git part of a teardown, in `repo_root` and its secondaries.
+fn remove_git_workspace(state: &Runs, repo_root: &Path, run_dir: &Path, run_id: &str) {
+    let runner = state.runner();
+    in_repository(state, repo_root, || {
+        // Its worktrees — the sub-worktrees (nodes/) before the main one.
+        runner.remove_run_workspace(repo_root, run_dir, run_id);
+        // #672 / ADR-0062: take back the per-skill exclusions this Run wrote in
+        // the target repo's `info/exclude` (its `# pdo <run-id>` lines only).
+        if let Err(e) = state.skills.withdraw(repo_root, run_id) {
+            warn!("teardown: cannot remove skill exclusions for run {run_id}: {e:#}");
+        }
+    });
+
+    // Every secondary snapshot goes BEFORE `remove_dir_all`, from inside the
+    // SECONDARY repo: its `--detach` registration lives in the secondary's
+    // `.git`, which `remove_dir_all(run_dir)` cannot clear.
     //
-    // DISK-DRIVEN, not projection-driven: the scan must cover snapshots the projection
-    // no longer lists — a secondary removed mid-run keeps its snapshot until now, and
-    // an orphan snapshot whose event never landed has no pin at all. Iterating
-    // `target_repos` would skip and leak both.
-    let repos_dir = secondary_repos_dir(&run_dir);
+    // DISK-DRIVEN, not projection-driven: a secondary removed mid-run keeps
+    // its snapshot until now, and an orphan snapshot whose event never landed
+    // has no pin at all.
+    let repos_dir = secondary_repos_dir(run_dir);
     for entry in std::fs::read_dir(&repos_dir)
         .into_iter()
         .flatten()
@@ -135,10 +210,12 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
             continue;
         }
         match runner.snapshot_owning_secondary(&snapshot_dir) {
-            Some(secondary) => runner.remove_secondary_snapshot(&secondary, &snapshot_dir),
+            Some(secondary) => in_repository(state, &secondary, || {
+                runner.remove_secondary_snapshot(&secondary, &snapshot_dir)
+            }),
             None => {
                 warn!(
-                    "cleanup_run: cannot resolve the owning secondary repo of snapshot {} \
+                    "teardown: cannot resolve the owning secondary repo of snapshot {} \
                      (its git pointer is unreadable); removing the directory but leaving any \
                      dangling registration for `git worktree prune` in the secondary",
                     snapshot_dir.display()
@@ -147,73 +224,46 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
             }
         }
     }
-
-    if complete {
-        remove_run_dir(&run_dir, run_id);
-        if run_state.place.run_dir.is_some() {
-            // CORE-383: a Run on a repository under the Racine des Runs lives in
-            // `<root>/<repository>/<id>/`; its repository's folder goes with its last Run.
-            prune_empty_parent(&run_dir);
-        }
-    }
-    Box::pin(finish_archive(state, run_state, heads, kept)).await
 }
 
-/// Append `RunArchived`, the mirror of the Run removed once kept; or, when
-/// its transcripts could not be kept, followed by its Archivage incomplet,
-/// naming the folders left on the disk.
-async fn finish_archive(
-    state: &Runs,
-    run_state: &RunState,
-    heads: serde_json::Map<String, serde_json::Value>,
-    kept: Option<super::kept_transcript::Kept>,
-) -> Result<(), Box<Response>> {
-    let run_id = run_state.run_id.as_str();
-    if let Some(kept) = &kept {
-        super::kept_transcript::drop_mirror(kept, run_id);
+/// Whether the folders of `run_id` are still on the disk, its teardown not
+/// done: its run dir, or, when it IS the durable store (a Run sans dépôt
+/// with no Racine des Runs), anything in it the store does not keep.
+pub(super) fn needs_teardown(run_dir: &Path, run_id: &str) -> bool {
+    if !is_durable(run_dir, run_id) {
+        return run_dir.exists();
     }
-    append_archived(state, run_id, heads).await?;
-    let Some((cause, mirror)) = kept.and_then(|kept| Some((kept.failure?, kept.mirror))) else {
-        return Ok(());
-    };
-    let run_dir = run_dir(state, run_state);
-    let mut left = vec![run_dir.to_string_lossy().into_owned()];
-    if !mirror.starts_with(&run_dir) {
-        left.push(mirror.to_string_lossy().into_owned());
-    }
-    let incomplete = Event {
-        id: None,
-        run_id: run_id.to_string(),
-        ts: pdo_kernel::clock::now_iso(),
-        kind: EventKind::RunArchiveIncomplete,
-        node_id: None,
-        iter: None,
-        payload: Some(serde_json::json!({ "cause": cause, "left_on_disk": left })),
-    };
-    if let Err(e) = append_event(state, &incomplete).await {
-        error!("run {run_id}: failed to append run_archive_incomplete: {e}");
-    }
-    Ok(())
+    std::fs::read_dir(run_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| {
+            !DURABLE_ENTRIES
+                .iter()
+                .any(|kept| entry.file_name() == *kept)
+        })
+}
+
+fn is_durable(run_dir: &Path, run_id: &str) -> bool {
+    durable_run_dir(run_id).is_some_and(|durable| durable == run_dir)
 }
 
 /// Remove the folder holding `run_dir` if nothing else is left in it.
 /// `remove_dir` refuses a non-empty folder: another Run's folder stays.
-fn prune_empty_parent(run_dir: &std::path::Path) {
+fn prune_empty_parent(run_dir: &Path) {
     if let Some(parent) = run_dir.parent() {
         let _ = std::fs::remove_dir(parent);
     }
 }
 
-/// Remove the run dir. When it IS the durable store (a Run sans dépôt with no
-/// Racine des Runs lives in `~/.pdo/runs/<id>/`), only what the store does not
-/// keep goes: its `work/` and its other folders, never the outputs just
-/// preserved there.
-fn remove_run_dir(run_dir: &std::path::Path, run_id: &str) {
+/// Remove the run dir. When it IS the durable store, only what the store
+/// does not keep goes: its `work/` and its other folders, never the outputs
+/// just preserved there.
+fn remove_run_dir(run_dir: &Path, run_id: &str) {
     if !run_dir.exists() {
         return;
     }
-    let is_durable = durable_run_dir(run_id).is_some_and(|durable| durable == run_dir);
-    if !is_durable {
+    if !is_durable(run_dir, run_id) {
         if let Err(e) = std::fs::remove_dir_all(run_dir) {
             warn!("failed to remove run dir {}: {e}", run_dir.display());
         }
@@ -243,153 +293,3 @@ const DURABLE_ENTRIES: [&str; 4] = [
     "pipeline.prompts",
     crate::application::paths::KEPT_TRANSCRIPTS,
 ];
-
-/// Append the Run's `RunArchived`, its teardown done, with the `heads` it had
-/// in each repository (none: no payload).
-async fn append_archived(
-    state: &Runs,
-    run_id: &str,
-    heads: serde_json::Map<String, serde_json::Value>,
-) -> Result<(), Box<Response>> {
-    let archived_event = Event {
-        id: None,
-        run_id: run_id.to_string(),
-        ts: pdo_kernel::clock::now_iso(),
-        kind: EventKind::RunArchived,
-        node_id: None,
-        iter: None,
-        payload: (!heads.is_empty()).then(|| {
-            serde_json::Value::Object(serde_json::Map::from_iter([(
-                ARCHIVED_HEADS.to_string(),
-                serde_json::Value::Object(heads),
-            )]))
-        }),
-    };
-    if let Err(e) = append_event(state, &archived_event).await {
-        error!("failed to append run_archived: {e}");
-        return Err(Box::new(
-            (StatusCode::INTERNAL_SERVER_ERROR, "event log error").into_response(),
-        ));
-    }
-
-    info!("Run {run_id} archived (cleanup complete)");
-    Ok(())
-}
-
-/// The head of `run_state` in its primary repository (its branch) and in each
-/// writable secondary (its snapshot in `run_dir`, the frozen one, wherever the
-/// Racine des Runs put it), by repository, those that resolve.
-pub(crate) fn heads_before_teardown(
-    git: &dyn pdo_runner::application::Runner,
-    repo_root: &std::path::Path,
-    run_dir: &std::path::Path,
-    run_state: &RunState,
-) -> serde_json::Map<String, serde_json::Value> {
-    let run_id = run_state.run_id.as_str();
-    let primary = git
-        .rev_parse(repo_root, &format!("refs/heads/{}", tip_branch(run_id)))
-        .map(|sha| (repo_root.to_string_lossy().into_owned(), sha));
-    let secondaries = run_state
-        .target_repos
-        .iter()
-        .filter(|pin| !pin.read_only)
-        .filter_map(|pin| {
-            let snapshot = secondary_snapshot_in(run_dir, &pin.alias);
-            snapshot.is_dir().then_some(())?;
-            Some((pin.repo.clone(), git.rev_parse(&snapshot, "HEAD")?))
-        });
-    primary
-        .into_iter()
-        .chain(secondaries)
-        .map(|(repo, sha)| (repo, serde_json::Value::String(sha)))
-        .collect()
-}
-
-/// Recursively copy `src` into `dst`. Plain files and subdirectories ONLY — sound
-/// because the artifacts tree the callers copy holds `output.md` files plus optional
-/// images, with no symlinks or nested `.git`.
-pub(crate) fn copy_dir_all(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let file_type = entry.file_type()?;
-        let from = entry.path();
-        let to = dst.join(entry.file_name());
-        if file_type.is_dir() {
-            copy_dir_all(&from, &to)?;
-        } else {
-            std::fs::copy(&from, &to)?;
-        }
-    }
-    Ok(())
-}
-
-/// Preserve a run's durable outputs from the soon-to-be-destroyed repo-local
-/// `run_dir` into `~/.pdo/runs/<id>/`, so an archived run stays inspectable
-/// (ADR-0020).
-///
-/// Best-effort throughout: any failure is logged and swallowed, because archival MUST
-/// still succeed and append `RunArchived`. Called from `cleanup_run` **before** the
-/// worktree is destroyed — copy first, delete after.
-pub(crate) fn preserve_run_outputs_on_archive(
-    run_dir: &std::path::Path,
-    shared_tree: &std::path::Path,
-    run_id: &str,
-) {
-    let Some(durable) = durable_run_dir(run_id) else {
-        warn!("#315: $HOME unset — skipping durable output preservation for run {run_id}");
-        return;
-    };
-
-    // If the run dir IS the durable store (a repo that is $HOME, or a Run sans
-    // dépôt without a Racine des Runs, CORE-383), the pipeline already sits
-    // where the store keeps it; only the artifacts move up from the tree.
-    let same = match (run_dir.canonicalize(), durable.canonicalize()) {
-        (Ok(run_dir), Ok(durable)) => run_dir == durable,
-        _ => run_dir == durable,
-    };
-
-    let src_artifacts = shared_tree.join(".pdo").join("artifacts");
-    if same {
-        if src_artifacts.is_dir() {
-            if let Err(e) = copy_dir_all(&src_artifacts, &durable.join("artifacts")) {
-                warn!("#315: failed to preserve artifacts for run {run_id}: {e}");
-            }
-        }
-        return;
-    }
-    let src_yaml = run_dir.join("pipeline.yaml");
-    let src_prompts = run_dir.join("pipeline.prompts");
-
-    // Nothing on disk to preserve. Return WITHOUT creating an empty durable dir, or a
-    // no-op archive litters `~/.pdo/runs/` with hollow directories.
-    if !src_artifacts.is_dir() && !src_yaml.is_file() && !src_prompts.is_dir() {
-        return;
-    }
-
-    if let Err(e) = std::fs::create_dir_all(&durable) {
-        warn!(
-            "#315: failed to create durable dir {}: {e}",
-            durable.display()
-        );
-        return;
-    }
-
-    if src_artifacts.is_dir() {
-        if let Err(e) = copy_dir_all(&src_artifacts, &durable.join("artifacts")) {
-            warn!("#315: failed to preserve artifacts for run {run_id}: {e}");
-        }
-    }
-
-    if src_yaml.is_file() {
-        if let Err(e) = std::fs::copy(&src_yaml, durable.join("pipeline.yaml")) {
-            warn!("#315: failed to preserve pipeline.yaml for run {run_id}: {e}");
-        }
-    }
-
-    if src_prompts.is_dir() {
-        if let Err(e) = copy_dir_all(&src_prompts, &durable.join("pipeline.prompts")) {
-            warn!("#315: failed to preserve pipeline.prompts for run {run_id}: {e}");
-        }
-    }
-}

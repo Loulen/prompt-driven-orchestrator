@@ -223,7 +223,8 @@ sandbox_image?: SandboxProfileImage,
  */
 sandbox_prep?: SandboxPrepState, 
 /**
- * Its Archivage incomplet, from its last `RunArchiveIncomplete`.
+ * Its Archivage incomplet, from its last `RunArchiveIncomplete`, until a
+ * `RunTeardownDone`.
  */
 archive_incomplete?: ArchiveIncomplete, source_branch?: string, 
 /**

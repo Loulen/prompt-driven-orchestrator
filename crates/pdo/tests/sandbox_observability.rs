@@ -230,12 +230,15 @@ async fn post_command(
     run_id: &str,
     body: serde_json::Value,
 ) -> reqwest::Response {
-    reqwest::Client::new()
+    let resp = reqwest::Client::new()
         .post(format!("{}/runs/{run_id}/commands", daemon.url()))
         .json(&body)
         .send()
         .await
-        .unwrap()
+        .unwrap();
+    // A `cleanup_run` answers before its teardown: wait for it.
+    daemon.teardowns_settled().await;
+    resp
 }
 
 /// Write the worker's declared `out` artifact so node-done's output validation

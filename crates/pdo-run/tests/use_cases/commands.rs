@@ -126,6 +126,7 @@ async fn retry_all_refuses_a_live_run_and_cleanup_archives_a_finished_one() {
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["status"], "archived");
     assert!(kinds(&w, "r1").contains(&EventKind::RunArchived));
+    w.runs.teardowns_settled(None).await;
     // The archive released the Run's page mounts, and the command was the one
     // Operation asked about: the archive itself is its consequence.
     assert_eq!(*w.pages.0.lock().unwrap(), vec!["r1".to_string()]);

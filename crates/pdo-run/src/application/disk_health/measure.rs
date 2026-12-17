@@ -12,7 +12,6 @@ use std::time::Duration;
 use tracing::{info, warn};
 
 use crate::domain::disk_health::Footprint;
-use crate::domain::state::RunStatus;
 use crate::Runs;
 use pdo_runner::adapters::disk::walk_footprint;
 
@@ -66,7 +65,7 @@ impl Runs {
         };
         let dirs: Vec<(String, PathBuf)> = summaries
             .iter()
-            .filter(|s| s.status != RunStatus::Archived)
+            .filter(|s| crate::application::archive::queue::holds_disk(self, s))
             // CORE-383: wherever the Racine des Runs put its folder.
             .map(|s| {
                 (

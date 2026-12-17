@@ -118,8 +118,10 @@ once you know what goes.
 | the janitor's own `disk-janitor` Runs | 1 h | *(built-in)* | an hourly cron leaves one completed janitor Run per fire; a short self-TTL stops them (and their `__manager__` sessions) piling toward the ~30-session tmux collapse |
 
 Reclaims are ordered **biggest-first** and issued within a **wall-clock budget**
-(`--budget-secs`, default 40 s). This matters: `cleanup_run` is synchronous and a
-`script` node is killed at `SCRIPT_TIMEOUT_SECS` (60 s), so past the budget the
+(`--budget-secs`, default 40 s). `cleanup_run` answers once the Runs are archived and
+tears them down in the background (at most 4 at a time, resumed at the daemon's next boot
+if it stops meanwhile), so a reclaim is quick; the budget still bounds a long list, since a
+`script` node is killed at `SCRIPT_TIMEOUT_SECS` (60 s): past the budget the
 janitor stops starting new reclaims and **still exits 0**, leaving the rest for the
 next fire — because a *failed* janitor Run leaves its own worktree behind, which a
 `completed`-only policy would never reclaim (monotone residue). Only a total

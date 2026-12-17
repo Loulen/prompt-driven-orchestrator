@@ -44,7 +44,10 @@ async fn cleanup(f: &Fixture, run_id: &str, options: Value) -> (u16, Value) {
     body.as_object_mut()
         .unwrap()
         .extend(options.as_object().unwrap().clone());
-    post_json(&f.daemon, &format!("/runs/{run_id}/commands"), body).await
+    let answer = post_json(&f.daemon, &format!("/runs/{run_id}/commands"), body).await;
+    // An archive answers before its teardown: wait for it.
+    f.daemon.teardowns_settled().await;
+    answer
 }
 
 /// The repositories the verdict lists for `run_id`.

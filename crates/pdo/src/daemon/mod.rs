@@ -177,6 +177,9 @@ pub async fn serve_with_config(
         // Reconcile persisted run state against the live process world: fail-fast
         // on orphaned Running nodes and surface git/event-log divergence.
         boot_recovery::run_boot_recovery(&run).await;
+        // The teardowns a previous daemon left halfway, or incomplete, resume.
+        let run = run.clone();
+        tokio::spawn(async move { pdo_run::application::archive::resume_teardowns(&run).await });
     }
     // API 0.46: the Runs that waited for a Runner when the daemon stopped
     // still wait; their Affectation is asked again now, in order of creation.

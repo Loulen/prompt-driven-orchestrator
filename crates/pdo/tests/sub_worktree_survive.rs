@@ -514,6 +514,7 @@ async fn cleanup_run_removes_surviving_sub_worktrees() {
         .send()
         .await
         .unwrap();
+    daemon.teardowns_settled().await;
     assert_eq!(resp.status(), 200);
 
     assert!(

@@ -146,6 +146,7 @@ async fn cleanup(daemon: &TestDaemon, run_id: &str) {
     )
     .await;
     assert!((200..300).contains(&status), "cleanup_run: {status} {body}");
+    daemon.teardowns_settled().await;
     let run = daemon.get_json(&format!("/runs/{run_id}")).await;
     assert_eq!(run["status"], "archived", "{run}");
 }

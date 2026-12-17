@@ -88,8 +88,11 @@ async fn search_matches(daemon: &TestDaemon, run_id: &str, q: &str) -> u64 {
     body["matched"].as_u64().unwrap_or(0)
 }
 
+/// A command on `run_id`, the teardown it queued done.
 async fn command(daemon: &TestDaemon, run_id: &str, body: Value) -> (u16, Value) {
-    post_json(daemon, &format!("/runs/{run_id}/commands"), body).await
+    let answer = post_json(daemon, &format!("/runs/{run_id}/commands"), body).await;
+    daemon.teardowns_settled().await;
+    answer
 }
 
 fn durable(run_id: &str) -> PathBuf {

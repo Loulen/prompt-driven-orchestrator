@@ -108,6 +108,7 @@ pub(crate) async fn archive(daemon: &TestDaemon, run_id: &str) {
     .await;
     assert!((200..300).contains(&status), "cleanup_run: {status} {body}");
     wait_run_status(daemon, run_id, "archived").await;
+    daemon.teardowns_settled().await;
 }
 
 pub(crate) fn branch(run_id: &str) -> String {

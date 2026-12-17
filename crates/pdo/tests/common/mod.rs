@@ -1081,6 +1081,40 @@ impl TestDaemon {
         }
     }
 
+    /// Hold the teardowns queued from now before they start (test seam), until
+    /// [`Self::release_teardown_gate`].
+    pub fn arm_teardown_gate(&self) {
+        self.handle
+            .as_ref()
+            .expect("daemon handle")
+            .arm_teardown_gate();
+    }
+
+    /// Let the held teardowns start.
+    pub fn release_teardown_gate(&self) {
+        self.handle
+            .as_ref()
+            .expect("daemon handle")
+            .release_teardown_gate();
+    }
+
+    /// Wait until every teardown queued is done: an archive answers before
+    /// its Runs leave the disk.
+    pub async fn teardowns_settled(&self) {
+        if let Some(handle) = self.handle.as_ref() {
+            handle.teardowns_settled().await;
+        }
+    }
+
+    /// Resume the teardowns left on the disk, as the boot does (test seam).
+    pub async fn resume_teardowns_tick(&self) {
+        self.handle
+            .as_ref()
+            .expect("daemon handle")
+            .resume_teardowns_tick()
+            .await;
+    }
+
     /// Shorten the beat of the terminal sockets opened next (test seam).
     pub fn set_terminal_beat_interval(&self, interval: std::time::Duration) {
         self.handle

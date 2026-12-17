@@ -120,6 +120,10 @@ pub async fn retry_all_run_with(state: &Arc<Runs>, run_id: &str, force: bool) ->
         )
             .into_response();
     }
+    // The twin is created in the same repository: the original's teardown
+    // (its `git worktree remove`, its `git branch -D`) ends first, so that
+    // their git steps never race for its locks.
+    state.teardowns_settled(Some(&run_id)).await;
 
     let new_run_req = CreateRunRequest {
         pipeline: pipeline_name,

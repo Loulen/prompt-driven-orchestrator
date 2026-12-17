@@ -246,20 +246,34 @@ pub fn run_scoped_prompts_dir(run_dir: &Path) -> PathBuf {
 }
 
 /// A run's artifacts dir: the durable global store when the run is `Archived` (its
-/// repo-local worktree is gone), the live worktree otherwise.
+/// repo-local worktree is gone, or going), the live worktree otherwise.
 pub fn archived_or_live_artifacts_dir(
     state: &Runs,
     run_state: &state::RunState,
     run_id: &str,
 ) -> PathBuf {
-    if run_state.status == state::RunStatus::Archived {
-        if let Some(durable) = durable_run_dir(run_id) {
-            return durable.join("artifacts");
-        }
-    }
-    run_worktree(state, run_state)
+    let live = run_worktree(state, run_state)
         .join(".pdo")
-        .join("artifacts")
+        .join("artifacts");
+    archived_or_live(run_state, run_id, "artifacts", live)
+}
+
+/// `entry` of an `Archived` Run's durable store; while its teardown has not
+/// copied it there yet, its `live` path while it is still there
+/// (ADR draft « l'archivage répond avant le démontage »).
+fn archived_or_live(
+    run_state: &state::RunState,
+    run_id: &str,
+    entry: &str,
+    live: PathBuf,
+) -> PathBuf {
+    if run_state.status != state::RunStatus::Archived {
+        return live;
+    }
+    match durable_run_dir(run_id).map(|durable| durable.join(entry)) {
+        Some(durable) if durable.exists() || !live.exists() => durable,
+        _ => live,
+    }
 }
 
 /// A run's `pipeline.yaml`: durable store when `Archived`, else the live run-scoped
@@ -269,12 +283,8 @@ pub fn archived_or_live_pipeline_yaml(
     run_state: &state::RunState,
     run_id: &str,
 ) -> PathBuf {
-    if run_state.status == state::RunStatus::Archived {
-        if let Some(durable) = durable_run_dir(run_id) {
-            return durable.join("pipeline.yaml");
-        }
-    }
-    run_scoped_pipeline_path(&run_dir(state, run_state))
+    let live = run_scoped_pipeline_path(&run_dir(state, run_state));
+    archived_or_live(run_state, run_id, "pipeline.yaml", live)
 }
 
 /// A run's prompts dir: durable store when `Archived`, else the live run-scoped path.
@@ -283,12 +293,8 @@ pub fn archived_or_live_prompts_dir(
     run_state: &state::RunState,
     run_id: &str,
 ) -> PathBuf {
-    if run_state.status == state::RunStatus::Archived {
-        if let Some(durable) = durable_run_dir(run_id) {
-            return durable.join("pipeline.prompts");
-        }
-    }
-    run_scoped_prompts_dir(&run_dir(state, run_state))
+    let live = run_scoped_prompts_dir(&run_dir(state, run_state));
+    archived_or_live(run_state, run_id, "pipeline.prompts", live)
 }
 
 /// The instance registry of the pipeline context. A test binary of the

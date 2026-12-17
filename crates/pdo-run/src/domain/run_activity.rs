@@ -35,6 +35,7 @@ fn is_activity(kind: &EventKind) -> bool {
         EventKind::RunRenamed
             | EventKind::RunArchived
             | EventKind::RunArchiveIncomplete
+            | EventKind::RunTeardownDone
             | EventKind::NodeTakenOver
             | EventKind::NodeStale
             | EventKind::NodeBlockedOnLimit

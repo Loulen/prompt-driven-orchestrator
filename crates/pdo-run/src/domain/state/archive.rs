@@ -84,4 +84,25 @@ mod tests {
         assert_eq!(found.left_on_disk, vec!["/r/1".to_string()]);
         assert_eq!(found.at, "2026-12-17T10:00:00Z");
     }
+
+    #[test]
+    fn a_teardown_done_clears_the_archive_incomplete() {
+        let started = event(
+            EventKind::RunStarted,
+            Some(serde_json::json!({ "pipeline_name": "p" })),
+        );
+        let incomplete = event(
+            EventKind::RunArchiveIncomplete,
+            Some(serde_json::json!({ "cause": "disk full", "left_on_disk": ["/r/1"] })),
+        );
+        let events = [
+            started,
+            event(EventKind::RunArchived, None),
+            incomplete,
+            event(EventKind::RunTeardownDone, None),
+        ];
+        let state = project(&events).unwrap();
+        assert_eq!(state.status, RunStatus::Archived);
+        assert_eq!(state.archive_incomplete, None);
+    }
 }

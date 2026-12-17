@@ -184,6 +184,8 @@ pub struct Runs {
     /// The last measurement of the Runs' footprints on the disk, and the
     /// loop's early wake (the *Santé du disque*).
     pub(crate) disk: super::disk_health::measure::DiskMeasures,
+    /// The teardowns of the Runs archived (the *Démontage d'un Run*).
+    pub(crate) teardowns: super::archive::queue::Teardowns,
 }
 
 impl Runs {
@@ -264,6 +266,7 @@ impl Runs {
             stream_liveness: Default::default(),
             dialog_watch: Default::default(),
             disk: Default::default(),
+            teardowns: Default::default(),
             options,
         })
     }
@@ -368,20 +371,6 @@ impl Runs {
     pub fn arm_spawn_panic(&self) {
         self.panic_on_spawn
             .store(true, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// Test seam: park every detached terminal tail until
-    /// [`Self::release_node_done_gate`].
-    pub fn arm_node_done_gate(&self) {
-        self.node_done_tail_gate_armed
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    /// Test seam: let the parked terminal tails run.
-    pub fn release_node_done_gate(&self) {
-        self.node_done_tail_gate_armed
-            .store(false, std::sync::atomic::Ordering::SeqCst);
-        self.node_done_tail_gate.notify_waiters();
     }
 
     /// The extension host: the attributes of the Runs.

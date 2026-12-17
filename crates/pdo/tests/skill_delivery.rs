@@ -165,6 +165,7 @@ async fn cleanup(daemon: &TestDaemon, run_id: &str) {
         .await
         .unwrap();
     assert_eq!(resp.status(), 200, "cleanup_run should return 200");
+    daemon.teardowns_settled().await;
 }
 
 fn worktree_of(daemon: &TestDaemon, run_id: &str) -> PathBuf {

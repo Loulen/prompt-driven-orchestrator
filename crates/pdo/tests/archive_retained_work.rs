@@ -25,7 +25,9 @@ async fn cleanup(daemon: &TestDaemon, run_id: &str, options: Value) -> (u16, Val
     body.as_object_mut()
         .unwrap()
         .extend(options.as_object().unwrap().clone());
-    post_json(daemon, &format!("/runs/{run_id}/commands"), body).await
+    let answer = post_json(daemon, &format!("/runs/{run_id}/commands"), body).await;
+    daemon.teardowns_settled().await;
+    answer
 }
 
 async fn status(daemon: &TestDaemon, run_id: &str) -> Value {

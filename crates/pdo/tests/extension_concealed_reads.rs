@@ -4,8 +4,8 @@
 //!
 //! - A concealed refusal (`?` in the test extension's rules) of a read of one
 //!   entity answers exactly what an id nobody knows answers: the Run and its
-//!   nodes (HTTP and `pdo run status`), a Trigger and its fires. Without the
-//!   mark, the readable `403` stays.
+//!   nodes (HTTP and `pdo run status`), a Trigger and its fires, a mounted
+//!   page. Without the mark, the readable `403` stays.
 //! - The Stats count only the Runs (and Triggers) their caller may read: a
 //!   reader of no Run reads zeros and no Projet's name.
 //! - Each read of the shared configuration is its Operation `read`, in no
@@ -16,7 +16,7 @@ use std::process::Command;
 use pdo::extension_api::{ResourceKind, Verb};
 use serde_json::{json, Value};
 
-use crate::common::flow::{git_init, seed_solo};
+use crate::common::flow::{git_init, seed_solo, wait_node_status};
 use crate::common::TestDaemon;
 use crate::test_extension::{Control, Refusal, TestExtension, ACTOR_HEADER};
 
@@ -299,6 +299,59 @@ async fn a_concealed_trigger_answers_like_an_unknown_one() {
         .set(Refusal::parse(&format!("trigger:read@{}~bob", w.p2)).unwrap());
     let (status, body) = get_json(&w.daemon, &format!("/triggers/{}", w.t2), Some("bob")).await;
     assert_eq!(status, 403, "without the mark: {body}");
+}
+
+/// A page name nobody mounted.
+const UNKNOWN_PAGE: &str = "nopage";
+
+/// The reads of one mounted page a browser makes.
+const PAGE_READS: &[&str] = &[
+    "/pages/{}",
+    "/pages/{}/",
+    "/pages/{}/index.html",
+    "/pages/{}/missing.css",
+];
+
+#[tokio::test]
+async fn a_concealed_page_answers_like_an_unknown_one() {
+    let w = world().await;
+    wait_node_status(&w.daemon, &w.r2, "worker", "running").await;
+    let pages = tempfile::tempdir().unwrap();
+    std::fs::write(pages.path().join("index.html"), "<h1>Mock-up</h1>").unwrap();
+    let resp = reqwest::Client::new()
+        .post(format!("{}/pages", w.daemon.url()))
+        .header("X-PDO-Session-Run-Id", &w.r2)
+        .header("X-PDO-Session-Node-Id", "worker")
+        .json(&json!({ "name": "mockup", "directory": pages.path() }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status().as_u16(),
+        201,
+        "{}",
+        resp.text().await.unwrap()
+    );
+
+    w.control
+        .set(Refusal::parse(&format!("page_mount:read@{}~bob?", w.p2)).unwrap());
+    for path in PAGE_READS {
+        let (seen, never) = both(&w, path, "mockup", UNKNOWN_PAGE, Some("bob")).await;
+        assert_eq!(seen, never, "{path}");
+        assert_eq!(seen.status, 404, "{path}: {seen:?}");
+    }
+    let seen = raw(&w.daemon, "/pages/mockup/", Some("alice")).await;
+    assert_eq!(seen.status, 200, "alice still reads it: {seen:?}");
+
+    w.control
+        .set(Refusal::parse(&format!("page_mount:read@{}~bob", w.p2)).unwrap());
+    let (status, body) = get_json(&w.daemon, "/pages/mockup/", Some("bob")).await;
+    assert_eq!(status, 403, "without the mark: {body}");
+    assert_eq!(body["error"], "operation_refused");
+    assert_eq!(
+        body["sentence"],
+        "You can't read this page_mount here. Ask an administrator of the test extension."
+    );
 }
 
 /// The number of Runs the overview counts, and the Projets the cost names.

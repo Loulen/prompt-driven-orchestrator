@@ -18,6 +18,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 - Each output of a node shows when it was written, the exact date on hover; the date survives
   archiving the Run.
+- New seam: a Runner provider says why a Run waits for a place, `RunnerProvider::wait_reason`
+  (`WaitReason { reason, remedy, link }`), `None` by default. `POST /runs` answers it as `waiting`
+  beside `queue_rank`, and `pdo run create` prints it under "waiting for a Runner": the reason,
+  what to do so that the Run waits less, and the link where to do it.
+- A mounted page whose read an extension refuses as concealed answers exactly like a page nobody
+  mounted (`404`, same body), so the answer no longer reveals that the page exists.
 - Pasting an image with Ctrl+V (Cmd+V) on a node's terminal opens the import window with the image
   already listed; a text paste still goes to the terminal.
 - Fixed: past 99, the counter of an extension icon in the top bar shows a solid dot instead of "99+",
@@ -30,6 +36,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   starts, as a script node did, so a shell redirect writes its report on the first try.
 - On a provided Runner, a node whose outputs were mirrored by its completion and its end at the same
   time no longer fails its delivery with "No such file or directory".
+- For contributors: the repository's grilling skill offers "I want an explanation" on every closed
+  question, and its closing question asks which point remains in the same answer.
 
 ## 2.135.1
 

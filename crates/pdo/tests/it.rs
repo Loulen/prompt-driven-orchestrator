@@ -263,6 +263,10 @@ mod provided_runner_frame_budget;
 #[path = "provided_runner_leftovers.rs"]
 mod provided_runner_leftovers;
 
+// A mount de port of a Run on a provided Runner, over its link (CORE-594).
+#[path = "provided_runner_port_mount.rs"]
+mod provided_runner_port_mount;
+
 // A harness blocked on a dialog at start awaits the user, on every Runner
 // (CORE-400).
 #[path = "harness_dialog.rs"]

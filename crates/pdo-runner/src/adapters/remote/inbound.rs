@@ -52,6 +52,7 @@ impl RemoteRunner {
             FromRunner::TerminalClosed { stream } => {
                 self.state().streams.remove(&stream);
             }
+            FromRunner::Port(frame) => self.on_port_frame(frame),
             FromRunner::Draining { turn_delay_ms } => {
                 warn!(
                     "runner `{}` got its stop signal: draining it ({}s for a node at work)",
@@ -155,6 +156,7 @@ impl RemoteRunner {
             state.streams.clear();
             std::mem::take(&mut state.pending)
         };
+        self.close_port_streams();
         warn!("runner link to `{}` closed: {detail}", self.name);
         for (_, pending) in pending {
             pending.answer(Reply::err(format!(

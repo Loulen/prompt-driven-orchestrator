@@ -284,7 +284,7 @@ fn unreachable(error: &DialError) -> Response {
     tracing::info!("port mount unreachable: {error}");
     html(
         StatusCode::BAD_GATEWAY,
-        unreachable_page(error.port, &error.machine, &error.reason),
+        unreachable_page(error.cause, error.port, &error.machine, &error.reason),
     )
 }
 

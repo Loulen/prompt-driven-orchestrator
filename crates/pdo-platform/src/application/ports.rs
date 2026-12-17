@@ -120,9 +120,6 @@ pub trait Runs: Send + Sync {
     /// Who created `run_id`; `None` for an unknown Run or one that names
     /// nobody.
     fn creator_of_run<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Option<pdo_kernel::Actor>>;
-    /// The provided Runner `run_id` runs on; `None` for the embedded one,
-    /// on the daemon's machine.
-    fn provided_runner_of(&self, run_id: &str) -> Option<String>;
 }
 
 /// The out-of-Run audit journal.
@@ -166,6 +163,7 @@ impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> PortStream 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("cannot reach port {port} on {machine}: {reason}")]
 pub struct DialError {
+    pub cause: crate::domain::port_proxy::DialCause,
     pub port: u16,
     /// The machine the app should run on, as a human names it.
     pub machine: String,
@@ -173,8 +171,8 @@ pub struct DialError {
 }
 
 /// Opens one connection to the port of a mount de port, on the machine of the
-/// session that mounted it: the daemon's loopback for now; a Runner's, through
-/// the link it opened, is a dialer of its own.
+/// session that mounted it: the daemon's loopback, or the loopback of the
+/// Runner its Run is on now, through the link that Runner opened.
 pub trait PortDialer: Send + Sync {
     fn dial<'a>(
         &'a self,

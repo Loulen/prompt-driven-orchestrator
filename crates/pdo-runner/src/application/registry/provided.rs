@@ -68,6 +68,13 @@ pub trait ProvidedRunner: Runner {
     /// The terminal of one of its sessions.
     fn open_terminal(&self, session: &str, cols: u16, rows: u16) -> Option<RemoteTerminal>;
 
+    /// One connection to `port` on its loopback, over its link (revision
+    /// 7): refused when it is not linked, too old, or nothing listens there.
+    fn open_port(
+        &self,
+        port: u16,
+    ) -> BoxFuture<'_, Result<super::PortConnection, super::PortRefused>>;
+
     /// Its provider declared it lost: no more commands go to it.
     fn mark_lost(&self, detail: &str);
 

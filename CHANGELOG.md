@@ -16,6 +16,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- A port mount made by a node on a remote Runner serves the app listening in loopback of that
+  Runner's machine, through the link the Runner already opened to the daemon: no inbound port, SSH
+  key nor cloud access. The mount follows the Runner its Run is on at each connection, so a Run set
+  aside then taken up on another Runner keeps the same link. Its 502 says when nothing listens on
+  the port of that Runner, when the Runner is disconnected, and when its `pdo` is too old to carry
+  it. One mount carries at most 32 connections at once.
+- **Breaking** (Runners): the runner contract reaches revision 7, a port stream of a mount de port.
+  A Runner on an older `pdo` keeps running its Runs, but the port mounts of its Runs answer a 502
+  until it is updated.
 - `pdo page mount <name> --port <port>` mounts the port of an app listening in loopback of the
   daemon's machine and serves it, in HTTP and WebSocket and without any rewrite, at the root of its
   own origin `<name>.<Pages domain>`. A new instance setting, "Pages domain" (`pages_domain`,

@@ -61,6 +61,8 @@ pub enum ToRunner {
     /// Runner draining on its stop signal stops; any other ignores it.
     /// Revision 3.
     Drained,
+    /// A frame of a port stream ([`super::PortFrame`], revision 7).
+    Port(super::PortFrame),
 }
 
 /// What a Runner sends the daemon.
@@ -88,6 +90,8 @@ pub enum FromRunner {
     /// `turn_delay_ms` to end its turn, until [`ToRunner::Drained`].
     /// Revision 3.
     Draining { turn_delay_ms: u64 },
+    /// A frame of a port stream ([`super::PortFrame`], revision 7).
+    Port(super::PortFrame),
 }
 
 /// A request's outcome.
@@ -267,6 +271,8 @@ pub enum RunnerRequest {
         cols: u16,
         rows: u16,
     },
+    /// Open a port stream ([`super::PortOpen`], revision 7).
+    PortOpen(super::PortOpen),
 }
 
 /// A gesture on, or a probe of, one session: the session context's own

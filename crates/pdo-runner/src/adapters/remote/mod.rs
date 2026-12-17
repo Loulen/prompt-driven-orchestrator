@@ -17,6 +17,7 @@ mod off_workers;
 mod opening;
 mod passthrough;
 mod port;
+mod ports;
 mod provided;
 mod resume_point;
 mod runs;
@@ -109,6 +110,8 @@ struct State {
     probes: ProbeCache,
     streams: HashMap<StreamId, tokio::sync::mpsc::Sender<Vec<u8>>>,
     next_stream: StreamId,
+    /// The port streams of the mounts de port, by stream (revision 7).
+    ports: HashMap<StreamId, Arc<crate::adapters::port_pipe::PortPipe>>,
     lost: Option<String>,
     /// How the Runner names itself (its `--name`, said at the handshake):
     /// what its own causes say, rewritten to [`RemoteRunner::name`].
@@ -167,6 +170,7 @@ impl RemoteRunner {
                 probes: ProbeCache::new(heartbeat),
                 streams: HashMap::new(),
                 next_stream: 1,
+                ports: HashMap::new(),
                 lost: None,
                 own_name: None,
                 protocol: OLDEST_PROTOCOL,

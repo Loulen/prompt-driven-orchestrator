@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crate::application::ports::{BoxFuture, DialError, PortDialer, PortStream};
 use crate::domain::page_mount::PageMount;
+use crate::domain::port_proxy::DialCause;
 
 /// How long a connection to the app may take before its 502.
 const DIAL_TIMEOUT: Duration = Duration::from_secs(5);
@@ -43,6 +44,7 @@ impl PortDialer for LoopbackDialer {
     ) -> BoxFuture<'a, Result<Box<dyn PortStream>, DialError>> {
         Box::pin(async move {
             let refused = |reason: String| DialError {
+                cause: DialCause::NothingListens,
                 port,
                 machine: self.machine.clone(),
                 reason,

@@ -71,13 +71,6 @@ impl PlatformRuns for RunsOfPlatform {
         Box::pin(async move { self.0.projects_of_run(run_id).await })
     }
 
-    fn provided_runner_of(&self, run_id: &str) -> Option<String> {
-        self.0
-            .runners()
-            .runner_of(run_id)
-            .map(|runner| runner.to_string())
-    }
-
     fn creator_of_run<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Option<pdo_kernel::Actor>> {
         Box::pin(async move {
             match self.0.store().summary(run_id).await {

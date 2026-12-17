@@ -111,16 +111,57 @@ pub fn not_found_page(label: &str) -> String {
     )
 }
 
-/// The 502 of a mount's origin: its app cannot be reached.
-pub fn unreachable_page(port: u16, machine: &str, reason: &str) -> String {
-    page(
-        "The app does not answer",
-        &format!(
-            "Nothing listens on port {port} on {}: start the app, then reload. \
-             <small>({})</small>",
-            escaped(machine),
-            escaped(reason)
+/// Why the app of a mount de port cannot be reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DialCause {
+    /// Nothing listens on its port, on the machine it runs on.
+    NothingListens,
+    /// The Runner of its Run is not linked to PDO now.
+    RunnerDisconnected,
+    /// The Runner of its Run runs a `pdo` without port streams.
+    RunnerTooOld,
+    /// Too many connections to the mount at once.
+    Busy,
+}
+
+/// The 502 of a mount's origin: its app on port `port` of `machine` cannot
+/// be reached, for `cause`; `reason` is the detail, quoted small.
+pub fn unreachable_page(cause: DialCause, port: u16, machine: &str, reason: &str) -> String {
+    let (title, sentence) = match cause {
+        DialCause::NothingListens => (
+            "The app does not answer",
+            format!(
+                "Nothing listens on port {port} on {}: start the app, then reload.",
+                escaped(machine)
+            ),
         ),
+        DialCause::RunnerDisconnected => (
+            "The app's Runner is disconnected",
+            format!(
+                "The app on port {port} runs on {}, which is not linked to PDO now: \
+                 reload once it is back, the link stays the same.",
+                escaped(machine)
+            ),
+        ),
+        DialCause::RunnerTooOld => (
+            "The app's Runner is too old",
+            format!(
+                "The app on port {port} runs on {}, whose pdo cannot carry it: \
+                 update pdo there, then reload.",
+                escaped(machine)
+            ),
+        ),
+        DialCause::Busy => (
+            "Too many connections",
+            format!(
+                "The app on port {port} has as many connections open as PDO carries for \
+                 one mount: close a tab of it, then reload."
+            ),
+        ),
+    };
+    page(
+        title,
+        &format!("{sentence} <small>({})</small>", escaped(reason)),
     )
 }
 
@@ -201,7 +242,24 @@ mod tests {
             missing.contains("&lt;x&gt;") && !missing.contains("<x>"),
             "{missing}"
         );
-        let down = unreachable_page(5150, "atelier", "connection refused");
+        let down = unreachable_page(
+            DialCause::NothingListens,
+            5150,
+            "atelier",
+            "connection refused",
+        );
         assert!(down.contains("port 5150 on atelier"), "{down}");
+        let cut = unreachable_page(
+            DialCause::RunnerDisconnected,
+            5150,
+            "Runner `aws-2`",
+            "no heartbeat",
+        );
+        assert!(cut.contains("Runner is disconnected"), "{cut}");
+        assert!(cut.contains("Runner `aws-2`"), "{cut}");
+        let old = unreachable_page(DialCause::RunnerTooOld, 5150, "Runner `aws-2`", "rev 6");
+        assert!(old.contains("update pdo there"), "{old}");
+        let busy = unreachable_page(DialCause::Busy, 5150, "x", "32 open");
+        assert!(busy.contains("Too many connections"), "{busy}");
     }
 }

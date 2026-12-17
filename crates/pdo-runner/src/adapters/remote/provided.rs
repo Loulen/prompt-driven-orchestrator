@@ -142,6 +142,19 @@ impl ProvidedRunner for RemoteRunner {
         self.open_terminal_stream(session, cols, rows)
     }
 
+    fn open_port(
+        &self,
+        port: u16,
+    ) -> BoxFuture<
+        '_,
+        Result<
+            crate::application::registry::PortConnection,
+            crate::application::registry::PortRefused,
+        >,
+    > {
+        Box::pin(self.open_port_stream(port))
+    }
+
     fn mark_lost(&self, detail: &str) {
         let (link, pending) = {
             let mut state = self.state();
@@ -149,6 +162,7 @@ impl ProvidedRunner for RemoteRunner {
             state.streams.clear();
             (state.link.take(), std::mem::take(&mut state.pending))
         };
+        self.close_port_streams();
         if let Some(link) = link {
             link.close();
         }

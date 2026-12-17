@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requestLeave, resetCloseGuards, setCloseGuard } from "../shared/extensions/closeGuard";
 import { openPage, resetPages, syncWithAddress, usePages } from "../shared/extensions/deepLink";
+import { openSettings } from "../shared/extensions/settingsOpener";
 import { useSurfaces } from "./useSurfaces";
 
 afterEach(() => {
@@ -207,11 +208,12 @@ describe("useSurfaces: the close guard of a page of the top bar (IIP-11)", () =>
     setCloseGuard("settings", {}, () => answer);
     act(() => result.current.openSettings({ category: "agents" }));
     expect(usePages.getState().open?.key).toBe("test:prefs");
-    expect(result.current.settingsEntry.position).toBeUndefined();
+    expect(result.current.settingsNavigate).toBeNull();
     answer = true;
     act(() => result.current.openSettings({ category: "agents" }));
     expect(usePages.getState().open).toBeNull();
-    expect(result.current.settingsEntry.position).toEqual({ category: "agents" });
+    // Settings is open: it moves in place (API 0.61), no remount.
+    expect(result.current.settingsNavigate?.position).toEqual({ category: "agents" });
   });
 
   it("ignores a switch while the guard of the Settings' page waits, and undoes the page it opened", () => {
@@ -240,5 +242,35 @@ describe("useSurfaces: the close guard of a page of the top bar (IIP-11)", () =>
     });
     expect(guard).not.toHaveBeenCalled();
     expect(usePages.getState().open).toBeNull();
+  });
+});
+
+describe("useSurfaces: Settings opened on a position (API 0.61)", () => {
+  it("remounts a closed Settings on the position, moves an open one in place", () => {
+    const { result } = renderHook(() => useSurfaces());
+    act(() => result.current.openSettings({ category: "extensions", section: "test:settings" }));
+    expect(result.current.settingsOpen).toBe(true);
+    const entry = result.current.settingsEntry;
+    expect(entry.position).toEqual({ category: "extensions", section: "test:settings" });
+
+    act(() => result.current.openSettings({ category: "agents" }));
+    // No remount: the surface keeps its draft and moves itself.
+    expect(result.current.settingsEntry).toBe(entry);
+    expect(result.current.settingsNavigate).toEqual({ nonce: 1, position: { category: "agents" } });
+    act(() => result.current.openSettings({ category: "system" }));
+    expect(result.current.settingsNavigate?.nonce).toBe(2);
+  });
+
+  it("is what `openSettings` of the extensions reaches, while mounted", () => {
+    const { result, unmount } = renderHook(() => useSurfaces());
+    let answer = false;
+    act(() => {
+      answer = openSettings({ category: "extensions" });
+    });
+    expect(answer).toBe(true);
+    expect(result.current.settingsOpen).toBe(true);
+    expect(result.current.settingsEntry.position).toEqual({ category: "extensions" });
+    unmount();
+    expect(openSettings({ category: "extensions" })).toBe(false);
   });
 });

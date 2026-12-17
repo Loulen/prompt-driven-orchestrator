@@ -649,6 +649,7 @@ async fn ext_lists_each_extension_and_its_ui_contributions() {
         triple("palette", "search", "notes"),
         triple("palette", "search", "members"),
         triple("palette", "action", "inbox"),
+        triple("palette", "action", "open-messages"),
     ]);
     // One action at each Action location (#30), then the command that fails.
     expected.extend(
@@ -696,6 +697,11 @@ async fn ext_lists_each_extension_and_its_ui_contributions() {
     // 0.20: its palette contributions rank its group; its Inbox reads a counter.
     assert_eq!(notes["rank"], 2);
     assert_eq!(contribution("new-note")["rank"], 2);
+    // 0.61: a global action opening the messages panel by code.
+    assert_eq!(
+        contribution("open-messages")["command"],
+        test_extension::OPEN_MESSAGES
+    );
     let inbox = contribution("inbox");
     assert_eq!(inbox["counter"], "/ext/test/inbox");
     assert!(inbox.get("rank").is_none());

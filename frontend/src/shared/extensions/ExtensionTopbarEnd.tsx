@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useId, useRef, type ComponentType } from "react";
 import { Tooltip } from "../ui/kit";
 import { AnchoredPanel, FOCUSABLE } from "../ui/kit/layer";
 import { useContributions, useLocationContext, type ContributionElement } from "./catalogue";
@@ -8,6 +8,7 @@ import { isPageOpen, togglePage, usePages } from "./deepLink";
 import ExtensionBoundary from "./ExtensionBoundary";
 import ExtensionIcon from "./ExtensionIcon";
 import { badgeOf, counterDescription, usePageCounter } from "./pageCounter";
+import { closeTopbarPanel, setShownTopbarElements, toggleTopbarPanel, useTopbarPanels } from "./topbarPanels";
 
 /**
  * The `topbar/end` location: one icon button per element, in the top bar's
@@ -24,6 +25,15 @@ export default function ExtensionTopbarEnd() {
   const context = useLocationContext("topbar/end");
   const elements = useContributions("topbar/end", context);
   const open = usePages((s) => s.open);
+  // What `openPanel` may open (API 0.61): the panels and pages on screen, nothing once gone.
+  const shown = elements
+    .filter((element) => element.contribution.type === "panel" || element.contribution.type === "page")
+    .map((element) => element.key)
+    .join("\n");
+  useEffect(() => {
+    setShownTopbarElements(shown ? shown.split("\n") : []);
+    return () => setShownTopbarElements([]);
+  }, [shown]);
   if (elements.length === 0) return null;
   return (
     <>
@@ -116,13 +126,18 @@ function TopbarEndButton({
  * (0.20). Escape, a click outside, a scroll or a resize close it; a click in
  * a toast does not (its « Undo » acts on what the panel did); the icon toggles
  * it. Opening focuses its first control, or the panel itself while it has none
- * (its content still loading); Escape returns the focus to the icon.
+ * (its content still loading); Escape returns the focus to the icon. Its open state
+ * lives in `topbarPanels`, which `openPanel` (API 0.61) writes too: opened by code
+ * while open, it stays open and takes the focus again.
  */
 function TopbarEndPanel({ element, context }: { element: ContributionElement; context: LocationContext }) {
-  const [open, setOpen] = useState(false);
+  const open = useTopbarPanels((s) => s.open === element.key);
+  const request = useTopbarPanels((s) => s.request);
   const anchor = useRef<HTMLSpanElement>(null);
   const id = useId();
-  const close = useCallback(() => setOpen(false), []);
+  const close = useCallback(() => closeTopbarPanel(element.key), [element.key]);
+  // The panel goes with its element (its extension disabled, a `when` turned false).
+  useEffect(() => () => closeTopbarPanel(element.key), [element.key]);
   useEffect(() => {
     if (!open) return;
     const frame = requestAnimationFrame(() => {
@@ -133,12 +148,12 @@ function TopbarEndPanel({ element, context }: { element: ContributionElement; co
       (first ?? panel).focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [open, id]);
+  }, [open, id, request]);
   const { extension, contribution } = element;
   const Component = element.Component as ComponentType<PanelProps> | null;
   return (
     <span className="d-anchor" ref={anchor}>
-      <TopbarEndButton element={element} open={open} onClick={() => setOpen((was) => !was)} />
+      <TopbarEndButton element={element} open={open} onClick={() => toggleTopbarPanel(element.key)} />
       <AnchoredPanel
         anchor={anchor}
         open={open}

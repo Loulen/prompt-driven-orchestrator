@@ -4053,6 +4053,52 @@ describe("SettingsSurface — the `settings/page` location (extensions' pages)",
     resetPages();
   });
 
+  // API 0.61: `openSettings` of the extensions lands on a section of Extensions, and moves
+  // an open Settings in place, its draft kept.
+  it("opens on Extensions, on the section an entry names, pulsed", async () => {
+    serve(bundle, [section]);
+    render(<SettingsSurface open onClose={() => {}} initialPosition={{ category: "extensions", section: "demo:panel" }} />);
+    expect(await screen.findByTestId("settings-header-category")).toHaveTextContent("Extensions");
+    const landed = await screen.findByTestId("settings-section-body-demo:panel");
+    await waitFor(() => expect(landed).toHaveAttribute("data-landed", "true"));
+  });
+
+  it("lands on an extension's section that arrives after the page shows", async () => {
+    resetExtensions();
+    render(<SettingsSurface open onClose={() => {}} initialPosition={{ category: "extensions", section: "demo:panel" }} />);
+    expect(await screen.findByTestId("settings-header-category")).toHaveTextContent("Extensions");
+    act(() => serve(bundle, [section]));
+    const landed = await screen.findByTestId("settings-section-body-demo:panel");
+    await waitFor(() => expect(landed).toHaveAttribute("data-landed", "true"));
+  });
+
+  it("moves in place to a position asked while open, its unsaved draft kept", async () => {
+    serve(bundle, [section]);
+    const { rerender } = render(<SettingsSurface open onClose={() => {}} />);
+    const cap = (await screen.findByTestId("setting-session-cap")) as HTMLInputElement;
+    fireEvent.change(cap, { target: { value: "7" } });
+    expect(screen.getByTestId("settings-save")).toBeInTheDocument();
+
+    rerender(<SettingsSurface open onClose={() => {}} navigateRequest={{ nonce: 1, position: { category: "agents" } }} />);
+    await waitFor(() => expect(screen.getByTestId("settings-header-category")).toHaveTextContent("Agents"));
+    expect(screen.getByTestId("settings-save")).toBeInTheDocument();
+
+    rerender(
+      <SettingsSurface
+        open
+        onClose={() => {}}
+        navigateRequest={{ nonce: 2, position: { category: "extensions", section: "demo:panel" } }}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId("settings-header-category")).toHaveTextContent("Extensions"));
+    await waitFor(() =>
+      expect(screen.getByTestId("settings-section-body-demo:panel")).toHaveAttribute("data-landed", "true"),
+    );
+    fireEvent.click(screen.getByTestId("settings-category-general"));
+    expect(((await screen.findByTestId("setting-session-cap")) as HTMLInputElement).value).toBe("7");
+    expect(screen.getByTestId("settings-save")).toBeInTheDocument();
+  });
+
   it("lists Extensions after the core's categories even when no extension contributes", async () => {
     resetExtensions();
     render(<SettingsSurface open onClose={() => {}} />);

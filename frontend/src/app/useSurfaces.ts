@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isLeaving, requestLeave } from "../shared/extensions/closeGuard";
 import { closePage, leaveSettingsPage, usePages, type OpenPage } from "../shared/extensions/deepLink";
+import { registerSettingsOpener } from "../shared/extensions/settingsOpener";
 import type { SettingsPosition, StatsOpenIntent } from "../settings/components/SettingsSurface";
 
 /** Whether `page` is a page of the top bar (`topbar/start`, `topbar/end`): a surface of its own. */
@@ -40,6 +41,11 @@ export function useSurfaces() {
   }, []);
   const [settingsEntry, setSettingsEntry] = useState<{ key: number; position?: SettingsPosition }>(
     { key: 0 },
+  );
+  // A position asked while Settings is on screen (API 0.61): the surface moves there in
+  // place, its unsaved draft kept, rather than remounting on a new `key`.
+  const [settingsNavigate, setSettingsNavigate] = useState<{ nonce: number; position: SettingsPosition } | null>(
+    null,
   );
   const [statsOpen, setStatsOpen] = useState(false);
   // The Marketplace (CORE-456) is a surface of the same kind: it opens on Discover every
@@ -101,13 +107,21 @@ export function useSurfaces() {
         // Settings on screen, through its guard.
         requestLeave("settings", () => {
           leaveSettingsPage();
-          setSettingsEntry((entry) => ({ key: entry.key + 1, position }));
+          // Already on screen (API 0.61): Settings moves to the position itself and keeps
+          // its draft. A Projet to show (CORE-96) is read at mount only: it remounts.
+          if (settingsOpenRef.current && !position.project) {
+            setSettingsNavigate((current) => ({ nonce: (current?.nonce ?? 0) + 1, position }));
+          } else {
+            setSettingsEntry((entry) => ({ key: entry.key + 1, position }));
+          }
           show();
         });
       });
     },
     [setSettingsOpen],
   );
+  // The seam « open Settings » of the extensions (API 0.61) reaches this opener.
+  useEffect(() => registerSettingsOpener((target) => openSettings(target as SettingsPosition)), [openSettings]);
   const openStats = useCallback(
     (intent?: StatsOpenIntent) => {
       // From Settings, through its guard: Stats opens once Settings is gone.
@@ -210,6 +224,7 @@ export function useSurfaces() {
     settingsOpen,
     setSettingsOpen,
     settingsEntry,
+    settingsNavigate,
     statsOpen,
     setStatsOpen,
     statsEntry,

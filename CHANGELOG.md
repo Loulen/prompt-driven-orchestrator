@@ -16,6 +16,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- New seam: an extension's UI opens the core's Settings on a category and a section,
+  `openSettings({ category, section })` of `@pdo/extension-ui` and `CommandHost.openSettings`, and
+  its own `topbar/end` panel or page, `openPanel("<extension>:<id>")` and `CommandHost.openPanel(id)`,
+  with no click on the core's DOM. The categories of Settings become a public contract of the module.
+  A panel already open stays open, the focus back inside; Settings already open moves there.
+- Fixed: Settings sent to another category while open (from Settings › Diagnostics, say) keeps the
+  unsaved changes of its form instead of dropping them.
 - Each output of a node shows when it was written, the exact date on hover; the date survives
   archiving the Run.
 - New seam: a Runner provider says why a Run waits for a place, `RunnerProvider::wait_reason`

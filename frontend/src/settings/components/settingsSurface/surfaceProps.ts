@@ -15,8 +15,10 @@ export interface AppearanceEntities {
 
 /** Where the Settings surface opens, and what it asks of its host. */
 export interface SettingsPosition {
-  category: SettingsCategoryId;
-  section?: SettingsSectionId;
+  /** A category of the core, or the Extensions entry (`extensions`). */
+  category: SettingsCategoryId | "extensions";
+  /** A section of that category; under `extensions`, `installed`, `sources` or a `settings` contribution's key. */
+  section?: SettingsSectionId | "installed" | "sources" | `${string}:${string}`;
   /** Settings › Projects (CORE-96): the Projet to show, or a new one to name. */
   project?: ProjectsEntry;
 }
@@ -55,6 +57,11 @@ export interface SettingsSurfaceProps {
    * General, on its first section.
    */
   initialPosition?: SettingsPosition;
+  /**
+   * A position asked while the surface is open (API 0.61): applied in place on each new
+   * `nonce`, the draft kept, through the guard of an extension's page on screen.
+   */
+  navigateRequest?: { nonce: number; position: SettingsPosition } | null;
   /** Diagnostics › Price table links to Stats › Cost › Pricing details (one surface at a time). */
   onOpenStats?: (intent: StatsOpenIntent) => void;
   /** Settings › Extensions › Installed › « Open in the Marketplace »: the Source and id to land on. */

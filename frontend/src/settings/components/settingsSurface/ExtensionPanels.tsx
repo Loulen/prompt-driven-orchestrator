@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import ExtensionBoundary from "../../../shared/extensions/ExtensionBoundary";
 import ExtensionIcon from "../../../shared/extensions/ExtensionIcon";
@@ -20,7 +20,8 @@ import Section from "./Section";
  * Settings surface, one section per contribution, headed like the core's sections with the
  * extension that added it and the « saves as you go » mark — each saves the way its
  * extension decides, never with the instance form. Its sections are listed in the
- * surface's section column (`navSlot`) while it is on screen.
+ * surface's section column (`navSlot`) while it is on screen. A programmatic entry
+ * (`openSettings` of the extensions, API 0.61) lands on one of its sections, pulsed.
  */
 export default function ExtensionPanels({
   active,
@@ -28,9 +29,15 @@ export default function ExtensionPanels({
   onOpenPage,
   onOpenScreen,
   onOpenMarketplace,
+  initialSection,
+  landing = 0,
 }: {
   active: boolean;
   navSlot?: HTMLElement | null;
+  /** The section to land on: `installed`, `sources`, or a contribution's key. */
+  initialSection?: string;
+  /** Bumped by each programmatic entry: land on `initialSection` again. */
+  landing?: number;
   /** Show the settings page `key` of an extension (the cog of its row). */
   onOpenPage: (key: string) => void;
   /** Leave the Settings for an extension's own screen (the toast's « Open »). */
@@ -54,6 +61,7 @@ export default function ExtensionPanels({
     onOpenScreen();
     openPage({ key: screen.key, extension: extensionId, location: "topbar/start", path: "" });
   };
+  useLandOnSection(active, initialSection, landing, panels.length);
   const page = useMemo(() => ({ dirty: new Set<string>(), category: "Extensions" }), []);
   // A section contribution has no icon of its own: its extension's, the one it
   // declares, else the one of its Settings page.
@@ -147,5 +155,40 @@ export default function ExtensionPanels({
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * Land once per entry (`landing`) on the section `wanted`, pulsed as the core's
+ * categories pulse theirs (`CategoryPage`). The sections of the extensions arrive with
+ * their catalogue, maybe after the page shows: the landing waits until the section
+ * exists, re-checking as `count` changes.
+ */
+function useLandOnSection(active: boolean, wanted: string | undefined, landing: number, count: number) {
+  const landed = useRef<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useLayoutEffect(() => {
+    if (!active || landed.current === landing) return;
+    if (!wanted) {
+      // An entry while open on the page's top: its first section, from where it was.
+      landed.current = landing;
+      if (landing > 0) document.getElementById("settings-section-installed")?.scrollIntoView?.({ block: "start" });
+      return;
+    }
+    const el = document.getElementById(`settings-section-${wanted}`);
+    if (!el) return;
+    landed.current = landing;
+    el.scrollIntoView?.({ behavior: "auto", block: "start" });
+    el.dataset.landed = "true";
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      delete el.dataset.landed;
+    }, 2200);
+  }, [active, wanted, landing, count]);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
   );
 }

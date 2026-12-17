@@ -39,6 +39,13 @@ recette une app sur le Runner `aws-2` n'a ni clé SSH ni accès AWS : il lui fau
    ni HEAD et vient d'un autre site ou d'un site voisin (`Sec-Fetch-Site`, à défaut `Origin`) est
    refusée.
 
+7. **Encadrement par PDO seul** : PDO montre un mount de port dans un onglet, dans une iframe
+   sandboxée sans navigation du haut. Le proxy remplace `X-Frame-Options` et la directive
+   `frame-ancestors` des réponses de l'app par `frame-ancestors <origine de PDO>` : une app qui
+   refuse l'encadrement s'affiche quand même dans PDO, et aucun autre site, mount voisin compris,
+   ne peut l'encadrer. Seul en-tête de réponse réécrit ; le contenu ne l'est jamais. Un fournisseur
+   d'identité externe garde ses propres en-têtes : « Ouvrir dans un nouvel onglet » reste la sortie.
+
 ## Alternatives écartées
 
 - **Proxy sous préfixe `/pages/<nom>/`** : il faut réécrire HTML, JS et redirections ; les essais
@@ -51,6 +58,8 @@ recette une app sur le Runner `aws-2` n'a ni clé SSH ni accès AWS : il lui fau
   deux bouts du contrat.
 - **Cookie signé sans état** : rien à stocker, mais un démontage ou un Droit retiré n'agirait qu'à
   l'expiration.
+- **Laisser les en-têtes d'encadrement de l'app** : fidèle à la prod, mais une app qui refuse
+  l'iframe ne s'ouvre qu'hors de PDO, sans son guide.
 - **Passer aussi les mounts de répertoire en sous-domaine** : un seul modèle, mais une migration des
   liens et le wildcard exigé de toute instance, pour un risque que personne n'a mesuré.
 

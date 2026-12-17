@@ -1,11 +1,14 @@
 # L'archivage préserve les outputs (Blackboard archivé, hors run_dir)
 
+> Amendé par ADR draft-l-archivage-garde-le-transcript : le stockage durable garde aussi le Transcript, masqué, et une copie des transcripts en échec garde le dossier du Run ; par ADR draft-l-archivage-repond-avant-le-demontage : les copies se font pendant le démontage, après la réponse.
+
 Sans cet ADR, un agent laisserait `cleanup_run` détruire les outputs du Run avec son `run_dir`, ou
 tenterait de reconstruire le canvas d'un Run archivé depuis la projection de l'event log — qui a
 perdu les champs dont la résolution d'I/O a besoin.
 
 **Décision : à l'archivage, `cleanup_run` copie les sorties du Run vers un store durable *global*
-`~/.pdo/runs/<run-id>/` — `artifacts/` (le Blackboard) + `pipeline.yaml` + `pipeline.prompts/` —
+`~/.pdo/runs/<run-id>/` — `artifacts/` (le Blackboard) + `pipeline.yaml` + `pipeline.prompts/`, et
+le Transcript gardé (`transcripts/`, ADR draft-l-archivage-garde-le-transcript) —
 *avant* de détruire le worktree repo-local ; les handlers de lecture (`/artifact`, `/nodes/<n>/io`,
 `/pipeline`) repointent vers cette copie quand le Run est `archived` ; le canvas se réhydrate en
 **lecture seule** via le chemin `/pipeline` existant.**
@@ -25,8 +28,8 @@ récupérés.
 
 - **Copie *avant* la destruction, best-effort.** Le worktree principal est détruit par `git worktree
   remove --force` **avant** le `remove_dir_all` ; la copie doit donc précéder la suppression des
-  worktrees, pas seulement le `remove_dir_all`. Un échec de copie `warn!` mais **n'avorte pas**
-  l'archivage — le teardown ne doit jamais échouer sur un accessoire.
+  worktrees, pas seulement le `remove_dir_all`. Un échec de copie des artefacts `warn!` mais **n'avorte pas**
+  l'archivage. Une copie des transcripts en échec garde le dossier du Run (Archivage incomplet).
 
 - **On copie *seulement* les sorties, jamais le checkout.** Pas le worktree complet (~7 Mo, `.git` =
   pointeur qui casserait à la copie), ni les sous-worktrees `nodes/*`, ni les `pane-*.snapshot`.

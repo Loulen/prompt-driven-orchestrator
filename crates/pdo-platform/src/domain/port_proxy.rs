@@ -136,6 +136,40 @@ pub fn no_answer_page(port: u16, reason: &str) -> String {
     )
 }
 
+/// The 403 of an entry link used already, expired, or not this mount's:
+/// `again` opens the app anew through PDO.
+pub fn spent_ticket_page(again: &str) -> String {
+    page(
+        "This link was used already",
+        &format!(
+            "An entry link works once, within a minute. \
+             <a href=\"{}\">Open the app again</a> through PDO.",
+            escaped(again)
+        ),
+    )
+}
+
+/// The 403 of the cookie set by `/__pdo/enter` and not sent back: the browser
+/// did not keep it, mostly in a frame whose PDO is another site than the
+/// mount (a local daemon on `localhost`). `again` opens the app in its own tab.
+pub fn cookie_lost_page(again: &str) -> String {
+    page(
+        "The browser did not keep this app's cookie",
+        &format!(
+            "Here, the browser refuses the cookie the app needs, as it does in a frame of \
+             another site. <a href=\"{}\" target=\"_blank\" rel=\"noopener\">Open the app \
+             in its own tab</a>.",
+            escaped(again)
+        ),
+    )
+}
+
+/// The 403 of an entry link opened by a person who may not read the mount:
+/// `sentence` is the refusal's, for a person.
+pub fn refused_page(sentence: &str) -> String {
+    page("You can't open this app", &escaped(sentence))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,6 +235,18 @@ mod tests {
             missing.contains("&lt;x&gt;") && !missing.contains("<x>"),
             "{missing}"
         );
+        let spent = spent_ticket_page("https://pdo.test/pages/a/open?to=/x&y");
+        assert!(
+            spent.contains("href=\"https://pdo.test/pages/a/open?to=/x&amp;y\""),
+            "{spent}"
+        );
+        let lost = cookie_lost_page("https://pdo.test/pages/a/open?to=/x&y");
+        assert!(
+            lost.contains("href=\"https://pdo.test/pages/a/open?to=/x&amp;y\" target=\"_blank\""),
+            "{lost}"
+        );
+        let refused = refused_page("No <read> here");
+        assert!(refused.contains("<p>No &lt;read&gt; here</p>"), "{refused}");
         let down = unreachable_page(5150, "atelier", "connection refused");
         assert!(down.contains("port 5150 on atelier"), "{down}");
     }

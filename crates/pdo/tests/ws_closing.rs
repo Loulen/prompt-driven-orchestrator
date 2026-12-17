@@ -197,7 +197,8 @@ async fn an_upgrade_refused_for_its_origin_has_its_line_in_the_journal() {
     let lines = journal
         .lines_with(&[
             "WARN",
-            "WebSocket upgrade refused: /ws, 403 (Origin not allowed)",
+            // The same-site guard refuses it first, with its own cause.
+            "WebSocket upgrade refused: /ws, 403 (sent from another site)",
             "Origin http://evil.example",
         ])
         .await;

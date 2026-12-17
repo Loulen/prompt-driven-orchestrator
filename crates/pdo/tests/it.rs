@@ -522,6 +522,11 @@ mod page_mounts;
 #[path = "port_mounts.rs"]
 mod port_mounts;
 
+// The entry to a mount de port through PDO (ticket, cookie, Droits) and the
+// same-site guard of PDO's origin.
+#[path = "port_mount_entry.rs"]
+mod port_mount_entry;
+
 #[path = "guard_dry_run.rs"]
 mod guard_dry_run;
 

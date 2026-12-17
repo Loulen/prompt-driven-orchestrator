@@ -21,8 +21,21 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   own origin `<name>.<Pages domain>`. A new instance setting, "Pages domain" (`pages_domain`,
   `PDO_PAGES_DOMAIN`), defaults to `pages.<host of the Public URL>`, `pages.localhost` for a local
   daemon; it needs a wildcard DNS record and certificate. Only PDO may frame the app. Nothing
-  listening answers a 502 that names the port, an unmounted name a 404. Until the entry through PDO
-  lands, such a mount is not protected by a login.
+  listening answers a 502 that names the port, an unmounted name a 404.
+- A port mount is entered through PDO only: its entry link `<Public URL>/pages/<name>/open` (printed
+  by `pdo page mount --port` and `pdo page list`) checks that you may read the page, then hands the
+  mount's origin a one-use ticket, traded there for its own cookie (8 h, your rights checked again
+  every minute). Without that cookie the app sends you back through PDO, by way of the sign-in page
+  when you are signed out; unmounting cuts every session at once, open WebSockets included. The
+  app's script cannot act on PDO with your session. A browser that drops the mount's cookie (a
+  frame whose PDO is another site, as `localhost` is for `*.pages.localhost`) shows a page that
+  opens the app in its own tab, instead of looping through PDO. A person who may not read the page
+  gets a readable refusal page.
+- **Breaking** (API clients): at PDO's origin, a request that is not a GET, HEAD or OPTIONS and comes
+  from another site or a neighbour one (`Sec-Fetch-Site` `same-site` or `cross-site`, else an
+  `Origin` that is not PDO's) is refused with a 403, on every route, the extensions' included, and
+  so is a WebSocket opened from there. An origin listed in `PDO_ALLOWED_WS_ORIGINS` passes. The CLI,
+  the agents and PDO's interface are not affected.
 - **Breaking** (extension and API clients): a page mount sent by `GET /pages` has either a
   `directory` or a `port`, and a port mount has no `directory`.
 - Fixed: a Run on a remote Runner keeps its creator's git credentials after a daemon restart or once

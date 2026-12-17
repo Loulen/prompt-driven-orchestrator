@@ -79,12 +79,20 @@ impl ReadPages {
         Ok(self.files.read(Path::new(directory), &components).await?)
     }
 
-    /// Whether `actor` may read `mount`: `page_mount` × `read` on it, in its
-    /// Projet.
     fn judge(&self, actor: &Actor, mount: &PageMount) -> Result<(), Denied> {
-        let read = Operation::new(ResourceKind::PageMount, Verb::Read)
-            .on(mount.name.as_str())
-            .in_projects(mount.projects());
-        authorize_read(self.host.as_ref(), actor, &read)
+        judge_read(self.host.as_ref(), actor, mount)
     }
+}
+
+/// Whether `actor` may read `mount`: `page_mount` × `read` on it, in its
+/// Projet.
+pub(crate) fn judge_read(
+    host: &dyn ExtensionHost,
+    actor: &Actor,
+    mount: &PageMount,
+) -> Result<(), Denied> {
+    let read = Operation::new(ResourceKind::PageMount, Verb::Read)
+        .on(mount.name.as_str())
+        .in_projects(mount.projects());
+    authorize_read(host, actor, &read)
 }

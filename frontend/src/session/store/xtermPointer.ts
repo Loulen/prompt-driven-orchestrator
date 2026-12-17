@@ -18,7 +18,8 @@ const LATE_COPY_MS = 1000;
 /**
  * The mouse, the clipboard keys and the wheel of a terminal pane, on its
  * `container`: selection owned by the browser even under tmux mouse mode,
- * Ctrl+C writing the cleaned selection, Ctrl+V handed to the browser's paste, the wheel scrolling
+ * Ctrl+C writing the cleaned selection, Ctrl+V handed to the browser's paste (a pasted file opens
+ * the node's import, text goes to xterm), the wheel scrolling
  * xterm's own buffer unless tmux tracks the mouse, Shift+Enter sent as a new
  * line (Alt+Enter's sequence). Returns the cleanup.
  */
@@ -83,7 +84,8 @@ export function wirePointerAndKeys(term: Terminal, container: HTMLElement): () =
   // Ctrl+C with a selection copies it (SIGINT otherwise); Ctrl+V pastes like
   // Ctrl+Shift+V instead of sending ^V, which Claude Code reads as "paste
   // image". Paste hands the key to the browser, whose native paste event
-  // xterm already serves; copy goes through copyToClipboard, whose
+  // xterm serves for text (a pasted file goes to `TmuxTerminal`'s import,
+  // CORE-280); copy goes through copyToClipboard, whose
   // execCommand fallback works over plain http on a remote daemon.
   term.attachCustomKeyEventHandler((ev) => {
     // CORE-284: Shift+Enter inserts a new line instead of submitting. Inject

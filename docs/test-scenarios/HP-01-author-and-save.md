@@ -156,8 +156,9 @@ Features validated while crossing the editing screens:
 - After step 13, the imported pipeline is a YAML under the demo `HOME`'s `~/.pdo/pipelines/`
   (`<file-stem>.yaml`). Its prompt is one `<file-stem>.prompts/<node-id>.md` holding
   `Fix the failing test.`, named after the node id the import derives from the label
-  (`ODQTcjOv` for `implement`), not after the label itself. `GET /pipelines` lists it with version 1 and no validation; while its tab is open
-  the row may carry `draft: {changes: 0}` (the presence of the open tab), never a count above 0.
+  (`ODQTcjOv` for `implement`), not after the label itself. `GET /pipelines` lists it with
+  version 1 and no validation; while its tab is open the row may carry `draft: {changes: 0}` (the
+  presence of the open tab), never a count above 0.
 
 ## Cleanup (best-effort)
 

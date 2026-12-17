@@ -195,8 +195,8 @@ export default function ImportWorkflowModal({
         ) : (
           <>
             <p className="mb-2 text-text-3 text-xs">
-              Decompile a Claude Code workflow into a draft. Unmapped idioms are
-              annotated instead of executed.
+              Decompile a Claude Code workflow into a new test pipeline. Unmapped
+              idioms are annotated instead of executed.
             </p>
             <input
               type="file"

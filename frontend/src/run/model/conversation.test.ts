@@ -5,6 +5,7 @@ import {
   formAnswer,
   liveFormAnswer,
   harnessNotice,
+  promptMarkdown,
   activityState,
   conversationRefusal,
   needsTerminal,
@@ -85,6 +86,16 @@ describe("the thread of a Conversation", () => {
       { kind: "notice", text: "boom" },
       { kind: "notice", text: "The command printed nothing" },
     ]);
+  });
+
+  it("gives the Transcript tab claude's bash mode as code blocks, without tags", () => {
+    expect(promptMarkdown("<bash-input>pdo complete</bash-input>")).toBe("```sh\n! pdo complete\n```");
+    expect(promptMarkdown("<bash-stdout>Node w marked complete.</bash-stdout><bash-stderr>warn</bash-stderr>")).toBe(
+      "```text\nNode w marked complete.\nwarn\n```",
+    );
+    expect(promptMarkdown("<bash-stdout>a ``` b</bash-stdout><bash-stderr></bash-stderr>")).toBe("````text\na ``` b\n````");
+    expect(promptMarkdown("<bash-stdout></bash-stdout><bash-stderr></bash-stderr>")).toBe("*The command printed nothing*");
+    expect(promptMarkdown("Run <bash-input>x</bash-input> later")).toBe("Run <bash-input>x</bash-input> later");
   });
 
   it("spins an activity on its running step, names it, else the first", () => {

@@ -95,6 +95,23 @@ describe("TranscriptTab, newest first", () => {
     useTranscriptOrder.setState({ order: "newest-first" });
   });
 
+  it("reads claude's bash mode without its tags", async () => {
+    fetchPage.mockResolvedValue({
+      ...PAGE,
+      total: 2,
+      messages: 2,
+      tool_calls: 0,
+      entries: [
+        { kind: "message", index: 0, speaker: "prompt", text: "<bash-input>pdo complete</bash-input>" },
+        { kind: "message", index: 1, speaker: "prompt", text: "<bash-stdout>Node w marked complete.</bash-stdout><bash-stderr></bash-stderr>" },
+      ],
+    });
+    renderTab();
+    await screen.findByText("! pdo complete");
+    expect(screen.getByText("Node w marked complete.")).toBeTruthy();
+    expect(screen.getByTestId("transcript-tab").textContent).not.toMatch(/bash-(input|stdout|stderr)/);
+  });
+
   it("opens on the latest entry, the Prompt at the oldest end", async () => {
     fetchPage.mockResolvedValue(PAGE);
     renderTab();

@@ -23,6 +23,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   previous behavior.
 - The Conversation panel reads a command run in claude's bash mode (`!`) as the person's line, `!
   command`, and its output as a notice, without the raw `<bash-input>` and `<bash-stdout>` tags.
+  The Transcript tab shows the same command and its output as code blocks, without the tags.
 - `make demo-daemon` copies pi's `models.json` with its `auth.json`: a host whose only pi provider is
   a custom one runs pi nodes on a demo daemon.
 

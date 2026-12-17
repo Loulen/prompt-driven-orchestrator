@@ -9,3 +9,14 @@
 TS_RS_EXPORT_DIR = { value = "target/ts-rs", relative = true }
 # `i64`/`u64` are JSON numbers on the wire, never BigInts.
 TS_RS_LARGE_INT = "number"
+# A build of this workspace embeds its own UI (crates/pdo/build.rs). A
+# `.cargo/config.toml` in a parent directory may set PDO_FRONTEND_DIST for its
+# own project, and cargo merges it here: reset it to empty, which build.rs
+# treats as unset. An exported PDO_FRONTEND_DIST still wins. Only this spelling
+# works: a bare "" fails to merge with a parent's table, `{ value = "" }`
+# inherits `relative = true` (the value becomes this directory), and without
+# `force = false` a parent's `force = true` would override an exported value.
+# A parent's short form `PDO_FRONTEND_DIST = "<path>"` cannot merge with this
+# table either: cargo stops with an error. Guarded by
+# crates/tidy/tests/cargo_config.rs.
+PDO_FRONTEND_DIST = { value = "", relative = false, force = false }

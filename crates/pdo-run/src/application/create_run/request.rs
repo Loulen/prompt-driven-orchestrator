@@ -243,6 +243,11 @@ pub struct CreateRunResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub queue_rank: Option<u32>,
+    /// Why it waits, when the Runner provider says more than « full »: the
+    /// reason, the remedy, a link. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub waiting: Option<pdo_extension_api::WaitReason>,
     /// The Run is prepared on a provided Runner (CORE-441): which, and its
     /// phase. Its first node starts once that Runner has cloned it. Absent
     /// for any other Run.

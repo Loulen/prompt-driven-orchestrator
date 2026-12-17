@@ -80,24 +80,26 @@ pub(super) fn sessions_under(listed: &str, root: &Path) -> Option<Vec<String>> {
 /// socket: a relay port a killed process used may be this one's now): how
 /// many were stopped, `None` when one could not be: no proof then.
 pub(super) fn stop_inherited_sessions(root: &Path) -> Option<u32> {
-    stop_inherited_sessions_without(root, &["TMUX"], DEAD_SOCKET_AGE)
+    let dir = socket_dir(
+        std::env::var_os("TMUX_TMPDIR").map(PathBuf::from),
+        pdo_sandbox::adapters::host::host_uid(),
+    );
+    stop_inherited_sessions_in(&dir, root, &["TMUX"], DEAD_SOCKET_AGE)
 }
 
-/// [`stop_inherited_sessions`], the variables `dropped` left out of the
-/// environment of the tmux that lists the sessions (`TMUX`, from which tmux
-/// guesses UTF-8: `-u` is then the only one at play), a dead socket removed
-/// once `dead_after` old.
-fn stop_inherited_sessions_without(
+/// [`stop_inherited_sessions`] over the sockets of `dir`, the variables
+/// `dropped` left out of the environment of the tmux that lists the sessions
+/// (`TMUX`, from which tmux guesses UTF-8: `-u` is then the only one at
+/// play), a dead socket removed once `dead_after` old. Each tmux is pointed
+/// at its socket's path (`-S`): `dir` alone says which sockets are looked at.
+fn stop_inherited_sessions_in(
+    dir: &Path,
     root: &Path,
     dropped: &[&str],
     dead_after: Duration,
 ) -> Option<u32> {
     let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let dir = socket_dir(
-        std::env::var_os("TMUX_TMPDIR").map(PathBuf::from),
-        pdo_sandbox::adapters::host::host_uid(),
-    );
-    let Ok(entries) = std::fs::read_dir(&dir) else {
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return Some(0);
     };
     let mut stopped = 0;
@@ -107,10 +109,11 @@ fn stop_inherited_sessions_without(
         if !socket.starts_with(SOCKET_PREFIX) {
             continue;
         }
+        let path = entry.path();
         // No server behind the socket: no tmux to run, only the file to
         // remove.
-        if !may_have_server(&entry.path()) {
-            if remove_dead_socket(&entry.path(), dead_after) {
+        if !may_have_server(&path) {
+            if remove_dead_socket(&path, dead_after) {
                 info!("removed the socket {socket}, no server listens on it");
             }
             continue;
@@ -126,8 +129,8 @@ fn stop_inherited_sessions_without(
         let listed = list
             .args([
                 "-u",
-                "-L",
-                &socket,
+                "-S",
+                &path.to_string_lossy(),
                 "list-sessions",
                 "-F",
                 "#{session_name}\t#{session_path}",
@@ -139,7 +142,7 @@ fn stop_inherited_sessions_without(
             // removed. Any other failure leaves its sessions unread: no proof.
             let error = String::from_utf8_lossy(&listed.stderr);
             if no_server(&error) {
-                if remove_dead_socket(&entry.path(), dead_after) {
+                if remove_dead_socket(&path, dead_after) {
                     info!("removed the socket {socket}, no server listens on it");
                 }
             } else {
@@ -162,7 +165,9 @@ fn stop_inherited_sessions_without(
         sessions.dedup();
         for session in sessions {
             let killed = Command::new("tmux")
-                .args(["-L", &socket, "kill-session", "-t", &format!("={session}")])
+                .arg("-S")
+                .arg(&path)
+                .args(["kill-session", "-t", &format!("={session}")])
                 .status();
             match killed {
                 Ok(status) if status.success() => {
@@ -297,10 +302,14 @@ mod tests {
             .tempdir()
             .unwrap();
         let other = tempfile::tempdir().unwrap();
-        let socket = format!("pdo-inherited-test-{}", std::process::id());
+        // Sockets of its own: the machine's other tmux servers are not its to read.
+        let sockets = tempfile::tempdir().unwrap();
+        let socket = sockets.path().join("pdo-inherited-test");
         let start = |name: &str, dir: &Path| {
             Command::new("tmux")
-                .args(["-L", &socket, "new-session", "-d", "-s", name, "-c"])
+                .arg("-S")
+                .arg(&socket)
+                .args(["new-session", "-d", "-s", name, "-c"])
                 .arg(dir)
                 .arg("sleep 600")
                 .status()
@@ -312,18 +321,30 @@ mod tests {
         // Without a locale, nor `TMUX`: as a service started without `LANG`.
         let without_locale = ["TMUX", "LANG", "LC_ALL", "LC_CTYPE"];
         assert_eq!(
-            stop_inherited_sessions_without(root.path(), &without_locale, DEAD_SOCKET_AGE),
+            stop_inherited_sessions_in(
+                sockets.path(),
+                root.path(),
+                &without_locale,
+                DEAD_SOCKET_AGE
+            ),
             Some(1)
         );
         let left = Command::new("tmux")
-            .args(["-L", &socket, "list-sessions", "-F", "#{session_name}"])
+            .arg("-S")
+            .arg(&socket)
+            .args(["list-sessions", "-F", "#{session_name}"])
             .output()
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&left.stdout).trim(), "elsewhere");
         // Nothing left the second time.
-        assert_eq!(stop_inherited_sessions(root.path()), Some(0));
+        assert_eq!(
+            stop_inherited_sessions_in(sockets.path(), root.path(), &["TMUX"], DEAD_SOCKET_AGE),
+            Some(0)
+        );
         let _ = Command::new("tmux")
-            .args(["-L", &socket, "kill-server"])
+            .arg("-S")
+            .arg(&socket)
+            .arg("kill-server")
             .status();
     }
 
@@ -333,21 +354,22 @@ mod tests {
             return;
         }
         let root = tempfile::tempdir().unwrap();
-        let socket = format!("pdo-dead-test-{}", std::process::id());
-        let path = socket_dir(
-            std::env::var_os("TMUX_TMPDIR").map(PathBuf::from),
-            pdo_sandbox::adapters::host::host_uid(),
-        )
-        .join(&socket);
+        // Sockets of its own: the machine's other tmux servers are not its to read.
+        let sockets = tempfile::tempdir().unwrap();
+        let path = sockets.path().join("pdo-dead-test");
         // A server killed outright: its socket stays, no one listens on it.
         let started = Command::new("tmux")
-            .args(["-L", &socket, "new-session", "-d", "-s", "s", "sleep 600"])
+            .arg("-S")
+            .arg(&path)
+            .args(["new-session", "-d", "-s", "s", "sleep 600"])
             .status()
             .unwrap();
         assert!(started.success());
         // The server and the agent of its pane, killed outright.
         let pids = Command::new("tmux")
-            .args(["-L", &socket, "display-message", "-p", "#{pid} #{pane_pid}"])
+            .arg("-S")
+            .arg(&path)
+            .args(["display-message", "-p", "#{pid} #{pane_pid}"])
             .output()
             .unwrap();
         let pids = String::from_utf8_lossy(&pids.stdout).to_string();
@@ -377,7 +399,7 @@ mod tests {
         assert!(path.exists(), "the socket is left");
 
         assert_eq!(
-            stop_inherited_sessions_without(root.path(), &["TMUX"], Duration::ZERO),
+            stop_inherited_sessions_in(sockets.path(), root.path(), &["TMUX"], Duration::ZERO),
             Some(0)
         );
         assert!(!path.exists(), "the dead socket is removed");

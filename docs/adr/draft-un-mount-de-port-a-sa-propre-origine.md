@@ -33,7 +33,10 @@ recette une app sur le Runner `aws-2` n'a ni clé SSH ni accès AWS : il lui fau
 5. **Accès** : la lecture du mount (`page_mount` × `read` dans son Projet). PDO, qui a la session,
    émet un ticket à usage unique (60 s) et redirige vers l'origine du mount, qui l'échange contre son
    propre cookie, opaque, host-only, 8 h. Le daemon re-juge les Droits de ce cookie (cache court) :
-   démonter le mount ou retirer un Droit coupe l'accès sans attendre l'expiration.
+   démonter le mount ou retirer un Droit coupe l'accès sans attendre l'expiration. Le cookie posé
+   est vérifié avant l'app (`/__pdo/check`) : un navigateur qui ne l'a pas gardé (cadre d'un autre
+   site, comme `localhost` pour `*.pages.localhost`) lit une page qui ouvre l'app dans son propre
+   onglet, au lieu de boucler par PDO. Ce lien demande `allow-popups` dans le sandbox de l'iframe.
 6. **Garde same-site** : le sous-domaine d'un mount est same-site avec PDO, son script peut donc
    envoyer des requêtes avec le cookie de session. À l'origine de PDO, une requête qui n'est ni GET
    ni HEAD et vient d'un autre site ou d'un site voisin (`Sec-Fetch-Site`, à défaut `Origin`) est

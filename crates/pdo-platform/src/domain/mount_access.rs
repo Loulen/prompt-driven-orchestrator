@@ -27,6 +27,10 @@ pub const MAX_PER_HOLDER: usize = 16;
 /// The path of a mount's origin that trades a ticket for a cookie. PDO's own:
 /// it never reaches the app.
 pub const ENTER_PATH: &str = "/__pdo/enter";
+/// The path the cookie just set is checked at, before the app: a browser that
+/// did not keep it (a frame of another site) reads why, instead of going back
+/// through PDO for ever. PDO's own: it never reaches the app.
+pub const CHECK_PATH: &str = "/__pdo/check";
 
 /// One mount de port, as it was when the ticket or the session was given: a
 /// namesake mounted again later is another mount.
@@ -273,6 +277,20 @@ pub fn enter_url(mount_origin: &str, ticket: &str, to: &str) -> String {
     )
 }
 
+/// Where a session just opened goes first: `/__pdo/check?to=…&at=…`, at
+/// the mount's origin, `at` the opening in seconds since the Unix epoch.
+pub fn check_url(to: &str, at: u64) -> String {
+    format!("{CHECK_PATH}?to={}&at={at}", query_encoded(to))
+}
+
+/// Whether a check without its cookie follows the opening at `at` closely
+/// enough to blame the browser: a later one (a reload, a bookmark) is a
+/// session gone, sent back through PDO. `at` is the client's to forge: it
+/// only picks which answer is shown.
+pub fn cookie_just_set(at: Option<u64>, now: u64) -> bool {
+    at.is_some_and(|at| at <= now && now - at <= TICKET_TTL.as_secs())
+}
+
 /// `value` percent-encoded for a query component: the unreserved characters
 /// kept, every other byte encoded.
 fn query_encoded(value: &str) -> String {
@@ -508,5 +526,15 @@ mod tests {
             enter_url("http://demo.pages.localhost:5172", "t0k", "/x?y=1"),
             "http://demo.pages.localhost:5172/__pdo/enter?ticket=t0k&to=/x%3Fy%3D1"
         );
+        assert_eq!(check_url("/x?y=1", 7), "/__pdo/check?to=/x%3Fy%3D1&at=7");
+    }
+
+    #[test]
+    fn only_a_check_right_after_the_opening_blames_the_browser() {
+        assert!(cookie_just_set(Some(100), 100));
+        assert!(cookie_just_set(Some(100), 160));
+        assert!(!cookie_just_set(Some(100), 161), "a reload later");
+        assert!(!cookie_just_set(Some(101), 100), "from the future");
+        assert!(!cookie_just_set(None, 100));
     }
 }

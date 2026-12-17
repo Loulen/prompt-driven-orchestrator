@@ -4,7 +4,9 @@
 //!   person PDO identified, then a 302 to the mount's origin. Opened in a tab
 //!   of the browser as in PDO's iframe.
 //! - `/__pdo/enter?ticket=…&to=…`, at the mount's origin: the ticket traded
-//!   for the cookie `__pdo_mount`, then a 302 to `to`.
+//!   for the cookie `__pdo_mount`, then a 302 to `/__pdo/check?to=…`, which
+//!   sends on to `to` when the cookie came back, else shows why (a frame of
+//!   another site drops it): never a loop through PDO.
 //! - Any other request at the mount's origin shows a live cookie, or goes
 //!   back through PDO (a WebSocket: a 401).
 //! - At PDO's origin, a mutating request from another site, or a neighbour
@@ -22,9 +24,11 @@ use serde::Deserialize;
 
 use super::error;
 use crate::application::enter_port_mount::OpenError;
-use crate::domain::mount_access::{mount_cookies, open_url, relative_target, ENTER_PATH};
+use crate::domain::mount_access::{
+    check_url, cookie_just_set, mount_cookies, open_url, relative_target, CHECK_PATH, ENTER_PATH,
+};
 use crate::domain::page_mount::PageMount;
-use crate::domain::port_proxy::spent_ticket_page;
+use crate::domain::port_proxy::{cookie_lost_page, refused_page, spent_ticket_page};
 use crate::domain::same_site::{needs_origins, origin_of, refused, Provenance};
 use crate::Platform;
 
@@ -70,6 +74,9 @@ pub(super) async fn open(
     let to = query.to.as_deref();
     match platform.enter_port_mount.open(&actor, &mount, to).await {
         Ok(location) => found(&location, None),
+        Err(OpenError::Refused(denied)) if wants_a_page(request.headers()) => {
+            super::port_proxy::html(StatusCode::FORBIDDEN, refused_page(denied.sentence()))
+        }
         Err(OpenError::Refused(denied)) => denied.into_response(),
         Err(OpenError::NotFound) => StatusCode::NOT_FOUND.into_response(),
         Err(OpenError::BadTarget) => error(
@@ -89,6 +96,26 @@ struct EnterQuery {
     ticket: String,
     #[serde(default)]
     to: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CheckQuery {
+    #[serde(default)]
+    to: Option<String>,
+    #[serde(default)]
+    at: Option<u64>,
+}
+
+/// `to` when it is a path of the app, else its root: never an open
+/// redirection.
+fn app_path(to: Option<&str>) -> String {
+    relative_target(to).unwrap_or_else(|| "/".to_string())
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
 }
 
 /// At the origin of `mount`: the request and the session its cookie holds,
@@ -114,17 +141,39 @@ pub(super) async fn admit(
                 to: None,
             });
         if let Some(entered) = entry.enter(mount, &query.ticket, &cookies).await {
-            return Err(Box::new(found(&entered.to, entered.set_cookie.as_deref())));
+            // A cookie just set is checked before the app: a browser that
+            // drops it reads why instead of going round through PDO.
+            let to = match entered.set_cookie {
+                Some(_) => check_url(&entered.to, unix_now()),
+                None => entered.to,
+            };
+            return Err(Box::new(found(&to, entered.set_cookie.as_deref())));
         }
         // A reload of a spent link, with a live session: on to the app.
         if entry.admitted(mount, &cookies).is_some() {
-            let to = relative_target(query.to.as_deref()).unwrap_or_else(|| "/".to_string());
-            return Err(Box::new(found(&to, None)));
+            return Err(Box::new(found(&app_path(query.to.as_deref()), None)));
         }
         let again = open_url(pdo_origin, &mount.name, None);
         return Err(Box::new(super::port_proxy::html(
             StatusCode::FORBIDDEN,
             spent_ticket_page(&again),
+        )));
+    }
+    if request.uri().path() == CHECK_PATH {
+        let query = Query::<CheckQuery>::try_from_uri(request.uri())
+            .map(|query| query.0)
+            .unwrap_or(CheckQuery { to: None, at: None });
+        let to = app_path(query.to.as_deref());
+        if entry.admitted(mount, &cookies).is_some() {
+            return Err(Box::new(found(&to, None)));
+        }
+        let again = open_url(pdo_origin, &mount.name, Some(&to));
+        if !cookie_just_set(query.at, unix_now()) {
+            return Err(Box::new(found(&again, None)));
+        }
+        return Err(Box::new(super::port_proxy::html(
+            StatusCode::FORBIDDEN,
+            cookie_lost_page(&again),
         )));
     }
     if let Some(session) = entry.admitted(mount, &cookies) {
@@ -171,7 +220,7 @@ pub(super) async fn same_site_refusal(platform: &Platform, request: &Parts) -> O
     if provenance.upgrade {
         // The journal line of every refused upgrade (ADR-0083).
         tracing::warn!(
-            "WebSocket upgrade refused: {}, 403 (Origin not allowed), Origin {origin}",
+            "WebSocket upgrade refused: {}, 403 (sent from another site), Origin {origin}",
             request.uri.path()
         );
     } else {
@@ -186,6 +235,18 @@ pub(super) async fn same_site_refusal(platform: &Platform, request: &Parts) -> O
         StatusCode::FORBIDDEN,
         "a request from another site may not change anything in PDO",
     ))
+}
+
+/// Whether the refusal is read by a person: a browser's navigation, or a
+/// client asking for HTML. A client of the API keeps its JSON.
+fn wants_a_page(headers: &HeaderMap) -> bool {
+    headers
+        .get(SEC_FETCH_MODE)
+        .is_some_and(|mode| mode == "navigate")
+        || headers
+            .get(header::ACCEPT)
+            .and_then(|accept| accept.to_str().ok())
+            .is_some_and(|accept| accept.contains("text/html"))
 }
 
 fn header_strs<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Vec<&'a str> {

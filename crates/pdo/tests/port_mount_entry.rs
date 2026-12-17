@@ -63,6 +63,24 @@ async fn a_reader_enters_by_a_one_use_ticket_and_a_refused_one_never_reaches_the
     let refused = open(&daemon, "mallory", None).await;
     assert_eq!(refused.status(), 403);
     assert!(refused.headers().get(LOCATION).is_none());
+    // A person navigating reads a page, not the JSON.
+    let page = client_for(&daemon, HOST)
+        .get(format!("{}/pages/demo/open", daemon.url()))
+        .header(ACTOR_HEADER, "mallory")
+        .header("sec-fetch-mode", "navigate")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(page.status(), 403);
+    assert!(page.headers()["content-type"]
+        .to_str()
+        .unwrap()
+        .starts_with("text/html"));
+    assert!(page
+        .text()
+        .await
+        .unwrap()
+        .contains("You can't open this app"));
 
     // Granted: a ticket, then the mount's cookie.
     let opened = open(&daemon, "alice", Some("/about")).await;
@@ -74,7 +92,11 @@ async fn a_reader_enters_by_a_one_use_ticket_and_a_refused_one_never_reaches_the
     let client = client_for(&daemon, HOST);
     let entered = client.get(&ticket).send().await.unwrap();
     assert_eq!(entered.status(), 302);
-    assert_eq!(location(&entered), "/about");
+    assert!(
+        location(&entered).starts_with("/__pdo/check?to=/about&at="),
+        "{}",
+        location(&entered)
+    );
     let set = entered.headers()[SET_COOKIE].to_str().unwrap();
     assert!(set.starts_with("__pdo_mount="), "{set}");
     for attribute in ["Path=/", "Max-Age=28800", "HttpOnly", "SameSite=Lax"] {
@@ -83,6 +105,10 @@ async fn a_reader_enters_by_a_one_use_ticket_and_a_refused_one_never_reaches_the
     assert!(!set.contains("Domain"), "host-only: {set}");
     assert!(!set.contains("Secure"), "PDO is in http here: {set}");
     let cookie = cookie_of(&entered).unwrap();
+    // The cookie came back: on to the page.
+    let checked = at_mount(&daemon, "/__pdo/check?to=/about", Some(&cookie)).await;
+    assert_eq!(checked.status(), 302);
+    assert_eq!(location(&checked), "/about");
     let about = at_mount(&daemon, "/about", Some(&cookie)).await;
     assert_eq!(about.status(), 200);
     assert!(about.text().await.unwrap().contains("About the app"));
@@ -122,7 +148,10 @@ async fn without_the_cookie_the_mount_sends_back_through_pdo_to_the_page_asked()
         .unwrap();
     assert_eq!(opened.status(), 302);
     let entered = client.get(location(&opened)).send().await.unwrap();
-    assert_eq!(location(&entered), "/about?tab=2");
+    assert!(location(&entered).starts_with("/__pdo/check?to=/about%3Ftab%3D2&at="));
+    let cookie = cookie_of(&entered).unwrap();
+    let checked = at_mount(&daemon, &location(&entered), Some(&cookie)).await;
+    assert_eq!(location(&checked), "/about?tab=2");
 
     // A WebSocket cannot follow a redirection: a 401.
     let socket = client_for(&daemon, HOST)
@@ -154,7 +183,11 @@ async fn a_ticket_only_sends_to_a_path_of_the_app() {
         .send()
         .await
         .unwrap();
-    assert_eq!(location(&entered), "/about");
+    assert!(
+        location(&entered).starts_with("/__pdo/check?to=/about&at="),
+        "{}",
+        location(&entered)
+    );
 }
 
 #[tokio::test]
@@ -399,4 +432,36 @@ async fn a_websocket_from_a_neighbour_site_is_refused_at_pdo() {
         .await
         .unwrap();
     assert_eq!(socket.status(), 403);
+}
+
+#[tokio::test]
+async fn a_browser_that_drops_the_cookie_reads_why_instead_of_looping_through_pdo() {
+    let (daemon, _control) = daemon().await;
+    let (port, _app) = start_app().await;
+    assert_eq!(mount_port(&daemon, "demo", port).await.status(), 201);
+
+    // A frame of another site: the cookie set by the ticket never comes back.
+    let ticket = location(&open(&daemon, "alice", Some("/about")).await);
+    let entered = client_for(&daemon, HOST).get(ticket).send().await.unwrap();
+    assert!(cookie_of(&entered).is_some());
+    let dropped = at_mount(&daemon, &location(&entered), None).await;
+    assert_eq!(dropped.status(), 403);
+    assert!(dropped.headers().get(LOCATION).is_none());
+    let page = dropped.text().await.unwrap();
+    assert!(page.contains("did not keep"), "{page}");
+    assert!(
+        page.contains("/pages/demo/open?to=/about\" target=\"_blank\""),
+        "{page}"
+    );
+
+    // The same check much later (a reload, a bookmark): the session is gone,
+    // back through PDO to the page.
+    let late = at_mount(&daemon, "/__pdo/check?to=/about&at=1", None).await;
+    assert_eq!(late.status(), 302);
+    assert!(location(&late).ends_with("/pages/demo/open?to=/about"));
+
+    // A `to` of another site is never followed.
+    let cookie = cookie_of(&entered).unwrap();
+    let away = at_mount(&daemon, "/__pdo/check?to=//evil.example", Some(&cookie)).await;
+    assert_eq!(location(&away), "/");
 }

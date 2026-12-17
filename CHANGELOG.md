@@ -27,7 +27,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   mount's origin a one-use ticket, traded there for its own cookie (8 h, your rights checked again
   every minute). Without that cookie the app sends you back through PDO, by way of the sign-in page
   when you are signed out; unmounting cuts every session at once, open WebSockets included. The
-  app's script cannot act on PDO with your session.
+  app's script cannot act on PDO with your session. A browser that drops the mount's cookie (a
+  frame whose PDO is another site, as `localhost` is for `*.pages.localhost`) shows a page that
+  opens the app in its own tab, instead of looping through PDO. A person who may not read the page
+  gets a readable refusal page.
 - **Breaking** (API clients): at PDO's origin, a request that is not a GET, HEAD or OPTIONS and comes
   from another site or a neighbour one (`Sec-Fetch-Site` `same-site` or `cross-site`, else an
   `Origin` that is not PDO's) is refused with a 403, on every route, the extensions' included, and

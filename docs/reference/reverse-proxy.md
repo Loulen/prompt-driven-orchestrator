@@ -58,7 +58,10 @@ must not strip those headers.
 
 PDO frames a mount only when the cookie can follow: `SameSite=Lax` is sent in a frame only when the
 Pages domain is same-site with PDO (`pages.pdo.example.net` under `pdo.example.net`). On a local
-daemon, `*.pages.localhost` is another site than `localhost`: open the app in its own tab there.
+daemon, `*.pages.localhost` is another site than `localhost`: the browser drops the cookie in the
+frame, and the mount answers a page (`/__pdo/check`) that opens the app in its own tab. To frame it
+locally, reach PDO at a host with a dot, such as `http://pdo.localhost:<port>` as its Public URL:
+the Pages domain becomes `pages.pdo.localhost`, same-site with it.
 
 ## WebSockets through a proxy
 

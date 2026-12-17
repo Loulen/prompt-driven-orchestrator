@@ -135,7 +135,11 @@ export function repoName(repo: string): string {
   return parts[parts.length - 1] || repo;
 }
 
-/** The branch holding a Run's work in a repository: the daemon's, else the Run's own. */
+/**
+ * The branch holding a Run's work in a repository: the daemon's when it names
+ * one, else the Run's own `pdo/run-<id>`, the branch the archive deletes (the
+ * refusal body of CORE-582 does not name it).
+ */
 export function branchOf(runId: string, repo: RepoLoss): string {
   return repo.branch ?? `pdo/run-${runId}`;
 }

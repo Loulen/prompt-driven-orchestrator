@@ -4,7 +4,11 @@ import UnretainedWork from "../UnretainedWork";
 
 /** What the refused archives of a bulk Cleanup would lose, and the way to archive them anyway. */
 export default function RefusedArchives({ refused, nameOf }: { refused: BulkItemResult[]; nameOf: (runId: string) => string | undefined }) {
-  const losses = refused.flatMap((item) => workNotRetainedOf(item.cause) ?? []);
+  // A parent and its child both selected and refused list the child twice: once each.
+  const seen = new Set<string>();
+  const losses = refused
+    .flatMap((item) => workNotRetainedOf(item.cause) ?? [])
+    .filter((loss) => !seen.has(loss.run_id) && Boolean(seen.add(loss.run_id)));
   const summary = lossSummary(lossCounts(losses));
   const labels = new Map(refused.map((item) => [item.id, item.label]));
   return (

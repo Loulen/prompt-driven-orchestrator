@@ -4,23 +4,23 @@ import { AlertTriangle, Loader2 } from "lucide-react";
 import { runBulk, type BulkItem, type BulkItemResult, type BulkOutcome } from "../../lib/bulk";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
 import FramedDialog from "../../shared/ui/FramedDialog";
+import { Button } from "../../shared/ui/kit";
 
 /**
- * A refusal the user may override, told apart from a failure in the result
- * (an archive refused for a work not retained, CORE-584): the result says
- * « N archived, M refused », renders what each refused item would lose, and
- * offers the override on the refused items only.
+ * A refusal the user may override, told apart from a failure in the result:
+ * the result says « N <doneWord>, M refused », renders the refused items with
+ * the caller's `render`, and offers the override on the refused items only.
  */
 export interface BulkRefusal {
   /** Whether a failure's cause is such a refusal. */
   isRefused: (cause: unknown) => boolean;
-  /** The word of a success in the result's title: « archived ». */
+  /** The word of a success in the result's title. */
   doneWord: string;
   /** The result's body for the refused items. */
   render: (refused: BulkItemResult[]) => ReactNode;
-  /** The override's label, counted after it: « Archive anyway (2) ». */
+  /** The override's label, the count of refused items after it. */
   overrideLabel: string;
-  /** Present-progressive verb while the override runs: « Archiving ». */
+  /** Present-progressive verb while the override runs. */
   overrideRunningLabel: string;
   /** The override's per-item call. */
   override: (id: string) => Promise<void>;
@@ -106,9 +106,16 @@ export default function BulkActionModal({
   // Apply the settled outcome: always drop the succeeded ids from the selection
   // (so a partial failure leaves exactly the failed rows selected for a retry),
   // then auto-close on full success or stop on the result screen on any failure.
+  // The plain failures of the first round, kept on screen through the override.
+  const carriedRef = useRef<BulkItemResult[]>([]);
   const settle = useCallback(
-    (result: BulkOutcome) => {
-      onSettled(result);
+    (settled: BulkOutcome) => {
+      onSettled(settled);
+      const carried = carriedRef.current;
+      const result =
+        carried.length === 0
+          ? settled
+          : { total: settled.total + carried.length, succeeded: settled.succeeded, failed: [...settled.failed, ...carried] };
       if (result.failed.length === 0) {
         onClose();
       } else {
@@ -143,6 +150,7 @@ export default function BulkActionModal({
   const override = () => {
     if (!refusal || refused.length === 0 || overriddenRef.current) return;
     overriddenRef.current = true;
+    carriedRef.current = plainFailures;
     setOverriding(true);
     execute(
       refused.map(({ id, label }) => ({ id, label })),
@@ -216,21 +224,13 @@ export default function BulkActionModal({
             </>
           ) : phase === "result" && outcome ? (
             <>
-              <button
-                onClick={onClose}
-                data-testid="bulk-result-close"
-                className="cursor-pointer rounded-md bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
-              >
+              <Button size="sm" onClick={onClose} data-testid="bulk-result-close">
                 Close
-              </button>
+              </Button>
               {refusal && refused.length > 0 && !overriding && (
-                <button
-                  onClick={override}
-                  data-testid="bulk-override"
-                  className="cursor-pointer rounded-md bg-st-failed px-3 py-1.5 text-primary-ink transition-colors hover:bg-st-failed/80 text-xs"
-                >
+                <Button tone="danger" size="sm" onClick={override} data-testid="bulk-override">
                   {refusal.overrideLabel} ({refused.length})
-                </button>
+                </Button>
               )}
             </>
           ) : undefined

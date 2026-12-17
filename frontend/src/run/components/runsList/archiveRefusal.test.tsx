@@ -126,3 +126,49 @@ describe("the bulk Cleanup's refused archives (CORE-584)", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 });
+
+describe("the bulk Cleanup's refused archives, edge cases", () => {
+  const bulk = (run: (id: string) => Promise<void>, force = vi.fn().mockResolvedValue(undefined)) =>
+    render(
+      <BulkActionModal
+        destructive
+        runningLabel="Cleaning up"
+        title="Cleanup"
+        description="x"
+        confirmLabel="Cleanup"
+        items={[
+          { id: "parent", label: "Parent" },
+          { id: "child", label: "Child" },
+          { id: "broken", label: "Broken run" },
+        ]}
+        run={run}
+        refusal={archiveRefusal(() => undefined, force)}
+        onClose={() => {}}
+        onSettled={() => {}}
+      />,
+    );
+
+  it("lists a child once when its parent and itself are both refused", async () => {
+    const childLoss = { run_id: "child", repos: notMerged };
+    bulk(async (id) => {
+      if (id === "broken") return;
+      const runs = id === "parent" ? [{ run_id: "parent", repos: notMerged }, childLoss] : [childLoss];
+      throw new ApiError("refused", { status: 409, body: { error: "work_not_retained", runs } });
+    });
+    fireEvent.click(screen.getByTestId("bulk-confirm"));
+    await screen.findByTestId("bulk-refused");
+    expect(screen.getAllByTestId("unretained-run").map((r) => r.dataset.runId)).toEqual(["parent", "child"]);
+    expect(screen.getByTestId("bulk-refused-intro")).toHaveTextContent("(1 commit, 2 files)");
+  });
+
+  it("keeps the first round's failures on screen after Archive anyway", async () => {
+    bulk(async (id) => {
+      if (id === "broken") throw new ApiError("run has 1 live child run(s)", { status: 409, body: { error: "live" } });
+      if (id === "parent") throw refusal("parent", notMerged);
+    });
+    fireEvent.click(screen.getByTestId("bulk-confirm"));
+    fireEvent.click(await screen.findByTestId("bulk-override"));
+    expect(await screen.findByRole("dialog", { name: "1 archived, 1 failed" })).toBeInTheDocument();
+    expect(screen.getByTestId("bulk-failures")).toHaveTextContent("Broken run");
+  });
+});

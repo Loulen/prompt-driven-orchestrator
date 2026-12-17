@@ -208,7 +208,7 @@ export default function PortRow({
         {anyExists && totalSize > 0 && <span className="ri-port__size">{formatSize(totalSize)}</span>}
         {writtenAt && (
           <span className="ri-port__date">
-            written{" "}
+            <span className="ri-port__date-k">written</span>{" "}
             <RelativeDate at={writtenAt} form="long" dates={[{ label: "Written", at: writtenAt }]} data-testid="port-written" />
           </span>
         )}

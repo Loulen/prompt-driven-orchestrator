@@ -25,6 +25,7 @@ use pdo_kernel::extension_host::ExtensionHost;
 use application::apply_update::ApplyUpdate;
 use application::bug_report::BugReports;
 use application::check_for_update::CheckForUpdate;
+use application::enter_port_mount::{EnterPortMount, MountSessions};
 use application::get_changelog::GetChangelog;
 use application::get_update_status::GetUpdateStatus;
 use application::list_audit::ListAudit;
@@ -70,6 +71,9 @@ pub struct PlatformPorts {
     /// The last Destination de bug report of each Actor.
     pub bug_report_choices: Arc<dyn BugReportChoices>,
     pub extensions: Arc<dyn ExtensionHost>,
+    /// The origins the operator trusts besides PDO's own
+    /// (`PDO_ALLOWED_WS_ORIGINS`): the same-site guard lets them through.
+    pub trusted_origins: Vec<String>,
 }
 
 /// The context, assembled: its use cases over its ports.
@@ -78,6 +82,7 @@ pub struct Platform {
     pub(crate) unmount_page: UnmountPage,
     pub(crate) read_pages: ReadPages,
     pub(crate) route_port_mount: RoutePortMount,
+    pub(crate) enter_port_mount: EnterPortMount,
     pub(crate) release_run_pages: ReleaseRunPages,
     pub(crate) record_audit: RecordAudit,
     pub(crate) list_audit: ListAudit,
@@ -93,6 +98,7 @@ pub struct Platform {
     page_mounts: Arc<dyn PageMountRepository>,
     audit: Arc<dyn AuditLog>,
     public_url: Arc<dyn PublicUrlSetting>,
+    pub(crate) trusted_origins: Vec<String>,
     service_health: ServiceHealth,
 }
 
@@ -118,8 +124,10 @@ impl Platform {
             update_snapshot,
             bug_report_choices,
             extensions,
+            trusted_origins,
         } = ports;
         let lock = PageMountLock::default();
+        let sessions = Arc::new(MountSessions::default());
         let place_page_mount = Arc::new(PlacePageMount::new(page_mounts.clone(), runs.clone()));
         let record_audit = RecordAudit::new(audit.clone());
         let context = UpdateContext::new(
@@ -153,6 +161,7 @@ impl Platform {
                 extensions.clone(),
                 lock.clone(),
                 place_page_mount.clone(),
+                sessions.clone(),
             ),
             place_page_mount,
             read_pages: ReadPages::new(page_mounts.clone(), page_files.clone(), extensions.clone()),
@@ -161,7 +170,18 @@ impl Platform {
                 public_url.clone(),
                 port_dialer,
             ),
-            release_run_pages: ReleaseRunPages::new(page_mounts.clone(), page_files, lock),
+            enter_port_mount: EnterPortMount::new(
+                page_mounts.clone(),
+                public_url.clone(),
+                extensions.clone(),
+                sessions.clone(),
+            ),
+            release_run_pages: ReleaseRunPages::new(
+                page_mounts.clone(),
+                page_files,
+                lock,
+                sessions,
+            ),
             record_audit,
             list_audit: ListAudit::new(audit.clone(), extensions.clone()),
             check_for_update: CheckForUpdate::new(context.clone(), extensions.clone()),
@@ -174,6 +194,7 @@ impl Platform {
             page_mounts,
             audit,
             public_url,
+            trusted_origins,
             service_health,
         })
     }

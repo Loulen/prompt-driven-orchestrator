@@ -7,6 +7,7 @@
 
 mod audit;
 mod bug_report;
+mod mount_entry;
 mod origin;
 mod pages;
 pub mod port_proxy;
@@ -46,6 +47,7 @@ pub fn router(platform: Arc<Platform>) -> Router {
         .route("/pages/", get(pages::list))
         .route("/pages/{name}", get(pages::redirect).delete(pages::unmount))
         .route("/pages/{name}/", get(pages::serve_root))
+        .route("/pages/{name}/open", get(mount_entry::open))
         .route("/pages/{name}/{*path}", get(pages::serve_file))
         .route("/update", get(update::status))
         .route("/update/check", post(update::check))

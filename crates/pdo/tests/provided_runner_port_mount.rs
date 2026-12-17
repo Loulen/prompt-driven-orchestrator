@@ -13,10 +13,11 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::common::TestDaemon;
-use crate::port_mounts::{big_byte, client_for, free_port, origin, start_app, BIG_BYTES};
+use crate::port_mounts::{big_byte, client_for, enter, free_port, origin, start_app, BIG_BYTES};
 use crate::provided_runner::{create_run, fixture, script, wait_for, Fixture};
 use crate::test_extension::runners::{RunnerSetup, RUNNER, RUNNER_NAME};
 
@@ -66,10 +67,13 @@ async fn mounted(
     (f, run_id)
 }
 
+/// `path` of the mount `name`, entered through PDO first.
 async fn get(daemon: &TestDaemon, name: &str, path: &str) -> reqwest::Response {
     let host = format!("{name}.pages.localhost");
+    let cookie = enter(daemon, name).await;
     client_for(daemon, &host)
         .get(format!("{}{path}", origin(daemon, &host)))
+        .header("cookie", cookie)
         .send()
         .await
         .unwrap()
@@ -108,9 +112,11 @@ async fn provided_runner_port_mount_carries_http_several_mib_and_a_websocket() {
     let host = "app.pages.localhost";
     let at = origin(&f.daemon, host);
     let client = client_for(&f.daemon, host);
+    let cookie = enter(&f.daemon, "app").await;
     let body: Vec<u8> = (0..3 * 1024 * 1024).map(|i| (i % 7) as u8).collect();
     let echoed = client
         .post(format!("{at}/echo"))
+        .header("cookie", &cookie)
         .body(body.clone())
         .send()
         .await
@@ -121,6 +127,7 @@ async fn provided_runner_port_mount_carries_http_several_mib_and_a_websocket() {
     assert!(echoed == body, "the upload crosses whole and comes back");
     let big = client
         .get(format!("{at}/big"))
+        .header("cookie", &cookie)
         .send()
         .await
         .unwrap()
@@ -132,7 +139,11 @@ async fn provided_runner_port_mount_carries_http_several_mib_and_a_websocket() {
 
     let stream = tokio::net::TcpStream::connect(f.daemon.addr).await.unwrap();
     let url = format!("ws://{host}:{}/ws", f.daemon.addr.port());
-    let (mut socket, _) = tokio_tungstenite::client_async(url, stream)
+    let mut request = url.into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("cookie", cookie.parse().unwrap());
+    let (mut socket, _) = tokio_tungstenite::client_async(request, stream)
         .await
         .expect("the upgrade crosses the Runner's link");
     for word in ["hello", "again"] {

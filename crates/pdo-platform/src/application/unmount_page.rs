@@ -6,6 +6,7 @@ use pdo_kernel::authorization::{authorize, granted, Denied};
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 
+use super::enter_port_mount::MountSessions;
 use super::page_journal::{journal, PageMountLock, SessionClaim};
 use super::place_page_mount::PlacePageMount;
 use super::ports::{PageFiles, PageMountRepository, Runs, StorageError};
@@ -32,9 +33,12 @@ pub struct UnmountPage {
     host: Arc<dyn ExtensionHost>,
     lock: PageMountLock,
     place: Arc<PlacePageMount>,
+    /// The sessions of the mounts de port: an unmounted one's are forgotten.
+    sessions: Arc<MountSessions>,
 }
 
 impl UnmountPage {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         pages: Arc<dyn PageMountRepository>,
         files: Arc<dyn PageFiles>,
@@ -43,6 +47,7 @@ impl UnmountPage {
         host: Arc<dyn ExtensionHost>,
         lock: PageMountLock,
         place: Arc<PlacePageMount>,
+        sessions: Arc<MountSessions>,
     ) -> Self {
         Self {
             pages,
@@ -52,6 +57,7 @@ impl UnmountPage {
             host,
             lock,
             place,
+            sessions,
         }
     }
 
@@ -107,6 +113,8 @@ impl UnmountPage {
             }
             return Err(UnmountPageError::Journal(error));
         }
+        // Nobody enters an unmounted app any more, not even with a cookie.
+        self.sessions.forget(&mount.name);
         // The copy of a page sent with its mount goes with it.
         if let Some(directory) = mount.directory() {
             self.files.discard_sent(std::path::Path::new(directory));

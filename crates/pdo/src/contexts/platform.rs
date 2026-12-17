@@ -73,6 +73,7 @@ pub(super) fn platform(
         )),
         bug_report_choices: Arc::new(SqliteBugReportChoices::new(r.db.clone())),
         extensions: host,
+        trusted_origins: r.allowed_ws_origins.clone(),
     };
     let mut channel = r
         .release_channel

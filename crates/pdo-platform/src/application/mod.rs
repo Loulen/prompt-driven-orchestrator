@@ -5,6 +5,7 @@
 pub mod apply_update;
 pub mod bug_report;
 pub mod check_for_update;
+pub mod enter_port_mount;
 pub mod get_changelog;
 pub mod get_update_status;
 pub mod install_service;

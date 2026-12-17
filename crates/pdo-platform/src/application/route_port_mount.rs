@@ -3,8 +3,9 @@
 //! daemon's router, so a request to a mount's origin never reaches PDO's API,
 //! its interface, nor its WebSocket guard.
 //!
-//! No Operation is judged here yet: the entry through PDO (a ticket, then the
-//! mount's own cookie) judges `page_mount` × `read` in front of the proxy.
+//! No Operation is judged here: the entry through PDO (a ticket, then the
+//! mount's own cookie, `enter_port_mount`) judges `page_mount` × `read` in
+//! front of the proxy.
 
 use std::collections::HashMap;
 use std::pin::Pin;

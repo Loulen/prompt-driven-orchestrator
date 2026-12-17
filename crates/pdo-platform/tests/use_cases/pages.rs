@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_platform::application::enter_port_mount::MountSessions;
 use pdo_platform::application::mount_page::{
     MountPage, MountPageCommand, MountPageError, MountTarget,
 };
@@ -76,6 +77,7 @@ impl World {
             self.host.clone() as Arc<dyn ExtensionHost>,
             self.lock.clone(),
             Arc::new(self.place()),
+            Arc::new(MountSessions::default()),
         )
     }
 }
@@ -425,7 +427,12 @@ async fn archiving_a_run_releases_its_pages_only() {
         .execute(&Actor::LocalOperator, command("theirs", "/srv/b"))
         .await
         .unwrap();
-    let release = ReleaseRunPages::new(w.pages.clone(), w.files.clone(), w.lock.clone());
+    let release = ReleaseRunPages::new(
+        w.pages.clone(),
+        w.files.clone(),
+        w.lock.clone(),
+        Arc::new(MountSessions::default()),
+    );
     let guard = release.hold().await;
     assert_eq!(release.execute("r1").await.unwrap(), 1);
     drop(guard);
@@ -795,7 +802,12 @@ async fn a_page_sent_with_its_mount_is_served_from_the_daemons_copy_until_unmoun
         ..command("again", "/on/the/runner")
     };
     w.mount().execute(&agent(), again).await.unwrap();
-    let release = ReleaseRunPages::new(w.pages.clone(), w.files.clone(), w.lock.clone());
+    let release = ReleaseRunPages::new(
+        w.pages.clone(),
+        w.files.clone(),
+        w.lock.clone(),
+        Arc::new(MountSessions::default()),
+    );
     assert_eq!(release.execute("r1").await.unwrap(), 1);
     assert_eq!(w.files.discarded(), ["/sent/proto", "/sent/again"]);
 }
@@ -876,7 +888,12 @@ async fn an_agent_mounts_the_port_of_its_app_and_it_is_journaled_with_the_port()
         file.is_none(),
         "served at its own origin, never under /pages/"
     );
-    let release = ReleaseRunPages::new(w.pages.clone(), w.files.clone(), w.lock.clone());
+    let release = ReleaseRunPages::new(
+        w.pages.clone(),
+        w.files.clone(),
+        w.lock.clone(),
+        Arc::new(MountSessions::default()),
+    );
     assert_eq!(release.execute("r1").await.unwrap(), 1);
     assert!(w.files.discarded().is_empty(), "no copy to discard");
 }

@@ -244,23 +244,20 @@ impl RemoteRunner {
     /// read of the Run's transcripts looks: added when it follows the
     /// mirror's length, the file replaced by a restart, refused otherwise.
     /// The answer says the mirror's length; `None` for a Tentative whose Fin
-    /// de nœud already wrote the whole transcript.
+    /// de nœud already wrote the whole transcript. A last delta is ruled
+    /// apart ([`Self::mirror_last_delta`]).
     pub(super) fn mirror_transcript_delta(
         &self,
         delta: &TranscriptDelta,
     ) -> anyhow::Result<Option<TranscriptLength>> {
+        if delta.last {
+            return self.mirror_last_delta(delta).map(Some);
+        }
         let _writing = self.transcripts.lock().unwrap_or_else(|e| e.into_inner());
         if self.state().transcripts_ended.contains(&delta.key) {
             return Ok(None);
         }
-        let placement = self.placement(&delta.key.run_id)?;
-        let conversation = Self::mirror_conversation(
-            &placement.daemon_root,
-            &delta.key.run_id,
-            &delta.harness,
-            &placement.to_daemon(&delta.working_dir),
-        )?;
-        let length = transcript_files::confined_len(&conversation, &delta.file)?;
+        let (conversation, length) = self.mirrored_of(delta)?;
         let verdict = MirrorVerdict::rule(length, delta.offset, delta.restart);
         let length = match verdict {
             MirrorVerdict::Refuse => {
@@ -299,7 +296,7 @@ impl RemoteRunner {
     /// The folder of the mirror where `harness` keeps the conversations of
     /// `working_dir` (the daemon's path): under the projects root of
     /// `claude`, or the sessions store of `pi`, both in the Run's mirror.
-    fn mirror_conversation(
+    pub(super) fn mirror_conversation(
         daemon_root: &Path,
         run_id: &str,
         harness: &str,

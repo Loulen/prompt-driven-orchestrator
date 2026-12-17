@@ -81,7 +81,9 @@ pub fn carries_disk(protocol: u32) -> bool {
 ///   concerns any other Run (*Ménage de fin de Run*); the diagnostics of the
 ///   Runner's machine ([`HostDiagnostics`]) with its sessions' probes and the
 ///   death of a session.
-pub const PROTOCOL_REVISION: u32 = 6;
+/// - 7: the last delta of a Tentative ([`TranscriptDelta::last`]): once its
+///   session stopped, what its transcript gained since the Fin de nœud.
+pub const PROTOCOL_REVISION: u32 = 7;
 
 /// The revision from which a Runner relays its transcripts while a node runs.
 pub const TRANSCRIPT_RELAY_REVISION: u32 = 1;
@@ -120,6 +122,10 @@ pub const HOST_DIAGNOSTICS_REVISION: u32 = 6;
 /// The revision from which the daemon tells a Runner the Runs it entrusts
 /// to it ([`RunnerRequest::EntrustedRuns`]): a Runner below it is never told.
 pub const ENTRUSTED_RUNS_REVISION: u32 = 6;
+
+/// The revision from which a Runner sends the last delta of a Tentative
+/// ([`TranscriptDelta::last`]): a peer below it keeps the Fin de nœud alone.
+pub const LAST_DELTA_REVISION: u32 = 7;
 
 /// The decision side opens the link with it: the versions it speaks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

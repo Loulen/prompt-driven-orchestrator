@@ -158,6 +158,10 @@ mod provided_runner_end_of_run;
 #[path = "provided_runner_transcript.rs"]
 mod provided_runner_transcript;
 
+// What the harness writes in stopping arrives as a last delta (CORE-581).
+#[path = "provided_runner_last_delta.rs"]
+mod provided_runner_last_delta;
+
 // The cost of a node there, read while it runs (CORE-440).
 #[path = "provided_runner_cost.rs"]
 mod provided_runner_cost;

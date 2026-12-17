@@ -61,6 +61,8 @@ pub(super) struct FakeEnd {
     pub(super) frame_limit: Mutex<Option<u64>>,
     /// How many times a frame too large broke the link.
     pub(super) broken: Mutex<u32>,
+    /// The transcripts the Fin de nœud of a delivery carries.
+    pub(super) ended_transcripts: Mutex<Vec<crate::domain::contract::FileBlob>>,
 }
 
 impl FakeEnd {
@@ -101,6 +103,19 @@ impl FakeEnd {
                     key: c.key.clone(),
                     base_sha: None,
                 },
+            }),
+            RunnerRequest::DeliverNode(d) => Reply::ok(Sequenced {
+                seq: 2,
+                event: RunnerEvent::NodeEnded(crate::domain::contract::NodeEnded {
+                    key: d.key.clone(),
+                    outcome: crate::domain::contract::NodeOutcome::Completed,
+                    delivery: crate::domain::contract::Delivery::NotDelivered,
+                    outputs: vec![],
+                    commit: None,
+                    transcript_refs: vec![],
+                    files: vec![],
+                    transcripts: self.ended_transcripts.lock().unwrap().clone(),
+                }),
             }),
             RunnerRequest::Inventory { candidates } => Reply::ok(
                 candidates

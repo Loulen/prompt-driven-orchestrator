@@ -14,6 +14,13 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- A node on a provided Runner keeps the end of its transcript: what the harness writes once `pdo
+  complete` answered (its result) reaches the Transcript panel, `pdo node transcript` and the cost.
+  The Runner sends it as a last delta once the session stopped, under protocol revision 7; an older
+  Runner or daemon keeps the previous behavior.
+
 ## 2.135.1
 
 - `pdo skill show` labels a skill PDO seeds itself "provided by PDO, read-only" instead of "provided

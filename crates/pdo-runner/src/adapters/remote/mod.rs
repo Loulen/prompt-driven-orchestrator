@@ -12,6 +12,7 @@
 mod entrusted;
 mod exchange;
 mod inbound;
+mod last_delta;
 mod mirror;
 mod off_workers;
 mod opening;
@@ -125,6 +126,9 @@ struct State {
     /// The Tentatives whose Fin de nœud wrote the whole transcript into the
     /// mirror: a delta of them is late, and left out.
     transcripts_ended: HashSet<AttemptKey>,
+    /// The ended Tentatives whose last delta came (revision 7): closed, no
+    /// delta of them is taken any more.
+    last_delta_taken: HashSet<AttemptKey>,
     /// The file the mirror took a delta of, per live Tentative (its
     /// conversation folder, its name): its length is what the daemon says
     /// at a new link.
@@ -173,6 +177,7 @@ impl RemoteRunner {
                 revision: 0,
                 disk: None,
                 transcripts_ended: HashSet::new(),
+                last_delta_taken: HashSet::new(),
                 relayed: HashMap::new(),
                 instance: None,
             }),

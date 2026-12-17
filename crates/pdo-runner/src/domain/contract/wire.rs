@@ -559,6 +559,7 @@ mod tests {
                 offset: 12,
                 restart: false,
                 gzip: vec![31, 139],
+                last: false,
             }),
         ];
         for message in messages {

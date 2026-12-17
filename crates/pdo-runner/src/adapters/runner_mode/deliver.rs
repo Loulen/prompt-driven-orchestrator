@@ -7,6 +7,7 @@ use std::sync::Arc;
 use anyhow::{bail, Context};
 use tracing::warn;
 
+use super::transcripts::Closing;
 use super::{ClonedRun, RunnerSide};
 use crate::adapters::files;
 use crate::application::workspaces::{DeliverRequest, Workspaces};
@@ -44,11 +45,15 @@ pub(super) async fn deliver_node(
             if pushes {
                 push_after_delivery(&run, &deliver)?;
             }
-            Ok(shipped_of(
-                &run.workspace_root,
-                &deliver,
-                transcripts_of(&side2.home, &deliver),
-            ))
+            let (transcripts, closing) = transcripts_of(&side2.home, &deliver);
+            let (outputs, transcripts) = shipped_of(&run.workspace_root, &deliver, transcripts);
+            // Its last delta starts where the main file shipped ends, when it
+            // shipped (CORE-581).
+            if let Some(closing) = closing.filter(|c| transcripts.iter().any(|b| b.path == c.file))
+            {
+                side2.transcripts.close(&deliver.key, closing);
+            }
+            Ok((outputs, transcripts))
         })
         .await??;
     attach(ended, shipped);
@@ -100,10 +105,11 @@ fn shipped_of(
 /// The Tentative's transcript (and its subagents' for `claude`),
 /// compressed, relative to its harness's conversation directory: `claude`'s
 /// project directory, `pi`'s session folder. Nothing for a harness whose
-/// conversation does not follow the working directory.
-fn transcripts_of(home: &Path, deliver: &WireDeliver) -> Vec<FileBlob> {
+/// conversation does not follow the working directory. With what it shipped
+/// of the main file, where its last delta starts.
+fn transcripts_of(home: &Path, deliver: &WireDeliver) -> (Vec<FileBlob>, Option<Closing>) {
     let Some(sid) = &deliver.session_id else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
     let harness = deliver
         .harness
@@ -112,13 +118,14 @@ fn transcripts_of(home: &Path, deliver: &WireDeliver) -> Vec<FileBlob> {
     let Some(folder) =
         pdo_harness::adapters::transcripts::conversation_dir_name(harness, &deliver.node_worktree)
     else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
     let claude_root = home.join(".claude").join("projects");
     let stores = pdo_sandbox::adapters::staging::stores::HarnessStores::from_home(home);
     let store = stores.root_for(harness, &claude_root);
     let project = store.join(folder);
     let mut blobs: Vec<FileBlob> = Vec::new();
+    let mut closing = None;
     let main = pdo_harness::adapters::transcripts::resolve_transcript(
         harness,
         store,
@@ -126,10 +133,23 @@ fn transcripts_of(home: &Path, deliver: &WireDeliver) -> Vec<FileBlob> {
         Some(sid),
     );
     if let Some(main) = main {
-        if let Ok(rel) = main.strip_prefix(&project) {
-            if let Some(blob) = files::gzip_blob(&main, &rel.to_string_lossy()) {
-                blobs.push(blob);
-            }
+        if let (Ok(rel), Ok(bytes)) = (main.strip_prefix(&project), std::fs::read(&main)) {
+            let file = rel.to_string_lossy().to_string();
+            blobs.push(FileBlob {
+                path: file.clone(),
+                bytes: files::gzip(&bytes),
+                gzip: true,
+                link: None,
+                overwrite: true,
+                dir: false,
+            });
+            closing = Some(Closing {
+                harness: harness.to_string(),
+                working_dir: deliver.node_worktree.clone(),
+                path: main.clone(),
+                file,
+                shipped: bytes.len() as u64,
+            });
         }
     }
     if harness == pdo_harness::registry::CLAUDE {
@@ -142,7 +162,7 @@ fn transcripts_of(home: &Path, deliver: &WireDeliver) -> Vec<FileBlob> {
             }
         }
     }
-    blobs
+    (blobs, closing)
 }
 
 fn walk(dir: &Path) -> Vec<PathBuf> {
@@ -204,16 +224,15 @@ mod tests {
         std::fs::write(pi.join("2026-12-04T10-00-00-000Z_sid.jsonl"), "p\n").unwrap();
 
         // No harness said: `claude`, as an older daemon asks.
-        let mut shipped = transcripts_of(home.path(), &deliver(None, &worktree));
+        let (mut shipped, closing) = transcripts_of(home.path(), &deliver(None, &worktree));
+        let closing = closing.unwrap();
+        assert_eq!((closing.file.as_str(), closing.shipped), ("sid.jsonl", 2));
         shipped.sort_by(|a, b| a.path.cmp(&b.path));
         assert_eq!(names(&shipped), vec!["sid.jsonl", "sid/subagents/a.jsonl"]);
-        assert_eq!(
-            names(&transcripts_of(
-                home.path(),
-                &deliver(Some("pi"), &worktree)
-            )),
-            vec!["2026-12-04T10-00-00-000Z_sid.jsonl"]
-        );
-        assert!(transcripts_of(home.path(), &deliver(Some("copilot"), &worktree)).is_empty());
+        let (pi, closing) = transcripts_of(home.path(), &deliver(Some("pi"), &worktree));
+        assert_eq!(names(&pi), vec!["2026-12-04T10-00-00-000Z_sid.jsonl"]);
+        assert_eq!(closing.unwrap().harness, "pi");
+        let (copilot, closing) = transcripts_of(home.path(), &deliver(Some("copilot"), &worktree));
+        assert!(copilot.is_empty() && closing.is_none());
     }
 }

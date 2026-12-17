@@ -246,7 +246,11 @@ impl Runner for RemoteRunner {
 
     fn resume_node(&self, command: &ResumeCommand) -> anyhow::Result<()> {
         // The resumed session writes its transcript again: relayed anew.
-        self.state().transcripts_ended.remove(&command.key);
+        {
+            let mut state = self.state();
+            state.transcripts_ended.remove(&command.key);
+            state.last_delta_taken.remove(&command.key);
+        }
         self.launching((&command.session, command.key.attempt), || {
             self.seed(&command.key.run_id, &command.working_dir)?;
             let translated = self.translate_resume(command)?;

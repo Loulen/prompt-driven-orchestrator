@@ -345,10 +345,15 @@ fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {
                 .unwrap_or_else(|_| side.options.root.join(&run_id));
             // The clone's run dir, where its pane snapshot goes.
             let run_dir = pdo_workspace::domain::worktree_layout::default_run_dir(&root, &run_id);
-            Reply::ok(
-                side.embedded
-                    .reap_node_session(&run_dir, &run_id, &node_id, iter, false),
-            )
+            // What the harness writes in stopping goes as a last delta (CORE-581).
+            Reply::ok(side.transcripts.around_reap(
+                (&run_id, &node_id, iter),
+                &|m| side.send(m),
+                || {
+                    side.embedded
+                        .reap_node_session(&run_dir, &run_id, &node_id, iter, false)
+                },
+            ))
         }
     }
 }

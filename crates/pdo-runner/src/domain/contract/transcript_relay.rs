@@ -44,6 +44,11 @@ pub struct TranscriptDelta {
     /// The bytes, gzip-compressed.
     #[serde(with = "b64", default)]
     pub gzip: Vec<u8>,
+    /// The last delta of the Tentative (revision 7): sent once its session
+    /// stopped, from the length its Fin de nœud shipped. The daemon takes
+    /// one, after that Fin de nœud, then closes the Tentative.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub last: bool,
 }
 
 /// The daemon's answer to a [`TranscriptDelta`]: the length its mirror of the
@@ -443,12 +448,27 @@ mod tests {
             offset: 3,
             restart: false,
             gzip: b"hi".to_vec(),
+            last: false,
         };
         let json = serde_json::to_value(&delta).unwrap();
         assert_eq!(json["gzip"], "aGk=");
+        assert!(
+            json.get("last").is_none(),
+            "an ordinary delta reads as before"
+        );
         assert_eq!(
             serde_json::from_value::<TranscriptDelta>(json).unwrap(),
             delta
+        );
+        let last = TranscriptDelta {
+            last: true,
+            ..delta
+        };
+        let json = serde_json::to_value(&last).unwrap();
+        assert_eq!(json["last"], true);
+        assert_eq!(
+            serde_json::from_value::<TranscriptDelta>(json).unwrap(),
+            last
         );
         let length: TranscriptLength = serde_json::from_value(serde_json::json!({
             "key": AttemptKey::new("r", "n", 1, 1), "file": "s.jsonl",

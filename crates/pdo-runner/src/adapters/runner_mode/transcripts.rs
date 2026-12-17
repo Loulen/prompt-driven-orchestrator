@@ -19,6 +19,9 @@ use crate::domain::contract::{
     MAX_DELTA_BYTES,
 };
 
+mod last;
+pub(crate) use last::Closing;
+
 /// One Tentative followed.
 struct Followed {
     harness: String,
@@ -35,6 +38,11 @@ pub(crate) struct TranscriptRelay {
     /// The daemon of the current link speaks the revision.
     on: AtomicBool,
     followed: Mutex<HashMap<AttemptKey, Followed>>,
+    /// The daemon of the current link takes a last delta (revision 7).
+    last_on: AtomicBool,
+    /// The Tentatives whose Fin de nœud left, until their last delta: what
+    /// it shipped of their transcript.
+    closing: Mutex<HashMap<AttemptKey, Closing>>,
 }
 
 impl TranscriptRelay {
@@ -85,9 +93,11 @@ impl TranscriptRelay {
         self.followed().remove(key);
     }
 
-    /// Stop following every Tentative of `run_id`.
+    /// Stop following every Tentative of `run_id`, and send none of them a
+    /// last delta.
     pub(crate) fn unfollow_run(&self, run_id: &str) {
         self.followed().retain(|key, _| key.run_id != run_id);
+        self.closing().retain(|key, _| key.run_id != run_id);
     }
 
     /// The daemon's answer to a delta.
@@ -202,6 +212,7 @@ fn relay_one(
         offset: chunk.offset,
         restart: chunk.restart,
         gzip: files::gzip(&bytes),
+        last: false,
     };
     if send(&FromRunner::TranscriptDelta(delta)) {
         cursor.sent(chunk);

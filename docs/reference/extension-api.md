@@ -1408,6 +1408,12 @@ What a Run on a provided Runner does differently:
   loss of its own gets its outputs back as last relayed, and is told so. The completion still
   carries the whole iteration and prunes from the mirror's outputs what it no longer holds. A Runner
   never sends the event to a daemon below revision 4.
+- **What the harness writes in stopping is kept.** The transcript a node's end ships is read while
+  its session still runs, before the agent reads the answer to its `pdo complete`. A Runner of
+  protocol revision 7, once the daemon reaps that session, waits for its transcript to settle (2 s
+  at most), stops it, then sends what the file gained since, as one last transcript delta (`last`):
+  the daemon adds it to its mirror once, after that node's end and where the mirror ends, and
+  refuses any other. A Runner or a daemon of an earlier revision keeps the end's copy alone.
 - **What it leaves running stops (ADR-0136).** At each opening of its link and whenever one of
   its Runs ends or is archived, a Runner of protocol revision 6 is told the Runs it is still
   entrusted, each live or ended (`EntrustedRuns`), and does the *Ménage de fin de Run* of every

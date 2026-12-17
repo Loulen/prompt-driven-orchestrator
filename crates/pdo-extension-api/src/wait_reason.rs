@@ -18,7 +18,7 @@ pub struct WaitReason {
     #[cfg_attr(feature = "ts", ts(optional))]
     pub remedy: Option<String>,
     /// Where to do it: a URL the person opens, or a link of the interface
-    /// (`#/…`), which the core puts under the instance's Public URL.
+    /// (`#/…` or `/…`), which the core puts under the instance's Public URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub link: Option<String>,

@@ -284,6 +284,8 @@ pub struct Runners {
     /// Why a waiting Run waits, and to whom it was said.
     wait_reason: Arc<Mutex<Option<WaitReason>>>,
     wait_readers: Arc<Mutex<Vec<WaitReader>>>,
+    /// `wait_reason` panics instead of answering.
+    wait_panics: Arc<AtomicBool>,
     drains: Arc<Mutex<Vec<(RunnerId, RunnerDrain)>>>,
     drained: Arc<Mutex<Vec<(RunnerId, DrainReport)>>>,
     lifted: Arc<Mutex<Vec<RunnerId>>>,
@@ -320,6 +322,11 @@ impl Runners {
     /// The Runs `wait_reason` was asked about, and for whom.
     pub fn wait_readers(&self) -> Vec<WaitReader> {
         self.wait_readers.lock().unwrap().clone()
+    }
+
+    /// `wait_reason` panics from now on (`true`) instead of answering.
+    pub fn panic_saying_why_it_waits(&self, panics: bool) {
+        self.wait_panics.store(panics, Ordering::SeqCst);
     }
 
     /// Signal that a place may have freed (`Host::runner_place_freed`).
@@ -1122,6 +1129,9 @@ impl RunnerProvider for Provider {
             .lock()
             .unwrap()
             .push((run_id.to_string(), reader.cloned()));
+        if self.0.wait_panics.load(Ordering::SeqCst) {
+            panic!("the test provider panics saying why a Run waits");
+        }
         self.0.wait_reason.lock().unwrap().clone()
     }
 

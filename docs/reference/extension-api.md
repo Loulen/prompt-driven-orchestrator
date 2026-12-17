@@ -1301,10 +1301,12 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     default: `None`): why `run_id`, which you had wait (`Assignment::Wait`), waits, as `reader`
     (who asked for its creation, `None` when nobody is known) reads it:
     `WaitReason { reason, remedy?, link? }`, the remedy being what to do so that it waits less
-    and the link where to do it (a URL, or a link of the interface, `#/…`, which the core puts
-    under the Public URL). Asked once a created Run waits; `POST /runs` answers it as
-    `waiting` beside `queue_rank`, and `pdo run create` prints it under « waiting for a Runner »
-    (`Why:`, `To wait less:`, `Open:`). Keep it quick: it is on the creation's path. `None`
+    and the link where to do it (a URL, or a link of the interface, `#/…` or `/…`, which the
+    core puts under the Public URL). It speaks of one Run, to the person who created it;
+    `RunnerCapacity::waiting_note` (the Capacité, below) speaks of every waiting Run, in the
+    status bar. Asked once a created Run waits; `POST /runs` answers it as `waiting` beside
+    `queue_rank`, and `pdo run create` prints it under « waiting for a Runner » (`Why:`,
+    `To wait less:`, `Open:`). Keep it quick: it is on the creation's path. `None`
     says nothing more than « every Runner that can carry it is full »; a panic is `None`.
 - **`Extension::runner_transport(&RunnerModeArgs, inbound)`**, in the `pdo runner` process only:
   the outbound link to the daemon. The binary of a distribution run as `pdo runner <args…>` asks
@@ -1632,7 +1634,8 @@ Runs: the Runs that hold a place on the places, the lost Runners, the Runs that 
   - `places`: the places of the Runners that take Runs (an elastic pool counts its ceiling);
   - `waiting`: the Runs that wait for a place (« · N waiting », no Run named); `waiting_note`: an
     optional sentence after « N Runs waiting for a place », for a wait that looks contradictory
-    (places free that cannot carry these Runs);
+    (places free that cannot carry these Runs); why one Run waits, told to who created it, is
+    `RunnerProvider::wait_reason`;
   - `lost`: the Runners lost (« · N lost », in red);
   - `link`: where a click on the gauge goes, a deep link of the app (`#/ext/<id>/settings/page`);
     the foot of its tooltip names a page of yours by its label (« Click: Settings › <label> »);

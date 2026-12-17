@@ -134,6 +134,14 @@ async fn a_created_run_that_waits_says_why_when_its_provider_does() {
         "{body}"
     );
 
+    // A provider that panics saying why: the Run is created, waits, says nothing more.
+    f.control.runners.panic_saying_why_it_waits(true);
+    let (status, body) = post_run(&f.daemon, root.path()).await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(body["queue_rank"], 3, "{body}");
+    assert!(body.get("waiting").is_none(), "{body}");
+    f.control.runners.panic_saying_why_it_waits(false);
+
     // A Run that does not wait is never asked about.
     f.control.runners.answer(Answer::Embedded);
     let asked = f.control.runners.wait_readers().len();

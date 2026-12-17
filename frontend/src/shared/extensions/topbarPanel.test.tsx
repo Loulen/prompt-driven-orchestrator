@@ -1,6 +1,6 @@
 /**
  * S3 — a panel of `topbar/end` (API 0.20): its icon carries a counter (absent
- * at 0, bounded at 99+) and opens the panel under it; Escape, a click outside
+ * at 0, a dot past 99) and opens the panel under it; Escape, a click outside
  * and the icon close it, a click in a toast does not, so « Undo » works inside
  * it. An action's icon may carry a counter too.
  */
@@ -159,7 +159,7 @@ describe("a panel of topbar/end", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("shows no counter at 0, and 99+ past 99", async () => {
+  it("shows no counter at 0, and a dot past 99", async () => {
     count = 0;
     serve([extension([panel("/ext/demo/counter")])]);
     const { unmount } = shell();
@@ -170,7 +170,9 @@ describe("a panel of topbar/end", () => {
 
     count = 120;
     shell();
-    expect(await screen.findByTestId("extension-topbar-end-count-demo:inbox")).toHaveTextContent("99+");
+    const dot = await screen.findByTestId("extension-topbar-end-count-demo:inbox");
+    expect(dot).toHaveAttribute("data-overflow");
+    expect(dot).toHaveTextContent(/^$/);
     expect(screen.getByTestId("extension-topbar-end-demo:inbox")).toHaveAccessibleName("Inbox, 120");
   });
 });

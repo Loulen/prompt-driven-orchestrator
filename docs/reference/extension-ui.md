@@ -176,8 +176,9 @@ selected Run, or when its repository belongs to no Projet.
   `extension_event`s, the events of its Sessions hébergées) and at each resync, a burst of events
   read once. The path answers a `PageCounter`: `{"count": 3, "accent": true, "detail": "1
   waiting"}`. A count above 0 shows as a 14 px pill at the top right of the icon, neutral, or in
-  the accent colour when `accent` is set, `99+` past 99; `detail` joins the label in the tooltip,
-  the count its accessible name (« Inbox, 3 »). A count of 0, an element without counter, or a
+  the accent colour when `accent` is set; past 99, an 8 px solid dot instead of a number, so the
+  icon stays readable, and the exact count leads the tooltip's line. `detail` joins the label in
+  the tooltip, the exact count its accessible name (« Inbox, 3 », « Inbox, 150 »). A count of 0, an element without counter, or a
   read that fails, shows nothing.
 - **Context**: `PageContext` for a page, `LocationContext` for a panel and an action.
 

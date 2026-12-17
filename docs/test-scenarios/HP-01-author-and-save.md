@@ -40,7 +40,7 @@ Features validated while crossing the editing screens:
 - **Validate** (CONTEXT.md « Pipeline validé »): next to Save, its modal turns the test pipeline into
   a validated one, and the tab bar's indicator follows.
 - **Import a workflow** (ADR-0016): a Claude Code `.js` workflow imported from the Pipelines list
-  is written to the registry as a new **test pipeline** (version v1, no shared draft) and opens on
+  is written to the registry as a new **test pipeline** (version v1, no draft changes) and opens on
   the canvas; the modal lists what it could not map as warnings, in the language of the interface
   (CORE-228).
 
@@ -115,7 +115,8 @@ Features validated while crossing the editing screens:
     ``agent(`Fix the failing test.`, { label: 'implement' })`` → the import writes a new pipeline
     named after the file and opens it on the canvas, its agent node labelled `implement` between
     Start and End.
-    Anything the import could not map is listed as « Imported with N warnings », in English.
+    Anything the import could not map is listed as « Imported with N warnings », in English
+    (with zero warnings the modal closes by itself).
 
 ## Checks
 
@@ -153,8 +154,10 @@ Features validated while crossing the editing screens:
 - `GET /pipelines` gives the copy a version number one higher than before the Save and, after
   step 12, the validation `{"kind":"all"}`.
 - After step 13, the imported pipeline is a YAML under the demo `HOME`'s `~/.pdo/pipelines/`
-  (`<file-stem>.yaml`, its prompt under `<file-stem>.prompts/implement.md`), and `GET /pipelines`
-  lists it with version 1 and no validation.
+  (`<file-stem>.yaml`). Its prompt is one `<file-stem>.prompts/<node-id>.md` holding
+  `Fix the failing test.`, named after the random node id the import mints, not after the label
+  `implement`. `GET /pipelines` lists it with version 1 and no validation; while its tab is open
+  the row may carry `draft: {changes: 0}` (the presence of the open tab), never a count above 0.
 
 ## Cleanup (best-effort)
 

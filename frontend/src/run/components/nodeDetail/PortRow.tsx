@@ -7,7 +7,8 @@ import { artifactDownloadUrl, artifactUrl, fetchArtifact } from "../../api/artif
 import type { FileInfo, PortIO } from "../../api/nodes";
 import Viewer from "../../../shared/ui/Viewer";
 import { imageVisuals } from "../../../shared/ui/visual";
-import { formatSize, isImageFile, isNotShippedNote } from "../../model/nodeDetailFormat";
+import { formatSize, isImageFile, isNotShippedNote, newestWritten } from "../../model/nodeDetailFormat";
+import { RelativeDate } from "../../../shared/ui/kit/RelativeDate";
 import CopyButton from "../artifacts/CopyButton";
 import FrontmatterView from "../artifacts/FrontmatterView";
 import { verdictFirst, verdictTone } from "../../model/frontmatter";
@@ -93,6 +94,8 @@ export default function PortRow({
   }
 
   const totalSize = port.files.reduce((sum, f) => sum + (f.size ?? 0), 0);
+  // When an output was written: its newest file's date, exact on hover.
+  const writtenAt = kind === "output" ? newestWritten(port.files) : undefined;
 
   // An inherited file's frontmatter is a previous execution's verdict: no chip.
   const frontmatter =
@@ -203,6 +206,14 @@ export default function PortRow({
           {pendingCard ? null : displayPath}
         </span>
         {anyExists && totalSize > 0 && <span className="ri-port__size">{formatSize(totalSize)}</span>}
+        {writtenAt && (
+          <RelativeDate
+            at={writtenAt}
+            dates={[{ label: "Written", at: writtenAt }]}
+            className="ri-port__date"
+            data-testid="port-written"
+          />
+        )}
         <span className="ri-port__tools">
           {copyTarget && (
             <CopyButton

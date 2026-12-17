@@ -319,3 +319,70 @@ describe("PortRow — an input row", () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("PortRow — when an output was written", () => {
+  const now = new Date(2026, 11, 17, 16, 0);
+  const written = (h: number, m: number) => new Date(2026, 11, 17, h, m).toISOString();
+  function report(files: PortIO["files"]): PortIO {
+    return { port: "report", repeated: false, port_type: "markdown", files };
+  }
+
+  it("shows the relative date, and the exact one on hover", () => {
+    vi.useFakeTimers({ now });
+    try {
+      renderRow(
+        report([
+          { path: "w/iter-1/report/output.md", exists: true, size: 10, frontmatter: null, modified_at: written(14, 3) },
+        ]),
+      );
+      const date = screen.getByTestId("port-written");
+      expect(date).toHaveTextContent("1h");
+      fireEvent.pointerEnter(date);
+      fireEvent.pointerMove(date);
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      const tip = screen.getByTestId("relative-date-tip");
+      expect(tip).toHaveTextContent("Written");
+      expect(tip).toHaveTextContent("Thu 17 Dec 2026, 14:03:00");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says when the last file of a multi-file port was written", () => {
+    vi.useFakeTimers({ now });
+    try {
+      const shot = (n: number, at: string) => ({
+        path: `w/iter-1/shots/${n}.png`, exists: true, size: 10, frontmatter: null, modified_at: at,
+      });
+      renderRow({
+        port: "shots", repeated: false, port_type: "image_list",
+        files: [shot(1, written(13, 0)), shot(2, written(15, 30))],
+      });
+      expect(screen.getByTestId("port-written")).toHaveTextContent("30m");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows no date on a pending output, an undated one, or an input", () => {
+    renderRow(report([{ path: "w/iter-1/report/output.md", exists: false, size: null, frontmatter: null }]));
+    expect(screen.queryByTestId("port-written")).not.toBeInTheDocument();
+    cleanup();
+    renderRow(report([{ path: "w/iter-1/report/output.md", exists: true, size: 10, frontmatter: null }]));
+    expect(screen.queryByTestId("port-written")).not.toBeInTheDocument();
+    cleanup();
+    render(
+      <PortRow
+        port={report([
+          { path: "_input/input.md", exists: true, size: 10, frontmatter: null, modified_at: written(14, 3) },
+        ])}
+        kind="input"
+        runId="run-1"
+        onOpen={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId("port-written")).not.toBeInTheDocument();
+  });
+});

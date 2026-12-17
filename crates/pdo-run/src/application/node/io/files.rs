@@ -85,6 +85,40 @@ pub(super) fn input_attachment_files(artifacts_dir: &Path) -> Vec<FileInfo> {
         .collect()
 }
 
+/// When the file at `path` was last written (its mtime), as RFC 3339 in UTC
+/// with milliseconds. `None` for a missing file or an unreadable mtime.
+pub(super) fn modified_at(path: &Path) -> Option<String> {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .map(|t| rfc3339_ms(chrono::DateTime::<chrono::Utc>::from(t)))
+}
+
+/// The wire form of a file date: RFC 3339, UTC, milliseconds.
+fn rfc3339_ms(at: chrono::DateTime<chrono::Utc>) -> String {
+    at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+/// A file cannot be produced after its iteration completed (the completion
+/// guard requires it on disk): a later mtime is a copy date (a Run archived
+/// before mtimes were kept, a file a provided Runner shipped back). Bring such
+/// a date back to `completed_at`, the honest upper bound.
+pub(super) fn clamp_to_completion(files: &mut [FileInfo], completed_at: Option<&str>) {
+    let Some(done) = completed_at.and_then(|c| chrono::DateTime::parse_from_rfc3339(c).ok()) else {
+        return;
+    };
+    for f in files.iter_mut() {
+        let later = f
+            .modified_at
+            .as_deref()
+            .and_then(|m| chrono::DateTime::parse_from_rfc3339(m).ok())
+            .is_some_and(|m| m > done);
+        if later {
+            f.modified_at = Some(rfc3339_ms(done.with_timezone(&chrono::Utc)));
+        }
+    }
+}
+
 pub(super) fn file_info(artifacts_dir: &Path, path: &Path) -> FileInfo {
     let exists = path.exists();
     let size = if exists {
@@ -98,6 +132,7 @@ pub(super) fn file_info(artifacts_dir: &Path, path: &Path) -> FileInfo {
         size,
         frontmatter: None,
         inherited: false,
+        modified_at: modified_at(path),
     }
 }
 
@@ -129,6 +164,7 @@ pub(super) fn file_info_with_frontmatter(artifacts_dir: &Path, path: &Path) -> F
         size,
         frontmatter,
         inherited: false,
+        modified_at: modified_at(path),
     }
 }
 
@@ -218,6 +254,7 @@ pub(super) fn list_port_files(
                 size,
                 frontmatter: None,
                 inherited: false,
+                modified_at: modified_at(&path),
             }
         })
         .collect();

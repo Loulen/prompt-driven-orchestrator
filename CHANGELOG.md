@@ -28,6 +28,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   starts, as a script node did, so a shell redirect writes its report on the first try.
 - On a provided Runner, a node whose outputs were mirrored by its completion and its end at the same
   time no longer fails its delivery with "No such file or directory".
+- For contributors: the repository's grilling skill offers "I want an explanation" on every closed
+  question, and its closing question asks which point remains in the same answer.
 
 ## 2.135.1
 

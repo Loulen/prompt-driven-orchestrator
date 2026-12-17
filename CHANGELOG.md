@@ -16,6 +16,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- New seam: a Runner provider says why a Run waits for a place, `RunnerProvider::wait_reason`
+  (`WaitReason { reason, remedy, link }`), `None` by default. `POST /runs` answers it as `waiting`
+  beside `queue_rank`, and `pdo run create` prints it under "waiting for a Runner": the reason,
+  what to do so that the Run waits less, and the link where to do it.
 - Fixed: a Run on a remote Runner keeps its creator's git credentials after a daemon restart or once
   its Runner is back, so its nodes deliver again on a private HTTPS forge.
 - The "Import a pipeline" window no longer promises a draft for a Claude Code workflow: it says the
@@ -271,10 +275,6 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   times on a loaded CPU and counts in how many runs each failed or leaked, for a test that fails
   in a gate and passes alone. `make fast` refuses a `std::thread::sleep` in the daemon's
   integration tests unless a `// blocking:` comment says why it never freezes the test's daemon.
-- New seam: a Runner provider says why a Run waits for a place, `RunnerProvider::wait_reason`
-  (`WaitReason { reason, remedy, link }`), `None` by default. `POST /runs` answers it as `waiting`
-  beside `queue_rank`, and `pdo run create` prints it under "waiting for a Runner": the reason,
-  what to do so that the Run waits less, and the link where to do it.
 - New seam: an extension reads the instance's effective session cap, `Host::session_cap()`
   (`SessionCapRead`): the stored setting, else `PDO_SESSION_CAP`, else the default, the value the
   admission applies, read again at each call. `None` by default and with the `NeutralHost`.

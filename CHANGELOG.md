@@ -18,8 +18,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 - A node on a provided Runner keeps the end of its transcript: what the harness writes once `pdo
   complete` answered (its result) reaches the Transcript panel, `pdo node transcript` and the cost.
-  The Runner sends it as a last delta once the session stopped, under protocol revision 7; an older
-  Runner or daemon keeps the previous behavior.
+  The Runner sends it as a last delta once the session stopped and its processes exited (what pi
+  writes while it stops goes too), under protocol revision 7; an older Runner or daemon keeps the
+  previous behavior.
+- The Conversation panel reads a command run in claude's bash mode (`!`) as the person's line, `!
+  command`, and its output as a notice, without the raw `<bash-input>` and `<bash-stdout>` tags.
+- `make demo-daemon` copies pi's `models.json` with its `auth.json`: a host whose only pi provider is
+  a custom one runs pi nodes on a demo daemon.
 
 ## 2.135.1
 

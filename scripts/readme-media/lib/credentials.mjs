@@ -70,7 +70,9 @@ export const HARNESS_AUTH = {
       writePrivate(target, `${JSON.stringify(config, null, 2)}\n`);
     },
   },
-  pi: { copy: [".pi/agent/auth.json"] },
+  // models.json declares pi's custom providers: on a host whose only provider
+  // is one of them, pi runs nothing without it.
+  pi: { copy: [".pi/agent/auth.json", ".pi/agent/models.json"] },
   opencode: { copy: [".local/share/opencode/auth.json"] },
 };
 

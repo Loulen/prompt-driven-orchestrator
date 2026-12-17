@@ -23,6 +23,10 @@ const SETTLE_AT_MOST: Duration = Duration::from_secs(2);
 /// How often the file is measured while it settles.
 const POLL: Duration = Duration::from_millis(50);
 
+/// The longest the Runner waits, once the session is stopped, for its
+/// processes to exit: what the harness writes in stopping goes too.
+const EXIT_AT_MOST: Duration = Duration::from_secs(2);
+
 /// What a Fin de nœud shipped of a Tentative's transcript.
 #[derive(Debug, Clone)]
 pub(crate) struct Closing {
@@ -40,6 +44,13 @@ pub(crate) struct Closing {
 
 /// A node's iteration: `(run, node, iter)`, what a reap names.
 pub(crate) type Iteration<'a> = (&'a str, &'a str, i64);
+
+/// The processes of the session a reap stops: `tree` lists them before it,
+/// `exited` tells when they all ended.
+pub(crate) struct Stopping<'a> {
+    pub(crate) tree: &'a dyn Fn() -> Vec<u32>,
+    pub(crate) exited: &'a dyn Fn(&[u32]) -> bool,
+}
 
 impl TranscriptRelay {
     /// Send a last delta (`true`) to the daemon of the current link, or not.
@@ -61,18 +72,32 @@ impl TranscriptRelay {
     }
 
     /// Reap `at` through `reap` (it stops the session), then send its last
-    /// delta through `send`: before, the transcript settles, at most
-    /// [`SETTLE_AT_MOST`].
+    /// delta through `send`: before the reap, the transcript settles, at
+    /// most [`SETTLE_AT_MOST`]; after it, the session's processes exit, at
+    /// most [`EXIT_AT_MOST`], so what the harness writes in stopping (pi's
+    /// aborted message) goes too.
     pub(crate) fn around_reap<R>(
         &self,
         at: Iteration<'_>,
         send: &dyn Fn(&FromRunner) -> bool,
+        stopping: Stopping<'_>,
         reap: impl FnOnce() -> R,
     ) -> R {
         self.settle(at, QUIET, SETTLE_AT_MOST);
+        let tree = if self.watches(at) {
+            (stopping.tree)()
+        } else {
+            Vec::new()
+        };
         let reaped = reap();
+        wait_exited(&tree, stopping.exited, EXIT_AT_MOST);
         self.send_last(at, send);
         reaped
+    }
+
+    /// Whether a last delta of `at` follows.
+    fn watches(&self, at: Iteration<'_>) -> bool {
+        self.last_enabled() && self.closing().keys().any(|key| of(key, at))
     }
 
     /// Wait until the transcripts of `at` that a last delta follows stopped
@@ -159,6 +184,21 @@ impl TranscriptRelay {
         &self,
     ) -> std::sync::MutexGuard<'_, std::collections::HashMap<AttemptKey, Closing>> {
         self.closing.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// Wait until every process of `tree` exited, at most `at_most`.
+fn wait_exited(tree: &[u32], exited: &dyn Fn(&[u32]) -> bool, at_most: Duration) {
+    if tree.is_empty() {
+        return;
+    }
+    let started = Instant::now();
+    while !exited(tree) {
+        if started.elapsed() >= at_most {
+            debug!("the session's processes {tree:?} still run after {at_most:?}");
+            return;
+        }
+        std::thread::sleep(POLL);
     }
 }
 
@@ -298,6 +338,70 @@ mod tests {
         f.append("sid.jsonl", "b\n");
         f.relay.unfollow_run("r");
         assert!(f.send_last(("r", "n", 1)).is_empty(), "a Run tidied");
+    }
+
+    #[test]
+    fn what_the_harness_writes_while_it_exits_after_the_stop_goes_too() {
+        let f = Fixture::new("pi", "sid.jsonl", "a\n");
+        f.append("sid.jsonl", "result of pdo complete\n");
+        let stopped = std::sync::atomic::AtomicBool::new(false);
+        let stopped_at = Mutex::new(None::<Instant>);
+        let exited = |tree: &[u32]| {
+            assert_eq!(tree, [7, 8]);
+            // The harness writes its aborted message 100 ms after the stop.
+            let since = stopped_at.lock().unwrap().map(|t| t.elapsed());
+            if since.is_some_and(|d| d >= Duration::from_millis(100)) {
+                if !stopped.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    f.append("sid.jsonl", "aborted\n");
+                }
+                return true;
+            }
+            false
+        };
+        f.relay.around_reap(
+            ("r", "n", 1),
+            &|m| {
+                if let FromRunner::TranscriptDelta(d) = m {
+                    f.sent.lock().unwrap().push(d.clone());
+                }
+                true
+            },
+            Stopping {
+                tree: &|| vec![7, 8],
+                exited: &exited,
+            },
+            || *stopped_at.lock().unwrap() = Some(Instant::now()),
+        );
+        let sent = std::mem::take(&mut *f.sent.lock().unwrap());
+        assert_eq!(sent.len(), 1);
+        assert_eq!(text(&sent[0]), "result of pdo complete\naborted\n");
+
+        // No last delta to follow: the session's processes are not looked at.
+        let f = Fixture::new("pi", "sid.jsonl", "a\n");
+        f.relay.around_reap(
+            ("r", "other", 1),
+            &|_| true,
+            Stopping {
+                tree: &|| panic!("not listed"),
+                exited: &|_| panic!("not waited for"),
+            },
+            || (),
+        );
+    }
+
+    #[test]
+    fn a_process_that_never_exits_is_waited_for_a_bounded_time() {
+        let started = Instant::now();
+        wait_exited(&[1], &|_| false, Duration::from_millis(150));
+        let waited = started.elapsed();
+        assert!(waited >= Duration::from_millis(150) && waited < Duration::from_secs(2));
+        let started = Instant::now();
+        wait_exited(
+            &[],
+            &|_| panic!("nothing to wait for"),
+            Duration::from_secs(5),
+        );
+        assert!(started.elapsed() < Duration::from_millis(50));
     }
 
     #[test]

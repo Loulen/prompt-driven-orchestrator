@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use tracing::{info, warn};
 
+use super::transcripts::Stopping;
 use super::{ClonedRun, RunnerSide};
 use crate::application::sandboxes::Sandboxes;
 use crate::application::sessions::Sessions;
@@ -346,9 +347,19 @@ fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {
             // The clone's run dir, where its pane snapshot goes.
             let run_dir = pdo_workspace::domain::worktree_layout::default_run_dir(&root, &run_id);
             // What the harness writes in stopping goes as a last delta (CORE-581).
+            let proc_root = std::path::Path::new(crate::adapters::processes::PROC);
             Reply::ok(side.transcripts.around_reap(
                 (&run_id, &node_id, iter),
                 &|m| side.send(m),
+                Stopping {
+                    tree: &|| {
+                        crate::adapters::processes::session_tree(
+                            &tmux.pane_pids(session),
+                            proc_root,
+                        )
+                    },
+                    exited: &|tree| crate::adapters::processes::all_exited(proc_root, tree),
+                },
                 || {
                     side.embedded
                         .reap_node_session(&run_dir, &run_id, &node_id, iter, false)

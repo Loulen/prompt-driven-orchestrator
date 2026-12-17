@@ -91,6 +91,8 @@ function messageItems(entry: MessageEntry, brief: boolean): ThreadItem[] {
     if (answer === null) return [runtime];
     return [runtime, { kind: "message", key: `${key}${ANSWER_KEY}`, index: entry.index, from: "human", text: answer }];
   }
+  const command = trimmed.startsWith("<bash-input>") ? tagText(trimmed, "bash-input") : null;
+  if (command !== null) return [{ kind: "message", key, index: entry.index, from: "human", text: `! ${command}` }];
   const notice = harnessNotice(trimmed);
   if (notice !== null) return [{ kind: "notice", key, index: entry.index, text: notice }];
   return [{ kind: "message", key, index: entry.index, from: "human", text: entry.text }];
@@ -115,7 +117,8 @@ function tagText(text: string, tag: string): string | null {
  * What a user turn the harness wrote itself says, or `null` for a person's.
  * Claude Code writes a `<task-notification>` when a background command ends,
  * `[Request interrupted by user…]` on Esc, `<local-command-stdout>` after a
- * local slash command: none was typed by anyone.
+ * local slash command, `<bash-stdout>` with the output of a command run in
+ * its bash mode (`!`): none was typed by anyone.
  */
 export function harnessNotice(text: string): string | null {
   if (text.startsWith("<task-notification>")) {
@@ -126,6 +129,10 @@ export function harnessNotice(text: string): string | null {
   }
   if (text.startsWith("[Request interrupted by user")) return "Interrupted by the user";
   if (text.startsWith("<local-command-stdout>")) return tagText(text, "local-command-stdout") ?? "A local command ran";
+  if (text.startsWith("<bash-stdout>")) {
+    const output = [tagText(text, "bash-stdout"), tagText(text, "bash-stderr")].filter((part) => part !== null);
+    return output.length > 0 ? output.join("\n") : "The command printed nothing";
+  }
   return null;
 }
 

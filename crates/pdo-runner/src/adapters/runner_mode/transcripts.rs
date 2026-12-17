@@ -20,7 +20,7 @@ use crate::domain::contract::{
 };
 
 mod last;
-pub(crate) use last::Closing;
+pub(crate) use last::{Closing, Stopping};
 
 /// One Tentative followed.
 struct Followed {

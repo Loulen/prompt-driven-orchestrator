@@ -68,6 +68,25 @@ describe("the thread of a Conversation", () => {
     expect(harnessNotice("I wrote <task-notification> in the middle")).toBeNull();
   });
 
+  it("reads a command of claude's bash mode as the person's line and its output as a notice, without tags", () => {
+    const items = threadItems(
+      [
+        msg(0, "prompt", "Do it"),
+        msg(1, "prompt", "<bash-input>pdo complete</bash-input>"),
+        msg(2, "prompt", "<bash-stdout>Node w marked complete.</bash-stdout><bash-stderr></bash-stderr>"),
+        msg(3, "prompt", "<bash-stdout></bash-stdout><bash-stderr>boom</bash-stderr>"),
+        msg(4, "prompt", "<bash-stdout></bash-stdout><bash-stderr></bash-stderr>"),
+      ],
+      true,
+    );
+    expect(items.slice(1)).toMatchObject([
+      { kind: "message", from: "human", text: "! pdo complete" },
+      { kind: "notice", text: "Node w marked complete." },
+      { kind: "notice", text: "boom" },
+      { kind: "notice", text: "The command printed nothing" },
+    ]);
+  });
+
   it("spins an activity on its running step, names it, else the first", () => {
     expect(activityState([tool(1), tool(2, "pending")], true)).toBe("running");
     expect(activityState([tool(1), tool(2, "pending")], false)).toBe("done");

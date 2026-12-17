@@ -51,8 +51,8 @@ user's ports (5172, 5272, 6160, 6172…) and the caller's own daemon are refused
   from their container through the host gateway, which a loopback daemon does not answer (their
   `pdo complete` fails): `BIND=0.0.0.0` makes it listen on every interface for the journey;
 - **copies** the harnesses' auth files (`~/.claude/.credentials.json` and the account block of
-  `~/.claude.json`, `~/.pi/agent/auth.json`, `~/.local/share/opencode/auth.json`, and the logged-in
-  user of `~/.copilot/config.json`) into the demo `HOME`, with `/tmp` marked trusted for `claude`
+  `~/.claude.json`, `~/.pi/agent/auth.json` and `models.json` (its custom providers),
+  `~/.local/share/opencode/auth.json`, and the logged-in user of `~/.copilot/config.json`) into the demo `HOME`, with `/tmp` marked trusted for `claude`
   and `copilot` (put the journey's target repos there); your own config folders are never linked
   nor written. A harness with no auth on this machine (no file to copy, e.g. opencode never logged
   in) is not staged: a journey that runs it fails on a **precondition**, not a product bug.

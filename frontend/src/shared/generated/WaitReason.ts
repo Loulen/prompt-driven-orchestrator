@@ -16,6 +16,6 @@ reason: string,
 remedy?: string, 
 /**
  * Where to do it: a URL the person opens, or a link of the interface
- * (`#/…`), which the core puts under the instance's Public URL.
+ * (`#/…` or `/…`), which the core puts under the instance's Public URL.
  */
 link?: string, };

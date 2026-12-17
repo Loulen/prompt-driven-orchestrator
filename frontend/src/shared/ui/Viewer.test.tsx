@@ -2,6 +2,9 @@ import { render, screen, fireEvent, act } from "@testing-library/react";
 import { afterEach, describe, it, expect, vi } from "vitest";
 
 import Viewer from "./Viewer";
+import { installAgrandirShortcut } from "../lib/agrandirShortcut";
+import { foreground } from "../lib/foreground";
+import { pressAgrandir } from "../../test/agrandir";
 import { imageVisuals } from "./visual";
 
 const images = (...srcs: string[]) => imageVisuals(srcs);
@@ -53,6 +56,30 @@ describe("Viewer", () => {
       window.removeEventListener("keydown", parent);
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(parent).not.toHaveBeenCalled();
+    });
+
+    // CORE-544: the Visionneuse is the foreground's top layer; the shortcut closes it, as Escape.
+    it("closes on the Agrandir shortcut, over a modal, and gives the focus back to the opener", () => {
+      const modal = vi.fn();
+      const offModal = foreground.register({ kind: "target", layer: "modal", toggle: modal });
+      const uninstall = installAgrandirShortcut();
+      const opener = document.createElement("button");
+      document.body.appendChild(opener);
+      opener.focus();
+      try {
+        let open = true;
+        const onClose = vi.fn(() => (open = false));
+        const { rerender } = render(<Viewer visuals={images("/x.png")} index={0} onClose={onClose} />);
+        expect(pressAgrandir()).toBe(true);
+        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(modal).not.toHaveBeenCalled();
+        rerender(open ? <Viewer visuals={images("/x.png")} index={0} onClose={onClose} /> : <></>);
+        expect(document.activeElement).toBe(opener);
+      } finally {
+        uninstall();
+        offModal();
+        opener.remove();
+      }
     });
 
     it("closes on a click on the backdrop made without moving", () => {

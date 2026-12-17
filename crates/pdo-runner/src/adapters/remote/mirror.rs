@@ -228,7 +228,9 @@ impl RemoteRunner {
         files_under(&daemon_root.join(&iteration), Path::new(""), &mut held);
         for rel in held {
             let shown = rel.to_string_lossy();
-            if !outputs.holds(&shown) || kept.contains(&iteration.join(&rel)) {
+            // A concurrent write's file aside is not gone on the Runner.
+            let writing = files::is_aside(&rel);
+            if writing || !outputs.holds(&shown) || kept.contains(&iteration.join(&rel)) {
                 continue;
             }
             match files::remove_confined(daemon_root, &iteration, &shown) {

@@ -225,12 +225,11 @@ pub(super) async fn reserve(
 
         let full_prompt = prompt_augmenter::build_full_prompt(&aug_ctx, role_prompt);
 
-        // A `script` node (#248 / ADR-0017) runs the author's bash instead of
-        // Claude. Compute its I/O env catalogue and pre-create its output dirs
-        // here (inside the panic-isolated span, next to `aug_ctx`) and hand the
-        // env back to the spawn below — a script can't read the prose preamble.
+        // Every node finds its output and live dirs made (a shell redirect needs
+        // them). A `script` (#248 / ADR-0017) can't read the prose preamble: its
+        // I/O env catalogue is handed back to the spawn below.
+        prompt_augmenter::precreate_output_dirs(&aug_ctx);
         let script_env = if node.node_type == pipeline::NodeType::Script {
-            prompt_augmenter::precreate_output_dirs(&aug_ctx);
             prompt_augmenter::build_script_env(&aug_ctx)
         } else {
             Vec::new()

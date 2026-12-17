@@ -228,6 +228,7 @@ impl Runs {
                 &RunnerId::new(runner.clone()),
                 &repo,
                 Path::new(workspace),
+                state.created_by.clone(),
             );
             if state.status.is_terminal() {
                 self.runners().mark_ended(&run_id);

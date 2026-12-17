@@ -49,8 +49,8 @@ help:
 	@echo "  make dev     Run dev daemon (port $(PORT)) + Vite (port $(VITE_PORT)) for chrome-MCP testing"
 	@echo "  make build   cargo build (build.rs runs pnpm run build, frontend embedded into daemon)"
 	@echo "  make fast    The fast gate (< 1 min, even on a cold target/): cargo fmt --check + the structural checks of crates/tidy (file size, CHANGELOG language...)"
-	@echo "  make scoped [BASE=<ref>] [DRY_RUN=1]  The scoped gate: make fast, then only the checks the diff since the merge-base touches (plan printed first)"
-	@echo "  make gate    The full gate, once per ticket: every CI step but the E2E, without fail-fast, + vitest + script tests; lists every failure"
+	@echo "  make scoped [BASE=<ref>] [DRY_RUN=1]  The scoped gate: make fast, then only the checks the diff since the merge-base touches (plan printed first; no frontend step: builds without the UI)"
+	@echo "  make gate    The full gate, once per ticket: every CI step but the E2E, without fail-fast (vitest included), + script tests; lists every failure"
 	@echo "  make stress FILTER='<filterset>' [RUNS=3] [LOAD=<n>] [THREADS=<n>]  Run the tests FILTER selects RUNS times on a loaded CPU; how many runs each failed in"
 	@echo "  make test    cargo nextest (every failure, no fail-fast) + doctests + vitest + the scripts' node tests"
 	@echo "  make e2e [E2E_PORT=5273]  The frontend's Playwright suite on a real daemon (installs Chromium if missing)"
@@ -101,7 +101,9 @@ build:
 # session de node PDO, la suite héritait de `PDO_UPDATE_CHECK=0`, `PDO_RUN_ID`,
 # `PDO_DAEMON_URL`… et ses daemons de test les lisaient (check de mise à jour coupé,
 # release_channel rouge). Un test qui veut une variable la pose lui-même. Les
-# réglages du build (`PDO_FRONTEND_DIST`, `PDO_SKIP_FRONTEND_BUILD`) restent.
+# réglages du build (`PDO_FRONTEND_DIST`, `PDO_SKIP_FRONTEND_BUILD`) restent, pour
+# `make fast` et le scoped gate ; `make gate` retire lui-même `PDO_SKIP_FRONTEND_BUILD`
+# (scripts/gates/lib/env.mjs) : son smoke vérifie l'UI construite.
 NO_PDO_ENV := env $(foreach v,$(filter-out PDO_FRONTEND_DIST PDO_SKIP_FRONTEND_BUILD,$(filter PDO_%,$(.VARIABLES))),-u $(v))
 
 # Le fast gate : le format, puis les contrôles structurels (taille des fichiers,
@@ -122,7 +124,7 @@ scoped: $(if $(filter 1,$(DRY_RUN)),,fast)
 
 # The full gate: every step .github/workflows/ci.yml declares, read from it, the
 # E2E job aside (`make e2e`, before `integration -> main`), nextest without
-# fail-fast, plus vitest and the script tests. Every step runs whatever failed
+# fail-fast (vitest is a CI step), plus the script tests. Every step runs whatever failed
 # before it; the failures are listed at the end. Once per ticket, after the FP.
 gate:
 	@$(NO_PDO_ENV) node scripts/gates/gate.mjs

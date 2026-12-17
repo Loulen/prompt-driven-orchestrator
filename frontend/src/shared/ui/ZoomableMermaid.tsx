@@ -170,6 +170,7 @@ function ZoomFrame({ svg, natural, series }: { svg: string; natural: ContentSize
               description="Open in the viewer"
               size="sm"
               onClick={series.open}
+              data-viewer-expand=""
               data-testid="mermaid-expand"
             />
           </>

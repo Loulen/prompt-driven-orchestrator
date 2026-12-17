@@ -842,6 +842,19 @@ pub fn world() -> World {
 }
 
 pub fn world_over(store: Store) -> World {
+    world_built(store, None)
+}
+
+/// A [`world`] whose Runners are `runners`, instead of the embedded Runner
+/// alone.
+pub fn world_on(runners: Arc<pdo_runner::application::RunnerRegistry>) -> World {
+    world_built(Store::default(), Some(runners))
+}
+
+fn world_built(
+    store: Store,
+    runners: Option<Arc<pdo_runner::application::RunnerRegistry>>,
+) -> World {
     let store = Arc::new(store);
     let bus = Arc::new(Bus::default());
     let disk = Arc::new(Disk::default());
@@ -864,15 +877,17 @@ pub fn world_over(store: Store) -> World {
             bus: bus.clone(),
             live_facts: disk.clone(),
             managers: managers.clone(),
-            runners: pdo_runner::adapters::embedded::testing::registry_over(
-                tmux.clone(),
-                pdo_runner::adapters::embedded::EmbeddedOptions {
-                    daemon_port: 6172,
-                    tmux_cmd_override: Some("exec true".into()),
-                    docker_cmd_override: None,
-                    sandbox_home_override: Some(repo.path().join("home")),
-                },
-            ),
+            runners: runners.unwrap_or_else(|| {
+                pdo_runner::adapters::embedded::testing::registry_over(
+                    tmux.clone(),
+                    pdo_runner::adapters::embedded::EmbeddedOptions {
+                        daemon_port: 6172,
+                        tmux_cmd_override: Some("exec true".into()),
+                        docker_cmd_override: None,
+                        sandbox_home_override: Some(repo.path().join("home")),
+                    },
+                )
+            }),
             sessions: Arc::new(
                 pdo_session::application::session_ledger::SessionLedger::new(
                     tmux.clone(),
@@ -995,6 +1010,11 @@ pub async fn seed_relay(w: &World, run_id: &str) {
 
 /// [`seed_relay`], the Run launched in the Projet `project` (ADR-0087).
 pub async fn seed_relay_in(w: &World, run_id: &str, project: Option<&str>) {
+    seed_relay_with(w, run_id, serde_json::json!({ "project_id": project })).await
+}
+
+/// [`seed_relay`], `fields` added to its `RunStarted`.
+pub async fn seed_relay_with(w: &World, run_id: &str, fields: serde_json::Value) {
     let repo = w.repo.path();
     let run_dir = repo.join(".pdo").join("runs").join(run_id);
     std::fs::create_dir_all(run_dir.join("worktree").join(".pdo").join("artifacts")).unwrap();
@@ -1008,8 +1028,12 @@ pub async fn seed_relay_in(w: &World, run_id: &str, project: Option<&str>) {
         "pipeline_name": "relay",
         "input": "go",
         "target_repo": repo.to_string_lossy(),
-        "project_id": project,
     }));
+    if let (Some(payload), Some(fields)) = (started.payload.as_mut(), fields.as_object()) {
+        for (key, value) in fields {
+            payload[key] = value.clone();
+        }
+    }
     w.runs.append_event().execute(&started).await.unwrap();
 }
 

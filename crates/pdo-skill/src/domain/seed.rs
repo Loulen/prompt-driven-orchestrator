@@ -399,7 +399,9 @@ mod tests {
     #[test]
     fn pipeline_doctor_carries_the_spec_text_and_a_tracing_mode_never_a_gate() {
         let md = PIPELINE_DOCTOR_SKILL_MD;
-        assert!(md.contains("skill_version: 1"));
+        assert!(md.contains("skill_version: 2"));
+        assert!(!md.contains("> v8"), "no drafting marker");
+        assert!(!md.contains("validée"), "no drafting marker");
         assert!(md.contains("## 0. Start from the human"));
         assert!(md.contains("**At most 10 nodes, ideally fewer than 5**"));
         assert!(md.contains("208 × 65 px"));

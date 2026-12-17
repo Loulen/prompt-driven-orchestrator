@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { listed } from "./lib/commands.mjs";
+import { scopedBuildEnv } from "./lib/env.mjs";
 import { pickBase, planScoped } from "./lib/plan.mjs";
 import { errorLine, runSteps, shellExec, verdictLine } from "./lib/run.mjs";
 
@@ -131,8 +132,10 @@ async function main() {
   }
   console.log("    plan:");
   for (const step of plan.steps) console.log(`      - ${step.name}: ${step.command}\n          why: ${step.reason}`);
+  const { env, note } = scopedBuildEnv(plan, process.env);
+  if (note) console.log(note);
   if (process.env.DRY_RUN === "1") return 0;
-  return runSteps(plan.steps, { exec: shellExec(root) });
+  return runSteps(plan.steps, { exec: shellExec(root, env) });
 }
 
 main().then(

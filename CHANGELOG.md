@@ -14,6 +14,55 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Fixed: past 99, the counter of an extension icon in the top bar shows a solid dot instead of "99+",
+  so the icon stays readable; the exact count is in its tooltip.
+- Fixed: a Run on a remote Runner keeps its creator's git credentials after a daemon restart or once
+  its Runner is back, so its nodes deliver again on a private HTTPS forge.
+- The "Import a pipeline" window no longer promises a draft for a Claude Code workflow: it says the
+  import creates a new test pipeline, which is what it writes (version v1, flask 0).
+- An agent node now finds the folder of each output port and its live folder already created when it
+  starts, as a script node did, so a shell redirect writes its report on the first try.
+- On a provided Runner, a node whose outputs were mirrored by its completion and its end at the same
+  time no longer fails its delivery with "No such file or directory".
+
+## 2.135.1
+
+- `pdo skill show` labels a skill PDO seeds itself "provided by PDO, read-only" instead of "provided
+  by an extension"; the pipeline-doctor skill loses a stray drafting note.
+
+## 2.135.0
+
+- Agrandir shortcut: Ctrl+Shift+Enter (⌘⇧↩ on a Mac) enlarges the terminal or the Conversation of the
+  node on screen, and collapses it back to split, wherever the focus is, the terminal and a text
+  field included; nothing reaches the agent or the field. Without a target the keystroke stays the
+  browser's. The Expand and Collapse buttons end their tooltip with the shortcut, which replaces
+  "Esc" on Collapse.
+- On a dialog in the foreground (New Run, an artifact, a confirmation, an extension's modal, the
+  import window…), Ctrl+Shift+Enter toggles its Expand, exactly as the button left of ✕ does, size
+  remembered per kind of dialog; that button's tooltip ends with the shortcut. In an artifact, while
+  a mermaid diagram shows, it opens the first visible one in the viewer instead; with the viewer
+  open (a diagram or an image), it closes it, as Escape. The command palette, Settings, Stats, the
+  extensions' pages, the support agent's terminal and the dialogs without the modal gestures hide
+  what is under them from it. Ctrl+Shift+Enter no longer submits a dialog (Ctrl+Enter still does)
+  nor follows a palette row. Tab stays inside the import window.
+- Front: a shortcut registry (`shared/lib/shortcuts.ts`: `matches`, `label`, the one "the user is
+  typing" guard `isTyping`) and a foreground registry (`shared/lib/foreground.ts`,
+  `useForegroundSurface`): a surface registers in its layer as a target or as a screen, and the one
+  Agrandir listener aims at the highest.
+
+## 2.134.4
+
+- For contributors: the GitHub CI now runs the frontend's vitest suite on every pull request and on
+  main, so the pull request that breaks a test goes red; `make gate` lists it once, as a CI step.
+
+## 2.134.3
+
+- For contributors: a cargo build without the frontend dependencies says how to build without the
+  UI; `make scoped` does it by itself on a diff without frontend, and `make gate` no longer lets an
+  inherited `PDO_SKIP_FRONTEND_BUILD` empty the UI its smoke step checks.
+
 ## 2.134.2
 
 - For contributors: `make scoped` and `make gate` end their log with a stable `GATE: OK` or

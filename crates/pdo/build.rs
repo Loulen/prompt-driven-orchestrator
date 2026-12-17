@@ -9,11 +9,12 @@
 //!    nothing is built, whatever `$OUT_DIR/frontend-dist` already holds is
 //!    embedded (created empty if absent, which serves the dev placeholder in
 //!    debug; a release build refuses an empty one). For loops that only compile
-//!    the Rust (`make types`, the e2e run after a full build).
+//!    the Rust (`make types`, `make scoped` on a diff without frontend step, the
+//!    e2e run after a full build). The missing-`node_modules` panic names it too.
 //! 3. Otherwise `pnpm run build` in `frontend/` (`tsc -b && vite build`), Vite
 //!    writing to `$OUT_DIR/frontend-dist`. It needs `frontend/node_modules`: when
-//!    it is missing, the build fails here and names the fix, instead of `tsc`
-//!    failing on TS2318.
+//!    it is missing, the build fails here and names the three ways out, instead
+//!    of `tsc` failing on TS2318.
 //!
 //! The script never writes into the source tree itself; the only thing the pnpm
 //! path leaves there is tsc's incremental cache, inside the `node_modules` the
@@ -153,7 +154,10 @@ fn build_with_pnpm(frontend: &Path, out: &Path) {
              `dist/` folder holding index.html). The way to go when pdo-daemon is a git \
              dependency: see \"Building a binary that embeds PDO\" in the core's README;\n\
              \x20 - or build the UI from source: install Node.js 22+ and pnpm, then run \
-             `pnpm install --frozen-lockfile` in {}.\n",
+             `pnpm install --frozen-lockfile` in {};\n\
+             \x20 - or, for a test build of the core that does not need the UI (cargo test, \
+             nextest, make types), set PDO_SKIP_FRONTEND_BUILD=1: the debug binary then serves \
+             a placeholder page; a release build refuses it.\n",
             frontend.join("node_modules").display(),
             frontend.display()
         );

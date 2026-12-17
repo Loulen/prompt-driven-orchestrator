@@ -7,7 +7,7 @@ import type { LocationContext, PanelProps } from "./contract";
 import { isPageOpen, togglePage, usePages } from "./deepLink";
 import ExtensionBoundary from "./ExtensionBoundary";
 import ExtensionIcon from "./ExtensionIcon";
-import { usePageCounter } from "./pageCounter";
+import { badgeOf, counterDescription, usePageCounter } from "./pageCounter";
 
 /**
  * The `topbar/end` location: one icon button per element, in the top bar's
@@ -17,7 +17,8 @@ import { usePageCounter } from "./pageCounter";
  * opens it under the icon (0.20); an
  * action's calls its command with the location's context. An element that
  * declares a counter (a page 0.19, a panel or an action 0.20) shows it on its
- * icon, for the current Actor, live. Nothing without a contribution.
+ * icon, for the current Actor, live: past 99, a solid dot, the exact count in
+ * the tooltip. Nothing without a contribution.
  */
 export default function ExtensionTopbarEnd() {
   const context = useLocationContext("topbar/end");
@@ -80,8 +81,9 @@ function TopbarEndButton({
   const label = contribution.label;
   const counter = usePageCounter(extension.id, contribution.counter);
   const count = counter && counter.count > 0 ? counter.count : null;
+  const badge = count ? badgeOf(count) : null;
   return (
-    <Tooltip label={label} description={count ? (counter?.detail ?? undefined) : undefined}>
+    <Tooltip label={label} description={count ? counterDescription(count, counter?.detail) : undefined}>
       <button
         type="button"
         onClick={onClick}
@@ -93,14 +95,15 @@ function TopbarEndButton({
         className={pressed === undefined ? "d-icon" : "d-icon sh-tb__surface"}
       >
         <ExtensionIcon url={iconOf(element)} label={label} />
-        {count && (
+        {badge && (
           <span
             className="d-icon__badge sh-tb__count"
             data-accent={counter?.accent || undefined}
+            data-overflow={badge.kind === "dot" || undefined}
             data-testid={`extension-topbar-end-count-${element.key}`}
             aria-hidden
           >
-            {count > 99 ? "99+" : count}
+            {badge.kind === "number" ? badge.text : null}
           </span>
         )}
       </button>

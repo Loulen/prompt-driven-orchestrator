@@ -145,7 +145,7 @@ export function Modal({
           if (closable) close.current();
           return;
         }
-        if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && submit.current) {
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.shiftKey /* Agrandir */ && submit.current) {
           e.preventDefault();
           submit.current();
         }

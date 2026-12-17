@@ -31,11 +31,11 @@ export function errorLine(message) {
 
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 
-/** Runs `command` under bash from `cwd`, its output shown as it comes and kept. */
-export function shellExec(cwd) {
+/** Runs `command` under bash from `cwd` with `env`, its output shown as it comes and kept. */
+export function shellExec(cwd, env = process.env) {
   return (step) =>
     new Promise((resolve) => {
-      const child = spawn("bash", ["-c", step.command], { cwd, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn("bash", ["-c", step.command], { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
       let output = "";
       child.stdout.on("data", (chunk) => {
         process.stdout.write(chunk);

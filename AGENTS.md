@@ -58,6 +58,17 @@ review stage, not the red → green cycle.
 Subagents are the **baseline** — `/implement` uses them where available and degrades to a
 sequential `/tdd → /code-review → /agentic-tests` run otherwise.
 
+## Build and tests
+
+`pdo-daemon` embeds the web UI, built by `crates/pdo/build.rs`, which needs `frontend/node_modules`.
+
+- `PDO_SKIP_FRONTEND_BUILD=1`: any cargo build or test that does not need the UI, in a worktree
+  without `frontend/node_modules`. The debug binary serves a placeholder page instead.
+- `PDO_FRONTEND_DIST=<absolute path>`: embeds an already built UI (a distribution, a smoke by hand).
+- `make scoped` sets `PDO_SKIP_FRONTEND_BUILD=1` by itself on a plan without frontend step.
+  `make gate` removes it and builds the UI (it installs the front deps). Never export it before
+  `bash tests/smoke.sh`: the smoke checks the built UI.
+
 ## Git flow
 
 Simplified vanilla git flow, relaxed for a solo repo: **`docs/agents/git-flow.md` overrides the

@@ -36,6 +36,7 @@
  * Size, agrandie and zoom are remembered per `frameKey` and per browser
  * (`modalFrameMemory.ts`); no key, not remembered. `gestures: false` gives
  * an empty frame: no grip, no control, no zoom.
+ * The Agrandir shortcut toggles the same agrandie as Expand (`frameSurface.ts`).
  *
  * Merge `rootProps.className` and `rootProps.style` with the dialog's own: a
  * spread alone would drop them. A dialog nested in another framed one keeps
@@ -47,6 +48,9 @@ import { IconButton } from "./controls";
 import { ModalZoomControl } from "./modalZoom";
 import { cx } from "./util";
 import { appZoom, cssViewport } from "../zoom";
+import { shortcutKbd } from "../../lib/shortcuts";
+import type { TargetSurface } from "../../lib/foreground";
+import { useFrameSurface } from "./frameSurface";
 import {
   DEFAULT_MODAL_FRAME,
   DEFAULT_MODAL_ZOOM,
@@ -72,6 +76,8 @@ export interface ModalFrameOptions {
   gestures?: boolean;
   /** A separator closes `controls`, before the close button. Default true. */
   separator?: boolean;
+  /** What the Agrandir shortcut aims at first, when there is one (the artifact modal's first visible diagram). */
+  preferred?: () => TargetSurface | null;
 }
 
 export interface ModalFrame {
@@ -152,7 +158,7 @@ function holdPage(grip: Grip | null): void {
 
 /** The cadre de modale of the dialog `ref` points at. See the module's comment. */
 export function useModalFrame<E extends HTMLElement>(ref: React.RefObject<E | null>, options: ModalFrameOptions = {}): ModalFrame {
-  const { size = "m", frameKey, gestures = true, separator = true } = options;
+  const { size = "m", frameKey, gestures = true, separator = true, preferred } = options;
   const enabled = gestures;
   const [state, setState] = React.useState<ModalFrameState>(() =>
     enabled ? readModalFrame(frameKey, cssViewport()) : { ...DEFAULT_MODAL_FRAME },
@@ -189,6 +195,7 @@ export function useModalFrame<E extends HTMLElement>(ref: React.RefObject<E | nu
     [commit],
   );
   const toggleMaximised = React.useCallback(() => commit((s) => ({ ...s, maximised: !s.maximised })), [commit]);
+  useFrameSurface(ref, enabled, toggleMaximised, preferred);
 
   // Ctrl+= / − / 0 with the focus in the modal; Ctrl+wheel with the pointer over it.
   React.useEffect(() => {
@@ -338,6 +345,7 @@ export function useModalFrame<E extends HTMLElement>(ref: React.RefObject<E | nu
       <IconButton
         icon={maximised ? Minimize2 : Maximize2}
         label="Expand"
+        kbd={shortcutKbd("agrandir")}
         pressed={maximised}
         description={maximised ? "Click again, or double-click the title bar, for the previous size" : "Or double-click the title bar"}
         data-testid="modal-expand"

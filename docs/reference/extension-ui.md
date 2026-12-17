@@ -176,8 +176,9 @@ selected Run, or when its repository belongs to no Projet.
   `extension_event`s, the events of its Sessions hébergées) and at each resync, a burst of events
   read once. The path answers a `PageCounter`: `{"count": 3, "accent": true, "detail": "1
   waiting"}`. A count above 0 shows as a 14 px pill at the top right of the icon, neutral, or in
-  the accent colour when `accent` is set, `99+` past 99; `detail` joins the label in the tooltip,
-  the count its accessible name (« Inbox, 3 »). A count of 0, an element without counter, or a
+  the accent colour when `accent` is set; past 99, an 8 px solid dot instead of a number, so the
+  icon stays readable, and the exact count leads the tooltip's line. `detail` joins the label in
+  the tooltip, the exact count its accessible name (« Inbox, 3 », « Inbox, 150 »). A count of 0, an element without counter, or a
   read that fails, shows nothing.
 - **Context**: `PageContext` for a page, `LocationContext` for a panel and an action.
 
@@ -1752,7 +1753,10 @@ the extension's code:
   on a grip gives back the opening size.
 - **Expand**: the button left of the close control, or a double-click on the title bar (its
   buttons and fields aside), turns it into a *Modale agrandie*, the window with a 16 px margin;
-  again, the previous size. The button is `aria-pressed`.
+  again, the previous size. The button is `aria-pressed`. The Agrandir shortcut, Ctrl+Shift+Enter
+  (⌘⇧↩ on a Mac), does the same on the modal in the foreground, with the same memory, and the
+  button's tooltip ends with it; Ctrl+Shift+Enter never runs `onSubmit` (Ctrl+Enter does). A modal
+  with `gestures={false}` is not enlarged by it, and the shortcut does not reach what is under it.
 - **Zoom de modale**: the body alone, 50 to 200 %, multiplied by the UI scale; the title bar and
   the footer keep their size. `− 100% +` in the title bar when the modal is at least 600 px wide (a
   click on the percentage gives 100 %), else a `%` chip opening the steps. Ctrl+wheel over the

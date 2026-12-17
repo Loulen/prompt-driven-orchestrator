@@ -2549,6 +2549,7 @@ dependencies = [
  "pdo-pipeline",
  "pdo-platform",
  "pdo-run",
+ "pdo-runner",
  "pdo-sandbox",
  "pdo-workspace",
  "pretty_assertions",

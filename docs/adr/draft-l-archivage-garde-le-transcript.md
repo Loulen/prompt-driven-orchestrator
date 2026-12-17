@@ -25,10 +25,12 @@ La rétro des Runs du 13/11 au 13/12 a aussi trouvé 22 secrets en clair dans de
 ## Décisions
 
 1. **Le miroir des transcripts vaut pour tous les Runners.** Sur un Runner fourni, il reste rempli
-   par le relais et la Fin de nœud (ADR-0123, ADR-0124). Sur le Runner embarqué, la conversation
-   d'une Tentative (ses fichiers, sous-agents compris, tels que le harnais les résout) y est copiée
-   à la fin de la Tentative, session arrêtée. Une lecture préfère la source vivante, puis le
-   miroir : le Transcript d'un Run ne dépend plus de la rétention du harnais.
+   par le relais et la Fin de nœud (ADR-0123, ADR-0124). Sur le Runner embarqué, les conversations
+   du Run (ses fichiers, sous-agents compris, tels que le harnais les résout) y sont copiées à la
+   fin de chaque Tentative, session arrêtée, à chaque lecture d'un Run qui ne vit plus, puis à
+   l'archivage ; chaque copie rattrape ce qu'une précédente a manqué. Tant que le Run est vivant,
+   une lecture prend la source vivante ; ensuite, le miroir : le Transcript d'un Run ne dépend plus
+   de la rétention du harnais.
 2. **La Fin de nœud est complétée par un dernier delta.** Après l'arrêt de la session, le Runner
    relit le fichier et envoie ce qui s'y est ajouté ; le daemon l'accepte une fois pour la
    Tentative, puis la clôt. Rien de ce que le harnais écrit en s'arrêtant n'est perdu.

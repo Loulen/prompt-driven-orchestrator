@@ -212,6 +212,29 @@ pub fn node_claude_root(event: &crate::domain::event::Event) -> Option<PathBuf> 
         .map(|dir| PathBuf::from(dir).join("projects"))
 }
 
+/// `events` as a cost fold reads them from transcript roots that
+/// `ignores_config_dirs` (a mirror, a Transcript gardé, where every
+/// conversation is under the one root): without the `CLAUDE_CONFIG_DIR` the
+/// launches froze, so each execution is read under that root.
+pub fn as_read_from(
+    events: &[crate::domain::event::Event],
+    ignores_config_dirs: bool,
+) -> std::borrow::Cow<'_, [crate::domain::event::Event]> {
+    if !ignores_config_dirs || !events.iter().any(|e| node_claude_root(e).is_some()) {
+        return std::borrow::Cow::Borrowed(events);
+    }
+    let mut events = events.to_vec();
+    for event in &mut events {
+        if event.kind != crate::domain::event::EventKind::NodeStarted {
+            continue;
+        }
+        if let Some(payload) = event.payload.as_mut().and_then(|p| p.as_object_mut()) {
+            payload.remove("claude_config_dir");
+        }
+    }
+    std::borrow::Cow::Owned(events)
+}
+
 /// Every `projects/` root a Run's Claude Code transcripts may live under: the
 /// Run's own (`claude_root`), then each `CLAUDE_CONFIG_DIR` its nodes were
 /// given, once each.

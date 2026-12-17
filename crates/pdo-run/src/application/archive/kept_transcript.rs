@@ -23,9 +23,11 @@ pub(super) struct Kept {
     pub(super) failure: Option<String>,
 }
 
-/// Copy the mirror of `run_state`, masked, into its Transcript gardé. `None`:
-/// the Run has no mirror (it ran on the embedded Runner), nothing to keep.
+/// Copy the mirror of `run_state`, masked, into its Transcript gardé, the
+/// mirror of a Run on the embedded Runner completed first. `None`: the Run
+/// has no mirror (no conversation of it is left), nothing to keep.
 pub(super) async fn keep(state: &Runs, run_state: &RunState) -> Option<Kept> {
+    mirror_last(state, run_state).await;
     let mirror = mirror_dir(&effective_repo_root(state, run_state), &run_state.run_id);
     if !mirror.is_dir() {
         return None;
@@ -53,6 +55,41 @@ pub(super) async fn keep(state: &Runs, run_state: &RunState) -> Option<Kept> {
         ),
     }
     Some(Kept { mirror, failure })
+}
+
+/// Copy into the mirror of a Run on the embedded Runner what it does not hold
+/// yet, its sessions stopped and its staged home merged back: the Transcript
+/// gardé is kept from a whole mirror, a Run older than its mirror included.
+async fn mirror_last(state: &Runs, run_state: &RunState) {
+    if run_state.affectation.runner.is_some() {
+        return;
+    }
+    let events = match crate::application::events::load_events(state, &run_state.run_id).await {
+        Ok(events) => events,
+        Err(e) => {
+            warn!(
+                "run {}: its log is unreadable, its mirror kept as it is: {e:#}",
+                run_state.run_id
+            );
+            return;
+        }
+    };
+    let (runner, daemon_root, run) = (
+        state.runner_link().runner().clone(),
+        state.repo_root.clone(),
+        run_state.clone(),
+    );
+    let _ = tokio::task::spawn_blocking(move || {
+        crate::application::node::transcript_mirror::mirror_conversations(
+            runner.as_ref(),
+            &daemon_root,
+            &events,
+            &run,
+        );
+        // Kept then removed: no later copy writes it again.
+        runner.seal_mirror(&run.run_id);
+    })
+    .await;
 }
 
 /// Remove the mirror once kept, and the Run's default folder of its

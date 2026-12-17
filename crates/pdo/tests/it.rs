@@ -291,6 +291,10 @@ mod trigger_fires_filter;
 #[path = "extension_node_launch.rs"]
 mod extension_node_launch;
 
+// The Miroir des transcripts of a Run on the embedded Runner (CORE-580).
+#[path = "embedded_transcript_mirror.rs"]
+mod embedded_transcript_mirror;
+
 // The declared variables (CORE-382): four layers over HTTP, merged by name in
 // a script node's session, tokens, reserved names, secrets.
 #[path = "declared_env.rs"]

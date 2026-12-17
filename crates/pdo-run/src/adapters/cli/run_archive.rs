@@ -75,7 +75,7 @@ fn losses(run_id: &str, body: &Value) -> String {
                 // An unreachable Runner said nothing about its clone: the line
                 // says what could not be done, not what the clone holds.
                 let place = if repo["reason"] == "runner_unreachable" {
-                    format!(": cannot read the clone on Runner {runner}")
+                    format!(": Runner {runner} unreachable, cannot read its clone")
                 } else {
                     format!(" in the clone on Runner {runner}")
                 };
@@ -162,7 +162,7 @@ mod tests {
             "r1: archiving would lose work\n\
              \x20 r1\t/repo\trunner_clone in the clone on Runner aws-1\n\
              \x20   file worktree/notes.txt\n\
-             \x20 r1\t/repo\trunner_unreachable: cannot read the clone on Runner aws-2 \
+             \x20 r1\t/repo\trunner_unreachable: Runner aws-2 unreachable, cannot read its clone \
              (cannot reach the Runner `aws-2`)\n"
         );
     }

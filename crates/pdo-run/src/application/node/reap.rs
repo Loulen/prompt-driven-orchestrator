@@ -47,7 +47,8 @@ pub fn freeze_the_previous_iteration(
 }
 
 /// Reap a NodeRun's tmux session on its terminal transition: the session
-/// context snapshots its pane then kills it.
+/// context snapshots its pane then kills it. Its Tentative ended: on the
+/// embedded Runner, the Run's conversations are copied into its mirror.
 pub fn reap_node_session(
     state: &Runs,
     run_dir: &std::path::Path,
@@ -61,6 +62,7 @@ pub fn reap_node_session(
     state
         .runner()
         .reap_node_session(run_dir, run_id, node_id, iter, sandboxed);
+    crate::application::node::transcript_mirror::mirror_after_reap(state, run_id);
 }
 
 /// A commit SHA cut to git's own abbreviation length, for a human-facing reason

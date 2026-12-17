@@ -21,7 +21,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   delivery). The `409 work_not_retained` names them with the reason `runner_clone` and the
   `runner`. A Runner that cannot tell (cut off, silent for more than a few seconds, or below
   protocol revision 8) refuses the archive with the reason `runner_unreachable`; `force` archives
-  anyway. Runner contract: new `CloneState` request under protocol revision 8.
+  anyway; `pdo run archive` prints "Runner <id> unreachable, cannot read its clone". Runner
+  contract: new `CloneState` request under protocol revision 8.
 - A node on a provided Runner keeps the end of its transcript: what the harness writes once `pdo
   complete` answered (its result) reaches the Transcript panel, `pdo node transcript` and the cost.
   The Runner sends it as a last delta once the session stopped and its processes exited (what pi
@@ -76,6 +77,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   folder is still on the disk; an archive left incomplete is retried there too. A teardown that ends
   after an incomplete archive appends a new `run_teardown_done` event, which clears
   `archive_incomplete`.
+- A Run on the embedded Runner keeps its transcripts when the harness deletes its own files (Claude
+  Code does after 30 days): at the end of each node attempt, and when the Run is archived, its
+  conversations are copied into its transcripts mirror, `<repo>/.pdo/runs/<id>/transcripts` (claude
+  project folders with subagents and the Pipeline Manager, pi and copilot sessions, a session given
+  its own `CLAUDE_CONFIG_DIR` included). Once the Run is no longer live, the Transcript panel, `pdo
+  node transcript`, the transcript search, the cost and Stats read the mirror; a sandboxed Run is
+  copied from its staged home. A copy already made is not written again.
+- `pdo disk` and `GET /disk/health` count the transcripts mirror in the footprint of a Run whose
+  folder is under a Racine des Runs, outside the repository.
 
 ## 2.135.1
 

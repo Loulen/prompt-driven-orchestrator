@@ -290,8 +290,8 @@ impl ReadPerformance {
         // Combine or an Uncombine recomputes.
         resolver.fingerprint().hash(&mut key_hasher);
         for row in rows {
-            let roots = self.files.roots(&row.run_id, &row.payload);
             let events = self.events.events(&row.run_id).await.map_err(db)?;
+            let roots = self.files.roots(&row.run_id, &row.payload, &events);
 
             // #810 « Runs terminés seulement »: the cohort becomes the Runs
             // started in the window that reached `RunCompleted`. A Run left out

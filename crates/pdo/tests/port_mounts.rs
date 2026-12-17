@@ -221,6 +221,21 @@ async fn nothing_listening_is_a_502_and_an_unknown_or_unmounted_name_a_404() {
         .unwrap()
         .contains("No port mount is named"));
 
+    let audit: Value = reqwest::get(format!("{}/audit?target_kind=page_mount", daemon.url()))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let actions: Vec<&str> = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(actions, ["page_mount.unmounted", "page_mount.mounted"]);
+    assert_eq!(audit[1]["after"]["port"], port);
+
     let other = "nobody.pages.localhost";
     let unknown = client_for(&daemon, other)
         .get(format!("{}/", origin(&daemon, other)))
@@ -298,12 +313,24 @@ async fn the_pages_domain_is_disclosed_derived_from_the_public_url_and_settable(
         .unwrap();
     let host = "demo.apps.example.test";
     assert_eq!(mounted["origin"], origin(&daemon, host));
-    let about = client_for(&daemon, host)
-        .get(format!("{}/about", origin(&daemon, host)))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(about.status(), 200);
+    // The routing reads the domain again within seconds.
+    let client = client_for(&daemon, host);
+    let mut answered = String::new();
+    for _ in 0..50 {
+        answered = client
+            .get(format!("{}/about", origin(&daemon, host)))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        if answered.contains("About the app") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(answered.contains("About the app"), "{answered}");
     // The former domain is PDO's again: its host names no mount.
     let former = "demo.pages.localhost";
     let pdo = client_for(&daemon, former)
@@ -345,4 +372,19 @@ async fn the_cli_mounts_a_port_and_prints_its_origin_and_the_wildcard_it_needs()
         stdout.contains("*.pages.localhost needs a wildcard DNS record"),
         "{stdout}"
     );
+}
+
+#[tokio::test]
+async fn pdo_s_own_port_is_never_served_as_an_app() {
+    let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
+    let own = daemon.addr.port();
+    assert_eq!(mount_port(&daemon, "loop", own).await.status(), 201);
+    let host = "loop.pages.localhost";
+    let refused = client_for(&daemon, host)
+        .get(format!("{}/settings", origin(&daemon, host)))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), 502);
+    assert!(refused.text().await.unwrap().contains("PDO&#39;s own"));
 }

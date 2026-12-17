@@ -231,9 +231,14 @@ impl Platform {
         self.public_url.resolve().await
     }
 
-    /// The instance's Pages domain, read fresh (`stored → env → default`).
+    /// The instance's Pages domain, read fresh (`stored → env → default`);
+    /// the default derived from the Public URL when the stored tier cannot
+    /// be read.
     pub async fn pages_domain(&self) -> String {
-        self.public_url.pages_domain().await
+        match self.public_url.pages_domain().await {
+            Some(domain) => domain,
+            None => pdo_kernel::pages_domain::default_pages_domain(&self.public_url().await),
+        }
     }
 
     /// The persistent-service health observed at boot.

@@ -13,18 +13,25 @@ const DIAL_TIMEOUT: Duration = Duration::from_secs(5);
 pub struct LoopbackDialer {
     /// The daemon's machine, as its 502 names it.
     machine: String,
+    /// The port PDO itself listens on: never an app's, or the mount would
+    /// open PDO's API at another origin.
+    daemon_port: u16,
 }
 
 impl LoopbackDialer {
-    /// A dialer whose 502 names `host_name`, the daemon's machine.
-    pub fn new(host_name: Option<String>) -> Self {
+    /// A dialer whose 502 names `host_name`, the daemon's machine, which
+    /// never reaches `daemon_port`, PDO's own.
+    pub fn new(host_name: Option<String>, daemon_port: u16) -> Self {
         let machine = match host_name {
             Some(name) if !name.trim().is_empty() => {
                 format!("{} (the PDO daemon's machine)", name.trim())
             }
             _ => "the PDO daemon's machine".to_string(),
         };
-        Self { machine }
+        Self {
+            machine,
+            daemon_port,
+        }
     }
 }
 
@@ -40,6 +47,9 @@ impl PortDialer for LoopbackDialer {
                 machine: self.machine.clone(),
                 reason,
             };
+            if port == self.daemon_port {
+                return Err(refused(format!("port {port} is PDO's own, never an app's")));
+            }
             let connect = tokio::net::TcpStream::connect(("127.0.0.1", port));
             match tokio::time::timeout(DIAL_TIMEOUT, connect).await {
                 Ok(Ok(stream)) => {

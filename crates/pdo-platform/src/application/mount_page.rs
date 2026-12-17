@@ -134,6 +134,17 @@ impl MountPage {
                         "a port mount serves an app, not files: send no files with it".to_string(),
                     )));
                 }
+                // The proxy reaches the daemon's loopback only: a port of a
+                // Runner's machine is not reachable from here yet.
+                let runner = session
+                    .as_ref()
+                    .and_then(|claim| self.runs.provided_runner_of(&claim.run_id));
+                if let Some(runner) = runner {
+                    return Err(MountPageError::Invalid(MountError::Invalid(format!(
+                        "a port mount is served from the daemon's machine only: this Run runs \
+                         on Runner `{runner}`, whose ports PDO cannot reach yet"
+                    ))));
+                }
                 let source = PageSource::Port { port };
                 return self
                     .mount(command, source, session, owner, project_id)

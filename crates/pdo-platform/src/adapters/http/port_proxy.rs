@@ -21,8 +21,8 @@ use crate::application::ports::DialError;
 use crate::application::route_port_mount::HostRoute;
 use crate::domain::page_mount::PageMount;
 use crate::domain::port_proxy::{
-    connection_names, framed_only_by, is_hop_by_hop, not_found_page, unreachable_page,
-    without_mount_cookie,
+    connection_names, framed_only_by, is_hop_by_hop, no_answer_page, not_found_page,
+    unreachable_page, without_mount_cookie,
 };
 use crate::Platform;
 
@@ -98,15 +98,17 @@ async fn proxy(target: Target<'_>, mut request: Request) -> Response {
         Ok(stream) => stream,
         Err(e) => return unreachable(&e),
     };
-    let unanswered = |reason: String| DialError {
-        port: target.port,
-        machine: format!("the machine of port mount `{}`", target.mount.name),
-        reason,
+    let unanswered = |reason: String| {
+        tracing::info!("port mount {} gave no answer: {reason}", target.mount.name);
+        html(
+            StatusCode::BAD_GATEWAY,
+            no_answer_page(target.port, &reason),
+        )
     };
     let (mut sender, connection) =
         match hyper::client::conn::http1::handshake::<_, Body>(TokioIo::new(stream)).await {
             Ok(handshake) => handshake,
-            Err(e) => return unreachable(&unanswered(e.to_string())),
+            Err(e) => return unanswered(e.to_string()),
         };
     let name = target.mount.name.clone();
     tokio::spawn(async move {
@@ -117,7 +119,7 @@ async fn proxy(target: Target<'_>, mut request: Request) -> Response {
     let outgoing = upstream_request(&target, request, upgrade.as_ref());
     let mut response = match sender.send_request(outgoing).await {
         Ok(response) => response,
-        Err(e) => return unreachable(&unanswered(e.to_string())),
+        Err(e) => return unanswered(e.to_string()),
     };
     if response.status() == StatusCode::SWITCHING_PROTOCOLS {
         if let Some(client_upgrade) = client_upgrade {

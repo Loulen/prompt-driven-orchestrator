@@ -134,19 +134,25 @@ impl pdo_platform::application::ports::PublicUrlSetting for PublicUrlOfPlatform 
         })
     }
 
-    fn pages_domain(&self) -> pdo_platform::application::ports::BoxFuture<'_, String> {
+    fn pages_domain(&self) -> pdo_platform::application::ports::BoxFuture<'_, Option<String>> {
         Box::pin(async move {
-            let stored = self.config.get().await.ok();
+            let stored = match self.config.get().await {
+                Ok(stored) => Some(stored),
+                Err(e) => {
+                    tracing::warn!("the Pages domain cannot be read: {e}");
+                    return None;
+                }
+            };
             let public_url = pdo_kernel::public_url::resolve(
                 stored.as_ref().and_then(|c| c.public_url.as_deref()),
                 pdo_kernel::public_url::env_public_url(),
                 &self.default,
             );
-            pdo_kernel::pages_domain::resolve(
+            Some(pdo_kernel::pages_domain::resolve(
                 stored.as_ref().and_then(|c| c.pages_domain.as_deref()),
                 pdo_kernel::pages_domain::env_pages_domain(),
                 &public_url,
-            )
+            ))
         })
     }
 }

@@ -6,7 +6,8 @@
 //! No Operation is judged here yet: the entry through PDO (a ticket, then the
 //! mount's own cookie) judges `page_mount` × `read` in front of the proxy.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use super::ports::{
     DialError, PageMountRepository, PortDialer, PortStream, PublicUrlSetting, StorageError,
@@ -28,10 +29,17 @@ pub enum HostRoute {
     },
 }
 
+/// How long the Pages domain read for the routing is kept: every request of
+/// the daemon is routed, PDO's own included, and a changed domain may take
+/// this long to apply.
+const DOMAIN_KEPT: Duration = Duration::from_secs(2);
+
 pub struct RoutePortMount {
     pages: Arc<dyn PageMountRepository>,
     settings: Arc<dyn PublicUrlSetting>,
     dialer: Arc<dyn PortDialer>,
+    /// The Pages domain last read, and when.
+    domain: Mutex<Option<(Instant, String)>>,
 }
 
 impl RoutePortMount {
@@ -44,13 +52,36 @@ impl RoutePortMount {
             pages,
             settings,
             dialer,
+            domain: Mutex::new(None),
+        }
+    }
+
+    /// The Pages domain, read at most every [`DOMAIN_KEPT`]. A failed read
+    /// keeps the last domain read; with none, `None`: every request is PDO's.
+    async fn pages_domain(&self) -> Option<String> {
+        let kept = self.domain.lock().ok().and_then(|kept| kept.clone());
+        if let Some((read_at, domain)) = &kept {
+            if read_at.elapsed() < DOMAIN_KEPT {
+                return Some(domain.clone());
+            }
+        }
+        match self.settings.pages_domain().await {
+            Some(domain) => {
+                if let Ok(mut kept) = self.domain.lock() {
+                    *kept = Some((Instant::now(), domain.clone()));
+                }
+                Some(domain)
+            }
+            None => kept.map(|(_, domain)| domain),
         }
     }
 
     /// Where a request to `host` (its `Host`, port included or not) goes. The
     /// host of the Public URL is always PDO's, even under the Pages domain.
     pub async fn route(&self, host: &str) -> Result<HostRoute, StorageError> {
-        let pages_domain = self.settings.pages_domain().await;
+        let Some(pages_domain) = self.pages_domain().await else {
+            return Ok(HostRoute::Pdo);
+        };
         let Some(label) = pdo_kernel::pages_domain::mount_label(host, &pages_domain) else {
             return Ok(HostRoute::Pdo);
         };

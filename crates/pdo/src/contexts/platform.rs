@@ -42,6 +42,7 @@ pub(super) fn platform(
         // The apps of the mounts de port, in loopback of the daemon.
         port_dialer: Arc::new(LoopbackDialer::new(
             pdo_telemetry::adapters::host::host_name(),
+            r.port,
         )),
         audit: Arc::new(SqliteAuditLog::new(r.db.clone())),
         runs: Arc::new(RunsOfPlatform(run.clone())),

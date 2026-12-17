@@ -120,6 +120,9 @@ pub trait Runs: Send + Sync {
     /// Who created `run_id`; `None` for an unknown Run or one that names
     /// nobody.
     fn creator_of_run<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Option<pdo_kernel::Actor>>;
+    /// The provided Runner `run_id` runs on; `None` for the embedded one,
+    /// on the daemon's machine.
+    fn provided_runner_of(&self, run_id: &str) -> Option<String>;
 }
 
 /// The out-of-Run audit journal.
@@ -150,7 +153,8 @@ pub trait PublicUrlSetting: Send + Sync {
 
     /// The Pages domain, the domain of the mounts de port, resolved fresh
     /// (`stored → env → default`, the default derived from the Public URL).
-    fn pages_domain(&self) -> BoxFuture<'_, String>;
+    /// `None` when the stored tier cannot be read: no value is guessed.
+    fn pages_domain(&self) -> BoxFuture<'_, Option<String>>;
 }
 
 /// A byte stream to the app of a mount de port.

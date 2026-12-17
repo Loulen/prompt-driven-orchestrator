@@ -124,6 +124,18 @@ pub fn unreachable_page(port: u16, machine: &str, reason: &str) -> String {
     )
 }
 
+/// The 502 of an app that took the connection but gave no answer.
+pub fn no_answer_page(port: u16, reason: &str) -> String {
+    page(
+        "The app does not answer",
+        &format!(
+            "The app on port {port} took the connection but sent no answer: check its log, \
+             then reload. <small>({})</small>",
+            escaped(reason)
+        ),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

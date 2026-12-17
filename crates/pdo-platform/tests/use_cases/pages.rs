@@ -924,3 +924,27 @@ async fn a_port_mount_is_refused_a_name_that_is_no_dns_label_files_or_port_zero(
     let actions: Vec<&str> = rows.iter().map(|row| row.action.as_str()).collect();
     assert_eq!(actions, ["page_mount.mounted", "page_mount.unmounted"]);
 }
+
+#[tokio::test]
+async fn a_node_on_a_provided_runner_cannot_mount_a_port_yet() {
+    let runs = FakeRuns {
+        live_sessions: vec![("r1".into(), "n1".into())],
+        runners: [("r1".to_string(), "aws-2".to_string())]
+            .into_iter()
+            .collect(),
+        ..FakeRuns::default()
+    };
+    let w = World::new(runs, Host::allowing());
+    match w.mount().execute(&agent(), port_command("app", 5150)).await {
+        Err(MountPageError::Invalid(MountError::Invalid(why))) => {
+            assert!(why.contains("Runner `aws-2`"), "{why}")
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(w.pages.0.lock().unwrap().is_empty());
+    let directory = w
+        .mount()
+        .execute(&agent(), command("dir", "/srv/demo"))
+        .await;
+    assert!(directory.is_ok(), "a directory is sent, as before");
+}

@@ -39,6 +39,10 @@ A port mount (`pdo page mount <name> --port <port>`) is served at its own origin
 | The proxy sends `*.<Pages domain>` to the daemon with the original `Host` | The daemon answers a mount by its `Host`; a request for a mount never reaches PDO's API |
 | The proxy forwards the upgrade, as for PDO's own WebSockets | The app's WebSockets go through the same proxy |
 
+The app receives its own `Host` (`127.0.0.1:<port>`), the mount's in `X-Forwarded-Host`, and
+`X-Forwarded-Proto` as the proxy in front of PDO sent it (else the scheme of the Public URL): set it
+in the proxy, so a client cannot claim `https` itself.
+
 The daemon replaces the app's `X-Frame-Options` and `frame-ancestors` with `frame-ancestors <Public
 URL>`: PDO may frame the app, no other site may.
 

@@ -439,6 +439,9 @@ mod provided_runner_archive_clone;
 
 #[path = "archive_before_teardown.rs"]
 mod archive_before_teardown;
+// The Archivage incomplet a person sees and retries (`retry_teardown`).
+#[path = "archive_retry_teardown.rs"]
+mod archive_retry_teardown;
 // The history of the Runs (a period's Runs, a Run's events, its
 // Messages de pilotage), as an extension reads it through its Host.
 #[path = "extension_run_history.rs"]

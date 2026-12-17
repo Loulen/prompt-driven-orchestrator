@@ -13,6 +13,11 @@ cause: string,
  */
 left_on_disk: Array<string>, 
 /**
+ * How many bytes those folders hold, measured when it was found; absent
+ * on an event written before it was measured.
+ */
+bytes_left?: number, 
+/**
  * When the teardown found it.
  */
 at: string, };

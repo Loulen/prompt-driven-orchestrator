@@ -1,12 +1,13 @@
 import { useMemo, type CSSProperties } from "react";
-import { ChevronDown, ChevronRight, Pause, Play, RotateCcw, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { waitingForStartedNodesLabel } from "../../model/nodePlay";
 import type { TriggerListEntry } from "../../../shared/generated/TriggerListEntry";
 import type { RunTreeNode } from "../../model/runTree";
 import type { RunsPaneState } from "../../store/runsList/useRunsPane";
 import ExtensionDecorations from "../../../shared/extensions/ExtensionDecorations";
 import type { DecorationContext } from "../../../shared/extensions/contract";
-import HoverBar, { RowAction } from "../../../shared/ui/leftList/HoverBar";
+import HoverBar from "../../../shared/ui/leftList/HoverBar";
+import RunRowAction, { IncompleteMark } from "./RunRowAction";
 import RunRowMenu, { type RunRowMenuPane } from "./RunRowMenu";
 import RunParentLink, { type RunParentLinkPane } from "./RunParentLink";
 import RunRowPeople from "./RunRowPeople";
@@ -139,6 +140,7 @@ export default function RunRow({
   const rowSelected = runSel.has(run.run_id);
   const isArchived = run.status === "archived";
   const archiving = useRowArchiving(run.run_id, isArchived); // CORE-378
+  const incomplete = isArchived ? run.archive_incomplete : undefined; // CORE-586
   // CORE-42: each gesture also needs the caller's right to make it;
   // CORE-205: a refused one stays, greyed, with the refusal's sentence.
   const whyNot = (gesture: RunGesture) => whyNotOnRow(run.run_id, gesture);
@@ -193,6 +195,7 @@ export default function RunRow({
       data-checked={rowSelected || undefined}
       data-archived={isArchived || undefined}
       data-archiving={archiving || undefined}
+      data-incomplete={incomplete ? true : undefined}
       aria-busy={archiving || undefined}
       // Its name and its status: the rest of the row has its own names.
       aria-label={`${label}, ${mark.word}`}
@@ -289,6 +292,7 @@ export default function RunRow({
             <Highlighted text={label} hits={hits?.name} />
           </span>
         )}
+        {incomplete && <IncompleteMark incomplete={incomplete} />}
         {run.provenance && sourceMarks && <ExternalSourceChip source={run.provenance} marks={sourceMarks} />}
         {trigger !== null && triggerMarks && (
           <TriggerMark
@@ -340,40 +344,19 @@ export default function RunRow({
       )}
       {!isRenaming && !preview && (
         <HoverBar testId="run-row-actions">
-          {canPause ? (
-            <RowAction
-              icon={Pause}
-              label="Pause"
-              testId="pause-run-button"
-              disabledReason={refused.pause}
-              onClick={() => handlePause(run.run_id)}
-            />
-          ) : canResume ? (
-            <RowAction
-              icon={Play}
-              label="Resume"
-              testId="resume-run-button"
-              disabledReason={refused.resume}
-              onClick={() => handleResume(run.run_id)}
-            />
-          ) : canRetryAll ? (
-            <RowAction
-              icon={RotateCcw}
-              label="Retry all"
-              testId="retry-all-button"
-              disabledReason={refused.retryAll}
-              onClick={() => setConfirmRetryAll(run.run_id)}
-            />
-          ) : canForget ? (
-            <RowAction
-              icon={Trash2}
-              label="Forget"
-              danger
-              testId="forget-run-button"
-              disabledReason={refused.forget}
-              onClick={() => setConfirmForget(run.run_id)}
-            />
-          ) : null}
+          <RunRowAction
+            runId={run.run_id}
+            incomplete={incomplete}
+            canPause={canPause}
+            canResume={canResume}
+            canRetryAll={canRetryAll}
+            canForget={canForget}
+            refused={refused}
+            onPause={() => handlePause(run.run_id)}
+            onResume={() => handleResume(run.run_id)}
+            onRetryAll={() => setConfirmRetryAll(run.run_id)}
+            onForget={() => setConfirmForget(run.run_id)}
+          />
           <RunRowMenu
             run={run}
             pane={pane}

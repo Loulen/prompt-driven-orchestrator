@@ -253,6 +253,7 @@ mod tests {
             set_aside: None,
             archived_at: None,
             archived_from: None,
+            archive_incomplete: None,
             failure_reason: None,
             awaiting_reason: None,
             awaiting_reason_code: None,

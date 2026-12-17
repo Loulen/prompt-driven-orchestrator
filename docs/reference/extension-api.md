@@ -1770,6 +1770,22 @@ the repositories it covers (the primary, then each writable secondary, with `fil
 repository `?repo=<alias>` names (`404` for a read-only or unknown one); a comment sent with
 `repo` is anchored there.
 
+The archive of a Run and its teardown (the copies, then the removal of its folders, which go on
+after the archive answered) send these, which an extension reads to warn the Administrateurs when
+the disk of a Run is not reclaimed:
+
+| `kind` | `payload` |
+| --- | --- |
+| `run_archived` | the Run left the list (one event per Run of a cascade, children first); `heads`, by repository (its path, or the URL of a secondary), the commit the Run ended on there; no payload when it had none |
+| `run_archive_incomplete` | its teardown could not keep or remove everything: `cause` (in words), `left_on_disk` (the absolute folders it left, its run folder first, so that nothing is lost), `bytes_left` (their size when it was found, absent before it was measured) |
+| `run_teardown_done` | after a `run_archive_incomplete`, a teardown that left nothing on the disk: the Archivage incomplet is over; no payload |
+
+The Run stays `archived` throughout. A daemon that meets the same cause again at boot sends nothing
+new; a Retry (`{"kind": "retry_teardown"}` on `POST /runs/<id>/commands`, `pdo run retry-teardown`,
+asked as the archive's Operation `cleanup_run`) always ends in one of the last two. `GET /runs/<id>`
+and the rows of `GET /runs` carry the current one as `archive_incomplete` (`cause`, `left_on_disk`,
+`bytes_left`, `at`).
+
 **Guard what a Reader may not read (0.11).** An event about an entity of a Projet goes, by
 default, to every `/ws` connection. Attach the read that protects it, and the core sends it only to
 the connections whose Actor may run that read (a Reader of another Projet receives nothing of it):

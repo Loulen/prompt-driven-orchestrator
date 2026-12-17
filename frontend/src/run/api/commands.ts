@@ -182,6 +182,20 @@ export function cleanupRun(runId: string, opts: { force?: boolean } = {}): Promi
   );
 }
 
+/**
+ * Queue again the teardown of an archived Run whose archive is incomplete
+ * (`retry_teardown`, the archive's right). The daemon answers at once; the
+ * outcome comes as an event (`run_teardown_done`, or `run_archive_incomplete`
+ * again).
+ */
+export function retryTeardown(runId: string): Promise<void> {
+  return request<void>(
+    "POST",
+    `/runs/${encodeURIComponent(runId)}/commands`,
+    { body: { kind: "retry_teardown" }, responseMode: "void", label: "Retrying archive cleanup" },
+  );
+}
+
 /** The verdict of a dry-run archive: whether the work of the Run and its cascade is retained. */
 export interface ArchiveVerdict {
   retained: boolean;

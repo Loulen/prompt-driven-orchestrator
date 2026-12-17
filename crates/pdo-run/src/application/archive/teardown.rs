@@ -20,26 +20,26 @@ use crate::domain::state::RunState;
 use crate::Runs;
 
 /// Tear `run_state`, archived, down. A teardown that cannot keep or remove
-/// everything appends its Archivage incomplet (once per cause: a boot that
-/// meets the same failure says nothing new); one that ends after an
-/// Archivage incomplet appends `RunTeardownDone`.
+/// everything appends its Archivage incomplet, with the size of what it left
+/// (once per cause: a boot that meets the same failure says nothing new, a
+/// Retry says it again); one that ends after an Archivage incomplet appends
+/// `RunTeardownDone`.
 pub(super) async fn tear_down(state: &Arc<Runs>, run_state: &RunState) {
     let run_id = run_state.run_id.as_str();
     let run_dir = run_dir(state, run_state);
     let failure = match Box::pin(take_down(state, run_state)).await {
         Err(cause) => Some((cause, None)),
-        Ok(Ended::Kept { left: false }) => None,
-        Ok(Ended::Kept { left: true }) => {
-            Some((format!("{} could not be removed", run_dir.display()), None))
-        }
+        Ok(Ended::Kept { left: None }) => None,
+        Ok(Ended::Kept { left: Some(cause) }) => Some((cause, None)),
         Ok(Ended::NotKept { cause, mirror }) => Some((cause, Some(mirror))),
     };
     let incomplete = load_projected(state, run_id)
         .await
         .ok()
         .and_then(|(_, run)| run.archive_incomplete);
+    let retried = state.teardowns.take_retried(run_id);
     let event = match failure {
-        Some((cause, _)) if incomplete.as_ref().is_some_and(|i| i.cause == cause) => {
+        Some((cause, _)) if !retried && incomplete.as_ref().is_some_and(|i| i.cause == cause) => {
             warn!("run {run_id}: archiving still incomplete: {cause}");
             return;
         }
@@ -49,10 +49,19 @@ pub(super) async fn tear_down(state: &Arc<Runs>, run_state: &RunState) {
             if let Some(mirror) = mirror.filter(|mirror| !mirror.starts_with(&run_dir)) {
                 left.push(mirror.to_string_lossy().into_owned());
             }
-            let payload = serde_json::json!({ "cause": cause, "left_on_disk": left });
+            let measured = left.clone();
+            let bytes_left = blocking(move || bytes_in(&measured)).await.ok().flatten();
+            let mut payload = serde_json::json!({ "cause": cause, "left_on_disk": left });
+            if let Some(bytes) = bytes_left {
+                payload["bytes_left"] = bytes.into();
+            }
             run_event(run_id, EventKind::RunArchiveIncomplete, Some(payload))
         }
-        None if incomplete.is_some() => run_event(run_id, EventKind::RunTeardownDone, None),
+        // A Retry always says how it ended, even on a Run whose Archivage
+        // incomplet another teardown already ended.
+        None if incomplete.is_some() || retried => {
+            run_event(run_id, EventKind::RunTeardownDone, None)
+        }
         None => {
             info!("run {run_id}: torn down");
             return;
@@ -63,10 +72,20 @@ pub(super) async fn tear_down(state: &Arc<Runs>, run_state: &RunState) {
     }
 }
 
+/// How many bytes the folders `paths` hold, at least: what cannot be read
+/// (the very permission that stopped the teardown) is not counted. `None`
+/// when none of them is there to measure.
+fn bytes_in(paths: &[String]) -> Option<u64> {
+    paths
+        .iter()
+        .filter_map(|path| crate::application::list::reapable::dir_size_bytes(Path::new(path)))
+        .reduce(|a, b| a.saturating_add(b))
+}
+
 /// How a teardown that ran every step ended.
 enum Ended {
-    /// What is kept was kept; `left`: its folders are still on the disk.
-    Kept { left: bool },
+    /// What is kept was kept; `left`: why its folders are still on the disk.
+    Kept { left: Option<String> },
     /// Its transcripts could not be kept: its run dir and its `mirror` stay.
     NotKept { cause: String, mirror: PathBuf },
 }
@@ -104,14 +123,17 @@ async fn take_down(state: &Arc<Runs>, run_state: &RunState) -> Result<Ended, Str
 
     let (removing, removed) = (state.clone(), run_state.clone());
     let left = blocking(move || {
-        remove_folders(&removing, &removed, complete);
+        let refused = remove_folders(&removing, &removed, complete);
         if !complete {
-            return true;
+            return None;
         }
         if let Some(kept) = &kept {
             drop_mirror(kept, &removed.run_id);
         }
-        needs_teardown(&run_dir(&removing, &removed), &removed.run_id)
+        let run_dir = run_dir(&removing, &removed);
+        needs_teardown(&run_dir, &removed.run_id).then(|| {
+            refused.unwrap_or_else(|| format!("{} could not be removed", run_dir.display()))
+        })
     })
     .await?;
     Ok(match not_kept {
@@ -146,8 +168,9 @@ fn keep_outputs(state: &Runs, run_state: &RunState) {
 }
 
 /// Remove the Run's worktrees, branches, exclusions and secondary snapshots,
-/// then, when everything was `complete`ly kept, its run dir.
-fn remove_folders(state: &Runs, run_state: &RunState, complete: bool) {
+/// then, when everything was `complete`ly kept, its run dir. `Some`: why its
+/// run dir could not be removed.
+fn remove_folders(state: &Runs, run_state: &RunState, complete: bool) -> Option<String> {
     let run_id = run_state.run_id.as_str();
     // CORE-383: the run dir the Run froze, wherever the Racine des Runs put it.
     let run_dir = run_dir(state, run_state);
@@ -160,14 +183,15 @@ fn remove_folders(state: &Runs, run_state: &RunState, complete: bool) {
         );
     }
     if !complete {
-        return;
+        return None;
     }
-    remove_run_dir(&run_dir, run_id);
+    let refused = remove_run_dir(&run_dir, run_id);
     if run_state.place.run_dir.is_some() {
         // CORE-383: a Run under the Racine des Runs lives in
         // `<root>/<repository>/<id>/`; its repository's folder goes with its last Run.
         prune_empty_parent(&run_dir);
     }
+    refused
 }
 
 /// Run `step` alone among the teardowns' git steps in `repo`: they share its
@@ -258,17 +282,20 @@ fn prune_empty_parent(run_dir: &Path) {
 
 /// Remove the run dir. When it IS the durable store, only what the store
 /// does not keep goes: its `work/` and its other folders, never the outputs
-/// just preserved there.
-fn remove_run_dir(run_dir: &Path, run_id: &str) {
+/// just preserved there. `Some`: why it could not, in words.
+fn remove_run_dir(run_dir: &Path, run_id: &str) -> Option<String> {
     if !run_dir.exists() {
-        return;
+        return None;
     }
     if !is_durable(run_dir, run_id) {
-        if let Err(e) = std::fs::remove_dir_all(run_dir) {
-            warn!("failed to remove run dir {}: {e}", run_dir.display());
-        }
-        return;
+        let e = std::fs::remove_dir_all(run_dir).err()?;
+        warn!("failed to remove run dir {}: {e}", run_dir.display());
+        return Some(format!(
+            "Removing the run folder {} failed: {e}",
+            run_dir.display()
+        ));
     }
+    let mut refused = None;
     for entry in std::fs::read_dir(run_dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
         if DURABLE_ENTRIES.iter().any(|kept| name == *kept) {
@@ -282,8 +309,10 @@ fn remove_run_dir(run_dir: &Path, run_id: &str) {
         };
         if let Err(e) = removed {
             warn!("failed to remove {}: {e}", path.display());
+            refused = Some(format!("Removing {} failed: {e}", path.display()));
         }
     }
+    refused
 }
 
 /// What the durable store keeps of a Run (ADR-0020).

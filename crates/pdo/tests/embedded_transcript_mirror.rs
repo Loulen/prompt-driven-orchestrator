@@ -163,6 +163,8 @@ async fn archive(daemon: &TestDaemon, run_id: &str) {
     assert!((200..300).contains(&status), "cleanup_run: {status} {body}");
     let run = daemon.get_json(&format!("/runs/{run_id}")).await;
     assert_eq!(run["status"], "archived", "{run}");
+    // The archive answers before its teardown, which copies the transcripts.
+    daemon.teardowns_settled().await;
 }
 
 fn durable(run_id: &str) -> PathBuf {

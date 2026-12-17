@@ -13,7 +13,6 @@ use axum::extract::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use pdo_kernel::Actor;
-use serde::Deserialize;
 use tracing::{error, info, warn};
 
 mod cancel;
@@ -27,6 +26,7 @@ mod parse_cost_cap;
 mod recover;
 mod reeval;
 mod reeval_pass;
+mod request;
 mod restart;
 mod resume_elsewhere;
 mod routing;
@@ -213,6 +213,9 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
         // do: their answers are forwarded verbatim.
         RunCommand::CleanupRun(options) => {
             crate::application::archive::cleanup_run_with(&state, &run_id, options).await
+        }
+        RunCommand::RetryTeardown => {
+            Box::pin(crate::application::archive::retry_teardown(&state, &run_id)).await
         }
         RunCommand::PurgeCaches => {
             crate::application::purge_caches::purge_caches(&state, &run_id).await
@@ -731,6 +734,7 @@ mod tests {
             "inject_artifact",
             "rename_run",
             "cleanup_run",
+            "retry_teardown",
             "purge_caches",
             "retry_all",
         ] {

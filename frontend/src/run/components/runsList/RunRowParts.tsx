@@ -18,6 +18,7 @@ import { useRunCost } from "../../store/runCosts";
 import { waitingLine } from "../../model/runStatus";
 import { preparationFailureLine, preparationLine } from "../../model/runPreparation";
 import { SET_ASIDE_TIP, setAsideListLine } from "../../model/setAside";
+import { incompleteRowLine } from "../../model/archiveIncomplete";
 
 /**
  * CORE-377 — `text` with the letters at `hits` underlined in the ruby accent:
@@ -61,6 +62,14 @@ export function Highlighted({ text, hits }: { text: string; hits?: number[] }) {
  * may cut it.
  */
 export function RunRowLead({ run, hits, marks }: { run: RunListEntry; hits?: number[]; marks: ElementMarks }) {
+  // CORE-586: an incomplete archive says what it left, its cause on hover.
+  if (run.status === "archived" && run.archive_incomplete) {
+    return (
+      <span className="lp-pipe lp-failed" title={run.archive_incomplete.cause} data-testid="run-archive-incomplete-line" {...marks}>
+        {incompleteRowLine(run.archive_incomplete)}
+      </span>
+    );
+  }
   if (run.set_aside) {
     const line = setAsideListLine(run.set_aside);
     return (

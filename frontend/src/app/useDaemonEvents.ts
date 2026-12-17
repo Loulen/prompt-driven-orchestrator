@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { announceArchivedRunsChanged } from "../run/store/runsList/useArchivedRuns";
 import { noteArchived } from "../run/store/runsList/archivedSinceLoad";
+import { teardownSettled } from "../run/store/runsList/retryingTeardowns";
 import type { useDaemonSocket } from "../run/store/useDaemonSocket";
 import { useEditStore } from "../pipeline/store/editStore";
 import { trailingWindow } from "../shared/lib/trailingWindow";
@@ -216,6 +217,14 @@ export function useDaemonEvents({
       // list it refreshes will no longer hold it (CORE-434).
       if (msg.type === "event" && msg.event?.kind === "run_archived") {
         noteArchived(msg.event.run_id);
+        archived();
+      }
+      // CORE-586: a teardown that left folders on the disk, or that ended
+      // one: the section Archived reads its rows and its count again; a
+      // Retry asked from here ends (a success says what it reclaimed).
+      const kind = msg.type === "event" ? msg.event?.kind : undefined;
+      if (msg.type === "event" && msg.event && (kind === "run_archive_incomplete" || kind === "run_teardown_done")) {
+        teardownSettled(msg.event.run_id, kind === "run_teardown_done");
         archived();
       }
       // Node start/complete/fail/waiting transitions change the live session

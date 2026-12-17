@@ -32,6 +32,9 @@ pub struct Teardowns {
     slots: Arc<Semaphore>,
     /// The Runs being torn down, or waiting for a slot.
     in_flight: Mutex<HashSet<String>>,
+    /// The Runs a person asked to retry the teardown of: its outcome is said
+    /// even when it is the failure already said.
+    retried: Mutex<HashSet<String>>,
     /// Woken each time a teardown ends.
     ended: Notify,
     /// One git teardown at a time, by repository.
@@ -46,6 +49,7 @@ impl Default for Teardowns {
         Self {
             slots: Arc::new(Semaphore::new(MAX_CONCURRENT_TEARDOWNS)),
             in_flight: Mutex::default(),
+            retried: Mutex::default(),
             ended: Notify::new(),
             repositories: Mutex::default(),
             gate_armed: AtomicBool::new(false),
@@ -67,6 +71,36 @@ impl Teardowns {
     fn claim(&self, run_id: &str) -> bool {
         let mut in_flight = self.in_flight.lock().unwrap_or_else(|e| e.into_inner());
         in_flight.insert(run_id.to_string())
+    }
+
+    /// A person asked to retry the teardown of `run_id`.
+    pub(super) fn mark_retried(&self, run_id: &str) {
+        let mut retried = self.retried.lock().unwrap_or_else(|e| e.into_inner());
+        retried.insert(run_id.to_string());
+    }
+
+    /// The teardown of `run_id` ended: `true` when a Retry asked meanwhile
+    /// waits for one more, which keeps its place; else it leaves the flight.
+    /// One step under the flight's lock: a Retry asked a moment later finds
+    /// the Run out of flight and queues it.
+    fn again_or_end(&self, run_id: &str) -> bool {
+        let mut in_flight = self.in_flight.lock().unwrap_or_else(|e| e.into_inner());
+        let retried = self.retried.lock().unwrap_or_else(|e| e.into_inner());
+        if retried.contains(run_id) {
+            return true;
+        }
+        drop(retried);
+        in_flight.remove(run_id);
+        drop(in_flight);
+        self.ended.notify_waiters();
+        false
+    }
+
+    /// Whether a person asked to retry the teardown of `run_id`, since the
+    /// last teardown of it that said its outcome.
+    pub(super) fn take_retried(&self, run_id: &str) -> bool {
+        let mut retried = self.retried.lock().unwrap_or_else(|e| e.into_inner());
+        retried.remove(run_id)
     }
 
     fn end(&self, run_id: &str) {
@@ -120,14 +154,23 @@ impl Runs {
             let teardowns = &state.teardowns;
             teardowns.pass_gate().await;
             let slot = teardowns.slots.clone().acquire_owned().await;
-            let outcome = std::panic::AssertUnwindSafe(tear_down(&state, &run_state))
-                .catch_unwind()
-                .await;
-            drop(slot);
-            if outcome.is_err() {
-                error!("run {run_id}: its teardown panicked; resumed at the next boot");
+            // A Retry asked while this teardown had already said how it
+            // ended: once more, so that the Retry is answered too.
+            loop {
+                // Boxed: a debug build polls the daemon on a test's small stack.
+                let outcome = std::panic::AssertUnwindSafe(Box::pin(tear_down(&state, &run_state)))
+                    .catch_unwind()
+                    .await;
+                if outcome.is_err() {
+                    error!("run {run_id}: its teardown panicked; resumed at the next boot");
+                    teardowns.end(&run_id);
+                    break;
+                }
+                if !teardowns.again_or_end(&run_id) {
+                    break;
+                }
             }
-            teardowns.end(&run_id);
+            drop(slot);
         });
     }
 

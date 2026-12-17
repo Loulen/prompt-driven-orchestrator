@@ -138,6 +138,8 @@ export function useRunTreeView(
   );
   // Its count: every archived Run the filter and the search keep, loaded or not.
   const archivedCount = archived.total ?? 0;
+  // CORE-586: how many of them are an incomplete archive, from the daemon too.
+  const archivedIncomplete = archived.incomplete;
   const filteredRuns = useMemo(
     () => [...flattenAll(activeTree), ...archived.runs],
     [activeTree, archived.runs],
@@ -227,6 +229,7 @@ export function useRunTreeView(
     allParentIds,
     runsScrollRef,
     archivedCount,
+    archivedIncomplete,
     archivedOpen,
     setArchivedOpen: toggleArchived,
     archived,

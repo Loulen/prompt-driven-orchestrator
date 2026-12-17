@@ -10,6 +10,7 @@ mod kept_transcript;
 mod preserve;
 pub mod queue;
 mod retention;
+mod retry;
 mod runner_clone;
 mod stop;
 mod teardown;
@@ -23,6 +24,7 @@ use axum::response::{IntoResponse, Response};
 use tracing::{error, warn};
 
 pub use queue::{resume_teardowns, MAX_CONCURRENT_TEARDOWNS};
+pub use retry::retry_teardown;
 pub use stop::stop_and_archive;
 
 use crate::application::events::load_projected;

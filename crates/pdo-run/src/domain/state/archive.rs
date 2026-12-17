@@ -13,6 +13,11 @@ pub struct ArchiveIncomplete {
     /// The folders the teardown left in place, so that nothing is lost.
     #[serde(default)]
     pub left_on_disk: Vec<String>,
+    /// How many bytes those folders hold, measured when it was found; absent
+    /// on an event written before it was measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bytes_left: Option<u64>,
     /// When the teardown found it.
     pub at: String,
 }
@@ -40,6 +45,9 @@ impl ArchiveIncomplete {
         Self {
             cause: text("cause"),
             left_on_disk,
+            bytes_left: payload
+                .and_then(|p| p.get("bytes_left"))
+                .and_then(|v| v.as_u64()),
             at: ts.to_string(),
         }
     }
@@ -75,14 +83,26 @@ mod tests {
 
         let incomplete = event(
             EventKind::RunArchiveIncomplete,
-            Some(serde_json::json!({ "cause": "disk full", "left_on_disk": ["/r/1"] })),
+            Some(serde_json::json!({
+                "cause": "disk full",
+                "left_on_disk": ["/r/1"],
+                "bytes_left": 1_500_000_000_u64,
+            })),
         );
         let state = project(&[started, archived, incomplete]).unwrap();
         assert_eq!(state.status, RunStatus::Archived);
         let found = state.archive_incomplete.unwrap();
         assert_eq!(found.cause, "disk full");
         assert_eq!(found.left_on_disk, vec!["/r/1".to_string()]);
+        assert_eq!(found.bytes_left, Some(1_500_000_000));
         assert_eq!(found.at, "2026-12-17T10:00:00Z");
+    }
+
+    #[test]
+    fn an_archive_incomplete_written_before_its_size_was_measured_has_none() {
+        let payload = serde_json::json!({ "cause": "disk full", "left_on_disk": [] });
+        let found = super::ArchiveIncomplete::of_payload(Some(&payload), "t");
+        assert_eq!(found.bytes_left, None);
     }
 
     #[test]

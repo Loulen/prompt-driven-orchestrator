@@ -28,19 +28,27 @@ export function fetchRuns(): Promise<RunListEntry[]> {
 export interface ArchivedPage {
   runs: RunListEntry[];
   total: number;
+  /** How many of them are an Archivage incomplet (CORE-586), loaded or not. */
+  incomplete?: number;
 }
 
 /**
  * A page of the section Archived (`runListQuery.ts` writes `query`): the
  * archived Runs the daemon filters, the most recently archived first, and
- * their number (`X-Total-Count`).
+ * their number (`X-Total-Count`), and how many of them are an incomplete
+ * archive (`X-Archive-Incomplete-Count`).
  */
 export async function fetchArchivedRuns(query: string, signal?: AbortSignal): Promise<ArchivedPage> {
   const resp = await request<Response>("GET", `/runs?${query}`, { responseMode: "raw", signal });
   if (!resp.ok) throw new Error(`Loading archived runs: ${resp.status}`);
   const runs = (await resp.json()) as RunListEntry[];
   const total = Number(resp.headers.get("x-total-count") ?? runs.length);
-  return { runs, total: Number.isFinite(total) ? total : runs.length };
+  const incomplete = Number(resp.headers.get("x-archive-incomplete-count") ?? 0);
+  return {
+    runs,
+    total: Number.isFinite(total) ? total : runs.length,
+    incomplete: Number.isFinite(incomplete) ? incomplete : 0,
+  };
 }
 
 export function forgetRun(runId: string): Promise<void> {

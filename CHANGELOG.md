@@ -16,6 +16,19 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- An archived Run whose teardown left folders on the disk (a permission, a copy that failed) shows
+  it: the header of the Archived section counts these Runs in red (the count comes from the daemon,
+  folded or not), the row carries a warning and "Archive incomplete - <size> left on disk", not
+  dimmed, and its Info tab a banner with what is left, the cause and the last attempt. "Retry" (in
+  the banner, or "Retry archive cleanup" on the row) needs the right to archive; it queues the
+  teardown again and says "Retrying..." until it ends: the banner goes with a toast "Archive
+  completed - <size> reclaimed", or updates with the new cause. HTTP: `{"kind":
+  "retry_teardown"}` on `POST /runs/<id>/commands` answers `202` at once (`409` on a Run not
+  archived); CLI: `pdo run retry-teardown <id>`. The `run_archive_incomplete` payload gains
+  `bytes_left`; its `cause` names the folder and the error; a Retry that meets the same cause says
+  it again. `GET /runs` rows carry `archive_incomplete`, and the header
+  `X-Archive-Incomplete-Count` counts them before the page. The extension API reference documents
+  `run_archived`, `run_archive_incomplete` and `run_teardown_done`.
 - Archiving a Run of a provided Runner also asks the Runner what the Run's clone holds that its
   remote does not: uncommitted files and commits never pushed (a node interrupted before its
   delivery). The `409 work_not_retained` names them with the reason `runner_clone` and the

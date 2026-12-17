@@ -208,7 +208,7 @@ sandbox_image?: SandboxProfileImage,
 sandbox_prep?: SandboxPrepState, 
 /**
  * Its Archivage incomplet, from its last `RunArchiveIncomplete`, until a
- * `RunTeardownDone`.
+ * `RunTeardownDone`. Boxed: a `RunState` is moved through deep stacks.
  */
 archive_incomplete?: ArchiveIncomplete, source_branch?: string, 
 /**

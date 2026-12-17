@@ -51,6 +51,8 @@ interface Loaded {
   runs: RunListEntry[];
   /** How many archived Runs the query keeps; `null` before the first answer. */
   total: number | null;
+  /** How many of them are an incomplete archive (CORE-586). */
+  incomplete: number;
   /** The last read failed (the daemon unreachable). */
   failed: boolean;
 }
@@ -71,7 +73,14 @@ export function useArchivedRuns(query: ArchivedQuery, open: boolean) {
   const asked = archivedQueryString({ ...query, search }, { offset: 0, limit: 0 });
   const [changes, setChanges] = useState(0);
   const request = `${asked}#${open ? "open" : "folded"}#${changes}`;
-  const [loaded, setLoaded] = useState<Loaded>({ asked: "", open: false, runs: [], total: null, failed: false });
+  const [loaded, setLoaded] = useState<Loaded>({
+    asked: "",
+    open: false,
+    runs: [],
+    total: null,
+    incomplete: 0,
+    failed: false,
+  });
   const [loadingMore, setLoadingMore] = useState(false);
   // What the effect reads of the last answer: how many Runs a refresh reloads.
   const shown = useRef({ asked: "", count: 0 });
@@ -92,9 +101,9 @@ export function useArchivedRuns(query: ArchivedQuery, open: boolean) {
     const limit = open ? Math.max(ARCHIVED_PAGE_SIZE, again) : 0;
     const base = archivedQueryString({ ...query, search }, { offset: 0, limit });
     fetchArchivedRuns(base, abort.signal).then(
-      ({ runs, total }) => {
+      ({ runs, total, incomplete }) => {
         shown.current = { asked, count: runs.length };
-        setLoaded({ asked, open, runs, total, failed: false });
+        setLoaded({ asked, open, runs, total, incomplete: incomplete ?? 0, failed: false });
       },
       () => {
         // Aborted by a newer request: nothing to say. Unreachable: the
@@ -124,12 +133,12 @@ export function useArchivedRuns(query: ArchivedQuery, open: boolean) {
     setLoadingMore(true);
     const page = archivedQueryString({ ...query, search }, { offset: runs.length, limit: ARCHIVED_PAGE_SIZE });
     fetchArchivedRuns(page, abort.signal)
-      .then(({ runs: next, total: all }) => {
+      .then(({ runs: next, total: all, incomplete }) => {
         setLoaded((prev) => {
           if (prev.asked !== asked || !prev.open) return prev;
           const known = new Set(prev.runs.map((r) => r.run_id));
           const merged = [...prev.runs, ...next.filter((r) => !known.has(r.run_id))];
-          return { ...prev, runs: merged, total: all };
+          return { ...prev, runs: merged, total: all, incomplete: incomplete ?? prev.incomplete };
         });
       })
       .catch(() => {
@@ -146,6 +155,8 @@ export function useArchivedRuns(query: ArchivedQuery, open: boolean) {
     runs,
     /** How many the filter and the search keep; `null` before the first answer. */
     total,
+    /** How many of those are an incomplete archive, from the daemon (the list is paged). */
+    incomplete: loaded.incomplete,
     /** `total` answers the query as it stands, the search being typed included. */
     upToDate: loaded.total !== null && loaded.asked === archivedQueryString(query, { offset: 0, limit: 0 }),
     /** The first page is on its way (the section just opened, the query changed). */

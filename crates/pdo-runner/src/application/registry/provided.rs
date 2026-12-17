@@ -90,6 +90,22 @@ pub trait ProvidedRunner: Runner {
     /// failure there) is [`RunnerPurge::not_done`] with its reason.
     fn purge_caches(&self, run_id: &str) -> RunnerPurge;
 
+    /// What the Run's clone there holds that its remote does not
+    /// (uncommitted files, commits never pushed; `pushed`, the commits the
+    /// daemon knows were pushed), for the **Travail retenu** of an archive.
+    /// `Err` names why the Runner could not tell (lost, unreachable, silent
+    /// past a probe's timeout, a peer below revision 8): never read as clean.
+    fn clone_state(
+        &self,
+        _run_id: &str,
+        _pushed: &[String],
+    ) -> Result<crate::domain::contract::CloneState, String> {
+        Err(format!(
+            "the Runner `{}` does not tell the state of its clone",
+            self.id().as_str()
+        ))
+    }
+
     /// The last *Santé du disque* it reported with its heartbeat.
     fn disk(&self) -> ProvidedDisk;
 
@@ -239,6 +255,22 @@ impl super::RunnerRegistry {
     /// How a Run's last clone on its provided Runner went.
     pub fn prepared(&self, run_id: &str) -> Option<RunPrepared> {
         self.provided_for(run_id)?.prepared(run_id)
+    }
+
+    /// What the clone of a Run on its provided Runner holds that its remote
+    /// does not ([`ProvidedRunner::clone_state`]): `None` for a Run on the
+    /// embedded Runner, which has no clone; else the Runner's id and its
+    /// answer. Blocking: the Runner's answer.
+    pub fn clone_state(
+        &self,
+        run_id: &str,
+        pushed: &[String],
+    ) -> Option<(String, Result<crate::domain::contract::CloneState, String>)> {
+        let provided = self.provided_for(run_id)?;
+        Some((
+            provided.id().to_string(),
+            provided.clone_state(run_id, pushed),
+        ))
     }
 
     /// Where the provided Runner of the Run `query` names keeps that

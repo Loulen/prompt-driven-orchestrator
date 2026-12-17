@@ -1414,6 +1414,14 @@ What a Run on a provided Runner does differently:
   at most), stops it, then sends what the file gained since, as one last transcript delta (`last`):
   the daemon adds it to its mirror once, after that node's end and where the mirror ends, and
   refuses any other. A Runner or a daemon of an earlier revision keeps the end's copy alone.
+- **Its clone is asked before an archive.** Archiving a Run checks that its work is retained;
+  for a Run on a provided Runner, the daemon asks the Runner what the Run's clone holds that its
+  remote does not (`CloneState`, protocol revision 8): the uncommitted files and the commits never
+  pushed of its worktree, its isolated nodes' sub-worktrees and its secondary repositories, paths
+  from the run directory. The request carries the commits the daemon knows were pushed (the Runner
+  pushes by URL, its remote-tracking branches stay behind). The daemon waits a few seconds at most:
+  a Runner that cannot be reached, stays silent, or speaks an earlier revision makes the Run's work
+  not retained (`runner_unreachable`), and the archive needs `force`.
 - **What it leaves running stops (ADR-0136).** At each opening of its link and whenever one of
   its Runs ends or is archived, a Runner of protocol revision 6 is told the Runs it is still
   entrusted, each live or ended (`EntrustedRuns`), and does the *Ménage de fin de Run* of every

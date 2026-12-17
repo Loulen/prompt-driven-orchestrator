@@ -20,6 +20,13 @@ pub enum LossReason {
     NotIntegrated,
     /// Files its worktree has not committed.
     Uncommitted,
+    /// What the clone of its provided Runner holds that its remote does
+    /// not: uncommitted files, commits never pushed (or a clone git there
+    /// could not read).
+    RunnerClone,
+    /// Its provided Runner could not tell the state of its clone
+    /// (unreachable, silent, a peer below the revision that tells it).
+    RunnerUnreachable,
 }
 
 /// A commit only the Run holds.
@@ -36,9 +43,14 @@ pub struct RepoLoss {
     pub reason: LossReason,
     pub commits: Vec<LostCommit>,
     pub files: Vec<String>,
-    /// Why git could not tell, for [`LossReason::Unreadable`].
+    /// Why git could not tell, for [`LossReason::Unreadable`]; why the
+    /// Runner could not, for [`LossReason::RunnerUnreachable`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// The provided Runner whose clone it is, for
+    /// [`LossReason::RunnerClone`] and [`LossReason::RunnerUnreachable`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runner: Option<String>,
 }
 
 /// What archiving would lose of one Run, by repository.
@@ -82,6 +94,60 @@ pub fn repo_loss(facts: RepoFacts) -> Option<RepoLoss> {
         commits: facts.commits,
         files: facts.files,
         detail: facts.unreadable,
+        runner: None,
+    })
+}
+
+/// What a provided Runner said of the clone of a Run: the files and commits
+/// its remote does not hold, and why git there could not tell.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CloneFacts {
+    pub files: Vec<String>,
+    /// How many more uncommitted files the clone holds than `files` names.
+    pub more_files: usize,
+    pub commits: Vec<LostCommit>,
+    pub unreadable: Option<String>,
+}
+
+/// What archiving loses in the clone the Runner `runner` holds of a Run of
+/// `repo`, `None` when it holds nothing its remote does not. `Err`: why the
+/// Runner could not tell, never read as clean.
+pub fn clone_loss(
+    repo: &str,
+    runner: &str,
+    answer: Result<CloneFacts, String>,
+) -> Option<RepoLoss> {
+    let (reason, facts, detail) = match answer {
+        Err(why) => (
+            LossReason::RunnerUnreachable,
+            CloneFacts::default(),
+            Some(why),
+        ),
+        Ok(facts)
+            if facts.files.is_empty()
+                && facts.more_files == 0
+                && facts.commits.is_empty()
+                && facts.unreadable.is_none() =>
+        {
+            return None
+        }
+        Ok(facts) => {
+            let more = (facts.more_files > 0)
+                .then(|| format!("{} more uncommitted file(s) not listed", facts.more_files));
+            let detail = match (facts.unreadable.clone(), more) {
+                (Some(why), Some(more)) => Some(format!("{why}; {more}")),
+                (why, more) => why.or(more),
+            };
+            (LossReason::RunnerClone, facts, detail)
+        }
+    };
+    Some(RepoLoss {
+        repo: repo.to_string(),
+        reason,
+        commits: facts.commits,
+        files: facts.files,
+        detail,
+        runner: Some(runner.to_string()),
     })
 }
 
@@ -167,6 +233,63 @@ mod tests {
         assert_eq!(
             repo_loss(files_only).unwrap().reason,
             LossReason::Uncommitted
+        );
+    }
+
+    #[test]
+    fn a_clean_clone_loses_nothing_and_a_runner_that_cannot_tell_is_never_clean() {
+        assert_eq!(clone_loss("/repo", "r1", Ok(CloneFacts::default())), None);
+        let unreachable = clone_loss("/repo", "r1", Err("cannot reach".into())).unwrap();
+        assert_eq!(unreachable.reason, LossReason::RunnerUnreachable);
+        assert_eq!(unreachable.detail.as_deref(), Some("cannot reach"));
+        assert_eq!(unreachable.runner.as_deref(), Some("r1"));
+        let unreadable = clone_loss(
+            "/repo",
+            "r1",
+            Ok(CloneFacts {
+                unreadable: Some("no HEAD".into()),
+                ..CloneFacts::default()
+            }),
+        );
+        assert_eq!(unreadable.unwrap().reason, LossReason::RunnerClone);
+        let many = clone_loss(
+            "/repo",
+            "r1",
+            Ok(CloneFacts {
+                more_files: 3,
+                ..CloneFacts::default()
+            }),
+        )
+        .unwrap();
+        assert_eq!(many.reason, LossReason::RunnerClone);
+        assert_eq!(
+            many.detail.as_deref(),
+            Some("3 more uncommitted file(s) not listed")
+        );
+    }
+
+    #[test]
+    fn the_clone_names_its_files_and_commits_with_its_runner() {
+        let loss = clone_loss(
+            "/repo",
+            "r1",
+            Ok(CloneFacts {
+                files: vec!["worktree/notes.txt".into()],
+                commits: vec![commit()],
+                ..CloneFacts::default()
+            }),
+        )
+        .unwrap();
+        let wire = serde_json::to_value(&loss).unwrap();
+        assert_eq!(
+            wire,
+            json!({
+                "repo": "/repo",
+                "reason": "runner_clone",
+                "commits": [{ "sha": "abc", "subject": "work" }],
+                "files": ["worktree/notes.txt"],
+                "runner": "r1",
+            })
         );
     }
 

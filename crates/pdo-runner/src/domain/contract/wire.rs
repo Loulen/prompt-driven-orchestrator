@@ -258,6 +258,9 @@ pub enum RunnerRequest {
     /// with its [`PurgeReport`](crate::domain::build_cache::PurgeReport), in
     /// the Runner's paths. Protocol 3: never sent on a link that settled on 2.
     PurgeCaches { run_id: String },
+    /// What the Run's clone holds that its remote does not, `pushed` the commits the daemon knows
+    /// were pushed; answered with a [`CloneState`](super::CloneState). Revision 8.
+    CloneState { run_id: String, pushed: Vec<String> },
     /// Send every reliable event not yet acknowledged again.
     ResendUnacknowledged,
     /// Attach a terminal stream to a session.
@@ -495,6 +498,10 @@ mod tests {
                 rows: 24,
             },
             RunnerRequest::PurgeCaches { run_id: "r".into() },
+            RunnerRequest::CloneState {
+                run_id: "r".into(),
+                pushed: vec!["abc".into()],
+            },
         ]
     }
 

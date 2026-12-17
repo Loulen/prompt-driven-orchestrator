@@ -16,6 +16,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Archiving a Run of a provided Runner also asks the Runner what the Run's clone holds that its
+  remote does not: uncommitted files and commits never pushed (a node interrupted before its
+  delivery). The `409 work_not_retained` names them with the reason `runner_clone` and the
+  `runner`. A Runner that cannot tell (cut off, silent for more than a few seconds, or below
+  protocol revision 8) refuses the archive with the reason `runner_unreachable`; `force` archives
+  anyway; `pdo run archive` prints "Runner <id> unreachable, cannot read its clone". Runner
+  contract: new `CloneState` request under protocol revision 8.
 - A node on a provided Runner keeps the end of its transcript: what the harness writes once `pdo
   complete` answered (its result) reaches the Transcript panel, `pdo node transcript` and the cost.
   The Runner sends it as a last delta once the session stopped and its processes exited (what pi

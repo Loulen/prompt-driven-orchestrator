@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use pdo_workspace::adapters::git::retention::{
-    commits_between, refs_containing, uncommitted_paths,
+    commits_between, refs_containing, uncommitted_paths, unpushed_commits,
 };
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -115,4 +115,52 @@ fn the_uncommitted_paths_count_staged_modified_and_untracked_files_but_not_pdo()
 fn the_uncommitted_paths_of_a_folder_outside_git_are_an_error() {
     let dir = tempfile::tempdir().unwrap();
     assert!(uncommitted_paths(dir.path()).is_err());
+}
+
+/// A clone of `origin`'s `main`, as a Runner clones a Run.
+fn clone_of(origin: &Path) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["clone", "-q", &origin.to_string_lossy(), "."]);
+    git(dir.path(), &["config", "user.email", "test@test.com"]);
+    git(dir.path(), &["config", "user.name", "Test"]);
+    git(dir.path(), &["config", "commit.gpgsign", "false"]);
+    dir
+}
+
+#[test]
+fn a_fresh_clone_has_no_unpushed_commit() {
+    let (origin, _) = repo();
+    let clone = clone_of(origin.path());
+    assert_eq!(unpushed_commits(clone.path(), &[]).unwrap(), vec![]);
+}
+
+#[test]
+fn the_commits_no_remote_branch_nor_pushed_commit_holds_are_unpushed_newest_first() {
+    let (origin, _) = repo();
+    let clone = clone_of(origin.path());
+    let pushed = commit(clone.path(), "a.txt", "pushed by url");
+    let first = commit(clone.path(), "b.txt", "left behind");
+    let second = commit(clone.path(), "c.txt", "left behind too");
+    let unpushed = unpushed_commits(clone.path(), std::slice::from_ref(&pushed)).unwrap();
+    assert_eq!(
+        unpushed,
+        vec![
+            (second, "left behind too".to_string()),
+            (first, "left behind".to_string()),
+        ]
+    );
+    // A pushed commit the clone does not know is ignored, never an error.
+    let unknown = "0123456789abcdef0123456789abcdef01234567".to_string();
+    assert_eq!(
+        unpushed_commits(clone.path(), &[unknown, pushed])
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn a_folder_outside_any_repository_is_unreadable() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(unpushed_commits(dir.path(), &[]).is_err());
 }

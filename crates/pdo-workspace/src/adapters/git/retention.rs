@@ -80,3 +80,36 @@ pub fn uncommitted_paths(worktree: &Path) -> Result<Vec<String>, String> {
         .filter(|path| !path.starts_with(".pdo/"))
         .collect())
 }
+
+/// The commits of `worktree`'s `HEAD` that no remote-tracking branch nor tag
+/// holds, nor any of `pushed` (the commits the daemon knows were pushed, a Runner
+/// pushing by URL without moving its remote-tracking branches), newest
+/// first: `(sha, subject)`. A commit of `pushed` the repository does not
+/// know is left out; `Err` says why git cannot tell.
+pub fn unpushed_commits(
+    worktree: &Path,
+    pushed: &[String],
+) -> Result<Vec<(String, String)>, String> {
+    let known: Vec<&str> = pushed
+        .iter()
+        .map(String::as_str)
+        .filter(|sha| is_safe_ref(sha))
+        .filter(|sha| run_git(worktree, &["cat-file", "-e", &format!("{sha}^{{commit}}")]).is_ok())
+        .collect();
+    let mut args = vec![
+        "log",
+        "--format=%H%x1f%s",
+        "HEAD",
+        "--not",
+        "--remotes",
+        "--tags",
+    ];
+    args.extend(known);
+    args.push("--");
+    let out = run_git(worktree, &args).map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&out)
+        .lines()
+        .filter_map(|line| line.split_once('\u{1f}'))
+        .map(|(sha, subject)| (sha.to_string(), subject.to_string()))
+        .collect())
+}

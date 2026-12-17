@@ -9,6 +9,7 @@
 //! feeds ([`ProbeCache`]). The paths of the daemon are rewritten to the
 //! Runner's on the way out ([`Placement`]).
 
+mod clone_state;
 mod entrusted;
 mod exchange;
 mod inbound;
@@ -19,6 +20,7 @@ mod opening;
 mod passthrough;
 mod port;
 mod provided;
+mod purge;
 mod resume_point;
 mod runs;
 mod seeded_skills;

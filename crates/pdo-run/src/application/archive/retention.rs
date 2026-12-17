@@ -43,9 +43,28 @@ struct Line {
 }
 
 /// What archiving `runs` together would lose, by Run, those whose work is
-/// retained left out. Empty: every work is retained. Costly (git): from a
-/// route or a task.
+/// retained left out: in the daemon's repositories, and in the clone of a
+/// provided Runner ([`super::runner_clone`]). Empty: every work is retained.
+/// Costly (git, a Runner's answer): from a route or a task.
 pub(super) async fn losses(state: &Runs, runs: &[&RunState]) -> Vec<RunLoss> {
+    let (mut losses, clones) = tokio::join!(
+        repository_losses(state, runs),
+        super::runner_clone::clone_losses(state, runs)
+    );
+    for (run_id, loss) in clones {
+        match losses.iter_mut().find(|run| run.run_id == run_id) {
+            Some(run) => run.repos.push(loss),
+            None => losses.push(RunLoss {
+                run_id,
+                repos: vec![loss],
+            }),
+        }
+    }
+    losses
+}
+
+/// What archiving `runs` would lose in the daemon's repositories.
+async fn repository_losses(state: &Runs, runs: &[&RunState]) -> Vec<RunLoss> {
     let archived: Vec<String> = runs.iter().map(|run| run.run_id.clone()).collect();
     let plans: Vec<(String, Vec<Vec<Line>>)> = runs
         .iter()
@@ -83,6 +102,7 @@ fn unreadable_runs(runs: &[String], detail: &str) -> Vec<RunLoss> {
                 commits: Vec::new(),
                 files: Vec::new(),
                 detail: Some(detail.to_string()),
+                runner: None,
             }],
         })
         .collect()

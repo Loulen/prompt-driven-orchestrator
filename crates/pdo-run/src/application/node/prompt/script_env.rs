@@ -169,10 +169,11 @@ pub fn build_script_env(ctx: &AugmentContext<'_>) -> Vec<(String, String)> {
     env
 }
 
-/// Pre-create the directory of every declared output port for a `script` node.
-/// Agents create these lazily via the Write tool, but a bash
-/// `> "$PDO_OUTPUT_out"` fails on a missing parent. Best-effort: a failure here
-/// is not fatal — the script's own redirect surfaces any real problem.
+/// Pre-create the directory of every declared output port, and the live folder,
+/// for every node type: a script's `> "$PDO_OUTPUT_out"` and an agent's
+/// `cat > out/output.md` both fail on a missing parent (CORE-575). Creates no
+/// file and keeps what an earlier attempt wrote. Best-effort: a failure here is
+/// not fatal — the node's own write surfaces any real problem.
 pub fn precreate_output_dirs(ctx: &AugmentContext<'_>) {
     for output in resolve_output_paths(ctx) {
         let dir = match output.port_type {
@@ -187,7 +188,7 @@ pub fn precreate_output_dirs(ctx: &AugmentContext<'_>) {
         };
         if let Err(e) = std::fs::create_dir_all(&dir) {
             tracing::warn!(
-                "failed to pre-create output dir {} for script node {}: {e}",
+                "failed to pre-create output dir {} for node {}: {e}",
                 dir.display(),
                 ctx.node.id
             );
@@ -198,7 +199,7 @@ pub fn precreate_output_dirs(ctx: &AugmentContext<'_>) {
         let dir = crate::domain::blackboard::live_dir(ctx.artifacts_dir, &ctx.node.id, ctx.iter);
         if let Err(e) = std::fs::create_dir_all(&dir) {
             tracing::warn!(
-                "failed to pre-create live dir {} for script node {}: {e}",
+                "failed to pre-create live dir {} for node {}: {e}",
                 dir.display(),
                 ctx.node.id
             );

@@ -244,6 +244,17 @@ pub fn write_all(root: &Path, blobs: &[FileBlob]) -> anyhow::Result<usize> {
     Ok(written)
 }
 
+const ASIDE_SUFFIX: &str = ".part";
+
+/// Whether `path` names a file [`write_whole`] is still writing: a pruning of
+/// the same folder, run by a concurrent write, must leave it alone, or the
+/// write's rename finds nothing to rename.
+pub fn is_aside(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with('.') && n.ends_with(ASIDE_SUFFIX))
+}
+
 /// Write `bytes` to `dest` whole: aside first (a hidden sibling a reader
 /// leaves out), then renamed onto it, so that nobody reads it half-written.
 fn write_whole(dest: &Path, bytes: &[u8]) -> anyhow::Result<()> {
@@ -251,7 +262,10 @@ fn write_whole(dest: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let aside = dest.with_file_name(format!(".{name}.{}.part", std::process::id()));
+    // One name per write: two writes of `dest` at once each rename their own.
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let aside = dest.with_file_name(format!(".{name}.{}-{n}{ASIDE_SUFFIX}", std::process::id()));
     std::fs::write(&aside, bytes).with_context(|| format!("write {}", aside.display()))?;
     std::fs::rename(&aside, dest).map_err(|e| {
         let _ = std::fs::remove_file(&aside);
@@ -540,6 +554,15 @@ mod tests {
     }
 
     #[test]
+    fn the_file_a_write_puts_aside_is_known_as_such() {
+        let dest = Path::new("a/out/output.md");
+        let aside = dest.with_file_name(format!(".output.md.42-7{ASIDE_SUFFIX}"));
+        assert!(is_aside(&aside));
+        assert!(!is_aside(dest));
+        assert!(!is_aside(Path::new("a/out/notes.part")));
+    }
+
+    #[test]
     fn a_file_written_again_is_replaced_whole_and_leaves_nothing_aside() {
         let root = tempfile::tempdir().unwrap();
         let blob = |text: &str| FileBlob {
@@ -561,6 +584,34 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, vec!["status.md"]);
+    }
+
+    #[test]
+    fn writes_of_the_same_file_at_once_all_land() {
+        // A completion relay and a Fin de nœud mirror the same output together.
+        let root = tempfile::tempdir().unwrap();
+        let blob = FileBlob {
+            path: "out/output.md".into(),
+            bytes: b"report".to_vec(),
+            gzip: false,
+            link: None,
+            overwrite: true,
+            dir: false,
+        };
+        std::thread::scope(|scope| {
+            let writers: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        (0..50).try_for_each(|_| {
+                            write_all(root.path(), std::slice::from_ref(&blob)).map(drop)
+                        })
+                    })
+                })
+                .collect();
+            for writer in writers {
+                writer.join().unwrap().unwrap();
+            }
+        });
     }
 
     #[test]

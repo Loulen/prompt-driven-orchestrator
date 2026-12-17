@@ -18,6 +18,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 - The "Import a pipeline" window no longer promises a draft for a Claude Code workflow: it says the
   import creates a new test pipeline, which is what it writes (version v1, flask 0).
+- An agent node now finds the folder of each output port and its live folder already created when it
+  starts, as a script node did, so a shell redirect writes its report on the first try.
+- On a provided Runner, a node whose outputs were mirrored by its completion and its end at the same
+  time no longer fails its delivery with "No such file or directory".
 
 ## 2.135.1
 

@@ -1215,3 +1215,94 @@ async fn force_spawn_is_refused_while_sandbox_prep_is_pending() {
         "a refused force-spawn must start nothing"
     );
 }
+
+/// Spawn an agent with a markdown `out` port at each of `iters`; its node folder.
+async fn spawn_agent_with_out_port(tmp: &Path, run_id: &str, live: bool, iters: &[i64]) -> PathBuf {
+    let state = test_state_with_dir(tmp).await;
+    seed_run_for_node_control(&state, run_id, "spawn-unit").await;
+    let (mut pipeline, mut node, pipeline_path) = spawn_test_fixture(tmp, "worker", false);
+    node.outputs = vec![pipeline::Port {
+        name: "out".into(),
+        port_type: pipeline::PortType::Markdown,
+        frontmatter: None,
+        when: None,
+        description: None,
+        instructions: None,
+        required: false,
+    }];
+    node.free_live_artifacts = live;
+    pipeline.nodes = vec![node.clone()];
+    let artifacts_dir = tmp.join("artifacts");
+    let resolved_vars = HashMap::new();
+    let ctx = SpawnContext {
+        pipeline: &pipeline,
+        run_id,
+        pipeline_path: &pipeline_path,
+        worktree_dir: tmp,
+        artifacts_dir: &artifacts_dir,
+        resolved_vars: &resolved_vars,
+        repo_root: tmp,
+    };
+    for &iter in iters {
+        if iter > 1 {
+            // The previous iteration ended, so the next one is a new NodeRun.
+            let ts = pdo_kernel::clock::now_iso();
+            let completed = event_log::EventKind::NodeCompleted;
+            append_event_at(
+                &state,
+                run_id,
+                &ts,
+                completed,
+                Some("worker"),
+                Some(iter - 1),
+                None,
+            )
+            .await;
+        }
+        let outcome = spawn_node(SpawnDeps::from_state(&state.run), &ctx, &node, iter).await;
+        assert!(
+            matches!(outcome, SpawnOutcome::Spawned { .. }),
+            "iter {iter}: spawn must start, got {outcome:?}"
+        );
+    }
+    artifacts_dir.join("worker")
+}
+
+fn is_empty_dir(dir: &Path) -> bool {
+    dir.is_dir() && std::fs::read_dir(dir).unwrap().next().is_none()
+}
+
+/// CORE-575: an agent finds the folder of each output port and its `live/`
+/// folder already created, at the first iteration and at the next one, so a
+/// shell redirect (`cat > out/output.md`) writes on the first try.
+#[tokio::test]
+async fn spawn_precreates_an_agents_output_and_live_dirs_at_every_iteration() {
+    let tmp = tempfile::tempdir().unwrap();
+    let node_dir = spawn_agent_with_out_port(tmp.path(), "spawn-dirs", true, &[1, 2]).await;
+    for iter in [1, 2] {
+        let iter_dir = node_dir.join(format!("iter-{iter}"));
+        assert!(
+            is_empty_dir(&iter_dir.join("out")),
+            "iter {iter}: out/ must exist, empty"
+        );
+        assert!(
+            is_empty_dir(&iter_dir.join("live")),
+            "iter {iter}: live/ must exist, empty"
+        );
+    }
+}
+
+/// CORE-575: no live artifacts declared, no `live/` folder (the preamble's rule).
+#[tokio::test]
+async fn spawn_skips_the_live_dir_of_an_agent_without_live_artifacts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let node_dir = spawn_agent_with_out_port(tmp.path(), "spawn-nolive", false, &[1]).await;
+    assert!(
+        is_empty_dir(&node_dir.join("iter-1/out")),
+        "out/ must exist, empty"
+    );
+    assert!(
+        !node_dir.join("iter-1/live").exists(),
+        "live/ must not be created"
+    );
+}

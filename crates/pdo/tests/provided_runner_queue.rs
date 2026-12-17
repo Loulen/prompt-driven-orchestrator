@@ -62,6 +62,18 @@ async fn post_run(daemon: &TestDaemon, root: &Path) -> (u16, Value) {
     (status, resp.json().await.unwrap_or(Value::Null))
 }
 
+/// `PUT /ext/test/runners/wait-reason`: what the test provider says of why
+/// a waiting Run waits.
+async fn say_why_it_waits(daemon: &TestDaemon, said: Value) {
+    let resp = reqwest::Client::new()
+        .put(format!("{}/ext/test/runners/wait-reason", daemon.url()))
+        .json(&said)
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success(), "{}", resp.status());
+}
+
 async fn waiting_run(daemon: &TestDaemon, root: &Path) -> String {
     let (status, body) = post_run(daemon, root).await;
     assert_eq!(status, 201, "a waiting Run is created: {body}");
@@ -114,11 +126,16 @@ async fn a_created_run_that_waits_says_why_when_its_provider_does() {
         "the provider is asked why the created Run waits"
     );
 
-    f.control.runners.say_why_it_waits(Some(
-        WaitReason::new("Only one Runner carries it")
-            .with_remedy("Save a token in your Profile")
-            .with_link("#/profile"),
-    ));
+    // Said through the route a demo daemon offers.
+    say_why_it_waits(
+        &f.daemon,
+        json!({
+            "reason": "Only one Runner carries it",
+            "remedy": "Save a token in your Profile",
+            "link": "#/profile"
+        }),
+    )
+    .await;
     let (status, body) = post_run(&f.daemon, root.path()).await;
     assert_eq!(status, 201, "{body}");
     assert_eq!(body["queue_rank"], 2, "{body}");
@@ -135,12 +152,20 @@ async fn a_created_run_that_waits_says_why_when_its_provider_does() {
     );
 
     // A provider that panics saying why: the Run is created, waits, says nothing more.
-    f.control.runners.panic_saying_why_it_waits(true);
+    say_why_it_waits(&f.daemon, json!({"panic": true})).await;
     let (status, body) = post_run(&f.daemon, root.path()).await;
     assert_eq!(status, 201, "{body}");
     assert_eq!(body["queue_rank"], 3, "{body}");
     assert!(body.get("waiting").is_none(), "{body}");
-    f.control.runners.panic_saying_why_it_waits(false);
+
+    // Said in Rust, then taken back: nothing more said.
+    f.control
+        .runners
+        .say_why_it_waits(Some(WaitReason::new("Only one Runner carries it")));
+    say_why_it_waits(&f.daemon, Value::Null).await;
+    let (status, body) = post_run(&f.daemon, root.path()).await;
+    assert_eq!(status, 201, "{body}");
+    assert!(body.get("waiting").is_none(), "{body}");
 
     // A Run that does not wait is never asked about.
     f.control.runners.answer(Answer::Embedded);

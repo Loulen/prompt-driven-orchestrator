@@ -75,6 +75,10 @@
 //!   with the [`RunnerCapacity`] as JSON, `null` for none, `{"panic": true}`
 //!   for a provider that panics); each change is signalled through
 //!   `Host::runner_capacity_changed`.
+//! - **Why a Run waits** (`RunnerProvider::wait_reason`): nothing until a test
+//!   says it ([`Runners::say_why_it_waits`], or `PUT
+//!   /ext/test/runners/wait-reason` with the [`WaitReason`] as JSON, `null`
+//!   for none, `{"panic": true}` for a provider that panics).
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -1262,9 +1266,11 @@ fn which(binary: &str) -> Option<PathBuf> {
 /// {"delay_ms": n}` how long its next session creations wait (CORE-506);
 /// `PUT /ext/test/runners/relaunch {"to": "test-runner-b"|null}` where the
 /// next relaunch after a loss goes (CORE-528); `PUT /ext/test/runners/capacity`
-/// what it says of its Capacité.
+/// what it says of its Capacité; `PUT /ext/test/runners/wait-reason` why a
+/// waiting Run waits.
 pub(super) fn routes(runners: Runners) -> Router {
     let capacity = runners.clone();
+    let waits = runners.clone();
     let launches = runners.clone();
     let signal = runners.clone();
     let journal = runners.clone();
@@ -1362,6 +1368,30 @@ pub(super) fn routes(runners: Runners) -> Router {
                 let answer = match said {
                     Ok(said) => {
                         capacity.give_capacity(said);
+                        (StatusCode::OK, Json(body))
+                    }
+                    Err(e) => (
+                        StatusCode::BAD_REQUEST,
+                        Json(serde_json::json!({ "error": e.to_string() })),
+                    ),
+                };
+                async move { answer }
+            }),
+        )
+        .route(
+            "/runners/wait-reason",
+            put(move |Json(body): Json<serde_json::Value>| {
+                let said = if body.is_null() {
+                    Ok((false, None))
+                } else if body["panic"] == true {
+                    Ok((true, None))
+                } else {
+                    serde_json::from_value::<WaitReason>(body.clone()).map(|r| (false, Some(r)))
+                };
+                let answer = match said {
+                    Ok((panics, reason)) => {
+                        waits.panic_saying_why_it_waits(panics);
+                        waits.say_why_it_waits(reason);
                         (StatusCode::OK, Json(body))
                     }
                     Err(e) => (

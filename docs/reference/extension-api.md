@@ -1306,7 +1306,10 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     `RunnerCapacity::waiting_note` (the Capacité, below) speaks of every waiting Run, in the
     status bar. Asked once a created Run waits; `POST /runs` answers it as `waiting` beside
     `queue_rank`, and `pdo run create` prints it under « waiting for a Runner » (`Why:`,
-    `To wait less:`, `Open:`). Keep it quick: it is on the creation's path. `None`
+    `To wait less:`, `Open:`; the reason and the remedy end on a full stop unless they already
+    end on `.`, `?`, `!` or `…`). The core's test extension says one at `PUT
+    /ext/test/runners/wait-reason` (the object as JSON, `null` for none, `{"panic": true}`).
+    Keep it quick: it is on the creation's path. `None`
     says nothing more than « every Runner that can carry it is full »; a panic is `None`.
 - **`Extension::runner_transport(&RunnerModeArgs, inbound)`**, in the `pdo runner` process only:
   the outbound link to the daemon. The binary of a distribution run as `pdo runner <args…>` asks

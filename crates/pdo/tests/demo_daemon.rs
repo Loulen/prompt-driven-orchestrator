@@ -101,6 +101,11 @@
 //!   "runners"?: [{"name", "state", "tone", "busy", "places"}]}` gives one and
 //!   signals it (`Host::runner_capacity_changed`), `null` takes it back. Set or
 //!   not, with or without `PDO_DEMO_RUNNER`.
+//! - Why a waiting Run waits (`RunnerProvider::wait_reason`): nothing at
+//!   start; `PUT /ext/test/runners/wait-reason` with `{"reason", "remedy"?,
+//!   "link"?}` has `POST /runs` and `pdo run create` give it for every Run
+//!   that waits from then on, `{"panic": true}` plays a provider that panics,
+//!   `null` takes it back.
 //!
 //! Its Destinations de bug report (API 0.28): « Test inbox » (accepts the
 //! prompts) and « Test board »; a report sent there is readable at `GET

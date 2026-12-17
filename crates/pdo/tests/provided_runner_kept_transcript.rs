@@ -167,7 +167,13 @@ async fn an_archived_run_on_a_provided_runner_keeps_its_transcript_masked_and_it
     let stats_before = stats_usd(&f.daemon).await;
     assert_eq!(stats_before, Some(5.0));
 
-    let (status, body) = command(&f.daemon, &run_id, json!({ "kind": "cleanup_run" })).await;
+    // Its commit is merged nowhere: only force archives it (Travail retenu).
+    let (status, body) = command(
+        &f.daemon,
+        &run_id,
+        json!({ "kind": "cleanup_run", "force": true }),
+    )
+    .await;
     assert_eq!(status, 200, "{body}");
 
     // The Transcript gardé: the same entries, the token masked.
@@ -206,7 +212,13 @@ async fn a_transcript_that_cannot_be_kept_leaves_the_run_folder_and_says_so() {
     std::fs::create_dir_all(durable(&run_id)).unwrap();
     std::fs::write(durable(&run_id).join("transcripts"), "in the way").unwrap();
 
-    let (status, body) = command(&f.daemon, &run_id, json!({ "kind": "cleanup_run" })).await;
+    // Its commit is merged nowhere: only force archives it (Travail retenu).
+    let (status, body) = command(
+        &f.daemon,
+        &run_id,
+        json!({ "kind": "cleanup_run", "force": true }),
+    )
+    .await;
     assert_eq!(status, 200, "{body}");
 
     let run = f.daemon.get_json(&format!("/runs/{run_id}")).await;

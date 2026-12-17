@@ -432,6 +432,18 @@ describe("a Run archived while its transcript is open", () => {
     expect(screen.queryByText(/secret-in-clear/)).toBeNull();
   });
 
+  it("leaves a read error from before the archive behind", async () => {
+    fetchPage.mockRejectedValue(new Error("worktree gone"));
+    renderTab();
+    await screen.findByText(/worktree gone/);
+
+    // The kept copy is still on its way: the old error is already gone.
+    fetchPage.mockReturnValue(new Promise<TranscriptPage>(() => {}));
+    act(() => noteArchived("r1"));
+
+    await waitFor(() => expect(screen.queryByText(/worktree gone/)).toBeNull());
+  });
+
   it("does not read again when another Run is archived", async () => {
     fetchPage.mockResolvedValue(PAGE);
     renderTab();

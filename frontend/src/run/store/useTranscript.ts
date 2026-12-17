@@ -108,6 +108,7 @@ export function useTranscript(
       viewRef.current = EMPTY_TRANSCRIPT;
       setView(EMPTY_TRANSCRIPT);
       setLoaded(false);
+      setError(null);
     }
     void read(0, TRANSCRIPT_PAGE, order === "newest-first" ? "head" : "page");
   }, [read, order, archived]);

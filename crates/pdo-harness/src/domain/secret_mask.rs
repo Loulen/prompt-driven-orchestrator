@@ -203,23 +203,22 @@ fn prefix_spans(text: &str, spans: &mut Vec<(usize, usize)>) {
             }
             let body = at + prefix.len();
             let aws = prefix.starts_with('A');
-            let end = if aws {
-                run_end(bytes, body, |c| {
+            // Its length counts the final dots (a token cut short by an
+            // ellipsis is still one); its span leaves them to the text.
+            let (end, long_enough) = if aws {
+                let end = run_end(bytes, body, |c| {
                     c.is_ascii_uppercase() || c.is_ascii_digit()
-                })
-            } else {
-                without_final_dots(
-                    bytes,
-                    body,
-                    run_end(bytes, body, |c| token_char(c) || c == b'.'),
+                });
+                let exact = end - body == shortest;
+                (
+                    end,
+                    exact && (end == bytes.len() || !token_char(bytes[end])),
                 )
-            };
-            let long_enough = if aws {
-                end - body == shortest && (end == bytes.len() || !token_char(bytes[end]))
             } else {
-                end - body >= shortest
+                let run = run_end(bytes, body, |c| token_char(c) || c == b'.');
+                (without_final_dots(bytes, body, run), run - body >= shortest)
             };
-            if long_enough {
+            if long_enough && end > body {
                 spans.push((at, end));
             }
         }
@@ -362,11 +361,12 @@ fn value_span(bytes: &[u8], from: usize) -> Option<(usize, usize)> {
     let end = run_end(bytes, from, |c| {
         !c.is_ascii_whitespace() && !matches!(c, b'"' | b'\'' | b'\\' | b',' | b';' | b'&' | b'`')
     });
+    let long_enough = end - from >= 6;
     let end = without_final_dots(bytes, from, end);
     let value = &bytes[from..end];
     let reference = matches!(value.first(), Some(b'$' | b'<' | b'{' | b'*' | b'['));
     let number = value.iter().all(|c| c.is_ascii_digit() || *c == b'.');
-    (value.len() >= 6 && !reference && !number).then_some((from, end))
+    (long_enough && !value.is_empty() && !reference && !number).then_some((from, end))
 }
 
 #[cfg(test)]

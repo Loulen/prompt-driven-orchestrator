@@ -206,3 +206,11 @@ fn the_full_stop_ending_a_sentence_stays_after_the_marker() {
     // A dot inside the token is still part of it.
     assert_eq!(masked(&f("<SKA>api03-AbCd.Ef0123456789xyz.")), m("{M}."));
 }
+
+#[test]
+fn a_token_cut_short_by_an_ellipsis_is_still_masked() {
+    // Long enough with its dots: masked, the dots kept.
+    let cut = format!("{}{}...", f("<GL>"), "x".repeat(18));
+    assert_eq!(masked(&cut), m("{M}..."));
+    assert_eq!(masked("PASSWORD=abcde."), m("PASSWORD={M}."));
+}

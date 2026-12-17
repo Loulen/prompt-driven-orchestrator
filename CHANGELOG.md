@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Fixed: past 99, the counter of an extension icon in the top bar shows a solid dot instead of "99+",
+  so the icon stays readable; the exact count is in its tooltip.
 - Fixed: a Run on a remote Runner keeps its creator's git credentials after a daemon restart or once
   its Runner is back, so its nodes deliver again on a private HTTPS forge.
 - The "Import a pipeline" window no longer promises a draft for a Claude Code workflow: it says the

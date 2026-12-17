@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Pasting an image with Ctrl+V (Cmd+V) on a node's terminal opens the import window with the image
+  already listed; a text paste still goes to the terminal.
 - Fixed: past 99, the counter of an extension icon in the top bar shows a solid dot instead of "99+",
   so the icon stays readable; the exact count is in its tooltip.
 - Fixed: a Run on a remote Runner keeps its creator's git credentials after a daemon restart or once

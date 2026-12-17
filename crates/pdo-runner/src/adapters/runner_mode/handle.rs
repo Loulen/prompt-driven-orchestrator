@@ -73,7 +73,7 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
         ToRunner::TerminalClose { stream } => side.terminals.close(stream),
         ToRunner::TranscriptLength(answer) => side.transcripts.told(&answer),
         ToRunner::Drained => side.drain.drained(),
-        ToRunner::Port(frame) => super::ports::Ports::receive(side, frame),
+        ToRunner::Port(frame) => side.ports.receive(frame),
     }
 }
 

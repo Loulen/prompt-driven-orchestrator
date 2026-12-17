@@ -13,7 +13,7 @@ use tracing::{info, warn};
 use super::runs::RunOnRunner;
 use super::RemoteRunner;
 use crate::adapters::files;
-use crate::application::registry::ProvidedRunner;
+use crate::application::registry::{PortConnection, PortRefused, ProvidedRunner};
 use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge};
 use crate::domain::contract::{
     carries_disk, AgentReply, ConversationQuery, DeclaredSession, PrepareRun, PurgeReport,
@@ -142,16 +142,7 @@ impl ProvidedRunner for RemoteRunner {
         self.open_terminal_stream(session, cols, rows)
     }
 
-    fn open_port(
-        &self,
-        port: u16,
-    ) -> BoxFuture<
-        '_,
-        Result<
-            crate::application::registry::PortConnection,
-            crate::application::registry::PortRefused,
-        >,
-    > {
+    fn open_port(&self, port: u16) -> BoxFuture<'_, Result<PortConnection, PortRefused>> {
         Box::pin(self.open_port_stream(port))
     }
 

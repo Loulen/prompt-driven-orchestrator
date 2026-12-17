@@ -145,7 +145,7 @@ impl RoutePortMount {
                 return Err(DialError {
                     cause: DialCause::Busy,
                     port,
-                    machine: String::new(),
+                    machine: format!("the mount `{}`", mount.name),
                     reason: format!("{MAX_CONNECTIONS_PER_MOUNT} connections open"),
                 })
             }

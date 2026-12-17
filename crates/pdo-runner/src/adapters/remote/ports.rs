@@ -6,7 +6,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::{Pending, RemoteRunner};
-use crate::adapters::port_pipe::PortPipe;
 use crate::application::registry::{PortConnection, PortRefused};
 use crate::domain::contract::wire::StreamId;
 use crate::domain::contract::{
@@ -47,9 +46,20 @@ impl RemoteRunner {
             )));
         }
 
+        // Registered before the request goes: the Runner's first bytes may
+        // follow its answer at once.
         let (proxy_end, runner_end) = tokio::io::duplex(2 * PORT_CHUNK_BYTES);
         let stream = self.next_port_stream();
-        let pipe = self.port_pipe(stream, runner_end);
+        let sender = self.me.clone();
+        let pipe = self.ports.attach(
+            stream,
+            runner_end,
+            Arc::new(move |frame| {
+                sender
+                    .upgrade()
+                    .is_some_and(|runner| runner.send(&ToRunner::Port(frame)))
+            }),
+        );
         let id = {
             let mut state = self.state();
             let id = state.next_id;
@@ -62,10 +72,11 @@ impl RemoteRunner {
             id,
             request: Box::new(RunnerRequest::PortOpen(PortOpen { stream, port })),
         };
+        // Given up: the Runner is told (a Close), so a connection it makes
+        // late is dropped there.
         let fail = |refused: PortRefused| {
             self.state().pending.remove(&id);
-            self.state().ports.remove(&stream);
-            pipe.abort();
+            self.ports.abort(stream);
             Err(refused)
         };
         if let Err(e) = self.send_on(&link, &request) {
@@ -75,6 +86,11 @@ impl RemoteRunner {
             Ok(Ok(Reply::Ok { .. })) => {
                 pipe.start();
                 Ok(proxy_end)
+            }
+            // The link closed or the Runner was lost meanwhile: the answer is
+            // the daemon's, not the Runner's.
+            Ok(Ok(Reply::Err { message })) if !self.still_linked(&link) => {
+                fail(disconnected(message))
             }
             Ok(Ok(Reply::Err { message })) => fail(PortRefused::Refused {
                 runner: runner.clone(),
@@ -88,6 +104,12 @@ impl RemoteRunner {
         }
     }
 
+    /// Whether `link` is still the Runner's current one, the Runner not lost.
+    fn still_linked(&self, link: &Arc<dyn pdo_extension_api::FrameLink>) -> bool {
+        let state = self.state();
+        state.lost.is_none() && state.link.as_ref().is_some_and(|l| Arc::ptr_eq(l, link))
+    }
+
     fn next_port_stream(&self) -> StreamId {
         let mut state = self.state();
         let stream = state.next_stream;
@@ -95,44 +117,14 @@ impl RemoteRunner {
         stream
     }
 
-    /// The daemon's end of `stream`, kept until the proxy is done with it.
-    fn port_pipe(&self, stream: StreamId, io: tokio::io::DuplexStream) -> Arc<PortPipe> {
-        let (sender, closer) = (self.me.clone(), self.me.clone());
-        let pipe = PortPipe::spawn(
-            stream,
-            io,
-            Arc::new(move |frame| {
-                sender
-                    .upgrade()
-                    .is_some_and(|runner| runner.send(&ToRunner::Port(frame)))
-            }),
-            Box::new(move || {
-                if let Some(runner) = closer.upgrade() {
-                    runner.state().ports.remove(&stream);
-                }
-            }),
-        );
-        self.state().ports.insert(stream, pipe.clone());
-        pipe
-    }
-
     /// A frame of the Runner on one of the streams.
     pub(super) fn on_port_frame(&self, frame: PortFrame) {
-        let stream = frame.stream();
-        let pipe = self.state().ports.get(&stream).cloned();
-        if let Some(pipe) = pipe {
-            if !pipe.receive(frame) {
-                self.state().ports.remove(&stream);
-            }
-        }
+        self.ports.receive(frame);
     }
 
     /// The link closed or the Runner is lost: every stream ends, its
     /// connection with it.
     pub(super) fn close_port_streams(&self) {
-        let open: Vec<Arc<PortPipe>> = self.state().ports.drain().map(|(_, p)| p).collect();
-        for pipe in open {
-            pipe.abort();
-        }
+        self.ports.close_all();
     }
 }

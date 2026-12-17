@@ -110,8 +110,6 @@ struct State {
     probes: ProbeCache,
     streams: HashMap<StreamId, tokio::sync::mpsc::Sender<Vec<u8>>>,
     next_stream: StreamId,
-    /// The port streams of the mounts de port, by stream (revision 7).
-    ports: HashMap<StreamId, Arc<crate::adapters::port_pipe::PortPipe>>,
     lost: Option<String>,
     /// How the Runner names itself (its `--name`, said at the handshake):
     /// what its own causes say, rewritten to [`RemoteRunner::name`].
@@ -149,6 +147,8 @@ pub struct RemoteRunner {
     opening: Mutex<()>,
     /// Serializes the writes of the mirror's transcripts (deltas, Fin de nœud).
     transcripts: Mutex<()>,
+    /// The port streams of the mounts de port on the current link (revision 7).
+    ports: Arc<crate::adapters::port_pipe::PortStreams>,
     me: Weak<RemoteRunner>,
 }
 
@@ -170,7 +170,6 @@ impl RemoteRunner {
                 probes: ProbeCache::new(heartbeat),
                 streams: HashMap::new(),
                 next_stream: 1,
-                ports: HashMap::new(),
                 lost: None,
                 own_name: None,
                 protocol: OLDEST_PROTOCOL,
@@ -182,6 +181,7 @@ impl RemoteRunner {
             }),
             opening: Mutex::new(()),
             transcripts: Mutex::new(()),
+            ports: Default::default(),
             me: me.clone(),
         })
     }

@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Each output of a node shows when it was written, the exact date on hover; the date survives
+  archiving the Run.
 - New seam: a Runner provider says why a Run waits for a place, `RunnerProvider::wait_reason`
   (`WaitReason { reason, remedy, link }`), `None` by default. `POST /runs` answers it as `waiting`
   beside `queue_rank`, and `pdo run create` prints it under "waiting for a Runner": the reason,

@@ -371,6 +371,27 @@ button.ri-port__name:hover { text-decoration: underline; }
 /* A path that gives way entirely before its row's other parts (a live artifact's type, CORE-490). */
 .ri-port__where--yield { min-width: 0; }
 .ri-port__size { flex: none; font-family: var(--font-code); font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; }
+/*
+ * When an output was written: it gives way before the tools, « written » first
+ * (whole: it wraps onto a hidden second line), then the date, cut. Its row's
+ * path gives way before it (`--yield`).
+ */
+.ri-port__date {
+  flex: 0 1 auto;
+  display: inline-flex;
+  flex-flow: row-reverse wrap;
+  justify-content: flex-end;
+  column-gap: 1ch;
+  height: 1lh;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-code);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.ri-port__date-k { order: 1; flex: none; }
+.ri-port__date .d-reldate { order: 0; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ri-port__tools { flex: none; display: inline-flex; align-items: center; gap: 0; opacity: 0; }
 .ri-port__line:hover .ri-port__tools, .ri-port__tools:focus-within { opacity: 1; }
 /*

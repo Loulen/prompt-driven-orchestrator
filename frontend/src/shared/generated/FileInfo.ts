@@ -14,4 +14,10 @@ frontmatter: Record<string, unknown> | null,
  * from a branch that carries `.pdo/artifacts/`). Such a file must never be
  * read as the current verdict. Absent from the wire when `false`.
  */
-inherited?: boolean, };
+inherited?: boolean, 
+/**
+ * When the file was written: its mtime as RFC 3339 (UTC, milliseconds),
+ * never later than its iteration's completion for an output. Absent when
+ * the file does not exist or its mtime cannot be read.
+ */
+modified_at?: string, };

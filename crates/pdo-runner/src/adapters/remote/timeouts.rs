@@ -14,6 +14,13 @@ pub struct RemoteTimeouts {
     /// Past it without a heartbeat, the Runner's sessions are unknown
     /// (never dead).
     pub heartbeat: Duration,
+    /// The opening of a port stream (revision 7): the Runner's own
+    /// connection to the app takes at most 2 s.
+    pub port_open: Duration,
+    /// The same, while the Runner left the last opening unanswered and sent
+    /// nothing since: a link that drops its frames gets its 502 at once, and
+    /// a Runner back answers well within it.
+    pub port_open_silent: Duration,
 }
 
 impl Default for RemoteTimeouts {
@@ -23,6 +30,8 @@ impl Default for RemoteTimeouts {
             long: Duration::from_secs(600),
             probe: Duration::from_secs(5),
             heartbeat: Duration::from_secs(30),
+            port_open: Duration::from_secs(5),
+            port_open_silent: Duration::from_secs(1),
         }
     }
 }

@@ -61,6 +61,8 @@ pub(super) struct FakeEnd {
     pub(super) frame_limit: Mutex<Option<u64>>,
     /// How many times a frame too large broke the link.
     pub(super) broken: Mutex<u32>,
+    /// The link drops every frame of the daemon, open as it stays.
+    pub(super) drops: Mutex<bool>,
 }
 
 impl FakeEnd {
@@ -150,6 +152,9 @@ pub(super) struct FakeLink(Arc<FakeEnd>);
 
 impl FrameLink for FakeLink {
     fn send(&self, frame: RunnerFrame) -> Result<(), LinkDown> {
+        if *self.0.drops.lock().unwrap() {
+            return Ok(());
+        }
         self.0.stamps.lock().unwrap().push(frame.protocol);
         let limit = *self.0.frame_limit.lock().unwrap();
         if let Some(limit) = limit {
@@ -264,6 +269,21 @@ pub(super) fn world() -> World {
 
 /// [`world`], its git operations asking `network_git` for their credentials.
 pub(super) fn world_with_git(network_git: Arc<dyn NetworkGit>) -> World {
+    world_with(
+        network_git,
+        RemoteTimeouts {
+            heartbeat: Duration::from_millis(300),
+            ..RemoteTimeouts::default()
+        },
+    )
+}
+
+/// [`world`], the daemon waiting on the Runner as `timeouts` say.
+pub(super) fn world_timed(timeouts: RemoteTimeouts) -> World {
+    world_with(Arc::new(DaemonCredentials), timeouts)
+}
+
+fn world_with(network_git: Arc<dyn NetworkGit>, timeouts: RemoteTimeouts) -> World {
     let end = FakeEnd::new();
     let (tx, events) = tokio::sync::mpsc::unbounded_channel();
     let (declared_tx, declared) = tokio::sync::mpsc::unbounded_channel();
@@ -278,10 +298,7 @@ pub(super) fn world_with_git(network_git: Arc<dyn NetworkGit>) -> World {
         runtime: tokio::runtime::Handle::current(),
         daemon_port: 7000,
         drains: tokio::sync::mpsc::unbounded_channel().0,
-        timeouts: RemoteTimeouts {
-            heartbeat: Duration::from_millis(300),
-            ..RemoteTimeouts::default()
-        },
+        timeouts,
     };
     let connector: Arc<dyn RunnerConnector> = Arc::new(wiring.clone());
     let registry = RunnerRegistry::new(local, Some(wiring.provider.clone()), Some(connector));

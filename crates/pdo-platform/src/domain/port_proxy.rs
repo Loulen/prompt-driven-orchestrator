@@ -91,10 +91,43 @@ fn escaped(text: &str) -> String {
         .replace('\'', "&#39;")
 }
 
+/// `text` escaped, each span between backticks set as code: a name quoted
+/// as the logs quote it (`` Runner `aws-2` ``) reads as a name, never as a
+/// stray backtick. A lone backtick stays as written.
+fn quoted(text: &str) -> String {
+    let parts: Vec<String> = text.split('`').map(escaped).collect();
+    let mut out = String::new();
+    for (i, part) in parts.iter().enumerate() {
+        match i {
+            0 => {}
+            _ if i % 2 == 0 => out.push_str("</code>"),
+            _ if i + 1 == parts.len() => out.push('`'),
+            _ => out.push_str("<code>"),
+        }
+        out.push_str(part);
+    }
+    out
+}
+
+/// What every page of a mount's origin looks like: a sober card that follows
+/// the reader's light or dark scheme.
+const STYLE: &str = "\
+:root{color-scheme:light dark;font-family:system-ui,-apple-system,'Segoe UI',sans-serif}\
+body{margin:0;min-height:100vh;display:grid;place-items:center;\
+background:light-dark(#f6f7f9,#16181d);color:light-dark(#1f2328,#e6e8eb)}\
+main{max-width:34rem;margin:1.5rem;padding:1.75rem 2rem;border-radius:12px;\
+background:light-dark(#fff,#1f232a);border:1px solid light-dark(#d9dde3,#323843)}\
+h1{font-size:1.25rem;margin:0 0 .75rem}p{line-height:1.5;margin:0}\
+small{display:block;margin-top:.75rem;color:light-dark(#59636e,#9aa4b2)}\
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;\
+padding:.1em .35em;border-radius:4px;background:light-dark(#eef0f3,#2b313b)}";
+
 fn page(title: &str, sentence: &str) -> String {
     format!(
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
-         <title>{title}</title></head>\n<body><h1>{title}</h1>\n<p>{sentence}</p></body></html>\n"
+         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+         <title>{title}</title><style>{STYLE}</style></head>\n\
+         <body><main><h1>{title}</h1>\n<p>{sentence}</p></main></body></html>\n"
     )
 }
 
@@ -132,7 +165,7 @@ pub fn unreachable_page(cause: DialCause, port: u16, machine: &str, reason: &str
             "The app does not answer",
             format!(
                 "Nothing listens on port {port} on {}: start the app, then reload.",
-                escaped(machine)
+                quoted(machine)
             ),
         ),
         DialCause::RunnerDisconnected => (
@@ -140,7 +173,7 @@ pub fn unreachable_page(cause: DialCause, port: u16, machine: &str, reason: &str
             format!(
                 "The app on port {port} runs on {}, which is not linked to PDO now: \
                  reload once it is back, the link stays the same.",
-                escaped(machine)
+                quoted(machine)
             ),
         ),
         DialCause::RunnerTooOld => (
@@ -148,7 +181,7 @@ pub fn unreachable_page(cause: DialCause, port: u16, machine: &str, reason: &str
             format!(
                 "The app on port {port} runs on {}, whose pdo cannot carry it: \
                  update pdo there, then reload.",
-                escaped(machine)
+                quoted(machine)
             ),
         ),
         DialCause::Busy => (
@@ -161,7 +194,7 @@ pub fn unreachable_page(cause: DialCause, port: u16, machine: &str, reason: &str
     };
     page(
         title,
-        &format!("{sentence} <small>({})</small>", escaped(reason)),
+        &format!("{sentence} <small>({})</small>", quoted(reason)),
     )
 }
 
@@ -172,7 +205,7 @@ pub fn no_answer_page(port: u16, reason: &str) -> String {
         &format!(
             "The app on port {port} took the connection but sent no answer: check its log, \
              then reload. <small>({})</small>",
-            escaped(reason)
+            quoted(reason)
         ),
     )
 }
@@ -256,10 +289,21 @@ mod tests {
             "no heartbeat",
         );
         assert!(cut.contains("Runner is disconnected"), "{cut}");
-        assert!(cut.contains("Runner `aws-2`"), "{cut}");
+        assert!(cut.contains("Runner <code>aws-2</code>"), "{cut}");
+        assert!(!cut.contains('`'), "{cut}");
         let old = unreachable_page(DialCause::RunnerTooOld, 5150, "Runner `aws-2`", "rev 6");
         assert!(old.contains("update pdo there"), "{old}");
         let busy = unreachable_page(DialCause::Busy, 5150, "x", "32 open");
         assert!(busy.contains("Too many connections"), "{busy}");
+    }
+
+    #[test]
+    fn a_name_between_backticks_reads_as_code_and_stays_escaped() {
+        assert_eq!(quoted("Runner `a<b`"), "Runner <code>a&lt;b</code>");
+        assert_eq!(
+            quoted("`x` and `y`, then `"),
+            "<code>x</code> and <code>y</code>, then `"
+        );
+        assert_eq!(quoted("plain"), "plain");
     }
 }

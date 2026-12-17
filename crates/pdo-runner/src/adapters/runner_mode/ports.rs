@@ -11,8 +11,9 @@ use crate::adapters::port_pipe::PortStreams;
 use crate::domain::contract::wire::{RequestId, StreamId};
 use crate::domain::contract::{FromRunner, PortFrame, PortOpen, Reply};
 
-/// How long the connection to the app may take.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long the connection to the app may take: on the loopback, a
+/// connection is made or refused at once; a full backlog is waited on a little.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The port streams of this Runner.
 #[derive(Default)]

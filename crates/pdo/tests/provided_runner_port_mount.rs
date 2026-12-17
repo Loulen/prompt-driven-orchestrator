@@ -153,7 +153,7 @@ async fn provided_runner_port_mount_carries_http_several_mib_and_a_websocket() {
     let page = refused.text().await.unwrap();
     assert!(
         page.contains(&format!(
-            "Nothing listens on port {down} on Runner `{RUNNER_NAME}`"
+            "Nothing listens on port {down} on Runner <code>{RUNNER_NAME}</code>"
         )),
         "{page}"
     );
@@ -176,7 +176,18 @@ async fn provided_runner_port_mount_says_its_runner_is_disconnected_then_comes_b
     assert_eq!(cut.status(), 502);
     let page = cut.text().await.unwrap();
     assert!(page.contains("Runner is disconnected"), "{page}");
-    assert!(page.contains(&format!("Runner `{RUNNER_NAME}`")), "{page}");
+    assert!(
+        page.contains(&format!("Runner <code>{RUNNER_NAME}</code>")),
+        "{page}"
+    );
+    // Silent since: the next reload is told at once, not after the full wait.
+    let start = Instant::now();
+    assert_eq!(get(&f.daemon, "cut", "/about").await.status(), 502);
+    assert!(
+        start.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        start.elapsed()
+    );
 
     assert!(f.control.runners.cut(RUNNER, false));
     let deadline = Instant::now() + Duration::from_secs(30);

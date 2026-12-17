@@ -149,6 +149,9 @@ pub struct RemoteRunner {
     transcripts: Mutex<()>,
     /// The port streams of the mounts de port on the current link (revision 7).
     ports: Arc<crate::adapters::port_pipe::PortStreams>,
+    /// The Runner left the opening of a port stream unanswered and sent no
+    /// frame since: the next opening waits on it only briefly.
+    silent: std::sync::atomic::AtomicBool,
     me: Weak<RemoteRunner>,
 }
 
@@ -182,6 +185,7 @@ impl RemoteRunner {
             opening: Mutex::new(()),
             transcripts: Mutex::new(()),
             ports: Default::default(),
+            silent: Default::default(),
             me: me.clone(),
         })
     }

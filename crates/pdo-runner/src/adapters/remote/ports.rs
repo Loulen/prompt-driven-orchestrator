@@ -2,8 +2,9 @@
 //! one connection of the proxy of a mount de port to the app on the Runner's
 //! loopback, over the link the Runner opened.
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::{Pending, RemoteRunner};
 use crate::application::registry::{PortConnection, PortRefused};
@@ -11,10 +12,6 @@ use crate::domain::contract::wire::StreamId;
 use crate::domain::contract::{
     PortFrame, PortOpen, Reply, RunnerRequest, ToRunner, PORT_CHUNK_BYTES, PORT_STREAM_REVISION,
 };
-
-/// How long the Runner may take to answer the opening of a stream: its own
-/// connection to the app takes at most 5 s.
-const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 
 impl RemoteRunner {
     /// One connection to `port` on the Runner's loopback.
@@ -82,7 +79,13 @@ impl RemoteRunner {
         if let Err(e) = self.send_on(&link, &request) {
             return fail(disconnected(format!("{e:#}")));
         }
-        match tokio::time::timeout(OPEN_TIMEOUT, rx).await {
+        let silent = self.silent.load(Ordering::SeqCst);
+        let wait = if silent {
+            self.wiring.timeouts.port_open_silent
+        } else {
+            self.wiring.timeouts.port_open
+        };
+        match tokio::time::timeout(wait, rx).await {
             Ok(Ok(Reply::Ok { .. })) => {
                 pipe.start();
                 Ok(proxy_end)
@@ -97,10 +100,18 @@ impl RemoteRunner {
                 reason: self.as_shown(&message),
             }),
             Ok(Err(_)) => fail(disconnected("its link closed".into())),
-            Err(_) => fail(disconnected(format!(
-                "it did not answer within {} s",
-                OPEN_TIMEOUT.as_secs()
-            ))),
+            Err(_) => {
+                self.silent.store(true, Ordering::SeqCst);
+                let before = if silent {
+                    ", nor the opening before"
+                } else {
+                    ""
+                };
+                fail(disconnected(format!(
+                    "it did not answer within {}{before}",
+                    said(wait)
+                )))
+            }
         }
     }
 
@@ -126,5 +137,13 @@ impl RemoteRunner {
     /// connection with it.
     pub(super) fn close_port_streams(&self) {
         self.ports.close_all();
+    }
+}
+
+/// `5 s`, or `300 ms` under a second.
+fn said(wait: std::time::Duration) -> String {
+    match wait.as_secs() {
+        0 => format!("{} ms", wait.as_millis()),
+        secs => format!("{secs} s"),
     }
 }

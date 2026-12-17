@@ -16,6 +16,9 @@ use crate::domain::folder_relay::RelayedFolder;
 impl RemoteRunner {
     /// What the Runner sent.
     pub(super) fn on_frame(&self, frame: RunnerFrame) {
+        // It speaks again: an opening of a port stream waits on it in full.
+        self.silent
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         let message: FromRunner = match from_frame(frame) {
             Ok(m) => m,
             Err(e) => {

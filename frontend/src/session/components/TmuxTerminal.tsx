@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ClipboardEvent, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import { Tooltip } from "../../shared/ui/tooltip";
 import { Button } from "../../shared/ui/kit";
@@ -11,6 +11,7 @@ import {
   type PaneSource,
 } from "../model/terminalPane";
 import { CONNECTION_CLOSED_LABEL, isVeiled, RECONNECT_LABEL, sessionCameBack } from "../model/terminalConnection";
+import { pastedFiles } from "../model/terminalClipboard";
 import { usePaneMode } from "../store/usePaneMode";
 import { useXtermSession } from "../store/useXtermSession";
 import { useFileDropTarget } from "../../skill/store/useFileDropTarget";
@@ -45,8 +46,8 @@ interface Props {
   toolbarActions?: ReactNode;
   /** A gesture at the very end of the toolbar, after a separator. */
   toolbarEnd?: ReactNode;
-  /** Files given to the node: dropped on the terminal (with the files) or
-   *  asked for with the Import button (empty list). Omit ⇒ no import here (the
+  /** Files given to the node: dropped or pasted on the terminal (with the
+   *  files), or asked for with the Import button (empty list). Omit ⇒ no import here (the
    *  Run shell, the assistant). */
   onImportFiles?: (files: File[]) => void;
   /** Set when the node cannot receive files right now (no live session): the
@@ -178,6 +179,23 @@ export default function TmuxTerminal({
   const { dragging: fileDrag, handlers: dropHandlers } = useFileDropTarget(handleFileDrop);
   const importEnabled = onImportFiles !== undefined;
 
+  // CORE-280: an image pasted on the terminal (Ctrl+V, Cmd+V, the context
+  // menu) opens the import the same way. Caught on the way down, before xterm's
+  // own listener on its textarea, so no bracketed paste reaches the pty; a text
+  // paste is left to xterm untouched. Only a paste into the screen: a field of
+  // the toolbar (or a portal under it) keeps its own paste.
+  const handlePaste = useCallback(
+    (e: ClipboardEvent<HTMLDivElement>) => {
+      if (!(e.target instanceof Node) || !containerRef.current?.contains(e.target)) return;
+      const files = pastedFiles(e.clipboardData);
+      if (files.length === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!readOnly) onImportFiles?.(files);
+    },
+    [onImportFiles, readOnly],
+  );
+
   return (
     // An always-dark screen, whatever the theme: a lit display, its session
     // bar inside it (the dark tokens hold under `data-mode`).
@@ -185,7 +203,7 @@ export default function TmuxTerminal({
       className="relative flex flex-1 flex-col overflow-hidden"
       data-mode="dark"
       data-testid="tmux-terminal"
-      {...(importEnabled ? dropHandlers : {})}
+      {...(importEnabled ? { ...dropHandlers, onPasteCapture: handlePaste } : {})}
     >
       {importEnabled && !readOnly && fileDrag !== null && (
         <DropOverlay

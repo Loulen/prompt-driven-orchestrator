@@ -7,6 +7,22 @@ import { request } from "../http/client";
 /** How long the counter waits for a burst of events to end before it reads. */
 export const COUNTER_SETTLE_MS = 150;
 
+/** What the icon shows for a count above 0: the number up to 99, a solid dot
+ *  above, so a long count never hides the glyph (the exact count goes to the
+ *  tooltip and the accessible name). */
+export type CounterBadge = { kind: "number"; text: string } | { kind: "dot" };
+
+export function badgeOf(count: number): CounterBadge {
+  return count > 99 ? { kind: "dot" } : { kind: "number", text: String(count) };
+}
+
+/** The tooltip's line under the icon's label: `detail`, led by the exact count
+ *  when the icon shows a dot (« 150 · 3 waiting »). */
+export function counterDescription(count: number, detail?: string | null): string | undefined {
+  if (badgeOf(count).kind === "number") return detail || undefined;
+  return detail ? `${count} · ${detail}` : String(count);
+}
+
 /** Whether `msg` is an event of the extension `extension`: one it published,
  *  or one about one of its Sessions hébergées. */
 export function isEventOf(msg: WsMessage, extension: string): boolean {

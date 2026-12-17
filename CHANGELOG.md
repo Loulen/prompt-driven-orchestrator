@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- A mounted page whose read an extension refuses as concealed answers exactly like a page nobody
+  mounted (`404`, same body), so the answer no longer reveals that the page exists.
 - Pasting an image with Ctrl+V (Cmd+V) on a node's terminal opens the import window with the image
   already listed; a text paste still goes to the terminal.
 - Fixed: past 99, the counter of an extension icon in the top bar shows a solid dot instead of "99+",

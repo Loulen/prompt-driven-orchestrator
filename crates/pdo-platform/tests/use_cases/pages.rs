@@ -584,6 +584,43 @@ async fn a_page_is_read_in_its_projet_and_listed_only_to_who_may_read_it() {
 }
 
 #[tokio::test]
+async fn a_concealed_refusal_reads_a_page_as_an_unknown_one() {
+    let runs = FakeRuns {
+        live_sessions: vec![("r1".into(), "n1".into())],
+        projects: [("r1".to_string(), vec!["p1".to_string()])]
+            .into_iter()
+            .collect(),
+        ..FakeRuns::default()
+    };
+    let host = Host::concealing_when(|actor, operation| {
+        operation.resource == ResourceKind::PageMount
+            && operation.verb == Verb::Read
+            && *actor == named("bob")
+    });
+    let w = World::new(runs, host);
+    w.mount()
+        .execute(&agent(), command("demo", "/srv/demo"))
+        .await
+        .unwrap();
+    let files = Files::of(
+        [("/srv/demo/index.html".to_string(), b"i".to_vec())]
+            .into_iter()
+            .collect(),
+    );
+    let read = ReadPages::new(w.pages.clone(), Arc::new(files), w.host.clone());
+
+    let bob = named("bob");
+    assert_eq!(read.get(&bob, "demo").await, read.get(&bob, "ghost").await);
+    assert_eq!(read.get(&bob, "demo").await, Ok(None));
+    assert_eq!(read.file(&bob, "demo", "index.html").await, Ok(None));
+    assert!(read.list(&bob).await.unwrap().is_empty());
+
+    let alice = named("alice");
+    assert!(read.get(&alice, "demo").await.unwrap().is_some());
+    assert_eq!(read.list(&alice).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn its_owner_unmounts_a_page_and_anyone_else_is_judged_in_its_projet() {
     let w = world_of_alice(Verb::Delete);
     for name in ["mine", "yours"] {

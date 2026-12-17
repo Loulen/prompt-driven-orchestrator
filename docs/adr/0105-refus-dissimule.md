@@ -9,14 +9,15 @@ réglages, journal d'audit) se lisait sans rien demander.
 
 1. **Un refus peut être dissimulé.** L'Extension marque son refus `concealed`. Sur la lecture
    d'**une** entité (un Run et tout `GET /runs/{id}…`, un Trigger et ses tirs, une Session
-   hébergée), le core répond **exactement** comme pour un id qu'il ne connaît pas : même statut,
-   même corps, CLI comprise. Ailleurs (liste, mutation, paramétrage), c'est un refus ordinaire. Sans
-   la marque, la Phrase de refus reste : qui connaît le Projet doit savoir à qui s'adresser.
+   hébergée, une page montée et tout `GET /pages/{nom}…`), le core répond **exactement** comme
+   pour un id qu'il ne connaît pas : même statut, même corps, CLI comprise. Ailleurs (liste,
+   mutation, paramétrage), c'est un refus ordinaire. Sans la marque, la Phrase de refus reste : qui
+   connaît le Projet doit savoir à qui s'adresser.
 2. **La réponse d'une entité inconnue est celle de la route, pas une copie.** Pour les lectures sous
    `/runs/{id}`, la garde rejoue la requête, sans garde, sous un id qu'aucun Run n'a, puis réécrit
    cet id en celui demandé dans la réponse. Une route ajoutée demain répond juste sans que personne
-   n'y pense. Un Trigger et une session, lus par leur use case, rendent l'erreur de l'entité
-   inconnue (`EntityRead::AsUnknown`).
+   n'y pense. Un Trigger, une session et une page montée, lus par leur use case, rendent
+   l'erreur de l'entité inconnue (`EntityRead::AsUnknown`).
 3. **Un id inconnu est demandé hors Projet.** Le core ne sait pas où il serait : c'est à
    l'Extension de dissimuler aussi ses refus hors Projet pour l'appelant à qui elle dissimule un
    Projet, sinon l'écart `403` / `404` trahit les ids existants.

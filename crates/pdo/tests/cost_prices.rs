@@ -478,21 +478,61 @@ async fn a_second_sync_with_nothing_to_change_is_an_explicit_noop() {
     );
 }
 
+/// [`spawn_fixture`], whose answers wait for the test to release them: a
+/// sync is held in flight while the test does what it needs to.
+async fn spawn_held_fixture(body: &'static str) -> (Fixture, Arc<tokio::sync::Semaphore>) {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let (counter, held) = (hits.clone(), gate.clone());
+    let app = axum::Router::new().route(
+        "/api.json",
+        axum::routing::get(move || {
+            let (counter, held) = (counter.clone(), held.clone());
+            async move {
+                counter.fetch_add(1, Ordering::SeqCst);
+                let _released = held.acquire().await;
+                ([("content-type", "application/json")], body)
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let fixture = Fixture {
+        addr,
+        hits,
+        _task: task,
+    };
+    (fixture, gate)
+}
+
 #[tokio::test]
 async fn two_concurrent_syncs_yield_one_200_and_one_409() {
-    let fixture = spawn_fixture(MODELS_DEV).await;
+    let (fixture, gate) = spawn_held_fixture(MODELS_DEV).await;
     let daemon = TestDaemon::spawn_with_price_source(seed, fixture.url())
         .await
         .unwrap();
 
-    let (a, b) = tokio::join!(sync(&daemon), sync(&daemon));
-    let mut codes = [a.status().as_u16(), b.status().as_u16()];
-    codes.sort_unstable();
+    // The first sync is in flight, held at its source, when the second
+    // comes: concurrent whatever the load of the machine.
+    let first = sync(&daemon);
+    let second = async {
+        while fixture.hits() == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let second = sync(&daemon).await;
+        gate.add_permits(1);
+        second
+    };
+    let (a, b) = tokio::join!(first, second);
     assert_eq!(
-        codes,
+        [a.status().as_u16(), b.status().as_u16()],
         [200, 409],
         "a second click brings nothing, and ADR-0025 wants us to say so"
     );
+    assert_eq!(fixture.hits(), 1, "the second never asked the source");
 }
 
 #[tokio::test]

@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Fixed: in the First run tour, reopening the folder explorer after picking the wrong folder starts
+  at /tmp again, where the training repository is.
 - Fixed: the first card of the Overview tour now tells you to open the Runs tab first when you
   start the tour from another tab.
 - Fixed: during a guided tour, a click on the dimmed area now applies a name you typed in a field,

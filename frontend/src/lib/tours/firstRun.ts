@@ -129,6 +129,9 @@ const STEPS: TourStep[] = [
       return o.present(TUTORIAL_ENTRY) ? [TUTORIAL_ENTRY] : [EXPLORER];
     },
     soft: true,
+    // The step re-aims at the magnifier after a wrong pick: a reopen must land
+    // where the card's row is, not inside the folder just picked.
+    explorerStart: TUTORIAL_REPO_PARENT,
     waitingFor: "the folder explorer",
     failureHint: `Reopen the magnifier if the explorer was closed; the repository is at ${TUTORIAL_REPO_PATH}.`,
     // The field holds the path AND the daemon called it a git repository. Picking

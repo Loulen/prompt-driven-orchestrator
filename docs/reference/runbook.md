@@ -20,6 +20,14 @@ RUST_LOG=info,pdo_run::application::scheduler=debug pdo daemon
 A target names a module, and every module below it: `pdo_run=debug` turns up the whole run
 context, `pdo_run::application::node::spawn=debug` only the spawns.
 
+## Database
+
+The daemon's base, `.pdo/pdo.db` under its repository root, is in WAL mode: `pdo.db-wal` and
+`pdo.db-shm` sit next to it while the daemon runs. Copying `pdo.db` alone loses what still sits in
+the WAL. To copy the base, use SQLite (`sqlite3 pdo.db ".backup copy.db"`, or
+`VACUUM INTO 'copy.db'`), or stop the daemon and copy the three files together. WAL needs shared
+memory: a `pdo.db` on a network file system (NFS, SMB) is not supported.
+
 ## Targets, by bounded context
 
 PDO is one crate per bounded context (ADR-0079), and a target starts with the crate:

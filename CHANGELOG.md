@@ -18,6 +18,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 - A Run created while it waits for a Runner no longer carries a blank "waiting" reason, remedy or
   link in the answer of POST /runs: a blank text from the Runner provider counts as nothing said.
+- Daemon database: reads no longer wait for a write in progress, and each write costs fewer disk
+  syncs. `pdo.db` switches to WAL at the first start, with nothing to do. To copy it, use
+  `sqlite3 pdo.db ".backup copy.db"`, or stop the daemon and copy it with `pdo.db-wal` and
+  `pdo.db-shm`.
 - Page guide: a link may lead to a route of the page's own app (`#/administration/roles`) or to
   its index with a query (`./?x=1`), where both were refused. `pdo page mount --help` documents
   the guide format: `title` and `link` required, `text` optional, and every accepted link.

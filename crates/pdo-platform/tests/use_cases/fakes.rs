@@ -207,6 +207,9 @@ impl PageFiles for Files {
         Box::pin(async move {
             let mut path = root.to_path_buf();
             path.extend(components);
+            if components.is_empty() {
+                path.push("index.html");
+            }
             self.0.contains_key(&path.display().to_string())
         })
     }

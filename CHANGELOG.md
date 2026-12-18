@@ -16,6 +16,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Fixed: a Run created with an input and no name now shows its placeholder name "Untitled run ..."
+  until it is renamed, even with the Pipeline Manager off, instead of having no name at all. The
+  commit PDO writes for what a Node left uncommitted names the Run's Pipeline while the Run still
+  has its placeholder name.
 - New seam: an extension that opens a hosted session may name a pilot guard, an Operation of its
   own (`OpenSession::guarded_by`, `pilot_guard` on the wire). The core records it with the session
   and asks it, before its own Operation, for every gesture that drives the terminal: opening it,
@@ -124,11 +128,6 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 ## 2.137.0
 
 - The commit PDO writes for what a Node left uncommitted now names the Run and the Node:
-  "<Run> > <Node> iter-<N>: completed" (the Run's name, else its Pipeline's, also while the Run
-  still has its placeholder name; the Node's name, else its id), instead of "<node-id> iter-<N>: completed". Earlier commits keep their subject.
-- Fixed: a Run created with an input and no name now shows its placeholder name "Untitled run ..."
-  until it is renamed, even with the Pipeline Manager off, instead of having no name at all.
-
   "<Run> > <Node> iter-<N>: completed" (the Run's name, else its Pipeline's; the Node's name,
   else its id), instead of "<node-id> iter-<N>: completed". Earlier commits keep their subject.
 - A port mount made by a node on a remote Runner serves the app listening in loopback of that

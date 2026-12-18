@@ -95,3 +95,32 @@ describe("TerminalToolbar's tools in another row (CORE-354)", () => {
     expect(screen.queryByTestId("term-expand")).toBeNull();
   });
 });
+
+describe("TerminalToolbar's identity (« Identité du terminal »)", () => {
+  it("shows the title in place of the session name, which moves to a chip", () => {
+    renderBar({ title: "US 5 › design" });
+    expect(screen.getByTestId("term-title")).toHaveTextContent("US 5 › design");
+    expect(screen.queryByText("pdo-run1-design-iter-1")).toBeNull();
+    const chip = screen.getByTestId("term-session-chip");
+    expect(chip).toHaveAttribute("data-session", "pdo-run1-design-iter-1");
+    expect(chip).toHaveAccessibleName(expect.stringContaining("pdo-run1-design-iter-1"));
+  });
+
+  it("keeps the session name as the title without a title nor an identity (support agent)", () => {
+    renderBar({ session: "pdo-support-operator" });
+    expect(screen.getByTestId("term-session-name")).toHaveTextContent("pdo-support-operator");
+    expect(screen.queryByTestId("term-session-chip")).toBeNull();
+  });
+
+  it("keeps the session name beside an identity given without a title (support agent)", () => {
+    renderBar({ session: "pdo-support-operator", identity: <span>Support agent</span> });
+    expect(screen.getByTestId("term-session-name")).toHaveTextContent("pdo-support-operator");
+    expect(screen.queryByTestId("term-session-chip")).toBeNull();
+  });
+
+  it("shows the identity then the chip when both are given (enlarged node)", () => {
+    renderBar({ title: "US 5 › design", identity: <span data-testid="slot-identity">design</span> });
+    expect(screen.queryByTestId("term-title")).toBeNull();
+    expect(screen.getByTestId("term-session-chip")).toBeInTheDocument();
+  });
+});

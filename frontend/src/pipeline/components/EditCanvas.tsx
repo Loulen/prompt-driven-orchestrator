@@ -382,7 +382,7 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
 
       {/* #598 / ADR-0049: the finished-run group's Open-shell and Retry-all
           modals, reusing the exact components the left-panel row uses. */}
-      {runShell.shell && <RunShellModal session={runShell.shell.session} onClose={runShell.close} />}
+      {runShell.shell && <RunShellModal session={runShell.shell.session} runName={runShell.shell.runName} onClose={runShell.close} />}
       {confirmRetryAll && <RetryAllConfirmModal onConfirm={handleRetryAll} onCancel={() => setConfirmRetryAll(false)} />}
       <NodePlayRetryConfirm nodePlay={nodePlay} />
       {finishConfirm && <FinishEditingConfirmModal {...finishConfirm} />}

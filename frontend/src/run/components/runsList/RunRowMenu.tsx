@@ -102,7 +102,7 @@ export default function RunRowMenu({
         </RowMenuItem>
       )}
       {isTerminalRun(run.status) && !isArchived && (
-        <RowMenuItem data-testid="run-menu-open-shell" onClick={() => void runShell.open(run.run_id)}>
+        <RowMenuItem data-testid="run-menu-open-shell" onClick={() => void runShell.open(run.run_id, run.name)}>
           <SquareTerminal /> Open shell
         </RowMenuItem>
       )}

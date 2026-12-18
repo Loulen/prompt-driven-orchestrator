@@ -7,6 +7,7 @@ import { Bot, CircleX, Loader, Play, Settings, Square } from "lucide-react";
 import { Banner, Button, EmptyState, IconButton } from "../../shared/ui/kit";
 import "./inspect.css";
 import TmuxTerminal from "../../session/components/TmuxTerminal";
+import { runLabel, terminalTitle } from "../../session/model/terminalIdentity";
 import { startRunManager, stopRunManager } from "../../run/api/manager";
 import type { RunState } from "../../shared/generated/RunState";
 import { armTerminalFocusOnMouse } from "../../session/model/terminalFocusIntent";
@@ -72,9 +73,6 @@ export function ManagerTab({
         <div className="pi-session__bar">
           <Bot size={14} strokeWidth={1.5} aria-hidden className="ei-ic" />
           <span>Manager</span>
-          <span className="d-mono ei-dim ei-trunc" title={session}>
-            {session}
-          </span>
           <span className="ei-row__end">
             {confirmingStop ? (
               <>
@@ -111,7 +109,12 @@ export function ManagerTab({
             <Banner tone="failed" title="Manager" text={error} />
           </div>
         )}
-        <TmuxTerminal session={session} expanded status={run.status} />
+        <TmuxTerminal
+          session={session}
+          title={terminalTitle(runLabel(run.name, run.run_id), "Manager")}
+          expanded
+          status={run.status}
+        />
       </div>
     );
   }

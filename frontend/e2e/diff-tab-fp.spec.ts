@@ -78,8 +78,7 @@ test.afterAll(async () => {
 
 async function openInfoPanel(page: import("@playwright/test").Page, runId: string) {
   await page
-    .getByText(runId.slice(0, 20))
-    .first()
+    .locator(`[data-run-row="${runId}"]`)
     .click({ timeout: 5_000, position: { x: 5, y: 5 } });
   await page.waitForTimeout(500);
   await page.getByTestId("toolbar-info").click();
@@ -220,7 +219,7 @@ test("an archived Run says the diff is not preserved", async ({ page, baseURL })
   // run row isn't already on screen.
   const archivedToggle = page.getByTestId("run-archived-chevron");
   await expect(archivedToggle).toBeVisible({ timeout: 8_000 });
-  const archivedRow = page.getByText(run_id.slice(0, 20)).first();
+  const archivedRow = page.locator(`[data-run-row="${run_id}"]`);
   if (!(await archivedRow.isVisible().catch(() => false))) {
     await archivedToggle.click();
     await expect(archivedRow).toBeVisible({ timeout: 5_000 });

@@ -25,7 +25,7 @@ use pdo_run::adapters::http::runs::attachments::{
     sanitize_attachment_filename, sanitize_image_filename,
 };
 use pdo_run::application::create_run::naming::{
-    placeholder_run_name, run_name_hint, validate_run_input,
+    placeholder_run_name, projected_name_hint, run_name_hint, validate_run_input,
 };
 use pdo_run::application::create_run::repos::required_target_repo;
 use pdo_run::application::create_run::{
@@ -569,6 +569,41 @@ fn placeholder_name_is_deterministic_from_run_id_timestamp() {
         placeholder_run_name("20260629-150013-4a2f1c0"),
         "Untitled run 20260629-150013"
     );
+}
+
+#[test]
+fn projected_name_hint_matrix() {
+    use prompt_augmenter::RunNameHint;
+    let placeholder = "Untitled run 20261218-081407";
+    // A placeholder name with an input: the Manager names the Run from it now.
+    assert_eq!(
+        projected_name_hint(Some(placeholder), Some("Fix the login page")),
+        RunNameHint::DeriveFromInput
+    );
+    // A placeholder name with no input: the best-effort rename, later.
+    assert_eq!(
+        projected_name_hint(Some(placeholder), None),
+        RunNameHint::Placeholder
+    );
+    assert_eq!(
+        projected_name_hint(Some(placeholder), Some("  \n ")),
+        RunNameHint::Placeholder
+    );
+    // A name given by the person is left alone, input or not.
+    assert_eq!(
+        projected_name_hint(Some("My run"), Some("Fix the login page")),
+        RunNameHint::UserProvided
+    );
+    assert_eq!(
+        projected_name_hint(Some("My run"), None),
+        RunNameHint::UserProvided
+    );
+    // A nameless Run logged before every Run got a placeholder.
+    assert_eq!(
+        projected_name_hint(None, Some("Fix the login page")),
+        RunNameHint::DeriveFromInput
+    );
+    assert_eq!(projected_name_hint(None, None), RunNameHint::Placeholder);
 }
 
 #[test]

@@ -16,6 +16,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Fixed: a Run created with an input and no name now shows its placeholder name "Untitled run ..."
+  until it is renamed, even with the Pipeline Manager off, instead of having no name at all. The
+  commit PDO writes for what a Node left uncommitted names the Run's Pipeline while the Run still
+  has its placeholder name.
 - New seam: an extension that opens a hosted session may name a pilot guard, an Operation of its
   own (`OpenSession::guarded_by`, `pilot_guard` on the wire). The core records it with the session
   and asks it, before its own Operation, for every gesture that drives the terminal: opening it,

@@ -1,12 +1,13 @@
-//! Layer 3a — placeholder display name for prompt-less runs (#184).
+//! Layer 3a — placeholder display name for runs created without a name (#184).
 //!
 //! Boots a real TestDaemon over a `prompt_required: false` pipeline, then proves
 //! the daemon's naming decision end-to-end through `POST /runs` + `GET /runs`:
 //!
 //!   - empty input + no name  → the daemon writes a deterministic
 //!     `"Untitled run <ts>"` placeholder (the always-on win of #184).
-//!   - non-empty input + no name → NO placeholder; the name stays absent so the
-//!     Pipeline Manager can derive it from `_input`.
+//!   - non-empty input + no name → the same placeholder, so the Run has a name
+//!     even with the Pipeline Manager off; a Manager, when there is one, is still
+//!     told to replace it with a name derived from `_input`.
 //!
 //! The actual manager *rename* is best-effort real-`claude` behaviour and is not
 //! assertable here (the harness runs `sleep`, not `claude`); the preamble wording
@@ -143,11 +144,11 @@ async fn prompt_less_run_gets_placeholder_name() {
     );
 }
 
-/// A run launched *with* input but no name gets NO placeholder — the name stays
-/// absent so the manager can derive it from `_input`. Gating is on the input,
-/// not on `prompt_required`.
+/// A run launched *with* input but no name gets the placeholder too: with the
+/// Pipeline Manager off (the default) nothing else would ever name it. The
+/// placeholder is not frozen: a `rename_run` replaces it.
 #[tokio::test]
-async fn run_with_input_but_no_name_has_no_placeholder() {
+async fn run_with_input_but_no_name_gets_placeholder() {
     let daemon = TestDaemon::spawn(seed).await.unwrap();
 
     let run_id = create_run(
@@ -157,10 +158,50 @@ async fn run_with_input_but_no_name_has_no_placeholder() {
     .await;
 
     let entry = run_entry(&daemon.url(), &run_id).await;
-    assert!(
-        entry.get("name").is_none() || entry["name"].is_null(),
-        "run with input must NOT get a placeholder name, got: {:?}",
-        entry.get("name")
+    assert_eq!(
+        entry["name"].as_str(),
+        Some(format!("Untitled run {}", &run_id[..15]).as_str()),
+        "a run with input and no name must carry the placeholder"
+    );
+    let detail: serde_json::Value = reqwest::get(format!("{}/runs/{run_id}", daemon.url()))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        detail["name"], entry["name"],
+        "GET /runs/<id> shows the same name"
+    );
+
+    let resp = reqwest::Client::new()
+        .post(format!("{}/runs/{run_id}/commands", daemon.url()))
+        .json(&serde_json::json!({ "kind": "rename_run", "name": "Login fix" }))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success(), "rename_run: {}", resp.status());
+    let entry = run_entry(&daemon.url(), &run_id).await;
+    assert_eq!(
+        entry["name"], "Login fix",
+        "the placeholder can be replaced"
+    );
+}
+
+#[tokio::test]
+async fn user_named_run_with_input_keeps_its_name() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+
+    let run_id = create_run(
+        &daemon,
+        serde_json::json!({ "pipeline": PIPELINE_NAME, "input": "do a thing", "name": "My run" }),
+    )
+    .await;
+
+    let entry = run_entry(&daemon.url(), &run_id).await;
+    assert_eq!(
+        entry["name"], "My run",
+        "a user-supplied name must be preserved"
     );
 }
 
@@ -266,26 +307,26 @@ async fn explicit_auto_name_true_with_empty_input_gets_placeholder() {
     );
 }
 
-/// #338: the instance default is read FRESH at the create chokepoint. With the
-/// default flipped OFF (and no explicit flag, no name), a run with input gets a
-/// stable placeholder instead of being left unnamed for the manager to derive —
-/// and it bites on the very next create, no restart.
+/// #338: the instance default is read FRESH at the create chokepoint. Whatever
+/// the default, a nameless run with input carries the stable placeholder (only
+/// the Manager's rename instruction differs, which the harness cannot observe),
+/// and flipping the default OFF needs no restart.
 #[tokio::test]
 async fn instance_default_off_is_read_fresh_for_a_nameless_run() {
     let daemon = TestDaemon::spawn(seed).await.unwrap();
 
-    // Baseline: with the default ON (built-in), a nameless run with input is left
-    // unnamed (DeriveFromInput).
+    // Baseline: with the default ON (built-in), a nameless run with input carries
+    // the placeholder until the Manager, if any, derives a name from its input.
     let derived = create_run(
         &daemon,
         serde_json::json!({ "pipeline": PIPELINE_NAME, "input": "do a thing" }),
     )
     .await;
     let entry = run_entry(&daemon.url(), &derived).await;
-    assert!(
-        entry.get("name").is_none() || entry["name"].is_null(),
-        "default ON: a nameless run with input must stay unnamed, got {:?}",
-        entry.get("name")
+    assert_eq!(
+        entry["name"].as_str(),
+        Some(format!("Untitled run {}", &derived[..15]).as_str()),
+        "default ON: a nameless run with input carries the placeholder"
     );
 
     // Flip the instance default OFF, then create again — no restart.

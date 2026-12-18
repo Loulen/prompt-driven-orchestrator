@@ -272,20 +272,14 @@ pub(super) async fn run_started(state: &Runs, frozen: Frozen<'_>) -> Started {
     // Shared between the payload write here and the manager spawn below, so the two
     // can never disagree.
     let name_hint = run_name_hint(auto_name, req.name.as_deref(), &req.input);
-    let display_name: Option<String> = match name_hint {
-        // With no supplied name, fall back to the stable placeholder so a Trigger with
-        // autonomy off does not leave every fire sharing one blank name — WITHOUT
-        // re-arming the rename instruction, which lives in the hint.
-        RunNameHint::UserProvided => Some(match req.name.as_deref() {
-            Some(n) if !n.trim().is_empty() => n.to_string(),
-            _ => placeholder_run_name(run_id),
-        }),
-        RunNameHint::Placeholder => Some(placeholder_run_name(run_id)),
-        RunNameHint::DeriveFromInput => None,
+    // With no supplied name the Run gets the stable placeholder in every case, so
+    // it has a name even while no Manager renames it. The rename instruction
+    // lives in the hint, not here.
+    let display_name = match req.name.as_deref() {
+        Some(n) if name_hint == RunNameHint::UserProvided && !n.trim().is_empty() => n.to_string(),
+        _ => placeholder_run_name(run_id),
     };
-    if let Some(name) = &display_name {
-        run_payload["name"] = serde_json::json!(name);
-    }
+    run_payload["name"] = serde_json::json!(display_name);
     if let Some(ref trigger_id) = req.triggered_by {
         if !trigger_id.is_empty() {
             run_payload["triggered_by"] = serde_json::json!(trigger_id);

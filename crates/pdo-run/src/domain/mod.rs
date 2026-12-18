@@ -55,6 +55,7 @@ pub mod loop_region;
 pub mod merge_action;
 pub mod merge_state;
 pub mod on_demand;
+pub mod placeholder_name;
 pub mod presence;
 pub mod prices;
 pub mod projection;

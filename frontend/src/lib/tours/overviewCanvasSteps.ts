@@ -23,6 +23,7 @@ import {
   READING_TIMEOUT_MS,
   RIGHT_PANEL,
   RUNS_TAB,
+  RUNS_TAB_OPEN,
   START_INPUT,
   TASK_ROW,
   TERMINAL,
@@ -47,11 +48,16 @@ export const CANVAS_STEPS: TourStep[] = [
   {
     id: "open-run",
     title: "Open your Run",
-    body: (o) =>
-      runIsOpen(o.app)
-        ? `\`${overviewRunName()}\` is open. Every Run is a row in this list; clicking one opens it on the canvas.`
-        : `Click \`${overviewRunName()}\` in the list. The tour just ran it for you: a real Run of the ${TUTORIAL_OVERVIEW_PIPELINE_ID} pipeline, already finished.`,
-    // The row only exists on the Runs tab: a reader who is elsewhere is sent there.
+    body: (o) => {
+      const run = `\`${overviewRunName()}\``;
+      if (runIsOpen(o.app)) return `${run} is open. Every Run is a row in this list; clicking one opens it on the canvas.`;
+      const ran = `The tour just ran it for you: a real Run of the ${TUTORIAL_OVERVIEW_PIPELINE_ID} pipeline, already finished.`;
+      // Same rule as the runs-tab step: a reader on another tab is told to click Runs.
+      if (!o.present(RUNS_TAB_OPEN)) return `Click Runs, then ${run} in the list. ${ran}`;
+      return `Click ${run} in the list. ${ran}`;
+    },
+    // The row only exists on the Runs tab: a reader who is elsewhere is sent
+    // there, and the body above says so — body and target agree.
     target: (o) => {
       const id = overviewRunId();
       if (!id) return [];

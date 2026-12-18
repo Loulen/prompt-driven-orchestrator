@@ -14,6 +14,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- The commit PDO writes for what a Node left uncommitted now names the Run and the Node:
+  "<Run> > <Node> iter-<N>: completed" (the Run's name, else its Pipeline's; the Node's name,
+  else its id), instead of "<node-id> iter-<N>: completed". Earlier commits keep their subject.
+
 ## 2.136.0
 
 - Extensions: contract version 1.5, additive: the UI seams `openSettings` and `openPanel`, and

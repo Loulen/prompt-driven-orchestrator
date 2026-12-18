@@ -396,7 +396,7 @@ describe("scrolling the target into view", () => {
       await user().click(screen.getByTestId("start"));
       tick();
 
-      expect(reveal).toHaveBeenCalledWith("n1");
+      expect(reveal).toHaveBeenCalledWith(["n1"]);
       // Once per aim, like the scroll: a canvas re-centring itself ten times a
       // second would be yanking the graph around under the reader's mouse.
       tick(1_000);
@@ -404,6 +404,41 @@ describe("scrolling the target into view", () => {
     } finally {
       off();
       card.remove();
+    }
+  });
+
+  /** CORE-609: « Connect tester to End » lights two cards; asking for the first
+   *  one only left End under the inspector. Both are asked for, together. */
+  it("asks the canvas for every card a step lights, together and once", async () => {
+    const reveal = vi.fn();
+    const off = registerCanvasReveal(reveal);
+    const cards = ["n1", "n2"].map((id) => {
+      const card = document.createElement("div");
+      card.className = "react-flow__node";
+      card.setAttribute("data-id", id);
+      document.body.appendChild(card);
+      return card;
+    });
+    const tour: TourDef = {
+      ...CANVAS_TOUR,
+      steps: [
+        {
+          ...CANVAS_TOUR.steps[0],
+          target: () => ['.react-flow__node[data-id="n1"]', '.react-flow__node[data-id="n2"]'],
+        },
+      ],
+    };
+    try {
+      render(<Harness tour={tour} />);
+      await user().click(screen.getByTestId("start"));
+      tick();
+
+      expect(reveal).toHaveBeenCalledWith(["n1", "n2"]);
+      tick(1_000);
+      expect(reveal).toHaveBeenCalledTimes(1);
+    } finally {
+      off();
+      cards.forEach((card) => card.remove());
     }
   });
 

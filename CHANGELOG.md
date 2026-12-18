@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Fixed: a tour step that lights two canvas cards, such as "Connect tester to End", brings both
+  into view together: the second one is no longer left under the inspector.
 - Fixed: a double-click on Next, Previous or Skip in a tour moves one step only: it no longer
   skips the step after.
 - A Run created while it waits for a Runner no longer carries a blank "waiting" reason, remedy or

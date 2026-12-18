@@ -4,7 +4,8 @@
  * the window's right edge).
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cutOff, revealTarget } from "./tourReveal";
+import { registerCanvasReveal } from "../../lib/canvasReveal";
+import { cutOff, revealTargets } from "./tourReveal";
 
 type Rect = { top: number; left: number; width: number; height: number };
 
@@ -70,15 +71,48 @@ describe("revealing it", () => {
       const el = document.createElement("button");
       document.body.append(el);
       boxed(el, { top: 100, left: 100, width: 20, height: 20 });
-      revealTarget(el);
+      revealTargets([el]);
       expect(scrollIntoView).not.toHaveBeenCalled();
 
       boxed(el, { top: 100, left: window.innerWidth - 8, width: 20, height: 20 });
-      revealTarget(el);
+      revealTargets([el]);
       expect(scrollIntoView).toHaveBeenCalledWith({ block: "center", inline: "nearest", behavior: "smooth" });
     } finally {
       if (original) Element.prototype.scrollIntoView = original;
       else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
     }
+  });
+
+  it("asks the canvas for every card of the step together, and scrolls nothing", () => {
+    const reveal = vi.fn();
+    const off = registerCanvasReveal(reveal);
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      document.body.innerHTML = `
+        <div class="react-flow__node" data-id="tester"><span id="handle"></span></div>
+        <div class="react-flow__node" data-id="end"></div>
+        <button id="plain"></button>`;
+      const tester = document.getElementById("handle")!;
+      const end = document.querySelector('[data-id="end"]')!;
+      const plain = document.getElementById("plain")!;
+      boxed(plain, { top: 100, left: window.innerWidth - 8, width: 20, height: 20 });
+
+      revealTargets([tester, end, plain]);
+
+      expect(reveal).toHaveBeenCalledTimes(1);
+      expect(reveal).toHaveBeenCalledWith(["tester", "end"]);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    } finally {
+      off();
+      document.body.innerHTML = "";
+      if (original) Element.prototype.scrollIntoView = original;
+      else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
+  it("does nothing for a step with no target", () => {
+    expect(() => revealTargets([])).not.toThrow();
   });
 });

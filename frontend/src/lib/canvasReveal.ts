@@ -16,8 +16,11 @@
  * de tour dans les composants existants », #823).
  */
 
-/** Pan the canvas so the node with this id is in the middle of it. */
-type Reveal = (nodeId: string) => void;
+/**
+ * Pan the canvas so the nodes with these ids are all in frame together — a step
+ * can light two cards (« Connect tester to End », CORE-609).
+ */
+type Reveal = (nodeIds: string[]) => void;
 
 let reveal: Reveal | null = null;
 
@@ -36,11 +39,13 @@ export function registerCanvasReveal(fn: Reveal): () => void {
 }
 
 /**
- * Ask the canvas to bring a node into view. A no-op when no canvas is mounted —
- * the caller is describing a wish, not driving a component.
+ * Ask the canvas to bring these nodes into view, together. A no-op when no
+ * canvas is mounted or no id is given — the caller is describing a wish, not
+ * driving a component.
  */
-export function revealCanvasNode(nodeId: string): void {
-  reveal?.(nodeId);
+export function revealCanvasNodes(nodeIds: string[]): void {
+  if (nodeIds.length === 0) return;
+  reveal?.(nodeIds);
 }
 
 /**

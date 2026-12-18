@@ -3,16 +3,28 @@
  * cannot scroll to, without knowing anything about xyflow.
  */
 import { describe, expect, it, vi } from "vitest";
-import { canvasNodeIdOf, registerCanvasReveal, revealCanvasNode } from "./canvasReveal";
+import { canvasNodeIdOf, registerCanvasReveal, revealCanvasNodes } from "./canvasReveal";
 
 describe("asking the canvas to show a node", () => {
   it("reaches the mounted canvas, with the node that was asked for", () => {
     const reveal = vi.fn();
     const off = registerCanvasReveal(reveal);
 
-    revealCanvasNode("n1");
+    revealCanvasNodes(["n1"]);
 
-    expect(reveal).toHaveBeenCalledWith("n1");
+    expect(reveal).toHaveBeenCalledWith(["n1"]);
+    off();
+  });
+
+  it("passes every node of a step together", () => {
+    const reveal = vi.fn();
+    const off = registerCanvasReveal(reveal);
+
+    revealCanvasNodes(["a", "b"]);
+    revealCanvasNodes([]);
+
+    expect(reveal).toHaveBeenCalledTimes(1);
+    expect(reveal).toHaveBeenCalledWith(["a", "b"]);
     off();
   });
 
@@ -20,7 +32,7 @@ describe("asking the canvas to show a node", () => {
    *  tour that threw because the pipeline tab was closed would be worse than a
    *  tour that lit nothing. */
   it("is a no-op when no canvas is mounted", () => {
-    expect(() => revealCanvasNode("n1")).not.toThrow();
+    expect(() => revealCanvasNodes(["n1"])).not.toThrow();
   });
 
   /** One canvas at a time — the active tab's. An unregister that fired after a
@@ -32,10 +44,10 @@ describe("asking the canvas to show a node", () => {
     const offSecond = registerCanvasReveal(second);
 
     offFirst();
-    revealCanvasNode("n1");
+    revealCanvasNodes(["n1"]);
 
     expect(first).not.toHaveBeenCalled();
-    expect(second).toHaveBeenCalledWith("n1");
+    expect(second).toHaveBeenCalledWith(["n1"]);
     offSecond();
   });
 });

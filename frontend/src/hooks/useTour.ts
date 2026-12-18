@@ -52,7 +52,7 @@ import {
 } from "./tour/tourObservation";
 import { resolvePanels } from "./tour/tourPanels";
 import { clearLit, markLit } from "./tour/tourLitMark";
-import { revealTarget } from "./tour/tourReveal";
+import { revealTargets } from "./tour/tourReveal";
 import type { TourAsideView, TourController, TourPrepView, TourRect, TourView } from "./tour/tourView";
 import { useTourTidyUp } from "./tour/useTourTidyUp";
 import { useTourPreparation } from "./useTourPreparation";
@@ -336,12 +336,12 @@ export function useTour(
       // scrolling, so it only fires when the step points somewhere new — and a
       // step does re-aim while the user works (`pick-repo` rings the explorer,
       // then the `pdo-tutorial` row once it exists). What keeps this from
-      // chasing the user is the cut-off test in `revealTarget`, not the key: a
+      // chasing the user is the cut-off test in `revealTargets`, not the key: a
       // target already in view scrolls nothing.
       const aim = `${tour.id}:${active.index}:${selectors.join("|")}`;
       if (elements[0] && scrolledFor.current !== aim) {
         scrolledFor.current = aim;
-        revealTarget(elements[0]);
+        revealTargets(elements);
       }
     };
 

@@ -55,6 +55,15 @@ function inheritedNodeVar(key: string): boolean {
 }
 
 /**
+ * The variable the config hands `e2e-daemon.mjs` the daemon's environment in,
+ * as JSON (CORE-596). Playwright starts the `webServer` with
+ * `{ ...process.env, ...webServer.env }`: a key dropped from `webServer.env`
+ * comes back from the runner's own environment. The wrapper runs the daemon
+ * with this environment only.
+ */
+export const DAEMON_ENV_VAR = "E2E_DAEMON_ENV";
+
+/**
  * The e2e daemon's environment: `env` (left untouched) with `HOME` set to
  * `home`, without the inherited node `PDO_*`. The toolchains stay the real ones (cargo builds the daemon, corepack
  * runs pnpm for its UI), resolved from the real home when not set.

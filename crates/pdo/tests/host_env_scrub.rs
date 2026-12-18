@@ -34,10 +34,25 @@ fn the_strip_keeps_only_the_build_knobs_and_non_pdo_vars() {
     }
 }
 
-fn run_probe(probe: &str, marker: bool) -> std::process::Output {
+/// The marker the probe inherits: none (a process started by a node), this
+/// process's own (a child it spawns), or another process's (a descendant
+/// further down, e.g. an agent in a test daemon's node).
+enum Marker {
+    None,
+    Ours,
+    Foreign,
+}
+
+fn run_probe(probe: &str, marker: Marker) -> std::process::Output {
     let mut command = std::process::Command::new(std::env::current_exe().expect("current exe"));
-    if !marker {
-        command.env_remove(SCRUBBED_MARKER);
+    match marker {
+        Marker::None => {
+            command.env_remove(SCRUBBED_MARKER);
+        }
+        Marker::Ours => {}
+        Marker::Foreign => {
+            command.env(SCRUBBED_MARKER, "1");
+        }
     }
     command
         .args([
@@ -67,7 +82,7 @@ fn assert_probe_passed(output: &std::process::Output) {
 /// environment, as a node session would hand them.
 #[test]
 fn a_fresh_test_process_starts_without_the_inherited_node_vars() {
-    assert_probe_passed(&run_probe("host_env_scrub::probe", false));
+    assert_probe_passed(&run_probe("host_env_scrub::probe", Marker::None));
 }
 
 /// A test that re-runs this binary hands its child `PDO_*` on purpose: the
@@ -75,7 +90,15 @@ fn a_fresh_test_process_starts_without_the_inherited_node_vars() {
 #[test]
 fn a_child_of_a_stripped_process_keeps_what_its_parent_set() {
     assert!(std::env::var_os(SCRUBBED_MARKER).is_some());
-    assert_probe_passed(&run_probe("host_env_scrub::probe_child", true));
+    assert_probe_passed(&run_probe("host_env_scrub::probe_child", Marker::Ours));
+}
+
+/// The marker reaches every descendant (a test daemon, its tmux sessions, an
+/// agent running the suite in one of them): only the direct child of the
+/// process that set it keeps its `PDO_*`, the others strip again.
+#[test]
+fn a_descendant_further_down_strips_again() {
+    assert_probe_passed(&run_probe("host_env_scrub::probe", Marker::Foreign));
 }
 
 /// Run only by [`a_child_of_a_stripped_process_keeps_what_its_parent_set`].
@@ -87,7 +110,8 @@ fn probe_child() {
     }
 }
 
-/// Run only by [`a_fresh_test_process_starts_without_the_inherited_node_vars`].
+/// Run only by [`a_fresh_test_process_starts_without_the_inherited_node_vars`]
+/// and [`a_descendant_further_down_strips_again`].
 #[test]
 #[ignore = "probe, re-run by a_fresh_test_process_starts_without_the_inherited_node_vars"]
 fn probe() {

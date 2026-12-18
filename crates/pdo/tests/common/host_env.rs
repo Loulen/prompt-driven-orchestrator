@@ -23,23 +23,31 @@ pub fn inherited_node_vars(keys: impl IntoIterator<Item = String>) -> Vec<String
         .collect()
 }
 
-/// Set once the strip ran, inherited by every child. A child that re-runs this
-/// binary (`main_with`, `delivery_identity`, the provided Runners) or the demo
-/// daemon (`scripts/demo-daemon`) gets its instructions through `PDO_*` its
-/// parent set: it finds the marker and keeps them. Outside `PDO_*`, so neither
-/// the strip nor the Makefile's `NO_PDO_ENV` removes it.
+/// Set once the strip ran, to the PID of the process that set it. A child that
+/// re-runs this binary (`main_with`, `delivery_identity`, the provided Runners)
+/// or the demo daemon (`scripts/demo-daemon`, its own PID) gets its
+/// instructions through `PDO_*` its parent set: its parent's PID is the
+/// marker, so it keeps them. A descendant further down (a test daemon's tmux
+/// session, an agent running the suite in it) inherits the marker too, but not
+/// as its parent's: it strips again. Outside `PDO_*`, so neither the strip nor
+/// the Makefile's `NO_PDO_ENV` removes it.
 pub const SCRUBBED_MARKER: &str = "IT_HOST_ENV_SCRUBBED";
 
+/// Whether the marker comes from this process's own parent.
+fn parent_stripped() -> bool {
+    let parent = std::os::unix::process::parent_id().to_string();
+    std::env::var(SCRUBBED_MARKER).is_ok_and(|marker| marker == parent)
+}
+
 /// Removes every inherited `PDO_*` but [`KEPT_PDO_VARS`] from this process,
-/// unless a stripped parent already did (its `PDO_*` are then its own).
+/// unless its parent already did (its `PDO_*` are then its own).
 /// Single-threaded only: called once, at process start.
 pub fn scrub_inherited_pdo_env() {
-    if std::env::var_os(SCRUBBED_MARKER).is_some() {
-        return;
+    if !parent_stripped() {
+        let keys = std::env::vars_os().filter_map(|(key, _)| key.into_string().ok());
+        for key in inherited_node_vars(keys) {
+            std::env::remove_var(key);
+        }
     }
-    let keys = std::env::vars_os().filter_map(|(key, _)| key.into_string().ok());
-    for key in inherited_node_vars(keys) {
-        std::env::remove_var(key);
-    }
-    std::env::set_var(SCRUBBED_MARKER, "1");
+    std::env::set_var(SCRUBBED_MARKER, std::process::id().to_string());
 }

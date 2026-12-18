@@ -102,8 +102,7 @@ export async function openRunNodeDetails(
   // #316) that shift layout mid-click — a center click can land on the rename
   // pencil, opening the inline rename input instead of selecting the run.
   await page
-    .getByText(runId.slice(0, 20))
-    .first()
+    .locator(`[data-run-row="${runId}"]`)
     .click({ timeout: 5_000, position: { x: 5, y: 5 } });
   await page.waitForTimeout(500);
   const node = page.getByText(nodeName, { exact: true }).first();

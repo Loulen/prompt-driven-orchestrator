@@ -100,8 +100,7 @@ test("active run: Run tab default, sticky across nodes, reload resets", async ({
   // Top-left click: hover reveals row action icons that shift layout mid-click
   // (see helpers.openRunNodeDetails); a center click can hit the rename pencil.
   await page
-    .getByText(run_id.slice(0, 20))
-    .first()
+    .locator(`[data-run-row="${run_id}"]`)
     .click({ timeout: 5_000, position: { x: 5, y: 5 } });
   await page.waitForTimeout(500);
 
@@ -141,8 +140,7 @@ test("active run: Run tab default, sticky across nodes, reload resets", async ({
   // Top-left click: hover reveals row action icons that shift layout mid-click
   // (see helpers.openRunNodeDetails); a center click can hit the rename pencil.
   await page
-    .getByText(run_id.slice(0, 20))
-    .first()
+    .locator(`[data-run-row="${run_id}"]`)
     .click({ timeout: 5_000, position: { x: 5, y: 5 } });
   await page.waitForTimeout(500);
   await page
@@ -244,8 +242,7 @@ test("terminal run: clicking a node defaults to Run tab (#271)", async ({
   // Top-left click: hover reveals row action icons that shift layout mid-click
   // (see helpers.openRunNodeDetails); a center click can hit the rename pencil.
   await page
-    .getByText(run_id.slice(0, 20))
-    .first()
+    .locator(`[data-run-row="${run_id}"]`)
     .click({ timeout: 5_000, position: { x: 5, y: 5 } });
   await page.waitForTimeout(500);
   await page
@@ -291,8 +288,7 @@ test("pending node: Run tab shows placeholder and resolved inputs", async ({
   // Top-left click: hover reveals row action icons that shift layout mid-click
   // (see helpers.openRunNodeDetails); a center click can hit the rename pencil.
   await page
-    .getByText(run_id.slice(0, 20))
-    .first()
+    .locator(`[data-run-row="${run_id}"]`)
     .click({ timeout: 5_000, position: { x: 5, y: 5 } });
   await page.waitForTimeout(500);
 

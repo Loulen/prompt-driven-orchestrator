@@ -215,7 +215,7 @@ test("Runs list groups by repo when runs span ≥2 repos", async ({ page, baseUR
   // group headers: count()/allTextContents() don't auto-wait, and under
   // parallel-suite load the initial /runs fetch can land after first paint.
   for (const id of seededIds) {
-    await expect(page.getByText(id.slice(0, 20))).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(`[data-run-row="${id}"]`)).toBeVisible({ timeout: 10_000 });
   }
   const labels = await page.getByTestId("run-repo-label").allTextContents();
   expect(await page.getByTestId("run-repo-group").count()).toBeGreaterThanOrEqual(2);
@@ -226,7 +226,7 @@ test("Runs list groups by repo when runs span ≥2 repos", async ({ page, baseUR
   // Scoped to THIS spec's rows: parallel spec files may hold triggered runs
   // whose provenance badge is legitimate (e.g. runs-filter, #336).
   for (const id of seededIds) {
-    const row = page.getByRole("button").filter({ hasText: id.slice(0, 20) });
+    const row = page.locator(`[data-run-row="${id}"]`);
     await expect(row.getByTestId("run-trigger-badge")).toHaveCount(0);
   }
 });

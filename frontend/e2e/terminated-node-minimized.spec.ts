@@ -130,8 +130,7 @@ test("a terminated node opens minimized with the Outputs on screen, and the bar 
   // 4. Select the run, then the worker node, then the Run tab — WITHOUT any
   //    terminal-reveal gesture (that is exactly what #346 removes the need for).
   await page
-    .getByText(runId.slice(0, 20))
-    .first()
+    .locator(`[data-run-row="${runId}"]`)
     .click({ timeout: 5_000, position: { x: 5, y: 5 } });
   await page.waitForTimeout(500);
   const node = page.getByText("worker", { exact: true }).first();

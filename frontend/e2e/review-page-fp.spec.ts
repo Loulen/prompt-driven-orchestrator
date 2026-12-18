@@ -125,8 +125,7 @@ async function deliver(page: Page, baseURL: string, runId: string, wt: string, n
 
 async function openInfoPanel(page: Page, runId: string) {
   await page
-    .getByText(runId.slice(0, 20))
-    .first()
+    .locator(`[data-run-row="${runId}"]`)
     .click({ timeout: 5_000, position: { x: 5, y: 5 } });
   await page.waitForTimeout(500);
   await page.getByTestId("toolbar-info").click();

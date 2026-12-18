@@ -284,8 +284,7 @@ test("a Run tab with an empty selection keeps its Run panel", async ({
       .toBe("failed");
 
     await page
-      .getByText(run_id.slice(0, 20))
-      .first()
+      .locator(`[data-run-row="${run_id}"]`)
       .click({ timeout: 5_000, position: { x: 5, y: 5 } });
     await expect(page.getByTestId("tab-list")).toBeVisible({ timeout: 10_000 });
     await clickEmptyCanvas(page);

@@ -15,7 +15,6 @@ use crate::domain::attempt::UpdateAttempt;
 use crate::domain::audit::{AuditEntry, AuditFilter, NewAuditEntry};
 use crate::domain::install::{InstallMethod, Supervision};
 use crate::domain::page_mount::{MountError, PageMount};
-use crate::domain::port_proxy::AppMachine;
 use crate::domain::release::Release;
 use crate::domain::service_unit::PortState;
 use crate::domain::update_check::UpdateCache;
@@ -167,15 +166,17 @@ impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> PortStream 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("cannot reach port {port} on {machine}: {reason}")]
 pub struct DialError {
+    pub cause: crate::domain::port_proxy::DialCause,
     pub port: u16,
-    /// The machine the app should run on.
-    pub machine: AppMachine,
+    /// The machine the app should run on, as a human names it; a name
+    /// between backticks reads as code on the 502.
+    pub machine: String,
     pub reason: String,
 }
 
 /// Opens one connection to the port of a mount de port, on the machine of the
-/// session that mounted it: the daemon's loopback for now; a Runner's, through
-/// the link it opened, is a dialer of its own.
+/// session that mounted it: the daemon's loopback, or the loopback of the
+/// Runner its Run is on now, through the link that Runner opened.
 pub trait PortDialer: Send + Sync {
     fn dial<'a>(
         &'a self,

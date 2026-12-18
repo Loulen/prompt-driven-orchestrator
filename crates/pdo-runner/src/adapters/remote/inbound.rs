@@ -1,6 +1,7 @@
 //! What the Runner sends the daemon: replies, events, agent calls, terminal
 //! output; and the closing of the link.
 
+use std::sync::atomic::Ordering;
 use std::sync::Weak;
 use std::time::Instant;
 
@@ -16,6 +17,8 @@ use crate::domain::folder_relay::RelayedFolder;
 impl RemoteRunner {
     /// What the Runner sent.
     pub(super) fn on_frame(&self, frame: RunnerFrame) {
+        // It speaks: an opening of a port stream waits on it in full again.
+        self.heard.fetch_add(1, Ordering::SeqCst);
         let message: FromRunner = match from_frame(frame) {
             Ok(m) => m,
             Err(e) => {
@@ -52,6 +55,7 @@ impl RemoteRunner {
             FromRunner::TerminalClosed { stream } => {
                 self.state().streams.remove(&stream);
             }
+            FromRunner::Port(frame) => self.on_port_frame(frame),
             FromRunner::Draining { turn_delay_ms } => {
                 warn!(
                     "runner `{}` got its stop signal: draining it ({}s for a node at work)",
@@ -155,6 +159,7 @@ impl RemoteRunner {
             state.streams.clear();
             std::mem::take(&mut state.pending)
         };
+        self.close_port_streams();
         warn!("runner link to `{}` closed: {detail}", self.name);
         for (_, pending) in pending {
             pending.answer(Reply::err(format!(

@@ -16,8 +16,17 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::common::TestDaemon;
 
+/// The size of the download the app serves at `/big`.
+pub(crate) const BIG_BYTES: usize = 4 * 1024 * 1024;
+
+/// The byte at `i` of the download at `/big`.
+pub(crate) fn big_byte(i: usize) -> u8 {
+    (i % 251) as u8
+}
+
 /// A small app: a page with an absolute link and framing headers that refuse
-/// any frame, the headers it receives, an echo of a body, a WebSocket echo.
+/// any frame, the headers it receives, an echo of a body, a download of a few
+/// MiB, a WebSocket echo.
 pub(crate) async fn start_app() -> (u16, tokio::task::JoinHandle<()>) {
     let app = Router::new()
         .route(
@@ -53,6 +62,10 @@ pub(crate) async fn start_app() -> (u16, tokio::task::JoinHandle<()>) {
         )
         .route("/echo", post(|body: axum::body::Bytes| async move { body }))
         .route(
+            "/big",
+            get(|| async { (0..BIG_BYTES).map(big_byte).collect::<Vec<u8>>() }),
+        )
+        .route(
             "/ws",
             any(|ws: WebSocketUpgrade| async move {
                 ws.on_upgrade(|mut socket| async move {
@@ -78,7 +91,7 @@ pub(crate) async fn start_app() -> (u16, tokio::task::JoinHandle<()>) {
 }
 
 /// A loopback port nothing listens on.
-async fn free_port() -> u16 {
+pub(crate) async fn free_port() -> u16 {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     listener.local_addr().unwrap().port()
 }
@@ -262,6 +275,12 @@ async fn nothing_listening_is_a_502_and_an_unknown_or_unmounted_name_a_404() {
         .await
         .unwrap();
     assert_eq!(down.status(), 502);
+    // PDO's own page stands for the app: framed by PDO only, as the app is.
+    let ours = format!(
+        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors http://localhost:{}",
+        daemon.addr.port()
+    );
+    assert_eq!(down.headers()["content-security-policy"], ours.as_str());
     let page = down.text().await.unwrap();
     assert!(
         page.contains(&format!("Nothing listens on port <code>{port}</code>")),
@@ -281,6 +300,7 @@ async fn nothing_listening_is_a_502_and_an_unknown_or_unmounted_name_a_404() {
         .await
         .unwrap();
     assert_eq!(gone.status(), 404);
+    assert_eq!(gone.headers()["content-security-policy"], ours.as_str());
     assert!(gone
         .text()
         .await

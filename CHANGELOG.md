@@ -16,12 +16,23 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- A port mount made by a node on a remote Runner serves the app listening in loopback of that
+  Runner's machine, through the link the Runner already opened to the daemon: no inbound port, SSH
+  key nor cloud access. The mount follows the Runner its Run is on at each connection, so a Run set
+  aside then taken up on another Runner keeps the same link. Its 502 says when nothing listens on
+  the port of that Runner, when the Runner is disconnected, and when its `pdo` is too old to carry
+  it. A Runner that does not answer is told disconnected after 5 s, then within a second while it
+  stays silent. One mount carries at most 32 connections at once.
+- **Breaking** (Runners): the runner contract reaches revision 7, a port stream of a mount de port.
+  A Runner on an older `pdo` keeps running its Runs, but the port mounts of its Runs answer a 502
+  until it is updated.
 - `pdo page mount <name> --port <port>` mounts the port of an app listening in loopback of the
   daemon's machine and serves it, in HTTP and WebSocket and without any rewrite, at the root of its
   own origin `<name>.<Pages domain>`. A new instance setting, "Pages domain" (`pages_domain`,
   `PDO_PAGES_DOMAIN`), defaults to `pages.<host of the Public URL>`, `pages.localhost` for a local
   daemon; it needs a wildcard DNS record and certificate. Only PDO may frame the app. Nothing
-  listening answers a 502 that names the port, an unmounted name a 404.
+  listening answers a 502 that names the port, an unmounted name a 404, both on a styled page that
+  follows the light or dark scheme and that only PDO may frame.
 - A port mount is entered through PDO only: its entry link `<Public URL>/pages/<name>/open` (printed
   by `pdo page mount --port` and `pdo page list`) checks that you may read the page, then hands the
   mount's origin a one-use ticket, traded there for its own cookie (8 h, your rights checked again

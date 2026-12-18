@@ -25,6 +25,8 @@ impl RemoteRunner {
         if let Some(link) = self.state().link.clone() {
             return Ok(link);
         }
+        // A stream of a former link would send on this one: none survives it.
+        self.close_port_streams();
         let generation = {
             let mut state = self.state();
             state.generation += 1;

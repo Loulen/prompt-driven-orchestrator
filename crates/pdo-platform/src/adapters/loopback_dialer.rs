@@ -6,14 +6,14 @@ use std::time::Duration;
 
 use crate::application::ports::{BoxFuture, DialError, PortDialer, PortStream};
 use crate::domain::page_mount::PageMount;
-use crate::domain::port_proxy::AppMachine;
+use crate::domain::port_proxy::DialCause;
 
 /// How long a connection to the app may take before its 502.
 const DIAL_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct LoopbackDialer {
     /// The daemon's machine, as its 502 names it.
-    machine: AppMachine,
+    machine: String,
     /// The port PDO itself listens on: never an app's, or the mount would
     /// open PDO's API at another origin.
     daemon_port: u16,
@@ -26,7 +26,11 @@ impl LoopbackDialer {
         let host = host_name
             .map(|name| name.trim().to_string())
             .filter(|name| !name.is_empty());
-        let machine = AppMachine(host);
+        // Between backticks, the host name reads as code on the 502.
+        let machine = match host {
+            Some(host) => format!("`{host}`, the daemon's machine"),
+            None => "the daemon's machine".to_string(),
+        };
         Self {
             machine,
             daemon_port,
@@ -42,6 +46,7 @@ impl PortDialer for LoopbackDialer {
     ) -> BoxFuture<'a, Result<Box<dyn PortStream>, DialError>> {
         Box::pin(async move {
             let refused = |reason: String| DialError {
+                cause: DialCause::NothingListens,
                 port,
                 machine: self.machine.clone(),
                 reason,

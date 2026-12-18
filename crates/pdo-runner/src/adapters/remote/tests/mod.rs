@@ -9,6 +9,7 @@ mod entrusted;
 mod fake;
 mod frame_limit;
 mod outputs_relay;
+mod port_open;
 mod reconciled;
 mod seed;
 mod transcript_relay;

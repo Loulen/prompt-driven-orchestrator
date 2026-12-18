@@ -75,7 +75,11 @@ pub(super) async fn open(
     match platform.enter_port_mount.open(&actor, &mount, to).await {
         Ok(location) => found(&location, None),
         Err(OpenError::Refused(denied)) if wants_a_page(request.headers()) => {
-            super::port_proxy::html(StatusCode::FORBIDDEN, refused_page(denied.sentence()))
+            super::port_proxy::html(
+                StatusCode::FORBIDDEN,
+                refused_page(denied.sentence()),
+                "'self'",
+            )
         }
         Err(OpenError::Refused(denied)) => denied.into_response(),
         Err(OpenError::NotFound) => StatusCode::NOT_FOUND.into_response(),
@@ -157,6 +161,7 @@ pub(super) async fn admit(
         return Err(Box::new(super::port_proxy::html(
             StatusCode::FORBIDDEN,
             spent_ticket_page(&again),
+            pdo_origin,
         )));
     }
     if request.uri().path() == CHECK_PATH {
@@ -174,6 +179,7 @@ pub(super) async fn admit(
         return Err(Box::new(super::port_proxy::html(
             StatusCode::FORBIDDEN,
             cookie_lost_page(&again),
+            pdo_origin,
         )));
     }
     if let Some(session) = entry.admitted(mount, &cookies) {

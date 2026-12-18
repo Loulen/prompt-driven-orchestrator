@@ -7,6 +7,7 @@ mod fakes;
 mod audit;
 mod pages;
 mod port_mount_entry;
+mod port_routing;
 mod service;
 mod service_refresh;
 mod update;

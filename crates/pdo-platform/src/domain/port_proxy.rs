@@ -91,6 +91,26 @@ fn escaped(text: &str) -> String {
         .replace('\'', "&#39;")
 }
 
+/// `text` escaped, each span between backticks set as code: a name quoted
+/// as the logs quote it (`` Runner `aws-2` ``) reads as a name, never as a
+/// stray backtick. An odd count of backticks cannot be paired for sure: the
+/// text is then only escaped, its backticks as written.
+fn quoted(text: &str) -> String {
+    if text.matches('`').count() % 2 == 1 {
+        return escaped(text);
+    }
+    let mut out = String::new();
+    for (i, part) in text.split('`').enumerate() {
+        match i {
+            0 => {}
+            _ if i % 2 == 1 => out.push_str("<code>"),
+            _ => out.push_str("</code>"),
+        }
+        out.push_str(&escaped(part));
+    }
+    out
+}
+
 /// The look of the daemon's own pages at a mount's origin: a card in PDO's
 /// dark colours, readable in PDO's frame and alone, no script, no file.
 const PAGE_STYLE: &str = "\
@@ -142,41 +162,70 @@ fn no_answer_heading(name: &str) -> String {
     )
 }
 
-/// The machine the app of a mount de port runs on, as its 502 names it: the
-/// daemon's own, by its host name when it is known.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AppMachine(pub Option<String>);
-
-impl AppMachine {
-    /// The machine in a page's sentence: its name in code, what it is in words.
-    fn html(&self) -> String {
-        match &self.0 {
-            Some(host) => format!("<code>{}</code>, the daemon's machine", escaped(host)),
-            None => "the daemon's machine".to_string(),
-        }
-    }
+/// Why the app of a mount de port cannot be reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DialCause {
+    /// Nothing listens on its port, on the machine it runs on.
+    NothingListens,
+    /// The Runner of its Run is not linked to PDO now.
+    RunnerDisconnected,
+    /// The Runner of its Run runs a `pdo` without port streams.
+    RunnerTooOld,
+    /// Too many connections to the mount at once.
+    Busy,
 }
 
-impl std::fmt::Display for AppMachine {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match &self.0 {
-            Some(host) => write!(f, "{host}, the daemon's machine"),
-            None => f.write_str("the daemon's machine"),
-        }
-    }
-}
-
-/// The 502 of a mount's origin: its app cannot be reached.
-pub fn unreachable_page(name: &str, port: u16, machine: &AppMachine, reason: &str) -> String {
-    page(
-        "The app does not answer",
-        &no_answer_heading(name),
-        &format!(
-            "Nothing listens on port <code>{port}</code> of {}. The app may have \
-             stopped, or not started yet: start it, then reload. <small>{}</small>",
-            machine.html(),
-            escaped(reason)
+/// The 502 of a mount's origin: the app of mount `name`, on port `port` of
+/// `machine` (a name between backticks reads as code), cannot be reached, for
+/// `cause`; `reason` is the detail, quoted small.
+pub fn unreachable_page(
+    name: &str,
+    cause: DialCause,
+    port: u16,
+    machine: &str,
+    reason: &str,
+) -> String {
+    let (title, sentence) = match cause {
+        DialCause::NothingListens => (
+            "The app does not answer",
+            format!(
+                "Nothing listens on port <code>{port}</code> of {}. The app may have \
+                 stopped, or not started yet: start it, then reload.",
+                quoted(machine)
+            ),
         ),
+        DialCause::RunnerDisconnected => (
+            "The app's Runner is disconnected",
+            format!(
+                "The app on port {port} runs on {}, which is not linked now: \
+                 reload once it is back, the link stays the same.",
+                quoted(machine)
+            ),
+        ),
+        DialCause::RunnerTooOld => (
+            "The app's Runner is too old",
+            format!(
+                "The app on port {port} runs on {}, whose pdo cannot carry it: \
+                 update pdo there, then reload.",
+                quoted(machine)
+            ),
+        ),
+        DialCause::Busy => (
+            "Too many connections",
+            format!(
+                "The app on port {port} has as many connections open as one mount \
+                 carries: close a tab of it, then reload."
+            ),
+        ),
+    };
+    let heading = match cause {
+        DialCause::NothingListens => no_answer_heading(name),
+        _ => format!("502 · {title}"),
+    };
+    page(
+        title,
+        &heading,
+        &format!("{sentence} <small>{}</small>", quoted(reason)),
     )
 }
 
@@ -188,7 +237,7 @@ pub fn no_answer_page(name: &str, port: u16, reason: &str) -> String {
         &format!(
             "The app on port <code>{port}</code> took the connection but sent no answer: \
              check its log, then reload. <small>{}</small>",
-            escaped(reason)
+            quoted(reason)
         ),
     )
 }
@@ -306,8 +355,9 @@ mod tests {
         assert!(refused.contains("<p>No &lt;read&gt; here</p>"), "{refused}");
         let down = unreachable_page(
             "pbc-50",
+            DialCause::NothingListens,
             5150,
-            &AppMachine(Some("aws-2".into())),
+            "`aws-2`, the daemon's machine",
             "connection refused",
         );
         assert!(
@@ -315,41 +365,61 @@ mod tests {
             "{down}"
         );
         assert!(
-            down.contains("port <code>5150</code> of <code>aws-2</code>"),
+            down.contains(
+                "port <code>5150</code> of <code>aws-2</code>, the daemon&#39;s machine."
+            ),
             "{down}"
         );
         assert!(down.contains("<style>"), "a styled card, alone or framed");
+        let cut = unreachable_page(
+            "pbc-50",
+            DialCause::RunnerDisconnected,
+            5150,
+            "Runner `aws-2`",
+            "no heartbeat",
+        );
+        assert!(cut.contains("Runner is disconnected"), "{cut}");
+        assert!(cut.contains("Runner <code>aws-2</code>"), "{cut}");
+        assert!(!cut.contains('`'), "{cut}");
+        let old = unreachable_page(
+            "a",
+            DialCause::RunnerTooOld,
+            5150,
+            "Runner `aws-2`",
+            "rev 6",
+        );
+        assert!(old.contains("update pdo there"), "{old}");
+        let busy = unreachable_page("a", DialCause::Busy, 5150, "x", "32 open");
+        assert!(busy.contains("Too many connections"), "{busy}");
     }
 
     #[test]
-    fn the_daemons_machine_is_named_beside_its_host_name_never_inside_it() {
-        let named = unreachable_page("a", 5150, &AppMachine(Some("pc-42".into())), "refused");
-        assert!(
-            named.contains("port <code>5150</code> of <code>pc-42</code>, the daemon's machine."),
-            "{named}"
-        );
-        let unknown = unreachable_page("a", 5150, &AppMachine(None), "refused");
-        assert!(
-            unknown.contains("port <code>5150</code> of the daemon's machine."),
-            "{unknown}"
-        );
-        assert_eq!(
-            AppMachine(Some("pc-42".into())).to_string(),
-            "pc-42, the daemon's machine"
-        );
-        assert_eq!(AppMachine(None).to_string(), "the daemon's machine");
+    fn a_name_between_backticks_reads_as_code_and_stays_escaped() {
+        assert_eq!(quoted("Runner `a<b`"), "Runner <code>a&lt;b</code>");
+        assert_eq!(quoted("`x` and `y`"), "<code>x</code> and <code>y</code>");
+        assert_eq!(quoted("a `b c `d` e"), "a `b c `d` e");
+        assert_eq!(quoted("plain"), "plain");
     }
 
     #[test]
     fn the_pages_of_a_mounts_origin_name_no_product() {
-        let pages = [
+        let causes = [
+            DialCause::NothingListens,
+            DialCause::RunnerDisconnected,
+            DialCause::RunnerTooOld,
+            DialCause::Busy,
+        ];
+        let mut pages: Vec<String> = causes
+            .into_iter()
+            .map(|cause| unreachable_page("a", cause, 1, "m", "r"))
+            .collect();
+        pages.extend([
             spent_ticket_page("/x"),
             cookie_lost_page("/x"),
-            unreachable_page("a", 1, &AppMachine(None), "r"),
             no_answer_page("a", 1, "r"),
             not_found_page("a"),
             refused_page("r"),
-        ];
+        ]);
         for page in pages {
             assert!(!page.contains("PDO"), "{page}");
         }

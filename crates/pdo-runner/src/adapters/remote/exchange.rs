@@ -167,9 +167,17 @@ impl RemoteRunner {
                 },
                 Err(_) => {
                     // A link that cannot send is down: the next command opens another.
-                    let mut state = self.state();
-                    if state.link.as_ref().is_some_and(|l| Arc::ptr_eq(l, &link)) {
-                        state.link = None;
+                    let dropped = {
+                        let mut state = self.state();
+                        let current = state.link.as_ref().is_some_and(|l| Arc::ptr_eq(l, &link));
+                        if current {
+                            state.link = None;
+                        }
+                        current
+                    };
+                    // Its port streams went with it.
+                    if dropped {
+                        self.close_port_streams();
                     }
                     false
                 }

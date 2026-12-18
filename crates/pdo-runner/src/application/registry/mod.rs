@@ -14,6 +14,7 @@ mod disk;
 mod drain;
 mod end_of_run;
 mod placed;
+mod ports;
 mod provided;
 mod queue;
 mod reach;
@@ -24,6 +25,7 @@ mod sessions;
 
 pub use drain::{DrainLifted, DRAIN_WALK_PAUSE};
 pub use placed::{runner_name, Affectation, Placed};
+pub use ports::{PortConnection, PortRefused};
 pub use provided::{
     refused_by_runner, Declaration, ProvidedRunner, RunnerConnector, RunnerRefusedRun,
 };

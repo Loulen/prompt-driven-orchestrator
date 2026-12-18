@@ -87,6 +87,10 @@ fn attached(result: Result<Attached, AttachError>) -> Response {
         )
             .into_response(),
         Err(AttachError::Refused(denied)) => denied.into_response(),
+        Err(AttachError::NotFound { session }) => error(
+            StatusCode::NOT_FOUND,
+            super::terminal::no_terminal(&session),
+        ),
         Err(AttachError::NoManager { session }) => error(
             StatusCode::NOT_FOUND,
             format!("manager session {session} not found"),

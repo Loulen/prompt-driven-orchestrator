@@ -9,6 +9,7 @@ use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use tracing::info;
 
+use crate::application::pilot_guard::authorize_pilot;
 use crate::application::ports::{
     projects_of_session, NoRunProjects, RunProjects, TerminalWindow, Tmux,
 };
@@ -17,6 +18,12 @@ use crate::domain::names::manager_session_name;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttachError {
     Refused(Denied),
+    /// No terminal of this daemon's tmux has that name, or the Garde de
+    /// pilotage of a Session hébergée refused it, concealed: both answer
+    /// alike (`404`), so the refusal says nothing of the session.
+    NotFound {
+        session: String,
+    },
     /// The Run has no manager session.
     NoManager {
         session: String,
@@ -58,9 +65,15 @@ impl AttachTerminal {
         self
     }
 
-    /// Attach a terminal window to `session`.
+    /// Attach a terminal window to `session`, which must be on this
+    /// daemon's tmux: the window attaches there.
     pub async fn session(&self, actor: &Actor, session: &str) -> Result<Attached, AttachError> {
         self.authorize(actor, session).await?;
+        if !self.tmux.session_exists(session) {
+            return Err(AttachError::NotFound {
+                session: session.to_string(),
+            });
+        }
         let terminal = self.open(session)?;
         info!("Attached terminal {terminal} to session {session}");
         Ok(Attached {
@@ -81,7 +94,20 @@ impl AttachTerminal {
         Ok(Attached { session, terminal })
     }
 
+    /// The Garde de pilotage of a Session hébergée, then `session` ×
+    /// `attach`: the window it opens drives the terminal.
     async fn authorize(&self, actor: &Actor, session: &str) -> Result<(), AttachError> {
+        authorize_pilot(self.host.as_ref(), self.projects.as_ref(), actor, session).map_err(
+            |denied| {
+                if denied.is_concealed() {
+                    AttachError::NotFound {
+                        session: session.to_string(),
+                    }
+                } else {
+                    AttachError::Refused(denied)
+                }
+            },
+        )?;
         let operation = Operation::new(ResourceKind::Session, Verb::Action("attach".into()))
             .on(session)
             .in_projects(projects_of_session(self.projects.as_ref(), session).await);

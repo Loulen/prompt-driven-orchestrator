@@ -415,21 +415,22 @@ async fn session_attach_pops_the_configured_terminal_on_the_daemon_socket() {
     let (script, argv) = recording_terminal(stubs.path());
     let _terminal = lock_terminal(script.to_string_lossy());
     let daemon = TestDaemon::spawn(seed).await.unwrap();
+    some_session_on(&daemon);
 
-    let (status, body) = post(&daemon, "/sessions/pdo-some-session/attach").await;
+    let (status, body) = post(&daemon, "/sessions/bare-session/attach").await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(
         body,
         serde_json::json!({
             "ok": true,
-            "session": "pdo-some-session",
+            "session": "bare-session",
             "terminal": script.to_string_lossy(),
         })
     );
     let args = read_argv(&argv).await;
     assert!(
         args.contains(&format!(
-            "tmux -L '{}' attach -t 'pdo-some-session'",
+            "tmux -L '{}' attach -t 'bare-session'",
             daemon.tmux_socket()
         )),
         "{args}"
@@ -440,8 +441,9 @@ async fn session_attach_pops_the_configured_terminal_on_the_daemon_socket() {
 async fn session_attach_reports_a_terminal_that_cannot_start() {
     let _terminal = lock_terminal("/nonexistent/pdo-terminal");
     let daemon = TestDaemon::spawn(seed).await.unwrap();
+    some_session_on(&daemon);
 
-    let (status, body) = post(&daemon, "/sessions/pdo-some-session/attach").await;
+    let (status, body) = post(&daemon, "/sessions/bare-session/attach").await;
     assert_eq!(status, 500, "{body}");
     assert!(
         body["error"]
@@ -450,6 +452,25 @@ async fn session_attach_reports_a_terminal_that_cannot_start() {
             .starts_with("failed to attach:"),
         "{body}"
     );
+}
+
+#[tokio::test]
+async fn session_attach_answers_404_for_a_session_absent_from_tmux() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let (status, body) = post(&daemon, "/sessions/bare-session/attach").await;
+    assert_eq!(status, 404, "{body}");
+    assert_eq!(body["error"], "no terminal session `bare-session`");
+}
+
+/// A session on the daemon's tmux, for the window to attach. Not named
+/// `pdo-…`: the daemon reaps the `pdo-` sessions it does not know.
+fn some_session_on(daemon: &TestDaemon) {
+    let created = std::process::Command::new("tmux")
+        .args(["-L", &daemon.tmux_socket()])
+        .args(["new-session", "-d", "-s", "bare-session", "sleep 600"])
+        .status()
+        .unwrap();
+    assert!(created.success());
 }
 
 #[tokio::test]

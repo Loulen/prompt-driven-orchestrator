@@ -6,7 +6,7 @@
 //!
 //! - `POST /ext/test/sessions` opens one on behalf of the caller (the body is
 //!   an [`OpenSession`]: `{"key", "kind": "agent"|"shell", "config"?,
-//!   "folder"?, "project"?}`) and answers the session (`201`) or the
+//!   "folder"?, "project"?, "pilot_guard"?}`) and answers the session (`201`) or the
 //!   refusal: the core's body for a refused Operation (`operation_refused`,
 //!   its `reason` and `sentence`), `{"error"}` with its status otherwise;
 //! - `GET /ext/test/sessions` lists them, `GET /ext/test/sessions/<key>`

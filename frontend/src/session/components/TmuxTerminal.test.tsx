@@ -221,10 +221,13 @@ vi.mock("@xterm/addon-web-links", () => ({
 vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 
 const fetchPaneMock = vi.fn();
+// A refused PTY upgrade asks the access route why (a drop before opening, in the tests above).
+const fetchPtyAccessMock = vi.fn<(session: string) => Promise<unknown>>(async () => ({ access: "drives" }));
 
 vi.mock("../api/sessions", () => ({
   attachSession: vi.fn(),
   fetchPane: (...args: unknown[]) => fetchPaneMock(...args),
+  fetchPtyAccess: (session: string) => fetchPtyAccessMock(session),
   // CORE-124: the Zoom du terminal the exported terminal reads.
   fetchTerminalZoom: async (session: string) =>
     session.startsWith("pdo-hosted-") ? { zoom: 150, hosted: true } : { zoom: 100, hosted: false },
@@ -253,6 +256,9 @@ vi.mock("../../shared/ui/tooltip", () => ({
 import TmuxTerminal from "./TmuxTerminal";
 import { requestTakeControl } from "../model/terminalRole";
 import SessionTerminal from "./SessionTerminal";
+import { attachSession } from "../api/sessions";
+import { ApiError } from "../../shared/http/client";
+import { resetToasts, useToasts } from "../../shared/ui/toast";
 
 /** CORE-280: a `paste` event as the browser fires it, its clipboard holding `files` and `text`. */
 function paste(target: Element, files: File[], text = "") {
@@ -2018,5 +2024,120 @@ describe("TmuxTerminal", () => {
       fireEvent.dragEnter(screen.getByTestId("tmux-terminal"), fileDrop([new File(["x"], "a.txt")]));
       expect(screen.queryByTestId("skill-drop-overlay")).toBeNull();
     });
+  });
+});
+
+describe("a terminal refused at its opening", () => {
+  const SENTENCE = "You can't pilot this test/note here.";
+  const refusal = () =>
+    new ApiError(SENTENCE, {
+      status: 403,
+      body: { error: "operation_refused", reason: "pilot", sentence: SENTENCE },
+    });
+  /** The daemon refuses the PTY upgrade: the socket ends before it opened. */
+  const refuseUpgrade = () => {
+    const ws = wsInstances[wsInstances.length - 1];
+    ws.listeners.open = [];
+    act(() => ws.close());
+  };
+
+  beforeEach(() => {
+    wsInstances.length = 0;
+    fetchPtyAccessMock.mockReset();
+    fetchPtyAccessMock.mockResolvedValue({ access: "drives" });
+    vi.mocked(attachSession).mockReset();
+    resetToasts();
+  });
+
+  it("says the Phrase de refus over the empty terminal, and offers neither the window nor the import", async () => {
+    fetchPtyAccessMock.mockRejectedValue(refusal());
+    render(<TmuxTerminal session="pdo-hosted-g1" onImportFiles={() => {}} />);
+    refuseUpgrade();
+
+    expect(await screen.findByTestId("term-refusal")).toHaveTextContent(SENTENCE);
+    expect(fetchPtyAccessMock).toHaveBeenCalledWith("pdo-hosted-g1");
+    expect(screen.queryByTestId("term-detach")).toBeNull();
+    expect(screen.queryByTestId("term-veil")).toBeNull();
+  });
+
+  it("says a concealed terminal is not available, without naming why", async () => {
+    fetchPtyAccessMock.mockRejectedValue(new ApiError("not found", { status: 404 }));
+    render(<TmuxTerminal session="pdo-hosted-g1" />);
+    refuseUpgrade();
+
+    expect(await screen.findByTestId("term-refusal")).toHaveTextContent(
+      "This terminal is not available to you.",
+    );
+  });
+
+  it("says nothing when the daemon could not be asked: an unreachable daemon refuses nothing", async () => {
+    fetchPtyAccessMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    render(<TmuxTerminal session="pdo-hosted-g1" />);
+    refuseUpgrade();
+
+    await waitFor(() => expect(fetchPtyAccessMock).toHaveBeenCalled());
+    expect(screen.queryByTestId("term-refusal")).toBeNull();
+  });
+
+  it("asks nothing of a terminal that opened", async () => {
+    render(<TmuxTerminal session="pdo-hosted-g1" />);
+    await waitFor(() => expect(screen.getByTestId("term-toolbar")).toBeInTheDocument());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(fetchPtyAccessMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("term-refusal")).toBeNull();
+  });
+
+  it("keeps the refusal of the session shown when the answer about the previous one comes late", async () => {
+    let answerA: (value: unknown) => void = () => {};
+    fetchPtyAccessMock.mockImplementationOnce(() => new Promise((resolve) => (answerA = resolve)));
+    const { rerender } = render(<TmuxTerminal session="pdo-hosted-a" />);
+    refuseUpgrade();
+    fetchPtyAccessMock.mockRejectedValueOnce(refusal());
+    rerender(<TmuxTerminal session="pdo-hosted-b" />);
+    refuseUpgrade();
+    expect(await screen.findByTestId("term-refusal")).toHaveTextContent(SENTENCE);
+
+    await act(async () => answerA({ access: "drives" }));
+    expect(screen.getByTestId("term-refusal")).toHaveTextContent(SENTENCE);
+  });
+
+  it("says why when the terminal is refused at its reopening, after it was open", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchPtyAccessMock.mockRejectedValue(refusal());
+      render(<TmuxTerminal session="pdo-hosted-g1" />);
+      act(() => {
+        vi.advanceTimersByTime(10);
+      });
+      act(() => wsInstances[0].close());
+      act(() => {
+        vi.advanceTimersByTime(2_000);
+      });
+      expect(fetchPtyAccessMock).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId("term-reconnect"));
+      refuseUpgrade();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByTestId("term-refusal")).toHaveTextContent(SENTENCE);
+      expect(screen.queryByTestId("term-veil")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says why the window did not open when the daemon refuses it", async () => {
+    vi.mocked(attachSession).mockRejectedValue(refusal());
+    render(<TmuxTerminal session="pdo-hosted-g1" />);
+
+    fireEvent.click(screen.getByTestId("term-detach"));
+
+    await waitFor(() =>
+      expect(useToasts.getState().toasts).toEqual([
+        expect.objectContaining({ message: SENTENCE, kind: "error" }),
+      ]),
+    );
   });
 });

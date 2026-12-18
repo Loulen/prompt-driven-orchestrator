@@ -8,6 +8,7 @@ mod fakes;
 mod hosted;
 mod ledger;
 mod pane;
+mod pilot_guard;
 mod projects;
 mod reap;
 mod reply;

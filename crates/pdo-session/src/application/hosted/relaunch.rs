@@ -12,6 +12,7 @@ use tracing::info;
 
 use super::open::Agent;
 use super::Hosted;
+use crate::application::pilot_guard::{authorize_guard, PILOTING};
 use crate::domain::hosted::{relaunch_of, HostedRecord, Relaunch, RelaunchHarness};
 
 /// The action of the `session` Operation that relaunches a Session hébergée.
@@ -267,7 +268,26 @@ impl Hosted {
 
     /// The Operation `session` × `action` on the session named `id`, in the
     /// Projet of its record (in none for a name not recorded), for `actor`.
+    /// A gesture that drives its terminal ([`PILOTING`]) asks its Garde de
+    /// pilotage first, as the extension wrote it.
     pub(super) fn allowed(&self, actor: &Actor, action: &str, id: &str) -> Result<(), Denied> {
+        self.guard_allows(actor, action, id)?;
+        self.core_allows(actor, action, id)
+    }
+
+    /// The Garde de pilotage of the session named `id`, for a gesture
+    /// `action` that drives its terminal ([`PILOTING`]); always allowed for
+    /// any other gesture, or a session without one.
+    pub(super) fn guard_allows(&self, actor: &Actor, action: &str, id: &str) -> Result<(), Denied> {
+        if !PILOTING.contains(&action) {
+            return Ok(());
+        }
+        let guard = self.registry.pilot_guard_of(id);
+        authorize_guard(self.host.as_ref(), actor, guard.as_ref())
+    }
+
+    /// The core's own Operation `session` × `action` on the session named `id`.
+    pub(super) fn core_allows(&self, actor: &Actor, action: &str, id: &str) -> Result<(), Denied> {
         let operation = Operation::new(ResourceKind::Session, Verb::Action(action.into()))
             .on(id)
             .in_projects(self.registry.projects_of(id));

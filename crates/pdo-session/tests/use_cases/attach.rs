@@ -10,7 +10,7 @@ use crate::fakes::{FakeTmux, Host, Window};
 
 #[tokio::test]
 async fn a_session_pops_out_in_a_terminal_window() {
-    let tmux = Arc::new(FakeTmux::default());
+    let tmux = FakeTmux::with_sessions(&["pdo-shell-r1"]);
     let window = Arc::new(Window::default());
     let host = Host::allowing();
     let uc = AttachTerminal::new(tmux, window.clone(), host.clone());
@@ -67,7 +67,7 @@ async fn a_refusal_or_a_missing_display_is_named() {
     ));
     assert!(window.opened.lock().unwrap().is_empty());
     let uc = AttachTerminal::new(
-        Arc::new(FakeTmux::default()),
+        FakeTmux::with_sessions(&["s"]),
         Arc::new(Window {
             fail: true,
             ..Default::default()
@@ -77,5 +77,25 @@ async fn a_refusal_or_a_missing_display_is_named() {
     assert_eq!(
         uc.session(&Actor::LocalOperator, "s").await,
         Err(AttachError::Terminal("failed to attach: no display".into()))
+    );
+}
+
+#[tokio::test]
+async fn a_session_absent_from_tmux_pops_out_no_window_but_a_404() {
+    let window = Arc::new(Window::default());
+    let host = Host::allowing();
+    let uc = AttachTerminal::new(Arc::new(FakeTmux::default()), window.clone(), host.clone());
+    assert_eq!(
+        uc.session(&Actor::LocalOperator, "pdo-hosted-000000000000")
+            .await,
+        Err(AttachError::NotFound {
+            session: "pdo-hosted-000000000000".into()
+        })
+    );
+    assert!(window.opened.lock().unwrap().is_empty());
+    assert_eq!(
+        host.asked()[0].verb,
+        Verb::Action("attach".into()),
+        "authorized before the session is looked up"
     );
 }

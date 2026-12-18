@@ -14,6 +14,26 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- New seam: an extension that opens a hosted session may name a pilot guard, an Operation of its
+  own (`OpenSession::guarded_by`, `pilot_guard` on the wire). The core records it with the session
+  and asks it, before its own Operation, for every gesture that drives the terminal: opening it,
+  popping it out, taking control, laying a text, configuring and relaunching. Whoever it refuses
+  gets no terminal at all, not even read-only. Sessions without a guard are unchanged.
+- The terminal says why it stays empty: `GET /sessions/<id>/pty/access` answers how the
+  caller may open a session's terminal, or the refusal its PTY upgrade gets, and the interface
+  shows that sentence over a terminal it may not open. A refused "Detach to OS terminal" says
+  its sentence in a toast instead of failing silently. The route answers `404` for a session
+  with no terminal to open.
+- A concealed refusal of the pilot guard answers `404`, with no sentence, on every gesture it
+  guards by the session's id: the terminal, its access route, the window, configuring and
+  relaunching.
+- Fixed: "Detach to OS terminal" on a session absent from the daemon's tmux answers `404`, no
+  terminal session, instead of a `500` when the window failed to attach. The access route and
+  the window word that `404` as for a terminal a concealed refusal hides, so neither tells them
+  apart.
+
 ## 2.138.0
 
 - An archived Run whose teardown left folders on the disk (a permission, a copy that failed) shows

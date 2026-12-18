@@ -33,6 +33,7 @@ import {
 } from "../model/terminalPane";
 import { openProbedSocket, type ProbedSocket } from "../../shared/http/probedSocket";
 import { wirePointerAndKeys } from "./xtermPointer";
+import { usePtyRefusal } from "./usePtyRefusal";
 
 /** The `performance` mark of a terminal's first byte. */
 export const TERMINAL_READY_MARK = "terminal:pret";
@@ -46,6 +47,8 @@ export interface XtermSession {
   /** Open a fresh socket on the same session, in the same xterm (the veil's
    *  Reconnect). */
   reconnect: () => void;
+  /** The Phrase de refus of a terminal this browser may not open at all. */
+  refusal: string | null;
   /** #867: the role the daemon gave this socket. */
   termRole: TerminalRole;
   /** #870: « Another browser took control », up for a few seconds after this
@@ -113,6 +116,7 @@ export function useXtermSession(
   const takenOverTimer = useRef<number | null>(null);
   const [hasSelection, setHasSelection] = useState(false);
   const { copyFeedback, copySelection } = useCopySelection(terminalRef);
+  const { refusal, askWhy, admitted } = usePtyRefusal(session);
 
   // #870: a spectator takes control, with no confirmation nor optimistic change (the daemon's
   // new role flips the toolbar). A read-only connection never asks: it would not get the hand.
@@ -302,6 +306,7 @@ export function useXtermSession(
     const attach = () => {
       const previous = ws;
       const socket = openProbedSocket(ptyPath, { reconnect: "after-drop", silenceMs: TERMINAL_SILENCE_MS });
+      let opened = false;
       ws = socket;
       wsRef.current = socket;
       // Closed on purpose: its last state is ignored below.
@@ -309,10 +314,11 @@ export function useXtermSession(
       socket.onState((state) => {
         if (disposed || ws !== socket) return;
         if (state === "ouvert") {
-          everOpened = true;
+          everOpened = opened = true;
           window.clearTimeout(veilTimer);
           setConnected(true);
           setDroppedSession(null);
+          admitted();
           sendResize(socket, fitAddon.proposeDimensions());
         } else {
           dropRole();
@@ -320,6 +326,7 @@ export function useXtermSession(
             window.clearTimeout(veilTimer);
             veilTimer = window.setTimeout(() => setDroppedSession(session), VEIL_GRACE_MS);
           }
+          if (!opened) askWhy(); // refused at its upgrade?
         }
       });
       socket.onMessage((data) => {
@@ -381,6 +388,7 @@ export function useXtermSession(
     connected,
     dropped: droppedSession === session,
     reconnect,
+    refusal,
     termRole,
     takenOver,
     hasSelection,

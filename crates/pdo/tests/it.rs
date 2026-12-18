@@ -14,6 +14,27 @@
 
 mod common;
 
+/// CORE-596: strips the inherited `PDO_*` (a PDO node's identity) before
+/// `main`, single-threaded, so neither the in-process daemons nor any child
+/// see it, under `cargo nextest` and `cargo test` alike. A child re-running
+/// this binary keeps the `PDO_*` its parent set (`host_env::SCRUBBED_MARKER`).
+/// Linux and macOS only, the platforms PDO builds on. See `common::host_env`.
+#[used]
+#[cfg_attr(
+    any(target_os = "linux", target_os = "android"),
+    link_section = ".init_array"
+)]
+#[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]
+static SCRUB_INHERITED_PDO_ENV: extern "C" fn() = {
+    extern "C" fn scrub() {
+        common::host_env::scrub_inherited_pdo_env();
+    }
+    scrub
+};
+
+#[path = "host_env_scrub.rs"]
+mod host_env_scrub;
+
 pub(crate) static HARNESS_PROBE_ENV_LOCK: tokio::sync::Mutex<()> =
     tokio::sync::Mutex::const_new(());
 

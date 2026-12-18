@@ -72,8 +72,10 @@ export async function startDemo({ port, testExt = false, defaultSources = false,
     log(`building ${pdo} (incremental)`);
     execFileSync("cargo", ["build", "-p", "pdo-daemon", "--bin", "pdo"], { cwd: repoRoot, stdio: ["ignore", "inherit", "inherit"] });
   }
+  // `IT_HOST_ENV_SCRUBBED`: the `it` binary keeps the `PDO_*` set here instead
+  // of stripping them as a node's (crates/pdo/tests/common/host_env.rs).
   const [command, args, own] = testExt
-    ? [testExtensionBinary(repoRoot), ["demo_daemon::demo_daemon", "--exact", "--ignored", "--nocapture"], { PDO_DEMO_PORT: String(port), PDO_DEMO_ROOT: paths.cwd }]
+    ? [testExtensionBinary(repoRoot), ["demo_daemon::demo_daemon", "--exact", "--ignored", "--nocapture"], { PDO_DEMO_PORT: String(port), PDO_DEMO_ROOT: paths.cwd, IT_HOST_ENV_SCRUBBED: "1" }]
     : [pdo, ["daemon"], {}];
 
   fs.rmSync(paths.root, { recursive: true, force: true });

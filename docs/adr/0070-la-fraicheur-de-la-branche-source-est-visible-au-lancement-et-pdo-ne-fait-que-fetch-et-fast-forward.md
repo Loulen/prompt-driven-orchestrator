@@ -45,3 +45,8 @@ de démarrage — il répond à « d'où est-on parti ? », que personne ne pose
   leur source est en général la branche du Run parent, locale par construction.
 - L'avertissement porté par la branche source d'un Trigger dit la vérité : une locale ne bouge pas
   avec le fetch ; c'est la branche de suivi qui est fraîche au déclenchement.
+- La liste des branches ne bloque pas non plus le lancement (CORE-515, décision du 17/12/2026) :
+  le dépôt est validé dès que `/repos/validate` répond, la liste se charge derrière. Un Run lancé
+  avant qu'elle arrive part sans `source_branch`, donc de la branche par défaut que le daemon
+  résout (ADR-0117) ; un dépôt sans commit lancé dans cet intervalle échoue côté daemon plutôt
+  que dans le champ.

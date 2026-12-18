@@ -14,6 +14,7 @@ import type { CloneJob } from "../../shared/generated/CloneJob";
 import type { PipelineListEntry } from "../../shared/generated/PipelineListEntry";
 import type { Project } from "../../workspace/model/project";
 import { fetchPipelines } from "../../pipeline/api/pipelines";
+import { listBranches } from "../../workspace/api/repos";
 
 const PIPELINE: PipelineListEntry = {
   id: "solo",
@@ -208,6 +209,22 @@ describe("New Run on a URL (CORE-97)", () => {
     await waitFor(() => expect(api.createRun).toHaveBeenCalled(), { timeout: 3000 });
     expect(api.createRun.mock.calls[0][0]).toMatchObject({ pipeline: "Solo", target_repo: CLONE });
     expect(onCreated).toHaveBeenCalledWith("run-1");
+  });
+
+  // CORE-515: the launch after the clone does not wait for the branch list; the
+  // daemon cuts the Run from the clone's default branch.
+  it("launches on the clone without waiting for its branch list", async () => {
+    vi.mocked(listBranches).mockReturnValueOnce(new Promise(() => {}));
+    api.startClone.mockResolvedValue(job());
+    api.fetchClone.mockResolvedValue(job({ state: "done", progress: null }));
+    renderModal();
+    fireEvent.change(repoField(), { target: { value: URL_ } });
+    await screen.findByTestId("remote-repo-hint");
+    fireEvent.click(screen.getByTestId("clone-launch-button"));
+
+    await waitFor(() => expect(api.createRun).toHaveBeenCalled(), { timeout: 3000 });
+    expect(api.createRun.mock.calls[0][0]).toMatchObject({ target_repo: CLONE });
+    expect(api.createRun.mock.calls[0][0].source_branch).toBeUndefined();
   });
 
   it("drops the launch when the field moves on during the clone", async () => {

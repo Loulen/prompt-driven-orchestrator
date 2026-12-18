@@ -144,17 +144,17 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
 
   // CORE-97: a URL as the target repository is cloned, then launched on.
   const clone = useRepoClone(open, state, launch.launchProject);
-  const { repoValid, repoValidating, branchesLoading, projects, targetRepo } = state;
+  const { repoValid, repoValidating, projects, targetRepo } = state;
   const { canLaunch, handleLaunch } = submit;
   useEffect(() => {
-    // Waits for the clone to be validated, its branches, the Projets and the
-    // default Pipeline in; then launches if the form may (else the user
-    // finishes it).
+    // Waits for the clone to be validated, the Projets and the default Pipeline
+    // in; then launches if the form may (else the user finishes it). Not for its
+    // branches (CORE-515): the daemon cuts the Run from the default branch.
     if (clone.remoteUrl || projects === null) return;
-    if (repoValid === null || repoValidating || branchesLoading) return;
+    if (repoValid === null || repoValidating) return;
     if (!clone.takeLaunchAfterClone(targetRepo.trim())) return;
     if (canLaunch && repoValid) void handleLaunch();
-  }, [clone, projects, targetRepo, repoValid, repoValidating, branchesLoading, canLaunch, handleLaunch]);
+  }, [clone, projects, targetRepo, repoValid, repoValidating, canLaunch, handleLaunch]);
 
   return {
     ...state,

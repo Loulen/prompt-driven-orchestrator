@@ -30,9 +30,8 @@ function fetchOf(repoPath: string, fixed: string | undefined) {
  * Two rules the call sites must not have to remember:
  *
  * 1. **The fetch never blocks.** `load` resolves as soon as the LIST is in; the
- *    fetch lands later, in place. The caller (`useRepoValidation`) awaits `load`
- *    to keep a repo "validating" until its branches show — awaiting the network
- *    there would hold that spinner for the fetch's full 20 s budget.
+ *    fetch lands later, in place. Nor does the list block the verdict any more
+ *    (CORE-515): `useRepoValidation` fires `load` without awaiting it.
  * 2. **A fetch result outranks a plain list result for the same repo.** The two
  *    are started together and answer in either order; the fetch returns the same
  *    list *refreshed*, so letting a late `listBranches` land on top would put the
@@ -68,6 +67,7 @@ export function useBranchList() {
     setLastFetchAt(null);
     setFetchError(null);
     setFetching(false);
+    setLoading(false);
     setDefaultSource(null);
   }, []);
 
@@ -138,6 +138,13 @@ export function useBranchList() {
    */
   const load = useCallback(
     async (repoPath: string, fixed?: string): Promise<BranchList | null> => {
+      // Another repo's list must not sit under this one while it loads: the field
+      // then reads "Loading branches…" instead of offering branches it lacks.
+      if (currentRepo.current !== repoPath) {
+        setBranches([]);
+        setDefaultSource(null);
+        setLastFetchAt(null);
+      }
       currentRepo.current = repoPath;
       currentFixed.current = fixed;
       fetchLanded.current = false;

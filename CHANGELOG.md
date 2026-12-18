@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- New Run: the Run button no longer waits for the repository's branch list; a Run launched
+  meanwhile starts from the repository's default branch.
 - Every Run terminal names the Run first, then what runs in it: "<Run> > <node>", the Manager
   and the Run shell alike, in split, enlarged and minimized views; a node terminal's bar also shows
   its iteration and status in split view. The tmux session name moves to a chip whose tooltip gives

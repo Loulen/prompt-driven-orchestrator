@@ -80,8 +80,9 @@ export function useNewRunSubmit(
   // The Projet as chosen, even one the form does not list (an edited Trigger's
   // hidden one): sending none would take the Run or the Trigger out of it.
   const { projectId } = s;
+  const repoValid = newRunForm.freshRepoVerdict(s.repoValid, s.validatedRepo, s.targetRepo);
   const {
-    selectedPipeline, sourceBranch, targetRepo, repoValid, repoError, runName, setRunName, autoName,
+    selectedPipeline, sourceBranch, targetRepo, repoError, runName, setRunName, autoName,
     setAutoName, input, setInput, overrides, setOverrides, mode, setMode, editingTriggerId,
     setEditingTriggerId, triggerName, setTriggerName, cronPresetId, dailyHour, dailyMinute,
     rawCron, guardCommand, setGuardCommand, setGuardTest, setGuardTesting, setGuardTestError,

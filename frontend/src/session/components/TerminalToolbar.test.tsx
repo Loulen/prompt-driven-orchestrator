@@ -111,4 +111,16 @@ describe("TerminalToolbar's identity (« Identité du terminal »)", () => {
     expect(screen.getByTestId("term-session-name")).toHaveTextContent("pdo-support-operator");
     expect(screen.queryByTestId("term-session-chip")).toBeNull();
   });
+
+  it("keeps the session name beside an identity given without a title (support agent)", () => {
+    renderBar({ session: "pdo-support-operator", identity: <span>Support agent</span> });
+    expect(screen.getByTestId("term-session-name")).toHaveTextContent("pdo-support-operator");
+    expect(screen.queryByTestId("term-session-chip")).toBeNull();
+  });
+
+  it("shows the identity then the chip when both are given (enlarged node)", () => {
+    renderBar({ title: "US 5 › design", identity: <span data-testid="slot-identity">design</span> });
+    expect(screen.queryByTestId("term-title")).toBeNull();
+    expect(screen.getByTestId("term-session-chip")).toBeInTheDocument();
+  });
 });

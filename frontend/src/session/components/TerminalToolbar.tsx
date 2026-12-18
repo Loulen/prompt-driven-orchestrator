@@ -14,8 +14,8 @@ interface Props {
   session: string;
   /** The terminal's identity as text (« <Run> › <node | Manager | Shell> »),
    *  shown in place of the session name, which moves to a chip (tooltip and
-   *  copy). Absent, with no `identity` either: the session name stays the title
-   *  (the support agent, a hosted session). */
+   *  copy); with an `identity`, only the chip shows. Absent: the session name
+   *  stays the title (the support agent, a hosted session). */
   title?: string;
   /** The connection's dot, kept for the callers; the bar names the mode instead. */
   dotClass?: string;
@@ -196,7 +196,7 @@ export default function TerminalToolbar({
       ) : (
         <mode.icon size={12} strokeWidth={1.5} aria-hidden />
       )}
-      {title || identity ? (
+      {title ? (
         <>
           {/* « Identité du terminal »: the session name is a technical id, a chip. */}
           {!identity && (

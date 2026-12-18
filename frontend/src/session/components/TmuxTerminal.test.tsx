@@ -388,6 +388,7 @@ describe("TmuxTerminal", () => {
     render(
       <TmuxTerminal
         session="pdo-run1-impl-iter-1"
+        title="US 5 › design"
         toolbarIdentity={<span data-testid="slot-identity">design</span>}
         toolbarActions={<button data-testid="slot-action">go</button>}
       />,

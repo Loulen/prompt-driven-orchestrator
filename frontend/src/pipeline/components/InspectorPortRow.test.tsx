@@ -91,6 +91,26 @@ describe("InspectorPortRow — I1 hairline layout", () => {
     expect(screen.getByDisplayValue("in")).toBeTruthy();
   });
 
+  // The refusal can sit below the visible part of the inspector (an output card
+  // shows it under its Expected content row): bring it into view.
+  it("scrolls the refusal into view when it appears", () => {
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      render(<InspectorPortRow {...baseProps} takenNames={["verdict"]} />, { wrapper: Wrapper });
+      const input = screen.getByDisplayValue("in");
+      fireEvent.change(input, { target: { value: "verdict" } });
+      expect(scroll).not.toHaveBeenCalled();
+      fireEvent.blur(input);
+      const refusal = screen.getByTestId("port-rename-refusal");
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+      expect(scroll.mock.instances[0]).toBe(refusal);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it("refuses an empty name", () => {
     const onUpdate = vi.fn();
     render(<InspectorPortRow {...baseProps} onUpdate={onUpdate} />, { wrapper: Wrapper });

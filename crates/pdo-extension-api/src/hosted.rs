@@ -101,8 +101,9 @@ pub struct OpenSession {
     /// Its Garde de pilotage: an Operation of the extension the
     /// core asks, as it is written, in addition to its own, before any
     /// gesture that drives its terminal (open it, pop it out, take control
-    /// of it, type into it, change its configuration, relaunch it). A person
-    /// it refuses gets nothing of the terminal, not even a read-only view.
+    /// of it, type into it, change its configuration, relaunch it) and
+    /// before terminating it. A person it refuses gets nothing of the
+    /// terminal, not even a read-only view, and does not end the session.
     /// `None`: the core's Operations alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pilot_guard: Option<Operation>,

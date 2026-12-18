@@ -67,7 +67,7 @@ pub enum EventKind {
     NodeInterrupted,
     /// PDO delivered a NodeRun's work onto the Run's branch (#654 / ADR-0060):
     /// its own commits kept, whatever it left behind committed under
-    /// `<node-id> iter-<N>: completed`, then merged back if it was isolated.
+    /// `<Run> > <Node> iter-<N>: completed`, then merged back if it was isolated.
     ///
     /// Written **only when the branch actually moved** — a NodeRun that left
     /// nothing writes no commit and no event — and always *before* the terminal
@@ -151,6 +151,16 @@ pub enum EventKind {
     RunPaused,
     RunResumed,
     RunArchived,
+    /// An **Archivage incomplet**: the teardown of a Run archived could not
+    /// keep or remove everything (its Transcript gardé not written), and left
+    /// what it names on the disk. Payload: `cause`, `left_on_disk` (paths).
+    /// Projects `RunState::archive_incomplete`; the Run stays archived. Wire
+    /// form: `"run_archive_incomplete"`.
+    RunArchiveIncomplete,
+    /// The teardown of a Run whose archiving was incomplete ended: nothing
+    /// is left on the disk. Clears `RunState::archive_incomplete`. Wire form:
+    /// `"run_teardown_done"`.
+    RunTeardownDone,
     RunRenamed,
     /// The Run's read-only secondary list was edited mid-run (#465 slice 2,
     /// ADR-0042). The payload carries the **complete, re-frozen** active list under

@@ -11,20 +11,25 @@ interface ArchivedSinceLoad {
   ids: ReadonlySet<string>;
 }
 
-const useArchivedSinceLoad = create<ArchivedSinceLoad>(() => ({ ids: new Set<string>() }));
+const useArchivedStore = create<ArchivedSinceLoad>(() => ({ ids: new Set<string>() }));
 
 /** The daemon announced `runId` archived. */
 export function noteArchived(runId: string): void {
-  if (useArchivedSinceLoad.getState().ids.has(runId)) return;
-  useArchivedSinceLoad.setState((s) => ({ ids: new Set(s.ids).add(runId) }));
+  if (useArchivedStore.getState().ids.has(runId)) return;
+  useArchivedStore.setState((s) => ({ ids: new Set(s.ids).add(runId) }));
+}
+
+/** Whether the daemon announced `runId` archived since the page loaded. */
+export function useArchivedSinceLoad(runId: string): boolean {
+  return useArchivedStore((s) => s.ids.has(runId));
 }
 
 /** The ids announced archived so far. */
 export function archivedSinceLoad(): string[] {
-  return [...useArchivedSinceLoad.getState().ids];
+  return [...useArchivedStore.getState().ids];
 }
 
 /** Forget every announcement (tests). */
 export function resetArchivedSinceLoad(): void {
-  useArchivedSinceLoad.setState({ ids: new Set<string>() });
+  useArchivedStore.setState({ ids: new Set<string>() });
 }

@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use tracing::info;
 
-use crate::application::archive::cleanup_run;
+use crate::application::archive::{cleanup_run_with, ArchiveOptions};
 use crate::application::create_run::freeze::run_tier;
 use crate::application::create_run::request::{CreateRunRequest, TargetRepoInput};
 use crate::application::events::load_projected;
@@ -24,6 +24,12 @@ use crate::Runs;
 /// harness, skills and preferences. The command surface forwards this answer
 /// verbatim.
 pub async fn retry_all_run(state: &Arc<Runs>, run_id: &str) -> Response {
+    retry_all_run_with(state, run_id, false).await
+}
+
+/// [`retry_all_run`]; `force` archives the original even when its work is
+/// not retained (it is lost), as `cleanup_run` with `force`.
+pub async fn retry_all_run_with(state: &Arc<Runs>, run_id: &str, force: bool) -> Response {
     let run_id = run_id.to_string();
     let (events, run_state) = match load_projected(state, &run_id).await {
         Ok(v) => v,
@@ -94,8 +100,19 @@ pub async fn retry_all_run(state: &Arc<Runs>, run_id: &str) -> Response {
         v
     };
 
-    let archive_resp = Box::pin(cleanup_run(state, &run_id)).await;
-    let archive_status = archive_resp.into_response().status();
+    let options = ArchiveOptions {
+        force,
+        dry_run: false,
+    };
+    let archive_resp = Box::pin(cleanup_run_with(state, &run_id, options))
+        .await
+        .into_response();
+    let archive_status = archive_resp.status();
+    // A work the archive would lose refuses the retry as it refuses the
+    // archive: its answer, which names the commits and files, is relayed.
+    if archive_status == StatusCode::CONFLICT {
+        return archive_resp;
+    }
     if !archive_status.is_success() {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -103,6 +120,10 @@ pub async fn retry_all_run(state: &Arc<Runs>, run_id: &str) -> Response {
         )
             .into_response();
     }
+    // The twin is created in the same repository: the original's teardown
+    // (its `git worktree remove`, its `git branch -D`) ends first, so that
+    // their git steps never race for its locks.
+    state.teardowns_settled(Some(&run_id)).await;
 
     let new_run_req = CreateRunRequest {
         pipeline: pipeline_name,

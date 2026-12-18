@@ -20,8 +20,7 @@ fn commit_and_merge_sub_worktree(
         sub_worktree_dir,
         pipeline_worktree_dir,
         sub_branch,
-        node_id,
-        iter,
+        &DeliveryLabel::of_node(node_id, iter),
         None,
         &CommitIdentity::default(),
     )
@@ -306,8 +305,7 @@ fn merge_back_survives_node_rebase() {
         &node.sub_wt,
         &node.pipeline_wt,
         &node.sub_branch,
-        "ship",
-        1,
+        &DeliveryLabel::of_node("ship", 1),
         Some(&node.spawn_base),
         &CommitIdentity::default(),
     )
@@ -347,8 +345,7 @@ fn resolving_in_the_node_favour_keeps_the_old_tip_reachable() {
         &node.sub_wt,
         &node.pipeline_wt,
         &node.sub_branch,
-        "ship",
-        1,
+        &DeliveryLabel::of_node("ship", 1),
         Some(&node.spawn_base),
         &CommitIdentity::default(),
     )
@@ -419,8 +416,7 @@ fn genuine_semantic_conflict_still_fails() {
         &sub_wt_1,
         &wt_dir,
         &sub_branch_1,
-        "impl-1",
-        1,
+        &DeliveryLabel::of_node("impl-1", 1),
         Some(&base_1),
         &CommitIdentity::default(),
     )
@@ -431,8 +427,7 @@ fn genuine_semantic_conflict_still_fails() {
         &sub_wt_2,
         &wt_dir,
         &sub_branch_2,
-        "impl-2",
-        1,
+        &DeliveryLabel::of_node("impl-2", 1),
         Some(&base_2),
         &CommitIdentity::default(),
     )
@@ -477,8 +472,7 @@ fn a_rebased_node_whose_base_went_stale_still_conflicts() {
         &node.sub_wt,
         &node.pipeline_wt,
         &node.sub_branch,
-        "ship",
-        1,
+        &DeliveryLabel::of_node("ship", 1),
         Some(&node.spawn_base),
         &CommitIdentity::default(),
     )
@@ -504,8 +498,7 @@ fn an_unknown_spawn_base_is_never_adopted() {
         &node.sub_wt,
         &node.pipeline_wt,
         &node.sub_branch,
-        "ship",
-        1,
+        &DeliveryLabel::of_node("ship", 1),
         None,
         &CommitIdentity::default(),
     )
@@ -524,8 +517,7 @@ fn conflict_detail_is_not_empty() {
         &node.sub_wt,
         &node.pipeline_wt,
         &node.sub_branch,
-        "ship",
-        1,
+        &DeliveryLabel::of_node("ship", 1),
         None,
         &CommitIdentity::default(),
     )
@@ -554,8 +546,7 @@ fn conflict_detail_names_the_files_and_both_tips() {
         &node.sub_wt,
         &node.pipeline_wt,
         &node.sub_branch,
-        "ship",
-        1,
+        &DeliveryLabel::of_node("ship", 1),
         None,
         &CommitIdentity::default(),
     )
@@ -590,8 +581,7 @@ fn a_clean_node_rebase_needs_no_resolution_at_all() {
         &node.sub_wt,
         &node.pipeline_wt,
         &node.sub_branch,
-        "ship",
-        1,
+        &DeliveryLabel::of_node("ship", 1),
         Some(&node.spawn_base),
         &CommitIdentity::default(),
     )
@@ -669,7 +659,12 @@ fn stage_and_commit_takes_no_empty_commit() {
     let before = rev_parse(repo, "HEAD").unwrap();
 
     assert_eq!(
-        stage_and_commit(repo, "n", 1, &CommitIdentity::default()).unwrap(),
+        stage_and_commit(
+            repo,
+            &DeliveryLabel::of_node("n", 1),
+            &CommitIdentity::default()
+        )
+        .unwrap(),
         None
     );
     assert_eq!(rev_parse(repo, "HEAD").unwrap(), before);
@@ -701,9 +696,13 @@ fn stage_and_commit_follows_add_dash_a_and_the_repo_gitignore() {
     std::fs::create_dir_all(repo.join("ignored")).unwrap();
     std::fs::write(repo.join("ignored/noise.txt"), "noise\n").unwrap();
 
-    let sha = stage_and_commit(repo, "impl-1", 3, &CommitIdentity::default())
-        .unwrap()
-        .unwrap();
+    let sha = stage_and_commit(
+        repo,
+        &DeliveryLabel::of_node("impl-1", 3),
+        &CommitIdentity::default(),
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(sha, rev_parse(repo, "HEAD").unwrap());
 
     let subject = String::from_utf8_lossy(&git(&["log", "--format=%s", "-1"]).stdout)
@@ -719,6 +718,65 @@ fn stage_and_commit_follows_add_dash_a_and_the_repo_gitignore() {
     assert!(
         !files.contains("noise.txt"),
         "an ignored file stays out: {files}"
+    );
+}
+
+/// CORE-567: a named delivery commit reads `<Run> > <Node> iter-<N>: completed`.
+#[test]
+fn stage_and_commit_writes_the_run_and_node_names_in_the_subject() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path();
+    init_test_repo(repo);
+    std::fs::write(repo.join("fp.txt"), "done\n").unwrap();
+
+    let label = DeliveryLabel::of_node("Zzs6lnUL", 1).with_names(Some(DeliveryNames {
+        run: "Auto implement-loop".into(),
+        node: Some("Spec writer".into()),
+    }));
+    stage_and_commit(repo, &label, &CommitIdentity::default())
+        .unwrap()
+        .expect("the leftover file is committed");
+
+    let log = std::process::Command::new("git")
+        .args(["log", "--format=%s", "-1"])
+        .current_dir(repo)
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&log.stdout).trim(),
+        "Auto implement-loop > Spec writer iter-1: completed"
+    );
+}
+
+/// A Run named like an issue (`#12 …`) keeps its subject under a repo's
+/// `commit.cleanup=strip`, which would read it as a comment.
+#[test]
+fn stage_and_commit_keeps_a_run_name_starting_with_a_hash() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path();
+    init_test_repo(repo);
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .args(args)
+            .current_dir(repo)
+            .output()
+            .unwrap()
+    };
+    git(&["config", "commit.cleanup", "strip"]);
+    std::fs::write(repo.join("fp.txt"), "done\n").unwrap();
+
+    let label = DeliveryLabel::of_node("w", 1).with_names(Some(DeliveryNames {
+        run: "#12 fix".into(),
+        node: None,
+    }));
+    stage_and_commit(repo, &label, &CommitIdentity::default())
+        .unwrap()
+        .expect("the leftover file is committed");
+
+    let log = git(&["log", "--format=%s", "-1"]);
+    assert_eq!(
+        String::from_utf8_lossy(&log.stdout).trim(),
+        "#12 fix > w iter-1: completed"
     );
 }
 
@@ -751,9 +809,13 @@ fn stage_and_commit_keeps_the_run_artifacts_out_of_the_branch() {
     std::fs::write(&fresh, b"png").unwrap();
     std::fs::write(repo.join("src.rs"), "pub fn work() {}\n").unwrap();
 
-    let sha = stage_and_commit(repo, "tester", 1, &CommitIdentity::default())
-        .unwrap()
-        .unwrap();
+    let sha = stage_and_commit(
+        repo,
+        &DeliveryLabel::of_node("tester", 1),
+        &CommitIdentity::default(),
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(sha, rev_parse(repo, "HEAD").unwrap());
 
     let files =
@@ -797,9 +859,13 @@ fn stage_and_commit_keeps_the_session_prompts_out_of_the_branch() {
     std::fs::write(prompts.join("worker-iter-1.settings.json"), "{}\n").unwrap();
     std::fs::write(repo.join("hello.txt"), "hello from PDO\n").unwrap();
 
-    stage_and_commit(repo, "worker", 1, &CommitIdentity::default())
-        .unwrap()
-        .unwrap();
+    stage_and_commit(
+        repo,
+        &DeliveryLabel::of_node("worker", 1),
+        &CommitIdentity::default(),
+    )
+    .unwrap()
+    .unwrap();
 
     let files =
         String::from_utf8_lossy(&git(&["show", "--name-status", "--format="]).stdout).to_string();
@@ -828,9 +894,13 @@ fn stage_and_commit_still_delivers_other_pdo_paths() {
     std::fs::create_dir_all(yaml.parent().unwrap()).unwrap();
     std::fs::write(&yaml, "name: p\n").unwrap();
 
-    stage_and_commit(repo, "editor", 1, &CommitIdentity::default())
-        .unwrap()
-        .unwrap();
+    stage_and_commit(
+        repo,
+        &DeliveryLabel::of_node("editor", 1),
+        &CommitIdentity::default(),
+    )
+    .unwrap()
+    .unwrap();
     let files =
         String::from_utf8_lossy(&git(&["show", "--name-status", "--format="]).stdout).to_string();
     assert!(files.contains("A\t.pdo/pipelines/p.yaml"), "{files}");
@@ -847,9 +917,13 @@ fn stage_and_commit_bails_on_a_staging_failure() {
     std::fs::write(repo.join("work.rs"), "pub fn work() {}\n").unwrap();
     std::fs::write(repo.join(".git/index.lock"), "").unwrap();
 
-    let err = stage_and_commit(repo, "n", 1, &CommitIdentity::default())
-        .unwrap_err()
-        .to_string();
+    let err = stage_and_commit(
+        repo,
+        &DeliveryLabel::of_node("n", 1),
+        &CommitIdentity::default(),
+    )
+    .unwrap_err()
+    .to_string();
     assert!(
         err.contains("git add -A"),
         "the error names the step: {err}"
@@ -879,8 +953,7 @@ fn deliver_in_place_commits_on_the_run_branch() {
         &wt_dir,
         false,
         "unused",
-        "shared-1",
-        1,
+        &DeliveryLabel::of_node("shared-1", 1),
         None,
         &CommitIdentity::default(),
     )
@@ -929,8 +1002,7 @@ fn deliver_in_place_excludes_resources_materialized_by_provisioning() {
         &wt_dir,
         false,
         "unused",
-        "shared-1",
-        1,
+        &DeliveryLabel::of_node("shared-1", 1),
         None,
         &CommitIdentity::default(),
     )
@@ -987,8 +1059,7 @@ fn deliver_in_place_brackets_the_commits_the_node_made_itself() {
         &wt_dir,
         false,
         "unused",
-        "shared-1",
-        1,
+        &DeliveryLabel::of_node("shared-1", 1),
         Some(&started_at),
         &CommitIdentity::default(),
     )
@@ -1017,8 +1088,7 @@ fn deliver_in_place_on_a_clean_tree_is_a_no_op() {
         &wt_dir,
         false,
         "unused",
-        "shared-1",
-        1,
+        &DeliveryLabel::of_node("shared-1", 1),
         None,
         &CommitIdentity::default(),
     )
@@ -1051,8 +1121,7 @@ fn deliver_isolated_commits_then_merges_back() {
         &sub_wt,
         true,
         &sub_branch,
-        "forked-1",
-        1,
+        &DeliveryLabel::of_node("forked-1", 1),
         None,
         &CommitIdentity::default(),
     )
@@ -1098,8 +1167,7 @@ fn deliver_isolated_excludes_resources_materialized_in_the_sub_worktree() {
         &sub_wt,
         true,
         &sub_branch,
-        "forked-1",
-        1,
+        &DeliveryLabel::of_node("forked-1", 1),
         None,
         &CommitIdentity::default(),
     )
@@ -1986,8 +2054,7 @@ fn deliver_in_place_signs_the_delivery_commit_with_the_given_identity() {
         &wt_dir,
         false,
         "unused",
-        "worker",
-        1,
+        &DeliveryLabel::of_node("worker", 1),
         None,
         &alice(),
     )
@@ -2012,7 +2079,12 @@ fn deliver_isolated_signs_the_commit_and_the_merge_with_the_given_identity() {
     let sub_branch = sub_worktree_branch(run_id, "forked", 1);
     create_sub_worktree(repo, &sub_wt, &sub_branch, &pipeline_branch).unwrap();
     std::fs::write(wt_dir.join("sibling.rs"), "pub fn sibling() {}\n").unwrap();
-    stage_and_commit(&wt_dir, "sibling", 1, &CommitIdentity::default()).unwrap();
+    stage_and_commit(
+        &wt_dir,
+        &DeliveryLabel::of_node("sibling", 1),
+        &CommitIdentity::default(),
+    )
+    .unwrap();
     std::fs::write(sub_wt.join("forked.rs"), "pub fn forked() {}\n").unwrap();
 
     let outcome = deliver_node_work(
@@ -2020,8 +2092,7 @@ fn deliver_isolated_signs_the_commit_and_the_merge_with_the_given_identity() {
         &sub_wt,
         true,
         &sub_branch,
-        "forked",
-        1,
+        &DeliveryLabel::of_node("forked", 1),
         None,
         &alice(),
     )
@@ -2045,8 +2116,7 @@ fn the_resolution_in_the_node_favour_is_signed_with_the_given_identity() {
         &node.sub_wt,
         &node.pipeline_wt,
         &node.sub_branch,
-        "ship",
-        1,
+        &DeliveryLabel::of_node("ship", 1),
         Some(&node.spawn_base),
         &alice(),
     )
@@ -2065,8 +2135,12 @@ fn an_empty_identity_keeps_the_repository_one() {
     init_test_repo(repo);
     std::fs::write(repo.join("work.rs"), "pub fn work() {}\n").unwrap();
 
-    let sha = stage_and_commit(repo, "n", 1, &CommitIdentity::default())
-        .unwrap()
-        .unwrap();
+    let sha = stage_and_commit(
+        repo,
+        &DeliveryLabel::of_node("n", 1),
+        &CommitIdentity::default(),
+    )
+    .unwrap()
+    .unwrap();
     assert_ne!(signed_by(repo, &sha), ALICE);
 }

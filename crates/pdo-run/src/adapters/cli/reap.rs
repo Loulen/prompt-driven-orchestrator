@@ -43,7 +43,8 @@ pub(crate) fn reap_status_label(status: &RunStatus) -> &'static str {
 /// One-shot `pdo reap`: the deterministic half of the disk janitor. Lists
 /// `GET /runs/reapable?size=true`, runs the pure [`reap_policy`] over it, and —
 /// unless `--count`/`--dry-run` — archives each selected Run via
-/// `POST /runs/{id}/commands {"kind":"cleanup_run"}`.
+/// `POST /runs/{id}/commands {"kind":"cleanup_run"}`, never forced: a Run
+/// whose work is not retained is skipped and listed at the end.
 ///
 /// **Exit semantics.** Failure to *list* is fatal: a broken URL that silently
 /// no-ops forever is worse than a visible node failure. Per-run reclaim errors and
@@ -126,6 +127,8 @@ pub fn run_reap(
     let mut reclaimed_ids: Vec<String> = Vec::new();
     let mut deferred = 0usize;
     let mut errors = 0usize;
+    // Refused for a work not retained (never forced): skipped, listed last.
+    let mut skipped: Vec<(String, String)> = Vec::new();
 
     for d in &plan.reclaim {
         if std::time::Instant::now() >= deadline {
@@ -144,8 +147,11 @@ pub fn run_reap(
                 let body = resp.text().unwrap_or_default();
                 // Don't trust a bare `200`: a mistyped path 200s the SPA shell and
                 // `cleanup_run` swallows fs/git errors, so assert on the body.
-                // `409` = archived between listing and now, a benign no-op.
-                if code == 409 || (code == 200 && body.contains("\"archived\"")) {
+                // `409` = archived between listing and now, a benign no-op,
+                // unless its work is not retained: then it is skipped.
+                if let Some(lost) = not_retained(code, &body) {
+                    skipped.push((d.run_id.clone(), lost));
+                } else if code == 409 || (code == 200 && body.contains("\"archived\"")) {
                     reclaimed_ids.push(d.run_id.clone());
                 } else {
                     errors += 1;
@@ -178,6 +184,48 @@ pub fn run_reap(
         "disk-janitor: reclaimed {} run(s) ({confirmed} confirmed gone), {deferred} deferred (budget {budget_secs}s), {errors} error(s)",
         reclaimed_ids.len()
     );
+    if !skipped.is_empty() {
+        println!(
+            "disk-janitor: skipped {} run(s), their work is not retained (`pdo run archive --dry-run <id>` details it):",
+            skipped.len()
+        );
+        for (run_id, lost) in &skipped {
+            println!("  {run_id} — {lost}");
+        }
+    }
 
     Ok(())
+}
+
+/// What a `409 work_not_retained` says would be lost, in a line; `None` for
+/// any other answer.
+fn not_retained(code: u16, body: &str) -> Option<String> {
+    if code != 409 {
+        return None;
+    }
+    let body: serde_json::Value = serde_json::from_str(body).ok()?;
+    if body["error"] != crate::domain::retained_work::WORK_NOT_RETAINED {
+        return None;
+    }
+    let repos: Vec<String> = body["runs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|run| {
+            let run_id = run["run_id"].clone();
+            let repos = run["repos"].as_array().cloned().unwrap_or_default();
+            repos.into_iter().map(move |repo| (run_id.clone(), repo))
+        })
+        .map(|(run_id, repo)| {
+            format!(
+                "{} {} {} ({} commit(s), {} file(s))",
+                run_id.as_str().unwrap_or_default(),
+                repo["repo"].as_str().unwrap_or_default(),
+                repo["reason"].as_str().unwrap_or_default(),
+                repo["commits"].as_array().map_or(0, Vec::len),
+                repo["files"].as_array().map_or(0, Vec::len),
+            )
+        })
+        .collect();
+    Some(repos.join("; "))
 }

@@ -141,7 +141,7 @@ test("a Run row is two lines of 46 px, its hover bar floats, the extensions' mar
   const barBox = await box(bar);
   expect(barBox.x + barBox.width).toBeLessThanOrEqual((await box(row)).x + (await box(row)).width);
 
-  await page.request.post(`${baseURL}/runs/${runId}/commands`, { data: { kind: "cleanup_run" } });
+  await page.request.post(`${baseURL}/runs/${runId}/commands`, { data: { kind: "cleanup_run", force: true } });
 });
 
 test("a Run row takes one line once Settings › Appearance hides its whole second line, and works the same", async ({
@@ -184,7 +184,7 @@ test("a Run row takes one line once Settings › Appearance hides its whole seco
   await row.click();
   await expect(row).toHaveAttribute("data-open", "true");
 
-  await page.request.post(`${baseURL}/runs/${runId}/commands`, { data: { kind: "cleanup_run" } });
+  await page.request.post(`${baseURL}/runs/${runId}/commands`, { data: { kind: "cleanup_run", force: true } });
 });
 
 test("a Trigger switches from its row, a Pipeline opens from its row: one gesture each", async ({

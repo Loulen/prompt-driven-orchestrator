@@ -771,7 +771,7 @@ the Run and its last editor then), `repository` (the Run's primary repository) a
 - **Git identity** (`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`,
   `GIT_COMMITTER_EMAIL`): the ones a Node gets are frozen on its `NodeStarted` (`git_identity`,
   these four only: the rest of the environment may hold secrets and is never written to the
-  event log). They sign every commit of the Node's delivery: `<node> iter-<N>: completed`, the
+  event log). They sign every commit of the Node's delivery: `<Run> > <Node> iter-<N>: completed`, the
   commit in an isolated Node's sub-worktree, its merge into the Run's worktree and the
   resolution commit in the Node's favour. A daemon with no git identity of its own then
   delivers, provided all four are given (a missing or empty one falls back to the daemon's).
@@ -1491,6 +1491,20 @@ What a Run on a provided Runner does differently:
   loss of its own gets its outputs back as last relayed, and is told so. The completion still
   carries the whole iteration and prunes from the mirror's outputs what it no longer holds. A Runner
   never sends the event to a daemon below revision 4.
+- **What the harness writes in stopping is kept.** The transcript a node's end ships is read while
+  its session still runs, before the agent reads the answer to its `pdo complete`. A Runner of
+  protocol revision 8, once the daemon reaps that session, waits for its transcript to settle (2 s
+  at most), stops it, then sends what the file gained since, as one last transcript delta (`last`):
+  the daemon adds it to its mirror once, after that node's end and where the mirror ends, and
+  refuses any other. A Runner or a daemon of an earlier revision keeps the end's copy alone.
+- **Its clone is asked before an archive.** Archiving a Run checks that its work is retained;
+  for a Run on a provided Runner, the daemon asks the Runner what the Run's clone holds that its
+  remote does not (`CloneState`, protocol revision 9): the uncommitted files and the commits never
+  pushed of its worktree, its isolated nodes' sub-worktrees and its secondary repositories, paths
+  from the run directory. The request carries the commits the daemon knows were pushed (the Runner
+  pushes by URL, its remote-tracking branches stay behind). The daemon waits a few seconds at most:
+  a Runner that cannot be reached, stays silent, or speaks an earlier revision makes the Run's work
+  not retained (`runner_unreachable`), and the archive needs `force`.
 - **What it leaves running stops (ADR-0136).** At each opening of its link and whenever one of
   its Runs ends or is archived, a Runner of protocol revision 6 is told the Runs it is still
   entrusted, each live or ended (`EntrustedRuns`), and does the *Ménage de fin de Run* of every
@@ -1537,6 +1551,12 @@ What a Run on a provided Runner does differently:
   says them (« … (memory available 812 MiB, swap free 0 MiB, tmux server alive) ») and its
   `node_interrupted` payload keeps them under `diagnostics`. A Runner of an earlier revision sends
   none: they are left out, never replaced by the daemon's.
+- **A port mount reaches the Runner's loopback.** A Runner of protocol revision 7 opens a port
+  stream when the daemon asks it (`port_open`): a TCP connection to `127.0.0.1:<port>` of its own
+  machine, never another host, whose bytes travel on the link in chunks of 64 KiB, each
+  acknowledged once written, at most 4 unacknowledged per connection. The extension carries those
+  frames as any other, unread. The port mount of a Run on a Runner of an earlier revision answers a
+  502 asking to update its `pdo`.
 - **`RUSTC_WRAPPER` follows the Runner.** A node's session exports `RUSTC_WRAPPER=sccache` when
   sccache is on the `PATH` of the Runner that launches it, whatever the daemon's.
 
@@ -1839,6 +1859,26 @@ the repositories it covers (the primary, then each writable secondary, with `fil
 `/runs/<id>/diff/structured`, `/runs/<id>/file` and `/runs/<id>/review/comments` read the
 repository `?repo=<alias>` names (`404` for a read-only or unknown one); a comment sent with
 `repo` is anchored there.
+
+The archive of a Run and its teardown (the copies, then the removal of its folders, which go on
+after the archive answered) send these, which an extension reads to warn the Administrateurs when
+the disk of a Run is not reclaimed:
+
+| `kind` | `payload` |
+| --- | --- |
+| `run_archived` | the Run left the list (one event per Run of a cascade, children first); `heads`, by repository (its path, or the URL of a secondary), the commit the Run ended on there; no payload when it had none |
+| `run_archive_incomplete` | its teardown could not keep or remove everything: `cause` (in words), `left_on_disk` (the absolute folders it left, its run folder first, so that nothing is lost), `bytes_left` (their size when it was found, absent before it was measured) |
+| `run_teardown_done` | after a `run_archive_incomplete`, a teardown that left nothing on the disk: the Archivage incomplet is over; no payload |
+
+The Run stays `archived` throughout. A daemon that meets the same cause again at boot sends nothing
+new; a Retry (`{"kind": "retry_teardown"}` on `POST /runs/<id>/commands`, `pdo run retry-teardown`,
+asked as the archive's Operation `cleanup_run`) always ends in one of the last two. `GET /runs/<id>`
+and the rows of `GET /runs` carry the current one as `archive_incomplete` (`cause`, `left_on_disk`,
+`bytes_left`, `at`). The `cause` of a folder it could not remove ends with ` on <folder>`, the
+folder whose rights stopped it (the one to fix before a Retry). The header
+`X-Archive-Incomplete-Count` of `GET /runs` counts the Runs **the query keeps** that carry one,
+before the page, like `X-Total-Count`: an archived Run being out of the default list, read it on
+`GET /runs?archived=only` (or `archived=include`) to count them all.
 
 **Guard what a Reader may not read (0.11).** An event about an entity of a Projet goes, by
 default, to every `/ws` connection. Attach the read that protects it, and the core sends it only to

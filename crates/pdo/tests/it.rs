@@ -155,8 +155,15 @@ mod provided_runner_reconnect;
 mod provided_runner_end_of_run;
 
 // The transcript of a node there, read while it runs (CORE-439).
+// Its Transcript gardé, kept at its archive (CORE-579).
+#[path = "provided_runner_kept_transcript.rs"]
+mod provided_runner_kept_transcript;
 #[path = "provided_runner_transcript.rs"]
 mod provided_runner_transcript;
+
+// What the harness writes in stopping arrives as a last delta (CORE-581).
+#[path = "provided_runner_last_delta.rs"]
+mod provided_runner_last_delta;
 
 // The cost of a node there, read while it runs (CORE-440).
 #[path = "provided_runner_cost.rs"]
@@ -263,6 +270,10 @@ mod provided_runner_frame_budget;
 #[path = "provided_runner_leftovers.rs"]
 mod provided_runner_leftovers;
 
+// A mount de port of a Run on a provided Runner, over its link (CORE-594).
+#[path = "provided_runner_port_mount.rs"]
+mod provided_runner_port_mount;
+
 // A harness blocked on a dialog at start awaits the user, on every Runner
 // (CORE-400).
 #[path = "harness_dialog.rs"]
@@ -283,6 +294,10 @@ mod trigger_fires_filter;
 // variables and preamble, `CLAUDE_CONFIG_DIR`, a suspended Trigger.
 #[path = "extension_node_launch.rs"]
 mod extension_node_launch;
+
+// The Miroir des transcripts of a Run on the embedded Runner (CORE-580).
+#[path = "embedded_transcript_mirror.rs"]
+mod embedded_transcript_mirror;
 
 // The declared variables (CORE-382): four layers over HTTP, merged by name in
 // a script node's session, tokens, reserved names, secrets.
@@ -422,6 +437,18 @@ mod extension_merge_state;
 // provided Runner.
 #[path = "extension_merge_state_places.rs"]
 mod extension_merge_state_places;
+// Archiving a Run checks first that its work is retained.
+#[path = "archive_retained_work.rs"]
+mod archive_retained_work;
+// ... and asks a provided Runner what its clone holds.
+#[path = "provided_runner_archive_clone.rs"]
+mod provided_runner_archive_clone;
+
+#[path = "archive_before_teardown.rs"]
+mod archive_before_teardown;
+// The Archivage incomplet a person sees and retries (`retry_teardown`).
+#[path = "archive_retry_teardown.rs"]
+mod archive_retry_teardown;
 // The history of the Runs (a period's Runs, a Run's events, its
 // Messages de pilotage), as an extension reads it through its Host.
 #[path = "extension_run_history.rs"]
@@ -521,6 +548,14 @@ mod page_guide;
 
 #[path = "page_mounts.rs"]
 mod page_mounts;
+
+#[path = "port_mounts.rs"]
+mod port_mounts;
+
+// The entry to a mount de port through PDO (ticket, cookie, Droits) and the
+// same-site guard of PDO's origin.
+#[path = "port_mount_entry.rs"]
+mod port_mount_entry;
 
 #[path = "guard_dry_run.rs"]
 mod guard_dry_run;

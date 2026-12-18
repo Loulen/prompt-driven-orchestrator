@@ -18,7 +18,6 @@ use crate::domain::disk_health::{
     one_decimal, sort_heaviest_first, DiskLevel, DiskThresholds, Footprint,
 };
 use crate::domain::run_summary::RunSummary;
-use crate::domain::state::RunStatus;
 use crate::Runs;
 use pdo_runner::adapters::disk::{probe_filesystem, FsUsage};
 
@@ -37,7 +36,7 @@ impl Runs {
         let summaries: Vec<RunSummary> = match self.store.summaries().await {
             Ok(summaries) => summaries
                 .into_iter()
-                .filter(|s| s.status != RunStatus::Archived)
+                .filter(|s| crate::application::archive::queue::holds_disk(self, s))
                 .collect(),
             Err(e) => {
                 warn!("disk health: cannot list the Runs: {e}");

@@ -478,6 +478,7 @@ async fn reaper_kills_shell_of_archived_run() {
         .send()
         .await
         .unwrap();
+    daemon.teardowns_settled().await;
     assert!(resp.status().is_success(), "cleanup_run should archive");
     assert!(wait_for_run_status(&daemon, &run_id, "archived").await);
 
@@ -523,6 +524,7 @@ async fn cleanup_run_kills_the_shell() {
         .send()
         .await
         .unwrap();
+    daemon.teardowns_settled().await;
     assert!(resp.status().is_success());
     assert!(
         !crate::common::tmux(&socket).session_exists(&session),
@@ -613,6 +615,7 @@ async fn gate_rejects_archived_run() {
         .send()
         .await
         .unwrap();
+    daemon.teardowns_settled().await;
     assert!(resp.status().is_success());
     assert!(wait_for_run_status(&daemon, &run_id, "archived").await);
 

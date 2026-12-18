@@ -114,8 +114,11 @@ pub fn locate(
         Ok(wanted) => wanted,
         Err(source) => return source,
     };
+    // A copy (mirror, Transcript gardé) holds every conversation under its
+    // own root, the one a `CLAUDE_CONFIG_DIR` launch wrote included.
     let claude_root = wanted
         .claude_root
+        .filter(|_| !roots.ignores_config_dirs)
         .unwrap_or_else(|| roots.projects_root.clone());
     match pdo_harness::adapters::transcripts::resolve_transcript(
         &wanted.harness,
@@ -294,9 +297,10 @@ impl RunTranscripts {
         if let Err(e) = state.runner().home_roots() {
             return Err(format!("{e:#}"));
         }
-        let roots = crate::application::paths::transcript_locations(
+        let roots = crate::application::node::transcript_mirror::transcript_locations(
             state.runner(),
-            &crate::application::paths::effective_repo_root(state, &run_state),
+            &state.repo_root,
+            &events,
             &run_state,
         );
         let run_dir = run_dir(state, &run_state);

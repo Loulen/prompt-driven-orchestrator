@@ -13,11 +13,11 @@ use tracing::{info, warn};
 use super::runs::RunOnRunner;
 use super::RemoteRunner;
 use crate::adapters::files;
-use crate::application::registry::ProvidedRunner;
+use crate::application::registry::{PortConnection, PortRefused, ProvidedRunner};
 use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge};
 use crate::domain::contract::{
-    carries_disk, AgentReply, ConversationQuery, DeclaredSession, PrepareRun, PurgeReport,
-    RunPrepared, RunnerEvent, RunnerRequest, Sequenced, ToRunner,
+    AgentReply, CloneState, ConversationQuery, DeclaredSession, PrepareRun, RunPrepared,
+    RunnerEvent, RunnerRequest, Sequenced, ToRunner,
 };
 use crate::domain::placement::Placement;
 
@@ -142,6 +142,10 @@ impl ProvidedRunner for RemoteRunner {
         self.open_terminal_stream(session, cols, rows)
     }
 
+    fn open_port(&self, port: u16) -> BoxFuture<'_, Result<PortConnection, PortRefused>> {
+        Box::pin(self.open_port_stream(port))
+    }
+
     fn mark_lost(&self, detail: &str) {
         let (link, pending) = {
             let mut state = self.state();
@@ -149,6 +153,7 @@ impl ProvidedRunner for RemoteRunner {
             state.streams.clear();
             (state.link.take(), std::mem::take(&mut state.pending))
         };
+        self.close_port_streams();
         if let Some(link) = link {
             link.close();
         }
@@ -267,31 +272,11 @@ impl ProvidedRunner for RemoteRunner {
     }
 
     fn purge_caches(&self, run_id: &str) -> RunnerPurge {
-        let not_done = |reason: String| RunnerPurge::not_done(&self.name, reason);
-        // Opening the link (if it is down) tells which version it speaks.
-        let protocol = match self.link() {
-            Ok(link) => match self.protocol_of(&link) {
-                Some(protocol) => protocol,
-                None => return not_done("the link to the Runner closed while it opened".into()),
-            },
-            Err(e) => return not_done(format!("{e:#}")),
-        };
-        if !carries_disk(protocol) {
-            return not_done(format!(
-                "the Runner `{}` speaks protocol {protocol}, which has no purge of the caches",
-                self.name
-            ));
-        }
-        let asked = self.request(
-            RunnerRequest::PurgeCaches {
-                run_id: run_id.to_string(),
-            },
-            self.wiring.timeouts.long,
-        );
-        match asked.and_then(|v| Ok(serde_json::from_value::<PurgeReport>(v)?)) {
-            Ok(report) => RunnerPurge::done(&self.name, report),
-            Err(e) => not_done(self.as_shown(&format!("{e:#}"))),
-        }
+        self.purge_caches_of(run_id)
+    }
+
+    fn clone_state(&self, run_id: &str, pushed: &[String]) -> Result<CloneState, String> {
+        self.clone_state_of(run_id, pushed)
     }
 
     fn disk(&self) -> ProvidedDisk {

@@ -11,7 +11,7 @@ Set every public browser origin as an exact `scheme://host[:port]` value, for ex
 
 | Setting | Behavior |
 | --- | --- |
-| Default WebSocket origins | `localhost` and `127.0.0.1:<port>` |
+| Default WebSocket origins | `localhost` and `127.0.0.1:<port>`, and the origin of the Public URL |
 | Extra WebSocket origins | Comma-separated `PDO_ALLOWED_WS_ORIGINS` values |
 | WebSocket routes | `/ws` and `/sessions/<id>/pty` |
 | TLS proxy | The UI uses `wss://` automatically |
@@ -20,11 +20,52 @@ Set the **Public URL** (Settings › General › Public URL, or `PDO_PUBLIC_URL`
 browsers use, for example `https://pdo.example.tld`. Agents receive it and print their links with
 it, and `pdo page mount` prints page addresses under it. Without it, those links use the machine's
 address, `http://<host name>:<port>`, which bypasses the proxy (`http://localhost:<port>` for a
-daemon bound to the loopback, reachable from the daemon's machine only).
+daemon bound to the loopback, reachable from the daemon's machine only). The Public URL's origin
+opens the WebSockets without `PDO_ALLOWED_WS_ORIGINS`; list there the other origins browsers use.
+Whoever may change the Public URL (the right to update the instance settings) thus chooses a
+WebSocket origin too, terminals included: keep that right to administrators.
 
 Add `PDO_ALLOWED_WS_ORIGINS` to the service environment when the daemon runs as a service. Keep it
 in a `pdo.service.d/override.conf` drop-in, which survives unit rewrites including Update (see
 [`pdo service install`](cli.md#cli-commands)).
+
+## Port mounts through a proxy
+
+A port mount (`pdo page mount <name> --port <port>`) is served at its own origin,
+`<name>.<Pages domain>`. The **Pages domain** is set in Settings › General (`pages_domain`), else
+`PDO_PAGES_DOMAIN`, else `pages.<host of the Public URL>` (`pages.localhost` for a daemon reached on
+`localhost`, which browsers resolve to the loopback with no DNS). Behind a proxy:
+
+| Requirement | Why |
+| --- | --- |
+| A DNS record and a TLS certificate for `*.<Pages domain>`, pointing at the proxy | Each mount has its own host name |
+| The proxy sends `*.<Pages domain>` to the daemon with the original `Host` | The daemon answers a mount by its `Host`; a request for a mount never reaches PDO's API |
+| The proxy forwards the upgrade, as for PDO's own WebSockets | The app's WebSockets go through the same proxy |
+
+The app receives its own `Host` (`127.0.0.1:<port>`), the mount's in `X-Forwarded-Host`, and
+`X-Forwarded-Proto` as the proxy in front of PDO sent it (else the scheme of the Public URL): set it
+in the proxy, so a client cannot claim `https` itself.
+
+The daemon replaces the app's `X-Frame-Options` and `frame-ancestors` with `frame-ancestors <Public
+URL>`: PDO may frame the app, no other site may. PDO's frame is sandboxed without
+`allow-top-navigation`: an app that breaks out of frames cannot replace PDO.
+
+A person enters a mount by its entry link, `<Public URL>/pages/<name>/open`: PDO checks the right to
+read the page and redirects to `<name>.<Pages domain>/__pdo/enter` with a one-use ticket, which the
+mount's origin trades for its cookie `__pdo_mount` (host-only, `Secure` when the Public URL is
+https). The proxy must pass the `Cookie` and `Set-Cookie` headers of both origins unchanged.
+
+Since a mount's origin is same-site with PDO, PDO refuses with a 403 any request that is not a GET,
+HEAD or OPTIONS, and any WebSocket, that a browser sends from another site or a neighbour one
+(`Sec-Fetch-Site`, else `Origin`); an origin listed in `PDO_ALLOWED_WS_ORIGINS` passes. The proxy
+must not strip those headers.
+
+PDO frames a mount only when the cookie can follow: `SameSite=Lax` is sent in a frame only when the
+Pages domain is same-site with PDO (`pages.pdo.example.net` under `pdo.example.net`). On a local
+daemon, `*.pages.localhost` is another site than `localhost`: the browser drops the cookie in the
+frame, and the mount answers a page (`/__pdo/check`) that opens the app in its own tab. To frame it
+locally, reach PDO at a host with a dot, such as `http://pdo.localhost:<port>` as its Public URL:
+the Pages domain becomes `pages.pdo.localhost`, same-site with it.
 
 ## WebSockets through a proxy
 

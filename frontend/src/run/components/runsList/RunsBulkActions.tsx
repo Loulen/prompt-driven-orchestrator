@@ -5,6 +5,7 @@ import { cleanupRun, pauseRun, retryAll } from "../../api/commands";
 import BulkActionBar from "../../../pipeline/components/BulkActionBar";
 import BulkActionModal from "../../../pipeline/components/BulkActionModal";
 import { cleanupTitle } from "./runsListTables";
+import { archiveRefusal } from "./archiveRefusal";
 import type { RunsPaneState } from "../../store/runsList/useRunsPane";
 
 /** The Runs tab's bulk-action bar and the confirm / progress modal it opens.
@@ -13,7 +14,7 @@ import type { RunsPaneState } from "../../store/runsList/useRunsPane";
 export default function RunsBulkActions({ pane }: { pane: RunsPaneState }) {
   const {
     runSelIds, runningWillStop, cleanupItems, retryItems, pauseItems, setRunBulkKind, clearSel,
-    runBulkKind, cleanupCascade, handleRunsSettled, bulkRefused,
+    runBulkKind, cleanupCascade, handleRunsSettled, bulkRefused, runById,
   } = pane;
   const extra = useMemo(() => ({ selection: { kind: "run" as const, ids: runSelIds } }), [runSelIds]);
   const extensionActions = useExtensionBulkActions("runs/bulk", extra);
@@ -77,6 +78,10 @@ export default function RunsBulkActions({ pane }: { pane: RunsPaneState }) {
           confirmLabel="Cleanup"
           items={cleanupItems}
           run={(id) => cleanupRun(id)}
+          refusal={archiveRefusal(
+            (id) => runById.get(id)?.name,
+            (id) => cleanupRun(id, { force: true }),
+          )}
           onClose={() => setRunBulkKind(null)}
           onSettled={handleRunsSettled}
         />

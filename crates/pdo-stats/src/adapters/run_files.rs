@@ -1,20 +1,24 @@
 //! [`RunFiles`] over this daemon's disk: where a Run's transcripts and stores
-//! live (sandbox-aware, #408/#708; the mirror of a Run on a provided Runner),
+//! live (sandbox-aware, #408/#708; the Transcript gardé of an archived Run,
+//! the mirror of a Run on a provided Runner),
 //! its memoized cost (the run context's
 //! `run_cost`), its footprint, and the price table of the HOST home.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use pdo_run::adapters::run_cost::{
-    compute_run_cost_breakdown_cached, event_fingerprint, max_transcript_mtime_millis,
-    reported_stores_mtime_millis,
+    as_read_from, compute_run_cost_breakdown_cached, event_fingerprint,
+    max_transcript_mtime_millis, reported_stores_mtime_millis,
 };
-use pdo_run::application::paths::TranscriptLocations;
+use pdo_run::application::node::transcript_mirror::transcript_locations;
+use pdo_run::application::paths::kept_or_mirrored_transcripts;
 use pdo_run::domain::event::Event;
 use pdo_run::domain::prices::PriceTable;
 use pdo_run::domain::run_cost::CostContribution;
+use pdo_runner::application::Runner;
 use pdo_sandbox::adapters::staging::stores::{transcripts_root, HarnessStores};
 use pdo_sandbox::domain::mode::SandboxMode;
 
@@ -28,6 +32,9 @@ pub struct DiskRunFiles {
     /// Replaces `$HOME` for the sandbox staging and the price files (the
     /// per-daemon test seam).
     home_override: Option<PathBuf>,
+    /// The daemon's Runner: a Run on the embedded Runner that no longer
+    /// lives has its mirror caught up before it is read, as its detail does.
+    runner: Option<Arc<dyn Runner>>,
 }
 
 impl DiskRunFiles {
@@ -35,7 +42,15 @@ impl DiskRunFiles {
         Self {
             repo_root,
             home_override,
+            runner: None,
         }
+    }
+
+    /// Read the Runs' transcripts as the run context reads them, through
+    /// `runner`.
+    pub fn reading_through(mut self, runner: Arc<dyn Runner>) -> Self {
+        self.runner = Some(runner);
+        self
     }
 
     /// `(home_root, sandbox_root)`: the override, else `$HOME`. HOME absent →
@@ -53,7 +68,7 @@ impl DiskRunFiles {
 }
 
 impl RunFiles for DiskRunFiles {
-    fn roots(&self, run_id: &str, payload: &serde_json::Value) -> RunFilesRoots {
+    fn roots(&self, run_id: &str, payload: &serde_json::Value, events: &[Event]) -> RunFilesRoots {
         let (home_root, sandbox_root) = self.home_roots();
         // CORE-383: the Run's own folder, as its `run_started` froze it.
         let run_dir =
@@ -68,24 +83,34 @@ impl RunFiles for DiskRunFiles {
                 let t = s.trim();
                 !t.is_empty() && !t.eq_ignore_ascii_case(SandboxMode::OFF_WIRE)
             });
-        // A Run on a provided Runner is read from its mirror, as its detail
-        // reads it: Stats count it like a Run on the embedded Runner.
-        let repo_root = payload
-            .get("target_repo")
-            .and_then(|v| v.as_str())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.repo_root.clone());
-        if let Some(mirror) = TranscriptLocations::mirrored(&repo_root, run_id) {
+        // An archived Run is read from its Transcript gardé; a Run on a
+        // provided Runner, or one no longer live, from its mirror, as its
+        // detail reads it: the run context's one read policy.
+        let repo_root = pdo_run::application::paths::effective_repo_of_started(
+            &self.repo_root,
+            run_id,
+            payload,
+        );
+        let copied = pdo_run::domain::projection::project(events).and_then(|run| {
+            if let Some(runner) = &self.runner {
+                let at = transcript_locations(runner.as_ref(), &self.repo_root, events, &run);
+                return Some(at).filter(|at| at.ignores_config_dirs);
+            }
+            kept_or_mirrored_transcripts(&repo_root, &run)
+        });
+        if let Some(copied) = copied {
             return RunFilesRoots {
-                claude_root: mirror.projects_root,
+                claude_root: copied.projects_root,
                 run_dir,
-                stores: mirror.stores,
+                stores: copied.stores,
+                ignores_config_dirs: copied.ignores_config_dirs,
             };
         }
         RunFilesRoots {
             claude_root: transcripts_root(sandboxed, run_id, &home_root, &sandbox_root),
             run_dir,
             stores: HarnessStores::for_run(sandboxed, run_id, &home_root, &sandbox_root),
+            ignores_config_dirs: false,
         }
     }
 
@@ -97,7 +122,7 @@ impl RunFiles for DiskRunFiles {
         prices: &PriceTable,
     ) -> Vec<CostContribution> {
         compute_run_cost_breakdown_cached(
-            events,
+            &as_read_from(events, roots.ignores_config_dirs),
             &roots.claude_root,
             &roots.stores,
             &roots.run_dir,

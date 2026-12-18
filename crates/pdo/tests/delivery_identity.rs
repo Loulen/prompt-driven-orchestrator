@@ -187,7 +187,7 @@ async fn the_delivery_commit_is_signed_by_the_identity_the_node_was_given() {
     let branch = format!("pdo/run-{run_id}");
     assert_eq!(
         git(repo, &["log", "-1", "--format=%s", &branch]),
-        "worker iter-1: completed"
+        "identity-shared > worker iter-1: completed"
     );
     assert_eq!(signed_by(repo, &branch), ALICE);
 
@@ -229,7 +229,7 @@ async fn an_isolated_node_commit_and_its_merge_back_are_signed_by_its_identity()
         printf 'pub fn shared() {}\\n' > shared.rs\nprintf 'ok\\n' > \"$PDO_OUTPUT_OUT\"\n";
     let forked = "#!/usr/bin/env bash\nset -euo pipefail\n\
         for _ in $(seq 600); do\n\
-          git log --format=%s \"pdo/run-$PDO_RUN_ID\" | grep -qx 'shared iter-1: completed' && break\n\
+          git log --format=%s \"pdo/run-$PDO_RUN_ID\" | grep -qx 'identity-isolated > shared iter-1: completed' && break\n\
           sleep 0.1\n\
         done\n\
         printf 'pub fn forked() {}\\n' > forked.rs\nprintf 'ok\\n' > \"$PDO_OUTPUT_OUT\"\n";
@@ -261,7 +261,7 @@ async fn an_isolated_node_commit_and_its_merge_back_are_signed_by_its_identity()
     );
     assert_eq!(
         git(repo, &["log", "-1", "--format=%s", &format!("{branch}^2")]),
-        "forked iter-1: completed",
+        "identity-isolated > forked iter-1: completed",
         "{graph}"
     );
     assert_eq!(signed_by(repo, &format!("{branch}^2")), ALICE, "its commit");

@@ -134,8 +134,8 @@ pub(super) async fn reconnect(
 /// it stopped (ADR-0133). The link settles on them.
 pub(super) fn welcome(side: &RunnerSide, hello: &crate::domain::contract::Hello) -> Reply {
     use crate::domain::contract::{
-        negotiate, negotiate_revision, Welcome, PROTOCOL_REVISION, SESSIONS_DECLARED_REVISION,
-        SPOKEN_PROTOCOLS, TRANSCRIPT_RELAY_REVISION,
+        negotiate, negotiate_revision, Welcome, LAST_DELTA_REVISION, PROTOCOL_REVISION,
+        SESSIONS_DECLARED_REVISION, SPOKEN_PROTOCOLS, TRANSCRIPT_RELAY_REVISION,
     };
     match negotiate(hello, SPOKEN_PROTOCOLS) {
         Ok(protocol) => {
@@ -144,6 +144,8 @@ pub(super) fn welcome(side: &RunnerSide, hello: &crate::domain::contract::Hello)
             side.link.settle(protocol, revision);
             side.transcripts
                 .enable(revision >= TRANSCRIPT_RELAY_REVISION);
+            side.transcripts
+                .enable_last(revision >= LAST_DELTA_REVISION);
             // What still runs here, for a daemon that presumed this Runner
             // lost: it reattaches or stops each one (CORE-502).
             let sessions = if revision >= SESSIONS_DECLARED_REVISION {

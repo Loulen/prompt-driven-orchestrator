@@ -207,6 +207,28 @@ fn with_canonical(dirs: &[PathBuf]) -> Vec<PathBuf> {
     all
 }
 
+/// The processes of a tmux session as `proc_root` shows them: its `panes`
+/// and their descendants (the harness a pane's shell started).
+pub fn session_tree(panes: &[u32], proc_root: &Path) -> Vec<u32> {
+    if panes.is_empty() {
+        return Vec::new();
+    }
+    let mut tree: Vec<u32> = descendants(&census(proc_root), panes).into_iter().collect();
+    tree.sort_unstable();
+    tree
+}
+
+/// Whether every one of `pids` has exited: gone from `proc_root`, or a
+/// zombie (it wrote all it will write).
+pub fn all_exited(proc_root: &Path, pids: &[u32]) -> bool {
+    pids.iter().all(|pid| {
+        std::fs::read_to_string(proc_root.join(pid.to_string()).join("stat"))
+            .ok()
+            .and_then(|stat| parse_stat(&stat))
+            .is_none_or(|(_, state, _)| state == "Z")
+    })
+}
+
 enum Signal {
     Term,
     Kill,
@@ -291,6 +313,26 @@ mod tests {
             ]
         );
         assert!(super::census(&proc.path().join("none")).is_empty());
+    }
+
+    #[test]
+    fn a_session_tree_is_its_panes_and_their_descendants_until_they_exit() {
+        let proc = tempfile::tempdir().unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        fake(proc.path(), 10, 1, "bash", ws.path());
+        fake(proc.path(), 11, 10, "pi", ws.path());
+        fake(proc.path(), 12, 11, "node", ws.path());
+        fake(proc.path(), 20, 1, "other", ws.path());
+        assert_eq!(session_tree(&[10], proc.path()), vec![10, 11, 12]);
+        assert!(session_tree(&[], proc.path()).is_empty(), "a session gone");
+
+        assert!(!all_exited(proc.path(), &[10, 11, 12]));
+        std::fs::remove_dir_all(proc.path().join("10")).unwrap();
+        std::fs::remove_dir_all(proc.path().join("12")).unwrap();
+        assert!(!all_exited(proc.path(), &[10, 11, 12]), "pi still runs");
+        std::fs::write(proc.path().join("11/stat"), "11 (pi) Z 10 1 1 0").unwrap();
+        assert!(all_exited(proc.path(), &[10, 11, 12]), "a zombie wrote all");
+        assert!(all_exited(proc.path(), &[]));
     }
 
     #[test]

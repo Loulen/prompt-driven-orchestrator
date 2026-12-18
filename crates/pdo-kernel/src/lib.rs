@@ -24,6 +24,7 @@ pub mod extension_host;
 pub mod instance_default;
 pub mod live_connections;
 pub mod operation;
+pub mod pages_domain;
 pub mod project_names;
 pub mod public_url;
 pub mod registration;

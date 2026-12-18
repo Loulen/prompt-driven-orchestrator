@@ -400,6 +400,15 @@ async fn archiving_a_run_drops_its_mount_and_keeps_the_run_event() {
     assert_eq!(mounted.status(), 201);
     let body: serde_json::Value = mounted.json().await.unwrap();
     assert_eq!(body["run_id"], run_id);
+    let app = reqwest::Client::new()
+        .post(format!("{}/pages", daemon.url()))
+        .header("X-PDO-Session-Run-Id", &run_id)
+        .header("X-PDO-Session-Node-Id", "worker")
+        .json(&json!({ "name": "owned-app", "port": 5150 }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(app.status(), 201);
 
     let events: serde_json::Value = reqwest::get(format!("{}/runs/{run_id}/events", daemon.url()))
         .await
@@ -417,6 +426,7 @@ async fn archiving_a_run_drops_its_mount_and_keeps_the_run_event() {
         .send()
         .await
         .unwrap();
+    daemon.teardowns_settled().await;
     let status = archived.status();
     assert_eq!(status, 200, "{}", archived.text().await.unwrap_or_default());
     assert_eq!(
@@ -426,6 +436,16 @@ async fn archiving_a_run_drops_its_mount_and_keeps_the_run_event() {
             .status(),
         404
     );
+    let app_host = "owned-app.pages.localhost";
+    let app_gone = reqwest::Client::builder()
+        .resolve(app_host, daemon.addr)
+        .build()
+        .unwrap()
+        .get(format!("http://{app_host}:{}/", daemon.addr.port()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(app_gone.status(), 404, "a port mount goes with its Run");
 
     let recreated = reqwest::Client::new()
         .post(format!("{}/pages", daemon.url()))

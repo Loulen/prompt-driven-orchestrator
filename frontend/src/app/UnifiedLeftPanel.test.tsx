@@ -106,6 +106,7 @@ vi.mock("../run/api/runs", async (importOriginal) => ({
 }));
 vi.mock("../run/api/commands", () => ({
   cleanupRun: vi.fn().mockResolvedValue(undefined),
+  checkArchive: vi.fn().mockResolvedValue({ retained: true, losses: [] }),
   pauseRun: vi.fn().mockResolvedValue(undefined),
   resumeRun: vi.fn().mockResolvedValue(undefined),
   retryAll: vi.fn().mockResolvedValue({ run_id: "offspring-1" }),

@@ -30,6 +30,22 @@ where
     }
 }
 
+impl Runs {
+    /// Test seam: park every detached terminal tail until
+    /// [`Self::release_node_done_gate`].
+    pub fn arm_node_done_gate(&self) {
+        self.node_done_tail_gate_armed
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Test seam: let the parked terminal tails run.
+    pub fn release_node_done_gate(&self) {
+        self.node_done_tail_gate_armed
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        self.node_done_tail_gate.notify_waiters();
+    }
+}
+
 /// Park until the terminal-tail gate is released (test seam; a no-op unarmed). The
 /// re-check between creating the `Notified` and awaiting it closes the
 /// release-vs-register race.

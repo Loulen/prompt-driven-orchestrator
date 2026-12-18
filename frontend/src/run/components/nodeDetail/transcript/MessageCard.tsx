@@ -4,6 +4,7 @@ import { Bot, User } from "lucide-react";
 import type { TranscriptSpeaker } from "../../../../shared/generated/TranscriptSpeaker";
 import { MARKDOWN_COMPONENTS, REMARK_PLUGINS } from "../../../../shared/markdown/plugins";
 import { rehypeMarkQuery } from "../../../../shared/markdown/rehypeMarkQuery";
+import { promptMarkdown } from "../../../model/conversation";
 import { formatTime } from "../../../model/nodeDetailFormat";
 import { useFocusUnfold } from "../../../store/runSearchStore";
 
@@ -11,7 +12,8 @@ import { useFocusUnfold } from "../../../store/runSearchStore";
 export const MESSAGE_FOLD = 1200;
 
 /** A visible message of the transcript: a Prompt (the user's turn) or the
- *  Agent's reply, in a card. The Run's search marks its word in it
+ *  Agent's reply, in a card; a Prompt Claude Code wrote for its bash mode
+ *  reads without its tags (`promptMarkdown`). The Run's search marks its word in it
  *  (`highlight`); the hit chosen there unfolds and outlines it (`focusNonce`,
  *  new at each choice). */
 export default function MessageCard({
@@ -32,8 +34,9 @@ export default function MessageCard({
   const [open, setOpen] = useState(false);
   useFocusUnfold(focusNonce, () => setOpen(true));
   const focused = focusNonce !== undefined;
-  const long = text.length > MESSAGE_FOLD;
-  const shown = long && !open ? `${text.slice(0, MESSAGE_FOLD)}…` : text;
+  const markdown = speaker === "prompt" ? promptMarkdown(text) : text;
+  const long = markdown.length > MESSAGE_FOLD;
+  const shown = long && !open ? `${markdown.slice(0, MESSAGE_FOLD)}…` : markdown;
   const Icon = speaker === "prompt" ? User : Bot;
   return (
     <article

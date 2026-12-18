@@ -326,8 +326,7 @@ fn the_completion_commit_filters_a_skill_the_agent_force_added() {
     std::fs::write(wt.join("work.txt"), "done\n").unwrap();
     let sha = stage_and_commit(
         &wt,
-        "n",
-        1,
+        &pdo_workspace::adapters::git::worktrees::DeliveryLabel::of_node("n", 1),
         &pdo_workspace::adapters::git::worktrees::CommitIdentity::default(),
     )
     .unwrap();

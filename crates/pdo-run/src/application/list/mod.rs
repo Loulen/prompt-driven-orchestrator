@@ -25,7 +25,9 @@ use crate::domain::run_activity::ActivitySpan;
 use crate::domain::run_list_query::{archived_order_key, ArchivedScope, RunListQuery};
 use crate::domain::run_root;
 use crate::domain::run_summary::NodeProgress;
-use crate::domain::state::{PreparationFailure, RunPreparation, RunStatus, SetAside};
+use crate::domain::state::{
+    ArchiveIncomplete, PreparationFailure, RunPreparation, RunStatus, SetAside,
+};
 use crate::Runs;
 
 #[derive(Serialize, TS)]
@@ -134,6 +136,11 @@ pub struct RunListEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub archived_from: Option<RunStatus>,
+    /// Its Archivage incomplet: why its teardown left folders on the disk,
+    /// which, and their size. Absent for any other Run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub archive_incomplete: Option<Box<ArchiveIncomplete>>,
     /// Resolved target repo for "group by project": the run's `target_repo`, or
     /// the daemon's `repo_root` when unset. Only runs predating the hardened
     /// create boundary (ADR-0033) can be unset — this is a READ, so keep the
@@ -177,6 +184,11 @@ pub struct RunListEntry {
 /// The header of `GET /runs` that gives how many Runs the query keeps, before
 /// its page: the section Archived counts its Runs and pages them with it.
 pub const TOTAL_COUNT_HEADER: &str = "x-total-count";
+
+/// The header of `GET /runs` that gives how many of the Runs the query keeps,
+/// before its page, are an Archivage incomplet: the header of the section
+/// Archived counts them, folded or not.
+pub const ARCHIVE_INCOMPLETE_COUNT_HEADER: &str = "x-archive-incomplete-count";
 
 /// The filters of `GET /runs` the extensions' attributes hold: the Runs'
 /// (`attr.<key>`, `runs/filter`) and their Projet's (`project_attr.<key>`,
@@ -256,6 +268,10 @@ impl Runs {
             summaries.sort_by_key(|s| std::cmp::Reverse(archived_order_key(s)));
         }
         let total = summaries.len();
+        let incomplete = summaries
+            .iter()
+            .filter(|s| s.archive_incomplete.is_some())
+            .count();
         let page = summaries
             .into_iter()
             .skip(query.offset)
@@ -311,6 +327,7 @@ impl Runs {
                     root_run_id,
                     archived_at: summary.archived_at,
                     archived_from: summary.archived_from,
+                    archive_incomplete: summary.archive_incomplete,
                     effective_repo,
                     project_id: summary.project_id,
                     last_activity_at: summary.last_activity_at,
@@ -321,6 +338,10 @@ impl Runs {
             })
             .collect();
 
-        ([(TOTAL_COUNT_HEADER, total.to_string())], Json(runs)).into_response()
+        let counts = [
+            (TOTAL_COUNT_HEADER, total.to_string()),
+            (ARCHIVE_INCOMPLETE_COUNT_HEADER, incomplete.to_string()),
+        ];
+        (counts, Json(runs)).into_response()
     }
 }

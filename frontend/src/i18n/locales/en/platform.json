@@ -1,0 +1,34 @@
+{
+  "copy": {
+    "appAlone": "Link to the app alone",
+    "copied": "Copied",
+    "link": "Copy link",
+    "menu": "Copy a link",
+    "noPublicUrl": "The link could not be copied: the instance's Public URL could not be read.",
+    "refused": "The link could not be copied: the browser refused the clipboard.",
+    "withGuide": "Link to this tab, with the guide"
+  },
+  "guide": {
+    "rail": "Guide · {{count}}",
+    "show": "Show the reading guide"
+  },
+  "page": {
+    "close": "Close {{name}}",
+    "closeTab": "Close the tab",
+    "gone": "{{name}} is no longer mounted",
+    "goneToast": "Page “{{name}}” is no longer mounted.",
+    "openAlone": "Open page alone"
+  },
+  "port": {
+    "daemon": "daemon",
+    "daemonMachine": "the daemon's machine",
+    "down": "The app on port {{port}} of {{machine}} does not answer: {{reason}}",
+    "newTab": "Open in a new tab",
+    "opening": "Opening {{name}}",
+    "reload": "Reload",
+    "reloadHint": "Loads the app again where the guide last took it: PDO cannot read the page the frame shows.",
+    "tooltipLocal": "{{origin}}  ·  port {{port}} on the daemon's machine",
+    "tooltipRunner": "{{origin}}  ·  port {{port}} on Runner {{runner}}",
+    "where": "Port {{port}} on {{machine}}"
+  }
+}

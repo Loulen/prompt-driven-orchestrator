@@ -14,6 +14,7 @@ mod git_fetch;
 mod git_http;
 mod git_integration;
 mod git_repository;
+mod git_retention;
 mod git_scaffold;
 mod git_worktrees;
 mod sqlite_projects;

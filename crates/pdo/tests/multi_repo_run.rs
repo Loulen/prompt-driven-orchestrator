@@ -1022,6 +1022,7 @@ async fn edit_rejects_terminal_run() {
         .send()
         .await
         .unwrap();
+    daemon.teardowns_settled().await;
     assert!(
         cleanup.status().is_success(),
         "cleanup_run must archive the Run"
@@ -1172,6 +1173,7 @@ async fn edit_forgotten_run_is_410() {
         .send()
         .await
         .unwrap();
+    daemon.teardowns_settled().await;
     assert!(cleanup.status().is_success());
     let forget = reqwest::Client::new()
         .delete(format!("{}/runs/{}", daemon.url(), run_id))
@@ -1294,6 +1296,7 @@ async fn cleanup_removes_all_snapshots_disk_scan() {
         .send()
         .await
         .unwrap();
+    daemon.teardowns_settled().await;
     assert!(cleanup.status().is_success());
 
     assert!(

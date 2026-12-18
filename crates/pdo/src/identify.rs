@@ -66,6 +66,7 @@ async fn identify(
 /// browser learns nothing of the refusal, the operator does.
 pub(crate) async fn admit(request: Request, next: Next) -> Response {
     match request.extensions().get::<Admission>().cloned() {
+        Some(Admission::Redirect { to }) if opens_a_page(&request) => sign_in_first(&to, &request),
         Some(admission) if !admission.is_admitted() => {
             let refusal = admission
                 .into_refusal()
@@ -82,4 +83,42 @@ pub(crate) async fn admit(request: Request, next: Next) -> Response {
         }
         _ => next.run(request).await,
     }
+}
+
+/// Whether `request` is a browser opening a mounted page or the entry link
+/// of a mount de port (`/pages/…`, a navigation): no interface is there to
+/// follow a 401, the browser itself goes to sign in.
+fn opens_a_page(request: &Request) -> bool {
+    request.method() == axum::http::Method::GET
+        && request.uri().path().starts_with("/pages/")
+        && request
+            .headers()
+            .get("sec-fetch-mode")
+            .is_some_and(|mode| mode == "navigate")
+}
+
+/// A 302 to the sign-in page `to`, with `next=<the page asked>` as the
+/// interface appends it.
+fn sign_in_first(to: &str, request: &Request) -> Response {
+    let here = request
+        .uri()
+        .path_and_query()
+        .map_or("/", |path| path.as_str());
+    let separator = if to.contains('?') { '&' } else { '?' };
+    let mut next = String::with_capacity(here.len());
+    for byte in here.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            next.push(byte as char);
+        } else {
+            next.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    (
+        StatusCode::FOUND,
+        [(
+            axum::http::header::LOCATION,
+            format!("{to}{separator}next={next}"),
+        )],
+    )
+        .into_response()
 }

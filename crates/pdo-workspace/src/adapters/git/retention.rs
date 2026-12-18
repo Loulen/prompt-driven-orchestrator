@@ -1,0 +1,115 @@
+//! The git reads behind the **Travail retenu** of a Run (CONTEXT.md): which
+//! branches hold a commit, the commits of a line of work, the paths a
+//! worktree has not committed. Read in git at each call and stored nowhere;
+//! the verdict is the run context's.
+
+use std::path::Path;
+
+use super::revisions::{is_safe_ref, run_git};
+
+/// The local and remote-tracking branches whose history holds `commit`, by
+/// full name (`refs/heads/…`, `refs/remotes/…`). `Err` says why git cannot
+/// tell (an unknown commit, no repository), never an empty list for want of
+/// an answer.
+pub fn refs_containing(repo: &Path, commit: &str) -> Result<Vec<String>, String> {
+    if !is_safe_ref(commit) {
+        return Err(format!("`{commit}` is not a ref git can read"));
+    }
+    let out = run_git(
+        repo,
+        &[
+            "for-each-ref",
+            "--format=%(refname)",
+            "--contains",
+            commit,
+            "refs/heads",
+            "refs/remotes",
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&out)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
+/// The commits `fork..head`, newest first: `(sha, subject)`.
+pub fn commits_between(
+    repo: &Path,
+    fork: &str,
+    head: &str,
+) -> Result<Vec<(String, String)>, String> {
+    for r in [fork, head] {
+        if !is_safe_ref(r) {
+            return Err(format!("`{r}` is not a ref git can read"));
+        }
+    }
+    let out = run_git(
+        repo,
+        &["log", "--format=%H%x1f%s", &format!("{fork}..{head}"), "--"],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&out)
+        .lines()
+        .filter_map(|line| line.split_once('\u{1f}'))
+        .map(|(sha, subject)| (sha.to_string(), subject.to_string()))
+        .collect())
+}
+
+/// The paths `worktree` has not committed: staged, modified, deleted, and
+/// untracked files git does not ignore, relative to the worktree; the Run's
+/// own `.pdo/` left out (its plumbing, never part of its work).
+pub fn uncommitted_paths(worktree: &Path) -> Result<Vec<String>, String> {
+    let out = run_git(
+        worktree,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(out
+        .split(|b| *b == 0)
+        .filter(|entry| entry.len() > 3)
+        .map(|entry| String::from_utf8_lossy(&entry[3..]).into_owned())
+        .filter(|path| !path.starts_with(".pdo/"))
+        .collect())
+}
+
+/// The commits of `worktree`'s `HEAD` that no remote-tracking branch nor tag
+/// holds, nor any of `pushed` (the commits the daemon knows were pushed, a Runner
+/// pushing by URL without moving its remote-tracking branches), newest
+/// first: `(sha, subject)`. A commit of `pushed` the repository does not
+/// know is left out; `Err` says why git cannot tell.
+pub fn unpushed_commits(
+    worktree: &Path,
+    pushed: &[String],
+) -> Result<Vec<(String, String)>, String> {
+    let known: Vec<&str> = pushed
+        .iter()
+        .map(String::as_str)
+        .filter(|sha| is_safe_ref(sha))
+        .filter(|sha| run_git(worktree, &["cat-file", "-e", &format!("{sha}^{{commit}}")]).is_ok())
+        .collect();
+    let mut args = vec![
+        "log",
+        "--format=%H%x1f%s",
+        "HEAD",
+        "--not",
+        "--remotes",
+        "--tags",
+    ];
+    args.extend(known);
+    args.push("--");
+    let out = run_git(worktree, &args).map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&out)
+        .lines()
+        .filter_map(|line| line.split_once('\u{1f}'))
+        .map(|(sha, subject)| (sha.to_string(), subject.to_string()))
+        .collect())
+}

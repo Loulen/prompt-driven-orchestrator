@@ -14,6 +14,7 @@ pub mod fetch;
 pub mod integration;
 pub mod manifest;
 pub mod repository;
+pub mod retention;
 pub mod revisions;
 pub mod scaffold;
 pub mod worktrees;

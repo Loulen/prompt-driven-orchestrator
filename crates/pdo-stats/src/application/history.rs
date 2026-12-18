@@ -106,7 +106,7 @@ impl ReadHistory {
     ) -> Result<Vec<NodeSteering>, HistoryUnread> {
         let events = self.readable_events(actor, run_id).await?;
         let payload = started_payload(&events);
-        let roots = self.files.roots(run_id, &payload);
+        let roots = self.files.roots(run_id, &payload, &events);
         let no_repo = pdo_run::application::paths::no_repo_of_started(&payload);
         let attempts = agent_attempts(&payload, &events);
         let transcripts = self.transcripts.clone();

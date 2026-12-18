@@ -1,6 +1,7 @@
 // CORE-83 — the deep link toward a mounted page (`#/pages/<name>`, what
 // `pdo page mount` prints for a page with a guide): the page opens in its tab,
-// an unknown page is a toast, and the link leaves the address bar.
+// an unknown page is a toast and its link leaves the address bar; an opened page's
+// link stays there, so a reload opens it again.
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TabBar from "../pipeline/components/TabBar";
@@ -46,7 +47,7 @@ afterEach(() => {
 });
 
 describe("#/pages/<name>", () => {
-  it("opens the page in its tab with its actions, then leaves the address bar", async () => {
+  it("opens the page in its tab with its actions, its link left in the address bar", async () => {
     window.history.replaceState(null, "", "/#/pages/design");
     render(<Shell />);
     expect(await screen.findByTestId("page-tab-design")).toHaveAttribute("data-active", "true");
@@ -56,7 +57,7 @@ describe("#/pages/<name>", () => {
     expect(useMountedPages.getState().active).toBe("design");
     expect(screen.getByTestId("page-copy-link")).toHaveAccessibleName("Copy link");
     expect(screen.getByTestId("page-open-alone")).toHaveAttribute("href", "/pages/design/");
-    expect(window.location.hash).toBe("");
+    expect(window.location.hash).toBe("#/pages/design");
   });
 
   it("toward a page nobody mounted says so and opens nothing", async () => {

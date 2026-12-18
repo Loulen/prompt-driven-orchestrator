@@ -12,7 +12,7 @@ use pdo_runner::application::reads::Reads;
 use pdo_runner::application::sandboxes::{HarnessStores, TranscriptLocations};
 use pdo_runner::Runner;
 
-use crate::adapters::run_cost::{compute_run_cost_breakdown_cached, CostScope};
+use crate::adapters::run_cost::{as_read_from, compute_run_cost_breakdown_cached, CostScope};
 use crate::application::paths::run_scoped_pipeline_path;
 use crate::application::ports::{BoxFuture, LiveFacts};
 use crate::domain::event::{edge_info_from_pipeline, node_def_from_pipeline, Event};
@@ -48,24 +48,21 @@ impl DiskLiveFacts {
         crate::application::paths::run_dir_with(&self.repo_root, run)
     }
 
-    /// Where a Run's cost is read from: the transcripts (the mirror of a Run on
-    /// a provided Runner, the staged home while a sandboxed Run lives,
-    /// `~/.claude/projects/` otherwise), the reported
-    /// stores, and the price table of the HOST home — prices are an instance
-    /// concept. Resolved per read, never cached: a price edit needs no restart
-    /// (ADR-0034). HOME absent → the host root degrades; never fail a read.
-    fn cost_sources(&self, run: &RunState) -> (PathBuf, HarnessStores, PriceTable) {
-        let TranscriptLocations {
-            projects_root,
-            stores,
-        } = crate::application::paths::transcript_locations(
-            self.runner.as_ref(),
-            &self.repo_root(run),
-            run,
-        );
+    /// Where a Run's cost is read from: the transcripts (its Transcript gardé,
+    /// its mirror once it no longer lives or on a provided Runner, the staged
+    /// home while a sandboxed Run lives, `~/.claude/projects/` otherwise), the
+    /// reported stores, and the price table of the HOST home — prices are an
+    /// instance concept. Resolved per read, never cached: a price edit needs
+    /// no restart (ADR-0034). HOME absent → the host root degrades; never
+    /// fail a read.
+    fn cost_sources(&self, run: &RunState, events: &[Event]) -> (TranscriptLocations, PriceTable) {
         (
-            projects_root,
-            stores,
+            crate::application::node::transcript_mirror::transcript_locations(
+                self.runner.as_ref(),
+                &self.repo_root,
+                events,
+                run,
+            ),
             PriceTable::load(&self.runner.host_home()),
         )
     }
@@ -80,11 +77,11 @@ impl DiskLiveFacts {
         run: &RunState,
         events: &[Event],
     ) -> crate::domain::run_cost::RunCostBreakdown {
-        let (projects_root, stores, prices) = self.cost_sources(run);
+        let (roots, prices) = self.cost_sources(run, events);
         compute_run_cost_breakdown_cached(
-            events,
-            &projects_root,
-            &stores,
+            &as_read_from(events, roots.ignores_config_dirs),
+            &roots.projects_root,
+            &roots.stores,
             &self.run_dir(run),
             &run.run_id,
             &prices,
@@ -97,13 +94,13 @@ impl LiveFacts for DiskLiveFacts {
         Box::pin(async move {
             let repo_root = self.repo_root(run);
             let run_dir = self.run_dir(run);
-            let (projects_root, stores, prices) = self.cost_sources(run);
+            let (roots, prices) = self.cost_sources(run, events);
             augment_run_state_from_disk(
                 self.runner.as_ref(),
                 run,
-                events,
-                &projects_root,
-                &stores,
+                &as_read_from(events, roots.ignores_config_dirs),
+                &roots.projects_root,
+                &roots.stores,
                 RunPlaces {
                     repo_root: &repo_root,
                     run_dir: &run_dir,
@@ -119,11 +116,11 @@ impl LiveFacts for DiskLiveFacts {
         events: &'a [Event],
     ) -> BoxFuture<'a, Option<CostStat>> {
         Box::pin(async move {
-            let (projects_root, stores, prices) = self.cost_sources(run);
+            let (roots, prices) = self.cost_sources(run, events);
             compute_run_cost_breakdown_cached(
-                events,
-                &projects_root,
-                &stores,
+                &as_read_from(events, roots.ignores_config_dirs),
+                &roots.projects_root,
+                &roots.stores,
                 &self.run_dir(run),
                 &run.run_id,
                 &prices,

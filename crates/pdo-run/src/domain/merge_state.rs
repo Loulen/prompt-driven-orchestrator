@@ -93,7 +93,7 @@ fn archived_heads(events: &[Event]) -> HashMap<String, String> {
 }
 
 /// The Run's branch after its last delivery (`NodeDelivered.after`).
-fn last_delivered_head(events: &[Event]) -> Option<String> {
+pub fn last_delivered_head(events: &[Event]) -> Option<String> {
     events
         .iter()
         .rev()

@@ -17,6 +17,8 @@ const COLLAPSIBLE = [
 /** The width, in CSS px, of the window the stored layout was saved in. */
 const WIDTH_KEY = "pdo.layout.run.width";
 
+const viewportWidth = () => cssViewport().width;
+
 function savedWidth(): number | null {
   try {
     const width = Number(localStorage.getItem(WIDTH_KEY));
@@ -42,7 +44,11 @@ export function useShellLayout(rightPaneCollapsed: boolean, leftPaneCollapsed = 
     () => (stored: Layout) =>
       restorePaneSizes({ left: stored.left, center: stored.center, right: stored.right }, savedWidth(), width),
   );
-  const stored = useResizableLayout("run", PANEL_IDS, defaultSizes, COLLAPSIBLE, restore);
+  const stored = useResizableLayout("run", PANEL_IDS, defaultSizes, {
+    collapsible: COLLAPSIBLE,
+    restore,
+    viewportWidth,
+  });
   const save = stored.onLayoutChanged;
   const onLayoutChanged = useCallback(
     (next: Layout) => {

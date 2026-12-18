@@ -175,6 +175,9 @@ async fn a_skipped_node_ends_the_run_which_is_archived_then_forgotten() {
         purged.ok(),
         format!("{run_id}: 0 B freed in 0 build cache(s)\n")
     );
+    // Only the teardown of an archived Run is retried.
+    let early = pdo(&daemon, &["run", "retry-teardown", &run_id]).await;
+    assert_eq!(early.code, Some(1), "{}", early.stdout);
 
     let archived = pdo(&daemon, &["run", "archive", &run_id]).await;
     assert_eq!(archived.ok(), format!("{run_id} archived\n"));
@@ -183,6 +186,12 @@ async fn a_skipped_node_ends_the_run_which_is_archived_then_forgotten() {
     // As in the UI: an archived Run is not reopened.
     let reopen = pdo(&daemon, &["run", "reopen", &run_id]).await;
     assert_eq!(reopen.code, Some(1), "{}", reopen.stdout);
+    let retried = pdo(&daemon, &["run", "retry-teardown", &run_id]).await;
+    assert_eq!(
+        retried.ok(),
+        format!("{run_id}: its teardown is queued again\n")
+    );
+    daemon.teardowns_settled().await;
 
     assert_eq!(
         pdo(&daemon, &["run", "forget", &run_id]).await.ok(),

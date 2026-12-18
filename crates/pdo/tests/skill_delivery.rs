@@ -155,14 +155,17 @@ async fn wait_for_node_started(daemon: &TestDaemon, run_id: &str) -> serde_json:
     panic!("worker node should have started within the timeout");
 }
 
+/// Archive `run_id`, forced: its agent's commit is merged nowhere (a work not
+/// retained), and the teardown is what these tests read.
 async fn cleanup(daemon: &TestDaemon, run_id: &str) {
     let resp = reqwest::Client::new()
         .post(format!("{}/runs/{run_id}/commands", daemon.url()))
-        .json(&serde_json::json!({ "kind": "cleanup_run" }))
+        .json(&serde_json::json!({ "kind": "cleanup_run", "force": true }))
         .send()
         .await
         .unwrap();
     assert_eq!(resp.status(), 200, "cleanup_run should return 200");
+    daemon.teardowns_settled().await;
 }
 
 fn worktree_of(daemon: &TestDaemon, run_id: &str) -> PathBuf {

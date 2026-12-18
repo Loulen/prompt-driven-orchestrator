@@ -69,6 +69,8 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             | EventKind::RunWaitingForRunner
             | EventKind::RunPreparing
             | EventKind::RunArchived
+            | EventKind::RunArchiveIncomplete
+            | EventKind::RunTeardownDone
             | EventKind::RunInterrupted
             | EventKind::SandboxPrepStarted
             | EventKind::SandboxPrepReady => {

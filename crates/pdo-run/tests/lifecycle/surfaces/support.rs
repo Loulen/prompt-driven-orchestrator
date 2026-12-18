@@ -65,14 +65,20 @@ fn on_disk() -> Build {
     }
 }
 
-/// Archive `run_id` and its terminated descendants, as `cleanup_run` does.
+/// Archive `run_id` and its terminated descendants, as `cleanup_run` does,
+/// their teardowns done.
 pub async fn cleanup_run(state: &TestState, run_id: &str) -> Response {
-    pdo_run::application::archive::cleanup_run(&state.run, run_id).await
+    let resp = pdo_run::application::archive::cleanup_run(&state.run, run_id).await;
+    state.run.teardowns_settled(None).await;
+    resp
 }
 
-/// Archive `run_id`, then start its twin, as `retry_all` does.
+/// Archive `run_id`, then start its twin, as `retry_all` does, the
+/// original's teardown done.
 pub async fn retry_all_run(state: &TestState, run_id: &str) -> Response {
-    pdo_run::application::retry_all::retry_all_run(&state.run, run_id).await
+    let resp = pdo_run::application::retry_all::retry_all_run(&state.run, run_id).await;
+    state.run.teardowns_settled(None).await;
+    resp
 }
 
 /// A Run's own repository, or the daemon's when it names none.
@@ -312,5 +318,6 @@ pub async fn post_cleanup_run(state: &Arc<TestState>, run_id: &str) -> StatusCod
         )
         .await
         .unwrap();
+    state.run.teardowns_settled(None).await;
     resp.status()
 }

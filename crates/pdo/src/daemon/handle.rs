@@ -131,6 +131,28 @@ impl DaemonHandle {
         self.run.release_node_done_gate();
     }
 
+    /// Hold the teardowns queued from now before they start, until
+    /// [`Self::release_teardown_gate`]: an archive answers, its Runs stay on
+    /// the disk.
+    pub fn arm_teardown_gate(&self) {
+        self.run.arm_teardown_gate();
+    }
+
+    /// Let the teardowns held by [`Self::arm_teardown_gate`] start.
+    pub fn release_teardown_gate(&self) {
+        self.run.release_teardown_gate();
+    }
+
+    /// Wait until every teardown queued is done.
+    pub async fn teardowns_settled(&self) {
+        self.run.teardowns_settled(None).await;
+    }
+
+    /// Resume the teardowns left on the disk, as the boot does.
+    pub async fn resume_teardowns_tick(&self) {
+        pdo_run::application::archive::resume_teardowns(&self.run).await;
+    }
+
     /// Shorten the beat of the terminal sockets opened afterwards, instead of
     /// waiting the production 10 s.
     pub fn set_terminal_beat_interval(&self, interval: std::time::Duration) {

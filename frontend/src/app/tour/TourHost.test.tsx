@@ -1418,3 +1418,83 @@ describe("← and → drive the tour", () => {
     expect(progress()).toHaveTextContent("2/4");
   });
 });
+
+// ---- A double-click moves one step (the card stays put for a beat) ----------
+
+/** PREV_TOUR with skippable steps: four steps that each wait for Next or Skip. */
+const BURST_TOUR: TourDef = {
+  ...PREV_TOUR,
+  id: "burst",
+  steps: [
+    ...PREV_TOUR.steps,
+    { id: "four", title: "Last", body: "The fourth step.", target: () => ["#always"], waitingFor: "always" },
+  ].map((step) => (step.id === "one" ? step : { ...step, skippable: true })),
+};
+
+function BurstHarness() {
+  const controller = useTour([]);
+  const [opened, setOpened] = useState(false);
+  return (
+    <>
+      <button data-testid="start" onClick={() => controller.start(BURST_TOUR)}>
+        start
+      </button>
+      <div id="always" />
+      <div id="pane">
+        <button data-testid="do-it" onClick={() => setOpened(true)}>
+          do it
+        </button>
+      </div>
+      {opened && <div id="opened" />}
+      <TourHost controller={controller} showWelcome={false} onWelcomeAnswered={() => {}} onOpenTutorials={() => {}} />
+    </>
+  );
+}
+
+async function burstAtStepTwo() {
+  render(<BurstHarness />);
+  await user().click(screen.getByTestId("start"));
+  tick();
+  await user().click(screen.getByTestId("do-it"));
+  tick();
+  expect(progress()).toHaveTextContent("2/4");
+}
+
+describe("a double-click on a footer button moves one step only", () => {
+  it("Next", async () => {
+    await burstAtStepTwo();
+    await user().dblClick(screen.getByTestId("tour-next"));
+    tick();
+    expect(progress()).toHaveTextContent("3/4");
+    expect(screen.getByTestId("tour-popover")).toHaveAttribute("data-step", "three");
+  });
+
+  it("Previous", async () => {
+    await burstAtStepTwo();
+    await user().click(screen.getByTestId("tour-next"));
+    tick();
+    expect(progress()).toHaveTextContent("3/4");
+    await user().dblClick(screen.getByTestId("tour-back"));
+    tick();
+    expect(progress()).toHaveTextContent("2/4");
+  });
+
+  it("Skip", async () => {
+    await burstAtStepTwo();
+    await user().dblClick(screen.getByTestId("tour-skip"));
+    tick();
+    expect(progress()).toHaveTextContent("3/4");
+  });
+
+  it("still lets the keyboard press Next (a click with no count)", async () => {
+    await burstAtStepTwo();
+    const next = screen.getByTestId("tour-next");
+    act(() => next.focus());
+    await user().keyboard("{Enter}");
+    tick();
+    expect(progress()).toHaveTextContent("3/4");
+    fireEvent.click(screen.getByTestId("tour-next"), { detail: 0 });
+    tick();
+    expect(progress()).toHaveTextContent("4/4");
+  });
+});

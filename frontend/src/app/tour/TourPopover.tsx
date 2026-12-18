@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { Check, ChevronLeft, Circle, Copy, LoaderCircle, X } from "lucide-react";
 import { placePopover } from "../../lib/tourPlacement";
 import { Button, IconButton, StatusIcon, Tooltip } from "../../shared/ui/kit";
@@ -219,7 +219,7 @@ export default function TourPopover({
         <div className="tr-cfoot" onMouseDown={(e) => e.preventDefault()}>
           {showBack && <PreviousButton enabled={canGoBack} onBack={onBack} />}
           {skippable ? (
-            <Button tone="ghost" size="sm" onClick={onSkip} data-testid="tour-skip">
+            <Button tone="ghost" size="sm" onClick={firstClickOnly(onSkip)} data-testid="tour-skip">
               Skip
             </Button>
           ) : (
@@ -227,7 +227,7 @@ export default function TourPopover({
           )}
           <span className="d-grow" />
           {awaitingConfirm ? (
-            <Button tone="primary" size="sm" onClick={onNext} disabled={!ready} data-testid="tour-next" title="Next (→)">
+            <Button tone="primary" size="sm" onClick={firstClickOnly(onNext)} disabled={!ready} data-testid="tour-next" title="Next (→)">
               Next
             </Button>
           ) : (
@@ -241,6 +241,20 @@ export default function TourPopover({
       )}
     </div>
   );
+}
+
+/**
+ * A footer button acts on the first click of a burst only. After a step change
+ * the card stays put for a beat before it moves to its new target, so the second
+ * click of a double-click lands on the next step's button and skips that step.
+ * The mouse counterpart of `arrowOf`'s `event.repeat` guard in `TourHost`; a
+ * keyboard press (Enter, Space) clicks with a `detail` of 0 and still acts.
+ */
+function firstClickOnly(handler?: () => void) {
+  return (event: MouseEvent) => {
+    if (event.detail > 1) return;
+    handler?.();
+  };
 }
 
 /**
@@ -261,7 +275,7 @@ function PreviousButton({ enabled, onBack }: { enabled: boolean; onBack?: () => 
         tone="ghost"
         size="sm"
         icon={ChevronLeft}
-        onClick={enabled ? onBack : undefined}
+        onClick={enabled ? firstClickOnly(onBack) : undefined}
         aria-disabled={enabled ? undefined : true}
         data-testid="tour-back"
       >

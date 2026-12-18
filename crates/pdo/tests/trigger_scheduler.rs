@@ -1555,10 +1555,10 @@ async fn trigger_auto_name_false_fires_a_run_with_a_stable_placeholder() {
     cleanup_runs(&daemon).await;
 }
 
-/// #338 control: the default (`auto_name:true`) Trigger fires a Run left unnamed,
-/// so the manager derives the name from the input — the pre-#338 behaviour.
+/// #338 control: the default (`auto_name:true`) Trigger fires a Run that carries
+/// the placeholder until a Manager, if any, derives a name from its input.
 #[tokio::test]
-async fn trigger_auto_name_true_fires_an_unnamed_run_for_manager_to_derive() {
+async fn trigger_auto_name_true_fires_a_placeholder_named_run_for_manager_to_derive() {
     let daemon = TestDaemon::spawn(seed).await.unwrap();
 
     let on = create_trigger(&daemon, "loud", "* * * * *").await;
@@ -1571,10 +1571,11 @@ async fn trigger_auto_name_true_fires_an_unnamed_run_for_manager_to_derive() {
         .iter()
         .find(|r| r["triggered_by"].as_str() == Some(on_id.as_str()))
         .expect("the default trigger must have fired a run");
-    assert!(
-        run.get("name").is_none() || run["name"].is_null(),
-        "auto_name:true fire (with input) must leave the Run unnamed for the manager, got {:?}",
-        run.get("name")
+    let run_id = run["run_id"].as_str().unwrap();
+    assert_eq!(
+        run["name"].as_str(),
+        Some(format!("Untitled run {}", &run_id[..15]).as_str()),
+        "auto_name:true fire (with input) must carry the placeholder until renamed"
     );
 
     cleanup_runs(&daemon).await;

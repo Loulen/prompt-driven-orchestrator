@@ -3,15 +3,19 @@
 
 use pdo_workspace::domain::worktree_layout::DeliveryNames;
 
+use crate::domain::placeholder_name::is_placeholder_run_name;
 use crate::domain::state::RunState;
 
-/// The Run's name (its current one, a rename included), else its Pipeline's;
+/// The Run's name (its current one, a rename included), else its Pipeline's,
+/// also while the Run still carries its placeholder name, which says less;
 /// the Node's name when it has a non-blank one, else `None` (the commit then
 /// shows its id).
 pub fn delivery_names(run: &RunState, node_id: &str) -> DeliveryNames {
     let non_blank = |name: &Option<String>| name.clone().filter(|n| !n.trim().is_empty());
     DeliveryNames {
-        run: non_blank(&run.name).unwrap_or_else(|| run.pipeline_name.clone()),
+        run: non_blank(&run.name)
+            .filter(|n| !is_placeholder_run_name(n))
+            .unwrap_or_else(|| run.pipeline_name.clone()),
         node: run
             .node_defs
             .iter()
@@ -58,6 +62,13 @@ mod tests {
                 node: Some("Writer".into()),
             }
         );
+    }
+
+    #[test]
+    fn a_placeholder_run_name_falls_back_to_the_pipeline() {
+        let mut run = RunState::new("r".into(), "p".into());
+        run.name = Some("Untitled run 20261218-081407".into());
+        assert_eq!(delivery_names(&run, "w").run, "p");
     }
 
     #[test]

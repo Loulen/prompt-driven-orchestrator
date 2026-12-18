@@ -1,6 +1,7 @@
 //! How a new Run is named and whether its input is acceptable.
 
 use crate::application::node::prompt::RunNameHint;
+use crate::domain::placeholder_name::{is_placeholder_run_name, PLACEHOLDER_RUN_NAME_PREFIX};
 
 /// Validate the user input against the pipeline's `prompt_required` flag. A
 /// prompt-optional pipeline accepts empty input — its entry node sources its own
@@ -12,13 +13,15 @@ pub fn validate_run_input(prompt_required: bool, input: &str) -> Result<(), Stri
     Ok(())
 }
 
-/// Deterministic placeholder display name for a run with neither a user-supplied
-/// name nor any input to summarise. Derived from the run-id's own timestamp prefix
-/// rather than a fresh clock read, so it matches the run-id. run-ids are always
+/// Deterministic placeholder display name for a run created without a
+/// user-supplied name, whether or not it has an input to summarise: a Run always
+/// has a name, even while no Pipeline Manager is there to rename it. Derived from
+/// the run-id's own timestamp prefix rather than a fresh clock read, so it matches
+/// the run-id. run-ids are always
 /// `YYYYMMDD-HHMMSS-xxxxxxx` (≥ 23 ASCII chars), so `[..15]` cannot panic on a char
 /// boundary.
 pub fn placeholder_run_name(run_id: &str) -> String {
-    format!("Untitled run {}", &run_id[..15])
+    format!("{PLACEHOLDER_RUN_NAME_PREFIX} {}", &run_id[..15])
 }
 
 /// Decide how the daemon should treat naming for a run at spawn.
@@ -39,5 +42,20 @@ pub fn run_name_hint(auto_name: bool, _name: Option<&str>, input: &str) -> RunNa
         RunNameHint::Placeholder
     } else {
         RunNameHint::DeriveFromInput
+    }
+}
+
+/// Rebuild the naming hint of an existing Run from its projected `name` and
+/// `input`, for a Manager started after the create (on demand, or when the Run
+/// leaves the Run queue). A placeholder name with an input still asks for a name
+/// derived from that input; a placeholder name without input keeps the
+/// best-effort rename; any other name is left alone. A nameless Run (logged
+/// before every Run got a placeholder) follows its input the same way.
+pub fn projected_name_hint(name: Option<&str>, input: Option<&str>) -> RunNameHint {
+    let has_input = input.is_some_and(|i| !i.trim().is_empty());
+    match name {
+        Some(n) if !is_placeholder_run_name(n) => RunNameHint::UserProvided,
+        _ if has_input => RunNameHint::DeriveFromInput,
+        _ => RunNameHint::Placeholder,
     }
 }

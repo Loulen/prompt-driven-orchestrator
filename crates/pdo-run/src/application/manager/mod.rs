@@ -119,17 +119,13 @@ impl Runs {
 }
 
 /// The create path's name_hint discipline, reconstructed from the projected
-/// state: a placeholder name still carries its rename instruction, a named
-/// Run is left alone, and a nameless Run derives from its input.
+/// state (see `projected_name_hint`): a placeholder name derives from the
+/// input when there is one, a named Run is left alone.
 pub(crate) fn name_hint_of(run_state: &RunState) -> RunNameHint {
-    match run_state.name.as_deref() {
-        Some(name) if name.starts_with("Untitled run") => RunNameHint::Placeholder,
-        Some(_) => RunNameHint::UserProvided,
-        None => match run_state.input.as_deref() {
-            Some(input) if !input.trim().is_empty() => RunNameHint::DeriveFromInput,
-            _ => RunNameHint::Placeholder,
-        },
-    }
+    crate::application::create_run::naming::projected_name_hint(
+        run_state.name.as_deref(),
+        run_state.input.as_deref(),
+    )
 }
 
 /// Make sure the Run's Pipeline Manager session is up, spawning it on demand
@@ -198,9 +194,8 @@ pub async fn ensure_run_manager(
     }
 
     // The create path's name_hint discipline, reconstructed from the projected
-    // state: a placeholder name still carries its rename instruction, a named
-    // Run is left alone, and a nameless Run derives from its input. The FIRST
-    // start (manual or automatic) names the Run best-effort, exactly as before.
+    // state: a placeholder name derives from the input when there is one (else
+    // carries the best-effort rename), a named Run is left alone.
     let name_hint = name_hint_of(run_state);
 
     spawn_manager_session(

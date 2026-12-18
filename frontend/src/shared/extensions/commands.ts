@@ -11,6 +11,8 @@ import type { ContributionElement } from "./catalogue";
 import type { CommandContext, CommandFunction, CommandHost, LocationContext } from "./contract";
 import { followDeepLink } from "./deepLink";
 import { openNewRun } from "./newRun";
+import { openSettings } from "./settingsOpener";
+import { openPanel } from "./topbarPanels";
 
 /** What a command of `extension` may do back. */
 export function commandHost(extension: string): CommandHost {
@@ -19,6 +21,9 @@ export function commandHost(extension: string): CommandHost {
     open: (link) => followDeepLink(link),
     // API 0.22: the data goes to the command's own extension, whatever it says.
     openNewRun: (prefill) => openNewRun({ ...(prefill ?? {}), extension }),
+    openSettings: (target) => openSettings(target),
+    // API 0.61: a panel or page of the command's own extension.
+    openPanel: (id) => typeof id === "string" && openPanel(`${extension}:${id}`),
   };
 }
 

@@ -26,16 +26,10 @@ impl Triggers {
         actor: &Actor,
         id: &str,
     ) -> Result<Option<FireRecord>, TriggerError> {
-        let fire = self.on_trigger(Verb::Action(FIRE.to_string()), id).await;
-        self.authorize(actor, &fire)?;
-        let trigger = match self.store.get(id).await {
-            Ok(Some(t)) => t,
-            Ok(None) => return Err(TriggerError::NotFound(format!("trigger not found: {id}"))),
-            Err(e) => {
-                error!("failed to load trigger {id}: {e}");
-                return Err(TriggerError::Storage("failed to load trigger".to_string()));
-            }
-        };
+        let not_found = format!("trigger not found: {id}");
+        let (trigger, _) = self
+            .load_authorized(actor, Verb::Action(FIRE.to_string()), id, &not_found)
+            .await?;
 
         // Disabled ⇒ explicit 409 before any effect. A human click on a paused trigger
         // deserves a truthful refusal, not a silent skip (ADR-0025); `decide()`'s silent

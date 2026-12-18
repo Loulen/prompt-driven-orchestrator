@@ -15,11 +15,12 @@ impl Triggers {
         hint: ActorHint,
         id: &str,
     ) -> Result<(), TriggerError> {
-        let delete = self.on_trigger(Verb::Delete, id).await;
-        self.authorize(actor, &delete)?;
-        // Read the "before" snapshot HERE, before the row is gone: `delete` returns
-        // `bool`, never the row, so a later read would leave the audit a dead UUID.
-        let before = self.store.get(id).await.ok().flatten();
+        // The loaded row is the "before" snapshot, read before it is gone:
+        // `delete` returns `bool`, never the row, so a later read would leave the
+        // audit a dead UUID.
+        let (before, delete) = self
+            .load_authorized(actor, Verb::Delete, id, "trigger not found")
+            .await?;
         match self.store.delete(id).await {
             Ok(true) => {
                 // Read in the Projets it was in: gone, it is in none.
@@ -35,12 +36,13 @@ impl Triggers {
                     hint,
                     "trigger.deleted",
                     ("trigger", Some(id)),
-                    before.as_ref().and_then(|t| serde_json::to_value(t).ok()),
+                    serde_json::to_value(&before).ok(),
                     None,
                 )
                 .await;
                 Ok(())
             }
+            // Deleted meanwhile by another request.
             Ok(false) => Err(TriggerError::NotFound("trigger not found".to_string())),
             Err(e) => {
                 error!("failed to delete trigger: {e}");

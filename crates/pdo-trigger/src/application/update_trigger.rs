@@ -110,8 +110,9 @@ impl Triggers {
         id: &str,
         req: PatchTriggerRequest,
     ) -> Result<Trigger, TriggerError> {
-        let update = self.on_trigger(Verb::Update, id).await;
-        self.authorize(actor, &update)?;
+        let (existing, update) = self
+            .load_authorized(actor, Verb::Update, id, "trigger not found")
+            .await?;
         // Moved to another Projet: an update there too, so nobody moves a
         // Trigger into a Projet they may not edit.
         if let Some(project) = &req.project_id {
@@ -123,14 +124,6 @@ impl Triggers {
                 )?;
             }
         }
-        let existing = match self.store.get(id).await {
-            Ok(Some(t)) => t,
-            Ok(None) => return Err(TriggerError::NotFound("trigger not found".to_string())),
-            Err(e) => {
-                error!("failed to load trigger for patch: {e}");
-                return Err(TriggerError::Storage("failed to load trigger".to_string()));
-            }
-        };
         if req
             .name
             .as_deref()

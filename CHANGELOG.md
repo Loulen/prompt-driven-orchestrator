@@ -16,6 +16,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Fixed: firing, editing or deleting a Trigger that does not exist answers 404, trigger not found,
+  before any authorization, instead of a Rights refusal judged outside any Project. A Trigger that
+  exists keeps its refusal.
 - The pipeline editor warns when no path leads to End; the pipeline still saves and launches,
   and its Run stops once nothing is left to run.
 - New seam: an extension's UI opens the core's Settings on a category and a section,

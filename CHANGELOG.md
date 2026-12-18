@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- The pipeline editor warns when no path leads to End; the pipeline still saves and launches,
+  and its Run stops once nothing is left to run.
 - Fixed: the First pipeline tour says to press Enter after naming the image_list output, and warns
   that Escape drops the name and then closes the tour.
 - Each output of a node shows when it was written, the exact date on hover; the date survives

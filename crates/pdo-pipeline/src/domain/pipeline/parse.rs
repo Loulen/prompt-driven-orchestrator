@@ -2,6 +2,7 @@
 
 use super::definition::PipelineDef;
 use super::diagnostic::{Diagnostic, ParseError, ParseResult, Severity};
+use super::end::end_unreachable;
 use super::field_type::unknown_field_types;
 use super::legacy_ports::convert_legacy_ports;
 use super::node::{NodeDef, NodeType, Port, PortType};
@@ -214,9 +215,12 @@ pub fn parse_pipeline(yaml: &str) -> Result<ParseResult, ParseError> {
         ));
     }
 
-    // A warning while it is edited (the canvas is drawn one edge at a time),
-    // and the reason a Run launched on it fails at once (CORE-241).
-    if let Some(message) = start_leads_nowhere(&pipeline) {
+    // Two wiring warnings while it is edited (the canvas is drawn one edge at
+    // a time). Start leading nowhere is also why a Run launched on it fails at
+    // once (CORE-241); End out of reach is a warning only, such a Run still
+    // launches and stops once nothing is left to run (CORE-287, CORE-46).
+    let wiring = [start_leads_nowhere(&pipeline), end_unreachable(&pipeline)];
+    for message in wiring.into_iter().flatten() {
         diagnostics.push(Diagnostic {
             severity: Severity::Warning,
             message: message.to_string(),

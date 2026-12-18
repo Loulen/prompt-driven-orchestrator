@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## 2.136.0
+## 2.137.0
 
 - A port mount made by a node on a remote Runner serves the app listening in loopback of that
   Runner's machine, through the link the Runner already opened to the daemon: no inbound port, SSH
@@ -75,6 +75,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   the agents and PDO's interface are not affected.
 - **Breaking** (extension and API clients): a page mount sent by `GET /pages` has either a
   `directory` or a `port`, and a port mount has no `directory`.
+
+## 2.136.0
+
 - Extensions: contract version 1.5, additive: the UI seams `openSettings` and `openPanel`, and
   `RunnerProvider::wait_reason`. An extension built for 1.4 still runs.
 - Fixed: firing, editing or deleting a Trigger that does not exist answers 404, trigger not found,

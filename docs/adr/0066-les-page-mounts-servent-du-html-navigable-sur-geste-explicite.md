@@ -1,7 +1,7 @@
 # ADR-0066 — Les page mounts servent du HTML navigable à l'origine du daemon, sur geste explicite
 
 > Statut : accepted (grilling #674). Amende ADR-0028 (l'interdiction « jamais de `text/html` » ne vise que les artefacts). Vocabulaire : CONTEXT.md § « Page mount ».
-> Amendé par ADR draft-un-mount-de-port-a-sa-propre-origine : un mount de port sert l'app d'un Run à sa propre origine ; ce qui suit vaut pour les mounts de répertoire.
+> Amendé par ADR-0141 : un mount de port sert l'app d'un Run à sa propre origine ; ce qui suit vaut pour les mounts de répertoire.
 
 ## Contexte
 

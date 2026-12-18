@@ -3077,13 +3077,20 @@ describe("NodeDetailPanel", () => {
 
     const toolbar = () => within(screen.getByTestId("mock-toolbar"));
 
-    it("shows nothing extra in the split toolbar", () => {
+    // « Identité du terminal »: the split bar names the node, its iteration and
+    // its status too; only Approve ▾ is the enlarged bar's own.
+    it("names the node, its iteration and its status in the split toolbar, without Approve", () => {
       render(
         <>
-          <NodeDetailPanel node={awaitingNode()} runId="run-1" nodeName="design" />
+          <NodeDetailPanel node={awaitingNode()} runId="run-1" nodeName="design" runName="US 5" />
         </>,
       );
-      expect(screen.queryByTestId("term-identity")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("terminal-fullsize")).not.toBeInTheDocument();
+      const identity = within(toolbar().getByTestId("term-identity"));
+      expect(identity.getByTestId("term-identity-run")).toHaveTextContent("US 5");
+      expect(identity.getByTestId("term-identity-name")).toHaveTextContent("design");
+      expect(identity.getByTestId("iter-mark")).toBeInTheDocument();
+      expect(identity.getByTestId("term-identity-status")).toHaveAttribute("data-status", "awaiting_user");
       expect(screen.queryByTestId("term-approve-btn")).not.toBeInTheDocument();
     });
 

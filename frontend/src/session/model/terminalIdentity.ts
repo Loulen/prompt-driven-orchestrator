@@ -31,3 +31,11 @@ export function sessionChipLabel(session: string, feedback: SessionCopyFeedback)
   if (feedback === "failed") return `Copy failed, tmux session: ${session}`;
   return `tmux session: ${session} (click to copy, for tmux attach -t)`;
 }
+
+/** What the bar says beside the chip after a click (the tooltip closes on it);
+ *  `null` before any copy. */
+export function sessionCopyNotice(feedback: SessionCopyFeedback): string | null {
+  if (feedback === "copied") return "Session name copied";
+  if (feedback === "failed") return "Copy failed";
+  return null;
+}

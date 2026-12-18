@@ -273,6 +273,8 @@
 .ri-term-bar__role-action[aria-disabled="true"] { color: var(--text-3); cursor: default; text-decoration: none; }
 .ri-term-bar__role-action:focus-visible { outline: 2px solid var(--primary-hi); outline-offset: 2px; border-radius: 2px; }
 .ri-term-bar__notice { flex: none; font-size: var(--fs-2xs); color: var(--color-st-await); white-space: nowrap; }
+.ri-term-bar__notice[data-feedback="copied"] { color: var(--color-st-done); }
+.ri-term-bar__notice[data-feedback="failed"] { color: var(--color-st-failed); }
 .ri-term-bar__tools { display: inline-flex; align-items: center; gap: var(--g-1); flex: none; }
 .ri-term-bar__sep { width: 1px; height: 12px; margin: 0 2px; background: var(--line); flex: none; }
 .ri-term-screen { background: color-mix(in oklab, var(--color-paper) 82%, black); }

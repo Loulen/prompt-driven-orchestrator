@@ -416,6 +416,14 @@ describe("TmuxTerminal", () => {
     await waitFor(() => expect(chip).toHaveAttribute("data-feedback", "copied"));
     expect(execCommand).toHaveBeenCalledWith("copy");
     expect(chip).toHaveAccessibleName("Session name copied");
+    // The tooltip closes on the click: the bar itself says the copy happened.
+    expect(screen.getByTestId("term-session-notice")).toHaveTextContent("Session name copied");
+    expect(screen.getByTestId("term-session-notice")).toHaveAttribute("role", "status");
+  });
+
+  it("says nothing beside the chip before a copy", () => {
+    render(<TmuxTerminal session="pdo-run1-impl-iter-1" title="US 5 › impl" />);
+    expect(screen.queryByTestId("term-session-notice")).not.toBeInTheDocument();
   });
 
   // The support agent's « End session » closes the bar, after a rule.

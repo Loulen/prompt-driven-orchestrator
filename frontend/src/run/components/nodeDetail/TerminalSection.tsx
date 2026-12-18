@@ -18,7 +18,7 @@ import { importBlockedReason, SEND_NEEDS_CONTROL } from "../../model/nodeImport"
 import ImportFilesModal from "./ImportFilesModal";
 import type { TerminalView } from "./types";
 import {
-  EnlargedTerminalIdentity,
+  TerminalIdentity,
   GestureVerdictPopover,
   type TerminalCompletion,
 } from "./EnlargedTerminalBar";
@@ -214,11 +214,7 @@ export default function TerminalSection({
           onExpand={toggleExpanded}
           expandKbd={agrandirKbd}
           toolsTarget={sessionTabs && !expanded ? toolsSlot : undefined}
-          toolbarIdentity={
-            expanded ? (
-              <EnlargedTerminalIdentity node={node} nodeName={nodeName} runName={run} iter={selectedIter} />
-            ) : undefined
-          }
+          toolbarIdentity={<TerminalIdentity node={node} nodeName={nodeName} runName={run} iter={selectedIter} />}
           toolbarActions={
             expanded && completion.show ? completion.renderApprove(setGesturePopover) : undefined
           }

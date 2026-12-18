@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Terminal } from "lucide-react";
 import { IconButton } from "../../shared/ui/kit";
 import { copyToClipboard } from "../../shared/lib/clipboard";
-import { sessionChipLabel, type SessionCopyFeedback } from "../model/terminalIdentity";
+import { sessionChipLabel, sessionCopyNotice, type SessionCopyFeedback } from "../model/terminalIdentity";
 
 /** How long the chip says what its copy did, before it names the session again. */
 const FEEDBACK_MS = 1500;
@@ -22,15 +22,24 @@ export default function SessionChip({ session }: { session: string }) {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setFeedback(null), FEEDBACK_MS);
   }, [session]);
+  const notice = sessionCopyNotice(feedback);
   return (
-    <IconButton
-      icon={Terminal}
-      size="sm"
-      label={sessionChipLabel(session, feedback)}
-      data-testid="term-session-chip"
-      data-session={session}
-      data-feedback={feedback ?? undefined}
-      onClick={() => void copy()}
-    />
+    <>
+      <IconButton
+        icon={Terminal}
+        size="sm"
+        label={sessionChipLabel(session, feedback)}
+        data-testid="term-session-chip"
+        data-session={session}
+        data-feedback={feedback ?? undefined}
+        onClick={() => void copy()}
+      />
+      {/* The tooltip closes on the click: the bar says what the copy did. */}
+      {notice && (
+        <span className="ri-term-bar__notice" data-testid="term-session-notice" data-feedback={feedback} role="status">
+          {notice}
+        </span>
+      )}
+    </>
   );
 }

@@ -24,9 +24,10 @@ export interface TerminalCompletion {
   markVerdict: ({ iter: number } & MarkVerdict) | null;
 }
 
-/** #44: the node's identity at the head of the enlarged terminal's toolbar,
- *  the Run first (« Identité du terminal »). */
-export function EnlargedTerminalIdentity({
+/** #44: the node's identity at the head of its terminal's toolbar, split or
+ *  enlarged: the Run first, the node, its iteration and its status
+ *  (« Identité du terminal »). */
+export function TerminalIdentity({
   node,
   nodeName,
   runName,

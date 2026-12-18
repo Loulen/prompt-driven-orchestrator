@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runLabel, sessionChipLabel, terminalTitle } from "./terminalIdentity";
+import { runLabel, sessionChipLabel, sessionCopyNotice, terminalTitle } from "./terminalIdentity";
 
 describe("terminalTitle", () => {
   it("names the Run first, then the subject", () => {
@@ -35,5 +35,13 @@ describe("sessionChipLabel", () => {
   it("says when the name was copied, and keeps it readable when copy failed", () => {
     expect(sessionChipLabel(session, "copied")).toBe("Session name copied");
     expect(sessionChipLabel(session, "failed")).toContain(session);
+  });
+});
+
+describe("sessionCopyNotice", () => {
+  it("says what the copy did, in the bar, and nothing before", () => {
+    expect(sessionCopyNotice(null)).toBeNull();
+    expect(sessionCopyNotice("copied")).toBe("Session name copied");
+    expect(sessionCopyNotice("failed")).toBe("Copy failed");
   });
 });

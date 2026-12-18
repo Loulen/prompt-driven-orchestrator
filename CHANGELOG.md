@@ -17,8 +17,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 ## Unreleased
 
 - Every Run terminal names the Run first, then what runs in it: "<Run> > <node>", the Manager
-  and the Run shell alike, in split, enlarged and minimized views. The tmux session name moves to a
-  chip whose tooltip gives it in full and whose click copies it for `tmux attach`.
+  and the Run shell alike, in split, enlarged and minimized views; a node terminal's bar also shows
+  its iteration and status in split view. The tmux session name moves to a chip whose tooltip gives
+  it in full and whose click copies it for `tmux attach`, the bar confirming the copy.
 - Fixed: in Settings, picking another category closes the skill bank instead of leaving it
   over the new page.
 - The pipeline editor warns when no path leads to End; the pipeline still saves and launches,

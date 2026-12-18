@@ -150,3 +150,60 @@ async fn concurrent_fetches_of_one_repo_share_a_single_flight() {
         "the flight is released, so the next ask fetches for real"
     );
 }
+
+/// No flight of `path` is left in the in-flight map.
+fn no_flight_of(path: &std::path::Path) -> bool {
+    !fetch_in_flight()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .keys()
+        .any(|(repo, _)| repo == path)
+}
+
+#[tokio::test]
+async fn a_leader_dropped_mid_fetch_releases_its_flight() {
+    // An HTTP client that goes away mid-fetch drops the handler's future. The
+    // flight it led must not outlive it: every later fetch of the repo would
+    // join a dead sender and answer "ended without a result" until a restart.
+    use futures_util::FutureExt;
+    let (_origin, work) = init_repo_with_remote();
+    let path = work.path().to_path_buf();
+    let env = std::collections::BTreeMap::new();
+    let mut leader = Box::pin(fetch_all_remotes(&path, &env));
+    assert!(
+        (&mut leader).now_or_never().is_none(),
+        "the leader is waiting on git"
+    );
+    drop(leader);
+    assert!(
+        no_flight_of(&path),
+        "the dropped leader released its flight"
+    );
+    assert_eq!(
+        fetch_all_remotes(&path, &Default::default()).await,
+        None,
+        "the next ask fetches for real"
+    );
+}
+
+#[tokio::test]
+async fn a_follower_takes_over_when_its_leader_is_dropped() {
+    use futures_util::FutureExt;
+    let (_origin, work) = init_repo_with_remote();
+    let path = work.path().to_path_buf();
+    let env = std::collections::BTreeMap::new();
+    let mut leader = Box::pin(fetch_all_remotes(&path, &env));
+    assert!((&mut leader).now_or_never().is_none());
+    let mut follower = Box::pin(fetch_all_remotes(&path, &env));
+    assert!(
+        (&mut follower).now_or_never().is_none(),
+        "the follower joined the leader's flight"
+    );
+    drop(leader);
+    assert_eq!(
+        follower.await,
+        None,
+        "a follower whose leader vanished fetches itself instead of failing"
+    );
+    assert!(no_flight_of(&path));
+}

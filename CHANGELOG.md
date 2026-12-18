@@ -19,6 +19,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - New Run: the Run button no longer waits for the repository's branch list; a Run launched
   meanwhile starts from the repository's default branch, and the footer says "default branch".
   A secondary repository whose path changes no longer keeps the previous path's base branch.
+- A branch fetch cut short (its window closed mid-fetch) no longer makes every later fetch of that
+  repository fail with "the in-flight fetch ended without a result" until the daemon restarts.
 - Every Run terminal names the Run first, then what runs in it: "<Run> > <node>", the Manager
   and the Run shell alike, in split, enlarged and minimized views; a node terminal's bar also shows
   its iteration and status in split view. The tmux session name moves to a chip whose tooltip gives

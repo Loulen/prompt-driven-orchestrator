@@ -167,6 +167,44 @@ async fn a_refused_guard_pops_out_no_window() {
     assert_eq!(verbs(&host), [pilot()]);
 }
 
+#[tokio::test]
+async fn a_concealed_guard_refusal_pops_out_no_window_as_for_no_session() {
+    let window = Arc::new(Window::default());
+    let host = Host::concealing_verbs(&[pilot()]);
+    let attach = AttachTerminal::new(Arc::new(FakeTmux::default()), window.clone(), host)
+        .with_projects(Arc::new(Guarded(Some(guard()))));
+    assert_eq!(
+        attach.session(&Actor::LocalOperator, HOSTED).await,
+        Err(AttachError::Concealed {
+            session: HOSTED.into()
+        })
+    );
+    assert!(window.opened.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_terminal_exists_on_this_tmux_or_for_a_run() {
+    let tmux = Arc::new(FakeTmux::default());
+    tmux.sessions
+        .lock()
+        .unwrap()
+        .insert(HOSTED.into(), String::new());
+    let host = Host::allowing();
+    let t = Terminals::new(
+        tmux,
+        LiftWait::new(
+            Arc::new(Waits::default()),
+            Arc::new(TypedInput::default()),
+            host.clone(),
+        ),
+        host,
+    );
+    assert!(t.exists(HOSTED));
+    assert!(t.exists("pdo-mgr-r1"), "a Run's may run on another machine");
+    assert!(!t.exists("pdo-hosted-000000000000"));
+    assert!(!t.exists("nope"));
+}
+
 fn hosted(host: Arc<Host>, tmux: Arc<FakeTmux>) -> (Arc<Hosted>, tempfile::TempDir) {
     let home = tempfile::tempdir().unwrap();
     let hosted = Hosted::new(
@@ -261,6 +299,27 @@ async fn a_refused_guard_types_configures_and_relaunches_nothing() {
         Err(HostedByIdError::Refused(_))
     ));
     assert_eq!(tmux.created.lock().unwrap().len(), launches);
+}
+
+#[tokio::test]
+async fn a_concealed_guard_refusal_configures_and_relaunches_nothing_as_for_no_session() {
+    let host = Host::concealing_verbs(&[pilot()]);
+    let (hosted, _home) = hosted(host, Arc::new(FakeTmux::default()));
+    let open = OpenSession::agent("g").in_project("p1").guarded_by(guard());
+    let session = hosted.open(EXT, &Actor::LocalOperator, open).await.unwrap();
+    let me = Actor::LocalOperator;
+    let config = HostedConfig::default().with_prompt("other");
+    let configured = hosted.configure_by_id(&me, &session.id, config).await;
+    assert!(
+        matches!(&configured, Err(HostedByIdError::Refusal(r)) if r.status == 404 && r.denied.is_none()),
+        "{configured:?}"
+    );
+    hosted.terminate(EXT, &me, "g").await.unwrap();
+    let relaunched = hosted.relaunch_by_id(&me, &session.id).await;
+    assert!(
+        matches!(&relaunched, Err(HostedByIdError::Refusal(r)) if r.status == 404 && r.denied.is_none()),
+        "{relaunched:?}"
+    );
 }
 
 #[tokio::test]

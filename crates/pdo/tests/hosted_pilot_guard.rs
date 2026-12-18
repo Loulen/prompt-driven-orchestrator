@@ -138,6 +138,23 @@ async fn whom_the_guard_refuses_gets_nothing_of_the_terminal_and_whom_it_allows_
     let (status, hidden) = access_as(&url, &id, "dave").await;
     assert_eq!(status, 404, "{hidden}");
     assert!(hidden.get("sentence").is_none(), "{hidden}");
+    // So do the other gestures its guard asks, by the session's id.
+    let (status, hidden) = post_as(&url, &format!("/sessions/{id}/attach"), "dave", None).await;
+    assert_eq!(status, 404, "{hidden}");
+    assert!(hidden.get("sentence").is_none(), "{hidden}");
+    let (status, hidden) = call_as(
+        &url,
+        reqwest::Method::PUT,
+        &format!("/sessions/{id}/config"),
+        "dave",
+        Some(json!({ "model": "opus" })),
+    )
+    .await;
+    assert_eq!(status, 404, "{hidden}");
+    assert!(hidden.get("sentence").is_none(), "{hidden}");
+    let (status, hidden) = post_as(&url, &format!("/sessions/{id}/relaunch"), "dave", None).await;
+    assert_eq!(status, 404, "{hidden}");
+    assert!(hidden.get("sentence").is_none(), "{hidden}");
 
     // Alice holds the guard and the attach: she drives it.
     assert_eq!(
@@ -166,6 +183,17 @@ async fn whom_the_guard_refuses_gets_nothing_of_the_terminal_and_whom_it_allows_
         .await
         .expect("no guard, bob drives");
     assert!(first_role(&mut bobs).await["read_only"].is_null());
+}
+
+#[tokio::test]
+async fn the_access_route_answers_404_for_a_session_with_no_terminal() {
+    let envs = tempfile::tempdir().unwrap();
+    let (daemon, _control) = daemon(envs.path()).await;
+    let url = daemon.url();
+    for id in ["nope", "pdo-hosted-000000000000"] {
+        let (status, body) = access_as(&url, id, "alice").await;
+        assert_eq!(status, 404, "{id}: {body}");
+    }
 }
 
 /// How `actor` may open the terminal of `id`, as the HTTP access route answers it.

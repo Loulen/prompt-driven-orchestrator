@@ -81,13 +81,22 @@ pub(super) async fn pty(
 /// `{"access": "drives"}`, `{"access": "read_only", "sentence"}`, or the
 /// refusal the PTY upgrade answers (its Phrase de refus). A browser cannot
 /// read the status nor the body of a refused WebSocket upgrade: the terminal
-/// asks here to say why it stays empty.
+/// asks here to say why it stays empty. Allowed on a session with no terminal
+/// to open: `404`.
 pub(super) async fn access(
     AxumPath(session_id): AxumPath<String>,
     State(session): State<Arc<Session>>,
     Extension(actor): Extension<Actor>,
 ) -> Response {
-    match session.terminals().admit(&actor, &session_id).await {
+    let terminals = session.terminals();
+    let admission = terminals.admit(&actor, &session_id).await;
+    if admission.is_ok() && !terminals.exists(&session_id) {
+        return super::error(
+            StatusCode::NOT_FOUND,
+            format!("no terminal session `{session_id}`"),
+        );
+    }
+    match admission {
         Ok(Admission::Drives) => Json(serde_json::json!({ "access": "drives" })).into_response(),
         Ok(Admission::ReadOnly(sentence)) => Json(serde_json::json!({
             "access": "read_only",

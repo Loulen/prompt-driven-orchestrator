@@ -18,6 +18,11 @@ use crate::domain::names::manager_session_name;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttachError {
     Refused(Denied),
+    /// The Garde de pilotage of a Session hébergée refused it, concealed:
+    /// answered as for a session nobody has (`404`).
+    Concealed {
+        session: String,
+    },
     /// The Run has no manager session.
     NoManager {
         session: String,
@@ -85,8 +90,17 @@ impl AttachTerminal {
     /// The Garde de pilotage of a Session hébergée, then `session` ×
     /// `attach`: the window it opens drives the terminal.
     async fn authorize(&self, actor: &Actor, session: &str) -> Result<(), AttachError> {
-        authorize_pilot(self.host.as_ref(), self.projects.as_ref(), actor, session)
-            .map_err(AttachError::Refused)?;
+        authorize_pilot(self.host.as_ref(), self.projects.as_ref(), actor, session).map_err(
+            |denied| {
+                if denied.is_concealed() {
+                    AttachError::Concealed {
+                        session: session.to_string(),
+                    }
+                } else {
+                    AttachError::Refused(denied)
+                }
+            },
+        )?;
         let operation = Operation::new(ResourceKind::Session, Verb::Action("attach".into()))
             .on(session)
             .in_projects(projects_of_session(self.projects.as_ref(), session).await);

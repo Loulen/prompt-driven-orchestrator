@@ -322,7 +322,7 @@ The core asks `authorize` before it serves these reads (0.8, CORE-5), with the v
 | `GET /pages/{name}`, `/pages/{name}/…` (the page and its files) | `page_mount` × `read` on `{name}`, in its Projet | `403` `operation_refused` |
 | `/ws`, an `operation_applied` on a page mount | `page_mount` × `read` on the page (untargeted for a mount), in the Projets of its Operation, per connection (answer kept 5 s) | the message is not sent to that connection |
 | `WS /sessions/{id}/pty` (a terminal) | the Garde de pilotage of a Session hébergée, when it has one; then `session` × `attach` on `{id}`; refused, `session` × `read` on it | guard refused: `403`, no read-only terminal; `attach` refused, `read` allowed: the terminal opens read-only (below); both refused: `403` |
-| `GET /sessions/{id}/pty/access` (how the terminal would open) | the same as `WS /sessions/{id}/pty`, without opening it | the same refusal; allowed: `{"access": "drives"}` or `{"access": "read_only", "sentence"}` |
+| `GET /sessions/{id}/pty/access` (how the terminal would open) | the same as `WS /sessions/{id}/pty`, without opening it | the same refusal; allowed: `{"access": "drives"}` or `{"access": "read_only", "sentence"}`, or `404` for a session with no terminal (not on this daemon's tmux, and not a Run's) |
 | `/ws`, an `operation_applied` on an extension's Ressource (0.11) | `<extension>/<kind>` × `read` on the entity it is about (its target, or the entity a creation made), in the Projets of its Operation, per connection (answer kept 5 s) | the message is not sent to that connection |
 
 A read is in the same Projets as the gestures on its entity: a Run's in the Projet of its primary
@@ -998,7 +998,8 @@ On the wire, the guard is the Operation as it serializes, its `resource` the wir
   read-only fallback**: nothing of the terminal's output. Allowed, the rest is as before
   (`attach` refused, `read` allowed: read-only).
 - **Its Prise de main** (`take_control`): guard, then `session` × `take_control`.
-- **Its window** (`POST /sessions/<id>/attach`): guard, then `session` × `attach`.
+- **Its window** (`POST /sessions/<id>/attach`): guard, then `session` × `attach`. A refused
+  guard is a `403` with its Phrase de refus (a `404` when the refusal is concealed).
 - **Laying a text** (`type_in_session`), **configuring** and **relaunching** it, through the
   Host or by its id: guard, then `session` × `type`, `configure` or `relaunch`; refused, nothing
   pasted, changed or relaunched: `403` through the Host, `403` by its id (`404` when the refusal
@@ -1006,7 +1007,11 @@ On the wire, the guard is the Operation as it serializes, its `resource` the wir
 
 The guard is asked before the core's Operations, so its refusal is what a person reads, even one
 `session` × `read` would hide the session from: an extension that conceals a session from
-someone conceals its guard's refusal to them too. The core does not check that whoever opens the
+someone conceals its guard's refusal to them too. A concealed refusal of the guard answers every
+gesture it guards by the session's id (its terminal, its access route, its window, configuring,
+relaunching) as for a session nobody has: `404`, no sentence. It conceals only what the guard
+guards: the reads answer `session` × `read`, so an extension that hides the whole session from
+someone conceals that read too. The core does not check that whoever opens the
 session holds its guard, and the guard stays the same for the session's whole life, relaunches
 included. It travels with the session (`HostedSession::pilot_guard`): whom `session` × `read`
 allows and every extension's `on_event` read it.

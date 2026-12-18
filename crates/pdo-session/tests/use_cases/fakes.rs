@@ -29,6 +29,8 @@ pub struct Host {
     pub allow_reads: bool,
     /// Refused whatever `refuse` says: the Operations of these verbs.
     pub refused_verbs: Vec<Verb>,
+    /// Refused and concealed: the Operations of these verbs.
+    pub concealed_verbs: Vec<Verb>,
     pub asked: Mutex<Vec<Operation>>,
     pub contribution: Mutex<NodeContribution>,
     pub launches: Mutex<Vec<SessionLaunch>>,
@@ -65,6 +67,14 @@ impl Host {
         })
     }
 
+    /// Allows everything but the Operations of `verbs`, refused concealed.
+    pub fn concealing_verbs(verbs: &[Verb]) -> Arc<Self> {
+        Arc::new(Self {
+            concealed_verbs: verbs.to_vec(),
+            ..Self::default()
+        })
+    }
+
     pub fn asked(&self) -> Vec<Operation> {
         self.asked.lock().unwrap().clone()
     }
@@ -81,7 +91,9 @@ impl ExtensionHost for Host {
 
     fn authorize(&self, _actor: &Actor, operation: &Operation) -> Authorization {
         self.asked.lock().unwrap().push(operation.clone());
-        if self.refused_verbs.contains(&operation.verb) {
+        if self.concealed_verbs.contains(&operation.verb) {
+            Authorization::deny("hidden").concealed()
+        } else if self.refused_verbs.contains(&operation.verb) {
             Authorization::deny("not this verb").saying("You may not do this.")
         } else if self.refuse && !(self.allow_reads && operation.is_read()) {
             Authorization::deny("admins only")

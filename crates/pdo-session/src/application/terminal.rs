@@ -18,6 +18,7 @@ use crate::application::ports::{
 };
 use crate::application::session_ledger::SessionLedger;
 use crate::application::shared_terminal::SharedTerminalRegistry;
+use crate::domain::names::parse_session_name;
 use crate::domain::shared_terminal::ConnId;
 
 /// How a connection is let into a terminal.
@@ -105,6 +106,14 @@ impl Terminals {
             .in_projects(attach.projects);
         authorize_read(self.host.as_ref(), actor, &read)?;
         Ok(Admission::ReadOnly(refused.sentence().to_string()))
+    }
+
+    /// Whether `session` has a terminal to open: a session of this daemon's
+    /// tmux, or a Run's, which may run on another machine (its runner says
+    /// so when the PTY opens).
+    pub fn exists(&self, session: &str) -> bool {
+        let of_a_run = parse_session_name(session).is_some_and(|s| s.run_id().is_some());
+        of_a_run || self.tmux.session_exists(session)
     }
 
     /// Who is connected to which session, and who pilots.

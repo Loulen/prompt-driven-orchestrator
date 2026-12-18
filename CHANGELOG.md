@@ -24,7 +24,11 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - The terminal says why it stays empty: `GET /sessions/<id>/pty/access` answers how the
   caller may open a session's terminal, or the refusal its PTY upgrade gets, and the interface
   shows that sentence over a terminal it may not open. A refused "Detach to OS terminal" says
-  its sentence in a toast instead of failing silently.
+  its sentence in a toast instead of failing silently. The route answers `404` for a session
+  with no terminal to open.
+- A concealed refusal of the pilot guard answers `404`, with no sentence, on every gesture it
+  guards by the session's id: the terminal, its access route, the window, configuring and
+  relaunching.
 
 ## 2.136.0
 

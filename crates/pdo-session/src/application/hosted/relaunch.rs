@@ -271,10 +271,23 @@ impl Hosted {
     /// A gesture that drives its terminal ([`PILOTING`]) asks its Garde de
     /// pilotage first, as the extension wrote it.
     pub(super) fn allowed(&self, actor: &Actor, action: &str, id: &str) -> Result<(), Denied> {
-        if PILOTING.contains(&action) {
-            let guard = self.registry.pilot_guard_of(id);
-            authorize_guard(self.host.as_ref(), actor, guard.as_ref())?;
+        self.guard_allows(actor, action, id)?;
+        self.core_allows(actor, action, id)
+    }
+
+    /// The Garde de pilotage of the session named `id`, for a gesture
+    /// `action` that drives its terminal ([`PILOTING`]); always allowed for
+    /// any other gesture, or a session without one.
+    pub(super) fn guard_allows(&self, actor: &Actor, action: &str, id: &str) -> Result<(), Denied> {
+        if !PILOTING.contains(&action) {
+            return Ok(());
         }
+        let guard = self.registry.pilot_guard_of(id);
+        authorize_guard(self.host.as_ref(), actor, guard.as_ref())
+    }
+
+    /// The core's own Operation `session` × `action` on the session named `id`.
+    pub(super) fn core_allows(&self, actor: &Actor, action: &str, id: &str) -> Result<(), Denied> {
         let operation = Operation::new(ResourceKind::Session, Verb::Action(action.into()))
             .on(id)
             .in_projects(self.registry.projects_of(id));

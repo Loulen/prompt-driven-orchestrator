@@ -11,7 +11,7 @@ use tracing::warn;
 
 use super::EmbeddedRunner;
 use crate::application::sandboxes::{
-    HarnessStores, SandboxPrepError, SandboxRequest, Sandboxes, TranscriptLocations,
+    HarnessStores, MirrorRequest, SandboxPrepError, SandboxRequest, Sandboxes, TranscriptLocations,
 };
 use crate::application::BoxFuture;
 
@@ -147,15 +147,22 @@ impl Sandboxes for EmbeddedRunner {
             let sandbox = home.join(".pdo").join("sandbox");
             (home, sandbox)
         });
-        TranscriptLocations {
-            projects_root: staging::stores::transcripts_root(
-                sandboxed,
-                run_id,
-                &home_root,
-                &sandbox_root,
-            ),
-            stores: HarnessStores::for_run(sandboxed, run_id, &home_root, &sandbox_root),
-        }
+        TranscriptLocations::live(
+            staging::stores::transcripts_root(sandboxed, run_id, &home_root, &sandbox_root),
+            HarnessStores::for_run(sandboxed, run_id, &home_root, &sandbox_root),
+        )
+    }
+
+    /// The sessions of the embedded Runner write on the daemon's disk: their
+    /// conversations are copied from where they are now (the staged home of
+    /// a live sandboxed Run, the host stores).
+    fn mirror_conversations(&self, request: &MirrorRequest) -> anyhow::Result<usize> {
+        let live = self.transcript_locations(&request.run_id, request.sandboxed);
+        super::mirror::copy(&live, request)
+    }
+
+    fn seal_mirror(&self, run_id: &str) {
+        super::mirror::seal(run_id);
     }
 }
 

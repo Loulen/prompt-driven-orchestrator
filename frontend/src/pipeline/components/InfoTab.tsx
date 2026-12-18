@@ -29,6 +29,7 @@ import { BudgetReachedBanner } from "./BudgetReachedBanner";
 import WaitingForRunnerBanner from "../../run/components/WaitingForRunnerBanner";
 import PreparationBanner from "../../run/components/PreparationBanner";
 import RunFailureBanner from "../../run/components/RunFailureBanner";
+import ArchiveIncompleteBanner from "../../run/components/ArchiveIncompleteBanner";
 import { budgetReachedRegion } from "./loopRegionCost";
 import "./inspect.css";
 
@@ -247,6 +248,8 @@ export function InfoTab({
           dot lands on this tab. CORE-442: a failed preparation says where, its
           cause and its remedy, and offers « Start again ». */}
       {run && <RunFailureBanner run={run} />}
+      {/* CORE-586: an archive that left folders on the disk, and its Retry. */}
+      <ArchiveIncompleteBanner run={run} />
       {run && budgetRegion != null ? (
         <BudgetReachedBanner run={run} regionId={budgetRegion} pipeline={pipeline} onShowRegion={onClose} />
       ) : run?.awaiting_reason && (

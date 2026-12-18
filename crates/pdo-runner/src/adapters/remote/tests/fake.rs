@@ -61,6 +61,10 @@ pub(super) struct FakeEnd {
     pub(super) frame_limit: Mutex<Option<u64>>,
     /// How many times a frame too large broke the link.
     pub(super) broken: Mutex<u32>,
+    /// The transcripts the Fin de nœud of a delivery carries.
+    pub(super) ended_transcripts: Mutex<Vec<crate::domain::contract::FileBlob>>,
+    /// What the fake Runner answers a `CloneState` with.
+    pub(super) clone_state: Mutex<crate::domain::contract::CloneState>,
     /// The link drops every frame of the daemon, open as it stays.
     pub(super) drops: Mutex<bool>,
 }
@@ -93,6 +97,7 @@ impl FakeEnd {
                 purged: vec![PathBuf::from("/runner").join(run_id).join("target")],
                 errors: vec![],
             }),
+            RunnerRequest::CloneState { .. } => Reply::ok(self.clone_state.lock().unwrap().clone()),
             RunnerRequest::PrepareRun(p) => Reply::ok(RunPrepared {
                 workspace_root: PathBuf::from("/runner").join(&p.run_id),
                 ..Default::default()
@@ -103,6 +108,19 @@ impl FakeEnd {
                     key: c.key.clone(),
                     base_sha: None,
                 },
+            }),
+            RunnerRequest::DeliverNode(d) => Reply::ok(Sequenced {
+                seq: 2,
+                event: RunnerEvent::NodeEnded(crate::domain::contract::NodeEnded {
+                    key: d.key.clone(),
+                    outcome: crate::domain::contract::NodeOutcome::Completed,
+                    delivery: crate::domain::contract::Delivery::NotDelivered,
+                    outputs: vec![],
+                    commit: None,
+                    transcript_refs: vec![],
+                    files: vec![],
+                    transcripts: self.ended_transcripts.lock().unwrap().clone(),
+                }),
             }),
             RunnerRequest::Inventory { candidates } => Reply::ok(
                 candidates

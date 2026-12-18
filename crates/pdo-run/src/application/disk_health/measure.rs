@@ -4,7 +4,7 @@
 //! ([`Runs::request_disk_measure`], after a purge). A request never walks.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::RwLock;
 use std::time::Duration;
@@ -12,7 +12,6 @@ use std::time::Duration;
 use tracing::{info, warn};
 
 use crate::domain::disk_health::Footprint;
-use crate::domain::state::RunStatus;
 use crate::Runs;
 use pdo_runner::adapters::disk::walk_footprint;
 
@@ -64,21 +63,22 @@ impl Runs {
                 return true;
             }
         };
-        let dirs: Vec<(String, PathBuf)> = summaries
+        let dirs: Vec<(String, PathBuf, PathBuf)> = summaries
             .iter()
-            .filter(|s| s.status != RunStatus::Archived)
+            .filter(|s| crate::application::archive::queue::holds_disk(self, s))
             // CORE-383: wherever the Racine des Runs put its folder.
             .map(|s| {
                 (
                     s.run_id.clone(),
                     crate::application::paths::run_dir_of_summary(self, s),
+                    mirror_of_summary(self, s),
                 )
             })
             .collect();
         let started = std::time::Instant::now();
         let walked = tokio::task::spawn_blocking(move || {
             dirs.into_iter()
-                .map(|(id, dir)| (id, walk_footprint(&dir).unwrap_or_default()))
+                .map(|(id, dir, mirror)| (id, run_footprint(&dir, &mirror)))
                 .collect::<HashMap<_, _>>()
         })
         .await;
@@ -126,4 +126,27 @@ impl Runs {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
+}
+
+/// Where the Miroir des transcripts of the Run `summary` is: in its default
+/// folder of its repository, outside its run dir under a Racine des Runs.
+fn mirror_of_summary(state: &Runs, summary: &crate::domain::run_summary::RunSummary) -> PathBuf {
+    let repo_root = if summary.no_repo {
+        crate::application::paths::run_dir_of_summary(state, summary)
+    } else {
+        crate::application::paths::effective_repo_of(state, summary.target_repo.as_deref())
+    };
+    crate::application::paths::mirror_dir(&repo_root, &summary.run_id)
+}
+
+/// The footprint of a Run: its run dir, and its mirror when it is outside it.
+fn run_footprint(run_dir: &Path, mirror: &Path) -> Footprint {
+    let mut footprint = walk_footprint(run_dir).unwrap_or_default();
+    if !mirror.starts_with(run_dir) {
+        if let Some(apart) = walk_footprint(mirror) {
+            footprint.footprint_bytes += apart.footprint_bytes;
+            footprint.build_cache_bytes += apart.build_cache_bytes;
+        }
+    }
+    footprint
 }

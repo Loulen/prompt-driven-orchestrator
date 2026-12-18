@@ -256,7 +256,7 @@ test("interrupted node offers Play + Reopen, revives on Reopen, and hides all of
 
   // ---- Step 3: archived run shows none of the affordances -------------------
   await page.request.post(`${baseURL}/runs/${archiveRun}/commands`, {
-    data: { kind: "cleanup_run" },
+    data: { kind: "cleanup_run", force: true },
     headers: { "Content-Type": "application/json" },
   });
   // Reload so the canvas starts empty: otherwise the previous (live) run's

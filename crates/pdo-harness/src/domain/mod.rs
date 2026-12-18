@@ -12,6 +12,7 @@ pub mod pi_session;
 pub mod probes;
 pub mod registry;
 pub mod resolver;
+pub mod secret_mask;
 pub mod steering;
 pub mod support;
 pub mod transcript;

@@ -131,7 +131,8 @@ pub enum Commands {
     },
     /// Reclaim disk from old terminal Runs surfaced by `GET /runs/reapable`.
     /// Applies a graded-TTL policy and archives each match via
-    /// the existing `cleanup_run` command.
+    /// the existing `cleanup_run` command, never forced: a Run whose work is
+    /// not retained is skipped and listed at the end.
     ///
     /// Driven from a pipeline `script` node, never by the runtime itself (the
     /// runtime never triggers a durable action on its own).

@@ -44,6 +44,7 @@ async fn a_transcript_delta_is_added_to_the_mirror_only_where_it_follows_its_len
             offset,
             restart,
             gzip: gzip(text.as_bytes()),
+            last: false,
         })
     };
     let mirrored = w
@@ -137,6 +138,7 @@ async fn a_new_link_tells_the_runner_the_length_the_mirror_holds() {
                 offset: 0,
                 restart: false,
                 gzip: gzip(text.as_bytes()),
+                last: false,
             }));
     }
     // The pi session is mirrored in pi's own folder of the mirror.
@@ -210,6 +212,7 @@ async fn the_length_said_at_a_new_link_goes_in_the_version_the_link_settled_on()
             offset: 0,
             restart: false,
             gzip: gzip(b"a\n"),
+            last: false,
         }));
     w.end.close_link();
     w.end.stamps.lock().unwrap().clear();
@@ -228,4 +231,159 @@ async fn the_length_said_at_a_new_link_goes_in_the_version_the_link_settled_on()
         stamps.iter().all(|p| *p == 2),
         "every frame is readable by a Runner of protocol 2: {stamps:?}"
     );
+}
+
+/// CORE-581: a last delta is taken only after the Fin de nœud of its
+/// Tentative; one before it, or past what the mirror holds, is refused with
+/// the mirror's length and leaves the mirror as it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_last_delta_before_the_fin_de_noeud_is_refused() {
+    use crate::adapters::files::gzip;
+    use crate::domain::contract::TranscriptDelta;
+
+    let run = "20261130-000012-abc0012";
+    let w = world();
+    assigned(&w, run);
+    let registry = w.registry.clone();
+    tokio::task::spawn_blocking(move || {
+        let _ = registry.inventory(&[(AttemptKey::new(run, "n", 1, 1), "s".into())]);
+    })
+    .await
+    .unwrap();
+    let key = AttemptKey::new(run, "n", 1, 1);
+    let delta = |offset: u64, text: &str, last: bool| {
+        FromRunner::TranscriptDelta(TranscriptDelta {
+            key: key.clone(),
+            harness: "claude".into(),
+            working_dir: PathBuf::from(format!("/runner/{run}/.pdo/runs/{run}/worktree")),
+            file: "sid.jsonl".into(),
+            offset,
+            restart: false,
+            gzip: gzip(text.as_bytes()),
+            last,
+        })
+    };
+    let mirrored = w
+        .repo
+        .path()
+        .join(".pdo/runs")
+        .join(run)
+        .join("transcripts")
+        .join(pdo_harness::domain::claude_transcript::encode_working_dir(
+            &w.repo.path().join(format!(".pdo/runs/{run}/worktree")),
+        ))
+        .join("sid.jsonl");
+
+    w.end.send_from_runner(delta(0, "a\n", false));
+    w.end.send_from_runner(delta(2, "late\n", true));
+    assert_eq!(std::fs::read_to_string(&mirrored).unwrap(), "a\n");
+    let answers: Vec<(u64, bool)> = w
+        .end
+        .others
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|m| match m {
+            ToRunner::TranscriptLength(l) => Some((l.length, l.accepted)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(answers, vec![(2, true), (2, false)]);
+    // Not closed by it: the relay goes on.
+    w.end.send_from_runner(delta(2, "b\n", false));
+    assert_eq!(std::fs::read_to_string(&mirrored).unwrap(), "a\nb\n");
+}
+
+/// CORE-581: after the Fin de nœud, the daemon takes one last delta of the
+/// Tentative, where its mirror ends, for `claude` and `pi`; a second one, a
+/// last delta elsewhere and an ordinary late delta leave the mirror as it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn after_the_fin_de_noeud_one_last_delta_is_taken_and_no_other() {
+    use crate::adapters::files::{gzip, gzip_blob};
+    use crate::application::workspaces::{DeliverRequest, Workspaces};
+    use crate::domain::contract::{TranscriptDelta, TranscriptLength};
+
+    for (n, harness, file) in [
+        (13, "claude", "sid.jsonl"),
+        (14, "pi", "2026-12-04T10-00-00-000Z_sid.jsonl"),
+    ] {
+        let run = format!("20261130-0000{n}-abc00{n}");
+        let w = world();
+        assigned(&w, &run);
+        let worktree = w.repo.path().join(format!(".pdo/runs/{run}/worktree"));
+        let key = AttemptKey::new(&run, "n", 1, 1);
+        let shipped = w.repo.path().join("shipped");
+        std::fs::write(&shipped, "a\n").unwrap();
+        *w.end.ended_transcripts.lock().unwrap() = vec![gzip_blob(&shipped, file).unwrap()];
+        let registry = w.registry.clone();
+        let request = DeliverRequest {
+            key: key.clone(),
+            run_worktree: worktree.clone(),
+            node_worktree: worktree.clone(),
+            isolated: false,
+            sub_branch: String::new(),
+            spawn_base: None,
+            identity: Default::default(),
+            session_id: Some("sid".into()),
+            harness: Some(harness.into()),
+            names: None,
+        };
+        registry.deliver_node(request).await.unwrap();
+
+        let mirrored = {
+            let root = w
+                .repo
+                .path()
+                .join(".pdo/runs")
+                .join(&run)
+                .join("transcripts");
+            let stores = pdo_sandbox::adapters::staging::stores::HarnessStores::from_home(&root);
+            stores.root_for(harness, &root).join(
+                pdo_harness::adapters::transcripts::conversation_dir_name(harness, &worktree)
+                    .unwrap(),
+            )
+        }
+        .join(file);
+        assert_eq!(
+            std::fs::read_to_string(&mirrored).unwrap(),
+            "a\n",
+            "{harness}"
+        );
+
+        let delta = |offset: u64, text: &str, last: bool| {
+            FromRunner::TranscriptDelta(TranscriptDelta {
+                key: key.clone(),
+                harness: harness.into(),
+                working_dir: PathBuf::from(format!("/runner/{run}/.pdo/runs/{run}/worktree")),
+                file: file.into(),
+                offset,
+                restart: false,
+                gzip: gzip(text.as_bytes()),
+                last,
+            })
+        };
+        w.end.send_from_runner(delta(2, "result\n", true));
+        // Once more, where the mirror now ends: refused, closed.
+        w.end.send_from_runner(delta(9, "result\n", true));
+        // An ordinary delta after the Fin de nœud: left out, unanswered.
+        w.end.send_from_runner(delta(9, "late\n", false));
+        assert_eq!(
+            std::fs::read_to_string(&mirrored).unwrap(),
+            "a\nresult\n",
+            "{harness}"
+        );
+        let answers: Vec<TranscriptLength> = w
+            .end
+            .others
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|m| match m {
+                ToRunner::TranscriptLength(l) => Some(l.clone()),
+                _ => None,
+            })
+            .collect();
+        let got: Vec<(u64, bool)> = answers.iter().map(|l| (l.length, l.accepted)).collect();
+        assert_eq!(got, vec![(9, true), (9, false)], "{harness}");
+    }
 }

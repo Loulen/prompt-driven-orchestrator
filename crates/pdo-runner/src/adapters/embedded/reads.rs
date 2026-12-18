@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use pdo_workspace::adapters::git::{integration, repository, revisions, worktrees};
+use pdo_workspace::adapters::git::{integration, repository, retention, revisions, worktrees};
 
 use super::EmbeddedRunner;
 use crate::application::reads::{GitError, Integration, Reads};
@@ -138,5 +138,22 @@ impl Reads for EmbeddedRunner {
         let out = revisions::run_git(repo, &["symbolic-ref", "--short", "-q", "HEAD"]).ok()?;
         let branch = String::from_utf8_lossy(&out).trim().to_string();
         (!branch.is_empty()).then_some(branch)
+    }
+
+    fn refs_containing(&self, repo: &Path, commit: &str) -> Result<Vec<String>, String> {
+        retention::refs_containing(repo, commit)
+    }
+
+    fn commits_between(
+        &self,
+        repo: &Path,
+        fork: &str,
+        head: &str,
+    ) -> Result<Vec<(String, String)>, String> {
+        retention::commits_between(repo, fork, head)
+    }
+
+    fn uncommitted_paths(&self, worktree: &Path) -> Result<Vec<String>, String> {
+        retention::uncommitted_paths(worktree)
     }
 }

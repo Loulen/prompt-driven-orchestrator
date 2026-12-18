@@ -79,6 +79,7 @@ function fakeHostHome() {
     ".claude.json": JSON.stringify({ oauthAccount: { emailAddress: "demo@example.com" }, projects: { "/home/me/secret": {} } }),
     ".claude/settings.json": '{"model":"mine"}',
     ".pi/agent/auth.json": '{"key":"TEST-ONLY"}',
+    ".pi/agent/models.json": '{"providers":{"custom":{"apiKey":"TEST-ONLY"}}}',
     ".local/share/opencode/auth.json": '{"key":"TEST-ONLY"}',
     ".copilot/config.json": `// managed automatically\n${JSON.stringify({
       trustedFolders: ["/home/me/secret"],
@@ -112,7 +113,12 @@ describe("credentials staging", () => {
     const demoHome = path.join(tmpRoot, "staged-home");
     const staged = stageHarnessCredentials({ hostHome, demoHome });
 
-    for (const rel of [".claude/.credentials.json", ".pi/agent/auth.json", ".local/share/opencode/auth.json"]) {
+    for (const rel of [
+      ".claude/.credentials.json",
+      ".pi/agent/auth.json",
+      ".pi/agent/models.json",
+      ".local/share/opencode/auth.json",
+    ]) {
       const copy = path.join(demoHome, rel);
       assert.ok(staged.includes(copy), `${rel} recorded`);
       assert.ok(fs.lstatSync(copy).isFile() && !fs.lstatSync(copy).isSymbolicLink(), `${rel} is a copy, not a link`);

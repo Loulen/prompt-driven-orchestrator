@@ -10,7 +10,7 @@ use pdo_workspace::domain::provisioning::{ProvisioningPlan, ProvisioningRules, S
 use super::RunnerRegistry;
 use crate::application::reads::{GitError, Integration, Reads};
 use crate::application::sandboxes::{
-    SandboxPrepError, SandboxRequest, Sandboxes, TranscriptLocations,
+    MirrorRequest, SandboxPrepError, SandboxRequest, Sandboxes, TranscriptLocations,
 };
 use crate::application::workspaces::{
     DeliverRequest, EnsuredSubWorktree, SubWorktreeState, Workspaces,
@@ -183,6 +183,14 @@ impl Sandboxes for RunnerRegistry {
     fn transcript_locations(&self, run_id: &str, sandboxed: bool) -> TranscriptLocations {
         self.of_run(run_id).transcript_locations(run_id, sandboxed)
     }
+
+    fn mirror_conversations(&self, request: &MirrorRequest) -> anyhow::Result<usize> {
+        self.of_run(&request.run_id).mirror_conversations(request)
+    }
+
+    fn seal_mirror(&self, run_id: &str) {
+        self.of_run(run_id).seal_mirror(run_id);
+    }
 }
 
 /// Every read is the daemon's: a Run on a provided Runner is read from its
@@ -268,5 +276,22 @@ impl Reads for RunnerRegistry {
 
     fn current_branch(&self, repo: &Path) -> Option<String> {
         self.embedded.current_branch(repo)
+    }
+
+    fn refs_containing(&self, repo: &Path, commit: &str) -> Result<Vec<String>, String> {
+        self.embedded.refs_containing(repo, commit)
+    }
+
+    fn commits_between(
+        &self,
+        repo: &Path,
+        fork: &str,
+        head: &str,
+    ) -> Result<Vec<(String, String)>, String> {
+        self.embedded.commits_between(repo, fork, head)
+    }
+
+    fn uncommitted_paths(&self, worktree: &Path) -> Result<Vec<String>, String> {
+        self.embedded.uncommitted_paths(worktree)
     }
 }

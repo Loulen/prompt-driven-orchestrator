@@ -117,8 +117,11 @@ async fn workspace_of(f: &Fixture, run_id: &str) -> PathBuf {
     )
 }
 
+/// A command on `run_id`, the teardown it queued done.
 async fn command(f: &Fixture, run_id: &str, body: Value) -> Value {
-    post(f, &format!("/runs/{run_id}/commands"), body).await
+    let answer = post(f, &format!("/runs/{run_id}/commands"), body).await;
+    f.daemon.teardowns_settled().await;
+    answer
 }
 
 /// `base`, made unique to this test process: the gates of several Runs on one
@@ -163,7 +166,8 @@ async fn a_run_that_ends_on_a_provided_runner_leaves_nothing_running_and_its_arc
     let _left = Reaper(left);
     detached_in(&worktree, left);
     until_running(left).await;
-    command(&f, &run_id, json!({ "kind": "cleanup_run" })).await;
+    // Forced: its nodes' commits are merged nowhere (a work not retained).
+    command(&f, &run_id, json!({ "kind": "cleanup_run", "force": true })).await;
     until_gone(left, "the archive of the Run").await;
     let deadline = Instant::now() + Duration::from_secs(30);
     while workspace.exists() {
@@ -261,7 +265,8 @@ async fn the_embedded_runner_follows_the_same_rule() {
     let _left = Reaper(left);
     detached_in(&tree, left);
     until_running(left).await;
-    command(&f, &run_id, json!({ "kind": "cleanup_run" })).await;
+    // Forced: its nodes' commits are merged nowhere (a work not retained).
+    command(&f, &run_id, json!({ "kind": "cleanup_run", "force": true })).await;
     until_gone(left, "the archive of the Run").await;
     assert!(!tree.exists(), "its worktree goes");
 }

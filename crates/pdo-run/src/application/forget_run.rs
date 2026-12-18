@@ -45,6 +45,10 @@ impl Runs {
                 .into_response();
         }
 
+        // Its teardown, if still going, ends first: it writes the durable
+        // store forget removes, and its last word in the log.
+        state.teardowns_settled(Some(run_id)).await;
+
         // Tombstone + purge in ONE step: a late writer must never observe "events
         // gone, no tombstone yet" and resurrect the run (ADR-0024).
         if let Err(e) = state.store().forget(run_id).await {

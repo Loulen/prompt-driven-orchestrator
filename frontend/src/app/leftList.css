@@ -153,6 +153,16 @@
     font-family: var(--font-code);
     font-size: var(--fs-2xs);
   }
+  /* CORE-586: the archived Runs whose archive is incomplete, folded or not. */
+  .lp-group__incomplete {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    color: var(--color-st-failed);
+    font-family: var(--font-code);
+    font-size: var(--fs-2xs);
+  }
   .lp-group__await {
     flex: none;
     width: 6px;
@@ -243,6 +253,30 @@
   }
   .lp-row[data-archived] {
     opacity: 0.75;
+  }
+  /* CORE-586: an incomplete archive asks for a gesture: not dimmed. */
+  .lp-row[data-archived][data-incomplete] {
+    opacity: 1;
+  }
+  .lp-row[data-archived][data-incomplete] .lp-name {
+    color: inherit;
+  }
+  /* Its second line: a narrow list cuts « Archive incomplete · », never the size left. */
+  .lp-pipe.lp-incomplete-line {
+    display: inline-flex;
+  }
+  .lp-incomplete-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre;
+  }
+  .lp-incomplete-left {
+    flex: none;
+  }
+  .lp-incomplete-mark {
+    flex: none;
+    color: var(--color-st-failed);
   }
   /* CORE-378: its archive is under way, its confirmation already closed. */
   .lp-row[data-archiving] {

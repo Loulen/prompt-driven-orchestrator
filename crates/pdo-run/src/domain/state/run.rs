@@ -230,6 +230,11 @@ pub struct RunState {
     #[serde(flatten)]
     #[ts(flatten)]
     pub affectation: RunAffectation,
+    /// Its Archivage incomplet, from its last `RunArchiveIncomplete`, until a
+    /// `RunTeardownDone`. Boxed: a `RunState` is moved through deep stacks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub archive_incomplete: Option<Box<ArchiveIncomplete>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub source_branch: Option<String>,

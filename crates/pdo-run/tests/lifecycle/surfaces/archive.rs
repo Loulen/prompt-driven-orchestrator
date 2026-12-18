@@ -277,6 +277,7 @@ async fn cleanup_run_cascades_to_terminated_descendants() {
         event_log::RunStatus::Completed,
         "an unrelated run must not be archived by the cascade"
     );
+    state.run.teardowns_settled(None).await;
     for wt_dir in &worktrees {
         assert!(
             !wt_dir.exists(),
@@ -994,7 +995,8 @@ async fn cleanup_run_removes_surviving_sub_worktrees_and_branches() {
     // Sub-worktree must exist before cleanup (refs #32)
     assert!(sub_wt_dir.exists());
 
-    // Run cleanup_run via the HTTP endpoint
+    // Run cleanup_run via the HTTP endpoint. Its commit lives on its branch
+    // only (a work not retained): forced, the teardown is what is tested.
     let app = build_router(state.clone());
     let resp = app
         .oneshot(
@@ -1002,12 +1004,13 @@ async fn cleanup_run_removes_surviving_sub_worktrees_and_branches() {
                 .method("POST")
                 .uri(format!("/runs/{run_id}/commands"))
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"kind": "cleanup_run"}"#))
+                .body(Body::from(r#"{"kind": "cleanup_run", "force": true}"#))
                 .unwrap(),
         )
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
+    state.run.teardowns_settled(None).await;
 
     // Sub-worktree directory removed
     assert!(

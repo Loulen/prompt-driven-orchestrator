@@ -91,6 +91,8 @@ function messageItems(entry: MessageEntry, brief: boolean): ThreadItem[] {
     if (answer === null) return [runtime];
     return [runtime, { kind: "message", key: `${key}${ANSWER_KEY}`, index: entry.index, from: "human", text: answer }];
   }
+  const command = bashCommand(trimmed);
+  if (command !== null) return [{ kind: "message", key, index: entry.index, from: "human", text: command }];
   const notice = harnessNotice(trimmed);
   if (notice !== null) return [{ kind: "notice", key, index: entry.index, text: notice }];
   return [{ kind: "message", key, index: entry.index, from: "human", text: entry.text }];
@@ -115,7 +117,8 @@ function tagText(text: string, tag: string): string | null {
  * What a user turn the harness wrote itself says, or `null` for a person's.
  * Claude Code writes a `<task-notification>` when a background command ends,
  * `[Request interrupted by user…]` on Esc, `<local-command-stdout>` after a
- * local slash command: none was typed by anyone.
+ * local slash command, `<bash-stdout>` with the output of a command run in
+ * its bash mode (`!`): none was typed by anyone.
  */
 export function harnessNotice(text: string): string | null {
   if (text.startsWith("<task-notification>")) {
@@ -126,7 +129,43 @@ export function harnessNotice(text: string): string | null {
   }
   if (text.startsWith("[Request interrupted by user")) return "Interrupted by the user";
   if (text.startsWith("<local-command-stdout>")) return tagText(text, "local-command-stdout") ?? "A local command ran";
+  const output = bashOutput(text);
+  if (output !== null) return output || "The command printed nothing";
   return null;
+}
+
+/** A command a person ran in Claude Code's bash mode (`<bash-input>cmd</bash-input>`)
+ *  as they typed it, `! cmd`; `null` for any other text. */
+export function bashCommand(text: string): string | null {
+  if (!text.startsWith("<bash-input>")) return null;
+  const command = tagText(text, "bash-input");
+  return command === null ? null : `! ${command}`;
+}
+
+/** What a bash-mode command printed (`<bash-stdout>…</bash-stdout><bash-stderr>…</bash-stderr>`),
+ *  its output then its errors, `""` when it printed nothing; `null` for any other text. */
+export function bashOutput(text: string): string | null {
+  if (!text.startsWith("<bash-stdout>")) return null;
+  return [tagText(text, "bash-stdout"), tagText(text, "bash-stderr")].filter((part) => part !== null).join("\n");
+}
+
+/** A Prompt of the Transcript tab as Markdown, Claude Code's bash mode without
+ *  its tags: the command as typed (`! cmd`) and its output, each in a code
+ *  block so that Markdown leaves them as they are. */
+export function promptMarkdown(text: string): string {
+  const trimmed = text.trim();
+  const command = bashCommand(trimmed);
+  if (command !== null) return codeBlock(command, "sh");
+  const output = bashOutput(trimmed);
+  if (output === null) return text;
+  return output === "" ? "*The command printed nothing*" : codeBlock(output, "text");
+}
+
+/** `code` in a fenced block longer than any run of backticks it holds. */
+function codeBlock(code: string, lang: string): string {
+  const longest = Math.max(0, ...Array.from(code.matchAll(/`+/g), (m) => m[0].length));
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return `${fence}${lang}\n${code}\n${fence}`;
 }
 
 /** Where an activity row stands: its step still running, one failed, or all done. */

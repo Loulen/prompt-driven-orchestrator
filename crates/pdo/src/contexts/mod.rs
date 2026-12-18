@@ -169,7 +169,7 @@ pub(crate) fn wire_over(
     });
     let review = review::review(&run, &stored, host.clone());
     let platform = platform::platform(&r, &run, &stored, host.clone());
-    let stats = stats::stats(&r, &platform, &workspace, host.clone());
+    let stats = stats::stats(&r, &run, &platform, &workspace, host.clone());
     let pipelines = pipeline::pipelines(&r, &run, &stats, &skills, host.clone());
     let triggers = trigger::triggers(trigger::TriggerWiring {
         db: r.db.clone(),

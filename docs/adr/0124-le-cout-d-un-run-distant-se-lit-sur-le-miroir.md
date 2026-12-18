@@ -1,6 +1,6 @@
 # Le coût d'un Run sur un Runner fourni se lit sur le miroir, pendant ses nœuds et après
 
-> Statut : draft (CORE-440). Vocabulaire : CONTEXT.md, termes *Relais de transcript*, *Miroir
+> Statut : draft (CORE-440). Amendé par ADR-0143 : l'archivage garde le miroir, et la Fin de nœud est complétée par un dernier delta. Vocabulaire : CONTEXT.md, termes *Relais de transcript*, *Miroir
 > des transcripts*, *Plafond de coût*, *Coût dérivé / coût rapporté*. Prolonge le draft « le
 > Runner relaie les transcripts en direct » et ADR-0102 (le Plafond de coût se vérifie à la
 > re-entry), sans le changer.
@@ -66,12 +66,10 @@ au plus un intervalle de plus après la reprise du lien.
 
 - Le coût, Stats et le Transcript d'un Run sur un Runner fourni survivent à la fin du Run et au
   redémarrage du daemon.
-- Le miroir d'un Run est un dossier de son dossier de Run : l'archivage qui supprime ce dossier
-  supprime aussi son coût, comme les transcripts de l'hôte le feraient s'ils étaient supprimés.
-- La Fin de nœud livre le transcript tel qu'il est au moment de la livraison, avant que la
-  session soit tuée. Ce que le harnais écrit en s'arrêtant (un enregistrement d'état, sans usage)
-  n'atteint pas le miroir. Aucun message assistant ne s'écrit dans cette fenêtre : l'agent attend
-  la réponse de `pdo complete`, et la session est tuée juste après. Le coût final n'en dépend pas.
+- Le miroir d'un Run est un dossier de son dossier de Run : l'archivage le copie dans le Transcript
+  gardé avant de supprimer ce dossier, le coût d'un Run archivé se lit sur cette copie.
+- La Fin de nœud livre le transcript tel qu'il est au moment de la livraison ; ce que le harnais
+  écrit en s'arrêtant arrive par un dernier delta, relu après l'arrêt de la session.
 - L'interface relit le détail d'un Run vivant sur son filet de sécurité (30 s, ADR-0084), comme
   sur l'embarqué : aucun événement n'annonce qu'un coût a monté. `pdo run status` et l'API lisent
   le miroir à chaque appel.

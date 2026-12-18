@@ -22,13 +22,14 @@ use crate::domain::projection::{is_stalled, project};
 use crate::domain::provenance::RunProvenance;
 use crate::domain::run_activity::{activity_of, ActivitySpan};
 use crate::domain::state::{
-    never_left_queue, NodeStatus, PreparationFailure, RunPreparation, RunState, RunStatus, SetAside,
+    never_left_queue, ArchiveIncomplete, NodeStatus, PreparationFailure, RunPreparation, RunState,
+    RunStatus, SetAside,
 };
 
 /// The shape of [`RunSummary`]: the Résumés written under another version
 /// are rebuilt from the event log at boot. Bump it with any change of the
 /// fields or of how they are derived.
-pub const SUMMARY_VERSION: i64 = 13;
+pub const SUMMARY_VERSION: i64 = 14;
 
 /// One Run, as the lists show it and the access checks read it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -68,6 +69,10 @@ pub struct RunSummary {
     /// while it was live.
     #[serde(default)]
     pub archived_from: Option<RunStatus>,
+    /// Its Archivage incomplet, while its teardown left folders on the disk:
+    /// the row of the section Archived says so and offers its Retry.
+    #[serde(default)]
+    pub archive_incomplete: Option<Box<ArchiveIncomplete>>,
     pub failure_reason: Option<String>,
     pub awaiting_reason: Option<String>,
     pub awaiting_reason_code: Option<String>,
@@ -177,6 +182,7 @@ impl RunSummary {
             set_aside: run.affectation.set_aside.clone(),
             archived_at: archived_at(run, events),
             archived_from: archived_from(run, events),
+            archive_incomplete: run.archive_incomplete.clone(),
             failure_reason: run.failure_reason.clone(),
             awaiting_reason: run.awaiting_reason.clone(),
             awaiting_reason_code: run.awaiting_reason_code.clone(),

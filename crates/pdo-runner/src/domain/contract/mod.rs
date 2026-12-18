@@ -8,6 +8,7 @@
 //! speak it ([`negotiate`]).
 
 mod attempt;
+mod clone_state;
 mod codec;
 mod command;
 mod event;
@@ -17,6 +18,7 @@ pub mod wire;
 mod workspace;
 
 pub use attempt::{AttemptKey, Iterations};
+pub use clone_state::{CloneCommit, CloneState};
 pub use command::{NodeCommand, NodeTail, ResumeCommand, SandboxSpec};
 pub use event::{
     Delivery, DeliveryClass, EventSeq, LiveAttempt, NodeEnded, NodeOutcome, RunnerEvent, Sequenced,
@@ -85,7 +87,11 @@ pub fn carries_disk(protocol: u32) -> bool {
 ///   death of a session.
 /// - 7: the port stream of a mount de port ([`PortOpen`], [`PortFrame`]):
 ///   the daemon reaches the app of a Run on the Runner's loopback.
-pub const PROTOCOL_REVISION: u32 = 7;
+/// - 8: the last delta of a Tentative ([`TranscriptDelta::last`]): once its
+///   session stopped, what its transcript gained since the Fin de nœud.
+/// - 9: the state of a Run's clone ([`RunnerRequest::CloneState`]): what it
+///   holds that its remote does not, read before an archive deletes it.
+pub const PROTOCOL_REVISION: u32 = 9;
 
 /// The revision from which a Runner opens port streams ([`PortOpen`]): a
 /// mount de port of a Run on an older Runner is a 502 that says so.
@@ -128,6 +134,15 @@ pub const HOST_DIAGNOSTICS_REVISION: u32 = 6;
 /// The revision from which the daemon tells a Runner the Runs it entrusts
 /// to it ([`RunnerRequest::EntrustedRuns`]): a Runner below it is never told.
 pub const ENTRUSTED_RUNS_REVISION: u32 = 6;
+
+/// The revision from which a Runner sends the last delta of a Tentative
+/// ([`TranscriptDelta::last`]): a peer below it keeps the Fin de nœud alone.
+pub const LAST_DELTA_REVISION: u32 = 8;
+
+/// The revision from which a Runner tells the state of a Run's clone
+/// ([`RunnerRequest::CloneState`]): a peer below it is never asked, and its
+/// Run's work is not retained.
+pub const CLONE_STATE_REVISION: u32 = 9;
 
 /// The decision side opens the link with it: the versions it speaks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

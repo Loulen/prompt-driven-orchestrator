@@ -158,5 +158,5 @@ test("a Run's cards follow Settings › Appearance: shorter by default, one line
   await expect(page.getByTestId("run-stats")).toHaveCount(0);
   await expect(page.getByTestId("run-status")).toHaveCount(0);
 
-  await page.request.post(`${baseURL}/runs/${runId}/commands`, { data: { kind: "cleanup_run" } });
+  await page.request.post(`${baseURL}/runs/${runId}/commands`, { data: { kind: "cleanup_run", force: true } });
 });

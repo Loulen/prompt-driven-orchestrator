@@ -426,6 +426,7 @@ async fn archiving_a_run_drops_its_mount_and_keeps_the_run_event() {
         .send()
         .await
         .unwrap();
+    daemon.teardowns_settled().await;
     let status = archived.status();
     assert_eq!(status, 200, "{}", archived.text().await.unwrap_or_default());
     assert_eq!(

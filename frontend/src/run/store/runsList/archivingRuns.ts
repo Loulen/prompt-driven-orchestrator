@@ -40,12 +40,12 @@ export function useRowArchiving(runId: string, isArchived: boolean): boolean {
  * cours (the status bar counts it, its failure is toasted with the daemon's
  * message). A success leaves the row waiting until the daemon's event makes it
  * archived — its mark is then cleared when the row is drawn archived — a
- * failure gives it back. Hands back the request's promise, its rejection
- * included.
+ * failure gives it back. `force` archives a work not retained anyway. Hands
+ * back the request's promise, its rejection included.
  */
-export function archiveRun(runId: string): Promise<void> {
+export function archiveRun(runId: string, opts: { force?: boolean } = {}): Promise<void> {
   mark(runId, true);
-  return cleanupRun(runId).then(
+  return cleanupRun(runId, opts).then(
     () => undefined,
     (error: unknown) => {
       mark(runId, false);

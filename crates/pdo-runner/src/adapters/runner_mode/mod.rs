@@ -15,6 +15,7 @@
 //! référence under the root, unless `--reference off` ([`reference`]).
 
 mod clone;
+mod clone_state;
 mod conversation;
 mod deliver;
 mod disk;

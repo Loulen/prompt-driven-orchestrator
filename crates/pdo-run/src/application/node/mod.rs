@@ -16,3 +16,4 @@ pub mod reap;
 pub mod reattach;
 pub mod spawn;
 pub mod transcript;
+pub mod transcript_mirror;

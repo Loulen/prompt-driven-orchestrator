@@ -1267,6 +1267,22 @@ describe("replaying a step with Previous", () => {
     expect(needsConfirm(FIRST_PIPELINE_TOUR, run, fake.obs())).toBe(true);
   });
 
+  it("disables Next on Name it implementer once the name is cleared after Previous", () => {
+    const fake = new FakeApp();
+    let run = at(fake, "implementer-interactive");
+    run = goBack(FIRST_PIPELINE_TOUR, run, fake.obs());
+    expect(currentStep(FIRST_PIPELINE_TOUR, run)?.id).toBe("name-implementer");
+    expect(canAdvance(FIRST_PIPELINE_TOUR, run, fake.obs())).toBe(true);
+    fake.type(NAME_INPUT, "");
+    expect(canAdvance(FIRST_PIPELINE_TOUR, run, fake.obs())).toBe(false);
+    expect(confirmStep(FIRST_PIPELINE_TOUR, run, fake.obs())).toBe(run);
+    fake.type(NAME_INPUT, "implementer");
+    run = observeTour(FIRST_PIPELINE_TOUR, run, fake.obs(), 100);
+    expect(currentStep(FIRST_PIPELINE_TOUR, run)?.id, "redone, it waits for Next").toBe("name-implementer");
+    run = confirmStep(FIRST_PIPELINE_TOUR, run, fake.obs());
+    expect(currentStep(FIRST_PIPELINE_TOUR, run)?.id).toBe("implementer-interactive");
+  });
+
   it("asks to click the edge first when the condition is missing and another edge is selected", () => {
     const fake = new FakeApp();
     at(fake, "save");

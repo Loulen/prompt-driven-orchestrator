@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Fixed: in a tour, Next is disabled again when you undo a step that was already done when it
+  opened, such as clearing the name "implementer" after Previous.
 - Fixed: in the First run tour, reopening the folder explorer after picking the wrong folder starts
   at /tmp again, where the training repository is.
 - Fixed: a tour step that lights two canvas cards, such as "Connect tester to End", brings both

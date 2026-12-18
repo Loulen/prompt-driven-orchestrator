@@ -163,6 +163,19 @@ export function noRepoBlockReason(projectId: string | null | undefined): string 
   return projectId ? undefined : "A Run without repository stays in a Project: choose one.";
 }
 
+/**
+ * The repository verdict the launch may act on (CORE-515): a `true` speaks for the path
+ * it was given for only. Over a validated A, a pasted B waits for its own verdict, else
+ * A's branch would go out with B. A refusal stands, with its reason.
+ */
+export function freshRepoVerdict(
+  repoValid: boolean | null,
+  validatedRepo: string | null,
+  targetRepo: string,
+): boolean | null {
+  return repoValid === true && validatedRepo !== targetRepo.trim() ? null : repoValid;
+}
+
 export function canLaunch({
   repoValid,
   selectedPipeline,

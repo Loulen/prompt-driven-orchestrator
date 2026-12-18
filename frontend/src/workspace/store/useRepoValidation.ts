@@ -5,14 +5,16 @@ import { isRemoteUrl } from "../model/clone";
 /**
  * The target-repo field and its verdict (#359), lifted out of `NewRunModal.tsx`.
  *
- * Typing debounces a `GET /repos/validate`; a valid path then hands over to the branch
- * loader (a repository with no branch at all has no commit yet, and is refused here),
- * and an invalid one (or a failed request) clears the branch list, because a
+ * Typing debounces a `GET /repos/validate`; a valid path is valid AT ONCE, and its
+ * branches load behind it, never awaited: a Run launched before the list lands is cut
+ * from the repository's default branch, which the daemon resolves (ADR-0117). A list
+ * that lands empty means the repository has no commit yet, and turns the verdict to a
+ * refusal. An invalid path (or a failed request) clears the branch list, because a
  * branch belonging to the previous repo is worse than none — see #454.
  *
  * `loadBranches` / `clearBranches` come from `useLaunchTargets`, which owns that list.
- * They are called from inside the debounced chain rather than reacted to, so a repo stays
- * "validating" until its branches have landed, exactly as before.
+ * Since the list is no longer awaited, a late answer is checked against `requestSeq`: an
+ * answer about a path the user has left writes nothing.
  */
 export function useRepoValidation({
   open,
@@ -33,9 +35,14 @@ export function useRepoValidation({
   const [validatedRepo, setValidatedRepo] = useState<string | null>(null);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Bumped by every validation and every reset: an answer for an older one is dropped.
+  const requestSeq = useRef(0);
 
   const handleRepoChange = useCallback((value: string) => {
     setTargetRepo(value);
+    // An answer still in the air is about the path just left.
+    requestSeq.current += 1;
+    setRepoValidating(false);
     // A URL is no repository yet (CORE-97): it has no verdict until cloned.
     if (!value.trim() || isRemoteUrl(value)) {
       setRepoValid(null);
@@ -52,6 +59,8 @@ export function useRepoValidation({
    */
   const resetRepo = useCallback((value: string) => {
     setTargetRepo(value);
+    requestSeq.current += 1;
+    setRepoValidating(false);
     setRepoValid(null);
     setRepoError(null);
     setValidatedRepo(null);
@@ -62,43 +71,46 @@ export function useRepoValidation({
 
     clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(async () => {
+      const path = targetRepo.trim();
+      const seq = ++requestSeq.current;
       setRepoValidating(true);
       setRepoError(null);
       setValidatedRepo(null);
       try {
-        const result = await validateRepo(targetRepo.trim());
+        const result = await validateRepo(path);
+        if (seq !== requestSeq.current) return;
         if (!result.valid) {
           setRepoValid(false);
           setRepoError(result.error ?? "Not a valid git repository");
           clearBranches();
-        } else {
-          const branches = await loadBranches(targetRepo.trim());
+          return;
+        }
+        setRepoValid(true);
+        setValidatedRepo(path);
+        void loadBranches(path).then((branches) => {
+          if (seq !== requestSeq.current) return;
           // A repository without a commit has no branch to cut a Run from:
           // the field says so, once, rather than a git error further down.
-          // The verdict waits for the list, so nothing shows for it meanwhile.
           if (branches && branches.length === 0) {
             setRepoValid(false);
-            setRepoError(`${targetRepo.trim()} has no commit yet`);
+            setValidatedRepo(null);
+            setRepoError(`${path} has no commit yet`);
             clearBranches();
-          } else {
-            setRepoValid(true);
-            setValidatedRepo(targetRepo.trim());
           }
-        }
+        }, () => {});
       } catch {
+        if (seq !== requestSeq.current) return;
         setRepoValid(false);
         setRepoError("Failed to validate repository");
         clearBranches();
       } finally {
-        setRepoValidating(false);
+        if (seq === requestSeq.current) setRepoValidating(false);
       }
     }, 400);
 
     return () => clearTimeout(debounceRef.current);
-    // `loadBranches` closes over the CURRENT source branch (the #454 membership test), so
-    // listing it here would re-debounce — and re-validate — on every branch pick. The
-    // closure captured when `targetRepo` last changed already holds the value the user had
-    // then, which is the one the re-selection must judge against.
+    // Keyed on the path alone: a new `loadBranches` identity (the Projet's fixed branch
+    // changed) is not a new path, and must not re-debounce, and re-validate, the field.
   }, [targetRepo, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return {

@@ -60,6 +60,7 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
     handlePaste, requestClose, triggerInputRejectReason, selectedPipelineId, editingTriggerId,
     input, runName, triggerName, launchProject, pendingDraft, cancelPendingDraft, handleLaunch,
     handleCreateTrigger, remoteUrl, clone, cloning, submitting, canLaunch, canCreateTrigger, validatedRepo,
+    branchesLoading,
     noRepoLaunch, agentChoice, harness, agentProfiles, inheritedAgent, settings, settingsFailed,
   } = form;
   // CORE-5: where a Run may be created, asked again at each open (a right may
@@ -168,8 +169,14 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
               level="run"
               // A URL has no worktree to resolve against until it is cloned; a
               // path the field has not accepted (yet) is not previewed: the
-              // field says why, once.
-              repository={remoteUrl || validatedRepo !== targetRepo.trim() ? "" : targetRepo}
+              // field says why, once. Nor is a repository whose branch is not
+              // known yet (CORE-515): its Run is cut from the default branch,
+              // which HEAD may not be.
+              repository={
+                remoteUrl || validatedRepo !== targetRepo.trim() || (!sourceBranch && branchesLoading)
+                  ? ""
+                  : targetRepo
+              }
               rules={provisioning}
               onChange={setProvisioning}
               onValidityChange={handleProvisioningValidity}

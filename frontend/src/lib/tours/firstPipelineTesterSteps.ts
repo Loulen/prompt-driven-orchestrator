@@ -31,6 +31,7 @@ import {
   endNode,
   filled,
   nodeSel,
+  outputNotices,
   outputSlot,
   selected,
   startNode,
@@ -161,7 +162,9 @@ export const TESTER_STEPS: TourStep[] = [
     // CORE-286: the name is a draft applied on Enter or blur. Escape drops the
     // draft, a second one quits the tour: say it before the reader finds out.
     note: "The name applies on Enter. Escape in the field drops what you typed, and a second Escape closes the tour.",
-    target: () => [outputSlot(1)],
+    // FP of CORE-606: a refused name is said under the card, outside its slot,
+    // and the dim covered the reason. The notices are lit while they show.
+    target: (o) => (o.present(outputNotices(1)) ? [outputSlot(1), outputNotices(1)] : [outputSlot(1)]),
     waitingFor: "the second output of the tester",
     failureHint: "This usually means the node was deselected or the pane was closed.",
     copyBlock: "image_list",

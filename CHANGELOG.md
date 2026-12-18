@@ -19,7 +19,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Fixed: during a guided tour, a click on the dimmed area now applies a name you typed in a field,
   like any click outside the field, instead of keeping the field focused with the name unapplied.
 - Pipeline inspector: when a port name is refused, the message scrolls into view instead of staying
-  below the visible part of the pane.
+  below the visible part of the pane. In the "First pipeline" tour, the step that names the second
+  output lights that message too, instead of leaving it under the dimmed area.
 - Daemon database: reads no longer wait for a write in progress, and each write costs fewer disk
   syncs. `pdo.db` switches to WAL at the first start, with nothing to do. To copy it, use
   `sqlite3 pdo.db ".backup copy.db"`, or stop the daemon and copy it with `pdo.db-wal` and

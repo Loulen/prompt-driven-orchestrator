@@ -395,13 +395,26 @@ describe("TmuxTerminal", () => {
     const toolbar = screen.getByTestId("term-toolbar");
     const identity = within(toolbar).getByTestId("slot-identity");
     const action = within(toolbar).getByTestId("slot-action");
-    const session = within(toolbar).getByText("pdo-run1-impl-iter-1");
+    // « Identité du terminal »: with an identity, the session name is a chip, not the title.
+    expect(within(toolbar).queryByText("pdo-run1-impl-iter-1")).not.toBeInTheDocument();
+    const session = within(toolbar).getByTestId("term-session-chip");
     const copy = within(toolbar).getByTestId("term-copy");
-    // identity → session → … → action → Copy
+    // identity → session chip → … → action → Copy
     expect(identity.compareDocumentPosition(session) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(action.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The connection dot gives way to the identity's own status dot.
     expect(toolbar.firstElementChild).toBe(identity);
+  });
+
+  it("copies the tmux session name from its chip", async () => {
+    const execCommand = vi.fn(() => true);
+    Object.defineProperty(document, "execCommand", { value: execCommand, configurable: true });
+    render(<TmuxTerminal session="pdo-run1-impl-iter-1" title="US 5 › impl" />);
+    const chip = screen.getByTestId("term-session-chip");
+    fireEvent.click(chip);
+    await waitFor(() => expect(chip).toHaveAttribute("data-feedback", "copied"));
+    expect(execCommand).toHaveBeenCalledWith("copy");
+    expect(chip).toHaveAccessibleName("Session name copied");
   });
 
   // The support agent's « End session » closes the bar, after a rule.

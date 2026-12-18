@@ -204,6 +204,18 @@
   font-size: var(--fs-xs);
   color: var(--text-3);
 }
+/* « Identité du terminal »: the Run then the subject, in the UI font; the session chip follows it. */
+.ri-term-bar__title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text);
+}
+.ri-term-bar__fill { flex: 1; min-width: 0; }
 .ri-term-bar__tag {
   flex: none;
   display: inline-flex;

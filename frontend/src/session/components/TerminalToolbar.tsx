@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Eye, Hand, Keyboard, Lock, type LucideIcon } from "lucide-react";
 import { Tooltip } from "../../shared/ui/kit";
 import SessionTools from "./SessionTools";
+import SessionChip from "./SessionChip";
 import {
   TAKE_CONTROL_LABEL,
   TAKEN_OVER_NOTICE,
@@ -11,6 +12,11 @@ import {
 
 interface Props {
   session: string;
+  /** The terminal's identity as text (« <Run> › <node | Manager | Shell> »),
+   *  shown in place of the session name, which moves to a chip (tooltip and
+   *  copy). Absent, with no `identity` either: the session name stays the title
+   *  (the support agent, a hosted session). */
+  title?: string;
   /** The connection's dot, kept for the callers; the bar names the mode instead. */
   dotClass?: string;
   statusLabel: string;
@@ -144,6 +150,7 @@ function RoleChip({
  */
 export default function TerminalToolbar({
   session,
+  title,
   statusLabel,
   connected,
   spectating,
@@ -189,9 +196,22 @@ export default function TerminalToolbar({
       ) : (
         <mode.icon size={12} strokeWidth={1.5} aria-hidden />
       )}
-      <span className="ri-term-bar__session" title={session}>
-        {session}
-      </span>
+      {title || identity ? (
+        <>
+          {/* « Identité du terminal »: the session name is a technical id, a chip. */}
+          {!identity && (
+            <span className="ri-term-bar__title" data-testid="term-title" title={title}>
+              {title}
+            </span>
+          )}
+          <SessionChip session={session} />
+          <span className="ri-term-bar__fill" />
+        </>
+      ) : (
+        <span className="ri-term-bar__session" title={session} data-testid="term-session-name">
+          {session}
+        </span>
+      )}
       {mode.role ? (
         <RoleChip
           role={mode.role}

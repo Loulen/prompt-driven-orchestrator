@@ -71,7 +71,7 @@ export function useCanvasRunActions(activeRunState: RunState | null, onSelectRun
 
   const { open: openShell } = runShell;
   const handleOpenShell = useCallback(async () => {
-    if (activeRunState) await openShell(activeRunState.run_id);
+    if (activeRunState) await openShell(activeRunState.run_id, activeRunState.name);
   }, [activeRunState, openShell]);
   // CORE-42, CORE-205: Reopen and Retry all greyed, with why, when the caller may not make them.
   const whyNotOnRun = useWhyNotOnRun(activeRunState?.run_id);

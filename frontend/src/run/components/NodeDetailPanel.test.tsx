@@ -85,6 +85,7 @@ vi.mock("../../workspace/api/provisioning", async (importOriginal) => ({
 
 function MockTmuxTerminal({
   session,
+  title,
   expanded,
   onExpand,
   status,
@@ -95,6 +96,7 @@ function MockTmuxTerminal({
   expandKbd,
 }: {
   session: string;
+  title?: string;
   expanded?: boolean;
   onExpand?: () => void;
   expandKbd?: string;
@@ -114,6 +116,7 @@ function MockTmuxTerminal({
     <div
       data-testid="tmux-terminal"
       data-session={session}
+      data-title={title}
       data-expanded={expanded}
       data-status={status}
       data-pane-source={paneSource ? JSON.stringify(paneSource) : undefined}
@@ -1057,6 +1060,14 @@ describe("NodeDetailPanel", () => {
       // Just verify it renders without error
       expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
     });
+  });
+
+  // « Identité du terminal »: the minimized bar names the Run and the node, not the session.
+  it("names the Run and the node on the minimized bar", () => {
+    render(<NodeDetailPanel node={makeNode({ status: "completed", node_id: "cop" })} runId="run-1" nodeName="design" runName="US 5" />);
+    const restore = screen.getByTestId("term-restore");
+    expect(restore).toHaveTextContent("US 5 › design");
+    expect(restore).not.toHaveTextContent("pdo-");
   });
 
   // #617: the finished node's frozen pane. The panel's job is to name WHICH
@@ -3074,6 +3085,31 @@ describe("NodeDetailPanel", () => {
       );
       expect(screen.queryByTestId("term-identity")).not.toBeInTheDocument();
       expect(screen.queryByTestId("term-approve-btn")).not.toBeInTheDocument();
+    });
+
+    // « Identité du terminal »: the Run first, then the node; never the session name.
+    it("names the Run before the node, in the split title and the enlarged identity", () => {
+      render(<NodeDetailPanel node={makeNode({ status: "running" })} runId="run-1" nodeName="design" runName="US 5" />);
+      expect(screen.getByTestId("tmux-terminal")).toHaveAttribute("data-title", "US 5 › design");
+      fireEvent.click(screen.getByTestId("term-expand"));
+      const identity = within(screen.getByTestId("term-identity"));
+      expect(identity.getByTestId("term-identity-run")).toHaveTextContent("US 5");
+      expect(
+        identity.getByTestId("term-identity-run").compareDocumentPosition(identity.getByTestId("term-identity-name")) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it("names the node alone when the Run has no name, or only its id", () => {
+      for (const runName of [null, "run-1"]) {
+        const { unmount } = render(
+          <NodeDetailPanel node={makeNode({ status: "running" })} runId="run-1" nodeName="design" runName={runName} />,
+        );
+        expect(screen.getByTestId("tmux-terminal")).toHaveAttribute("data-title", "design");
+        fireEvent.click(screen.getByTestId("term-expand"));
+        expect(screen.queryByTestId("term-identity-run")).not.toBeInTheDocument();
+        unmount();
+      }
     });
 
     it("names the node, its iteration and its status, with the frame in the status colour", () => {

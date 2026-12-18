@@ -295,7 +295,7 @@ function NodeDetailPanelOfRun({
 
       <TerminalSection
         node={node}
-        nodeName={nodeName}
+        nodeName={nodeName} runName={runName}
         runId={runId}
         isArchived={isArchived}
         selectedIter={selectedIter}

@@ -1,12 +1,15 @@
 import { useEffect } from "react";
 import { X } from "lucide-react";
 import TmuxTerminal from "./TmuxTerminal";
+import { terminalTitle } from "../model/terminalIdentity";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
 import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 interface Props {
   /** tmux session to attach to (e.g. `pdo-shell-<run-id>`), from `openRunShell`. */
   session: string;
+  /** The Run's name, so the shell says whose worktree it is in; `null`: none. */
+  runName?: string | null;
   onClose: () => void;
 }
 
@@ -20,7 +23,7 @@ interface Props {
  * this modal detaches (tmux keeps it alive), so a re-open re-attaches the same
  * scrollback.
  */
-export default function RunShellModal({ session, onClose }: Props) {
+export default function RunShellModal({ session, runName, onClose }: Props) {
   // A modal made by hand: it hides what is under it from the Agrandir shortcut.
   useModalScreen();
   // Escape-to-close, but not at the terminal's expense. Unlike a plain
@@ -59,13 +62,15 @@ export default function RunShellModal({ session, onClose }: Props) {
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <div className="flex items-center gap-2">
-            <span className="font-medium text-text text-md">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0 font-medium text-text text-md">
               Run shell
             </span>
-            <span className="font-mono text-text-3 text-2xs">
-              {session}
-            </span>
+            {runName?.trim() && (
+              <span className="truncate text-text-2 text-sm" data-testid="run-shell-run-name">
+                {runName.trim()}
+              </span>
+            )}
           </div>
           <button
             onClick={onClose}
@@ -79,7 +84,7 @@ export default function RunShellModal({ session, onClose }: Props) {
 
         {/* Body — the inline terminal fills the remaining height. */}
         <div className="flex min-h-0 flex-1 flex-col">
-          <TmuxTerminal session={session} expanded />
+          <TmuxTerminal session={session} title={terminalTitle(runName, "Shell")} expanded />
         </div>
       </div>
     </div>

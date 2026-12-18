@@ -76,6 +76,10 @@
 //!   with the [`RunnerCapacity`] as JSON, `null` for none, `{"panic": true}`
 //!   for a provider that panics); each change is signalled through
 //!   `Host::runner_capacity_changed`.
+//! - **Why a Run waits** (`RunnerProvider::wait_reason`): nothing until a test
+//!   says it ([`Runners::say_why_it_waits`], or `PUT
+//!   /ext/test/runners/wait-reason` with the [`WaitReason`] as JSON, `null`
+//!   for none, `{"panic": true}` for a provider that panics).
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -90,10 +94,10 @@ use pdo::extension_api::axum::http::StatusCode;
 use pdo::extension_api::axum::routing::{get, post, put};
 use pdo::extension_api::axum::{Json, Router};
 use pdo::extension_api::{
-    Assignment, AssignmentRefusal, AssignmentRequest, DrainRefusal, DrainReport, DrainRequest,
-    FrameLink, FrameSink, Host, LinkDown, NodeRelaunch, RelaunchMechanism, RunnerCapacity,
-    RunnerDrain, RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider, SetAsideRefusal,
-    SetAsideRequest,
+    Actor, Assignment, AssignmentRefusal, AssignmentRequest, DrainRefusal, DrainReport,
+    DrainRequest, FrameLink, FrameSink, Host, LinkDown, NodeRelaunch, RelaunchMechanism,
+    RunnerCapacity, RunnerDrain, RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider,
+    SetAsideRefusal, SetAsideRequest, WaitReason,
 };
 
 use super::{reaper, Refusal, TestExtension};
@@ -274,6 +278,9 @@ struct Spawned {
     relinked: Arc<Mutex<Option<TcpStream>>>,
 }
 
+/// A Run `wait_reason` was asked about, and for whom.
+pub type WaitReader = (String, Option<Actor>);
+
 /// The provider's state, shared with the test.
 #[derive(Clone, Default)]
 pub struct Runners {
@@ -283,6 +290,11 @@ pub struct Runners {
     spawned: Arc<Mutex<HashMap<RunnerId, Spawned>>>,
     host: Arc<Mutex<Option<Arc<dyn Host>>>>,
     answer: Arc<Mutex<Answer>>,
+    /// Why a waiting Run waits, and to whom it was said.
+    wait_reason: Arc<Mutex<Option<WaitReason>>>,
+    wait_readers: Arc<Mutex<Vec<WaitReader>>>,
+    /// `wait_reason` panics instead of answering.
+    wait_panics: Arc<AtomicBool>,
     drains: Arc<Mutex<Vec<(RunnerId, RunnerDrain)>>>,
     drained: Arc<Mutex<Vec<(RunnerId, DrainReport)>>>,
     lifted: Arc<Mutex<Vec<RunnerId>>>,
@@ -309,6 +321,21 @@ impl Runners {
         if let Some(host) = self.host.lock().unwrap().clone() {
             host.runner_capacity_changed();
         }
+    }
+
+    /// What `wait_reason` says of every waiting Run from now on.
+    pub fn say_why_it_waits(&self, reason: Option<WaitReason>) {
+        *self.wait_reason.lock().unwrap() = reason;
+    }
+
+    /// The Runs `wait_reason` was asked about, and for whom.
+    pub fn wait_readers(&self) -> Vec<WaitReader> {
+        self.wait_readers.lock().unwrap().clone()
+    }
+
+    /// `wait_reason` panics from now on (`true`) instead of answering.
+    pub fn panic_saying_why_it_waits(&self, panics: bool) {
+        self.wait_panics.store(panics, Ordering::SeqCst);
     }
 
     /// Signal that a place may have freed (`Host::runner_place_freed`).
@@ -1109,6 +1136,18 @@ impl RunnerProvider for Provider {
         }
     }
 
+    fn wait_reason(&self, run_id: &str, reader: Option<&Actor>) -> Option<WaitReason> {
+        self.0
+            .wait_readers
+            .lock()
+            .unwrap()
+            .push((run_id.to_string(), reader.cloned()));
+        if self.0.wait_panics.load(Ordering::SeqCst) {
+            panic!("the test provider panics saying why a Run waits");
+        }
+        self.0.wait_reason.lock().unwrap().clone()
+    }
+
     fn forget(&self, run_id: &str) {
         self.0.forgotten.lock().unwrap().push(run_id.to_string());
         let frees = self
@@ -1236,9 +1275,11 @@ fn which(binary: &str) -> Option<PathBuf> {
 /// {"delay_ms": n}` how long its next session creations wait (CORE-506);
 /// `PUT /ext/test/runners/relaunch {"to": "test-runner-b"|null}` where the
 /// next relaunch after a loss goes (CORE-528); `PUT /ext/test/runners/capacity`
-/// what it says of its Capacité.
+/// what it says of its Capacité; `PUT /ext/test/runners/wait-reason` why a
+/// waiting Run waits.
 pub(super) fn routes(runners: Runners) -> Router {
     let capacity = runners.clone();
+    let waits = runners.clone();
     let launches = runners.clone();
     let signal = runners.clone();
     let journal = runners.clone();
@@ -1336,6 +1377,30 @@ pub(super) fn routes(runners: Runners) -> Router {
                 let answer = match said {
                     Ok(said) => {
                         capacity.give_capacity(said);
+                        (StatusCode::OK, Json(body))
+                    }
+                    Err(e) => (
+                        StatusCode::BAD_REQUEST,
+                        Json(serde_json::json!({ "error": e.to_string() })),
+                    ),
+                };
+                async move { answer }
+            }),
+        )
+        .route(
+            "/runners/wait-reason",
+            put(move |Json(body): Json<serde_json::Value>| {
+                let said = if body.is_null() {
+                    Ok((false, None))
+                } else if body["panic"] == true {
+                    Ok((true, None))
+                } else {
+                    serde_json::from_value::<WaitReason>(body.clone()).map(|r| (false, Some(r)))
+                };
+                let answer = match said {
+                    Ok((panics, reason)) => {
+                        waits.panic_saying_why_it_waits(panics);
+                        waits.say_why_it_waits(reason);
                         (StatusCode::OK, Json(body))
                     }
                     Err(e) => (

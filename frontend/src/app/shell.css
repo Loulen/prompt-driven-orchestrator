@@ -156,6 +156,15 @@
     font-family: var(--font-code);
     pointer-events: none;
   }
+  /* Past 99, a solid dot instead of a number: the glyph stays readable. A
+     fixed width, since an absolute badge in the button's grid stretches. */
+  .d-icon > .sh-tb__count[data-overflow] {
+    width: 8px;
+    min-width: 8px;
+    height: 8px;
+    padding: 0;
+    border-radius: 50%;
+  }
   .d-icon > .sh-tb__count[data-accent] {
     background: var(--primary);
     color: var(--primary-ink);

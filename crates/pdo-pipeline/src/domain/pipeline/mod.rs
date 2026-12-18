@@ -7,6 +7,7 @@
 mod definition;
 mod diagnostic;
 mod edge;
+mod end;
 mod field_type;
 mod legacy_ports;
 mod node;
@@ -22,6 +23,7 @@ pub use definition::{
 };
 pub use diagnostic::{Diagnostic, ParseError, ParseResult, Severity};
 pub use edge::{EdgeAnchor, EdgeDef, EdgeEndpoint, EdgeRouteMode, EdgeSource, EdgeWaypoint};
+pub use end::{end_unreachable, END_UNREACHABLE};
 pub use field_type::{canonical_field_type, FIELD_TYPES};
 pub use legacy_ports::{
     convert_legacy_ports, node_has_legacy_port_key, strip_legacy_port_keys, LegacyPortsReport,
@@ -51,11 +53,21 @@ mod tests {
     /// The diagnostics but [`START_LEADS_NOWHERE`] (CORE-241): a fixture of
     /// Start and End alone starts nothing, and checks that nothing ELSE warns.
     fn besides_start_leads_nowhere(result: &ParseResult) -> Vec<&str> {
+        besides(result, START_LEADS_NOWHERE)
+    }
+
+    /// The diagnostics but [`END_UNREACHABLE`] (CORE-287): a fixture whose
+    /// roots lead nowhere near End checks that nothing ELSE warns.
+    fn besides_end_unreachable(result: &ParseResult) -> Vec<&str> {
+        besides(result, END_UNREACHABLE)
+    }
+
+    fn besides<'a>(result: &'a ParseResult, warning: &str) -> Vec<&'a str> {
         result
             .diagnostics
             .iter()
             .map(|d| d.message.as_str())
-            .filter(|m| *m != START_LEADS_NOWHERE)
+            .filter(|m| *m != warning)
             .collect()
     }
 
@@ -127,7 +139,7 @@ nodes:
         assert_eq!(node.outputs.len(), 1);
         assert_eq!(node.outputs[0].name, "plan");
 
-        assert!(result.diagnostics.is_empty());
+        assert!(besides_end_unreachable(&result).is_empty());
     }
 
     #[test]
@@ -167,7 +179,7 @@ nodes:
 "#,
         );
         let result = parse_pipeline(&yaml).unwrap();
-        assert!(result.diagnostics.is_empty());
+        assert!(besides_end_unreachable(&result).is_empty());
     }
 
     #[test]
@@ -586,7 +598,7 @@ edges:
         let result = parse_pipeline(&yaml).unwrap();
         assert_eq!(result.pipeline.edges.len(), 1);
         assert_eq!(result.pipeline.variables.len(), 2);
-        assert!(result.diagnostics.is_empty());
+        assert!(besides_end_unreachable(&result).is_empty());
     }
 
     #[test]
@@ -1144,7 +1156,7 @@ edges:
         );
         let result = parse_pipeline(&yaml).unwrap();
         assert!(
-            result.diagnostics.is_empty(),
+            besides_end_unreachable(&result).is_empty(),
             "cycle should not produce warnings, got: {:?}",
             result
                 .diagnostics
@@ -1795,7 +1807,7 @@ edges:
         );
         let result = parse_pipeline(&yaml).unwrap();
         assert_eq!(result.pipeline.edges.len(), 3);
-        assert!(result.diagnostics.is_empty());
+        assert!(besides_end_unreachable(&result).is_empty());
     }
 
     #[test]
@@ -2826,7 +2838,7 @@ edges:
             region.id
         );
         assert!(
-            result.diagnostics.is_empty(),
+            besides_end_unreachable(&result).is_empty(),
             "a plain cycle must parse clean: {:?}",
             result.diagnostics
         );
@@ -4237,7 +4249,11 @@ nodes:
 "#,
         );
         let result = parse_pipeline(&yaml).unwrap();
-        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        assert!(
+            besides_end_unreachable(&result).is_empty(),
+            "{:?}",
+            result.diagnostics
+        );
         let flag = |id: &str| {
             result
                 .pipeline
@@ -4459,7 +4475,11 @@ edges:
     fn an_intermediate_output_is_read_as_a_declared_live_artifact() {
         // ADR-0089: migrated at load, rewritten when the file is saved.
         let result = parse_pipeline(&with_start_end(INTERMEDIATE_OUTPUT)).unwrap();
-        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        assert!(
+            besides_end_unreachable(&result).is_empty(),
+            "{:?}",
+            result.diagnostics
+        );
         let designer = &result.pipeline.nodes[2];
         assert_eq!(
             designer
@@ -4524,7 +4544,11 @@ edges:
     #[test]
     fn live_artifacts_and_free_publication_round_trip_apart_from_the_outputs() {
         let result = parse_pipeline(&with_start_end(LIVE_ARTIFACTS)).unwrap();
-        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        assert!(
+            besides_end_unreachable(&result).is_empty(),
+            "{:?}",
+            result.diagnostics
+        );
         let designer = &result.pipeline.nodes[2];
         assert!(designer.free_live_artifacts);
         assert_eq!(designer.outputs.len(), 1);

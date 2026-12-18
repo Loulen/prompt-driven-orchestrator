@@ -75,6 +75,29 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   the agents and PDO's interface are not affected.
 - **Breaking** (extension and API clients): a page mount sent by `GET /pages` has either a
   `directory` or a `port`, and a port mount has no `directory`.
+- The pipeline editor warns when no path leads to End; the pipeline still saves and launches,
+  and its Run stops once nothing is left to run.
+- New seam: an extension's UI opens the core's Settings on a category and a section,
+  `openSettings({ category, section })` of `@pdo/extension-ui` and `CommandHost.openSettings`, and
+  its own `topbar/end` panel or page, `openPanel("<extension>:<id>")` and `CommandHost.openPanel(id)`,
+  with no click on the core's DOM. The categories of Settings become a public contract of the module.
+  A panel already open stays open, the focus back inside; Settings already open moves there.
+- Fixed: Settings sent to another category while open (from Settings › Diagnostics, say) keeps the
+  unsaved changes of its form instead of dropping them.
+- Fixed: the First pipeline tour says to press Enter after naming the image_list output, and warns
+  that Escape drops the name and then closes the tour.
+- Each output of a node shows when it was written, the exact date on hover; the date survives
+  archiving the Run.
+- New seam: a Runner provider says why a Run waits for a place, `RunnerProvider::wait_reason`
+  (`WaitReason { reason, remedy, link }`), `None` by default. `POST /runs` answers it as `waiting`
+  beside `queue_rank`, and `pdo run create` prints it under "waiting for a Runner": the reason,
+  what to do so that the Run waits less, and the link where to do it.
+- A mounted page whose read an extension refuses as concealed answers exactly like a page nobody
+  mounted (`404`, same body), so the answer no longer reveals that the page exists.
+- Pasting an image with Ctrl+V (Cmd+V) on a node's terminal opens the import window with the image
+  already listed; a text paste still goes to the terminal.
+- Fixed: past 99, the counter of an extension icon in the top bar shows a solid dot instead of "99+",
+  so the icon stays readable; the exact count is in its tooltip.
 - Fixed: a Run on a remote Runner keeps its creator's git credentials after a daemon restart or once
   its Runner is back, so its nodes deliver again on a private HTTPS forge.
 - The "Import a pipeline" window no longer promises a draft for a Claude Code workflow: it says the
@@ -83,6 +106,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   starts, as a script node did, so a shell redirect writes its report on the first try.
 - On a provided Runner, a node whose outputs were mirrored by its completion and its end at the same
   time no longer fails its delivery with "No such file or directory".
+- For contributors: the repository's grilling skill offers "I want an explanation" on every closed
+  question, and its closing question asks which point remains in the same answer.
 
 ## 2.135.1
 

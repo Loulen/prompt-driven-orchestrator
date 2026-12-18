@@ -65,6 +65,9 @@ sequential `/tdd → /code-review → /agentic-tests` run otherwise.
 - `PDO_SKIP_FRONTEND_BUILD=1`: any cargo build or test that does not need the UI, in a worktree
   without `frontend/node_modules`. The debug binary serves a placeholder page instead.
 - `PDO_FRONTEND_DIST=<absolute path>`: embeds an already built UI (a distribution, a smoke by hand).
+  Only an exported value counts: `.cargo/config.toml` resets one set by a parent directory's
+  `.cargo/config.toml` (a clone nested in another cargo project builds its own UI). That parent
+  must use the table form `{ value = "…", relative = true }`: a bare string fails to merge.
 - `make scoped` sets `PDO_SKIP_FRONTEND_BUILD=1` by itself on a plan without frontend step.
   `make gate` removes it and builds the UI (it installs the front deps). Never export it before
   `bash tests/smoke.sh`: the smoke checks the built UI.

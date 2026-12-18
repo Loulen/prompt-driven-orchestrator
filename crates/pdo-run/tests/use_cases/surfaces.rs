@@ -247,6 +247,33 @@ async fn a_root_starts_a_run_whose_start_is_wired_to_nothing() {
     assert!(!kinds(&w, &run_id).contains(&EventKind::RunFailed));
 }
 
+/// CORE-287: no path leads to End. The editor warns, but the launch is
+/// neither refused nor failed at once: the Run starts its first node.
+#[tokio::test]
+async fn a_run_whose_end_nothing_reaches_still_starts() {
+    let w = world();
+    relay_repository(&w);
+    let end_edge =
+        "  - source: { node: second, port: out }\n    target: { node: end, port: result }\n";
+    assert!(RELAY.contains(end_edge), "precondition: relay wires End");
+    let yaml = RELAY.replace(end_edge, "");
+    use pdo_pipeline::domain::pipeline::{end_unreachable, parse_pipeline, END_UNREACHABLE};
+    assert_eq!(
+        end_unreachable(&parse_pipeline(&yaml).unwrap().pipeline),
+        Some(END_UNREACHABLE),
+        "precondition: End is out of reach"
+    );
+    std::fs::write(w.repo.path().join(".pdo/pipelines/relay.yaml"), yaml).unwrap();
+
+    let run_id = created(&w).await;
+
+    eventually(&w, &run_id, "worker started", |k| {
+        k.contains(&EventKind::NodeStarted)
+    })
+    .await;
+    assert!(!kinds(&w, &run_id).contains(&EventKind::RunFailed));
+}
+
 /// The `relay` pipeline as the registry holds it, mirrored into the world's
 /// shared pipelines.
 fn share_relay(w: &World) {

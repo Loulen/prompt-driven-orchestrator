@@ -31,7 +31,10 @@
  * the extensions' mutations as the core follows its own (Opérations en
  * cours): `trackOperation(label, work, { done, icon })` names one in the
  * status bar's indicator and says its outcome in a toast, and `usePending`
- * turns its button busy (`Button`'s `pending`).
+ * turns its button busy (`Button`'s `pending`). Since 0.61 it opens the
+ * core's Settings on a category and a section (`openSettings`, the
+ * `OpenSettingsTarget` of `contract.ts`) and a `topbar/end` panel or page
+ * by its key (`openPanel`), without touching the core's DOM.
  */
 
 import { useActorDisplay, useActorDisplays, useCurrentActor } from "../actors/store";
@@ -54,6 +57,8 @@ import * as kit from "../ui/kit";
 import { HostedContribution, HostedContributions } from "./HostedContributions";
 import { runHostedCommand, useHostedContributions } from "./hosted";
 import { openNewRun } from "./newRun";
+import { openSettings } from "./settingsOpener";
+import { openPanel } from "./topbarPanels";
 import { formatNodeLink, formatPipelineNameLink, formatRunLink } from "./deepLink";
 import { usePipelineKnown } from "./pipelineKnown";
 import { UI_MODULE_MAJOR, UI_MODULE_VERSION } from "./uiModuleVersion";
@@ -73,6 +78,8 @@ export const extensionUiModule = {
   trackOperation,
   usePending: kit.usePending,
   openNewRun,
+  openSettings,
+  openPanel,
   runLink: formatRunLink,
   nodeLink: formatNodeLink,
   pipelineLink: formatPipelineNameLink,

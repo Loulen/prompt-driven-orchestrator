@@ -22,7 +22,7 @@ use crate::provided_runner::{
 };
 use crate::test_extension::runners::{Answer, RunnerSetup, REFUSAL_CODE, RUNNER};
 use crate::test_extension::{Refusal, TestExtension};
-use pdo::extension_api::AssignmentRefusal;
+use pdo::extension_api::{AssignmentRefusal, WaitReason};
 
 /// A daemon over `root` with the test extension answering `answer`; its
 /// Runner enabled when `runner` says so.
@@ -62,6 +62,18 @@ async fn post_run(daemon: &TestDaemon, root: &Path) -> (u16, Value) {
     (status, resp.json().await.unwrap_or(Value::Null))
 }
 
+/// `PUT /ext/test/runners/wait-reason`: what the test provider says of why
+/// a waiting Run waits.
+async fn say_why_it_waits(daemon: &TestDaemon, said: Value) {
+    let resp = reqwest::Client::new()
+        .put(format!("{}/ext/test/runners/wait-reason", daemon.url()))
+        .json(&said)
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success(), "{}", resp.status());
+}
+
 async fn waiting_run(daemon: &TestDaemon, root: &Path) -> String {
     let (status, body) = post_run(daemon, root).await;
     assert_eq!(status, 201, "a waiting Run is created: {body}");
@@ -94,6 +106,74 @@ async fn until_done(daemon: &TestDaemon, run_id: &str) -> Value {
         |r| r["status"] == "completed" || r["status"] == "failed",
     )
     .await
+}
+
+#[tokio::test]
+async fn a_created_run_that_waits_says_why_when_its_provider_does() {
+    let root = seeded();
+    let f = daemon_at(root.path(), Answer::Wait, false).await;
+    // A provider with nothing more to say than « full »: no `waiting`.
+    let (status, body) = post_run(&f.daemon, root.path()).await;
+    assert_eq!(status, 201, "{body}");
+    assert!(body.get("waiting").is_none(), "{body}");
+    let first = body["run_id"].as_str().unwrap().to_string();
+    assert!(
+        f.control
+            .runners
+            .wait_readers()
+            .iter()
+            .any(|(run, _)| *run == first),
+        "the provider is asked why the created Run waits"
+    );
+
+    // Said through the route a demo daemon offers.
+    say_why_it_waits(
+        &f.daemon,
+        json!({
+            "reason": "Only one Runner carries it",
+            "remedy": "Save a token in your Profile",
+            "link": "#/profile"
+        }),
+    )
+    .await;
+    let (status, body) = post_run(&f.daemon, root.path()).await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(body["queue_rank"], 2, "{body}");
+    assert_eq!(
+        body["waiting"]["reason"], "Only one Runner carries it",
+        "{body}"
+    );
+    assert_eq!(body["waiting"]["remedy"], "Save a token in your Profile");
+    // A link of the interface, under the Public URL.
+    let link = body["waiting"]["link"].as_str().unwrap_or_default();
+    assert!(
+        link.starts_with("http") && link.ends_with("/#/profile") && !link.contains("//#"),
+        "{body}"
+    );
+
+    // A provider that panics saying why: the Run is created, waits, says nothing more.
+    say_why_it_waits(&f.daemon, json!({"panic": true})).await;
+    let (status, body) = post_run(&f.daemon, root.path()).await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(body["queue_rank"], 3, "{body}");
+    assert!(body.get("waiting").is_none(), "{body}");
+
+    // Said in Rust, then taken back: nothing more said.
+    f.control
+        .runners
+        .say_why_it_waits(Some(WaitReason::new("Only one Runner carries it")));
+    say_why_it_waits(&f.daemon, Value::Null).await;
+    let (status, body) = post_run(&f.daemon, root.path()).await;
+    assert_eq!(status, 201, "{body}");
+    assert!(body.get("waiting").is_none(), "{body}");
+
+    // A Run that does not wait is never asked about.
+    f.control.runners.answer(Answer::Embedded);
+    let asked = f.control.runners.wait_readers().len();
+    let (status, body) = post_run(&f.daemon, root.path()).await;
+    assert_eq!(status, 201, "{body}");
+    assert!(body.get("waiting").is_none(), "{body}");
+    assert_eq!(f.control.runners.wait_readers().len(), asked);
 }
 
 #[tokio::test]

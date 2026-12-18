@@ -47,6 +47,7 @@ export default function AppSurfaces({
         liveSessions={liveSessions}
         onSaved={onSessionsSaved}
         initialPosition={surfaces.settingsEntry.position}
+        navigateRequest={surfaces.settingsNavigate}
         onOpenStats={surfaces.openStats}
         onOpenMarketplace={surfaces.openMarketplace}
         // « What's new » and « Update » leave Settings first, through its draft

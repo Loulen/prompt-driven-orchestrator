@@ -16,7 +16,6 @@ import type { TriggerSuspension } from "../generated/TriggerSuspension";
 import type { Attributes } from "./attributes";
 import type { BaseContext, ProjectContext } from "./context";
 import type { PaletteContext } from "./paletteContract";
-import type { NewRunPrefill } from "./newRunContract";
 
 export type { BaseContext, ProjectContext, RunContext } from "./context";
 // API 0.14: the sources of completion of `review/composer`.
@@ -27,6 +26,7 @@ export type * from "./paletteContract";
 export type * from "./pageContract";
 // API 0.22: New Run, opened prefilled by an extension's UI.
 export type * from "./newRunContract";
+export type * from "./commandContract";
 export type * from "./runFailureContract";
 // API 0.32: the Start and End markers of a Run, `marker/item` and `marker/detail`.
 export type * from "./markerContract";
@@ -370,31 +370,3 @@ export type ActionLocation = keyof ActionContexts;
 /** What an Action location adds to the base context: its `extra`. */
 export type ActionExtra<L extends ActionLocation> = Omit<ActionContexts[L], "location" | "run" | "project"> &
   Partial<Pick<LocationContext, "run" | "project">>;
-
-/** What a command is called with: its action's location context. */
-export interface CommandContext extends LocationContext {
-  extension: ExtensionRef;
-  /** The id of the action that called it. */
-  contribution: string;
-}
-
-/** What a command may do back. */
-export interface CommandHost {
-  /** Tell the operator, in a toast. */
-  notify(message: string, kind?: "info" | "error"): void;
-  /**
-   * Follow a deep link: an extension's page (`#/ext/…/<location>/<path>`), a Run
-   * (`#/runs/<run_id>`, selected) or a Pipeline (`#/pipelines/<name>`, its template).
-   */
-  open(link: string): void;
-  /**
-   * Open New Run, prefilled with `prefill` (API 0.22, `NewRunPrefill`): its
-   * `data` goes to this command's extension's `run/new` sections. Without a
-   * prefill, the form opens as the core's New Run button opens it. `false`
-   * where no New Run can open (the Review page), and while one is open.
-   */
-  openNewRun(prefill?: Omit<NewRunPrefill, "extension">): boolean;
-}
-
-export type CommandFunction = (context: CommandContext, host: CommandHost) => unknown;
-

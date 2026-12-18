@@ -7,7 +7,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use pdo_kernel::authorization::Denied;
+use pdo_kernel::authorization::{Denied, EntityRead};
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::Actor;
 
@@ -102,7 +102,11 @@ impl EnterPortMount {
         if mount.port().is_none() {
             return Err(OpenError::NotFound);
         }
-        judge_read(self.host.as_ref(), actor, mount).map_err(OpenError::Refused)?;
+        if judge_read(self.host.as_ref(), actor, mount).map_err(OpenError::Refused)?
+            == EntityRead::AsUnknown
+        {
+            return Err(OpenError::NotFound);
+        }
         let to = relative_target(to).ok_or(OpenError::BadTarget)?;
         let ticket = token();
         self.sessions.access().issue(
@@ -139,7 +143,9 @@ impl EnterPortMount {
     ) -> Option<Entered> {
         let now = Instant::now();
         let redeemed = self.sessions.access().redeem(ticket, &key(mount), now)?;
-        judge_read(self.host.as_ref(), &redeemed.actor, mount).ok()?;
+        if judge_read(self.host.as_ref(), &redeemed.actor, mount) != Ok(EntityRead::Shown) {
+            return None;
+        }
         if self.admitted(mount, cookies).is_some() {
             return Some(Entered {
                 set_cookie: None,
@@ -179,7 +185,8 @@ impl EnterPortMount {
             SessionCheck::Valid => true,
             SessionCheck::Missing => false,
             SessionCheck::Judge(actor) => {
-                let granted = judge_read(self.host.as_ref(), &actor, mount).is_ok();
+                let granted =
+                    judge_read(self.host.as_ref(), &actor, mount) == Ok(EntityRead::Shown);
                 let mut access = self.sessions.access();
                 if granted {
                     access.judged(session, now);

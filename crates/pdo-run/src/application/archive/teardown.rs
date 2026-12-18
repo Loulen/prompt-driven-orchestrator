@@ -262,9 +262,29 @@ pub(crate) fn copy_dir_all(src: &std::path::Path, dst: &std::path::Path) -> std:
             copy_dir_all(&from, &to)?;
         } else {
             std::fs::copy(&from, &to)?;
+            keep_mtime(&from, &to);
         }
     }
     Ok(())
+}
+
+/// Give the copy at `to` the mtime of `from`: an output's mtime is when it was
+/// written, and the node panel shows it, archived or not. `std::fs::copy`
+/// stamps the copy with the archive instant instead. Best effort: on failure
+/// the copy stays, with the copy's own date.
+fn keep_mtime(from: &std::path::Path, to: &std::path::Path) {
+    let Ok(mtime) = std::fs::metadata(from).and_then(|m| m.modified()) else {
+        return;
+    };
+    // `std::fs::copy` carries a read-only source's permissions over: then a
+    // read-only handle, enough on Unix where the owner sets the times.
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(to)
+        .or_else(|_| std::fs::File::open(to));
+    if let Ok(file) = file {
+        let _ = file.set_modified(mtime);
+    }
 }
 
 /// Preserve a run's durable outputs from the soon-to-be-destroyed repo-local
@@ -334,5 +354,87 @@ pub(crate) fn preserve_run_outputs_on_archive(
         if let Err(e) = copy_dir_all(&src_prompts, &durable.join("pipeline.prompts")) {
             warn!("#315: failed to preserve pipeline.prompts for run {run_id}: {e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    fn age(path: &std::path::Path, by: Duration) -> SystemTime {
+        let t = SystemTime::now() - by;
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(t)
+            .unwrap();
+        t
+    }
+
+    fn mtime(path: &std::path::Path) -> SystemTime {
+        std::fs::metadata(path).unwrap().modified().unwrap()
+    }
+
+    /// CORE-282: archiving keeps when each file was written, nested ones too,
+    /// so an archived output shows the same date as before.
+    #[test]
+    fn copy_dir_all_keeps_the_mtimes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        std::fs::create_dir_all(src.join("node/iter-1/out")).unwrap();
+        let top = src.join("top.md");
+        let nested = src.join("node/iter-1/out/output.md");
+        std::fs::write(&top, "a").unwrap();
+        std::fs::write(&nested, "b").unwrap();
+        let top_t = age(&top, Duration::from_secs(3 * 3600));
+        let nested_t = age(&nested, Duration::from_secs(600));
+
+        let dst = tmp.path().join("dst");
+        copy_dir_all(&src, &dst).unwrap();
+
+        assert_eq!(mtime(&dst.join("top.md")), top_t);
+        assert_eq!(mtime(&dst.join("node/iter-1/out/output.md")), nested_t);
+    }
+
+    /// CORE-282: a read-only file keeps its mtime too (`std::fs::copy` carries
+    /// its permissions over to the copy).
+    #[cfg(unix)]
+    #[test]
+    fn copy_dir_all_keeps_the_mtime_of_a_read_only_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let file = src.join("ro.md");
+        std::fs::write(&file, "a").unwrap();
+        let t = age(&file, Duration::from_secs(3600));
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+
+        let dst = tmp.path().join("dst");
+        copy_dir_all(&src, &dst).unwrap();
+
+        assert_eq!(mtime(&dst.join("ro.md")), t);
+    }
+
+    /// CORE-282: a file older than its execution's start stays inherited once
+    /// archived; the copy's own date used to make it look freshly written.
+    #[test]
+    fn an_inherited_file_stays_inherited_after_archive() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("output.md"), "old").unwrap();
+        age(&src.join("output.md"), Duration::from_secs(3600));
+        let started = chrono::Utc::now() - chrono::Duration::minutes(10);
+
+        let dst = tmp.path().join("dst");
+        copy_dir_all(&src, &dst).unwrap();
+
+        assert!(crate::application::node::io::predates(
+            &dst.join("output.md"),
+            started
+        ));
     }
 }

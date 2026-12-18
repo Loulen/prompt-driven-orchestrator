@@ -4,17 +4,15 @@ import { ReactFlowProvider } from "@xyflow/react";
 import type { Node, NodeProps } from "@xyflow/react";
 import { LoopRegionNode, type LoopRegionNodeData } from "./LoopRegionNode";
 import { useEditStore } from "../store/editStore";
-import { endRegion, bumpRegion } from "../../run/api/commands";
+import { endRegion } from "../../run/api/commands";
 import type { LoopRegion } from "../../shared/generated/LoopRegion";
 import type { EditorNodeDef, EditorPipelineDef } from "../model/pipeline";
 
 vi.mock("../../run/api/commands", () => ({
   endRegion: vi.fn().mockResolvedValue(undefined),
-  bumpRegion: vi.fn().mockResolvedValue(undefined),
 }));
 
 const mockEndRegion = vi.mocked(endRegion);
-const mockBumpRegion = vi.mocked(bumpRegion);
 
 function Wrapper({ children }: { children: React.ReactNode }) {
   return <ReactFlowProvider>{children}</ReactFlowProvider>;
@@ -177,7 +175,6 @@ describe("LoopRegionNode header (slim card #149 / #150)", () => {
 describe("LoopRegionNode — route from manager (#152)", () => {
   beforeEach(() => {
     mockEndRegion.mockClear();
-    mockBumpRegion.mockClear();
   });
 
   it("offers no manager affordance while the region is not exhausted", () => {

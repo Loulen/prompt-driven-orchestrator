@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
@@ -145,11 +145,14 @@ function declaration(reactMajor: number) {
             location: "marker/detail", id: "marker-section", label: "Test end", type: "section",
             component: "MarkerSection", when: { eq: ["marker.type", "end"] },
           },
+          // 0.61: a global action opening the messages panel by code.
+          { location: "palette", id: "open-messages", label: "Open messages", type: "action", command: "test.open-messages" },
           ...actions.contributions,
         ],
         commands: [
           { id: "test.show-context", title: "Show context", export: "showContext" },
           { id: "test.never", title: "Never shown", export: "showContext" },
+          { id: "test.open-messages", title: "Open messages", export: "openMessages" },
           ...actions.commands,
         ],
       },
@@ -414,6 +417,72 @@ test("topbar/end: a panel under its counted icon, Undo in a toast keeps it open"
   await expect(panel).toBeVisible();
   await page.mouse.click(10, 300);
   await expect(panel).toHaveCount(0);
+});
+
+// The first focusable element varies (opened by code before its items load, the focus lands on
+// the footer's link): the criterion is the focus inside the panel.
+async function expectFocusInside(panel: Locator) {
+  await expect.poll(() => panel.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+}
+
+// API 0.61: an extension opens its own panel and the core's Settings by code, with no click
+// on the core's DOM.
+test("openPanel: a palette Action opens the panel, focus inside; run again, it stays open", async ({ page }) => {
+  await playTestExtension(page);
+  await page.goto("/");
+  await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
+
+  const panel = page.getByRole("dialog", { name: "Test messages" });
+  const runAction = async () => {
+    await page.keyboard.press("Control+k");
+    const palette = page.getByTestId("command-palette");
+    await expect(palette).toBeVisible();
+    await page.getByTestId("command-palette-input").fill(">open messages");
+    await expect(palette.getByText("Open messages")).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(palette).toHaveCount(0);
+  };
+  await runAction();
+  await expect(panel).toBeVisible();
+  await expect(page.getByTestId("extension-topbar-end-test:messages")).toHaveAttribute("aria-expanded", "true");
+  await expectFocusInside(panel);
+
+  // Run again while the panel is open: it stays open, the focus back inside.
+  await runAction();
+  await expect(panel).toBeVisible();
+  await expectFocusInside(panel);
+});
+
+test("openPanel: the topbar/account menu's entry opens the panel, the menu closed", async ({ page }) => {
+  await playTestExtension(page);
+  const withAccount = declaration(REACT_MAJOR);
+  (withAccount[0].ui.contributions as object[]).push({
+    location: "topbar/account", id: "account", label: "Account", type: "decoration", component: "AccountMenu",
+  });
+  await page.route("**/ext", (route) => route.fulfill({ json: withAccount }));
+  await page.goto("/");
+  await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
+
+  await page.getByTestId("test-account-avatar").click();
+  await page.getByTestId("test-account-messages").click();
+  await expect(page.getByTestId("test-account-menu")).toHaveCount(0);
+  const panel = page.getByRole("dialog", { name: "Test messages" });
+  await expect(panel).toBeVisible();
+  await expectFocusInside(panel);
+});
+
+test("openSettings: the panel's « Open settings » lands on the extension's section of Settings", async ({ page }) => {
+  await playTestExtension(page);
+  await page.goto("/");
+  await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
+
+  await page.getByTestId("extension-topbar-end-test:messages").click();
+  const panel = page.getByRole("dialog", { name: "Test messages" });
+  await panel.getByTestId("test-messages-open-settings").click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByTestId("settings-surface")).toBeVisible();
+  await expect(page.getByTestId("settings-header-category")).toHaveText("Extensions");
+  await expect(page.getByTestId("settings-section-body-test:settings")).toBeInViewport();
 });
 
 test("a full-window page names its header per route, a Banner shows a lock, and yjs loads once", async ({ page }) => {

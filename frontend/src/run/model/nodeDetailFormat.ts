@@ -59,3 +59,23 @@ export function formatClock(iso: string | null | undefined): string | null {
   if (Number.isNaN(d.getTime())) return null;
   return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
+
+/**
+ * When a port was last written: the newest `modified_at` of its existing
+ * files (a multi-file port says when its last file was written); `undefined`
+ * when none carries a readable date.
+ */
+export function newestWritten(
+  files: readonly { exists: boolean; modified_at?: string }[],
+): string | undefined {
+  let newest: string | undefined;
+  let newestMs = -Infinity;
+  for (const f of files) {
+    if (!f.exists || !f.modified_at) continue;
+    const ms = Date.parse(f.modified_at);
+    if (Number.isNaN(ms) || ms <= newestMs) continue;
+    newest = f.modified_at;
+    newestMs = ms;
+  }
+  return newest;
+}

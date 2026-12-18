@@ -2,16 +2,18 @@
  * CORE-125 — the counter of a Page of `topbar/end` (API 0.19): read for the
  * current Actor from the path the page declares, shown on its icon (neutral,
  * or in the accent), read again at each event of its extension and at each
- * resync; nothing for a page that declares none.
+ * resync; nothing for a page that declares none. Past 99, a solid dot
+ * instead of a number, the exact count in the tooltip (CORE-164).
  */
 import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WsMessage } from "../../run/model/liveStream";
 import type { ExtensionEntry } from "../generated/ExtensionEntry";
 import type { UiContribution } from "../generated/UiContribution";
 import ExtensionContextProvider from "./ExtensionContextProvider";
 import ExtensionTopbarEnd from "./ExtensionTopbarEnd";
-import { COUNTER_SETTLE_MS, isEventOf } from "./pageCounter";
+import { badgeOf, COUNTER_SETTLE_MS, counterDescription, isEventOf } from "./pageCounter";
 import { hostReactMajor } from "./shared";
 import { resetExtensions, setBundleLoader } from "./store";
 
@@ -145,6 +147,87 @@ describe("the counter of a page of topbar/end", () => {
     expect(screen.queryByTestId("extension-topbar-end-count-demo:broken")).toBeNull();
     expect(button).toHaveAccessibleName("Demo");
     expect(counterReads).toBe(0);
+  });
+});
+
+describe("a count past 99 on a topbar/end icon", () => {
+  const COUNT = "extension-topbar-end-count-demo:home";
+  const BUTTON = "extension-topbar-end-demo:home";
+
+  it("shows a solid dot without text, the exact count in the name", async () => {
+    answers = [{ count: 150, accent: false }];
+    serve([extension("demo", [page("home", "/ext/demo/counter")])]);
+    shell();
+    const dot = await screen.findByTestId(COUNT);
+    expect(dot).toHaveAttribute("data-overflow");
+    expect(dot).toHaveTextContent(/^$/);
+    expect(dot).not.toHaveAttribute("data-accent");
+    expect(screen.getByTestId(BUTTON)).toHaveAccessibleName("Demo, 150");
+  });
+
+  it("keeps the accent and puts the exact count before the detail in the tooltip", async () => {
+    const user = userEvent.setup();
+    answers = [{ count: 1000, accent: true, detail: "1 waiting" }];
+    serve([extension("demo", [page("home", "/ext/demo/counter")])]);
+    shell();
+    const dot = await screen.findByTestId(COUNT);
+    expect(dot).toHaveAttribute("data-accent", "true");
+    expect(dot).toHaveAttribute("data-overflow");
+    await user.hover(screen.getByTestId(BUTTON));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Demo1000 · 1 waiting");
+  });
+
+  it("shows the exact count alone in the tooltip without detail", async () => {
+    const user = userEvent.setup();
+    answers = [{ count: 150, accent: false }];
+    serve([extension("demo", [page("home", "/ext/demo/counter")])]);
+    shell();
+    await screen.findByTestId(COUNT);
+    await user.hover(screen.getByTestId(BUTTON));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Demo150$/);
+  });
+
+  it("keeps the number up to 99, its tooltip the detail alone", async () => {
+    const user = userEvent.setup();
+    answers = [{ count: 99, accent: false, detail: "2 waiting" }];
+    serve([extension("demo", [page("home", "/ext/demo/counter")])]);
+    shell();
+    const pill = await screen.findByTestId(COUNT);
+    expect(pill).toHaveTextContent(/^99$/);
+    expect(pill).not.toHaveAttribute("data-overflow");
+    await user.hover(screen.getByTestId(BUTTON));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Demo2 waiting$/);
+  });
+
+  it("follows the live count: number, dot, number", async () => {
+    answers = [{ count: 42 }, { count: 150 }, { count: 5 }];
+    serve([extension("demo", [page("home", "/ext/demo/counter")])]);
+    shell();
+    expect(await screen.findByTestId(COUNT)).toHaveTextContent(/^42$/);
+    emit({ type: "extension_event", extension: "demo" });
+    await waitFor(() => expect(screen.getByTestId(COUNT)).toHaveAttribute("data-overflow"));
+    expect(screen.getByTestId(COUNT)).toHaveTextContent(/^$/);
+    expect(screen.getByTestId(BUTTON)).toHaveAccessibleName("Demo, 150");
+    emit({ type: "extension_event", extension: "demo" });
+    await waitFor(() => expect(screen.getByTestId(COUNT)).toHaveTextContent(/^5$/));
+    expect(screen.getByTestId(COUNT)).not.toHaveAttribute("data-overflow");
+    expect(screen.getByTestId(BUTTON)).toHaveAccessibleName("Demo, 5");
+  });
+});
+
+describe("the badge of a count", () => {
+  it("is the number up to 99, a dot above", () => {
+    expect(badgeOf(1)).toEqual({ kind: "number", text: "1" });
+    expect(badgeOf(99)).toEqual({ kind: "number", text: "99" });
+    expect(badgeOf(100)).toEqual({ kind: "dot" });
+    expect(badgeOf(1000)).toEqual({ kind: "dot" });
+  });
+
+  it("leads its tooltip line with the exact count once it is a dot", () => {
+    expect(counterDescription(42, "2 waiting")).toBe("2 waiting");
+    expect(counterDescription(42, null)).toBeUndefined();
+    expect(counterDescription(150, null)).toBe("150");
+    expect(counterDescription(150, "3 waiting")).toBe("150 · 3 waiting");
   });
 });
 

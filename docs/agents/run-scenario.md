@@ -71,6 +71,7 @@ user's ports (5172, 5272, 6160, 6172…) and the caller's own daemon are refused
 `TEST_EXT=1` starts `crates/pdo/tests/demo_daemon.rs` (the test extension, its routes under
 `/ext/test/…`, `pdo ext test echo`); its knobs are `PDO_*` variables, so they are never inherited:
 pass them explicitly with `DEMO_ENV='PDO_TEST_INTEROP=1 PDO_TEST_EXTENSION_REFUSE=none'`.
+Its pipeline library is not the bare daemon's: see § 3, **Filesystem**.
 `DEMO_ENV` works for the bare daemon too; it may not set `HOME`, `PATH`, `PDO_PORT`, `PDO_BIND`,
 `PDO_TOKEN`, `PDO_NODE_ID`, `PDO_DAEMON_NO_CLEANUP`, `TMUX` or `TMUX_PANE`.
 
@@ -189,9 +190,13 @@ The point of this layer is that the UI alone doesn't tell the full story — ver
   § Prerequisites). A `copilot` pane parked on it means the prerequisite was never met.
 - **Filesystem** (read with `cat` / Read):
   - Pipelines: the instance library `/tmp/pdo-demo-<port>/home/.pdo/pipelines/<name>.yaml`, with
-    the sidecar `<name>.prompts/<node>.md`. Pipelines belong to the instance: a YAML in a target
-    repo's `.pdo/pipelines/` is not listed. Seed one with `pdo pipeline create <name>` then
-    `pdo pipeline save <id> <file> --prompt <node>=<file>`, or author it in the UI
+    the sidecar `<name>.prompts/<node>.md`. With `TEST_EXT=1` the demo daemon is a test binary: it
+    reads them from `$PDO_DEMO_ROOT/.pdo/pipelines`, that is
+    `/tmp/pdo-demo-<port>/home/.pdo/app/.pdo/pipelines/` (`crates/pdo/tests/demo_daemon.rs`), not
+    from `$HOME`. Pipelines belong to the instance: a YAML in a target repo's `.pdo/pipelines/` is
+    not listed. Seed one with `pdo pipeline create <name>` then
+    `pdo pipeline save <id> <file> --prompt <node>=<file>` (it lands in the right place on either
+    daemon), or author it in the UI
   - Run artifacts: `.pdo/runs/<run_id>/worktree/.pdo/artifacts/...`
 - **Pipeline assistant**: the toolbar's agent glyph on a pipeline canvas opens the support agent's
   window pre-filled with `/pipeline-doctor source pipeline : <name> question : `; the agent edits

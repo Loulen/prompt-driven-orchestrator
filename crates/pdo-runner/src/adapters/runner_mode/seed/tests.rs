@@ -124,9 +124,13 @@ fn a_seeded_skill_is_in_the_sub_worktree_and_never_committed() {
         ]
     );
     assert_eq!(git(&tree, &["status", "--porcelain"]), "?? work.txt\n");
-    stage_and_commit(&tree, "w", 1, &CommitIdentity::default())
-        .unwrap()
-        .expect("the node's work is committed");
+    stage_and_commit(
+        &tree,
+        &pdo_workspace::adapters::git::worktrees::DeliveryLabel::of_node("w", 1),
+        &CommitIdentity::default(),
+    )
+    .unwrap()
+    .expect("the node's work is committed");
     assert_eq!(
         git(&tree, &["show", "--name-only", "--format=", "HEAD"]),
         "work.txt\n"

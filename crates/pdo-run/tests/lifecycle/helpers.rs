@@ -217,8 +217,7 @@ pub fn commit_and_merge_sub_worktree(
         sub_worktree_dir,
         pipeline_worktree_dir,
         sub_branch,
-        node_id,
-        iter,
+        &pdo_workspace::adapters::git::worktrees::DeliveryLabel::of_node(node_id, iter),
         None,
         &pdo_workspace::adapters::git::worktrees::CommitIdentity::default(),
     )

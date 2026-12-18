@@ -396,6 +396,7 @@ mod tests {
     use super::*;
     use crate::domain::contract::{NodeTail, RunnerEvent, TranscriptDelta, TranscriptLength};
     use pdo_workspace::domain::commit_identity::CommitIdentity;
+    use pdo_workspace::domain::worktree_layout::DeliveryNames;
 
     fn key() -> AttemptKey {
         AttemptKey::new("r", "n", 1, 1)
@@ -473,6 +474,10 @@ mod tests {
                 identity: CommitIdentity::default(),
                 session_id: Some("sid".into()),
                 harness: Some("pi".into()),
+                names: Some(DeliveryNames {
+                    run: "Auto implement-loop".into(),
+                    node: Some("Spec writer".into()),
+                }),
             }),
             RunnerRequest::Session {
                 session: "pdo-r-n-iter-1".into(),

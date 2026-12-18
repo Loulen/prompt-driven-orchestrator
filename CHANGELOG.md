@@ -16,6 +16,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- The commit PDO writes for what a Node left uncommitted now names the Run and the Node:
+  "<Run> > <Node> iter-<N>: completed" (the Run's name, else its Pipeline's; the Node's name,
+  else its id), instead of "<node-id> iter-<N>: completed". Earlier commits keep their subject.
 - New Run: the Run button no longer waits for the repository's branch list; a Run launched
   meanwhile starts from the repository's default branch, and the footer says "default branch".
   A secondary repository whose path changes no longer keeps the previous path's base branch.

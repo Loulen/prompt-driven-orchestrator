@@ -334,6 +334,7 @@ impl Workspaces for RemoteRunner {
                 identity: request.identity.clone(),
                 session_id: request.session_id.clone(),
                 harness: request.harness.clone(),
+                names: request.names.clone(),
             };
             let value = self
                 .request_async(RunnerRequest::DeliverNode(wire), self.wiring.timeouts.long)

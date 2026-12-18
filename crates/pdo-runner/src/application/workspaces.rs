@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use pdo_workspace::domain::commit_identity::CommitIdentity;
 use pdo_workspace::domain::provisioning::{ProvisioningPlan, ProvisioningRules, ScopedRules};
+use pdo_workspace::domain::worktree_layout::DeliveryNames;
 
 use super::BoxFuture;
 use crate::domain::contract::{AttemptKey, Sequenced};
@@ -38,6 +39,9 @@ pub struct DeliverRequest {
     /// The harness the Tentative was launched with (`None`: `claude`): where
     /// its conversation lives.
     pub harness: Option<String>,
+    /// The names the delivery commit is written under (`None`: the legacy
+    /// `<node-id> iter-<N>: completed`).
+    pub names: Option<DeliveryNames>,
 }
 
 /// What the decision side asks of a Runner's workspaces.

@@ -220,7 +220,7 @@ async fn a_shared_script_delivers_edits_deletions_and_new_files() {
     let branch = format!("pdo/run-{run_id}");
     assert_eq!(
         git_out(repo, &["log", "--format=%s", "-1", &branch]),
-        "worker iter-1: completed",
+        "deliver-shared-script > worker iter-1: completed",
         "PDO writes its own deterministic message"
     );
     let files = git_out(repo, &["show", "--name-status", "--format=", &branch]);
@@ -311,7 +311,11 @@ async fn pre_existing_commits_are_kept_and_topped_by_one_delivery_commit() {
     let subjects: Vec<&str> = subjects.lines().collect();
     assert_eq!(
         subjects,
-        vec!["worker iter-1: completed", "worker: my own commit", "init"],
+        vec![
+            "deliver-own-commits > worker iter-1: completed",
+            "worker: my own commit",
+            "init"
+        ],
         "the node's own commit survives, PDO adds one on top"
     );
 }
@@ -486,7 +490,7 @@ async fn a_shared_agent_delivers_what_it_left_in_the_run_worktree() {
     let branch = format!("pdo/run-{run_id}");
     assert_eq!(
         git_out(repo, &["log", "--format=%s", "-1", &branch]),
-        "worker iter-1: completed"
+        "deliver-shared-agent > worker iter-1: completed"
     );
     let files = git_out(repo, &["show", "--name-only", "--format=", &branch]);
     assert!(
@@ -633,9 +637,10 @@ async fn two_shared_nodes_run_concurrently_and_the_state_is_delivered_whole() {
     );
     let subjects = git_out(repo, &["log", "--format=%s", &branch]);
     assert!(
-        subjects
-            .lines()
-            .any(|s| s == "left iter-1: completed" || s == "right iter-1: completed"),
+        subjects.lines().any(|s| {
+            s == "deliver-concurrent > left iter-1: completed"
+                || s == "deliver-concurrent > right iter-1: completed"
+        }),
         "at least one delivery commit carries its own node's name: {subjects}"
     );
 }

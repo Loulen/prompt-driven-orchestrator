@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- A Run created while it waits for a Runner no longer carries a blank "waiting" reason, remedy or
+  link in the answer of POST /runs: a blank text from the Runner provider counts as nothing said.
 - Daemon database: reads no longer wait for a write in progress, and each write costs fewer disk
   syncs. `pdo.db` switches to WAL at the first start, with nothing to do. To copy it, use
   `sqlite3 pdo.db ".backup copy.db"`, or stop the daemon and copy it with `pdo.db-wal` and

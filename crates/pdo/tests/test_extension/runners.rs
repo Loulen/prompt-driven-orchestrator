@@ -37,7 +37,8 @@
 //!   `Host::runner_place_freed` (CORE-502); a frozen process (`SIGSTOP`) links
 //!   again once thawed.
 //! - **An older Runner** ([`RunnerSetup::declares_nothing`]): the sessions
-//!   its `Welcome` declares (revision 5) are dropped on the way.
+//!   its `Welcome` declares (revision 5) are dropped on the way; with
+//!   [`RunnerSetup::says_revision`], its `Welcome` says that revision.
 //! - **`runner_name`**: [`RUNNER_NAME`] for [`RUNNER`], the id otherwise.
 //! - **`forget`**: recorded ([`Runners::forgotten`]).
 //! - **A Run set aside** (ADR-0133): [`Runners::set_aside`] (or `POST
@@ -159,6 +160,9 @@ pub struct RunnerSetup {
     /// The Runner plays one of before revision 5: it declares no session
     /// when its link opens.
     pub declares_nothing: bool,
+    /// The revision the Runner's `Welcome` says, in place of its own: a
+    /// Runner of an older `pdo`, as the daemon sees it.
+    pub says_revision: Option<u32>,
     /// A Runner whose process exits takes its machine with it: the provider
     /// stops the tmux sessions it left (those under `<root>/<runner>`), but
     /// for a drained exit that is no loss. Off, they run on until a `pdo
@@ -201,6 +205,7 @@ impl RunnerSetup {
             forget_frees_a_place: false,
             relink_signals: false,
             declares_nothing: false,
+            says_revision: None,
             exit_stops_its_sessions: false,
         }
     }
@@ -905,7 +910,11 @@ fn link_over(
     cut: Arc<AtomicBool>,
 ) -> Result<Box<dyn FrameLink>, String> {
     stream.set_nonblocking(false).map_err(|e| e.to_string())?;
-    let link = TcpLink::over(stream, inbound, cut, setup.declares_nothing)?;
+    let older = Older {
+        declares_nothing: setup.declares_nothing,
+        says_revision: setup.says_revision,
+    };
+    let link = TcpLink::over(stream, inbound, cut, older)?;
     Ok(if setup.writer_task {
         Box::new(TaskLink::over(link)?)
     } else {
@@ -1448,6 +1457,34 @@ impl FrameLink for TaskLink {
     }
 }
 
+/// What an older Runner's `Welcome` lacks, rewritten on the way in.
+#[derive(Clone, Copy)]
+struct Older {
+    /// The sessions it declares are dropped.
+    declares_nothing: bool,
+    /// It says this revision.
+    says_revision: Option<u32>,
+}
+
+impl Older {
+    fn rewrite(&self, frame: &mut RunnerFrame) {
+        let Some(fields) = frame
+            .body
+            .pointer_mut("/reply/value")
+            .and_then(|value| value.as_object_mut())
+        else {
+            return;
+        };
+        if self.declares_nothing {
+            fields.remove("sessions");
+        }
+        let welcome = fields.contains_key("protocol") && fields.contains_key("runner");
+        if let (Some(revision), true) = (self.says_revision, welcome) {
+            fields.insert("revision".into(), revision.into());
+        }
+    }
+}
+
 /// One end of a link over a TCP socket: one JSON frame per line.
 struct TcpLink {
     writer: Mutex<TcpStream>,
@@ -1455,13 +1492,12 @@ struct TcpLink {
 }
 
 impl TcpLink {
-    /// `declares_nothing`: the sessions a `Welcome` declares are dropped
-    /// (an older Runner).
+    /// `older`: what an older Runner's `Welcome` lacks.
     fn over(
         stream: TcpStream,
         inbound: Arc<dyn FrameSink>,
         cut: Arc<AtomicBool>,
-        declares_nothing: bool,
+        older: Older,
     ) -> Result<Self, String> {
         let reader = stream.try_clone().map_err(|e| e.to_string())?;
         let cut_in = cut.clone();
@@ -1483,13 +1519,7 @@ impl TcpLink {
                     continue;
                 }
                 if let Ok(mut frame) = serde_json::from_str::<RunnerFrame>(&line) {
-                    if declares_nothing {
-                        if let Some(welcome) = frame.body.pointer_mut("/reply/value") {
-                            if let Some(fields) = welcome.as_object_mut() {
-                                fields.remove("sessions");
-                            }
-                        }
-                    }
+                    older.rewrite(&mut frame);
                     inbound.frame(frame);
                 }
             }
@@ -1543,7 +1573,11 @@ pub(super) fn transport(
         );
     }
     let stream = TcpStream::connect(addr).ok()?;
-    TcpLink::over(stream, inbound, Arc::new(AtomicBool::new(false)), false)
+    let older = Older {
+        declares_nothing: false,
+        says_revision: None,
+    };
+    TcpLink::over(stream, inbound, Arc::new(AtomicBool::new(false)), older)
         .ok()
         .map(|link| Box::new(link) as Box<dyn FrameLink>)
 }

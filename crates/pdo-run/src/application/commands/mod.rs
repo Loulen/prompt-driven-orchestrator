@@ -13,7 +13,6 @@ use axum::extract::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use pdo_kernel::Actor;
-use serde::Deserialize;
 use tracing::{error, info, warn};
 
 mod cancel;
@@ -27,6 +26,7 @@ mod parse_cost_cap;
 mod recover;
 mod reeval;
 mod reeval_pass;
+mod request;
 mod restart;
 mod resume_elsewhere;
 mod routing;
@@ -211,13 +211,18 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
         }
         // Archiving a Run and retrying it whole answer as the Run's surfaces
         // do: their answers are forwarded verbatim.
-        RunCommand::CleanupRun => crate::application::archive::cleanup_run(&state, &run_id).await,
+        RunCommand::CleanupRun(options) => {
+            crate::application::archive::cleanup_run_with(&state, &run_id, options).await
+        }
+        RunCommand::RetryTeardown => {
+            Box::pin(crate::application::archive::retry_teardown(&state, &run_id)).await
+        }
         RunCommand::PurgeCaches => {
             crate::application::purge_caches::purge_caches(&state, &run_id).await
         }
-        RunCommand::RetryAll => {
-            Box::pin(crate::application::retry_all::retry_all_run(
-                &state, &run_id,
+        RunCommand::RetryAll { force } => {
+            Box::pin(crate::application::retry_all::retry_all_run_with(
+                &state, &run_id, force,
             ))
             .await
         }
@@ -442,7 +447,7 @@ mod tests {
 
     #[test]
     fn parse_accepts_every_kind() {
-        let cases: [(serde_json::Value, RunCommand); 17] = [
+        let cases: [(serde_json::Value, RunCommand); 18] = [
             (
                 serde_json::json!({ "kind": "mark_node_done", "node_id": "n1", "iter": 3 }),
                 RunCommand::MarkNodeDone {
@@ -533,7 +538,14 @@ mod tests {
             ),
             (
                 serde_json::json!({ "kind": "cleanup_run" }),
-                RunCommand::CleanupRun,
+                RunCommand::CleanupRun(Default::default()),
+            ),
+            (
+                serde_json::json!({ "kind": "cleanup_run", "force": true, "dry_run": true }),
+                RunCommand::CleanupRun(crate::application::archive::ArchiveOptions {
+                    force: true,
+                    dry_run: true,
+                }),
             ),
             (
                 serde_json::json!({ "kind": "purge_caches" }),
@@ -541,7 +553,7 @@ mod tests {
             ),
             (
                 serde_json::json!({ "kind": "retry_all" }),
-                RunCommand::RetryAll,
+                RunCommand::RetryAll { force: false },
             ),
         ];
 
@@ -722,6 +734,7 @@ mod tests {
             "inject_artifact",
             "rename_run",
             "cleanup_run",
+            "retry_teardown",
             "purge_caches",
             "retry_all",
         ] {

@@ -191,6 +191,7 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
         let pdo_runner::application::sandboxes::TranscriptLocations {
             projects_root,
             stores,
+            ignores_config_dirs,
         } = runner.transcript_locations(run_id, !run_state.sandbox.is_off());
 
         // The nodes holding a session: the running ones, and the ones whose
@@ -229,6 +230,7 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
             // under it — its liveness is read there.
             let claude_root =
                 crate::application::node::launch::find_launch_claude_root(&events, node_id, *iter)
+                    .filter(|_| !ignores_config_dirs)
                     .unwrap_or_else(|| projects_root.clone());
             let node_store_root: &Path = stores.root_for(&node_harness, &claude_root);
 

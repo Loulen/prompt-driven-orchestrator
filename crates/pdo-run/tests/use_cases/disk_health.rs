@@ -83,7 +83,7 @@ async fn before_a_measurement_the_runs_are_empty_and_measured_at_null() {
 }
 
 #[tokio::test]
-async fn a_measurement_lists_live_and_terminal_runs_heaviest_first_never_archived() {
+async fn a_measurement_lists_live_and_terminal_runs_heaviest_first_never_archived_ones_torn_down() {
     let w = world();
     let other = tempfile::tempdir().unwrap();
     seed(&w, "live", w.repo.path(), None, &[]).await;
@@ -96,9 +96,19 @@ async fn a_measurement_lists_live_and_terminal_runs_heaviest_first_never_archive
         &[EventKind::RunCompleted, EventKind::RunArchived],
     )
     .await;
+    seed(
+        &w,
+        "tearing",
+        w.repo.path(),
+        None,
+        &[EventKind::RunCompleted, EventKind::RunArchived],
+    )
+    .await;
     run_dir(w.repo.path(), "live", 1_000, 0);
     run_dir(other.path(), "done", 100, 50_000);
-    run_dir(w.repo.path(), "gone", 9_000_000, 0);
+    // Archived, its teardown done: no folder. Archived, its teardown going
+    // on: its folder still holds room.
+    run_dir(w.repo.path(), "tearing", 500, 0);
 
     assert!(w.runs.measure_disk_footprints().await);
     let health = w
@@ -110,9 +120,10 @@ async fn a_measurement_lists_live_and_terminal_runs_heaviest_first_never_archive
     let ids: Vec<&str> = runs.iter().map(|r| r.run_id.as_str()).collect();
     assert_eq!(
         ids,
-        ["done", "live"],
-        "heaviest first, the archived one absent"
+        ["done", "live", "tearing"],
+        "heaviest first, the archived one torn down absent"
     );
+    assert_eq!(runs[2].status, RunStatus::Archived);
 
     let done = &runs[0];
     assert_eq!(done.status, RunStatus::Completed);
@@ -126,7 +137,7 @@ async fn a_measurement_lists_live_and_terminal_runs_heaviest_first_never_archive
 }
 
 #[tokio::test]
-async fn a_run_archived_after_the_measurement_leaves_the_list() {
+async fn a_run_archived_and_torn_down_after_the_measurement_leaves_the_list() {
     let w = world();
     seed(&w, "r1", w.repo.path(), None, &[EventKind::RunCompleted]).await;
     run_dir(w.repo.path(), "r1", 10, 0);
@@ -136,6 +147,7 @@ async fn a_run_archived_after_the_measurement_leaves_the_list() {
         .execute(&event("r1", EventKind::RunArchived, None))
         .await
         .unwrap();
+    std::fs::remove_dir_all(w.repo.path().join(".pdo/runs/r1")).unwrap();
 
     let health = w
         .runs

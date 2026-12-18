@@ -506,12 +506,15 @@ async fn cleanup_run_removes_surviving_sub_worktrees() {
 
     assert!(sub_wt_dir.exists());
 
+    // Forced: the node's commit is merged nowhere (a work not retained); the
+    // teardown of the sub-worktree is what is tested.
     let resp = reqwest::Client::new()
         .post(format!("{}/runs/{}/commands", daemon.url(), run_id))
-        .json(&serde_json::json!({ "kind": "cleanup_run" }))
+        .json(&serde_json::json!({ "kind": "cleanup_run", "force": true }))
         .send()
         .await
         .unwrap();
+    daemon.teardowns_settled().await;
     assert_eq!(resp.status(), 200);
 
     assert!(

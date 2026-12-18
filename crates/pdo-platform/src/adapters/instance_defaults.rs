@@ -32,6 +32,28 @@ pub fn public_url(stored: Option<&str>, default: &str) -> Disclosed<String, Stri
     )
 }
 
+/// The domain each mount de port is served under, always set: `stored → env
+/// PDO_PAGES_DOMAIN → default`, the default derived from the effective Public
+/// URL (`stored_public_url` over `public_url_default`).
+pub fn pages_domain(
+    stored: Option<&str>,
+    stored_public_url: Option<&str>,
+    public_url_default: &str,
+) -> Disclosed<String, String, String> {
+    let public_url = pdo_kernel::public_url::resolve(
+        stored_public_url,
+        pdo_kernel::public_url::env_public_url(),
+        public_url_default,
+    );
+    let env = pdo_kernel::pages_domain::env_pages_domain();
+    Disclosed::new(
+        pdo_kernel::pages_domain::resolve(stored, env.clone(), &public_url),
+        stored.map(str::to_string),
+        env,
+        pdo_kernel::pages_domain::default_pages_domain(&public_url),
+    )
+}
+
 /// The daemon's system, for a bug report: not a knob, a fact of the instance.
 pub fn host_os() -> String {
     super::host_os::host_os()

@@ -321,7 +321,8 @@ The core asks `authorize` before it serves these reads (0.8, CORE-5), with the v
 | `GET /pages` | `page_mount` × `read`, targeted, per page listed, in the Projet the page is in | the page is absent |
 | `GET /pages/{name}`, `/pages/{name}/…` (the page and its files) | `page_mount` × `read` on `{name}`, in its Projet | `403` `operation_refused` |
 | `/ws`, an `operation_applied` on a page mount | `page_mount` × `read` on the page (untargeted for a mount), in the Projets of its Operation, per connection (answer kept 5 s) | the message is not sent to that connection |
-| `WS /sessions/{id}/pty` (a terminal) | `session` × `attach` on `{id}`; refused, `session` × `read` on it | `attach` refused, `read` allowed: the terminal opens read-only (below); both refused: `403` |
+| `WS /sessions/{id}/pty` (a terminal) | the Garde de pilotage of a Session hébergée, when it has one; then `session` × `attach` on `{id}`; refused, `session` × `read` on it | guard refused: `403`, no read-only terminal; `attach` refused, `read` allowed: the terminal opens read-only (below); both refused: `403` |
+| `GET /sessions/{id}/pty/access` (how the terminal would open) | the same as `WS /sessions/{id}/pty`, without opening it | the same refusal; allowed: `{"access": "drives"}` or `{"access": "read_only", "sentence"}`, or `404` for a session with no terminal (not on this daemon's tmux, and not a Run's) |
 | `/ws`, an `operation_applied` on an extension's Ressource (0.11) | `<extension>/<kind>` × `read` on the entity it is about (its target, or the entity a creation made), in the Projets of its Operation, per connection (answer kept 5 s) | the message is not sent to that connection |
 
 A read is in the same Projets as the gestures on its entity: a Run's in the Projet of its primary
@@ -340,7 +341,16 @@ has them.
 `attach` connects to the terminal all the same, read-only: it receives the output, its
 keystrokes are dropped, it never drives the terminal and never takes control of it (its
 `take_control` is not even asked). Its `role` frames carry `read_only`, the refusal's
-`sentence`, which the interface shows. Its rights are read again at its next connection.
+`sentence`, which the interface shows. Its rights are read again at its next connection. One
+exception: an Actor the [Garde de pilotage](#a-garde-de-pilotage) of a Session hébergée refuses
+gets no terminal at all, read-only included, whatever `session` × `read` answers.
+
+**A refused terminal says why.** A browser reads neither the status nor the body of a refused
+WebSocket upgrade. When the PTY ends before it opened, the interface asks
+`GET /sessions/{id}/pty/access`, which runs the same checks without opening anything, and
+shows the refusal's sentence over the empty terminal (a concealed refusal, `404`: « This terminal
+is not available to you. »), without the window nor the import buttons. A refused window
+(`POST /sessions/{id}/attach`) says its sentence in a toast.
 
 **Refuse a read on its resource and verb.** An extension that refused every Operation whatever its
 verb now hides the Runs and the Projets too, and since 0.26 the shared configuration: the
@@ -869,7 +879,8 @@ let session = host
   `config` (`harness`, `model`, `effort`, `prompt`, each empty for the instance's default; a
   shell reads none), `folder` (`{"kind": "path", "path": "/abs"}`, `{"kind": "project_repo"}`
   for the primary repository of its Projet, `{"kind": "home"}` by default), `project` (its
-  Projet, or none).
+  Projet, or none), `pilot_guard` (its [Garde de pilotage](#a-garde-de-pilotage), an Operation,
+  or none: `OpenSession::guarded_by`).
 - **Opening** asks the Operation `session` × `open` (untargeted, in its Projet), resolves the
   folder (`400` when it is relative, missing, or a `project_repo` without a Projet or a
   repository) and the harness (`400` for one the core does not know), then takes a slot of the
@@ -892,7 +903,7 @@ let session = host
   `started_by`, `state` (`starting`, `running`, `awaiting_user`, `ended`), `end_reason`
   (`terminated` or `exited`), `wait_message` (while `awaiting_user`, what its agent said it
   waits for; absent otherwise), `terminal_zoom` (its Zoom du terminal, in percent, 100 for a new
-  session), `created_at`, `updated_at`.
+  session), `pilot_guard` (its Garde de pilotage, absent without one), `created_at`, `updated_at`.
 - **Reading** (`hosted_session(key)`, `hosted_sessions()`) is synchronous and answers only the
   calling extension's sessions, ended ones included.
 - **Terminating** asks `session` × `terminate` on the session (its id, in its Projet), ends it
@@ -955,6 +966,64 @@ let session = host
   not read). Each change of the list (a file added, written or removed) is published within a
   few seconds as `hosted_live_artifacts_changed` (`HostedLiveArtifactsChanged`), with every
   Artefact live the session now has.
+
+### A Garde de pilotage
+
+A Session hébergée runs with the Droits of whom started it (its token). Who drives its terminal
+acts with those Droits; `session` × `attach` alone does not say who may. An extension that keeps
+that to some people names, when it opens the session, an Operation of its own: its **Garde de
+pilotage** (`OpenSession::guarded_by`, `pilot_guard` on the wire). The core records it with the
+session (it survives a restart) and asks it, **as it is written** (resource, verb, target,
+Projets: the core never rewrites them), **before its own Operation**, for every gesture that
+drives the terminal:
+
+```rust
+let guard = Operation::new(ResourceKind::Extension { extension: "acme".into(), kind: "note".into() },
+                           Verb::Action("pilot".into()))
+    .on("note-12")
+    .in_projects(["p1"]);
+host.open_session(&actor, OpenSession::shell("note-12").in_project("p1").guarded_by(guard)).await?;
+```
+
+On the wire, the guard is the Operation as it serializes, its `resource` the wire name of its
+`ResourceKind` (a string, `<extension>/<kind>` for an extension's):
+
+```json
+"pilot_guard": { "resource": "acme/note", "verb": { "action": "pilot" }, "target": "note-12",
+                 "projects": ["p1"] }
+```
+
+- **Its terminal** (`WS /sessions/<id>/pty`): guard, then `session` × `attach`. A refused guard
+  is a `403` with the guard's Phrase de refus (a `404` when the refusal is concealed), and **no
+  read-only fallback**: nothing of the terminal's output. Allowed, the rest is as before
+  (`attach` refused, `read` allowed: read-only).
+- **Its Prise de main** (`take_control`): guard, then `session` × `take_control`.
+- **Its window** (`POST /sessions/<id>/attach`): guard, then `session` × `attach`. A refused
+  guard is a `403` with its Phrase de refus (a `404` when the refusal is concealed). Allowed, a
+  session absent from the daemon's tmux is a `404` too, worded alike (« no terminal session »),
+  as the access route answers both.
+- **Laying a text** (`type_in_session`), **configuring** and **relaunching** it, through the
+  Host or by its id: guard, then `session` × `type`, `configure` or `relaunch`; refused, nothing
+  pasted, changed or relaunched: `403` through the Host, `403` by its id (`404` when the refusal
+  is concealed).
+
+The guard is asked before the core's Operations, so its refusal is what a person reads, even one
+`session` × `read` would hide the session from: an extension that conceals a session from
+someone conceals its guard's refusal to them too. A concealed refusal of the guard answers every
+gesture it guards by the session's id (its terminal, its access route, its window, configuring,
+relaunching) as for a session nobody has: `404`, no sentence. It conceals only what the guard
+guards: the reads answer `session` × `read`, so an extension that hides the whole session from
+someone conceals that read too. The core does not check that whoever opens the
+session holds its guard, and the guard stays the same for the session's whole life, relaunches
+included. It travels with the session (`HostedSession::pilot_guard`): whom `session` × `read`
+allows and every extension's `on_event` read it.
+
+Terminating, forgetting, zooming it and its reads (`hosted_session`, `GET /sessions/<id>/hosted`,
+its journal, its Artefacts live, `hosted_session_changed` on `/ws`) do not ask it: they show
+nothing of its terminal. The guard hides the terminal, not the session: whom `session` × `read`
+allows still reads its record (its `config` with the initial prompt, its `wait_message`, its
+Artefacts live, who drives it). A session without a guard is driven as before. Rights are read
+when a connection opens: a terminal already open keeps its access until it reconnects.
 
 Each change of its state is published as `hosted_session_changed`, to every extension's
 `on_event` and, on `/ws`, to the connections whose Actor may run `session` × `read` on it (in its
@@ -1422,6 +1491,20 @@ What a Run on a provided Runner does differently:
   loss of its own gets its outputs back as last relayed, and is told so. The completion still
   carries the whole iteration and prunes from the mirror's outputs what it no longer holds. A Runner
   never sends the event to a daemon below revision 4.
+- **What the harness writes in stopping is kept.** The transcript a node's end ships is read while
+  its session still runs, before the agent reads the answer to its `pdo complete`. A Runner of
+  protocol revision 8, once the daemon reaps that session, waits for its transcript to settle (2 s
+  at most), stops it, then sends what the file gained since, as one last transcript delta (`last`):
+  the daemon adds it to its mirror once, after that node's end and where the mirror ends, and
+  refuses any other. A Runner or a daemon of an earlier revision keeps the end's copy alone.
+- **Its clone is asked before an archive.** Archiving a Run checks that its work is retained;
+  for a Run on a provided Runner, the daemon asks the Runner what the Run's clone holds that its
+  remote does not (`CloneState`, protocol revision 9): the uncommitted files and the commits never
+  pushed of its worktree, its isolated nodes' sub-worktrees and its secondary repositories, paths
+  from the run directory. The request carries the commits the daemon knows were pushed (the Runner
+  pushes by URL, its remote-tracking branches stay behind). The daemon waits a few seconds at most:
+  a Runner that cannot be reached, stays silent, or speaks an earlier revision makes the Run's work
+  not retained (`runner_unreachable`), and the archive needs `force`.
 - **What it leaves running stops (ADR-0136).** At each opening of its link and whenever one of
   its Runs ends or is archived, a Runner of protocol revision 6 is told the Runs it is still
   entrusted, each live or ended (`EntrustedRuns`), and does the *Ménage de fin de Run* of every
@@ -1468,6 +1551,12 @@ What a Run on a provided Runner does differently:
   says them (« … (memory available 812 MiB, swap free 0 MiB, tmux server alive) ») and its
   `node_interrupted` payload keeps them under `diagnostics`. A Runner of an earlier revision sends
   none: they are left out, never replaced by the daemon's.
+- **A port mount reaches the Runner's loopback.** A Runner of protocol revision 7 opens a port
+  stream when the daemon asks it (`port_open`): a TCP connection to `127.0.0.1:<port>` of its own
+  machine, never another host, whose bytes travel on the link in chunks of 64 KiB, each
+  acknowledged once written, at most 4 unacknowledged per connection. The extension carries those
+  frames as any other, unread. The port mount of a Run on a Runner of an earlier revision answers a
+  502 asking to update its `pdo`.
 - **`RUSTC_WRAPPER` follows the Runner.** A node's session exports `RUSTC_WRAPPER=sccache` when
   sccache is on the `PATH` of the Runner that launches it, whatever the daemon's.
 
@@ -1770,6 +1859,26 @@ the repositories it covers (the primary, then each writable secondary, with `fil
 `/runs/<id>/diff/structured`, `/runs/<id>/file` and `/runs/<id>/review/comments` read the
 repository `?repo=<alias>` names (`404` for a read-only or unknown one); a comment sent with
 `repo` is anchored there.
+
+The archive of a Run and its teardown (the copies, then the removal of its folders, which go on
+after the archive answered) send these, which an extension reads to warn the Administrateurs when
+the disk of a Run is not reclaimed:
+
+| `kind` | `payload` |
+| --- | --- |
+| `run_archived` | the Run left the list (one event per Run of a cascade, children first); `heads`, by repository (its path, or the URL of a secondary), the commit the Run ended on there; no payload when it had none |
+| `run_archive_incomplete` | its teardown could not keep or remove everything: `cause` (in words), `left_on_disk` (the absolute folders it left, its run folder first, so that nothing is lost), `bytes_left` (their size when it was found, absent before it was measured) |
+| `run_teardown_done` | after a `run_archive_incomplete`, a teardown that left nothing on the disk: the Archivage incomplet is over; no payload |
+
+The Run stays `archived` throughout. A daemon that meets the same cause again at boot sends nothing
+new; a Retry (`{"kind": "retry_teardown"}` on `POST /runs/<id>/commands`, `pdo run retry-teardown`,
+asked as the archive's Operation `cleanup_run`) always ends in one of the last two. `GET /runs/<id>`
+and the rows of `GET /runs` carry the current one as `archive_incomplete` (`cause`, `left_on_disk`,
+`bytes_left`, `at`). The `cause` of a folder it could not remove ends with ` on <folder>`, the
+folder whose rights stopped it (the one to fix before a Retry). The header
+`X-Archive-Incomplete-Count` of `GET /runs` counts the Runs **the query keeps** that carry one,
+before the page, like `X-Total-Count`: an archived Run being out of the default list, read it on
+`GET /runs?archived=only` (or `archived=include`) to count them all.
 
 **Guard what a Reader may not read (0.11).** An event about an entity of a Projet goes, by
 default, to every `/ws` connection. Attach the read that protects it, and the core sends it only to

@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use tokio::sync::MutexGuard;
 
+use super::enter_port_mount::MountSessions;
 use super::page_journal::PageMountLock;
 use super::ports::{PageFiles, PageMountRepository, StorageError};
 
@@ -14,6 +15,7 @@ pub struct ReleaseRunPages {
     pages: Arc<dyn PageMountRepository>,
     files: Arc<dyn PageFiles>,
     lock: PageMountLock,
+    sessions: Arc<MountSessions>,
 }
 
 impl ReleaseRunPages {
@@ -21,8 +23,14 @@ impl ReleaseRunPages {
         pages: Arc<dyn PageMountRepository>,
         files: Arc<dyn PageFiles>,
         lock: PageMountLock,
+        sessions: Arc<MountSessions>,
     ) -> Self {
-        Self { pages, files, lock }
+        Self {
+            pages,
+            files,
+            lock,
+            sessions,
+        }
     }
 
     /// Hold every page-mount mutation off until the guard drops.
@@ -38,15 +46,20 @@ impl ReleaseRunPages {
     /// Remove the mounts `run_id` made, and the copies of the pages it sent;
     /// how many went.
     pub async fn execute(&self, run_id: &str) -> Result<u64, StorageError> {
-        let directories: Vec<String> = self
+        let mounts: Vec<_> = self
             .pages
             .list()
             .await?
             .into_iter()
             .filter(|mount| mount.run_id.as_deref() == Some(run_id))
-            .map(|mount| mount.directory)
             .collect();
         let removed = self.pages.remove_for_run(run_id).await?;
+        for mount in &mounts {
+            self.sessions.forget(&mount.name);
+        }
+        let directories = mounts
+            .iter()
+            .filter_map(|mount| mount.directory().map(str::to_string));
         for directory in directories {
             self.files.discard_sent(std::path::Path::new(&directory));
         }

@@ -1,5 +1,7 @@
-//! Page mounts: a directory served live under `/pages/<name>/`, with an
-//! optional reading guide (`page_guide`) PDO shows beside it.
+//! Page mounts: a directory served live under `/pages/<name>/` (a mount de
+//! répertoire), or the port of an app served at its own origin,
+//! `<name>.<Pages domain>` (a mount de port), with an optional reading guide
+//! (`page_guide`) PDO shows beside it.
 //!
 //! The rules here are pure: what a mount name may be, which directories may
 //! never be mounted, how a requested path is split into the components the
@@ -15,8 +17,9 @@ use ts_rs::TS;
 
 use super::page_guide::GuideEntry;
 
-/// A directory bound to a name. `run_id` is the Run whose agent mounted it, if
-/// any: archiving that Run removes the mount, and its guide with it.
+/// A directory or a port bound to a name. `run_id` is the Run whose agent
+/// mounted it, if any: archiving that Run removes the mount, and its guide
+/// with it.
 ///
 /// It has an owner and a Projet: reading it (the list, the page) is judged
 /// `page_mount` × `read` in its Projet, unmounting it is its owner's, or
@@ -25,7 +28,10 @@ use super::page_guide::GuideEntry;
 #[ts(export)]
 pub struct PageMount {
     pub name: String,
-    pub directory: String,
+    /// What it serves: a directory, or the port of an app.
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub source: PageSource,
     pub run_id: Option<String>,
     /// The node whose agent mounted it, beside `run_id`.
     #[serde(default)]
@@ -45,7 +51,37 @@ pub struct PageMount {
     pub project_id: Option<String>,
 }
 
+/// What a Page mount serves. Untagged: a mount carries its `directory` or its
+/// `port`, never both, so a mount written before the mounts de port reads as a
+/// directory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(untagged)]
+#[ts(export)]
+pub enum PageSource {
+    /// A directory of the daemon's disk, served under `/pages/<name>/`.
+    Directory { directory: String },
+    /// The port an app listens on, in loopback of the machine of the session
+    /// that mounted it, served at the root of `<name>.<Pages domain>`.
+    Port { port: u16 },
+}
+
 impl PageMount {
+    /// The directory it serves; `None` for a mount de port.
+    pub fn directory(&self) -> Option<&str> {
+        match &self.source {
+            PageSource::Directory { directory } => Some(directory),
+            PageSource::Port { .. } => None,
+        }
+    }
+
+    /// The port it serves; `None` for a mount de répertoire.
+    pub fn port(&self) -> Option<u16> {
+        match self.source {
+            PageSource::Port { port } => Some(port),
+            PageSource::Directory { .. } => None,
+        }
+    }
+
     /// The Projets its Operations are judged in: its own, or none.
     pub fn projects(&self) -> Vec<String> {
         self.project_id.iter().cloned().collect()
@@ -77,6 +113,29 @@ pub fn validate_name(name: &str) -> Result<(), MountError> {
     {
         return Err(MountError::Invalid(
             "page mount name must match [a-z0-9_-]{1,64}".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// A mount de port's name is one DNS label, its origin being
+/// `<name>.<Pages domain>`: `[a-z0-9-]{1,63}`, no `-` at either end.
+pub fn validate_port_name(name: &str) -> Result<(), MountError> {
+    if !pdo_kernel::pages_domain::is_dns_label(name) {
+        return Err(MountError::Invalid(
+            "a port mount name is a DNS label: it must match [a-z0-9-]{1,63}, \
+             without a dash at either end"
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// A port a mount may name: any but `0`.
+pub fn validate_port(port: u16) -> Result<(), MountError> {
+    if port == 0 {
+        return Err(MountError::Invalid(
+            "a port mount needs a port between 1 and 65535".to_string(),
         ));
     }
     Ok(())
@@ -122,7 +181,9 @@ mod tests {
     fn mount(owner: Option<Actor>, run_id: Option<&str>) -> PageMount {
         PageMount {
             name: "demo".into(),
-            directory: "/srv/demo".into(),
+            source: PageSource::Directory {
+                directory: "/srv/demo".into(),
+            },
             run_id: run_id.map(str::to_string),
             node_id: None,
             created_at: "now".into(),
@@ -164,6 +225,35 @@ mod tests {
         assert!(validate_name("a/b").is_err());
         assert!(validate_name(&"a".repeat(65)).is_err());
         assert!(validate_name(&"a".repeat(64)).is_ok());
+    }
+
+    #[test]
+    fn a_port_mount_s_name_is_a_dns_label() {
+        assert!(validate_port_name("demo-1").is_ok());
+        assert!(validate_port_name(&"a".repeat(63)).is_ok());
+        for bad in ["", "demo_1", "-demo", "demo-", "Demo", "a.b"] {
+            let error = validate_port_name(bad).expect_err(bad);
+            assert!(error.to_string().contains("DNS label"), "{error}");
+        }
+        assert!(validate_port_name(&"a".repeat(64)).is_err());
+        assert!(validate_port(0).is_err());
+        assert!(validate_port(5150).is_ok());
+    }
+
+    #[test]
+    fn a_mount_serves_a_directory_or_a_port_and_older_mounts_read_as_directories() {
+        let older: PageMount = serde_json::from_value(serde_json::json!({
+            "name": "old", "directory": "/srv/old", "run_id": null, "created_at": "then"
+        }))
+        .unwrap();
+        assert_eq!((older.directory(), older.port()), (Some("/srv/old"), None));
+        let mut app = mount(None, None);
+        app.source = PageSource::Port { port: 5150 };
+        let json = serde_json::to_value(&app).unwrap();
+        assert_eq!(json["port"], 5150);
+        assert!(json.get("directory").is_none(), "no directory: {json}");
+        let back: PageMount = serde_json::from_value(json).unwrap();
+        assert_eq!((back.directory(), back.port()), (None, Some(5150)));
     }
 
     #[test]

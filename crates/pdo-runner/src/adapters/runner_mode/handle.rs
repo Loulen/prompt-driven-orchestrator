@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use tracing::{info, warn};
 
+use super::transcripts::Stopping;
 use super::{ClonedRun, RunnerSide};
 use crate::application::sandboxes::Sandboxes;
 use crate::application::sessions::Sessions;
@@ -22,6 +23,10 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
             // In the order of the link: a list of entrusted Runs never tidies
             // a Run whose launch came after it (ADR-0136).
             side.entrusting.touch(&request);
+            if let RunnerRequest::PortOpen(open) = *request {
+                super::ports::Ports::open(side, id, open);
+                return;
+            }
             if let RunnerRequest::EntrustedRuns { runs } = *request {
                 side.entrusted(runs);
                 side.send(&FromRunner::Reply {
@@ -69,6 +74,7 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
         ToRunner::TerminalClose { stream } => side.terminals.close(stream),
         ToRunner::TranscriptLength(answer) => side.transcripts.told(&answer),
         ToRunner::Drained => side.drain.drained(),
+        ToRunner::Port(frame) => side.ports.receive(frame),
     }
 }
 
@@ -247,7 +253,11 @@ fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
         }
         // Answered in `dispatch`, in the order of the link: never here.
         RunnerRequest::EntrustedRuns { .. } => Reply::err("the Runs entrusted are told, not asked"),
+        RunnerRequest::PortOpen(_) => Reply::err("a port stream opens in the order of the link"),
         RunnerRequest::PurgeCaches { run_id } => Reply::ok(side.purge_caches(&run_id)),
+        RunnerRequest::CloneState { run_id, pushed } => {
+            Reply::ok(side.clone_state(&run_id, &pushed))
+        }
         RunnerRequest::ResendUnacknowledged => {
             side.embedded.resend_unacknowledged();
             Reply::ok(())
@@ -345,10 +355,25 @@ fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {
                 .unwrap_or_else(|_| side.options.root.join(&run_id));
             // The clone's run dir, where its pane snapshot goes.
             let run_dir = pdo_workspace::domain::worktree_layout::default_run_dir(&root, &run_id);
-            Reply::ok(
-                side.embedded
-                    .reap_node_session(&run_dir, &run_id, &node_id, iter, false),
-            )
+            // What the harness writes in stopping goes as a last delta (CORE-581).
+            let proc_root = std::path::Path::new(crate::adapters::processes::PROC);
+            Reply::ok(side.transcripts.around_reap(
+                (&run_id, &node_id, iter),
+                &|m| side.send(m),
+                Stopping {
+                    tree: &|| {
+                        crate::adapters::processes::session_tree(
+                            &tmux.pane_pids(session),
+                            proc_root,
+                        )
+                    },
+                    exited: &|tree| crate::adapters::processes::all_exited(proc_root, tree),
+                },
+                || {
+                    side.embedded
+                        .reap_node_session(&run_dir, &run_id, &node_id, iter, false)
+                },
+            ))
         }
     }
 }

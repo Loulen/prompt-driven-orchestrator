@@ -3,7 +3,10 @@ use std::sync::Arc;
 
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
-use pdo_platform::application::mount_page::{MountPage, MountPageCommand, MountPageError};
+use pdo_platform::application::enter_port_mount::MountSessions;
+use pdo_platform::application::mount_page::{
+    MountPage, MountPageCommand, MountPageError, MountTarget,
+};
 use pdo_platform::application::page_journal::PageMountLock;
 use pdo_platform::application::place_older_pages::PlaceOlderPages;
 use pdo_platform::application::place_page_mount::PlacePageMount;
@@ -12,7 +15,7 @@ use pdo_platform::application::record_audit::RecordAudit;
 use pdo_platform::application::release_run_pages::ReleaseRunPages;
 use pdo_platform::application::unmount_page::{UnmountPage, UnmountPageError};
 use pdo_platform::domain::audit::ActorHint;
-use pdo_platform::domain::page_mount::{MountError, PageMount};
+use pdo_platform::domain::page_mount::{MountError, PageMount, PageSource};
 
 use crate::fakes::{Audit, FakeRuns, Files, Host, Pages};
 
@@ -74,6 +77,7 @@ impl World {
             self.host.clone() as Arc<dyn ExtensionHost>,
             self.lock.clone(),
             Arc::new(self.place()),
+            Arc::new(MountSessions::default()),
         )
     }
 }
@@ -81,7 +85,7 @@ impl World {
 fn command(name: &str, directory: &str) -> MountPageCommand {
     MountPageCommand {
         name: name.into(),
-        directory: PathBuf::from(directory),
+        target: MountTarget::Directory(PathBuf::from(directory)),
         guide: None,
         hint: ActorHint::Cli,
         project_id: None,
@@ -135,7 +139,7 @@ async fn an_operator_mount_is_stored_and_audited() {
         .execute(&Actor::LocalOperator, command("demo", "/srv/demo"))
         .await
         .unwrap();
-    assert_eq!(mount.directory, "/srv/demo");
+    assert_eq!(mount.directory(), Some("/srv/demo"));
     assert_eq!(mount.run_id, None);
     assert!(w.pages.0.lock().unwrap().contains_key("demo"));
     let rows = w.audit.rows.lock().unwrap();
@@ -423,7 +427,12 @@ async fn archiving_a_run_releases_its_pages_only() {
         .execute(&Actor::LocalOperator, command("theirs", "/srv/b"))
         .await
         .unwrap();
-    let release = ReleaseRunPages::new(w.pages.clone(), w.files.clone(), w.lock.clone());
+    let release = ReleaseRunPages::new(
+        w.pages.clone(),
+        w.files.clone(),
+        w.lock.clone(),
+        Arc::new(MountSessions::default()),
+    );
     let guard = release.hold().await;
     assert_eq!(release.execute("r1").await.unwrap(), 1);
     drop(guard);
@@ -662,7 +671,9 @@ async fn older_pages_take_the_projet_and_the_creator_of_their_run() {
     let w = world_of_alice(Verb::Delete);
     let older = |name: &str, run_id: Option<&str>| PageMount {
         name: name.into(),
-        directory: "/srv/demo".into(),
+        source: PageSource::Directory {
+            directory: "/srv/demo".into(),
+        },
         run_id: run_id.map(str::to_string),
         node_id: None,
         created_at: "then".into(),
@@ -757,6 +768,10 @@ async fn an_invalid_guide_is_refused_with_its_reason_and_nothing_is_mounted() {
             "- title: t\n  link: /runs/r9/review\n",
             "guide entry 1: Run `r9` not found",
         ),
+        (
+            "- title: t\n  link: /index.html\n",
+            "guide entry 1: link `/index.html` leads nowhere: a path of a mounted directory is relative (`index.html`)",
+        ),
     ] {
         let (w, files) = guided_world();
         let err = w
@@ -814,7 +829,7 @@ async fn a_page_sent_with_its_mount_is_served_from_the_daemons_copy_until_unmoun
         ..command("proto", "/on/the/runner")
     };
     let mount = w.mount().execute(&agent(), proto).await.unwrap();
-    assert_eq!(mount.directory, "/sent/proto");
+    assert_eq!(mount.directory(), Some("/sent/proto"));
     assert_eq!(mount.run_id.as_deref(), Some("r1"));
 
     w.unmount()
@@ -828,7 +843,12 @@ async fn a_page_sent_with_its_mount_is_served_from_the_daemons_copy_until_unmoun
         ..command("again", "/on/the/runner")
     };
     w.mount().execute(&agent(), again).await.unwrap();
-    let release = ReleaseRunPages::new(w.pages.clone(), w.files.clone(), w.lock.clone());
+    let release = ReleaseRunPages::new(
+        w.pages.clone(),
+        w.files.clone(),
+        w.lock.clone(),
+        Arc::new(MountSessions::default()),
+    );
     assert_eq!(release.execute("r1").await.unwrap(), 1);
     assert_eq!(w.files.discarded(), ["/sent/proto", "/sent/again"]);
 }
@@ -871,4 +891,98 @@ async fn a_page_sent_too_large_is_refused_with_both_sizes() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+fn port_command(name: &str, port: u16) -> MountPageCommand {
+    MountPageCommand {
+        target: MountTarget::Port(port),
+        ..command(name, "")
+    }
+}
+
+/// A mount de port: the port, no directory, the owner, Run and journal of any
+/// mount; its guide may lead to the app's own paths, never checked.
+#[tokio::test]
+async fn an_agent_mounts_the_port_of_its_app_and_it_is_journaled_with_the_port() {
+    let runs = FakeRuns {
+        live_sessions: vec![("r1".into(), "n1".into())],
+        ..FakeRuns::default()
+    };
+    let w = World::new(runs, Host::allowing());
+    let command = MountPageCommand {
+        guide: Some(
+            "- title: Login\n  text: The app's own page.\n  link: login/form\n\
+             - title: Orders\n  link: /orders?id=3\n"
+                .into(),
+        ),
+        ..port_command("app-1", 5150)
+    };
+    let mount = w.mount().execute(&agent(), command).await.unwrap();
+    assert_eq!((mount.port(), mount.directory()), (Some(5150), None));
+    assert_eq!(mount.run_id.as_deref(), Some("r1"));
+    assert_eq!(mount.guide.as_ref().map(Vec::len), Some(2));
+    {
+        let commands = w.runs.commands.lock().unwrap();
+        assert_eq!(commands[0].2, "page_mount.mounted");
+        assert_eq!(commands[0].3["port"], 5150);
+    }
+
+    let read = ReadPages::new(w.pages.clone(), w.files.clone(), w.host.clone());
+    let file = read.file(&agent(), "app-1", "").await.unwrap();
+    assert!(
+        file.is_none(),
+        "served at its own origin, never under /pages/"
+    );
+    let release = ReleaseRunPages::new(
+        w.pages.clone(),
+        w.files.clone(),
+        w.lock.clone(),
+        Arc::new(MountSessions::default()),
+    );
+    assert_eq!(release.execute("r1").await.unwrap(), 1);
+    assert!(w.files.discarded().is_empty(), "no copy to discard");
+}
+
+#[tokio::test]
+async fn a_port_mount_is_refused_a_name_that_is_no_dns_label_files_or_port_zero() {
+    let w = World::allowing();
+    let refused = |result: Result<PageMount, MountPageError>| match result {
+        Err(MountPageError::Invalid(MountError::Invalid(why))) => why,
+        other => panic!("{other:?}"),
+    };
+    let operator = Actor::LocalOperator;
+    let why = refused(
+        w.mount()
+            .execute(&operator, port_command("my_app", 5150))
+            .await,
+    );
+    assert!(why.contains("DNS label"), "{why}");
+    let why = refused(w.mount().execute(&operator, port_command("app", 0)).await);
+    assert!(why.contains("port"), "{why}");
+    let with_files = MountPageCommand {
+        files: Some(vec![sent("index.html")]),
+        ..port_command("app", 5150)
+    };
+    let why = refused(w.mount().execute(&operator, with_files).await);
+    assert!(why.contains("not files"), "{why}");
+    assert!(w.pages.0.lock().unwrap().is_empty());
+    w.mount()
+        .execute(&operator, port_command("app", 5150))
+        .await
+        .unwrap();
+    assert!(matches!(
+        w.mount()
+            .execute(&operator, port_command("app", 5151))
+            .await,
+        Err(MountPageError::Invalid(MountError::Duplicate(_)))
+    ));
+    let unmounted = w
+        .unmount()
+        .execute(&operator, "app", ActorHint::Cli)
+        .await
+        .unwrap();
+    assert_eq!(unmounted.port(), Some(5150));
+    let rows = w.audit.rows.lock().unwrap();
+    let actions: Vec<&str> = rows.iter().map(|row| row.action.as_str()).collect();
+    assert_eq!(actions, ["page_mount.mounted", "page_mount.unmounted"]);
 }

@@ -534,6 +534,7 @@ async fn the_host_names_a_run_and_its_nodes_as_its_detail_does() {
         run["status"] == "archived"
     })
     .await;
+    daemon.teardowns_settled().await;
     assert_eq!(view(&daemon, &run_id).await["names"], named);
     drop(daemon);
     let daemon = daemon_over(root.path()).await;
@@ -631,6 +632,7 @@ async fn the_host_shows_a_run_its_worktree_until_it_is_archived() {
         run["status"] == "archived"
     })
     .await;
+    daemon.teardowns_settled().await;
     assert_eq!(
         view(&daemon, &run_id).await["worktree"],
         json!({ "path": path.to_string_lossy(), "branch": branch, "present": false })

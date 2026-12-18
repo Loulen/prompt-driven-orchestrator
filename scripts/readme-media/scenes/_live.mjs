@@ -192,7 +192,7 @@ export async function stopDemoRun(instance, runId, { archive = false, children =
     }
   }
   if (archive) {
-    await instance.api("POST", `/runs/${encodeURIComponent(runId)}/commands`, { kind: "cleanup_run" }).catch((error) => {
+    await instance.api("POST", `/runs/${encodeURIComponent(runId)}/commands`, { kind: "cleanup_run", force: true }).catch((error) => {
       console.warn(`   could not archive run ${runId}: ${error.message}`);
     });
   }

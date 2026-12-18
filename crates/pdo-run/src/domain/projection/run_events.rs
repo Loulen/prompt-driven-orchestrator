@@ -214,6 +214,13 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
             state.start_node = None;
             state.end_node = None;
         }
+        EventKind::RunArchiveIncomplete => {
+            state.archive_incomplete = Some(Box::new(ArchiveIncomplete::of_payload(
+                event.payload.as_ref(),
+                &event.ts,
+            )));
+        }
+        EventKind::RunTeardownDone => state.archive_incomplete = None,
         // #410: additive image-prep visibility. Non-terminal — `status` untouched,
         // only `sandbox_prep` moves. Emitted only for a sandboxed create (`full`/`minimal`);
         // `off`/historical runs never carry these, so the field stays `None`.

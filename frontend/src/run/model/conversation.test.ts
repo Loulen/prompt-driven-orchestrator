@@ -5,6 +5,7 @@ import {
   formAnswer,
   liveFormAnswer,
   harnessNotice,
+  promptMarkdown,
   activityState,
   conversationRefusal,
   needsTerminal,
@@ -66,6 +67,35 @@ describe("the thread of a Conversation", () => {
     expect(items[3]).toMatchObject({ text: "Interrupted by the user" });
     expect(harnessNotice("<local-command-stdout>Total cost: $0.10</local-command-stdout>")).toBe("Total cost: $0.10");
     expect(harnessNotice("I wrote <task-notification> in the middle")).toBeNull();
+  });
+
+  it("reads a command of claude's bash mode as the person's line and its output as a notice, without tags", () => {
+    const items = threadItems(
+      [
+        msg(0, "prompt", "Do it"),
+        msg(1, "prompt", "<bash-input>pdo complete</bash-input>"),
+        msg(2, "prompt", "<bash-stdout>Node w marked complete.</bash-stdout><bash-stderr></bash-stderr>"),
+        msg(3, "prompt", "<bash-stdout></bash-stdout><bash-stderr>boom</bash-stderr>"),
+        msg(4, "prompt", "<bash-stdout></bash-stdout><bash-stderr></bash-stderr>"),
+      ],
+      true,
+    );
+    expect(items.slice(1)).toMatchObject([
+      { kind: "message", from: "human", text: "! pdo complete" },
+      { kind: "notice", text: "Node w marked complete." },
+      { kind: "notice", text: "boom" },
+      { kind: "notice", text: "The command printed nothing" },
+    ]);
+  });
+
+  it("gives the Transcript tab claude's bash mode as code blocks, without tags", () => {
+    expect(promptMarkdown("<bash-input>pdo complete</bash-input>")).toBe("```sh\n! pdo complete\n```");
+    expect(promptMarkdown("<bash-stdout>Node w marked complete.</bash-stdout><bash-stderr>warn</bash-stderr>")).toBe(
+      "```text\nNode w marked complete.\nwarn\n```",
+    );
+    expect(promptMarkdown("<bash-stdout>a ``` b</bash-stdout><bash-stderr></bash-stderr>")).toBe("````text\na ``` b\n````");
+    expect(promptMarkdown("<bash-stdout></bash-stdout><bash-stderr></bash-stderr>")).toBe("*The command printed nothing*");
+    expect(promptMarkdown("Run <bash-input>x</bash-input> later")).toBe("Run <bash-input>x</bash-input> later");
   });
 
   it("spins an activity on its running step, names it, else the first", () => {

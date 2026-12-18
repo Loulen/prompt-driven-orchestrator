@@ -741,7 +741,9 @@ async fn a_binary_that_does_not_start_is_rolled_back_with_its_data() {
                 home.join(".pdo/pdo.db").display()
             )
         },
-        3,
+        // The same delay is the restored daemon's to answer: a debug daemon
+        // restarting on a loaded machine needs more than a few seconds.
+        10,
     )
     .await;
     let before = daemon.status().await.unwrap();
@@ -754,11 +756,11 @@ async fn a_binary_that_does_not_start_is_rolled_back_with_its_data() {
     let after = daemon.wait_attempt(&id, "failed").await;
     let attempt = &after["last_attempt"];
     assert_eq!(attempt["rolled_back"], true, "{attempt}");
-    assert_eq!(attempt["verify_timeout_secs"], 3);
+    assert_eq!(attempt["verify_timeout_secs"], 10);
     let reason = attempt["reason"].as_str().unwrap();
     assert!(
         reason.ends_with(
-            "did not answer within 3 s after the restart. \
+            "did not answer within 10 s after the restart. \
              The previous version and its data were restored."
         ),
         "{reason}"

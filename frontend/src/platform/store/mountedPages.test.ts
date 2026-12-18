@@ -38,7 +38,7 @@ describe("the mounted pages' tabs", () => {
     openPage({ ...mount("a"), directory: "/elsewhere" });
     let state = useMountedPages.getState();
     expect(state.tabs.map((t) => t.name)).toEqual(["a", "b"]);
-    expect(state.tabs[0].directory).toBe("/elsewhere");
+    expect(state.tabs[0]).toMatchObject({ directory: "/elsewhere" });
     expect(state.active).toBe("a");
     showPage(null);
     expect(useMountedPages.getState().active).toBeNull();

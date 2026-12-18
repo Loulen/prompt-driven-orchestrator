@@ -12,6 +12,7 @@ import type { ArchivedRuns } from "../../store/runsList/useArchivedRuns";
 import ExtensionDecorations from "../../../shared/extensions/ExtensionDecorations";
 import type { DecorationContext } from "../../../shared/extensions/contract";
 import { whyNoRunAnywhere } from "../../model/runCreationRights";
+import { incompleteCountLabel } from "../../model/archiveIncomplete";
 import { useRunCreationRightsStore } from "../../store/runCreationRightsStore";
 
 /** How close to the bottom the next page of archived Runs is asked for. */
@@ -75,7 +76,7 @@ export default function RunTreeList({
   const {
     runsScrollRef, visibleRunIds, runSelIds, selectVisible, clearSel, cleanupItems, setRunBulkKind,
     filterActive, clearFilters, runGroups, activeTree, isExpanded, runSel, selectGroup,
-    openProjectSettings, canOpenProjectSettings, archivedCount, archivedOpen, setArchivedOpen, archivedTree,
+    openProjectSettings, canOpenProjectSettings, archivedCount, archivedIncomplete, archivedOpen, setArchivedOpen, archivedTree,
     isGroupCollapsed, toggleGroup, archived, searching, clearFilterAndSearch,
   } = pane;
   const archivedVisible = archivedOpen ? flattenVisible(archivedTree, isExpanded) : [];
@@ -201,6 +202,7 @@ export default function RunTreeList({
           <GroupHeader
             label="Archived"
             count={archivedCount}
+            incomplete={{ count: archivedIncomplete, label: incompleteCountLabel(archivedIncomplete) }}
             collapsed={!archivedOpen}
             onToggle={() => setArchivedOpen((o) => !o)}
             allSelected={

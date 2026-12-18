@@ -212,7 +212,7 @@ test("an archived Run says the diff is not preserved", async ({ page, baseURL })
   // Step 4 — archive (cleanup deletes the run branch; the run stays listed
   // under "Archived" until forgotten in afterAll), then open the Diff tab.
   const archive = await page.request.post(`${baseURL}/runs/${run_id}/commands`, {
-    data: { kind: "cleanup_run" },
+    data: { kind: "cleanup_run", force: true },
   });
   expect(archive.ok()).toBe(true);
   await page.reload();

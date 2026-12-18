@@ -16,12 +16,180 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- New seam: an extension that opens a hosted session may name a pilot guard, an Operation of its
+  own (`OpenSession::guarded_by`, `pilot_guard` on the wire). The core records it with the session
+  and asks it, before its own Operation, for every gesture that drives the terminal: opening it,
+  popping it out, taking control, laying a text, configuring and relaunching. Whoever it refuses
+  gets no terminal at all, not even read-only. Sessions without a guard are unchanged.
+- The terminal says why it stays empty: `GET /sessions/<id>/pty/access` answers how the
+  caller may open a session's terminal, or the refusal its PTY upgrade gets, and the interface
+  shows that sentence over a terminal it may not open. A refused "Detach to OS terminal" says
+  its sentence in a toast instead of failing silently. The route answers `404` for a session
+  with no terminal to open.
+- A concealed refusal of the pilot guard answers `404`, with no sentence, on every gesture it
+  guards by the session's id: the terminal, its access route, the window, configuring and
+  relaunching.
+- Fixed: "Detach to OS terminal" on a session absent from the daemon's tmux answers `404`, no
+  terminal session, instead of a `500` when the window failed to attach. The access route and
+  the window word that `404` as for a terminal a concealed refusal hides, so neither tells them
+  apart.
+
+## 2.138.0
+
+- An archived Run whose teardown left folders on the disk (a permission, a copy that failed) shows
+  it: the header of the Archived section counts these Runs in red (the count comes from the daemon,
+  folded or not), the row carries a warning and "Archive incomplete - <size> left on disk", not
+  dimmed, and its Info tab a banner with what is left, the cause and the last attempt. "Retry" (in
+  the banner, or "Retry archive cleanup" on the row) needs the right to archive; it queues the
+  teardown again and says "Retrying..." until it ends: the banner goes with a toast "Archive
+  completed - <size> reclaimed", or updates with the new cause. HTTP: `{"kind":
+  "retry_teardown"}` on `POST /runs/<id>/commands` answers `202` at once (`409` on a Run not
+  archived); CLI: `pdo run retry-teardown <id>`. The `run_archive_incomplete` payload gains
+  `bytes_left`; its `cause` names the error and the folder that refused it; a Retry that meets the
+  same cause says it again. `GET /runs` rows carry `archive_incomplete`, and the header
+  `X-Archive-Incomplete-Count` counts them among the Runs the query keeps, before the page (read it
+  with `archived=only`). The extension API reference documents `run_archived`,
+  `run_archive_incomplete` and `run_teardown_done`.
+- Archiving a Run of a provided Runner also asks the Runner what the Run's clone holds that its
+  remote does not: uncommitted files and commits never pushed (a node interrupted before its
+  delivery). The `409 work_not_retained` names them with the reason `runner_clone` and the
+  `runner`. A Runner that cannot tell (cut off, silent for more than a few seconds, or below
+  protocol revision 9) refuses the archive with the reason `runner_unreachable`; `force` archives
+  anyway; `pdo run archive` prints "Runner <id> unreachable, cannot read its clone". Runner
+  contract: new `CloneState` request under protocol revision 9.
+- A node on a provided Runner keeps the end of its transcript: what the harness writes once `pdo
+  complete` answered (its result) reaches the Transcript panel, `pdo node transcript` and the cost.
+  The Runner sends it as a last delta once the session stopped and its processes exited (what pi
+  writes while it stops goes too), under protocol revision 8; an older Runner or daemon keeps the
+  previous behavior.
+- The Conversation panel reads a command run in claude's bash mode (`!`) as the person's line, `!
+  command`, and its output as a notice, without the raw `<bash-input>` and `<bash-stdout>` tags.
+  The Transcript tab shows the same command and its output as code blocks, without the tags.
+- `make demo-daemon` copies pi's `models.json` with its `auth.json`: a host whose only pi provider is
+  a custom one runs pi nodes on a demo daemon.
+- **Breaking**: archiving a Run first checks that its work is retained, for the Run and every child
+  it archives: in each repository it writes to, no commit since its fork, or its work merged into its
+  source branch (merge, fast-forward, squash, rebase), or its head held by another branch (local or
+  remote-tracking); and no uncommitted file in its worktree. Otherwise the archive is refused with a
+  `409 {"error":"work_not_retained","runs":[...]}` listing, by Run and repository, the commits and
+  files that would be lost, and nothing is touched. What git cannot read counts as not retained.
+- `cleanup_run` takes `force: true` to archive anyway and `dry_run: true` to answer the same verdict
+  in a `200` without touching anything; `pdo run archive --force` and `pdo run archive --dry-run`
+  speak them. `retry_all` and `pdo run retry` are refused the same way and take `force` too.
+- `pdo reap` never forces: it skips the Runs whose work is not retained and lists them at the end of
+  its output.
+- The archive dialog checks, as it opens, that the Run's work is kept elsewhere ("Checking that its
+  work is kept elsewhere...", Archive waits for the answer). A work not retained turns it into
+  "Archive this run and lose its work?": it lists, by Run then by repository, the branch, the
+  reason, the commits (short sha and subject), the uncommitted files and a provided Runner that did
+  not answer, a child run marked as such, and its button "Archive anyway" archives with force. An
+  archive refused at send (the state changed meanwhile) reopens the dialog on what would be lost.
+- The bulk Cleanup tells refused Runs apart from failures ("2 archived, 2 refused"): each refused
+  Run lists what it would lose, folded to a summary past the first, "Archive anyway (2)" archives
+  them only with force, and Close leaves them selected.
+- Archiving a Run no longer loses its transcript: its transcripts are copied into its durable store
+  (`~/.pdo/runs/<id>/transcripts`) before anything is removed, with the secrets PDO recognises
+  (Anthropic, GitHub, GitLab, PDO and AWS tokens, private keys, JWTs, authorization headers,
+  `*TOKEN*=`-style assignments, the Run's declared secret variables) replaced by a marker. The
+  Transcript panel, `pdo node transcript`, the transcript search, the cost and Stats of an archived
+  Run read that copy. Under a Racine des Runs, the transcripts no longer stay behind in the
+  repository once the Run is archived. `pdo run forget` removes the copy too. The full stop after
+  a masked token stays in the text. A Transcript panel open while its Run is archived reads the
+  masked copy again, with no page reload.
+- If the copy cannot be written, the Run is archived but keeps its folder, and a new
+  `run_archive_incomplete` event (payload `cause`, `left_on_disk`) sets `archive_incomplete` on the
+  Run's state.
+- Archiving a Run answers once the Run and its children are archived, in a few seconds for a parent
+  of many children: `200 {"status":"archived","archived_children":[...]}`, every Run archived from
+  the answer on. Its teardown (end-of-run tidy, copies of its outputs and transcripts, then the
+  removal of its worktrees, branches, snapshots and folder) goes on in the background, at most 4 Runs
+  at a time; the disk is reclaimed a moment later, and `pdo disk` lists an archived Run as long as
+  its folder is still there. Meanwhile, the transcript, outputs and pipeline of an archived Run read
+  from its worktree until their durable copy is there. Its page mounts are released before the
+  answer.
+- A daemon stopped during a teardown resumes it at its next boot, for every archived Run whose
+  folder is still on the disk; an archive left incomplete is retried there too. A teardown that ends
+  after an incomplete archive appends a new `run_teardown_done` event, which clears
+  `archive_incomplete`.
+- A Run on the embedded Runner keeps its transcripts when the harness deletes its own files (Claude
+  Code does after 30 days): at the end of each node attempt, and when the Run is archived, its
+  conversations are copied into its transcripts mirror, `<repo>/.pdo/runs/<id>/transcripts` (claude
+  project folders with subagents and the Pipeline Manager, pi and copilot sessions, a session given
+  its own `CLAUDE_CONFIG_DIR` included). Once the Run is no longer live, the Transcript panel, `pdo
+  node transcript`, the transcript search, the cost and Stats read the mirror; a sandboxed Run is
+  copied from its staged home. A copy already made is not written again.
+- `pdo disk` and `GET /disk/health` count the transcripts mirror in the footprint of a Run whose
+  folder is under a Racine des Runs, outside the repository.
+
+## 2.137.0
+
 - The commit PDO writes for what a Node left uncommitted now names the Run and the Node:
   "<Run> > <Node> iter-<N>: completed" (the Run's name, else its Pipeline's, also while the Run
   still has its placeholder name; the Node's name, else its id), instead of "<node-id> iter-<N>: completed". Earlier commits keep their subject.
 - Fixed: a Run created with an input and no name now shows its placeholder name "Untitled run ..."
   until it is renamed, even with the Pipeline Manager off, instead of having no name at all.
 
+  "<Run> > <Node> iter-<N>: completed" (the Run's name, else its Pipeline's; the Node's name,
+  else its id), instead of "<node-id> iter-<N>: completed". Earlier commits keep their subject.
+- A port mount made by a node on a remote Runner serves the app listening in loopback of that
+  Runner's machine, through the link the Runner already opened to the daemon: no inbound port, SSH
+  key nor cloud access. The mount follows the Runner its Run is on at each connection, so a Run set
+  aside then taken up on another Runner keeps the same link. Its 502 says when nothing listens on
+  the port of that Runner, when the Runner is disconnected, and when its `pdo` is too old to carry
+  it. A Runner that does not answer is told disconnected after 5 s, then within a second while it
+  stays silent. One mount carries at most 32 connections at once.
+- **Breaking** (Runners): the runner contract reaches revision 7, a port stream of a mount de port.
+  A Runner on an older `pdo` keeps running its Runs, but the port mounts of its Runs answer a 502
+  until it is updated.
+- `pdo page mount <name> --port <port>` mounts the port of an app listening in loopback of the
+  daemon's machine and serves it, in HTTP and WebSocket and without any rewrite, at the root of its
+  own origin `<name>.<Pages domain>`. A new instance setting, "Pages domain" (`pages_domain`,
+  `PDO_PAGES_DOMAIN`), defaults to `pages.<host of the Public URL>`, `pages.localhost` for a local
+  daemon; it needs a wildcard DNS record and certificate. Only PDO may frame the app. Nothing
+  listening answers a 502 that names the port, an unmounted name a 404, both on a styled page that
+  follows the light or dark scheme and that only PDO may frame.
+- A port mount is entered through PDO only: its entry link `<Public URL>/pages/<name>/open` (printed
+  by `pdo page mount --port` and `pdo page list`) checks that you may read the page, then hands the
+  mount's origin a one-use ticket, traded there for its own cookie (8 h, your rights checked again
+  every minute). Without that cookie the app sends you back through PDO, by way of the sign-in page
+  when you are signed out; unmounting cuts every session at once, open WebSockets included. The
+  app's script cannot act on PDO with your session. A browser that drops the mount's cookie (a
+  frame whose PDO is another site, as `localhost` is for `*.pages.localhost`) shows a page that
+  opens the app in its own tab, instead of looping through PDO. A person who may not read the page
+  gets a readable refusal page.
+- A port mount opens in a tab of PDO's center panel, beside its reading guide: the app in a frame
+  entered through PDO, which keeps its state while you look at another tab and cannot replace PDO.
+  Its tab shows where the app runs (the Runner, or `daemon` for the daemon's machine, and its
+  port), red when the app stops answering (the daemon's 502 shows in the frame), with Reload, a
+  menu to copy the link to the tab with its guide or to the app alone, and "Open in a new tab"
+  for a login that refuses frames (a tab of its own, reused, which cannot reach back to PDO's).
+  The guide's entries take the frame to their path at the app's own origin, `/login` included; an
+  anchor scrolls the page the guide last led to. The daemon's pages at a mount's origin (502,
+  refusals) are styled cards; a 502 names the mount, its port and the daemon's machine. A page
+  unmounted while you read it says so in its tab, which stays until you close it, a directory
+  mount included. `GET /pages` gives a port mount its `origin` and its `runner`; `GET
+  /pages/<name>/answers` says whether its app takes a connection.
+- Settings > General has a "Pages domain" row under the Public URL: its placeholder is the default
+  derived from the Public URL, its tooltip the wildcard DNS record and certificate it needs and
+  where the value comes from, the note under it the address a mount gets. Save is greyed while
+  the Public URL or the Pages domain typed is not one.
+- PDO served at its Public URL on another host than `localhost` (`http://pdo.localhost:5172`, to
+  frame a port mount in local) opens its WebSockets without `PDO_ALLOWED_WS_ORIGINS`.
+- `pdo page mount --port` prints the link to PDO's tab (with its guide) before the app's entry link.
+- A tab of the tab bar narrows, its name ellipsed, before the strip scrolls; the tab shown keeps
+  its whole name. In a narrow bar (a port mount's tools beside the tabs), a tab not shown gives its
+  close button's room to its name, the button coming over it on hover. A port mount's chip always
+  names its machine; a long Runner name is ellipsed first, never the port.
+- A reload on a mounted page's tab opens that page again: the address names it (`#/pages/<name>`).
+- The right panel, collapsed while the window was resized, opens again at its width in pixels,
+  not at its old share of the window.
+- **Breaking** (API clients): at PDO's origin, a request that is not a GET, HEAD or OPTIONS and comes
+  from another site or a neighbour one (`Sec-Fetch-Site` `same-site` or `cross-site`, else an
+  `Origin` that is not PDO's) is refused with a 403, on every route, the extensions' included, and
+  so is a WebSocket opened from there. An origin listed in `PDO_ALLOWED_WS_ORIGINS` passes. The CLI,
+  the agents and PDO's interface are not affected.
+- **Breaking** (extension and API clients): a page mount sent by `GET /pages` has either a
+  `directory` or a `port`, and a port mount has no `directory`.
 ## 2.136.0
 
 - Extensions: contract version 1.5, additive: the UI seams `openSettings` and `openPanel`, and

@@ -3,14 +3,15 @@ import type { Actor } from "./Actor";
 import type { GuideEntry } from "./GuideEntry";
 
 /**
- * A directory bound to a name. `run_id` is the Run whose agent mounted it, if
- * any: archiving that Run removes the mount, and its guide with it.
+ * A directory or a port bound to a name. `run_id` is the Run whose agent
+ * mounted it, if any: archiving that Run removes the mount, and its guide
+ * with it.
  *
  * It has an owner and a Projet: reading it (the list, the page) is judged
  * `page_mount` × `read` in its Projet, unmounting it is its owner's, or
  * `page_mount` × `delete` in its Projet.
  */
-export type PageMount = { name: string, directory: string, run_id: string | null, 
+export type PageMount = { name: string, run_id: string | null, 
 /**
  * The node whose agent mounted it, beside `run_id`.
  */
@@ -29,4 +30,4 @@ owner: Actor | null,
  * The Projet it is in: its Run's for an agent's mount, the one asked for
  * otherwise; `None` outside any Projet.
  */
-project_id: string | null, };
+project_id: string | null, } & ({ directory: string, } | { port: number, });

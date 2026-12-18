@@ -168,8 +168,8 @@ impl ReadCost {
             project_identity(&start.payload, &self.repo_root, &context.projects);
         // #408: the transcripts of a sandboxed Run are read from its staged
         // home while it lives; #708: `pi`'s store follows the same seam.
-        let roots = self.files.roots(&start.run_id, &start.payload);
         let events = self.events.events(&start.run_id).await.map_err(failed)?;
+        let roots = self.files.roots(&start.run_id, &start.payload, &events);
         let contributions =
             self.files
                 .cost_contributions(&events, &roots, &start.run_id, &context.prices);

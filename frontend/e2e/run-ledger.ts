@@ -125,7 +125,7 @@ async function reap(run: RunRow): Promise<string[]> {
   const cleanup = await fetch(`${E2E_BASE_URL}/runs/${run.run_id}/commands`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ kind: "cleanup_run" }),
+    body: JSON.stringify({ kind: "cleanup_run", force: true }),
   });
   const cleanupFailure = classifyCleanup(cleanup.status, await cleanup.text());
   if (cleanupFailure) return [cleanupFailure];

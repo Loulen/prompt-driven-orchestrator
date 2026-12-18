@@ -1,0 +1,15 @@
+{
+  "pagesDomain": {
+    "help": "Port mounts are served at their own address, like {{example}}. It needs a wildcard DNS record and certificate for *.{{domain}}: {{product}} does not check them.",
+    "invalid": "Domain only",
+    "invalidTitle": "A domain like pages.example.net: no scheme, port or path",
+    "label": "Pages domain",
+    "saveError": "Pages domain must be a domain only, like pages.example.net: no scheme, port or path.",
+    "source": {
+      "default": "Source: default, derived from the Public URL.",
+      "env": "Source: environment variable PDO_PAGES_DOMAIN.",
+      "stored": "Source: stored setting (overrides PDO_PAGES_DOMAIN and the default).",
+      "storedOverEnv": "Source: stored setting (overrides PDO_PAGES_DOMAIN and the default). Env PDO_PAGES_DOMAIN={{env}} is set but overridden."
+    }
+  }
+}

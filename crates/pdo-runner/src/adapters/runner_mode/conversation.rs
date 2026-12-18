@@ -54,10 +54,10 @@ mod tests {
     #[test]
     fn a_conversation_written_under_the_runners_home_is_found() {
         let home = tempfile::tempdir().unwrap();
-        let locations = TranscriptLocations {
-            projects_root: home.path().join(".claude/projects"),
-            stores: HarnessStores::from_home(home.path()),
-        };
+        let locations = TranscriptLocations::live(
+            home.path().join(".claude/projects"),
+            HarnessStores::from_home(home.path()),
+        );
         let working_dir = home.path().join("runs/r1/worktree");
         assert_eq!(
             conversation_at(&locations, &query(&working_dir, None)),
@@ -73,10 +73,10 @@ mod tests {
     #[test]
     fn a_launch_that_named_its_projects_root_is_looked_up_there() {
         let home = tempfile::tempdir().unwrap();
-        let locations = TranscriptLocations {
-            projects_root: home.path().join(".claude/projects"),
-            stores: HarnessStores::from_home(home.path()),
-        };
+        let locations = TranscriptLocations::live(
+            home.path().join(".claude/projects"),
+            HarnessStores::from_home(home.path()),
+        );
         let working_dir = home.path().join("runs/r1/worktree");
         let named = home.path().join("config/projects");
         write(&locations.projects_root, &working_dir);

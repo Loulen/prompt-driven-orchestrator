@@ -7,6 +7,7 @@ import { useRunShell } from "../../../session/store/useRunShell";
 import { toastRefusal } from "../../../shared/authorization/refusal";
 import { announceArchivedRunsChanged } from "./useArchivedRuns";
 import { archiveRun } from "./archivingRuns";
+import { workNotRetainedOf, type RunLoss } from "../../model/retainedWork";
 
 /**
  * The per-row actions of the Runs list: the confirm-gated cleanup / forget /
@@ -14,7 +15,7 @@ import { archiveRun } from "./archivingRuns";
  */
 export function useRunRowActions(onSelectRun: (runId: string) => void) {
   const [confirmCleanup, setConfirmCleanup] = useState<
-    { runId: string; status: RunStatus } | null
+    { runId: string; status: RunStatus; refused?: RunLoss[] } | null
   >(null);
   const [confirmForget, setConfirmForget] = useState<string | null>(null);
   // #110 — run id awaiting Retry-all confirmation (the one destructive control).
@@ -29,8 +30,15 @@ export function useRunRowActions(onSelectRun: (runId: string) => void) {
   // CORE-378: the archive does not block. Its confirmation closes as it is
   // sent; the row waits until the daemon's events move it to Archived, the
   // status bar counts it, and a failure is toasted, the row given back.
-  function handleCleanup(runId: string): Promise<void> {
-    return archiveRun(runId);
+  // Refused for a work not retained (the state changed since the dialog's
+  // dry run), the dialog reopens on what would be lost; `force` archives
+  // anyway.
+  function handleCleanup(runId: string, status: RunStatus, force = false): Promise<void> {
+    return archiveRun(runId, { force }).catch((error: unknown) => {
+      const refused = force ? null : workNotRetainedOf(error);
+      if (refused === null) throw error;
+      setConfirmCleanup({ runId, status, refused });
+    });
   }
 
   // The forget runs under its confirmation, which waits for it: it closes on

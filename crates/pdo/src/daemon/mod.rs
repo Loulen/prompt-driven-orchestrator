@@ -177,6 +177,9 @@ pub async fn serve_with_config(
         // Reconcile persisted run state against the live process world: fail-fast
         // on orphaned Running nodes and surface git/event-log divergence.
         boot_recovery::run_boot_recovery(&run).await;
+        // The teardowns a previous daemon left halfway, or incomplete, resume.
+        let run = run.clone();
+        tokio::spawn(async move { pdo_run::application::archive::resume_teardowns(&run).await });
     }
     // API 0.46: the Runs that waited for a Runner when the daemon stopped
     // still wait; their Affectation is asked again now, in order of creation.
@@ -211,6 +214,13 @@ pub async fn serve_with_config(
     // CORE-516: Accept-Encoding honoured on every answer (the SPA, the
     // contexts, `/ext`), outermost so every inner layer sees plain bodies.
     let app = app.layer(compression::compression());
+    // The origin of a mount de port is answered by its proxy, before anything
+    // else: never the API, the interface, the WebSocket guard nor the
+    // compression of PDO.
+    let app = app.layer(axum::middleware::from_fn_with_state(
+        platform.clone(),
+        pdo_platform::adapters::http::port_proxy::dispatch,
+    ));
 
     // #541: the bind address (`0.0.0.0`) is deliberate (#260) but is NOT a URL a
     // browser can use — the WS Origin guard (#564) only knows `localhost` and
@@ -229,6 +239,8 @@ pub async fn serve_with_config(
     let task = tokio::spawn(async move {
         let _watcher = run_watcher; // keep the file watcher alive for the server's lifetime
         let _loops = loops; // keep the background loops alive
+                            // The peer's address: the `X-Forwarded-For` of a mount de port.
+        let app = app.into_make_service_with_connect_info::<std::net::SocketAddr>();
         axum::serve(listener, app).await.context("server error")?;
         Ok(())
     });

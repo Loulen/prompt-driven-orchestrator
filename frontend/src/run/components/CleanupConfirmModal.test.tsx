@@ -1,7 +1,19 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { act, render, screen, fireEvent, within } from "@testing-library/react";
 import CleanupConfirmModal from "./CleanupConfirmModal";
 import { resetToasts, useToasts } from "../../shared/ui/toast";
+import { checkArchive } from "../api/commands";
+
+vi.mock("../api/commands", () => ({ checkArchive: vi.fn() }));
+const mockCheck = vi.mocked(checkArchive);
+
+beforeEach(() => {
+  mockCheck.mockReset();
+  mockCheck.mockResolvedValue({ retained: true, losses: [] });
+});
+
+/** The dry run answered: the Archive button no longer waits. */
+const checked = () => screen.findByTestId("cleanup-retained");
 
 const archived = () => vi.fn(() => Promise.resolve());
 
@@ -48,7 +60,7 @@ describe("CleanupConfirmModal", () => {
       expect(onConfirm).not.toHaveBeenCalled();
     });
 
-    it("keeps the button disabled for the wrong text, enables it for the short id", () => {
+    it("keeps the button disabled for the wrong text, enables it for the short id", async () => {
       const onConfirm = archived();
       render(
         <CleanupConfirmModal
@@ -58,6 +70,7 @@ describe("CleanupConfirmModal", () => {
           onCancel={vi.fn()}
         />,
       );
+      await checked();
       const input = screen.getByTestId("cleanup-confirm-input");
       const button = screen.getByTestId("cleanup-confirm-button");
 
@@ -72,7 +85,7 @@ describe("CleanupConfirmModal", () => {
       expect(onConfirm).toHaveBeenCalledTimes(1);
     });
 
-    it("submits on Enter only once the short id is typed", () => {
+    it("submits on Enter only once the short id is typed", async () => {
       const onConfirm = archived();
       render(
         <CleanupConfirmModal
@@ -82,6 +95,7 @@ describe("CleanupConfirmModal", () => {
           onCancel={vi.fn()}
         />,
       );
+      await checked();
       const input = screen.getByTestId("cleanup-confirm-input");
 
       fireEvent.keyDown(input, { key: "Enter" });
@@ -94,7 +108,7 @@ describe("CleanupConfirmModal", () => {
   });
 
   describe("terminal run (light)", () => {
-    it("renders the light copy with no typed gate and confirms on a single click", () => {
+    it("renders the light copy with no typed gate and confirms on a single click", async () => {
       const onConfirm = archived();
       render(
         <CleanupConfirmModal
@@ -112,10 +126,12 @@ describe("CleanupConfirmModal", () => {
       // No typed-confirmation input on the terminal branch.
       expect(screen.queryByTestId("cleanup-confirm-input")).toBeNull();
 
+      await checked();
       const button = screen.getByTestId("cleanup-confirm-button");
       expect(button).toBeEnabled();
       fireEvent.click(button);
       expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(onConfirm).toHaveBeenCalledWith(false);
     });
   });
 
@@ -162,10 +178,11 @@ describe("CleanupConfirmModal", () => {
   });
 
   describe("as the archive is sent (CORE-378)", () => {
-    it("closes at once, the archive still running", () => {
+    it("closes at once, the archive still running", async () => {
       const onConfirm = vi.fn(() => new Promise<void>(() => {}));
       const onCancel = vi.fn();
       render(<CleanupConfirmModal runId={RUN_ID} onConfirm={onConfirm} onCancel={onCancel} />);
+      await checked();
       fireEvent.click(screen.getByTestId("cleanup-confirm-button"));
       expect(onConfirm).toHaveBeenCalledOnce();
       expect(onCancel).toHaveBeenCalledOnce();
@@ -176,6 +193,7 @@ describe("CleanupConfirmModal", () => {
       const onConfirm = vi.fn(() => Promise.reject(new Error("1 child run is still live")));
       const onCancel = vi.fn();
       render(<CleanupConfirmModal runId={RUN_ID} onConfirm={onConfirm} onCancel={onCancel} />);
+      await checked();
       await act(async () => fireEvent.click(screen.getByTestId("cleanup-confirm-button")));
       expect(onCancel).toHaveBeenCalledOnce();
       expect(useToasts.getState().toasts).toEqual([

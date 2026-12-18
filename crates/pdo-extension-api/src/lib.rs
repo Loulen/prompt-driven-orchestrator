@@ -244,5 +244,8 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// and the types of the `drain` module; the read of the session cap only
 /// added `Host::session_cap` and `SessionCapRead`; the Capacité of the Runners only added
 /// `RunnerProvider::capacity`, `Host::runner_capacity_changed` and the types of its module;
-/// why a Run waits only added `RunnerProvider::wait_reason` and `WaitReason`).
+/// why a Run waits only added `RunnerProvider::wait_reason` and `WaitReason`;
+/// the Garde de pilotage of a Session hébergée only added
+/// `OpenSession::pilot_guard`, `OpenSession::guarded_by` and
+/// `HostedSession::pilot_guard`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

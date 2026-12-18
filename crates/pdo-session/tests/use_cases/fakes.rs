@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use pdo_extension_api::{Authorization, RequestParts, SessionLaunch};
 use pdo_kernel::extension_host::{ExtensionHost, NodeContribution};
-use pdo_kernel::{Actor, Operation};
+use pdo_kernel::{Actor, Operation, Verb};
 
 use pdo_session::application::hosted::{
     AdmissionSlot, HostedHarness, HostedPlaces, HostedStore, NotAdmitted, SessionAdmission,
@@ -27,6 +27,10 @@ pub struct Host {
     pub refuse: bool,
     /// With `refuse`: reads are allowed all the same.
     pub allow_reads: bool,
+    /// Refused whatever `refuse` says: the Operations of these verbs.
+    pub refused_verbs: Vec<Verb>,
+    /// Refused and concealed: the Operations of these verbs.
+    pub concealed_verbs: Vec<Verb>,
     pub asked: Mutex<Vec<Operation>>,
     pub contribution: Mutex<NodeContribution>,
     pub launches: Mutex<Vec<SessionLaunch>>,
@@ -55,6 +59,22 @@ impl Host {
         })
     }
 
+    /// Allows everything but the Operations of `verbs`.
+    pub fn refusing_verbs(verbs: &[Verb]) -> Arc<Self> {
+        Arc::new(Self {
+            refused_verbs: verbs.to_vec(),
+            ..Self::default()
+        })
+    }
+
+    /// Allows everything but the Operations of `verbs`, refused concealed.
+    pub fn concealing_verbs(verbs: &[Verb]) -> Arc<Self> {
+        Arc::new(Self {
+            concealed_verbs: verbs.to_vec(),
+            ..Self::default()
+        })
+    }
+
     pub fn asked(&self) -> Vec<Operation> {
         self.asked.lock().unwrap().clone()
     }
@@ -71,7 +91,11 @@ impl ExtensionHost for Host {
 
     fn authorize(&self, _actor: &Actor, operation: &Operation) -> Authorization {
         self.asked.lock().unwrap().push(operation.clone());
-        if self.refuse && !(self.allow_reads && operation.is_read()) {
+        if self.concealed_verbs.contains(&operation.verb) {
+            Authorization::deny("hidden").concealed()
+        } else if self.refused_verbs.contains(&operation.verb) {
+            Authorization::deny("not this verb").saying("You may not do this.")
+        } else if self.refuse && !(self.allow_reads && operation.is_read()) {
             Authorization::deny("admins only")
         } else {
             Authorization::Allow

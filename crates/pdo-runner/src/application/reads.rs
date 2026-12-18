@@ -80,6 +80,22 @@ pub trait Reads: Send + Sync {
 
     /// The branch `repo` has checked out; `None` when detached or unreadable.
     fn current_branch(&self, repo: &Path) -> Option<String>;
+
+    /// The local and remote-tracking branches whose history holds `commit`,
+    /// by full name; `Err` says why git cannot tell (the Travail retenu).
+    fn refs_containing(&self, repo: &Path, commit: &str) -> Result<Vec<String>, String>;
+
+    /// The commits `fork..head`, newest first: `(sha, subject)`.
+    fn commits_between(
+        &self,
+        repo: &Path,
+        fork: &str,
+        head: &str,
+    ) -> Result<Vec<(String, String)>, String>;
+
+    /// The paths `worktree` has not committed (staged, modified, untracked
+    /// and not ignored), the Run's `.pdo/` left out.
+    fn uncommitted_paths(&self, worktree: &Path) -> Result<Vec<String>, String>;
 }
 
 /// A ref is safe to hand git: not an option, no whitespace.

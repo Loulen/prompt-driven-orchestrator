@@ -2,6 +2,7 @@
 //! against a fake Runner end that answers the wire in process.
 
 mod actor;
+mod clone_state;
 mod declared;
 mod disk;
 mod drain;
@@ -9,6 +10,7 @@ mod entrusted;
 mod fake;
 mod frame_limit;
 mod outputs_relay;
+mod port_open;
 mod reconciled;
 mod seed;
 mod transcript_relay;

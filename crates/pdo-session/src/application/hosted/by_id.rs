@@ -122,14 +122,21 @@ impl Hosted {
     }
 
     /// The Opération `session` × `action` on the session named `id`, then its
-    /// record: a refused caller gets its refusal, not a `404`.
+    /// record: a refused caller gets its refusal, not a `404`. A concealed
+    /// refusal of its Garde de pilotage answers as for a name no session has,
+    /// as its terminal does.
     fn allowed_on(
         &self,
         actor: &Actor,
         action: &str,
         id: &str,
     ) -> Result<HostedRecord, HostedByIdError> {
-        self.allowed(actor, action, id)
+        match self.guard_allows(actor, action, id) {
+            Err(denied) if denied.is_concealed() => return Err(not_found(id).into()),
+            Err(denied) => return Err(HostedByIdError::Refused(denied)),
+            Ok(()) => {}
+        }
+        self.core_allows(actor, action, id)
             .map_err(HostedByIdError::Refused)?;
         self.registry.by_id(id).ok_or_else(|| not_found(id).into())
     }

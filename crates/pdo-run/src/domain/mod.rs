@@ -20,7 +20,8 @@
 //!   says of it) and [`declared_session`] (what becomes of a session it
 //!   declares alive when its link opens again, CORE-502).
 //! - [`live_session`]: a node's facts for the gestures that speak to its agent.
-//! - [`merge_state`]: where the État de fusion of a Run is read.
+//! - [`merge_state`]: where the État de fusion of a Run is read;
+//!   [`retained_work`]: whether archiving a Run loses nothing.
 //! - [`presence`]: who has a Run open in a browser (API 0.12).
 //! - [`run_projects`]: the Projet of each Run, in memory (API 0.36).
 //! - [`run_worktrees`]: the repository of each Run and whether it is
@@ -62,6 +63,7 @@ pub mod provenance;
 pub mod reap_policy;
 pub mod recovery;
 pub mod restart_verdict;
+pub mod retained_work;
 pub mod retry_verdict;
 pub mod review_comment;
 pub mod run_activity;

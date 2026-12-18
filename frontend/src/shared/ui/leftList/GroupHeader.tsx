@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, Pencil } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, Pencil } from "lucide-react";
 import { Tooltip } from "../kit";
 
 interface Props {
@@ -15,13 +15,15 @@ interface Props {
   onToggle?: () => void;
   /** Rows awaiting a person, marked while folded. */
   awaiting?: number;
+  /** Rows whose archive is incomplete (the section Archived): a red count, folded or not, and its tooltip. */
+  incomplete?: { count: number; label: string };
   /** Every row of the group is ticked. */
   allSelected: boolean;
   onSelectAll: () => void;
   /** The pencil: Settings › Projects on this group; absent ⇒ none. */
   onEdit?: () => void;
   editLabel?: string;
-  /** `data-testid` prefix: `<prefix>-chevron`, `-select-all`, `-label`, `-count`, `-pencil`, `-awaiting`. */
+  /** `data-testid` prefix: `<prefix>-chevron`, `-select-all`, `-label`, `-count`, `-pencil`, `-awaiting`, `-incomplete`. */
   testPrefix: string;
   /** `data-testid` of the label, when it predates the prefix. */
   labelTestId?: string;
@@ -40,6 +42,7 @@ export default function GroupHeader({
   collapsed,
   onToggle,
   awaiting = 0,
+  incomplete,
   allSelected,
   onSelectAll,
   onEdit,
@@ -83,6 +86,14 @@ export default function GroupHeader({
       {collapsed && awaiting > 0 && (
         <Tooltip label={`${awaiting} awaiting you`}>
           <span className="lp-group__await" data-testid={`${testPrefix}-awaiting`} aria-label={`${awaiting} awaiting you`} />
+        </Tooltip>
+      )}
+      {incomplete && incomplete.count > 0 && (
+        <Tooltip label={incomplete.label}>
+          <span className="lp-group__incomplete" data-testid={`${testPrefix}-incomplete`} aria-label={incomplete.label}>
+            <AlertTriangle size={12} strokeWidth={1.5} aria-hidden />
+            {incomplete.count}
+          </span>
         </Tooltip>
       )}
       <span className="lp-group__push" />

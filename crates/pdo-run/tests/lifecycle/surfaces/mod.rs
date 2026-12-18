@@ -3,6 +3,7 @@
 //! the detail's cost and LOC), the manager, the commands that reach them.
 
 mod archive;
+mod archive_retained;
 mod commands;
 mod create;
 mod list;

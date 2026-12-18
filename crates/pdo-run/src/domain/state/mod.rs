@@ -2,6 +2,7 @@
 //! nodes, its regions, its cost and its pinned repositories.
 
 mod affectation;
+mod archive;
 mod cost;
 mod node;
 mod place;
@@ -15,6 +16,7 @@ mod status;
 mod views;
 
 pub use affectation::*;
+pub use archive::*;
 pub use cost::*;
 pub use node::*;
 pub use place::*;

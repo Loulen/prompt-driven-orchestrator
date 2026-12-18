@@ -179,7 +179,7 @@ export async function cleanupRuns(
       await fetch(`${E2E_BASE_URL}/runs/${runId}/commands`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "cleanup_run" }),
+        body: JSON.stringify({ kind: "cleanup_run", force: true }),
       });
       // Forget: drop the archived run from the runs list entirely, so a spec's
       // runs leave no residue that could perturb another spec's run-list

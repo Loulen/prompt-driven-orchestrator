@@ -186,6 +186,11 @@ pub struct InstanceConfig {
     /// [`pdo_kernel::public_url::resolve`]). Stored normalized: an origin `http(s)://host[:port]`
     /// without a trailing `/`.
     pub public_url: Option<String>,
+    /// Stored Pages domain, the domain each mount de port is served under
+    /// (`<name>.<Pages domain>`), or `None` when unset (`stored → env
+    /// PDO_PAGES_DOMAIN → default` derived from the Public URL, resolved by
+    /// [`pdo_kernel::pages_domain::resolve`]). Stored normalized: a host name.
+    pub pages_domain: Option<String>,
     /// Stored clones folder, where a repository given by its URL is cloned,
     /// or `None` for the default `~/pdo/repos` (CORE-97). `~` stands for the
     /// daemon's home; stored without a trailing `/`.
@@ -298,6 +303,9 @@ pub struct UpdateInstanceConfig {
     /// `""`-sentinel as `default_model`); anything else must be an
     /// `http(s)://` address, stored normalized. `None` leaves it untouched.
     pub public_url: Option<String>,
+    /// Set the Pages domain: `Some("")` clears it back to unset; anything else
+    /// must be a host name, stored normalized. `None` leaves it untouched.
+    pub pages_domain: Option<String>,
     /// Set the clones folder (CORE-97): `Some("")` clears it back to the
     /// default; anything else must be an absolute path or start with `~/`.
     /// `None` leaves it untouched.
@@ -339,6 +347,7 @@ impl UpdateInstanceConfig {
             && self.max_attachments_mb.is_none()
             && !self.touches_telemetry()
             && self.public_url.is_none()
+            && self.pages_domain.is_none()
             && self.clones_folder.is_none()
             && self.runs_root.is_none()
     }

@@ -219,6 +219,7 @@ async fn cleanup_run_removes_pipeline_copy() {
         .send()
         .await
         .unwrap();
+    daemon.teardowns_settled().await;
     assert!(resp.status().is_success(), "cleanup should succeed");
 
     assert!(!run_dir.exists(), "run dir should be removed after cleanup");
@@ -470,6 +471,7 @@ async fn overwrite_refuses_an_archived_run_and_a_deleted_source() {
         .send()
         .await
         .unwrap();
+    daemon.teardowns_settled().await;
     assert!(resp.status().is_success(), "cleanup should succeed");
     assert_eq!(overwrite_default(&daemon, &archived).await.status(), 409);
     assert_eq!(

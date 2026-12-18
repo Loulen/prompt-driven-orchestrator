@@ -5,6 +5,8 @@
 import app from "./locales/en/app.json";
 import common from "./locales/en/common.json";
 import pipeline from "./locales/en/pipeline.json";
+import platform from "./locales/en/platform.json";
+import settings from "./locales/en/settings.json";
 
 /** The Langue d'interface by default, and the fallback. The only one shipped. */
 export const DEFAULT_LANGUAGE = "en";
@@ -14,5 +16,5 @@ export const DEFAULT_NAMESPACE = "common";
 
 /** Every Fichier de textes, by language then namespace. */
 export const resources = {
-  en: { app, common, pipeline },
+  en: { app, common, pipeline, platform, settings },
 } as const;

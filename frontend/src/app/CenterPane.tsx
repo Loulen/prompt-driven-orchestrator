@@ -19,7 +19,8 @@ import ChildRunBar from "./ChildRunBar";
  * (#723) and the canvas of the active tab — or, with no document open, an
  * icon, three words and New run. A
  * mounted page's tab, when shown, covers the canvas, which stays mounted
- * underneath so its viewport and sessions survive the switch.
+ * underneath so its viewport and sessions survive the switch; the other page
+ * tabs keep their frames loaded, hidden, so an app keeps its state (CORE-595).
  */
 export default function CenterPane({
   hasEditTab,
@@ -59,7 +60,8 @@ export default function CenterPane({
   /** The empty centre's action; absent, none. */
   onNewRun?: () => void;
 }) {
-  const pageTabCount = useMountedPages((s) => s.tabs.length);
+  const pageTabs = useMountedPages((s) => s.tabs);
+  const pageTabCount = pageTabs.length;
   // The home keeps the tabs open, none active: their strip stays.
   const docTabCount = useEditStore((s) => s.openTabs.length);
   const activePage = useActivePage();
@@ -89,7 +91,10 @@ export default function CenterPane({
   return hasEditTab || pageTabCount > 0 || docTabCount > 0 ? (
     <div className="flex h-full min-w-0 flex-col">
       <TabBar projects={projects} runs={runs} selectedRunId={selectedRun?.run_id ?? null} />
-      {activePage && <MountedPageView page={activePage} />}
+      {/* By name, not tab order: a dragged tab must not move its frame, which would reload it. */}
+      {[...pageTabs].sort((a, b) => a.name.localeCompare(b.name)).map((page) => (
+        <MountedPageView key={page.name} page={page} shown={page.name === activePage?.name} />
+      ))}
       {!hasEditTab && !activePage && placeholder}
       {hasEditTab && (
         <div hidden={activePage != null} className="flex min-h-0 flex-1 flex-col">

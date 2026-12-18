@@ -350,6 +350,21 @@ describe("openProbedSocket", () => {
     expect(FakeSocket.instances).toHaveLength(1);
   });
 
+  it("announces the end of a socket refused at its upgrade, even after a probe found the daemon down", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(1);
+    daemon(null);
+    const s = open("/sessions/pdo-x/pty", "after-drop");
+    const states: string[] = [];
+    s.onState((state) => states.push(state));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(states).toEqual(["hors_ligne"]);
+    daemon(200);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(FakeSocket.instances).toHaveLength(1);
+    FakeSocket.instances[0].fire("close", { code: 1006 });
+    expect(states).toEqual(["hors_ligne", "hors_ligne"]);
+  });
+
   it("reconnecting after a drop, reopens after a daemon going away (1001), and stays down when the reopening is refused", async () => {
     vi.spyOn(Math, "random").mockReturnValue(1);
     daemon(200);

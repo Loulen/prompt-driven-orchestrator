@@ -25,6 +25,8 @@ pdo-harness.workspace = true
 pdo-pipeline.workspace = true
 pdo-platform.workspace = true
 pdo-run.workspace = true
+# Stats read a Run's transcripts as the run context does, through its Runner.
+pdo-runner.workspace = true
 pdo-sandbox.workspace = true
 pdo-workspace.workspace = true
 anyhow.workspace = true

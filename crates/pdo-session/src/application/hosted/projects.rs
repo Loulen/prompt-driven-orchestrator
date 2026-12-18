@@ -1,5 +1,5 @@
 //! The Projets a session's Operations are in: a Run's, and those of a Session
-//! hébergée by its record.
+//! hébergée by its record, with its Garde de pilotage.
 
 use std::sync::Arc;
 
@@ -20,5 +20,9 @@ impl RunProjects for WithHosted {
 
     fn projects_of_hosted(&self, session: &str) -> Vec<String> {
         self.hosted.projects_of(session)
+    }
+
+    fn pilot_guard_of_hosted(&self, session: &str) -> Option<pdo_kernel::Operation> {
+        self.hosted.pilot_guard_of(session)
     }
 }

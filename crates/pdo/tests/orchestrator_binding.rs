@@ -674,6 +674,7 @@ async fn a_forgotten_child_does_not_hold_the_parent_node() {
         .send()
         .await
         .unwrap();
+    daemon.teardowns_settled().await;
     assert!(resp.status().is_success(), "archive the child");
     let resp = reqwest::Client::new()
         .delete(format!("{}/runs/{child}", daemon.url()))

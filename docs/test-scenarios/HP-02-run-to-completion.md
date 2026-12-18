@@ -315,8 +315,8 @@ Harness four-way choice, read-only probes:
 
 ## Cleanup (best-effort)
 
-- Archive every Run (⋯ › Cleanup, or `cleanup_run`): it reaps sessions and worktrees. Delete every
-  pipeline the agent seeded.
+- Archive every Run (⋯ › Cleanup, or `cleanup_run` with `force: true`, its commits merged
+  nowhere): it reaps sessions and worktrees. Delete every pipeline the agent seeded.
 - For the sandbox twins, **assert** the cleanup: no container named for either Run survives, and the
   `full` Run's staging directory is gone. Its ~1 GB is reclaimed **only** here — a silent leak is a
   finding.

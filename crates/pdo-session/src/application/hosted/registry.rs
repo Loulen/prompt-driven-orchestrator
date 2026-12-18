@@ -89,6 +89,12 @@ impl HostedRegistry {
         self.by_id(id).map(|r| r.projects()).unwrap_or_default()
     }
 
+    /// The Garde de pilotage of the session `id`; none for a session opened
+    /// without one, or a name not recorded.
+    pub fn pilot_guard_of(&self, id: &str) -> Option<pdo_kernel::Operation> {
+        self.by_id(id).and_then(|r| r.session.pilot_guard)
+    }
+
     /// Record a new session and publish it. Refused when its key or its id
     /// is taken.
     pub fn insert(&self, record: HostedRecord) -> Result<(), String> {

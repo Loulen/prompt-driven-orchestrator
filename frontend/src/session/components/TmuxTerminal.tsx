@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type ClipboardEvent, type ReactNode } from "react";
-import { RefreshCw } from "lucide-react";
+import { Lock, RefreshCw } from "lucide-react";
 import { Tooltip } from "../../shared/ui/tooltip";
 import { Button } from "../../shared/ui/kit";
 import { attachSession } from "../api/sessions";
@@ -17,6 +17,7 @@ import { useXtermSession } from "../store/useXtermSession";
 import { useFileDropTarget } from "../../skill/store/useFileDropTarget";
 import { DropOverlay } from "../../skill/components/SkillFileDropZone";
 import TerminalToolbar from "./TerminalToolbar";
+import { toast } from "../../shared/ui/toast";
 
 export type { PaneSource } from "../model/terminalPane";
 
@@ -153,7 +154,8 @@ export default function TmuxTerminal({
     try {
       await attachSession(session);
     } catch (e) {
-      console.error("Failed to detach terminal:", e);
+      // A refusal reads as its Phrase de refus (the ApiError's message).
+      toast(e instanceof Error ? e.message : "Couldn't open the terminal in a window.", "error");
     }
   }, [session]);
 
@@ -162,6 +164,8 @@ export default function TmuxTerminal({
   // it (`readOnly` says why), whatever its role.
   const spectating = mode === "live" && isWatching(termRole);
   const readOnly = mode === "live" ? readOnlyOf(termRole) : undefined;
+  // Refused at its opening: no terminal at all, and nothing to drive from here.
+  const refusal = mode === "live" ? xterm.refusal : null;
   const watchers =
     mode === "live" && termRole.role === "pilot" ? termRole.spectators : 0;
 
@@ -228,7 +232,7 @@ export default function TmuxTerminal({
         hasSelection={xterm.hasSelection}
         copyFeedback={xterm.copyFeedback}
         expanded={expanded}
-        onDetach={mode !== "frozen" && !readOnly ? () => void handleDetach() : undefined}
+        onDetach={mode !== "frozen" && !readOnly && !refusal ? () => void handleDetach() : undefined}
         onExpand={onExpand}
         expandKbd={expandKbd}
         onCopy={xterm.copySelection}
@@ -236,7 +240,7 @@ export default function TmuxTerminal({
         identity={toolbarIdentity}
         actions={toolbarActions}
         end={toolbarEnd}
-        onImport={onImportFiles && !readOnly ? () => onImportFiles([]) : undefined}
+        onImport={onImportFiles && !readOnly && !refusal ? () => onImportFiles([]) : undefined}
         importDisabledReason={importDisabledReason}
         toolsTarget={toolsTarget}
       />
@@ -259,7 +263,17 @@ export default function TmuxTerminal({
         </Tooltip>
         {/* Typing into a dead socket goes nowhere: say so over the pane, which
             stays readable underneath, and offer the way back. */}
-        {veiled && (
+        {refusal !== null && (
+          <div
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-surface-0/60 px-6 text-center backdrop-blur-sm"
+            data-testid="term-refusal"
+            role="status"
+          >
+            <Lock size={16} strokeWidth={1.5} className="text-text-3" aria-hidden />
+            <span className="text-sm text-text-2">{refusal}</span>
+          </div>
+        )}
+        {veiled && refusal === null && (
           <div
             className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-surface-0/60 backdrop-blur-sm"
             data-testid="term-veil"

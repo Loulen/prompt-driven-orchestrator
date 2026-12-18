@@ -1,20 +1,36 @@
 //! Archiving a Run (`cleanup_run`, a Pipeline Manager command): the Run and its
-//! terminated descendants, grandchildren first, through one teardown
-//! ([`teardown::archive_single_run`]). A transition the command triggers: the
-//! command itself asked the Autorisation d'opération.
+//! terminated descendants, grandchildren first, once the work of every one of
+//! them is retained ([`retention`]). The archive answers once they are all
+//! `archived` ([`stop::stop_and_archive`]); their teardowns go on in the
+//! background ([`queue`], ADR draft « l'archivage répond avant le
+//! démontage »). A transition the command triggers: the command itself asked
+//! the Autorisation d'opération.
 
+mod kept_transcript;
+mod preserve;
+pub mod queue;
+mod removal;
+mod retention;
+mod retry;
+mod runner_clone;
+mod stop;
 mod teardown;
+
+use std::sync::Arc;
 
 use anyhow::Result;
 use axum::extract::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use tracing::error;
+use tracing::{error, warn};
 
-pub use teardown::archive_single_run;
+pub use queue::{resume_teardowns, MAX_CONCURRENT_TEARDOWNS};
+pub use retry::retry_teardown;
+pub use stop::stop_and_archive;
 
 use crate::application::events::load_projected;
 use crate::domain::projection::project;
+use crate::domain::retained_work::refusal_body;
 use crate::domain::state::{RunState, RunStatus};
 use crate::Runs;
 
@@ -51,16 +67,30 @@ pub async fn load_all_projected_runs(state: &Runs) -> Result<Vec<RunState>> {
     Ok(states)
 }
 
+/// How an archive treats a work not retained.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ArchiveOptions {
+    /// Archive even a work not retained: it is lost.
+    pub force: bool,
+    /// Answer the verdict (`200`, the refusal's body with `dry_run` and
+    /// `retained`), touching nothing.
+    pub dry_run: bool,
+}
+
+/// [`cleanup_run_with`], a work not retained refused.
+pub async fn cleanup_run(state: &Arc<Runs>, run_id: &str) -> Response {
+    cleanup_run_with(state, run_id, ArchiveOptions::default()).await
+}
+
 /// `POST /runs/{run_id}/commands {"kind":"cleanup_run"}` — archive a run **and
 /// its terminated descendants** (#815).
 ///
 /// The daemon already treats children as belonging to their parent (run tree,
 /// `GET /runs/{id}/children`, `pdo complete` refused while children are in
 /// flight), so archiving the root must reclaim the children's worktrees and
-/// run dirs too, recursively, through the same teardown path
-/// ([`archive_single_run`]). Descendants are archived grandchildren-first, the
-/// parent last, so a failure mid-cascade never leaves an archived parent above
-/// a still-live subtree.
+/// run dirs too, recursively, through the same teardown. Descendants are
+/// archived grandchildren-first, the parent last, so a failure mid-cascade
+/// never leaves an archived parent above a still-live subtree.
 ///
 /// Live descendants (running, awaiting-user, paused) are **never** archived by
 /// the cascade: the request is refused with `409` naming them, and nothing is
@@ -71,8 +101,22 @@ pub async fn load_all_projected_runs(state: &Runs) -> Result<Vec<RunState>> {
 /// Stop the child first, then archive. Already-archived descendants are
 /// skipped silently (idempotent): only the root itself being archived is a
 /// `409`, as before.
-pub async fn cleanup_run(state: &Runs, run_id: &str) -> Response {
-    let _page_mount_guard = state.pages.hold().await;
+///
+/// Before anything is touched, the work of the whole cascade must be
+/// retained (ADR-0142): one Run
+/// whose work would be lost refuses it all, `409 work_not_retained` naming,
+/// by Run and repository, the commits and files. `force` archives anyway;
+/// `dry_run` answers the verdict and touches nothing.
+///
+/// The answer comes once every Run of the cascade is `archived`, its sessions
+/// stopped: the teardowns (copies, then removals) are queued, so the disk is
+/// reclaimed a moment later (`pdo disk` lists an archived Run while its
+/// folders are still there; an Archivage incomplet says what stays).
+pub async fn cleanup_run_with(
+    state: &Arc<Runs>,
+    run_id: &str,
+    options: ArchiveOptions,
+) -> Response {
     let (_, run_state) = match load_projected(state, run_id).await {
         Ok(t) => t,
         Err(resp) => return *resp,
@@ -118,19 +162,41 @@ pub async fn cleanup_run(state: &Runs, run_id: &str) -> Response {
             .into_response();
     }
 
-    let mut archived_children: Vec<String> = Vec::new();
-    for child in &descendants {
-        if child.status == RunStatus::Archived {
-            continue;
+    let torn_down: Vec<&RunState> = descendants
+        .iter()
+        .filter(|d| d.status != RunStatus::Archived)
+        .chain(std::iter::once(&run_state))
+        .collect();
+    if options.dry_run || !options.force {
+        let losses = retention::losses(state, &torn_down).await;
+        if options.dry_run {
+            let mut body = refusal_body(&losses);
+            if losses.is_empty() {
+                body = serde_json::json!({ "runs": [] });
+            }
+            body["dry_run"] = true.into();
+            body["retained"] = losses.is_empty().into();
+            body["would_archive"] = torn_down.iter().map(|r| r.run_id.as_str()).collect();
+            return (StatusCode::OK, Json(body)).into_response();
         }
-        if let Err(resp) = archive_single_run(state, child).await {
-            return *resp;
+        if !losses.is_empty() {
+            return (StatusCode::CONFLICT, Json(refusal_body(&losses))).into_response();
         }
-        archived_children.push(child.run_id.clone());
+    } else {
+        warn!("cleanup_run: {run_id} archived with force, its work is not checked");
     }
 
-    if let Err(resp) = archive_single_run(state, &run_state).await {
-        return *resp;
+    let mut archived_children: Vec<String> = Vec::new();
+    for run in torn_down {
+        // Boxed: its future must not weigh on the stack of the archive's
+        // callers (`retry_all`, a debug build's small test stack).
+        if let Err(resp) = Box::pin(stop_and_archive(state, run)).await {
+            return *resp;
+        }
+        state.queue_teardown(run.clone());
+        if run.run_id != run_id {
+            archived_children.push(run.run_id.clone());
+        }
     }
 
     (

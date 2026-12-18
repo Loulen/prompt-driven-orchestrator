@@ -342,12 +342,18 @@ pub struct Files {
 }
 
 impl RunFiles for Files {
-    fn roots(&self, run_id: &str, _payload: &serde_json::Value) -> RunFilesRoots {
+    fn roots(
+        &self,
+        run_id: &str,
+        _payload: &serde_json::Value,
+        _events: &[Event],
+    ) -> RunFilesRoots {
         let root = PathBuf::from("/nowhere").join(run_id);
         RunFilesRoots {
             claude_root: root.clone(),
             run_dir: root.clone(),
             stores: HarnessStores::for_run(false, run_id, &root, &root),
+            ignores_config_dirs: false,
         }
     }
 

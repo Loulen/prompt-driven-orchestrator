@@ -26,6 +26,7 @@ use crate::ports::trigger_fires::TriggerTableFires;
 
 pub(super) fn stats(
     r: &ContextResources,
+    run: &Arc<pdo_run::Runs>,
     platform: &Arc<Platform>,
     workspace: &Arc<Workspace>,
     host: Arc<dyn ExtensionHost>,
@@ -38,10 +39,10 @@ pub(super) fn stats(
             triggers: Arc::new(TriggerTableFires { db: r.db.clone() }),
             projects: Arc::new(StatsProjects(workspace.clone())),
             absorptions: Arc::new(SqliteAbsorptions::new(r.db.clone())),
-            run_files: Arc::new(DiskRunFiles::new(
-                r.repo_root.clone(),
-                home_override.clone(),
-            )),
+            run_files: Arc::new(
+                DiskRunFiles::new(r.repo_root.clone(), home_override.clone())
+                    .reading_through(run.runner_link().runner().clone()),
+            ),
             transcripts: Arc::new(HarnessTranscripts),
             price_files: Arc::new(HomePriceFiles::new(home_override)),
             price_source: Arc::new(HttpPriceSource),

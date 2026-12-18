@@ -3,6 +3,7 @@ import { announceSkillTiersChanged } from "../../skill/store/useSkillTiers";
 import type { UpdateSettingsRequest } from "../../shared/generated/UpdateSettingsRequest";
 import {
   buildPatch,
+  invalidAddress,
   computeDirty,
   missingDefaultProfile as isDefaultProfileMissing,
   seedFrom,
@@ -66,7 +67,9 @@ export function useSettingsForm({
 
   const missingDefaultProfile = !!values && !!settings && isDefaultProfileMissing(values, settings);
   // CORE-205: why the caller may not save the instance settings (Save greyed, saying it), else absent.
-  const saveRefused = useRefusal(UPDATE_SETTINGS, settings !== null);
+  const rightRefused = useRefusal(UPDATE_SETTINGS, settings !== null);
+  // CORE-595: a Public URL or Pages domain the field marks invalid greys Save, saying it.
+  const saveRefused = rightRefused ?? ((values && settings && invalidAddress(values, settings)) || undefined);
 
   /** PUT the changed fields. Resolves `true` when the draft is clean afterwards. */
   const handleSave = async (): Promise<boolean> => {

@@ -104,6 +104,11 @@ export interface InstanceSettings {
    *  Agents receive it, `pdo page mount` and the copied links of a Page print their links
    *  under it. `default` is the machine's address (`http://<host>:<port>`). */
   public_url: PublicUrlField;
+  /** The domain each mount de port is served under, `<name>.<Pages domain>` (`stored →
+   *  env PDO_PAGES_DOMAIN → default`), always set; `default` is derived from the effective
+   *  Public URL (`pages.<host>`, `pages.localhost` on this machine). Absent from an older
+   *  daemon. */
+  pages_domain?: PublicUrlField;
   /** The system the daemon runs on (`Linux 6.8.0 (x86_64)`), which a bug report states.
    *  Absent from an older daemon. */
   host_os?: string;

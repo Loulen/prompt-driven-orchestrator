@@ -390,11 +390,27 @@ describe("useLaunchTargets — the branches", () => {
     expect(result.current.sourceBranch).toBe("master");
   });
 
+  // CORE-515 FP finding: the fetch can answer before the plain list; the field
+  // then shows its branches, and must hold the default rather than "Select a branch".
+  it("seeds the default from the fetch when it answers before the list", async () => {
+    const { result } = setup();
+    await load(result, "/a");
+    vi.mocked(repos.listBranches).mockReturnValue(new Promise(() => {}));
+    vi.mocked(repos.fetchRemotes).mockResolvedValue(branchList([local("trunk")]));
+    await load(result, "/b");
+    expect(result.current.branches.map((b) => b.name)).toEqual(["trunk"]);
+    expect(result.current.sourceBranch).toBe("trunk");
+    expect(result.current.branchesLoading).toBe(false);
+  });
+
+  // Both verbs answer the same list: a fetch that lands fills it even when the plain
+  // list failed, so these two fail both.
   it("holds no branch when the new repo's list fails", async () => {
     const { result } = setup();
     await load(result, "/a");
     act(() => result.current.setSourceBranch("feature-x"));
     vi.mocked(repos.listBranches).mockRejectedValue(new Error("boom"));
+    vi.mocked(repos.fetchRemotes).mockRejectedValue(new Error("boom"));
     await load(result, "/b");
     expect(result.current.sourceBranch).toBe("");
   });
@@ -446,6 +462,7 @@ describe("useLaunchTargets — the branches", () => {
     const { result } = setup();
     await load(result, "/a");
     vi.mocked(repos.listBranches).mockRejectedValue(new Error("not a git repository"));
+    vi.mocked(repos.fetchRemotes).mockRejectedValue(new Error("not a git repository"));
     await load(result, "/b");
     expect(result.current.branches).toEqual([]);
     expect(result.current.branchesLoading).toBe(false);

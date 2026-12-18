@@ -12,6 +12,12 @@ function moreRepos(secondaries: { path: string }[]): string {
 }
 
 /**
+ * No branch held (its list has not landed, CORE-515): the Run is cut from the
+ * repository's default branch, which the daemon resolves (ADR-0117).
+ */
+export const DEFAULT_BRANCH = "default branch";
+
+/**
  * Left of the footer: the close warning when attachments would be lost, else
  * what launches, in mono (`4 nodes · claude · shop-api@main +2 repos`, or the cron and
  * the pipeline of a Trigger).
@@ -66,7 +72,7 @@ export function NewRunFooterNote({ form }: { form: NewRunForm }) {
             "claude",
           noRepoLaunch
             ? "no repository"
-            : targetRepo.trim() ? `${baseName(targetRepo.trim())}@${sourceBranch || "HEAD"}${moreRepos(secondaryRepos)}` : null,
+            : targetRepo.trim() ? `${baseName(targetRepo.trim())}@${sourceBranch || DEFAULT_BRANCH}${moreRepos(secondaryRepos)}` : null,
         ]
           .filter(Boolean)
           .join(" · ")

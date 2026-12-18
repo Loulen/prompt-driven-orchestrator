@@ -111,10 +111,11 @@ export function useBranchList() {
    * selection and Launch all stay exactly as they were (ADR-0070 §1).
    */
   const sync = useCallback(
-    async (repoPath: string) => {
+    async (repoPath: string): Promise<BranchList | null> => {
       setFetching(true);
       try {
-        apply(repoPath, await fetchOf(repoPath, currentFixed.current), "fetch");
+        const list = await fetchOf(repoPath, currentFixed.current);
+        return apply(repoPath, list, "fetch") ? list : null;
       } catch (e) {
         // The request itself failed (daemon down, repo refused). Same contract as
         // a named fetch failure: say the écart is unknown, change nothing else.
@@ -124,6 +125,7 @@ export function useBranchList() {
             message: e instanceof Error ? e.message : String(e),
           });
         }
+        return null;
       } finally {
         if (currentRepo.current === repoPath) setFetching(false);
       }
@@ -133,11 +135,12 @@ export function useBranchList() {
 
   /**
    * Load `repoPath`'s branches AND fetch its remotes, in parallel. Resolves with
-   * the loaded list (or `null` if the load failed or was superseded) so the
-   * caller can seed its selection from it.
+   * the first of the two lists to land for this repo (or `null` if both failed or
+   * were superseded) so the caller can seed its selection from it: a fetch that
+   * answers before the plain list fills the field, and seeds it, at once.
    */
   const load = useCallback(
-    async (repoPath: string, fixed?: string): Promise<BranchList | null> => {
+    (repoPath: string, fixed?: string): Promise<BranchList | null> => {
       // Another repo's list must not sit under this one while it loads: the field
       // then reads "Loading branches…" instead of offering branches it lacks.
       if (currentRepo.current !== repoPath) {
@@ -152,18 +155,26 @@ export function useBranchList() {
       setFetchError(null);
       // Fired, not awaited: the list is what the user needs now; the refreshed
       // numbers land a beat later, in place.
-      void sync(repoPath);
-      try {
-        const list = await listOf(repoPath, fixed);
-        if (currentRepo.current !== repoPath) return null;
-        apply(repoPath, list, "list");
-        return list;
-      } catch {
-        if (currentRepo.current === repoPath) setBranches([]);
-        return null;
-      } finally {
-        if (currentRepo.current === repoPath) setLoading(false);
-      }
+      const fetched = sync(repoPath);
+      const listed = listOf(repoPath, fixed).then(
+        (list) => (apply(repoPath, list, "list") ? list : null),
+        () => {
+          // A failed list empties nothing a fetch already filled.
+          if (currentRepo.current === repoPath && !fetchLanded.current) setBranches([]);
+          return null;
+        },
+      );
+      return new Promise<BranchList | null>((resolve) => {
+        let pending = 2;
+        const settle = (list: BranchList | null) => {
+          pending -= 1;
+          if (!list && pending > 0) return;
+          if (currentRepo.current === repoPath) setLoading(false);
+          resolve(currentRepo.current === repoPath ? list : null);
+        };
+        void fetched.then(settle);
+        void listed.then(settle);
+      });
     },
     [sync, apply],
   );

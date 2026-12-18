@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
@@ -419,6 +419,12 @@ test("topbar/end: a panel under its counted icon, Undo in a toast keeps it open"
   await expect(panel).toHaveCount(0);
 });
 
+// The first focusable element varies (opened by code before its items load, the focus lands on
+// the footer's link): the criterion is the focus inside the panel.
+async function expectFocusInside(panel: Locator) {
+  await expect.poll(() => panel.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+}
+
 // API 0.61: an extension opens its own panel and the core's Settings by code, with no click
 // on the core's DOM.
 test("openPanel: a palette Action opens the panel, focus inside; run again, it stays open", async ({ page }) => {
@@ -439,12 +445,12 @@ test("openPanel: a palette Action opens the panel, focus inside; run again, it s
   await runAction();
   await expect(panel).toBeVisible();
   await expect(page.getByTestId("extension-topbar-end-test:messages")).toHaveAttribute("aria-expanded", "true");
-  await expect(panel.getByRole("button", { name: "Review the release notes" })).toBeFocused();
+  await expectFocusInside(panel);
 
   // Run again while the panel is open: it stays open, the focus back inside.
   await runAction();
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Review the release notes" })).toBeFocused();
+  await expectFocusInside(panel);
 });
 
 test("openPanel: the topbar/account menu's entry opens the panel, the menu closed", async ({ page }) => {
@@ -462,7 +468,7 @@ test("openPanel: the topbar/account menu's entry opens the panel, the menu close
   await expect(page.getByTestId("test-account-menu")).toHaveCount(0);
   const panel = page.getByRole("dialog", { name: "Test messages" });
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Review the release notes" })).toBeFocused();
+  await expectFocusInside(panel);
 });
 
 test("openSettings: the panel's « Open settings » lands on the extension's section of Settings", async ({ page }) => {

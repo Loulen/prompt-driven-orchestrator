@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- A Run created while it waits for a Runner no longer carries a blank "waiting" reason, remedy or
+  link in the answer of POST /runs: a blank text from the Runner provider counts as nothing said.
 - Page guide: a link may lead to a route of the page's own app (`#/administration/roles`) or to
   its index with a query (`./?x=1`), where both were refused. `pdo page mount --help` documents
   the guide format: `title` and `link` required, `text` optional, and every accepted link.

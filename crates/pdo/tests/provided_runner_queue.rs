@@ -177,6 +177,32 @@ async fn a_created_run_that_waits_says_why_when_its_provider_does() {
 }
 
 #[tokio::test]
+async fn a_blank_text_of_the_provider_counts_as_nothing_said() {
+    let root = seeded();
+    let f = daemon_at(root.path(), Answer::Wait, false).await;
+    // A blank reason: the Run waits, says nothing more.
+    say_why_it_waits(
+        &f.daemon,
+        json!({"reason": "   ", "remedy": "Add a Runner"}),
+    )
+    .await;
+    let (status, body) = post_run(&f.daemon, root.path()).await;
+    assert_eq!(status, 201, "{body}");
+    assert!(body["queue_rank"].as_u64().is_some(), "{body}");
+    assert!(body.get("waiting").is_none(), "{body}");
+
+    // A blank remedy and link: the reason alone.
+    say_why_it_waits(
+        &f.daemon,
+        json!({"reason": "Full", "remedy": "  ", "link": ""}),
+    )
+    .await;
+    let (status, body) = post_run(&f.daemon, root.path()).await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(body["waiting"], json!({"reason": "Full"}), "{body}");
+}
+
+#[tokio::test]
 async fn full_runners_have_the_runs_wait_then_leave_in_order_on_the_signal() {
     let root = seeded();
     let f = daemon_at(root.path(), Answer::Wait, true).await;

@@ -45,8 +45,9 @@ impl RunnerRegistry {
 impl RunnerRegistry {
     /// Why the waiting Run `run_id` waits, as its provider tells `reader`
     /// ([`RunnerProvider::wait_reason`](pdo_extension_api::RunnerProvider::wait_reason)).
-    /// `None` without a provider, when it has nothing to say, or when it
-    /// panics (with a warning).
+    /// `None` without a provider, when it has nothing to say (no reason, or
+    /// a blank one), or when it panics (with a warning). A blank remedy or
+    /// link is left unsaid.
     pub fn wait_reason(
         &self,
         run_id: &str,
@@ -60,5 +61,50 @@ impl RunnerRegistry {
             tracing::warn!("the Runner provider panicked saying why run {run_id} waits");
             None
         })
+        .and_then(said)
+    }
+}
+
+/// What the provider said, its blank texts (empty or only whitespace) taken
+/// as unsaid: no reason, nothing said; no remedy or link, the reason alone.
+/// The words said pass unchanged.
+fn said(mut why: pdo_extension_api::WaitReason) -> Option<pdo_extension_api::WaitReason> {
+    let blank = |text: &str| text.trim().is_empty();
+    if blank(&why.reason) {
+        return None;
+    }
+    why.remedy = why.remedy.filter(|remedy| !blank(remedy));
+    why.link = why.link.filter(|link| !blank(link));
+    Some(why)
+}
+
+#[cfg(test)]
+mod tests {
+    use pdo_extension_api::WaitReason;
+
+    use super::said;
+
+    #[test]
+    fn a_blank_reason_says_nothing() {
+        for blank in ["", "  \t\n"] {
+            assert_eq!(said(WaitReason::new(blank)), None, "{blank:?}");
+        }
+        let with_remedy = WaitReason::new("   ").with_remedy("Add a Runner");
+        assert_eq!(said(with_remedy), None);
+    }
+
+    #[test]
+    fn a_blank_remedy_or_link_is_left_unsaid() {
+        let full = WaitReason::new("Full");
+        assert_eq!(said(full.clone().with_remedy("  ")), Some(full.clone()));
+        assert_eq!(said(full.clone().with_link("")), Some(full));
+    }
+
+    #[test]
+    fn words_said_pass_unchanged() {
+        let why = WaitReason::new(" Full ")
+            .with_remedy("Add")
+            .with_link("#/profile");
+        assert_eq!(said(why.clone()), Some(why));
     }
 }

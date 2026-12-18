@@ -728,6 +728,10 @@ async fn a_guide_is_mounted_with_its_page_and_its_author() {
   link: /runs/r1/review?file=src%2Fa.ts
 - title: The other page
   link: sub/b.html#x
+- title: A screen of the app
+  link: '#/administration/roles'
+- title: A variant of the index
+  link: ./?x=1
 ";
     let mount = w
         .mount_over(files)
@@ -735,13 +739,15 @@ async fn a_guide_is_mounted_with_its_page_and_its_author() {
         .await
         .unwrap();
     let entries = mount.guide.expect("a guide");
-    assert_eq!(entries.len(), 5);
+    assert_eq!(entries.len(), 7);
+    assert_eq!(entries[5].link, "#/administration/roles");
+    assert_eq!(entries[6].link, "./?x=1");
     assert_eq!(entries[0].title, "Start with option A");
     assert_eq!(entries[0].text, "The chosen snap.");
     assert_eq!(entries[3].link, "/runs/r1/review?file=src%2Fa.ts");
     assert_eq!(mount.node_id.as_deref(), Some("n1"));
     let stored = w.pages.0.lock().unwrap()["demo"].clone();
-    assert_eq!(stored.guide.unwrap().len(), 5);
+    assert_eq!(stored.guide.unwrap().len(), 7);
 }
 
 #[tokio::test]
@@ -794,6 +800,28 @@ async fn an_invalid_guide_is_refused_with_its_reason_and_nothing_is_mounted() {
         );
         assert!(w.runs.commands.lock().unwrap().is_empty());
     }
+}
+
+#[tokio::test]
+async fn a_link_to_the_page_index_needs_an_index() {
+    let (w, _) = guided_world();
+    let without_index = Files::of(
+        [("/srv/demo/sub/b.html".to_string(), b"b".to_vec())]
+            .into_iter()
+            .collect(),
+    );
+    let err = w
+        .mount_over(without_index)
+        .execute(&agent(), guided("- title: t\n  link: ./?x=1\n"))
+        .await
+        .unwrap_err();
+    match err {
+        MountPageError::Invalid(MountError::Invalid(message)) => {
+            assert_eq!(message, "guide entry 1: `./?x=1` is not a file of the page")
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(w.pages.0.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

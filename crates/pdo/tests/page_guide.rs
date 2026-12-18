@@ -69,19 +69,23 @@ async fn a_guide_is_checked_mounted_and_listed_with_the_public_url() {
     let guide = format!(
         "- title: The Run\n  text: Where the page came from.\n  link: '#/runs/{run_id}'\n\
          - title: The code\n  link: /runs/{run_id}/review?file=src%2Fa.ts\n\
-         - title: Option A\n  link: '#a'\n"
+         - title: Option A\n  link: '#a'\n\
+         - title: A screen of the app\n  link: '#/administration/roles'\n\
+         - title: A variant\n  link: ./?x=1\n"
     );
 
     let response = mount(&daemon, "guided", pages.path(), Some(&guide)).await;
     assert_eq!(response.status(), 201);
     let body: Value = response.json().await.unwrap();
     assert_eq!(body["public_url"], "https://pdo.example.net");
-    assert_eq!(body["guide"].as_array().unwrap().len(), 3);
+    assert_eq!(body["guide"].as_array().unwrap().len(), 5);
     assert_eq!(body["guide"][0]["title"], "The Run");
 
     let listed = daemon.get_json("/pages").await;
     assert_eq!(listed[0]["name"], "guided");
     assert_eq!(listed[0]["guide"][2]["link"], "#a");
+    assert_eq!(listed[0]["guide"][3]["link"], "#/administration/roles");
+    assert_eq!(listed[0]["guide"][4]["link"], "./?x=1");
     // The page itself is served as before.
     let page = reqwest::get(format!("{}/pages/guided/", daemon.url()))
         .await
@@ -108,6 +112,50 @@ async fn a_guide_is_checked_mounted_and_listed_with_the_public_url() {
         .map(|m| m["name"].clone())
         .collect();
     assert_eq!(names, vec![json!("guided")]);
+}
+
+#[tokio::test]
+async fn a_guide_link_out_of_a_mounted_directory_is_refused_with_its_entry() {
+    let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
+    let pages = tempfile::tempdir().unwrap();
+    std::fs::write(pages.path().join("index.html"), "home").unwrap();
+    for (link, reason) in [
+        ("/etc/x", "guide entry 2: link `/etc/x` leads nowhere"),
+        ("../a", "guide entry 2: link `../a` leads nowhere"),
+    ] {
+        let guide = format!("- title: Home\n  link: ./?x=1\n- title: Out\n  link: {link}\n");
+        let refused = mount(&daemon, "out", pages.path(), Some(&guide)).await;
+        assert_eq!(refused.status(), 400, "{link}");
+        let error: Value = refused.json().await.unwrap();
+        let message = error["error"].as_str().unwrap();
+        assert!(message.starts_with(reason), "{message}");
+    }
+    assert_eq!(daemon.get_json("/pages").await, json!([]));
+}
+
+#[tokio::test]
+async fn page_mount_help_documents_the_guide_format() {
+    let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
+    let help = run_cli(
+        &daemon,
+        vec!["page".into(), "mount".into(), "--help".into()],
+    )
+    .await;
+    assert!(help.status.success(), "{help:?}");
+    let stdout = String::from_utf8_lossy(&help.stdout);
+    for needle in [
+        "`title` (required)",
+        "`text` (optional",
+        "`link` (required)",
+        "#/route",
+        "./?x=1",
+        "#/ext/",
+    ] {
+        assert!(
+            stdout.contains(needle),
+            "{needle:?} missing from:\n{stdout}"
+        );
+    }
 }
 
 #[tokio::test]

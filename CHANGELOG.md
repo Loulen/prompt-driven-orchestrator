@@ -16,6 +16,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Page guide: a link may lead to a route of the page's own app (`#/administration/roles`) or to
+  its index with a query (`./?x=1`), where both were refused. `pdo page mount --help` documents
+  the guide format: `title` and `link` required, `text` optional, and every accepted link.
+  A relative link holding a backslash is now refused: a browser reads it as `/`.
 - Fixed: a Run created with an input and no name now shows its placeholder name "Untitled run ..."
   until it is renamed, even with the Pipeline Manager off, instead of having no name at all. The
   commit PDO writes for what a Node left uncommitted names the Run's Pipeline while the Run still

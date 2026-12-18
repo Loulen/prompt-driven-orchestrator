@@ -6,7 +6,8 @@
 //! The rules here are pure: the guide file's format and bounds, and what a link
 //! may point at. A link leads either into PDO (a Run, a node, an artifact, a
 //! file of a Run's Review, an extension's page) or into the page (an anchor, a
-//! path beneath the mount, or a path from the root of a mount de port's app).
+//! route of the page's own app, a path beneath the mount, or a path from the
+//! root of a mount de port's app).
 //! Whether its target exists is the use case's check.
 
 use std::ffi::OsString;
@@ -56,9 +57,10 @@ pub enum GuideLink {
     Review { run_id: String },
     /// `#/ext/<extension>/…`: an extension's page.
     Extension,
-    /// `#<anchor>` in the page.
+    /// `#<anchor>` in the page, or `#/<route>` of the page's own app.
     Anchor,
-    /// A path beneath the mount (`a/b.html`, `a/b.html#x`), as components.
+    /// A path beneath the mount (`a/b.html`, `a/b.html#x`), as components;
+    /// none for the page index (`./?x=1`).
     Path(Vec<OsString>),
     /// A path from the root of the app (`/login`, `/orders?id=3`): only a
     /// mount de port has one, its own origin.
@@ -80,8 +82,8 @@ pub fn classify(link: &str) -> Result<GuideLink, String> {
     let invalid = || {
         Err(format!(
             "link `{link}` leads nowhere: use a PDO link (#/runs/<run>[/nodes/<node>[/iter/<n>|/artifacts/<port>]], \
-             /runs/<run>/review[?file=<path>]) or a place in the page (#anchor, a relative path, \
-             or /path for the app of a port mount)"
+             /runs/<run>/review[?file=<path>]) or a place in the page (#anchor, #/route of the page's app, \
+             a relative path, ./?query for the page index, or /path for the app of a port mount)"
         ))
     };
     if link.trim() != link || link.is_empty() || link.chars().any(char::is_control) {
@@ -131,7 +133,10 @@ pub fn classify(link: &str) -> Result<GuideLink, String> {
         };
     }
     if let Some(anchor) = link.strip_prefix('#') {
-        return if anchor.is_empty() || anchor.starts_with('/') {
+        // An anchor, or a route of the page's own app (`#/roles`): only the
+        // frame's fragment changes. `#/` and `#//host` lead nowhere.
+        let route = anchor.strip_prefix('/');
+        return if anchor.is_empty() || route.is_some_and(|r| r.is_empty() || r.starts_with('/')) {
             invalid()
         } else {
             Ok(GuideLink::Anchor)
@@ -149,13 +154,12 @@ pub fn classify(link: &str) -> Result<GuideLink, String> {
         };
     }
     let scheme = path.split('/').next().unwrap_or_default().contains(':');
-    if path.is_empty() || path.starts_with('\\') || scheme {
+    // A browser reads `\` as `/`: `a\..\..\x` would leave the mount.
+    if path.is_empty() || path.contains('\\') || scheme {
         return invalid();
     }
-    match requested_components(path) {
-        Some(components) if !components.is_empty() => Ok(GuideLink::Path(components)),
-        _ => invalid(),
-    }
+    // No component left: the current directory (`./?x=1`), the page index.
+    requested_components(path).map_or_else(invalid, |components| Ok(GuideLink::Path(components)))
 }
 
 /// The entries of a guide file (YAML, or JSON which YAML reads): a list of
@@ -258,6 +262,16 @@ mod tests {
     #[test]
     fn page_links_are_an_anchor_or_a_path_inside_the_mount() {
         assert_eq!(classify("#88-snap:A").unwrap(), GuideLink::Anchor);
+        for route in ["#/administration/roles", "#/a?b=1", "#/r"] {
+            assert_eq!(classify(route).unwrap(), GuideLink::Anchor, "{route:?}");
+        }
+        for index in ["./?x=1", "./", ".", "./#top", ".?x"] {
+            assert_eq!(
+                classify(index).unwrap(),
+                GuideLink::Path(vec![]),
+                "{index:?}"
+            );
+        }
         assert_eq!(
             classify("sub/b.html#x").unwrap(),
             GuideLink::Path(vec!["sub".into(), "b.html".into()])
@@ -296,6 +310,10 @@ mod tests {
             "https://example.com",
             "javascript:alert(1)",
             "mailto:a@b",
+            "#//example.com",
+            "?x=1",
+            "../?x",
+            "a\\..\\..\\api",
         ] {
             assert!(classify(link).is_err(), "{link:?} should be refused");
         }
@@ -324,6 +342,10 @@ mod tests {
         assert!(
             bad_link.starts_with("guide entry 2: link `http://x`"),
             "{bad_link}"
+        );
+        assert!(
+            bad_link.contains("#/route") && bad_link.contains("./?query"),
+            "the refusal names the page forms: {bad_link}"
         );
         assert_eq!(parse("[]").unwrap_err(), "guide has no entry");
         let many = "- {title: t, link: '#a'}\n".repeat(MAX_ENTRIES + 1);

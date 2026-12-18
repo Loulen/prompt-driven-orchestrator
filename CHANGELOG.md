@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- The pipeline editor warns when no path leads to End; the pipeline still saves and launches,
+  and its Run stops once nothing is left to run.
 - New seam: an extension's UI opens the core's Settings on a category and a section,
   `openSettings({ category, section })` of `@pdo/extension-ui` and `CommandHost.openSettings`, and
   its own `topbar/end` panel or page, `openPanel("<extension>:<id>")` and `CommandHost.openPanel(id)`,

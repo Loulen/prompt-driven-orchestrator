@@ -11,7 +11,7 @@ import { usePublicUrlCopy } from "./usePublicUrlCopy";
 
 /**
  * What the tab bar offers for a mount de port shown (CORE-595): where its app runs (the
- * Runner, or this machine, and its port; red while the app does not answer), Reload, a
+ * Runner, or the daemon's machine, and its port; red while the app does not answer), Reload, a
  * menu to copy PDO's tab with its guide or the app alone, and the app alone in a browser
  * tab of its own, reused, without an opener (the way out for a login that refuses frames).
  */
@@ -28,10 +28,12 @@ export default function PortTabActions({ page, port }: { page: ListedPageMount; 
     }
   };
   const down = answers?.answers === false;
-  const machine = page.runner ?? t("port.thisMachine");
+  // Short in the chip, in words in its tooltip: the daemon's 502 page names it the same way.
+  const chipMachine = page.runner ?? t("port.daemon");
+  const machine = page.runner ?? t("port.daemonMachine");
   return (
     <>
-      {/* A narrow tab bar ellipses the machine, or hides it, never the port: the tooltip names both. */}
+      {/* A narrow tab bar ellipses a long Runner name, never the port: the tooltip names both. */}
       <span className="sh-tabs__where" data-testid="port-mount-chip" data-state={down ? "down" : "up"}>
         <Chip
           mono
@@ -42,7 +44,7 @@ export default function PortTabActions({ page, port }: { page: ListedPageMount; 
               : t("port.where", { port, machine })
           }
         >
-          <span className="sh-tabs__machine">{machine}</span>
+          <span className="sh-tabs__machine">{chipMachine}</span>
           <span className="sh-tabs__sep">{" · "}</span>
           <span className="sh-tabs__port">{`:${port}`}</span>
         </Chip>

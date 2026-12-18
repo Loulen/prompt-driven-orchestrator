@@ -20,13 +20,14 @@
     "openAlone": "Open page alone"
   },
   "port": {
+    "daemon": "daemon",
+    "daemonMachine": "the daemon's machine",
     "down": "The app on port {{port}} of {{machine}} does not answer: {{reason}}",
     "newTab": "Open in a new tab",
     "opening": "Opening {{name}}",
     "reload": "Reload",
     "reloadHint": "Loads the app again where the guide last took it: PDO cannot read the page the frame shows.",
-    "thisMachine": "this machine",
-    "tooltipLocal": "{{origin}}  ·  port {{port}} on this machine",
+    "tooltipLocal": "{{origin}}  ·  port {{port}} on the daemon's machine",
     "tooltipRunner": "{{origin}}  ·  port {{port}} on Runner {{runner}}",
     "where": "Port {{port}} on {{machine}}"
   }

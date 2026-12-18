@@ -691,9 +691,9 @@
     gap: var(--g-2);
     padding: 0 var(--g-2);
   }
-  /* A mount de port's chip names its machine as far as the bar has room, never at the tabs'
-     expense: a narrower bar ellipses the name, a narrow one keeps the port alone (the name stays
-     in the tooltip). The port and the buttons never shrink. */
+  /* A mount de port's chip always names its machine (`daemon`, or the Runner): a narrower bar
+     ellipses a long Runner name, the tooltip names it in full. The port and the buttons never
+     shrink. */
   .sh-tabs__where .d-chip__t {
     display: inline-flex;
   }
@@ -712,12 +712,6 @@
       max-width: 8ch;
     }
   }
-  @container sh-tabs (max-width: 600px) {
-    .sh-tabs__machine,
-    .sh-tabs__sep {
-      display: none;
-    }
-  }
   .sh-tabs__saved {
     padding: 0 var(--g-2);
     font-family: var(--font-code);
@@ -726,14 +720,16 @@
     white-space: nowrap;
   }
   /* A tab narrows (its label ellipsed) before the strip scrolls: the tools of the tab shown
-     (a mount de port's chip and buttons) never push the first tab out of sight. */
+     (a mount de port's chip and buttons) never push the first tab out of sight. The tab shown
+     keeps its whole label (up to its max width); the others keep enough of theirs to be told
+     apart, and the strip scrolls past that. */
   .sh-tab {
     position: relative;
     display: inline-flex;
     flex: 0 1 auto;
     align-items: center;
     gap: var(--g-3);
-    min-width: 96px;
+    min-width: 104px;
     max-width: 220px;
     height: 100%;
     padding: 0 4px 0 10px;
@@ -754,6 +750,7 @@
     outline-offset: -1px;
   }
   .sh-tab[aria-selected="true"] {
+    flex-shrink: 0;
     background: var(--surface-0);
     color: var(--text);
   }
@@ -833,6 +830,25 @@
   .sh-tab__x:hover {
     background: var(--active);
     color: var(--text);
+  }
+  /* A narrow bar (a mount de port's tools beside the tabs) gives a tab not shown, with no dot
+     (unsaved, or changed on disk), its cross's room for its label: the cross comes over the
+     label's end on hover. */
+  @container sh-tabs (max-width: 720px) {
+    .sh-tab:not([aria-selected="true"]):has(> .sh-tab__end:not([data-dirty])) {
+      padding-right: 10px;
+    }
+    .sh-tab:not([aria-selected="true"]) .sh-tab__end:not([data-dirty]) {
+      position: absolute;
+      top: 50%;
+      right: 4px;
+      background: var(--surface-1);
+      transform: translateY(-50%);
+      visibility: hidden;
+    }
+    .sh-tab:not([aria-selected="true"]):is(:hover, :focus-visible) .sh-tab__end:not([data-dirty]) {
+      visibility: visible;
+    }
   }
 
   /* ---------------------------------------------------------------- empty centre */

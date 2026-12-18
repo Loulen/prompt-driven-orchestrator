@@ -33,13 +33,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   gets a readable refusal page.
 - A port mount opens in a tab of PDO's center panel, beside its reading guide: the app in a frame
   entered through PDO, which keeps its state while you look at another tab and cannot replace PDO.
-  Its tab shows where the app runs (the Runner, or this machine, and its port), red when the app
-  stops answering (the daemon's 502 shows in the frame), with Reload, a menu to copy the link to
-  the tab with its guide or to the app alone, and "Open in a new tab" for a login that refuses
-  frames (a tab of its own, reused, which cannot reach back to PDO's). The guide's entries take
-  the frame to their path at the app's own origin, `/login` included; an anchor scrolls the page
-  the guide last led to. The daemon's pages at a mount's origin (502, refusals) are styled cards;
-  a 502 names the mount, its port and the daemon's machine. A page
+  Its tab shows where the app runs (the Runner, or `daemon` for the daemon's machine, and its
+  port), red when the app stops answering (the daemon's 502 shows in the frame), with Reload, a
+  menu to copy the link to the tab with its guide or to the app alone, and "Open in a new tab"
+  for a login that refuses frames (a tab of its own, reused, which cannot reach back to PDO's).
+  The guide's entries take the frame to their path at the app's own origin, `/login` included; an
+  anchor scrolls the page the guide last led to. The daemon's pages at a mount's origin (502,
+  refusals) are styled cards; a 502 names the mount, its port and the daemon's machine. A page
   unmounted while you read it says so in its tab, which stays until you close it, a directory
   mount included. `GET /pages` gives a port mount its `origin` and its `runner`; `GET
   /pages/<name>/answers` says whether its app takes a connection.
@@ -50,8 +50,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - PDO served at its Public URL on another host than `localhost` (`http://pdo.localhost:5172`, to
   frame a port mount in local) opens its WebSockets without `PDO_ALLOWED_WS_ORIGINS`.
 - `pdo page mount --port` prints the link to PDO's tab (with its guide) before the app's entry link.
-- A tab of the tab bar narrows, its name ellipsed, before the strip scrolls. With a port mount
-  shown, its machine's name is ellipsed first, never its port.
+- A tab of the tab bar narrows, its name ellipsed, before the strip scrolls; the tab shown keeps
+  its whole name. In a narrow bar (a port mount's tools beside the tabs), a tab not shown gives its
+  close button's room to its name, the button coming over it on hover. A port mount's chip always
+  names its machine; a long Runner name is ellipsed first, never the port.
 - A reload on a mounted page's tab opens that page again: the address names it (`#/pages/<name>`).
 - The right panel, collapsed while the window was resized, opens again at its width in pixels,
   not at its old share of the window.

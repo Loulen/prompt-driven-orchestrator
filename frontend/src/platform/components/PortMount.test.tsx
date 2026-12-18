@@ -149,7 +149,7 @@ describe("a mount de port's tab", () => {
     );
     expect(screen.getByTestId("page-tab-local")).toHaveAttribute(
       "title",
-      "http://local.pages.localhost:5272  ·  port 5150 on this machine",
+      "http://local.pages.localhost:5272  ·  port 5150 on the daemon's machine",
     );
     expect(screen.getByTestId("page-tab-label-pbc-50").querySelector(".font-mono")).toHaveTextContent("pbc-50");
   });
@@ -178,10 +178,17 @@ describe("a mount de port's tools", () => {
     expect(chip.querySelector(".d-chip")).toHaveAttribute("title", "The app on port 5150 of aws-2 does not answer: connection refused");
   });
 
-  it("say this machine for a mount outside any Runner", () => {
+  it("name the daemon's machine for a mount outside any Runner, as its 502 page does", () => {
     useMountedPages.getState().openPage({ ...shop, runner: null });
     render(<PageTabActions name="pbc-50" />);
-    expect(screen.getByTestId("port-mount-chip")).toHaveTextContent("this machine · :5150");
+    const chip = screen.getByTestId("port-mount-chip");
+    expect(chip).toHaveTextContent("daemon · :5150");
+    expect(chip.querySelector(".d-chip")).toHaveAttribute("title", "Port 5150 on the daemon's machine");
+    act(() => useMountedPages.getState().setAnswers("pbc-50", { answers: false, reason: "connection refused" }));
+    expect(chip.querySelector(".d-chip")).toHaveAttribute(
+      "title",
+      "The app on port 5150 of the daemon's machine does not answer: connection refused",
+    );
   });
 
   it("reload the frame", () => {

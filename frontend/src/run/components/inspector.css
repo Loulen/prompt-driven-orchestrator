@@ -273,14 +273,15 @@
 .ri-term-bar__role-action[aria-disabled="true"] { color: var(--text-3); cursor: default; text-decoration: none; }
 .ri-term-bar__role-action:focus-visible { outline: 2px solid var(--primary-hi); outline-offset: 2px; border-radius: 2px; }
 /* The session chip's copy notice overlays the bar beside the chip: in the flow, it would
-   squeeze the terminal's identity while it shows (split pane). */
+   squeeze the terminal's identity while it shows (split pane). SessionChip shifts it left
+   by its overflow when the chip sits at the bar's right end. */
 .ri-term-bar__chip { position: relative; flex: none; display: inline-flex; align-items: center; }
 .ri-term-bar__copy-notice {
   position: absolute;
   top: 50%;
   left: 100%;
   z-index: 1;
-  transform: translateY(-50%);
+  transform: translate(var(--copy-notice-shift, 0px), -50%);
   margin-left: var(--g-1);
   padding: 1px 6px;
   border-radius: 4px;

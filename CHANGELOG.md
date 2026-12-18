@@ -14,11 +14,16 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.136.0
 
 - The commit PDO writes for what a Node left uncommitted now names the Run and the Node:
   "<Run> > <Node> iter-<N>: completed" (the Run's name, else its Pipeline's; the Node's name,
   else its id), instead of "<node-id> iter-<N>: completed". Earlier commits keep their subject.
+- Extensions: contract version 1.5, additive: the UI seams `openSettings` and `openPanel`, and
+  `RunnerProvider::wait_reason`. An extension built for 1.4 still runs.
+- Fixed: firing, editing or deleting a Trigger that does not exist answers 404, trigger not found,
+  before any authorization, instead of a Rights refusal judged outside any Project. A Trigger that
+  exists keeps its refusal.
 - New Run: the Run button no longer waits for the repository's branch list; a Run launched
   meanwhile starts from the repository's default branch, and the footer says "default branch".
   A secondary repository whose path changes no longer keeps the previous path's base branch.

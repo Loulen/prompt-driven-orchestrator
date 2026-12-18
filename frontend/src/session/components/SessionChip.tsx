@@ -24,7 +24,7 @@ export default function SessionChip({ session }: { session: string }) {
   }, [session]);
   const notice = sessionCopyNotice(feedback);
   return (
-    <>
+    <span className="ri-term-bar__chip">
       <IconButton
         icon={Terminal}
         size="sm"
@@ -34,12 +34,13 @@ export default function SessionChip({ session }: { session: string }) {
         data-feedback={feedback ?? undefined}
         onClick={() => void copy()}
       />
-      {/* The tooltip closes on the click: the bar says what the copy did. */}
+      {/* The tooltip closes on the click: the bar says what the copy did, over
+          the bar rather than in its flow, so the identity never shrinks. */}
       {notice && (
-        <span className="ri-term-bar__notice" data-testid="term-session-notice" data-feedback={feedback} role="status">
+        <span className="ri-term-bar__copy-notice" data-testid="term-session-notice" data-feedback={feedback} role="status">
           {notice}
         </span>
       )}
-    </>
+    </span>
   );
 }

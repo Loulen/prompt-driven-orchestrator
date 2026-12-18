@@ -421,6 +421,20 @@ describe("TmuxTerminal", () => {
     expect(screen.getByTestId("term-session-notice")).toHaveAttribute("role", "status");
   });
 
+  // In a narrow split pane, a notice in the bar's flow squeezed the identity for 1.5 s:
+  // it overlays the bar from inside the chip's anchor instead.
+  it("shows the copy notice out of the bar's flow, anchored to the chip", async () => {
+    Object.defineProperty(document, "execCommand", { value: vi.fn(() => true), configurable: true });
+    render(<TmuxTerminal session="pdo-run1-impl-iter-1" title="US 5 › impl" />);
+    const chip = screen.getByTestId("term-session-chip");
+    fireEvent.click(chip);
+    const notice = await screen.findByTestId("term-session-notice");
+    expect(notice).toHaveClass("ri-term-bar__copy-notice");
+    expect(notice.parentElement).toHaveClass("ri-term-bar__chip");
+    expect(notice.parentElement).toContainElement(chip);
+    expect(notice.parentElement?.parentElement).toBe(screen.getByTestId("term-toolbar"));
+  });
+
   it("says nothing beside the chip before a copy", () => {
     render(<TmuxTerminal session="pdo-run1-impl-iter-1" title="US 5 › impl" />);
     expect(screen.queryByTestId("term-session-notice")).not.toBeInTheDocument();

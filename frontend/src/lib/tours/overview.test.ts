@@ -340,7 +340,7 @@ class FakeApp {
     this.show(TRIGGERS_LIST, TRIGGER_ROW);
   }
   openPipelines() {
-    this.hide(TRIGGERS_LIST, TRIGGER_ROW);
+    this.hide(RUNS_TAB_OPEN, NEW_RUN, RUN_ROW, RUN_SELECT, ARCHIVED_SECTION, TRIGGERS_LIST, TRIGGER_ROW);
     this.show(NEW_PIPELINE, PIPELINE_ROW);
   }
 }
@@ -490,6 +490,17 @@ describe("gestures advance only on the observed state", () => {
     expect(observeTour(TOUR, run, fake.obs(), 100).index).toBe(run.index);
     fake.openRun();
     expect(observeTour(TOUR, run, fake.obs(), 200).index).toBe(run.index + 1);
+  });
+
+  it("holds the open-run step on the Pipelines tab until the Run opens", () => {
+    const fake = new FakeApp();
+    fake.openPipelines();
+    const run = at("open-run", fake);
+    expect(observeTour(TOUR, run, fake.obs(), 100).index).toBe(run.index);
+    fake.openRunsTab();
+    expect(observeTour(TOUR, run, fake.obs(), 200).index).toBe(run.index);
+    fake.openRun();
+    expect(observeTour(TOUR, run, fake.obs(), 300).index).toBe(run.index + 1);
   });
 
   it("sends a reader on another tab to the Runs tab for their Run", () => {
@@ -884,6 +895,24 @@ describe("the copy", () => {
     expect(stepBody(stepById("open-run"), fake.obs())).toContain(`Click \`${MY_RUN}\` in the list.`);
     fake.openRun();
     expect(stepBody(stepById("open-run"), fake.obs())).toContain(`\`${MY_RUN}\` is open.`);
+  });
+
+  it("asks a reader on the Pipelines tab to click Runs first, then their Run", () => {
+    const fake = new FakeApp();
+    fake.openPipelines();
+    const body = stepBody(stepById("open-run"), fake.obs());
+    expect(body).toMatch(/^Click Runs/);
+    expect(body).toContain(`\`${MY_RUN}\``);
+    fake.openRunsTab();
+    const after = stepBody(stepById("open-run"), fake.obs());
+    expect(after).toContain(`Click \`${MY_RUN}\` in the list.`);
+    expect(after).not.toMatch(/^Click Runs/);
+  });
+
+  it("asks a reader on the Triggers tab to click Runs first", () => {
+    const fake = new FakeApp();
+    fake.openTriggers();
+    expect(stepBody(stepById("open-run"), fake.obs())).toMatch(/^Click Runs/);
   });
 });
 

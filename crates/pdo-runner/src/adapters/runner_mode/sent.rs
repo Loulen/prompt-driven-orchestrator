@@ -1,7 +1,7 @@
 //! The files an agent's command names, joined to its call on the way to the
 //! daemon, which does not share this Runner's disk: the folder of `pdo page
-//! mount` (`POST /pages`) and the files the arguments of `pdo ext <id>`
-//! (`POST /ext-cli/<id>`) name, read here. The daemon writes them on its side
+//! mount` (`POST /pages`; none for a mount de port) and the files the
+//! arguments of `pdo ext <id>` (`POST /ext-cli/<id>`) name, read here. The daemon writes them on its side
 //! and works on its copy (`pdo_kernel::sent_files`).
 //!
 //! At most [`MAX_SENT_BYTES`] per command: past it, the call never leaves and
@@ -183,6 +183,13 @@ mod tests {
         paths.sort();
         assert_eq!(paths, vec!["img/a.png", "index.html"]);
         assert_eq!(body["name"], "proto", "the rest of the body is kept");
+    }
+
+    #[test]
+    fn a_port_mount_joins_no_file() {
+        let body =
+            serde_json::to_vec(&json!({"name": "app", "directory": null, "port": 5150})).unwrap();
+        assert_eq!(join_files("POST", "/pages", &body), Joined::Unchanged);
     }
 
     #[test]

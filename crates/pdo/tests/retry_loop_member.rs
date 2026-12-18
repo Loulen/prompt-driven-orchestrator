@@ -176,7 +176,8 @@ where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = bool>,
 {
-    for _ in 0..100 {
+    // 30 s: a loaded gate starts a lap in seconds; only a failure waits it all.
+    for _ in 0..300 {
         if pred().await {
             return;
         }

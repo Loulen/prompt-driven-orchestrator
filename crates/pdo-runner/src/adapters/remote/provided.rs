@@ -13,7 +13,7 @@ use tracing::{info, warn};
 use super::runs::RunOnRunner;
 use super::RemoteRunner;
 use crate::adapters::files;
-use crate::application::registry::ProvidedRunner;
+use crate::application::registry::{PortConnection, PortRefused, ProvidedRunner};
 use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge};
 use crate::domain::contract::{
     carries_disk, AgentReply, ConversationQuery, DeclaredSession, PrepareRun, PurgeReport,
@@ -142,6 +142,10 @@ impl ProvidedRunner for RemoteRunner {
         self.open_terminal_stream(session, cols, rows)
     }
 
+    fn open_port(&self, port: u16) -> BoxFuture<'_, Result<PortConnection, PortRefused>> {
+        Box::pin(self.open_port_stream(port))
+    }
+
     fn mark_lost(&self, detail: &str) {
         let (link, pending) = {
             let mut state = self.state();
@@ -149,6 +153,7 @@ impl ProvidedRunner for RemoteRunner {
             state.streams.clear();
             (state.link.take(), std::mem::take(&mut state.pending))
         };
+        self.close_port_streams();
         if let Some(link) = link {
             link.close();
         }

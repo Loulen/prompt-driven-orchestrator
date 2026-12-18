@@ -139,6 +139,11 @@ telemetry_include_actor?: boolean | null,
  */
 public_url?: string | null, 
 /**
+ * Set the Pages domain: `Some("")` clears it back to unset; anything else
+ * must be a host name, stored normalized. `None` leaves it untouched.
+ */
+pages_domain?: string | null, 
+/**
  * Set the clones folder (CORE-97): `Some("")` clears it back to the
  * default; anything else must be an absolute path or start with `~/`.
  * `None` leaves it untouched.

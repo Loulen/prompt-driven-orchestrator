@@ -6,7 +6,8 @@
 //! The rules here are pure: the guide file's format and bounds, and what a link
 //! may point at. A link leads either into PDO (a Run, a node, an artifact, a
 //! file of a Run's Review, an extension's page) or into the page (an anchor, a
-//! path beneath the mount). Whether its target exists is the use case's check.
+//! path beneath the mount, or a path from the root of a mount de port's app).
+//! Whether its target exists is the use case's check.
 
 use std::ffi::OsString;
 
@@ -59,6 +60,9 @@ pub enum GuideLink {
     Anchor,
     /// A path beneath the mount (`a/b.html`, `a/b.html#x`), as components.
     Path(Vec<OsString>),
+    /// A path from the root of the app (`/login`, `/orders?id=3`): only a
+    /// mount de port has one, its own origin.
+    AppPath,
 }
 
 const RUN_HASH: &str = "#/runs/";
@@ -76,7 +80,8 @@ pub fn classify(link: &str) -> Result<GuideLink, String> {
     let invalid = || {
         Err(format!(
             "link `{link}` leads nowhere: use a PDO link (#/runs/<run>[/nodes/<node>[/iter/<n>|/artifacts/<port>]], \
-             /runs/<run>/review[?file=<path>]) or a place in the page (#anchor, a relative path)"
+             /runs/<run>/review[?file=<path>]) or a place in the page (#anchor, a relative path, \
+             or /path for the app of a port mount)"
         ))
     };
     if link.trim() != link || link.is_empty() || link.chars().any(char::is_control) {
@@ -132,10 +137,19 @@ pub fn classify(link: &str) -> Result<GuideLink, String> {
             Ok(GuideLink::Anchor)
         };
     }
-    // A path in the page: no scheme, never absolute, never leaving the mount.
+    // A path in the page: no scheme, never leaving the mount. From the root, it
+    // is the app's own (never another host: `//host`).
     let path = link.split(['#', '?']).next().unwrap_or_default();
+    if let Some(rooted) = path.strip_prefix('/') {
+        return match requested_components(rooted) {
+            Some(_) if !rooted.starts_with(['/', '\\']) && !rooted.contains('\\') => {
+                Ok(GuideLink::AppPath)
+            }
+            _ => invalid(),
+        };
+    }
     let scheme = path.split('/').next().unwrap_or_default().contains(':');
-    if path.is_empty() || path.starts_with('/') || path.starts_with('\\') || scheme {
+    if path.is_empty() || path.starts_with('\\') || scheme {
         return invalid();
     }
     match requested_components(path) {
@@ -252,6 +266,9 @@ mod tests {
             classify("./index.html?v=1").unwrap(),
             GuideLink::Path(vec!["index.html".into()])
         );
+        for link in ["/login", "/", "/orders?id=3#top", "/etc/passwd"] {
+            assert_eq!(classify(link).unwrap(), GuideLink::AppPath, "{link:?}");
+        }
     }
 
     #[test]
@@ -271,7 +288,9 @@ mod tests {
             "/runs/r1",
             "/runs//review",
             "/runs/r1/review?from=a",
-            "/etc/passwd",
+            "//example.com/x",
+            "/\\\\example.com",
+            "/a/../../b",
             "../secret.html",
             "a/../../b",
             "https://example.com",

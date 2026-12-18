@@ -10,6 +10,7 @@ use pdo_platform::adapters::detached_executor::DetachedExecutor;
 use pdo_platform::adapters::fs_update_journal::FsUpdateJournal;
 use pdo_platform::adapters::github_releases::{operator_credential, GithubReleases};
 use pdo_platform::adapters::host_installation::HostInstallation;
+use pdo_platform::adapters::loopback_dialer::LoopbackDialer;
 use pdo_platform::adapters::page_files::LocalPageFiles;
 use pdo_platform::adapters::service_health_probe;
 use pdo_platform::adapters::sqlite_audit_log::SqliteAuditLog;
@@ -24,6 +25,7 @@ use pdo_settings::adapters::contexts::{PublicUrlOfPlatform, UpdateCheckOfPlatfor
 
 use super::{ContextResources, StoredSettings};
 use crate::ports::platform_runs::RunsOfPlatform;
+use crate::ports::run_ports::RunPortDialer;
 
 pub(super) fn platform(
     r: &ContextResources,
@@ -38,6 +40,12 @@ pub(super) fn platform(
         page_files: Arc::new(LocalPageFiles::keeping_sent_pages_under(
             r.repo_root.join(".pdo").join("pages"),
         )),
+        // The apps of the mounts de port, in loopback of the machine their
+        // Run is on: the daemon's, or a provided Runner's over its link.
+        port_dialer: Arc::new(RunPortDialer {
+            runs: run.clone(),
+            loopback: LoopbackDialer::new(pdo_telemetry::adapters::host::host_name(), r.port),
+        }),
         audit: Arc::new(SqliteAuditLog::new(r.db.clone())),
         runs: Arc::new(RunsOfPlatform(run.clone())),
         update_setting: Arc::new(UpdateCheckOfPlatform(stored.config.clone())),
@@ -65,6 +73,7 @@ pub(super) fn platform(
         )),
         bug_report_choices: Arc::new(SqliteBugReportChoices::new(r.db.clone())),
         extensions: host,
+        trusted_origins: r.allowed_ws_origins.clone(),
     };
     let mut channel = r
         .release_channel

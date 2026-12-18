@@ -11,6 +11,7 @@ mod attempt;
 mod codec;
 mod command;
 mod event;
+mod port_stream;
 mod transcript_relay;
 pub mod wire;
 mod workspace;
@@ -21,6 +22,7 @@ pub use event::{
     Delivery, DeliveryClass, EventSeq, LiveAttempt, NodeEnded, NodeOutcome, RunnerEvent, Sequenced,
     SessionGauge,
 };
+pub use port_stream::{PortFrame, PortOpen, PORT_CHUNK_BYTES, PORT_WINDOW};
 pub use transcript_relay::{
     Chunk, Cursor, FileIdentity, MirrorVerdict, TranscriptDelta, TranscriptLength, MAX_DELTA_BYTES,
 };
@@ -81,7 +83,13 @@ pub fn carries_disk(protocol: u32) -> bool {
 ///   concerns any other Run (*Ménage de fin de Run*); the diagnostics of the
 ///   Runner's machine ([`HostDiagnostics`]) with its sessions' probes and the
 ///   death of a session.
-pub const PROTOCOL_REVISION: u32 = 6;
+/// - 7: the port stream of a mount de port ([`PortOpen`], [`PortFrame`]):
+///   the daemon reaches the app of a Run on the Runner's loopback.
+pub const PROTOCOL_REVISION: u32 = 7;
+
+/// The revision from which a Runner opens port streams ([`PortOpen`]): a
+/// mount de port of a Run on an older Runner is a 502 that says so.
+pub const PORT_STREAM_REVISION: u32 = 7;
 
 /// The revision from which a Runner relays its transcripts while a node runs.
 pub const TRANSCRIPT_RELAY_REVISION: u32 = 1;

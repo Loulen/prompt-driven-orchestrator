@@ -1468,6 +1468,12 @@ What a Run on a provided Runner does differently:
   says them (« … (memory available 812 MiB, swap free 0 MiB, tmux server alive) ») and its
   `node_interrupted` payload keeps them under `diagnostics`. A Runner of an earlier revision sends
   none: they are left out, never replaced by the daemon's.
+- **A port mount reaches the Runner's loopback.** A Runner of protocol revision 7 opens a port
+  stream when the daemon asks it (`port_open`): a TCP connection to `127.0.0.1:<port>` of its own
+  machine, never another host, whose bytes travel on the link in chunks of 64 KiB, each
+  acknowledged once written, at most 4 unacknowledged per connection. The extension carries those
+  frames as any other, unread. The port mount of a Run on a Runner of an earlier revision answers a
+  502 asking to update its `pdo`.
 - **`RUSTC_WRAPPER` follows the Runner.** A node's session exports `RUSTC_WRAPPER=sccache` when
   sccache is on the `PATH` of the Runner that launches it, whatever the daemon's.
 

@@ -88,6 +88,15 @@ pub fn normalize_public_url(edit: &mut UpdateInstanceConfig) -> Result<(), Strin
     Ok(())
 }
 
+/// The Pages domain in its stored form: normalized, or `""` (the clear) for a
+/// blank one; refused, naming why, when it is no host name.
+pub fn normalize_pages_domain(edit: &mut UpdateInstanceConfig) -> Result<(), String> {
+    if let Some(raw) = edit.pages_domain.take() {
+        edit.pages_domain = Some(pdo_kernel::pages_domain::normalize(&raw)?.unwrap_or_default());
+    }
+    Ok(())
+}
+
 /// The clones folder in its stored form: trimmed, without a trailing `/`, or
 /// `""` (the clear) for a blank one; refused, naming why, when it is neither
 /// absolute nor under `~` (CORE-97).
@@ -124,6 +133,19 @@ mod tests {
                 "{err}"
             );
         }
+    }
+
+    #[test]
+    fn the_pages_domain_is_stored_normalized_cleared_or_refused() {
+        let mut edit = parse_edit(json!({ "pages_domain": " Pages.Example.net " })).unwrap();
+        normalize_pages_domain(&mut edit).unwrap();
+        assert_eq!(edit.pages_domain.as_deref(), Some("pages.example.net"));
+        let mut clear = parse_edit(json!({ "pages_domain": "" })).unwrap();
+        normalize_pages_domain(&mut clear).unwrap();
+        assert_eq!(clear.pages_domain.as_deref(), Some(""));
+        let mut bad = parse_edit(json!({ "pages_domain": "https://x.net" })).unwrap();
+        let err = normalize_pages_domain(&mut bad).unwrap_err();
+        assert!(err.contains("domain only"), "{err}");
     }
 
     #[test]

@@ -55,6 +55,8 @@ const ADDED_COLUMNS: &[(&str, &str)] = &[
     ("telemetry_include_actor", "INTEGER"),
     // The address humans open PDO at; NULL keeps the env tier, then none.
     ("public_url", "TEXT"),
+    // The domain of the mounts de port; NULL keeps the env tier, then the default.
+    ("pages_domain", "TEXT"),
     // CORE-97: where a repository given by its URL is cloned; NULL → ~/pdo/repos.
     ("clones_folder", "TEXT"),
     // CORE-383: the Racine des Runs; NULL keeps each Run in its repository.

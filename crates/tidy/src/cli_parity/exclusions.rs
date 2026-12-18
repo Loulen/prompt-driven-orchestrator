@@ -79,6 +79,17 @@ pub const EXCLUDED: &[Excluded] = &[
         ],
     },
     Excluded {
+        reason: "the entry of a browser into a port mount: a redirection that hands the \
+                 mount's origin a ticket for its cookie. `pdo page mount --port` and \
+                 `pdo page list` print the link to open",
+        routes: &[("GET", "/pages/{name}/open")],
+    },
+    Excluded {
+        reason: "what the UI's tab of a port mount polls: whether its app takes a \
+                 connection, for the tab's status chip. The CLI user opens the app",
+        routes: &[("GET", "/pages/{name}/answers")],
+    },
+    Excluded {
         reason: "what the UI draws its screens with: the catalogue of Ressources an \
                  extension's role editor lists. A command prints ids",
         routes: &[("GET", "/resources")],

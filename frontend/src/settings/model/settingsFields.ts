@@ -34,6 +34,7 @@ export type SettingsFieldId =
   | "telemetry-prometheus"
   | "telemetry-include-actor"
   | "public-url"
+  | "pages-domain"
   | "clones-folder"
   | "runs-root";
 
@@ -61,6 +62,7 @@ export const FIELD_SECTION: Record<SettingsFieldId, SettingsSectionId> = {
   "telemetry-prometheus": "prometheus-metrics",
   "telemetry-include-actor": "identity",
   "public-url": "public-url",
+  "pages-domain": "public-url",
   "clones-folder": "clones-folder",
   "runs-root": "runs-root",
 };

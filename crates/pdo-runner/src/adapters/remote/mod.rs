@@ -17,6 +17,7 @@ mod off_workers;
 mod opening;
 mod passthrough;
 mod port;
+mod ports;
 mod provided;
 mod resume_point;
 mod runs;
@@ -146,6 +147,15 @@ pub struct RemoteRunner {
     opening: Mutex<()>,
     /// Serializes the writes of the mirror's transcripts (deltas, Fin de nœud).
     transcripts: Mutex<()>,
+    /// The port streams of the mounts de port on the current link (revision 7).
+    ports: Arc<crate::adapters::port_pipe::PortStreams>,
+    /// How many frames the Runner sent on its links: a wait on it that saw
+    /// none come is a silence.
+    heard: std::sync::atomic::AtomicU64,
+    /// `heard + 1` when the Runner left the opening of a port stream
+    /// unanswered without a frame meanwhile, 0 never: while `heard` stays
+    /// there, the next opening waits on it only briefly.
+    silent_at: std::sync::atomic::AtomicU64,
     me: Weak<RemoteRunner>,
 }
 
@@ -178,6 +188,9 @@ impl RemoteRunner {
             }),
             opening: Mutex::new(()),
             transcripts: Mutex::new(()),
+            ports: Default::default(),
+            heard: Default::default(),
+            silent_at: Default::default(),
             me: me.clone(),
         })
     }

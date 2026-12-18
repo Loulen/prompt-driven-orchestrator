@@ -180,7 +180,8 @@ pub(super) fn push_public_url(preamble: &mut String, ctx: &AugmentContext<'_>) {
         "Humans open this PDO at `{url}` (also in `PDO_PUBLIC_URL`). Start every link you \
          give them there, never at the address you reach the daemon by: this Run is `{url}/#/runs/{run}`, a node \
          `{url}/#/runs/{run}/nodes/<node>`, its Review `{url}/runs/{run}/review`. \
-         `pdo page mount` prints the links of a mounted page under it.\n\n",
+         `pdo page mount` prints the links of a mounted page under it; to show an app you run, \
+         `pdo page mount <name> --port <port>` serves it at its own origin, no proxy of yours.\n\n",
         run = ctx.run_id
     ));
 }

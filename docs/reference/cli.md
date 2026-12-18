@@ -132,7 +132,8 @@ defaults otherwise), and check with `--dry-run` first. Check it with
 | `pdo pipeline parse-node <file\|->` | Read one node's YAML as the canvas would add it. |
 | `pdo pipeline library list\|save\|delete\|instantiate\|import …` | The node library: `list`, `save <file>` (an entry, JSON or YAML), `delete <name>`, `instantiate <name>` (the node spec and its prompt), `import <workflow.js>` (a Claude Code workflow as a draft pipeline). |
 | `pdo page mount <name> <directory> [--guide <file>] [--project <id>]` | Serve a directory under `/pages/<name>/` and print its full address. `--guide` attaches a reading guide (see [below](#reading-guide-of-a-mounted-page)): PDO then shows the page in a tab with the guide beside it, and the command prints that view's address first. `--project` puts the page in that Projet: who may read pages there reads it. Without it the page is in no Projet; from a node session it is always in the Projet of the Run. From a node on a Runner whose disk the daemon does not share, the folder is sent (50 MB at most) and the daemon serves its own copy, after the node ended too. A refusal prints its sentence. |
-| `pdo page list` | List the page mounts you may read: name, directory, Run, creation, Projet. |
+| `pdo page mount <name> --port <port> [--guide <file>] [--project <id>]` | Mount the port of an app listening in loopback of this machine (a **port mount**); from a node on a remote Runner, of that Runner's machine, reached through the link the Runner opened to the daemon (its `pdo` must speak runner contract revision 7): the app is served, in HTTP and WebSocket and without any rewrite, at the root of its own origin `<name>.<Pages domain>`, and the command prints that address and the **entry link** `<Public URL>/pages/<name>/open`. The app is entered through that link only: PDO checks that you may read the page, the mount's origin trades a one-use ticket for its own cookie, and without it sends you back through PDO (`?to=<path>` keeps the page asked). The name is a DNS label (`[a-z0-9-]`, 63 characters at most, no dash at either end). The origin needs a wildcard DNS record and certificate for `*.<Pages domain>` pointing at PDO (see [Port mounts through a proxy](reverse-proxy.md#port-mounts-through-a-proxy)); PDO does not check them. Nothing listening on the port answers a 502 naming the port and the machine; a Runner disconnected or too old answers a 502 that says so; an unmounted name answers a 404. One mount carries at most 32 connections at once. Same owner, Projet, rights and life as a directory mount. |
+| `pdo page list` | List the page mounts you may read: name, directory (`:<port>` for a port mount), Run, creation, Projet, and the entry link of a port mount. |
 | `pdo page unmount <name>` | Remove a page mount: yours, or one you may unmount in its Projet. A refusal prints its sentence; an unknown page exits `4`. |
 | `pdo review list [--state <state>] [--run <id>]` | List review comments for a run (JSON). |
 | `pdo review reply <id> --text <markdown> [--resolved] [--run <id>]` | Reply to a review comment and optionally propose or record its resolution. |
@@ -245,10 +246,12 @@ A link leads into PDO or into the page:
 | `/runs/<run>/review?file=<path>` | The Run's Review, on that file (or the first file under that folder) |
 | `#/ext/<extension>/…` | An extension's page |
 | `#<anchor>` | That anchor of the page |
-| `<relative path>` | That file of the page, beneath the mounted directory |
+| `<relative path>` | That file of the page, beneath the mounted directory; for a port mount, that path of the app (`login` and `/login` alike) |
+| `/<path>` | Port mount only: that path from the app's root (`/login`, `/orders?id=3`); `/runs/…` stays a Review link |
 
 The daemon checks the guide before mounting: at most 50 entries, a title on each, every Run and
-node named exists, every path is a file of the page. A guide it refuses mounts nothing, and the
+node named exists, every path is a file of the page (a port mount's paths are the app's: never
+checked; an anchor scrolls the page the guide last led the app to). A guide it refuses mounts nothing, and the
 command prints why, for example ``guide entry 2: Run `r1` not found``. The guide is stored with the mount and
 goes with it: `pdo page unmount`, or the archive of the Run whose agent mounted the page.
 

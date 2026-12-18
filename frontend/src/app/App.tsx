@@ -186,7 +186,7 @@ export default function App() {
 
   // The Sélection (CORE-376): the highlight, the Presence, the address, the way home.
   const { selected, handleHome } = useShellSelection({
-    editTab, pageShown: activePage != null, selectedTriggerId, triggerOpenedTabId, selectedRunId,
+    editTab, shownPage: activePage?.name ?? null, selectedTriggerId, triggerOpenedTabId, selectedRunId,
     setSelectedRunId, setSelectedTriggerId, setSelectedNodeId, selectRun,
     closeSurfaces: surfaces.closeSurfaces, openStats, handleSelectRun, setInfoPanelOpen,
   });

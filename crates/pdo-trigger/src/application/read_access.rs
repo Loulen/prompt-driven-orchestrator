@@ -55,11 +55,7 @@ impl Triggers {
                 return Err(TriggerError::Storage("failed to load trigger".to_string()));
             }
         };
-        let gesture = if self.extensions().allows_everything() {
-            operation(verb, Some(id))
-        } else {
-            operation(verb, Some(id)).in_projects(projects_of(trigger.project_id.as_deref()))
-        };
+        let gesture = self.placed(verb, id, trigger.project_id.as_deref());
         self.authorize(actor, &gesture)?;
         Ok((trigger, gesture))
     }
@@ -70,6 +66,15 @@ impl Triggers {
             return operation(verb, Some(id));
         }
         operation(verb, Some(id)).in_projects(self.projects_of_trigger(id).await)
+    }
+
+    /// `verb` on the Trigger `id` launching in `project`: in its Projets,
+    /// unless no extension asks (then as [`Triggers::on_trigger`] places it).
+    fn placed(&self, verb: Verb, id: &str, project: Option<&str>) -> Operation {
+        if self.extensions().allows_everything() {
+            return operation(verb, Some(id));
+        }
+        operation(verb, Some(id)).in_projects(projects_of(project))
     }
 
     /// `operation`, placed in the Projets of the Trigger it targets when it

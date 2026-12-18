@@ -219,3 +219,17 @@ async fn a_refused_run_now_has_no_effect_and_an_unknown_one_is_a_404() {
     assert!(w.runs.started.lock().unwrap().is_empty());
     assert!(w.store.fires.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn an_unknown_trigger_is_a_404_before_any_authorization() {
+    let w = world();
+    w.refuse();
+    assert_eq!(
+        w.triggers
+            .run_now(&Actor::LocalOperator, "ghost")
+            .await
+            .unwrap_err(),
+        TriggerError::NotFound("trigger not found: ghost".into())
+    );
+    assert!(w.host.asked.lock().unwrap().is_empty());
+}

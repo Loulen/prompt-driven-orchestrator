@@ -252,3 +252,16 @@ async fn new_skills_come_from_the_bank_and_one_already_carried_stays() {
         "nothing written"
     );
 }
+
+#[tokio::test]
+async fn editing_an_unknown_trigger_is_a_404_before_any_authorization() {
+    let w = world();
+    w.refuse();
+    assert_eq!(
+        update(&w, "ghost", json!({ "enabled": false }))
+            .await
+            .unwrap_err(),
+        TriggerError::NotFound("trigger not found".into())
+    );
+    assert!(w.host.asked.lock().unwrap().is_empty());
+}

@@ -112,6 +112,7 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
     let site = fixtures.site.to_string_lossy().to_string();
     let skill = &fixtures.skill;
     let folder = &fixtures.folder;
+    let trigger = &fixtures.trigger;
     let pipeline = &fixtures.pipeline;
     let entry = &fixtures.library_entry;
     vec![
@@ -339,7 +340,8 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
             None,
         ),
         // The trigger context (#927): every gesture, "Run now" and the guard's
-        // dry-run included, refuses before looking the Trigger up.
+        // dry-run included, refuses on a Trigger that exists (an unknown one
+        // is a 404, whoever asks).
         call(
             "POST",
             "/triggers",
@@ -349,19 +351,19 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
         call(
             "PATCH",
             "/triggers/{trigger_id}",
-            format!("/triggers/{TRIGGER}"),
+            format!("/triggers/{trigger}"),
             Some(json!({ "enabled": false })),
         ),
         call(
             "DELETE",
             "/triggers/{trigger_id}",
-            format!("/triggers/{TRIGGER}"),
+            format!("/triggers/{trigger}"),
             None,
         ),
         call(
             "POST",
             "/triggers/{trigger_id}/fire",
-            format!("/triggers/{TRIGGER}/fire"),
+            format!("/triggers/{trigger}/fire"),
             None,
         ),
         call(
@@ -758,9 +760,6 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
 /// A Run id the session, run and review routes aim at: they refuse before looking it up.
 const RUN: &str = "20260101-000000-abcdef0";
 
-/// A Trigger id the trigger routes aim at: they refuse before looking it up.
-const TRIGGER: &str = "trg-20260101-000000-abcdef0";
-
 /// The reference file of the seeded skill.
 const SKILL_FILE: &str = "notes.md";
 const SKILL_FILE_TEXT: &str = "keep me";
@@ -779,6 +778,7 @@ struct Fixtures {
     pipeline: String,
     library_entry: String,
     project: String,
+    trigger: String,
     site: std::path::PathBuf,
     scratch: String,
     skill: String,
@@ -786,7 +786,8 @@ struct Fixtures {
     host_file: String,
 }
 
-/// A Projet with the daemon's repo as member, a mounted page, and a skill with a reference file in a bank folder.
+/// A Projet with the daemon's repo as member, a mounted page, a skill with a
+/// reference file in a bank folder, and a Trigger.
 async fn seed(daemon: &TestDaemon, scratch: &Path) -> Fixtures {
     let client = reqwest::Client::new();
     let url = daemon.url();
@@ -871,8 +872,27 @@ async fn seed(daemon: &TestDaemon, scratch: &Path) -> Fixtures {
         .unwrap();
     assert_eq!(starred.status(), 201);
 
+    let pipeline = pipeline["id"].as_str().unwrap().to_string();
+    let trigger = client
+        .post(format!("{url}/triggers"))
+        .json(&json!({
+            "name": "fixture",
+            "pipeline_id": pipeline,
+            "cron": "0 3 * * *",
+            "input_template": "go",
+            "target_repo": daemon.repo_root(),
+        }))
+        .send()
+        .await
+        .unwrap();
+    let status = trigger.status().as_u16();
+    let trigger: Value = trigger.json().await.unwrap();
+    assert_eq!(status, 201, "{trigger}");
+    let trigger = trigger["id"].as_str().unwrap().to_string();
+
     Fixtures {
-        pipeline: pipeline["id"].as_str().unwrap().to_string(),
+        pipeline,
+        trigger,
         library_entry,
         project,
         site,
@@ -945,6 +965,14 @@ async fn an_extension_refusing_everything_refuses_every_mutation_route() {
         .get_json(&format!("/projects/{}", fixtures.project))
         .await;
     assert_eq!(project["name"], "fixture");
+    let trigger = daemon
+        .get_json(&format!("/triggers/{}", fixtures.trigger))
+        .await;
+    assert_eq!(trigger["enabled"], true, "{trigger}");
+    let fires = daemon
+        .get_json(&format!("/triggers/{}/fires", fixtures.trigger))
+        .await;
+    assert_eq!(fires, json!([]), "no fire was recorded");
     let absorptions = daemon.get_json("/stats/absorptions").await;
     assert_eq!(
         absorptions["absorptions"],

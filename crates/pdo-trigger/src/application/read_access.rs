@@ -2,8 +2,10 @@
 //! in the one recorded at its launch: every Operation on it names it, and so
 //! does every read. A Trigger launching in no Projet is in none.
 //!
-//! - A gesture on one Trigger: [`Triggers::on_trigger`] places its Operation;
-//!   [`Triggers::scoped`] places a probe of it the same way.
+//! - A gesture on one Trigger: [`Triggers::load_authorized`] loads it, then
+//!   authorizes its Operation in its Projets: an unknown Trigger is a `404`
+//!   before anything is asked. [`Triggers::scoped`] places a probe of it the
+//!   same way, an unknown Trigger in no Projet.
 //! - One Trigger, its fires: [`Triggers::authorize_read`], `403` on a refusal,
 //!   the answer about an unknown Trigger on a concealed one.
 //! - The list: [`Triggers::readable`] keeps only the Triggers the actor may
@@ -14,6 +16,7 @@
 
 use pdo_kernel::authorization::{authorize_entity_read, authorize_read, EntityRead};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use tracing::error;
 
 use super::{operation, TriggerError};
 use crate::domain::trigger::Trigger;
@@ -33,12 +36,45 @@ pub(crate) fn projects_of(project: Option<&str>) -> Vec<String> {
 }
 
 impl Triggers {
+    /// The Trigger `id`, once `actor` may `verb` it, with that Operation
+    /// placed in its Projets. Loaded first: an unknown Trigger answers
+    /// `NotFound(not_found)` before any authorization, whoever asks; only a
+    /// Trigger that exists can be refused.
+    pub(crate) async fn load_authorized(
+        &self,
+        actor: &Actor,
+        verb: Verb,
+        id: &str,
+        not_found: &str,
+    ) -> Result<(Trigger, Operation), TriggerError> {
+        let trigger = match self.store.get(id).await {
+            Ok(Some(trigger)) => trigger,
+            Ok(None) => return Err(TriggerError::NotFound(not_found.to_string())),
+            Err(e) => {
+                error!("failed to load trigger {id}: {e}");
+                return Err(TriggerError::Storage("failed to load trigger".to_string()));
+            }
+        };
+        let gesture = self.placed(verb, id, trigger.project_id.as_deref());
+        self.authorize(actor, &gesture)?;
+        Ok((trigger, gesture))
+    }
+
     /// `verb` on the Trigger `id`, in the Projets of the Trigger as stored.
     pub(crate) async fn on_trigger(&self, verb: Verb, id: &str) -> Operation {
         if self.extensions().allows_everything() {
             return operation(verb, Some(id));
         }
         operation(verb, Some(id)).in_projects(self.projects_of_trigger(id).await)
+    }
+
+    /// `verb` on the Trigger `id` launching in `project`: in its Projets,
+    /// unless no extension asks (then as [`Triggers::on_trigger`] places it).
+    fn placed(&self, verb: Verb, id: &str, project: Option<&str>) -> Operation {
+        if self.extensions().allows_everything() {
+            return operation(verb, Some(id));
+        }
+        operation(verb, Some(id)).in_projects(projects_of(project))
     }
 
     /// `operation`, placed in the Projets of the Trigger it targets when it

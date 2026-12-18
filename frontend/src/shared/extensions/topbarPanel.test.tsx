@@ -2,7 +2,8 @@
  * S3 — a panel of `topbar/end` (API 0.20): its icon carries a counter (absent
  * at 0, a dot past 99) and opens the panel under it; Escape, a click outside
  * and the icon close it, a click in a toast does not, so « Undo » works inside
- * it. An action's icon may carry a counter too.
+ * it. An action's icon may carry a counter too. API 0.61: `openPanel` opens a
+ * panel or a page by its key, and never toggles one shut.
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -18,7 +19,11 @@ import type { PanelProps } from "./contract";
 import ExtensionContextProvider from "./ExtensionContextProvider";
 import ExtensionTopbarEnd from "./ExtensionTopbarEnd";
 import { hostReactMajor } from "./shared";
+import { commandHost } from "./commands";
+import { closePage, usePages } from "./deepLink";
 import { resetExtensions, setBundleLoader } from "./store";
+import { openPanel, resetTopbarPanels } from "./topbarPanels";
+import { extensionUiModule } from "./uiModule";
 
 vi.mock("../../run/store/useDaemonSocket", () => ({ subscribe: () => () => {} }));
 
@@ -99,6 +104,7 @@ const commandCalls: unknown[] = [];
 
 beforeEach(() => {
   resetExtensions();
+  resetTopbarPanels();
   resetToasts();
   count = 3;
   commandCalls.length = 0;
@@ -191,5 +197,87 @@ describe("an action of topbar/end", () => {
     await act(() => user.click(screen.getByTestId("extension-topbar-end-demo:sync")));
     await waitFor(() => expect(commandCalls).toHaveLength(1));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("openPanel (API 0.61)", () => {
+  const page: UiContribution = { location: "topbar/end", id: "board", label: "Board", type: "page", component: "InboxPanel" };
+  const action: UiContribution = { location: "topbar/end", id: "sync", label: "Sync", type: "action", command: "demo.sync" };
+
+  afterEach(() => closePage());
+
+  it("is exported by the shared module", () => {
+    expect(extensionUiModule.openPanel).toBe(openPanel);
+  });
+
+  it("opens a panel under its icon, the focus inside, as its icon does", async () => {
+    serve([extension([panel()])]);
+    shell();
+    const icon = await screen.findByTestId("extension-topbar-end-demo:inbox");
+    let answer = false;
+    act(() => {
+      answer = openPanel("demo:inbox");
+    });
+    expect(answer).toBe(true);
+    const dialog = await screen.findByRole("dialog", { name: "Inbox" });
+    expect(icon).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Delete One" })).toHaveFocus());
+  });
+
+  it("leaves an open panel open, and gives it the focus again", async () => {
+    const user = userEvent.setup();
+    serve([extension([panel()])]);
+    shell();
+    await user.click(await screen.findByTestId("extension-topbar-end-demo:inbox"));
+    const dialog = await screen.findByRole("dialog", { name: "Inbox" });
+    act(() => within(dialog).getByRole("button", { name: "Follow" }).focus());
+    act(() => {
+      openPanel("demo:inbox");
+    });
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Delete One" })).toHaveFocus());
+    expect(screen.getByRole("dialog", { name: "Inbox" })).toBe(dialog);
+  });
+
+  it("opens a page full-window, and leaves it on screen when it already is", async () => {
+    serve([extension([page])]);
+    shell();
+    await screen.findByTestId("extension-topbar-end-demo:board");
+    expect(openPanel("demo:board")).toBe(true);
+    await waitFor(() => expect(usePages.getState().open?.key).toBe("demo:board"));
+    expect(openPanel("demo:board")).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(usePages.getState().open?.key).toBe("demo:board");
+  });
+
+  it("answers false for a panel whose `when` hides its icon, and opens nothing later", async () => {
+    serve([extension([{ ...panel(), when: { has: "run" } }, page])]);
+    shell();
+    await screen.findByTestId("extension-topbar-end-demo:board");
+    expect(openPanel("demo:inbox")).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("answers false for an unknown key, an action, a bad argument", async () => {
+    serve([extension([panel(), action], [{ id: "demo.sync", title: "Sync", export: "sync" }])]);
+    shell();
+    await screen.findByTestId("extension-topbar-end-demo:inbox");
+    expect(openPanel("demo:nope")).toBe(false);
+    expect(openPanel("demo:sync")).toBe(false);
+    expect(openPanel(undefined as unknown as string)).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(commandCalls).toHaveLength(0);
+  });
+
+  it("from a command, opens a panel of the command's own extension", async () => {
+    serve([extension([panel()])]);
+    shell();
+    await screen.findByTestId("extension-topbar-end-demo:inbox");
+    act(() => {
+      expect(commandHost("demo").openPanel("inbox")).toBe(true);
+    });
+    await screen.findByRole("dialog", { name: "Inbox" });
+    expect(commandHost("other").openPanel("inbox")).toBe(false);
   });
 });

@@ -16,7 +16,9 @@ import {
   IconButton,
   LiveArtifacts,
   openNewRun,
+  openPanel,
   openProbedSocket,
+  openSettings,
   Segmented,
   SessionActions,
   SessionConfig,
@@ -401,7 +403,8 @@ function NewRunDemo() {
 
 // The panel of the test messages' icon (`topbar/end`, API 0.20): its items, each
 // deleted at once with an « Undo » in the core's toast, which brings it back
-// while the panel stays open. Empty: « All caught up ».
+// while the panel stays open. Empty: « All caught up ». Its footer's « Open
+// settings » opens Settings › Extensions on the extension's section (0.61).
 export function MessagesPanel({ close }) {
   const [items, setItems] = React.useState(null);
   const [error, setError] = React.useState(null);
@@ -488,7 +491,21 @@ export function MessagesPanel({ close }) {
       ),
     );
   }
-  return h("div", { style: { display: "flex", flexDirection: "column", minHeight: 0 }, "data-testid": "test-messages" }, head, body);
+  const foot = h(
+    "div",
+    { className: "d-bar", style: { justifyContent: "flex-end" } },
+    h(
+      Button,
+      {
+        size: "sm",
+        tone: "ghost",
+        "data-testid": "test-messages-open-settings",
+        onClick: () => openSettings({ category: "extensions", section: "test:settings" }),
+      },
+      "Open settings",
+    ),
+  );
+  return h("div", { style: { display: "flex", flexDirection: "column", minHeight: 0 }, "data-testid": "test-messages" }, head, body, foot);
 }
 
 // The demonstration of a Session hébergée (API 0.19): one shell (`demo`), or
@@ -636,6 +653,12 @@ export async function showContext(context, host) {
     body: JSON.stringify(context),
   });
   host.notify(describe(context));
+}
+
+// Command `test.open-messages` (0.61): the `palette` Action « Open messages »
+// opens the extension's own `topbar/end` panel, by its id.
+export function openMessages(_context, host) {
+  host.openPanel("messages");
 }
 
 // Command `test.fail`: always throws, so the core's error toast shows.
@@ -994,6 +1017,20 @@ export function AccountMenu() {
         },
         h("strong", { "data-testid": "test-account-name" }, name),
         h("span", { style: muted }, current?.actor?.kind ?? ""),
+        // 0.61: the messages panel of `topbar/end`, opened by its key.
+        h(
+          "button",
+          {
+            type: "button",
+            role: "menuitem",
+            "data-testid": "test-account-messages",
+            onClick: () => {
+              setOpen(false);
+              openPanel("test:messages");
+            },
+          },
+          "Messages",
+        ),
         h("button", { type: "button", role: "menuitem", onClick: signOut }, "Sign out"),
       ),
   );

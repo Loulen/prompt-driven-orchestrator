@@ -104,6 +104,11 @@
 //!   global action calling [`palette::INBOX`], shows the counter `GET
 //!   /ext/test/inbox` answers ([`palette::START`] until `PUT
 //!   /ext/test/inbox` sets it, which publishes `inbox_changed`).
+//! - `palette` (0.61): `open-messages`, a global action calling
+//!   [`OPEN_MESSAGES`], which opens the messages panel of `topbar/end` by code.
+//!   The panel's footer « Open settings » opens Settings › Extensions on the
+//!   extension's section, and the `topbar/account` menu's « Messages » opens
+//!   the panel too.
 //! - **`skills`**: one skill, `test-extension-cli` (`skill/`), at the
 //!   extension's version.
 //! - **`node_env`** / **`node_preamble`** / **`trigger_suspension`** (API
@@ -279,6 +284,10 @@ pub const FAIL: &str = "test.fail";
 /// it reports its context as [`SHOW_CONTEXT`] does, and makes `test/note` ×
 /// `create`, so a refusal of that Operation hides it.
 pub const NEW_NOTE: &str = "test.new-note";
+
+/// The id of the command of the global action `open-messages` (`palette`,
+/// 0.61): it opens the extension's own messages panel, `host.openPanel`.
+pub const OPEN_MESSAGES: &str = "test.open-messages";
 
 /// The Action locations (#30) the test extension contributes one action to,
 /// in declaration order.
@@ -1096,6 +1105,8 @@ impl Extension for TestExtension {
         let new_note = UiCommand::new(NEW_NOTE, "New note", "showContext")
             .guarded_by(ResourceKind::extension(ID, NOTE), Verb::Create);
         let inbox = UiCommand::new(palette::INBOX, "Inbox", "showContext");
+        // 0.61: a global action opening the extension's own `topbar/end` panel.
+        let open_messages = UiCommand::new(OPEN_MESSAGES, "Open messages", "openMessages");
         ui = ui
             .contribute(
                 UiContribution::action(UiLocation::Palette, "new-note", &new_note).with_rank(2),
@@ -1117,7 +1128,13 @@ impl Extension for TestExtension {
                 UiContribution::action(UiLocation::Palette, "inbox", &inbox)
                     .with_counter(format!("/ext/{ID}/inbox")),
             )
-            .command(inbox);
+            .command(inbox)
+            .contribute(UiContribution::action(
+                UiLocation::Palette,
+                "open-messages",
+                &open_messages,
+            ))
+            .command(open_messages);
         for &location in ACTION_LOCATIONS {
             let id = action_id(location);
             let command = UiCommand::new(

@@ -34,14 +34,38 @@ const REAL_HOME_VARS = [
 ];
 
 /**
- * Inherited from a Playwright run inside a PDO node: the e2e daemon owns its
- * tmux socket and must recover as in production.
+ * The only inherited `PDO_*` the e2e daemon keeps (CORE-596): the build knobs
+ * (the Makefile's list, `crates/pdo/tests/common/host_env.rs`) and the
+ * harness's own. Every other one came from a PDO node running Playwright
+ * (`PDO_TOKEN`, `PDO_DAEMON_URL`, `PDO_RUN_ID`, `PDO_NODE_ID`,
+ * `PDO_DAEMON_NO_CLEANUP`...) and would lead the daemon back to the real
+ * instance. An allow-list: a new node variable is dropped with no change here.
+ * The config's own values (`PDO_SESSION_CAP`...) are set after this env.
  */
-const NODE_VARS = ["PDO_NODE_ID", "PDO_DAEMON_NO_CLEANUP"];
+export const KEPT_PDO_VARS = [
+  "PDO_FRONTEND_DIST",
+  "PDO_SKIP_FRONTEND_BUILD",
+  "PDO_FRONTEND_EMBED_DIR",
+  "PDO_E2E_PORT",
+  "PDO_HARNESS_PROBE_PATH",
+];
+
+function inheritedNodeVar(key: string): boolean {
+  return key.startsWith("PDO_") && !KEPT_PDO_VARS.includes(key);
+}
+
+/**
+ * The variable the config hands `e2e-daemon.mjs` the daemon's environment in,
+ * as JSON (CORE-596). Playwright starts the `webServer` with
+ * `{ ...process.env, ...webServer.env }`: a key dropped from `webServer.env`
+ * comes back from the runner's own environment. The wrapper runs the daemon
+ * with this environment only.
+ */
+export const DAEMON_ENV_VAR = "E2E_DAEMON_ENV";
 
 /**
  * The e2e daemon's environment: `env` (left untouched) with `HOME` set to
- * `home`. The toolchains stay the real ones (cargo builds the daemon, corepack
+ * `home`, without the inherited node `PDO_*`. The toolchains stay the real ones (cargo builds the daemon, corepack
  * runs pnpm for its UI), resolved from the real home when not set.
  */
 export function e2eDaemonEnv(env: NodeJS.ProcessEnv, home: string): Record<string, string> {
@@ -49,7 +73,7 @@ export function e2eDaemonEnv(env: NodeJS.ProcessEnv, home: string): Record<strin
   const cacheHome = env.XDG_CACHE_HOME ?? path.join(realHome, ".cache");
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
-    if (value === undefined || REAL_HOME_VARS.includes(key) || NODE_VARS.includes(key)) continue;
+    if (value === undefined || REAL_HOME_VARS.includes(key) || inheritedNodeVar(key)) continue;
     out[key] = value;
   }
   return {

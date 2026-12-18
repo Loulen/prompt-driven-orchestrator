@@ -34,7 +34,6 @@ describe("e2eDaemonEnv", () => {
     const env = e2eDaemonEnv(real, "/tmp/pdo-e2e-5273/home");
     expect(env.HOME).toBe("/tmp/pdo-e2e-5273/home");
     expect(env.PATH).toBe("/usr/bin");
-    expect(env.PDO_SESSION_CAP).toBe("64");
   });
 
   it("keeps the real toolchains, from the real home when not set", () => {
@@ -65,6 +64,38 @@ describe("e2eDaemonEnv", () => {
     ]) {
       expect(env).not.toHaveProperty(key);
     }
+  });
+
+  it("drops every inherited PDO_* but the build and harness knobs", () => {
+    const node = {
+      ...real,
+      PDO_TOKEN: "fake-596",
+      PDO_DAEMON_URL: "http://127.0.0.1:9",
+      PDO_RUN_ID: "fake-run",
+      PDO_ATTEMPT: "2",
+      PDO_NODE_ITER: "1",
+      PDO_PUBLIC_URL: "https://example.test",
+      PDO_E2E_PORT: "5391",
+      PDO_SKIP_FRONTEND_BUILD: "1",
+      PDO_FRONTEND_DIST: "/opt/dist",
+      PDO_HARNESS_PROBE_PATH: "/opt/bin",
+    };
+    const env = e2eDaemonEnv(node, "/tmp/h");
+    for (const key of [
+      "PDO_TOKEN",
+      "PDO_DAEMON_URL",
+      "PDO_RUN_ID",
+      "PDO_ATTEMPT",
+      "PDO_NODE_ITER",
+      "PDO_PUBLIC_URL",
+      "PDO_SESSION_CAP",
+    ]) {
+      expect(env).not.toHaveProperty(key);
+    }
+    expect(env.PDO_E2E_PORT).toBe("5391");
+    expect(env.PDO_SKIP_FRONTEND_BUILD).toBe("1");
+    expect(env.PDO_FRONTEND_DIST).toBe("/opt/dist");
+    expect(env.PDO_HARNESS_PROBE_PATH).toBe("/opt/bin");
   });
 
   it("leaves its input untouched", () => {

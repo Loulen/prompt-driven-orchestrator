@@ -2,7 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 
-import { e2eDaemonEnv, e2eHome, e2ePort, e2eRoot, realGitconfigs } from "./e2e/e2e-home";
+import { DAEMON_ENV_VAR, e2eDaemonEnv, e2eHome, e2ePort, e2eRoot, realGitconfigs } from "./e2e/e2e-home";
 
 // Layer 3b config (testing pyramid per ADR 0004). Boots the real daemon
 // via `cargo run` and points the browser at it. Daemon spawns frontend
@@ -83,7 +83,11 @@ export default defineConfig({
     // without the wrapper, is out of contract.
     // This daemon owns a port-scoped tmux socket and must exercise production
     // recovery even when Playwright itself runs inside a PDO node: the
-    // environment drops `PDO_NODE_ID` and `PDO_DAEMON_NO_CLEANUP`.
+    // environment drops every inherited `PDO_*` but the build knobs
+    // (`KEPT_PDO_VARS`, CORE-596), so the node's token, daemon URL and Run
+    // never reach it. The values below are set after, so they win. Playwright
+    // merges its own `process.env` under `env`: the daemon's environment goes
+    // to the wrapper as JSON (`DAEMON_ENV_VAR`), which runs it with that only.
     command:
       `node frontend/e2e/e2e-daemon.mjs '${e2eRoot(PORT)}' '${e2eHome(PORT)}' ` +
       realGitconfigs()
@@ -124,37 +128,39 @@ export default defineConfig({
     //                   then keeps the PTY alive (waiting-alert.spec.ts).
     //   - everything else → `sleep 600`, a live PTY with the node kept "running".
     env: {
-      ...e2eDaemonEnv(process.env, e2eHome(PORT)),
-      // The global session cap counts the live NodeRun sessions across every
-      // run in the daemon's DB (admission::count_live_node_sessions). The suite
-      // creates many runs whose stub nodes stay "running" (the `sleep` branch
-      // below); specs that create runs archive them in `afterAll`
-      // (helpers.ts `cleanupRuns`) so the live count stays near zero and never
-      // approaches the default cap. A spec that forgets is caught after the
-      // suite by the run ledger (globalSetup above), not mid-suite. A modest
-      // bump gives headroom for the handful of runs a single spec holds open at
-      // once without lifting the tmux-protecting cap so high that a missed
-      // cleanup could pile up.
-      PDO_SESSION_CAP: "64",
-      // #427: the e2e daemon is the REAL binary, so it reads `PDO_PRICE_SYNC` from
-      // the environment (armed by default). Disarm it: the suite must never depend
-      // on models.dev being reachable, and CI must never egress for a UI test.
-      PDO_PRICE_SYNC: "off",
-      // Same for the boot version check: the vanilla channel asks the public
-      // repository's releases.
-      PDO_UPDATE_CHECK: "off",
-      // And for the Sources par défaut: the suite reads no Source it did not add.
-      PDO_EXTENSION_DEFAULT_SOURCES: "off",
-      PDO_TMUX_CMD_OVERRIDE:
-        'case "$PDO_NODE_ID" in ' +
-        "scroller) " +
-        "printf '\\033[?1049h\\033[?1h'; " +
-        "i=1; while [ $i -le 80 ]; do printf 'MARKER_LINE_%d\\r\\n' \"$i\"; i=$((i+1)); done; " +
-        "printf 'OUTPUT_DONE\\r\\n'; exec cat ;; " +
-        "echoer) exec cat ;; " +
-        `waiter) sleep 1; '${PDO_BIN}' wait-user --message '${E2E_WAITER_MESSAGE}'; exec sleep 600 ;; ` +
-        "*) exec sleep 600 ;; " +
-        "esac",
+      [DAEMON_ENV_VAR]: JSON.stringify({
+        ...e2eDaemonEnv(process.env, e2eHome(PORT)),
+        // The global session cap counts the live NodeRun sessions across every
+        // run in the daemon's DB (admission::count_live_node_sessions). The suite
+        // creates many runs whose stub nodes stay "running" (the `sleep` branch
+        // below); specs that create runs archive them in `afterAll`
+        // (helpers.ts `cleanupRuns`) so the live count stays near zero and never
+        // approaches the default cap. A spec that forgets is caught after the
+        // suite by the run ledger (globalSetup above), not mid-suite. A modest
+        // bump gives headroom for the handful of runs a single spec holds open at
+        // once without lifting the tmux-protecting cap so high that a missed
+        // cleanup could pile up.
+        PDO_SESSION_CAP: "64",
+        // #427: the e2e daemon is the REAL binary, so it reads `PDO_PRICE_SYNC` from
+        // the environment (armed by default). Disarm it: the suite must never depend
+        // on models.dev being reachable, and CI must never egress for a UI test.
+        PDO_PRICE_SYNC: "off",
+        // Same for the boot version check: the vanilla channel asks the public
+        // repository's releases.
+        PDO_UPDATE_CHECK: "off",
+        // And for the Sources par défaut: the suite reads no Source it did not add.
+        PDO_EXTENSION_DEFAULT_SOURCES: "off",
+        PDO_TMUX_CMD_OVERRIDE:
+          'case "$PDO_NODE_ID" in ' +
+          "scroller) " +
+          "printf '\\033[?1049h\\033[?1h'; " +
+          "i=1; while [ $i -le 80 ]; do printf 'MARKER_LINE_%d\\r\\n' \"$i\"; i=$((i+1)); done; " +
+          "printf 'OUTPUT_DONE\\r\\n'; exec cat ;; " +
+          "echoer) exec cat ;; " +
+          `waiter) sleep 1; '${PDO_BIN}' wait-user --message '${E2E_WAITER_MESSAGE}'; exec sleep 600 ;; ` +
+          "*) exec sleep 600 ;; " +
+          "esac",
+      }),
     },
   },
 });

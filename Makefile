@@ -104,6 +104,8 @@ build:
 # réglages du build (`PDO_FRONTEND_DIST`, `PDO_SKIP_FRONTEND_BUILD`) restent, pour
 # `make fast` et le scoped gate ; `make gate` retire lui-même `PDO_SKIP_FRONTEND_BUILD`
 # (scripts/gates/lib/env.mjs) : son smoke vérifie l'UI construite.
+# Défense en profondeur : le binaire `it` et le daemon e2e retirent eux-mêmes les
+# mêmes `PDO_*` (crates/pdo/tests/common/host_env.rs, frontend/e2e/e2e-home.ts).
 NO_PDO_ENV := env $(foreach v,$(filter-out PDO_FRONTEND_DIST PDO_SKIP_FRONTEND_BUILD,$(filter PDO_%,$(.VARIABLES))),-u $(v))
 
 # Le fast gate : le format, puis les contrôles structurels (taille des fichiers,

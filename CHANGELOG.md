@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Fixed: in the First run tour, reopening the folder explorer after picking the wrong folder starts
+  at /tmp again, where the training repository is.
 - Fixed: a tour step that lights two canvas cards, such as "Connect tester to End", brings both
   into view together: the second one is no longer left under the inspector.
 - Fixed: the first card of the Overview tour now tells you to open the Runs tab first when you

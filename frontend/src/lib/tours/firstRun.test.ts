@@ -540,8 +540,14 @@ describe("targets that re-aim as the user works", () => {
 
   it("asks the explorer to open on /tmp", () => {
     expect(stepById("browse-repo").explorerStart).toBe("/tmp");
-    // Exactly one step carries the override: it is the magnifier's step or nothing.
-    expect(STEPS.filter((s) => s.explorerStart)).toHaveLength(1);
+    // A reopen after a wrong pick must land where the card's row is, not inside
+    // the folder just picked.
+    expect(stepById("pick-repo").explorerStart).toBe("/tmp");
+    // Only the magnifier's step and the pick step carry the override.
+    expect(STEPS.filter((s) => s.explorerStart).map((s) => s.id)).toEqual([
+      "browse-repo",
+      "pick-repo",
+    ]);
   });
 });
 

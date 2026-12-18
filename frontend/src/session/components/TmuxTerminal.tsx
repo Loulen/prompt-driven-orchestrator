@@ -22,6 +22,9 @@ export type { PaneSource } from "../model/terminalPane";
 
 interface Props {
   session: string;
+  /** The terminal's identity as text (« <Run> › <subject> »), in place of the
+   *  session name in the bar; see `TerminalToolbar`. */
+  title?: string;
   expanded?: boolean;
   onExpand?: () => void;
   /** The key that toggles the full screen, on its button in both states
@@ -67,6 +70,7 @@ interface Props {
 /** A session's inline terminal (ADR-0005): the live PTY, or its frozen pane. */
 export default function TmuxTerminal({
   session,
+  title,
   expanded = false,
   onExpand,
   expandKbd,
@@ -214,6 +218,7 @@ export default function TmuxTerminal({
       )}
       <TerminalToolbar
         session={session}
+        title={title}
         statusLabel={statusLabel}
         connected={connected}
         spectating={spectating}

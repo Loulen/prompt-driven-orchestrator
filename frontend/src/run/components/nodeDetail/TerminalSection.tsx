@@ -10,6 +10,7 @@ import {
   ResizableHandle,
 } from "../../../shared/ui/resizable";
 import TmuxTerminal from "../../../session/components/TmuxTerminal";
+import { runLabel, terminalTitle } from "../../../session/model/terminalIdentity";
 import SessionTools from "../../../session/components/SessionTools";
 import { useThreadCopy } from "./conversation/useThreadCopy";
 import { terminalPlaceholder } from "../../model/nodeStatus";
@@ -17,7 +18,7 @@ import { importBlockedReason, SEND_NEEDS_CONTROL } from "../../model/nodeImport"
 import ImportFilesModal from "./ImportFilesModal";
 import type { TerminalView } from "./types";
 import {
-  EnlargedTerminalIdentity,
+  TerminalIdentity,
   GestureVerdictPopover,
   type TerminalCompletion,
 } from "./EnlargedTerminalBar";
@@ -43,6 +44,7 @@ const CONVERSATION_EXPAND_LABELS = { expand: "Expand conversation", collapse: "C
 export default function TerminalSection({
   node,
   nodeName,
+  runName,
   runId,
   isArchived = false,
   selectedIter,
@@ -63,6 +65,8 @@ export default function TerminalSection({
 }: {
   node: NodeState;
   nodeName?: string | null;
+  /** The Run's name, first in the terminal's identity (« <Run> › <node> »). */
+  runName?: string | null;
   runId: string;
   isArchived?: boolean;
   selectedIter: number;
@@ -96,6 +100,8 @@ export default function TerminalSection({
   // The Conversation hides the terminal: it is the Conversation that enlarges
   // then (CORE-354), the session zone lifted over the app, its reply box with it.
   const expanded = terminalView === "expanded" && !conversation;
+  const run = runLabel(runName, runId);
+  const title = terminalTitle(run, nodeName ?? node.node_id);
   const conversationExpanded = terminalView === "expanded" && !!conversation;
   const collapse = useCallback(() => setTerminalView("split"), [setTerminalView]);
   const toggleExpanded = useCallback(
@@ -203,15 +209,12 @@ export default function TerminalSection({
       {showTerminal ? (
         <TmuxTerminal
           session={sessionName}
+          title={title}
           expanded={expanded}
           onExpand={toggleExpanded}
           expandKbd={agrandirKbd}
           toolsTarget={sessionTabs && !expanded ? toolsSlot : undefined}
-          toolbarIdentity={
-            expanded ? (
-              <EnlargedTerminalIdentity node={node} nodeName={nodeName} iter={selectedIter} />
-            ) : undefined
-          }
+          toolbarIdentity={<TerminalIdentity node={node} nodeName={nodeName} runName={run} iter={selectedIter} />}
           toolbarActions={
             expanded && completion.show ? completion.renderApprove(setGesturePopover) : undefined
           }
@@ -323,7 +326,7 @@ export default function TerminalSection({
           title="Show the terminal"
         >
           <Lock size={12} strokeWidth={1.5} aria-hidden />
-          <span className="truncate font-mono">{sessionName}</span>
+          <span className="truncate" title={sessionName}>{title}</span>
           <span className="ri-term-min__fill" />
           <span className="ri-term-bar__tag">ended</span>
           <ChevronDown size={12} strokeWidth={1.5} aria-hidden />

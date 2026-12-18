@@ -346,7 +346,7 @@ describe("useLaunchTargets — the branches", () => {
     expect(result.current.sourceBranch).toBe("origin/feature-x");
   });
 
-  it("re-selects nothing for a repo that lists no branch at all", async () => {
+  it("holds no branch for a repo that lists no branch at all", async () => {
     const { result } = setup();
     await load(result, "/a");
     expect(result.current.sourceBranch).toBe("main");
@@ -354,13 +354,115 @@ describe("useLaunchTargets — the branches", () => {
     listBranchesReturns([]);
     await load(result, "/b");
     expect(result.current.branches).toEqual([]);
+    expect(result.current.sourceBranch).toBe("");
+  });
+
+  /**
+   * CORE-515: a Run may launch before the list lands. Meanwhile the field holds no
+   * branch, so the launch goes from the default branch, never from a branch of the
+   * repository the user left (#454).
+   */
+  it("holds no branch of the previous repo while the new one's list loads", async () => {
+    const { result } = setup();
+    await load(result, "/a");
     expect(result.current.sourceBranch).toBe("main");
+
+    let release!: (list: BranchList) => void;
+    vi.mocked(repos.fetchRemotes).mockReturnValue(new Promise(() => {}));
+    vi.mocked(repos.listBranches).mockReturnValue(
+      new Promise<BranchList>((resolve) => {
+        release = resolve;
+      }),
+    );
+    let pending!: Promise<unknown>;
+    act(() => {
+      pending = result.current.loadBranches("/b");
+    });
+    expect(result.current.sourceBranch).toBe("");
+    // The previous repo's list does not sit under the new one either.
+    expect(result.current.branches).toEqual([]);
+    expect(result.current.branchesLoading).toBe(true);
+
+    await act(async () => {
+      release(branchList([local("master")]));
+      await pending;
+    });
+    expect(result.current.sourceBranch).toBe("master");
+  });
+
+  // CORE-515 FP finding: the fetch can answer before the plain list; the field
+  // then shows its branches, and must hold the default rather than "Select a branch".
+  it("seeds the default from the fetch when it answers before the list", async () => {
+    const { result } = setup();
+    await load(result, "/a");
+    vi.mocked(repos.listBranches).mockReturnValue(new Promise(() => {}));
+    vi.mocked(repos.fetchRemotes).mockResolvedValue(branchList([local("trunk")]));
+    await load(result, "/b");
+    expect(result.current.branches.map((b) => b.name)).toEqual(["trunk"]);
+    expect(result.current.sourceBranch).toBe("trunk");
+    expect(result.current.branchesLoading).toBe(false);
+  });
+
+  // Both verbs answer the same list: a fetch that lands fills it even when the plain
+  // list failed, so these two fail both.
+  it("holds no branch when the new repo's list fails", async () => {
+    const { result } = setup();
+    await load(result, "/a");
+    act(() => result.current.setSourceBranch("feature-x"));
+    vi.mocked(repos.listBranches).mockRejectedValue(new Error("boom"));
+    vi.mocked(repos.fetchRemotes).mockRejectedValue(new Error("boom"));
+    await load(result, "/b");
+    expect(result.current.sourceBranch).toBe("");
+  });
+
+  // A Projet's re-seed (CORE-380) can overlap the first load of the same repo: the
+  // selection must not depend on which answer lands first.
+  it("judges overlapping loads of one repo against the branch held before the switch", async () => {
+    const { result } = setup();
+    await load(result, "/a");
+    act(() => result.current.setSourceBranch("feature-x"));
+
+    const releases: Array<(list: BranchList) => void> = [];
+    vi.mocked(repos.fetchRemotes).mockReturnValue(new Promise(() => {}));
+    vi.mocked(repos.listBranches).mockImplementation(
+      () => new Promise<BranchList>((resolve) => releases.push(resolve)),
+    );
+    let first!: Promise<unknown>;
+    let second!: Promise<unknown>;
+    act(() => {
+      first = result.current.loadBranches("/b");
+    });
+    act(() => {
+      second = result.current.loadBranches("/b");
+    });
+    await act(async () => {
+      releases[0](branchList([local("main"), local("feature-x")]));
+      releases[1](branchList([local("main"), local("feature-x")]));
+      await Promise.all([first, second]);
+    });
+    expect(result.current.sourceBranch).toBe("feature-x");
+  });
+
+  it("keeps the branch a Trigger saved with its repo through that repo's list", async () => {
+    listBranchesReturns([local("main"), local("release")]);
+    const { result } = setup();
+    let pending!: Promise<unknown>;
+    act(() => {
+      result.current.seedSourceBranch("/r", "release");
+      pending = result.current.loadBranches("/r");
+    });
+    expect(result.current.sourceBranch).toBe("release");
+    await act(async () => {
+      await pending;
+    });
+    expect(result.current.sourceBranch).toBe("release");
   });
 
   it("empties the list when the listing fails", async () => {
     const { result } = setup();
     await load(result, "/a");
     vi.mocked(repos.listBranches).mockRejectedValue(new Error("not a git repository"));
+    vi.mocked(repos.fetchRemotes).mockRejectedValue(new Error("not a git repository"));
     await load(result, "/b");
     expect(result.current.branches).toEqual([]);
     expect(result.current.branchesLoading).toBe(false);

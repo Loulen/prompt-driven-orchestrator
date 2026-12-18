@@ -100,7 +100,9 @@ export default function SettingsSurface({
   );
   // The one panel that still opens over Settings (#691, user decision 2026-09-04): the
   // skill bank — a journey of its own, not a settings field.
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOn, setDrawerOn] = useState<string | null>(null); // the category it opened on
+  const drawerOpen = drawerOn === category; // another category closes it (CORE-372), in render
+  if (drawerOn !== null && !drawerOpen) setDrawerOn(null);
   const [confirmClose, setConfirmClose] = useState(false);
   // The search line: a few words, or only the changed settings, across every category.
   const [needle, setNeedle] = useState("");
@@ -121,7 +123,7 @@ export default function SettingsSurface({
   // a close: the position on purpose (story 17), the draft and the drawer on purpose NOT.
   const closeNow = () => {
     form.reset();
-    setDrawerOpen(false);
+    setDrawerOn(null);
     setConfirmClose(false);
     leaveSettingsPage();
     onClose();
@@ -155,7 +157,7 @@ export default function SettingsSurface({
       return;
     }
     if (drawerOpen) {
-      setDrawerOpen(false);
+      setDrawerOn(null);
       return;
     }
     // A search on screen is cleared first.
@@ -203,7 +205,7 @@ export default function SettingsSurface({
 
   const shellDrawer = skillBankDrawer({
     open: drawerOpen,
-    onClose: () => setDrawerOpen(false),
+    onClose: () => setDrawerOn(null),
     ...skills,
     home: settings?.home ?? null,
   });
@@ -305,7 +307,7 @@ export default function SettingsSurface({
                       }}
                       skillBank={skills.bank}
                       skillsLoaded={skills.loaded}
-                      onOpenSkillBank={() => setDrawerOpen(true)}
+                      onOpenSkillBank={() => setDrawerOn(category)}
                     />
                   ) : (
                     loading

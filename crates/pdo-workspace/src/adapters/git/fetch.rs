@@ -118,58 +118,77 @@ fn flight_key(repo: &Path, env: &BTreeMap<String, String>) -> FlightKey {
 /// and on repo change, and the sync popover refetches, so three overlapping asks on
 /// the same repo are routine. The second and third await the first's outcome. A
 /// fetch of the same repo with another environment waits for it, then runs.
+///
+/// A leader whose future is dropped mid-fetch (its HTTP client went away) releases
+/// its flight on the way out, and its followers start over: one of them leads the
+/// next fetch. Without that, every later fetch of the repo would join a dead flight.
 pub async fn fetch_all_remotes(repo: &Path, env: &BTreeMap<String, String>) -> Option<FetchError> {
     enum Role {
         Leader(tokio::sync::watch::Sender<Option<Option<FetchError>>>),
         Follower(tokio::sync::watch::Receiver<Option<Option<FetchError>>>),
     }
     let key = flight_key(repo, env);
-    let role = {
-        let mut map = fetch_in_flight().lock().unwrap_or_else(|p| p.into_inner());
-        match map.get(&key) {
-            Some(rx) => Role::Follower(rx.clone()),
-            None => {
-                let (tx, rx) = tokio::sync::watch::channel(None);
-                map.insert(key.clone(), rx);
-                Role::Leader(tx)
+    loop {
+        let role = {
+            let mut map = fetch_in_flight().lock().unwrap_or_else(|p| p.into_inner());
+            match map.get(&key) {
+                Some(rx) => Role::Follower(rx.clone()),
+                None => {
+                    let (tx, rx) = tokio::sync::watch::channel(None);
+                    map.insert(key.clone(), rx);
+                    Role::Leader(tx)
+                }
+            }
+        };
+
+        let mut rx = match role {
+            Role::Follower(rx) => rx,
+            Role::Leader(tx) => {
+                let flight = FlightRelease(&key);
+                let outcome = {
+                    let lock = repo_lock(repo);
+                    let _one_at_a_time = lock.lock().await;
+                    run_git_fetch(repo, env).await
+                };
+                // Leave the map BEFORE publishing, so a caller arriving after the result
+                // starts a fresh fetch rather than joining a finished one. Followers that
+                // already cloned the receiver still read the value: a watch receiver keeps
+                // the last value after the sender is dropped.
+                drop(flight);
+                let _ = tx.send(Some(outcome.clone()));
+                return outcome;
+            }
+        };
+
+        loop {
+            if rx.borrow().is_some() {
+                break;
+            }
+            if rx.changed().await.is_err() {
+                break;
             }
         }
-    };
-
-    let mut rx = match role {
-        Role::Follower(rx) => rx,
-        Role::Leader(tx) => {
-            let outcome = {
-                let lock = repo_lock(repo);
-                let _one_at_a_time = lock.lock().await;
-                run_git_fetch(repo, env).await
-            };
-            // Leave the map BEFORE publishing, so a caller arriving after the result
-            // starts a fresh fetch rather than joining a finished one. Followers that
-            // already cloned the receiver still read the value: a watch receiver keeps
-            // the last value after the sender is dropped.
-            fetch_in_flight()
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .remove(&key);
-            let _ = tx.send(Some(outcome.clone()));
-            return outcome;
-        }
-    };
-
-    loop {
-        if rx.borrow().is_some() {
-            break;
-        }
-        if rx.changed().await.is_err() {
-            break;
+        let published = rx.borrow().clone();
+        match published {
+            Some(outcome) => return outcome,
+            // The leader was dropped before publishing: its flight is gone, start over.
+            None => continue,
         }
     }
-    let published = rx.borrow().clone();
-    published.unwrap_or(Some(FetchError {
-        kind: FetchErrorKind::Failed,
-        message: "the in-flight fetch ended without a result".into(),
-    }))
+}
+
+/// Removes a leader's flight from the in-flight map when dropped, whether the
+/// leader finished or its future was dropped mid-fetch. Only a leader removes
+/// its own key, and it does so once, so this never removes another flight.
+struct FlightRelease<'a>(&'a FlightKey);
+
+impl Drop for FlightRelease<'_> {
+    fn drop(&mut self) {
+        fetch_in_flight()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(self.0);
+    }
 }
 
 /// The fetch itself, with no in-flight bookkeeping. Split out so the join logic above

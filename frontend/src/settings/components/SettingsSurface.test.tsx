@@ -2935,6 +2935,44 @@ describe("SettingsSurface — full-window shell, categories, sections (#690)", (
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("closes the skill bank when another category is picked in the rail", async () => {
+    const onClose = vi.fn();
+    render(<SettingsSurface open onClose={onClose} />);
+    await screen.findByTestId("setting-session-cap");
+    fireEvent.click(screen.getByTestId("settings-category-agents"));
+    fireEvent.click(screen.getByTestId("setting-open-skill-bank"));
+    expect(screen.getByTestId("settings-drawer")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("settings-category-general"));
+    await waitFor(() => expect(screen.queryByTestId("settings-drawer")).not.toBeInTheDocument());
+    expect(screen.getByTestId("settings-header-category")).toHaveTextContent("General");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("keeps the skill bank open when the category on screen is clicked again", async () => {
+    render(<SettingsSurface open onClose={() => {}} />);
+    await screen.findByTestId("setting-session-cap");
+    fireEvent.click(screen.getByTestId("settings-category-agents"));
+    fireEvent.click(screen.getByTestId("setting-open-skill-bank"));
+
+    fireEvent.click(screen.getByTestId("settings-category-agents"));
+    expect(screen.getByTestId("settings-drawer")).toHaveAttribute("data-drawer", "skills");
+  });
+
+  it("closes the skill bank when Settings is sent to another category while open", async () => {
+    const { rerender } = render(<SettingsSurface open onClose={() => {}} />);
+    const cap = (await screen.findByTestId("setting-session-cap")) as HTMLInputElement;
+    fireEvent.change(cap, { target: { value: "7" } });
+    fireEvent.click(screen.getByTestId("settings-category-agents"));
+    fireEvent.click(screen.getByTestId("setting-open-skill-bank"));
+    expect(screen.getByTestId("settings-drawer")).toBeInTheDocument();
+
+    rerender(<SettingsSurface open onClose={() => {}} navigateRequest={{ nonce: 1, position: { category: "general" } }} />);
+    await waitFor(() => expect(screen.queryByTestId("settings-drawer")).not.toBeInTheDocument());
+    expect(screen.getByTestId("settings-header-category")).toHaveTextContent("General");
+    expect(((await screen.findByTestId("setting-session-cap")) as HTMLInputElement).value).toBe("7");
+  });
+
   it("returns focus to « Open skill bank » when the bank closes on its ✕ (#944)", async () => {
     render(<SettingsSurface open onClose={() => {}} />);
     await screen.findByTestId("setting-session-cap");
@@ -4197,6 +4235,19 @@ describe("SettingsSurface — the `settings/page` location (extensions' pages)",
     expect(screen.queryByTestId("prefs")).not.toBeInTheDocument();
     expect(window.location.hash).toBe("");
     expect(screen.getByTestId("settings-search")).toBeInTheDocument();
+  });
+
+  it("closes the skill bank when an extension's page opens while Settings is open", async () => {
+    serve(bundle, [page]);
+    render(<SettingsSurface open onClose={() => {}} />);
+    await screen.findByTestId("setting-session-cap");
+    fireEvent.click(screen.getByTestId("settings-category-agents"));
+    fireEvent.click(screen.getByTestId("setting-open-skill-bank"));
+    expect(screen.getByTestId("settings-drawer")).toBeInTheDocument();
+
+    act(() => openPage({ key: "demo:prefs", extension: "demo", location: "settings/page", path: "" }));
+    expect(await screen.findByTestId("prefs")).toBeInTheDocument();
+    expect(screen.queryByTestId("settings-drawer")).not.toBeInTheDocument();
   });
 
   it("lands on the page its deep link names, and leaves the link on close", async () => {

@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { PortDef } from "../../shared/generated/PortDef";
 import type { RenameImpact } from "../../lib/edgePorts";
 import { usePortNameDraft, type PortNameDraft } from "./usePortNameDraft";
@@ -102,9 +102,16 @@ export function PortRenameNotices({
   draft: PortNameDraft;
   wiring?: RenameImpact;
 }) {
+  // The notices can sit below the visible part of the inspector (an output card
+  // shows them under its Expected content row): a refusal scrolls into view.
+  const refusalRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (draft.refusal) refusalRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [draft.refusal]);
+
   if (draft.refusal) {
     return (
-      <span role="alert" className="d-err ei-pad" data-testid="port-rename-refusal">
+      <span ref={refusalRef} role="alert" className="d-err ei-pad" data-testid="port-rename-refusal">
         <CircleX size={12} strokeWidth={1.5} aria-hidden />
         {draft.refusal}
       </span>

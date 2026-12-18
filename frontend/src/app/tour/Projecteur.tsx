@@ -67,6 +67,12 @@ function blockerStyle(rect: TourRect | null, side: "top" | "bottom" | "left" | "
 
 const NO_LIT: TourRect[] = [];
 
+/** Takes the focus off whatever holds it, the way a press elsewhere would. */
+function blurActive() {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active !== document.body) active.blur();
+}
+
 /** The window's size, kept current: the multi-opening cut is laid out in the
  *  app's CSS pixels, like the rects it is given. */
 function useViewport() {
@@ -87,7 +93,13 @@ export default function Projecteur({ hole, zone, wide, lit = NO_LIT, children }:
   const viewport = useViewport();
   const absorb = {
     onClick: (e: MouseEvent) => e.preventDefault(),
-    onMouseDown: (e: MouseEvent) => e.preventDefault(),
+    // Cancelling the press also cancels the browser's focus move, so the focus is
+    // released by hand: a field typed into applies its draft on that blur, as on
+    // a click anywhere else in the app. The tour card keeps the focus (CORE-227).
+    onMouseDown: (e: MouseEvent) => {
+      e.preventDefault();
+      blurActive();
+    },
   };
 
   // The wheel goes through, the click does not (#837). A native, non-passive

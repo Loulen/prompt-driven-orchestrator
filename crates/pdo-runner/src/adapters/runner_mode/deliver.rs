@@ -32,6 +32,7 @@ pub(super) async fn deliver_node(
         identity: deliver.identity.clone(),
         session_id: deliver.session_id.clone(),
         harness: deliver.harness.clone(),
+        names: deliver.names.clone(),
     };
     let mut sequenced = side.embedded.deliver_node(request).await?;
     let RunnerEvent::NodeEnded(ended) = &mut sequenced.event else {
@@ -179,6 +180,7 @@ mod tests {
             identity: Default::default(),
             session_id: Some("sid".into()),
             harness: harness.map(String::from),
+            names: None,
         }
     }
 

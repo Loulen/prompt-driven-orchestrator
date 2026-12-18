@@ -761,7 +761,7 @@ sans identité git ne livrait rien (`delivery_failed`).
   une valeur, et rien d'autre : cet environnement peut porter des secrets, et l'event log se lit
   par tout lecteur du Run. La relecture filtre de nouveau : aucune autre variable n'atteint git.
 - **Livraison** : elle relit cette identité dans l'event log (dernier `NodeStarted` du couple
-  node × iter) et l'applique au commit `<node> iter-<N>: completed`, au commit du sous-worktree
+  node × iter) et l'applique au commit `<Run> > <Node> iter-<N>: completed`, au commit du sous-worktree
   d'un Node isolé, à son merge dans le worktree du Run et au commit de résolution en faveur du
   Node (ADR-0036).
 - **Sans identité gelée** : environnement et configuration git du daemon, comme avant.

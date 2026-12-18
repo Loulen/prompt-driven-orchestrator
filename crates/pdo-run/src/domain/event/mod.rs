@@ -67,7 +67,7 @@ pub enum EventKind {
     NodeInterrupted,
     /// PDO delivered a NodeRun's work onto the Run's branch (#654 / ADR-0060):
     /// its own commits kept, whatever it left behind committed under
-    /// `<node-id> iter-<N>: completed`, then merged back if it was isolated.
+    /// `<Run> > <Node> iter-<N>: completed`, then merged back if it was isolated.
     ///
     /// Written **only when the branch actually moved** — a NodeRun that left
     /// nothing writes no commit and no event — and always *before* the terminal

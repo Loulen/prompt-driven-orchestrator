@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use pdo_workspace::domain::commit_identity::CommitIdentity;
+use pdo_workspace::domain::worktree_layout::DeliveryNames;
 use serde::{Deserialize, Serialize};
 
 use super::AttemptKey;
@@ -88,6 +89,10 @@ pub struct WireDeliver {
     /// the transcript is shipped from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harness: Option<String>,
+    /// The Run's and Node's names the delivery commit is written under
+    /// (absent: an older daemon, the legacy `<node-id> iter-<N>` subject).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<DeliveryNames>,
 }
 
 /// What the conversation of a Tentative is looked up by, where its session
@@ -140,4 +145,44 @@ pub enum WireSubWorktreeState {
 pub struct SeededSkills {
     pub worktree: String,
     pub paths: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn deliver(names: Option<DeliveryNames>) -> WireDeliver {
+        WireDeliver {
+            key: AttemptKey::new("r", "n", 1, 1),
+            run_worktree: "/w".into(),
+            node_worktree: "/w".into(),
+            isolated: false,
+            sub_branch: String::new(),
+            spawn_base: None,
+            identity: CommitIdentity::default(),
+            session_id: None,
+            harness: None,
+            names,
+        }
+    }
+
+    #[test]
+    fn a_delivery_from_an_older_daemon_carries_no_names() {
+        let mut json = serde_json::to_value(deliver(None)).unwrap();
+        assert!(json.get("names").is_none(), "no names, no field: {json}");
+        json.as_object_mut().unwrap().remove("names");
+        let back: WireDeliver = serde_json::from_value(json).unwrap();
+        assert_eq!(back.names, None);
+    }
+
+    #[test]
+    fn the_names_travel_with_the_delivery() {
+        let names = DeliveryNames {
+            run: "R".into(),
+            node: Some("Writer".into()),
+        };
+        let json = serde_json::to_value(deliver(Some(names.clone()))).unwrap();
+        let back: WireDeliver = serde_json::from_value(json).unwrap();
+        assert_eq!(back.names, Some(names));
+    }
 }

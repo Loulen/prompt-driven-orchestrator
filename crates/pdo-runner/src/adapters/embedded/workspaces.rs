@@ -145,8 +145,8 @@ impl Workspaces for EmbeddedRunner {
                     &request.node_worktree,
                     request.isolated,
                     &request.sub_branch,
-                    &request.key.node_id,
-                    request.key.iter,
+                    &worktrees::DeliveryLabel::of_node(&request.key.node_id, request.key.iter)
+                        .with_names(request.names.clone()),
                     request.spawn_base.as_deref(),
                     &request.identity,
                 )?

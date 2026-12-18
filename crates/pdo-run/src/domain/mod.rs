@@ -42,6 +42,7 @@ pub mod completion_refusal;
 pub mod condition;
 pub mod declared_session;
 pub mod declared_wait;
+pub mod delivery_names;
 pub mod disk_health;
 pub mod edge_router;
 pub mod event;

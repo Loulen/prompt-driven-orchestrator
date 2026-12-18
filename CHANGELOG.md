@@ -16,6 +16,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## 2.137.0
 
+- The commit PDO writes for what a Node left uncommitted now names the Run and the Node:
+  "<Run> > <Node> iter-<N>: completed" (the Run's name, else its Pipeline's; the Node's name,
+  else its id), instead of "<node-id> iter-<N>: completed". Earlier commits keep their subject.
 - A port mount made by a node on a remote Runner serves the app listening in loopback of that
   Runner's machine, through the link the Runner already opened to the daemon: no inbound port, SSH
   key nor cloud access. The mount follows the Runner its Run is on at each connection, so a Run set
@@ -75,7 +78,6 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   the agents and PDO's interface are not affected.
 - **Breaking** (extension and API clients): a page mount sent by `GET /pages` has either a
   `directory` or a `port`, and a port mount has no `directory`.
-
 ## 2.136.0
 
 - Extensions: contract version 1.5, additive: the UI seams `openSettings` and `openPanel`, and

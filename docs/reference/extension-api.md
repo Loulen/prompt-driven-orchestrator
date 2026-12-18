@@ -761,7 +761,7 @@ the Run and its last editor then), `repository` (the Run's primary repository) a
 - **Git identity** (`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`,
   `GIT_COMMITTER_EMAIL`): the ones a Node gets are frozen on its `NodeStarted` (`git_identity`,
   these four only: the rest of the environment may hold secrets and is never written to the
-  event log). They sign every commit of the Node's delivery: `<node> iter-<N>: completed`, the
+  event log). They sign every commit of the Node's delivery: `<Run> > <Node> iter-<N>: completed`, the
   commit in an isolated Node's sub-worktree, its merge into the Run's worktree and the
   resolution commit in the Node's favour. A daemon with no git identity of its own then
   delivers, provided all four are given (a missing or empty one falls back to the daemon's).

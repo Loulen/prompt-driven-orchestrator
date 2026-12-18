@@ -17,7 +17,7 @@ use pdo_workspace::domain::worktree_layout::{
 use super::*;
 use crate::application::node::launch::{find_launch_harness, find_launch_session_id};
 use crate::application::node::reap::short;
-use crate::domain::{completion_refusal, event, merge_action, state};
+use crate::domain::{completion_refusal, delivery_names, event, merge_action, state};
 use crate::Runs;
 
 /// The shared node-completion body: everything `POST …/done` does, for either
@@ -84,12 +84,11 @@ pub fn secondary_repos_dirtied_refusal(
 /// is dispatched: an isolated successor forked after this point sees a
 /// non-isolated predecessor's work.
 ///
-/// PDO gives the Node no git instruction: it edits files, and the runtime delivers
-/// what it left. Whatever the node committed itself is kept as it is; whatever it
-/// left behind becomes one commit under `<node-id> iter-<N>: completed`, staged
-/// with `git add -A` semantics and the repo's own `.gitignore` as the only
-/// exclusion policy. An isolated NodeRun then has its sub-worktree merged back; a
-/// non-isolated one has already committed in place. Nothing left behind ⇒ no
+/// PDO gives the Node no git instruction: it edits files, and the runtime delivers what it left.
+/// Whatever the node committed itself is kept as it is; whatever it left behind becomes one
+/// commit under `<Run> > <Node> iter-<N>: completed`, staged with `git add -A` semantics and the
+/// repo's own `.gitignore` as the only exclusion policy. An isolated NodeRun then has its
+/// sub-worktree merged back; a non-isolated one has already committed in place. Nothing left behind ⇒ no
 /// commit, no event, no empty commit.
 ///
 /// `Ok(_)` ⇒ the completion may carry on; it carries the Fin de nœud the Runner
@@ -167,6 +166,7 @@ pub async fn deliver_node_run(
             identity,
             session_id: find_launch_session_id(events, node_id, iter),
             harness: find_launch_harness(events, node_id, iter),
+            names: Some(delivery_names::delivery_names(run_state, node_id)),
         })
         .await;
 

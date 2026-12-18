@@ -306,6 +306,9 @@ mod extension_sessions;
 
 #[path = "hosted_sessions.rs"]
 mod hosted_sessions;
+// The Garde de pilotage of a Session hébergée.
+#[path = "hosted_pilot_guard.rs"]
+mod hosted_pilot_guard;
 
 // The Agent de support: one per Actor, outside any Run, with its Actor's rights.
 #[path = "support_agent.rs"]

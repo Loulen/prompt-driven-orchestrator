@@ -233,6 +233,14 @@ pub trait RunProjects: Send + Sync {
     fn projects_of_hosted(&self, _session: &str) -> Vec<String> {
         Vec::new()
     }
+
+    /// The Garde de pilotage of the Session hébergée `session`, from its
+    /// record: the Operation its extension asked the core to check before
+    /// any gesture that drives its terminal. None by default, for a session
+    /// opened without one and for a session not recorded.
+    fn pilot_guard_of_hosted(&self, _session: &str) -> Option<pdo_kernel::Operation> {
+        None
+    }
 }
 
 /// What a node iteration's transcript says of its latest native question.
@@ -280,5 +288,19 @@ pub async fn projects_of_session(projects: &dyn RunProjects, session: &str) -> V
             None => Vec::new(),
         },
         None => Vec::new(),
+    }
+}
+
+/// The Garde de pilotage of the session `session`: the one a Session
+/// hébergée is recorded with; none for a Run's session, an Agent de support
+/// or a name PDO does not give.
+pub fn pilot_guard_of_session(
+    projects: &dyn RunProjects,
+    session: &str,
+) -> Option<pdo_kernel::Operation> {
+    use crate::domain::names::{parse_session_name, ParsedSession};
+    match parse_session_name(session) {
+        Some(ParsedSession::Hosted) => projects.pilot_guard_of_hosted(session),
+        _ => None,
     }
 }

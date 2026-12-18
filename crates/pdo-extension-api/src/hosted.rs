@@ -10,7 +10,7 @@ use std::pin::Pin;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Actor, Denied};
+use crate::{Actor, Denied, Operation};
 
 /// What a Session hébergée runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -98,6 +98,14 @@ pub struct OpenSession {
     /// Contribution au lancement. `None`: in none.
     #[serde(default)]
     pub project: Option<String>,
+    /// Its Garde de pilotage: an Operation of the extension the
+    /// core asks, as it is written, in addition to its own, before any
+    /// gesture that drives its terminal (open it, pop it out, take control
+    /// of it, type into it, change its configuration, relaunch it). A person
+    /// it refuses gets nothing of the terminal, not even a read-only view.
+    /// `None`: the core's Operations alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pilot_guard: Option<Operation>,
 }
 
 impl OpenSession {
@@ -119,7 +127,16 @@ impl OpenSession {
             config: HostedConfig::default(),
             folder: HostedFolder::default(),
             project: None,
+            pilot_guard: None,
         }
+    }
+
+    /// The same session, its terminal driven only by whom `guard` allows
+    /// ([`OpenSession::pilot_guard`]). The extension fills its resource, verb,
+    /// target and Projets; the core never rewrites them.
+    pub fn guarded_by(mut self, guard: Operation) -> Self {
+        self.pilot_guard = Some(guard);
+        self
     }
 
     /// The same session, launched with `config`.
@@ -215,6 +232,11 @@ pub struct HostedSession {
     /// Poste ([`Host::zoom_session`](crate::Host::zoom_session)).
     #[serde(default = "default_terminal_zoom")]
     pub terminal_zoom: u16,
+    /// Its Garde de pilotage, as the extension opened it with
+    /// ([`OpenSession::pilot_guard`]); `None` for a session without one, or
+    /// recorded before the core knew it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pilot_guard: Option<Operation>,
     /// When it was opened, then last changed (RFC 3339).
     pub created_at: String,
     pub updated_at: String,
@@ -245,6 +267,7 @@ impl HostedSession {
             end_reason: None,
             wait_message: None,
             terminal_zoom: DEFAULT_TERMINAL_ZOOM,
+            pilot_guard: None,
             created_at: String::new(),
             updated_at: String::new(),
         }
@@ -365,6 +388,7 @@ mod tests {
             end_reason: Some(EndReason::Terminated),
             wait_message: None,
             terminal_zoom: 150,
+            pilot_guard: None,
             created_at: "2026-10-28T10:00:00Z".into(),
             updated_at: "2026-10-28T10:05:00Z".into(),
         }
@@ -421,6 +445,56 @@ mod tests {
                 "key": "b", "kind": "agent", "config": { "prompt": "hi" },
                 "folder": { "kind": "project_repo" }, "project": "p1",
             })
+        );
+    }
+
+    #[test]
+    fn an_open_without_a_pilot_guard_carries_none_and_reads_back_without_one() {
+        let json = serde_json::to_value(OpenSession::shell("s")).unwrap();
+        assert!(json.get("pilot_guard").is_none());
+        let open: OpenSession = serde_json::from_value(json).unwrap();
+        assert_eq!(open.pilot_guard, None);
+        let legacy = serde_json::to_value(session()).unwrap();
+        assert!(legacy.get("pilot_guard").is_none());
+        assert_eq!(
+            serde_json::from_value::<HostedSession>(legacy)
+                .unwrap()
+                .pilot_guard,
+            None
+        );
+    }
+
+    #[test]
+    fn a_pilot_guard_travels_as_an_operation_on_the_wire() {
+        let guard = Operation::new(
+            crate::ResourceKind::Extension {
+                extension: "test".into(),
+                kind: "note".into(),
+            },
+            crate::Verb::Action("pilot".into()),
+        )
+        .in_projects(["p1"]);
+        let open = OpenSession::shell("g1")
+            .in_project("p1")
+            .guarded_by(guard.clone());
+        let json = serde_json::to_value(&open).unwrap();
+        assert_eq!(
+            json["pilot_guard"],
+            serde_json::json!({
+                "resource": "test/note",
+                "verb": { "action": "pilot" },
+                "target": null,
+                "projects": ["p1"],
+            })
+        );
+        let read: OpenSession = serde_json::from_value(json).unwrap();
+        assert_eq!(read.pilot_guard, Some(guard.clone()));
+        let mut recorded = session();
+        recorded.pilot_guard = Some(guard);
+        assert_eq!(
+            serde_json::from_value::<HostedSession>(serde_json::to_value(&recorded).unwrap())
+                .unwrap(),
+            recorded
         );
     }
 

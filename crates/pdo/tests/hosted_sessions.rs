@@ -24,7 +24,7 @@ use crate::test_extension::{self, Control, Refusal, TestExtension, ACTOR_HEADER}
 
 /// A daemon with the test extension whose agent sessions write their
 /// environment to `<envs>/<session name>.env`, then sleep.
-async fn daemon(envs: &Path) -> (TestDaemon, Control) {
+pub(crate) async fn daemon(envs: &Path) -> (TestDaemon, Control) {
     let tail = env_tail(envs);
     let (ext, control) = TestExtension::new(Refusal::Nothing);
     let daemon = TestDaemon::spawn_configured(
@@ -51,7 +51,7 @@ fn env_tail(envs: &Path) -> String {
 }
 
 /// `method path` as `actor` (the test extension's header).
-async fn call_as(
+pub(crate) async fn call_as(
     url: &str,
     method: reqwest::Method,
     path: &str,
@@ -69,7 +69,7 @@ async fn call_as(
     (status, resp.json().await.unwrap_or(Value::Null))
 }
 
-async fn open_as(url: &str, actor: &str, body: Value) -> (u16, Value) {
+pub(crate) async fn open_as(url: &str, actor: &str, body: Value) -> (u16, Value) {
     call_as(
         url,
         reqwest::Method::POST,
@@ -80,7 +80,7 @@ async fn open_as(url: &str, actor: &str, body: Value) -> (u16, Value) {
     .await
 }
 
-fn in_path(key: &str, kind: &str, dir: &Path) -> Value {
+pub(crate) fn in_path(key: &str, kind: &str, dir: &Path) -> Value {
     json!({ "key": key, "kind": kind, "folder": { "kind": "path", "path": dir } })
 }
 
@@ -103,7 +103,7 @@ async fn env_of(envs: &Path, name: &str) -> String {
     }
 }
 
-fn tmux(socket: &str, args: &[&str]) -> std::process::Output {
+pub(crate) fn tmux(socket: &str, args: &[&str]) -> std::process::Output {
     std::process::Command::new("tmux")
         .args(["-L", socket])
         .args(args)
@@ -502,7 +502,7 @@ async fn a_refused_gesture_through_the_host_reads_its_phrase_de_refus() {
 }
 
 /// The first role frame a PTY socket is sent.
-async fn first_role<S>(ws: &mut S) -> Value
+pub(crate) async fn first_role<S>(ws: &mut S) -> Value
 where
     S: futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
 {
@@ -563,7 +563,7 @@ async fn a_full_cap_refuses_a_hosted_session_at_once() {
 
 /// A daemon of the test extension on `port` over `root`, whose `HOME` is
 /// `root/home`: what a restart on the same port finds.
-async fn serve_on(root: &Path, port: u16, envs: &Path) -> (DaemonHandle, Control) {
+pub(crate) async fn serve_on(root: &Path, port: u16, envs: &Path) -> (DaemonHandle, Control) {
     let (ext, control) = TestExtension::new(Refusal::Nothing);
     let mut config = DaemonConfig {
         tmux_cmd_override: Some(env_tail(envs)),
@@ -676,7 +676,12 @@ async fn the_terminal_of_a_hosted_shell_answers() {
     }
 }
 
-async fn post_as(url: &str, path: &str, actor: &str, body: Option<Value>) -> (u16, Value) {
+pub(crate) async fn post_as(
+    url: &str,
+    path: &str,
+    actor: &str,
+    body: Option<Value>,
+) -> (u16, Value) {
     call_as(url, reqwest::Method::POST, path, actor, body).await
 }
 

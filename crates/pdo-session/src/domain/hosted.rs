@@ -82,6 +82,7 @@ impl HostedRecord {
         session.config = open.config.clone();
         session.folder = open.folder.clone();
         session.project = open.project.clone();
+        session.pilot_guard = open.pilot_guard.clone();
         session.created_at = now.to_string();
         session.updated_at = now.to_string();
         Self {
@@ -433,6 +434,37 @@ mod tests {
             namespace: "test".into(),
             id: "alice".into(),
         }
+    }
+
+    #[test]
+    fn a_record_keeps_the_pilot_guard_it_was_opened_with() {
+        let guard = pdo_extension_api::Operation::new(
+            pdo_extension_api::ResourceKind::Extension {
+                extension: "test".into(),
+                kind: "note".into(),
+            },
+            pdo_extension_api::Verb::Action("pilot".into()),
+        )
+        .in_projects(["p1"]);
+        let open = OpenSession::shell("k").guarded_by(guard.clone());
+        let record = HostedRecord::opening("pdo-hosted-1", "test", &open, Path::new("/w"), "t0");
+        assert_eq!(record.session.pilot_guard, Some(guard.clone()));
+        let stored = serde_json::to_value(&record).unwrap();
+        assert_eq!(
+            serde_json::from_value::<HostedRecord>(stored)
+                .unwrap()
+                .session
+                .pilot_guard,
+            Some(guard)
+        );
+        let unguarded = HostedRecord::opening(
+            "pdo-hosted-2",
+            "test",
+            &OpenSession::shell("j"),
+            Path::new("/w"),
+            "t0",
+        );
+        assert_eq!(unguarded.session.pilot_guard, None);
     }
 
     #[test]

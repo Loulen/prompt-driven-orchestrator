@@ -9,6 +9,7 @@ use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use tracing::info;
 
+use crate::application::pilot_guard::authorize_pilot;
 use crate::application::ports::{
     projects_of_session, NoRunProjects, RunProjects, TerminalWindow, Tmux,
 };
@@ -81,7 +82,11 @@ impl AttachTerminal {
         Ok(Attached { session, terminal })
     }
 
+    /// The Garde de pilotage of a Session hébergée, then `session` ×
+    /// `attach`: the window it opens drives the terminal.
     async fn authorize(&self, actor: &Actor, session: &str) -> Result<(), AttachError> {
+        authorize_pilot(self.host.as_ref(), self.projects.as_ref(), actor, session)
+            .map_err(AttachError::Refused)?;
         let operation = Operation::new(ResourceKind::Session, Verb::Action("attach".into()))
             .on(session)
             .in_projects(projects_of_session(self.projects.as_ref(), session).await);

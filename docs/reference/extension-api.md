@@ -321,7 +321,7 @@ The core asks `authorize` before it serves these reads (0.8, CORE-5), with the v
 | `GET /pages` | `page_mount` × `read`, targeted, per page listed, in the Projet the page is in | the page is absent |
 | `GET /pages/{name}`, `/pages/{name}/…` (the page and its files) | `page_mount` × `read` on `{name}`, in its Projet | `403` `operation_refused` |
 | `/ws`, an `operation_applied` on a page mount | `page_mount` × `read` on the page (untargeted for a mount), in the Projets of its Operation, per connection (answer kept 5 s) | the message is not sent to that connection |
-| `WS /sessions/{id}/pty` (a terminal) | `session` × `attach` on `{id}`; refused, `session` × `read` on it | `attach` refused, `read` allowed: the terminal opens read-only (below); both refused: `403` |
+| `WS /sessions/{id}/pty` (a terminal) | the Garde de pilotage of a Session hébergée, when it has one; then `session` × `attach` on `{id}`; refused, `session` × `read` on it | guard refused: `403`, no read-only terminal; `attach` refused, `read` allowed: the terminal opens read-only (below); both refused: `403` |
 | `/ws`, an `operation_applied` on an extension's Ressource (0.11) | `<extension>/<kind>` × `read` on the entity it is about (its target, or the entity a creation made), in the Projets of its Operation, per connection (answer kept 5 s) | the message is not sent to that connection |
 
 A read is in the same Projets as the gestures on its entity: a Run's in the Projet of its primary
@@ -340,7 +340,9 @@ has them.
 `attach` connects to the terminal all the same, read-only: it receives the output, its
 keystrokes are dropped, it never drives the terminal and never takes control of it (its
 `take_control` is not even asked). Its `role` frames carry `read_only`, the refusal's
-`sentence`, which the interface shows. Its rights are read again at its next connection.
+`sentence`, which the interface shows. Its rights are read again at its next connection. One
+exception: an Actor the [Garde de pilotage](#a-garde-de-pilotage) of a Session hébergée refuses
+gets no terminal at all, read-only included, whatever `session` × `read` answers.
 
 **Refuse a read on its resource and verb.** An extension that refused every Operation whatever its
 verb now hides the Runs and the Projets too, and since 0.26 the shared configuration: the
@@ -869,7 +871,8 @@ let session = host
   `config` (`harness`, `model`, `effort`, `prompt`, each empty for the instance's default; a
   shell reads none), `folder` (`{"kind": "path", "path": "/abs"}`, `{"kind": "project_repo"}`
   for the primary repository of its Projet, `{"kind": "home"}` by default), `project` (its
-  Projet, or none).
+  Projet, or none), `pilot_guard` (its [Garde de pilotage](#a-garde-de-pilotage), an Operation,
+  or none: `OpenSession::guarded_by`).
 - **Opening** asks the Operation `session` × `open` (untargeted, in its Projet), resolves the
   folder (`400` when it is relative, missing, or a `project_repo` without a Projet or a
   repository) and the harness (`400` for one the core does not know), then takes a slot of the
@@ -892,7 +895,7 @@ let session = host
   `started_by`, `state` (`starting`, `running`, `awaiting_user`, `ended`), `end_reason`
   (`terminated` or `exited`), `wait_message` (while `awaiting_user`, what its agent said it
   waits for; absent otherwise), `terminal_zoom` (its Zoom du terminal, in percent, 100 for a new
-  session), `created_at`, `updated_at`.
+  session), `pilot_guard` (its Garde de pilotage, absent without one), `created_at`, `updated_at`.
 - **Reading** (`hosted_session(key)`, `hosted_sessions()`) is synchronous and answers only the
   calling extension's sessions, ended ones included.
 - **Terminating** asks `session` × `terminate` on the session (its id, in its Projet), ends it
@@ -955,6 +958,49 @@ let session = host
   not read). Each change of the list (a file added, written or removed) is published within a
   few seconds as `hosted_live_artifacts_changed` (`HostedLiveArtifactsChanged`), with every
   Artefact live the session now has.
+
+### A Garde de pilotage
+
+A Session hébergée runs with the Droits of whom started it (its token). Who drives its terminal
+acts with those Droits; `session` × `attach` alone does not say who may. An extension that keeps
+that to some people names, when it opens the session, an Operation of its own: its **Garde de
+pilotage** (`OpenSession::guarded_by`, `pilot_guard` on the wire). The core records it with the
+session (it survives a restart) and asks it, **as it is written** (resource, verb, target,
+Projets: the core never rewrites them), **before its own Operation**, for every gesture that
+drives the terminal:
+
+```rust
+let guard = Operation::new(ResourceKind::Extension { extension: "acme".into(), kind: "note".into() },
+                           Verb::Action("pilot".into()))
+    .on("note-12")
+    .in_projects(["p1"]);
+host.open_session(&actor, OpenSession::shell("note-12").in_project("p1").guarded_by(guard)).await?;
+```
+
+- **Its terminal** (`WS /sessions/<id>/pty`): guard, then `session` × `attach`. A refused guard
+  is a `403` with the guard's Phrase de refus (a `404` when the refusal is concealed), and **no
+  read-only fallback**: nothing of the terminal's output. Allowed, the rest is as before
+  (`attach` refused, `read` allowed: read-only).
+- **Its Prise de main** (`take_control`): guard, then `session` × `take_control`.
+- **Its window** (`POST /sessions/<id>/attach`): guard, then `session` × `attach`.
+- **Laying a text** (`type_in_session`), **configuring** and **relaunching** it, through the
+  Host or by its id: guard, then `session` × `type`, `configure` or `relaunch`; refused, nothing
+  pasted, changed or relaunched: `403` through the Host, `403` by its id (`404` when the refusal
+  is concealed).
+
+The guard is asked before the core's Operations, so its refusal is what a person reads, even one
+`session` × `read` would hide the session from: an extension that conceals a session from
+someone conceals its guard's refusal to them too. The core does not check that whoever opens the
+session holds its guard, and the guard stays the same for the session's whole life, relaunches
+included. It travels with the session (`HostedSession::pilot_guard`): whom `session` × `read`
+allows and every extension's `on_event` read it.
+
+Terminating, forgetting, zooming it and its reads (`hosted_session`, `GET /sessions/<id>/hosted`,
+its journal, its Artefacts live, `hosted_session_changed` on `/ws`) do not ask it: they show
+nothing of its terminal. The guard hides the terminal, not the session: whom `session` × `read`
+allows still reads its record (its `config` with the initial prompt, its `wait_message`, its
+Artefacts live, who drives it). A session without a guard is driven as before. Rights are read
+when a connection opens: a terminal already open keeps its access until it reconnects.
 
 Each change of its state is published as `hosted_session_changed`, to every extension's
 `on_event` and, on `/ws`, to the connections whose Actor may run `session` × `read` on it (in its

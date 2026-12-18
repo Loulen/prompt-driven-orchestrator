@@ -14,6 +14,14 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- New seam: an extension that opens a hosted session may name a pilot guard, an Operation of its
+  own (`OpenSession::guarded_by`, `pilot_guard` on the wire). The core records it with the session
+  and asks it, before its own Operation, for every gesture that drives the terminal: opening it,
+  popping it out, taking control, laying a text, configuring and relaunching. Whoever it refuses
+  gets no terminal at all, not even read-only. Sessions without a guard are unchanged.
+
 ## 2.136.0
 
 - Extensions: contract version 1.5, additive: the UI seams `openSettings` and `openPanel`, and

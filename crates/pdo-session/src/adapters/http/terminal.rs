@@ -42,13 +42,19 @@ pub(super) async fn pty(
         ws_log::refused(&path, StatusCode::FORBIDDEN, "Origin not allowed", &headers);
         return (StatusCode::FORBIDDEN, "Origin not allowed").into_response();
     }
-    // `session` × `attach` drives the terminal; `session` × `read` alone
-    // watches it, read-only.
+    // The Garde de pilotage of a Session hébergée first, refused: no
+    // terminal at all. Then `session` × `attach` drives the terminal;
+    // `session` × `read` alone watches it, read-only.
     let admission = match session.terminals().admit(&actor, &session_id).await {
         Ok(admission) => admission,
         Err(denied) => {
             let refusal = denied.into_response();
-            ws_log::refused(&path, refusal.status(), "read not authorized", &headers);
+            ws_log::refused(
+                &path,
+                refusal.status(),
+                "pilot guard or read not authorized",
+                &headers,
+            );
             return refusal;
         }
     };

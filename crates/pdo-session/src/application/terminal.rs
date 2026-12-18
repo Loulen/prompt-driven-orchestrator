@@ -12,6 +12,7 @@ use tracing::warn;
 
 use crate::application::declared_wait::LiftWait;
 use crate::application::ignore_size::follow_ignore_size;
+use crate::application::pilot_guard::authorize_pilot;
 use crate::application::ports::{
     projects_of_session, NoRunProjects, RemoteTerminal, RemoteTerminals, RunProjects, Tmux,
 };
@@ -88,11 +89,13 @@ impl Terminals {
         self
     }
 
-    /// How `actor` may open a terminal on `session`: to drive it with
-    /// `session` × `attach`; else read-only with `session` × `read`, the
-    /// sentence of the attach's refusal saying why; else not at all, with the
-    /// read's refusal.
+    /// How `actor` may open a terminal on `session`: not at all when the
+    /// Garde de pilotage of a Session hébergée refuses it, with that refusal
+    /// and no read-only fallback; then to drive it with `session` × `attach`;
+    /// else read-only with `session` × `read`, the sentence of the attach's
+    /// refusal saying why; else not at all, with the read's refusal.
     pub async fn admit(&self, actor: &Actor, session: &str) -> Result<Admission, Denied> {
+        authorize_pilot(self.host.as_ref(), self.projects.as_ref(), actor, session)?;
         let attach = self.operation(session, "attach").await;
         let Err(refused) = authorize(self.host.as_ref(), actor, &attach) else {
             return Ok(Admission::Drives);
@@ -129,7 +132,14 @@ impl Terminals {
     /// clients and the read-only filter. A take-over that changed the pilot is
     /// announced (CORE-61) and kept in the Run's log; a refused one, or one
     /// with no effect, is not.
+    /// The Garde de pilotage of a Session hébergée is asked first.
     pub async fn take_control(&self, actor: &Actor, session: &str, id: ConnId) -> bool {
+        if let Err(denied) =
+            authorize_pilot(self.host.as_ref(), self.projects.as_ref(), actor, session)
+        {
+            warn!("Take control of {session} refused by its pilot guard: {denied}");
+            return false;
+        }
         let operation = self.operation(session, "take_control").await;
         if let Err(denied) = authorize(self.host.as_ref(), actor, &operation) {
             warn!("Take control of {session} refused: {denied}");

@@ -14,6 +14,7 @@ pub mod lift_wait;
 pub mod messages;
 pub mod native_answer;
 pub mod open_shell;
+pub mod pilot_guard;
 pub mod ports;
 pub mod read_pane;
 pub mod reap;

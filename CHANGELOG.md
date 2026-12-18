@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## 2.137.0
+## Unreleased
 
 - An archived Run whose teardown left folders on the disk (a permission, a copy that failed) shows
   it: the header of the Archived section counts these Runs in red (the count comes from the daemon,
@@ -34,13 +34,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   remote does not: uncommitted files and commits never pushed (a node interrupted before its
   delivery). The `409 work_not_retained` names them with the reason `runner_clone` and the
   `runner`. A Runner that cannot tell (cut off, silent for more than a few seconds, or below
-  protocol revision 8) refuses the archive with the reason `runner_unreachable`; `force` archives
+  protocol revision 9) refuses the archive with the reason `runner_unreachable`; `force` archives
   anyway; `pdo run archive` prints "Runner <id> unreachable, cannot read its clone". Runner
-  contract: new `CloneState` request under protocol revision 8.
+  contract: new `CloneState` request under protocol revision 9.
 - A node on a provided Runner keeps the end of its transcript: what the harness writes once `pdo
   complete` answered (its result) reaches the Transcript panel, `pdo node transcript` and the cost.
   The Runner sends it as a last delta once the session stopped and its processes exited (what pi
-  writes while it stops goes too), under protocol revision 7; an older Runner or daemon keeps the
+  writes while it stops goes too), under protocol revision 8; an older Runner or daemon keeps the
   previous behavior.
 - The Conversation panel reads a command run in claude's bash mode (`!`) as the person's line, `!
   command`, and its output as a notice, without the raw `<bash-input>` and `<bash-stdout>` tags.
@@ -100,6 +100,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   copied from its staged home. A copy already made is not written again.
 - `pdo disk` and `GET /disk/health` count the transcripts mirror in the footprint of a Run whose
   folder is under a Racine des Runs, outside the repository.
+
+## 2.137.0
+
 - The commit PDO writes for what a Node left uncommitted now names the Run and the Node:
   "<Run> > <Node> iter-<N>: completed" (the Run's name, else its Pipeline's; the Node's name,
   else its id), instead of "<node-id> iter-<N>: completed". Earlier commits keep their subject.

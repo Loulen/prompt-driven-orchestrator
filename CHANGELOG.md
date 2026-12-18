@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Fixed: a double-click on Next, Previous or Skip in a tour moves one step only: it no longer
+  skips the step after.
 - A Run created while it waits for a Runner no longer carries a blank "waiting" reason, remedy or
   link in the answer of POST /runs: a blank text from the Runner provider counts as nothing said.
 - Daemon database: reads no longer wait for a write in progress, and each write costs fewer disk

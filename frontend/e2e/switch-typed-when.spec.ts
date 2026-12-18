@@ -1,8 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { openPipelineForEdit } from "./helpers";
+import { openPipelineForEdit, E2E_HOME } from "./helpers";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import * as os from "node:os";
 
 // Layer 3b — Typed `when:` clauses E2E (refs #64).
 //
@@ -15,9 +14,9 @@ import * as os from "node:os";
 // from the selected enum field's allowed values.
 
 const PIPELINE_NAME = `e2e-switch-typed-${process.pid}-${Date.now()}`;
-// Instance pipelines live under `$HOME/.pdo/pipelines` (ADR-0059), not in the
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059), not in the
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 
 // The `when:` lives on the edge (edges[1]) → its EditCanvas id is `e-1`, its

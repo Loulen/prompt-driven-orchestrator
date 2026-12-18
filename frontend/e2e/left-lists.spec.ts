@@ -1,9 +1,8 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { E2E_TARGET_REPO, runBody } from "./helpers";
+import { E2E_TARGET_REPO, runBody, E2E_HOME } from "./helpers";
 
 // Layer 3b — the lists of the left panel in a real browser: a Run row is two
 // lines of 46 px whose long name ends in an ellipsis; its hover bar floats over
@@ -16,7 +15,7 @@ import { E2E_TARGET_REPO, runBody } from "./helpers";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
 const BUNDLE_PATH = path.join(WORKSPACE_ROOT, "crates/pdo/tests/test_extension/ui.js");
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE = `e2e-left-${process.pid}-${Date.now()}`;
 const LONG_NAME = `${"a-very-long-run-name-".repeat(9)}end`.slice(0, 200);
 

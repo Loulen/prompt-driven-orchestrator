@@ -1,8 +1,7 @@
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
-import { openPipelineForEdit, runMultipart } from "./helpers";
+import { openPipelineForEdit, runMultipart, E2E_HOME } from "./helpers";
 
 // Layer 3b — Inspector Run/Edit tabs (refs #68, refs #1, refs #271).
 // Verifies:
@@ -13,9 +12,9 @@ import { openPipelineForEdit, runMultipart } from "./helpers";
 // 5. Terminal run (failed) → Run tab default, not Edit (#271).
 
 const PIPELINE_NAME = `e2e-inspector-tabs-${process.pid}-${Date.now()}`;
-// Instance pipelines live under `$HOME/.pdo/pipelines` (ADR-0059): a file seeded
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059): a file seeded
 // under `<repo>/.pdo/pipelines` never reaches the list.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 
 // Two chained nodes: worker-a → worker-b.

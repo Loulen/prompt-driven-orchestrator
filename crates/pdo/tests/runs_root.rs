@@ -244,9 +244,7 @@ async fn the_mirror_of_a_run_under_the_runs_root_is_kept_and_does_not_leak() {
 
     cleanup(&daemon, &run_id).await;
     assert!(!in_repo.exists(), "the mirror leaks in the repository");
-    let durable = PathBuf::from(std::env::var("HOME").unwrap())
-        .join(".pdo/runs")
-        .join(&run_id);
+    let durable = daemon.durable_run_dir(&run_id);
     let kept = durable.join("transcripts/-some-dir/s.jsonl");
     assert_eq!(
         std::fs::read_to_string(&kept).unwrap(),
@@ -273,9 +271,7 @@ async fn an_incomplete_archive_under_the_runs_root_names_the_mirror_it_leaves() 
         .join("transcripts");
     std::fs::create_dir_all(mirror.join("-some-dir")).unwrap();
     std::fs::write(mirror.join("-some-dir/s.jsonl"), "{}\n").unwrap();
-    let durable = PathBuf::from(std::env::var("HOME").unwrap())
-        .join(".pdo/runs")
-        .join(&run_id);
+    let durable = daemon.durable_run_dir(&run_id);
     std::fs::create_dir_all(&durable).unwrap();
     std::fs::write(durable.join("transcripts"), "in the way").unwrap();
 

@@ -48,8 +48,16 @@ pub fn transcript_locations(
     if !run.status.is_live() && run.status != RunStatus::Archived {
         mirror_conversations(runner, daemon_root, events, run);
     }
-    kept_or_mirrored_transcripts(&effective_repo_root_with(daemon_root, run), run)
-        .unwrap_or_else(|| runner.transcript_locations(&run.run_id, !run.sandbox.is_off()))
+    // The durable store is under the daemon's home root, which every Runner's
+    // `host_home` is (the embedded one's; a provided one delegates to it): the
+    // reads stay where `Runs::durable_run_dir` writes.
+    let home = Some(runner.host_home()).filter(|home| !home.as_os_str().is_empty());
+    kept_or_mirrored_transcripts(
+        home.as_deref(),
+        &effective_repo_root_with(daemon_root, run),
+        run,
+    )
+    .unwrap_or_else(|| runner.transcript_locations(&run.run_id, !run.sandbox.is_off()))
 }
 
 /// Once the session of a Tentative of `run_id` was reaped, copy the Run's

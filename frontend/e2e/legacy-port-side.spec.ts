@@ -1,8 +1,7 @@
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
-import { openPipelineForEdit } from "./helpers";
+import { openPipelineForEdit, E2E_HOME } from "./helpers";
 
 // Layer 3b — a port has no side nor `repeated` any more.
 //
@@ -13,8 +12,8 @@ import { openPipelineForEdit } from "./helpers";
 // in the inspector offers neither L/T/R/B nor rpt: its type sits in the name row.
 
 const PIPELINE_NAME = `e2e-legacy-port-side-${process.pid}-${Date.now()}`;
-// The instance registry (`~/.pdo/pipelines`), where the daemon lists pipelines.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+// The e2e daemon's instance registry (`E2E_HOME/.pdo/pipelines`), where it lists pipelines.
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 const PROMPTS_DIR = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.prompts`);
 

@@ -95,10 +95,8 @@ async fn command(daemon: &TestDaemon, run_id: &str, body: Value) -> (u16, Value)
     answer
 }
 
-fn durable(run_id: &str) -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap())
-        .join(".pdo/runs")
-        .join(run_id)
+fn durable(daemon: &TestDaemon, run_id: &str) -> PathBuf {
+    daemon.durable_run_dir(run_id)
 }
 
 fn mirror(daemon: &TestDaemon, run_id: &str) -> PathBuf {
@@ -180,7 +178,7 @@ async fn an_archived_run_on_a_provided_runner_keeps_its_transcript_masked_and_it
     assert_eq!(status, 200, "{body}");
 
     // The Transcript gardé: the same entries, the token masked.
-    let kept = durable(&run_id).join("transcripts");
+    let kept = durable(&f.daemon, &run_id).join("transcripts");
     assert!(kept.is_dir(), "no Transcript gardé at {}", kept.display());
     assert!(!all_text(&kept).contains(&token()));
     let masked: Vec<String> = before
@@ -203,7 +201,7 @@ async fn an_archived_run_on_a_provided_runner_keeps_its_transcript_masked_and_it
         .await
         .unwrap();
     assert_eq!(forgotten.status(), 200);
-    assert!(!durable(&run_id).exists());
+    assert!(!durable(&f.daemon, &run_id).exists());
 }
 
 #[tokio::test]
@@ -212,8 +210,12 @@ async fn a_transcript_that_cannot_be_kept_leaves_the_run_folder_and_says_so() {
     let run_id = ended_run(&f).await;
     let before = texts(&f.daemon, &run_id).await;
     // Where the copy goes, a file: it cannot land.
-    std::fs::create_dir_all(durable(&run_id)).unwrap();
-    std::fs::write(durable(&run_id).join("transcripts"), "in the way").unwrap();
+    std::fs::create_dir_all(durable(&f.daemon, &run_id)).unwrap();
+    std::fs::write(
+        durable(&f.daemon, &run_id).join("transcripts"),
+        "in the way",
+    )
+    .unwrap();
 
     // Its commit is merged nowhere: only force archives it (Travail retenu).
     let (status, body) = command(
@@ -248,6 +250,6 @@ async fn a_transcript_that_cannot_be_kept_leaves_the_run_folder_and_says_so() {
     assert_eq!(texts(&f.daemon, &run_id).await, before);
     assert_eq!(cost(&f.daemon, &run_id).await, Some(5.0));
 
-    std::fs::remove_dir_all(durable(&run_id)).unwrap();
+    std::fs::remove_dir_all(durable(&f.daemon, &run_id)).unwrap();
     std::fs::remove_dir_all(&run_dir).unwrap();
 }

@@ -1,10 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import * as os from "node:os";
 import { fileURLToPath } from "node:url";
 import { expectNonZeroBBox } from "./assertions";
-import { cleanupRuns, runBody, showTerminalTab } from "./helpers";
+import { cleanupRuns, runBody, showTerminalTab, E2E_HOME } from "./helpers";
 
 // Layer 3b — mermaid rendering in MarkdownArtifactModal (#240, ADR-0013).
 // jsdom can't execute mermaid (no SVG getBBox), so this is the meaningful
@@ -17,9 +16,9 @@ import { cleanupRuns, runBody, showTerminalTab } from "./helpers";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
 const PIPELINE_NAME = `e2e-render-mermaid-${process.pid}-${Date.now()}`;
-// Instance pipelines live under `$HOME/.pdo/pipelines` (ADR-0059), not in the
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059), not in the
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 const PROMPTS_DIR = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.prompts`);
 

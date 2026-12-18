@@ -55,6 +55,8 @@ mod cli_review;
 mod cli_run_status;
 #[path = "disk_health.rs"]
 mod disk_health;
+#[path = "durable_store_home.rs"]
+mod durable_store_home;
 
 #[path = "cli_session.rs"]
 mod cli_session;

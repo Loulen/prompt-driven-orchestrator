@@ -44,11 +44,13 @@ pub fn effective_repo_root_with(daemon_root: &Path, run_state: &state::RunState)
 /// it), else its **mirror** when [`reads_its_mirror`]. `None`: neither, ask
 /// its Runner. The Run's detail, its search, its cost and Stats all read
 /// through it.
+/// `home` is the daemon's home root, which holds the durable store.
 pub fn kept_or_mirrored_transcripts(
+    home: Option<&Path>,
     repo_root: &Path,
     run_state: &state::RunState,
 ) -> Option<TranscriptLocations> {
-    kept_transcripts_dir(&run_state.run_id)
+    kept_transcripts_dir(home, &run_state.run_id)
         .filter(|kept| kept.is_dir())
         .map(TranscriptLocations::copied_under)
         .or_else(|| {
@@ -67,14 +69,9 @@ pub fn reads_its_mirror(run_state: &state::RunState) -> bool {
     run_state.affectation.runner.is_some() || !run_state.status.is_live()
 }
 
-/// A Run's **Transcript gardé**: the masked copy of its mirror its archiving
-/// writes in its durable store. `None` when `$HOME` is unset.
-pub fn kept_transcripts_dir(run_id: &str) -> Option<PathBuf> {
-    durable_run_dir(run_id).map(|durable| durable.join(KEPT_TRANSCRIPTS))
-}
-
-/// The folder of the Transcript gardé in a Run's durable store.
-pub const KEPT_TRANSCRIPTS: &str = "transcripts";
+pub use crate::application::durable_store::{
+    dirs_next_home, durable_run_dir, kept_transcripts_dir, KEPT_TRANSCRIPTS,
+};
 
 /// Where the daemon keeps a Run's **Miroir des transcripts**: in the Run's
 /// default folder of its repository, `repo_root`, whatever the Racine des
@@ -263,13 +260,14 @@ pub fn archived_or_live_artifacts_dir(
     let live = run_worktree(state, run_state)
         .join(".pdo")
         .join("artifacts");
-    archived_or_live(run_state, run_id, "artifacts", live)
+    archived_or_live(state, run_state, run_id, "artifacts", live)
 }
 
 /// `entry` of an `Archived` Run's durable store; while its teardown has not
 /// copied it there yet, its `live` path while it is still there
 /// (ADR draft « l'archivage répond avant le démontage »).
 fn archived_or_live(
+    state: &Runs,
     run_state: &state::RunState,
     run_id: &str,
     entry: &str,
@@ -278,7 +276,10 @@ fn archived_or_live(
     if run_state.status != state::RunStatus::Archived {
         return live;
     }
-    match durable_run_dir(run_id).map(|durable| durable.join(entry)) {
+    match state
+        .durable_run_dir(run_id)
+        .map(|durable| durable.join(entry))
+    {
         Some(durable) if durable.exists() || !live.exists() => durable,
         _ => live,
     }
@@ -292,7 +293,7 @@ pub fn archived_or_live_pipeline_yaml(
     run_id: &str,
 ) -> PathBuf {
     let live = run_scoped_pipeline_path(&run_dir(state, run_state));
-    archived_or_live(run_state, run_id, "pipeline.yaml", live)
+    archived_or_live(state, run_state, run_id, "pipeline.yaml", live)
 }
 
 /// A run's prompts dir: durable store when `Archived`, else the live run-scoped path.
@@ -302,7 +303,7 @@ pub fn archived_or_live_prompts_dir(
     run_id: &str,
 ) -> PathBuf {
     let live = run_scoped_prompts_dir(&run_dir(state, run_state));
-    archived_or_live(run_state, run_id, "pipeline.prompts", live)
+    archived_or_live(state, run_state, run_id, "pipeline.prompts", live)
 }
 
 /// The instance registry of the pipeline context. A test binary of the
@@ -367,17 +368,6 @@ pub fn resolve_run_pipeline_path(state: &Runs, run_state: &state::RunState) -> P
         };
         resolve_pipeline_path(&registry_root, &run_state.pipeline_name)
     }
-}
-
-pub fn dirs_next_home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
-}
-
-/// Durable, repo-independent home for a run's preserved outputs (ADR-0020). Under
-/// `$HOME`, so it survives `cleanup_run`'s `remove_dir_all(<repo>/.pdo/runs/<id>)`.
-/// `None` when `$HOME` is unset — callers skip, never fail teardown.
-pub fn durable_run_dir(run_id: &str) -> Option<PathBuf> {
-    dirs_next_home().map(|home| home.join(".pdo").join("runs").join(run_id))
 }
 
 #[cfg(test)]

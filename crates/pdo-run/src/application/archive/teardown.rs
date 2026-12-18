@@ -15,7 +15,7 @@ use super::preserve::preserve_run_outputs_on_archive;
 use super::removal::{remove_tree, Refusal};
 use crate::application::create_run::repos::secondary_repos_dir;
 use crate::application::events::{append_event, load_projected};
-use crate::application::paths::{durable_run_dir, effective_repo_root, run_dir, run_worktree};
+use crate::application::paths::{effective_repo_root, run_dir, run_worktree};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::state::RunState;
 use crate::Runs;
@@ -129,10 +129,10 @@ async fn take_down(state: &Arc<Runs>, run_state: &RunState) -> Result<Ended, Str
             return None;
         }
         if let Some(kept) = &kept {
-            drop_mirror(kept, &removed.run_id);
+            drop_mirror(&removing, kept, &removed.run_id);
         }
         let run_dir = run_dir(&removing, &removed);
-        needs_teardown(&run_dir, &removed.run_id).then(|| {
+        needs_teardown(&removing, &run_dir, &removed.run_id).then(|| {
             refused.unwrap_or_else(|| format!("{} could not be removed", run_dir.display()))
         })
     })
@@ -165,6 +165,7 @@ fn keep_outputs(state: &Runs, run_state: &RunState) {
         &run_dir(state, run_state),
         &run_worktree(state, run_state),
         &run_state.run_id,
+        state.durable_run_dir(&run_state.run_id).as_deref(),
     );
 }
 
@@ -186,7 +187,7 @@ fn remove_folders(state: &Runs, run_state: &RunState, complete: bool) -> Option<
     if !complete {
         return None;
     }
-    let refused = remove_run_dir(&run_dir, run_id);
+    let refused = remove_run_dir(state, &run_dir, run_id);
     if run_state.place.run_dir.is_some() {
         // CORE-383: a Run under the Racine des Runs lives in
         // `<root>/<repository>/<id>/`; its repository's folder goes with its last Run.
@@ -254,8 +255,8 @@ fn remove_git_workspace(state: &Runs, repo_root: &Path, run_dir: &Path, run_id: 
 /// Whether the folders of `run_id` are still on the disk, its teardown not
 /// done: its run dir, or, when it IS the durable store (a Run sans dépôt
 /// with no Racine des Runs), anything in it the store does not keep.
-pub(super) fn needs_teardown(run_dir: &Path, run_id: &str) -> bool {
-    if !is_durable(run_dir, run_id) {
+pub(super) fn needs_teardown(state: &Runs, run_dir: &Path, run_id: &str) -> bool {
+    if !is_durable(state, run_dir, run_id) {
         return run_dir.exists();
     }
     std::fs::read_dir(run_dir)
@@ -269,8 +270,10 @@ pub(super) fn needs_teardown(run_dir: &Path, run_id: &str) -> bool {
         })
 }
 
-fn is_durable(run_dir: &Path, run_id: &str) -> bool {
-    durable_run_dir(run_id).is_some_and(|durable| durable == run_dir)
+fn is_durable(state: &Runs, run_dir: &Path, run_id: &str) -> bool {
+    state
+        .durable_run_dir(run_id)
+        .is_some_and(|durable| durable == run_dir)
 }
 
 /// Remove the folder holding `run_dir` if nothing else is left in it.
@@ -284,11 +287,11 @@ fn prune_empty_parent(run_dir: &Path) {
 /// Remove the run dir. When it IS the durable store, only what the store
 /// does not keep goes: its `work/` and its other folders, never the outputs
 /// just preserved there. `Some`: why it could not, in words.
-fn remove_run_dir(run_dir: &Path, run_id: &str) -> Option<String> {
+fn remove_run_dir(state: &Runs, run_dir: &Path, run_id: &str) -> Option<String> {
     if !run_dir.exists() {
         return None;
     }
-    if !is_durable(run_dir, run_id) {
+    if !is_durable(state, run_dir, run_id) {
         let refused = remove_tree(run_dir).err()?;
         warn!("failed to remove run dir {}: {refused}", run_dir.display());
         return Some(format!("Removing the run folder failed: {refused}"));

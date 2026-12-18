@@ -133,6 +133,7 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
             public_url_default: Some(r.public_url_default.clone()),
             allowed_ws_origins: r.allowed_ws_origins.clone(),
             repo_root: r.repo_root.clone(),
+            home_root: r.home_root.clone(),
             panic_on_stale_sweep: r.panic_on_stale_sweep,
             panic_on_spawn: r.panic_on_spawn,
         },

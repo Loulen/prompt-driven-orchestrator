@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
+import { E2E_HOME } from "./helpers";
 
 // Layer 4 (e2e) per ADR 0004 — CORE-97: a repository added by its URL, in a real
 // browser over a real daemon. Set the clones folder, clone a `file://` repository
@@ -15,7 +16,7 @@ const ROOT = path.join(os.tmpdir(), `${PREFIX}${process.pid}-${Date.now()}`);
 const CLONES = path.join(ROOT, "clones");
 const PIPELINE_NAME = `e2e-clone-${process.pid}-${Date.now()}`;
 // An instance pipeline: a Projet can head its menu with it.
-const PIPELINE_PATH = path.join(os.homedir(), ".pdo", "pipelines", `${PIPELINE_NAME}.yaml`);
+const PIPELINE_PATH = path.join(E2E_HOME, ".pdo", "pipelines", `${PIPELINE_NAME}.yaml`);
 
 // Start → End only: nothing spawns, the run completes on its own.
 const SEED_YAML = `name: ${PIPELINE_NAME}

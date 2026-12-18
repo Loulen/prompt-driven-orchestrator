@@ -2,12 +2,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 
+import { e2eDaemonEnv, e2eHome, e2ePort, e2eRoot, realGitconfigs } from "./e2e/e2e-home";
+
 // Layer 3b config (testing pyramid per ADR 0004). Boots the real daemon
 // via `cargo run` and points the browser at it. Daemon spawns frontend
 // build.rs work itself; in CI we set PDO_SKIP_FRONTEND_BUILD=1 around
 // `pnpm run e2e` to avoid the redundant rebuild after the e2e job's build.
 
-const PORT = Number(process.env.PDO_E2E_PORT ?? 5273);
+const PORT = e2ePort();
 const HOST = "127.0.0.1";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // The binary the `webServer` below builds and runs is the `pdo` CLI itself: the
@@ -71,12 +73,27 @@ export default defineConfig({
     },
   ],
   webServer: {
+    // CORE-589: the daemon runs in a temporary home, `<tmp>/pdo-e2e-<port>/home`
+    // (e2e/e2e-home.ts), never the real one: its pipeline registry and its
+    // durable store of archived Runs are there, and the specs write their
+    // pipelines there (`E2E_HOME`, e2e/helpers.ts). The wrapper wipes it at
+    // start and removes it when the daemon stops (`gracefulShutdown` below).
+    // A reused daemon (`reuseExistingServer`) was started by the same wrapper
+    // on the same port, so it has the same home; a daemon started by hand,
+    // without the wrapper, is out of contract.
     // This daemon owns a port-scoped tmux socket and must exercise production
-    // recovery even when Playwright itself runs inside a PDO node.
+    // recovery even when Playwright itself runs inside a PDO node: the
+    // environment drops `PDO_NODE_ID` and `PDO_DAEMON_NO_CLEANUP`.
     command:
-      `env -u PDO_NODE_ID -u PDO_DAEMON_NO_CLEANUP ` +
+      `node frontend/e2e/e2e-daemon.mjs '${e2eRoot(PORT)}' '${e2eHome(PORT)}' ` +
+      realGitconfigs()
+        .map((copy) => `'${copy}' `)
+        .join("") +
+      `-- ` +
       `cargo run -p pdo-daemon --quiet -- daemon --port ${PORT}`,
     cwd: "..",
+    // The wrapper removes the temporary home once the daemon exited.
+    gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
     url: `http://${HOST}:${PORT}/runs`,
     timeout: 180_000,
     reuseExistingServer: !process.env.CI,
@@ -107,7 +124,7 @@ export default defineConfig({
     //                   then keeps the PTY alive (waiting-alert.spec.ts).
     //   - everything else → `sleep 600`, a live PTY with the node kept "running".
     env: {
-      ...process.env,
+      ...e2eDaemonEnv(process.env, e2eHome(PORT)),
       // The global session cap counts the live NodeRun sessions across every
       // run in the daemon's DB (admission::count_live_node_sessions). The suite
       // creates many runs whose stub nodes stay "running" (the `sleep` branch
@@ -124,7 +141,7 @@ export default defineConfig({
       // on models.dev being reachable, and CI must never egress for a UI test.
       PDO_PRICE_SYNC: "off",
       // Same for the boot version check: the vanilla channel asks the public
-      // repository's releases, and this daemon shares the real home's cache.
+      // repository's releases.
       PDO_UPDATE_CHECK: "off",
       // And for the Sources par défaut: the suite reads no Source it did not add.
       PDO_EXTENSION_DEFAULT_SOURCES: "off",

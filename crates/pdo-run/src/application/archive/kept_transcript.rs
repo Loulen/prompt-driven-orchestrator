@@ -12,7 +12,7 @@ use pdo_harness::domain::secret_mask::mask_line;
 use pdo_workspace::domain::declared_env::EnvOwner;
 use tracing::{info, warn};
 
-use crate::application::paths::{effective_repo_root, kept_transcripts_dir, mirror_dir};
+use crate::application::paths::{effective_repo_root, mirror_dir};
 use crate::domain::state::RunState;
 use crate::Runs;
 
@@ -32,8 +32,8 @@ pub(super) async fn keep(state: &Runs, run_state: &RunState) -> Option<Kept> {
     if !mirror.is_dir() {
         return None;
     }
-    let failure = match kept_transcripts_dir(&run_state.run_id) {
-        None => Some("$HOME is unset: no durable store to keep the transcripts in".to_string()),
+    let failure = match state.kept_transcripts_dir(&run_state.run_id) {
+        None => Some("no home root: no durable store to keep the transcripts in".to_string()),
         Some(kept) => {
             let secrets = declared_secrets(state, run_state).await;
             let (from, to) = (mirror.clone(), kept.clone());
@@ -95,12 +95,15 @@ async fn mirror_last(state: &Runs, run_state: &RunState) {
 /// Remove the mirror once kept, and the Run's default folder of its
 /// repository when nothing else is left in it (a Run under a Racine des
 /// Runs has its mirror there, outside its run dir).
-pub(super) fn drop_mirror(kept: &Kept, run_id: &str) {
+pub(super) fn drop_mirror(state: &Runs, kept: &Kept, run_id: &str) {
     if kept.failure.is_some() || !kept.mirror.exists() {
         return;
     }
     // A repository that is `$HOME` has its mirror where the copy went.
-    if kept_transcripts_dir(run_id).is_some_and(|copy| copy == kept.mirror) {
+    if state
+        .kept_transcripts_dir(run_id)
+        .is_some_and(|copy| copy == kept.mirror)
+    {
         return;
     }
     if let Err(e) = std::fs::remove_dir_all(&kept.mirror) {

@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
+import { E2E_HOME } from "./helpers";
 
 // Layer 4 (e2e) per ADR 0004 — proves #940 in a real browser at a LOW window
 // (1280×600): the Edit project modal is bounded to the window like New Run. Its
@@ -16,9 +17,9 @@ import { execFileSync } from "node:child_process";
 
 const PREFIX = "e2e-bounded-";
 const PIPELINE_NAME = `${PREFIX}${process.pid}-${Date.now()}`;
-// Instance pipelines live under `$HOME/.pdo/pipelines` — the daemon's instance
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` — the daemon's instance
 // root — not under the workspace's `.pdo/` (the Run's blackboard).
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 const PROJECT_NAME = `${PREFIX}project-${process.pid}`;
 const REPO_COUNT = 6;

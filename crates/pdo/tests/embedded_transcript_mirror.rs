@@ -167,10 +167,8 @@ async fn archive(daemon: &TestDaemon, run_id: &str) {
     daemon.teardowns_settled().await;
 }
 
-fn durable(run_id: &str) -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap())
-        .join(".pdo/runs")
-        .join(run_id)
+fn durable(daemon: &TestDaemon, run_id: &str) -> PathBuf {
+    daemon.durable_run_dir(run_id)
 }
 
 /// What a Run's reads show: its transcript's texts, its cost, its search.
@@ -222,9 +220,9 @@ async fn a_local_run_reads_from_its_mirror_once_its_harness_deleted_its_files() 
     assert_eq!(stats_usd(&daemon, CLAUDE).await, stats);
 
     archive(&daemon, &run_id).await;
-    assert!(durable(&run_id).join("transcripts").is_dir());
+    assert!(durable(&daemon, &run_id).join("transcripts").is_dir());
     assert_eq!(reads(&daemon, &run_id).await, before);
-    let _ = std::fs::remove_dir_all(durable(&run_id));
+    let _ = std::fs::remove_dir_all(durable(&daemon, &run_id));
 }
 
 #[tokio::test]
@@ -248,7 +246,7 @@ async fn a_session_given_its_own_claude_config_dir_is_mirrored_too() {
 
     archive(&daemon, &run_id).await;
     assert_eq!(reads(&daemon, &run_id).await, before);
-    let _ = std::fs::remove_dir_all(durable(&run_id));
+    let _ = std::fs::remove_dir_all(durable(&daemon, &run_id));
 }
 
 #[tokio::test]
@@ -293,7 +291,7 @@ async fn a_pi_run_reads_while_it_runs_once_done_and_once_archived() {
     assert_eq!(reads(&daemon, &run_id).await, live);
     archive(&daemon, &run_id).await;
     assert_eq!(reads(&daemon, &run_id).await, live);
-    let _ = std::fs::remove_dir_all(durable(&run_id));
+    let _ = std::fs::remove_dir_all(durable(&daemon, &run_id));
 }
 
 #[tokio::test]

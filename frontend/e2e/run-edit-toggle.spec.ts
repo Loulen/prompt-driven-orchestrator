@@ -1,17 +1,16 @@
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import * as os from "node:os";
-import { runMultipart } from "./helpers";
+import { runMultipart, E2E_HOME } from "./helpers";
 
 // Layer 3b — a run opens on its canvas automatically (issue #57), in
 // « pilotage » (ADR-0085): read-only until the Edit pencil › « Edit for this
 // run », which brings the edit palette back; « Finish editing » locks it again.
 
 const PIPELINE_NAME = `e2e-unified-edit-${process.pid}-${Date.now()}`;
-// Instance pipelines live under `$HOME/.pdo/pipelines` (ADR-0059), not in the
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059), not in the
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 
 const SEED_YAML = `name: ${PIPELINE_NAME}

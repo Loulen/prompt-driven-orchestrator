@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
-import { cleanupRuns } from "./helpers";
+import { cleanupRuns, E2E_HOME } from "./helpers";
 
 // Layer 4 (e2e) per ADR 0004 — proves #336 end-to-end in a browser: the Runs
 // header's funnel (CORE-110) opens one row per filter (Project / Pipeline /
@@ -14,9 +14,9 @@ import { cleanupRuns } from "./helpers";
 const TAG = `${process.pid}-${Date.now()}`;
 const PIPE_A = `e2e-filter-a-${TAG}`;
 const PIPE_B = `e2e-filter-b-${TAG}`;
-// Instance pipelines live under `$HOME/.pdo/pipelines` (ADR-0059), not in the
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059), not in the
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 
 // `prompt_required: false` so a cron-only trigger with no input template is
 // accepted at creation (same seed as runs-triggers-by-repo.spec.ts).

@@ -3,7 +3,7 @@ import { execSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { cleanupRuns, pickPipeline } from "./helpers";
+import { cleanupRuns, pickPipeline, E2E_HOME } from "./helpers";
 
 // Layer 3b (real browser ↔ real daemon) for #571. The New Run source-branch
 // select must offer remote-tracking refs in a "Remote" group, default to the
@@ -17,9 +17,9 @@ import { cleanupRuns, pickPipeline } from "./helpers";
 // the Run is pointed at that fixture.
 
 const PIPELINE_NAME = `e2e-remote-branches-${process.pid}-${Date.now()}`;
-// Instance pipelines live under `$HOME/.pdo/pipelines` (ADR-0059), not in the
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059), not in the
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 const PROMPTS_DIR = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.prompts`);
 

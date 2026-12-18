@@ -1,8 +1,8 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
+import { E2E_HOME } from "./helpers";
 
 // Layer 4 (e2e) per ADR 0004 — CORE-108: in New Run, a Projet's default repository
 // with a 150-character path. The path is cut in its middle (its last segment
@@ -13,7 +13,7 @@ import { execFileSync } from "node:child_process";
 
 const PREFIX = "e2e-target-repo-";
 const PROJECT_NAME = `${PREFIX}${process.pid}`;
-const ROOT = path.join(os.homedir(), `${PREFIX}${process.pid}-${Date.now()}`);
+const ROOT = path.join(E2E_HOME, `${PREFIX}${process.pid}-${Date.now()}`);
 const LAST = "frontend-application";
 // Padded so the whole path is 150 characters.
 const DEEP = path.join(

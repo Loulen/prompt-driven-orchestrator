@@ -12,7 +12,6 @@ use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use tracing::{error, info, warn};
 
 use crate::application::events::load_projected;
-use crate::application::paths::durable_run_dir;
 use crate::domain::state::RunStatus;
 use crate::Runs;
 
@@ -74,7 +73,7 @@ impl Runs {
         // Forget also reclaims the durable output store, or the outputs preserved on
         // archive leak forever and contradict forget's "the run vanishes entirely"
         // contract. A missing dir is not an error.
-        if let Some(durable) = durable_run_dir(run_id) {
+        if let Some(durable) = state.durable_run_dir(run_id) {
             if let Err(e) = std::fs::remove_dir_all(&durable) {
                 if e.kind() != std::io::ErrorKind::NotFound {
                     warn!(

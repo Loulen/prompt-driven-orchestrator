@@ -96,7 +96,7 @@ impl RunFiles for DiskRunFiles {
                 let at = transcript_locations(runner.as_ref(), &self.repo_root, events, &run);
                 return Some(at).filter(|at| at.ignores_config_dirs);
             }
-            kept_or_mirrored_transcripts(&repo_root, &run)
+            kept_or_mirrored_transcripts(Some(&home_root), &repo_root, &run)
         });
         if let Some(copied) = copied {
             return RunFilesRoots {

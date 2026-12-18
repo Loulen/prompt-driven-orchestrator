@@ -3,9 +3,8 @@ import type { Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import * as os from "node:os";
 import { fileURLToPath } from "node:url";
-import { cleanupRuns, runMultipart, showTerminalTab } from "./helpers";
+import { cleanupRuns, runMultipart, showTerminalTab, E2E_HOME } from "./helpers";
 
 // FP validation — #598 / ADR-0049: an interactive node whose tmux session dies
 // parks `interrupted` (recoverable) and the panel must now offer a way out:
@@ -25,9 +24,9 @@ const SOCKET = `pdo-${PORT}`;
 const SHOTS = process.env.PDO_FP_SHOTS_DIR ?? path.join(WORKSPACE_ROOT, "fp-shots");
 
 const PIPELINE_NAME = `e2e-interrupted-fp-${process.pid}-${Date.now()}`;
-// Instance pipelines live under `$HOME/.pdo/pipelines` (ADR-0059), not in the
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059), not in the
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 
 // A single worker node with a live session. The stale detector only probes

@@ -215,6 +215,7 @@ impl FakeHome {
         let dir = tempfile::tempdir().unwrap();
         let prev = std::env::var("HOME").ok();
         std::env::set_var("HOME", dir.path());
+        crate::harness::HOME_FAKED.store(true, std::sync::atomic::Ordering::SeqCst);
         Self {
             _lock: lock,
             dir,
@@ -229,6 +230,7 @@ impl FakeHome {
 
 impl Drop for FakeHome {
     fn drop(&mut self) {
+        crate::harness::HOME_FAKED.store(false, std::sync::atomic::Ordering::SeqCst);
         if let Some(ref h) = self.prev {
             std::env::set_var("HOME", h);
         }

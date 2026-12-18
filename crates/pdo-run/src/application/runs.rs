@@ -89,6 +89,9 @@ pub struct RunsOptions {
     /// The daemon's repo root (its cwd): the default repository of a Run
     /// that names none.
     pub repo_root: PathBuf,
+    /// The daemon's home root, which holds the durable store of the Runs
+    /// archived (ADR-0020). `None`: `$HOME`.
+    pub home_root: Option<PathBuf>,
     /// Debug-only: the first stale sweep panics (see [`Runs::arm_stale_panic`]).
     pub panic_on_stale_sweep: bool,
     /// Debug-only: the first spawn panics in its post-worktree span.
@@ -189,7 +192,11 @@ pub struct Runs {
 }
 
 impl Runs {
-    pub fn new(ports: RunsPorts, options: RunsOptions) -> Arc<Self> {
+    pub fn new(ports: RunsPorts, mut options: RunsOptions) -> Arc<Self> {
+        options.home_root = options
+            .home_root
+            .or_else(crate::application::durable_store::dirs_next_home)
+            .filter(|home| !home.as_os_str().is_empty());
         let RunsPorts {
             store,
             bus,

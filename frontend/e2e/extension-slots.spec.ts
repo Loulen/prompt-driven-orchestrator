@@ -1,10 +1,9 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanupRuns, runMultipart, E2E_TARGET_REPO } from "./helpers";
+import { cleanupRuns, runMultipart, E2E_TARGET_REPO, E2E_HOME } from "./helpers";
 import { UI_MODULE_MAJOR } from "../src/shared/extensions/uiModuleVersion";
 
 // Stage 5 (ADR-0080) — #931, #29: the UI locations (Emplacements d'UI) in a real
@@ -24,7 +23,7 @@ const BUNDLE_PATH = path.join(WORKSPACE_ROOT, "crates/pdo/tests/test_extension/u
 const ICON_PATH = path.join(WORKSPACE_ROOT, "crates/pdo/tests/test_extension/icon.svg");
 const MESSAGES_ICON_PATH = path.join(WORKSPACE_ROOT, "crates/pdo/tests/test_extension/messages.svg");
 const PIPELINE_NAME = `e2e-extension-slots-${process.pid}-${Date.now()}`;
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 const REACT_MAJOR = 19;
 const HOST_A_PATH = path.join(WORKSPACE_ROOT, "crates/pdo/tests/test_extension/host_a.js");

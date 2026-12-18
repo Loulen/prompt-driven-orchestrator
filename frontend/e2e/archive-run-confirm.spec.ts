@@ -1,8 +1,7 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
-import { cleanupRuns, runMultipart } from "./helpers";
+import { cleanupRuns, runMultipart, E2E_HOME } from "./helpers";
 
 // Layer 3b — archiving a Run from its confirmation, on the kit's
 // ConfirmDialog with `closeOnConfirm` (CORE-378): the dialog closes as the
@@ -15,8 +14,8 @@ import { cleanupRuns, runMultipart } from "./helpers";
 // has looked at the waiting row, then let through to the real daemon.
 
 const PIPELINE_NAME = `e2e-archive-confirm-${process.pid}-${Date.now()}`;
-// Instance pipelines live under `$HOME/.pdo/pipelines` (ADR-0059).
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059).
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 // Start wired straight to End: the Run completes as soon as it starts.
 const SEED_YAML = `name: ${PIPELINE_NAME}

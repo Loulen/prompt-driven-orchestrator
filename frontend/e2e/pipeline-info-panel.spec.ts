@@ -1,8 +1,7 @@
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
-import { confirmSaveVersion, openPipelineForEdit, runMultipart, E2E_TARGET_REPO } from "./helpers";
+import { confirmSaveVersion, openPipelineForEdit, runMultipart, E2E_TARGET_REPO, E2E_HOME } from "./helpers";
 import type { Page } from "@playwright/test";
 
 // The dirty edit canvas raises an "External edit conflict" modal when the
@@ -34,7 +33,7 @@ async function dismissConflictIfPresent(page: Page): Promise<void> {
 
 const PIPELINE_NAME = `e2e-info-panel-${process.pid}-${Date.now()}`;
 // The instance pipelines the daemon watches.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 
 // Post-refonte the parser requires exactly one start node (zero inputs, one

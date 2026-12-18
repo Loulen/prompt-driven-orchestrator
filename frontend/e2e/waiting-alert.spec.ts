@@ -1,8 +1,7 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
-import { cleanupRuns, runMultipart } from "./helpers";
+import { cleanupRuns, runMultipart, E2E_HOME } from "./helpers";
 
 // Layer 3b — the Alerte d'attente (ADR-0100): Settings ›
 // Notifications, the notification and the chime of a live wait, its click, the
@@ -16,8 +15,8 @@ import { cleanupRuns, runMultipart } from "./helpers";
 // after it starts, so the daemon emits a genuine `node_awaiting_user` on `/ws`.
 
 const PIPELINE_NAME = `e2e-waiting-alert-${process.pid}-${Date.now()}`;
-// Instance pipelines live under `$HOME/.pdo/pipelines` (ADR-0059).
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059).
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 const WAITER_MESSAGE = "Which layout do you prefer?"; // playwright.config.ts `waiter`
 const PREFS_KEY = "pdo.ui.waitingAlerts";

@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
+import { E2E_HOME } from "./helpers";
 
 // Layer 3b — TabBar horizontal overflow scroll (#70).
 // Verifies:
@@ -10,7 +10,7 @@ import * as path from "node:path";
 // 3. Clicking a far-right tab auto-scrolls it into view.
 
 // The instance pipelines the daemon watches.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const TAB_COUNT = 12;
 const PREFIX = `e2e-tabbar-${process.pid}-${Date.now()}`;
 

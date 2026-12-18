@@ -1,8 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
+import { E2E_HOME } from "./helpers";
 
 // Layer 4 (e2e) per ADR 0004 — CORE-96: Settings › Projects in a real browser over a
 // real daemon. Create a Projet, add a local repository through the explorer and a new
@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 const PREFIX = "e2e-settings-projects-";
 const PROJECT_NAME = `${PREFIX}widgets-${process.pid}`;
 // Under the daemon's home: the explorer opens there.
-const ROOT = path.join(os.homedir(), `${PREFIX}${process.pid}-${Date.now()}`);
+const ROOT = path.join(E2E_HOME, `${PREFIX}${process.pid}-${Date.now()}`);
 const LOCAL = path.join(ROOT, "local-repo");
 const FRESH = path.join(ROOT, "fresh-repo");
 const OCCUPIED = path.join(ROOT, "occupied");

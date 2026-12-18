@@ -1691,7 +1691,7 @@ async fn a_shared_worktree_node_that_dirties_a_tracked_file_is_delivered_not_ref
         .unwrap();
     assert_eq!(
         String::from_utf8_lossy(&log.stdout).trim(),
-        "worker iter-1: completed"
+        "shared-delivery > worker iter-1: completed"
     );
     // …and it carries BOTH the tracked edit and the new file.
     let files = std::process::Command::new("git")

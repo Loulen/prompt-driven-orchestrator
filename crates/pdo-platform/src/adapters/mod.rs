@@ -14,6 +14,7 @@ pub mod host_os;
 pub mod host_service;
 pub mod http;
 pub mod instance_defaults;
+pub mod loopback_dialer;
 pub mod page_files;
 pub mod service_health_probe;
 pub mod sqlite_audit_log;

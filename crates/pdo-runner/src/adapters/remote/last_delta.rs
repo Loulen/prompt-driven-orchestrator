@@ -1,4 +1,4 @@
-//! The last delta of a Tentative on the daemon's end (protocol revision 7,
+//! The last delta of a Tentative on the daemon's end (protocol revision 8,
 //! CORE-581): once the session of a Tentative stopped, the Runner sends what
 //! its transcript gained since the Fin de nœud (what the harness wrote in
 //! stopping, often the result of `pdo complete`). The daemon takes one per

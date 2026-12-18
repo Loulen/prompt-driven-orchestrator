@@ -2,7 +2,7 @@
  * General › Public URL: the address humans open the instance at, which agents receive and
  * `pdo page mount` prints its links under — an example link in the name's tooltip. Empty, the
  * field shows in its placeholder the address used instead: `PDO_PUBLIC_URL`, else the default,
- * this machine's address.
+ * this machine's address. The Pages domain's row follows, in the same section (CORE-595).
  */
 
 import { guidedPageUrl } from "../../../platform/model/mountedPage";
@@ -10,6 +10,7 @@ import { TextInput } from "../../../shared/ui/kit";
 import { isPublicUrl } from "../../model/draft";
 import { publicUrlSourceNote } from "../../model/sourceNotes";
 import { RowError, SettingRow } from "./fields";
+import PagesDomainRow from "./PagesDomainRow";
 import type { FormSectionProps } from "./GeneralSections";
 import Section from "./Section";
 
@@ -53,6 +54,9 @@ export default function PublicUrlSection({ section, values, settings, dirty, set
           invalid={invalid}
         />
       </SettingRow>
+      {settings.pages_domain && (
+        <PagesDomainRow field={settings.pages_domain} values={values} settings={settings} dirty={dirty} setField={setField} />
+      )}
     </Section>
   );
 }

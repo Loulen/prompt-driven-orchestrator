@@ -19,6 +19,7 @@ mod off_workers;
 mod opening;
 mod passthrough;
 mod port;
+mod ports;
 mod provided;
 mod purge;
 mod resume_point;
@@ -128,7 +129,7 @@ struct State {
     /// The Tentatives whose Fin de nœud wrote the whole transcript into the
     /// mirror: a delta of them is late, and left out.
     transcripts_ended: HashSet<AttemptKey>,
-    /// The ended Tentatives whose last delta came (revision 7): closed, no
+    /// The ended Tentatives whose last delta came (revision 8): closed, no
     /// delta of them is taken any more.
     last_delta_taken: HashSet<AttemptKey>,
     /// The file the mirror took a delta of, per live Tentative (its
@@ -152,6 +153,15 @@ pub struct RemoteRunner {
     opening: Mutex<()>,
     /// Serializes the writes of the mirror's transcripts (deltas, Fin de nœud).
     transcripts: Mutex<()>,
+    /// The port streams of the mounts de port on the current link (revision 8).
+    ports: Arc<crate::adapters::port_pipe::PortStreams>,
+    /// How many frames the Runner sent on its links: a wait on it that saw
+    /// none come is a silence.
+    heard: std::sync::atomic::AtomicU64,
+    /// `heard + 1` when the Runner left the opening of a port stream
+    /// unanswered without a frame meanwhile, 0 never: while `heard` stays
+    /// there, the next opening waits on it only briefly.
+    silent_at: std::sync::atomic::AtomicU64,
     me: Weak<RemoteRunner>,
 }
 
@@ -185,6 +195,9 @@ impl RemoteRunner {
             }),
             opening: Mutex::new(()),
             transcripts: Mutex::new(()),
+            ports: Default::default(),
+            heard: Default::default(),
+            silent_at: Default::default(),
             me: me.clone(),
         })
     }

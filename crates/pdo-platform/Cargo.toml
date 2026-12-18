@@ -23,6 +23,10 @@ axum.workspace = true
 base64 = "0.22"
 chrono.workspace = true
 clap.workspace = true
+# The proxy of a mount de port: HTTP/1.1 to the app, the upgrade of a
+# WebSocket passed through as bytes.
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 libc = "0.2"
 mime_guess.workspace = true
 reqwest.workspace = true
@@ -38,3 +42,4 @@ uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

@@ -28,6 +28,7 @@ mod link;
 mod live;
 mod liveness;
 mod options;
+mod ports;
 mod reference;
 mod relay;
 mod resume_point;
@@ -116,6 +117,8 @@ pub(crate) struct RunnerSide {
     pub calls: Mutex<HashMap<u64, tokio::sync::oneshot::Sender<AgentReply>>>,
     pub next_call: std::sync::atomic::AtomicU64,
     pub terminals: terminal::Terminals,
+    /// The port streams of the daemon's mounts de port (revision 7).
+    pub(crate) ports: ports::Ports,
     /// `$HOME` of the sessions: where `claude` writes its transcripts.
     pub home: PathBuf,
     /// What was relayed of each live Tentative's `live/` and `out/` folders.
@@ -261,6 +264,7 @@ pub async fn serve_until(
         calls: Mutex::default(),
         next_call: std::sync::atomic::AtomicU64::new(1),
         terminals: terminal::Terminals::default(),
+        ports: ports::Ports::default(),
         home,
         folders_reported: Mutex::default(),
         gestures: gestures::SessionGestures::default(),
@@ -347,6 +351,7 @@ pub async fn serve_until(
                 // The next link says again whether its daemon takes the relay.
                 side.transcripts.enable(false);
                 side.terminals.close_all();
+                side.ports.close_all();
                 // Draining, nobody is left to set its Runs aside; a stop
                 // signal while it links again stops it at once.
                 if side.drain.draining() {

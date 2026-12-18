@@ -270,6 +270,10 @@ mod provided_runner_frame_budget;
 #[path = "provided_runner_leftovers.rs"]
 mod provided_runner_leftovers;
 
+// A mount de port of a Run on a provided Runner, over its link (CORE-594).
+#[path = "provided_runner_port_mount.rs"]
+mod provided_runner_port_mount;
+
 // A harness blocked on a dialog at start awaits the user, on every Runner
 // (CORE-400).
 #[path = "harness_dialog.rs"]
@@ -541,6 +545,14 @@ mod page_guide;
 
 #[path = "page_mounts.rs"]
 mod page_mounts;
+
+#[path = "port_mounts.rs"]
+mod port_mounts;
+
+// The entry to a mount de port through PDO (ticket, cookie, Droits) and the
+// same-site guard of PDO's origin.
+#[path = "port_mount_entry.rs"]
+mod port_mount_entry;
 
 #[path = "guard_dry_run.rs"]
 mod guard_dry_run;

@@ -42,8 +42,7 @@ use super::*;
 /// daemon's own environment and configuration.
 pub fn stage_and_commit(
     worktree_dir: &std::path::Path,
-    node_id: &str,
-    iter: i64,
+    label: &DeliveryLabel,
     identity: &CommitIdentity,
 ) -> Result<Option<String>> {
     let add_output = std::process::Command::new("git")
@@ -125,9 +124,11 @@ pub fn stage_and_commit(
         return Ok(None);
     }
 
-    let commit_msg = delivery_commit_message(node_id, iter);
+    let commit_msg = delivery_commit_message(label);
     let output = std::process::Command::new("git")
-        .args(["commit", "-m", &commit_msg])
+        // `whitespace`: a Run name may start with `#`, which a repo's
+        // `commit.cleanup=strip` would take for a comment and drop.
+        .args(["commit", "--cleanup=whitespace", "-m", &commit_msg])
         .envs(identity.vars())
         .current_dir(worktree_dir)
         .output()
@@ -202,6 +203,8 @@ pub enum DeliveryOutcome {
 /// commits the node made itself stay inside its pair (CORE-231). `None` there
 /// falls back to the HEAD at delivery, which only brackets what was left behind.
 ///
+/// `label`: the NodeRun and the names its delivery commit is written under.
+///
 /// `identity`: the identity frozen on the NodeRun's start (CORE-43). It signs
 /// every commit this delivery writes: the delivery commit, the merge-back and
 /// the #503 resolution. Empty, git keeps the daemon's own.
@@ -211,11 +214,11 @@ pub fn deliver_node_work(
     node_worktree_dir: &std::path::Path,
     isolated: bool,
     sub_branch: &str,
-    node_id: &str,
-    iter: i64,
+    label: &DeliveryLabel,
     spawn_base: Option<&str>,
     identity: &CommitIdentity,
 ) -> Result<DeliveryOutcome> {
+    let DeliveryLabel { node_id, iter, .. } = label;
     let before = rev_parse(run_worktree_dir, "HEAD")?;
 
     if !isolated {
@@ -224,7 +227,7 @@ pub fn deliver_node_work(
         // where the node started, not where it stopped: a node that committed its
         // own work would otherwise deliver an empty pair.
         let before = spawn_base.map(str::to_string).unwrap_or(before);
-        stage_and_commit(run_worktree_dir, node_id, iter, identity)?;
+        stage_and_commit(run_worktree_dir, label, identity)?;
         let after = rev_parse(run_worktree_dir, "HEAD")?;
         if before == after {
             info!("Node {node_id} iter-{iter} left nothing to deliver in the run worktree");
@@ -238,8 +241,7 @@ pub fn deliver_node_work(
         node_worktree_dir,
         run_worktree_dir,
         sub_branch,
-        node_id,
-        iter,
+        label,
         spawn_base,
         identity,
     )?;

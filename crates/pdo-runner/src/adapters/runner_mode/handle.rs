@@ -23,6 +23,10 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
             // In the order of the link: a list of entrusted Runs never tidies
             // a Run whose launch came after it (ADR-0136).
             side.entrusting.touch(&request);
+            if let RunnerRequest::PortOpen(open) = *request {
+                super::ports::Ports::open(side, id, open);
+                return;
+            }
             if let RunnerRequest::EntrustedRuns { runs } = *request {
                 side.entrusted(runs);
                 side.send(&FromRunner::Reply {
@@ -70,6 +74,7 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
         ToRunner::TerminalClose { stream } => side.terminals.close(stream),
         ToRunner::TranscriptLength(answer) => side.transcripts.told(&answer),
         ToRunner::Drained => side.drain.drained(),
+        ToRunner::Port(frame) => side.ports.receive(frame),
     }
 }
 
@@ -248,6 +253,7 @@ fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
         }
         // Answered in `dispatch`, in the order of the link: never here.
         RunnerRequest::EntrustedRuns { .. } => Reply::err("the Runs entrusted are told, not asked"),
+        RunnerRequest::PortOpen(_) => Reply::err("a port stream opens in the order of the link"),
         RunnerRequest::PurgeCaches { run_id } => Reply::ok(side.purge_caches(&run_id)),
         RunnerRequest::CloneState { run_id, pushed } => {
             Reply::ok(side.clone_state(&run_id, &pushed))

@@ -239,6 +239,8 @@ pub struct FakeRuns {
     pub projects: BTreeMap<String, Vec<String>>,
     /// Who created each Run.
     pub creators: BTreeMap<String, Actor>,
+    /// The provided Runner each Run is on; absent: the embedded one.
+    pub runners: BTreeMap<String, String>,
 }
 
 impl Runs for FakeRuns {
@@ -285,6 +287,9 @@ impl Runs for FakeRuns {
     }
     fn projects_of_run<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Vec<String>> {
         Box::pin(async move { self.projects.get(run_id).cloned().unwrap_or_default() })
+    }
+    fn provided_runner_of(&self, run_id: &str) -> Option<String> {
+        self.runners.get(run_id).cloned()
     }
     fn creator_of_run<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Option<Actor>> {
         Box::pin(async move { self.creators.get(run_id).cloned() })

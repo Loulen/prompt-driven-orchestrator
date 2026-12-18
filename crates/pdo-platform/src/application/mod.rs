@@ -5,6 +5,7 @@
 pub mod apply_update;
 pub mod bug_report;
 pub mod check_for_update;
+pub mod enter_port_mount;
 pub mod get_changelog;
 pub mod get_update_status;
 pub mod install_service;
@@ -19,6 +20,7 @@ pub mod read_pages;
 pub mod record_audit;
 pub mod refresh_service;
 pub mod release_run_pages;
+pub mod route_port_mount;
 pub mod service_status;
 pub mod uninstall_service;
 pub mod unmount_page;

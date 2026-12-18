@@ -60,3 +60,17 @@ async fn a_refused_deletion_keeps_the_trigger() {
     ));
     assert!(w.store.one(&id).is_some());
 }
+
+#[tokio::test]
+async fn deleting_an_unknown_trigger_is_a_404_before_any_authorization() {
+    let w = world();
+    w.refuse();
+    assert_eq!(
+        w.triggers
+            .delete(&Actor::LocalOperator, ActorHint::Ui, "ghost")
+            .await
+            .unwrap_err(),
+        TriggerError::NotFound("trigger not found".into())
+    );
+    assert!(w.host.asked.lock().unwrap().is_empty());
+}

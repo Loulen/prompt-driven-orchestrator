@@ -1,4 +1,4 @@
-//! The state of a Run's clone (revision 8): what its worktrees hold that the
+//! The state of a Run's clone (revision 9): what its worktrees hold that the
 //! Run's remote does not, the daemon asking before an archive deletes the
 //! clone (the **Travail retenu**). Disk-driven, as the tidy that removes it:
 //! a Runner restarted since still tells it.

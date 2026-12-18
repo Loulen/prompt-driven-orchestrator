@@ -761,7 +761,7 @@ the Run and its last editor then), `repository` (the Run's primary repository) a
 - **Git identity** (`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`,
   `GIT_COMMITTER_EMAIL`): the ones a Node gets are frozen on its `NodeStarted` (`git_identity`,
   these four only: the rest of the environment may hold secrets and is never written to the
-  event log). They sign every commit of the Node's delivery: `<node> iter-<N>: completed`, the
+  event log). They sign every commit of the Node's delivery: `<Run> > <Node> iter-<N>: completed`, the
   commit in an isolated Node's sub-worktree, its merge into the Run's worktree and the
   resolution commit in the Node's favour. A daemon with no git identity of its own then
   delivers, provided all four are given (a missing or empty one falls back to the daemon's).
@@ -1424,13 +1424,13 @@ What a Run on a provided Runner does differently:
   never sends the event to a daemon below revision 4.
 - **What the harness writes in stopping is kept.** The transcript a node's end ships is read while
   its session still runs, before the agent reads the answer to its `pdo complete`. A Runner of
-  protocol revision 7, once the daemon reaps that session, waits for its transcript to settle (2 s
+  protocol revision 8, once the daemon reaps that session, waits for its transcript to settle (2 s
   at most), stops it, then sends what the file gained since, as one last transcript delta (`last`):
   the daemon adds it to its mirror once, after that node's end and where the mirror ends, and
   refuses any other. A Runner or a daemon of an earlier revision keeps the end's copy alone.
 - **Its clone is asked before an archive.** Archiving a Run checks that its work is retained;
   for a Run on a provided Runner, the daemon asks the Runner what the Run's clone holds that its
-  remote does not (`CloneState`, protocol revision 8): the uncommitted files and the commits never
+  remote does not (`CloneState`, protocol revision 9): the uncommitted files and the commits never
   pushed of its worktree, its isolated nodes' sub-worktrees and its secondary repositories, paths
   from the run directory. The request carries the commits the daemon knows were pushed (the Runner
   pushes by URL, its remote-tracking branches stay behind). The daemon waits a few seconds at most:
@@ -1482,6 +1482,12 @@ What a Run on a provided Runner does differently:
   says them (« … (memory available 812 MiB, swap free 0 MiB, tmux server alive) ») and its
   `node_interrupted` payload keeps them under `diagnostics`. A Runner of an earlier revision sends
   none: they are left out, never replaced by the daemon's.
+- **A port mount reaches the Runner's loopback.** A Runner of protocol revision 7 opens a port
+  stream when the daemon asks it (`port_open`): a TCP connection to `127.0.0.1:<port>` of its own
+  machine, never another host, whose bytes travel on the link in chunks of 64 KiB, each
+  acknowledged once written, at most 4 unacknowledged per connection. The extension carries those
+  frames as any other, unread. The port mount of a Run on a Runner of an earlier revision answers a
+  502 asking to update its `pdo`.
 - **`RUSTC_WRAPPER` follows the Runner.** A node's session exports `RUSTC_WRAPPER=sccache` when
   sccache is on the `PATH` of the Runner that launches it, whatever the daemon's.
 

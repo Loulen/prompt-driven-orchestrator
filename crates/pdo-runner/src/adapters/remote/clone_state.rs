@@ -1,5 +1,5 @@
 //! What the daemon asks a provided Runner of a Run's clone before an archive
-//! deletes it (revision 8, the **Travail retenu**).
+//! deletes it (revision 9, the **Travail retenu**).
 
 use super::RemoteRunner;
 use crate::domain::contract::{CloneState, RunnerRequest, CLONE_STATE_REVISION};
@@ -8,7 +8,7 @@ impl RemoteRunner {
     /// [`ProvidedRunner::clone_state`](crate::application::registry::ProvidedRunner::clone_state):
     /// asked as a probe, waited on for its timeout at most. `Err` names why
     /// the Runner could not tell: lost, unreachable, silent, or a peer below
-    /// revision 8.
+    /// revision 9.
     pub(super) fn clone_state_of(
         &self,
         run_id: &str,

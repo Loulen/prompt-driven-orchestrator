@@ -1,4 +1,4 @@
-//! The last delta of a Tentative (protocol revision 7, CORE-581). The Fin de
+//! The last delta of a Tentative (protocol revision 8, CORE-581). The Fin de
 //! nœud ships the transcript while the session still runs: what the harness
 //! writes after it (the result of `pdo complete`, read once the daemon
 //! answered) was lost. At the reap of the session, the Runner lets the file
@@ -327,7 +327,7 @@ mod tests {
         let f = Fixture::new("claude", "sid.jsonl", "a\n");
         f.relay.enable_last(false);
         f.append("sid.jsonl", "b\n");
-        assert!(f.send_last(("r", "n", 1)).is_empty(), "below revision 7");
+        assert!(f.send_last(("r", "n", 1)).is_empty(), "below revision 8");
         f.relay.enable_last(true);
         assert!(
             f.send_last(("r", "n", 1)).is_empty(),

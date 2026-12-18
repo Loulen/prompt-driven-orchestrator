@@ -326,6 +326,7 @@ async fn after_the_fin_de_noeud_one_last_delta_is_taken_and_no_other() {
             identity: Default::default(),
             session_id: Some("sid".into()),
             harness: Some(harness.into()),
+            names: None,
         };
         registry.deliver_node(request).await.unwrap();
 

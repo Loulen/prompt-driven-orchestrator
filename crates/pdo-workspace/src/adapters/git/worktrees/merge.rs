@@ -78,14 +78,13 @@ pub fn commit_and_merge_sub_worktree_inner(
     sub_worktree_dir: &std::path::Path,
     pipeline_worktree_dir: &std::path::Path,
     sub_branch: &str,
-    node_id: &str,
-    iter: i64,
+    label: &DeliveryLabel,
     spawn_base: Option<&str>,
     identity: &CommitIdentity,
 ) -> Result<MergeResult> {
     // The node's own commits are kept; only what it left uncommitted becomes a
     // commit here, and nothing at all when it left nothing (#654).
-    stage_and_commit(sub_worktree_dir, node_id, iter, identity)?;
+    stage_and_commit(sub_worktree_dir, label, identity)?;
 
     // Both tips, read BEFORE the merge mutates either worktree (#503 AC4): a
     // post-mortem that has to rediscover these two SHAs by hand is the
@@ -135,8 +134,8 @@ pub fn commit_and_merge_sub_worktree_inner(
                 pipeline_worktree_dir,
                 &pipeline_tip,
                 &node_tip,
-                node_id,
-                iter,
+                &label.node_id,
+                label.iter,
                 identity,
             )?;
             warn!(

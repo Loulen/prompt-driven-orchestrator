@@ -1,6 +1,6 @@
-//! The state of a Run's clone on a provided Runner (revision 8), asked before
+//! The state of a Run's clone on a provided Runner (revision 9), asked before
 //! an archive deletes it: told by a Runner that speaks it, an error naming
-//! why from one that cannot (below revision 8, unreachable), never clean.
+//! why from one that cannot (below revision 9, unreachable), never clean.
 
 use super::fake::*;
 use crate::domain::contract::{CloneCommit, CloneState, RunnerRequest, CLONE_STATE_REVISION};
@@ -55,7 +55,7 @@ async fn a_runner_below_revision_8_is_never_asked_and_cannot_tell() {
     assigned(&w, RUN);
     let (_, state) = clone_state(&w).await.unwrap();
     let why = state.unwrap_err();
-    assert!(why.contains("revision 7"), "{why}");
+    assert!(why.contains("revision 8"), "{why}");
     assert!(asked(&w).is_empty(), "nothing it cannot read is sent");
 }
 

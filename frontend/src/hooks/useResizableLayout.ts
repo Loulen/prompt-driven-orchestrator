@@ -83,27 +83,43 @@ export interface CollapsiblePanel {
  * or a reload — restores the width the user chose. The other panels' sizes (a
  * drag on another handle while collapsed) still go through. Returns
  * `persisted` unchanged when the absorbing panel is too small to give it back.
+ * `scale` (the old window's width over this one's) keeps the panel's pixels when
+ * the window changed since `persisted` was taken (CORE-595).
  */
 export function keepCollapsedWidth(
   next: Layout,
   persisted: Layout,
   panel: CollapsiblePanel,
+  scale = 1,
 ): Layout {
   const { panelId, absorbInto } = panel;
   if ((next[panelId] ?? 0) > COLLAPSED_PCT) return next;
-  const width = persisted[panelId];
+  const saved = persisted[panelId];
+  if (saved === undefined) return persisted;
+  const width = +(saved * scale).toFixed(2);
   const absorbed = (next[absorbInto] ?? 0) - width;
-  if (width === undefined || absorbed < MIN_SIZE_PCT) return persisted;
+  if (absorbed < MIN_SIZE_PCT) return persisted;
   return { ...next, [panelId]: width, [absorbInto]: +absorbed.toFixed(2) };
+}
+
+/** What `useResizableLayout` may do beyond loading and saving the layout. */
+export interface ResizableLayoutOptions {
+  /** The panels the app collapses on its own. */
+  collapsible?: CollapsiblePanel | CollapsiblePanel[];
+  /** Adapts a stored layout to this window before it is used. */
+  restore?: (stored: Layout) => Layout;
+  /**
+   * The window's width now: a collapsed panel keeps its pixels, not its share, when the
+   * window changes before it reopens. Without it, a share stays a share.
+   */
+  viewportWidth?: () => number;
 }
 
 export function useResizableLayout(
   mode: "run" | "edit",
   panelIds: string[],
   defaultSizes: Layout,
-  collapsible?: CollapsiblePanel | CollapsiblePanel[],
-  /** Adapts a stored layout to this window before it is used. */
-  restore?: (stored: Layout) => Layout,
+  { collapsible, restore, viewportWidth }: ResizableLayoutOptions = {},
 ) {
   const key = STORAGE_KEYS[mode];
 
@@ -112,8 +128,15 @@ export function useResizableLayout(
     [key, panelIds, defaultSizes, restore],
   );
 
-  // The last persisted layout — the source of a collapsed panel's width.
+  // The last persisted layout — the source of a collapsed panel's width — and the
+  // width of the window it was taken in.
   const persistedRef = useRef(defaultLayout);
+  const widthRef = useRef(viewportWidth?.() ?? 0);
+  /** The old window's width over this one's: 1 when either is unknown. */
+  const scale = useCallback(() => {
+    const now = viewportWidth?.() ?? 0;
+    return now > 0 && widthRef.current > 0 ? widthRef.current / now : 1;
+  }, [viewportWidth]);
   // One key for the dependencies: the panels, in order.
   const collapsibleKey = JSON.stringify(
     collapsible == null ? [] : Array.isArray(collapsible) ? collapsible : [collapsible],
@@ -122,20 +145,27 @@ export function useResizableLayout(
   const onLayoutChanged = useCallback(
     (layout: Layout) => {
       const panels = JSON.parse(collapsibleKey) as CollapsiblePanel[];
+      const ratio = scale();
       const toStore = panels.reduce(
-        (next, panel) => keepCollapsedWidth(next, persistedRef.current, panel),
+        (next, panel) => keepCollapsedWidth(next, persistedRef.current, panel, ratio),
         layout,
       );
+      // A layout kept as it was (a collapsed width the canvas could not give back) is still
+      // in the shares of the window it was taken in.
+      if (toStore !== persistedRef.current) widthRef.current = viewportWidth?.() ?? 0;
       persistedRef.current = toStore;
       localStorage.setItem(key, JSON.stringify(toStore));
     },
-    [key, collapsibleKey],
+    [key, collapsibleKey, scale, viewportWidth],
   );
 
-  /** The last persisted (expanded) size of a panel, in percent. */
+  /** The last persisted (expanded) size of a panel, in percent of the window now. */
   const persistedSize = useCallback(
-    (panelId: string): number | undefined => persistedRef.current[panelId],
-    [],
+    (panelId: string): number | undefined => {
+      const size = persistedRef.current[panelId];
+      return size === undefined ? undefined : +(size * scale()).toFixed(2);
+    },
+    [scale],
   );
 
   return { defaultLayout, onLayoutChanged, persistedSize, minSizePx: MIN_SIZE_PX };

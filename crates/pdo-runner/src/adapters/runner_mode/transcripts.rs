@@ -38,7 +38,7 @@ pub(crate) struct TranscriptRelay {
     /// The daemon of the current link speaks the revision.
     on: AtomicBool,
     followed: Mutex<HashMap<AttemptKey, Followed>>,
-    /// The daemon of the current link takes a last delta (revision 7).
+    /// The daemon of the current link takes a last delta (revision 8).
     last_on: AtomicBool,
     /// The Tentatives whose Fin de nœud left, until their last delta: what
     /// it shipped of their transcript.

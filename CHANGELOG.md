@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.137.0
 
 - An archived Run whose teardown left folders on the disk (a permission, a copy that failed) shows
   it: the header of the Archived section counts these Runs in red (the count comes from the daemon,
@@ -100,6 +100,75 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   copied from its staged home. A copy already made is not written again.
 - `pdo disk` and `GET /disk/health` count the transcripts mirror in the footprint of a Run whose
   folder is under a Racine des Runs, outside the repository.
+- The commit PDO writes for what a Node left uncommitted now names the Run and the Node:
+  "<Run> > <Node> iter-<N>: completed" (the Run's name, else its Pipeline's; the Node's name,
+  else its id), instead of "<node-id> iter-<N>: completed". Earlier commits keep their subject.
+- A port mount made by a node on a remote Runner serves the app listening in loopback of that
+  Runner's machine, through the link the Runner already opened to the daemon: no inbound port, SSH
+  key nor cloud access. The mount follows the Runner its Run is on at each connection, so a Run set
+  aside then taken up on another Runner keeps the same link. Its 502 says when nothing listens on
+  the port of that Runner, when the Runner is disconnected, and when its `pdo` is too old to carry
+  it. A Runner that does not answer is told disconnected after 5 s, then within a second while it
+  stays silent. One mount carries at most 32 connections at once.
+- **Breaking** (Runners): the runner contract reaches revision 7, a port stream of a mount de port.
+  A Runner on an older `pdo` keeps running its Runs, but the port mounts of its Runs answer a 502
+  until it is updated.
+- `pdo page mount <name> --port <port>` mounts the port of an app listening in loopback of the
+  daemon's machine and serves it, in HTTP and WebSocket and without any rewrite, at the root of its
+  own origin `<name>.<Pages domain>`. A new instance setting, "Pages domain" (`pages_domain`,
+  `PDO_PAGES_DOMAIN`), defaults to `pages.<host of the Public URL>`, `pages.localhost` for a local
+  daemon; it needs a wildcard DNS record and certificate. Only PDO may frame the app. Nothing
+  listening answers a 502 that names the port, an unmounted name a 404, both on a styled page that
+  follows the light or dark scheme and that only PDO may frame.
+- A port mount is entered through PDO only: its entry link `<Public URL>/pages/<name>/open` (printed
+  by `pdo page mount --port` and `pdo page list`) checks that you may read the page, then hands the
+  mount's origin a one-use ticket, traded there for its own cookie (8 h, your rights checked again
+  every minute). Without that cookie the app sends you back through PDO, by way of the sign-in page
+  when you are signed out; unmounting cuts every session at once, open WebSockets included. The
+  app's script cannot act on PDO with your session. A browser that drops the mount's cookie (a
+  frame whose PDO is another site, as `localhost` is for `*.pages.localhost`) shows a page that
+  opens the app in its own tab, instead of looping through PDO. A person who may not read the page
+  gets a readable refusal page.
+- A port mount opens in a tab of PDO's center panel, beside its reading guide: the app in a frame
+  entered through PDO, which keeps its state while you look at another tab and cannot replace PDO.
+  Its tab shows where the app runs (the Runner, or `daemon` for the daemon's machine, and its
+  port), red when the app stops answering (the daemon's 502 shows in the frame), with Reload, a
+  menu to copy the link to the tab with its guide or to the app alone, and "Open in a new tab"
+  for a login that refuses frames (a tab of its own, reused, which cannot reach back to PDO's).
+  The guide's entries take the frame to their path at the app's own origin, `/login` included; an
+  anchor scrolls the page the guide last led to. The daemon's pages at a mount's origin (502,
+  refusals) are styled cards; a 502 names the mount, its port and the daemon's machine. A page
+  unmounted while you read it says so in its tab, which stays until you close it, a directory
+  mount included. `GET /pages` gives a port mount its `origin` and its `runner`; `GET
+  /pages/<name>/answers` says whether its app takes a connection.
+- Settings > General has a "Pages domain" row under the Public URL: its placeholder is the default
+  derived from the Public URL, its tooltip the wildcard DNS record and certificate it needs and
+  where the value comes from, the note under it the address a mount gets. Save is greyed while
+  the Public URL or the Pages domain typed is not one.
+- PDO served at its Public URL on another host than `localhost` (`http://pdo.localhost:5172`, to
+  frame a port mount in local) opens its WebSockets without `PDO_ALLOWED_WS_ORIGINS`.
+- `pdo page mount --port` prints the link to PDO's tab (with its guide) before the app's entry link.
+- A tab of the tab bar narrows, its name ellipsed, before the strip scrolls; the tab shown keeps
+  its whole name. In a narrow bar (a port mount's tools beside the tabs), a tab not shown gives its
+  close button's room to its name, the button coming over it on hover. A port mount's chip always
+  names its machine; a long Runner name is ellipsed first, never the port.
+- A reload on a mounted page's tab opens that page again: the address names it (`#/pages/<name>`).
+- The right panel, collapsed while the window was resized, opens again at its width in pixels,
+  not at its old share of the window.
+- **Breaking** (API clients): at PDO's origin, a request that is not a GET, HEAD or OPTIONS and comes
+  from another site or a neighbour one (`Sec-Fetch-Site` `same-site` or `cross-site`, else an
+  `Origin` that is not PDO's) is refused with a 403, on every route, the extensions' included, and
+  so is a WebSocket opened from there. An origin listed in `PDO_ALLOWED_WS_ORIGINS` passes. The CLI,
+  the agents and PDO's interface are not affected.
+- **Breaking** (extension and API clients): a page mount sent by `GET /pages` has either a
+  `directory` or a `port`, and a port mount has no `directory`.
+## 2.136.0
+
+- Extensions: contract version 1.5, additive: the UI seams `openSettings` and `openPanel`, and
+  `RunnerProvider::wait_reason`. An extension built for 1.4 still runs.
+- Fixed: firing, editing or deleting a Trigger that does not exist answers 404, trigger not found,
+  before any authorization, instead of a Rights refusal judged outside any Project. A Trigger that
+  exists keeps its refusal.
 - New Run: the Run button no longer waits for the repository's branch list; a Run launched
   meanwhile starts from the repository's default branch, and the footer says "default branch".
   A secondary repository whose path changes no longer keeps the previous path's base branch.

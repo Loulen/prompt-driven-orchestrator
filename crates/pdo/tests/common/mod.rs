@@ -1285,6 +1285,7 @@ impl Drop for TestDaemon {
 /// test sets these variables (nextest runs one process per test).
 fn scrub_host_env() {
     std::env::remove_var(pdo_kernel::public_url::PUBLIC_URL_ENV);
+    std::env::remove_var(pdo_kernel::pages_domain::PAGES_DOMAIN_ENV);
 }
 
 #[allow(dead_code)]

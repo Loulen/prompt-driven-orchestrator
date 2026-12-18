@@ -32,7 +32,7 @@ function tab(id: string, extra: Partial<OpenPipeline> = {}): OpenPipeline {
 }
 
 const runTab = tab("__run__r1", { scope: "run", runId: "r1" });
-const none = { pageShown: false, triggerId: null, triggerTabId: null };
+const none = { shownPage: null, triggerId: null, triggerTabId: null };
 
 /** The rows highlighted across the three lists. */
 function highlighted(selection: Selection): string[] {
@@ -56,19 +56,19 @@ describe("selectionOf", () => {
   });
 
   it("a Pipeline opened by a Trigger selects the Trigger, not the Pipeline", () => {
-    const selection = selectionOf({ activeTab: tab("deploy"), pageShown: false, triggerId: "t1", triggerTabId: "deploy" });
+    const selection = selectionOf({ activeTab: tab("deploy"), shownPage: null, triggerId: "t1", triggerTabId: "deploy" });
     expect(highlighted(selection)).toEqual(["t1"]);
     expect(addressOf(selection)).toBe("#/pipelines/instance/deploy");
   });
 
   it("a Trigger whose Pipeline has not opened yet is still the one selected", () => {
-    const selection = selectionOf({ activeTab: runTab, pageShown: false, triggerId: "t1", triggerTabId: "deploy" });
+    const selection = selectionOf({ activeTab: runTab, shownPage: null, triggerId: "t1", triggerTabId: "deploy" });
     expect(highlighted(selection)).toEqual(["t1"]);
   });
 
   it("no tab active, or a mounted page's tab shown, is the home: nothing highlighted", () => {
     expect(selectionOf({ ...none, activeTab: null })).toEqual(HOME);
-    expect(selectionOf({ ...none, activeTab: runTab, pageShown: true })).toEqual(HOME);
+    expect(selectionOf({ ...none, activeTab: runTab, shownPage: "design" })).toEqual(HOME);
     expect(highlighted(HOME)).toEqual([]);
   });
 
@@ -107,6 +107,12 @@ describe("addressShows", () => {
   it("tells two Pipelines of the same id apart by their scope", () => {
     expect(addressShows("#/pipelines/repo/deploy", "#/pipelines/repo/deploy")).toBe(true);
     expect(addressShows("#/pipelines/library/deploy", "#/pipelines/repo/deploy")).toBe(false);
+  });
+
+  it("knows the link of a mounted page shown", () => {
+    expect(addressShows("#/pages/conges", "#/pages/conges")).toBe(true);
+    expect(addressShows("#/pages/notes", "#/pages/conges")).toBe(false);
+    expect(addressShows("", "#/pages/conges")).toBe(false);
   });
 });
 

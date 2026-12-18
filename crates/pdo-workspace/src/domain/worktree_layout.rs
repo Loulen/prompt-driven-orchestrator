@@ -9,6 +9,8 @@
 
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
+
 /// The run dir of a Run created with no Racine des Runs in a repository:
 /// `<repo>/.pdo/runs/<id>/`, the layout of every Run before the setting.
 pub fn default_run_dir(repo_root: &Path, run_id: &str) -> PathBuf {
@@ -160,12 +162,71 @@ pub fn secondary_snapshot_path(repo_root: &Path, run_id: &str, alias: &str) -> P
     secondary_snapshot_in(&default_run_dir(repo_root, run_id), alias)
 }
 
+/// The names a person knows a delivery by: the Run's (its name, else its
+/// Pipeline's) and the Node's (its name, if it has one). Computed by the Run
+/// context and carried to the Runner that writes the commit.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliveryNames {
+    pub run: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+}
+
+/// What a delivery commit is about: the NodeRun, and the names it is known by.
+/// `names: None` (an older daemon, a test) keeps the legacy subject.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeliveryLabel {
+    pub node_id: String,
+    pub iter: i64,
+    pub names: Option<DeliveryNames>,
+}
+
+impl DeliveryLabel {
+    /// A NodeRun known by its id only: the legacy subject.
+    pub fn of_node(node_id: &str, iter: i64) -> Self {
+        Self {
+            node_id: node_id.to_string(),
+            iter,
+            names: None,
+        }
+    }
+
+    /// The same NodeRun, known by its Run's and Node's names.
+    pub fn with_names(mut self, names: Option<DeliveryNames>) -> Self {
+        self.names = names;
+        self
+    }
+}
+
+/// A name fit for a one-line subject: trimmed, every whitespace run (newlines
+/// included) collapsed to one space; `None` when nothing is left.
+fn one_line(name: &str) -> Option<String> {
+    let cleaned = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!cleaned.is_empty()).then_some(cleaned)
+}
+
 /// The message PDO puts on the commit it creates for a NodeRun's leftover changes
-/// (#654 / ADR-0060). Deterministic, and the **only** thing PDO writes on it: no
-/// trailer, no author override — the delivery uses the configured git identity, so
-/// a repo's own hooks and conventions see an ordinary commit.
-pub fn delivery_commit_message(node_id: &str, iter: i64) -> String {
-    format!("{node_id} iter-{iter}: completed")
+/// (#654 / ADR-0060): `<Run> > <Node> iter-<N>: completed`, the Node falling back
+/// to its id; without a Run name, the legacy `<node-id> iter-<N>: completed`.
+/// Deterministic, and the **only** thing PDO writes on it: no trailer, no author
+/// override, so a repo's own hooks and conventions see an ordinary commit. The
+/// subject always ends in `iter-<N>: completed`, so a grep on it finds them all.
+pub fn delivery_commit_message(label: &DeliveryLabel) -> String {
+    let DeliveryLabel {
+        node_id,
+        iter,
+        names,
+    } = label;
+    let run = names.as_ref().and_then(|n| one_line(&n.run));
+    let node = names
+        .as_ref()
+        .and_then(|n| n.node.as_deref())
+        .and_then(one_line)
+        .unwrap_or_else(|| node_id.clone());
+    match run {
+        Some(run) => format!("{run} > {node} iter-{iter}: completed"),
+        None => format!("{node_id} iter-{iter}: completed"),
+    }
 }
 
 /// The run's artifact store, relative to its worktree root. Written by PDO for
@@ -291,6 +352,50 @@ mod tests {
 
     #[test]
     fn the_delivery_commit_names_the_node_and_iteration() {
-        assert_eq!(delivery_commit_message("impl", 2), "impl iter-2: completed");
+        assert_eq!(
+            delivery_commit_message(&DeliveryLabel::of_node("impl", 2)),
+            "impl iter-2: completed"
+        );
+    }
+
+    fn named(run: &str, node: Option<&str>) -> DeliveryLabel {
+        DeliveryLabel::of_node("Zzs6lnUL", 1).with_names(Some(DeliveryNames {
+            run: run.into(),
+            node: node.map(Into::into),
+        }))
+    }
+
+    #[test]
+    fn the_delivery_commit_names_the_run_and_the_node() {
+        assert_eq!(
+            delivery_commit_message(&named("Auto implement-loop", Some("Spec writer"))),
+            "Auto implement-loop > Spec writer iter-1: completed"
+        );
+    }
+
+    #[test]
+    fn a_name_spread_over_lines_keeps_the_subject_on_one() {
+        assert_eq!(
+            delivery_commit_message(&named("R", Some("  Two\nlines "))),
+            "R > Two lines iter-1: completed"
+        );
+    }
+
+    #[test]
+    fn a_blank_or_absent_node_name_falls_back_to_the_node_id() {
+        for node in [Some("   "), None] {
+            assert_eq!(
+                delivery_commit_message(&named("R", node)),
+                "R > Zzs6lnUL iter-1: completed"
+            );
+        }
+    }
+
+    #[test]
+    fn a_blank_run_name_keeps_the_legacy_subject() {
+        assert_eq!(
+            delivery_commit_message(&named(" ", Some("Writer"))),
+            "Zzs6lnUL iter-1: completed"
+        );
     }
 }

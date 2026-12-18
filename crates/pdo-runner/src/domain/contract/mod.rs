@@ -12,6 +12,7 @@ mod clone_state;
 mod codec;
 mod command;
 mod event;
+mod port_stream;
 mod transcript_relay;
 pub mod wire;
 mod workspace;
@@ -23,6 +24,7 @@ pub use event::{
     Delivery, DeliveryClass, EventSeq, LiveAttempt, NodeEnded, NodeOutcome, RunnerEvent, Sequenced,
     SessionGauge,
 };
+pub use port_stream::{PortFrame, PortOpen, PORT_CHUNK_BYTES, PORT_WINDOW};
 pub use transcript_relay::{
     Chunk, Cursor, FileIdentity, MirrorVerdict, TranscriptDelta, TranscriptLength, MAX_DELTA_BYTES,
 };
@@ -83,11 +85,17 @@ pub fn carries_disk(protocol: u32) -> bool {
 ///   concerns any other Run (*Ménage de fin de Run*); the diagnostics of the
 ///   Runner's machine ([`HostDiagnostics`]) with its sessions' probes and the
 ///   death of a session.
-/// - 7: the last delta of a Tentative ([`TranscriptDelta::last`]): once its
+/// - 7: the port stream of a mount de port ([`PortOpen`], [`PortFrame`]):
+///   the daemon reaches the app of a Run on the Runner's loopback.
+/// - 8: the last delta of a Tentative ([`TranscriptDelta::last`]): once its
 ///   session stopped, what its transcript gained since the Fin de nœud.
-/// - 8: the state of a Run's clone ([`RunnerRequest::CloneState`]): what it
+/// - 9: the state of a Run's clone ([`RunnerRequest::CloneState`]): what it
 ///   holds that its remote does not, read before an archive deletes it.
-pub const PROTOCOL_REVISION: u32 = 8;
+pub const PROTOCOL_REVISION: u32 = 9;
+
+/// The revision from which a Runner opens port streams ([`PortOpen`]): a
+/// mount de port of a Run on an older Runner is a 502 that says so.
+pub const PORT_STREAM_REVISION: u32 = 7;
 
 /// The revision from which a Runner relays its transcripts while a node runs.
 pub const TRANSCRIPT_RELAY_REVISION: u32 = 1;
@@ -129,12 +137,12 @@ pub const ENTRUSTED_RUNS_REVISION: u32 = 6;
 
 /// The revision from which a Runner sends the last delta of a Tentative
 /// ([`TranscriptDelta::last`]): a peer below it keeps the Fin de nœud alone.
-pub const LAST_DELTA_REVISION: u32 = 7;
+pub const LAST_DELTA_REVISION: u32 = 8;
 
 /// The revision from which a Runner tells the state of a Run's clone
 /// ([`RunnerRequest::CloneState`]): a peer below it is never asked, and its
 /// Run's work is not retained.
-pub const CLONE_STATE_REVISION: u32 = 8;
+pub const CLONE_STATE_REVISION: u32 = 9;
 
 /// The decision side opens the link with it: the versions it speaks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

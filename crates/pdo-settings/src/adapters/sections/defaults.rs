@@ -119,7 +119,8 @@ impl SettingsSection for ReviewDefaults {
 
 /// Whether the daemon may ask the release source for a newer version, the
 /// address humans open PDO at, whose default is `public_url_default` (the
-/// machine's address, computed once at boot), and the system the daemon runs
+/// machine's address, computed once at boot), the domain of the mounts de
+/// port (its default derived from the Public URL), and the system the daemon runs
 /// on (a fact a bug report states, not a knob).
 pub struct PlatformDefaults {
     pub public_url_default: String,
@@ -133,6 +134,14 @@ impl SettingsSection for PlatformDefaults {
                 (
                     "public_url",
                     json(platform::public_url(
+                        c.public_url.as_deref(),
+                        &self.public_url_default,
+                    )),
+                ),
+                (
+                    "pages_domain",
+                    json(platform::pages_domain(
+                        c.pages_domain.as_deref(),
                         c.public_url.as_deref(),
                         &self.public_url_default,
                     )),

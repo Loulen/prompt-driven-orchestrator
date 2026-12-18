@@ -344,10 +344,11 @@ async fn a_two_node_run_on_a_provided_runner_is_cloned_pushed_mirrored_and_compl
     let mirror = worktree(&f.daemon, &run_id);
     assert_eq!(git(&mirror, &["rev-parse", "HEAD"]), pushed);
     let log = git(&mirror, &["log", "--format=%s", "-3"]);
-    assert!(
-        log.contains("a iter-1") && log.contains("b iter-1"),
-        "{log}"
-    );
+    // The names crossed the wire to the Runner that wrote the commits.
+    for node in ["a", "b"] {
+        let subject = format!("{PIPELINE} > {node} iter-1: completed");
+        assert!(log.lines().any(|s| s == subject), "{subject} in {log}");
+    }
     assert_eq!(
         std::fs::read_to_string(mirror.join("b.txt")).unwrap(),
         "b was here\n"

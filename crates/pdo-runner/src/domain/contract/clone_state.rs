@@ -1,4 +1,4 @@
-//! The state of a Run's cloned workspace on a provided Runner (revision 8):
+//! The state of a Run's cloned workspace on a provided Runner (revision 9):
 //! what its clone holds that the Run's remote does not, read by the
 //! **Travail retenu** before an archive deletes it.
 

@@ -44,7 +44,7 @@ pub struct TranscriptDelta {
     /// The bytes, gzip-compressed.
     #[serde(with = "b64", default)]
     pub gzip: Vec<u8>,
-    /// The last delta of the Tentative (revision 7): sent once its session
+    /// The last delta of the Tentative (revision 8): sent once its session
     /// stopped, from the length its Fin de nœud shipped. The daemon takes
     /// one, after that Fin de nœud, then closes the Tentative.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

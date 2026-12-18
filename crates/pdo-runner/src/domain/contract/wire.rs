@@ -24,8 +24,7 @@ use super::{AttemptKey, EventSeq, Hello, NodeCommand, ResumeCommand, Sequenced};
 /// A request's number on its link, from 1: its reply carries it back.
 pub type RequestId = u64;
 
-/// A terminal stream's number on its link: the attach of one browser
-/// connection to one session.
+/// A terminal stream's number on its link: one browser connection to one session.
 pub type StreamId = u64;
 
 /// What the daemon sends a Runner.
@@ -61,6 +60,8 @@ pub enum ToRunner {
     /// Runner draining on its stop signal stops; any other ignores it.
     /// Revision 3.
     Drained,
+    /// A frame of a port stream ([`super::PortFrame`], revision 7).
+    Port(super::PortFrame),
 }
 
 /// What a Runner sends the daemon.
@@ -88,6 +89,8 @@ pub enum FromRunner {
     /// `turn_delay_ms` to end its turn, until [`ToRunner::Drained`].
     /// Revision 3.
     Draining { turn_delay_ms: u64 },
+    /// A frame of a port stream ([`super::PortFrame`], revision 7).
+    Port(super::PortFrame),
 }
 
 /// A request's outcome.
@@ -258,8 +261,7 @@ pub enum RunnerRequest {
     /// with its [`PurgeReport`](crate::domain::build_cache::PurgeReport), in
     /// the Runner's paths. Protocol 3: never sent on a link that settled on 2.
     PurgeCaches { run_id: String },
-    /// What the Run's clone holds that its remote does not, `pushed` the commits the daemon knows
-    /// were pushed; answered with a [`CloneState`](super::CloneState). Revision 8.
+    /// What the Run's clone holds that its remote does not (`pushed`: known pushed). Revision 9.
     CloneState { run_id: String, pushed: Vec<String> },
     /// Send every reliable event not yet acknowledged again.
     ResendUnacknowledged,
@@ -270,6 +272,8 @@ pub enum RunnerRequest {
         cols: u16,
         rows: u16,
     },
+    /// Open a port stream ([`super::PortOpen`], revision 7).
+    PortOpen(super::PortOpen),
 }
 
 /// A gesture on, or a probe of, one session: the session context's own
@@ -399,6 +403,7 @@ mod tests {
     use super::*;
     use crate::domain::contract::{NodeTail, RunnerEvent, TranscriptDelta, TranscriptLength};
     use pdo_workspace::domain::commit_identity::CommitIdentity;
+    use pdo_workspace::domain::worktree_layout::DeliveryNames;
 
     fn key() -> AttemptKey {
         AttemptKey::new("r", "n", 1, 1)
@@ -476,6 +481,10 @@ mod tests {
                 identity: CommitIdentity::default(),
                 session_id: Some("sid".into()),
                 harness: Some("pi".into()),
+                names: Some(DeliveryNames {
+                    run: "Auto implement-loop".into(),
+                    node: Some("Spec writer".into()),
+                }),
             }),
             RunnerRequest::Session {
                 session: "pdo-r-n-iter-1".into(),

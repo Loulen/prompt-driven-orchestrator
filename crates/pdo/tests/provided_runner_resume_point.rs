@@ -125,7 +125,34 @@ pub(crate) async fn waiting_with_its_resume_point(
         holds_a_conversation(f, run_id, &clone).await;
     }
     asks_with_its_resume_point(f, run_id, &clone).await;
+    if conversation {
+        subagent_in_the_mirror(f, run_id).await;
+    }
     clone
+}
+
+/// The annex conversation of `w` (its subagent) in the daemon's mirror: it
+/// travels with the Point de reprise, written there once the push answers,
+/// after the hidden ref is already visible on the remote.
+async fn subagent_in_the_mirror(f: &Fixture, run_id: &str) {
+    let sid = f.daemon.pinned_session_id(run_id, "w").await;
+    let mirrored = f
+        .daemon
+        .repo_root()
+        .join(".pdo/runs")
+        .join(run_id)
+        .join("transcripts")
+        .join(pdo_harness::claude_transcript::encode_working_dir(
+            &worktree(&f.daemon, run_id),
+        ))
+        .join(&sid)
+        .join("subagents/agent-1.jsonl");
+    until(
+        "the subagent's conversation in the mirror",
+        Duration::from_secs(20),
+        || mirrored.is_file(),
+    )
+    .await;
 }
 
 /// `w`'s conversation on its Runner, in `clone`, holds a code word, relayed

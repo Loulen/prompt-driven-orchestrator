@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { E2E_HOME } from "./helpers";
 
 // Layer 4 (e2e) per ADR 0004 — proves #258 end-to-end in a browser: the Runs and
 // Triggers lists group by project (target repo), conditionally (only when ≥ 2
@@ -18,9 +19,9 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
 const PIPELINE_NAME = `e2e-by-repo-${process.pid}-${Date.now()}`;
-// Instance pipelines live under `$HOME/.pdo/pipelines` (ADR-0059), not in the
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059), not in the
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 const PROMPTS_DIR = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.prompts`);
 

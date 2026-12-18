@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
+import { E2E_HOME } from "./helpers";
 
 // Layer 3b — resizable panels (testing pyramid per ADR 0004).
 // Verifies that dragging a divider persists to localStorage and survives reload.
@@ -14,7 +14,7 @@ import * as path from "node:path";
 
 const PIPELINE_NAME = `e2e-resizable-${process.pid}-${Date.now()}`;
 // The instance pipelines the daemon watches.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 
 // A valid pipeline the strict parser (get_pipeline) accepts: every node needs a

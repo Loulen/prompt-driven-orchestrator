@@ -1,8 +1,8 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { E2E_HOME } from "./helpers";
 
 // Layer 3b — the Workbench shell in a real browser: the 36 px top bar and its
 // command field, the 22 px status bar, three extensions on `topbar/end` and a
@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
 // The instance pipelines the daemon watches.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const BUNDLE_PATH = path.join(WORKSPACE_ROOT, "crates/pdo/tests/test_extension/ui.js");
 const TAB_COUNT = 15;
 const PREFIX = `e2e-shell-${process.pid}-${Date.now()}`;

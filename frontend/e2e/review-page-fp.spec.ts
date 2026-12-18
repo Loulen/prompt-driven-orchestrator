@@ -2,10 +2,9 @@ import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanupRuns, openRunNodeDetails, runMultipart, E2E_TARGET_REPO } from "./helpers";
+import { cleanupRuns, openRunNodeDetails, runMultipart, E2E_TARGET_REPO, E2E_HOME } from "./helpers";
 
 // FP validation — #749 (ADR-0067): the Review page.
 //
@@ -27,7 +26,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
 const SHOTS = process.env.PDO_FP_SHOTS_DIR ?? path.join(WORKSPACE_ROOT, "fp-shots");
 const PIPELINE_NAME = `e2e-review-fp-${process.pid}-${Date.now()}`;
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 
 const SEED_YAML = `name: ${PIPELINE_NAME}

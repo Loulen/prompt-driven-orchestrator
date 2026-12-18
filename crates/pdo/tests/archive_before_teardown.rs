@@ -48,10 +48,8 @@ fn run_dir(daemon: &TestDaemon, run_id: &str) -> PathBuf {
     daemon.repo_root().join(".pdo/runs").join(run_id)
 }
 
-fn durable(run_id: &str) -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap())
-        .join(".pdo/runs")
-        .join(run_id)
+fn durable(daemon: &TestDaemon, run_id: &str) -> PathBuf {
+    daemon.durable_run_dir(run_id)
 }
 
 /// An output the Run's worker left, in its artifacts.
@@ -120,7 +118,7 @@ async fn a_parent_of_ten_answers_archived_before_any_teardown_then_they_copy_and
     );
     // Meanwhile, an archived Run's outputs and its pipeline read.
     let child = &children[0];
-    assert!(!durable(child).join("artifacts").exists());
+    assert!(!durable(&daemon, child).join("artifacts").exists());
     let (status, text) = read_output(&daemon, child).await;
     assert_eq!(
         (status, text.as_str()),
@@ -160,7 +158,9 @@ async fn a_parent_of_ten_answers_archived_before_any_teardown_then_they_copy_and
         (status, text.as_str()),
         (200, format!("kept of {child}\n").as_str())
     );
-    assert!(durable(child).join("artifacts/note/output.md").is_file());
+    assert!(durable(&daemon, child)
+        .join("artifacts/note/output.md")
+        .is_file());
     // A teardown that went well says nothing more.
     let kinds = event_kinds(&daemon, child).await;
     assert!(
@@ -169,7 +169,7 @@ async fn a_parent_of_ten_answers_archived_before_any_teardown_then_they_copy_and
     );
     assert!(!kinds.iter().any(|k| k == "run_teardown_done"), "{kinds:?}");
     for run_id in children.iter().chain(std::iter::once(&parent)) {
-        let _ = std::fs::remove_dir_all(durable(run_id));
+        let _ = std::fs::remove_dir_all(durable(&daemon, run_id));
     }
 }
 
@@ -225,7 +225,7 @@ async fn a_teardown_a_stopped_daemon_did_not_do_resumes_at_its_next_boot() {
     second.resume_teardowns_tick().await;
     second.teardowns_settled().await;
     assert!(!dir(&run_id).exists());
-    let _ = std::fs::remove_dir_all(durable(&run_id));
+    let _ = std::fs::remove_dir_all(durable(&second, &run_id));
 }
 
 async fn event_kinds(daemon: &TestDaemon, run_id: &str) -> Vec<String> {
@@ -247,8 +247,8 @@ async fn a_teardown_that_ends_after_an_incomplete_archive_says_it_is_done() {
     std::fs::create_dir_all(mirror.join("-w")).unwrap();
     std::fs::write(mirror.join("-w/s.jsonl"), "{}\n").unwrap();
     // Where the copy goes, a file: it cannot land.
-    std::fs::create_dir_all(durable(&run_id)).unwrap();
-    std::fs::write(durable(&run_id).join("transcripts"), "in the way").unwrap();
+    std::fs::create_dir_all(durable(&daemon, &run_id)).unwrap();
+    std::fs::write(durable(&daemon, &run_id).join("transcripts"), "in the way").unwrap();
 
     let (code, body) = post_json(
         &daemon,
@@ -262,7 +262,7 @@ async fn a_teardown_that_ends_after_an_incomplete_archive_says_it_is_done() {
     assert!(run["archive_incomplete"].is_object(), "{run:#}");
     assert!(run_dir(&daemon, &run_id).is_dir());
 
-    std::fs::remove_file(durable(&run_id).join("transcripts")).unwrap();
+    std::fs::remove_file(durable(&daemon, &run_id).join("transcripts")).unwrap();
     daemon.resume_teardowns_tick().await;
     daemon.teardowns_settled().await;
     let run = daemon.get_json(&format!("/runs/{run_id}")).await;
@@ -271,6 +271,8 @@ async fn a_teardown_that_ends_after_an_incomplete_archive_says_it_is_done() {
         .await
         .contains(&"run_teardown_done".to_string()));
     assert!(!run_dir(&daemon, &run_id).exists());
-    assert!(durable(&run_id).join("transcripts/-w/s.jsonl").is_file());
-    let _ = std::fs::remove_dir_all(durable(&run_id));
+    assert!(durable(&daemon, &run_id)
+        .join("transcripts/-w/s.jsonl")
+        .is_file());
+    let _ = std::fs::remove_dir_all(durable(&daemon, &run_id));
 }

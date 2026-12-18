@@ -1,7 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
-import { confirmSaveVersion, openPipelineForEdit } from "./helpers";
+import { confirmSaveVersion, openPipelineForEdit, E2E_HOME } from "./helpers";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 
 // Layer 3b — the canvas at any zoom (CORE-88).
@@ -12,7 +11,7 @@ import * as path from "node:path";
 // applies on validation only — its edges and the downstream inputs follow.
 
 const PIPELINE_NAME = `e2e-rim-zoom-${process.pid}-${Date.now()}`;
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 const PROMPTS_DIR = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.prompts`);
 

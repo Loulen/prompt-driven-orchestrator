@@ -196,6 +196,9 @@ impl TestDaemon {
         let mut config = DaemonConfig {
             tmux_cmd_override: Some("exec sleep 600".to_string()),
             router_layer: Some(pdo::composed_router_layer(None)),
+            // Its home is its own unless `configure` says otherwise: an
+            // archived Run is kept there, never in the real `~/.pdo/runs`.
+            sandbox_home_override: Some(tempdir.path().join("home")),
             ..DaemonConfig::default()
         };
         configure(tempdir.path(), &mut config);
@@ -906,6 +909,15 @@ impl TestDaemon {
 
     pub fn repo_root(&self) -> &Path {
         self.tempdir.path()
+    }
+
+    /// The durable store of `run_id` (ADR-0020), under the daemon's own home
+    /// root, never the process `$HOME`.
+    pub fn durable_run_dir(&self, run_id: &str) -> std::path::PathBuf {
+        self.handle
+            .as_ref()
+            .and_then(|handle| handle.durable_run_dir(run_id))
+            .expect("a test daemon has a home root")
     }
 
     /// The `target_repo` a test Run or Trigger should name (#470, ADR-0033).

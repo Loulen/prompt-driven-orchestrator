@@ -50,7 +50,13 @@ pub struct TestState {
     /// The page mounts the archives released, in order.
     pub released_pages: Arc<Pages>,
     _root: Option<tempfile::TempDir>,
+    /// The test's own home, when it neither gave one nor faked `$HOME`.
+    _home: Option<tempfile::TempDir>,
 }
+
+/// Whether a test replaced the process `$HOME` (`FakeHome`): its context
+/// then reads and writes under it, as a daemon given no home does.
+pub static HOME_FAKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// A unique tmux socket per test (`pdo-<port>`), so one test's session exit
 /// never tears down the server another test is spawning on.
@@ -343,6 +349,14 @@ pub async fn build_with(
     let tmux: Arc<dyn Tmux> = b
         .tmux
         .unwrap_or_else(|| Arc::new(pdo_session::adapters::tmux::TmuxCli::for_daemon(port)));
+    // The Runner's home and the durable store of the Runs archived: the test's
+    // own, never the real `$HOME` (CORE-589), unless it faked `$HOME`.
+    let owned_home = (b.home.is_none() && !HOME_FAKED.load(Ordering::SeqCst))
+        .then(|| tempfile::tempdir().unwrap());
+    let home = b
+        .home
+        .clone()
+        .or_else(|| owned_home.as_ref().map(|dir| dir.path().to_path_buf()));
     let runners = pdo_runner::adapters::embedded::testing::registry_over(
         tmux.clone(),
         pdo_runner::adapters::embedded::EmbeddedOptions {
@@ -351,7 +365,7 @@ pub async fn build_with(
             // exits at once — never a real harness, never a lingering session.
             tmux_cmd_override: Some("exec true".to_string()),
             docker_cmd_override: b.docker_cmd_override,
-            sandbox_home_override: b.home,
+            sandbox_home_override: home.clone(),
         },
     );
     let live_facts: Arc<dyn LiveFacts> = if b.on_disk {
@@ -392,6 +406,8 @@ pub async fn build_with(
             public_url_default: None,
             allowed_ws_origins: Vec::new(),
             repo_root: root.clone(),
+            // The Runner's home is the daemon's: `None`, `$HOME`.
+            home_root: home,
             panic_on_stale_sweep: false,
             panic_on_spawn: false,
         },
@@ -402,6 +418,7 @@ pub async fn build_with(
         repo_root: root,
         released_pages: pages,
         _root: owned,
+        _home: owned_home,
     })
 }
 

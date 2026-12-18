@@ -1,7 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { openPipelineForEdit } from "./helpers";
+import { openPipelineForEdit, E2E_HOME } from "./helpers";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 
 // Layer 3b — Collection region E2E (refs #60, ADR-0011).
@@ -16,9 +15,9 @@ import * as path from "node:path";
 // eligible member (data-testid `ctx-fanout-<field>` — the gesture EXISTS now,
 // #151 / #269 shipped it).
 
-// Instance pipelines live under `$HOME/.pdo/pipelines` (ADR-0059), not in the
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059), not in the
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 
 const REGION_PIPELINE = `e2e-collection-region-${process.pid}-${Date.now()}`;
 const GESTURE_PIPELINE = `e2e-collection-gesture-${process.pid}-${Date.now()}`;

@@ -24,6 +24,12 @@ pub struct DaemonHandle {
 }
 
 impl DaemonHandle {
+    /// The durable store of `run_id`, under the daemon's home root
+    /// (ADR-0020): where its archiving keeps its outputs.
+    pub fn durable_run_dir(&self, run_id: &str) -> Option<std::path::PathBuf> {
+        self.run.durable_run_dir(run_id)
+    }
+
     /// Run a single Trigger scheduler tick synchronously. Lets integration
     /// tests drive firing deterministically instead of waiting for the ~30 s
     /// background interval.

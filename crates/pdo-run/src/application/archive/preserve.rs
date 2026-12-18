@@ -3,8 +3,6 @@
 
 use tracing::warn;
 
-use crate::application::paths::durable_run_dir;
-
 /// Recursively copy `src` into `dst`. Plain files and subdirectories ONLY — sound
 /// because the artifacts tree the callers copy holds `output.md` files plus optional
 /// images, with no symlinks or nested `.git`.
@@ -74,7 +72,8 @@ fn copy_file_whole(src: &std::path::Path, dst: &std::path::Path) -> std::io::Res
 }
 
 /// Preserve a run's durable outputs from the soon-to-be-destroyed repo-local
-/// `run_dir` into `~/.pdo/runs/<id>/`, so an archived run stays inspectable
+/// `run_dir` into its durable store `durable` (`<home>/.pdo/runs/<id>/`, the
+/// daemon's home), so an archived run stays inspectable
 /// (ADR-0020).
 ///
 /// Best-effort throughout: any failure is logged and swallowed, because archival MUST
@@ -84,9 +83,10 @@ pub(crate) fn preserve_run_outputs_on_archive(
     run_dir: &std::path::Path,
     shared_tree: &std::path::Path,
     run_id: &str,
+    durable: Option<&std::path::Path>,
 ) {
-    let Some(durable) = durable_run_dir(run_id) else {
-        warn!("#315: $HOME unset — skipping durable output preservation for run {run_id}");
+    let Some(durable) = durable else {
+        warn!("#315: no home root — skipping durable output preservation for run {run_id}");
         return;
     };
 
@@ -116,7 +116,7 @@ pub(crate) fn preserve_run_outputs_on_archive(
         return;
     }
 
-    if let Err(e) = std::fs::create_dir_all(&durable) {
+    if let Err(e) = std::fs::create_dir_all(durable) {
         warn!(
             "#315: failed to create durable dir {}: {e}",
             durable.display()

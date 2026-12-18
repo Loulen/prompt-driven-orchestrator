@@ -22,10 +22,8 @@ fn run_dir(daemon: &TestDaemon, run_id: &str) -> PathBuf {
     daemon.repo_root().join(".pdo/runs").join(run_id)
 }
 
-fn durable(run_id: &str) -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap())
-        .join(".pdo/runs")
-        .join(run_id)
+fn durable(daemon: &TestDaemon, run_id: &str) -> PathBuf {
+    daemon.durable_run_dir(run_id)
 }
 
 /// A folder of the run dir holding a file, made read-only: the file in it
@@ -127,7 +125,7 @@ async fn an_unremovable_run_folder_is_an_incomplete_archive_a_retry_ends() {
         .find(|r| r["run_id"] == run_id.as_str())
         .unwrap();
     assert!(row.get("archive_incomplete").is_none(), "{row:#}");
-    let _ = std::fs::remove_dir_all(durable(&run_id));
+    let _ = std::fs::remove_dir_all(durable(&daemon, &run_id));
 }
 
 #[tokio::test]
@@ -155,7 +153,7 @@ async fn a_retry_that_meets_the_same_cause_says_it_again() {
 
     set_mode(&locked, 0o755);
     let _ = std::fs::remove_dir_all(run_dir(&daemon, &run_id));
-    let _ = std::fs::remove_dir_all(durable(&run_id));
+    let _ = std::fs::remove_dir_all(durable(&daemon, &run_id));
 }
 
 #[tokio::test]
@@ -178,7 +176,7 @@ async fn a_retry_on_a_run_already_torn_down_still_says_it_ended() {
         .unwrap()
         .iter()
         .any(|e| e["kind"] == "run_teardown_done"));
-    let _ = std::fs::remove_dir_all(durable(&run_id));
+    let _ = std::fs::remove_dir_all(durable(&daemon, &run_id));
 }
 
 #[tokio::test]

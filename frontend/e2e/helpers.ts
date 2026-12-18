@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { type Page, expect } from "@playwright/test";
 
+import { e2eHome, e2ePort } from "./e2e-home";
+
 /**
  * The repository a layer-3b Run or Trigger must name (#470, ADR-0033).
  *
@@ -147,7 +149,14 @@ export async function showTerminalTab(page: Page): Promise<void> {
 }
 
 /** baseURL of the e2e daemon, mirroring playwright.config's PDO_E2E_PORT. */
-export const E2E_BASE_URL = `http://127.0.0.1:${Number(process.env.PDO_E2E_PORT ?? 5273)}`;
+export const E2E_BASE_URL = `http://127.0.0.1:${e2ePort()}`;
+
+/**
+ * The e2e daemon's home (CORE-589): its pipeline registry is
+ * `E2E_HOME/.pdo/pipelines`, its folder explorer opens there. Never the real
+ * home, which the suite must not write into.
+ */
+export const E2E_HOME = e2eHome(e2ePort());
 
 /**
  * Archive one or more runs and reap their node + manager tmux sessions

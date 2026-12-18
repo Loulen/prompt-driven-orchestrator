@@ -1,8 +1,7 @@
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import * as os from "node:os";
-import { confirmSaveVersion, openPipelineForEdit } from "./helpers";
+import { confirmSaveVersion, openPipelineForEdit, E2E_HOME } from "./helpers";
 
 // Layer 3b — UI witness for Bug E (#17). Without the daemon-side fix, edits
 // would be wiped by the broadcast/reload cycle: the daemon's PUT triggers a
@@ -10,9 +9,9 @@ import { confirmSaveVersion, openPipelineForEdit } from "./helpers";
 // between the save and the broadcast are erased.
 
 const PIPELINE_NAME = `e2e-edit-self-write-${process.pid}-${Date.now()}`;
-// Instance pipelines live under `$HOME/.pdo/pipelines` (ADR-0059), not in the
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059), not in the
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 const PROMPTS_DIR = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.prompts`);
 

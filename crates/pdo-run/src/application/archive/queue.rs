@@ -197,7 +197,7 @@ impl Runs {
 /// incomplete). What the *Santé du disque* measures.
 pub(crate) fn holds_disk(state: &Runs, summary: &RunSummary) -> bool {
     summary.status != RunStatus::Archived
-        || needs_teardown(&run_dir_of_summary(state, summary), &summary.run_id)
+        || needs_teardown(state, &run_dir_of_summary(state, summary), &summary.run_id)
 }
 
 /// Queue the teardown of every Run archived whose folders are still on the

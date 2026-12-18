@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
-import { openPipelineForEdit } from "./helpers";
+import { openPipelineForEdit, E2E_HOME } from "./helpers";
 
 // Layer 4 (e2e) per ADR 0004 — a Pipeline validated for all Projets and listed
 // first for some (CONTEXT.md « Pipeline validé »). The Validate modal keeps the
@@ -15,8 +15,8 @@ import { openPipelineForEdit } from "./helpers";
 const PREFIX = "e2e-first-";
 const STAMP = `${process.pid}-${Date.now()}`;
 const PIPELINE_NAME = `${PREFIX}${STAMP}`;
-// Instance pipelines live under `$HOME/.pdo/pipelines`, the daemon's instance root.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines`, the daemon's instance root.
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 
 const SEED_YAML = `name: ${PIPELINE_NAME}

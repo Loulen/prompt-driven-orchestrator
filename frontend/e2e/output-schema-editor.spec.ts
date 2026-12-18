@@ -1,8 +1,7 @@
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
-import { confirmSaveVersion, openPipelineForEdit } from "./helpers";
+import { confirmSaveVersion, openPipelineForEdit, E2E_HOME } from "./helpers";
 
 // Layer 3b — OutputSchemaEditor round-trip + retry banner (#59).
 // Verifies:
@@ -10,9 +9,9 @@ import { confirmSaveVersion, openPipelineForEdit } from "./helpers";
 // 2. Failed-retry banner renders with the offending field list (via seeded run state).
 
 const PIPELINE_NAME = `e2e-schema-${process.pid}-${Date.now()}`;
-// Instance pipelines live under `$HOME/.pdo/pipelines` (ADR-0059): a file seeded
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059): a file seeded
 // under `<repo>/.pdo/pipelines` never reaches the list.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 const PROMPTS_DIR = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.prompts`);
 

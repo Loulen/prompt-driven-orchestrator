@@ -1,8 +1,7 @@
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
-import { confirmSaveVersion, openPipelineForEdit } from "./helpers";
+import { confirmSaveVersion, openPipelineForEdit, E2E_HOME } from "./helpers";
 
 // Layer 4 — Save button + dirty indicator (#35).
 // Verifies:
@@ -13,7 +12,7 @@ import { confirmSaveVersion, openPipelineForEdit } from "./helpers";
 
 const PIPELINE_NAME = `e2e-save-btn-${process.pid}-${Date.now()}`;
 // The instance pipelines the daemon watches.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 const PROMPTS_DIR = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.prompts`);
 

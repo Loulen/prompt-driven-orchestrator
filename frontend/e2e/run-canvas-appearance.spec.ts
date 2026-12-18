@@ -1,8 +1,7 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
-import { runBody } from "./helpers";
+import { runBody, E2E_HOME } from "./helpers";
 
 // Layer 3b — a Run's canvas and Info tab with Settings › Appearance, in a real
 // browser: by default a card shows Elapsed time and Cost on one row (49 px) and
@@ -10,7 +9,7 @@ import { runBody } from "./helpers";
 // cards; « Compact nodes » puts every card on one line and greys the card's
 // switches; the Info tab leaves out the fields and the sections hidden.
 
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE = `e2e-canvas-appearance-${process.pid}-${Date.now()}`;
 
 // A fork: plan, then build and docs side by side, joined by a manual edge into ship.

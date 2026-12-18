@@ -1,9 +1,8 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
-import { cleanupRuns, openPipelineForEdit, runMultipart } from "./helpers";
+import { cleanupRuns, openPipelineForEdit, runMultipart, E2E_HOME } from "./helpers";
 
 // Layer 3b — the right pane collapses when it has nothing to show (Notion #6 /
 // #949, CONTEXT.md « Panneau de droite replié »). Verifies:
@@ -20,7 +19,7 @@ import { cleanupRuns, openPipelineForEdit, runMultipart } from "./helpers";
 
 const PIPELINE_NAME = `e2e-right-pane-${process.pid}-${Date.now()}`;
 // The instance pipelines the daemon watches.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 
 const SEED_YAML = `name: ${PIPELINE_NAME}

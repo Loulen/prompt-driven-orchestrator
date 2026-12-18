@@ -1,8 +1,7 @@
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
-import { openPipelineForEdit } from "./helpers";
+import { openPipelineForEdit, E2E_HOME } from "./helpers";
 
 // Layer 3b — #24 drag-no-teleport fix.
 // Asserts that dragging a node in EditCanvas updates the node's CSS transform
@@ -10,9 +9,9 @@ import { openPipelineForEdit } from "./helpers";
 // is wired through onNodesChange.
 
 const PIPELINE_NAME = `e2e-drag-teleport-${process.pid}-${Date.now()}`;
-// Instance pipelines live under `$HOME/.pdo/pipelines` (ADR-0059): a file seeded
+// Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059): a file seeded
 // under `<repo>/.pdo/pipelines` never reaches the list.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 const PROMPTS_DIR = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.prompts`);
 

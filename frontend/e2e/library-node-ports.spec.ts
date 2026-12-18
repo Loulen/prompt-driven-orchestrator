@@ -1,16 +1,15 @@
 import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
-import { openPipelineForEdit } from "./helpers";
+import { openPipelineForEdit, E2E_HOME } from "./helpers";
 
 // Layer 3b — Library node round-trip preserves inputs/outputs (#71).
 // Verifies: configure a node with 2 inputs + 1 typed output, save to library,
 // reload UI, drag back from library → ports + frontmatter schemas preserved.
 
 const PIPELINE_NAME = `e2e-lib-ports-${process.pid}-${Date.now()}`;
-// The instance registry (`~/.pdo/pipelines`), where the daemon lists pipelines.
-const PIPELINE_DIR = path.join(os.homedir(), ".pdo", "pipelines");
+// The e2e daemon's instance registry (`E2E_HOME/.pdo/pipelines`), where it lists pipelines.
+const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 const PROMPTS_DIR = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.prompts`);
 
@@ -69,7 +68,7 @@ test.afterAll(async () => {
   await fs.rm(PROMPTS_DIR, { recursive: true, force: true });
   // Clean up library entry
   const libDir = path.join(
-    process.env.HOME ?? "",
+    E2E_HOME,
     ".pdo",
     "library",
   );

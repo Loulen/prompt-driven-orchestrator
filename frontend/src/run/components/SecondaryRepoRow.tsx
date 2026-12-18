@@ -96,6 +96,19 @@ export default function SecondaryRepoRow({
   } = useBranchList();
 
   const path = repo.path;
+  // CORE-515: the path the held base branch was chosen or seeded for. A row
+  // whose path changed holds no branch until the new list lands, so a launch
+  // meanwhile goes from the new repository's default branch, never with the
+  // previous one's (the #454 shape). A row saved with its branch keeps it.
+  const branchPath = useRef(path.trim());
+  // The branch held when the row switched to `switchedTo`, judged by every
+  // validation of that path until its list lands (a Projet's re-seed can overlap).
+  const switchedTo = useRef<string | null>(null);
+  const heldAtSwitch = useRef("");
+  const pickBranch = (branch: string) => {
+    branchPath.current = path.trim();
+    onChange(index, { baseBranch: branch });
+  };
 
   useEffect(() => {
     clearTimeout(debounceRef.current);
@@ -122,17 +135,31 @@ export default function SecondaryRepoRow({
           onChange(index, { valid: false });
           return;
         }
-        onChange(index, { valid: true });
-        const answer = await load(path.trim(), fixedBranch);
+        const repoPath = path.trim();
+        const switched = branchPath.current !== repoPath;
+        if (switched && switchedTo.current !== repoPath) {
+          switchedTo.current = repoPath;
+          heldAtSwitch.current = repo.baseBranch;
+        }
+        const held = switched ? heldAtSwitch.current : repo.baseBranch;
+        onChange(index, switched ? { valid: true, baseBranch: "" } : { valid: true });
+        // The verdict does not wait for the list (CORE-515): the field says it loads.
+        setValidating(false);
+        const answer = await load(repoPath, fixedBranch);
         if (cancelled || !answer) return;
         const list = answer.branches;
+        if (list.length === 0) return;
+        branchPath.current = repoPath;
+        switchedTo.current = null;
         // Seed the base branch when the held value is not one THIS repo has
         // (mirror of the primary's #454 membership test, now on `name`): the
         // repository's default branche source, the remote's default after the
-        // fetch, the same the daemon would cut from.
-        if (list.length > 0 && !list.some((b) => b.name === repo.baseBranch)) {
+        // fetch, the same the daemon would cut from. A choice it also has comes back.
+        if (!list.some((b) => b.name === held)) {
           const def = pickDefaultBranch(list, answer.default_source);
           if (def) onChange(index, { baseBranch: def });
+        } else if (switched) {
+          onChange(index, { baseBranch: held });
         }
       } catch {
         if (cancelled) return;
@@ -188,14 +215,14 @@ export default function SecondaryRepoRow({
             data-testid={`project-repo-branch-${index}`}
           >
             <GitBranch className="d-sel__lead" size={12} strokeWidth={1.5} aria-hidden />
-            <span className="d-sel__val">{validating ? "…" : repo.baseBranch || "HEAD"}</span>
+            <span className="d-sel__val">{validating ? "…" : repo.baseBranch || "default"}</span>
           </button>
         </div>
         {error && <span className="ln-err">{error}</span>}
         {branchOpen && repo.valid && (
           <SourceBranchField
             value={repo.baseBranch}
-            onChange={(branch) => onChange(index, { baseBranch: branch })}
+            onChange={pickBranch}
             branches={branches}
             defaultSource={defaultSource}
             loading={branchesLoading}
@@ -245,7 +272,7 @@ export default function SecondaryRepoRow({
         // the same component — the #571 lesson about duplicated branch logic.
         <SourceBranchField
           value={repo.baseBranch}
-          onChange={(branch) => onChange(index, { baseBranch: branch })}
+          onChange={pickBranch}
           branches={branches}
           defaultSource={defaultSource}
           loading={branchesLoading}

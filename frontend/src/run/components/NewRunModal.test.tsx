@@ -4219,3 +4219,92 @@ describe("NewRunModal — cadre de modale", () => {
     expect(body().style.getPropertyValue("zoom")).toBe("1.1");
   });
 });
+
+// CORE-515: a Run may launch before the branch list lands; it is then cut from the
+// repository's default branch (ADR-0117). Nothing on screen may name another one.
+describe("NewRunModal — before the branch list lands (CORE-515)", () => {
+  function holdBranchVerbs() {
+    let release!: () => void;
+    const landed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const list = () => landed.then(() => branchList([local("main"), local("dev")]));
+    vi.mocked(listBranches).mockImplementation(list);
+    vi.mocked(fetchRemotes).mockImplementation(list);
+    return () => release();
+  }
+
+  it("names the default branch in the footer and previews no ref meanwhile", async () => {
+    vi.mocked(fetchPipelines).mockResolvedValue([
+      makePipeline({ id: "p1", name: "P1", scope: legacyScope("repo") }),
+    ]);
+    const release = holdBranchVerbs();
+    renderModal();
+    await enterValidRepo("/home/user/project");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(screen.getByTestId("new-run-summary")).toHaveTextContent(/project@default branch$/);
+    expect(vi.mocked(previewProvisioning).mock.calls.map((call) => call[0])).not.toContain(
+      "/home/user/project",
+    );
+
+    await act(async () => release());
+    await vi.advanceTimersByTimeAsync(300);
+    await waitFor(() =>
+      expect(screen.getByTestId("new-run-summary")).toHaveTextContent(/project@main$/),
+    );
+    await waitFor(() =>
+      expect(vi.mocked(previewProvisioning).mock.calls.at(-1)).toEqual(
+        expect.arrayContaining(["/home/user/project", "main"]),
+      ),
+    );
+  });
+
+  it("posts no secondary base branch of the previous path while the new list loads", async () => {
+    vi.mocked(fetchPipelines).mockResolvedValue([
+      makePipeline({ id: "p1", name: "P1", scope: legacyScope("repo") }),
+    ]);
+    renderModal();
+    await enterValidRepo("/home/user/primary");
+    fireEvent.click(screen.getByTestId("add-secondary-repo"));
+    const secRow = await screen.findByTestId("secondary-repo-row-0");
+    const input = within(secRow).getByTestId("target-repo-input");
+    fireEvent.change(input, { target: { value: "/home/user/a" } });
+    await vi.advanceTimersByTimeAsync(500);
+    await within(secRow).findByTestId("secondary-branch-0-trigger");
+    await pickBranch("dev", "secondary-branch-0");
+
+    holdBranchVerbs();
+    fireEvent.change(input, { target: { value: "/home/user/b" } });
+    await vi.advanceTimersByTimeAsync(500);
+    await waitFor(() => expect(validateRepo).toHaveBeenCalledWith("/home/user/b"));
+
+    await pickPipeline("p1");
+    fireEvent.change(screen.getByPlaceholderText(/free-text prompt/i), {
+      target: { value: "do the thing" },
+    });
+    vi.useRealTimers();
+    await waitFor(() => expect(screen.getByTestId("launch-button")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("launch-button"));
+    await waitFor(() => expect(createRun).toHaveBeenCalled());
+    const call = vi.mocked(createRun).mock.calls.at(-1)![0];
+    expect(call.target_repos![1]).toEqual(expect.objectContaining({ repo: "/home/user/b" }));
+    expect(call.target_repos![1].base_branch).toBeUndefined();
+  });
+
+  it("brings a secondary's chosen branch back when the new path has it", async () => {
+    renderModal();
+    await enterValidRepo("/home/user/primary");
+    fireEvent.click(screen.getByTestId("add-secondary-repo"));
+    const secRow = await screen.findByTestId("secondary-repo-row-0");
+    const input = within(secRow).getByTestId("target-repo-input");
+    fireEvent.change(input, { target: { value: "/home/user/a" } });
+    await vi.advanceTimersByTimeAsync(500);
+    await within(secRow).findByTestId("secondary-branch-0-trigger");
+    await pickBranch("dev", "secondary-branch-0");
+
+    fireEvent.change(input, { target: { value: "/home/user/b" } });
+    await vi.advanceTimersByTimeAsync(500);
+    await waitFor(() => expect(listBranches).toHaveBeenCalledWith("/home/user/b"));
+    await waitFor(() => expect(selectedBranch("secondary-branch-0")).toContain("dev"));
+  });
+});

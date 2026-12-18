@@ -142,31 +142,104 @@ describe("useRepoValidation — handing over to the branch loader", () => {
   });
 
   /**
-   * The single async chain the modal has always had: branches load INSIDE the validation,
-   * so the field stays busy until the list it gates has landed. A branch list arriving
-   * after the spinner stopped would let the user launch against a stale branch — the #454
-   * family.
+   * CORE-515: the verdict no longer waits for the branch list. A Run launched while it
+   * loads goes without `source_branch`, from the default branch the daemon resolves.
    */
-  it("keeps the field validating until the branches have landed", async () => {
-    let release!: () => void;
-    const pending = new Promise<void>((resolve) => {
+  it("says valid as soon as the daemon does, while the branches still load", async () => {
+    let release!: (list: readonly unknown[]) => void;
+    const pending = new Promise<readonly unknown[]>((resolve) => {
       release = resolve;
     });
-    const { result } = setup(true, vi.fn<(repoPath: string) => Promise<void>>(() => pending));
+    const { result } = setup(true, vi.fn(() => pending));
     act(() => result.current.handleRepoChange(REPO));
     await settle();
 
-    // The verdict lands with the branches: a repository without any is refused.
-    expect(result.current.repoValid).toBeNull();
-    expect(result.current.repoValidating).toBe(true);
+    expect(result.current.repoValid).toBe(true);
+    expect(result.current.validatedRepo).toBe(REPO);
+    expect(result.current.repoValidating).toBe(false);
 
     await act(async () => {
-      release();
-      // Flush the microtask queue so the loader's continuation — and its `finally` — run.
+      release(["main"]);
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(result.current.repoValidating).toBe(false);
     expect(result.current.repoValid).toBe(true);
+  });
+
+  it("turns the verdict to a refusal when the list lands empty after it", async () => {
+    let release!: (list: readonly unknown[]) => void;
+    const pending = new Promise<readonly unknown[]>((resolve) => {
+      release = resolve;
+    });
+    const { result, clearBranches } = setup(true, vi.fn(() => pending));
+    act(() => result.current.handleRepoChange(REPO));
+    await settle();
+    expect(result.current.repoValid).toBe(true);
+
+    await act(async () => {
+      release([]);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.repoValid).toBe(false);
+    expect(result.current.repoError).toBe(`${REPO} has no commit yet`);
+    expect(result.current.validatedRepo).toBeNull();
+    expect(clearBranches).toHaveBeenCalled();
+  });
+
+  it("drops a late empty list about a path the user has left", async () => {
+    const releases: Array<(list: readonly unknown[]) => void> = [];
+    const loadBranches = vi.fn(
+      () => new Promise<readonly unknown[]>((resolve) => releases.push(resolve)),
+    );
+    const { result, clearBranches } = setup(true, loadBranches);
+    act(() => result.current.handleRepoChange(REPO));
+    await settle();
+    act(() => result.current.handleRepoChange("/home/user/other"));
+    await settle();
+    expect(result.current.validatedRepo).toBe("/home/user/other");
+
+    await act(async () => {
+      releases[0]([]);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.repoValid).toBe(true);
+    expect(result.current.repoError).toBeNull();
+    expect(result.current.validatedRepo).toBe("/home/user/other");
+    expect(clearBranches).not.toHaveBeenCalled();
+  });
+
+  it("drops a late empty list about a path the user is retyping", async () => {
+    let release!: (list: readonly unknown[]) => void;
+    const pending = new Promise<readonly unknown[]>((resolve) => {
+      release = resolve;
+    });
+    const { result, clearBranches } = setup(true, vi.fn(() => pending));
+    act(() => result.current.handleRepoChange(REPO));
+    await settle();
+    act(() => result.current.handleRepoChange("/home/user/other"));
+    await act(async () => {
+      release([]);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.repoError).toBeNull();
+    expect(clearBranches).not.toHaveBeenCalled();
+  });
+
+  it("drops a late verdict about a path the user has emptied", async () => {
+    let answer!: (v: { valid: boolean }) => void;
+    vi.mocked(api.validateRepo).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { result } = setup();
+    act(() => result.current.handleRepoChange(REPO));
+    await settle();
+    expect(result.current.repoValidating).toBe(true);
+
+    act(() => result.current.handleRepoChange(""));
+    expect(result.current.repoValidating).toBe(false);
+    await act(async () => {
+      answer({ valid: true });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.repoValid).toBeNull();
+    expect(result.current.validatedRepo).toBeNull();
   });
 
   it("rejects an invalid repo with the daemon's reason and drops the branches", async () => {

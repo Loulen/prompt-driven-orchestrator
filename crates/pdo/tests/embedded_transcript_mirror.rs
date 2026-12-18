@@ -492,3 +492,72 @@ fn walkdir_count(dir: &Path) -> usize {
         })
         .sum()
 }
+
+/// A `pi` session of `sid` in `sessions`, priced `usd`, under its own
+/// message ids; its file name.
+fn write_pi(sessions: &Path, wt: &Path, sid: &str, usd: f64) -> String {
+    std::fs::create_dir_all(sessions).unwrap();
+    let file = format!("2026-12-17T10-00-00-000Z_{sid}.jsonl");
+    std::fs::write(
+        sessions.join(&file),
+        format!(
+            "{{\"type\":\"session\",\"id\":\"{sid}\",\"cwd\":\"{}\"}}\n\
+             {{\"type\":\"message\",\"id\":\"m-{sid}\",\"message\":{{\"role\":\"assistant\",\
+             \"model\":\"claude-sonnet-5\",\"provider\":\"openrouter\",\"content\":[{{\"type\":\"text\",\
+             \"text\":\"rolled\"}}],\"usage\":{{\"input\":1000,\"output\":10,\"totalTokens\":1010,\
+             \"cost\":{{\"total\":{usd}}}}},\"stopReason\":\"stop\"}}}}\n",
+            wt.display()
+        ),
+    )
+    .unwrap();
+    file
+}
+
+/// A Tentative relaunched in place (`restart_node`) had two sessions: the
+/// catch-up of a mirror that missed the first reap (a Run started before the
+/// mirror existed, the daemon stopped then) copies both, so once the Run is
+/// done its cost still counts the first one.
+#[tokio::test]
+async fn a_restarted_tentative_mirrors_each_of_its_sessions() {
+    let (daemon, _control) = daemon().await;
+    let run_id = create_run(&daemon, PI).await;
+    wait_node_status(&daemon, &run_id, "worker", "running").await;
+    let first = daemon.pinned_session_id(&run_id, "worker").await;
+    let wt = worktree(&daemon, &run_id);
+    let folder = pdo_harness::adapters::transcripts::conversation_dir_name("pi", &wt).unwrap();
+    let sessions = home(&daemon).join(".pi/agent/sessions").join(&folder);
+    let first_file = write_pi(&sessions, &wt, &first, 0.5);
+
+    let (status, body) = post_json(
+        &daemon,
+        &format!("/runs/{run_id}/commands"),
+        json!({ "kind": "restart_node", "node_id": "worker", "iter": 1 }),
+    )
+    .await;
+    assert_eq!(status, 200, "restart_node: {body}");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let second = loop {
+        let sid = daemon.pinned_session_id(&run_id, "worker").await;
+        if sid != first {
+            break sid;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the restart pinned no new session"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    wait_node_status(&daemon, &run_id, "worker", "running").await;
+    let second_file = write_pi(&sessions, &wt, &second, 0.25);
+    let _ = std::fs::remove_dir_all(mirror(&daemon, &run_id));
+    let (status, body) = complete_node(&daemon, &run_id, "worker").await;
+    assert_eq!(status, 200, "{body}");
+    wait_run_status(&daemon, &run_id, "completed").await;
+
+    let mirrored = mirror(&daemon, &run_id)
+        .join(".pi/agent/sessions")
+        .join(&folder);
+    wait_files(&[mirrored.join(&first_file), mirrored.join(&second_file)]).await;
+    std::fs::remove_dir_all(&sessions).unwrap();
+    assert_eq!(cost(&daemon, &run_id).await, Some(0.75));
+}

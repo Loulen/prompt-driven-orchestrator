@@ -122,7 +122,7 @@ pub fn mirror_conversations(
     let run_dir = run_dir_with(daemon_root, run);
     let sessions = tentatives(events)
         .into_iter()
-        .filter_map(|(node_id, iter)| conversation_of(events, run, &run_dir, &node_id, iter))
+        .flat_map(|(node_id, iter)| conversations_of(events, run, &run_dir, &node_id, iter))
         .collect();
     let request = MirrorRequest {
         run_id: run.run_id.clone(),
@@ -169,23 +169,49 @@ fn claude_roots(events: &[Event]) -> Vec<std::path::PathBuf> {
     roots
 }
 
-/// The conversation `(node_id, iter)`'s frozen launch names, as the
-/// transcript of the node reads it: `None` for a node that runs no agent, a
-/// harness PDO reads no transcript of, or a launch that pinned no session.
-fn conversation_of(
+/// The conversations of `(node_id, iter)`, one per launch that pinned a
+/// session, as the transcript of the node reads them: none for a node that
+/// runs no agent or a harness PDO reads no transcript of. A Tentative
+/// relaunched (restart, recover) has had several sessions: each is copied,
+/// so the cost and the Stats of its earlier ones stay readable.
+fn conversations_of(
     events: &[Event],
     run: &RunState,
     run_dir: &Path,
     node_id: &str,
     iter: i64,
-) -> Option<ConversationQuery> {
-    let wanted = lookup(events, run, run_dir, node_id, iter).ok()?;
-    wanted.session_id.as_ref()?;
-    Some(ConversationQuery {
-        run_id: run.run_id.clone(),
-        harness: wanted.harness,
-        working_dir: wanted.working_dir,
-        claude_root: wanted.claude_root,
-        session_id: wanted.session_id,
-    })
+) -> Vec<ConversationQuery> {
+    let Ok(wanted) = lookup(events, run, run_dir, node_id, iter) else {
+        return Vec::new();
+    };
+    let mut seen = BTreeSet::new();
+    events
+        .iter()
+        .filter(|e| {
+            e.kind == EventKind::NodeStarted
+                && e.node_id.as_deref() == Some(node_id)
+                && e.iter == Some(iter)
+        })
+        .filter_map(|e| {
+            let payload = e.payload.as_ref()?;
+            let session_id = payload
+                .get("session_id")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())?;
+            seen.insert(session_id.to_string()).then_some(())?;
+            let harness = payload
+                .get("harness")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map_or_else(|| wanted.harness.clone(), str::to_string);
+            pdo_harness::probes::can_read_transcript(&harness).then_some(())?;
+            Some(ConversationQuery {
+                run_id: run.run_id.clone(),
+                harness,
+                working_dir: wanted.working_dir.clone(),
+                claude_root: node_claude_root(e),
+                session_id: Some(session_id.to_string()),
+            })
+        })
+        .collect()
 }

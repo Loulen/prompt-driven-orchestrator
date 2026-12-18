@@ -1,6 +1,6 @@
 # Le coût d'un Run sur un Runner fourni se lit sur le miroir, pendant ses nœuds et après
 
-> Statut : draft (CORE-440). Amendé par ADR draft-l-archivage-garde-le-transcript : l'archivage garde le miroir, et la Fin de nœud est complétée par un dernier delta. Vocabulaire : CONTEXT.md, termes *Relais de transcript*, *Miroir
+> Statut : draft (CORE-440). Amendé par ADR-0143 : l'archivage garde le miroir, et la Fin de nœud est complétée par un dernier delta. Vocabulaire : CONTEXT.md, termes *Relais de transcript*, *Miroir
 > des transcripts*, *Plafond de coût*, *Coût dérivé / coût rapporté*. Prolonge le draft « le
 > Runner relaie les transcripts en direct » et ADR-0102 (le Plafond de coût se vérifie à la
 > re-entry), sans le changer.

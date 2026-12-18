@@ -1,5 +1,5 @@
 //! The clone of a Run on its provided Runner, in the **Travail retenu** of
-//! an archive (ADR draft-archiver-verifie-que-le-travail-est-retenu): the
+//! an archive (ADR-0142): the
 //! Runner is asked what its clone holds that the Run's remote does not
 //! (uncommitted files, commits never pushed). A Runner that cannot tell
 //! (unreachable, silent, too old) makes the Run's work not retained. Each

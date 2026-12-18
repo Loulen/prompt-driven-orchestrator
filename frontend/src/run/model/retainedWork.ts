@@ -1,6 +1,5 @@
 /**
- * The **Travail retenu** of a Run as the UI reads it (CONTEXT.md, ADR
- * draft-archiver-verifie-que-le-travail-est-retenu): the body of a refused
+ * The **Travail retenu** of a Run as the UI reads it (CONTEXT.md, ADR-0142): the body of a refused
  * archive (`409 work_not_retained`) or of its dry run names, by Run then by
  * repository, what archiving would lose. Pure: the dialogs render it.
  */

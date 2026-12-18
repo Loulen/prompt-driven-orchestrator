@@ -103,7 +103,7 @@ pub async fn cleanup_run(state: &Arc<Runs>, run_id: &str) -> Response {
 /// `409`, as before.
 ///
 /// Before anything is touched, the work of the whole cascade must be
-/// retained (ADR draft-archiver-verifie-que-le-travail-est-retenu): one Run
+/// retained (ADR-0142): one Run
 /// whose work would be lost refuses it all, `409 work_not_retained` naming,
 /// by Run and repository, the commits and files. `force` archives anyway;
 /// `dry_run` answers the verdict and touches nothing.

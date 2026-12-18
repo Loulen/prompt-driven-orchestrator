@@ -1,7 +1,7 @@
 # L'archivage répond avant le démontage
 
 > Statut : draft. Vocabulaire : CONTEXT.md, *Démontage d'un Run*, *Archivage incomplet*, *Cycle de
-> vie*. Amende ADR-0020 (le moment des copies) ; suit ADR draft-archiver-verifie-que-le-travail-est-retenu.
+> vie*. Amende ADR-0020 (le moment des copies) ; suit ADR-0142.
 
 ## Contexte
 

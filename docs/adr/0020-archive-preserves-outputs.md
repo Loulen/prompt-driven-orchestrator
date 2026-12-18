@@ -1,6 +1,6 @@
 # L'archivage préserve les outputs (Blackboard archivé, hors run_dir)
 
-> Amendé par ADR draft-l-archivage-garde-le-transcript : le stockage durable garde aussi le Transcript, masqué, et une copie des transcripts en échec garde le dossier du Run ; par ADR draft-l-archivage-repond-avant-le-demontage : les copies se font pendant le démontage, après la réponse.
+> Amendé par ADR-0143 : le stockage durable garde aussi le Transcript, masqué, et une copie des transcripts en échec garde le dossier du Run ; par ADR-0144 : les copies se font pendant le démontage, après la réponse.
 
 Sans cet ADR, un agent laisserait `cleanup_run` détruire les outputs du Run avec son `run_dir`, ou
 tenterait de reconstruire le canvas d'un Run archivé depuis la projection de l'event log — qui a
@@ -8,7 +8,7 @@ perdu les champs dont la résolution d'I/O a besoin.
 
 **Décision : à l'archivage, `cleanup_run` copie les sorties du Run vers un store durable *global*
 `~/.pdo/runs/<run-id>/` — `artifacts/` (le Blackboard) + `pipeline.yaml` + `pipeline.prompts/`, et
-le Transcript gardé (`transcripts/`, ADR draft-l-archivage-garde-le-transcript) —
+le Transcript gardé (`transcripts/`, ADR-0143) —
 *avant* de détruire le worktree repo-local ; les handlers de lecture (`/artifact`, `/nodes/<n>/io`,
 `/pipeline`) repointent vers cette copie quand le Run est `archived` ; le canvas se réhydrate en
 **lecture seule** via le chemin `/pipeline` existant.**

@@ -44,7 +44,7 @@ La rétro des Runs du 13/11 au 13/12 a aussi trouvé 22 secrets en clair dans de
    Le coût n'en dépend pas (il lit l'usage, pas le texte).
 5. **Une copie en échec ne fait rien perdre.** Contrairement aux artefacts (best-effort, ADR-0020),
    une copie des transcripts qui échoue laisse le dossier du Run en place : le Run est archivé,
-   marqué **Archivage incomplet** (ADR draft-l-archivage-repond-avant-le-demontage), et la lecture
+   marqué **Archivage incomplet** (ADR-0144), et la lecture
    retombe sur le miroir resté. Le `forget` supprime la copie durable avec le reste.
 
 ## Options écartées

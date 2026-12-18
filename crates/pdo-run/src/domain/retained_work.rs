@@ -1,5 +1,4 @@
-//! The **Travail retenu** of a Run (CONTEXT.md, ADR
-//! draft-archiver-verifie-que-le-travail-est-retenu): whether archiving it
+//! The **Travail retenu** of a Run (CONTEXT.md, ADR-0142): whether archiving it
 //! loses nothing. Pure: git answers the facts (`application::archive`), this
 //! module names what would be lost and the refusal that says it.
 

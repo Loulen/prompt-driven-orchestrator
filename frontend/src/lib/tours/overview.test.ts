@@ -671,8 +671,11 @@ describe("gestures advance only on the observed state", () => {
 
   it("only asks for Next on the Runs tab when it is already open", () => {
     const fake = new FakeApp();
-    const run = beginSteps(TOUR, startTour(TOUR, fake.obs()), fake.obs());
-    const entered = confirmStep(TOUR, { ...run, index: STEPS.findIndex((s) => s.id === "runs-tab") - 1, satisfiedOnEntry: true }, fake.obs());
+    fake.openRun();
+    const run = at("open-start", fake);
+    // The step before is really done: Next moves on from it onto the Runs tab.
+    fake.clickStart();
+    const entered = confirmStep(TOUR, run, fake.obs());
     expect(currentStep(TOUR, entered)?.id).toBe("runs-tab");
     expect(entered.satisfiedOnEntry).toBe(true);
     expect(needsConfirm(TOUR, entered, fake.obs())).toBe(true);

@@ -167,7 +167,7 @@ describe("the Projecteur releases the focus on a press of the dim", () => {
     vi.restoreAllMocks();
   });
 
-  it("fires the field's blur once and lets the click reach nothing", async () => {
+  it("fires the field's blur once and cancels the click's default", async () => {
     const onBlur = vi.fn();
     const onAppClick = vi.fn();
     render(
@@ -204,6 +204,7 @@ describe("the Projecteur releases the focus on a press of the dim", () => {
     fireEvent.change(input, { target: { value: "verdict" } });
     fireEvent.mouseDown(screen.getByTestId("projecteur-blocker-bottom"));
     expect(onUpdate).not.toHaveBeenCalled();
+    expect(screen.getByTestId("port-rename-refusal").textContent).toContain('"verdict" is taken on this node');
     expect(screen.getByDisplayValue("out-2")).toBeTruthy();
   });
 });

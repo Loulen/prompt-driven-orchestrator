@@ -31,6 +31,7 @@ import {
   endNode,
   filled,
   nodeSel,
+  outputNotices,
   outputSlot,
   selected,
   startNode,
@@ -158,11 +159,12 @@ export const TESTER_STEPS: TourStep[] = [
     id: "name-image-port",
     title: "Name it image_list and set its type",
     body: "Type image_list as the new port's name and press Enter, then pick Image List as its Type. A typed port is what lets the UI show the screenshots instead of a path.",
-    // CORE-286: the name is a draft applied on Enter or blur, and a click on the
-    // dimmed area does not blur the field. Escape drops the draft, a second one
-    // quits the tour: say it before the reader finds out.
+    // CORE-286: the name is a draft applied on Enter or blur. Escape drops the
+    // draft, a second one quits the tour: say it before the reader finds out.
     note: "The name applies on Enter. Escape in the field drops what you typed, and a second Escape closes the tour.",
-    target: () => [outputSlot(1)],
+    // FP of CORE-606: a refused name is said under the card, outside its slot,
+    // and the dim covered the reason. The notices are lit while they show.
+    target: (o) => (o.present(outputNotices(1)) ? [outputSlot(1), outputNotices(1)] : [outputSlot(1)]),
     waitingFor: "the second output of the tester",
     failureHint: "This usually means the node was deselected or the pane was closed.",
     copyBlock: "image_list",

@@ -1362,6 +1362,18 @@ describe("the step that renames the image_list output", () => {
     expect(note).toContain("closes the tour");
   });
 
+  // FP of CORE-606: a refused name is said under the card, outside its slot.
+  // Lit with the slot while it shows, so the dim never covers the reason.
+  it("lights the output alone, and its notices too while they show", () => {
+    const fake = new FakeApp();
+    expect(step.target(fake.obs())).toEqual(['[data-output-index="1"]']);
+    fake.show('[data-output-notices-index="1"]');
+    expect(step.target(fake.obs())).toEqual([
+      '[data-output-index="1"]',
+      '[data-output-notices-index="1"]',
+    ]);
+  });
+
   it("explains a lost target like the steps around it", () => {
     const nameTester = STEPS.find((s) => s.id === "name-tester")!;
     expect(step.failureHint).toBeTruthy();

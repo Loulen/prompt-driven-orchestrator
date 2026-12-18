@@ -304,6 +304,12 @@ describe("OutputPortCard — rename notices under the card (CORE-88)", () => {
     expect(screen.getByDisplayValue("spec")).toBeTruthy();
   });
 
+  // A tour lights the notices with the card by this slot (FP of CORE-606).
+  it("addresses the notices by the card's slot", () => {
+    render(<OutputPortCard {...baseProps} index={1} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("output-port-notices-spec").getAttribute("data-output-notices-index")).toBe("1");
+  });
+
   it("applies the name on Enter", () => {
     const onUpdate = vi.fn();
     render(<OutputPortCard {...baseProps} onUpdate={onUpdate} />, { wrapper: Wrapper });

@@ -322,6 +322,7 @@ The core asks `authorize` before it serves these reads (0.8, CORE-5), with the v
 | `GET /pages/{name}`, `/pages/{name}/…` (the page and its files) | `page_mount` × `read` on `{name}`, in its Projet | `403` `operation_refused` |
 | `/ws`, an `operation_applied` on a page mount | `page_mount` × `read` on the page (untargeted for a mount), in the Projets of its Operation, per connection (answer kept 5 s) | the message is not sent to that connection |
 | `WS /sessions/{id}/pty` (a terminal) | the Garde de pilotage of a Session hébergée, when it has one; then `session` × `attach` on `{id}`; refused, `session` × `read` on it | guard refused: `403`, no read-only terminal; `attach` refused, `read` allowed: the terminal opens read-only (below); both refused: `403` |
+| `GET /sessions/{id}/pty/access` (how the terminal would open) | the same as `WS /sessions/{id}/pty`, without opening it | the same refusal; allowed: `{"access": "drives"}` or `{"access": "read_only", "sentence"}` |
 | `/ws`, an `operation_applied` on an extension's Ressource (0.11) | `<extension>/<kind>` × `read` on the entity it is about (its target, or the entity a creation made), in the Projets of its Operation, per connection (answer kept 5 s) | the message is not sent to that connection |
 
 A read is in the same Projets as the gestures on its entity: a Run's in the Projet of its primary
@@ -343,6 +344,13 @@ keystrokes are dropped, it never drives the terminal and never takes control of 
 `sentence`, which the interface shows. Its rights are read again at its next connection. One
 exception: an Actor the [Garde de pilotage](#a-garde-de-pilotage) of a Session hébergée refuses
 gets no terminal at all, read-only included, whatever `session` × `read` answers.
+
+**A refused terminal says why.** A browser reads neither the status nor the body of a refused
+WebSocket upgrade. When the PTY ends before it opened, the interface asks
+`GET /sessions/{id}/pty/access`, which runs the same checks without opening anything, and
+shows the refusal's sentence over the empty terminal (a concealed refusal, `404`: « This terminal
+is not available to you. »), without the window nor the import buttons. A refused window
+(`POST /sessions/{id}/attach`) says its sentence in a toast.
 
 **Refuse a read on its resource and verb.** An extension that refused every Operation whatever its
 verb now hides the Runs and the Projets too, and since 0.26 the shared configuration: the
@@ -975,6 +983,14 @@ let guard = Operation::new(ResourceKind::Extension { extension: "acme".into(), k
     .on("note-12")
     .in_projects(["p1"]);
 host.open_session(&actor, OpenSession::shell("note-12").in_project("p1").guarded_by(guard)).await?;
+```
+
+On the wire, the guard is the Operation as it serializes, its `resource` the wire name of its
+`ResourceKind` (a string, `<extension>/<kind>` for an extension's):
+
+```json
+"pilot_guard": { "resource": "acme/note", "verb": { "action": "pilot" }, "target": "note-12",
+                 "projects": ["p1"] }
 ```
 
 - **Its terminal** (`WS /sessions/<id>/pty`): guard, then `session` × `attach`. A refused guard

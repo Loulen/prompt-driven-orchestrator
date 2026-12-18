@@ -71,8 +71,9 @@ export interface ProbedSocket {
   send(data: string | ArrayBuffer | ArrayBufferView<ArrayBuffer> | Blob): boolean;
   /** Listen to every message; returns the unsubscribe. */
   onMessage(listener: (data: ProbedSocketData) => void): () => void;
-  /** Listen to every change of state (`ouvert` at each opening); returns the
-   *  unsubscribe. */
+  /** Listen to every change of state (`ouvert` at each opening), and to the
+   *  socket's end for good (`hors_ligne`, even when already down); returns
+   *  the unsubscribe. */
   onState(listener: (state: ProbedSocketState) => void): () => void;
   /** Close for good, with 1000. */
   close(): void;
@@ -157,8 +158,9 @@ export function openProbedSocket(path: string, options: ProbedSocketOptions = {}
   let lastHeard = 0;
   let silenceTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const setState = (next: ProbedSocketState) => {
-    if (state === next) return;
+  // `always`: announced even when the state stays, for the end of the socket.
+  const setState = (next: ProbedSocketState, always = false) => {
+    if (state === next && !always) return;
     state = next;
     for (const listener of stateListeners) listener(next);
   };
@@ -243,7 +245,9 @@ export function openProbedSocket(path: string, options: ProbedSocketOptions = {}
       const dropped = opened && (event.code === ABNORMAL_CLOSURE || event.code === GOING_AWAY);
       if (!reconnect || (reconnect === "after-drop" && !dropped)) {
         done = true;
-        setState("hors_ligne");
+        // Announced even after a down probe: the socket ended for good, which
+        // a terminal refused at its upgrade asks the reason of.
+        setState("hors_ligne", true);
         // Refused at its upgrade (a session that expired since the probe):
         // the probe follows the sign-in page, as it would have.
         if (!opened) void probe();

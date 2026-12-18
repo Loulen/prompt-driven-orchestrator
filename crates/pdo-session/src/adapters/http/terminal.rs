@@ -1,4 +1,5 @@
-//! `WS /sessions/{session_id}/pty?poste=<id>` — the inline terminal.
+//! `WS /sessions/{session_id}/pty?poste=<id>` — the inline terminal, and
+//! `GET /sessions/{session_id}/pty/access`, how its caller may open it.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -6,13 +7,14 @@ use std::time::Instant;
 use super::origin::check_origin;
 use super::ws_log;
 use crate::adapters::pty::{handle_pty_ws, Connecting};
+use crate::application::terminal::Admission;
 use crate::domain::shared_terminal::sanitize_poste;
 use crate::Session;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::Extension;
+use axum::{Extension, Json};
 use pdo_kernel::Actor;
 use serde::Deserialize;
 
@@ -48,7 +50,7 @@ pub(super) async fn pty(
     let admission = match session.terminals().admit(&actor, &session_id).await {
         Ok(admission) => admission,
         Err(denied) => {
-            let refusal = denied.into_response();
+            let refusal = refused(&session_id, denied);
             ws_log::refused(
                 &path,
                 refusal.status(),
@@ -73,4 +75,37 @@ pub(super) async fn pty(
             requested.elapsed(),
         )
     })
+}
+
+/// How the caller may open the terminal of `session_id`, without opening it:
+/// `{"access": "drives"}`, `{"access": "read_only", "sentence"}`, or the
+/// refusal the PTY upgrade answers (its Phrase de refus). A browser cannot
+/// read the status nor the body of a refused WebSocket upgrade: the terminal
+/// asks here to say why it stays empty.
+pub(super) async fn access(
+    AxumPath(session_id): AxumPath<String>,
+    State(session): State<Arc<Session>>,
+    Extension(actor): Extension<Actor>,
+) -> Response {
+    match session.terminals().admit(&actor, &session_id).await {
+        Ok(Admission::Drives) => Json(serde_json::json!({ "access": "drives" })).into_response(),
+        Ok(Admission::ReadOnly(sentence)) => Json(serde_json::json!({
+            "access": "read_only",
+            "sentence": sentence,
+        }))
+        .into_response(),
+        Err(denied) => refused(&session_id, denied),
+    }
+}
+
+/// A refused terminal: its Phrase de refus (`403`), or, concealed, the answer
+/// of a session nobody has (`404`), which says nothing of the session.
+fn refused(session_id: &str, denied: pdo_kernel::authorization::Denied) -> Response {
+    if denied.is_concealed() {
+        return super::error(
+            StatusCode::NOT_FOUND,
+            format!("no hosted session `{session_id}`"),
+        );
+    }
+    denied.into_response()
 }

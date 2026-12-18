@@ -82,7 +82,9 @@ async fn whom_the_guard_refuses_gets_nothing_of_the_terminal_and_whom_it_allows_
     let url = daemon.url();
     let addr = daemon.addr.to_string();
     let home = tempfile::tempdir().unwrap();
-    control.set(Refusal::parse("test/note:pilot~bob,session:attach~carol").unwrap());
+    control.set(
+        Refusal::parse("test/note:pilot~bob,session:attach~carol,test/note:pilot~dave?").unwrap(),
+    );
 
     let (status, shell) = open_as(&url, "alice", guarded("g1", home.path())).await;
     assert_eq!(status, 201, "{shell}");
@@ -91,6 +93,10 @@ async fn whom_the_guard_refuses_gets_nothing_of_the_terminal_and_whom_it_allows_
 
     // Bob may read the session, but not drive it: no terminal, not even read-only.
     let (status, refused) = pty_as(&addr, &id, "bob").await.unwrap_err();
+    assert_eq!(status, 403, "{refused}");
+    assert_eq!(refused["sentence"], test_extension::sentence(&guard()));
+    // The browser cannot read a refused upgrade: the access route says it in HTTP.
+    let (status, refused) = access_as(&url, &id, "bob").await;
     assert_eq!(status, 403, "{refused}");
     assert_eq!(refused["sentence"], test_extension::sentence(&guard()));
     let (status, _) = call_as(
@@ -125,13 +131,29 @@ async fn whom_the_guard_refuses_gets_nothing_of_the_terminal_and_whom_it_allows_
     let (status, _) = post_as(&url, &format!("/sessions/{id}/relaunch"), "bob", None).await;
     assert_eq!(status, 403, "relaunch is guarded");
 
+    // Dave's refusal is concealed: the session reads as one nobody has.
+    let (status, hidden) = pty_as(&addr, &id, "dave").await.unwrap_err();
+    assert_eq!(status, 404, "{hidden}");
+    assert!(hidden.get("sentence").is_none(), "{hidden}");
+    let (status, hidden) = access_as(&url, &id, "dave").await;
+    assert_eq!(status, 404, "{hidden}");
+    assert!(hidden.get("sentence").is_none(), "{hidden}");
+
     // Alice holds the guard and the attach: she drives it.
+    assert_eq!(
+        access_as(&url, &id, "alice").await,
+        (200, json!({ "access": "drives" }))
+    );
     let mut ws = pty_as(&addr, &id, "alice").await.expect("alice drives");
     let role = first_role(&mut ws).await;
     assert!(role["read_only"].is_null(), "{role}");
     typed_and_seen(&mut ws).await;
 
     // Carol holds the guard but not the attach: read-only, as before.
+    let (status, watches) = access_as(&url, &id, "carol").await;
+    assert_eq!(status, 200, "{watches}");
+    assert_eq!(watches["access"], "read_only");
+    assert!(watches["sentence"].is_string(), "{watches}");
     let mut carol = pty_as(&addr, &id, "carol").await.expect("carol watches");
     let role = first_role(&mut carol).await;
     assert!(role["read_only"].is_string(), "{role}");
@@ -144,6 +166,18 @@ async fn whom_the_guard_refuses_gets_nothing_of_the_terminal_and_whom_it_allows_
         .await
         .expect("no guard, bob drives");
     assert!(first_role(&mut bobs).await["read_only"].is_null());
+}
+
+/// How `actor` may open the terminal of `id`, as the HTTP access route answers it.
+async fn access_as(url: &str, id: &str, actor: &str) -> (u16, Value) {
+    call_as(
+        url,
+        reqwest::Method::GET,
+        &format!("/sessions/{id}/pty/access"),
+        actor,
+        None,
+    )
+    .await
 }
 
 /// Type `echo pilot-ok` until the terminal shows it.

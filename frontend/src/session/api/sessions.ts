@@ -26,6 +26,25 @@ export function attachSession(sessionId: string): Promise<void> {
   );
 }
 
+/** How this browser may open the terminal of a session (its PTY access). */
+export type PtyAccess =
+  | { access: "drives" }
+  | { access: "read_only"; sentence: string };
+
+/**
+ * Ask, in HTTP, how this browser may open the terminal of `sessionId`: the
+ * refusal of its PTY upgrade (`403` with the Phrase de refus, `404` when
+ * concealed) is thrown as an `ApiError`. A browser cannot read the refusal of
+ * a WebSocket upgrade: this says why the terminal stays empty.
+ */
+export function fetchPtyAccess(sessionId: string): Promise<PtyAccess> {
+  return request<PtyAccess>(
+    "GET",
+    `/sessions/${encodeURIComponent(sessionId)}/pty/access`,
+    { label: "terminal access" },
+  );
+}
+
 export function attachManager(runId: string): Promise<void> {
   return request<void>(
     "POST",

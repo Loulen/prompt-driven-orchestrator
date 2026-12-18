@@ -58,6 +58,7 @@ pub const EXCLUDED: &[Excluded] = &[
             ("POST", "/runs/{run_id}/nodes/{node_id}/input"),
             ("POST", "/runs/{run_id}/nodes/{node_id}/input/take"),
             ("GET", "/sessions/{session_id}/terminal-zoom"),
+            ("GET", "/sessions/{session_id}/pty/access"),
             ("PUT", "/sessions/{session_id}/terminal-zoom"),
         ],
     },

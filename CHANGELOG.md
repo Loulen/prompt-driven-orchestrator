@@ -21,6 +21,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   and asks it, before its own Operation, for every gesture that drives the terminal: opening it,
   popping it out, taking control, laying a text, configuring and relaunching. Whoever it refuses
   gets no terminal at all, not even read-only. Sessions without a guard are unchanged.
+- The terminal says why it stays empty: `GET /sessions/<id>/pty/access` answers how the
+  caller may open a session's terminal, or the refusal its PTY upgrade gets, and the interface
+  shows that sentence over a terminal it may not open. A refused "Detach to OS terminal" says
+  its sentence in a toast instead of failing silently.
 
 ## 2.136.0
 

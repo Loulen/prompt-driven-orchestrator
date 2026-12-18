@@ -15,6 +15,7 @@ use crate::domain::attempt::UpdateAttempt;
 use crate::domain::audit::{AuditEntry, AuditFilter, NewAuditEntry};
 use crate::domain::install::{InstallMethod, Supervision};
 use crate::domain::page_mount::{MountError, PageMount};
+use crate::domain::port_proxy::AppMachine;
 use crate::domain::release::Release;
 use crate::domain::service_unit::PortState;
 use crate::domain::update_check::UpdateCache;
@@ -167,8 +168,8 @@ impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> PortStream 
 #[error("cannot reach port {port} on {machine}: {reason}")]
 pub struct DialError {
     pub port: u16,
-    /// The machine the app should run on, as a human names it.
-    pub machine: String,
+    /// The machine the app should run on.
+    pub machine: AppMachine,
     pub reason: String,
 }
 

@@ -11,12 +11,14 @@ import TopBar from "./TopBar";
 import { useShellSelection } from "./useShellSelection";
 import type { OpenPipeline } from "../pipeline/store/editState";
 import { useEditStore } from "../pipeline/store/editStore";
+import { useMountedPages } from "../platform/store/mountedPages";
 import type { StatsOpenIntent } from "../settings/components/SettingsSurface";
 import ExtensionContextProvider from "../shared/extensions/ExtensionContextProvider";
 import { followDeepLink, registerPageHost, resetPages } from "../shared/extensions/deepLink";
 import { noteScreen, resetPipelineReturn, usePipelineLinkBack } from "../shared/extensions/pipelineLinkReturn";
 import { hostReactMajor } from "../shared/extensions/shared";
 import { resetExtensions, setBundleLoader } from "../shared/extensions/store";
+import type { PageMount } from "../shared/generated/PageMount";
 import type { ExtensionEntry } from "../shared/generated/ExtensionEntry";
 import type { UiContribution } from "../shared/generated/UiContribution";
 import { resetToasts } from "../shared/ui/toast";
@@ -78,9 +80,10 @@ const handleSelectRun = async (runId: string) => {
 
 function Shell() {
   const editTab = useEditStore((s) => s.openTabs.find((t) => t.id === s.activeTabId));
+  const shownPage = useMountedPages((s) => s.active);
   const { handleHome } = useShellSelection({
     editTab,
-    pageShown: false,
+    shownPage,
     selectedTriggerId: null,
     triggerOpenedTabId: null,
     selectedRunId: null,
@@ -121,6 +124,7 @@ beforeEach(() => {
   resetToasts();
   resetPipelineReturn();
   useStats.setState({ intent: null });
+  useMountedPages.getState().reset();
   setBundleLoader(async () => ({ PanelTab: () => null, Page: () => null }));
   useEditStore.setState({
     activeTabId: null,
@@ -303,5 +307,28 @@ describe("« Back to <tab> » when the browser followed the Pipeline's link (`lo
     await followByBrowser("#/runs/r-1");
     expect(useEditStore.getState().activeTabId).toBe("__run__r-1");
     expect(screen.queryByTestId("stats")).toBeNull();
+  });
+});
+
+describe("a mounted page's tab shown", () => {
+  const conges: PageMount = {
+    name: "conges",
+    port: 6612,
+    run_id: null,
+    node_id: null,
+    created_at: "now",
+    owner: null,
+    project_id: null,
+    guide: null,
+  };
+
+  it("names the page in the address, so a reload opens it again; Home gives the bare address back", async () => {
+    await mountOn("/#/runs/r-1", RUN_TAB);
+    act(() => useMountedPages.getState().openPage(conges));
+    await settle();
+    expect(window.location.hash).toBe("#/pages/conges");
+    fireEvent.click(screen.getByTestId("home"));
+    await settle();
+    expect(window.location.hash).toBe("");
   });
 });

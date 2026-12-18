@@ -31,13 +31,20 @@ export default function PortTabActions({ page, port }: { page: ListedPageMount; 
   const machine = page.runner ?? t("port.thisMachine");
   return (
     <>
-      <span data-testid="port-mount-chip" data-state={down ? "down" : "up"}>
+      {/* A narrow tab bar ellipses the machine, or hides it, never the port: the tooltip names both. */}
+      <span className="sh-tabs__where" data-testid="port-mount-chip" data-state={down ? "down" : "up"}>
         <Chip
           mono
           tone={down ? "failed" : "running"}
-          title={down ? t("port.down", { reason: answers?.reason ?? "" }) : t("port.where", { port, machine })}
+          title={
+            down
+              ? t("port.down", { port, machine, reason: answers?.reason ?? "" })
+              : t("port.where", { port, machine })
+          }
         >
-          {`${machine} · :${port}`}
+          <span className="sh-tabs__machine">{machine}</span>
+          <span className="sh-tabs__sep">{" · "}</span>
+          <span className="sh-tabs__port">{`:${port}`}</span>
         </Chip>
       </span>
       <IconButton

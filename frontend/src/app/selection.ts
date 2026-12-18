@@ -6,6 +6,7 @@
  */
 
 import type { OpenPipeline } from "../pipeline/store/editState";
+import { formatPageLink, parsePageLink } from "../platform/model/mountedPage";
 import { formatPipelineLink, formatRunLink, parsePipelineLink, parseRunLink } from "../shared/extensions/deepLink";
 
 export type Selection =
@@ -23,16 +24,16 @@ export const HOME: Selection = { kind: "home" };
 export interface SelectionSources {
   /** The active tab of the canvas, if any. */
   activeTab: OpenPipeline | null | undefined;
-  /** Whether a mounted page's tab is the one shown in the centre. */
-  pageShown: boolean;
+  /** The mounted page whose tab is the one shown in the centre, if any. */
+  shownPage: string | null;
   /** The Trigger selected in its list, and the tab it opened. */
   triggerId: string | null;
   triggerTabId: string | null;
 }
 
 /** The Sélection the shell shows. */
-export function selectionOf({ activeTab, pageShown, triggerId, triggerTabId }: SelectionSources): Selection {
-  if (pageShown) return HOME;
+export function selectionOf({ activeTab, shownPage, triggerId, triggerTabId }: SelectionSources): Selection {
+  if (shownPage != null) return HOME;
   // A Trigger stays selected until the canvas moves elsewhere (the shell then
   // clears it), its Pipeline's tab opening or not.
   if (triggerId) {
@@ -76,8 +77,13 @@ export function selectedTriggerOf(selection: Selection): string | null {
   return selection.kind === "trigger" ? selection.triggerId : null;
 }
 
-/** The address of the Sélection: its deep link, `""` (the bare address) for the home. */
-export function addressOf(selection: Selection): string {
+/**
+ * The address of the Sélection: its deep link, `""` (the bare address) for the home. A
+ * mounted page's tab shown (`shownPage`) names that page (`#/pages/<name>`): a reload
+ * opens it again, though it selects nothing.
+ */
+export function addressOf(selection: Selection, shownPage: string | null = null): string {
+  if (shownPage) return formatPageLink(shownPage);
   switch (selection.kind) {
     case "run":
       return formatRunLink(selection.runId);
@@ -101,6 +107,8 @@ export function isBareAddress(hash: string): boolean {
  */
 export function addressShows(hash: string, address: string): boolean {
   if (isBareAddress(address)) return isBareAddress(hash);
+  const page = parsePageLink(address);
+  if (page) return parsePageLink(hash) === page;
   const run = parseRunLink(address);
   if (run) return parseRunLink(hash) === run;
   const pipeline = parsePipelineLink(address);

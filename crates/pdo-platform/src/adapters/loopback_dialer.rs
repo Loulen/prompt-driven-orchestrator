@@ -6,13 +6,14 @@ use std::time::Duration;
 
 use crate::application::ports::{BoxFuture, DialError, PortDialer, PortStream};
 use crate::domain::page_mount::PageMount;
+use crate::domain::port_proxy::AppMachine;
 
 /// How long a connection to the app may take before its 502.
 const DIAL_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct LoopbackDialer {
     /// The daemon's machine, as its 502 names it.
-    machine: String,
+    machine: AppMachine,
     /// The port PDO itself listens on: never an app's, or the mount would
     /// open PDO's API at another origin.
     daemon_port: u16,
@@ -22,12 +23,10 @@ impl LoopbackDialer {
     /// A dialer whose 502 names `host_name`, the daemon's machine, which
     /// never reaches `daemon_port`, PDO's own.
     pub fn new(host_name: Option<String>, daemon_port: u16) -> Self {
-        let machine = match host_name {
-            Some(name) if !name.trim().is_empty() => {
-                format!("{} (the PDO daemon's machine)", name.trim())
-            }
-            _ => "the PDO daemon's machine".to_string(),
-        };
+        let host = host_name
+            .map(|name| name.trim().to_string())
+            .filter(|name| !name.is_empty());
+        let machine = AppMachine(host);
         Self {
             machine,
             daemon_port,
@@ -48,7 +47,9 @@ impl PortDialer for LoopbackDialer {
                 reason,
             };
             if port == self.daemon_port {
-                return Err(refused(format!("port {port} is PDO's own, never an app's")));
+                return Err(refused(format!(
+                    "port {port} is the daemon's own, never an app's"
+                )));
             }
             let connect = tokio::net::TcpStream::connect(("127.0.0.1", port));
             match tokio::time::timeout(DIAL_TIMEOUT, connect).await {

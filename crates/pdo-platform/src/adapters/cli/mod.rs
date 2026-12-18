@@ -47,7 +47,8 @@ pub enum PageAction {
         /// `#/runs/<run>/nodes/<node>/iter/<n>`,
         /// `#/runs/<run>/nodes/<node>/artifacts/<port>`,
         /// `/runs/<run>/review?file=<path>`) or into the page (`#anchor`, a
-        /// relative path).
+        /// relative path; for a port mount, also a path from the app's root,
+        /// `/login`).
         #[arg(long, value_name = "FILE")]
         guide: Option<PathBuf>,
         /// The Project the page goes in (its id): its Members read it. Without

@@ -653,6 +653,7 @@
 
   /* ---------------------------------------------------------------- document tabs, 32 px */
   .sh-tabs {
+    container: sh-tabs / inline-size;
     display: flex;
     flex: none;
     align-items: stretch;
@@ -689,6 +690,33 @@
     align-items: center;
     gap: var(--g-2);
     padding: 0 var(--g-2);
+  }
+  /* A mount de port's chip names its machine as far as the bar has room, never at the tabs'
+     expense: a narrower bar ellipses the name, a narrow one keeps the port alone (the name stays
+     in the tooltip). The port and the buttons never shrink. */
+  .sh-tabs__where .d-chip__t {
+    display: inline-flex;
+  }
+  .sh-tabs__machine {
+    max-width: 16ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sh-tabs__sep,
+  .sh-tabs__port {
+    flex: none;
+    white-space: pre;
+  }
+  @container sh-tabs (max-width: 720px) {
+    .sh-tabs__machine {
+      max-width: 8ch;
+    }
+  }
+  @container sh-tabs (max-width: 600px) {
+    .sh-tabs__machine,
+    .sh-tabs__sep {
+      display: none;
+    }
   }
   .sh-tabs__saved {
     padding: 0 var(--g-2);

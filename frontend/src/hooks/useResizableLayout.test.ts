@@ -187,6 +187,13 @@ describe("keepCollapsedWidth", () => {
     ).toEqual(makeLayout(20, 50, 30));
   });
 
+  it("keeps the panel's pixels when the window changed since its width was persisted", () => {
+    // 30 % of a window 1000 px wide is 300 px: 24 % of a window 1250 px wide.
+    expect(
+      keepCollapsedWidth(makeLayout(15, 85, 0), makeLayout(15, 55, 30), RIGHT, 1000 / 1250),
+    ).toEqual(makeLayout(15, 61, 24));
+  });
+
   it("keeps the persisted layout when the canvas cannot give the width back", () => {
     const persisted = makeLayout(15, 55, 30);
     expect(keepCollapsedWidth(makeLayout(70, 30, 0), persisted, RIGHT)).toBe(
@@ -201,7 +208,7 @@ describe("useResizableLayout — collapsible panel (#949)", () => {
 
   it("never persists a collapsed width, and it survives a reload", () => {
     const { result } = renderHook(() =>
-      useResizableLayout("run", PANEL_IDS, defaults, RIGHT),
+      useResizableLayout("run", PANEL_IDS, defaults, { collapsible: RIGHT }),
     );
     act(() => result.current.onLayoutChanged(makeLayout(15, 50, 35)));
     act(() => result.current.onLayoutChanged(makeLayout(15, 85, 0)));
@@ -211,10 +218,43 @@ describe("useResizableLayout — collapsible panel (#949)", () => {
     expect(result.current.persistedSize("right")).toBe(35);
 
     const reloaded = renderHook(() =>
-      useResizableLayout("run", PANEL_IDS, defaults, RIGHT),
+      useResizableLayout("run", PANEL_IDS, defaults, { collapsible: RIGHT }),
     );
     expect(reloaded.result.current.defaultLayout.right).toBe(35);
     expect(reloaded.result.current.persistedSize("right")).toBe(35);
+  });
+});
+
+describe("useResizableLayout — a collapsed panel in a window resized meanwhile (CORE-595)", () => {
+  const RIGHT = { panelId: "right", absorbInto: "center" };
+
+  it("reopens at the pixels it had, not at its share of the old window", () => {
+    let width = 1000;
+    const viewport = () => width;
+    // The inspector opens at 400 px in a window 1000 px wide, then the window grows.
+    const { result } = renderHook(() =>
+      useResizableLayout("run", PANEL_IDS, makeLayout(20, 40, 40), { collapsible: RIGHT, viewportWidth: viewport }),
+    );
+    width = 1250;
+    expect(result.current.persistedSize("right")).toBe(32);
+    act(() => result.current.onLayoutChanged(makeLayout(16, 84, 0)));
+    expect(JSON.parse(localStorage.getItem("pdo.layout.run")!)).toEqual(makeLayout(16, 52, 32));
+    expect(result.current.persistedSize("right")).toBe(32);
+  });
+});
+
+describe("useResizableLayout — a collapsed width the canvas could not give back", () => {
+  const RIGHT = { panelId: "right", absorbInto: "center" };
+
+  it("stays in the shares of the window it was taken in", () => {
+    let width = 1000;
+    const { result } = renderHook(() =>
+      useResizableLayout("run", PANEL_IDS, makeLayout(20, 40, 40), { collapsible: RIGHT, viewportWidth: () => width }),
+    );
+    width = 1250;
+    // The canvas (3 %) cannot give the 32 % back: the layout stays, read at its old window.
+    act(() => result.current.onLayoutChanged(makeLayout(97, 3, 0)));
+    expect(result.current.persistedSize("right")).toBe(32);
   });
 });
 
@@ -227,7 +267,7 @@ describe("useResizableLayout — two collapsible panels (CORE-481)", () => {
 
   it("keeps both expanded widths while the Runs list and the detail are collapsed", () => {
     const { result } = renderHook(() =>
-      useResizableLayout("run", PANEL_IDS, defaults, BOTH),
+      useResizableLayout("run", PANEL_IDS, defaults, { collapsible: BOTH }),
     );
     act(() => result.current.onLayoutChanged(makeLayout(20, 50, 30)));
     act(() => result.current.onLayoutChanged(makeLayout(0, 70, 30)));
@@ -243,11 +283,11 @@ describe("useResizableLayout — restore", () => {
   it("adapts a stored layout to this window, and leaves the defaults alone", () => {
     const defaults = makeLayout(15, 60, 25);
     const restore = (stored: Layout) => ({ ...stored, left: stored.left * 2, center: stored.center - stored.left });
-    const { result: fresh } = renderHook(() => useResizableLayout("run", PANEL_IDS, defaults, undefined, restore));
+    const { result: fresh } = renderHook(() => useResizableLayout("run", PANEL_IDS, defaults, { restore }));
     expect(fresh.current.defaultLayout).toEqual(defaults);
 
     localStorage.setItem("pdo.layout.run", JSON.stringify(makeLayout(10, 70, 20)));
-    const { result } = renderHook(() => useResizableLayout("run", PANEL_IDS, defaults, undefined, restore));
+    const { result } = renderHook(() => useResizableLayout("run", PANEL_IDS, defaults, { restore }));
     expect(result.current.defaultLayout).toEqual(makeLayout(20, 60, 20));
   });
 });

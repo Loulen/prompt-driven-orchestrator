@@ -466,7 +466,11 @@ async fn pdo_s_own_port_is_never_served_as_an_app() {
         .await
         .unwrap();
     assert_eq!(refused.status(), 502);
-    assert!(refused.text().await.unwrap().contains("PDO&#39;s own"));
+    assert!(refused
+        .text()
+        .await
+        .unwrap()
+        .contains("the daemon&#39;s own"));
 }
 
 #[tokio::test]

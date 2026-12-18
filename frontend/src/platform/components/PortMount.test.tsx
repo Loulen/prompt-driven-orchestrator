@@ -175,7 +175,7 @@ describe("a mount de port's tools", () => {
     expect(chip).toHaveAttribute("data-state", "up");
     act(() => useMountedPages.getState().setAnswers("pbc-50", { answers: false, reason: "connection refused" }));
     expect(chip).toHaveAttribute("data-state", "down");
-    expect(chip.querySelector(".d-chip")).toHaveAttribute("title", "The app does not answer: connection refused");
+    expect(chip.querySelector(".d-chip")).toHaveAttribute("title", "The app on port 5150 of aws-2 does not answer: connection refused");
   });
 
   it("say this machine for a mount outside any Runner", () => {

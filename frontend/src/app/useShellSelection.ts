@@ -17,8 +17,8 @@ import { useAddressFollowsSelection, useSelectionLinks, writeAddress } from "./u
 
 export interface ShellSelectionSources {
   editTab: OpenPipeline | undefined;
-  /** A mounted page's tab is the one shown in the centre. */
-  pageShown: boolean;
+  /** The mounted page whose tab is the one shown in the centre, if any. */
+  shownPage: string | null;
   selectedTriggerId: string | null;
   triggerOpenedTabId: string | null;
   selectedRunId: string | null;
@@ -42,7 +42,7 @@ export interface ShellSelectionSources {
  */
 export function useShellSelection({
   editTab,
-  pageShown,
+  shownPage,
   selectedTriggerId,
   triggerOpenedTabId,
   selectedRunId,
@@ -57,12 +57,12 @@ export function useShellSelection({
 }: ShellSelectionSources): { selected: Selection; handleHome: () => void } {
   const selected = selectionOf({
     activeTab: editTab,
-    pageShown,
+    shownPage,
     triggerId: selectedTriggerId,
     triggerTabId: triggerOpenedTabId,
   });
   const selectionRunId = selectedRunOf(selected);
-  const address = addressOf(selected);
+  const address = addressOf(selected, shownPage);
   const addressRef = useRef(address);
   useEffect(() => {
     addressRef.current = address;

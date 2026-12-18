@@ -20,7 +20,7 @@
     "openAlone": "Open page alone"
   },
   "port": {
-    "down": "The app does not answer: {{reason}}",
+    "down": "The app on port {{port}} of {{machine}} does not answer: {{reason}}",
     "newTab": "Open in a new tab",
     "opening": "Opening {{name}}",
     "reload": "Reload",

@@ -142,15 +142,39 @@ fn no_answer_heading(name: &str) -> String {
     )
 }
 
+/// The machine the app of a mount de port runs on, as its 502 names it: the
+/// daemon's own, by its host name when it is known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppMachine(pub Option<String>);
+
+impl AppMachine {
+    /// The machine in a page's sentence: its name in code, what it is in words.
+    fn html(&self) -> String {
+        match &self.0 {
+            Some(host) => format!("<code>{}</code>, the daemon's machine", escaped(host)),
+            None => "the daemon's machine".to_string(),
+        }
+    }
+}
+
+impl std::fmt::Display for AppMachine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            Some(host) => write!(f, "{host}, the daemon's machine"),
+            None => f.write_str("the daemon's machine"),
+        }
+    }
+}
+
 /// The 502 of a mount's origin: its app cannot be reached.
-pub fn unreachable_page(name: &str, port: u16, machine: &str, reason: &str) -> String {
+pub fn unreachable_page(name: &str, port: u16, machine: &AppMachine, reason: &str) -> String {
     page(
         "The app does not answer",
         &no_answer_heading(name),
         &format!(
-            "Nothing listens on port <code>{port}</code> of <code>{}</code>. The app may have \
+            "Nothing listens on port <code>{port}</code> of {}. The app may have \
              stopped, or not started yet: start it, then reload. <small>{}</small>",
-            escaped(machine),
+            machine.html(),
             escaped(reason)
         ),
     )
@@ -170,13 +194,13 @@ pub fn no_answer_page(name: &str, port: u16, reason: &str) -> String {
 }
 
 /// The 403 of an entry link used already, expired, or not this mount's:
-/// `again` opens the app anew through PDO.
+/// `again` opens the app anew, through the entry of its mount.
 pub fn spent_ticket_page(again: &str) -> String {
     titled(
         "This link was used already",
         &format!(
             "An entry link works once, within a minute. \
-             <a href=\"{}\">Open the app again</a> through PDO.",
+             <a href=\"{}\">Open the app again</a>.",
             escaped(again)
         ),
     )
@@ -280,7 +304,12 @@ mod tests {
         );
         let refused = refused_page("No <read> here");
         assert!(refused.contains("<p>No &lt;read&gt; here</p>"), "{refused}");
-        let down = unreachable_page("pbc-50", 5150, "aws-2", "connection refused");
+        let down = unreachable_page(
+            "pbc-50",
+            5150,
+            &AppMachine(Some("aws-2".into())),
+            "connection refused",
+        );
         assert!(
             down.contains("502 · The app of mount <code>pbc-50</code> does not answer"),
             "{down}"
@@ -290,5 +319,39 @@ mod tests {
             "{down}"
         );
         assert!(down.contains("<style>"), "a styled card, alone or framed");
+    }
+
+    #[test]
+    fn the_daemons_machine_is_named_beside_its_host_name_never_inside_it() {
+        let named = unreachable_page("a", 5150, &AppMachine(Some("pc-42".into())), "refused");
+        assert!(
+            named.contains("port <code>5150</code> of <code>pc-42</code>, the daemon's machine."),
+            "{named}"
+        );
+        let unknown = unreachable_page("a", 5150, &AppMachine(None), "refused");
+        assert!(
+            unknown.contains("port <code>5150</code> of the daemon's machine."),
+            "{unknown}"
+        );
+        assert_eq!(
+            AppMachine(Some("pc-42".into())).to_string(),
+            "pc-42, the daemon's machine"
+        );
+        assert_eq!(AppMachine(None).to_string(), "the daemon's machine");
+    }
+
+    #[test]
+    fn the_pages_of_a_mounts_origin_name_no_product() {
+        let pages = [
+            spent_ticket_page("/x"),
+            cookie_lost_page("/x"),
+            unreachable_page("a", 1, &AppMachine(None), "r"),
+            no_answer_page("a", 1, "r"),
+            not_found_page("a"),
+            refused_page("r"),
+        ];
+        for page in pages {
+            assert!(!page.contains("PDO"), "{page}");
+        }
     }
 }

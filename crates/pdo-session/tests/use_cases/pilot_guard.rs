@@ -175,7 +175,7 @@ async fn a_concealed_guard_refusal_pops_out_no_window_as_for_no_session() {
         .with_projects(Arc::new(Guarded(Some(guard()))));
     assert_eq!(
         attach.session(&Actor::LocalOperator, HOSTED).await,
-        Err(AttachError::Concealed {
+        Err(AttachError::NotFound {
             session: HOSTED.into()
         })
     );

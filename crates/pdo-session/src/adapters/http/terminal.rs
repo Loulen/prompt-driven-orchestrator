@@ -91,10 +91,7 @@ pub(super) async fn access(
     let terminals = session.terminals();
     let admission = terminals.admit(&actor, &session_id).await;
     if admission.is_ok() && !terminals.exists(&session_id) {
-        return super::error(
-            StatusCode::NOT_FOUND,
-            format!("no terminal session `{session_id}`"),
-        );
+        return super::error(StatusCode::NOT_FOUND, no_terminal(&session_id));
     }
     match admission {
         Ok(Admission::Drives) => Json(serde_json::json!({ "access": "drives" })).into_response(),
@@ -111,10 +108,13 @@ pub(super) async fn access(
 /// of a session nobody has (`404`), which says nothing of the session.
 fn refused(session_id: &str, denied: pdo_kernel::authorization::Denied) -> Response {
     if denied.is_concealed() {
-        return super::error(
-            StatusCode::NOT_FOUND,
-            format!("no hosted session `{session_id}`"),
-        );
+        return super::error(StatusCode::NOT_FOUND, no_terminal(session_id));
     }
     denied.into_response()
+}
+
+/// What the terminal routes answer for a session with no terminal, and for
+/// one a concealed refusal hides: the same words, so neither tells which.
+pub(super) fn no_terminal(session_id: &str) -> String {
+    format!("no terminal session `{session_id}`")
 }

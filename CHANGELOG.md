@@ -29,6 +29,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - A concealed refusal of the pilot guard answers `404`, with no sentence, on every gesture it
   guards by the session's id: the terminal, its access route, the window, configuring and
   relaunching.
+- Fixed: "Detach to OS terminal" on a session absent from the daemon's tmux answers `404`, no
+  terminal session, instead of a `500` when the window failed to attach. The access route and
+  the window word that `404` as for a terminal a concealed refusal hides, so neither tells them
+  apart.
 
 ## 2.136.0
 

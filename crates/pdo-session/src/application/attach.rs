@@ -18,9 +18,10 @@ use crate::domain::names::manager_session_name;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttachError {
     Refused(Denied),
-    /// The Garde de pilotage of a Session hébergée refused it, concealed:
-    /// answered as for a session nobody has (`404`).
-    Concealed {
+    /// No terminal of this daemon's tmux has that name, or the Garde de
+    /// pilotage of a Session hébergée refused it, concealed: both answer
+    /// alike (`404`), so the refusal says nothing of the session.
+    NotFound {
         session: String,
     },
     /// The Run has no manager session.
@@ -64,9 +65,15 @@ impl AttachTerminal {
         self
     }
 
-    /// Attach a terminal window to `session`.
+    /// Attach a terminal window to `session`, which must be on this
+    /// daemon's tmux: the window attaches there.
     pub async fn session(&self, actor: &Actor, session: &str) -> Result<Attached, AttachError> {
         self.authorize(actor, session).await?;
+        if !self.tmux.session_exists(session) {
+            return Err(AttachError::NotFound {
+                session: session.to_string(),
+            });
+        }
         let terminal = self.open(session)?;
         info!("Attached terminal {terminal} to session {session}");
         Ok(Attached {
@@ -93,7 +100,7 @@ impl AttachTerminal {
         authorize_pilot(self.host.as_ref(), self.projects.as_ref(), actor, session).map_err(
             |denied| {
                 if denied.is_concealed() {
-                    AttachError::Concealed {
+                    AttachError::NotFound {
                         session: session.to_string(),
                     }
                 } else {

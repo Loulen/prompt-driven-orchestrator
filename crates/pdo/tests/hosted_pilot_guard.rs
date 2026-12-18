@@ -137,11 +137,11 @@ async fn whom_the_guard_refuses_gets_nothing_of_the_terminal_and_whom_it_allows_
     assert!(hidden.get("sentence").is_none(), "{hidden}");
     let (status, hidden) = access_as(&url, &id, "dave").await;
     assert_eq!(status, 404, "{hidden}");
-    assert!(hidden.get("sentence").is_none(), "{hidden}");
+    assert_eq!(hidden, no_terminal(&id), "worded as for no session");
     // So do the other gestures its guard asks, by the session's id.
     let (status, hidden) = post_as(&url, &format!("/sessions/{id}/attach"), "dave", None).await;
     assert_eq!(status, 404, "{hidden}");
-    assert!(hidden.get("sentence").is_none(), "{hidden}");
+    assert_eq!(hidden, no_terminal(&id), "worded as for no session");
     let (status, hidden) = call_as(
         &url,
         reqwest::Method::PUT,
@@ -186,14 +186,24 @@ async fn whom_the_guard_refuses_gets_nothing_of_the_terminal_and_whom_it_allows_
 }
 
 #[tokio::test]
-async fn the_access_route_answers_404_for_a_session_with_no_terminal() {
+async fn the_terminal_routes_answer_404_for_a_session_with_no_terminal() {
     let envs = tempfile::tempdir().unwrap();
     let (daemon, _control) = daemon(envs.path()).await;
     let url = daemon.url();
     for id in ["nope", "pdo-hosted-000000000000"] {
         let (status, body) = access_as(&url, id, "alice").await;
         assert_eq!(status, 404, "{id}: {body}");
+        assert_eq!(body, no_terminal(id));
+        let (status, body) = post_as(&url, &format!("/sessions/{id}/attach"), "alice", None).await;
+        assert_eq!(status, 404, "attach: {id}: {body}");
+        assert_eq!(body, no_terminal(id));
     }
+}
+
+/// What the terminal routes answer for a session with no terminal, and for
+/// one a concealed refusal hides.
+fn no_terminal(id: &str) -> Value {
+    json!({ "error": format!("no terminal session `{id}`") })
 }
 
 /// How `actor` may open the terminal of `id`, as the HTTP access route answers it.

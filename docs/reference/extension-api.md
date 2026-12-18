@@ -999,7 +999,9 @@ On the wire, the guard is the Operation as it serializes, its `resource` the wir
   (`attach` refused, `read` allowed: read-only).
 - **Its Prise de main** (`take_control`): guard, then `session` × `take_control`.
 - **Its window** (`POST /sessions/<id>/attach`): guard, then `session` × `attach`. A refused
-  guard is a `403` with its Phrase de refus (a `404` when the refusal is concealed).
+  guard is a `403` with its Phrase de refus (a `404` when the refusal is concealed). Allowed, a
+  session absent from the daemon's tmux is a `404` too, worded alike (« no terminal session »),
+  as the access route answers both.
 - **Laying a text** (`type_in_session`), **configuring** and **relaunching** it, through the
   Host or by its id: guard, then `session` × `type`, `configure` or `relaunch`; refused, nothing
   pasted, changed or relaunched: `403` through the Host, `403` by its id (`404` when the refusal

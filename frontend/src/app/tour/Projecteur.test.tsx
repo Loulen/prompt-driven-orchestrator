@@ -10,6 +10,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Projecteur from "./Projecteur";
 import TourPopover, { TourAside } from "./TourPopover";
+import InspectorPortRow from "../../pipeline/components/InspectorPortRow";
 import type { TourDef, TourStep } from "../../lib/tourDef";
 
 const HOLE = { top: 100, left: 200, width: 80, height: 40 };
@@ -122,6 +123,88 @@ describe("the Projecteur dims and absorbs", () => {
     // The ring still marks the one thing to click.
     expect(px(screen.getByTestId("projecteur-hole"), "left")).toBe(HOLE.left);
     vi.restoreAllMocks();
+  });
+});
+
+// A click on the dim is absorbed, but it releases the focus like a click
+// anywhere else in the app: a name typed in a draft field applies on that blur.
+describe("the Projecteur releases the focus on a press of the dim", () => {
+  function focusedField(onBlur = vi.fn()) {
+    render(<input data-testid="field" onBlur={onBlur} />);
+    const field = screen.getByTestId("field");
+    field.focus();
+    expect(field).toHaveFocus();
+    return field;
+  }
+
+  it("blurs the focused field and still cancels the press", () => {
+    render(<Projecteur hole={HOLE} />);
+    const field = focusedField();
+    expect(fireEvent.mouseDown(screen.getByTestId("projecteur-blocker-top"))).toBe(false);
+    expect(field).not.toHaveFocus();
+  });
+
+  it("does so on every blocker, in every layout of the dim", () => {
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(1000);
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(600);
+    const layouts = [
+      { props: { hole: HOLE }, ids: ["top", "bottom", "left", "right"].map((s) => `projecteur-blocker-${s}`) },
+      { props: { hole: HOLE, lit: [{ top: 0, left: 700, width: 300, height: 600 }] }, ids: ["projecteur-blocker"] },
+      { props: { hole: null }, ids: ["projecteur-blocker-all"] },
+    ];
+    for (const { props, ids } of layouts) {
+      render(<Projecteur {...props} />);
+      const field = focusedField();
+      const blockers = ids.flatMap((id) => screen.getAllByTestId(id));
+      expect(blockers.length).toBeGreaterThan(0);
+      for (const blocker of blockers) {
+        field.focus();
+        expect(fireEvent.mouseDown(blocker)).toBe(false);
+        expect(field, blocker.dataset.testid).not.toHaveFocus();
+      }
+      cleanup();
+    }
+    vi.restoreAllMocks();
+  });
+
+  it("fires the field's blur once and lets the click reach nothing", async () => {
+    const onBlur = vi.fn();
+    const onAppClick = vi.fn();
+    render(
+      <div onClick={onAppClick}>
+        <Projecteur hole={HOLE} />
+      </div>,
+    );
+    focusedField(onBlur);
+    await userEvent.click(screen.getByTestId("projecteur-blocker-left"));
+    expect(onBlur).toHaveBeenCalledTimes(1);
+    expect(onAppClick).toHaveBeenCalledTimes(1);
+    expect(onAppClick.mock.calls[0][0].defaultPrevented).toBe(true);
+  });
+
+  it("leaves the body alone when nothing has the focus", () => {
+    render(<Projecteur hole={HOLE} />);
+    expect(document.activeElement).toBe(document.body);
+    expect(() => fireEvent.mouseDown(screen.getByTestId("projecteur-blocker-top"))).not.toThrow();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("applies a port name typed without Enter, and refuses a taken one", () => {
+    const onUpdate = vi.fn();
+    render(<InspectorPortRow port={{ name: "out-2" }} onUpdate={onUpdate} onRemove={vi.fn()} takenNames={["verdict"]} />);
+    render(<Projecteur hole={HOLE} />);
+    const input = screen.getByDisplayValue("out-2");
+    input.focus();
+    fireEvent.change(input, { target: { value: " image_list " } });
+    fireEvent.mouseDown(screen.getByTestId("projecteur-blocker-top"));
+    expect(onUpdate).toHaveBeenCalledExactlyOnceWith({ name: "image_list" });
+
+    onUpdate.mockClear();
+    input.focus();
+    fireEvent.change(input, { target: { value: "verdict" } });
+    fireEvent.mouseDown(screen.getByTestId("projecteur-blocker-bottom"));
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue("out-2")).toBeTruthy();
   });
 });
 

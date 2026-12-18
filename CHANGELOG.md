@@ -14,8 +14,10 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.136.0
 
+- Extensions: contract version 1.5, additive: the UI seams `openSettings` and `openPanel`, and
+  `RunnerProvider::wait_reason`. An extension built for 1.4 still runs.
 - Fixed: firing, editing or deleting a Trigger that does not exist answers 404, trigger not found,
   before any authorization, instead of a Rights refusal judged outside any Project. A Trigger that
   exists keeps its refusal.

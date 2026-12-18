@@ -36,9 +36,10 @@ pub fn default_auto_name_with(stored: Option<i64>) -> bool {
 pub enum RunNameHint {
     /// The user supplied a display name — do not rename.
     UserProvided,
-    /// No name, but there is input to summarise — name it now from `_input`.
+    /// No name supplied (the Run carries the placeholder), but there is input to
+    /// summarise — name it now from `_input`.
     DeriveFromInput,
-    /// No name and no input; a deterministic placeholder was set. Rename best-effort,
+    /// No name supplied and no input; the Run carries the placeholder. Rename best-effort,
     /// only once enough is known, never by polling.
     Placeholder,
 }

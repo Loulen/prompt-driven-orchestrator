@@ -288,14 +288,14 @@ test("the four slots show the test extension's contributions", async ({ page }) 
   const filter = page.getByLabel("Started by");
   await expect(filter).toBeVisible();
   await filter.fill("alice");
-  await expect(page.getByText(runId.slice(0, 20)).first()).toBeVisible();
+  await expect(page.locator(`[data-run-row="${runId}"]`)).toBeVisible();
   await filter.fill("bob");
   await expect(page.getByTestId("run-filter-empty")).toBeVisible();
   await filter.fill("");
   await page.keyboard.press("Escape");
 
   // Detail tab of the Run → its attributes.
-  await page.getByText(runId.slice(0, 20)).first().click({ position: { x: 5, y: 5 } });
+  await page.locator(`[data-run-row="${runId}"]`).click({ position: { x: 5, y: 5 } });
   await page.getByTestId("toolbar-info").click();
   // A narrow strip puts the extension's tab behind the « More tabs » chevron.
   const runTab = page.getByTestId("info-tab-ext-test:run-tab");
@@ -323,7 +323,7 @@ test("marker/item and marker/detail: Start and End of a Run carry a row and a se
   await playTestExtension(page);
   await page.goto("/");
   await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
-  await page.getByText(runId.slice(0, 20)).first().click({ position: { x: 5, y: 5 } });
+  await page.locator(`[data-run-row="${runId}"]`).click({ position: { x: 5, y: 5 } });
 
   const start = page.locator('[data-testid="node-card"][data-kind="start"]');
   const end = page.locator('[data-testid="node-card"][data-kind="end"]');
@@ -363,7 +363,7 @@ test("topbar/end: an icon before Stats, its page with the context, a command, a 
   await expect(page.getByTestId("extension-topbar-end-test:show-context")).toHaveCount(0);
 
   // Select the Run, open the page: it shows the Run.
-  await page.getByText(runId.slice(0, 20)).first().click({ position: { x: 5, y: 5 } });
+  await page.locator(`[data-run-row="${runId}"]`).click({ position: { x: 5, y: 5 } });
   await icon.click();
   await expect(page.getByTestId("test-page-run")).toContainText(`Run ${runId}`);
   await expect(page).toHaveURL(/#\/ext\/test\/topbar\/end$/);

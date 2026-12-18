@@ -107,7 +107,7 @@ test("clicking toolbar info opens pipeline info panel with metadata", async ({
   const { run_id } = await resp.json();
 
   // Select the run in the left panel
-  await page.getByText(run_id.slice(0, 20)).first().click({ timeout: 5_000, position: { x: 5, y: 5 } });
+  await page.locator(`[data-run-row="${run_id}"]`).click({ timeout: 5_000, position: { x: 5, y: 5 } });
   await page.waitForTimeout(500);
 
   // Click the toolbar info button
@@ -342,7 +342,7 @@ test("library tab after a run: panel shows template, not the previous run", asyn
   expect(resp.status()).toBe(201);
   const { run_id } = await resp.json();
 
-  await page.getByText(run_id.slice(0, 20)).first().click({ timeout: 5_000, position: { x: 5, y: 5 } });
+  await page.locator(`[data-run-row="${run_id}"]`).click({ timeout: 5_000, position: { x: 5, y: 5 } });
   await page.waitForTimeout(500);
 
   // Sanity — open info panel on the run tab and confirm run metadata is shown.
@@ -424,8 +424,7 @@ test("selecting a different run closes the pipeline info panel (#385)", async ({
 
   // Select run A and open the info overlay on it.
   await page
-    .getByText(runA.slice(0, 20))
-    .first()
+    .locator(`[data-run-row="${runA}"]`)
     .click({ timeout: 5_000, position: { x: 5, y: 5 } });
   await page.waitForTimeout(500);
   const infoBtn = page.getByTestId("toolbar-info");
@@ -436,16 +435,14 @@ test("selecting a different run closes the pipeline info panel (#385)", async ({
 
   // Select the OTHER run → the overlay must auto-close (#385).
   await page
-    .getByText(runB.slice(0, 20))
-    .first()
+    .locator(`[data-run-row="${runB}"]`)
     .click({ timeout: 5_000, position: { x: 5, y: 5 } });
   await expect(infoPanel).not.toBeVisible({ timeout: 3_000 });
 
   // Reselecting the SAME (now-active) run must NOT reopen the overlay (no-op):
   // activeTabId is unchanged, so #385 does not fire.
   await page
-    .getByText(runB.slice(0, 20))
-    .first()
+    .locator(`[data-run-row="${runB}"]`)
     .click({ timeout: 5_000, position: { x: 5, y: 5 } });
   await page.waitForTimeout(300);
   await expect(infoPanel).not.toBeVisible();
@@ -496,8 +493,7 @@ test("selecting a Trigger surfaces its detail from behind the open info panel (#
 
   // Open the info overlay on the run tab.
   await page
-    .getByText(runId.slice(0, 20))
-    .first()
+    .locator(`[data-run-row="${runId}"]`)
     .click({ timeout: 5_000, position: { x: 5, y: 5 } });
   await page.waitForTimeout(500);
   const infoBtn = page.getByTestId("toolbar-info");

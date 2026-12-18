@@ -16,6 +16,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Page guide: a link may lead to a route of the page's own app (`#/administration/roles`) or to
+  its index with a query (`./?x=1`), where both were refused. `pdo page mount --help` documents
+  the guide format: `title` and `link` required, `text` optional, and every accepted link.
+  A relative link holding a backslash is now refused: a browser reads it as `/`.
 - New seam: an extension that opens a hosted session may name a pilot guard, an Operation of its
   own (`OpenSession::guarded_by`, `pilot_guard` on the wire). The core records it with the session
   and asks it, before its own Operation, for every gesture that drives the terminal: opening it,

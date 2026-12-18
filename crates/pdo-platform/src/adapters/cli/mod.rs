@@ -41,15 +41,28 @@ pub enum PageAction {
         /// `<name>.<Pages domain>`. The name is then a DNS label.
         #[arg(long, conflicts_with = "directory")]
         port: Option<u16>,
-        /// A reading guide (YAML or JSON): a list of entries `{title, text,
-        /// link}`, shown beside the page in PDO. A link leads into PDO
-        /// (`#/runs/<run>`, `#/runs/<run>/nodes/<node>`,
+        /// A reading guide (YAML or JSON) shown beside the page in PDO: a list of `{title, text, link}`.
+        ///
+        /// Each entry has a `title` (required), a `text` (optional, what to
+        /// look at there) and a `link` (required). A link leads into PDO:
+        /// `#/runs/<run>`, `#/runs/<run>/nodes/<node>`,
         /// `#/runs/<run>/nodes/<node>/iter/<n>`,
         /// `#/runs/<run>/nodes/<node>/artifacts/<port>`,
-        /// `/runs/<run>/review?file=<path>`) or into the page (`#anchor`, a
-        /// relative path; for a port mount, also a path from the app's root,
-        /// `/login`).
-        #[arg(long, value_name = "FILE")]
+        /// `/runs/<run>/review?file=<path>`, `#/ext/<extension>/...`. Or into
+        /// the page: `#anchor`; `#/route`, a route of the page's own app
+        /// (`#/administration/roles`); a relative path with an optional
+        /// `?query#hash` (`sub/b.html#x`; `./?x=1` opens the index with that
+        /// query); for a port mount only, a path from the app's root
+        /// (`/login`).
+        ///
+        /// Example:
+        ///
+        ///   - title: Start here
+        ///     text: The chosen option.
+        ///     link: '#/administration/roles'
+        ///   - title: The Run
+        ///     link: '#/runs/<run>'
+        #[arg(long, value_name = "FILE", verbatim_doc_comment)]
         guide: Option<PathBuf>,
         /// The Project the page goes in (its id): its Members read it. Without
         /// it, the page is in no Project. A node's page is always in the

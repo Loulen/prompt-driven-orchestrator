@@ -224,7 +224,8 @@ Exposing the daemon beyond `localhost` is covered in [reverse-proxy.md](reverse-
 
 ## Reading guide of a mounted page
 
-A guide is a YAML (or JSON) list of entries; `text` is optional:
+A guide is a YAML (or JSON) list of entries. Each entry has a `title` (required), a `text`
+(optional) and a `link` (required); `pdo page mount --help` shows the same format:
 
 ```yaml
 - title: Start with option A
@@ -247,7 +248,9 @@ A link leads into PDO or into the page:
 | `/runs/<run>/review?file=<path>` | The Run's Review, on that file (or the first file under that folder) |
 | `#/ext/<extension>/…` | An extension's page |
 | `#<anchor>` | That anchor of the page |
-| `<relative path>` | That file of the page, beneath the mounted directory; for a port mount, that path of the app (`login` and `/login` alike) |
+| `#/<route>` | That route of the page's own app (`#/administration/roles`): the frame's fragment changes, the page stays. a link starting with `#/runs/` or `#/ext/` stays a PDO link |
+| `<relative path>` | That file of the page, beneath the mounted directory, with an optional `?query#hash`; for a port mount, that path of the app (`login` and `/login` alike) |
+| `./?<query>` | The page's index with that query (`./?x=1`); a mounted directory needs an `index.html` |
 | `/<path>` | Port mount only: that path from the app's root (`/login`, `/orders?id=3`); `/runs/…` stays a Review link |
 
 The daemon checks the guide before mounting: at most 50 entries, a title on each, every Run and

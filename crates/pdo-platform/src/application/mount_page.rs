@@ -247,8 +247,8 @@ impl MountPage {
 
     /// The guide's entries, once its format is right and every link leads
     /// somewhere: a Run and node that exist, a file beneath a mounted
-    /// directory. A path of a mount de port is the app's (relative or from its
-    /// root, `/login`): never checked.
+    /// directory (its `index.html` for `./?x=1`). A path of a mount de port
+    /// is the app's (relative or from its root, `/login`): never checked.
     async fn checked_guide(
         &self,
         raw: &str,

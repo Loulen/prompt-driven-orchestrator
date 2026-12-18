@@ -29,7 +29,7 @@ const TAIL: &str = "H=\"$HOME/frames\"; mkdir -p \"$H\"; \
      if [ -f \"$H/heavy-$PDO_RUN_ID\" ]; then c=\"$H/clips-$PDO_RUN_ID\"; mkdir -p \"$c\"; \
        for i in 1 2 3 4 5 6; do head -c 4500000 /dev/urandom > \"$c/clip-$i.mp4\"; done; \
        rmdir \"$d/live/review\"; mv \"$c\" \"$d/live/review\"; fi; \
-     setsid sh -c 'pdo complete > \"$0.log\" 2>&1; echo \"complete=$?\" > \"$0\"' \"$H/$PDO_RUN_ID.complete\"; \
+     setsid sh -c 'trap \"\" TERM; pdo complete > \"$0.log\" 2>&1; echo \"complete=$?\" > \"$0\"' \"$H/$PDO_RUN_ID.complete\"; \
      sleep 600";
 
 fn frames(f: &Fixture) -> PathBuf {

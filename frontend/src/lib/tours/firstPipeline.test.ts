@@ -1348,3 +1348,23 @@ describe("the verdict-field step", () => {
     expect(step.target(fake.obs())).toEqual([EDITOR]);
   });
 });
+
+describe("the step that renames the image_list output", () => {
+  const step = STEPS.find((s) => s.id === "name-image-port")!;
+
+  it("says the name applies on Enter", () => {
+    expect(bodyOf(step)).toContain("press Enter");
+  });
+
+  it("warns that Escape drops the name, then closes the tour", () => {
+    const note = stepNote(step, SHAPE_OBS) ?? "";
+    expect(note).toContain("Escape");
+    expect(note).toContain("closes the tour");
+  });
+
+  it("explains a lost target like the steps around it", () => {
+    const nameTester = STEPS.find((s) => s.id === "name-tester")!;
+    expect(step.failureHint).toBeTruthy();
+    expect(step.failureHint).toBe(nameTester.failureHint);
+  });
+});

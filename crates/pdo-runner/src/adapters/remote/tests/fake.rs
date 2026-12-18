@@ -12,7 +12,7 @@ use pdo_extension_api::{
 use super::super::{RemoteTimeouts, RemoteWiring};
 use crate::adapters::embedded::testing::{runner, FakeTmux};
 use crate::application::registry::Declaration;
-use crate::application::relay::{AgentApi, DaemonCredentials};
+use crate::application::relay::{AgentApi, DaemonCredentials, NetworkGit};
 use crate::application::transport::Discard;
 use crate::application::{BoxFuture, Runner, RunnerConnector, RunnerRegistry};
 use crate::domain::contract::wire::MAX_FRAME_BYTES;
@@ -277,6 +277,11 @@ pub(super) struct World {
 /// A registry over an embedded Runner and the fake provided one, and a
 /// repository with an `origin`.
 pub(super) fn world() -> World {
+    world_with_git(Arc::new(DaemonCredentials))
+}
+
+/// [`world`], its git operations asking `network_git` for their credentials.
+pub(super) fn world_with_git(network_git: Arc<dyn NetworkGit>) -> World {
     let end = FakeEnd::new();
     let (tx, events) = tokio::sync::mpsc::unbounded_channel();
     let (declared_tx, declared) = tokio::sync::mpsc::unbounded_channel();
@@ -285,7 +290,7 @@ pub(super) fn world() -> World {
         local: local.clone(),
         provider: Arc::new(FakeProvider(end.clone())),
         api: Arc::new(EchoApi),
-        git: Arc::new(DaemonCredentials),
+        git: network_git,
         events: tx,
         declared: declared_tx,
         runtime: tokio::runtime::Handle::current(),
@@ -356,5 +361,6 @@ pub(super) fn assigned(w: &World, run: &str) {
         &RunnerId::new("r1"),
         w.repo.path(),
         &PathBuf::from("/runner").join(run),
+        None,
     );
 }

@@ -36,8 +36,15 @@ pub trait ProvidedRunner: Runner {
     fn unpush_run(&self, run_id: &str, daemon_root: &Path);
 
     /// The Run is already cloned there under `workspace_root` (a daemon
-    /// restart reading its `RunAssigned`).
-    fn restore(&self, run_id: &str, daemon_root: &Path, workspace_root: &Path);
+    /// restart reading its `RunAssigned`): `actor` runs it (its git
+    /// credentials), as at its `adopt`. `None` keeps the actor it has.
+    fn restore(
+        &self,
+        run_id: &str,
+        daemon_root: &Path,
+        workspace_root: &Path,
+        actor: Option<pdo_extension_api::Actor>,
+    );
 
     /// Where the Run is cloned, once it is.
     fn workspace_root(&self, run_id: &str) -> Option<PathBuf>;

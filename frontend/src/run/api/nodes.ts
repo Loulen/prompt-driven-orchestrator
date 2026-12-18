@@ -30,6 +30,9 @@ export interface FileInfo {
    *  re-spawn, or inherited through git from a previous run) — not a result of
    *  the session shown. Absent when false. */
   inherited?: boolean;
+  /** When the file was written (RFC 3339), never later than its iteration's
+   *  completion for an output. Absent when unknown. */
+  modified_at?: string;
 }
 
 export interface PortIO {

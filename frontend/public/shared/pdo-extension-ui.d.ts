@@ -146,6 +146,47 @@ export interface NewRunPrefill {
  *  Review page), and while one is already open. Since 0.22. */
 export function openNewRun(prefill?: NewRunPrefill): boolean;
 
+/** The categories of the core's Settings `openSettings` opens: the core's own,
+ *  and `extensions`, where the extensions' `settings` sections live. A public
+ *  contract: renaming one is a breaking change of this module. Since 0.61. */
+export type ExtensionSettingsCategory =
+  | "general"
+  | "appearance"
+  | "notifications"
+  | "agents"
+  | "sandbox"
+  | "projects"
+  | "telemetry"
+  | "system"
+  | "diagnostics"
+  | "extensions";
+
+/** Where `openSettings` lands. Since 0.61. */
+export interface OpenSettingsTarget {
+  category: ExtensionSettingsCategory;
+  /** A section of that category: a core section's id, or, under `extensions`,
+   *  `installed`, `sources`, or the key `<extension>:<id>` of a `settings`
+   *  contribution, scrolled into view and pulsed. Without one, the category's
+   *  top; an unknown one is no error. */
+  section?: string;
+}
+
+/** Open the core's Settings on `target`. Already open, Settings stays and
+ *  moves there, its unsaved draft kept; an extension's Settings page on screen
+ *  is left through its close guard. The `topbar/end` panel that called it
+ *  closes. `false` on an unknown category, and where no Settings can open (the
+ *  Review page). Since 0.61. */
+export function openSettings(target: OpenSettingsTarget): boolean;
+
+/** Open the `topbar/end` contribution `key` (`<extension>:<id>`, the caller's
+ *  own: another extension's is not supported): a panel under its icon, the
+ *  focus inside, or a page full-window. Already open, it stays open (never
+ *  toggled shut). A panel opens on the next frame, once the surface that called
+ *  it (the command palette, a menu) has closed. `false` when no ready extension
+ *  has such a panel or page, or when its icon is not on screen (its `when`
+ *  does not hold, the Review page). Since 0.61. */
+export function openPanel(key: string): boolean;
+
 /** The deep link toward the Run `runId`: `#/runs/<run>`. Since 0.23. */
 export function runLink(runId: string): string;
 
@@ -878,6 +919,8 @@ declare const ExtensionUi: {
   trackOperation: typeof trackOperation;
   usePending: typeof usePending;
   openNewRun: typeof openNewRun;
+  openSettings: typeof openSettings;
+  openPanel: typeof openPanel;
   runLink: typeof runLink;
   nodeLink: typeof nodeLink;
   pipelineLink: typeof pipelineLink;

@@ -77,11 +77,8 @@ impl ProvidedRunner for RemoteRunner {
         }
     }
 
-    fn restore(&self, run_id: &str, daemon_root: &Path, workspace_root: &Path) {
-        let mut state = self.state();
-        let run = state.runs.entry(run_id.to_string()).or_default();
-        run.placement = Some(Placement::new(daemon_root, workspace_root));
-        run.url = files::push_url(daemon_root);
+    fn restore(&self, run_id: &str, root: &Path, workspace: &Path, actor: Option<Actor>) {
+        self.restore_run(run_id, root, workspace, actor);
     }
 
     fn workspace_root(&self, run_id: &str) -> Option<PathBuf> {

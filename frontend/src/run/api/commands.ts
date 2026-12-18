@@ -111,27 +111,6 @@ export function endRegion(runId: string, regionId: string): Promise<void> {
 }
 
 /**
- * Route a loop region by id from the Pipeline Manager (ADR-0011 / #152): bump it
- * (run `additionalIter` more iterations) so a region blocked "exhausted —
- * unrouted" resumes iterating. The daemon resumes the run as part of the command.
- */
-export function bumpRegion(
-  runId: string,
-  regionId: string,
-  additionalIter: number,
-): Promise<void> {
-  return request<void>(
-    "POST",
-    `/runs/${encodeURIComponent(runId)}/commands`,
-    {
-      body: { kind: "bump_region", region_id: regionId, additional_iter: additionalIter },
-      responseMode: "void",
-      label: "Raising loop budget",
-    },
-  );
-}
-
-/**
  * Edit a bounded loop region's Plafond de coût in flight
  * (`set_region_max_cost`): an absolute dollar cap, or `null` to remove it. No
  * floor: a cap under the spend stops the loop at its next re-entry. On a Run

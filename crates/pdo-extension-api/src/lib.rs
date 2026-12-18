@@ -91,6 +91,7 @@ mod session_cap;
 mod set_aside;
 mod skill;
 mod ui;
+mod wait_reason;
 
 pub use actor::Actor;
 pub use admission::{Admission, RequestParts, UNAUTHENTICATED};
@@ -178,6 +179,7 @@ pub use ui::{
     UiContribution, UiContributions, UiElement, UiElementKind, UiLocation, UiSlot, When, UI_MODULE,
     UI_MODULE_MAJOR,
 };
+pub use wait_reason::WaitReason;
 
 pub use axum;
 pub use serde_json;
@@ -241,5 +243,6 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `RunnerProvider::runner_drained`, `RunnerModeArgs::inherited_sessions_stopped`
 /// and the types of the `drain` module; the read of the session cap only
 /// added `Host::session_cap` and `SessionCapRead`; the Capacité of the Runners only added
-/// `RunnerProvider::capacity`, `Host::runner_capacity_changed` and the types of its module).
+/// `RunnerProvider::capacity`, `Host::runner_capacity_changed` and the types of its module;
+/// why a Run waits only added `RunnerProvider::wait_reason` and `WaitReason`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

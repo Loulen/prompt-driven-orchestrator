@@ -168,7 +168,8 @@ selected Run, or when its repository belongs to no Projet.
   `close()` closes it, before following a link it offers, say. A deep link never opens a panel:
   `#/ext/<id>/topbar/end/<path>` opens the extension's first page there, whatever the order of
   its contributions, and toward an extension with only a panel or actions at `topbar/end` it shows
-  the « no page » error toast ([Deep links](#deep-links)).
+  the « no page » error toast ([Deep links](#deep-links)). `openPanel` does open one, by code
+  (since 0.61, [Opening Settings and a panel](#opening-settings-and-a-panel)).
 - **Counter** (since 0.19, on a panel and an action since 0.20): a page, a panel or an action
   may declare where the counter of its icon is read
   (`UiContribution::with_counter("/ext/<id>/counter")`, on the wire `counter`). The core reads it
@@ -176,8 +177,9 @@ selected Run, or when its repository belongs to no Projet.
   `extension_event`s, the events of its Sessions hébergées) and at each resync, a burst of events
   read once. The path answers a `PageCounter`: `{"count": 3, "accent": true, "detail": "1
   waiting"}`. A count above 0 shows as a 14 px pill at the top right of the icon, neutral, or in
-  the accent colour when `accent` is set, `99+` past 99; `detail` joins the label in the tooltip,
-  the count its accessible name (« Inbox, 3 »). A count of 0, an element without counter, or a
+  the accent colour when `accent` is set; past 99, an 8 px solid dot instead of a number, so the
+  icon stays readable, and the exact count leads the tooltip's line. `detail` joins the label in
+  the tooltip, the exact count its accessible name (« Inbox, 3 », « Inbox, 150 »). A count of 0, an element without counter, or a
   read that fails, shows nothing.
 - **Context**: `PageContext` for a page, `LocationContext` for a panel and an action.
 
@@ -1157,6 +1159,59 @@ function openNewRun(prefill?: NewRunPrefill): boolean;
 The test extension demonstrates it on its page at the path `new-run`
 (`#/ext/test/topbar/end/new-run`).
 
+## Opening Settings and a panel
+
+Since 0.61 an extension's UI sends the operator to the core's Settings, or opens its own
+`topbar/end` panel, by code, never by clicking the core's DOM: a page, a panel, a section, a menu
+entry or any component calls `openSettings` or `openPanel` of `@pdo/extension-ui`, a command (a
+`palette` Action, say) calls `host.openSettings` or `host.openPanel` (see [Commands](#commands)).
+Neither writes a deep link: the address does not change for a panel nor for Settings.
+
+```ts
+type ExtensionSettingsCategory =
+  | "general" | "appearance" | "notifications" | "agents" | "sandbox"
+  | "projects" | "telemetry" | "system" | "diagnostics" | "extensions";
+interface OpenSettingsTarget {
+  category: ExtensionSettingsCategory;
+  section?: string; // a section of that category
+}
+function openSettings(target: OpenSettingsTarget): boolean;
+function openPanel(key: string): boolean; // "<extension>:<id>" of a `topbar/end` panel or page
+```
+
+- **Categories**: the rail of Settings, in its order, then `extensions`, the entry where the
+  `settings` sections of the extensions live. The list is a **public contract**: renaming or
+  removing a category is a breaking change of `@pdo/extension-ui`, announced as such.
+- **Section**: under a core category, the id of one of its sections (`general`: `public-url`,
+  `runtime-limits`, `runs`, `environment-variables`, `version-update`, `tutorials`,
+  `stats-absorptions`; `agents`: `my-default`, `harness-models`, `agent-profiles`, …), as the
+  section column lists them. Under `extensions`: `installed`, `sources`, or the key
+  `<extension>:<id>` of a `settings` contribution, such as `test:settings`. Settings scrolls to it
+  and pulses its title once. Without a section, Settings lands on the category's top. An unknown
+  section is no error: Settings opens on the category, where it stands.
+  Section ids are not a contract: one that disappears lands on the top.
+- **Settings already open**: it stays open and moves to the category and section, its unsaved
+  draft kept (Save bar included). An extension's Settings page on screen is left through its close
+  guard; a page of the top bar too. The `topbar/end` panel that called `openSettings` closes.
+- **A panel**: `openPanel` opens it under its icon, as a click on the icon does, the focus inside.
+  It opens on the next frame, once the surface that called it (the command palette, a menu of the
+  top bar) has closed and given the focus back. Already open, it stays open and takes the focus
+  again: `openPanel` never toggles a panel shut.
+- **A page** of `topbar/end`: `openPanel` opens it full-window, as its icon does, through the close
+  guard of the page of the top bar on screen; already on screen, it stays (no toggle).
+- **Scope**: `openPanel` of the module takes the whole key, as the caller names itself in
+  `openNewRun`; opening another extension's panel is not supported. `host.openPanel(id)` takes the
+  contribution's id alone and opens a panel or page of the command's own extension.
+- **Answer**: `true` once the opening is asked. `openSettings` answers `false` on an unknown
+  category, and where no Settings can open (the Review page); `openPanel` answers `false` when no
+  ready extension has a `topbar/end` panel or page under that key (an action, a typo, an extension
+  whose bundle did not load), and when its icon is not on screen (its `when` does not hold, the
+  Review page): nothing opens later either.
+
+The test extension demonstrates both: its messages panel's footer link « Open settings » opens
+Settings › Extensions on its section, its `palette` Action « Open messages » and its
+`topbar/account` entry « Messages » open the panel.
+
 ## Commands
 
 ```ts
@@ -1165,6 +1220,8 @@ interface CommandHost {
   notify(message: string, kind?: "info" | "error"): void; // a toast
   open(link: string): void;                               // follow a deep link: #/ext/…, #/runs/<id> or #/pipelines/<name>
   openNewRun(prefill?: Omit<NewRunPrefill, "extension">): boolean; // 0.22, its `data` for this command's extension
+  openSettings(target: OpenSettingsTarget): boolean;      // 0.61, Settings on a category and a section
+  openPanel(id: string): boolean;                         // 0.61, a `topbar/end` panel or page of this command's extension
 }
 type CommandFunction = (context: CommandContext, host: CommandHost) => unknown;
 ```
@@ -1289,6 +1346,7 @@ tabs.map((tab) => <button key={tab.key} onClick={() => select(tab.key)}>{tab.lab
 | `openProbedSocket(path, options?)` | A WebSocket to the daemon, opened through the probe, since 0.10; its delay of silence since 0.11 ([WebSockets](#websockets)) |
 | `copyToClipboard(text)` | Put `text` on the clipboard from a user gesture, as every Copy button of the core does: the Clipboard API, or outside a secure context (an instance served over plain http) `execCommand("copy")` on a hidden textarea. Resolves to whether the text was written, never rejects. Since 0.11 |
 | `openNewRun(prefill?)` | Open the core's New Run form, prefilled; `false` where none can open. Since 0.22 ([Opening New Run prefilled](#opening-new-run-prefilled)) |
+| `openSettings(target)`, `openPanel(key)` | Open the core's Settings on a category and a section, or a `topbar/end` panel or page by its key; already open, each stays. Since 0.61 ([Opening Settings and a panel](#opening-settings-and-a-panel)) |
 | `runLink(runId)`, `nodeLink(runId, nodeId, iter?)` | The deep link toward a Run, or a Node at an iteration, as the daemon writes it. Since 0.23 ([Toward a Run](#toward-a-run)) |
 | `pipelineLink(name)`, `usePipelineKnown(name)` | The deep link toward a Pipeline of the library, `#/pipelines/<name>`, and whether the library holds it. Since 0.45 ([Toward a Pipeline](#toward-a-pipeline)) |
 | `Button`, `IconButton`, `Select`, `Menu`, `Modal`, `toast`… | The primitives of the design system, since 0.17 ([The design system](#the-design-system)) |

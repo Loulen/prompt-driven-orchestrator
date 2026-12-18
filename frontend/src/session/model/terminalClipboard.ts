@@ -143,6 +143,8 @@ export type ClipboardKeyAction = "copy" | "paste" | "pass";
  *   selection Ctrl+C stays SIGINT.
  * - Ctrl+V / Cmd+V pastes the same way Ctrl+Shift+V already does. xterm.js
  *   otherwise sends `^V` to the pty, which Claude Code reads as "paste image".
+ *   The browser's `paste` event then carries it: a pasted file (an image)
+ *   opens the node's import (`pastedFiles`), text goes to xterm.
  * - Ctrl+Shift+C/V keep xterm's own handling; everything else passes.
  *
  * Paste rides the native `paste` event, which works over plain http; copy goes
@@ -159,4 +161,15 @@ export function clipboardKeyAction(
   if (key === "c") return opts.hasSelection ? "copy" : "pass";
   if (key === "v") return "paste";
   return "pass";
+}
+
+/**
+ * CORE-280: the files a `paste` event carries (a screenshot, a copied image),
+ * `[]` for a text paste. Empty untyped entries are skipped, as the New Run
+ * attachments do (`useAttachments`). An
+ * image copied with text (a browser's "Copy image") counts as an image.
+ */
+export function pastedFiles(data: Pick<DataTransfer, "files"> | null): File[] {
+  if (!data) return [];
+  return Array.from(data.files ?? []).filter((f) => f.size > 0 || f.type !== "");
 }

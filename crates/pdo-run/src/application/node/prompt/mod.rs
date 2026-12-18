@@ -2690,4 +2690,48 @@ mod tests {
 
         assert!(!read_start_prompt_present(tmp.path()).unwrap());
     }
+
+    /// CORE-575: the folder each port type writes into exists, no file is made,
+    /// and a same-iteration re-spawn keeps what an earlier attempt wrote.
+    #[test]
+    fn precreate_output_dirs_makes_each_ports_folder_and_keeps_existing_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pipeline = sample_pipeline();
+        let mut node = pipeline.nodes[0].clone();
+        let port = |name: &str, port_type| Port {
+            name: name.into(),
+            port_type,
+            frontmatter: None,
+            when: None,
+            description: None,
+            instructions: None,
+            required: false,
+        };
+        node.outputs = vec![
+            port("md", PortType::Markdown),
+            port("page", PortType::Html),
+            port("bundle", PortType::Files),
+            port("shot", PortType::Image),
+        ];
+        node.free_live_artifacts = true;
+        let variables = HashMap::new();
+        let ctx = AugmentContext {
+            artifacts_dir: tmp.path(),
+            ..sample_ctx(&pipeline, &node, &variables)
+        };
+        let iter_dir = tmp.path().join("planner/iter-1");
+        let md = crate::domain::blackboard::artifact_path(tmp.path(), "planner", 1, "md");
+        let html = crate::domain::blackboard::artifact_path_html(tmp.path(), "planner", 1, "page");
+
+        precreate_output_dirs(&ctx);
+        assert!(md.parent().unwrap().is_dir() && !md.exists());
+        assert!(html.parent().unwrap().is_dir() && !html.exists());
+        assert!(iter_dir.join("bundle").is_dir());
+        assert!(iter_dir.join("shot").is_dir());
+        assert!(iter_dir.join("live").is_dir());
+
+        std::fs::write(&md, "partial").unwrap();
+        precreate_output_dirs(&ctx);
+        assert_eq!(std::fs::read_to_string(&md).unwrap(), "partial");
+    }
 }

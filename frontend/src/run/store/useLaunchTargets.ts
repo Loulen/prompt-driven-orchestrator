@@ -26,9 +26,10 @@ export function announceLaunchOfferChanged() {
  *
  * Branch loading is *called*, not reactive: `useRepoValidation` owns the debounce and the
  * verdict, and hands the validated path over once — `loadBranches` on a valid repo,
- * `clearBranches` on an invalid one. Keeping the two as callbacks (rather than an effect
- * keyed on the verdict) preserves the single async chain the modal has always had: the
- * repo is still "validating" while its branches load.
+ * `clearBranches` on an invalid one. The verdict no longer waits for the list (CORE-515):
+ * a Run may launch while it loads, and then goes without `source_branch`, from the
+ * repository's default branch. So the held branch is never one of ANOTHER repository,
+ * not even for the time a list takes to land (`branchRepo`, the #454 shape).
  *
  * #802/ADR-0070: loading a repo's branches also FETCHES its remotes. The écart amont the
  * form shows is only worth the date it carries, and "the last time the operator happened
@@ -55,7 +56,23 @@ export function useLaunchTargets(
   // edited Trigger's) rather than the form's default. Only a choice is kept; a
   // default follows the menu.
   const [pipelineChosen, setPipelineChosen] = useState(false);
-  const [sourceBranch, setSourceBranch] = useState("");
+  const [sourceBranch, setSourceBranchState] = useState("");
+  // The same value, read by `loadBranches` at the time it runs rather than through
+  // the closure of the render that created it.
+  const heldBranch = useRef("");
+  const holdSourceBranch = useCallback((branch: string) => {
+    heldBranch.current = branch;
+    setSourceBranchState(branch);
+  }, []);
+  // The repository the held branch was chosen or seeded for, and the one whose
+  // list was last asked for: a pick in the field is about that one.
+  const branchRepo = useRef<string | null>(null);
+  const listedRepo = useRef<string | null>(null);
+  // The branch held when the field switched to `listedRepo`, judged by every load of
+  // it until one lands (a Projet's re-seed can overlap the first one, CORE-380).
+  const heldAtSwitch = useRef("");
+  // Only the latest load touches the selection.
+  const loadSeq = useRef(0);
   const {
     branches,
     defaultSource,
@@ -72,8 +89,22 @@ export function useLaunchTargets(
 
   const clearBranches = useCallback(() => {
     clear();
-    setSourceBranch("");
-  }, [clear]);
+    branchRepo.current = null;
+    listedRepo.current = null;
+    holdSourceBranch("");
+  }, [clear, holdSourceBranch]);
+
+  /** A branch picked in the field, for the repository whose list it shows. */
+  const setSourceBranch = useCallback((branch: string) => {
+    branchRepo.current = listedRepo.current;
+    holdSourceBranch(branch);
+  }, [holdSourceBranch]);
+
+  /** A branch saved with `repo` (a Trigger edit): it survives that repo's first list. */
+  const seedSourceBranch = useCallback((repo: string, branch: string) => {
+    branchRepo.current = repo.trim();
+    holdSourceBranch(branch);
+  }, [holdSourceBranch]);
 
   // The default the field was last seeded with: still held, it is no choice
   // of the person's, and a new default (the Projet changed) replaces it.
@@ -81,9 +112,18 @@ export function useLaunchTargets(
 
   const loadBranches = useCallback(
     async (repoPath: string) => {
+      const seq = ++loadSeq.current;
+      // CORE-515: until this repo's list lands, the field holds nothing, so a launch
+      // meanwhile goes from the default branch rather than another repo's branch.
+      const switched = branchRepo.current !== repoPath;
+      if (switched && listedRepo.current !== repoPath) heldAtSwitch.current = heldBranch.current;
+      listedRepo.current = repoPath;
+      const held = switched ? heldAtSwitch.current : heldBranch.current;
+      if (switched) holdSourceBranch("");
       const answer = await load(repoPath, fixedBranchOf(repoPath));
-      if (!answer) return null;
+      if (!answer || listedRepo.current !== repoPath) return null;
       const list = answer.branches;
+      if (seq !== loadSeq.current) return list;
       // #454: re-select whenever the held branch is not one THIS repo has.
       // The old `!sourceBranch` guard only ever seeded an empty field, so
       // switching repos kept a branch the new one lacks — and a `<select>`
@@ -103,17 +143,22 @@ export function useLaunchTargets(
       //
       // The default branche source (`origin/main` after the fetch) is the seed,
       // even though the list does not carry it while a local `main` exists.
-      const heldIsSeed = sourceBranch !== "" && sourceBranch === seededDefault.current;
-      if (list.length > 0 && (heldIsSeed || !list.some((b) => b.name === sourceBranch))) {
+      const heldIsSeed = held !== "" && held === seededDefault.current;
+      if (list.length > 0 && (heldIsSeed || !list.some((b) => b.name === held))) {
         const def = pickDefaultBranch(list, answer.default_source);
         if (def) {
           seededDefault.current = def;
-          setSourceBranch(def);
+          branchRepo.current = repoPath;
+          holdSourceBranch(def);
         }
+      } else if (switched && list.length > 0) {
+        // A deliberate choice this repo also offers (#454): it comes back.
+        branchRepo.current = repoPath;
+        holdSourceBranch(held);
       }
       return list;
     },
-    [load, sourceBranch, fixedBranchOf],
+    [load, holdSourceBranch, fixedBranchOf],
   );
 
   // Resolves once both lists are in (a clone just joined a Projet, CORE-97).
@@ -160,6 +205,7 @@ export function useLaunchTargets(
     branchesLoading,
     sourceBranch,
     setSourceBranch,
+    seedSourceBranch,
     loadBranches,
     clearBranches,
     lastFetchAt,

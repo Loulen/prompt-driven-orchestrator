@@ -22,6 +22,7 @@ export default function CategoryPage({
   ready,
   initialSection,
   highlight,
+  landing = 0,
   dirtySections,
   onSectionChange,
   children,
@@ -41,6 +42,8 @@ export default function CategoryPage({
   initialSection?: SettingsSectionId;
   /** Programmatic open (story 18): pulse the landed section so the eye finds it. */
   highlight?: boolean;
+  /** Bumped by a programmatic entry while the surface is open (API 0.61): land again. */
+  landing?: number;
   dirtySections: ReadonlySet<SettingsSectionId>;
   onSectionChange: (section: SettingsSectionId) => void;
   children: ReactNode;
@@ -60,11 +63,20 @@ export default function CategoryPage({
   // `ready` gates the whole thing: the target may exist before its predecessors do.
   const target = useRef(initialSection);
   const landedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const landed = useRef(landing);
   useLayoutEffect(() => {
+    // A new entry while open: its section is the target, captured as at mount.
+    if (landed.current !== landing) {
+      landed.current = landing;
+      restored.current = false;
+      target.current = initialSection;
+    }
     if (!spying || !ready || restored.current) return;
     const wanted = target.current;
     if (!wanted || wanted === sectionIds[0]) {
       restored.current = true;
+      // An entry while open (API 0.61) on the category's top: back up, from where it was.
+      if (landing > 0) scrollRef.current?.scrollTo?.({ top: 0 });
       return;
     }
     const el = scrollRef.current?.querySelector<HTMLElement>(`[data-section-id="${wanted}"]`);

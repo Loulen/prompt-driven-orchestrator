@@ -94,7 +94,12 @@ vi.mock("../../workspace/api/repos", async (importOriginal) => ({
     last_fetch_at: null,
     fetch_error: null,
   }),
-  fetchRemotes: vi.fn().mockResolvedValue({ branches: [], last_fetch_at: null, fetch_error: null }),
+  // The daemon's fetch answers the same list as the plain GET, refreshed.
+  fetchRemotes: vi.fn().mockResolvedValue({
+    branches: [{ name: "main", kind: "local", upstream: null, ahead: null, behind: null, last_commit_at: null, last_commit_subject: null, head: true }],
+    last_fetch_at: null,
+    fetch_error: null,
+  }),
   fetchRecentRepos: vi.fn().mockResolvedValue([]),
   fetchCloneTarget: api.fetchCloneTarget,
   startClone: api.startClone,

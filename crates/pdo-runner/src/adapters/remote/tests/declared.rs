@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use pdo_extension_api::RunnerId;
 
 use super::fake::*;
+use crate::application::registry::HeldRun;
 use crate::domain::contract::{DeclaredSession, SESSIONS_DECLARED_REVISION};
 
 const RUN: &str = "20261209-000001-abc0001";
@@ -22,12 +23,13 @@ fn declared(iter: i64, attempt: Option<u32>) -> DeclaredSession {
     }
 }
 
-fn run_on_runner() -> Vec<(String, PathBuf, PathBuf)> {
-    vec![(
-        RUN.to_string(),
-        PathBuf::from("/daemon"),
-        PathBuf::from("/runner").join(RUN),
-    )]
+fn run_on_runner() -> Vec<HeldRun> {
+    vec![HeldRun {
+        run_id: RUN.to_string(),
+        daemon_root: PathBuf::from("/daemon"),
+        workspace_root: PathBuf::from("/runner").join(RUN),
+        actor: None,
+    }]
 }
 
 #[tokio::test(flavor = "multi_thread")]

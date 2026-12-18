@@ -1,11 +1,14 @@
 import { useCallback, useState } from "react";
 import { openRunShell } from "../api/sessions";
+import { runLabel } from "../model/terminalIdentity";
 
 /** The run shell opened from a finished Run (#316 / ADR-0021, #598). */
 export interface OpenRunShell {
   runId: string;
   /** The tmux session to attach the shell modal to. */
   session: string;
+  /** The Run's name, first in the shell's identity; `null` when it has none. */
+  runName: string | null;
 }
 
 /**
@@ -16,10 +19,10 @@ export interface OpenRunShell {
 export function useRunShell() {
   const [shell, setShell] = useState<OpenRunShell | null>(null);
 
-  const open = useCallback(async (runId: string) => {
+  const open = useCallback(async (runId: string, runName?: string | null) => {
     try {
       const { session } = await openRunShell(runId);
-      setShell({ runId, session });
+      setShell({ runId, session, runName: runLabel(runName, runId) });
     } catch {
       // See above: nothing actionable.
     }

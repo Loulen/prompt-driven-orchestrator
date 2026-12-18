@@ -167,8 +167,7 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
     let full_prompt = crate::application::node::prompt::build_full_prompt(&aug_ctx, &role_prompt);
 
     // A `script` node (ADR-0017) runs the author's bash instead of Claude: its I/O
-    // arrives as env vars (a script can't read the prose preamble) and its declared
-    // output dirs must exist before the body's `>` redirect runs. The file `bash`
+    // arrives as env vars (a script can't read the prose preamble). The file `bash`
     // executes must be the RAW body, never the augmented prompt.
     // An empty script body would `bash <empty>` → exit 0 → a silent no-op that
     // masquerades as success. `create_run` refuses it at launch; this guards the
@@ -188,8 +187,9 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
     } else {
         &full_prompt
     };
+    // Every node type, as the scheduler's spawn (a shell redirect needs them).
+    crate::application::node::prompt::precreate_output_dirs(&aug_ctx);
     let script_env = if is_script {
-        crate::application::node::prompt::precreate_output_dirs(&aug_ctx);
         crate::application::node::prompt::build_script_env(&aug_ctx)
     } else {
         Vec::new()

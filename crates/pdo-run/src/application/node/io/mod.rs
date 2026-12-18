@@ -34,6 +34,12 @@ pub struct FileInfo {
     /// read as the current verdict. Absent from the wire when `false`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub inherited: bool,
+    /// When the file was written: its mtime as RFC 3339 (UTC, milliseconds),
+    /// never later than its iteration's completion for an output. Absent when
+    /// the file does not exist or its mtime cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub modified_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -185,6 +191,7 @@ pub fn resolve(
     // written by any session of this run (the completion commit never stages
     // `.pdo/artifacts/`). Inherited regardless of its mtime.
     let tracked = git_tracked_paths(reads, artifacts_dir, node_id, iter);
+    let completed_at = iteration_completed_at(run_state, node_id, iter);
 
     let mut outputs: Vec<PortIO> = Vec::new();
     for output_port in &node.outputs {
@@ -203,6 +210,7 @@ pub fn resolve(
                     list_image_files(artifacts_dir, &port_dir)
                 };
                 mark_inherited(artifacts_dir, &mut files, not_before, &tracked);
+                clamp_to_completion(&mut files, completed_at);
                 outputs.push(PortIO {
                     port: output_port.name.clone(),
                     // An output never accumulates: that belongs to the edge.
@@ -222,6 +230,7 @@ pub fn resolve(
                 let mut files =
                     output_file_and_notes(artifacts_dir, &path, file_info_with_frontmatter);
                 mark_inherited(artifacts_dir, &mut files, not_before, &tracked);
+                clamp_to_completion(&mut files, completed_at);
                 outputs.push(PortIO {
                     port: output_port.name.clone(),
                     // An output never accumulates: that belongs to the edge.
@@ -241,6 +250,7 @@ pub fn resolve(
                 );
                 let mut files = output_file_and_notes(artifacts_dir, &path, file_info);
                 mark_inherited(artifacts_dir, &mut files, not_before, &tracked);
+                clamp_to_completion(&mut files, completed_at);
                 outputs.push(PortIO {
                     port: output_port.name.clone(),
                     // An output never accumulates: that belongs to the edge.
@@ -281,6 +291,19 @@ pub fn execution_started_at(
     chrono::DateTime::parse_from_rfc3339(ts)
         .ok()
         .map(|dt| dt.with_timezone(&chrono::Utc))
+}
+
+/// When the iteration `iter` of `node_id` completed, if it did.
+fn iteration_completed_at<'a>(
+    run_state: &'a RunState,
+    node_id: &str,
+    iter: i64,
+) -> Option<&'a str> {
+    run_state
+        .nodes
+        .get(node_id)
+        .and_then(|n| n.iterations.iter().find(|i| i.iter == iter))
+        .and_then(|i| i.completed_at.as_deref())
 }
 
 /// Does `path` predate `not_before`? A missing file or an unreadable mtime is
@@ -1734,6 +1757,98 @@ loops:
                 "implementer/iter-1/summary/capture-1.mp4.not-shipped.md",
                 "implementer/iter-1/summary/capture-3.mp4.not-shipped.md",
             ]
+        );
+    }
+
+    /// Stamp `path` with the mtime `at` (RFC 3339).
+    fn set_mtime(path: &Path, at: &str) {
+        let t: std::time::SystemTime = chrono::DateTime::parse_from_rfc3339(at)
+            .unwrap()
+            .with_timezone(&chrono::Utc)
+            .into();
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(t)
+            .unwrap();
+    }
+
+    /// CORE-282: every built `FileInfo` carries its file's mtime, RFC 3339
+    /// with milliseconds in UTC; a missing file carries none, off the wire.
+    #[test]
+    fn file_infos_carry_the_mtime_and_a_missing_file_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts = tmp.path().join("artifacts");
+        let dir = artifacts.join("port");
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("output.md");
+        fs::write(&file, "---\nverdict: PASS\n---\n").unwrap();
+        set_mtime(&file, "2026-12-17T14:03:21.456Z");
+
+        let expected = Some("2026-12-17T14:03:21.456Z".to_string());
+        assert_eq!(files::file_info(&artifacts, &file).modified_at, expected);
+        assert_eq!(
+            files::file_info_with_frontmatter(&artifacts, &file).modified_at,
+            expected
+        );
+        assert_eq!(
+            files::list_port_files(&artifacts, &dir, |_| true)[0].modified_at,
+            expected
+        );
+
+        let missing = files::file_info_with_frontmatter(&artifacts, &dir.join("none.md"));
+        assert_eq!(missing.modified_at, None);
+        let json = serde_json::to_value(&missing).unwrap();
+        assert!(
+            json.get("modified_at").is_none(),
+            "absent when unknown: {json}"
+        );
+    }
+
+    fn written_output(completed_at: Option<&str>, mtime: &str) -> Option<String> {
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts = tmp.path().join("artifacts");
+        let dir = artifacts.join("implementer/iter-1/summary");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("output.md"), "done").unwrap();
+        set_mtime(&dir.join("output.md"), mtime);
+        let mut state = run_state_with("implementer", &[(1, NodeStatus::Completed)]);
+        state.nodes.get_mut("implementer").unwrap().iterations[0].completed_at =
+            completed_at.map(str::to_string);
+        let io = resolve(&simple_pipeline(), &artifacts, "implementer", 1, &state);
+        io.outputs[0].files[0].modified_at.clone()
+    }
+
+    /// CORE-282: an output written before its iteration completed shows its
+    /// own mtime.
+    #[test]
+    fn output_written_before_completion_shows_its_mtime() {
+        assert_eq!(
+            written_output(Some("2026-12-17T14:04:21.000Z"), "2026-12-17T14:03:21.000Z"),
+            Some("2026-12-17T14:03:21.000Z".into())
+        );
+    }
+
+    /// CORE-282: an mtime after the iteration's completion is a copy date (an
+    /// old archive, a shipped file): the completion instant stands in for it.
+    #[test]
+    fn output_mtime_after_completion_is_clamped_to_completion() {
+        assert_eq!(
+            written_output(
+                Some("2026-12-17T14:04:21.000+00:00"),
+                "2026-12-18T09:00:00.000Z"
+            ),
+            Some("2026-12-17T14:04:21.000Z".into())
+        );
+    }
+
+    /// CORE-282: an iteration still running has no completion to clamp to.
+    #[test]
+    fn output_of_a_running_iteration_keeps_its_mtime() {
+        assert_eq!(
+            written_output(None, "2026-12-18T09:00:00.000Z"),
+            Some("2026-12-18T09:00:00.000Z".into())
         );
     }
 }

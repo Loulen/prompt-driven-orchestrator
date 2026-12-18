@@ -29,10 +29,24 @@ pub fn start_leads_nowhere(pipeline: &PipelineDef) -> Option<&'static str> {
         .iter()
         .find(|n| n.node_type == NodeType::Start)?;
     let start_wired = pipeline.edges.iter().any(|e| e.source.node == start.id);
-    let starts_on_its_own =
-        |n: &NodeDef| n.on_demand || !pipeline.edges.iter().any(|e| e.target.node == n.id);
-    let something_starts = start_wired || work_nodes(pipeline).any(starts_on_its_own);
+    let something_starts =
+        start_wired || work_nodes(pipeline).any(|n| starts_on_its_own(pipeline, n));
     (!something_starts).then_some(START_LEADS_NOWHERE)
+}
+
+/// Every node a Run can start from: Start, the roots and the on-demand nodes.
+/// The walk to End (CORE-287) begins here.
+pub(super) fn run_seeds(pipeline: &PipelineDef) -> impl Iterator<Item = &NodeDef> {
+    let start = pipeline
+        .nodes
+        .iter()
+        .filter(|n| n.node_type == NodeType::Start);
+    start.chain(work_nodes(pipeline).filter(|n| starts_on_its_own(pipeline, n)))
+}
+
+/// A root (no incoming edge at all) or an on-demand node (ADR-0086).
+fn starts_on_its_own(pipeline: &PipelineDef, node: &NodeDef) -> bool {
+    node.on_demand || !pipeline.edges.iter().any(|e| e.target.node == node.id)
 }
 
 /// The nodes a Run spawns, as the scheduler counts them: not Start, End nor a

@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use pdo_extension_api::RunnerId;
-use pdo_runner::application::registry::{Declaration, ProvidedRunner};
+use pdo_runner::application::registry::{Declaration, HeldRun, ProvidedRunner};
 use pdo_runner::domain::contract::DeclaredSession;
 use pdo_session::domain::pane::ReattachOutcome;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -42,10 +42,6 @@ pub async fn consume_declarations(runs: Arc<Runs>, mut declared: UnboundedReceiv
     }
 }
 
-/// One Run on a provided Runner, as the registry restores it there: its id,
-/// the daemon's repository, its workspace on the Runner.
-type Held = (String, PathBuf, PathBuf);
-
 impl Runs {
     /// Reach again every provided Runner declared lost, and every one a live
     /// Run's journal says it was lost on, holding the Runs assigned to it: a
@@ -55,13 +51,13 @@ impl Runs {
         if !self.runners().has_provider() {
             return;
         }
-        let mut candidates: BTreeMap<String, Vec<Held>> = self
+        let mut candidates: BTreeMap<String, Vec<HeldRun>> = self
             .runners()
             .lost_runners()
             .into_iter()
             .map(|id| (id.as_str().to_string(), Vec::new()))
             .collect();
-        let mut held: Vec<(String, Held)> = Vec::new();
+        let mut held: Vec<(String, HeldRun)> = Vec::new();
         for (run_id, runner) in self.runners().assigned_runs() {
             let Ok(events) = load_events(self, &run_id).await else {
                 continue;
@@ -83,7 +79,12 @@ impl Runs {
             let repo = effective_repo_root(self, &state);
             held.push((
                 runner.as_str().to_string(),
-                (run_id, repo, PathBuf::from(workspace)),
+                HeldRun {
+                    run_id,
+                    daemon_root: repo,
+                    workspace_root: PathBuf::from(workspace),
+                    actor: state.created_by.clone(),
+                },
             ));
         }
         for (runner, run) in held {
@@ -182,7 +183,8 @@ impl Runs {
         let run_id = state.run_id.clone();
         let repo = effective_repo_root(self, state);
         if let Some(workspace) = &state.affectation.runner_workspace {
-            on.restore(&run_id, &repo, std::path::Path::new(workspace));
+            let workspace = std::path::Path::new(workspace);
+            on.restore(&run_id, &repo, workspace, state.created_by.clone());
         }
         if let Err(e) = append_event(self, &on_runner(state, runner, None)).await {
             error!("run {run_id}: Runner `{runner}` back, not recorded: {e:#}");

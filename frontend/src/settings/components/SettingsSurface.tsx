@@ -7,7 +7,6 @@ import { requestLeave } from "../../shared/extensions/closeGuard";
 import { leaveSettingsPage } from "../../shared/extensions/deepLink";
 import {
   SETTINGS_CATEGORIES,
-  type SettingsCategoryId,
   type SettingsSectionId,
 } from "../model/settingsCategories";
 import { announceAgentProfilesChanged, useAgentProfiles } from "../store/useAgentProfiles";
@@ -34,6 +33,7 @@ import TelemetrySections from "./settingsSurface/TelemetrySections";
 import ProjectsSections from "./settingsSurface/ProjectsSections";
 import { skillBankDrawer } from "./settingsSurface/skillBankDrawer";
 import type { SettingsSurfaceProps } from "./settingsSurface/surfaceProps";
+import { useLanding } from "./settingsSurface/useLanding";
 import { useCloseRequest, useFound, useGuardedClose, useSaveShortcut } from "./settingsSurface/hooks";
 
 export type { SettingsPosition, StatsOpenIntent } from "./settingsSurface/surfaceProps";
@@ -74,6 +74,7 @@ export default function SettingsSurface({
   liveSessions = 0,
   onSaved,
   initialPosition,
+  navigateRequest,
   onOpenStats,
   onOpenMarketplace,
   onOpenChangelog,
@@ -97,14 +98,11 @@ export default function SettingsSurface({
   const [category, setCategory] = useState<string>(
     () => initialPosition?.category ?? settingsPageOpen()?.key ?? "general",
   );
-  const [lastSection, setLastSection] = useState<
-    Partial<Record<SettingsCategoryId, SettingsSectionId>>
-  >(() =>
-    initialPosition?.section ? { [initialPosition.category]: initialPosition.section } : {},
-  );
   // The one panel that still opens over Settings (#691, user decision 2026-09-04): the
   // skill bank — a journey of its own, not a settings field.
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOn, setDrawerOn] = useState<string | null>(null); // the category it opened on
+  const drawerOpen = drawerOn === category; // another category closes it (CORE-372), in render
+  if (drawerOn !== null && !drawerOpen) setDrawerOn(null);
   const [confirmClose, setConfirmClose] = useState(false);
   // The search line: a few words, or only the changed settings, across every category.
   const [needle, setNeedle] = useState("");
@@ -125,7 +123,7 @@ export default function SettingsSurface({
   // a close: the position on purpose (story 17), the draft and the drawer on purpose NOT.
   const closeNow = () => {
     form.reset();
-    setDrawerOpen(false);
+    setDrawerOn(null);
     setConfirmClose(false);
     leaveSettingsPage();
     onClose();
@@ -159,7 +157,7 @@ export default function SettingsSurface({
       return;
     }
     if (drawerOpen) {
-      setDrawerOpen(false);
+      setDrawerOn(null);
       return;
     }
     // A search on screen is cleared first.
@@ -170,6 +168,15 @@ export default function SettingsSurface({
     }
     requestClose();
   };
+
+  /** Put the rail entry `id` on screen, out of any search. */
+  const showCategory = (id: string) => {
+    setNeedle("");
+    setModifiedOnly(false);
+    extensionPages.select(id);
+  };
+  // Story 17, and the positions asked while open (API 0.61), the draft untouched.
+  const { lastSection, rememberSection, landing } = useLanding(initialPosition, navigateRequest, showCategory);
 
   // Ctrl+S saves the instance form, not while an extension's page or the close
   // confirmation is on screen.
@@ -190,25 +197,15 @@ export default function SettingsSurface({
   const inSearch = searching(query);
   const shownLabel = rail.find((item) => item.id === shownCategory)?.label ?? "";
 
-  const rememberSection = (cat: SettingsCategoryId, section: SettingsSectionId) =>
-    setLastSection((current) =>
-      current[cat] === section ? current : { ...current, [cat]: section },
-    );
-
   /** Another rail entry: it leaves an extension page through its close guard (IIP-11). */
   const selectCategory = (id: string) => {
-    const select = () => {
-      setNeedle("");
-      setModifiedOnly(false);
-      extensionPages.select(id);
-    };
-    if (id === shownCategory) select();
-    else requestLeave("settings", select);
+    if (id === shownCategory) showCategory(id);
+    else requestLeave("settings", () => showCategory(id));
   };
 
   const shellDrawer = skillBankDrawer({
     open: drawerOpen,
-    onClose: () => setDrawerOpen(false),
+    onClose: () => setDrawerOn(null),
     ...skills,
     home: settings?.home ?? null,
   });
@@ -269,8 +266,9 @@ export default function SettingsSurface({
                 searching={inSearch}
                 navSlot={navSlot}
                 ready={settled}
-                initialSection={lastSection[item.id]}
-                highlight={initialPosition?.category === item.id && !!initialPosition.section}
+                initialSection={lastSection[item.id] as SettingsSectionId | undefined}
+                highlight={landing.position?.category === item.id && !!landing.position.section}
+                landing={landing.nonce}
                 dirtySections={rollup.sections}
                 onSectionChange={(section) => rememberSection(item.id, section)}
               >
@@ -309,7 +307,7 @@ export default function SettingsSurface({
                       }}
                       skillBank={skills.bank}
                       skillsLoaded={skills.loaded}
-                      onOpenSkillBank={() => setDrawerOpen(true)}
+                      onOpenSkillBank={() => setDrawerOn(category)}
                     />
                   ) : (
                     loading
@@ -351,6 +349,8 @@ export default function SettingsSurface({
             ))}
               {!inSearch && (
                 <ExtensionPanels active={shownCategory === EXTENSIONS} navSlot={navSlot}
+                  initialSection={landing.position?.category === EXTENSIONS ? landing.position.section : undefined}
+                  landing={landing.nonce}
                   onOpenPage={selectCategory} onOpenScreen={requestClose} onOpenMarketplace={onOpenMarketplace} />
               )}
               {!inSearch && extensionPages.content}

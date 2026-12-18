@@ -27,11 +27,12 @@ use pdo_platform::domain::update_snapshot::{ReadyMarker, SavedFile, UpdateSnapsh
 type Rule = Box<dyn Fn(&Actor, &Operation) -> bool + Send + Sync>;
 
 /// An extension host that refuses everything, allows everything, or refuses
-/// what its rule says.
+/// what its rule says (concealed or not).
 pub struct Host {
     pub refuse: bool,
     pub asked: Mutex<Vec<Operation>>,
     refuses: Option<Rule>,
+    conceals: bool,
 }
 
 impl Host {
@@ -40,6 +41,7 @@ impl Host {
             refuse: false,
             asked: Mutex::new(Vec::new()),
             refuses: None,
+            conceals: false,
         })
     }
 
@@ -48,6 +50,7 @@ impl Host {
             refuse: true,
             asked: Mutex::new(Vec::new()),
             refuses: None,
+            conceals: false,
         })
     }
 
@@ -59,7 +62,18 @@ impl Host {
             refuse: false,
             asked: Mutex::new(Vec::new()),
             refuses: Some(Box::new(rule)),
+            conceals: false,
         })
+    }
+
+    /// As [`Host::refusing_when`], the refusal concealed: the caller must not
+    /// learn that the entity exists.
+    pub fn concealing_when(
+        rule: impl Fn(&Actor, &Operation) -> bool + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        let mut host = Arc::into_inner(Self::refusing_when(rule)).unwrap();
+        host.conceals = true;
+        Arc::new(host)
     }
 
     pub fn asked(&self) -> Vec<Operation> {
@@ -81,7 +95,12 @@ impl ExtensionHost for Host {
             .as_ref()
             .is_some_and(|rule| rule(actor, operation))
         {
-            Authorization::deny("not a member").saying("You can't.")
+            let refusal = Authorization::deny("not a member").saying("You can't.");
+            if self.conceals {
+                refusal.concealed()
+            } else {
+                refusal
+            }
         } else {
             Authorization::Allow
         }

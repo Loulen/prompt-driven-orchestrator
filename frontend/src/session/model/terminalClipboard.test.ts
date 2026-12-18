@@ -4,6 +4,7 @@ import {
   clipboardKeyAction,
   forcedSelectionEvent,
   isMacPlatform,
+  pastedFiles,
   selectedText,
   swallowsMotionReport,
 } from "./terminalClipboard";
@@ -270,5 +271,29 @@ describe("selectedText (#1046)", () => {
 
   it("treats a missing position as column 0", () => {
     expect(selectedText(term("ls -la\n  | grep pdo", undefined))).toBe("ls -la\n  | grep pdo");
+  });
+});
+
+describe("pastedFiles (CORE-280)", () => {
+  const clipboard = (files: File[], text = "") =>
+    ({ files, getData: (t: string) => (t === "text/plain" ? text : "") }) as unknown as DataTransfer;
+  // `text` shows what the clipboard also holds; the decision reads `files` only.
+  const png = new File([new Uint8Array([137, 80, 78, 71])], "image.png", { type: "image/png" });
+
+  it("returns the clipboard's image", () => {
+    expect(pastedFiles(clipboard([png]))).toEqual([png]);
+  });
+
+  it("returns nothing for a text paste", () => {
+    expect(pastedFiles(clipboard([], "ls -la"))).toEqual([]);
+  });
+
+  it("returns nothing without a clipboard, and skips an empty untyped entry", () => {
+    expect(pastedFiles(null)).toEqual([]);
+    expect(pastedFiles(clipboard([new File([], "")]))).toEqual([]);
+  });
+
+  it("an image with text: the image wins", () => {
+    expect(pastedFiles(clipboard([png], "image.png"))).toEqual([png]);
   });
 });

@@ -161,10 +161,11 @@ export interface TourStep extends TourStepPanels {
    */
   body: string | ((o: TourObservation) => string);
   /**
-   * A second, quieter paragraph, under the body and the checklist. Two jobs, one
+   * A second, quieter paragraph, under the body and the checklist. Three jobs, one
    * slot: naming the look-alike control the step is NOT about ("Approve itself …
-   * not for now"), and saying what an observed accident means once the checklist
-   * has shown it (a node that failed rather than completed) — #825.
+   * not for now"), saying what an observed accident means once the checklist
+   * has shown it (a node that failed rather than completed) — #825, and warning
+   * ahead of a likely one (Escape that drops a typed name).
    */
   note?: string | ((o: TourObservation) => string | null);
   /**

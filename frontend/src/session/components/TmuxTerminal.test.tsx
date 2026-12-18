@@ -254,6 +254,17 @@ import TmuxTerminal from "./TmuxTerminal";
 import { requestTakeControl } from "../model/terminalRole";
 import SessionTerminal from "./SessionTerminal";
 
+/** CORE-280: a `paste` event as the browser fires it, its clipboard holding `files` and `text`. */
+function paste(target: Element, files: File[], text = "") {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { files, getData: () => text } });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+  return event;
+}
+const png = () => new File([new Uint8Array([137, 80, 78, 71])], "image.png", { type: "image/png" });
+
 describe("TmuxTerminal", () => {
   beforeEach(() => {
     wsInstances.length = 0;
@@ -377,6 +388,7 @@ describe("TmuxTerminal", () => {
     render(
       <TmuxTerminal
         session="pdo-run1-impl-iter-1"
+        title="US 5 › design"
         toolbarIdentity={<span data-testid="slot-identity">design</span>}
         toolbarActions={<button data-testid="slot-action">go</button>}
       />,
@@ -384,13 +396,48 @@ describe("TmuxTerminal", () => {
     const toolbar = screen.getByTestId("term-toolbar");
     const identity = within(toolbar).getByTestId("slot-identity");
     const action = within(toolbar).getByTestId("slot-action");
-    const session = within(toolbar).getByText("pdo-run1-impl-iter-1");
+    // « Identité du terminal »: with an identity, the session name is a chip, not the title.
+    expect(within(toolbar).queryByText("pdo-run1-impl-iter-1")).not.toBeInTheDocument();
+    const session = within(toolbar).getByTestId("term-session-chip");
     const copy = within(toolbar).getByTestId("term-copy");
-    // identity → session → … → action → Copy
+    // identity → session chip → … → action → Copy
     expect(identity.compareDocumentPosition(session) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(action.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The connection dot gives way to the identity's own status dot.
     expect(toolbar.firstElementChild).toBe(identity);
+  });
+
+  it("copies the tmux session name from its chip", async () => {
+    const execCommand = vi.fn(() => true);
+    Object.defineProperty(document, "execCommand", { value: execCommand, configurable: true });
+    render(<TmuxTerminal session="pdo-run1-impl-iter-1" title="US 5 › impl" />);
+    const chip = screen.getByTestId("term-session-chip");
+    fireEvent.click(chip);
+    await waitFor(() => expect(chip).toHaveAttribute("data-feedback", "copied"));
+    expect(execCommand).toHaveBeenCalledWith("copy");
+    expect(chip).toHaveAccessibleName("Session name copied");
+    // The tooltip closes on the click: the bar itself says the copy happened.
+    expect(screen.getByTestId("term-session-notice")).toHaveTextContent("Session name copied");
+    expect(screen.getByTestId("term-session-notice")).toHaveAttribute("role", "status");
+  });
+
+  // In a narrow split pane, a notice in the bar's flow squeezed the identity for 1.5 s:
+  // it overlays the bar from inside the chip's anchor instead.
+  it("shows the copy notice out of the bar's flow, anchored to the chip", async () => {
+    Object.defineProperty(document, "execCommand", { value: vi.fn(() => true), configurable: true });
+    render(<TmuxTerminal session="pdo-run1-impl-iter-1" title="US 5 › impl" />);
+    const chip = screen.getByTestId("term-session-chip");
+    fireEvent.click(chip);
+    const notice = await screen.findByTestId("term-session-notice");
+    expect(notice).toHaveClass("ri-term-bar__copy-notice");
+    expect(notice.parentElement).toHaveClass("ri-term-bar__chip");
+    expect(notice.parentElement).toContainElement(chip);
+    expect(notice.parentElement?.parentElement).toBe(screen.getByTestId("term-toolbar"));
+  });
+
+  it("says nothing beside the chip before a copy", () => {
+    render(<TmuxTerminal session="pdo-run1-impl-iter-1" title="US 5 › impl" />);
+    expect(screen.queryByTestId("term-session-notice")).not.toBeInTheDocument();
   });
 
   // The support agent's « End session » closes the bar, after a rule.
@@ -1663,12 +1710,25 @@ describe("TmuxTerminal", () => {
       expect(frames.at(-1)).toEqual({ type: "take_control" });
     });
 
+    it("a spectator pasting an image gets the import (the window says to take control to send)", async () => {
+      const onImportFiles = vi.fn();
+      render(
+        <TmuxTerminal session="pdo-run1-impl-iter-1" status="running" onImportFiles={onImportFiles} />,
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      roleFrame(wsInstances[0], { role: "spectator", pilot: { cols: 120, rows: 30 } });
+      const image = png();
+      paste(screen.getByTestId("xterm-container"), [image]);
+      expect(onImportFiles).toHaveBeenCalledWith([image]);
+    });
+
     // A reader: `session` × `read` without `attach`.
     const WHY = "You can't attach this session here. Ask an administrator of the test extension.";
 
     it("a reader watches: Take control greyed with the sentence, no Import nor Detach, no keystroke sent", async () => {
+      const onImportFiles = vi.fn();
       render(
-        <TmuxTerminal session="pdo-run1-impl-iter-1" status="running" onImportFiles={() => {}} />,
+        <TmuxTerminal session="pdo-run1-impl-iter-1" status="running" onImportFiles={onImportFiles} />,
       );
       await new Promise((r) => setTimeout(r, 10));
       const ws = wsInstances[0];
@@ -1694,6 +1754,12 @@ describe("TmuxTerminal", () => {
       const onData = term.onData.mock.calls[0][0] as (d: string) => void;
       onData("x");
       expect(ws.sent.length, "neither the hand asked nor a key sent").toBe(before);
+
+      // CORE-280: a pasted image is claimed and dropped, nothing typed.
+      const pasted = paste(screen.getByTestId("xterm-container"), [png()]);
+      expect(pasted.defaultPrevented).toBe(true);
+      expect(onImportFiles).not.toHaveBeenCalled();
+      expect(ws.sent.length, "a paste sends nothing either").toBe(before);
 
       // A press on the greyed gesture says why at once.
       fireEvent.pointerDown(hand);
@@ -1903,6 +1969,47 @@ describe("TmuxTerminal", () => {
       expect(button).toHaveAttribute("aria-disabled", "true");
       fireEvent.click(button);
       expect(onImportFiles).not.toHaveBeenCalled();
+    });
+
+    // CORE-280: Ctrl+V (Cmd+V) hands the browser's paste to the terminal.
+    it("an image pasted on the terminal opens the import with it, and nothing reaches xterm", () => {
+      const onImportFiles = vi.fn();
+      render(<TmuxTerminal session="s-import" status="running" onImportFiles={onImportFiles} />);
+      const image = png();
+      const xtermListener = vi.fn();
+      const container = screen.getByTestId("xterm-container");
+      container.addEventListener("paste", xtermListener);
+      const event = paste(container, [image]);
+      expect(onImportFiles).toHaveBeenCalledTimes(1);
+      expect(onImportFiles).toHaveBeenCalledWith([image]);
+      expect(event.defaultPrevented).toBe(true);
+      expect(xtermListener).not.toHaveBeenCalled();
+    });
+
+    it("a text paste is left to xterm, as before", () => {
+      const onImportFiles = vi.fn();
+      render(<TmuxTerminal session="s-import" status="running" onImportFiles={onImportFiles} />);
+      const xtermListener = vi.fn();
+      const container = screen.getByTestId("xterm-container");
+      container.addEventListener("paste", xtermListener);
+      const event = paste(container, [], "ls -la");
+      expect(onImportFiles).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+      expect(xtermListener).toHaveBeenCalledTimes(1);
+    });
+
+    it("an image pasted outside the screen (the toolbar) is left alone", () => {
+      const onImportFiles = vi.fn();
+      render(<TmuxTerminal session="s-import" status="running" onImportFiles={onImportFiles} />);
+      const event = paste(screen.getByTestId("term-import"), [png()]);
+      expect(onImportFiles).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+    });
+
+    it("no import handler: a pasted image is left alone (the Run shell)", () => {
+      render(<TmuxTerminal session="s-shell" status="running" />);
+      const event = paste(screen.getByTestId("xterm-container"), [png()]);
+      expect(event.defaultPrevented).toBe(false);
     });
 
     it("no import handler, no Import button and no drop target (the Run shell)", () => {

@@ -24,14 +24,19 @@ export interface TerminalCompletion {
   markVerdict: ({ iter: number } & MarkVerdict) | null;
 }
 
-/** #44: the node's identity at the head of the enlarged terminal's toolbar. */
-export function EnlargedTerminalIdentity({
+/** #44: the node's identity at the head of its terminal's toolbar, split or
+ *  enlarged: the Run first, the node, its iteration and its status
+ *  (« Identité du terminal »). */
+export function TerminalIdentity({
   node,
   nodeName,
+  runName,
   iter,
 }: {
   node: NodeState;
   nodeName?: string | null;
+  /** The Run's label (`runLabel`); `null`: the node alone. */
+  runName?: string | null;
   iter: number;
 }) {
   return (
@@ -39,6 +44,16 @@ export function EnlargedTerminalIdentity({
       <span data-testid="term-identity-status" data-status={node.status} className="inline-flex">
         <StatusIcon kind="node" status={node.status} />
       </span>
+      {runName && (
+        <>
+          <span className="min-w-0 truncate text-sm text-text-2" data-testid="term-identity-run">
+            {runName}
+          </span>
+          <span className="shrink-0 text-text-3" aria-hidden>
+            ›
+          </span>
+        </>
+      )}
       <span className="truncate text-sm font-medium text-text" data-testid="term-identity-name">
         {nodeName ?? node.node_id}
       </span>

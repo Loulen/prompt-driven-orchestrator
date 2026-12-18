@@ -7,6 +7,7 @@ import {
   canCreateTrigger,
   canLaunch,
   filterPipelines,
+  freshRepoVerdict,
   harnessState,
   hasRequiredPrompt,
   noRepoBlockReason,
@@ -814,5 +815,21 @@ describe("buildTriggerCreatePayload / buildTriggerUpdatePayload", () => {
   it("differs on a blank input template: absent on create, emptied on patch", () => {
     expect(buildTriggerCreatePayload({ ...fields, input: "   " }).input_template).toBeUndefined();
     expect(buildTriggerUpdatePayload({ ...fields, input: "   " }).input_template).toBe("");
+  });
+});
+
+describe("freshRepoVerdict (CORE-515)", () => {
+  it("lets a valid verdict through for the path it was given for, trimmed", () => {
+    expect(freshRepoVerdict(true, "/a", "  /a ")).toBe(true);
+  });
+
+  it("holds a valid verdict about a path the field has left", () => {
+    expect(freshRepoVerdict(true, "/a", "/b")).toBeNull();
+    expect(freshRepoVerdict(true, null, "/a")).toBeNull();
+  });
+
+  it("keeps a refusal and an open verdict as they are", () => {
+    expect(freshRepoVerdict(false, null, "/a")).toBe(false);
+    expect(freshRepoVerdict(null, null, "/a")).toBeNull();
   });
 });

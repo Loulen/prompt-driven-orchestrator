@@ -27,7 +27,7 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
   const rightsProjects = useRunCreationRightsStore((st) => st.projects);
 
   const {
-    setSelectedPipelineId, setPipelineChosen, setSourceBranch, clearBranches, targetRepo, handleRepoChange,
+    setSelectedPipelineId, setPipelineChosen, seedSourceBranch, clearBranches, targetRepo, handleRepoChange,
     resetRepo, setAutoName, setInput, setOverrides, setMode, editingTriggerId,
     setEditingTriggerId, setTriggerName, setCronPresetId, setDailyHour, setDailyMinute,
     setRawCron, setGuardCommand, setGuardTest, setGuardTestError, setAllowOverlap,
@@ -154,7 +154,8 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
         // whose target repo is null. `canLaunch` would then be true with no
         // repo, which is exactly the case the daemon now 400s.
         resetRepo(trigger.target_repo ?? "");
-        setSourceBranch(trigger.source_branch ?? "");
+        // Its saved branch belongs to its repo: kept through that repo's first list.
+        seedSourceBranch(trigger.target_repo ?? "", trigger.source_branch ?? "");
         // ADR-0087: the Projet the Trigger launches its Runs in, as chosen.
         setProjectId(trigger.project_id ?? null);
         setProjectChosen(true);

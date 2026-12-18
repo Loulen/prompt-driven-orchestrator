@@ -10,7 +10,7 @@ import {
 
 const GB = 1024 ** 3;
 const incomplete: ArchiveIncomplete = {
-  cause: "Removing the run folder /r/.pdo/runs/r1 failed: Permission denied (os error 13)",
+  cause: "Removing the run folder failed: Permission denied (os error 13) on /r/.pdo/runs/r1/worktree/target",
   left_on_disk: ["/r/.pdo/runs/r1"],
   bytes_left: 1.4 * GB,
   at: "2026-12-17T09:42:00Z",
@@ -18,8 +18,8 @@ const incomplete: ArchiveIncomplete = {
 
 describe("archive incomplete words", () => {
   it("says the size left on the row", () => {
-    expect(incompleteRowLine(incomplete)).toBe("Archive incomplete · 1.4 GB left on disk");
-    expect(incompleteRowLine({ ...incomplete, bytes_left: undefined })).toBe("Archive incomplete · folders left on disk");
+    expect(incompleteRowLine(incomplete)).toEqual({ label: "Archive incomplete · ", left: "1.4 GB left on disk" });
+    expect(incompleteRowLine({ ...incomplete, bytes_left: undefined }).left).toBe("folders left on disk");
   });
 
   it("says what is left, the run folder first", () => {

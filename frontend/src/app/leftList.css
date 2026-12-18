@@ -261,6 +261,19 @@
   .lp-row[data-archived][data-incomplete] .lp-name {
     color: inherit;
   }
+  /* Its second line: a narrow list cuts « Archive incomplete · », never the size left. */
+  .lp-pipe.lp-incomplete-line {
+    display: inline-flex;
+  }
+  .lp-incomplete-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre;
+  }
+  .lp-incomplete-left {
+    flex: none;
+  }
   .lp-incomplete-mark {
     flex: none;
     color: var(--color-st-failed);

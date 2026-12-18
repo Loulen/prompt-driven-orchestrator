@@ -12,6 +12,7 @@ use tracing::{error, info, warn};
 
 use super::kept_transcript::{drop_mirror, keep};
 use super::preserve::preserve_run_outputs_on_archive;
+use super::removal::{remove_tree, Refusal};
 use crate::application::create_run::repos::secondary_repos_dir;
 use crate::application::events::{append_event, load_projected};
 use crate::application::paths::{durable_run_dir, effective_repo_root, run_dir, run_worktree};
@@ -288,12 +289,9 @@ fn remove_run_dir(run_dir: &Path, run_id: &str) -> Option<String> {
         return None;
     }
     if !is_durable(run_dir, run_id) {
-        let e = std::fs::remove_dir_all(run_dir).err()?;
-        warn!("failed to remove run dir {}: {e}", run_dir.display());
-        return Some(format!(
-            "Removing the run folder {} failed: {e}",
-            run_dir.display()
-        ));
+        let refused = remove_tree(run_dir).err()?;
+        warn!("failed to remove run dir {}: {refused}", run_dir.display());
+        return Some(format!("Removing the run folder failed: {refused}"));
     }
     let mut refused = None;
     for entry in std::fs::read_dir(run_dir).into_iter().flatten().flatten() {
@@ -303,13 +301,16 @@ fn remove_run_dir(run_dir: &Path, run_id: &str) -> Option<String> {
         }
         let path = entry.path();
         let removed = if path.is_dir() {
-            std::fs::remove_dir_all(&path)
+            remove_tree(&path)
         } else {
-            std::fs::remove_file(&path)
+            std::fs::remove_file(&path).map_err(|error| Refusal {
+                error,
+                folder: run_dir.to_path_buf(),
+            })
         };
         if let Err(e) = removed {
             warn!("failed to remove {}: {e}", path.display());
-            refused = Some(format!("Removing {} failed: {e}", path.display()));
+            refused = Some(format!("Removing the run folder failed: {e}"));
         }
     }
     refused

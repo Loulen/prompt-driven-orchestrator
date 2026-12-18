@@ -25,10 +25,11 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   completed - <size> reclaimed", or updates with the new cause. HTTP: `{"kind":
   "retry_teardown"}` on `POST /runs/<id>/commands` answers `202` at once (`409` on a Run not
   archived); CLI: `pdo run retry-teardown <id>`. The `run_archive_incomplete` payload gains
-  `bytes_left`; its `cause` names the folder and the error; a Retry that meets the same cause says
-  it again. `GET /runs` rows carry `archive_incomplete`, and the header
-  `X-Archive-Incomplete-Count` counts them before the page. The extension API reference documents
-  `run_archived`, `run_archive_incomplete` and `run_teardown_done`.
+  `bytes_left`; its `cause` names the error and the folder that refused it; a Retry that meets the
+  same cause says it again. `GET /runs` rows carry `archive_incomplete`, and the header
+  `X-Archive-Incomplete-Count` counts them among the Runs the query keeps, before the page (read it
+  with `archived=only`). The extension API reference documents `run_archived`,
+  `run_archive_incomplete` and `run_teardown_done`.
 - Archiving a Run of a provided Runner also asks the Runner what the Run's clone holds that its
   remote does not: uncommitted files and commits never pushed (a node interrupted before its
   delivery). The `409 work_not_retained` names them with the reason `runner_clone` and the

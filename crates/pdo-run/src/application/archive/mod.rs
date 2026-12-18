@@ -9,6 +9,7 @@
 mod kept_transcript;
 mod preserve;
 pub mod queue;
+mod removal;
 mod retention;
 mod retry;
 mod runner_clone;

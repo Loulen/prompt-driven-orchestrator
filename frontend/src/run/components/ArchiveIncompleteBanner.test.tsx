@@ -19,7 +19,7 @@ vi.mock("../store/gestureRightsStore", () => ({
 }));
 
 const GB = 1024 ** 3;
-const CAUSE = "Removing the run folder /r/.pdo/runs/r1 failed: Permission denied (os error 13)";
+const CAUSE = "Removing the run folder failed: Permission denied (os error 13) on /r/.pdo/runs/r1/worktree/target";
 
 function run(extra: Partial<RunState> = {}): RunState {
   return {

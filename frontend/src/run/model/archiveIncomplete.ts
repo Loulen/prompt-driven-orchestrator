@@ -15,10 +15,16 @@ export function leftOnDisk(incomplete: ArchiveIncomplete): string {
   return bytes === undefined ? "Folders left on disk" : `${formatDiskBytes(bytes)} left on disk`;
 }
 
-/** The second line of its row: `Archive incomplete · 1.4 GB left on disk`. */
-export function incompleteRowLine(incomplete: ArchiveIncomplete): string {
+/**
+ * The second line of its row, `Archive incomplete · 1.4 GB left on disk`, in
+ * two parts: a narrow list cuts the `label`, never what is `left`.
+ */
+export function incompleteRowLine(incomplete: ArchiveIncomplete): { label: string; left: string } {
   const bytes = incomplete.bytes_left;
-  return `Archive incomplete · ${bytes === undefined ? "folders" : formatDiskBytes(bytes)} left on disk`;
+  return {
+    label: "Archive incomplete · ",
+    left: `${bytes === undefined ? "folders" : formatDiskBytes(bytes)} left on disk`,
+  };
 }
 
 /**

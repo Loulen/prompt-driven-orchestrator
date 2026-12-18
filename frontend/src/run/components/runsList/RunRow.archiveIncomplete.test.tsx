@@ -9,7 +9,7 @@ import { resetRetrying } from "../../store/runsList/retryingTeardowns";
 const retryTeardown = vi.fn<(runId: string) => Promise<void>>(async () => {});
 vi.mock("../../api/commands", () => ({ retryTeardown: (runId: string) => retryTeardown(runId) }));
 
-const CAUSE = "Removing the run folder /r/x failed: Permission denied (os error 13)";
+const CAUSE = "Removing the run folder failed: Permission denied (os error 13) on /r/x/worktree/target";
 const incomplete = { cause: CAUSE, left_on_disk: ["/r/x"], bytes_left: 1.4 * 1024 ** 3, at: "2026-12-17T09:42:00Z" };
 
 const archived = (extra: Partial<RunListEntry> = {}) =>
@@ -44,6 +44,13 @@ describe("an incomplete archive in the section Archived", () => {
     expect(line.textContent).toBe("Archive incomplete · 1.4 GB left on disk");
     expect(line.getAttribute("title")).toBe(CAUSE);
     expect(line.className).toContain("lp-failed");
+  });
+
+  it("keeps what it left whole when the list is narrow: only its label gives way", () => {
+    render(<RunRowLead run={archived({ archive_incomplete: incomplete })} marks={{}} />);
+    expect(screen.getByTestId("run-archive-incomplete-left").textContent).toBe("1.4 GB left on disk");
+    expect(screen.getByTestId("run-archive-incomplete-left").className).toContain("lp-incomplete-left");
+    expect(screen.getByTestId("run-archive-incomplete-label").className).toContain("lp-incomplete-label");
   });
 
   it("keeps its pipeline when its archive is complete", () => {

@@ -1784,7 +1784,11 @@ The Run stays `archived` throughout. A daemon that meets the same cause again at
 new; a Retry (`{"kind": "retry_teardown"}` on `POST /runs/<id>/commands`, `pdo run retry-teardown`,
 asked as the archive's Operation `cleanup_run`) always ends in one of the last two. `GET /runs/<id>`
 and the rows of `GET /runs` carry the current one as `archive_incomplete` (`cause`, `left_on_disk`,
-`bytes_left`, `at`).
+`bytes_left`, `at`). The `cause` of a folder it could not remove ends with ` on <folder>`, the
+folder whose rights stopped it (the one to fix before a Retry). The header
+`X-Archive-Incomplete-Count` of `GET /runs` counts the Runs **the query keeps** that carry one,
+before the page, like `X-Total-Count`: an archived Run being out of the default list, read it on
+`GET /runs?archived=only` (or `archived=include`) to count them all.
 
 **Guard what a Reader may not read (0.11).** An event about an entity of a Projet goes, by
 default, to every `/ws` connection. Attach the read that protects it, and the core sends it only to

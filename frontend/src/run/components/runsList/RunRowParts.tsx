@@ -64,9 +64,20 @@ export function Highlighted({ text, hits }: { text: string; hits?: number[] }) {
 export function RunRowLead({ run, hits, marks }: { run: RunListEntry; hits?: number[]; marks: ElementMarks }) {
   // CORE-586: an incomplete archive says what it left, its cause on hover.
   if (run.status === "archived" && run.archive_incomplete) {
+    const { label, left } = incompleteRowLine(run.archive_incomplete);
     return (
-      <span className="lp-pipe lp-failed" title={run.archive_incomplete.cause} data-testid="run-archive-incomplete-line" {...marks}>
-        {incompleteRowLine(run.archive_incomplete)}
+      <span
+        className="lp-pipe lp-failed lp-incomplete-line"
+        title={run.archive_incomplete.cause}
+        data-testid="run-archive-incomplete-line"
+        {...marks}
+      >
+        <span className="lp-incomplete-label" data-testid="run-archive-incomplete-label">
+          {label}
+        </span>
+        <span className="lp-incomplete-left" data-testid="run-archive-incomplete-left">
+          {left}
+        </span>
       </span>
     );
   }

@@ -2,8 +2,9 @@
 //! the real daemon and a real repository.
 //!
 //! - A run folder the daemon may not remove leaves the Run archived with its
-//!   cause, what is left and its size; the archived list counts it. Once the
-//!   cause is fixed, a Retry removes the folder and ends it.
+//!   cause (it names the folder that refused), what is left and its size;
+//!   the archived list counts it. Once the cause is fixed, a Retry removes
+//!   the folder and ends it.
 //! - A Retry that meets the same cause says it again, with its new attempt.
 //! - A Retry on a Run already torn down still says it ended.
 //! - A Run not archived refuses a Retry.
@@ -91,6 +92,11 @@ async fn an_unremovable_run_folder_is_an_incomplete_archive_a_retry_ends() {
     let cause = incomplete["cause"].as_str().unwrap();
     assert!(cause.contains("Removing the run folder"), "{cause}");
     assert!(cause.contains("ermission denied"), "{cause}");
+    // The cause names the folder to fix, not only the run folder.
+    assert!(
+        cause.ends_with(&format!(" on {}", locked.display())),
+        "{cause}"
+    );
     let dir = run_dir(&daemon, &run_id).to_string_lossy().into_owned();
     assert_eq!(incomplete["left_on_disk"][0], dir.as_str());
     assert!(

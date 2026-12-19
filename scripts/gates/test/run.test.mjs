@@ -91,3 +91,27 @@ test("shellExec hands its env to the step", async () => {
   assert.equal(code, 0);
   assert.equal(output, "bar");
 });
+
+test("the steps the memory spares are listed as skipped; each step that ran is reported", async () => {
+  const lines = [];
+  const heard = [];
+  const code = await runSteps([{ name: "nextest", command: "cargo nextest run -p a" }], {
+    exec: fakeExec({}),
+    log: (l) => lines.push(l),
+    now: () => 0,
+    skipped: [{ name: "fmt" }],
+    onResult: (step, c) => heard.push([step.name, c]),
+  });
+  assert.equal(code, 0);
+  assert.deepEqual(heard, [["nextest", 0]]);
+  assert.ok(lines.some((l) => /^ {4}skipped\s+- {2}fmt \(green on the last pass, untouched since\)$/.test(l)));
+  assert.ok(lines.some((l) => /^all 1 steps passed in .*, 1 skipped/.test(l)));
+});
+
+test("every step spared: the run says there is nothing to rerun, and is green", async () => {
+  const lines = [];
+  const code = await runSteps([], { exec: fakeExec({}), log: (l) => lines.push(l), now: () => 0, skipped: [{ name: "fmt" }, { name: "tidy" }] });
+  assert.equal(code, 0);
+  assert.ok(lines.includes("nothing to rerun: the 2 steps were green on the last pass, untouched since"));
+  assert.equal(lines.at(-1), "GATE: OK");
+});

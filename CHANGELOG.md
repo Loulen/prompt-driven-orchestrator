@@ -25,6 +25,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   runs every CI step, E2E included. A doc-only delta stops after the structural checks; at UNIT,
   an embedded Markdown file such as the CHANGELOG no longer runs the tests of its crate. UNIT refuses a change to the extension contract's surface that neither raises
   `CONTRACT_MINOR` nor declares `Contract: unchanged (<why>)`.
+- `make test` remembers: UNIT reruns only the steps that failed and those the delta since its
+  last pass touches; INTEGRATION and FULL answer "already green on <sha>" at once on a commit
+  already green at that level or above, with a clean tree and the same toolchain. `FRESH=1`
+  forces a complete pass.
 - Every node knows the branch its run started from: `PDO_SOURCE_BRANCH` (the branch the launch
   named, else the default the run retained) for agent and script nodes alike, one line of the
   agent's preamble, and each secondary repository's base branch in `PDO_SECONDARY_BASE_BRANCHES`

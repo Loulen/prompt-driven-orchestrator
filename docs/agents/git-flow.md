@@ -35,6 +35,17 @@ this file and the skill disagree, **this file wins**; the skill describes the fu
   | `make test SCOPE=INTEGRATION` | UNIT, plus `cargo check`, clippy and `types-check`, nextest on the touched crates and their dependents, their doctests | once per ticket, on its final SHA, before it merges into its `integration/*` | the ticket's tester, beside the FP |
   | `make test SCOPE=FULL` | every step `.github/workflows/ci.yml` declares, E2E included, plus the script tests | once per story, before `integration/*` -> `main` | the CI of the PR to `main` (also runs locally) |
 
+  **`make test` remembers** (state in `target/make-test/` of the worktree, shared by the nodes of a
+  Run, ignored by git). UNIT keeps its last pass (the working tree, each step's verdict) and the
+  next one reruns the steps that failed or did not run, plus those the delta since that pass
+  touches, each whole (`fmt`, the structural checks and the contract check on any delta); a step
+  green last time and untouched since is skipped. INTEGRATION and FULL record a green SHA only on
+  a clean tree, and answer at once `already green on <sha>` on the same SHA and merge-base with a
+  clean tree and the same toolchain (rustc, node); a higher level counts for a lower one. A dirty
+  tree, another SHA, base or toolchain runs the pass, and the log's `memory:` line says why. What
+  git does not see (`frontend/node_modules`, the pnpm or nextest version) does not reset it:
+  `FRESH=1` forces a complete pass.
+
   What a ticket no longer checks (the crates unrelated to its diff, the vitest files unrelated to
   its front files, the E2E) is caught by FULL before anything reaches `main`.
 

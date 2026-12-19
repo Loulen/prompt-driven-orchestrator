@@ -53,10 +53,11 @@ export function shellExec(cwd, env = process.env) {
 
 /**
  * Runs `steps` (`{ name, command, reason? }`) in order with `exec`, up to the first
- * that fails; the steps after it are listed as not run.
- * Returns the exit code: 0 when every step passed, 1 otherwise.
+ * that fails; the steps after it are listed as not run, and `skipped` (`{ name }`, the
+ * steps the memory of `make test` spares) as skipped. `onResult(step, code)` hears
+ * each step that ran. Returns the exit code: 0 when every step passed, 1 otherwise.
  */
-export async function runSteps(steps, { exec, log = console.log, now = Date.now }) {
+export async function runSteps(steps, { exec, log = console.log, now = Date.now, skipped = [], onResult = () => {} }) {
   let failure = null;
   const timings = [];
   const started = now();
@@ -68,6 +69,7 @@ export async function runSteps(steps, { exec, log = console.log, now = Date.now 
     const { code, output } = await exec(step);
     const took = now() - t0;
     timings.push({ step, took, code });
+    onResult(step, code);
     if (code === 0) log(`<== ok ${step.name} in ${seconds(took)}`);
     else {
       log(`<== FAILED ${step.name} (exit ${code}) in ${seconds(took)}`);
@@ -79,13 +81,15 @@ export async function runSteps(steps, { exec, log = console.log, now = Date.now 
   log("\n==> Steps");
   for (const { step, took, code } of timings) log(`    ${(code === 0 ? "ok" : "FAILED").padEnd(7)} ${seconds(took).padStart(8)}  ${step.name}`);
   for (const step of steps.slice(timings.length)) log(`    ${"not run".padEnd(7)} ${"-".padStart(8)}  ${step.name}`);
+  for (const step of skipped) log(`    ${"skipped".padEnd(7)} ${"-".padStart(8)}  ${step.name} (green on the last pass, untouched since)`);
   if (!failure) {
-    log(`all ${steps.length} steps passed in ${seconds(total)}`);
+    if (!steps.length && skipped.length) log(`nothing to rerun: the ${skipped.length} steps were green on the last pass, untouched since`);
+    else log(`all ${steps.length} steps passed in ${seconds(total)}${skipped.length ? `, ${skipped.length} skipped (green on the last pass)` : ""}`);
     log(verdictLine([]));
     return 0;
   }
-  const skipped = steps.length - timings.length;
-  log(`stopped at the first failure, ${timings.length} of ${steps.length} steps run (${seconds(total)})${skipped ? `, ${skipped} not run` : ""}:`);
+  const notRun = steps.length - timings.length;
+  log(`stopped at the first failure, ${timings.length} of ${steps.length} steps run (${seconds(total)})${notRun ? `, ${notRun} not run` : ""}:`);
   log(`\nFAILED ${failure.step.name} (exit ${failure.code}): ${failure.step.command}`);
   for (const line of failure.lines) log(`    ${line}`);
   log("");

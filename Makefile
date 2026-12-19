@@ -48,7 +48,8 @@ help:
 	@echo "Targets:"
 	@echo "  make dev     Run dev daemon (port $(PORT)) + Vite (port $(VITE_PORT)) for chrome-MCP testing"
 	@echo "  make build   cargo build (build.rs runs pnpm run build, frontend embedded into daemon)"
-	@echo "  make test [SCOPE=UNIT|INTEGRATION|FULL] [BASE=<ref>] [DRY_RUN=1]  The checks of the diff since the Run's source branch, cheapest first, stopping at the first failure; durations per step at the end"
+	@echo "  make test [SCOPE=UNIT|INTEGRATION|FULL] [BASE=<ref>] [DRY_RUN=1] [FRESH=1]  The checks of the diff since the Run's source branch, cheapest first, stopping at the first failure; durations per step at the end"
+	@echo "              memory: UNIT reruns what failed or changed since its last pass; INTEGRATION/FULL answer at once on a SHA already green (clean tree); FRESH=1 forgets it"
 	@echo "              UNIT (default): fmt, structural checks, front typecheck/lint, the touched crates' tests, vitest related, the touched scripts' tests"
 	@echo "              INTEGRATION: UNIT + cargo check, clippy, types-check, the tests of the touched crates and their dependents, doctests"
 	@echo "              FULL [E2E_PORT=5273]: every step of .github/workflows/ci.yml, E2E included, + the scripts' tests (the CI of the PR to main runs it)"
@@ -122,10 +123,14 @@ stress:
 # from the cheapest to the most expensive and stop at the first failure; nextest
 # keeps --no-fail-fast inside its step. A doc-only delta stops after the structural
 # checks. scripts/gates/lib/plan.mjs, tested by `node --test`.
+# Memory (scripts/gates/lib/memory.mjs, in target/make-test/): UNIT reruns the steps
+# that failed or that the delta since its last pass touches; INTEGRATION and FULL
+# answer "already green" on a SHA green at that level or above (clean tree, same
+# toolchain). FRESH=1: a complete pass.
 # nextest ne lance pas les doctests : INTEGRATION et FULL ont leur étape `--doc`.
 # E2E_PORT: the port of FULL's E2E daemon (5273 by default).
 test:
-	@SCOPE='$(SCOPE)' BASE='$(BASE)' DRY_RUN='$(DRY_RUN)' TEST_SOURCE_BRANCH='$(PDO_SOURCE_BRANCH)' \
+	@SCOPE='$(SCOPE)' BASE='$(BASE)' DRY_RUN='$(DRY_RUN)' FRESH='$(FRESH)' TEST_SOURCE_BRANCH='$(PDO_SOURCE_BRANCH)' \
 	  $(NO_PDO_ENV) $(if $(E2E_PORT),PDO_E2E_PORT=$(E2E_PORT)) node scripts/gates/test.mjs
 
 # At the merge of `integration/*` into `main`, never on a ticket (ADR-0095):

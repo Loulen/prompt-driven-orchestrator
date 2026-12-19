@@ -6,7 +6,8 @@
 //   BASE=<ref>     diff against the merge-base with <ref>; else the branch the Run
 //                  started from (PDO_SOURCE_BRANCH, handed in as TEST_SOURCE_BRANCH by
 //                  the Makefile), else the nearest local branch this one started from
-//   DRY_RUN=1      print the plan, run nothing
+//   DRY_RUN=1      print the plan, run nothing, remember nothing
+//   FRESH=1        forget the memory: a complete pass (it is then remembered)
 //
 // The diff is the working tree (committed or not, untracked files included) against
 // the merge-base. The plan is printed, step by step with its reason, then run; the
@@ -14,6 +15,12 @@
 // `GATE: FAILED <step>` (exit 1), or `GATE: ERROR <message>` when it could not run
 // (exit 2); DRY_RUN=1 runs nothing, so gives none. Through `make test`, make turns any
 // non-zero exit into its own 2: read the `GATE:` line to tell a red step from an error.
+//
+// The memory (lib/memory.mjs, kept in target/make-test/ by lib/state.mjs): UNIT reruns
+// the steps that failed or did not run on its last pass, plus those the delta since
+// touches; INTEGRATION and FULL answer `GATE: OK` at once on a commit already green at
+// that level or above, with a clean tree and the same toolchain, and remember a green
+// pass only on a clean tree.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -24,7 +31,9 @@ import { listed } from "./lib/commands.mjs";
 import { CONTRACT_PATHS } from "./lib/contract.mjs";
 import { buildEnv } from "./lib/env.mjs";
 import { chooseBase, pickBase, planTest } from "./lib/plan.mjs";
-import { errorLine, runSteps, shellExec } from "./lib/run.mjs";
+import { alreadyGreen, completeReason, incrementalSteps, recordGreen, unitPass } from "./lib/memory.mjs";
+import { errorLine, runSteps, shellExec, verdictLine } from "./lib/run.mjs";
+import { dirtyFiles, headSha, isAncestor, loadState, saveState, snapshotTree, toolchain, treeDelta } from "./lib/state.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CI = ".github/workflows/ci.yml";
@@ -103,8 +112,49 @@ function scriptSuites() {
     .map((e) => `scripts/${e.name}`);
 }
 
+/** The plan of `changed` at `level`, from what the repository says. */
+function planner(level, mergeBase) {
+  const crates = workspaceCrates();
+  const embeds = embeddedFiles(crates);
+  const suites = scriptSuites();
+  const ciSteps = level === "FULL" ? ciRunSteps(fs.readFileSync(path.join(root, CI), "utf8")) : [];
+  return (changed) =>
+    planTest({
+      level,
+      changed,
+      crates,
+      embeds,
+      typeFiles: typeFiles(changed, mergeBase),
+      scriptSuites: suites,
+      contractPaths: [...CONTRACT_PATHS],
+      contractCheck: `node scripts/gates/contract.mjs ${mergeBase}`,
+      ciSteps,
+      frontendInstalled: fs.existsSync(path.join(root, "frontend/node_modules")),
+      existing: (file) => fs.existsSync(path.join(root, file)),
+    });
+}
+
+/**
+ * UNIT's incremental pass (lib/memory.mjs): `{ steps, skipped, why, remember }`, the
+ * steps to run, those the last pass spares, why, and how to record this pass.
+ */
+function unitMemory({ plan, planOf, mergeBase, tools, fresh, last }) {
+  const tree = snapshotTree(root);
+  const delta = last && !fresh ? treeDelta(root, last.tree, tree) : null;
+  const baseKept = Boolean(last) && isAncestor(root, last.mergeBase, mergeBase);
+  const complete = completeReason({ last, fresh, toolchain: tools, baseKept, deltaKnown: delta !== null });
+  const remember = (skipped, results) =>
+    saveState(root, (state) => ({ ...state, unit: unitPass({ tree, toolchain: tools, mergeBase, plan, skipped, results }) }));
+  if (complete) return { steps: plan.steps, skipped: [], why: complete, remember };
+  const { steps, skipped } = incrementalSteps({ plan, deltaPlan: delta.length ? planOf(delta) : null, last });
+  const changed = delta.length ? `${delta.length} file(s) changed since the last pass: ${listed(delta, 10)}` : "nothing changed since the last pass";
+  return { steps, skipped, why: `incremental (FRESH=1 for a complete pass): ${changed}`, remember };
+}
+
 async function main() {
   const level = (process.env.SCOPE || "UNIT").toUpperCase();
+  const fresh = process.env.FRESH === "1";
+  const dryRun = process.env.DRY_RUN === "1";
   const base = chooseBase({
     base: process.env.BASE,
     sourceBranch: process.env.TEST_SOURCE_BRANCH,
@@ -118,33 +168,56 @@ async function main() {
       ...lines(git("ls-files", "--others", "--exclude-standard")),
     ]),
   ];
-  const crates = workspaceCrates();
-  const plan = planTest({
-    level,
-    changed,
-    crates,
-    embeds: embeddedFiles(crates),
-    typeFiles: typeFiles(changed, mergeBase),
-    scriptSuites: scriptSuites(),
-    contractPaths: [...CONTRACT_PATHS],
-    contractCheck: `node scripts/gates/contract.mjs ${mergeBase}`,
-    ciSteps: level === "FULL" ? ciRunSteps(fs.readFileSync(path.join(root, CI), "utf8")) : [],
-    frontendInstalled: fs.existsSync(path.join(root, "frontend/node_modules")),
-    existing: (file) => fs.existsSync(path.join(root, file)),
-  });
-
   console.log(`\n==> make test SCOPE=${level}: ${changed.length} changed file(s) since ${base.ref} (merge-base ${mergeBase.slice(0, 10)}), ${base.why}`);
+
+  const tools = toolchain(root);
+  const sha = headSha(root);
+  const dirty = dirtyFiles(root);
+  const state = loadState(root);
+  // A pass checked the diff since its merge-base: it holds for the same one only.
+  const memory = fresh
+    ? { green: null, why: "FRESH=1: a complete pass" }
+    : alreadyGreen({ level, sha, dirty, toolchain: tools, greens: state.greens, covers: (recorded) => recorded === mergeBase });
+  if (memory.green) {
+    console.log(`    ${memory.why}`);
+    console.log(verdictLine([]));
+    return 0;
+  }
+
+  const planOf = planner(level, mergeBase);
+  const plan = planOf(changed);
   if (plan.docs.length) console.log(`    doc only, the structural checks cover it: ${listed(plan.docs, 10)}`);
   if (plan.uncovered.length) console.log(`    no step at this level (SCOPE=FULL covers them): ${listed(plan.uncovered, 10)}`);
+  const unit = level === "UNIT" ? unitMemory({ plan, planOf, mergeBase, tools, fresh, last: state.unit }) : null;
+  const steps = unit?.steps ?? plan.steps;
+  const skipped = unit?.skipped ?? [];
+  console.log(`    memory: ${unit?.why ?? memory.why}`);
   console.log("    plan, stopping at the first failure:");
-  for (const step of plan.steps) {
+  for (const step of steps) {
     console.log(`      - ${step.name === step.command ? step.command : `${step.name}: ${step.command}`}\n          why: ${step.reason}`);
   }
-  const { env, note } = buildEnv(level, plan, process.env);
+  for (const step of skipped) console.log(`      - skipped ${step.name}: ${step.reason}`);
+  const { env, note } = buildEnv(level, { steps }, process.env);
   delete env.TEST_SOURCE_BRANCH;
   if (note) console.log(note);
-  if (process.env.DRY_RUN === "1") return 0;
-  return runSteps(plan.steps, { exec: shellExec(root, env) });
+  if (dryRun) return 0;
+
+  const results = new Map();
+  const code = await runSteps(steps, { exec: shellExec(root, env), skipped, onResult: (step, c) => results.set(step.name, c) });
+  if (unit) unit.remember(skipped, results);
+  else if (code === 0) rememberGreen({ level, sha, mergeBase, dirty, tools });
+  return code;
+}
+
+/** Records `sha` green at `level` when the tree was clean before the pass and still is, on the same commit. */
+function rememberGreen({ level, sha, mergeBase, dirty, tools }) {
+  if (dirty.length || dirtyFiles(root).length || headSha(root) !== sha) {
+    console.log(`(not remembered: the tree was not clean, or the commit moved, during the pass)`);
+    return;
+  }
+  const entry = { sha, level, mergeBase, toolchain: tools, at: new Date().toISOString().slice(0, 16).replace("T", " ") };
+  saveState(root, (state) => ({ ...state, greens: recordGreen(state.greens, entry) }));
+  console.log(`(remembered: ${sha.slice(0, 10)} green at SCOPE=${level}; the next SCOPE=${level} on it answers at once)`);
 }
 
 main().then(

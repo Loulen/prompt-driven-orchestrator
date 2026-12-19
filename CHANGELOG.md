@@ -29,6 +29,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   last pass touches; INTEGRATION and FULL answer "already green on <sha>" at once on a commit
   already green at that level or above, with a clean tree and the same toolchain. `FRESH=1`
   forces a complete pass.
+- The verification measured before and after: `make bench-gates REF="<before> <after>" PAIRS=default`
+  applies the same diffs (a central crate, the front alone, CHANGELOG and docs, a one-line fix
+  after a failure) on each ref and times every level it has; `make bench-replay RUN=<id>` sets the
+  `make scoped` passes of a real Run against one UNIT pass now, iteration by iteration.
 - Every node knows the branch its run started from: `PDO_SOURCE_BRANCH` (the branch the launch
   named, else the default the run retained) for agent and script nodes alike, one line of the
   agent's preamble, and each secondary repository's base branch in `PDO_SECONDARY_BASE_BRANCHES`

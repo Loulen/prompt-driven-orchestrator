@@ -1,0 +1,13 @@
+diff --git a/crates/pdo-harness/src/domain/registry/file.rs b/crates/pdo-harness/src/domain/registry/file.rs
+index 3298e5b42..e10590fe0 100644
+--- a/crates/pdo-harness/src/domain/registry/file.rs
++++ b/crates/pdo-harness/src/domain/registry/file.rs
+@@ -120,7 +120,7 @@ pub fn parse_descriptors(text: &str) -> ParsedDescriptors {
+     };
+ 
+     let mut parsed = ParsedDescriptors {
+-        declared: doc.harnesses.len() + 1,
++        declared: doc.harnesses.len(),
+         ..Default::default()
+     };
+     for (name, row) in doc.harnesses {

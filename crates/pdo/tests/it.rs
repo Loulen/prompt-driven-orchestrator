@@ -64,6 +64,8 @@ mod cli_run_create;
 
 #[path = "default_source_branch.rs"]
 mod default_source_branch;
+#[path = "node_source_branch.rs"]
+mod node_source_branch;
 #[path = "project_launch_defaults.rs"]
 mod project_launch_defaults;
 #[path = "run_project_of_repository.rs"]

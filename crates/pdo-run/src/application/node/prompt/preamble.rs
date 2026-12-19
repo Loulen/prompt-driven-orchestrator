@@ -24,6 +24,13 @@ pub fn build_preamble(ctx: &AugmentContext<'_>) -> String {
         "You are node `{}` in pipeline `{}`, iteration {}.\n\n",
         ctx.node.id, ctx.pipeline.name, ctx.iter
     ));
+    if let Some(branch) = ctx.source_branch {
+        preamble.push_str(&format!(
+            "Your Run started from the branch `{branch}` (also in `{}`): the base of your \
+             diffs and checks.\n\n",
+            crate::domain::run_branches::SOURCE_BRANCH_ENV
+        ));
+    }
 
     push_inputs(&mut preamble, ctx, &inputs);
     push_outputs(&mut preamble, ctx, &outputs);

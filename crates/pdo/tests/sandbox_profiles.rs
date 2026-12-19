@@ -1600,7 +1600,10 @@ async fn a_profiles_env_is_posed_at_create_and_only_for_that_profile() {
                 || spec == "PDO_ATTEMPT"
                 // The Public URL, which every session receives (the machine's
                 // address by default).
-                || spec == "PDO_PUBLIC_URL",
+                || spec == "PDO_PUBLIC_URL"
+                // The branches the Run started from (CORE-616), by name.
+                || spec == "PDO_SOURCE_BRANCH"
+                || spec == "PDO_SECONDARY_BASE_BRANCHES",
             "unexpected `-e {spec}` for a profile with no env; env={env:?}"
         );
     }

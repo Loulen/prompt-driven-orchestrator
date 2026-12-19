@@ -63,8 +63,8 @@ this file and the skill disagree, **this file wins**; the skill describes the fu
   Same for UNIT, with `target/test-unit.log` and `target/test-unit.exit`. **The exit file is the
   verdict**; the `GATE:` line of the log, `GATE: OK` or `GATE: FAILED <step>` (followed by make's
   own `Error` line when red), names the step that failed (`GATE: ERROR <msg>`: the plan could not
-  be computed). Green only from an exit file at `0` together with `GATE: OK`, never from a partial
-  read or the tail alone. Never kill a run to rerun it from scratch.
+  be computed). make exits `2` on both, so only the `GATE:` line tells them apart. Green only from
+  an exit file at `0` together with `GATE: OK`, never from a partial read or the tail alone. Never kill a run to rerun it from scratch.
 - **A test that fails in `make test` outside the diff and passes alone** is not ignored, nor rerun
   until green: `make stress FILTER='test(/<name>/)' RUNS=3` runs it on a loaded CPU and says in
   how many runs it failed (whole output in `target/stress/`). A test that fails there has a cause

@@ -7,7 +7,6 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "PDO's skill context: the skills bank, its import from a source, selection and delivery"
 publish = false
 autotests = false

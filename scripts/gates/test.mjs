@@ -11,8 +11,9 @@
 // The diff is the working tree (committed or not, untracked files included) against
 // the merge-base. The plan is printed, step by step with its reason, then run; the
 // durations of the steps close the log, then the verdict: `GATE: OK`,
-// `GATE: FAILED <step>`, or `GATE: ERROR <message>` when it could not run (exit 2);
-// DRY_RUN=1 runs nothing, so gives none.
+// `GATE: FAILED <step>` (exit 1), or `GATE: ERROR <message>` when it could not run
+// (exit 2); DRY_RUN=1 runs nothing, so gives none. Through `make test`, make turns any
+// non-zero exit into its own 2: read the `GATE:` line to tell a red step from an error.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

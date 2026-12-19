@@ -8,7 +8,6 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "PDO's trigger context: cron schedules, guards, fires and their history"
 publish = false
 autotests = false

@@ -4,7 +4,6 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "PDO's harness context: descriptors, argv, per-harness capabilities, the offered catalogue, the model and effort resolution"
 publish = false
 

@@ -11,7 +11,6 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "PDO's runner context: the versioned runner contract, its guarantees, and the embedded Runner"
 publish = false
 

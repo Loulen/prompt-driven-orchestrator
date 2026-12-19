@@ -61,6 +61,8 @@ pub struct SecondaryRepoContext {
     pub alias: String,
     pub abs_path: String,
     pub sha: String,
+    /// The branch the snapshot was pinned from; `None` when pinned from `HEAD`.
+    pub base_branch: Option<String>,
     pub read_only: bool,
 }
 
@@ -83,6 +85,7 @@ pub fn secondary_repo_contexts(
             .to_string_lossy()
             .to_string(),
             sha: pin.sha.clone(),
+            base_branch: crate::domain::run_branches::base_branch(pin).map(str::to_string),
             read_only: pin.read_only,
         })
         .collect()
@@ -165,6 +168,10 @@ pub struct AugmentContext<'a> {
     /// dialog. Precomputed off the harness catalogue at spawn, like the other
     /// fields; `false` for a script node or a context built without a launch.
     pub question_tool_framed: bool,
+    /// The branch the Run started from
+    /// ([`crate::domain::run_branches::source_branch`]), which the session also
+    /// receives as `PDO_SOURCE_BRANCH`; `None` for a Run cut from `HEAD`.
+    pub source_branch: Option<&'a str>,
 }
 
 /// Whether `harness` declares a native question tool PDO frames with its hooks
@@ -305,6 +312,7 @@ mod tests {
             extension_preamble: None,
             public_url: None,
             question_tool_framed: false,
+            source_branch: None,
         }
     }
 
@@ -323,12 +331,14 @@ mod tests {
                 alias: "sdk".into(),
                 abs_path: "/work/sdk".into(),
                 sha: "aaaa1111".into(),
+                base_branch: None,
                 read_only: false,
             },
             SecondaryRepoContext {
                 alias: "ref".into(),
                 abs_path: "/work/ref".into(),
                 sha: "bbbb2222".into(),
+                base_branch: None,
                 read_only: true,
             },
         ];
@@ -356,6 +366,81 @@ mod tests {
         );
     }
 
+    /// CORE-616: the preamble names the branch the Run started from, in one
+    /// line under the node's own, and says nothing of it for a Run cut from
+    /// `HEAD`.
+    #[test]
+    fn the_preamble_names_the_source_branch_of_the_run() {
+        let pipeline = sample_pipeline();
+        let vars = HashMap::new();
+        let ctx = AugmentContext {
+            source_branch: Some("integration/x"),
+            ..sample_ctx(&pipeline, &pipeline.nodes[0], &vars)
+        };
+        let preamble = build_preamble(&ctx);
+        assert!(
+            preamble.starts_with(
+                "# PDO Runtime Preamble\n\n\
+                 You are node `planner` in pipeline `test-pipe`, iteration 1.\n\n\
+                 Your Run started from the branch `integration/x` (also in \
+                 `PDO_SOURCE_BRANCH`): the base of your diffs and checks.\n\n\
+                 ## Inputs\n"
+            ),
+            "{preamble}"
+        );
+
+        let without = build_preamble(&sample_ctx(&pipeline, &pipeline.nodes[0], &vars));
+        assert!(!without.contains("started from the branch"), "{without}");
+    }
+
+    /// CORE-616: each secondary line names the branch it was pinned from, and
+    /// the section points at the variable that carries them.
+    #[test]
+    fn a_secondary_line_names_its_base_branch() {
+        let pipeline = sample_pipeline();
+        let node = &pipeline.nodes[0];
+        let vars = HashMap::new();
+        let mut ctx = sample_ctx(&pipeline, node, &vars);
+        ctx.secondary_repos = vec![
+            SecondaryRepoContext {
+                alias: "sdk".into(),
+                abs_path: "/work/sdk".into(),
+                sha: "aaaa1111".into(),
+                base_branch: Some("dev".into()),
+                read_only: false,
+            },
+            SecondaryRepoContext {
+                alias: "ref".into(),
+                abs_path: "/work/ref".into(),
+                sha: "bbbb2222".into(),
+                base_branch: None,
+                read_only: true,
+            },
+        ];
+        let preamble = build_preamble(&ctx);
+        assert!(
+            preamble.contains(
+                "- `sdk` (writable, pinned @ `aaaa1111`, base branch `dev`): `/work/sdk`\n"
+            ),
+            "{preamble}"
+        );
+        assert!(
+            preamble.contains("- `ref` (read-only, pinned @ `bbbb2222`): `/work/ref`\n"),
+            "{preamble}"
+        );
+        assert!(
+            preamble.contains("is also in `PDO_SECONDARY_BASE_BRANCHES` (`alias=branch` lines)"),
+            "{preamble}"
+        );
+
+        ctx.secondary_repos.remove(0);
+        let preamble = build_preamble(&ctx);
+        assert!(
+            !preamble.contains("PDO_SECONDARY_BASE_BRANCHES"),
+            "{preamble}"
+        );
+    }
+
     /// ADR-0047: an all-read-only Run behaves like the pre-feature read-only mode —
     /// no writable section, no `PDO_WRITABLE_SECONDARY_REPOS` var at all.
     #[test]
@@ -368,6 +453,7 @@ mod tests {
             alias: "ref".into(),
             abs_path: "/work/ref".into(),
             sha: "bbbb2222".into(),
+            base_branch: None,
             read_only: true,
         }];
 

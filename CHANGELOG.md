@@ -16,6 +16,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Every node knows the branch its run started from: `PDO_SOURCE_BRANCH` (the branch the launch
+  named, else the default the run retained) for agent and script nodes alike, one line of the
+  agent's preamble, and each secondary repository's base branch in `PDO_SECONDARY_BASE_BRANCHES`
+  (`alias=branch` lines) and on its line of the preamble.
 - Fixed: in a tour, Next is disabled again when you undo a step that was already done when it
   opened, such as clearing the name "implementer" after Previous.
 - Fixed: in the First run tour, reopening the folder explorer after picking the wrong folder starts

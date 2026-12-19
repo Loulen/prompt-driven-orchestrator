@@ -162,6 +162,12 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         question_tool_framed: crate::application::node::prompt::question_tool_framed(
             resolved_harness.as_ref().map(|r| r.harness.as_str()),
         ),
+        // CORE-616: the same value the session receives.
+        source_branch: params
+            .extension
+            .env
+            .get(crate::domain::run_branches::SOURCE_BRANCH_ENV)
+            .map(String::as_str),
     };
 
     let full_prompt = crate::application::node::prompt::build_full_prompt(&aug_ctx, &role_prompt);

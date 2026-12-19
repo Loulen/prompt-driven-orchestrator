@@ -67,6 +67,7 @@ pub mod retained_work;
 pub mod retry_verdict;
 pub mod review_comment;
 pub mod run_activity;
+pub mod run_branches;
 pub mod run_cost;
 pub mod run_list_query;
 pub mod run_names;

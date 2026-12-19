@@ -221,6 +221,10 @@ pub(super) async fn reserve(
             question_tool_framed: prompt_augmenter::question_tool_framed(
                 resolved_harness.as_ref().map(|r| r.harness.as_str()),
             ),
+            source_branch: extension
+                .env
+                .get(crate::domain::run_branches::SOURCE_BRANCH_ENV)
+                .map(String::as_str),
         };
 
         let full_prompt = prompt_augmenter::build_full_prompt(&aug_ctx, role_prompt);

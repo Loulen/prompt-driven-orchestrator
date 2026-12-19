@@ -166,5 +166,6 @@ export default function PromptSection({
 }
 
 const SCRIPT_HELP =
-  "Bash, run deterministically. $PDO_INPUT_<PORT>, $PDO_OUTPUT_<PORT>, $PDO_ARTIFACTS_DIR, $PDO_VAR_<NAME>. " +
+  "Bash, run deterministically. $PDO_INPUT_<PORT>, $PDO_OUTPUT_<PORT>, $PDO_ARTIFACTS_DIR, $PDO_VAR_<NAME>, " +
+  "$PDO_SOURCE_BRANCH (the branch the run started from), $PDO_SECONDARY_REPOS and $PDO_SECONDARY_BASE_BRANCHES (alias=value lines). " +
   "Write output.md to $PDO_OUTPUT_<PORT> (frontmatter drives a when: edge). Exit 0 completes; non-zero or timeout fails.";

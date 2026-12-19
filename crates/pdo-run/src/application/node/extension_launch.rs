@@ -49,6 +49,15 @@ fn with_run_branches(contribution: &mut NodeContribution, run: &RunState) {
     contribution.env.extend(branch_env(run));
 }
 
+/// The branche source a Node's launch carries (`PDO_SOURCE_BRANCH`), the one
+/// value its preamble names.
+pub fn source_branch(contribution: &NodeContribution) -> Option<&str> {
+    contribution
+        .env
+        .get(crate::domain::run_branches::SOURCE_BRANCH_ENV)
+        .map(String::as_str)
+}
+
 /// `contribution` with the instance's Public URL, which no extension
 /// overrides. A launch whose Run cannot be read gets it too, on an empty
 /// contribution: every session receives the Public URL.

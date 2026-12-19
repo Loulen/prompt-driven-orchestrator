@@ -139,7 +139,8 @@ release-bump:
 # The dev loop measured before/after: for each
 # ref of REF, a throwaway worktree (removed even on failure), then the cold build,
 # the build with a warm sccache, the time to the first structural failure, the
-# scoped gate on a front-only diff and the full suite; a gate the ref lacks is
+# narrow check of a front-only diff (`make scoped`, or UNIT at a ref with
+# `make test SCOPE=`) and the full suite; a check the ref lacks is
 # « n/a ». Needs ~25 GB free per cold build (MIN_FREE_GB=). OUT= names the table.
 bench-gates:
 	@REF='$(REF)' OUT='$(OUT)' MIN_FREE_GB='$(MIN_FREE_GB)' node scripts/bench/bench-gates.mjs

@@ -23,8 +23,11 @@ this file and the skill disagree, **this file wins**; the skill describes the fu
   (`PDO_SOURCE_BRANCH`; `BASE=<ref>` to change it, else the nearest local branch), prints it, runs
   its steps from the cheapest to the most expensive and **stops at the first that fails** (inside a
   step, the tool lists all its failures: nextest without fail-fast). The log ends on the duration
-  of each step. `DRY_RUN=1` prints the plan only. A delta of documentation only (Markdown, `docs/`,
-  the CHANGELOG included) stops after the structural checks, at any level.
+  of each step. `DRY_RUN=1` prints the plan only. A delta of documentation only (Markdown, `docs/`)
+  stops after the structural checks, at any level; a Markdown file a crate embeds (the CHANGELOG,
+  `docs/reference/extension-ui.md`) counts as documentation at UNIT, and from INTEGRATION on runs
+  the tests of the crate embedding it. A change to `Cargo.toml` or `Cargo.lock` touches every
+  crate: even UNIT then tests the whole workspace.
 
   | Level | Runs | When | Where |
   | --- | --- | --- | --- |

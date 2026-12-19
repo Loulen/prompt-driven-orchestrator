@@ -122,11 +122,24 @@ test("doc only stops after the structural checks, at every level", () => {
   }
 });
 
-test("an embedded Markdown file (the CHANGELOG) no longer runs the tests of the crate embedding it", () => {
+test("an embedded Markdown file (the CHANGELOG) no longer runs the tests of the crate embedding it at UNIT", () => {
   const embeds = { "CHANGELOG.md": ["pdo-platform"], "docs/reference/x.md": ["pdo-skill"] };
-  for (const p of [unit(["CHANGELOG.md", "docs/reference/x.md"], { embeds }), integration(["CHANGELOG.md"], { embeds })]) {
-    assert.deepEqual(names(p), ["fmt", "tidy"]);
-  }
+  const p = unit(["CHANGELOG.md", "docs/reference/x.md"], { embeds });
+  assert.deepEqual(names(p), ["fmt", "tidy"]);
+  assert.deepEqual(p.docs, ["CHANGELOG.md", "docs/reference/x.md"]);
+});
+
+test("from INTEGRATION on, an embedded Markdown file runs the embedding crate's tests, not its dependents' nor clippy", () => {
+  const embeds = { "CHANGELOG.md": ["pdo-kernel"] };
+  const p = integration(["CHANGELOG.md"], { embeds });
+  assert.deepEqual(names(p), ["fmt", "tidy", "nextest", "doctests"]);
+  assert.equal(step(p, "nextest").command, "cargo nextest run -p pdo-kernel --no-fail-fast");
+  assert.match(step(p, "nextest").reason, /pdo-kernel embeds CHANGELOG\.md/);
+  // Beside a touched crate: the crate's dependents, plus the embedding crate's tests.
+  const q = integration(["crates/pdo-skill/src/a.rs", "CHANGELOG.md"], { embeds });
+  assert.equal(step(q, "clippy").command, "cargo clippy -p pdo-daemon -p pdo-skill --all-targets -- -D warnings");
+  assert.equal(step(q, "nextest").command, "cargo nextest run -p pdo-daemon -p pdo-kernel -p pdo-skill --no-fail-fast");
+  assert.ok(names(full(["CHANGELOG.md"], { embeds })).length > 2);
 });
 
 test("any other embedded file (a pipeline, a fixture) runs the tests of the crates embedding it", () => {

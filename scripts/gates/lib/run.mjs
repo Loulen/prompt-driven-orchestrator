@@ -57,7 +57,7 @@ export function shellExec(cwd, env = process.env) {
  * Returns the exit code: 0 when every step passed, 1 otherwise.
  */
 export async function runSteps(steps, { exec, log = console.log, now = Date.now }) {
-  const failed = [];
+  let failure = null;
   const timings = [];
   const started = now();
   for (const [i, step] of steps.entries()) {
@@ -71,7 +71,7 @@ export async function runSteps(steps, { exec, log = console.log, now = Date.now 
     if (code === 0) log(`<== ok ${step.name} in ${seconds(took)}`);
     else {
       log(`<== FAILED ${step.name} (exit ${code}) in ${seconds(took)}`);
-      failed.push({ step, code, lines: failureLines(output) });
+      failure = { step, code, lines: failureLines(output) };
       break;
     }
   }
@@ -79,18 +79,16 @@ export async function runSteps(steps, { exec, log = console.log, now = Date.now 
   log("\n==> Steps");
   for (const { step, took, code } of timings) log(`    ${(code === 0 ? "ok" : "FAILED").padEnd(7)} ${seconds(took).padStart(8)}  ${step.name}`);
   for (const step of steps.slice(timings.length)) log(`    ${"not run".padEnd(7)} ${"-".padStart(8)}  ${step.name}`);
-  if (!failed.length) {
+  if (!failure) {
     log(`all ${steps.length} steps passed in ${seconds(total)}`);
     log(verdictLine([]));
     return 0;
   }
   const skipped = steps.length - timings.length;
   log(`stopped at the first failure, ${timings.length} of ${steps.length} steps run (${seconds(total)})${skipped ? `, ${skipped} not run` : ""}:`);
-  for (const { step, code, lines } of failed) {
-    log(`\nFAILED ${step.name} (exit ${code}): ${step.command}`);
-    for (const line of lines) log(`    ${line}`);
-  }
+  log(`\nFAILED ${failure.step.name} (exit ${failure.code}): ${failure.step.command}`);
+  for (const line of failure.lines) log(`    ${line}`);
   log("");
-  log(verdictLine(failed.map(({ step }) => step.name)));
+  log(verdictLine([failure.step.name]));
   return 1;
 }

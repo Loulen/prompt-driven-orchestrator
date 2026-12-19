@@ -9,7 +9,8 @@
 // - INTEGRATION: UNIT, plus `cargo check`, clippy and `types-check`, the tests of the
 //   touched crates and of their dependents, their doctests.
 // - FULL: every step of the CI, E2E included (lib/ci.mjs), after the same cheap checks.
-// A delta of documentation only stops after the structural checks, at any level.
+// A delta of documentation only stops after the structural checks, at any level; a
+// Markdown file a crate embeds is documentation at UNIT only.
 
 import { VITEST, listed, nodeTests } from "./commands.mjs";
 import { fullSteps } from "./ci.mjs";
@@ -56,13 +57,14 @@ const push = (map, key, value) => map.set(key, [...(map.get(key) ?? []), value])
 const flags = (packages) => packages.map((p) => `-p ${p}`).join(" ");
 
 /** The changed files sorted by what they touch. */
-function classify({ changed, crates, embeds, typeFiles, scriptSuites, contractPaths }) {
+function classify({ level, changed, crates, embeds, typeFiles, scriptSuites, contractPaths }) {
   const touched = {
     front: [],
     frontConfig: [],
     generated: [],
     types: [],
     crates: new Map(), // crate -> files (its own, or a file it embeds)
+    embeddedDocs: new Map(), // crate -> the Markdown files outside it that it embeds (INTEGRATION, FULL)
     workspace: [],
     scripts: new Map(), // suite -> files
     contract: [],
@@ -74,11 +76,13 @@ function classify({ changed, crates, embeds, typeFiles, scriptSuites, contractPa
     if (typeSet.has(file)) touched.types.push(file);
     if (contractPaths.some((p) => file.startsWith(p))) touched.contract.push(file);
     const crate = crateOf(file, crates);
-    // A Markdown file a crate embeds (the CHANGELOG, a doc) is checked by the structural
-    // checks; any other embedded file (a pipeline, a fixture, a Dockerfile) is data to
-    // the tests of the crates that embed it.
-    const embedders = file.endsWith(".md") && !crate ? [] : embeds[file] ?? [];
-    for (const c of embedders) push(touched.crates, c, file);
+    // A Markdown file outside a crate that a crate embeds (the CHANGELOG, a doc) is left
+    // to the structural checks at UNIT; from INTEGRATION on, the embedding crate's own
+    // tests read it (not its dependents'). Any other embedded file (a pipeline, a
+    // fixture, a Dockerfile) is data to the tests of the crates that embed it.
+    const embeddedDoc = file.endsWith(".md") && !crate;
+    const embedders = embeddedDoc && level === "UNIT" ? [] : embeds[file] ?? [];
+    for (const c of embedders) push(embeddedDoc ? touched.embeddedDocs : touched.crates, c, file);
     if (WORKSPACE_FILES.has(file) || file.startsWith(".cargo/")) touched.workspace.push(file);
     else if (crate) push(touched.crates, crate, file);
     else if (embedders.length) continue;
@@ -129,19 +133,29 @@ function rustSteps(level, touched, crates) {
       { name: "doctests", command: "cargo test --workspace --doc", reason: why },
     ];
   }
-  if (!touched.crates.size) return [];
+  if (!touched.crates.size && !touched.embeddedDocs.size) return [];
   const roots = [...touched.crates.keys()].sort();
   const rootsWhy = roots.map((r) => `${r} from ${listed(touched.crates.get(r))}`).join("; ");
   if (level === "UNIT") {
     return [{ name: "nextest", command: `cargo nextest run ${flags(roots)} --no-fail-fast`, reason: `touched: ${rootsWhy}` }];
   }
-  const tested = rdeps(roots, crates);
-  const why = `touched: ${rootsWhy} -> with their dependents: ${tested.join(", ")}`;
+  const compiled = rdeps(roots, crates);
+  const readers = [...touched.embeddedDocs.keys()].sort();
+  const tested = [...new Set([...compiled, ...readers])].sort();
+  const why = [
+    roots.length && `touched: ${rootsWhy} -> with their dependents: ${compiled.join(", ")}`,
+    ...readers.map((c) => `${c} embeds ${listed(touched.embeddedDocs.get(c))}`),
+  ].filter(Boolean).join("; ");
   const doc = tested.filter((c) => libs.has(c));
+  const code = compiled.length
+    ? [
+        { name: "check", command: `cargo check ${flags(compiled)} --all-targets`, reason: why },
+        { name: "clippy", command: `cargo clippy ${flags(compiled)} --all-targets -- -D warnings`, reason: why },
+        { name: "types-check", command: "make --no-print-directory types-check", reason: `${why}: a type exported to the front may have changed` },
+      ]
+    : [];
   return [
-    { name: "check", command: `cargo check ${flags(tested)} --all-targets`, reason: why },
-    { name: "clippy", command: `cargo clippy ${flags(tested)} --all-targets -- -D warnings`, reason: why },
-    { name: "types-check", command: "make --no-print-directory types-check", reason: `${why}: a type exported to the front may have changed` },
+    ...code,
     { name: "nextest", command: `cargo nextest run ${flags(tested)} --no-fail-fast`, reason: why },
     ...(doc.length ? [{ name: "doctests", command: `cargo test ${flags(doc)} --doc`, reason: why }] : []),
   ];
@@ -176,7 +190,7 @@ export function planTest({
   existing = () => true,
 }) {
   if (!LEVELS.includes(level)) throw new Error(`SCOPE=${level}: one of ${LEVELS.join(", ")}`);
-  const touched = classify({ changed, crates, embeds, typeFiles, scriptSuites, contractPaths });
+  const touched = classify({ level, changed, crates, embeds, typeFiles, scriptSuites, contractPaths });
   const steps = [...STRUCTURAL];
   if (touched.contract.length && contractCheck) {
     steps.push({ name: "contract", command: contractCheck, reason: `the extension contract's surface changed: ${listed(touched.contract)}` });

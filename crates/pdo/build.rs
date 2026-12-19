@@ -9,7 +9,7 @@
 //!    nothing is built, whatever `$OUT_DIR/frontend-dist` already holds is
 //!    embedded (created empty if absent, which serves the dev placeholder in
 //!    debug; a release build refuses an empty one). For loops that only compile
-//!    the Rust (`make types`, `make scoped` on a diff without frontend step, the
+//!    the Rust (`make types`, `make test` on a plan without frontend step, the
 //!    e2e run after a full build). The missing-`node_modules` panic names it too.
 //! 3. Otherwise `pnpm run build` in `frontend/` (`tsc -b && vite build`), Vite
 //!    writing to `$OUT_DIR/frontend-dist`. It needs `frontend/node_modules`: when

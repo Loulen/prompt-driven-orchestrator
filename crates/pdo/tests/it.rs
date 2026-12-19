@@ -133,7 +133,7 @@ mod wait_for_started_nodes;
 mod daemon_bind;
 
 // The structural checks (route coverage, hexagonal rule, 400 lines, doc links)
-// read the repository as text: they live in `crates/tidy` (`make fast`).
+// read the repository as text: they live in `crates/tidy` (every level of `make test`).
 
 // The composition root: `serve(config, extensions)` and the `identify` middleware.
 #[path = "composition_root.rs"]

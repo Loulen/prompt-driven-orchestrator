@@ -3,7 +3,7 @@
  *
  * Every Run a spec creates on the e2e daemon leaves a `pdo/run-<id>` branch and
  * a worktree registration in the **common gitdir** of the repo the suite runs
- * from, which is the maintainer's shared repo when a node runs `make e2e` from a
+ * from, which is the maintainer's shared repo when a node runs `make test SCOPE=FULL` from a
  * worktree. Not every spec calls `cleanupRuns`, and a UI-created Run has no id
  * in the spec at all. So this `globalSetup` snapshots before the suite and its
  * teardown (the function it returns) reaps after it:
@@ -28,7 +28,7 @@
  *
  * Residual risk with `reuseExistingServer` (local): a Run created on the
  * **same** e2e daemon during the suite is reaped too, by hand or by a second
- * suite sharing that daemon (two `make e2e` on one port): the first suite to
+ * suite sharing that daemon (two E2E runs on one port): the first suite to
  * finish reaps the other's Runs and breaks it. Give each concurrent suite its
  * own `E2E_PORT` (nodes already do). The fleet daemon is on another port and
  * is never queried.

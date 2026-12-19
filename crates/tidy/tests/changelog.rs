@@ -3,7 +3,7 @@
 //! number (`#12`) and no French (accents, « » quotes), `## Unreleased`
 //! included (`docs/agents/git-flow.md`, the CHANGELOG rule).
 //!
-//! Read as text from the repository, so the check runs in `make fast` without
+//! Read as text from the repository, so the check runs first in `make test`, without
 //! compiling the product crate that embeds the file.
 
 const CHANGELOG: &str = "CHANGELOG.md";

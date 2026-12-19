@@ -1,6 +1,6 @@
 //! `tidy` depends on the standard library alone: a dependency would put its
-//! compilation in front of `make fast`, which must answer in under a minute on
-//! a cold `target/`.
+//! compilation in front of the structural checks of `make test`, which must
+//! answer in under a minute on a cold `target/`.
 
 /// The non-empty lines of every dependency table of a `Cargo.toml`.
 fn dependency_lines(manifest: &str) -> Vec<String> {

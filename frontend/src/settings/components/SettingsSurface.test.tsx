@@ -13,7 +13,7 @@ import { isOn, rowOf, switchFor, switchOf, tipFor, tipOf } from "./settingsSurfa
 
 // Every case renders the whole surface: a few seconds each on a busy machine,
 // past the suite's 20 s now and then. The Worktree provisioning cases take 10
-// to 30 s alone and went past 60 s during `make gate`. The file gets its own ceiling.
+// to 30 s alone and went past 60 s during a full test run. The file gets its own ceiling.
 vi.setConfig({ testTimeout: 120_000 });
 
 const fetchSettingsMock = vi.fn();

@@ -23,7 +23,7 @@ members = [
   "crates/pdo-telemetry",
   "crates/pdo-settings",
   "crates/pdo",
-  # The structural checks (`make fast`), std only, never published.
+  # The structural checks (every level of `make test`), std only, never published.
   "crates/tidy",
 ]
 

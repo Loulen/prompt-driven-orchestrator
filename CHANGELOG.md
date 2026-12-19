@@ -16,6 +16,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- One verification command for contributors: `make test SCOPE=UNIT|INTEGRATION|FULL` (UNIT by
+  default) replaces `make fast`, `make scoped`, `make gate` and `make e2e`. Each level computes its
+  plan from the diff since the branch the run started from (`BASE=`, else `PDO_SOURCE_BRANCH`),
+  runs its steps from the cheapest to the most expensive, stops at the first failure and ends on the
+  duration of each step. UNIT tests the touched crates alone and runs `vitest related`;
+  INTEGRATION adds their dependents, clippy, `cargo check`, the exported types and doctests; FULL
+  runs every CI step, E2E included. A doc-only delta stops after the structural checks; at UNIT,
+  an embedded Markdown file such as the CHANGELOG no longer runs the tests of its crate. UNIT refuses a change to the extension contract's surface that neither raises
+  `CONTRACT_MINOR` nor declares `Contract: unchanged (<why>)`.
 - Every node knows the branch its run started from: `PDO_SOURCE_BRANCH` (the branch the launch
   named, else the default the run retained) for agent and script nodes alike, one line of the
   agent's preamble, and each secondary repository's base branch in `PDO_SECONDARY_BASE_BRANCHES`

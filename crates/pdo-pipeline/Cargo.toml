@@ -8,7 +8,6 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "PDO's pipeline context: the pipeline document, its migration, import/export, the node library and the registry"
 publish = false
 autotests = false

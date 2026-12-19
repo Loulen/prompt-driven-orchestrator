@@ -16,7 +16,7 @@ BIN="$REPO_ROOT/target/debug/pdo"
 if [[ ! -x "$BIN" ]]; then
   echo "[smoke] Building pdo daemon (debug)..."
   # Honours PDO_SKIP_FRONTEND_BUILD if the caller set it: the UI is then empty and
-  # the smoke fails on the missing /assets/*.js (make gate removes the variable).
+  # the smoke fails on the missing /assets/*.js (make test SCOPE=FULL removes the variable).
   cargo build -p pdo-daemon
 fi
 

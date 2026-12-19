@@ -37,7 +37,7 @@ sequenceDiagram
 
 | Check | Result |
 | --- | --- |
-| `make gate` | |
+| `make test SCOPE=INTEGRATION` | |
 | Feature Path | |
 | Tests added | |
 

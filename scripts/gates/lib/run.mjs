@@ -1,6 +1,7 @@
-// Runs the steps of a gate one after the other, never stopping at a failure,
-// then lists every failed step with the lines that name what failed, and ends
-// on one stable verdict line: `GATE: OK` or `GATE: FAILED <step>, <step>`.
+// Runs the steps of `make test` one after the other and stops at the first that
+// fails (inside a step, the tool lists all its failures: nextest without fail-fast),
+// then prints the duration of each step, the lines that name what failed, and ends
+// on one stable verdict line: `GATE: OK` or `GATE: FAILED <step>`.
 
 import { spawn } from "node:child_process";
 
@@ -51,8 +52,9 @@ export function shellExec(cwd, env = process.env) {
 }
 
 /**
- * Runs `steps` (`{ name, command, reason? }`) in order with `exec`, whatever fails.
- * Returns the exit code of the gate: 0 when every step passed, 1 otherwise.
+ * Runs `steps` (`{ name, command, reason? }`) in order with `exec`, up to the first
+ * that fails; the steps after it are listed as not run.
+ * Returns the exit code: 0 when every step passed, 1 otherwise.
  */
 export async function runSteps(steps, { exec, log = console.log, now = Date.now }) {
   const failed = [];
@@ -70,17 +72,20 @@ export async function runSteps(steps, { exec, log = console.log, now = Date.now 
     else {
       log(`<== FAILED ${step.name} (exit ${code}) in ${seconds(took)}`);
       failed.push({ step, code, lines: failureLines(output) });
+      break;
     }
   }
   const total = now() - started;
   log("\n==> Steps");
-  for (const { step, took, code } of timings) log(`    ${code === 0 ? "ok    " : "FAILED"} ${seconds(took).padStart(8)}  ${step.name}`);
+  for (const { step, took, code } of timings) log(`    ${(code === 0 ? "ok" : "FAILED").padEnd(7)} ${seconds(took).padStart(8)}  ${step.name}`);
+  for (const step of steps.slice(timings.length)) log(`    ${"not run".padEnd(7)} ${"-".padStart(8)}  ${step.name}`);
   if (!failed.length) {
     log(`all ${steps.length} steps passed in ${seconds(total)}`);
     log(verdictLine([]));
     return 0;
   }
-  log(`${failed.length} of ${steps.length} steps failed (${seconds(total)}):`);
+  const skipped = steps.length - timings.length;
+  log(`stopped at the first failure, ${timings.length} of ${steps.length} steps run (${seconds(total)})${skipped ? `, ${skipped} not run` : ""}:`);
   for (const { step, code, lines } of failed) {
     log(`\nFAILED ${step.name} (exit ${code}): ${step.command}`);
     for (const line of lines) log(`    ${line}`);

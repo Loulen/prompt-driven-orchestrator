@@ -1,6 +1,6 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
-.PHONY: help dev build fast scoped gate stress test e2e release-bump bench-gates run-costs bench-transcript-search check lint fmt clean types types-check support-table demo-daemon demo-daemon-stop demo-daemon-resync example-extension readme-media readme-media-publish readme-media-export readme-media-import install update service-install service-status service-restart service-logs
+.PHONY: help dev build stress test release-bump bench-gates run-costs bench-transcript-search check lint fmt clean types types-check support-table demo-daemon demo-daemon-stop demo-daemon-resync example-extension readme-media readme-media-publish readme-media-export readme-media-import install update service-install service-status service-restart service-logs
 
 PORT := 6172
 VITE_PORT := 5174
@@ -48,12 +48,11 @@ help:
 	@echo "Targets:"
 	@echo "  make dev     Run dev daemon (port $(PORT)) + Vite (port $(VITE_PORT)) for chrome-MCP testing"
 	@echo "  make build   cargo build (build.rs runs pnpm run build, frontend embedded into daemon)"
-	@echo "  make fast    The fast gate (< 1 min, even on a cold target/): cargo fmt --check + the structural checks of crates/tidy (file size, CHANGELOG language...)"
-	@echo "  make scoped [BASE=<ref>] [DRY_RUN=1]  The scoped gate: make fast, then only the checks the diff since the merge-base touches (plan printed first; no frontend step: builds without the UI)"
-	@echo "  make gate    The full gate, once per ticket: every CI step but the E2E, without fail-fast (vitest included), + script tests; lists every failure"
+	@echo "  make test [SCOPE=UNIT|INTEGRATION|FULL] [BASE=<ref>] [DRY_RUN=1]  The checks of the diff since the Run's source branch, cheapest first, stopping at the first failure; durations per step at the end"
+	@echo "              UNIT (default): fmt, structural checks, front typecheck/lint, the touched crates' tests, vitest related, the touched scripts' tests"
+	@echo "              INTEGRATION: UNIT + cargo check, clippy, types-check, the tests of the touched crates and their dependents, doctests"
+	@echo "              FULL [E2E_PORT=5273]: every step of .github/workflows/ci.yml, E2E included, + the scripts' tests (the CI of the PR to main runs it)"
 	@echo "  make stress FILTER='<filterset>' [RUNS=3] [LOAD=<n>] [THREADS=<n>]  Run the tests FILTER selects RUNS times on a loaded CPU; how many runs each failed in"
-	@echo "  make test    cargo nextest (every failure, no fail-fast) + doctests + vitest + the scripts' node tests"
-	@echo "  make e2e [E2E_PORT=5273]  The frontend's Playwright suite on a real daemon (installs Chromium if missing)"
 	@echo "  make release-bump [LEVEL=…] [API_LEVEL=…] [DRY_RUN=1]  At integration -> main: bump the versions, release ## Unreleased, number the draft ADRs"
 	@echo "  make bench-gates REF=\"<ref> [<ref> …]\"  Measure the dev loop at each ref in a throwaway worktree (cold/warm build, gates); one markdown table"
 	@echo "  make run-costs RUN=<run-id> [URL=…]  Cost and duration per ticket of a Run and its child Runs (read only)"
@@ -101,60 +100,33 @@ build:
 # session de node PDO, la suite héritait de `PDO_UPDATE_CHECK=0`, `PDO_RUN_ID`,
 # `PDO_DAEMON_URL`… et ses daemons de test les lisaient (check de mise à jour coupé,
 # release_channel rouge). Un test qui veut une variable la pose lui-même. Les
-# réglages du build (`PDO_FRONTEND_DIST`, `PDO_SKIP_FRONTEND_BUILD`) restent, pour
-# `make fast` et le scoped gate ; `make gate` retire lui-même `PDO_SKIP_FRONTEND_BUILD`
+# réglages du build (`PDO_FRONTEND_DIST`, `PDO_SKIP_FRONTEND_BUILD`) restent ;
+# `make test SCOPE=FULL` retire lui-même `PDO_SKIP_FRONTEND_BUILD`
 # (scripts/gates/lib/env.mjs) : son smoke vérifie l'UI construite.
 # Défense en profondeur : le binaire `it` et le daemon e2e retirent eux-mêmes les
 # mêmes `PDO_*` (crates/pdo/tests/common/host_env.rs, frontend/e2e/e2e-home.ts).
 NO_PDO_ENV := env $(foreach v,$(filter-out PDO_FRONTEND_DIST PDO_SKIP_FRONTEND_BUILD,$(filter PDO_%,$(.VARIABLES))),-u $(v))
 
-# Le fast gate : le format, puis les contrôles structurels (taille des fichiers,
-# couverture des routes, règle hexagonale, liens de la doc, version du module
-# partagé du front, langue du CHANGELOG). `tidy` ne dépend que de std : il compile en quelques
-# secondes même sur un target/ froid, avant toute suite longue.
-fast:
-	cargo fmt --all --check
-	$(NO_PDO_ENV) cargo test --quiet -p tidy --no-fail-fast
-
-# The scoped gate: `make fast`, then the plan computed from the diff since the
-# merge-base with the branch this one started from (BASE= to change it), printed
-# before it runs (DRY_RUN=1: the plan only, without make fast): frontend -> typecheck, lint, vitest; a crate -> nextest and
-# clippy on it and its dependents; a type exported to the front -> types-check;
-# doc only -> nothing more. scripts/gates/lib/plan.mjs, tested by `node --test`.
-scoped: $(if $(filter 1,$(DRY_RUN)),,fast)
-	@BASE=$(BASE) DRY_RUN=$(DRY_RUN) $(NO_PDO_ENV) node scripts/gates/scoped.mjs
-
-# The full gate: every step .github/workflows/ci.yml declares, read from it, the
-# E2E job aside (`make e2e`, before `integration -> main`), nextest without
-# fail-fast (vitest is a CI step), plus the script tests. Every step runs whatever failed
-# before it; the failures are listed at the end. Once per ticket, after the FP.
-gate:
-	@$(NO_PDO_ENV) node scripts/gates/gate.mjs
-
 # The tests FILTER selects (nextest's -E), RUNS times, each run beside LOAD busy
 # loops on the CPU: a test that passes alone and fails under load shows before
-# a gate. Prints how many runs each test failed or leaked in. scripts/stress/.
+# it reaches a merge. Prints how many runs each test failed or leaked in. scripts/stress/.
 stress:
 	@FILTER='$(FILTER)' RUNS=$(RUNS) LOAD=$(LOAD) THREADS=$(THREADS) $(NO_PDO_ENV) node scripts/stress/stress.mjs
 
-# nextest : un process par test (isolation retrouvée depuis que les 50 binaires de
-# tests sont fusionnés en un seul, cf. crates/pdo/tests/it.rs) et un pool
-# global au lieu d'un pool par binaire. nextest NE LANCE PAS les doctests, d'où la
-# ligne `--doc` séparée : la retirer ferait disparaître leur couverture en silence.
-# `--no-fail-fast` : un passage liste tous les échecs, de tous les crates, au lieu
-# de s'arrêter au premier et de coûter une relance par échec.
+# The one verification command (ADR draft « trois niveaux de vérification »):
+# SCOPE=UNIT (default) while implementing, SCOPE=INTEGRATION once per ticket on its
+# final SHA, SCOPE=FULL once per story (the CI of the PR to `main`). The plan comes
+# from the diff since the merge-base with BASE=, else the branch the Run started from
+# (PDO_SOURCE_BRANCH, handed in as TEST_SOURCE_BRANCH since NO_PDO_ENV strips it),
+# else the nearest local branch; printed first (DRY_RUN=1: the plan only). Steps run
+# from the cheapest to the most expensive and stop at the first failure; nextest
+# keeps --no-fail-fast inside its step. A doc-only delta stops after the structural
+# checks. scripts/gates/lib/plan.mjs, tested by `node --test`.
+# nextest ne lance pas les doctests : INTEGRATION et FULL ont leur étape `--doc`.
+# E2E_PORT: the port of FULL's E2E daemon (5273 by default).
 test:
-	$(NO_PDO_ENV) cargo nextest run --workspace --no-fail-fast
-	$(NO_PDO_ENV) cargo test --workspace --doc
-	cd frontend && pnpm test
-	node --disable-warning=ExperimentalWarning --test 'scripts/*/test/*.test.mjs'
-
-# The frontend's E2E (Playwright, a real daemon built by `cargo run`), once per
-# story before `integration/*` -> `main`. `playwright install` downloads Chromium
-# only when its cache lacks it. E2E_PORT: the e2e daemon's port (5273 by default).
-e2e:
-	cd frontend && pnpm exec playwright install chromium
-	cd frontend && $(NO_PDO_ENV) $(if $(E2E_PORT),PDO_E2E_PORT=$(E2E_PORT)) pnpm run e2e
+	@SCOPE='$(SCOPE)' BASE='$(BASE)' DRY_RUN='$(DRY_RUN)' TEST_SOURCE_BRANCH='$(PDO_SOURCE_BRANCH)' \
+	  $(NO_PDO_ENV) $(if $(E2E_PORT),PDO_E2E_PORT=$(E2E_PORT)) node scripts/gates/test.mjs
 
 # At the merge of `integration/*` into `main`, never on a ticket (ADR-0095):
 # proposes the semver level from the commits since the last tag, bumps the
@@ -179,7 +151,7 @@ run-costs:
 
 # The bench of the search over a Run's transcripts (CORE-82): 15 searches at once
 # on a realistic Run, against the list of the Runs and the opening of a node.
-# Ignored by `make test`; the numbers are printed. RELEASE=1 measures an
+# Ignored by `make test`'s nextest (`#[ignore]`); the numbers are printed. RELEASE=1 measures an
 # optimized build.
 bench-transcript-search:
 	$(NO_PDO_ENV) cargo nextest run -p pdo-daemon --test it $(if $(RELEASE),--release) \

@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { benchMeasures, makeTargets, OVERSIZED_LINES, oversizedSource } from "../lib/plan.mjs";
+import { benchMeasures, hasLevels, makeTargets, OVERSIZED_LINES, oversizedSource } from "../lib/plan.mjs";
 
 const before = "SHELL := bash\n.PHONY: build test check\nPORT := 6172\nbuild:\n\tcargo build\ntest:\n\tcargo nextest run\ncheck types:\n\tcargo check\n";
 const after = `${before}fast:\n\tcargo fmt --check\nscoped: $(if $(DRY_RUN),,fast)\n\tnode s.mjs\ngate:\n\tnode g.mjs\n`;
@@ -49,4 +49,16 @@ test("the injected file is one line over the limit, and every measure that dirti
   for (const m of benchMeasures({ targets: makeTargets(after), sccache: true })) {
     if (m.setup && !m.setup.startsWith("cargo clean")) assert.ok(m.cleanup, `${m.id} has no cleanup`);
   }
+});
+
+test("a ref with the three levels: `make test` catches the structural failure, UNIT the front diff, FULL is the suite", () => {
+  const levels = `${before.replace("test:\n\tcargo nextest run", "test:\n\t@SCOPE='$(SCOPE)' node scripts/gates/test.mjs")}`;
+  assert.equal(hasLevels(levels), true);
+  assert.equal(hasLevels(before), false);
+  const m = benchMeasures({ targets: makeTargets(levels), sccache: true, levels: hasLevels(levels) });
+  const byId = Object.fromEntries(m.map((x) => [x.id, x]));
+  assert.equal(byId.structural.command, "make test");
+  assert.equal(byId["scoped-front"].command, "make test BASE=HEAD");
+  assert.equal(byId["scoped-front"].na, undefined);
+  assert.equal(byId["full-suite"].command, "make test SCOPE=FULL");
 });

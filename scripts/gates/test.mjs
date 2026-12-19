@@ -1,27 +1,32 @@
 #!/usr/bin/env node
-// `make scoped` (after `make fast`): only the checks the diff touches.
+// `make test SCOPE=UNIT|INTEGRATION|FULL` (UNIT by default): the checks of the diff at
+// that level, from the cheapest to the most expensive, stopping at the first failure.
 //
-//   BASE=<ref>   diff against the merge-base with <ref> instead of the branch
-//                this one started from
-//   DRY_RUN=1    print the plan, run nothing
+//   SCOPE=<level>  UNIT (default), INTEGRATION or FULL (lib/plan.mjs)
+//   BASE=<ref>     diff against the merge-base with <ref>; else the branch the Run
+//                  started from (PDO_SOURCE_BRANCH, handed in as TEST_SOURCE_BRANCH by
+//                  the Makefile), else the nearest local branch this one started from
+//   DRY_RUN=1      print the plan, run nothing
 //
-// The diff is the working tree (committed or not, untracked files included)
-// against the merge-base. The plan is printed, step by step with its reason,
-// then run; a failed step does not stop the others. The last line gives the
-// verdict: `GATE: OK`, `GATE: FAILED <steps>`, or `GATE: ERROR <message>` when
-// the gate could not run (exit 2); DRY_RUN=1 runs nothing, so gives none. The
-// plan itself is the pure lib/plan.mjs, tested by `node --test`.
+// The diff is the working tree (committed or not, untracked files included) against
+// the merge-base. The plan is printed, step by step with its reason, then run; the
+// durations of the steps close the log, then the verdict: `GATE: OK`,
+// `GATE: FAILED <step>`, or `GATE: ERROR <message>` when it could not run (exit 2);
+// DRY_RUN=1 runs nothing, so gives none.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ciRunSteps } from "./lib/ci.mjs";
 import { listed } from "./lib/commands.mjs";
-import { scopedBuildEnv } from "./lib/env.mjs";
-import { pickBase, planScoped } from "./lib/plan.mjs";
-import { errorLine, runSteps, shellExec, verdictLine } from "./lib/run.mjs";
+import { CONTRACT_PATHS } from "./lib/contract.mjs";
+import { buildEnv } from "./lib/env.mjs";
+import { chooseBase, pickBase, planTest } from "./lib/plan.mjs";
+import { errorLine, runSteps, shellExec } from "./lib/run.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const CI = ".github/workflows/ci.yml";
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 }).trim();
 const tryGit = (...args) => {
   try {
@@ -32,24 +37,17 @@ const tryGit = (...args) => {
 };
 const lines = (text) => (text ? text.split("\n").filter(Boolean) : []);
 
-/** `{ ref, why }`: BASE=, else the upstream when it is another branch, else the nearest local branch. */
-function resolveBase() {
-  if (process.env.BASE) return { ref: process.env.BASE, why: "BASE=" };
+/** The nearest local branch this one started from (lib/plan.mjs › pickBase). */
+function nearestBranch() {
   const current = tryGit("symbolic-ref", "--quiet", "--short", "HEAD");
-  const upstream = tryGit("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}");
-  if (upstream && current && upstream.replace(/^[^/]+\//, "") !== current) {
-    return { ref: upstream, why: "the upstream of the branch" };
-  }
   const candidates = lines(git("for-each-ref", "--format=%(refname:short) %(ahead-behind:HEAD)", "refs/heads"))
     .map((line) => line.split(" "))
     .filter(([ref]) => ref !== current)
     .map(([ref, ahead, behind]) => ({ ref, ahead: Number(ahead), behind: Number(behind) }));
-  const ref = pickBase(candidates);
-  if (!ref) throw new Error("no branch to diff against: set BASE=<ref>");
-  return { ref, why: "the nearest local branch this one started from (BASE= to change it)" };
+  return pickBase(candidates);
 }
 
-/** `{ name, dir, deps }` of every workspace member, from `cargo metadata` (compiles nothing). */
+/** `{ name, dir, deps, lib }` of every workspace member, from `cargo metadata` (compiles nothing). */
 function workspaceCrates() {
   const meta = JSON.parse(
     execFileSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 }),
@@ -59,6 +57,7 @@ function workspaceCrates() {
     name: p.name,
     dir: path.relative(root, path.dirname(p.manifest_path)),
     deps: [...new Set(p.dependencies.map((d) => d.name).filter((n) => names.has(n)))],
+    lib: p.targets.some((t) => t.kind.some((k) => k === "lib" || k === "proc-macro")),
   }));
 }
 
@@ -68,7 +67,7 @@ function rustFiles(dir) {
     .map((e) => path.join(e.parentPath ?? e.path, e.name));
 }
 
-/** `{ path: [crate…] }`: the files outside a crate that the crate's sources `include_str!`/`include_bytes!`. */
+/** `{ path: [crate…] }`: the files outside a crate's folder that its sources `include_str!`/`include_bytes!`. */
 function embeddedFiles(crates) {
   const embeds = {};
   const INCLUDE = /include_(?:str|bytes)!\(\s*"([^"]+)"\s*\)/g;
@@ -104,7 +103,13 @@ function scriptSuites() {
 }
 
 async function main() {
-  const base = resolveBase();
+  const level = (process.env.SCOPE || "UNIT").toUpperCase();
+  const base = chooseBase({
+    base: process.env.BASE,
+    sourceBranch: process.env.TEST_SOURCE_BRANCH,
+    refExists: (ref) => tryGit("rev-parse", "--verify", "--quiet", `${ref}^{commit}`) !== null,
+    nearest: nearestBranch,
+  });
   const mergeBase = git("merge-base", "HEAD", base.ref);
   const changed = [
     ...new Set([
@@ -113,26 +118,29 @@ async function main() {
     ]),
   ];
   const crates = workspaceCrates();
-  const plan = planScoped({
+  const plan = planTest({
+    level,
     changed,
     crates,
     embeds: embeddedFiles(crates),
     typeFiles: typeFiles(changed, mergeBase),
     scriptSuites: scriptSuites(),
+    contractPaths: [...CONTRACT_PATHS],
+    contractCheck: `node scripts/gates/contract.mjs ${mergeBase}`,
+    ciSteps: level === "FULL" ? ciRunSteps(fs.readFileSync(path.join(root, CI), "utf8")) : [],
     frontendInstalled: fs.existsSync(path.join(root, "frontend/node_modules")),
+    existing: (file) => fs.existsSync(path.join(root, file)),
   });
 
-  console.log(`\n==> Scoped gate: ${changed.length} changed file(s) since ${base.ref} (merge-base ${mergeBase.slice(0, 10)}), ${base.why}`);
-  if (plan.docs.length) console.log(`    doc only, nothing beyond the fast gate: ${listed(plan.docs, 10)}`);
-  if (plan.uncovered.length) console.log(`    no scoped step (make gate covers them): ${listed(plan.uncovered, 10)}`);
-  if (!plan.steps.length) {
-    console.log("    plan: nothing beyond the fast gate");
-    console.log(verdictLine([]));
-    return 0;
+  console.log(`\n==> make test SCOPE=${level}: ${changed.length} changed file(s) since ${base.ref} (merge-base ${mergeBase.slice(0, 10)}), ${base.why}`);
+  if (plan.docs.length) console.log(`    doc only, the structural checks cover it: ${listed(plan.docs, 10)}`);
+  if (plan.uncovered.length) console.log(`    no step at this level (SCOPE=FULL covers them): ${listed(plan.uncovered, 10)}`);
+  console.log("    plan, stopping at the first failure:");
+  for (const step of plan.steps) {
+    console.log(`      - ${step.name === step.command ? step.command : `${step.name}: ${step.command}`}\n          why: ${step.reason}`);
   }
-  console.log("    plan:");
-  for (const step of plan.steps) console.log(`      - ${step.name}: ${step.command}\n          why: ${step.reason}`);
-  const { env, note } = scopedBuildEnv(plan, process.env);
+  const { env, note } = buildEnv(level, plan, process.env);
+  delete env.TEST_SOURCE_BRANCH;
   if (note) console.log(note);
   if (process.env.DRY_RUN === "1") return 0;
   return runSteps(plan.steps, { exec: shellExec(root, env) });
@@ -141,7 +149,7 @@ async function main() {
 main().then(
   (code) => process.exit(code),
   (err) => {
-    console.error(`scoped gate: ${err.message}`);
+    console.error(`make test: ${err.message}`);
     console.log(errorLine(err.message));
     process.exit(2);
   },

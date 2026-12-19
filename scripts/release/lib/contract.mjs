@@ -30,7 +30,7 @@ export function readContract(text) {
   return { major: Number(major[1]), minor: Number(minor[1]) };
 }
 
-const UNCHANGED = /^Contract: unchanged \(.+\)\s*$/m;
+export const UNCHANGED = /^Contract: unchanged \(.+\)\s*$/m;
 
 /**
  * The commits that changed the surface by adding to it or breaking it, minus

@@ -27,7 +27,7 @@ Use **subagents if available** — each role gets its own context so they don't 
 5. **Drive the Feature Path.** Run `/agentic-tests` to exercise the FP against the running system. A red FP or a blocking finding sends you back to step 2.
 6. **Green gate.** The work is done when, together: the project **builds**, the **test suite** is green, the **FP** is green, and **no blocking finding** is open. Anything red loops back to step 2.
 
-While you build, run the *fast* gate, then the *scoped* gate (`make fast`, `make scoped`). After the FP, fix minor findings under the *scoped* gate on the delta and replay only the FP steps they touch, then run the *full* gate (`make gate`) once. `make scoped` takes 10 to 30 min and `make gate` 30 to 45 min on a Runner, above the 10-minute cap of a Bash call: launch them in the background per `docs/agents/git-flow.md` › Running a long gate, and read the verdict from the exit file and the `GATE:` line.
+While you build, run `make test` (the UNIT level: the checks of what your diff touches, stopping at the first failure) after each change. After the FP, fix minor findings under `make test` on the delta and replay only the FP steps they touch, then run `make test SCOPE=INTEGRATION` once on the ticket's final SHA (the touched crates' dependents, clippy, `cargo check`, exported types). `SCOPE=FULL` (the whole CI, E2E included) is the story's, run by the CI of the PR to `main`, never by a ticket. A run that may pass the 10-minute cap of a Bash call goes in the background per `docs/agents/git-flow.md` › Running a long check; read the verdict from the exit file and the `GATE:` line.
 
 Refactoring belongs to the review stage, not the red → green cycle (see `/tdd`).
 

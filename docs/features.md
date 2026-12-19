@@ -354,7 +354,8 @@ Every node knows where its run started: an agent reads the source branch in its 
 secondary's base branch on that repository's line; every node, agent or script, gets them in its
 environment, `PDO_SOURCE_BRANCH` (the branch the launch named, else the default the run retained)
 and `PDO_SECONDARY_BASE_BRANCHES` (one `alias=branch` line per secondary). A run cut from an
-unnamed `HEAD` sets neither.
+unnamed `HEAD` sets no `PDO_SOURCE_BRANCH`; a run without a secondary sets no
+`PDO_SECONDARY_BASE_BRANCHES`. A script under `set -u` reads them as `${PDO_SOURCE_BRANCH:-}`.
 
 Decisions: [ADR-0042](adr/0042-multi-repo-is-a-per-run-axis-secondaries-are-read-only-snapshots.md),
 [ADR-0047](adr/0047-secondary-repos-are-writable-by-default-read-only-is-a-per-repo-opt-in.md).

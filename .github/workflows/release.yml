@@ -38,6 +38,15 @@ permissions:
 #
 # If there's a prerelease-style suffix to the version, then the release(s)
 # will be marked as a prerelease.
+# Edited by hand (allow-dirty = ["ci"] in Cargo.toml): dist emits no concurrency for a
+# tag trigger. Two tags pushed a few minutes apart publish one after the other, in
+# their order, so the older release never takes "Latest" nor the Homebrew tap. A PR
+# only plans: its own group, per PR. GitHub keeps one pending run per group: a third
+# tag during a publication replaces the second, whose tag then has no release (rerun it).
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('release-plan-{0}', github.ref) || 'release-publish' }}
+  cancel-in-progress: false
+
 on:
   pull_request:
   push:

@@ -100,34 +100,42 @@ this file and the skill disagree, **this file wins**; the skill describes the fu
   goes to `Done` at the `integration/*` → `main` merge. Branches are named after the story's ID
   (`integration/CORE-8-<slug>`) and the ticket's ID (`feature/CORE-9-<slug>`).
 - **No version bump on a ticket.** A ticket touches no version (workspace, extension API, the
-  front's shared module, `Cargo.toml` / `Cargo.lock`) and takes no ADR number
-  (ADR-0095).
-  It writes its CHANGELOG entry under `## Unreleased`, the first entry, in English and without
-  ticket ids: what changes on screen, the new seams, the breaking changes. A new ADR is born
-  `docs/adr/draft-<slug>.md`. The binary embeds the CHANGELOG for "What's new", which hides
-  `Unreleased`. `crates/tidy/tests/changelog.rs` checks it at every level of `make test`: English ASCII, no
-  ticket id, no issue number, no « » quotes. `.gitattributes` merges `CHANGELOG.md` with the
-  `union` driver, so two tickets adding a bullet at the same place merge without a conflict: both
-  lines are kept.
+  front's shared module, `Cargo.toml` / `Cargo.lock`), no line of `CHANGELOG.md`, and takes no ADR
+  number (ADR-0095).
+  It writes a **changelog fragment** of its own, `changelog.d/<ticket>-<slug>.md`: a frontmatter
+  with the semver level it asks (`level: patch|minor|major`) and, when it touches the extension API,
+  the API's (`api: …`); below, its entry, in English and without ticket ids: what changes on
+  screen, the new seams, the breaking changes (format: `changelog.d/README.md`). A new ADR is born
+  `docs/adr/draft-<slug>.md`, cited `ADR draft-<slug>`. `crates/tidy/tests/changelog.rs` checks
+  the fragments at every level of `make test`: name, level, an entry in English ASCII, no ticket
+  id, no issue number, no « » quotes, no ADR draft cited (the release would turn it into an
+  `ADR-NNNN`); and that the CHANGELOG has no `## Unreleased` entry. `make release-bump` checks the
+  same rules again before it writes, for a fragment that reached `main` without `make test`. Two
+  branches never write the same file: they merge without a conflict.
+- **A merge that brings a `## Unreleased` entry** (from a branch still on the former model): move
+  it into a fragment, `make unreleased-to-fragment NAME=<ticket>-<slug> LEVEL=patch|minor|major`
+  (`API_LEVEL=` when it touches the API).
 - **Merged `integration/*` branches are throwaway** — delete once merged (skill's *Cleanup*); never
   pile new work onto an already-merged branch.
 
 ## `integration/*` -> `main`
 
-The version, the CHANGELOG and the ADR numbers are set here, once per story:
+The story merges without a bump: the version, the CHANGELOG and the ADR numbers are set by the CI
+of `main`, after the merge.
 
 1. Bring the integration branch up to date with `main`, then open the PR to `main`: its CI runs
    `make test SCOPE=FULL`'s steps, the frontend's Playwright suite included, which no ticket
-   runs. It must be green.
-2. `make release-bump DRY_RUN=1` prints the semver level the conventional commits since the last
-   tag propose (`feat` a minor, `fix` a patch, `!` or `BREAKING CHANGE:` a major, any other commit a
-   patch) and the plan. The agent **confirms the level** (with the maintainer when the commits
-   do not tell a break the story made), then runs `make release-bump`, with `LEVEL=` to force
-   another one (`API_LEVEL=` for the extension API).
-3. The command bumps the workspace, the extension API, the front's shared module and
-   `Cargo.lock`, turns `## Unreleased` into the version's entry and numbers the draft ADRs,
-   rewriting their citations. Check the diff, commit `chore(release): vX.Y.Z` on the integration
-   branch, then merge into `main`. A version bump pushed to `main` is a release (tag on version).
+   runs. It must be green. Review the fragments' levels with the PR: they make the version.
+   `make release-bump DRY_RUN=1` prints the plan (level, versions, assembled entry, ADR numbers).
+2. Merge into `main`. Nothing else: no bump, no `chore(release)` commit on the branch.
+3. On the push, `.github/workflows/release-on-main.yml` runs `scripts/release/release-main.mjs`:
+   the highest level of the fragments left bumps the workspace, the extension API (the level the
+   fragments declare for it, a patch otherwise), the front's shared module and `Cargo.lock`; the
+   fragments become the version's entry on top of the CHANGELOG and are deleted; the draft ADRs
+   are numbered and their citations rewritten; one commit `chore(release): vX.Y.Z` and its tag go
+   to `main` in one push, and the tag publishes (`release.yml`). Its passes are serialized: two
+   merges a few minutes apart release in their order. `Run workflow` on it (dry run by default)
+   prints the plan and publishes nothing.
 4. **A story that changes the extension kit** writes the release order of the three repositories
    in its PR (Release section): the core merged and tagged, then `Loulen/pdo-extensions` pins the
    kit on that tag and publishes, then the Distribution. The steps are in

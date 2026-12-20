@@ -119,6 +119,10 @@ tidy = { path = "crates/tidy" }
 [workspace.metadata.dist]
 cargo-dist-version = "0.32.0"
 ci = "github"
+# release.yml carries a hand-written `concurrency` (publications in the order of their
+# tags, ADR-0095), which dist does not generate for a tag trigger. To upgrade dist:
+# drop this line, `dist generate`, put the `concurrency` block back, restore the line.
+allow-dirty = ["ci"]
 # Pas de Windows (couplage systemd/launchd) : shell + Homebrew suffisent pour un
 # public dev Linux+macOS. Le curl|sh de dist remplace l'ancien install.sh fait main.
 installers = ["shell", "homebrew"]

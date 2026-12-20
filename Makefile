@@ -1,6 +1,6 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
-.PHONY: help dev build stress test release-bump bench-gates run-costs bench-transcript-search check lint fmt clean types types-check support-table demo-daemon demo-daemon-stop demo-daemon-resync example-extension readme-media readme-media-publish readme-media-export readme-media-import install update service-install service-status service-restart service-logs
+.PHONY: help dev build stress test release-bump bench-gates bench-replay run-costs bench-transcript-search check lint fmt clean types types-check support-table demo-daemon demo-daemon-stop demo-daemon-resync example-extension readme-media readme-media-publish readme-media-export readme-media-import install update service-install service-status service-restart service-logs
 
 PORT := 6172
 VITE_PORT := 5174
@@ -55,7 +55,8 @@ help:
 	@echo "              FULL [E2E_PORT=5273]: every step of .github/workflows/ci.yml, E2E included, + the scripts' tests (the CI of the PR to main runs it)"
 	@echo "  make stress FILTER='<filterset>' [RUNS=3] [LOAD=<n>] [THREADS=<n>]  Run the tests FILTER selects RUNS times on a loaded CPU; how many runs each failed in"
 	@echo "  make release-bump [LEVEL=…] [API_LEVEL=…] [DRY_RUN=1]  At integration -> main: bump the versions, release ## Unreleased, number the draft ADRs"
-	@echo "  make bench-gates REF=\"<ref> [<ref> …]\"  Measure the dev loop at each ref in a throwaway worktree (cold/warm build, gates); one markdown table"
+	@echo "  make bench-gates REF=\"<ref> [<ref> …]\" [PAIRS=default]  Measure the dev loop (or each diff at every verification level) at each ref in a throwaway worktree; one markdown table"
+	@echo "  make bench-replay RUN=<run-id>  A real Run replayed: its make scoped passes then against UNIT now, per iteration"
 	@echo "  make run-costs RUN=<run-id> [URL=…]  Cost and duration per ticket of a Run and its child Runs (read only)"
 	@echo "  make bench-transcript-search [RELEASE=1]  Bench 15 concurrent searches over a Run's transcripts"
 	@echo "  make check   cargo check + generated TS types current + tsc --noEmit + the harness support table (docs/reference/harnesses.md) is current"
@@ -147,8 +148,19 @@ release-bump:
 # narrow check of a front-only diff (`make scoped`, or UNIT at a ref with
 # `make test SCOPE=`) and the full suite; a check the ref lacks is
 # « n/a ». Needs ~25 GB free per cold build (MIN_FREE_GB=). OUT= names the table.
+# PAIRS="<base>..<head>[..<fix>] | <file.patch> | <dir> …" (PAIRS=default: the four
+# diffs of scripts/bench/diffs/): each diff applied on each ref of REF, after the
+# same warm-up, and measured at every level the ref has: `make scoped` then
+# `make gate` twice before the levels; UNIT, INTEGRATION, then FULL twice after.
 bench-gates:
-	@REF='$(REF)' OUT='$(OUT)' MIN_FREE_GB='$(MIN_FREE_GB)' node scripts/bench/bench-gates.mjs
+	@REF='$(REF)' PAIRS='$(PAIRS)' OUT='$(OUT)' MIN_FREE_GB='$(MIN_FREE_GB)' node scripts/bench/bench-gates.mjs
+
+# A real Run replayed: per implementer iteration, the time of its `make scoped`
+# passes then (its transcript, on the daemon of URL=, else PDO_DAEMON_URL) against
+# one UNIT pass now on the same diff, then INTEGRATION once on the final SHA, in a
+# throwaway worktree. NODE= picks the implementer, DRY_RUN=1 reads the passes only.
+bench-replay:
+	@RUN='$(RUN)' URL='$(URL)' NODE='$(NODE)' DRY_RUN='$(DRY_RUN)' OUT='$(OUT)' MIN_FREE_GB='$(MIN_FREE_GB)' node scripts/bench/bench-replay.mjs
 
 # The cost and duration per ticket of a story: a Run and its child Runs, read on
 # the daemon of URL= (else PDO_DAEMON_URL, PDO_TOKEN as the bearer). Read only.

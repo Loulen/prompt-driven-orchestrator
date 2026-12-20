@@ -52,6 +52,7 @@ export function renderDiffTable(benches, machine) {
         `\`${b.ref}\` (${b.sha.slice(0, 8)}): ${b.startedAt} -> ${b.finishedAt}, warm-up ${formatDuration(b.warmUpSeconds)} (not counted), load ${b.loadStart.toFixed(1)} -> ${b.loadEnd.toFixed(1)}.`,
     ),
     "Each ref starts from the same warm-up (front deps, `cargo build --workspace --all-targets`, the test binaries); each diff is committed on the ref, the base of the diff.",
+    "Rerun on the same SHA: `make gate` checks everything again; `make test` remembers a green SHA (target/make-test) and reruns nothing.",
     "Load: the 1-minute load average when the check started (other Runs compile on the same machine).",
   ];
   return `${lines.join("\n")}\n\n${notes.join("\n")}\n\n${TRADE_OFF.join("\n")}\n`;

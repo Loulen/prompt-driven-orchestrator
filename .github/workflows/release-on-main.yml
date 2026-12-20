@@ -1,0 +1,92 @@
+name: Release on main
+
+# The CI of `main` cuts the releases (ADR-0095). On each push to main:
+#
+# 1. changelog fragments left in changelog.d/: `make release-bump` takes their
+#    highest level, bumps the versions, assembles the version's CHANGELOG entry,
+#    deletes the fragments, numbers the draft ADRs and commits `chore(release)`;
+# 2. the version has no `v{version}` tag yet: tag it;
+# 3. commit and tag go to main in one atomic push. The tag starts dist (release.yml):
+#    GitHub release + Homebrew formula.
+#
+# scripts/release/release-main.mjs does 1 to 3; its tests run it on a throwaway
+# repository. A push that leaves no fragment and whose tag exists is a no-op, and so
+# is the run of the release commit itself.
+#
+# `concurrency` without cancellation: two merges a few minutes apart release one
+# after the other, in their order. When main moved while a run was bumping, its
+# atomic push is refused and nothing is published: the run of the newer push, queued
+# behind it, releases the fragments of both.
+#
+# The push uses a PAT (secret RELEASE_PLZ_TOKEN), not the default GITHUB_TOKEN: a tag
+# pushed by the Actions bot starts no workflow, so dist would never run. The PAT's
+# owner must be allowed to push to main (the release commit). The same PAT pushes the
+# Homebrew formula (secret HOMEBREW_TAP_TOKEN).
+#
+# dist's configuration is validated BEFORE anything is committed or tagged: an
+# invalid one fails without consuming the version. release.yml carries a hand-written
+# `concurrency` (allow-dirty = ["ci"] in Cargo.toml), so dist no longer compares it.
+#
+# Dry run: Actions > Release on main > Run workflow (dry_run true, the default) prints
+# the plan of the current fragments and publishes nothing; on a branch other than
+# main it always runs dry.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print the release plan only: no commit, no tag, no push"
+        type: boolean
+        default: true
+
+# A dry run has its own group: GitHub keeps one pending run per group, and a dry run
+# must never replace the pending run of a real push.
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'release-on-main-dry' || 'release-on-main' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # The PAT is not kept in .git/config: the dist installer below runs third-party
+          # code. Only the last step gets it, for its push.
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check dist's configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          dist_version=$(sed -nE 's/^cargo-dist-version = "([^"]+)"/\1/p' Cargo.toml)
+          test -n "${dist_version}"
+          curl --proto '=https' --tlsv1.2 -LsSf \
+            "https://github.com/axodotdev/cargo-dist/releases/download/v${dist_version}/cargo-dist-installer.sh" |
+            sh
+          dist generate --check
+      - name: Bump, tag and push
+        env:
+          # PAT so that the pushed tag starts dist (the default GITHUB_TOKEN would not).
+          RELEASE_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
+          RELEASE_BRANCH: main
+        run: |
+          set -euo pipefail
+          # Only main is released: a dispatch on another branch runs dry, whatever it asked.
+          if [ "${GITHUB_REF}" != "refs/heads/main" ] && [ -z "${DRY_RUN}" ]; then
+            echo "Not main (${GITHUB_REF}): dry run only."
+            export DRY_RUN=1
+          fi
+          git remote set-url origin "https://x-access-token:${RELEASE_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          node scripts/release/release-main.mjs

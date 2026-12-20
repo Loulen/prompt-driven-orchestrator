@@ -1,6 +1,6 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
-.PHONY: help dev build stress test release-bump bench-gates bench-replay run-costs bench-transcript-search check lint fmt clean types types-check support-table demo-daemon demo-daemon-stop demo-daemon-resync example-extension readme-media readme-media-publish readme-media-export readme-media-import install update service-install service-status service-restart service-logs
+.PHONY: help dev build stress test release-bump unreleased-to-fragment bench-gates bench-replay run-costs bench-transcript-search check lint fmt clean types types-check support-table demo-daemon demo-daemon-stop demo-daemon-resync example-extension readme-media readme-media-publish readme-media-export readme-media-import install update service-install service-status service-restart service-logs
 
 PORT := 6172
 VITE_PORT := 5174
@@ -54,7 +54,8 @@ help:
 	@echo "              INTEGRATION: UNIT + cargo check, clippy, types-check, the tests of the touched crates and their dependents, doctests"
 	@echo "              FULL [E2E_PORT=5273]: every step of .github/workflows/ci.yml, E2E included, + the scripts' tests (the CI of the PR to main runs it)"
 	@echo "  make stress FILTER='<filterset>' [RUNS=3] [LOAD=<n>] [THREADS=<n>]  Run the tests FILTER selects RUNS times on a loaded CPU; how many runs each failed in"
-	@echo "  make release-bump [LEVEL=…] [API_LEVEL=…] [DRY_RUN=1]  At integration -> main: bump the versions, release ## Unreleased, number the draft ADRs"
+	@echo "  make release-bump [DRY_RUN=1]  What the CI of main runs: the highest level of changelog.d/, versions bumped, CHANGELOG entry assembled, draft ADRs numbered, one commit"
+	@echo "  make unreleased-to-fragment NAME=<ticket>-<slug> LEVEL=patch|minor|major [API_LEVEL=…]  Move a former ## Unreleased entry of the CHANGELOG into changelog.d/<NAME>.md"
 	@echo "  make bench-gates REF=\"<ref> [<ref> …]\" [PAIRS=default]  Measure the dev loop (or each diff at every verification level) at each ref in a throwaway worktree; one markdown table"
 	@echo "  make bench-replay RUN=<run-id>  A real Run replayed: its make scoped passes then against UNIT now, per iteration"
 	@echo "  make run-costs RUN=<run-id> [URL=…]  Cost and duration per ticket of a Run and its child Runs (read only)"
@@ -134,13 +135,17 @@ test:
 	@SCOPE='$(SCOPE)' BASE='$(BASE)' DRY_RUN='$(DRY_RUN)' FRESH='$(FRESH)' TEST_SOURCE_BRANCH='$(PDO_SOURCE_BRANCH)' \
 	  $(NO_PDO_ENV) $(if $(E2E_PORT),PDO_E2E_PORT=$(E2E_PORT)) node scripts/gates/test.mjs
 
-# At the merge of `integration/*` into `main`, never on a ticket (ADR-0095):
-# proposes the semver level from the commits since the last tag, bumps the
-# workspace, the extension API, the front's shared module and Cargo.lock,
-# renames `## Unreleased` and numbers the draft ADRs. LEVEL= / API_LEVEL= force
-# a level, DRY_RUN=1 prints the plan only.
+# Run by the CI of `main` (release-on-main.yml), never on a ticket (ADR-0095):
+# takes the highest level of the fragments of changelog.d/, bumps the workspace,
+# the extension API, the front's shared module and Cargo.lock, assembles the
+# fragments into the version's CHANGELOG entry and deletes them, numbers the
+# draft ADRs, then commits `chore(release)`. DRY_RUN=1 prints the plan only.
 release-bump:
-	LEVEL=$(LEVEL) API_LEVEL=$(API_LEVEL) DRY_RUN=$(DRY_RUN) node scripts/release/release-bump.mjs
+	DRY_RUN=$(DRY_RUN) node scripts/release/release-bump.mjs
+
+# A `## Unreleased` entry written under the former model becomes a fragment.
+unreleased-to-fragment:
+	NAME=$(NAME) LEVEL=$(LEVEL) API_LEVEL=$(API_LEVEL) node scripts/release/unreleased-to-fragment.mjs
 
 # The dev loop measured before/after: for each
 # ref of REF, a throwaway worktree (removed even on failure), then the cold build,

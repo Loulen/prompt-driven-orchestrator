@@ -47,7 +47,7 @@ test("contract.mjs refuses an uncommitted change of the API and passes once CONT
   t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
   const here = path.dirname(fileURLToPath(import.meta.url));
   // The script resolves the repository from its own location: copy it with the libs it imports.
-  for (const rel of ["scripts/gates/contract.mjs", "scripts/gates/lib/contract.mjs", "scripts/release/lib/contract.mjs", "scripts/release/lib/level.mjs"]) {
+  for (const rel of ["scripts/gates/contract.mjs", "scripts/gates/lib/contract.mjs", "scripts/release/lib/contract.mjs"]) {
     fs.mkdirSync(path.join(repo, path.dirname(rel)), { recursive: true });
     fs.copyFileSync(path.join(here, "../../..", rel), path.join(repo, rel));
   }

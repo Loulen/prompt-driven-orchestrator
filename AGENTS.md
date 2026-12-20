@@ -16,8 +16,11 @@ Git flow — every instance must know it:
 
 Checked by `make test`; follow them before writing, a miss costs a rerun.
 
-- **CHANGELOG**: English ASCII, no ticket id (`CORE-158`), no issue number (`#12`), no « » quotes
-  (write `"…"`). Checked by `crates/tidy/tests/changelog.rs`, at every level of `make test`.
+- **CHANGELOG**: never edited by hand; a change writes a fragment `changelog.d/<ticket>-<slug>.md`
+  (frontmatter `level: patch|minor|major`, `api:` when it touches the extension API, see
+  `changelog.d/README.md`). Its entry: English ASCII, no ticket id (`CORE-158`), no issue number
+  (`#12`), no « » quotes (write `"…"`). Checked by `crates/tidy/tests/changelog.rs`, at every
+  level of `make test`.
 - **File size**: at most 400 lines per production file, Rust and TypeScript (tests not counted).
   Checked by `crates/tidy/tests/file_size.rs`, at every level of `make test`.
 - **Product name**: never written in the front's source; read it through `brandName()`. Checked by

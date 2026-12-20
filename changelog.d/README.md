@@ -17,9 +17,10 @@ api: minor
 - `api`: only when the change touches the extension API (`crates/pdo-extension-api/`, the kit, the
   front's shared module): its level. A `major` counts as a `minor` while the API is 0.x; without
   any `api`, the API moves by a patch.
-- The entry: English ASCII, no ticket id, no issue number, no « » quotes.
+- The entry: English ASCII, no ticket id, no issue number, no « » quotes, and no ADR draft
+  (`draft-<slug>`): the release numbers it, and its `ADR-NNNN` would be a ticket id in the CHANGELOG.
   `crates/tidy/tests/changelog.rs` checks the name, the frontmatter and the entry at every level
-  of `make test`.
+  of `make test`; `make release-bump` checks them again before it writes anything.
 
 Nobody edits `CHANGELOG.md` nor a version by hand. On each push to `main`, the CI
 (`.github/workflows/release-on-main.yml`) takes the highest level of the fragments left, bumps

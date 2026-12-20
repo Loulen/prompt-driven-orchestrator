@@ -52,21 +52,23 @@ function updateLock() {
   }
 }
 
-/** Every tracked or new text file citing a renamed draft, rewritten; their paths. */
-function rewriteAll(renames) {
-  const rewritten = [];
-  for (const file of git("ls-files", "--cached", "--others", "--exclude-standard").split("\n").filter(Boolean)) {
-    const full = at(file);
-    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) continue;
-    const text = fs.readFileSync(full, "utf8");
-    if (text.includes("\u0000")) continue;
-    const out = rewriteCitations(text, renames);
-    if (out !== text) {
-      fs.writeFileSync(full, out);
-      rewritten.push(file);
-    }
-  }
-  return rewritten;
+/**
+ * The text files citing a renamed draft, the CHANGELOG aside: `{ file, text }`, `file`
+ * under the name it has after the renames, `text` rewritten. Nothing is written, so the
+ * dry run shows the same plan as the release.
+ */
+function citingFiles(renames) {
+  if (renames.length === 0) return [];
+  const after = new Map(renames.map((r) => [`${ADR_DIR}/${r.from}`, `${ADR_DIR}/${r.to}`]));
+  return git("ls-files", "--cached", "--others", "--exclude-standard")
+    .split("\n")
+    .filter((file) => file && file !== CHANGELOG && fs.existsSync(at(file)) && fs.statSync(at(file)).isFile())
+    .flatMap((file) => {
+      const text = fs.readFileSync(at(file), "utf8");
+      if (text.includes("\u0000")) return [];
+      const out = rewriteCitations(text, renames);
+      return out === text ? [] : [{ file: after.get(file) ?? file, text: out }];
+    });
 }
 
 function main() {
@@ -79,15 +81,19 @@ function main() {
   const current = readVersions(files);
   const levels = releaseLevels(fragments, current.api);
   const next = { workspace: bump(current.workspace, levels.level), api: bump(current.api, levels.api) };
-  const changelog = assembleChangelog(fs.readFileSync(at(CHANGELOG), "utf8"), next.workspace, fragments);
   const renames = numberDrafts(fs.readdirSync(at(ADR_DIR)));
+  // The assembled CHANGELOG, its citations rewritten like any file's: the entry printed is the one written.
+  const changelog = rewriteCitations(assembleChangelog(fs.readFileSync(at(CHANGELOG), "utf8"), next.workspace, fragments), renames);
+  const entry = changelog.slice(changelog.indexOf(`## ${next.workspace}\n`)).split(/\n(?=## )/)[0].trimEnd();
+  const citing = citingFiles(renames);
 
   console.log(`${fragments.length} fragment${fragments.length === 1 ? "" : "s"}: ${fragments.map((f) => `${f.name} (${f.level}${f.api ? `, api ${f.api}` : ""})`).join(", ")}`);
   console.log(`Workspace: ${current.workspace} -> ${next.workspace} (${levels.level}, from: ${levels.reasons.join(", ")})`);
   const apiWhy = levels.apiReasons.length ? `from: ${levels.apiReasons.join(", ")}` : "no fragment touches the API";
   console.log(`Extension API and shared module: ${current.api} -> ${next.api} (${levels.api}, ${apiWhy})`);
   for (const r of renames) console.log(`ADR: ${ADR_DIR}/${r.from} -> ${ADR_DIR}/${r.to} (${r.id})`);
-  console.log(`CHANGELOG entry:\n\n## ${next.workspace}\n\n${fragments.map((f) => f.body).join("\n")}\n`);
+  if (renames.length) console.log(`Citations rewritten in ${citing.length} files${citing.length ? `: ${citing.map((c) => c.file).join(", ")}` : ""}.`);
+  console.log(`CHANGELOG entry:\n\n${entry}\n`);
   if (process.env.DRY_RUN) {
     console.log("DRY_RUN: nothing written.");
     return;
@@ -98,11 +104,10 @@ function main() {
   for (const f of fragments) fs.rmSync(at(path.join(FRAGMENT_DIR, f.name)));
   updateLock();
   for (const r of renames) fs.renameSync(at(path.join(ADR_DIR, r.from)), at(path.join(ADR_DIR, r.to)));
-  const rewritten = renames.length ? rewriteAll(renames) : [];
-  if (renames.length) console.log(`Citations rewritten in ${rewritten.length} files${rewritten.length ? `: ${rewritten.join(", ")}` : ""}.`);
+  for (const { file, text } of citing) fs.writeFileSync(at(file), text);
 
   // Only what the release wrote: whatever else the tree holds stays out of the commit.
-  const paths = [...VERSION_FILES, CHANGELOG, FRAGMENT_DIR, ADR_DIR, ...rewritten];
+  const paths = [...VERSION_FILES, CHANGELOG, FRAGMENT_DIR, ADR_DIR, ...citing.map((c) => c.file)];
   if (fs.existsSync(at("Cargo.lock"))) paths.push("Cargo.lock");
   // A path git knows nothing of (fragments never committed, now deleted) is no pathspec it takes.
   const known = paths.filter((p) => git("ls-files", "--cached", "--others", "--exclude-standard", "--", p).trim() !== "");

@@ -108,7 +108,9 @@ this file and the skill disagree, **this file wins**; the skill describes the fu
   screen, the new seams, the breaking changes (format: `changelog.d/README.md`). A new ADR is born
   `docs/adr/draft-<slug>.md`, cited `ADR draft-<slug>`. `crates/tidy/tests/changelog.rs` checks
   the fragments at every level of `make test`: name, level, an entry in English ASCII, no ticket
-  id, no issue number, no « » quotes; and that the CHANGELOG has no `## Unreleased` entry. Two
+  id, no issue number, no « » quotes, no ADR draft cited (the release would turn it into an
+  `ADR-NNNN`); and that the CHANGELOG has no `## Unreleased` entry. `make release-bump` checks the
+  same rules again before it writes, for a fragment that reached `main` without `make test`. Two
   branches never write the same file: they merge without a conflict.
 - **A merge that brings a `## Unreleased` entry** (from a branch still on the former model): move
   it into a fragment, `make unreleased-to-fragment NAME=<ticket>-<slug> LEVEL=patch|minor|major`

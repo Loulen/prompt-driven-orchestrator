@@ -9,13 +9,13 @@ import { CHANGELOG, fixture, fragment } from "./fixture.mjs";
 const versionsOf = (repo) => readVersions(Object.fromEntries(VERSION_FILES.map((f) => [f, repo.read(f)])));
 const two = {
   "changelog.d/CORE-1-fix-a.md": fragment("patch", "- Fixed: a."),
-  "changelog.d/CORE-2-new-b.md": fragment("minor", "- A new b, see ADR draft-new-rule."),
+  "changelog.d/CORE-2-new-b.md": fragment("minor", "- A new b."),
   "changelog.d/README.md": "How to write a fragment.\n",
   "docs/adr/draft-new-rule.md": "# New rule\n",
   "docs/note.md": "Per ADR draft-new-rule.\n",
 };
 
-test("DRY_RUN shows the minor, the assembled entry and the ADR number, and writes nothing", (t) => {
+test("DRY_RUN shows the minor, the entry, the ADR number and the citations to rewrite, and writes nothing", (t) => {
   const repo = fixture(t, two);
   const before = versionsOf(repo);
   const { code, out } = repo.run("release-bump.mjs", { DRY_RUN: "1" });
@@ -24,7 +24,8 @@ test("DRY_RUN shows the minor, the assembled entry and the ADR number, and write
   assert.match(out, new RegExp(`Workspace: ${before.workspace} -> ${maj}\\.${min + 1}\\.0 \\(minor, from: CORE-2-new-b\\.md\\)`));
   assert.match(out, /no fragment touches the API/);
   assert.match(out, /docs\/adr\/draft-new-rule\.md -> docs\/adr\/0002-new-rule\.md \(ADR-0002\)/);
-  assert.match(out, new RegExp(`## ${maj}\\.${min + 1}\\.0\\n\\n- Fixed: a\\.\\n- A new b, see ADR draft-new-rule\\.`));
+  assert.match(out, /Citations rewritten in 1 files: docs\/note\.md\./);
+  assert.match(out, new RegExp(`CHANGELOG entry:\\n\\n## ${maj}\\.${min + 1}\\.0\\n\\n- Fixed: a\\.\\n- A new b\\.\\n\\n`));
   assert.match(out, /DRY_RUN: nothing written/);
   assert.equal(repo.git("status", "--porcelain"), "");
 });
@@ -39,7 +40,7 @@ test("the bump writes versions, CHANGELOG and ADR in one commit and deletes the 
   const [maj, min, patch] = before.api.split(".").map(Number);
   assert.equal(after.api, `${maj}.${min}.${patch + 1}`);
   assert.match(repo.git("log", "-1", "--format=%B"), new RegExp(`^chore\\(release\\): v${after.workspace.replace(/\./g, "\\.")}\\n\\nContract: unchanged`));
-  assert.equal(repo.read("CHANGELOG.md"), CHANGELOG.replace("## 2.0.0", `## ${after.workspace}\n\n- Fixed: a.\n- A new b, see ADR-0002.\n\n## 2.0.0`));
+  assert.equal(repo.read("CHANGELOG.md"), CHANGELOG.replace("## 2.0.0", `## ${after.workspace}\n\n- Fixed: a.\n- A new b.\n\n## 2.0.0`));
   assert.equal(repo.exists("changelog.d/CORE-1-fix-a.md") || repo.exists("changelog.d/CORE-2-new-b.md"), false);
   assert.equal(repo.exists("changelog.d/README.md"), true);
   assert.equal(repo.read("docs/adr/0002-new-rule.md"), "# New rule\n");
@@ -66,6 +67,18 @@ test("an invalid fragment stops the bump with every fault, and nothing is writte
   const { code, out } = repo.run("release-bump.mjs");
   assert.equal(code, 1);
   assert.match(out, /invalid fragments:\n {2}changelog.d\/CORE-1-a.md: level: huge[^\n]*\n {2}changelog.d\/notes.md: name it/);
+  assert.equal(repo.git("status", "--porcelain"), "");
+});
+
+test("a fragment breaking a language rule stops the bump, even one that skipped make test", (t) => {
+  const repo = fixture(t, {
+    "changelog.d/CORE-1-a.md": fragment("patch", "- Fixed (CORE-158), see ADR draft-new-rule."),
+    "docs/adr/draft-new-rule.md": "# New rule\n",
+  });
+  const { code, out } = repo.run("release-bump.mjs", { DRY_RUN: "1" });
+  assert.equal(code, 1);
+  assert.match(out, /changelog.d\/CORE-1-a.md line 5: ticket id CORE-158/);
+  assert.match(out, /changelog.d\/CORE-1-a.md line 5: ADR draft draft-new-rule: the release numbers it/);
   assert.equal(repo.git("status", "--porcelain"), "");
 });
 

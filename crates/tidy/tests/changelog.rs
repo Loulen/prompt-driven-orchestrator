@@ -48,6 +48,17 @@ fn cites_issue(line: &str) -> bool {
     })
 }
 
+/// The first ADR draft the line cites (`draft-<slug>`): the release numbers it
+/// and rewrites the citation into `ADR-NNNN`, which the ticket-id rule refuses.
+fn cites_draft(line: &str) -> Option<&str> {
+    line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .find(|word| {
+            word.strip_prefix("draft-")
+                .and_then(|slug| slug.chars().next())
+                .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
+}
+
 /// The first French character of the line, if any.
 fn non_english(line: &str) -> Option<char> {
     line.chars().find(|c| FRENCH.contains(c))
@@ -72,6 +83,11 @@ fn language_faults_in(file: &str, text: &str, first: usize) -> Vec<String> {
         if cites_issue(line) {
             faults.push(format!(
                 "{at}: issue number: {line}\n  fix: drop the issue number"
+            ));
+        }
+        if let Some(draft) = cites_draft(line) {
+            faults.push(format!(
+                "{at}: ADR draft {draft}: {line}\n  fix: the release numbers it, cite no ADR in the entry"
             ));
         }
         if let Some(c) = non_english(line) {
@@ -296,6 +312,19 @@ fn an_entry_follows_the_same_rules() {
     assert!(faults[1].contains("drop the issue number"));
     assert!(faults[2].starts_with("CHANGELOG.md line 5: not English (é)"));
     assert!(faults[2].contains("English ASCII"));
+}
+
+#[test]
+fn an_entry_cites_no_adr_draft() {
+    let faults = fragment_faults(
+        "CORE-1-a.md",
+        "---\nlevel: patch\n---\n\n- A rule, see ADR draft-new-rule.\n",
+    );
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert!(faults[0].starts_with("changelog.d/CORE-1-a.md line 5: ADR draft draft-new-rule"));
+    assert!(faults[0].contains("cite no ADR"));
+    // A path pattern names no draft.
+    assert!(language_faults("- a draft (`docs/adr/draft-<slug>.md`)\n").is_empty());
 }
 
 #[test]

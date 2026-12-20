@@ -9,6 +9,7 @@
 //
 //   - The entry, in English, in the user's terms.
 
+import { languageFaults } from "./language.mjs";
 import { LEVELS } from "./level.mjs";
 
 export const FRAGMENT_DIR = "changelog.d";
@@ -26,7 +27,7 @@ export function fragmentNames(names) {
 /**
  * `{ name, level, api, body }` from a fragment's file name and text; `api` is null when
  * the fragment does not touch the extension API. Refused, with the fix, when the name,
- * the frontmatter or the body is wrong.
+ * the frontmatter or the body is wrong, or the body breaks a language rule (lib/language.mjs).
  */
 export function parseFragment(name, text) {
   const at = `${FRAGMENT_DIR}/${name}`;
@@ -43,6 +44,9 @@ export function parseFragment(name, text) {
   if (!fields.level) throw new Error(`${at}: no level: line: patch, minor or major`);
   const body = match[2].trim();
   if (!body) throw new Error(`${at}: empty entry: write what the change brings below the frontmatter`);
+  // The body starts after `---`, the frontmatter's lines and the closing `---`.
+  const faults = languageFaults(at, match[2], match[1].split("\n").length + 2);
+  if (faults.length) throw new Error(faults.join("\n  "));
   return { name, level: fields.level, api: fields.api ?? null, body };
 }
 

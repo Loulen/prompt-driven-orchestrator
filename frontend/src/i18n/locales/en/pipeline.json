@@ -1,4 +1,25 @@
 {
+  "nodeInspector": {
+    "template": {
+      "button": "Template",
+      "buttonHelp": "Attach an HTML page: the agent starts from it to write its own page",
+      "chipTitle": "Interface template: {{file}}, {{size}}",
+      "dismiss": "Dismiss",
+      "download": "Download",
+      "frozen": "Frozen at spawn: an edit applies to the node's next execution",
+      "menu": "Template of this node",
+      "refused": "Not taken: {{reason}}",
+      "remove": "Remove",
+      "replace": "Replace…",
+      "tooLarge": "{{file}} weighs {{size}} KB, more than the 1 MB a template may weigh.",
+      "uploading": "Uploading…",
+      "usagePrompt": {
+        "help": "Tells the agent what to do with the template: added under the prompt at launch when it holds text",
+        "label": "Template usage prompt",
+        "launch": "+ Template usage prompt"
+      }
+    }
+  },
   "starterSetup": {
     "addLocalFolder": "Add a local folder…",
     "addLocalFolderConfirm": "Add this repository",

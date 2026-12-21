@@ -936,6 +936,7 @@ mod tests {
                 auto_fail: None,
                 orchestrator: false,
                 on_demand: false,
+                interface_template: None,
             }],
             edges: vec![EdgeDef {
                 source: EdgeSource::single("reviewer", "review"),
@@ -996,6 +997,7 @@ mod tests {
                 auto_fail: None,
                 orchestrator: false,
                 on_demand: false,
+                interface_template: None,
             }],
             edges: vec![EdgeDef {
                 source: EdgeSource::single("a", "out"),

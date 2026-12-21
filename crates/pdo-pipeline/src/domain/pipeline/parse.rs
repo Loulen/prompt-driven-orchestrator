@@ -239,6 +239,10 @@ pub fn parse_pipeline(yaml: &str) -> Result<ParseResult, ParseError> {
         ));
     }
 
+    // The Modèle d'interface: an agent node's, named by its content.
+    if let Some(refusal) = super::interface_template::template_refusal(&pipeline) {
+        return Err(ParseError::InvalidField(refusal));
+    }
     validate_switch_when_clauses(&pipeline)?;
     validate_region_cost_caps(&pipeline)?;
     live_artifact_names(&pipeline)?;

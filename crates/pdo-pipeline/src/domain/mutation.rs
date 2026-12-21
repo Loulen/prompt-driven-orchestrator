@@ -236,6 +236,7 @@ mod tests {
             auto_fail: None,
             orchestrator: false,
             on_demand: false,
+            interface_template: None,
         }
     }
 
@@ -262,6 +263,7 @@ mod tests {
             auto_fail: None,
             orchestrator: false,
             on_demand: false,
+            interface_template: None,
         }
     }
 

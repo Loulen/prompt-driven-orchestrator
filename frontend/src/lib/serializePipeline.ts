@@ -132,6 +132,13 @@ export function pipelineToYamlObject(p: EditorPipelineDef): Record<string, unkno
     if (n.free_live_artifacts) node.free_live_artifacts = true;
     if (n.live_artifacts && n.live_artifacts.length > 0)
       node.live_artifacts = n.live_artifacts.map(liveArtifactToYamlObject);
+    // The Modèle d'interface, named by its content, and its Consigne du modèle
+    // when it holds text. Kept when the node stops being interactive. Not in
+    // `exportNodeAsYaml`: the file lives beside this pipeline only.
+    if (n.interface_template) {
+      const { file, sha256, size, prompt } = n.interface_template;
+      node.interface_template = prompt?.trim() ? { file, sha256, size, prompt } : { file, sha256, size };
+    }
     // The node's own auto-fail override (true or false), emitted only when set:
     // absent means "inherit". Dropping it here lost it on every editor save.
     if (n.auto_fail !== undefined && n.auto_fail !== null) node.auto_fail = n.auto_fail;

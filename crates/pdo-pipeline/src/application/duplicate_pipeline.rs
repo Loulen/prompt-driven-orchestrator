@@ -27,9 +27,10 @@ impl Pipelines {
         });
         let mut copy = parsed.pipeline;
         copy.name = new_name;
+        let templates = self.templates_named(id, &copy);
         let path = self
             .registry
-            .publish(&new_id, &copy, &self.registry.prompts(id))
+            .publish(&new_id, &copy, &self.registry.prompts(id), &templates)
             .map_err(PipelineError::Storage)?;
         Ok(Created { id: new_id, path })
     }

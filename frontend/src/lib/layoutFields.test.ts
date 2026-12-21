@@ -88,6 +88,8 @@ const NODE: Complete<EditorNodeDef> = {
   live_artifacts: [{ name: "progress", port_type: "markdown", instructions: "i", frontmatter: FRONTMATTER }],
   // #915: the generated type revealed it; the serializer now emits it.
   auto_fail: true,
+  // The Modèle d'interface: same caveat — the emission proof is in `serializePipeline.test.ts`.
+  interface_template: { file: "g.html", sha256: "a".repeat(64), size: 3, prompt: "Fill it." },
 };
 const EDGE: Complete<EdgeDef> = {
   source: { node: "n1", port: "out" },

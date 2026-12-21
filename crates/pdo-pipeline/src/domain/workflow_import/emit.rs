@@ -118,6 +118,7 @@ impl Importer {
             auto_fail: None,
             orchestrator: false,
             on_demand: false,
+            interface_template: None,
         };
         self.nodes.push(node);
         self.prompts.insert(id.clone(), prompt_body);

@@ -898,6 +898,7 @@ pub fn spawn_test_fixture(
         auto_fail: None,
         orchestrator: false,
         on_demand: false,
+        interface_template: None,
     };
     let pipeline = pipeline::PipelineDef {
         name: "spawn-unit".into(),

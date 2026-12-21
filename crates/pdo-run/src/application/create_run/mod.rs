@@ -23,6 +23,7 @@ pub(crate) mod launch;
 mod materialize;
 pub mod naming;
 mod payload;
+mod pipeline_copy;
 pub(crate) mod project;
 pub mod repos;
 pub mod request;

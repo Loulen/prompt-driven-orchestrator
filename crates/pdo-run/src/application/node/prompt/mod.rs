@@ -8,12 +8,16 @@ use std::path::{Path, PathBuf};
 use pdo_pipeline::domain::pipeline::{NodeDef, PipelineDef, PortType};
 
 mod inputs;
+mod interface_template;
 mod manager;
 mod preamble;
 mod script_env;
 mod sections;
 
 pub use inputs::*;
+pub use interface_template::{
+    deliver_interface_template, delivered_template, template_delivery_path,
+};
 pub use manager::*;
 pub use preamble::build_preamble;
 pub use script_env::*;
@@ -181,12 +185,19 @@ pub fn question_tool_framed(harness: Option<&str>) -> bool {
     harness.is_some_and(|h| pdo_harness::probes::question_tool(h).is_some())
 }
 
+/// The prompt a session receives: the preamble, the author's prompt, the
+/// Consigne du modèle when the delivered template has one (CORE-627), then the
+/// toggles' invocation lines. Without template nor toggle, the preamble and
+/// the author's prompt only.
 pub fn build_full_prompt(ctx: &AugmentContext<'_>, role_prompt: &str) -> String {
-    let preamble = build_preamble(ctx);
-    match toggle_invocations(ctx.node.interactive, ctx.node.orchestrator) {
-        Some(lines) => format!("{preamble}---\n\n{role_prompt}\n\n---\n\n{lines}"),
-        None => format!("{preamble}---\n\n{role_prompt}"),
+    let mut prompt = format!("{}---\n\n{role_prompt}", build_preamble(ctx));
+    if let Some(usage) = interface_template::usage_prompt(ctx.node) {
+        prompt.push_str(&format!("\n\n---\n\n{}", usage.trim_end()));
     }
+    if let Some(lines) = toggle_invocations(ctx.node.interactive, ctx.node.orchestrator) {
+        prompt.push_str(&format!("\n\n---\n\n{lines}"));
+    }
+    prompt
 }
 
 /// The invocation lines PDO files AFTER the role prompt for the node's toggles

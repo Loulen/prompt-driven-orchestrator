@@ -33,6 +33,7 @@ pub fn build_preamble(ctx: &AugmentContext<'_>) -> String {
     }
 
     push_inputs(&mut preamble, ctx, &inputs);
+    super::interface_template::push_interface_template(&mut preamble, ctx);
     push_outputs(&mut preamble, ctx, &outputs);
     push_live_artifacts(&mut preamble, ctx);
     push_partial_outputs(&mut preamble, ctx);

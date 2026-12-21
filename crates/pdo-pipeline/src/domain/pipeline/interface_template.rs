@@ -25,6 +25,7 @@
 //! the portable document carries it under `templates:`, by SHA-256.
 
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -171,6 +172,19 @@ pub fn is_template_sha256(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// Where the template `sha256` of the pipeline file `pipeline_path` sits:
+/// `<stem>.prompts/templates/<sha256>.html`, beside its prompts, for the
+/// registry's file as for a Run's copy. `None` for a name that is no SHA-256
+/// (never a path out of the folder).
+pub fn template_path_beside(pipeline_path: &Path, sha256: &str) -> Option<PathBuf> {
+    is_template_sha256(sha256).then(|| {
+        pipeline_path
+            .with_extension("prompts")
+            .join(TEMPLATES_DIR)
+            .join(format!("{sha256}.html"))
+    })
+}
+
 /// The templates the nodes of `pipeline` name, by SHA-256.
 pub fn referenced_templates(pipeline: &PipelineDef) -> BTreeSet<String> {
     pipeline
@@ -293,6 +307,18 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(refused.contains("64 lowercase hex digits"), "{refused}");
+    }
+
+    #[test]
+    fn a_template_sits_beside_the_prompts_of_its_pipeline_file() {
+        let sha = "e".repeat(64);
+        assert_eq!(
+            template_path_beside(Path::new("/r/pipeline.yaml"), &sha),
+            Some(PathBuf::from(format!(
+                "/r/pipeline.prompts/templates/{sha}.html"
+            )))
+        );
+        assert_eq!(template_path_beside(Path::new("/r/p.yaml"), "../x"), None);
     }
 
     #[test]

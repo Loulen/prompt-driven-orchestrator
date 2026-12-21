@@ -28,8 +28,8 @@ pub use end::{end_unreachable, END_UNREACHABLE};
 pub use field_type::{canonical_field_type, FIELD_TYPES};
 pub use interface_template::{
     accept_template, is_template_sha256, referenced_templates, template_file_name,
-    template_refusal, template_sha256, AcceptedTemplate, InterfaceTemplate, TemplateRefusal,
-    MAX_TEMPLATE_BYTES, TEMPLATES_DIR,
+    template_path_beside, template_refusal, template_sha256, AcceptedTemplate, InterfaceTemplate,
+    TemplateRefusal, MAX_TEMPLATE_BYTES, TEMPLATES_DIR,
 };
 pub use legacy_ports::{
     convert_legacy_ports, node_has_legacy_port_key, strip_legacy_port_keys, LegacyPortsReport,

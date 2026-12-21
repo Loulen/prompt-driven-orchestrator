@@ -216,6 +216,11 @@ mod provided_runner_launch;
 #[path = "provided_runner_files.rs"]
 mod provided_runner_files;
 
+// The Modèle d'interface of an interactive node reaches its agent, on the
+// embedded Runner and on a provided one, never committed (CORE-627).
+#[path = "interface_template_launch.rs"]
+mod interface_template_launch;
+
 // `recover_node` resumes the conversation on the Runner still connected
 // (CORE-401).
 #[path = "provided_runner_recover.rs"]

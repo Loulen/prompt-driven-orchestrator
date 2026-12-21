@@ -230,6 +230,8 @@ pub(super) async fn reserve(
         // them). A `script` (#248 / ADR-0017) can't read the prose preamble: its
         // I/O env catalogue is handed back to the spawn below.
         prompt_augmenter::precreate_output_dirs(&aug_ctx);
+        // CORE-627: the template the preamble names, there before the launch.
+        prompt_augmenter::deliver_interface_template(spawn_ctx.pipeline_path, &aug_ctx)?;
         let script_env = if node.node_type == pipeline::NodeType::Script {
             prompt_augmenter::build_script_env(&aug_ctx)
         } else {

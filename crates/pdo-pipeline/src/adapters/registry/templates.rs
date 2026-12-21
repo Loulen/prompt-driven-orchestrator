@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::domain::pipeline::{is_template_sha256, TEMPLATES_DIR};
+use crate::domain::pipeline::{is_template_sha256, template_path_beside, TEMPLATES_DIR};
 
 /// The templates folder of the sidecar directory `prompts_dir`.
 pub(super) fn templates_dir(prompts_dir: &Path) -> PathBuf {
@@ -15,8 +15,7 @@ pub(super) fn templates_dir(prompts_dir: &Path) -> PathBuf {
 /// Where the template `sha256` of the pipeline file at `path` sits; `None`
 /// for a name that is no SHA-256 (never a path out of the folder).
 pub(super) fn template_path(path: &Path, sha256: &str) -> Option<PathBuf> {
-    is_template_sha256(sha256)
-        .then(|| templates_dir(&path.with_extension("prompts")).join(format!("{sha256}.html")))
+    template_path_beside(path, sha256)
 }
 
 /// The template `sha256` of the pipeline file at `path`.

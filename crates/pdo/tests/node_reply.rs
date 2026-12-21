@@ -5,7 +5,11 @@
 //! - it lifts the declared wait (`NodeResumed`, source `reply`), with no
 //!   take-over: a spectator poste replies and the pilot keeps the terminal;
 //! - a `script` node and a node with no live session refuse it by name, and an
-//!   extension refusing `Node × send_text` refuses it.
+//!   extension refusing `Node × send_text` refuses it;
+//! - a screen without the input box of the node's harness (the `claude`
+//!   floor: a `❯` line between two rules), a dialog, refuses it by name
+//!   (CORE-630). The node's pane is a `sleep` whose tty echoes what is typed:
+//!   a test draws an input box in it by typing one.
 
 use pdo::extension_api::{ResourceKind, Verb};
 use pdo_session::domain::names::node_session_name;
@@ -13,6 +17,7 @@ use serde_json::{json, Value};
 
 use crate::common::TestDaemon;
 use crate::declared_wait::{create_run, get_json, wait_node_status, wait_user};
+use crate::node_agent_input::draw_box;
 use crate::node_import::{
     open_terminal, pane_with, running_import_run, seed, tmux, wait_role, NODE,
 };
@@ -54,6 +59,7 @@ async fn a_reply_during_the_agent_s_turn_is_submitted() {
     let daemon = TestDaemon::spawn(seed).await.unwrap();
     let run_id = running_import_run(&daemon).await;
     let session = node_session_name(&run_id, NODE, 1);
+    draw_box(&daemon, &session, "left over").await;
 
     let (status, body) = reply(&daemon, &run_id, NODE, "also check the logs", None).await;
     assert_eq!(status, 200, "{body}");
@@ -121,6 +127,7 @@ async fn a_spectator_s_reply_lifts_the_wait_and_the_pilot_keeps_the_terminal() {
     );
 
     // The pilot's own reply is not elsewhere; B still watches.
+    draw_box(&daemon, &session, "hers").await;
     let (status, body) = reply(&daemon, &run_id, NODE, "and log it", Some("posteA")).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["pilot_elsewhere"], false, "{body}");
@@ -235,10 +242,55 @@ async fn proposed_answers_ride_with_the_wait_and_go_with_it() {
         "{run}"
     );
 
+    draw_box(
+        &daemon,
+        &node_session_name(&run_id, NODE, 1),
+        "nothing typed",
+    )
+    .await;
     let (status, body) = reply(&daemon, &run_id, NODE, "CORE-363", None).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["resumed"], true, "{body}");
     wait_node_status(&daemon, &run_id, NODE, "running").await;
     let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
     assert!(run["nodes"][NODE]["awaiting"].is_null(), "{run}");
+}
+
+/// CORE-630: a dialog of the harness where its input box was (a permission
+/// request): the Réponse is refused by name, recoverable, nothing reaches the
+/// pane and the wait stays; once the input box is back, the same Réponse goes.
+#[tokio::test]
+async fn a_reply_over_a_harness_dialog_is_refused_and_goes_once_it_is_answered() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = running_import_run(&daemon).await;
+    let session = node_session_name(&run_id, NODE, 1);
+    let (status, body) = wait_user(&daemon, &run_id, NODE, Some("Which retention?")).await;
+    assert_eq!(status, 200, "{body}");
+    wait_node_status(&daemon, &run_id, NODE, "awaiting_user").await;
+    for line in ["Do you want to proceed?", "❯ 1. Yes", "  2. No"] {
+        tmux(&daemon, &["send-keys", "-t", &session, "-l", line]);
+        tmux(&daemon, &["send-keys", "-t", &session, "Enter"]);
+    }
+    pane_with(&daemon, &session, &["2. No"]).await;
+
+    let (status, body) = reply(&daemon, &run_id, NODE, "30 days", None).await;
+    assert_eq!(
+        (
+            status,
+            body["error"].as_str(),
+            body["recoverable"].as_bool()
+        ),
+        (409, Some("harness_dialog_on_screen"), Some(true)),
+        "{body}"
+    );
+    let pane = tmux(&daemon, &["capture-pane", "-p", "-J", "-t", &session]);
+    assert!(!pane.contains("30 days"), "nothing typed: {pane}");
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert_eq!(run["nodes"][NODE]["status"], "awaiting_user", "{run}");
+
+    draw_box(&daemon, &session, "").await;
+    let (status, body) = reply(&daemon, &run_id, NODE, "30 days", None).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["resumed"], true, "{body}");
+    pane_with(&daemon, &session, &["30 days"]).await;
 }

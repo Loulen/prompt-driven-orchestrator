@@ -13,6 +13,7 @@ vi.mock("../../../../session/api/sessions", async (importOriginal) => ({
 }));
 
 const { default: ReplyBox } = await import("./ReplyBox");
+const { ApiError } = await import("../../../../shared/http/client");
 const { notSent, SEND_HINT } = await import("../../../model/reply");
 
 beforeEach(() => {
@@ -72,6 +73,54 @@ describe("the Brouillon", () => {
     expect(await screen.findByTestId("reply-status")).toHaveTextContent("Not sent: refused. Your text is kept.");
     expect(input).toHaveValue("try again");
     expect(localStorage.getItem("pdo.draft.r1")).toBe("try again");
+  });
+});
+
+describe("a dialog of the harness on screen (CORE-630)", () => {
+  const dialogRefusal = () =>
+    new ApiError("the agent's terminal shows a dialog", {
+      status: 409,
+      body: { error: "harness_dialog_on_screen", recoverable: true, message: "…; nothing sent" },
+    });
+
+  it.each([
+    ["the panel", false],
+    ["the Mode Chat's line", true],
+  ])("refuses in %s, keeps the text and opens the terminal", async (_where, line) => {
+    replyToNode.mockRejectedValue(dialogRefusal());
+    const onOpenTerminal = vi.fn();
+    render(
+      <ReplyBox
+        runId="r1"
+        nodeId="b"
+        iter={1}
+        awaiting
+        line={line ? { name: "Tester" } : undefined}
+        onOpenTerminal={onOpenTerminal}
+      />,
+    );
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "1" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const status = await screen.findByTestId("reply-status");
+    expect(status).toHaveAttribute("data-kind", "dialog");
+    expect(status).toHaveTextContent(
+      "Not sent: the agent's terminal shows a dialog. A permission request waits there: answer it in the terminal, then send again. Your text is kept.",
+    );
+    expect(input).toHaveValue("1");
+    fireEvent.click(within(status).getByRole("button", { name: "Open terminal" }));
+    expect(onOpenTerminal).toHaveBeenCalledOnce();
+  });
+
+  it("offers no terminal it cannot open", async () => {
+    replyToNode.mockRejectedValue(dialogRefusal());
+    render(box("r1", "canvas"));
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "go" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const status = await screen.findByTestId("reply-status");
+    expect(status).toHaveAttribute("data-kind", "dialog");
+    expect(within(status).queryByRole("button")).toBeNull();
   });
 });
 

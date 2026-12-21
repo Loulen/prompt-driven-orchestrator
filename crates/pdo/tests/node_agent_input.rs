@@ -25,7 +25,7 @@ async fn post(daemon: &TestDaemon, path: &str, body: Value) -> (u16, Value) {
 }
 
 /// Type an input box holding `text` into the pane (its tty echoes it).
-async fn draw_box(daemon: &TestDaemon, session: &str, text: &str) {
+pub(crate) async fn draw_box(daemon: &TestDaemon, session: &str, text: &str) {
     let rule = "─".repeat(30);
     for line in [rule.as_str(), &format!("❯ {text}"), rule.as_str()] {
         tmux(daemon, &["send-keys", "-t", session, "-l", line]);

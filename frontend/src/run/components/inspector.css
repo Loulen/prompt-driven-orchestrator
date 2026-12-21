@@ -901,3 +901,18 @@ button.ri-port__name:hover { text-decoration: underline; }
 .ri-reply[data-awaiting] .ri-reply__input { border-color: color-mix(in oklab, var(--color-st-await) 45%, var(--line)); }
 .ri-reply__status { margin: 0; font-size: var(--fs-xs); color: var(--text-3); }
 .ri-reply__status[data-kind="refused"] { color: var(--color-st-failed); }
+/* CORE-630: refused while a dialog of the harness holds the screen, in the awaiting tone, with the way to the terminal. */
+.ri-reply__dialog {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--g-3);
+  margin-top: var(--g-2);
+  padding: var(--g-2) var(--g-3);
+  border: 1px solid color-mix(in oklab, var(--color-st-await) 35%, var(--line));
+  border-radius: var(--radius-ui);
+  background: color-mix(in oklab, var(--color-st-await) 12%, var(--surface-1));
+  color: var(--text-2);
+}
+.ri-reply__dialog-text { flex: 1; min-width: 0; margin: 0; }
+.ri-reply__dialog-text strong { color: var(--text); font-weight: 600; }
+.ri-reply__dialog .d-btn { flex: none; }

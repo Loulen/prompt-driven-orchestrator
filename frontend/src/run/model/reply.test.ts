@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  DIALOG_LEAD,
+  refusedOutcome,
   sendsReply,
   pickedReply,
   proposedAnswers,
@@ -41,6 +43,24 @@ describe("replyStatus (CORE-488)", () => {
     expect(replyStatus({ kind: "idle" })).toBe("");
     expect(replyStatus({ kind: "refused", message: "node worker iter 1 has no live session; nothing sent" })).toBe(
       "Not sent: node worker iter 1 has no live session; nothing sent. Your text is kept.",
+    );
+  });
+});
+
+describe("a dialog of the harness on screen (CORE-630)", () => {
+  it("is told by the route's reason, any other refusal says the daemon's words", () => {
+    expect(refusedOutcome({ error: "harness_dialog_on_screen", message: "…" }, "…")).toEqual({ kind: "dialog" });
+    expect(refusedOutcome({ error: "node_session_not_live" }, "no live session")).toEqual({
+      kind: "refused",
+      message: "no live session",
+    });
+    expect(refusedOutcome(undefined, "offline")).toEqual({ kind: "refused", message: "offline" });
+  });
+
+  it("says nothing was sent, where to answer, and that the text is kept", () => {
+    expect(DIALOG_LEAD).toBe("Not sent: the agent's terminal shows a dialog.");
+    expect(replyStatus({ kind: "dialog" })).toBe(
+      "Not sent: the agent's terminal shows a dialog. A permission request waits there: answer it in the terminal, then send again. Your text is kept.",
     );
   });
 });

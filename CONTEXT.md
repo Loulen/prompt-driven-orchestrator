@@ -339,6 +339,10 @@ Le préambule contient au minimum : les **inputs disponibles** (nom du port + ch
 
 **Contenu attendu** *(consigne d'output)* : consigne optionnelle attachée à tout type d'output produit par un node agentique. Injectée dans le préambule pour guider la production, elle n'est pas validée mécaniquement : la présence de l'artefact et sa frontmatter restent les contrats vérifiables. _Éviter_ : « prompt d'output », qui se confond avec le prompt principal du Node.
 
+**Modèle d'interface** *(terme, CORE-625, ADR draft « l'interface d'un nœud interactif est une page montée… »)* : un fichier HTML qu'un auteur de Pipeline joint à un Node **interactif**, rangé avec le Pipeline. Ce n'est qu'un **exemple** : l'agent en part pour écrire sa propre page, qu'il montre par un **Page mount**, et où la personne répond au lieu du terminal, sans y être obligée. PDO livre le fichier dans le worktree du Node et le nomme dans le préambule, rien de plus : il n'a **aucune notion d'interface**, ce que la page affiche et envoie relève du modèle. À l'écran : « Template ». _Éviter_ : « template » seul (déjà le template de Run d'un Trigger), « interface du nœud » comme concept de PDO, « widget » ; ne pas confondre avec un **Composant injecté** (décrit par l'agent, rendu par le catalogue fermé de PDO) ni avec le modèle d'une **Pipeline de démarrage**.
+
+**Consigne du modèle** *(terme, CORE-625)* : le texte que l'auteur écrit pour dire à l'agent quoi faire du **Modèle d'interface**. Activée, PDO l'ajoute sous le prompt du Node ; désactivée, elle est gardée sans être envoyée, le fichier restant livré. À l'écran : « Template prompt ». _Éviter_ : « prompt du template », « skill d'interface ».
+
 Conséquence : le designer n'a pas à se soucier dans son prompt de « où écrire / quoi mettre en frontmatter / comment signaler la fin » — c'est imposé par le runtime. Il se concentre sur le *rôle*.
 
 ### Banque de skills — livrés dans le worktree, jamais commités

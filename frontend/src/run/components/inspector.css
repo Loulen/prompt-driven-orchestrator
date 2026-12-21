@@ -156,12 +156,28 @@
 .ri-banner .d-banner[data-wrap] .d-banner__title { font-weight: var(--w-strong); }
 .ri-banner .d-banner[data-wrap] .ri-banner__since { grid-row: 1 / span 2; grid-column: 3; }
 .ri-banner .d-banner[data-wrap] .d-banner__actions { grid-column: 4; }
-/* CORE-628: « Open <page> » gives way before the banner overflows its panel: the
-   actions shrink, the button keeps its icon and cuts the page's name. */
-.ri-banner .d-banner__actions { flex-shrink: 1; min-width: 0; }
+.ri-banner__since { flex: none; font-family: var(--font-code); font-size: var(--fs-2xs); color: var(--text-3); }
+/* CORE-628: a banner carrying « Open <page> » stays inside its panel. Its actions
+   become the line's own items (the page button shrinks to its icon by itself,
+   another action keeps its width); what gives way, in order: the time waited, the
+   page's name (whole in the tooltip), then the fact. */
+.ri-banner .d-banner:not([data-wrap]) .d-banner__actions:has(.ri-banner__page) { display: contents; }
+.ri-banner .d-banner:not([data-wrap]) .d-banner__actions:has(.ri-banner__page) > :first-child { margin-left: auto; }
+.ri-banner .d-banner:not([data-wrap]):has(.ri-banner__page) .ri-banner__since {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ri-banner .d-banner:not([data-wrap]):has(.ri-banner__page) .d-banner__title {
+  flex-shrink: 0.01;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .ri-banner__page { flex: 0 1 auto; min-width: calc(12px + 2 * var(--pad-x) + 2px); overflow: hidden; }
 .ri-banner__page-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ri-banner__since { flex: none; font-family: var(--font-code); font-size: var(--fs-2xs); color: var(--text-3); }
 .ri-banner__list {
   margin: 0;
   padding: 0 var(--pad-x) var(--g-2) 30px;

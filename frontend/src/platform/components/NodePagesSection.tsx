@@ -23,7 +23,7 @@ export default function NodePagesSection({ pages }: { pages: ListedPageMount[] }
   return (
     <div data-testid="node-pages-section">
       <Section title={t("nodePages.title")} count={pages.length} flush>
-        <div className="ri-ports">
+        <div className="ri-ports ri-pages">
           {pages.map((page) => {
             const port = portOf(page);
             const alone = t("nodePages.openAlone", { name: page.name });
@@ -48,7 +48,7 @@ export default function NodePagesSection({ pages }: { pages: ListedPageMount[] }
                   >
                     {page.name}
                   </button>
-                  <span className="ri-port__where" data-testid="node-page-mounted">
+                  <span className="ri-port__where ri-port__where--yield" data-testid="node-page-mounted">
                     {t("nodePages.mounted")} <RelativeDate at={page.created_at} form="long" fallback={page.created_at} />
                   </span>
                   <span className="ri-port__tools">
@@ -84,11 +84,12 @@ export function OpenNodePageButton({ page }: { page: ListedPageMount }) {
     <Button
       size="sm"
       icon={AppWindow}
+      className="ri-banner__page"
       data-testid="awaiting-open-page"
       title={t("nodePages.openInProduct", { name: page.name, product: brandName() })}
       onClick={() => open(page)}
     >
-      {t("nodePages.open", { name: page.name })}
+      <span className="ri-banner__page-label">{t("nodePages.open", { name: page.name })}</span>
     </Button>
   );
 }

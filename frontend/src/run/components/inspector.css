@@ -156,6 +156,11 @@
 .ri-banner .d-banner[data-wrap] .d-banner__title { font-weight: var(--w-strong); }
 .ri-banner .d-banner[data-wrap] .ri-banner__since { grid-row: 1 / span 2; grid-column: 3; }
 .ri-banner .d-banner[data-wrap] .d-banner__actions { grid-column: 4; }
+/* CORE-628: « Open <page> » gives way before the banner overflows its panel: the
+   actions shrink, the button keeps its icon and cuts the page's name. */
+.ri-banner .d-banner__actions { flex-shrink: 1; min-width: 0; }
+.ri-banner__page { flex: 0 1 auto; min-width: calc(12px + 2 * var(--pad-x) + 2px); overflow: hidden; }
+.ri-banner__page-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ri-banner__since { flex: none; font-family: var(--font-code); font-size: var(--fs-2xs); color: var(--text-3); }
 .ri-banner__list {
   margin: 0;
@@ -425,6 +430,9 @@ button.ri-port__name:hover { text-decoration: underline; }
 }
 .ri-port__date-k { order: 1; flex: none; }
 .ri-port__date .d-reldate { order: 0; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* CORE-628: a node's page row keeps ↗ and → in a narrow panel: the name and
+   « mounted … » give way first. */
+.ri-pages .ri-port__name { flex: 0 1 auto; min-width: 3ch; }
 .ri-port__tools { flex: none; display: inline-flex; align-items: center; gap: 0; opacity: 0; }
 .ri-port__line:hover .ri-port__tools, .ri-port__tools:focus-within { opacity: 1; }
 /*

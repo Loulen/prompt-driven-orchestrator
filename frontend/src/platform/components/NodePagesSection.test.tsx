@@ -93,4 +93,11 @@ describe("the wait banner's way to the newest page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open grilling" }));
     expect(useMountedPages.getState().active).toBe("grilling");
   });
+
+  it("keeps the page's name whole in its tooltip, for a narrow panel that cuts the label", () => {
+    render(<OpenNodePageButton page={grilling} />);
+    const button = screen.getByRole("button", { name: "Open grilling" });
+    expect(button).toHaveAttribute("title", "Open grilling in PDO");
+    expect(button).toHaveClass("ri-banner__page");
+  });
 });

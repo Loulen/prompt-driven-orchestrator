@@ -12,6 +12,13 @@
     "rail": "Guide · {{count}}",
     "show": "Show the reading guide"
   },
+  "nodePages": {
+    "mounted": "mounted",
+    "open": "Open {{name}}",
+    "openAlone": "Open {{name}} alone",
+    "openInProduct": "Open {{name}} in {{product}}",
+    "title": "Pages"
+  },
   "page": {
     "close": "Close {{name}}",
     "closeTab": "Close the tab",

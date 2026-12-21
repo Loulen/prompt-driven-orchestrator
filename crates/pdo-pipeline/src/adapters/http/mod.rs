@@ -11,6 +11,7 @@ mod draft_content;
 mod dto;
 mod library;
 mod pipelines;
+mod templates;
 
 use std::sync::Arc;
 
@@ -60,6 +61,17 @@ pub fn router(pipelines: Arc<Pipelines>, ws_origin: draft::OriginCheck) -> Route
         .route(
             "/pipelines/{pipeline_id}/draft/content",
             get(draft_content::read).put(draft_content::write),
+        )
+        // The Modèles d'interface of the nodes, kept by content.
+        .route(
+            "/pipelines/{pipeline_id}/templates",
+            post(templates::upload).route_layer(axum::extract::DefaultBodyLimit::max(
+                templates::UPLOAD_BODY_LIMIT,
+            )),
+        )
+        .route(
+            "/pipelines/{pipeline_id}/templates/{sha256}",
+            get(templates::download),
         )
         .route("/pipelines/{pipeline_id}/document", get(document::export))
         // #673 / ADR-0062: the skills sidecar of the portable document — a zip of

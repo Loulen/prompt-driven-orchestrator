@@ -3,11 +3,14 @@ import type { NodeState } from "../../../shared/generated/NodeState";
 import type { SkillRef } from "../../../shared/generated/SkillRef";
 import { FormRow, FrozenMark, Toggle } from "../InspectorPrimitives";
 import type { EditorNodeDef } from "../../model/pipeline";
+import { TemplateControl, TemplateRows } from "./InterfaceTemplateField";
+import { useInterfaceTemplate } from "./interfaceTemplate";
 
 /**
  * Behavior: the « Interactive » and « Orchestrator » toggles, each seeding its
- * own skill (#588/ADR-0069, #723/ADR-0064), and the « On demand » toggle
- * (ADR-0086).
+ * own skill (#588/ADR-0069, #723/ADR-0064), the « On demand » toggle
+ * (ADR-0086), and the Modèle d'interface of an interactive node with its
+ * « Template usage prompt ».
  */
 export default function BehaviorSection({
   node,
@@ -15,12 +18,18 @@ export default function BehaviorSection({
   readOnly,
   runNode,
   handleField,
+  pipelineId,
+  inRun = false,
 }: {
   node: EditorNodeDef;
   isScript: boolean;
   readOnly?: boolean;
   runNode?: NodeState | null;
   handleField: (field: keyof EditorNodeDef, value: unknown) => void;
+  /** The pipeline whose templates an upload lands beside. */
+  pipelineId: string;
+  /** A Run's canvas: the template is read only, frozen at spawn. */
+  inRun?: boolean;
 }) {
   // #723/ADR-0064 — the « Orchestrator » toggle's state and freeze. In run mode
   // the toggle follows the same ADR-0007 discipline as the Workspace choice:
@@ -30,6 +39,14 @@ export default function BehaviorSection({
   // #588/ADR-0069 — the « Interactive » toggle seeds its own skill the same way.
   const INTERACTIVE_SKILL_REF: SkillRef = { id: "pdo-interactive", name: "pdo-interactive" };
   const isInteractive = node.interactive ?? false;
+  // The Modèle d'interface: an interactive agent node's, kept when the node
+  // stops being interactive (it comes back with the toggle).
+  const template = useInterfaceTemplate({
+    pipelineId,
+    template: node.interface_template,
+    onChange: (next) => handleField("interface_template", next),
+  });
+  const showsTemplate = isInteractive && !isScript;
   const hasInteractiveSkill = (node.skills ?? []).some((s) => s.id === INTERACTIVE_SKILL_REF.id);
   function setInteractive(next: boolean) {
     const own = node.skills ?? [];
@@ -94,7 +111,9 @@ export default function BehaviorSection({
           onChange={setInteractive}
           testid="node-interactive-toggle"
         />
+        {showsTemplate && <TemplateControl state={template} readOnly={readOnly} frozen={inRun} />}
       </FormRow>
+      {showsTemplate && <TemplateRows state={template} readOnly={readOnly || inRun} />}
       {isInteractive && !isScript && !hasInteractiveSkill && (
         <div className="ei-note" data-testid="node-interactive-skill-missing">
           <TriangleAlert size={11} strokeWidth={1.75} aria-hidden />

@@ -142,6 +142,12 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
         ),
         call(
             "POST",
+            "/pipelines/{pipeline_id}/templates",
+            format!("/pipelines/{pipeline}/templates?file=page.html"),
+            None,
+        ),
+        call(
+            "POST",
             "/pipelines/{pipeline_id}/versions/{number}/restore",
             format!("/pipelines/{pipeline}/versions/1/restore"),
             None,

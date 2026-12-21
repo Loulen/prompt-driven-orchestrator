@@ -2,7 +2,7 @@
 //! root plugs an adapter into each port; the use cases only ever see the
 //! traits.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -42,8 +42,9 @@ pub enum CreateFailure {
     Io(String),
 }
 
-/// The instance registry: one `<id>.yaml` per pipeline, and its prompts in
-/// `<id>.prompts/<node>.md`. Every write it makes on its own behalf is known
+/// The instance registry: one `<id>.yaml` per pipeline, its prompts in
+/// `<id>.prompts/<node>.md` and its Modèles d'interface in
+/// `<id>.prompts/templates/<sha256>.html`. Every write it makes on its own behalf is known
 /// to the registry's watcher, which does not announce it as an outside edit.
 pub trait PipelineRegistry: Send + Sync {
     /// The registry's directory; `None` when it cannot be determined.
@@ -72,14 +73,20 @@ pub trait PipelineRegistry: Send + Sync {
     /// Move `from` to `to`, its prompts with it, writing `yaml` as the new
     /// file. All or nothing: a failure leaves `from` as it was.
     fn relocate(&self, from: &str, to: &str, yaml: &str) -> Result<PathBuf, String>;
-    /// Publish a new entry `id`: `pipeline` serialized, and the prompts of its
-    /// live nodes. All or nothing.
+    /// Publish a new entry `id`: `pipeline` serialized, the prompts of its
+    /// live nodes and the templates they name (by SHA-256). All or nothing.
     fn publish(
         &self,
         id: &str,
         pipeline: &PipelineDef,
         prompts: &HashMap<String, String>,
+        templates: &BTreeMap<String, String>,
     ) -> Result<PathBuf, String>;
+    /// The Modèle d'interface `sha256` of `id`; `None` when it is not kept.
+    fn template(&self, id: &str, sha256: &str) -> Option<String>;
+    /// Keep `html` as the template `sha256` of `id`. A template is never
+    /// rewritten: its name is its content.
+    fn put_template(&self, id: &str, sha256: &str, html: &str) -> Result<(), String>;
     /// Remove the prompts of `id` (logged on failure), then its file.
     fn remove(&self, id: &str) -> Result<(), String>;
 }

@@ -9,6 +9,7 @@ mod diagnostic;
 mod edge;
 mod end;
 mod field_type;
+mod interface_template;
 mod legacy_ports;
 mod node;
 mod node_env;
@@ -25,6 +26,11 @@ pub use diagnostic::{Diagnostic, ParseError, ParseResult, Severity};
 pub use edge::{EdgeAnchor, EdgeDef, EdgeEndpoint, EdgeRouteMode, EdgeSource, EdgeWaypoint};
 pub use end::{end_unreachable, END_UNREACHABLE};
 pub use field_type::{canonical_field_type, FIELD_TYPES};
+pub use interface_template::{
+    accept_template, is_template_sha256, referenced_templates, template_file_name,
+    template_refusal, template_sha256, AcceptedTemplate, InterfaceTemplate, TemplateRefusal,
+    MAX_TEMPLATE_BYTES, TEMPLATES_DIR,
+};
 pub use legacy_ports::{
     convert_legacy_ports, node_has_legacy_port_key, strip_legacy_port_keys, LegacyPortsReport,
 };
@@ -2242,6 +2248,7 @@ skills:
             auto_fail: None,
             orchestrator: false,
             on_demand: false,
+            interface_template: None,
         };
         let yaml = serde_yaml::to_string(&node).unwrap();
         assert!(yaml.contains("type: script"), "serializes to kebab: {yaml}");

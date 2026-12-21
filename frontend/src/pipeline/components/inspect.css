@@ -1815,4 +1815,33 @@
     font-size: var(--fs-xs);
     white-space: nowrap;
   }
+
+  /* The Modèle d'interface on the « Interactive » row: its button, or its chip and menu */
+  .ei-tpl {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--g-1);
+    min-width: 0;
+    margin-left: var(--g-4);
+  }
+  .ei-tpl__chip {
+    max-width: 190px;
+  }
+  .ei-tpl__chip .d-chip__t {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ei-tpl__chip .d-meta {
+    flex: none;
+    margin-left: 3px;
+  }
+  .ei-tpl__refusal {
+    color: var(--color-st-failed);
+    padding-left: var(--pad-x);
+  }
+  .ei-tpl__usage {
+    padding: 0 var(--pad-x) var(--g-2);
+  }
 }

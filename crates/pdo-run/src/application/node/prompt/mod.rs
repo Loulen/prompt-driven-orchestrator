@@ -273,6 +273,7 @@ mod tests {
                 auto_fail: None,
                 orchestrator: false,
                 on_demand: false,
+                interface_template: None,
             }],
             edges: vec![],
             loops: Vec::new(),
@@ -734,6 +735,7 @@ mod tests {
             auto_fail: None,
             orchestrator: false,
             on_demand: false,
+            interface_template: None,
         });
         pipeline.edges.push(EdgeDef {
             source: EdgeSource::single("planner", "plan"),
@@ -1043,6 +1045,7 @@ mod tests {
             auto_fail: None,
             orchestrator: false,
             on_demand: false,
+            interface_template: None,
         });
         pipeline.edges.push(EdgeDef {
             source: EdgeSource::single("planner", "plan"),
@@ -1185,6 +1188,7 @@ mod tests {
             auto_fail: None,
             orchestrator: false,
             on_demand: false,
+            interface_template: None,
         });
 
         let node = &pipeline.nodes[1]; // implementer
@@ -1225,6 +1229,7 @@ mod tests {
             auto_fail: None,
             orchestrator: false,
             on_demand: false,
+            interface_template: None,
         });
         pipeline.edges.push(EdgeDef {
             source: EdgeSource::single("planner", "plan"),
@@ -1276,6 +1281,7 @@ mod tests {
             auto_fail: None,
             orchestrator: false,
             on_demand: false,
+            interface_template: None,
         });
         pipeline.edges.push(EdgeDef {
             source: EdgeSource::single("planner", "plan"),
@@ -1550,6 +1556,7 @@ mod tests {
                     auto_fail: None,
                     orchestrator: false,
                     on_demand: false,
+                    interface_template: None,
                 },
                 NodeDef {
                     free_live_artifacts: false,
@@ -1579,6 +1586,7 @@ mod tests {
                     auto_fail: None,
                     orchestrator: false,
                     on_demand: false,
+                    interface_template: None,
                 },
                 NodeDef {
                     free_live_artifacts: false,
@@ -1627,6 +1635,7 @@ mod tests {
                     auto_fail: None,
                     orchestrator: false,
                     on_demand: false,
+                    interface_template: None,
                 },
             ],
             edges: vec![
@@ -1740,6 +1749,7 @@ mod tests {
                 auto_fail: None,
                 orchestrator: false,
                 on_demand: false,
+                interface_template: None,
             }],
             edges: vec![],
             loops: Vec::new(),
@@ -2268,6 +2278,7 @@ mod tests {
                 auto_fail: None,
                 orchestrator: false,
                 on_demand: false,
+                interface_template: None,
             }],
             edges: vec![],
             loops: Vec::new(),
@@ -2329,6 +2340,7 @@ mod tests {
                 auto_fail: None,
                 orchestrator: false,
                 on_demand: false,
+                interface_template: None,
             }],
             edges: vec![],
             loops: Vec::new(),
@@ -2385,6 +2397,7 @@ mod tests {
                 auto_fail: None,
                 orchestrator: false,
                 on_demand: false,
+                interface_template: None,
             }],
             edges: vec![],
             loops: Vec::new(),

@@ -298,10 +298,11 @@ impl Pipelines {
     /// Keep `version` of a pipeline as a pipeline of its own, named
     /// `<name> (vN)` (the first free name): a creation, as a duplicate is. It
     /// starts its history at v1, with the title, author and date `version`
-    /// had.
+    /// had, and the templates of `from` it names.
     pub(crate) async fn keep_as_pipeline(
         &self,
         actor: &Actor,
+        from: &str,
         version: &PipelineVersion,
     ) -> Result<Created, PipelineError> {
         self.authorize(actor, Operation::new(ResourceKind::Pipeline, Verb::Create))?;
@@ -322,9 +323,10 @@ impl Pipelines {
         });
         pipeline.name = name;
         let prompts: HashMap<String, String> = version.prompts.clone().into_iter().collect();
+        let templates = self.templates_named(from, &pipeline);
         let path = self
             .registry
-            .publish(&id, &pipeline, &prompts)
+            .publish(&id, &pipeline, &prompts, &templates)
             .map_err(PipelineError::Storage)?;
         self.settle_created(actor, &id).await;
         if let Some(yaml) = self.registry.read(&id) {

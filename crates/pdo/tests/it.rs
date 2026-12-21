@@ -105,6 +105,9 @@ mod cli_pipeline;
 #[path = "cli_pipeline_draft.rs"]
 mod cli_pipeline_draft;
 
+#[path = "cli_pipeline_template.rs"]
+mod cli_pipeline_template;
+
 #[path = "cli_wait_exit_codes.rs"]
 mod cli_wait_exit_codes;
 

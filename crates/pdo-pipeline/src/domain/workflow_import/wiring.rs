@@ -218,6 +218,7 @@ pub(super) fn start_node() -> NodeDef {
         auto_fail: None,
         orchestrator: false,
         on_demand: false,
+        interface_template: None,
     }
 }
 
@@ -245,5 +246,6 @@ pub(super) fn end_node(agent_count: usize) -> NodeDef {
         auto_fail: None,
         orchestrator: false,
         on_demand: false,
+        interface_template: None,
     }
 }

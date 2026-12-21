@@ -342,6 +342,11 @@ pub struct NodeDef {
     #[serde(default, skip_serializing_if = "is_false")]
     #[ts(optional = nullable)]
     pub free_live_artifacts: bool,
+    /// The node's Modèle d'interface and its Consigne du modèle
+    /// ([`super::interface_template`]). An `agent` option, refused elsewhere at
+    /// parse; kept when the node stops being interactive. Semantic, not layout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interface_template: Option<super::interface_template::InterfaceTemplate>,
 }
 
 impl NodeDef {

@@ -15,12 +15,17 @@ struct PortablePipelineDocument {
     pipeline: serde_yaml::Value,
     #[serde(default)]
     prompts: BTreeMap<String, String>,
+    /// The Modèles d'interface its nodes name, by SHA-256.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    templates: BTreeMap<String, String>,
 }
 
 #[derive(Debug)]
 pub struct InterpretedDocument {
     pub pipeline: PipelineDef,
     pub prompts: HashMap<String, String>,
+    /// The templates its nodes name, by SHA-256, each checked against it.
+    pub templates: BTreeMap<String, String>,
     /// Non-fatal diagnostics — today, prompts dropped because they name a node
     /// the document does not define.
     pub warnings: Vec<String>,
@@ -78,7 +83,11 @@ fn ordered_pipeline_value(pipeline: PipelineDef) -> Result<serde_yaml::Value, St
     Ok(value)
 }
 
-pub fn export(pipeline: &PipelineDef, prompts: &HashMap<String, String>) -> Result<String, String> {
+pub fn export(
+    pipeline: &PipelineDef,
+    prompts: &HashMap<String, String>,
+    templates: &BTreeMap<String, String>,
+) -> Result<String, String> {
     let portable = make_portable(pipeline.clone());
     let yaml = serde_yaml::to_string(&portable)
         .map_err(|e| format!("failed to validate portable pipeline: {e}"))?;
@@ -97,10 +106,17 @@ pub fn export(pipeline: &PipelineDef, prompts: &HashMap<String, String>) -> Resu
             orphans.join(", ")
         );
     }
+    let named = pipeline::referenced_templates(&canonical);
+    let templates = templates
+        .iter()
+        .filter(|(sha256, _)| named.contains(*sha256))
+        .map(|(sha256, html)| (sha256.clone(), html.clone()))
+        .collect();
     serde_yaml::to_string(&PortablePipelineDocument {
         pdo_pipeline: VERSION,
         pipeline: ordered_pipeline_value(canonical)?,
         prompts: live_prompts.into_iter().collect(),
+        templates,
     })
     .map_err(|e| format!("failed to serialize portable pipeline document: {e}"))
 }
@@ -177,16 +193,56 @@ pub fn interpret(source: &str) -> Result<InterpretedDocument, String> {
     // older versions un-importable, on the machine least able to fix them.
     let all_prompts = document.prompts.into_iter().collect::<HashMap<_, _>>();
     let (prompts, orphans) = pipeline::split_live_prompts(&parsed.pipeline, &all_prompts);
-    let warnings = orphans
+    let mut warnings: Vec<String> = orphans
         .iter()
         .map(|node_id| format!("prompts.{node_id}: no such node in the document — prompt ignored"))
         .collect();
+    let mut pipeline = parsed.pipeline;
+    let templates = carried_templates(&mut pipeline, document.templates, &mut warnings)?;
 
     Ok(InterpretedDocument {
-        pipeline: parsed.pipeline,
+        pipeline,
         prompts,
+        templates,
         warnings,
     })
+}
+
+/// The templates the nodes of `pipeline` name, each checked against its
+/// SHA-256 and the rules of an upload. A node naming one the document does
+/// not carry loses it, with a warning; one that does not match is refused.
+fn carried_templates(
+    pipeline: &mut PipelineDef,
+    mut carried: BTreeMap<String, String>,
+    warnings: &mut Vec<String>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut templates = BTreeMap::new();
+    for node in &mut pipeline.nodes {
+        let Some(template) = &node.interface_template else {
+            continue;
+        };
+        let sha256 = template.sha256.clone();
+        if templates.contains_key(&sha256) {
+            continue;
+        }
+        let Some(html) = carried.remove(&sha256) else {
+            warnings.push(format!(
+                "node '{}': its interface template {} is not in the document — template dropped",
+                node.id, template.file
+            ));
+            node.interface_template = None;
+            continue;
+        };
+        let accepted = pipeline::accept_template(&template.file, html.as_bytes())
+            .map_err(|refusal| format!("templates.{sha256}: {}", refusal.message()))?;
+        if accepted.sha256 != sha256 {
+            return Err(format!(
+                "templates.{sha256}: its content does not match its SHA-256"
+            ));
+        }
+        templates.insert(sha256, html);
+    }
+    Ok(templates)
 }
 
 #[cfg(test)]
@@ -217,6 +273,7 @@ mod tests {
             auto_fail: None,
             orchestrator: false,
             on_demand: false,
+            interface_template: None,
         }
     }
 
@@ -257,9 +314,10 @@ mod tests {
         let mut prompts = HashMap::new();
         prompts.insert("worker".into(), "Review carefully.".into());
 
-        let first = super::export(&pipeline(), &prompts).unwrap();
+        let first = super::export(&pipeline(), &prompts, &Default::default()).unwrap();
         let imported = super::interpret(&first).unwrap();
-        let second = super::export(&imported.pipeline, &imported.prompts).unwrap();
+        let second =
+            super::export(&imported.pipeline, &imported.prompts, &imported.templates).unwrap();
 
         assert_eq!(first, second);
         assert_eq!(
@@ -288,7 +346,7 @@ mod tests {
             .unwrap()
             .on_demand = true;
 
-        let document = super::export(&pipeline, &HashMap::new()).unwrap();
+        let document = super::export(&pipeline, &HashMap::new(), &Default::default()).unwrap();
         let imported = super::interpret(&document).unwrap().pipeline;
 
         assert!(imported.wait_for_started_nodes);
@@ -316,7 +374,7 @@ mod tests {
             });
         worker.free_live_artifacts = true;
 
-        let document = super::export(&pipeline, &HashMap::new()).unwrap();
+        let document = super::export(&pipeline, &HashMap::new(), &Default::default()).unwrap();
         assert!(document.contains("live_artifacts:"), "{document}");
         let imported = super::interpret(&document).unwrap().pipeline;
         let worker = imported.nodes.iter().find(|n| n.id == "worker").unwrap();
@@ -344,7 +402,7 @@ mod tests {
         });
         pipeline.nodes.extend([pinned, custom, both]);
 
-        let document = super::export(&pipeline, &HashMap::new()).unwrap();
+        let document = super::export(&pipeline, &HashMap::new(), &Default::default()).unwrap();
         assert!(
             !document.contains("copilot"),
             "portable document still names a harness:\n{document}"
@@ -393,7 +451,7 @@ mod tests {
             );
         }
 
-        let document = super::export(&pipeline, &HashMap::new()).unwrap();
+        let document = super::export(&pipeline, &HashMap::new(), &Default::default()).unwrap();
         let positions = ["alpha:", "bravo:", "echo:", "hotel:", "yankee:", "zulu:"]
             .map(|name| document.find(name).unwrap());
 
@@ -417,7 +475,7 @@ mod tests {
             .collect();
         pipeline.nodes[0].outputs[0].frontmatter = Some(frontmatter);
 
-        let document = super::export(&pipeline, &HashMap::new()).unwrap();
+        let document = super::export(&pipeline, &HashMap::new(), &Default::default()).unwrap();
         let positions = [
             "field_alpha:",
             "field_bravo:",
@@ -449,7 +507,7 @@ mod tests {
 
     #[test]
     fn unsafe_prompt_filename_is_rejected() {
-        let source = super::export(&pipeline(), &HashMap::new())
+        let source = super::export(&pipeline(), &HashMap::new(), &Default::default())
             .unwrap()
             .replace("prompts: {}", "prompts:\n  ../../outside: injected");
 
@@ -460,7 +518,7 @@ mod tests {
 
     #[test]
     fn dangling_edge_reference_is_rejected_with_the_document_path() {
-        let source = super::export(&pipeline(), &HashMap::new())
+        let source = super::export(&pipeline(), &HashMap::new(), &Default::default())
             .unwrap()
             .replace(
                 "  edges: []",
@@ -481,7 +539,7 @@ mod tests {
         prompts.insert("worker".into(), "Review carefully.".into());
         prompts.insert("FBKE6BhH".into(), "Prompt of a deleted node.".into());
 
-        let document = super::export(&pipeline(), &prompts).unwrap();
+        let document = super::export(&pipeline(), &prompts, &Default::default()).unwrap();
 
         assert!(!document.contains("FBKE6BhH"), "{document}");
         assert!(document.contains("Review carefully."), "{document}");
@@ -494,7 +552,7 @@ mod tests {
     /// is a leftover, not a corruption: import it and say what was dropped.
     #[test]
     fn orphan_prompt_is_dropped_with_a_warning_instead_of_rejecting_the_document() {
-        let source = super::export(&pipeline(), &HashMap::new())
+        let source = super::export(&pipeline(), &HashMap::new(), &Default::default())
             .unwrap()
             .replace(
                 "prompts: {}",

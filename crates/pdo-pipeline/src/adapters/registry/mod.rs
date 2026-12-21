@@ -5,9 +5,10 @@
 mod entries;
 mod files;
 mod paths;
+mod templates;
 mod unify;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use tracing::{info, warn};
@@ -17,6 +18,7 @@ use crate::domain::pipeline::{self, PipelineDef};
 
 pub use files::{pipeline_files, pipeline_prompts, read_prompts_dir};
 pub use paths::{home_dir, instance_pipeline_dir, resolve_pipeline_path};
+pub use templates::read_templates_dir;
 pub use unify::unify_legacy_registries;
 
 use super::self_writes::SelfWrites;
@@ -148,9 +150,29 @@ impl PipelineRegistry for FsPipelineRegistry {
         id: &str,
         pipeline: &PipelineDef,
         prompts: &HashMap<String, String>,
+        templates: &BTreeMap<String, String>,
     ) -> Result<PathBuf, String> {
         let dir = self.dir().ok_or_else(|| NO_REGISTRY.to_string())?;
-        entries::write_pipeline_atomically(&dir, id, pipeline, prompts)
+        entries::write_pipeline_atomically(&dir, id, pipeline, prompts, templates)
+    }
+
+    fn template(&self, id: &str, sha256: &str) -> Option<String> {
+        templates::read_template(&self.path_of(id), sha256)
+    }
+
+    fn put_template(&self, id: &str, sha256: &str, html: &str) -> Result<(), String> {
+        let path = templates::template_path(&self.path_of(id), sha256)
+            .ok_or_else(|| format!("template {sha256}: not a SHA-256"))?;
+        if path.is_file() {
+            return Ok(());
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("write template: {e}"))?;
+        }
+        // Written aside then renamed: a reader never sees half a template.
+        let staged = path.with_extension("html.tmp");
+        std::fs::write(&staged, html).map_err(|e| format!("write template: {e}"))?;
+        std::fs::rename(&staged, &path).map_err(|e| format!("write template: {e}"))
     }
 
     fn remove(&self, id: &str) -> Result<(), String> {
@@ -270,7 +292,7 @@ mod tests {
             ("orphan".to_string(), "never seeded".to_string()),
         ]);
         let path = registry
-            .publish("copy", &parsed(PIPELINE), &prompts)
+            .publish("copy", &parsed(PIPELINE), &prompts, &BTreeMap::new())
             .unwrap();
         assert_eq!(path, dir(&repo).join("copy.yaml"));
         assert_eq!(
@@ -285,8 +307,61 @@ mod tests {
         // announces the new entry.
         assert!(!writes.is_recent(&path));
         assert!(registry
-            .publish("copy", &parsed(PIPELINE), &prompts)
+            .publish("copy", &parsed(PIPELINE), &prompts, &BTreeMap::new())
             .is_err());
+    }
+
+    #[test]
+    fn a_template_is_kept_beside_the_prompts_moves_with_them_and_goes_with_them() {
+        let (repo, registry, _) = registry();
+        registry.create("tpl", PIPELINE).unwrap();
+        let sha = "a".repeat(64);
+        registry
+            .put_template("tpl", &sha, "<html>one</html>")
+            .unwrap();
+        let file = dir(&repo).join(format!("tpl.prompts/templates/{sha}.html"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "<html>one</html>");
+        // Never rewritten: its name is its content.
+        registry
+            .put_template("tpl", &sha, "<html>two</html>")
+            .unwrap();
+        assert_eq!(
+            registry.template("tpl", &sha).as_deref(),
+            Some("<html>one</html>")
+        );
+        assert!(registry.put_template("tpl", "../escape", "x").is_err());
+        assert_eq!(registry.template("tpl", "../../tpl"), None);
+        // Prompts are the `.md` files only; pruning leaves the templates.
+        registry.prune_prompts("tpl", &parsed(PIPELINE));
+        assert!(registry.prompts("tpl").is_empty());
+        assert!(file.is_file());
+
+        registry.relocate("tpl", "moved", "name: Moved\n").unwrap();
+        assert_eq!(
+            registry.template("moved", &sha).as_deref(),
+            Some("<html>one</html>")
+        );
+        registry.remove("moved").unwrap();
+        assert!(!dir(&repo).join("moved.prompts").exists());
+    }
+
+    #[test]
+    fn publish_writes_the_templates_its_nodes_name_and_those_only() {
+        let (_repo, registry, _) = registry();
+        let named = "b".repeat(64);
+        let yaml = PIPELINE.replace(
+            "    type: agent\n",
+            &format!("    type: agent\n    interface_template: {{ file: t.html, sha256: {named}, size: 6 }}\n"),
+        );
+        let templates = BTreeMap::from([
+            (named.clone(), "<html>".to_string()),
+            ("c".repeat(64), "<html>unused".to_string()),
+        ]);
+        registry
+            .publish("copy", &parsed(&yaml), &HashMap::new(), &templates)
+            .unwrap();
+        assert_eq!(registry.template("copy", &named).as_deref(), Some("<html>"));
+        assert_eq!(registry.template("copy", &"c".repeat(64)), None);
     }
 
     #[test]

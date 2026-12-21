@@ -8,6 +8,7 @@ mod create_delete;
 mod documents;
 mod drafts;
 mod fakes;
+mod interface_templates;
 mod library;
 mod outside_writes;
 mod overwrite;

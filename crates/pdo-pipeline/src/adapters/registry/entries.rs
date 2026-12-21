@@ -1,7 +1,7 @@
 //! The two all-or-nothing writes of the registry: moving an entry to a new
 //! stem, and publishing a new entry.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use crate::domain::pipeline;
@@ -57,6 +57,7 @@ pub(super) fn write_pipeline_atomically(
     id: &str,
     pipeline: &pipeline::PipelineDef,
     prompts: &HashMap<String, String>,
+    templates: &BTreeMap<String, String>,
 ) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("create pipeline registry: {e}"))?;
     let path = dir.join(format!("{id}.yaml"));
@@ -80,15 +81,23 @@ pub(super) fn write_pipeline_atomically(
     // Never seed a fresh registry entry with a leftover: duplicate copies
     // the source sidecar dir wholesale, orphans included.
     let (prompts, _) = pipeline::split_live_prompts(pipeline, prompts);
+    // The same for the templates: only those its nodes name.
+    let named = pipeline::referenced_templates(pipeline);
+    let templates: BTreeMap<String, String> = templates
+        .iter()
+        .filter(|(sha256, _)| named.contains(*sha256))
+        .map(|(sha256, html)| (sha256.clone(), html.clone()))
+        .collect();
     let result = (|| {
         std::fs::write(&temp_path, yaml).map_err(|e| format!("write pipeline: {e}"))?;
 
-        if !prompts.is_empty() {
+        if !prompts.is_empty() || !templates.is_empty() {
             std::fs::create_dir(&temp_prompts).map_err(|e| format!("stage prompts: {e}"))?;
             for (node_id, content) in &prompts {
                 std::fs::write(temp_prompts.join(format!("{node_id}.md")), content)
                     .map_err(|e| format!("write prompts.{node_id}: {e}"))?;
             }
+            super::templates::write_templates(&temp_prompts, &templates)?;
             std::fs::rename(&temp_prompts, &prompts_path)
                 .map_err(|e| format!("publish prompts: {e}"))?;
         }

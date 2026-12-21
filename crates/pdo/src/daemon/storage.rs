@@ -29,7 +29,7 @@ pub(super) async fn open(repo_root: &Path) -> Result<(sqlx::SqlitePool, std::pat
     Ok((db, db_path))
 }
 
-/// How every connection to `pdo.db` opens (ADR draft-la-base-du-demon-est-en-wal):
+/// How every connection to `pdo.db` opens (ADR-0146):
 /// WAL, so a read never waits for a write, and `synchronous=NORMAL`, no fsync
 /// per commit. The journal mode persists in the file and converts an existing
 /// base at its first open; `synchronous` is per connection, hence one builder

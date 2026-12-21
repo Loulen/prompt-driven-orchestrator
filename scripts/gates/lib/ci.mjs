@@ -1,92 +1,145 @@
-// The full gate's steps come from the CI the repository declares
-// (.github/workflows/ci.yml), read rather than copied: a step added to the CI
-// is in `make gate` the next time it runs. Pure.
+// FULL's steps come from the CI the repository declares (.github/workflows/ci.yml),
+// read rather than copied: a step added to the CI is in `make test SCOPE=FULL` the next
+// time it runs. Pure.
 
 import { VITEST, nodeTests } from "./commands.mjs";
 
 const JOB = /^ {2}([\w-]+):\s*$/;
 // `- run: x`, or `run: x` under a `- name:` (any key of a step can come first).
 const RUN = /^\s*(?:- )?run:\s*(.*)$/;
-// What changes how or whether a step runs: the gate cannot replay it with a plain `bash -c`.
-const UNREPLAYABLE = /^\s+(working-directory|env|shell|if|continue-on-error|timeout-minutes):/;
+// What changes how or whether a step runs: FULL cannot replay it with a plain `bash -c`.
+const UNREPLAYABLE = /^\s+(working-directory|shell|if|continue-on-error|timeout-minutes):/;
 const STEP = /^\s*- /;
+const ENV_KEY = /^(\s+)(?:- )?env:\s*$/;
+const ENV_ENTRY = /^\s+([A-Za-z_][A-Za-z0-9_]*):\s*(.*?)\s*$/;
+
+const unquote = (value) => value.replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1");
+const quoted = (value) => (/^[\w./:-]*$/.test(value) ? value : `'${value.replace(/'/g, "'\\''")}'`);
 
 /**
- * The `run:` commands of the workflow `text`, `{ job, command }`, in file order,
- * the jobs of `skipJobs` aside. Refuses what a plain `bash -c` from the repository
- * root would not replay: a multi-line `run:`, a step's `working-directory:`, `env:`,
- * `shell:`, `if:`, `continue-on-error:` or `timeout-minutes:`, a job's `defaults:` or `env:`.
+ * The `run:` commands of the workflow `text`, `{ job, command }`, in file order. A step's
+ * `env:` mapping of plain values becomes an `export NAME=value; ` prefix. Refuses what a plain
+ * `bash -c` from the repository root would not replay: a multi-line `run:`, a step's
+ * `working-directory:`, `shell:`, `if:`, `continue-on-error:` or `timeout-minutes:`, an
+ * `env:` value from an expression, a job's `defaults:` or `env:`.
  */
-export function ciRunSteps(text, { skipJobs = [] } = {}) {
+export function ciRunSteps(text) {
   const steps = [];
   let job = null;
   let inSteps = false;
-  let inRun = false;
-  let pending = null; // a key seen before `run:` in the current step that the gate cannot replay
+  let current = null; // { env: [], run: null, pending: null } of the step being read
+  let envIndent = null; // the indentation of the open `env:` of the current step
+  const flush = () => {
+    if (current?.run !== null && current?.run !== undefined) {
+      const prefix = current.env.map(([k, v]) => `export ${k}=${quoted(v)}; `).join("");
+      steps.push({ job: current.job, command: `${prefix}${current.run}` });
+    }
+    current = null;
+    envIndent = null;
+  };
   for (const line of text.split("\n")) {
     const header = JOB.exec(line);
     if (header) {
+      flush();
       job = header[1];
       inSteps = false;
-      inRun = false;
-      pending = null;
       continue;
     }
-    if (job === null || skipJobs.includes(job)) continue;
+    if (job === null) continue;
     const jobKey = /^ {4}(defaults|env):\s*$/.exec(line);
-    if (jobKey) throw new Error(`job ${job}: a job-level \`${jobKey[1]}:\` is not replayed by the gate`);
+    if (jobKey) throw new Error(`job ${job}: a job-level \`${jobKey[1]}:\` is not replayed by FULL`);
     if (/^ {4}steps:\s*$/.test(line)) {
       inSteps = true;
       continue;
     }
-    if (!inSteps) continue;
+    if (!inSteps || !line.trim() || /^\s*#/.test(line)) continue;
+    if (envIndent !== null) {
+      const indent = /^\s*/.exec(line)[0].length;
+      if (indent > envIndent && !STEP.test(line)) {
+        const entry = ENV_ENTRY.exec(line);
+        const value = entry && unquote(entry[2]);
+        if (!entry || /\$\{\{/.test(value)) throw new Error(`job ${job}: the env entry \`${line.trim()}\` is not replayed by FULL`);
+        current.env.push([entry[1], value]);
+        continue;
+      }
+      envIndent = null;
+    }
+    if (STEP.test(line)) {
+      flush();
+      current = { job, env: [], run: null };
+    }
+    if (!current) continue;
+    const env = ENV_KEY.exec(line);
+    if (env) {
+      envIndent = env[1].length + (STEP.test(line) ? 2 : 0);
+      continue;
+    }
     const run = RUN.exec(line);
     if (run) {
       const command = run[1].trim();
-      if (/^[|>]/.test(command)) throw new Error(`job ${job}: a multi-line \`run:\` is not replayed by the gate`);
-      if (pending) {
-        throw new Error(`job ${job}: the step \`${command}\` sets ${pending.trim().replace(/^- /, "").split(":")[0]}, which the gate does not replay`);
-      }
-      steps.push({ job, command });
-      inRun = true;
-    } else if (STEP.test(line)) {
-      // A new step: its keys before `run:` are checked once `run:` is seen.
-      inRun = false;
-      pending = UNREPLAYABLE.test(line.replace(/^(\s*)- /, "$1  ")) ? line : null;
-    } else if (UNREPLAYABLE.test(line)) {
-      if (inRun) {
-        const key = line.trim().split(":")[0];
-        throw new Error(`job ${job}: the step \`${steps.at(-1).command}\` sets ${key}, which the gate does not replay`);
-      }
-      pending = line;
+      if (/^[|>]/.test(command)) throw new Error(`job ${job}: a multi-line \`run:\` is not replayed by FULL`);
+      current.run = command;
+    } else if (UNREPLAYABLE.test(line.replace(/^(\s*)- /, "$1  "))) {
+      const key = line.trim().replace(/^- /, "").split(":")[0];
+      throw new Error(`job ${job}: a step sets ${key}, which FULL does not replay`);
     }
   }
+  flush();
   return steps;
 }
 
+// The cost rank of a step, cheapest first; a step no rule knows runs after the
+// compilations and before the E2E (`UNKNOWN`). FULL stops at the first failure.
+const UNKNOWN = 90;
+const RANKS = [
+  [/^cargo fmt\b/, 0],
+  [/pnpm install\b/, 10],
+  [/pnpm run typecheck\b/, 20],
+  [/pnpm run lint\b/, 21],
+  [/^node .*--test\b/, 30],
+  [/pnpm test\b/, 40],
+  [/^cargo check\b/, 50],
+  [/^cargo clippy\b/, 51],
+  [/types-check\b/, 52],
+  [/^cargo build -p [\w-]+ --examples\b/, 60],
+  [/^cargo nextest run\b/, 61],
+  [/^cargo test .*--doc\b/, 62],
+  [/pnpm run build\b/, 70],
+  [/^bash tests\/smoke\.sh\b/, 71],
+  [/playwright install\b/, 95],
+  [/^cargo build\b/, 96],
+  [/pnpm run e2e\b/, 99],
+];
+const rank = (command) => {
+  const bare = command.replace(/^(?:export [A-Za-z_]\w*=\S+; )+/, "");
+  return RANKS.find(([re]) => re.test(bare))?.[1] ?? UNKNOWN;
+};
+
 const EXTRA = [
-  // Run by `make test`. Vitest is also a step of the CI's frontend job, deduped then;
-  // the node tests of the scripts are not in the CI.
-  { name: "vitest", command: VITEST },
+  // Not in the CI: the node tests of the scripts. Vitest is a step of the CI's frontend job.
   { name: "scripts tests", command: nodeTests("scripts/*/test/*.test.mjs") },
+  { name: "vitest", command: VITEST },
 ];
 
 /**
- * The full gate: each CI step once (an install both jobs do runs once), nextest
- * listing every failure instead of stopping at the first, then vitest (unless the
- * CI already runs it) and the script tests. `[{ name, command, source }]`.
+ * FULL's steps: each CI step once (an install both jobs do runs once), nextest
+ * listing every failure of its step, plus the script tests, from the cheapest to
+ * the most expensive (stable within a rank). `--with-deps` is dropped from the
+ * browser install: it installs system packages, the CI's business, not a checkout's.
+ * `[{ name, command, reason }]`.
  */
-export function gateSteps(ciSteps) {
+export function fullSteps(ciSteps) {
   const seen = new Set();
   const steps = [];
   for (const { job, command } of ciSteps) {
-    const replayed = /^cargo nextest run\b/.test(command) && !/--no-fail-fast/.test(command) ? `${command} --no-fail-fast` : command;
+    let replayed = /^cargo nextest run\b/.test(command) && !/--no-fail-fast/.test(command) ? `${command} --no-fail-fast` : command;
+    replayed = replayed.replace(/(playwright install) --with-deps\b/, "$1");
     if (seen.has(replayed)) continue;
     seen.add(replayed);
-    steps.push({ name: replayed, command: replayed, source: `CI ${job}` });
+    steps.push({ name: replayed, command: replayed, reason: `CI ${job}` });
   }
   for (const extra of EXTRA) {
-    if (!seen.has(extra.command)) steps.push({ ...extra, source: "not in CI" });
+    if (!seen.has(extra.command)) steps.push({ ...extra, reason: "not in CI" });
   }
-  return steps;
+  return steps.map((step, i) => ({ step, i })).sort((a, b) => rank(a.step.command) - rank(b.step.command) || a.i - b.i).map(({ step }) => step);
 }

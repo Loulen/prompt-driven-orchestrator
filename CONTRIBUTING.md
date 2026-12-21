@@ -5,7 +5,7 @@ Thanks for helping! Bug fixes, docs and features are all welcome.
 ## For humans
 
 1. **Fork** the repository and branch from `main`.
-2. **Run `make gate`** before you push. It must be green. You need Rust (stable), Node.js 22.6+ (a test loads TypeScript with type stripping),
+2. **Run `make test SCOPE=INTEGRATION`** before you push. It must be green (the PR's CI runs `SCOPE=FULL`). You need Rust (stable), Node.js 22.6+ (a test loads TypeScript with type stripping),
    pnpm and cargo-nextest; `make help` lists every command.
 3. **Open a pull request** against `main`, in the format below. A PR that doesn't follow it won't be
    reviewed.
@@ -43,7 +43,7 @@ GitHub profile.
 - **To see**: record on a demo daemon (`make demo-daemon`, see
   [docs/agents/run-scenario.md](docs/agents/run-scenario.md)) with Playwright, then
   `gh pr create --body-file pr.md --attach ./journey.mp4`.
-- **Checked**: only what you actually ran, with its count (`make gate` 13/13, Feature Path 5/5).
+- **Checked**: only what you actually ran, with its count (`make test SCOPE=INTEGRATION` 9/9, Feature Path 5/5).
 - **The repository is public**: no secret, token, client name, internal URL, prompt or transcript.
 - Team members branch in this repository instead of forking, per
   [docs/agents/git-flow.md](docs/agents/git-flow.md). A story PR (`integration/*` -> `main`) adds

@@ -7,61 +7,13 @@ latest entries. The full history lives in the git log and in the
 the commits. The history of PDO 1.x, up to 1.132.0, is archived in
 [docs/CHANGELOG-v1.md](docs/CHANGELOG-v1.md).
 
-Work not released yet sits under `## Unreleased`, the first entry; "What's new" does not show it.
-`make release-bump` turns it into the version's entry when a story merges into `main`.
+Nobody writes here by hand: each change writes its entry and its semver level in a fragment of
+[changelog.d/](changelog.d/README.md), and the CI of `main` assembles the fragments into the
+version's entry when it releases.
 
 The project follows semantic versioning. It has **no backward-compatibility goal**: a break is
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
-
-## Unreleased
-
-- Fixed: in a tour, Next is disabled again when you undo a step that was already done when it
-  opened, such as clearing the name "implementer" after Previous.
-- Fixed: in the First run tour, reopening the folder explorer after picking the wrong folder starts
-  at /tmp again, where the training repository is.
-- Fixed: a tour step that lights two canvas cards, such as "Connect tester to End", brings both
-  into view together: the second one is no longer left under the inspector.
-- Fixed: the first card of the Overview tour now tells you to open the Runs tab first when you
-  start the tour from another tab.
-- Fixed: during a guided tour, a click on the dimmed area now applies a name you typed in a field,
-  like any click outside the field, instead of keeping the field focused with the name unapplied.
-- Pipeline inspector: when a port name is refused, the message scrolls into view instead of staying
-  below the visible part of the pane. In the "First pipeline" tour, the step that names the second
-  output lights that message too, instead of leaving it under the dimmed area.
-- Fixed: a double-click on Next, Previous or Skip in a tour moves one step only: it no longer
-  skips the step after.
-- A Run created while it waits for a Runner no longer carries a blank "waiting" reason, remedy or
-  link in the answer of POST /runs: a blank text from the Runner provider counts as nothing said.
-- Daemon database: reads no longer wait for a write in progress, and each write costs fewer disk
-  syncs. `pdo.db` switches to WAL at the first start, with nothing to do. To copy it, use
-  `sqlite3 pdo.db ".backup copy.db"`, or stop the daemon and copy it with `pdo.db-wal` and
-  `pdo.db-shm`.
-- Page guide: a link may lead to a route of the page's own app (`#/administration/roles`) or to
-  its index with a query (`./?x=1`), where both were refused. `pdo page mount --help` documents
-  the guide format: `title` and `link` required, `text` optional, and every accepted link.
-  A relative link holding a backslash is now refused: a browser reads it as `/`.
-- Fixed: a Run created with an input and no name now shows its placeholder name "Untitled run ..."
-  until it is renamed, even with the Pipeline Manager off, instead of having no name at all. The
-  commit PDO writes for what a Node left uncommitted names the Run's Pipeline while the Run still
-  has its placeholder name.
-- New seam: an extension that opens a hosted session may name a pilot guard, an Operation of its
-  own (`OpenSession::guarded_by`, `pilot_guard` on the wire). The core records it with the session
-  and asks it, before its own Operation, for every gesture that drives the terminal: opening it,
-  popping it out, taking control, laying a text, configuring and relaunching. Whoever it refuses
-  gets no terminal at all, not even read-only. Sessions without a guard are unchanged.
-- The terminal says why it stays empty: `GET /sessions/<id>/pty/access` answers how the
-  caller may open a session's terminal, or the refusal its PTY upgrade gets, and the interface
-  shows that sentence over a terminal it may not open. A refused "Detach to OS terminal" says
-  its sentence in a toast instead of failing silently. The route answers `404` for a session
-  with no terminal to open.
-- A concealed refusal of the pilot guard answers `404`, with no sentence, on every gesture it
-  guards by the session's id: the terminal, its access route, the window, configuring and
-  relaunching.
-- Fixed: "Detach to OS terminal" on a session absent from the daemon's tmux answers `404`, no
-  terminal session, instead of a `500` when the window failed to attach. The access route and
-  the window word that `404` as for a terminal a concealed refusal hides, so neither tells them
-  apart.
 
 ## 2.138.0
 

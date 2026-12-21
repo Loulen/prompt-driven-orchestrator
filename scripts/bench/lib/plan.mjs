@@ -13,6 +13,9 @@ export function oversizedSource(lines = OVERSIZED_LINES) {
 /** The front file the « front-only diff » of the scoped gate appends a comment to. */
 export const FRONT_FILE = "frontend/src/main.tsx";
 
+/** Whether the Makefile's `make test` takes `SCOPE=` (the three verification levels). */
+export const hasLevels = (makefile) => /^\s*@?SCOPE=|\$\(SCOPE\)/m.test(makefile);
+
 /** The targets a Makefile declares (`name:` at the start of a line; `:=` is a variable). */
 export function makeTargets(makefile) {
   const targets = new Set();
@@ -33,9 +36,11 @@ export function makeTargets(makefile) {
  * - `na`: why the measure does not exist at this ref (nothing runs);
  * - `showCommand`: the command depends on the ref, so its cell names it.
  * The structural failure runs first, on the cold target/ an agent starts from.
+ * `levels`: the ref's `make test` takes `SCOPE=` (UNIT, INTEGRATION, FULL), which
+ * replaced `fast`, `scoped` and `gate`.
  */
-export function benchMeasures({ targets, sccache }) {
-  const has = (t) => targets.has(t);
+export function benchMeasures({ targets, sccache, levels = false }) {
+  const has = (t) => targets.has(t) || (levels && ["scoped", "gate"].includes(t));
   const structural = has("fast") ? "make fast" : "make test";
   return [
     {
@@ -73,8 +78,8 @@ export function benchMeasures({ targets, sccache }) {
     },
     {
       id: "scoped-front",
-      label: "Scoped gate, front-only diff (`make scoped BASE=HEAD`)",
-      command: "make scoped BASE=HEAD",
+      label: levels ? "UNIT, front-only diff (`make test BASE=HEAD`)" : "Scoped gate, front-only diff (`make scoped BASE=HEAD`)",
+      command: levels ? "make test BASE=HEAD" : "make scoped BASE=HEAD",
       setup: `printf '\\n// bench-gates: a front-only diff\\n' >> ${FRONT_FILE}`,
       cleanup: `git checkout -- ${FRONT_FILE}`,
       expect: "pass",
@@ -84,7 +89,7 @@ export function benchMeasures({ targets, sccache }) {
       id: "full-suite",
       label: "Full suite",
       showCommand: true,
-      command: has("gate") ? "make gate" : "make test",
+      command: levels ? "make test SCOPE=FULL" : has("gate") ? "make gate" : "make test",
       expect: "pass",
     },
   ];

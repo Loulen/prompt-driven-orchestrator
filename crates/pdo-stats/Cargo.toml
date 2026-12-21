@@ -9,7 +9,6 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "PDO's stats context: the instance Stats cockpit, its absorptions and the price sync"
 publish = false
 autotests = false

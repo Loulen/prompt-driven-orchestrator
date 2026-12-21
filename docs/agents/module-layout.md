@@ -47,8 +47,8 @@ Frontend: `frontend/src/<context>/{api,model,store,components}/`, plus `shared/`
 ## Rules checked by the test suite
 
 These checks read the repository as text. They live in `crates/tidy`, a crate of the workspace
-that depends on the standard library alone, and run in `make fast` (under a minute, even on a
-cold `target/`). A check that needs the code of a product crate stays out of `tidy`.
+that depends on the standard library alone, and run first at every level of `make test` (under a
+minute, even on a cold `target/`). A check that needs the code of a product crate stays out of `tidy`.
 
 - **Architecture test.** A `domain/` module imports nothing technical and no `adapters::`: no
   sqlx, no axum, no `tokio::process` (`crates/tidy/tests/architecture.rs`, proven on the fixtures

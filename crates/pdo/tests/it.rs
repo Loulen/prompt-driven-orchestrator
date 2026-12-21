@@ -64,6 +64,8 @@ mod cli_run_create;
 
 #[path = "default_source_branch.rs"]
 mod default_source_branch;
+#[path = "node_source_branch.rs"]
+mod node_source_branch;
 #[path = "project_launch_defaults.rs"]
 mod project_launch_defaults;
 #[path = "run_project_of_repository.rs"]
@@ -131,7 +133,7 @@ mod wait_for_started_nodes;
 mod daemon_bind;
 
 // The structural checks (route coverage, hexagonal rule, 400 lines, doc links)
-// read the repository as text: they live in `crates/tidy` (`make fast`).
+// read the repository as text: they live in `crates/tidy` (every level of `make test`).
 
 // The composition root: `serve(config, extensions)` and the `identify` middleware.
 #[path = "composition_root.rs"]

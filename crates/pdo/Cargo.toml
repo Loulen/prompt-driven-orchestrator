@@ -12,6 +12,8 @@ version.workspace = true
 license.workspace = true
 description.workspace = true
 repository.workspace = true
+# Kept for dist's Homebrew formula, though cargo finds it redundant with
+# `repository` (the [lints.cargo] table below silences that warning).
 homepage.workspace = true
 # App, not a published library: never `cargo publish` (crates.io hygiene). A
 # third-party binary depends on it by git tag (ADR-0081, D8).
@@ -28,6 +30,9 @@ autotests = false
 # crates.io. The two flags are complementary, not contradictory.
 [package.metadata.dist]
 dist = true
+
+[lints.cargo]
+redundant_homepage = "allow"
 
 [lib]
 name = "pdo"

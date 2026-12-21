@@ -1,6 +1,6 @@
 //! The structural checks of the repository: the tests under `tests/` read the
 //! source tree as text, never the compiled product, so they run before any long
-//! suite (`make fast`). A check that needs the code of a product crate stays out
+//! suite (the first steps of `make test`). A check that needs the code of a product crate stays out
 //! of this crate.
 //!
 //! The library holds what another test binary reuses: the router reader of the

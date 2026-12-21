@@ -3,7 +3,8 @@
 //! and the text placed at the top of its prompt, asked once per launch with who
 //! starts the session, who created the Run and in which Projet. The core adds
 //! the instance's Public URL (`PDO_PUBLIC_URL`), always set, read fresh at
-//! every launch.
+//! every launch, and to a Node the branches its Run started from
+//! (`PDO_SOURCE_BRANCH`, `PDO_SECONDARY_BASE_BRANCHES`).
 
 use pdo_extension_api::{
     Actor, NodeKind, NodeLaunch, SessionKind, SessionLaunch, SessionRef, TriggerProvenance,
@@ -30,8 +31,31 @@ pub async fn contribution(
     kind: NodeKind,
 ) -> NodeContribution {
     let launch = session_launch(runs, run, node_id, iter, kind).await;
-    let contribution = without_sandbox_names(runs.extensions().session_launch(&launch), run);
+    let mut contribution = without_sandbox_names(runs.extensions().session_launch(&launch), run);
+    with_run_branches(&mut contribution, run);
     with_public_url(contribution, runs).await
+}
+
+/// The branches `run` started from (CORE-616), which no extension sets: an
+/// extension's variable of the same name is dropped with a warning, even when
+/// the Run has no value for it.
+fn with_run_branches(contribution: &mut NodeContribution, run: &RunState) {
+    use crate::domain::run_branches::{branch_env, SECONDARY_BASE_BRANCHES_ENV, SOURCE_BRANCH_ENV};
+    for name in [SOURCE_BRANCH_ENV, SECONDARY_BASE_BRANCHES_ENV] {
+        if contribution.env.remove(name).is_some() {
+            tracing::warn!("an extension's variable `{name}` is the core's: not overwritten");
+        }
+    }
+    contribution.env.extend(branch_env(run));
+}
+
+/// The branche source a Node's launch carries (`PDO_SOURCE_BRANCH`), the one
+/// value its preamble names.
+pub fn source_branch(contribution: &NodeContribution) -> Option<&str> {
+    contribution
+        .env
+        .get(crate::domain::run_branches::SOURCE_BRANCH_ENV)
+        .map(String::as_str)
 }
 
 /// `contribution` with the instance's Public URL, which no extension

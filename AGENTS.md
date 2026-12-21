@@ -14,15 +14,18 @@ Git flow — every instance must know it:
 
 ## Form rules
 
-Checked by the gates; follow them before writing, a miss costs a gate rerun.
+Checked by `make test`; follow them before writing, a miss costs a rerun.
 
-- **CHANGELOG**: English ASCII, no ticket id (`CORE-158`), no issue number (`#12`), no « » quotes
-  (write `"…"`). Checked by `crates/tidy/tests/changelog.rs`, in `make fast`.
+- **CHANGELOG**: never edited by hand; a change writes a fragment `changelog.d/<ticket>-<slug>.md`
+  (frontmatter `level: patch|minor|major`, `api:` when it touches the extension API, see
+  `changelog.d/README.md`). Its entry: English ASCII, no ticket id (`CORE-158`), no issue number
+  (`#12`), no « » quotes (write `"…"`), no ADR draft (`draft-<slug>`). Checked by
+  `crates/tidy/tests/changelog.rs`, at every level of `make test`.
 - **File size**: at most 400 lines per production file, Rust and TypeScript (tests not counted).
-  Checked by `crates/tidy/tests/file_size.rs`, in `make fast`.
+  Checked by `crates/tidy/tests/file_size.rs`, at every level of `make test`.
 - **Product name**: never written in the front's source; read it through `brandName()`. Checked by
-  `frontend/src/designSystem.guards.test.ts` (vitest), in `make scoped` on a frontend diff and in
-  `make gate`.
+  `frontend/src/designSystem.guards.test.ts` (vitest), in `make test` on a frontend diff (UNIT
+  hands it to `vitest related`) and in `SCOPE=FULL`.
 
 ## Contributing
 
@@ -68,9 +71,9 @@ sequential `/tdd → /code-review → /agentic-tests` run otherwise.
   Only an exported value counts: `.cargo/config.toml` resets one set by a parent directory's
   `.cargo/config.toml` (a clone nested in another cargo project builds its own UI). That parent
   must use the table form `{ value = "…", relative = true }`: a bare string fails to merge.
-- `make scoped` sets `PDO_SKIP_FRONTEND_BUILD=1` by itself on a plan without frontend step.
-  `make gate` removes it and builds the UI (it installs the front deps). Never export it before
-  `bash tests/smoke.sh`: the smoke checks the built UI.
+- `make test` (UNIT, INTEGRATION) sets `PDO_SKIP_FRONTEND_BUILD=1` by itself on a plan without
+  frontend step. `make test SCOPE=FULL` removes it and builds the UI (it installs the front deps).
+  Never export it before `bash tests/smoke.sh`: the smoke checks the built UI.
 - From a PDO node, `cargo nextest run -p pdo-daemon --test it` and `pnpm run e2e` need no manual
   cleanup: both strip every inherited `PDO_*` but the build knobs (`KEPT_PDO_VARS`), so the node's
   token, daemon URL and Run never reach a test daemon or its children.
@@ -78,11 +81,13 @@ sequential `/tdd → /code-review → /agentic-tests` run otherwise.
 ## Git flow
 
 Simplified vanilla git flow, relaxed for a solo repo: **`docs/agents/git-flow.md` overrides the
-skill** (no `develop`, `integration/*` → `main`, ticket gate = `make gate`; `make fast` and
-`make scoped` while you work; `make stress` for a test that fails only under load). `make scoped`
-takes 10 to 30 min and `make gate` 30 to 45 min, above the 10-minute Bash cap: run them in the
+skill** (no `develop`, `integration/*` → `main`; `make stress` for a test that fails only under
+load). Verification is one command at three levels, `make test SCOPE=UNIT|INTEGRATION|FULL`
+(UNIT by default): UNIT while you work, INTEGRATION once per ticket on its final SHA, FULL once
+per story by the CI of the PR to `main`; `docs/agents/git-flow.md` › Verification levels says
+what each runs, when and where. A run that may pass the 10-minute Bash cap runs in the
 background, verdict from the exit file and the `GATE:` line, per `docs/agents/git-flow.md` ›
-Running a long gate.
+Running a long check.
 
 ## Agent skills
 

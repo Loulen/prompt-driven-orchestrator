@@ -7,7 +7,6 @@ version = "0.61.2"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "The extension API of PDO: the Extension trait and the public types its hooks exchange"
 # Consumed by git tag, never published to crates.io (D8).
 publish = false

@@ -160,7 +160,7 @@ commit while no tag carries the kit yet. A commit pinned this way must stay reac
 
 Three repositories release in this order:
 
-1. **The core**: the story merges into `main` and is tagged (`make release-bump`, see
+1. **The core**: the story merges into `main`, whose CI releases and tags it (see
    `docs/agents/git-flow.md`).
 2. **`Loulen/pdo-extensions`**: its workspace `Cargo.toml` pins the kit on that tag
    (`tag = "v…"` instead of `rev`), `Cargo.lock` follows, and each extension that must run on the

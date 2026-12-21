@@ -1,0 +1,43 @@
+diff --git a/crates/pdo-harness/src/domain/registry/file.rs b/crates/pdo-harness/src/domain/registry/file.rs
+index c887fdcdb..3298e5b42 100644
+--- a/crates/pdo-harness/src/domain/registry/file.rs
++++ b/crates/pdo-harness/src/domain/registry/file.rs
+@@ -25,6 +25,8 @@ pub struct ParsedDescriptors {
+     pub descriptors: Vec<HarnessDescriptor>,
+     pub rejected: Vec<RejectedDescriptor>,
+     pub unparseable: Option<String>,
++    /// How many harnesses the file declares, accepted or rejected.
++    pub declared: usize,
+ }
+ 
+ /// One row of the descriptor file. The harness **name is the map key**, so it is
+@@ -117,7 +119,10 @@ pub fn parse_descriptors(text: &str) -> ParsedDescriptors {
+         }
+     };
+ 
+-    let mut parsed = ParsedDescriptors::default();
++    let mut parsed = ParsedDescriptors {
++        declared: doc.harnesses.len() + 1,
++        ..Default::default()
++    };
+     for (name, row) in doc.harnesses {
+         if name.trim().is_empty() {
+             parsed.rejected.push(RejectedDescriptor {
+diff --git a/crates/pdo-harness/src/domain/registry/mod.rs b/crates/pdo-harness/src/domain/registry/mod.rs
+index 612346bd6..f1a067cfb 100644
+--- a/crates/pdo-harness/src/domain/registry/mod.rs
++++ b/crates/pdo-harness/src/domain/registry/mod.rs
+@@ -405,6 +405,13 @@ mod tests {
+         assert!(wrong_leader.rejected[0].why.contains("pane leader"));
+     }
+ 
++    #[test]
++    fn parse_descriptors_counts_what_the_file_declares() {
++        let parsed = parse_descriptors("harnesses:\n  x:\n    binary: x\n  y:\n    binary: y\n");
++        assert_eq!(parsed.declared, 2);
++        assert_eq!(parse_descriptors("").declared, 0);
++    }
++
+     #[test]
+     fn parse_descriptors_carries_the_resume_verbs() {
+         // A disk descriptor may declare its resume verbs (#614), filling `{resume}`.

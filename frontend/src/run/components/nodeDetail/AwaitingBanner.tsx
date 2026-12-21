@@ -14,6 +14,9 @@ function replyHint(terminalLive: boolean, terminalSpectating: boolean, live: str
   return live;
 }
 
+/** The waits a page of the node does not answer: a harness's dialog, a child run's wait. */
+const PAGELESS_CAUSES = new Set(["harness_dialog", "child_awaiting", "children_pending"]);
+
 /**
  * #588 / ADR-0069 — the awaiting-user banner of a NodeRun: one tinted line,
  * five contents keyed on `awaiting.cause`, what to do in the tooltip:
@@ -34,6 +37,9 @@ function replyHint(terminalLive: boolean, terminalSpectating: boolean, live: str
  *   Code is asking you »), what to answer in the text, what follows each answer
  *   in the tooltip; no action, the answer goes in the terminal.
  * `data-cause` is the assertion surface, the copy may move.
+ *
+ * CORE-628: a node that mounted a page offers its newest one (`pageAction`), except
+ * when the wait is a harness's dialog or a child run's: the answer is not in the page.
  */
 export default function AwaitingBanner({
   awaiting,
@@ -44,6 +50,7 @@ export default function AwaitingBanner({
   onOpenOrchestration,
   failedChildren = 0,
   failedChildId = null,
+  pageAction = null,
 }: {
   awaiting: AwaitingInfo | null | undefined;
   /** A live PTY socket is open below: Enter can reach the agent. */
@@ -60,6 +67,8 @@ export default function AwaitingBanner({
   failedChildren?: number;
   /** The first of them, which Open leads to. */
   failedChildId?: string | null;
+  /** « Open <page> », toward the newest page the node mounted. */
+  pageAction?: React.ReactNode;
 }) {
   const cause = awaiting?.cause ?? "declared";
   const waitingLabel = useWaitingLabel(awaiting?.since);
@@ -131,6 +140,7 @@ export default function AwaitingBanner({
     quote = true;
     hint = replyHint(terminalLive, terminalSpectating, "Reply in the terminal and press Enter to resume.");
   }
+  if (pageAction && !PAGELESS_CAUSES.has(cause)) actions = <>{actions}{pageAction}</>;
   return (
     <NodeBanner
       tone={tone}

@@ -105,3 +105,29 @@ describe("AwaitingBanner on turn_ended", () => {
     expect(screen.getByTestId("awaiting-banner-hint")).toHaveTextContent("Read its message above the reply box and answer there.");
   });
 });
+
+describe("AwaitingBanner with a page of the node (CORE-628)", () => {
+  const since = "2026-12-21T10:00:00Z";
+  const page = <button type="button" data-testid="awaiting-open-page">Open grilling</button>;
+
+  it("leads to the page on a question, a turn's end and an approval", () => {
+    for (const cause of ["declared", "turn_ended", "completion_not_released"] as const) {
+      const { unmount } = render(<AwaitingBanner awaiting={{ cause, since }} terminalLive pageAction={page} onShowApprove={() => {}} />);
+      expect(screen.getByTestId("awaiting-open-page")).toHaveTextContent("Open grilling");
+      unmount();
+    }
+  });
+
+  it("does not on a harness's dialog nor on a child run's wait", () => {
+    for (const cause of ["harness_dialog", "child_awaiting", "children_pending"] as const) {
+      const { unmount } = render(<AwaitingBanner awaiting={{ cause, since }} terminalLive pageAction={page} />);
+      expect(screen.queryByTestId("awaiting-open-page")).toBeNull();
+      unmount();
+    }
+  });
+
+  it("is unchanged without a page", () => {
+    render(<AwaitingBanner awaiting={{ cause: "declared", message: "Which one?", since }} terminalLive />);
+    expect(screen.getByTestId("awaiting-banner").querySelector("button")).toBeNull();
+  });
+});

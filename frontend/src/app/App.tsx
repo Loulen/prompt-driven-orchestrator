@@ -22,6 +22,7 @@ import { useSurfaces } from "./useSurfaces";
 import { useAppTour } from "./useAppTour";
 import { useRunNavigation } from "./useRunNavigation";
 import { useMountedPageShell } from "./usePageLink";
+import { usePageAuthorPane } from "./usePageAuthorPane";
 import { useGuideNavigation } from "./useGuideNavigation";
 import { contextRunOf, selectedPipelineOf, selectedRunOf, selectedTriggerOf } from "./selection";
 import { useShellSelection } from "./useShellSelection";
@@ -102,6 +103,8 @@ export default function App() {
   const editTab = openTabs.find((t) => t.id === editActiveTabId);
   // A mounted page's tab shown in the centre (its guide owns the right pane).
   const { activePage, guideShown } = useMountedPageShell(editActiveTabId, selectedTriggerId);
+  // CORE-628: a page its node of the Run shown mounted, without a guide, keeps that node's panel.
+  const pageKeepsNode = usePageAuthorPane(activePage, editTab, selectedRun);
   const isEditingRun = editTab?.scope === "run";
   const hasEditTab = editTab != null;
 
@@ -157,6 +160,7 @@ export default function App() {
       selectedRun,
       pageOpen: activePage != null,
       guideShown,
+      pageKeepsNode,
     });
 
   useShellRefresh({

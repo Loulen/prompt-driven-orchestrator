@@ -596,7 +596,7 @@ async fn a_replace_serves_the_new_page_without_a_404_and_one_event() {
     assert_eq!(commands, ["page_mount.mounted", "page_mount.replaced"]);
 }
 
-/// A mounted file carries an `ETag`: asked again with it, unchanged, it
+/// A mounted file carries a weak `ETag`: asked again with it, unchanged, it
 /// answers 304 without body; replaced by other bytes, 200 with another tag.
 #[tokio::test]
 async fn a_mounted_file_answers_304_while_unchanged() {
@@ -610,6 +610,10 @@ async fn a_mounted_file_answers_304_while_unchanged() {
     let first = client.get(&url).send().await.unwrap();
     assert_eq!(first.status(), 200);
     let etag = first.headers()["etag"].to_str().unwrap().to_string();
+    assert!(
+        etag.starts_with("W/"),
+        "weak: shared by gzip and identity, {etag}"
+    );
 
     let unchanged = client
         .get(&url)

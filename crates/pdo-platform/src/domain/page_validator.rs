@@ -6,12 +6,14 @@
 
 use sha2::{Digest, Sha256};
 
-/// The strong `ETag` of `contents`, quoted: the first 128 bits of its
-/// SHA-256, in hex.
+/// The weak `ETag` of `contents`, `W/"<hex>"`: the first 128 bits of its
+/// SHA-256. Weak because the daemon's compression layer serves the same tag on
+/// the gzip and identity representations, which a strong tag forbids
+/// (RFC 9110 §8.8.1); `If-None-Match` compares weakly anyway.
 pub fn etag(contents: &[u8]) -> String {
     let digest = Sha256::digest(contents);
     let hex: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();
-    format!("\"{hex}\"")
+    format!("W/\"{hex}\"")
 }
 
 /// Whether an `If-None-Match` header names `etag`: the file the client holds
@@ -30,10 +32,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_etag_is_quoted_and_follows_the_bytes() {
+    fn the_etag_is_weak_quoted_and_follows_the_bytes() {
         let one = etag(b"version 1");
-        assert!(one.starts_with('"') && one.ends_with('"'), "{one}");
-        assert_eq!(one.len(), 34, "32 hex digits between quotes");
+        assert!(one.starts_with("W/\"") && one.ends_with('"'), "{one}");
+        assert_eq!(one.len(), 36, "W/ then 32 hex digits between quotes");
         assert_eq!(one, etag(b"version 1"), "the same bytes, the same tag");
         assert_ne!(one, etag(b"version 2"));
     }
@@ -43,7 +45,8 @@ mod tests {
         let tag = etag(b"v1");
         assert!(not_modified(&tag, &tag));
         assert!(not_modified(&format!("\"other\", {tag}"), &tag));
-        assert!(not_modified(&format!("W/{tag}"), &tag));
+        let strong = tag.trim_start_matches("W/");
+        assert!(not_modified(strong, &tag), "a strong form of the held tag");
         assert!(not_modified("*", &tag));
         assert!(!not_modified("\"other\"", &tag));
         assert!(!not_modified("", &tag));

@@ -268,7 +268,7 @@ mod tests {
             referenced_templates(&parsed)
                 .into_iter()
                 .collect::<Vec<_>>(),
-            [sha.clone()]
+            std::slice::from_ref(&sha)
         );
         // Kept on a node that is no longer interactive.
         let quiet = agent.replace("    interactive: true\n", "");

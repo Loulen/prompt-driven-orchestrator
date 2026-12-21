@@ -87,6 +87,16 @@ describe("deriveEdgeTrigger", () => {
     expect(t.last_value).toContain("verdict");
   });
 
+  it("on a Run, the last value reads a $var operand through the Run's reader (CORE-624)", () => {
+    const exit: EdgeDef = { ...edge, when: { iter: { gte: "$max_iter" } } };
+    const rs = runState({
+      nodes: { reviewer: nodeState("reviewer", "completed", 1), impl: nodeState("impl", "running") },
+    });
+    const read = (v: unknown) => (v === "$max_iter" ? 5 : v);
+    expect(deriveEdgeTrigger(rs, exit, read)!.last_value).toBe("iter ≥ 5");
+    expect(deriveEdgeTrigger(rs, exit)!.last_value).toBe("iter ≥ $max_iter");
+  });
+
   it("an edge into End reads fired once its End port fired, not « not fired » (CORE-232)", () => {
     const toEnd: EdgeDef = { source: { node: "reviewer", port: "verdict" }, target: { node: "end", port: "result" } };
     const state = (fired_at: string | null, status = "completed") =>

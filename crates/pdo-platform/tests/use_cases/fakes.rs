@@ -132,6 +132,13 @@ impl PageMountRepository for Pages {
             Ok(())
         })
     }
+    fn replace<'a>(&'a self, mount: &'a PageMount) -> BoxFuture<'a, Result<(), StorageError>> {
+        Box::pin(async move {
+            let mut map = self.0.lock().unwrap();
+            map.insert(mount.name.clone(), mount.clone());
+            Ok(())
+        })
+    }
     fn get<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<PageMount>, StorageError>> {
         Box::pin(async move { Ok(self.0.lock().unwrap().get(name).cloned()) })
     }
@@ -169,13 +176,18 @@ impl PageMountRepository for Pages {
 }
 
 /// Every directory is mountable as itself; files are served from a map. A
-/// page sent is kept under `/sent/<name>`, and its discards are told.
+/// page sent is kept under `/sent/<name>` (`/sent/<name>-<n>` the n-th time),
+/// and its discards are told.
 #[derive(Default)]
-pub struct Files(pub BTreeMap<String, Vec<u8>>, pub Mutex<Vec<String>>);
+pub struct Files(
+    pub BTreeMap<String, Vec<u8>>,
+    pub Mutex<Vec<String>>,
+    Mutex<Vec<String>>,
+);
 
 impl Files {
     pub fn of(files: BTreeMap<String, Vec<u8>>) -> Self {
-        Self(files, Mutex::default())
+        Self(files, Mutex::default(), Mutex::default())
     }
 
     /// The directories discarded, in order.
@@ -190,7 +202,13 @@ impl PageFiles for Files {
         name: &str,
         _files: &[pdo_kernel::sent_files::SentFile],
     ) -> Result<PathBuf, MountError> {
-        Ok(PathBuf::from(format!("/sent/{name}")))
+        let mut stored = self.2.lock().unwrap();
+        stored.push(name.to_string());
+        let nth = stored.iter().filter(|n| *n == name).count();
+        Ok(PathBuf::from(match nth {
+            1 => format!("/sent/{name}"),
+            n => format!("/sent/{name}-{n}"),
+        }))
     }
     fn discard_sent(&self, directory: &Path) {
         if directory.starts_with("/sent") {

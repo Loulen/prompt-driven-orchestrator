@@ -528,3 +528,158 @@ async fn page_cli_mounts_lists_unmounts_and_surfaces_refusals() {
     assert!(removed.status.success());
     assert!(String::from_utf8_lossy(&removed.stdout).contains("Unmounted demo"));
 }
+
+/// `POST /pages` with `replace` from a node session: a client reading the page
+/// in a loop never gets a 404, the Run's log holds one event for the gesture,
+/// and a name not mounted yet mounts as without it.
+#[tokio::test]
+async fn a_replace_serves_the_new_page_without_a_404_and_one_event() {
+    let daemon = TestDaemon::spawn(seed_running_pipeline).await.unwrap();
+    let run_id = create_running_run(&daemon).await;
+    let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::write(one.path().join("index.html"), "version 1").unwrap();
+    std::fs::write(two.path().join("index.html"), "version 2").unwrap();
+    let client = reqwest::Client::new();
+    let session_mount = |directory: &std::path::Path, replace: bool| {
+        client
+            .post(format!("{}/pages", daemon.url()))
+            .header("X-PDO-Session-Run-Id", &run_id)
+            .header("X-PDO-Session-Node-Id", "worker")
+            .json(&json!({ "name": "live", "directory": directory, "replace": replace }))
+            .send()
+    };
+    assert_eq!(session_mount(one.path(), true).await.unwrap().status(), 201);
+    assert_eq!(
+        session_mount(two.path(), false).await.unwrap().status(),
+        409
+    );
+
+    let url = format!("{}/pages/live/", daemon.url());
+    let reader = tokio::spawn({
+        let url = url.clone();
+        async move {
+            let mut statuses = Vec::new();
+            for _ in 0..200 {
+                let response = reqwest::get(&url).await.unwrap();
+                statuses.push(response.status().as_u16());
+                if response.text().await.unwrap() == "version 2" {
+                    break;
+                }
+            }
+            statuses
+        }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    let replaced = session_mount(two.path(), true).await.unwrap();
+    assert_eq!(replaced.status(), 201);
+    let statuses = reader.await.unwrap();
+    assert!(statuses.iter().all(|s| *s == 200), "{statuses:?}");
+    assert_eq!(
+        reqwest::get(&url).await.unwrap().text().await.unwrap(),
+        "version 2"
+    );
+
+    let events: serde_json::Value = reqwest::get(format!("{}/runs/{run_id}/events", daemon.url()))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let commands: Vec<&str> = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "command_issued")
+        .filter_map(|e| e["payload"]["command"].as_str())
+        .filter(|c| c.starts_with("page_mount."))
+        .collect();
+    assert_eq!(commands, ["page_mount.mounted", "page_mount.replaced"]);
+}
+
+/// A mounted file carries an `ETag`: asked again with it, unchanged, it
+/// answers 304 without body; replaced by other bytes, 200 with another tag.
+#[tokio::test]
+async fn a_mounted_file_answers_304_while_unchanged() {
+    let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
+    let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::write(one.path().join("index.html"), "version 1").unwrap();
+    std::fs::write(two.path().join("index.html"), "version 2").unwrap();
+    assert_eq!(mount(&daemon, "cached", one.path()).await.status(), 201);
+    let client = reqwest::Client::new();
+    let url = format!("{}/pages/cached/", daemon.url());
+    let first = client.get(&url).send().await.unwrap();
+    assert_eq!(first.status(), 200);
+    let etag = first.headers()["etag"].to_str().unwrap().to_string();
+
+    let unchanged = client
+        .get(&url)
+        .header("If-None-Match", &etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unchanged.status(), 304);
+    assert_eq!(unchanged.headers()["etag"].to_str().unwrap(), etag);
+    assert!(unchanged.bytes().await.unwrap().is_empty());
+    let by_path = client
+        .get(format!("{url}index.html"))
+        .header("If-None-Match", &etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(by_path.status(), 304, "the same file by its own path");
+
+    let replaced = client
+        .post(format!("{}/pages", daemon.url()))
+        .json(&json!({ "name": "cached", "directory": two.path(), "replace": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(replaced.status(), 201);
+    let changed = client
+        .get(&url)
+        .header("If-None-Match", &etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(changed.status(), 200);
+    assert_ne!(changed.headers()["etag"].to_str().unwrap(), etag);
+    assert_eq!(changed.text().await.unwrap(), "version 2");
+}
+
+#[tokio::test]
+async fn page_cli_replaces_a_mount_with_its_option_only() {
+    let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
+    let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::write(one.path().join("index.html"), "version 1").unwrap();
+    std::fs::write(two.path().join("index.html"), "version 2").unwrap();
+    let mount_cli = |directory: &std::path::Path, extra: &[&str]| {
+        let mut args: Vec<String> = vec![
+            "page".into(),
+            "mount".into(),
+            "demo".into(),
+            directory.display().to_string(),
+        ];
+        args.extend(extra.iter().map(|a| a.to_string()));
+        run_cli(&daemon, args)
+    };
+    assert!(mount_cli(one.path(), &[]).await.status.success());
+    let refused = mount_cli(two.path(), &[]).await;
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("already mounted"));
+    let replaced = mount_cli(two.path(), &["--replace"]).await;
+    assert!(
+        replaced.status.success(),
+        "{}",
+        String::from_utf8_lossy(&replaced.stderr)
+    );
+    assert!(String::from_utf8_lossy(&replaced.stdout).contains("Mounted demo"));
+    assert_eq!(
+        reqwest::get(format!("{}/pages/demo/", daemon.url()))
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap(),
+        "version 2"
+    );
+}

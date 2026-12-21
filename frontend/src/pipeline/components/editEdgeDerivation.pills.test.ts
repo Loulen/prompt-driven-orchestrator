@@ -84,3 +84,28 @@ describe("deriveEditEdges — a disjunction `any` (CORE-537)", () => {
     expect(conditionPillWidth(edge.data!.label!)).toBeGreaterThan(conditionPillWidth("Verdict = Pass"));
   });
 });
+
+describe("deriveEditEdges — a `$var` operand on a Run (CORE-624)", () => {
+  const pipeline: EditorPipelineDef = {
+    name: "p",
+    version: "1.0",
+    variables: { max_iter: { type: "int", default: 5 } } as EditorPipelineDef["variables"],
+    nodes: [node("work", ["out"]), node("end", [])],
+    edges: [
+      {
+        source: { node: "work", port: "out" },
+        target: { node: "end", port: "result" },
+        when: { iter: { gte: "$max_iter" } } as EditorPipelineDef["edges"][number]["when"],
+      },
+    ],
+  };
+
+  it("keeps the variable's name on the template", () => {
+    expect(deriveEditEdges(pipeline)[0].data?.label).toBe("iter ≥ $max_iter");
+  });
+
+  it("shows the value the Run applies: the launch value, else the default", () => {
+    expect(deriveEditEdges(pipeline, { variables: { max_iter: 3 } })[0].data?.label).toBe("iter ≥ 3");
+    expect(deriveEditEdges(pipeline, { variables: {} })[0].data?.label).toBe("iter ≥ 5");
+  });
+});

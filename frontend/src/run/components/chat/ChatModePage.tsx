@@ -17,7 +17,7 @@ import TmuxTerminal from "../../../session/components/TmuxTerminal";
 import { useChatTerminal } from "./useChatTerminal";
 import type { RunState } from "../../../shared/generated/RunState";
 import { chatNodeOf } from "../../model/chatNode";
-import { chatPathOf, edgesOfRunState, nodeCounter } from "../../model/chatPath";
+import { chatPathOf, edgesOfRunState, nodeCounter, type PipelineVariables } from "../../model/chatPath";
 import { sectionKey, threadSections } from "../../model/threadSections";
 import { useChatBrief } from "../../../hooks/useChatBrief";
 import ChatConversation from "./ChatConversation";
@@ -60,6 +60,7 @@ export default function ChatModePage({
   hotkeys = true,
   edges = null,
   loops,
+  variables,
   onOpenCanvas,
   onSelectNode,
 }: {
@@ -77,6 +78,8 @@ export default function ChatModePage({
   edges?: EdgeDef[] | null;
   /** The pipeline's loop regions (the open Run tab), which tell the node's own loop apart. */
   loops?: readonly LoopRegion[];
+  /** The pipeline's variables (the open Run tab), whose defaults the conditions and loop bounds read. */
+  variables?: PipelineVariables;
   /** « Canvas view »: the Mode Canvas, same address. */
   onOpenCanvas: () => void;
   /** A node chosen in the thread or the Path becomes the Sélection's node. */
@@ -102,8 +105,8 @@ export default function ChatModePage({
   );
   // One counter for the head, the current card and the loop card of the Path.
   const counter = useMemo(
-    () => (run && nodeId ? nodeCounter(run, nodeId, chatPathOf(run, nodeId, edges ?? edgesOfRunState(run), loops), { loops }) : null),
-    [run, nodeId, edges, loops],
+    () => (run && nodeId ? nodeCounter(run, nodeId, chatPathOf(run, nodeId, edges ?? edgesOfRunState(run), loops, variables), { loops, variables }) : null),
+    [run, nodeId, edges, loops, variables],
   );
 
   // CORE-489: the thread of the whole Run, one section per (node, iteration).
@@ -332,6 +335,7 @@ export default function ChatModePage({
             iter={shown?.iter}
             edges={edges}
             loops={loops}
+            variables={variables}
             counter={shown || bottomId !== nodeId ? undefined : counter}
             live={shown ? shown.live : bottomLive}
             onScreen={!!shown}

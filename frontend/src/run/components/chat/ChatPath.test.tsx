@@ -135,6 +135,14 @@ describe("ChatPath", () => {
     expect(screen.queryByTestId("chat-exit-detail")).toBeNull();
   });
 
+  it("reads a $var operand as the Run's value, in the label and its detail (CORE-624)", () => {
+    const capped = [{ ...edges[1], when: { iter: { gte: "$max_iter" } } } as EdgeDef];
+    render(<ChatPath run={run} nodeId="test" edges={capped} variables={{ max_iter: { default: 5 } }} live={false} />);
+    expect(screen.getAllByTestId("chat-exit-condition")[0]).toHaveTextContent("Iter ≥ 5");
+    fireEvent.click(screen.getAllByTestId("chat-exit-condition")[0]);
+    expect(screen.getByTestId("chat-exit-predicate")).toHaveTextContent("iter gte 5");
+  });
+
   it("shows the last evaluated value once the node has been evaluated", () => {
     const done = {
       ...run,

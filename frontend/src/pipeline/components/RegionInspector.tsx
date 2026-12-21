@@ -12,6 +12,7 @@ import { useWhyNotOnRun } from "../../run/store/gestureRightsStore";
 import { toastRefusal } from "../../shared/authorization/refusal";
 import { deriveRegionCost, regionCapUsd } from "./loopRegionCost";
 import { regionCurrentIter } from "./loopRegionDerivation";
+import { regionMaxIter } from "../model/loopRegionLap";
 import {
   CapOvershootNote,
   CostCapField,
@@ -85,6 +86,9 @@ export default function RegionInspector({
   const loopCost = runState?.loop_costs?.[region.id];
   // « Edit for this run »: the tab is what the cap reads, edits included.
   const editingRun = onRun && !locked;
+  // On a Run, the bound it applies, a `$var` read as its value (CORE-624); the field keeps the YAML.
+  const appliedMax = onRun ? regionMaxIter(region, { pipeline: tab.pipeline, run: runState, editing: editingRun }) : maxIterValue;
+  const shownMax = appliedMax == null || appliedMax === "" ? "—" : appliedMax;
   const money = deriveRegionCost(region, tab.pipeline, runState, currentIter, editingRun);
   const capUsd = money.cap?.usd ?? null;
   const capText = money.cap?.text ?? null;
@@ -117,7 +121,7 @@ export default function RegionInspector({
           </span>
           <span className="ei-bar__sub">
             {isBounded ? "loop" : "collection"}
-            {onRun && isBounded && currentIter > 0 && ` · lap ${currentIter}/${maxIterValue === "" ? "—" : maxIterValue}`}
+            {onRun && isBounded && currentIter > 0 && ` · lap ${currentIter}/${shownMax}`}
           </span>
         </span>
         {editingRun && (
@@ -128,7 +132,7 @@ export default function RegionInspector({
         )}
       </div>
       <div className="ei-idline">
-        {region.id} · {isBounded ? `max ${maxIterValue === "" ? "—" : maxIterValue}` : `over ${region.over ?? "—"}`}
+        {region.id} · {isBounded ? `max ${shownMax}` : `over ${region.over ?? "—"}`}
         {isBounded && capText != null && ` · ≤ ${capText}`}
       </div>
 

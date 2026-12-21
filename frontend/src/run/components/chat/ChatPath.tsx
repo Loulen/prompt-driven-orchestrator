@@ -13,7 +13,16 @@ import type { LoopRegion } from "../../../shared/generated/LoopRegion";
 import { CollapseButton } from "../../../shared/ui/PanelRail";
 import { deriveEdgeTrigger } from "../../../lib/edgeTrigger";
 import { conditionPredicates } from "../../model/conditionLabel";
-import { chatPathOf, edgesOfRunState, nodeCounter, type NodeCounter, type PathExit, type PathNode } from "../../model/chatPath";
+import {
+  chatPathOf,
+  edgesOfRunState,
+  nodeCounter,
+  runOperandReader,
+  type NodeCounter,
+  type PathExit,
+  type PathNode,
+  type PipelineVariables,
+} from "../../model/chatPath";
 import { formatCostAmount } from "../../model/costLabel";
 import { formatDuration, useRunDuration } from "../../model/runDuration";
 import ChatFiles from "./ChatFiles";
@@ -105,8 +114,8 @@ function PathCard({
   );
 }
 
-function ExitDetail({ run, exit }: { run: RunState; exit: PathExit }) {
-  const predicates = conditionPredicates(exit.edge.when);
+function ExitDetail({ run, exit, variables }: { run: RunState; exit: PathExit; variables?: PipelineVariables }) {
+  const predicates = conditionPredicates(exit.edge.when, runOperandReader(run, variables));
   const trigger = deriveEdgeTrigger(run, exit.edge);
   return (
     <div className="chat-path__detail" data-testid="chat-exit-detail">
@@ -156,6 +165,7 @@ export default function ChatPath({
   slide,
   edges,
   loops,
+  variables,
   counter,
   live,
   onSelectNode,
@@ -177,6 +187,8 @@ export default function ChatPath({
   edges: EdgeDef[] | null;
   /** The pipeline's loop regions, which tell the node's own loop apart. */
   loops?: readonly LoopRegion[];
+  /** The pipeline's variables, whose defaults the conditions and loop bounds read. */
+  variables?: PipelineVariables;
   /** The node's counter, the head's (`nodeCounter`); worked out here when not given. */
   counter?: NodeCounter | null;
   live: boolean;
@@ -190,12 +202,12 @@ export default function ChatPath({
   titled?: boolean;
 }) {
   const [opened, setOpened] = useState<string | null>(null);
-  const path = chatPathOf(run, nodeId, edges ?? edgesOfRunState(run), loops);
+  const path = chatPathOf(run, nodeId, edges ?? edgesOfRunState(run), loops, variables);
   const state = run.nodes[nodeId];
   const iter = shownIter ?? state?.iter ?? 0;
   // A past iteration counts on the same denominator as the node's latest.
   const shownCounter: NodeCounter | null | undefined =
-    state && shownIter !== undefined && shownIter !== state.iter ? nodeCounter(run, nodeId, path, { iter: shownIter, loops }) : counter;
+    state && shownIter !== undefined && shownIter !== state.iter ? nodeCounter(run, nodeId, path, { iter: shownIter, loops, variables }) : counter;
   const status =
     shownIter !== undefined && state && shownIter !== state.iter
       ? (state.iterations.find((i) => i.iter === shownIter)?.status ?? state.status)
@@ -263,7 +275,7 @@ export default function ChatPath({
                   node={current}
                   role="current"
                   iter={iter}
-                  counter={shownCounter === undefined ? nodeCounter(run, nodeId, path, { loops }) : shownCounter}
+                  counter={shownCounter === undefined ? nodeCounter(run, nodeId, path, { loops, variables }) : shownCounter}
                 />
                 {!onScreen && <div ref={approveSlot} className="chat-flow__approve" data-testid="chat-path-approve" />}
               </div>
@@ -323,7 +335,7 @@ export default function ChatPath({
                   );
                 })}
               </div>
-              {openedExit && <ExitDetail run={run} exit={openedExit} />}
+              {openedExit && <ExitDetail run={run} exit={openedExit} variables={variables} />}
             </section>
           )}
         </div>

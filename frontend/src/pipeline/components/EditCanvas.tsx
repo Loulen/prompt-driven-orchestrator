@@ -199,7 +199,7 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
     const noteNodes: Node[] = buildNoteNodes(shown);
     return [...regionNodes, ...placed, ...noteNodes];
   }, [shown, compactCards, placed, activeRunState, editingRun]);
-  const derivedEdges = useMemo(() => (shown ? deriveEditEdges(shown) : []), [shown]);
+  const derivedEdges = useMemo(() => (shown ? deriveEditEdges(shown, activeRunState) : []), [shown, activeRunState]);
 
   useEffect(() => {
     setNodes(derivedNodes);

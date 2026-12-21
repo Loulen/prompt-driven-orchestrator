@@ -2,11 +2,47 @@
 // the Mode Chat's counters read it (CORE-484).
 import type { LoopRegion } from "../../shared/generated/LoopRegion";
 import type { RunState } from "../../shared/generated/RunState";
+import { runVariableValue, type WithVariables } from "./runVariables";
 
-export function regionMaxIterText(maxIter: LoopRegion["max_iter"]): string {
-  if (maxIter == null) return "∞";
-  // A `$var` reference (string) is shown verbatim; a number is shown as-is.
-  return String(maxIter);
+/**
+ * Where a region's bound is read on a Run: the pipeline that declares its
+ * variables, the Run, and whether the Run is edited for itself (its tab is then
+ * what the bound reads, edits included).
+ */
+export interface RegionBound {
+  pipeline?: WithVariables | null;
+  run?: Pick<RunState, "variables" | "region_max_iter_overrides" | "loop_states"> | null;
+  editing?: boolean;
+}
+
+type BoundedRegion = Pick<LoopRegion, "id" | "max_iter">;
+
+/**
+ * The bound a region applies, as the daemon reads it (`effective_region_max_iter`).
+ * Off a Run: the declared `max_iter`, a `$var` as written. On a followed Run:
+ * the live `set_region_max_iter` override, else the declared bound with a
+ * `$var` resolved from the Run's variables, else the bound the daemon wrote on
+ * the region's last lap. Edited for this run: the tab's bound, a `$var`
+ * resolved. A `$var` nothing resolves stays as written, never a guessed number.
+ */
+export function regionMaxIter(region: BoundedRegion, bound?: RegionBound): number | string | null {
+  const declared = region.max_iter ?? null;
+  const run = bound?.run;
+  if (!run) return declared;
+  const followed = !bound.editing;
+  const override = run.region_max_iter_overrides?.[region.id];
+  if (followed && override != null) return override;
+  if (typeof declared !== "string" || !declared.startsWith("$")) return declared;
+  const value = runVariableValue(declared.slice(1), bound.pipeline, run);
+  if (typeof value === "number" && Number.isInteger(value)) return value;
+  const served = followed ? run.loop_states?.[region.id]?.max_iter : undefined;
+  return served ?? declared;
+}
+
+/** The bound as text: `∞` when there is none, a `$var` verbatim when it does not resolve. */
+export function regionMaxIterText(region: BoundedRegion, bound?: RegionBound): string {
+  const maxIter = regionMaxIter(region, bound);
+  return maxIter == null ? "∞" : String(maxIter);
 }
 
 /**
@@ -17,7 +53,14 @@ export function regionCurrentIter(region: Pick<LoopRegion, "members">, runState:
   return region.members.reduce((max, id) => Math.max(max, runState.nodes[id]?.iter ?? 0), 0);
 }
 
-/** A bounded region's lap over its bound, `4/5`, as its corner reads it on a Run. */
-export function regionLapText(region: Pick<LoopRegion, "members" | "max_iter">, runState: RunState): string {
-  return `${regionCurrentIter(region, runState)}/${regionMaxIterText(region.max_iter)}`;
+/**
+ * A bounded region's lap over its bound, `4/5`, as its corner reads it on a
+ * followed Run. `pipeline`: what resolves a `$var` bound left on its default.
+ */
+export function regionLapText(
+  region: Pick<LoopRegion, "id" | "members" | "max_iter">,
+  runState: RunState,
+  pipeline?: WithVariables | null,
+): string {
+  return `${regionCurrentIter(region, runState)}/${regionMaxIterText(region, { pipeline, run: runState })}`;
 }

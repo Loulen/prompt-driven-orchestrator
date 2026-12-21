@@ -49,7 +49,8 @@ pub(in crate::adapters::http) async fn release(
     Path((run_id, node_id)): Path<(String, String)>,
     body: Option<Json<ReleaseNodeCompletionRequest>>,
 ) -> Response {
-    let iter = body.and_then(|Json(body)| body.iter).unwrap_or(1);
+    // Without `iter`: the node's current iteration, not its first.
+    let iter = body.and_then(|Json(body)| body.iter);
     let command = ReleaseCompletion {
         run_id,
         node_id,

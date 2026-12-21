@@ -69,7 +69,7 @@ async fn every_gesture(w: &World, actor: &Actor) -> Vec<(u16, serde_json::Value)
                 ReleaseCompletion {
                     run_id: r().0,
                     node_id: r().1,
-                    iter: 1,
+                    iter: Some(1),
                 },
             )
             .await,

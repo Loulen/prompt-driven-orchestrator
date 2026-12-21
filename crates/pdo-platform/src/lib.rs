@@ -153,6 +153,7 @@ impl Platform {
                 extensions.clone(),
                 lock.clone(),
                 place_page_mount.clone(),
+                sessions.clone(),
             ),
             place_older_pages: PlaceOlderPages::new(page_mounts.clone(), runs.clone()),
             unmount_page: UnmountPage::new(

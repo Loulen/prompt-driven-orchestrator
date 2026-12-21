@@ -45,6 +45,9 @@ pub trait PageMountRepository: Send + Sync {
     fn init(&self) -> BoxFuture<'_, Result<(), StorageError>>;
     /// Store a new mount; [`InsertError::Duplicate`] when its name is taken.
     fn insert<'a>(&'a self, mount: &'a PageMount) -> BoxFuture<'a, Result<(), InsertError>>;
+    /// Store `mount` in place of the mount of its name, at once (a reader
+    /// finds one or the other, never none), or as a new one.
+    fn replace<'a>(&'a self, mount: &'a PageMount) -> BoxFuture<'a, Result<(), StorageError>>;
     fn get<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<PageMount>, StorageError>>;
     /// Every mount, by name.
     fn list(&self) -> BoxFuture<'_, Result<Vec<PageMount>, StorageError>>;

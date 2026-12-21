@@ -126,7 +126,7 @@ async fn the_release_tells_an_agent_refused_before_it_to_complete_now() {
                 ReleaseCompletion {
                     run_id: "r1".into(),
                     node_id: "worker".into(),
-                    iter: 1,
+                    iter: Some(1),
                 },
             )
             .await;

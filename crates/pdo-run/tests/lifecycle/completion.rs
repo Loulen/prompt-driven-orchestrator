@@ -364,6 +364,100 @@ async fn release_command_uses_the_same_operation() {
     );
 }
 
+/// A relaunched interactive node: iter 1 failed, iter 2 waits on its user.
+async fn seed_relaunched_interactive_node(state: &Arc<TestState>, run_id: &str) {
+    seed_interactive_node(state, run_id, event_log::EventKind::NodeFailed).await;
+    for (kind, payload) in [
+        (
+            event_log::EventKind::NodeStarted,
+            Some(serde_json::json!({ "interactive": true })),
+        ),
+        (event_log::EventKind::NodeAwaitingUser, None),
+    ] {
+        let event = event_log::Event {
+            id: None,
+            run_id: run_id.into(),
+            ts: pdo_kernel::clock::now_iso(),
+            kind,
+            node_id: Some("griller".into()),
+            iter: Some(2),
+            payload,
+        };
+        append_event(state, &event).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_release_without_iteration_targets_the_current_one() {
+    for (run_id, uri, body) in [
+        ("release-current-route", "nodes/griller/release", "{}"),
+        (
+            "release-current-command",
+            "commands",
+            r#"{"kind":"release_node_completion","node_id":"griller"}"#,
+        ),
+    ] {
+        let state = test_state().await;
+        seed_relaunched_interactive_node(&state, run_id).await;
+        let response = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/runs/{run_id}/{uri}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{run_id}");
+        let events = load_events(&state.db, run_id).await.unwrap();
+        let released: Vec<Option<i64>> = events
+            .iter()
+            .filter(|event| event.kind == event_log::EventKind::NodeCompletionReleased)
+            .map(|event| event.iter)
+            .collect();
+        assert_eq!(released, [Some(2)], "{run_id}");
+        assert!(
+            interactive_completion_refusal(&event_log::project(&events).unwrap(), "griller", 2)
+                .is_none(),
+            "{run_id}: the current iteration may complete"
+        );
+    }
+
+    // A route with no body at all, and an iteration named, as before.
+    let state = test_state().await;
+    let run_id = "release-named-iteration";
+    seed_relaunched_interactive_node(&state, run_id).await;
+    let named = build_router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/runs/{run_id}/nodes/griller/release"))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"iter":1}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        named.status(),
+        StatusCode::CONFLICT,
+        "iter 1 holds no session"
+    );
+    let bare = build_router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/runs/{run_id}/nodes/griller/release"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bare.status(), StatusCode::OK);
+}
+
 #[tokio::test]
 async fn release_refuses_noninteractive_and_dead_sessions() {
     let state = test_state().await;
@@ -439,7 +533,7 @@ async fn release_refuses_noninteractive_and_dead_sessions() {
             .unwrap();
         }
 
-        let response = release_node_completion(&state.run, run_id, "worker", 1, None).await;
+        let response = release_node_completion(&state.run, run_id, "worker", Some(1), None).await;
         assert_eq!(response.status(), StatusCode::CONFLICT);
         assert_eq!(response_json(response).await["error"], expected);
     }

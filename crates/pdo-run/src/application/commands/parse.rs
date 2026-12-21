@@ -19,7 +19,8 @@ pub(super) enum RunCommand {
     },
     ReleaseNodeCompletion {
         node_id: String,
-        iter: i64,
+        /// `None`: the node's current iteration.
+        iter: Option<i64>,
     },
     ExtendCycle {
         node_id: String,
@@ -246,7 +247,7 @@ pub(super) fn parse_run_command(req: RunCommandRequest) -> Result<RunCommand, Co
         }),
         "release_node_completion" => Ok(RunCommand::ReleaseNodeCompletion {
             node_id: required(req.node_id, "node_id", "release_node_completion")?,
-            iter: req.iter.unwrap_or(1),
+            iter: req.iter,
         }),
         "extend_cycle" => {
             let node_id = required(req.node_id, "node_id", "extend_cycle")?;

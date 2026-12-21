@@ -46,9 +46,11 @@ impl PageMountLock {
     }
 }
 
-/// Journal a mount (`before` absent) or an unmount (`after` absent).
+/// Journal a mount (`before` absent), an unmount (`after` absent) or a
+/// replace (both).
 ///
-/// From a session: a `CommandIssued` event in the Run's log, which must land —
+/// From a session: a `CommandIssued` event in the Run's log, naming the mount
+/// as it is after the gesture (before it, for an unmount), which must land —
 /// an error here makes the caller roll the mutation back. Otherwise: an audit
 /// row, best-effort.
 pub(crate) async fn journal(
@@ -60,7 +62,7 @@ pub(crate) async fn journal(
     before: Option<serde_json::Value>,
     after: Option<serde_json::Value>,
 ) -> Result<(), String> {
-    let mount = before.as_ref().or(after.as_ref()).cloned();
+    let mount = after.as_ref().or(before.as_ref()).cloned();
     let name = mount
         .as_ref()
         .and_then(|value| value.get("name"))

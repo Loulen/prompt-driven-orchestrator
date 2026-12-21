@@ -459,7 +459,7 @@ mod tests {
                 serde_json::json!({ "kind": "release_node_completion", "node_id": "n1", "iter": 3 }),
                 RunCommand::ReleaseNodeCompletion {
                     node_id: "n1".into(),
-                    iter: 3,
+                    iter: Some(3),
                 },
             ),
             (

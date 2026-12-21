@@ -65,22 +65,38 @@ impl ReadPages {
     /// for an unknown mount (a concealed one included), a mount de port
     /// (served at its own origin), a path leaving the mount, or no such
     /// file — all a 404.
+    ///
+    /// A file missing from a directory the mount no longer serves (replaced,
+    /// its copy sent discarded, between the two reads) is read again from
+    /// the one it serves now: a replace never answers 404.
     pub async fn file(
         &self,
         actor: &Actor,
         name: &str,
         path: &str,
     ) -> Result<Option<PageFile>, ReadPageError> {
-        let Some(mount) = self.get(actor, name).await? else {
-            return Ok(None);
-        };
-        let Some(directory) = mount.directory() else {
+        let Some(directory) = self.directory(actor, name).await? else {
             return Ok(None);
         };
         let Some(components) = requested_components(path) else {
             return Ok(None);
         };
-        Ok(self.files.read(Path::new(directory), &components).await?)
+        if let Some(file) = self.files.read(Path::new(&directory), &components).await? {
+            return Ok(Some(file));
+        }
+        match self.directory(actor, name).await? {
+            Some(now) if now != directory => {
+                Ok(self.files.read(Path::new(&now), &components).await?)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// The directory the mount `name` serves, for `actor`; `None` for an
+    /// unknown mount and a mount de port.
+    async fn directory(&self, actor: &Actor, name: &str) -> Result<Option<String>, ReadPageError> {
+        let mount = self.get(actor, name).await?;
+        Ok(mount.and_then(|mount| mount.directory().map(str::to_string)))
     }
 
     fn judge(&self, actor: &Actor, mount: &PageMount) -> Result<EntityRead, Denied> {

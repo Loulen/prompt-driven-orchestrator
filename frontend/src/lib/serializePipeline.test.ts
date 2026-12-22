@@ -155,6 +155,31 @@ describe("serializePipeline round-trip: YAML structural correctness", () => {
     expect(node.outputs).toEqual([{ name: "code" }]);
   });
 
+  it("emits the interface template and its usage prompt only when it holds text", () => {
+    const sha256 = "a".repeat(64);
+    const grill: EditorNodeDef = {
+      id: "grill", name: "Grill", type: "agent",
+      inputs: [], outputs: [],
+      interactive: true, view: { x: 200, y: 0 },
+      interface_template: { file: "grilling.html", sha256, size: 34512, prompt: "Fill the data block." },
+    };
+    const quiet: EditorNodeDef = {
+      ...grill, id: "quiet", interactive: false,
+      interface_template: { file: "g.html", sha256, size: 3, prompt: "  " },
+    };
+    const plain: EditorNodeDef = { ...grill, id: "plain", interface_template: undefined };
+    const obj = pipelineToYamlObject(makeFullPipeline([grill, quiet, plain]));
+    const byId = (id: string) => (obj.nodes as Record<string, unknown>[]).find((n) => n.id === id)!;
+    expect(byId("grill").interface_template).toEqual({
+      file: "grilling.html", sha256, size: 34512, prompt: "Fill the data block.",
+    });
+    // Kept on a node that is no longer interactive; a blank prompt is no prompt.
+    expect(byId("quiet").interface_template).toEqual({ file: "g.html", sha256, size: 3 });
+    expect(byId("plain")).not.toHaveProperty("interface_template");
+    // Not carried by a node copied out of this pipeline: its file stays here.
+    expect(exportNodeAsYaml(grill, "")).not.toContain("interface_template");
+  });
+
   it("emits no live key for a node that publishes nothing (ADR-0089)", () => {
     const impl: EditorNodeDef = {
       id: "impl", name: "implementer", type: "agent",

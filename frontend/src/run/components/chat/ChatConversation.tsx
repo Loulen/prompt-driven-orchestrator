@@ -271,6 +271,8 @@ export default function ChatConversation({
           proposed={proposedAnswers(recipient)}
           prefill={prefill}
           onSend={() => onSend(recipientId)}
+          // The terminal this thread opens is its node's: offered when the Réponse went there.
+          onOpenTerminal={recipientId === nodeId ? openTerminal : undefined}
           notice={
             needed && (
               <InputNeededLine

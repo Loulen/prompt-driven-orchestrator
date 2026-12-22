@@ -111,6 +111,7 @@ export function useSessionView({
           iter={iter}
           awaiting={replyAwaited(node)}
           proposed={proposedAnswers(node)}
+          onOpenTerminal={openTerminal}
         />
       ) : null,
       frozen: aside

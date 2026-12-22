@@ -105,6 +105,9 @@ mod cli_pipeline;
 #[path = "cli_pipeline_draft.rs"]
 mod cli_pipeline_draft;
 
+#[path = "cli_pipeline_template.rs"]
+mod cli_pipeline_template;
+
 #[path = "cli_wait_exit_codes.rs"]
 mod cli_wait_exit_codes;
 
@@ -212,6 +215,11 @@ mod provided_runner_launch;
 // and hands a file to an extension's command line from the Runner's disk.
 #[path = "provided_runner_files.rs"]
 mod provided_runner_files;
+
+// The Modèle d'interface of an interactive node reaches its agent, on the
+// embedded Runner and on a provided one, never committed (CORE-627).
+#[path = "interface_template_launch.rs"]
+mod interface_template_launch;
 
 // `recover_node` resumes the conversation on the Runner still connected
 // (CORE-401).

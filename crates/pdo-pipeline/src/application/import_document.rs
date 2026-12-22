@@ -87,7 +87,7 @@ impl Pipelines {
         imported.name = name;
         let path = self
             .registry
-            .publish(&id, &imported, &interpreted.prompts)
+            .publish(&id, &imported, &interpreted.prompts, &interpreted.templates)
             .map_err(PipelineError::Storage)?;
         Ok(ImportedDocument {
             id,

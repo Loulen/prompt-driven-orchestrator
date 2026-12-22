@@ -12,13 +12,13 @@ use pdo_kernel::{Actor, ResourceKind, Verb};
 use pdo_session::application::answer_question::{
     AnswerQuestion, AnswerQuestionCommand, AnswerQuestionError, QuestionAnswered,
 };
-use pdo_session::application::ports::{BoxFuture, NodeQuestions, QuestionLookup};
+use pdo_session::application::ports::QuestionLookup;
 use pdo_session::domain::declared_wait::{
     AwaitingMarker, IterationFacts, NodeWaitFacts, WaitFacts, WaitRefusal,
 };
 use pdo_session::domain::names::node_session_name;
 
-use crate::fakes::{FakeTmux, Host, Waits};
+use crate::fakes::{FakeTmux, Host, Questions, Waits};
 
 const RUN: &str = "20261130-100000-a11ce01";
 const NODE: &str = "design";
@@ -73,30 +73,6 @@ fn last(index: u32, pending: bool, questions: Vec<QuestionItem>) -> Option<LastQ
             answers: None,
         },
     })
-}
-
-/// The transcript as the run side reads it.
-struct Questions(Mutex<Result<QuestionLookup, String>>);
-
-impl Questions {
-    fn read(harness: &str, last: Option<LastQuestion>) -> Arc<Self> {
-        Arc::new(Self(Mutex::new(Ok(QuestionLookup::Read {
-            harness: harness.into(),
-            last,
-        }))))
-    }
-}
-
-impl NodeQuestions for Questions {
-    fn last_question<'a>(
-        &'a self,
-        _run_id: &'a str,
-        _node_id: &'a str,
-        _iter: i64,
-    ) -> BoxFuture<'a, Result<QuestionLookup, String>> {
-        let answer = self.0.lock().unwrap().clone();
-        Box::pin(async move { answer })
-    }
 }
 
 struct World {

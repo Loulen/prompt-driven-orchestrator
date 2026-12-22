@@ -752,7 +752,8 @@ mod tests {
         assert_eq!(t.events(run_id).await.len(), n);
 
         // The release (ADR-0068) brings the node back to running — unchanged.
-        let response = release_node_completion(&t.contexts.run, run_id, "griller", 1, None).await;
+        let response =
+            release_node_completion(&t.contexts.run, run_id, "griller", Some(1), None).await;
         assert_eq!(response.status(), StatusCode::OK);
         let released = projected(&t, run_id).await;
         assert_eq!(released.status, event_log::RunStatus::Running);
@@ -1010,7 +1011,8 @@ mod tests {
         let run_id = "20261130-100000-7e0d004";
         seed_started_node(&t, run_id, true).await;
         assert!(turn_end(&t, run_id, "griller").await);
-        let response = release_node_completion(&t.contexts.run, run_id, "griller", 1, None).await;
+        let response =
+            release_node_completion(&t.contexts.run, run_id, "griller", Some(1), None).await;
         assert_eq!(response.status(), StatusCode::OK);
         let released = projected(&t, run_id).await;
         assert_eq!(released.status, event_log::RunStatus::Running);

@@ -43,6 +43,8 @@ export interface RightPaneRouterArgs {
   pageOpen?: boolean;
   /** That page has a guide, unfolded. */
   guideShown?: boolean;
+  /** That page's author node, of the Run shown, keeps the pane (CORE-628). */
+  pageKeepsNode?: boolean;
 }
 
 export interface RightPaneRouterResult {
@@ -97,6 +99,7 @@ export function useRightPaneRouter(
     selectedRun,
     pageOpen = false,
     guideShown = false,
+    pageKeepsNode = false,
   } = args;
 
   // #320 canvas-reclaim. A Trigger detail and a canvas selection compete for the
@@ -187,6 +190,7 @@ export function useRightPaneRouter(
     infoPanelOpen,
     hasEditTab,
     pageOpen,
+    pageKeepsNode,
   });
 
   // The Run-pane node. A node present in the pipeline (canvas) but absent from

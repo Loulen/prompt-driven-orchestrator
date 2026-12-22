@@ -276,6 +276,8 @@ export default function NodeInspector({
           readOnly={readOnly}
           runNode={runNode}
           handleField={handleField}
+          pipelineId={tab.id}
+          inRun={tab.scope === "run"}
         />
       </Section>
 
@@ -304,6 +306,7 @@ export default function NodeInspector({
         isScript={isScript}
         isInteractive={isInteractive}
         isOrchestrator={isOrchestrator}
+        templateUsagePrompt={isInteractive && !isScript && !!node.interface_template?.prompt?.trim()}
         promptContent={promptContent}
         updatePrompt={updatePrompt}
         skillBank={skillBank}

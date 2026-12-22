@@ -1213,6 +1213,26 @@ describe("NodeInspector — toggle skills (#588 / ADR-0069)", () => {
     expect(lines.map((line) => line.textContent)).toEqual(["/pdo-interactive", "/pdo-orchestrate"]);
   });
 
+  it("adds the Template usage prompt to the launch line only while it holds text", () => {
+    seedTabWithReviewer(false);
+    renderInspector({ libraryEntries: [], onLibraryChanged: () => {} });
+    fireEvent.click(screen.getByTestId("node-interactive-toggle"));
+    const template = { file: "grilling.html", sha256: "d".repeat(64), size: 2048 };
+    act(() => useEditStore.getState().updateNode("rv1", { interface_template: template }));
+    expect(screen.getByTestId("node-template-chip")).toHaveTextContent("grilling.html");
+    expect(screen.queryByTestId("node-template-launch")).toBeNull();
+
+    act(() => useEditStore.getState().updateNode("rv1", { interface_template: { ...template, prompt: "Start from it." } }));
+    expect(screen.getByTestId("node-toggle-prompt-amendment")).toHaveTextContent("+ Template usage prompt");
+
+    // Removing the template from the menu takes the field and the launch line away.
+    fireEvent.click(screen.getByTestId("node-template-menu"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
+    expect(node().interface_template).toBeUndefined();
+    expect(screen.queryByTestId("node-template-usage-prompt")).toBeNull();
+    expect(screen.queryByTestId("node-template-launch")).toBeNull();
+  });
+
   it("warns when the seeded skill is removed by hand while the toggle stays on, and re-adds it", () => {
     seedTabWithReviewer(false);
     renderInspector({ libraryEntries: [], onLibraryChanged: () => {} });

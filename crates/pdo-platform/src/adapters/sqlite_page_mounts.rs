@@ -137,6 +137,31 @@ async fn add_port(db: &SqlitePool) -> Result<(), sqlx::Error> {
     tx.commit().await
 }
 
+/// Write `mount` as its row, by `verb` (`INSERT`, or `INSERT OR REPLACE`: one
+/// statement, so a reader sees the old row or the new one, never none).
+async fn write(
+    db: &SqlitePool,
+    verb: &str,
+    mount: &PageMount,
+) -> Result<Result<sqlx::sqlite::SqliteQueryResult, sqlx::Error>, StorageError> {
+    let guide = to_json(mount.guide.as_ref())?;
+    let owner = to_json(mount.owner.as_ref())?;
+    Ok(sqlx::query(&format!(
+        "{verb} INTO page_mounts ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ))
+    .bind(&mount.name)
+    .bind(mount.directory())
+    .bind(mount.port().map(i64::from))
+    .bind(&mount.run_id)
+    .bind(&mount.node_id)
+    .bind(&mount.created_at)
+    .bind(guide)
+    .bind(owner)
+    .bind(&mount.project_id)
+    .execute(db)
+    .await)
+}
+
 impl PageMountRepository for SqlitePageMounts {
     fn init(&self) -> BoxFuture<'_, Result<(), StorageError>> {
         Box::pin(async move {
@@ -158,23 +183,7 @@ impl PageMountRepository for SqlitePageMounts {
 
     fn insert<'a>(&'a self, mount: &'a PageMount) -> BoxFuture<'a, Result<(), InsertError>> {
         Box::pin(async move {
-            let guide = to_json(mount.guide.as_ref())?;
-            let owner = to_json(mount.owner.as_ref())?;
-            let result = sqlx::query(&format!(
-                "INSERT INTO page_mounts ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-            ))
-            .bind(&mount.name)
-            .bind(mount.directory())
-            .bind(mount.port().map(i64::from))
-            .bind(&mount.run_id)
-            .bind(&mount.node_id)
-            .bind(&mount.created_at)
-            .bind(guide)
-            .bind(owner)
-            .bind(&mount.project_id)
-            .execute(&self.db)
-            .await;
-            match result {
+            match write(&self.db, "INSERT", mount).await? {
                 Ok(_) => Ok(()),
                 Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
                     Err(InsertError::Duplicate)
@@ -186,6 +195,15 @@ impl PageMountRepository for SqlitePageMounts {
 
     fn get<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<PageMount>, StorageError>> {
         Box::pin(async move { get(&self.db, name).await.map_err(storage) })
+    }
+
+    fn replace<'a>(&'a self, mount: &'a PageMount) -> BoxFuture<'a, Result<(), StorageError>> {
+        Box::pin(async move {
+            write(&self.db, "INSERT OR REPLACE", mount)
+                .await?
+                .map(|_| ())
+                .map_err(storage)
+        })
     }
 
     fn list(&self) -> BoxFuture<'_, Result<Vec<PageMount>, StorageError>> {
@@ -390,6 +408,18 @@ mod tests {
             repo.insert(&mount("a", None)).await,
             Err(InsertError::Duplicate)
         );
+    }
+
+    #[tokio::test]
+    async fn a_replace_takes_the_row_of_its_name_or_makes_it() {
+        let repo = repository().await;
+        repo.insert(&mount("a", None)).await.unwrap();
+        let mut again = mount("a", Some("r1"));
+        again.source = PageSource::Port { port: 5150 };
+        repo.replace(&again).await.unwrap();
+        assert_eq!(repo.list().await.unwrap(), vec![again]);
+        repo.replace(&mount("b", None)).await.unwrap();
+        assert_eq!(repo.get("b").await.unwrap(), Some(mount("b", None)));
     }
 
     #[tokio::test]

@@ -1,0 +1,799 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- PDO's own design system, served by the PDO this page is mounted on: nothing from elsewhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Grilling</title>
+<link rel="stylesheet" href="/shared/tokens.css">
+<script src="/shared/theme.js"></script>
+<!--
+  A grilling page: an example of Modèle d'interface. The node's agent writes its own page from it and
+  publishes it with `pdo page mount`. One self-contained file, served by PDO at its own origin, with
+  PDO's design system (`/shared/tokens.css`, `/shared/theme.js`): its script calls PDO with the
+  session of the person who opens it.
+
+  WHAT THE AGENT EDITS, then publishes again under the same name:
+    1. the JSON of <script id="grilling-data">: the questions, their options and explanations, the
+       decision once it is recorded, the tickets and the ADRs it proposes;
+    2. optionally one <template id="visual-<question id>"> per question, or one an explanation names
+       in its "visual": an inline SVG or simple HTML.
+  Keep the ids stable (questions, options, explanations, ADRs): the person's place and answers follow
+  them. Give every new explanation a new id. The open page reloads by itself and keeps its state.
+
+  WHAT THE PAGE SENDS to the node's session (ordinary Réponses, the terminal keeps working beside it):
+    Grilling explain: Q2 · option B · <the person's question>
+    Grilling reply: Q1: A · Q3: B, C [note on B: <text>; comment: <text>] · adr-x: drop
+    Grilling finish: ...            (after it released the node's completion)
+-->
+<script type="application/json" id="grilling-data">
+{
+  "ref": "Example story",
+  "title": "Readers export their monthly report as a PDF",
+  "questions": [
+    {
+      "id": "q-who",
+      "title": "Who may export a report?",
+      "text": "A report holds the figures of one team for one month.",
+      "decision": {
+        "options": [
+          "A"
+        ],
+        "summary": "Whoever may read the report."
+      },
+      "options": [
+        {
+          "id": "A",
+          "title": "Whoever may read it",
+          "description": "No new right: an export shows what the screen shows.",
+          "recommended": true,
+          "explanations": []
+        },
+        {
+          "id": "B",
+          "title": "Team managers only",
+          "description": "A new right to grant.",
+          "explanations": []
+        }
+      ]
+    },
+    {
+      "id": "q-format",
+      "title": "What does the PDF hold?",
+      "text": "",
+      "decision": {
+        "options": [
+          "A"
+        ],
+        "summary": "The report as the screen shows it, charts included."
+      },
+      "options": [
+        {
+          "id": "A",
+          "title": "The report as on screen",
+          "recommended": true,
+          "explanations": []
+        },
+        {
+          "id": "B",
+          "title": "The tables only",
+          "explanations": []
+        }
+      ]
+    },
+    {
+      "id": "q-where",
+      "title": "Where is the PDF made?",
+      "text": "Making a PDF of a long report takes a few seconds.",
+      "options": [
+        {
+          "id": "A",
+          "title": "On the server, in the background",
+          "description": "The reader gets a link once it is ready.",
+          "recommended": true,
+          "explanations": [
+            {
+              "id": "q-where-A-1",
+              "question": "What does the reader see while it is made?",
+              "answer": "A line in the report's header says the export runs; it turns into a download link when the PDF is ready.",
+              "visual": "visual-export-flow"
+            }
+          ]
+        },
+        {
+          "id": "B",
+          "title": "In the browser",
+          "description": "Printed by the reader's browser: no server work, a layout that varies.",
+          "explanations": []
+        }
+      ]
+    },
+    {
+      "id": "q-keep",
+      "title": "How long is an exported PDF kept?",
+      "text": "A link may be shared with someone who opens it later.",
+      "options": [
+        {
+          "id": "A",
+          "title": "Seven days",
+          "description": "Long enough to share, short enough to forget.",
+          "recommended": true,
+          "explanations": []
+        },
+        {
+          "id": "B",
+          "title": "Until the report changes",
+          "explanations": []
+        },
+        {
+          "id": "C",
+          "title": "Forever",
+          "explanations": []
+        }
+      ]
+    }
+  ],
+  "tickets": [
+    {
+      "ref": "T1",
+      "title": "Export a report as a PDF in the background",
+      "size": "M",
+      "blocked_by": [],
+      "questions": [
+        "q-who",
+        "q-format",
+        "q-where"
+      ],
+      "design": true
+    },
+    {
+      "ref": "T2",
+      "title": "Expire exported PDFs",
+      "size": "S",
+      "blocked_by": [
+        "T1"
+      ],
+      "questions": [
+        "q-keep"
+      ],
+      "design": false
+    }
+  ],
+  "adrs": [
+    {
+      "id": "adr-export",
+      "title": "Reports are exported on the server",
+      "summary": "One layout for every reader; the export runs in the background.",
+      "questions": [
+        "q-where"
+      ]
+    }
+  ]
+}
+</script>
+<template id="visual-export-flow">
+  <svg viewBox="0 0 560 72" role="img" aria-label="The export runs in the background, then a link appears">
+    <g fill="none" stroke="currentColor" stroke-width="1" font-family="var(--font-ui)" font-size="12">
+      <rect x="4" y="16" width="150" height="40" rx="2"/>
+      <text x="79" y="40" stroke="none" fill="currentColor" text-anchor="middle">Export PDF</text>
+      <path d="M154 36h50m-6-4 6 4-6 4"/>
+      <rect x="206" y="16" width="150" height="40" rx="2"/>
+      <text x="281" y="40" stroke="none" fill="currentColor" text-anchor="middle" opacity=".7">Exporting…</text>
+      <path d="M356 36h50m-6-4 6 4-6 4"/>
+      <rect x="408" y="16" width="148" height="40" rx="2"/>
+      <text x="482" y="40" stroke="none" fill="var(--primary)" text-anchor="middle">Download PDF</text>
+    </g>
+  </svg>
+</template>
+<template id="visual-q-keep">
+  <svg viewBox="0 0 560 48" role="img" aria-label="A link lives seven days">
+    <g fill="none" stroke="currentColor" stroke-width="1" font-family="var(--font-ui)" font-size="12">
+      <path d="M8 24h544"/>
+      <circle cx="8" cy="24" r="4" fill="currentColor"/>
+      <text x="8" y="44" stroke="none" fill="currentColor">exported</text>
+      <circle cx="552" cy="24" r="4"/>
+      <text x="552" y="44" stroke="none" fill="currentColor" text-anchor="end">day 7: the link expires</text>
+    </g>
+  </svg>
+</template>
+<style>
+  /* The dense classes of PDO's kit (src/shared/ui/kit/kit.css), the subset this page uses, same names. */
+  .d-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: var(--g-2); height: var(--h-control); padding: 0 var(--pad-x); border: 1px solid var(--line); border-radius: var(--radius-ui); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); font-weight: var(--w-medium); white-space: nowrap; cursor: pointer; text-decoration: none; }
+  .d-btn:hover:not(:disabled) { background: var(--hover); }
+  .d-btn:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 1px; }
+  .d-btn:disabled { opacity: .45; cursor: not-allowed; }
+  .d-btn--primary { border-color: var(--primary); background: var(--primary); color: var(--primary-ink); }
+  .d-btn--primary:hover:not(:disabled) { background: color-mix(in oklch, var(--primary) 88%, var(--text)); }
+  .d-btn--ghost { border-color: transparent; }
+  .d-btn--danger { border-color: color-mix(in oklch, var(--color-st-failed) 60%, transparent); color: var(--color-st-failed); }
+  .d-btn--sm { height: var(--h-control-sm); padding: 0 6px; font-size: var(--fs-xs); }
+  .d-btn--lg { height: 30px; padding: 0 12px; font-size: var(--fs-md); }
+  .d-input { width: 100%; min-width: 0; padding: 4px var(--pad-x); border: 1px solid var(--line); border-radius: var(--radius-ui); background: var(--surface-0); color: var(--text); font: inherit; font-size: var(--fs-sm); line-height: var(--lh-ui); resize: vertical; min-height: 56px; }
+  .d-input:focus { outline: 1px solid var(--focus-ring); outline-offset: -1px; border-color: transparent; }
+  .d-input::placeholder { color: var(--text-3); }
+  .d-caps { font-size: var(--fs-xs); font-weight: var(--w-strong); letter-spacing: var(--tracking-caps-ui); text-transform: uppercase; color: var(--text-3); }
+  .d-meta { font-size: var(--fs-xs); color: var(--text-3); }
+  .d-mono { font-family: var(--font-code); font-size: var(--fs-sm); }
+  .d-chip { display: inline-flex; flex: none; align-items: center; gap: 3px; height: 18px; padding: 0 5px; border-radius: var(--radius-ui); background: var(--hover); color: var(--text-2); font-size: var(--fs-xs); white-space: nowrap; border: 0; font-family: inherit; }
+  button.d-chip { cursor: pointer; } button.d-chip:hover { color: var(--text); background: var(--active, var(--hover)); }
+  .d-chip--mono { font-family: var(--font-code); }
+  .d-chip--done { color: var(--color-st-done); background: color-mix(in oklch, var(--color-st-done) 14%, transparent); }
+  .d-chip--accent { color: var(--primary); background: color-mix(in oklch, var(--primary) 14%, transparent); }
+  .d-chip--await { color: var(--color-st-await); background: color-mix(in oklch, var(--color-st-await) 14%, transparent); }
+  .d-chip--run { color: var(--color-st-running); background: color-mix(in oklch, var(--color-st-running) 14%, transparent); }
+  .d-banner { --st: var(--color-st-running); display: flex; align-items: center; gap: var(--g-3); min-height: 28px; padding: 2px var(--g-2) 2px var(--pad-x); background: color-mix(in oklch, var(--st) 13%, transparent); font-size: var(--fs-sm); }
+  .d-banner > svg { flex: none; color: var(--st); }
+  .d-banner__title { flex: none; font-weight: var(--w-strong); }
+  .d-banner__text { flex: 1; min-width: 0; color: var(--text-2); }
+  .d-banner__actions { display: inline-flex; flex: none; gap: var(--g-2); margin-left: auto; }
+  .d-tab__n { padding: 0 4px; border-radius: var(--radius-ui); background: var(--hover); color: var(--text-3); font-family: var(--font-code); font-size: var(--fs-2xs); }
+  @keyframes d-spin { to { transform: rotate(1turn); } }
+  .d-spin { animation: d-spin 1.4s linear infinite; transform-origin: center; }
+
+  /* ---------------------------------------------------------------- the page */
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--surface-0); color: var(--text); font-family: var(--font-ui); font-size: var(--fs-md); line-height: var(--lh-ui); }
+  svg.i { width: var(--icon); height: var(--icon); stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .shell { display: grid; grid-template-rows: var(--h-topbar) auto minmax(0, 1fr); height: 100vh; }
+  .top { display: flex; align-items: center; gap: var(--g-4); padding: 0 var(--g-4) 0 var(--g-5); background: var(--surface-2); border-bottom: 1px solid var(--line); min-width: 0; }
+  .top .story { font-weight: var(--w-strong); font-size: var(--fs-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .top .agent { margin-left: auto; display: inline-flex; align-items: center; gap: var(--g-3); font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--st, var(--text-3)); flex: none; }
+  .agent[data-state="working"] { --st: var(--color-st-running); }
+  .agent[data-state="waiting"] { --st: var(--color-st-await); }
+  .agent[data-state="done"] { --st: var(--color-st-done); }
+  .agent[data-state="unknown"] { --st: var(--color-st-skipped); }
+  #banners .d-banner { border-bottom: 1px solid var(--line-soft); }
+  .body { display: grid; grid-template-columns: 252px minmax(0, 1fr); min-height: 0; }
+
+  /* rail */
+  .rail { display: flex; flex-direction: column; min-height: 0; background: var(--surface-1); border-right: 1px solid var(--line); }
+  .rail-head { display: flex; align-items: center; justify-content: space-between; height: var(--h-bar); padding: 0 var(--pad-x) 0 var(--g-5); border-bottom: 1px solid var(--line-soft); }
+  nav { flex: 1; overflow: auto; padding: var(--g-2) 0; }
+  .row { display: flex; align-items: center; gap: var(--g-3); width: 100%; height: 28px; padding: 0 var(--pad-x) 0 var(--g-5); border: 0; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; box-shadow: inset 2px 0 0 transparent; }
+  .row:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+  .row[aria-current="true"] { background: var(--selected); color: var(--text); box-shadow: inset 2px 0 0 var(--selected-edge); }
+  .row:disabled { opacity: .45; cursor: not-allowed; }
+  .row .k { font-family: var(--font-code); font-size: var(--fs-xs); color: var(--text-3); width: 24px; flex: none; }
+  .row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .new { color: var(--color-st-await); font-size: var(--fs-2xs); font-weight: var(--w-strong); letter-spacing: var(--tracking-caps-ui); text-transform: uppercase; }
+  /* the state of a question, by shape as much as colour */
+  .mark { width: 12px; height: 12px; flex: none; display: grid; place-items: center; border-radius: 50%; }
+  .mark[data-m="todo"] { border: 1.5px dashed var(--color-st-await); }
+  .mark[data-m="ready"] { background: var(--primary); }
+  .mark[data-m="sent"] { border: 1.5px solid var(--text-3); }
+  .mark[data-m="sent"]::after { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); }
+  .mark[data-m="decided"] svg { width: 12px; height: 12px; color: var(--primary); stroke-width: 2.2; }
+  .row[data-m="decided"] .t { color: var(--text-3); }
+  .group { padding: var(--g-4) var(--g-5) var(--g-2); }
+  .sep { height: 1px; background: var(--line-soft); margin: var(--g-3) 0; }
+  .legend { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: var(--g-3) var(--g-5); border-top: 1px solid var(--line-soft); }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-2xs); color: var(--text-3); }
+  .legend .mark { width: 9px; height: 9px; }
+  .legend .mark[data-m="decided"] svg { width: 10px; height: 10px; }
+  .actions { padding: var(--g-4) var(--g-5) var(--g-5); border-top: 1px solid var(--line); display: grid; gap: var(--g-3); background: var(--surface-1); }
+  .actions .state { min-height: 16px; font-size: var(--fs-xs); color: var(--text-3); }
+  .actions .state[data-kind="err"] { color: var(--color-st-failed); }
+  .actions .state[data-kind="ok"] { color: var(--color-st-done); }
+  .actions .d-btn { width: 100%; }
+  .sendrow { display: flex; gap: var(--g-2); }
+  .sendrow #send { flex: 1; width: auto; }
+  .actions .sendrow .d-icon { width: 30px; padding: 0; flex: none; }
+
+  /* main */
+  main { overflow: auto; min-height: 0; }
+  .page { max-width: 940px; padding: var(--g-6) var(--g-7) 64px; }
+  .qhead { display: flex; align-items: baseline; gap: var(--g-4); margin: 0 0 var(--g-3); }
+  .qhead .k { font-family: var(--font-code); color: var(--primary); font-size: var(--fs-lg); }
+  h1 { margin: 0; font-size: var(--fs-xl); font-weight: var(--w-strong); line-height: 1.3; }
+  .lede { margin: 0 0 var(--g-6); color: var(--text-2); font-size: var(--fs-lg); max-width: 70ch; }
+  .decided { display: flex; align-items: center; gap: var(--g-3); margin: 0 0 var(--g-6); padding: 6px var(--pad-x); background: color-mix(in oklch, var(--primary) 12%, transparent); font-size: var(--fs-sm); }
+  .decided svg { color: var(--primary); }
+  .decided strong { color: var(--primary); }
+  .visual { margin: 0 0 var(--g-6); border: 1px solid var(--line-soft); background: var(--surface-1); padding: var(--g-4) var(--g-5); color: var(--text-2); }
+  .visual svg { display: block; width: 100%; height: auto; max-height: 220px; }
+  .visual .d-caps { display: block; margin-bottom: var(--g-3); }
+  .opts { display: grid; gap: var(--g-4); }
+  .opt { display: grid; grid-template-columns: minmax(0, 1fr) 248px; gap: var(--g-6); padding: var(--g-5) var(--g-5) var(--g-5) var(--g-4); border: 1px solid var(--line); background: var(--surface-0); }
+  .opt:hover { border-color: var(--line-strong); }
+  .opt[data-checked] { border-color: var(--selected-edge); background: color-mix(in oklch, var(--color-accent) 5%, var(--surface-0)); }
+  .opt .head { display: flex; gap: var(--g-4); align-items: flex-start; cursor: pointer; }
+  .opt .head input { width: 15px; height: 15px; margin: 2px 0 0; flex: none; accent-color: var(--primary); cursor: pointer; }
+  .opt .title { font-weight: var(--w-strong); font-size: var(--fs-lg); }
+  .opt .title .id { font-family: var(--font-code); color: var(--text-3); margin-right: 6px; font-weight: var(--w-medium); }
+  .opt .title .d-chip { margin-left: 6px; vertical-align: 1px; }
+  .opt .desc { margin: 4px 0 0 23px; color: var(--text-2); }
+  .expl { margin: var(--g-4) 0 0 23px; border-top: 1px solid var(--line-soft); }
+  .expl details { border-bottom: 1px solid var(--line-soft); }
+  .expl summary { display: flex; align-items: center; gap: var(--g-3); min-height: 26px; cursor: pointer; list-style: none; color: var(--text); font-size: var(--fs-sm); }
+  .expl summary::-webkit-details-marker { display: none; }
+  .expl summary svg { transition: transform .12s; color: var(--text-3); }
+  .expl details[open] > summary svg.chev { transform: rotate(90deg); }
+  .expl summary .q { flex: 1; min-width: 0; }
+  .expl .a { margin: 0 0 var(--g-4) 20px; color: var(--text-2); white-space: pre-wrap; }
+  .expl .visual { margin: 0 0 var(--g-4) 20px; }
+  .pending { display: flex; align-items: center; gap: var(--g-3); margin: var(--g-4) 0 0 23px; padding: 4px var(--pad-x); font-size: var(--fs-sm); color: var(--text-2); background: color-mix(in oklch, var(--color-st-running) 11%, transparent); }
+  .pending svg { color: var(--color-st-running); }
+  .ask { display: flex; flex-direction: column; gap: var(--g-3); }
+  .ask .bar { display: flex; gap: var(--g-3); align-items: center; }
+  .ask .bar .d-meta { flex: 1; }
+  .comment { margin-top: var(--g-6); }
+  .comment label { display: block; margin-bottom: var(--g-2); }
+  .foot { display: flex; align-items: center; gap: var(--g-4); margin-top: var(--g-6); padding-top: var(--g-5); border-top: 1px solid var(--line-soft); }
+  .foot .d-meta { flex: 1; }
+
+  /* tables (Tickets, ADRs) */
+  .tablewrap { border: 1px solid var(--line); overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }
+  th, td { text-align: left; padding: 6px var(--pad-x); border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+  th { height: var(--h-bar); vertical-align: middle; background: var(--surface-1); }
+  tr:last-child td { border-bottom: 0; }
+  td .chips { display: flex; flex-wrap: wrap; gap: 3px; }
+  td.ref { font-family: var(--font-code); white-space: nowrap; }
+  tr[data-dropped] td:not(:first-child) { opacity: .5; }
+  tr[data-dropped] .adr-title { text-decoration: line-through; }
+  .adr-title { font-weight: var(--w-medium); }
+  .adr-sum { color: var(--text-2); margin-top: 2px; }
+  .amend { margin-top: var(--g-3); }
+  .empty { display: flex; flex-direction: column; align-items: center; gap: var(--g-4); padding: var(--g-7) var(--g-4); color: var(--text-3); }
+
+  /* dialog: the kit's Modal, small */
+  dialog { border: 1px solid var(--line); border-radius: var(--radius-ui); padding: 0; background: var(--surface-0); color: var(--text); width: min(440px, 92vw); box-shadow: 0 12px 32px var(--shadow); }
+  dialog::backdrop { background: var(--dim-soft); }
+  dialog .dh { display: flex; align-items: center; height: var(--h-bar); padding: 0 var(--g-5); border-bottom: 1px solid var(--line); font-size: var(--fs-xl); font-weight: var(--w-strong); }
+  dialog .db { padding: var(--g-5); color: var(--text-2); }
+  dialog .db ul { margin: var(--g-3) 0 0; padding-left: 18px; }
+  dialog .df { display: flex; justify-content: flex-end; gap: var(--g-3); padding: var(--g-4) var(--g-5); border-top: 1px solid var(--line-soft); }
+
+
+  /* phone and narrow tab: the questions become a strip on top, the actions a bar at the bottom */
+  @media (max-width: 760px) {
+    .shell { grid-template-rows: var(--h-topbar) auto auto minmax(0, 1fr); }
+    .top .agent .label { display: none; }
+    .body { display: contents; }
+    .rail { display: contents; }
+    .rail-head, .legend { display: none; }
+    nav { display: flex; overflow-x: auto; padding: 0; border-bottom: 1px solid var(--line); background: var(--surface-1); }
+    nav .group, nav .sep { display: none; }
+    .row { width: auto; flex: none; padding: 0 10px; height: 36px; }
+    .row .t { display: none; }
+    .row .k { width: auto; }
+    .actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; grid-template-columns: 1fr auto; padding: var(--g-4); }
+    .actions .state { grid-column: 1 / -1; min-height: 0; }
+    .actions .d-btn { width: auto; }
+    .sendrow { grid-column: 1; }
+    .page { padding: var(--g-5) var(--g-4) 140px; }
+    .opt { grid-template-columns: minmax(0, 1fr); gap: var(--g-4); }
+    .ask { margin-left: 23px; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-loader" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.2-8.56"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M14.5 21.7a.5.5 0 0 0 .94-.03L21.96 2.6a.5.5 0 0 0-.63-.63L2.33 8.55a.5.5 0 0 0-.03.94l7.93 3.18a2 2 0 0 1 1.11 1.11z"/><path d="m21.85 2.15-10.94 10.94"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.33 2q2 0 3.07-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.53"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+</svg>
+
+<div class="shell">
+  <header class="top">
+    <span class="d-chip d-chip--mono" id="ref"></span>
+    <span class="story" id="story"></span>
+    <span class="agent" id="agent" data-state="unknown" role="status" aria-live="polite"></span>
+    <a class="d-btn d-btn--sm" id="open-node" target="_top" title="This node in PDO: its terminal and its conversation">Open node in PDO <svg class="i"><use href="#i-ext"/></svg></a>
+  </header>
+  <div id="banners" aria-live="polite"></div>
+  <div class="body">
+    <aside class="rail">
+      <div class="rail-head"><span class="d-caps">Questions</span><span class="d-meta" id="progress"></span></div>
+      <nav id="nav" aria-label="Questions"></nav>
+      <div class="legend">
+        <span><i class="mark" data-m="todo"></i>to answer</span>
+        <span><i class="mark" data-m="ready"></i>to send</span>
+        <span><i class="mark" data-m="sent"></i>sent</span>
+        <span><i class="mark" data-m="decided"><svg class="i"><use href="#i-check"/></svg></i>decided</span>
+      </div>
+      <div class="actions">
+        <div class="state" id="state" role="status"></div>
+        <div class="sendrow">
+          <button class="d-btn d-btn--primary d-btn--lg" id="send" type="button" disabled><svg class="i"><use href="#i-send"/></svg><span>Send 0 answers</span></button>
+          <button class="d-btn d-btn--lg d-icon" id="copy" type="button" disabled aria-label="Copy the answers" title="Copy the answers, to paste them in the terminal"><svg class="i"><use href="#i-copy"/></svg></button>
+        </div>
+        <button class="d-btn" id="finish" type="button"><svg class="i"><use href="#i-flag"/></svg><span>Finish grilling…</span></button>
+      </div>
+    </aside>
+    <main id="main"><div class="page" id="page"></div></main>
+  </div>
+</div>
+
+<dialog id="finish-dialog" aria-labelledby="finish-title">
+  <div class="dh" id="finish-title">Finish the grilling?</div>
+  <div class="db" id="finish-body"></div>
+  <div class="df"><button class="d-btn" type="button" id="finish-cancel">Keep answering</button><button class="d-btn d-btn--primary" type="button" id="finish-ok">Finish and release the node</button></div>
+</dialog>
+
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById("grilling-data").textContent);
+DATA.tickets ||= []; DATA.adrs ||= [];
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const icon = (name, cls = "") => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("class", "i " + cls); const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + name); s.append(u); s.setAttribute("aria-hidden", "true"); return s; };
+const el = (tag, attrs, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) { if (k === "class") n.className = v; else if (k.startsWith("on")) n[k] = v; else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v); } for (const c of kids) if (c != null && c !== false) n.append(c); return n; };
+const oneLine = (s) => String(s || "").trim().replace(/\s+/g, " ");
+const qNum = (q) => DATA.questions.indexOf(q) + 1;
+const qById = (id) => DATA.questions.find((q) => q.id === id);
+/* ---------------- which node: the mount made from a node names its run and node (GET /pages/);
+   its iteration is in the Run. `?run=&node=&iter=` override them (tests). */
+const mountName = location.pathname.split("/")[2] || "grilling";
+const target = { run: params.get("run"), node: params.get("node"), iter: Number(params.get("iter")) || null };
+const REPLY_MAX_BYTES = 16 * 1024;   // the daemon's cap on a Réponse
+async function api(method, path, body) {
+  const res = await fetch(path, { method, cache: "no-store", headers: body ? { "content-type": "application/json", accept: "application/json" } : { accept: "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  let json = null; try { json = await res.json(); } catch {}
+  return { ok: res.ok, status: res.status, body: json, code: json && (json.code || json.error), message: (json && (json.message || json.error)) || `HTTP ${res.status}` };
+}
+async function findNode() {
+  if (!target.run || !target.node) {
+    const pages = await api("GET", "/pages/");
+    if (pages.status === 401 || pages.status === 403) throw new Error("sign in to PDO in this browser, then reload");
+    const mount = pages.ok && Array.isArray(pages.body) && pages.body.find((m) => m.name === mountName);
+    if (!mount || !mount.run_id || !mount.node_id) throw new Error(`the page mount ${mountName} names no node`);
+    target.run = mount.run_id; target.node = mount.node_id;
+  }
+  $("open-node").href = `/#/runs/${encodeURIComponent(target.run)}/nodes/${encodeURIComponent(target.node)}`;
+  await readNode();
+}
+const nodePath = (gesture) => `/runs/${encodeURIComponent(target.run)}/nodes/${encodeURIComponent(target.node)}/${gesture}`;
+const ready = findNode().then(() => true, (e) => { setState(`Cannot reach the node: ${e.message}.`, "err"); return false; });
+
+/* ---------------- the person's state, kept across the agent's versions (localStorage, keyed by ids) */
+const STORE = "grilling:" + mountName;
+const fresh = () => ({ scroll: 0, focus: null, current: null, answers: {}, open: {}, pending: {}, sent: {}, adr: {}, adrSent: {}, finished: false, seenQuestions: null });
+let state = fresh();
+try { const s = JSON.parse(localStorage.getItem(STORE)); if (s) state = { ...state, ...s }; } catch {}
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch {} };
+const answer = (qid) => (state.answers[qid] ||= { checked: [], notes: {}, comment: "" });
+const firstOpen = () => DATA.questions.find((q) => !q.decision) || DATA.questions[0];
+if (!state.current || (state.current !== "tickets" && state.current !== "adrs" && !qById(state.current))) state.current = firstOpen().id;
+const isNewQuestion = (q) => state.seenQuestions && !state.seenQuestions.includes(q.id);
+// Fit the saved state to this version of the data: an option the agent removed is no longer checked.
+for (const q of DATA.questions) { const a = state.answers[q.id]; if (a) { a.checked = (a.checked || []).filter((id) => q.options.some((o) => o.id === id)); a.notes ||= {}; a.comment ||= ""; } }
+/* ---------------- what is left to send */
+function answerText(q) {
+  const a = answer(q.id), extra = [];
+  for (const o of q.options) { const n = oneLine(a.notes[o.id]); if (n) extra.push(`note on ${o.id}: ${n}`); }
+  if (oneLine(a.comment)) extra.push(`comment: ${oneLine(a.comment)}`);
+  if (!a.checked.length && !extra.length) return "";
+  return `Q${qNum(q)}: ${a.checked.length ? a.checked.join(", ") : "no option"}` + (extra.length ? ` [${extra.join("; ")}]` : "");
+}
+function adrText(adr) {
+  const d = state.adr[adr.id]; if (!d) return "";
+  if (d.drop) return `${adr.id}: drop`;
+  if (oneLine(d.amend)) return `${adr.id}: amend [${oneLine(d.amend)}]`;
+  return "";
+}
+const qToSend = () => DATA.questions.filter((q) => { const t = answerText(q); return t && state.sent[q.id] !== t; });
+const adrToSend = () => DATA.adrs.filter((a) => { const t = adrText(a); return t && state.adrSent[a.id] !== t; });
+const countToSend = () => qToSend().length + adrToSend().length;
+function markOf(q) {
+  const t = answerText(q);
+  if (t && state.sent[q.id] !== t && answer(q.id).checked.length) return "ready";
+  if (t && state.sent[q.id] === t) return q.decision ? "decided" : "sent";
+  if (q.decision) return "decided";
+  return t ? "ready" : "todo";
+}
+
+/* ---------------- the agent's side: the node's status, read from its Run */
+let agent = { state: "unknown" };
+async function readNode() {
+  const run = await api("GET", `/runs/${encodeURIComponent(target.run)}`);
+  const node = run.ok ? run.body?.nodes?.[target.node] : null;
+  if (!node) { agent = { state: "unknown" }; return renderAgent(); }
+  if (!params.get("iter")) target.iter = node.iter || target.iter || 1;
+  agent = { state: node.status === "awaiting_user" ? "waiting" : node.status === "running" ? "working" : node.status === "completed" ? "done" : "unknown" };
+  renderAgent();
+}
+function renderAgent() {
+  const a = $("agent"); a.dataset.state = state.finished && agent.state !== "working" ? "done" : agent.state; a.replaceChildren();
+  const s = a.dataset.state;
+  if (s === "working") a.append(icon("loader", "d-spin"), el("span", { class: "label" }, "The agent is writing…"));
+  else a.append(el("i", { class: "dot" }), el("span", { class: "label" }, { waiting: "Your turn", done: "Grilling finished", unknown: "Node not reached" }[s]));
+}
+
+/* ---------------- banners under the top bar: a new version, a refusal */
+const banners = new Map();
+function banner(id, b) { if (b) banners.set(id, b); else banners.delete(id); renderBanners(); }
+function renderBanners() {
+  const host = $("banners"); host.replaceChildren();
+  for (const b of banners.values()) {
+    host.append(el("div", { class: "d-banner", style: `--st: var(${b.tone})`, role: b.tone.includes("failed") ? "alert" : "status" },
+      icon(b.icon), el("strong", { class: "d-banner__title" }, b.title), el("span", { class: "d-banner__text" }, b.text || ""),
+      b.actions ? el("span", { class: "d-banner__actions" }, ...b.actions) : null));
+  }
+}
+
+/* ---------------- rendering */
+function renderNav() {
+  const nav = $("nav"); nav.replaceChildren();
+  const decided = DATA.questions.filter((q) => markOf(q) === "decided").length;
+  $("progress").textContent = `${decided}/${DATA.questions.length} decided`;
+  let shownGroup = null;
+  DATA.questions.forEach((q, i) => {
+    const m = markOf(q);
+    const group = q.decision ? "Decided" : "Open";
+    if (group !== shownGroup) { nav.append(el("div", { class: "group d-caps" }, group)); shownGroup = group; }
+    const label = { todo: "to answer", ready: "answered, not sent", sent: "sent, the agent has not recorded it yet", decided: "decided" }[m];
+    nav.append(el("button", { type: "button", class: "row", "data-m": m, "aria-current": state.current === q.id ? "true" : false, title: `Q${i + 1} · ${q.title} (${label})`, onclick: () => go(q.id) },
+      el("i", { class: "mark", "data-m": m, "aria-hidden": "true" }, m === "decided" ? icon("check") : null),
+      el("span", { class: "k" }, `Q${i + 1}`), el("span", { class: "t" }, q.title),
+      isNewQuestion(q) ? el("span", { class: "new" }, "new") : null));
+  });
+  nav.append(el("div", { class: "sep" }));
+  const adrPending = adrToSend().length;
+  nav.append(
+    el("button", { type: "button", class: "row", "aria-current": state.current === "tickets" ? "true" : false, onclick: () => go("tickets") },
+      el("i", { class: "mark", style: "visibility:hidden" }), el("span", { class: "t" }, "Tickets"), el("span", { class: "d-tab__n" }, DATA.tickets.length ? String(DATA.tickets.length) : "–")),
+    el("button", { type: "button", class: "row", "aria-current": state.current === "adrs" ? "true" : false, onclick: () => go("adrs") },
+      el("i", { class: "mark", "data-m": adrPending ? "ready" : "", style: adrPending ? "" : "visibility:hidden" }), el("span", { class: "t" }, "ADRs"), el("span", { class: "d-tab__n" }, DATA.adrs.length ? String(DATA.adrs.length) : "–")));
+}
+function renderActions() {
+  const n = countToSend();
+  $("send").querySelector("span").textContent = n ? `Send ${n} answer${n === 1 ? "" : "s"}` : "Nothing to send";
+  $("send").disabled = !n || busy || state.finished;
+  $("copy").disabled = !n;
+  $("finish").disabled = busy || state.finished;
+  $("finish").querySelector("span").textContent = state.finished ? "Finished" : "Finish grilling…";
+}
+function visualOf(id) { const t = document.getElementById(id); return t ? t.content.cloneNode(true) : null; }
+
+function renderQuestion(q) {
+  const page = $("page"), a = answer(q.id);
+  page.append(el("div", { class: "qhead" }, el("span", { class: "k" }, `Q${qNum(q)}`), el("h1", null, q.title)));
+  if (q.text) page.append(el("p", { class: "lede" }, q.text));
+  if (q.decision) page.append(el("div", { class: "decided" }, icon("check"), el("strong", null, `Decided: ${q.decision.options.join(", ")}`), el("span", null, q.decision.summary || "")));
+  const v = visualOf(`visual-${q.id}`);
+  if (v) page.append(el("div", { class: "visual" }, el("span", { class: "d-caps" }, "Visual"), v));
+
+  const opts = el("div", { class: "opts" });
+  for (const o of q.options) {
+    const key = `${q.id}/${o.id}`;
+    if (state.pending[key] && o.explanations.length > state.pending[key].count) delete state.pending[key];
+    const checked = a.checked.includes(o.id);
+    const box = el("section", { class: "opt", "data-checked": checked });
+    const cb = el("input", { type: "checkbox", "aria-label": `Option ${o.id}` }); cb.checked = checked;
+    cb.onchange = () => { a.checked = q.options.map((x) => x.id).filter((id) => (id === o.id ? cb.checked : a.checked.includes(id))); box.toggleAttribute("data-checked", cb.checked); touched(); };
+    const left = el("div", null,
+      el("label", { class: "head" }, cb, el("span", { class: "title" }, el("span", { class: "id" }, o.id), o.title, o.recommended ? el("span", { class: "d-chip d-chip--accent" }, "Recommended") : null)),
+      o.description ? el("p", { class: "desc" }, o.description) : null);
+    if (o.explanations.length) {
+      const ex = el("div", { class: "expl" });
+      for (const x of o.explanations) {
+        const isNew = !(x.id in state.open);
+        if (isNew) state.open[x.id] = true;
+        const d = el("details", { open: state.open[x.id] },
+          el("summary", null, icon("chev", "chev"), el("span", { class: "q" }, x.question), isNew ? el("span", { class: "d-chip d-chip--await" }, "New") : null),
+          el("p", { class: "a" }, x.answer));
+        const xv = x.visual && visualOf(x.visual); if (xv) d.append(el("div", { class: "visual" }, xv));
+        d.addEventListener("toggle", () => { state.open[x.id] = d.open; save(); });
+        ex.append(d);
+      }
+      left.append(ex);
+    }
+    if (state.pending[key]) left.append(el("div", { class: "pending" }, icon("loader", "d-spin"), el("span", null, `“${state.pending[key].question}”: the agent is writing its explanation, it appears here.`)));
+    const note = el("textarea", { class: "d-input", "data-key": `note:${key}`, rows: 3, placeholder: `Ask about ${o.id}, or add a note`, "aria-label": `Question or note on option ${o.id}` });
+    note.value = a.notes[o.id] || "";
+    const explain = el("button", { class: "d-btn d-btn--sm", type: "button", title: "Ask the agent to explain: it rewrites the page with its answer under this option" }, icon("sparkle"), "Explain");
+    const hint = el("span", { class: "d-meta" }, "");
+    const sync = () => { const has = !!oneLine(note.value); explain.disabled = !has || busy || state.finished; hint.textContent = has ? "or keep it as a note, sent with Send" : ""; };
+    note.oninput = () => { a.notes[o.id] = note.value; sync(); touched(); };
+    explain.onclick = () => explainOption(q, o, oneLine(note.value));
+    sync();
+    box.append(left, el("div", { class: "ask" }, note, el("div", { class: "bar" }, hint, explain)));
+    opts.append(box);
+  }
+  page.append(opts);
+  const comment = el("textarea", { class: "d-input", id: "comment", "data-key": `comment:${q.id}`, rows: 2, placeholder: "Another answer, or a comment on this question" });
+  comment.value = a.comment || "";
+  comment.oninput = () => { a.comment = comment.value; touched(); };
+  page.append(el("div", { class: "comment" }, el("label", { class: "d-caps", for: "comment" }, "Comment"), comment));
+
+  const i = DATA.questions.indexOf(q);
+  const nextOpen = DATA.questions.slice(i + 1).find((x) => markOf(x) === "todo") || DATA.questions.find((x) => x !== q && markOf(x) === "todo");
+  page.append(el("div", { class: "foot" },
+    el("button", { class: "d-btn d-btn--ghost", type: "button", disabled: i === 0, onclick: () => go(DATA.questions[i - 1].id) }, "Previous"),
+    el("span", { class: "d-meta" }, nextOpen ? "" : "Every question holds an answer: send them, or finish."),
+    nextOpen ? el("button", { class: "d-btn", type: "button", onclick: () => go(nextOpen.id) }, `Next to answer: Q${qNum(nextOpen)}`, icon("arrow")) : null));
+}
+
+const qChips = (ids) => el("div", { class: "chips" }, ...(ids || []).map((id) => { const q = qById(id); return q ? el("button", { type: "button", class: "d-chip d-chip--mono", title: q.title, onclick: () => go(id) }, `Q${qNum(q)}`) : null; }));
+function renderTickets() {
+  const page = $("page");
+  page.append(el("div", { class: "qhead" }, el("h1", null, "Tickets")), el("p", { class: "lede" }, "The slicing the agent proposes, with the questions each ticket comes from. Comment it in the box below, it is sent with Send."));
+  if (!DATA.tickets.length) { page.append(el("div", { class: "tablewrap" }, el("div", { class: "empty" }, state.finished ? [icon("loader", "d-spin"), " The agent is writing the tickets: they appear here by themselves."] : "The tickets appear here once the agent slices the story, usually after the last question."))); return; }
+  const body = el("tbody");
+  for (const t of DATA.tickets) body.append(el("tr", null,
+    el("td", { class: "ref" }, t.ref), el("td", null, t.title), el("td", { class: "d-mono" }, t.size || ""),
+    el("td", null, (t.blocked_by || []).length ? el("div", { class: "chips" }, ...t.blocked_by.map((b) => el("span", { class: "d-chip d-chip--mono" }, b))) : el("span", { class: "d-meta" }, "–")),
+    el("td", null, t.design ? el("span", { class: "d-chip d-chip--run" }, "design") : ""), el("td", null, qChips(t.questions))));
+  page.append(el("div", { class: "tablewrap" }, el("table", null, el("thead", null, el("tr", null, ...["Ref", "Ticket", "Size", "Blocked by", "", "Questions"].map((h) => el("th", { class: "d-caps" }, h)))), body)));
+}
+function renderAdrs() {
+  const page = $("page");
+  page.append(el("div", { class: "qhead" }, el("h1", null, "ADRs")), el("p", { class: "lede" }, "The decisions the agent proposes to record. Uncheck one to drop it, or amend it: your choice is sent with Send."));
+  if (!DATA.adrs.length) { page.append(el("div", { class: "tablewrap" }, el("div", { class: "empty" }, "No ADR proposed yet."))); return; }
+  const body = el("tbody");
+  for (const adr of DATA.adrs) {
+    const d = (state.adr[adr.id] ||= { drop: false, amend: "", open: false });
+    const keep = el("input", { type: "checkbox", "aria-label": `Keep ${adr.title}` }); keep.checked = !d.drop;
+    const row = el("tr", { "data-dropped": d.drop });
+    keep.onchange = () => { d.drop = !keep.checked; row.toggleAttribute("data-dropped", d.drop); touched(); };
+    const cell = el("td", null, el("div", { class: "adr-title" }, adr.title), el("div", { class: "adr-sum" }, adr.summary));
+    const amendBtn = el("button", { class: "d-btn d-btn--sm d-btn--ghost", type: "button" }, d.open || oneLine(d.amend) ? "Amending" : "Amend…");
+    amendBtn.onclick = () => { d.open = !d.open; touched(); render(); };
+    if (d.open || oneLine(d.amend)) {
+      const t = el("textarea", { class: "d-input amend", rows: 2, "data-key": `adr:${adr.id}`, placeholder: "What to change in this ADR" }); t.value = d.amend || "";
+      t.oninput = () => { d.amend = t.value; touched(); };
+      cell.append(t);
+    }
+    row.append(el("td", null, keep), cell, el("td", null, qChips(adr.questions)), el("td", null, amendBtn));
+    body.append(row);
+  }
+  page.append(el("div", { class: "tablewrap" }, el("table", null, el("thead", null, el("tr", null, ...["Keep", "ADR", "Questions", ""].map((h) => el("th", { class: "d-caps" }, h)))), body)));
+}
+function render() {
+  const page = $("page"); page.replaceChildren();
+  if (state.current === "tickets") renderTickets(); else if (state.current === "adrs") renderAdrs(); else renderQuestion(qById(state.current));
+  renderNav(); renderActions(); renderAgent(); save();
+}
+function touched() { renderNav(); renderActions(); save(); }
+function go(where) { state.current = where; render(); $("main").scrollTo(0, 0); }
+
+/* ---------------- the calls: a Réponse into the node's session, with the session of whoever opened the page */
+let busy = false;
+function setState(text, kind) { const s = $("state"); s.textContent = text || ""; s.dataset.kind = kind || ""; }
+async function reply(text) {
+  if (!(await ready)) return { ok: false, message: "the node is not reached" };
+  if (new TextEncoder().encode(text).length > REPLY_MAX_BYTES) return { ok: false, message: "over 16 KB, shorten the notes" };
+  const r = await api("POST", nodePath("reply"), { text, iter: target.iter });
+  if (r.ok) { agent = { state: "working" }; renderAgent(); }
+  return r;
+}
+function refused(r) {
+  if (r.code === "harness_dialog_on_screen") {
+    banner("refused", { tone: "--color-st-await", icon: "alert", title: "Not sent: the agent's terminal shows a dialog",
+      text: "A permission request waits in the node's terminal. Answer it there, then send again: your answers are kept.",
+      actions: [el("a", { class: "d-btn d-btn--sm", href: $("open-node").href, target: "_top" }, "Open terminal", icon("ext")), el("button", { class: "d-btn d-btn--sm d-btn--ghost", type: "button", onclick: () => banner("refused", null) }, "Dismiss")] });
+    setState("Not sent: a dialog is on screen. Your answers are kept.", "err");
+  } else setState(`Not sent: ${r.message}. Your answers are kept.`, "err");
+}
+async function during(label, work) {
+  if (busy) return; busy = true; setState(label); renderActions();
+  try { await work(); } catch (e) { setState(`Not done: ${e.message}`, "err"); }
+  finally { busy = false; render(); }
+}
+function explainOption(q, o, question) {
+  return during("Asking…", async () => {
+    const r = await reply(`Grilling explain: Q${qNum(q)} · option ${o.id} · ${question}`);
+    if (!r.ok) return refused(r);
+    banner("refused", null);
+    state.pending[`${q.id}/${o.id}`] = { question, count: o.explanations.length };
+    answer(q.id).notes[o.id] = "";
+    setState("Explanation asked: it appears under the option.", "ok");
+  });
+}
+async function sendAll() {
+  const qs = qToSend(), adrs = adrToSend();
+  if (!qs.length && !adrs.length) return true;
+  const qt = qs.map(answerText), at = adrs.map(adrText);
+  const r = await reply("Grilling reply: " + [...qt, ...at].join(" · "));
+  if (!r.ok) { refused(r); return false; }
+  banner("refused", null);
+  qs.forEach((q, i) => (state.sent[q.id] = qt[i])); adrs.forEach((a, i) => (state.adrSent[a.id] = at[i]));
+  setState(`${qs.length + adrs.length} answer${qs.length + adrs.length === 1 ? "" : "s"} sent: the agent resumes.`, "ok");
+  return true;
+}
+$("send").onclick = () => during("Sending…", sendAll);
+/* Copy: the same text Send would send, for the terminal. Nothing is marked sent: the agent's
+   « decided » says when it recorded them. */
+$("copy").onclick = async () => {
+  const text = "Grilling reply: " + [...qToSend().map(answerText), ...adrToSend().map(adrText)].join(" · ");
+  try { await navigator.clipboard.writeText(text); setState("Copied: paste it in the node's terminal.", "ok"); }
+  catch { setState("Could not copy: your browser refused the clipboard.", "err"); }
+};
+
+/* Finish: a dialog that says what happens, since it cannot be undone from here. What is left is sent,
+   the node's completion is released (as Approve in PDO), then the agent is told. */
+$("finish").onclick = () => {
+  const n = countToSend(), open = DATA.questions.filter((q) => markOf(q) === "todo");
+  $("finish-body").replaceChildren(
+    el("p", { style: "margin:0" }, "The agent writes the tickets and completes its node."),
+    el("ul", null,
+      n ? el("li", null, `Your ${n} answer${n === 1 ? "" : "s"} not sent yet go first.`) : null,
+      open.length ? el("li", null, `${open.length} question${open.length === 1 ? " is" : "s are"} still open: ${open.map((q) => "Q" + qNum(q)).join(", ")}. The agent keeps its recommendation.`) : null,
+      el("li", null, "The node's completion is released: it is the same as Approve in PDO.")));
+  $("finish-dialog").showModal();
+};
+$("finish-cancel").onclick = () => $("finish-dialog").close();
+$("finish-ok").onclick = () => { $("finish-dialog").close(); during("Finishing…", async () => {
+  if (!(await sendAll())) return;
+  const released = await api("POST", nodePath("release"), { iter: target.iter });
+  if (!released.ok) return setState(`Not released: ${released.message}`, "err");
+  const told = await reply("Grilling finish: every answer is sent and the node is released, you can write the tickets and complete.");
+  state.finished = true; state.current = "tickets";
+  setState(told.ok ? "Grilling finished: the node is released." : `Node released, but the agent was not told: ${told.message}`, told.ok ? "ok" : "err");
+}); };
+
+/* ---------------- a new version from the agent: this page reads itself again and compares. When it
+   changed, it reloads (the person's state is in localStorage), unless the person is typing. */
+(() => {
+  const POLL_MS = Number(params.get("poll")) || 2000, QUIET_MS = 2500;
+  const dataOf = (doc) => doc.getElementById("grilling-data")?.textContent ?? null;
+  const own = dataOf(document);
+  let baseline = null, pending = false, lastKey = 0, stopped = false;
+  const captureView = () => {
+    state.scroll = Math.round($("main").scrollTop);
+    const a = document.activeElement;
+    state.focus = a?.dataset?.key ? { key: a.dataset.key, start: a.selectionStart, end: a.selectionEnd } : null;
+    save();
+  };
+  window.addEventListener("pagehide", captureView);
+  const reload = () => {
+    stopped = true;
+    // Never a loop: after 8 reloads in 20 s the page stops and says so.
+    let recent = [];
+    try { recent = JSON.parse(sessionStorage.getItem("grilling-reloads") || "[]").filter((t) => Date.now() - t < 20000); } catch {}
+    if (recent.length >= 8) return banner("version", { tone: "--color-st-failed", icon: "alert", title: "The page keeps changing", text: "Reload it yourself when the agent is done." });
+    try { sessionStorage.setItem("grilling-reloads", JSON.stringify([...recent, Date.now()])); } catch {}
+    captureView(); location.reload();
+  };
+  document.addEventListener("keydown", () => { lastKey = Date.now(); }, true);
+  async function look() {
+    if (stopped || pending || document.hidden) return;
+    try {
+      // `no-cache`: the browser asks whether the page changed, and reads it again only when it did.
+      const res = await fetch(location.pathname, { cache: "no-cache" });
+      if (!res.ok) return;   // an instant without the page: keep this one
+      const text = await res.text();
+      const data = dataOf(new DOMParser().parseFromString(text, "text/html"));
+      if (baseline === null) baseline = text;
+      pending = text !== baseline || data !== own;
+    } catch {}
+    apply();
+  }
+  function apply() {
+    if (stopped || !pending) return;
+    const typing = document.activeElement?.tagName === "TEXTAREA" && Date.now() - lastKey < QUIET_MS;
+    if (typing) banner("version", { tone: "--color-st-running", icon: "refresh", title: "New version from the agent", text: "It loads when you pause typing. Your text is kept.", actions: [el("button", { class: "d-btn d-btn--sm", type: "button", onclick: reload }, "Load now")] });
+    else reload();
+  }
+  look();
+  setInterval(look, POLL_MS);
+  setInterval(apply, 400);
+  setInterval(() => { if (!document.hidden && target.run) readNode().catch(() => {}); }, 5000);
+  document.addEventListener("visibilitychange", look);
+})();
+
+if (!state.seenQuestions) state.seenQuestions = DATA.questions.map((q) => q.id);
+$("ref").textContent = DATA.ref || ""; $("story").textContent = DATA.title || "";
+if (window.top !== window) $("open-node").hidden = true;   // in PDO's page tab, the node's panel is beside it
+document.title = `Grilling · ${DATA.ref || ""}`;
+render();
+$("main").scrollTo(0, state.scroll || 0);
+if (state.focus) {
+  const t = document.querySelector(`textarea[data-key="${CSS.escape(state.focus.key)}"]`);
+  if (t) { t.focus({ preventScroll: true }); try { t.setSelectionRange(state.focus.start, state.focus.end); } catch {} }
+}
+</script>
+</body>
+</html>

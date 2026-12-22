@@ -398,23 +398,147 @@ async fn a_reply_to_a_harness_with_a_profile_is_typed_then_submitted() {
     assert_eq!(entered, vec![session]);
 }
 
-/// A screen showing no input box (a dialog): the text is pasted, one input
-/// the dialog never reads as keys (a digit would pick an option).
-#[tokio::test]
-async fn a_reply_is_pasted_when_the_screen_shows_no_input() {
-    let world = World::new(facts(1, None), Host::allowing());
-    let session = node_session_name(RUN, NODE, 1);
-    let replied = Reply::new(
-        world.waits.clone(),
-        world.tmux.clone(),
-        world.typed.clone(),
-        world.host.clone(),
+/// A permission request of Claude Code where its input box was: one rule,
+/// the dialog's options under a `❯` cursor, no input box.
+fn permission_screen() -> String {
+    [
+        "● Bash(rm -rf build/)".to_string(),
+        "  ⎿  Running…".to_string(),
+        String::new(),
+        "─".repeat(60),
+        " Bash command".to_string(),
+        String::new(),
+        "   rm -rf build/".to_string(),
+        "   Remove the build directory".to_string(),
+        String::new(),
+        " Do you want to proceed?".to_string(),
+        " ❯ 1. Yes".to_string(),
+        "   2. Yes, and don't ask again for rm commands in /work".to_string(),
+        "   3. No, and tell Claude what to do differently (esc)".to_string(),
+    ]
+    .join("\n")
+}
+
+/// A native question of the node's transcript, its dialog open (`pending`).
+fn native_question(pending: bool) -> Arc<crate::fakes::Questions> {
+    use pdo_harness::transcript::{LastQuestion, NativeQuestion, QuestionItem, QuestionOption};
+    crate::fakes::Questions::read(
+        pdo_harness::registry::CLAUDE,
+        Some(LastQuestion {
+            index: 7,
+            pending,
+            question: NativeQuestion {
+                questions: vec![QuestionItem {
+                    header: String::new(),
+                    question: "Which layout?".into(),
+                    multi_select: false,
+                    options: ["A", "B"]
+                        .iter()
+                        .map(|label| QuestionOption {
+                            label: (*label).into(),
+                            description: String::new(),
+                            preview: None,
+                        })
+                        .collect(),
+                }],
+                answers: None,
+            },
+        }),
     )
-    .with_inputs(crate::fakes::Inputs::claude())
-    .with_pace(std::time::Duration::ZERO)
-    .execute(&named("bob"), command("Keep 2 days", None, None))
-    .await;
-    assert!(replied.is_ok());
+}
+
+impl World {
+    /// The Réponse on a Claude Code node at its iteration 1 whose pane shows `screen`, its
+    /// transcript read through `questions`.
+    async fn reply_on_screen(
+        &self,
+        screen: String,
+        questions: Arc<crate::fakes::Questions>,
+        actor: Actor,
+        command: ReplyCommand,
+    ) -> Result<Replied, ReplyError> {
+        self.tmux
+            .sessions
+            .lock()
+            .unwrap()
+            .insert(node_session_name(RUN, NODE, 1), screen);
+        Reply::new(
+            self.waits.clone(),
+            self.tmux.clone(),
+            self.typed.clone(),
+            self.host.clone(),
+        )
+        .with_projects(Arc::new(InP1))
+        .with_terminals(self.terminals.clone())
+        .with_inputs(crate::fakes::Inputs::claude())
+        .with_questions(questions)
+        .with_pace(std::time::Duration::ZERO)
+        .execute(&actor, command)
+        .await
+    }
+}
+
+/// CORE-630: a dialog of the harness holds the screen (a permission request):
+/// the Réponse is refused by name, nothing reaches the pane — neither text
+/// nor Enter, which would pick the dialog's default option — and the wait
+/// stays.
+#[tokio::test]
+async fn a_reply_is_refused_while_a_harness_dialog_holds_the_screen() {
+    for cause in [Some("declared"), Some("turn_ended"), None] {
+        let world = World::new(facts(1, cause), Host::allowing());
+        let replied = world
+            .reply_on_screen(
+                permission_screen(),
+                native_question(false),
+                named("bob"),
+                command("1", None, None),
+            )
+            .await;
+        assert_eq!(replied, Err(ReplyError::HarnessDialog), "{cause:?}");
+        assert!(world.nothing_written(), "{cause:?}");
+        assert!(
+            world.tmux.keystrokes.lock().unwrap().is_empty(),
+            "{cause:?}: no key"
+        );
+    }
+}
+
+/// No transcript read for the node (or none that says a question is open):
+/// a screen without its input box is a dialog all the same.
+#[tokio::test]
+async fn a_dialog_with_no_transcript_read_refuses_too() {
+    let world = World::new(facts(1, Some("declared")), Host::allowing());
+    let questions = Arc::new(crate::fakes::Questions(std::sync::Mutex::new(Ok(
+        pdo_session::application::ports::QuestionLookup::NoTranscript,
+    ))));
+    let replied = world
+        .reply_on_screen(
+            permission_screen(),
+            questions,
+            named("bob"),
+            command("go", None, None),
+        )
+        .await;
+    assert_eq!(replied, Err(ReplyError::HarnessDialog));
+    assert!(world.nothing_written());
+}
+
+/// Unchanged: the agent's native question holds the screen (it has its own
+/// route of answer): the Réponse is pasted as before, one input the dialog
+/// never reads as keys.
+#[tokio::test]
+async fn a_reply_over_a_native_question_is_pasted_as_before() {
+    let world = World::new(facts(1, Some("declared")), Host::allowing());
+    let session = node_session_name(RUN, NODE, 1);
+    let replied = world
+        .reply_on_screen(
+            "Which layout?\n❯ 1. A\n  2. B".into(),
+            native_question(true),
+            named("bob"),
+            command("Keep 2 days", None, None),
+        )
+        .await;
+    assert!(replied.is_ok(), "{replied:?}");
     assert!(world.tmux.keystrokes.lock().unwrap().is_empty());
     assert_eq!(
         world.written(),
@@ -423,6 +547,51 @@ async fn a_reply_is_pasted_when_the_screen_shows_no_input() {
             vec![session]
         )
     );
+}
+
+/// Unchanged: another poste drives the terminal — the Réponse is pasted, a
+/// dialog on screen or not, as before.
+#[tokio::test]
+async fn a_reply_while_another_poste_drives_is_pasted_as_before() {
+    let world = World::new(facts(1, None), Host::allowing());
+    let session = node_session_name(RUN, NODE, 1);
+    let _alice = world.show(1, "A", named("alice"));
+    let replied = world
+        .reply_on_screen(
+            permission_screen(),
+            native_question(false),
+            named("bob"),
+            command("from bob", None, Some("B")),
+        )
+        .await;
+    assert!(replied.is_ok_and(|r| r.pilot_elsewhere));
+    assert_eq!(world.written().0, vec![(session, "from bob".to_string())]);
+}
+
+/// The input box on screen during the agent's turn: the Réponse is typed and
+/// submitted, queued as a typed message would be.
+#[tokio::test]
+async fn a_reply_during_the_turn_is_typed_when_the_input_shows() {
+    let world = World::new(facts(1, None), Host::allowing());
+    let session = node_session_name(RUN, NODE, 1);
+    let replied = world
+        .reply_on_screen(
+            crate::fakes::claude_screen(&[]),
+            native_question(false),
+            named("bob"),
+            command("also the logs", None, None),
+        )
+        .await;
+    assert!(replied.is_ok_and(|r| !r.resumed));
+    let keys = world.tmux.keystrokes.lock().unwrap().clone();
+    assert!(
+        keys.iter()
+            .any(|(_, k)| *k == pdo_harness::probes::Keystroke::Text("also the logs".into())),
+        "{keys:?}"
+    );
+    let (pasted, entered) = world.written();
+    assert!(pasted.is_empty(), "never pasted");
+    assert_eq!(entered, vec![session]);
 }
 
 /// A spectator's Réponse while another poste drives the terminal: pasted, so
@@ -455,11 +624,18 @@ async fn a_spectator_s_reply_is_pasted_around_the_pilot_s_text() {
     assert_eq!(world.written().0, vec![(session, "from bob".to_string())]);
 }
 
-/// A harness without a profile still gets the bracketed paste.
+/// A harness without a profile still gets the bracketed paste: PDO does not
+/// read its screen, a dialog on it or not.
 #[tokio::test]
 async fn a_reply_to_a_harness_without_a_profile_is_pasted_as_before() {
     let world = World::new(facts(1, None), Host::allowing());
     let session = node_session_name(RUN, NODE, 1);
+    world
+        .tmux
+        .sessions
+        .lock()
+        .unwrap()
+        .insert(session.clone(), permission_screen());
     let replied = Reply::new(
         world.waits.clone(),
         world.tmux.clone(),

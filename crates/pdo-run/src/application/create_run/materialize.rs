@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use axum::http::StatusCode;
 use pdo_kernel::extension_host::GitRefusal;
 use pdo_runner::application::registry::refused_by_runner;
@@ -19,10 +19,10 @@ use pdo_workspace::domain::worktree_layout::{
 use tracing::{error, warn};
 
 use super::payload::Started;
+use super::pipeline_copy::copy_pipeline_to_run;
 use super::request::InputFile;
 use super::target::{Launchable, Refusal, Target};
 use crate::application::events::append_event;
-use crate::application::paths::{run_scoped_pipeline_path, run_scoped_prompts_dir};
 use crate::application::run_pipeline::record_launch_source;
 use crate::application::run_queue::git_refused;
 use crate::Runs;
@@ -68,7 +68,7 @@ pub(super) async fn materialize(
         ..
     } = materials;
 
-    if let Err(e) = copy_pipeline_to_run(run_dir, &launchable.pipeline_path) {
+    if let Err(e) = copy_pipeline_to_run(run_dir, &launchable.pipeline_path, &launchable.pipeline) {
         error!("failed to copy pipeline to run dir: {e}");
     } else {
         // ADR-0085: remember which shared pipeline the Run came from and what
@@ -334,43 +334,6 @@ async fn on_runner<T: Send + 'static>(
         Ok(done) => done,
         Err(e) => std::panic::resume_unwind(e.into_panic()),
     }
-}
-
-pub(crate) fn copy_pipeline_to_run(run_dir: &Path, pipeline_path: &Path) -> Result<()> {
-    let dest_yaml = run_scoped_pipeline_path(run_dir);
-    if let Some(parent) = dest_yaml.parent() {
-        std::fs::create_dir_all(parent).context("create run dir")?;
-    }
-    std::fs::copy(pipeline_path, &dest_yaml).context("copy pipeline yaml")?;
-
-    let stem = pipeline_path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("pipeline");
-    let src_prompts = pipeline_path
-        .parent()
-        .unwrap_or(std::path::Path::new("."))
-        .join(format!("{stem}.prompts"));
-    // Always create the prompts dir, even when the template has none, so the file
-    // watcher can attach at run creation: it watches non-recursively and there is no
-    // later hook to pick the dir up.
-    let dest_prompts = run_scoped_prompts_dir(run_dir);
-    std::fs::create_dir_all(&dest_prompts).context("create prompts dir")?;
-    if src_prompts.is_dir() {
-        for entry in std::fs::read_dir(&src_prompts)
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            let p = entry.path();
-            if p.is_file() {
-                if let Some(name) = p.file_name() {
-                    std::fs::copy(&p, dest_prompts.join(name))?;
-                }
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Reap the worktree of a Run aborted at create, and what it left beside it.

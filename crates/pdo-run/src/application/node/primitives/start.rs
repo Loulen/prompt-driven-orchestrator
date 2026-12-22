@@ -191,6 +191,12 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
     };
     // Every node type, as the scheduler's spawn (a shell redirect needs them).
     crate::application::node::prompt::precreate_output_dirs(&aug_ctx);
+    // CORE-627: the template the preamble names, there before the launch.
+    if let Err(e) =
+        crate::application::node::prompt::deliver_interface_template(params.pipeline_path, &aug_ctx)
+    {
+        return rejected(format!("{e:#}"));
+    }
     let script_env = if is_script {
         crate::application::node::prompt::build_script_env(&aug_ctx)
     } else {

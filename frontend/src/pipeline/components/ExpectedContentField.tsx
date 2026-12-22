@@ -3,14 +3,26 @@ import { ChevronRight, FileText } from "lucide-react";
 
 /**
  * « Expected content »: what the agent is told the file holds, folded to a
- * one-line preview until clicked. Shared by an output and a live artifact.
+ * one-line preview until clicked. Shared by an output and a live artifact,
+ * and, under its own label, by the « Template usage prompt » of a node.
  */
 export default function ExpectedContentField({
   value,
   onChange,
+  label = "Expected content",
+  help = "Guides the agent, never checked",
+  icon: Icon = FileText,
+  readOnly = false,
+  testid,
 }: {
   value: string | null | undefined;
   onChange: (value: string | undefined) => void;
+  label?: string;
+  help?: string;
+  icon?: typeof FileText;
+  /** Shown, never changed (a frozen node). */
+  readOnly?: boolean;
+  testid?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -56,26 +68,27 @@ export default function ExpectedContentField({
   }, [expanded]);
 
   return (
-    <div ref={containerRef} className="ei-exp" data-open={expanded || undefined}>
+    <div ref={containerRef} className="ei-exp" data-open={expanded || undefined} data-testid={testid}>
       <button
         type="button"
-        aria-label={instructions ? "Edit expected content" : "Add expected content"}
+        aria-label={`${instructions && !readOnly ? "Edit" : instructions ? "Show" : "Add"} ${label.toLowerCase()}`}
         aria-expanded={expanded}
-        title="Guides the agent, never checked"
+        title={help}
         className="ei-exp__trigger"
         onClick={() => setExpanded((open) => !open)}
       >
-        <FileText aria-hidden="true" size={12} strokeWidth={1.5} />
-        <span className="ei-exp__label">Expected content</span>
+        <Icon aria-hidden="true" size={12} strokeWidth={1.5} />
+        <span className="ei-exp__label">{label}</span>
         <span className="ei-exp__preview">{preview}</span>
         <ChevronRight aria-hidden="true" className="ei-exp__chev" size={12} strokeWidth={1.5} />
       </button>
       {expanded && (
         <textarea
           ref={textareaRef}
-          aria-label="Expected content"
+          aria-label={label}
           title="Esc folds"
           className="d-input d-area"
+          readOnly={readOnly}
           value={value ?? ""}
           onChange={(event) => {
             const next = event.target.value;

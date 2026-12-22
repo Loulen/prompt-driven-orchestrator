@@ -33,13 +33,14 @@ pub fn release_refusal(slug: &str, message: impl Into<String>) -> Response {
         .into_response()
 }
 
-/// Release the completion `node_id` iter `iter` waits on. `actor`, who
-/// released it, is kept on the event: who answered the wait.
+/// Release the completion `node_id` iter `iter` waits on; without `iter`,
+/// the node's current iteration (a relaunched node waits on its last one).
+/// `actor`, who released it, is kept on the event: who answered the wait.
 pub async fn release_node_completion(
     state: &Arc<Runs>,
     run_id: &str,
     node_id: &str,
-    iter: i64,
+    iter: Option<i64>,
     actor: Option<&Actor>,
 ) -> Response {
     let events = match load_events(state, run_id).await {
@@ -78,6 +79,7 @@ pub async fn release_node_completion(
         )
             .into_response();
     };
+    let iter = iter.unwrap_or(node.iter);
     let Some(attempt) = node.iterations.iter().find(|attempt| attempt.iter == iter) else {
         return release_refusal(
             "node_session_not_live",
@@ -147,7 +149,8 @@ pub async fn release_node_completion(
 pub struct ReleaseCompletion {
     pub run_id: String,
     pub node_id: String,
-    pub iter: i64,
+    /// `None`: the node's current iteration.
+    pub iter: Option<i64>,
 }
 
 impl Runs {

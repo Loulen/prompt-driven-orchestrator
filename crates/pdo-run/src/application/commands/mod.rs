@@ -459,7 +459,7 @@ mod tests {
                 serde_json::json!({ "kind": "release_node_completion", "node_id": "n1", "iter": 3 }),
                 RunCommand::ReleaseNodeCompletion {
                     node_id: "n1".into(),
-                    iter: 3,
+                    iter: Some(3),
                 },
             ),
             (
@@ -936,6 +936,7 @@ mod tests {
                 auto_fail: None,
                 orchestrator: false,
                 on_demand: false,
+                interface_template: None,
             }],
             edges: vec![EdgeDef {
                 source: EdgeSource::single("reviewer", "review"),
@@ -996,6 +997,7 @@ mod tests {
                 auto_fail: None,
                 orchestrator: false,
                 on_demand: false,
+                interface_template: None,
             }],
             edges: vec![EdgeDef {
                 source: EdgeSource::single("a", "out"),

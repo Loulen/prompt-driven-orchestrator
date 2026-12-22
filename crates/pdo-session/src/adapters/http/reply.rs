@@ -1,6 +1,7 @@
 //! `POST /runs/{run_id}/nodes/{node_id}/reply` — the **Réponse** (CORE-365): a
-//! message pasted and submitted into a node's live session, spectator
-//! included, taking no control. The body may name the poste it comes from: the
+//! message typed (or pasted) and submitted into a node's live session,
+//! spectator included, taking no control; `409 harness_dialog_on_screen`
+//! while a dialog of the harness holds its screen (CORE-630). The body may name the poste it comes from: the
 //! answer then says whether another poste keeps the terminal.
 
 use std::sync::Arc;
@@ -50,6 +51,10 @@ pub struct ReplyResponse {
 }
 
 const NOTHING: &str = "nothing sent";
+
+/// The reason of the refusal while a dialog of the harness holds the screen
+/// (CORE-630): a page reads it to offer the terminal.
+pub const HARNESS_DIALOG: &str = "harness_dialog_on_screen";
 
 /// `200 {ok, iter, resumed, pilot_elsewhere}` once submitted; every refusal is
 /// named and sends nothing.
@@ -115,6 +120,14 @@ pub(super) async fn send(
             StatusCode::BAD_GATEWAY,
             "paste_failed",
             format!("tmux refused the reply into {tmux_session}; {NOTHING}"),
+        ),
+        Err(ReplyError::HarnessDialog) => refusal(
+            StatusCode::CONFLICT,
+            HARNESS_DIALOG,
+            format!(
+                "the agent's terminal shows a dialog (a permission request, a menu): answer it \
+                 in the terminal, then send again; {NOTHING}"
+            ),
         ),
         Err(ReplyError::NotKept(why)) => refusal(
             StatusCode::INTERNAL_SERVER_ERROR,

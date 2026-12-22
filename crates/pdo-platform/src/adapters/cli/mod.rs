@@ -69,6 +69,12 @@ pub enum PageAction {
         /// Project of its Run.
         #[arg(long, value_name = "PROJECT_ID")]
         project: Option<String>,
+        /// Replace the page mounted under this name, in one call: the page
+        /// never answers 404 in between. Allowed to whoever may unmount it;
+        /// without `--project`, it stays in its Project. A name not mounted
+        /// yet mounts as without it.
+        #[arg(long)]
+        replace: bool,
     },
     /// List the page mounts you may read.
     List,

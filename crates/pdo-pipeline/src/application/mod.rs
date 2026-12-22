@@ -12,6 +12,7 @@ mod editor_json;
 mod error;
 mod import_document;
 mod import_workflow;
+mod interface_templates;
 mod library;
 mod overwrite_pipeline;
 mod pipelines;

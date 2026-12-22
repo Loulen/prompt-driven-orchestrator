@@ -120,8 +120,9 @@ tidy = { path = "crates/tidy" }
 cargo-dist-version = "0.32.0"
 ci = "github"
 # release.yml carries a hand-written `concurrency` (publications in the order of their
-# tags, ADR-0095), which dist does not generate for a tag trigger. To upgrade dist:
-# drop this line, `dist generate`, put the `concurrency` block back, restore the line.
+# tags, ADR-0095), which dist does not generate for a tag trigger, and the job
+# `start-intel-macos`. To upgrade dist: drop this line, `dist generate`, put both back,
+# restore the line.
 allow-dirty = ["ci"]
 # Pas de Windows (couplage systemd/launchd) : shell + Homebrew suffisent pour un
 # public dev Linux+macOS. Le curl|sh de dist remplace l'ancien install.sh fait main.
@@ -151,8 +152,13 @@ install-path = "~/.local/bin"
 pr-run-mode = "plan"
 # dist 0.32 builds aarch64-apple-darwin on `macos-14` by default; GitHub retired
 # that image ("The configuration 'macos-14-arm64-us-default' is not supported").
+# x86_64-apple-darwin cross-compiles on the same Apple Silicon image (Apple's toolchain
+# builds both architectures): on dist's default, the Intel runner `macos-15-intel`, it took
+# 27 and 35 min against 12 for arm64, and every release waited for it. The job
+# `start-intel-macos` of release.yml starts that binary on an Intel runner.
 [workspace.metadata.dist.github-custom-runners]
 aarch64-apple-darwin = "macos-15"
+x86_64-apple-darwin = "macos-15"
 
 # Profil de build utilisé par `dist build` (`cargo build --profile dist`). Requis :
 # sans lui, la release échoue avec « error: profile `dist` is not defined ». Normalement

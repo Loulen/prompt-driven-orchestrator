@@ -186,6 +186,30 @@ jobs:
             ${{ steps.cargo-dist.outputs.paths }}
             ${{ env.BUILD_MANIFEST_NAME }}
 
+  # Hand-written, not from dist. The Intel macOS binary is cross-compiled on an Apple
+  # Silicon runner: this job starts it on an Intel one. `host` does not wait for it: a
+  # failure turns the run red once the release is out.
+  start-intel-macos:
+    needs:
+      - plan
+      - build-local-artifacts
+    runs-on: "macos-15-intel"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: artifacts-build-local-x86_64-apple-darwin
+          path: artifacts
+      - name: Start the released binary
+        run: |
+          mkdir -p target/debug
+          tar -xf artifacts/pdo-daemon-x86_64-apple-darwin.tar.xz --strip-components 1 -C target/debug
+          file target/debug/pdo
+          target/debug/pdo --version
+          bash tests/smoke.sh
+
   # Build and package all the platform-agnostic(ish) things
   build-global-artifacts:
     needs:

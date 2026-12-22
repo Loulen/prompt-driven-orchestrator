@@ -1,13 +1,12 @@
 # nextest reads this file from the workspace root.
 
-# The longest tests start first. nextest starts tests in the order of their names: one
-# of 95 s met late in a shard kept one CPU busy, and the others idle, long after the
-# rest. Durations on the CI's runner: 95 s, 37 s, 31 s; the next one takes 15 s.
+# The longest tests start first. nextest starts tests in the order of their names: a long
+# one met late in a shard kept one CPU busy, and the others idle, long after the rest.
+# Durations on the CI's runner: 36 s and 30 s; the next one takes 15 s.
 [[profile.default.overrides]]
 filter = '''
 binary_id(pdo-daemon::it) & (
-  test(=provided_runner_sessions::a_completion_asked_while_the_link_is_cut_is_applied_once_after)
-  | test(/^provided_runner_archive_clone::the_clones_files_and_unpushed_commits_refuse/)
+  test(/^provided_runner_archive_clone::the_clones_files_and_unpushed_commits_refuse/)
   | test(=harness_dialog::the_answer_exiting_the_harness_fails_the_node_on_the_embedded_runner)
 )
 '''

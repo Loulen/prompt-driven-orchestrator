@@ -72,7 +72,9 @@ async fn the_agents_calls_reach_the_daemon_through_the_runner_with_their_exit_co
     );
 }
 
-#[tokio::test]
+// Several threads: during the cut, the daemon waits for replies that never come, each on
+// the thread that asked. On the test's single thread that froze the daemon for 80 to 130 s.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_completion_asked_while_the_link_is_cut_is_applied_once_after() {
     let f = agent_fixture(WAIT_THEN_COMPLETE).await;
     let run_id = create_run(&f.daemon).await;

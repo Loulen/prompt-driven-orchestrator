@@ -18,7 +18,6 @@ mod teardown;
 
 use std::sync::Arc;
 
-use anyhow::Result;
 use axum::extract::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -29,7 +28,7 @@ pub use retry::retry_teardown;
 pub use stop::stop_and_archive;
 
 use crate::application::events::load_projected;
-use crate::domain::projection::project;
+use crate::application::projections::project_family;
 use crate::domain::retained_work::refusal_body;
 use crate::domain::state::{RunState, RunStatus};
 use crate::Runs;
@@ -49,22 +48,6 @@ pub fn descendant_runs_post_order(runs: &[RunState], run_id: &str) -> Vec<RunSta
         out.push(child.clone());
     }
     out
-}
-
-/// Project every run of the store (the read model behind `list_run_children`).
-/// Unreadable or empty logs are skipped, never fatal: the cascade must not be
-/// blocked by an unrelated corrupt run.
-pub async fn load_all_projected_runs(state: &Runs) -> Result<Vec<RunState>> {
-    let mut states = Vec::new();
-    for id in state.store().run_ids().await? {
-        let Ok(events) = state.store().events(&id).await else {
-            continue;
-        };
-        if let Some(run_state) = project(&events) {
-            states.push(run_state);
-        }
-    }
-    Ok(states)
 }
 
 /// How an archive treats a work not retained.
@@ -130,7 +113,7 @@ pub async fn cleanup_run_with(
             .into_response();
     }
 
-    let all_runs = match load_all_projected_runs(state).await {
+    let all_runs = match project_family(state.store().as_ref(), run_id).await {
         Ok(runs) => runs,
         Err(e) => {
             error!("cleanup_run: cannot list runs to resolve the children of {run_id}: {e:#}");

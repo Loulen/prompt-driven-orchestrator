@@ -44,6 +44,17 @@ pub async fn init(db: &sqlx::SqlitePool) -> Result<()> {
         .await
         .context("failed to create idx_events_run_kind_id")?;
 
+    // The children of a Run or of a node (`has_children`, `child_run_ids`),
+    // asked at every node's completion and at every read of a running Run:
+    // without it, each reads the payload of every `run_started` of the log.
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_events_parent_run \
+         ON events(json_extract(payload, '$.parent_run_id')) WHERE kind = 'run_started'",
+    )
+    .execute(db)
+    .await
+    .context("failed to create idx_events_parent_run")?;
+
     // Tombstones for forgotten runs (ADR-0024): a run_id present here can never
     // receive events again — the guard is in `append`.
     sqlx::query(
@@ -309,6 +320,10 @@ impl EventStore for SqliteEventStore {
         Box::pin(run_ids(&self.db))
     }
 
+    fn live_run_ids(&self) -> BoxFuture<'_, Result<Vec<String>>> {
+        Box::pin(summaries::live_run_ids(&self.db))
+    }
+
     fn is_forgotten<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Result<bool>> {
         Box::pin(is_forgotten(&self.db, run_id))
     }
@@ -415,6 +430,59 @@ mod tests {
             store.run_ids().await.unwrap(),
             vec!["20260301-c", "20260201-b", "20260101-a"]
         );
+    }
+
+    #[tokio::test]
+    async fn the_live_runs_are_the_ones_not_ended_newest_first() {
+        let store = store().await;
+        for run_id in ["20260101-a", "20260201-b", "20260301-c", "20260401-d"] {
+            store
+                .append(&event(run_id, EventKind::RunStarted, None))
+                .await
+                .unwrap();
+        }
+        for (run_id, kind) in [
+            ("20260201-b", EventKind::RunCompleted),
+            ("20260301-c", EventKind::RunPaused),
+            ("20260401-d", EventKind::RunFailed),
+        ] {
+            store.append(&event(run_id, kind, None)).await.unwrap();
+        }
+        let live = store.live_run_ids().await.unwrap();
+        assert_eq!(live, vec!["20260301-c", "20260101-a"]);
+        let mut projected = Vec::new();
+        for run_id in store.run_ids().await.unwrap() {
+            let events = store.events(&run_id).await.unwrap();
+            if crate::domain::projection::project(&events).is_some_and(|r| r.status.is_live()) {
+                projected.push(run_id);
+            }
+        }
+        assert_eq!(live, projected, "what a projection of the whole log says");
+    }
+
+    /// Without its index, each of these reads the JSON of every Run.
+    #[tokio::test]
+    async fn the_live_runs_and_the_children_are_read_off_an_index() {
+        let store = store().await;
+        for (query, index) in [
+            (
+                "SELECT run_id FROM run_summaries \
+                 WHERE json_extract(summary, '$.status') IN ('running', 'paused')",
+                "idx_run_summaries_status",
+            ),
+            (
+                "SELECT COUNT(*) FROM events WHERE kind = 'run_started' \
+                 AND json_extract(payload, '$.parent_run_id') = 'r'",
+                "idx_events_parent_run",
+            ),
+        ] {
+            let plan: Vec<(i64, i64, i64, String)> =
+                sqlx::query_as(&format!("EXPLAIN QUERY PLAN {query}"))
+                    .fetch_all(&store.db)
+                    .await
+                    .unwrap();
+            assert!(plan[0].3.contains(index), "{plan:?}");
+        }
     }
 
     #[tokio::test]

@@ -1,0 +1,43 @@
+# How many tests an area may declare (crates/tidy/tests/test_count.rs). A file counts for the
+# longest path that holds it. A number may only go down.
+#
+# A rewritten area holds its count plus a tenth. The others hold what they had when the rule landed
+# plus 5 %, room for the branches already open. Whoever rewrites one lowers its line, and may give a
+# subfolder its own.
+crates/pdo 205
+crates/pdo-extension-api 181
+crates/pdo-harness 470
+crates/pdo-kernel 133
+crates/pdo-pipeline 442
+crates/pdo-platform 298
+crates/pdo-review 108
+crates/pdo-run 1946
+crates/pdo-runner 371
+crates/pdo-sandbox 276
+crates/pdo-session 474
+crates/pdo-settings 164
+crates/pdo-skill 172
+crates/pdo-stats 167
+crates/pdo-telemetry 51
+crates/pdo-trigger 219
+crates/pdo-workspace 386
+crates/pdo/tests 1308
+crates/tidy 64
+frontend/e2e 193
+frontend/src/api.test.ts 51
+frontend/src/app 593
+frontend/src/harness 71
+frontend/src/hooks 210
+frontend/src/lib 1110
+frontend/src/marketplace 67
+frontend/src/pipeline 1422
+frontend/src/platform 171
+frontend/src/review 142
+frontend/src/run 1949
+frontend/src/session 334
+frontend/src/settings 429
+frontend/src/shared 662
+frontend/src/skill 191
+frontend/src/stats 170
+frontend/src/trigger 127
+frontend/src/workspace 88

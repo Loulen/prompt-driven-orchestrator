@@ -12,9 +12,11 @@ import { useSelectionStore } from "../stores/selectionStore";
 import RunsPane from "../run/components/runsList/RunsPane";
 import RunsModals from "../run/components/runsList/RunsModals";
 import { useRunsPane } from "../run/store/runsList/useRunsPane";
-import TriggersListPanel from "../trigger/components/TriggersListPanel";
-import PipelinesPane from "../pipeline/components/PipelinesPane";
 import { LeftTabsProvider, type LeftTab as LeftTabItem } from "../shared/ui/leftTabs";
+import { lazyView } from "../shared/lib/lazyView";
+
+const TriggersListPanel = lazyView(() => import("../trigger/components/TriggersListPanel"));
+const PipelinesPane = lazyView(() => import("../pipeline/components/PipelinesPane"));
 
 type LeftTab = "runs" | "triggers" | "library";
 

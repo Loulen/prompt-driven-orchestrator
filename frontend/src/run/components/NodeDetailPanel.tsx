@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import type { RunStatus } from "../../shared/generated/RunStatus";
 import { useNodeRun } from "../store/useNodeRun";
-import MarkdownArtifactModal from "./MarkdownArtifactModal";
 import type { ArtifactSource } from "./MarkdownArtifactModal";
 import { nodeReviewTarget } from "../model/runRefs";
 import {
@@ -33,6 +32,9 @@ import { useOrchestrationFocusTab } from "../store/orchestrationFocus";
 import { useSelectedIter } from "../store/useSelectedIter";
 import { useSessionView } from "./nodeDetail/conversation/useSessionView";
 import { useNodePages } from "../../platform/store/useNodePages";
+import { lazyView } from "../../shared/lib/lazyView";
+
+const MarkdownArtifactModal = lazyView(() => import("./MarkdownArtifactModal"), { closedBy: (p) => p.onClose });
 
 /** A node's detail, its own for each Run: two Runs of one pipeline share their
  *  node ids, and what the panel seeds at mount (its folded terminal, the chosen

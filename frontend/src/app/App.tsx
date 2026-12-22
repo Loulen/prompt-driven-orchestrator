@@ -6,7 +6,6 @@ import { useSelectedRunGestures } from "../run/store/gestureRightsStore";
 import { useDaemonSessions } from "../session/store/useDaemonSessions";
 import { useRightPaneRouter } from "../hooks/useRightPaneRouter";
 import UnifiedLeftPanel from "./UnifiedLeftPanel";
-import NewRunModal from "../run/components/NewRunModal";
 import StarterSetupHost from "../pipeline/components/starterSetup/StarterSetupHost";
 import { useUpdateStatus } from "../platform/store/useUpdateStatus";
 import { useUpdateFlow } from "../platform/store/useUpdateFlow";
@@ -34,7 +33,6 @@ import { useDaemonEvents } from "./useDaemonEvents";
 import { useInfoPanel } from "./useInfoPanel";
 import CenterPane from "./CenterPane";
 import Workbench from "./Workbench";
-import RightPane from "./RightPane";
 import PausedFireConfirm from "./PausedFireConfirm";
 import AppSurfaces from "./AppSurfaces";
 import { useMarketplaceBadge } from "../marketplace/store/useMarketplaceBadge";
@@ -46,6 +44,10 @@ import { useWaitingAlerts } from "../run/store/useWaitingAlerts";
 import { useChatShell } from "./useChatShell";
 import { useWorkbenchPanels } from "./useWorkbenchPanels";
 import RunsRail from "./RunsRail";
+import { lazyView } from "../shared/lib/lazyView";
+
+const RightPane = lazyView(() => import("./RightPane"));
+const NewRunModal = lazyView(() => import("../run/components/NewRunModal"), { shownWhen: (p) => p.open, closedBy: (p) => p.onClose });
 
 /** The app shell: the Runs, Triggers and Projets on the left, the canvas in the
  *  center, the inspector on the right, the status bar, and every global modal. */

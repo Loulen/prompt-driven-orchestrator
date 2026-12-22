@@ -38,7 +38,13 @@
 //!   again once thawed.
 //! - **An older Runner** ([`RunnerSetup::declares_nothing`]): the sessions
 //!   its `Welcome` declares (revision 5) are dropped on the way; with
-//!   [`RunnerSetup::says_revision`], its `Welcome` says that revision.
+//!   [`RunnerSetup::says_revision`], its `Welcome` says that revision, and
+//!   below 10 the versions of its harnesses are dropped too (its `Welcome`'s
+//!   and its `harness_versions` events).
+//! - **The harnesses of the Runner**: its `pdo runner` probes those on its
+//!   own harness `PATH` (`PDO_HARNESS_PROBE_PATH` in [`RunnerSetup::env`],
+//!   never inherited from the test's environment), every
+//!   `--harness-probe-ms` in [`RunnerSetup::args`].
 //! - **`runner_name`**: [`RUNNER_NAME`] for [`RUNNER`], the id otherwise.
 //! - **`forget`**: recorded ([`Runners::forgotten`]).
 //! - **A Run set aside** (ADR-0133): [`Runners::set_aside`] (or `POST
@@ -1466,7 +1472,22 @@ struct Older {
     says_revision: Option<u32>,
 }
 
+/// The first revision whose Runner declares the versions of its harnesses.
+const HARNESS_VERSIONS_REVISION: u64 = 10;
+
 impl Older {
+    /// Whether the frame reaches the daemon: a Runner of a revision that
+    /// declares no harness versions sends none.
+    fn keeps(&self, frame: &RunnerFrame) -> bool {
+        !(self.below_harness_versions()
+            && frame.body.pointer("/event/event") == Some(&"harness_versions".into()))
+    }
+
+    fn below_harness_versions(&self) -> bool {
+        self.says_revision
+            .is_some_and(|r| u64::from(r) < HARNESS_VERSIONS_REVISION)
+    }
+
     fn rewrite(&self, frame: &mut RunnerFrame) {
         let Some(fields) = frame
             .body
@@ -1481,6 +1502,9 @@ impl Older {
         let welcome = fields.contains_key("protocol") && fields.contains_key("runner");
         if let (Some(revision), true) = (self.says_revision, welcome) {
             fields.insert("revision".into(), revision.into());
+        }
+        if welcome && self.below_harness_versions() {
+            fields.remove("harnesses");
         }
     }
 }
@@ -1519,6 +1543,9 @@ impl TcpLink {
                     continue;
                 }
                 if let Ok(mut frame) = serde_json::from_str::<RunnerFrame>(&line) {
+                    if !older.keeps(&frame) {
+                        continue;
+                    }
                     older.rewrite(&mut frame);
                     inbound.frame(frame);
                 }

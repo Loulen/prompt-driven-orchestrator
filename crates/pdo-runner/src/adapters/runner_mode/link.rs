@@ -130,8 +130,9 @@ pub(super) async fn reconnect(
 }
 
 /// The answer to the daemon's `Hello`: the version and revision both sides
-/// speak, the Runner's name, and the sessions a previous process left that
-/// it stopped (ADR-0133). The link settles on them.
+/// speak, the Runner's name, the sessions a previous process left that it
+/// stopped (ADR-0133), and the versions of its harnesses. The link settles
+/// on them.
 pub(super) fn welcome(side: &RunnerSide, hello: &crate::domain::contract::Hello) -> Reply {
     use crate::domain::contract::{
         negotiate, negotiate_revision, Welcome, LAST_DELTA_REVISION, PROTOCOL_REVISION,
@@ -160,6 +161,7 @@ pub(super) fn welcome(side: &RunnerSide, hello: &crate::domain::contract::Hello)
                 inherited_sessions_stopped: side.inherited_sessions_stopped,
                 instance: Some(side.instance.clone()),
                 sessions,
+                harnesses: side.welcome_harnesses(revision),
             })
         }
         Err(mismatch) => Reply::err(mismatch),

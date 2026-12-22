@@ -74,6 +74,16 @@
 //!   embedded Runner; any other Runner id (`test-runner-b`) to that second
 //!   Runner, a `pdo runner` process of its own cloning under
 //!   `<dir>/runner-root/<id>` (CORE-502); with `PDO_DEMO_RUNNER` only.
+//! - `PDO_DEMO_RUNNER_HARNESS_PATH`: the harness `PATH` of `test-runner`
+//!   (its `PDO_HARNESS_PROBE_PATH`), where its `pdo runner` finds and probes
+//!   its harnesses, apart from the daemon's (the demo daemon's own is
+//!   `PDO_HARNESS_PROBE_PATH`); `PDO_DEMO_RUNNER_HARNESS_PROBE_MS` how often
+//!   it probes them again (`--harness-probe-ms`, 10 minutes by default; also
+//!   before each node). `GET /ext/test/harness-versions` reads the versions of
+//!   the daemon's machine and of each Runner (`Host::harness_versions`).
+//!   `PDO_DEMO_RUNNER_REVISION`: the protocol revision its `Welcome` says, an
+//!   older `pdo runner` (below 10: it declares no harness version); with
+//!   `PDO_DEMO_RUNNER` only.
 //! - `PDO_DEMO_RUNNER_RELINK`: `signal` has the provider signal a Runner
 //!   presumed lost whose process links again (`Host::runner_place_freed`, as
 //!   a real provider does): freeze its process (`SIGSTOP`), presume it lost,
@@ -234,6 +244,20 @@ async fn demo_daemon() {
         // and so its sessions, with it; one a relaunch starts again stops
         // them itself, as inherited (ADR-0133).
         setup.exit_stops_its_sessions = setup.relaunch_to.as_deref() != Some(RUNNER);
+        // Its harnesses: those on this `PATH`, probed this often; an older
+        // Runner says its revision (below 10, it declares no version).
+        if let Ok(path) = std::env::var("PDO_DEMO_RUNNER_HARNESS_PATH") {
+            setup.env.push(("PDO_HARNESS_PROBE_PATH".into(), path));
+        }
+        if let Ok(ms) = std::env::var("PDO_DEMO_RUNNER_HARNESS_PROBE_MS") {
+            setup.args.extend(["--harness-probe-ms".to_string(), ms]);
+        }
+        if let Ok(revision) = std::env::var("PDO_DEMO_RUNNER_REVISION") {
+            let revision = revision
+                .parse()
+                .expect("PDO_DEMO_RUNNER_REVISION is a number");
+            setup.says_revision = Some(revision);
+        }
         match std::env::var("PDO_DEMO_RUNNER_RELINK").as_deref() {
             Ok("signal") => setup.relink_signals = true,
             Ok("") | Err(_) => {}

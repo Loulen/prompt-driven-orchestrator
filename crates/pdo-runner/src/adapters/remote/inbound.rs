@@ -107,6 +107,12 @@ impl RemoteRunner {
                 self.state().disk =
                     Some((report.clone(), pdo_kernel::clock::now_iso(), Instant::now()));
             }
+            RunnerEvent::HarnessVersions { harnesses } => {
+                debug!("runner `{}`: harness versions {harnesses:?}", self.name);
+                let mut state = self.state();
+                state.harnesses = Some(harnesses.clone());
+                state.harnesses_heard = state.generation;
+            }
             RunnerEvent::TerminalOutput { .. }
             | RunnerEvent::TokenUsage { .. }
             | RunnerEvent::SessionState { .. } => {

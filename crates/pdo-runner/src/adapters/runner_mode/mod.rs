@@ -23,10 +23,12 @@ mod drain;
 mod end_of_run;
 mod gestures;
 mod handle;
+mod harnesses;
 mod inherited;
 mod link;
 mod live;
 mod liveness;
+mod no_profiles;
 mod options;
 mod ports;
 mod reference;
@@ -45,9 +47,6 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Context};
 use pdo_extension_api::{FrameLink, FrameSink};
-use pdo_sandbox::application::ports::{BoxFuture, SandboxProfileRepository, StoreError};
-use pdo_sandbox::domain::profile::draft::ProfileDraft;
-use pdo_sandbox::domain::profile::ProfileDiff;
 use pdo_session::adapters::tmux::TmuxCli;
 use pdo_session::application::ports::Tmux;
 use tokio::sync::mpsc::unbounded_channel;
@@ -61,28 +60,6 @@ use drain::{Drain, Next};
 pub(crate) use link::CurrentLink;
 use link::{reconnect, Inbound, LinkSink};
 pub use options::RunnerModeOptions;
-
-/// A Runner hosts no sandbox: no staging profile.
-struct NoProfiles;
-
-impl SandboxProfileRepository for NoProfiles {
-    fn get<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Option<ProfileDiff>, StoreError>> {
-        Box::pin(async { Ok(None) })
-    }
-    fn list(&self) -> BoxFuture<'_, Result<Vec<ProfileDiff>, StoreError>> {
-        Box::pin(async { Ok(Vec::new()) })
-    }
-    fn upsert<'a>(
-        &'a self,
-        _: &'a str,
-        _: &'a ProfileDraft,
-    ) -> BoxFuture<'a, Result<ProfileDiff, StoreError>> {
-        Box::pin(async { Err(StoreError("a Runner hosts no sandbox profile".into())) })
-    }
-    fn delete<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<bool, StoreError>> {
-        Box::pin(async { Ok(false) })
-    }
-}
 
 /// One Run the Runner holds.
 #[derive(Debug, Clone)]
@@ -153,6 +130,8 @@ pub(crate) struct RunnerSide {
     pub instance: String,
     /// The lists of the Runs the daemon entrusts to it (ADR-0136).
     pub entrusting: end_of_run::Entrusting,
+    /// The versions of its harnesses, as it declares them (revision 10).
+    pub harnesses: harnesses::HarnessProbe,
 }
 
 impl RunnerSide {
@@ -242,7 +221,7 @@ pub async fn serve_until(
         .unwrap_or_default();
     let embedded = EmbeddedRunner::new(
         tmux.clone(),
-        Arc::new(NoProfiles),
+        Arc::new(no_profiles::NoProfiles),
         Arc::new(LinkSink(link.clone())),
         EmbeddedOptions {
             daemon_port: port,
@@ -277,6 +256,7 @@ pub async fn serve_until(
         inherited_sessions_stopped: inherited,
         instance: drain::new_instance(),
         entrusting: end_of_run::Entrusting::default(),
+        harnesses: harnesses::HarnessProbe::default(),
     });
     info!(
         "pdo runner `{}` up: Runs under {}, agent API relayed on 127.0.0.1:{port}, {}",
@@ -296,6 +276,10 @@ pub async fn serve_until(
             transcript.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             let mut sweep = tokio::time::interval(side.references.sweep_period());
             sweep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            // Its first tick probes the harnesses at the start; zero: never.
+            let probe = side.options.harness_probe;
+            let mut harness = tokio::time::interval(probe.max(Duration::from_secs(1)));
+            harness.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             resend.tick().await;
             loop {
                 tokio::select! {
@@ -326,6 +310,7 @@ pub async fn serve_until(
                             side.references.sweep(std::time::SystemTime::now())
                         }));
                     }
+                    _ = harness.tick() => side.probe_harnesses_soon(),
                 }
             }
         })

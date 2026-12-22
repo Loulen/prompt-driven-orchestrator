@@ -5,7 +5,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use pdo_extension_api::{BugReport, BugReportDestination, BugReportSent};
 
-use super::host_of::panic_message;
+use super::panic_message;
 use super::Extensions;
 use crate::Actor;
 

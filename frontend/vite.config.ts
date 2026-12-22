@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config'
-import react from '@vitejs/plugin-react'
+import react, { reactCompilerPreset } from '@vitejs/plugin-react'
+import babel from '@rolldown/plugin-babel'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 import type { Plugin } from 'vite'
@@ -32,7 +33,10 @@ const daemonPort = process.env.PDO_PORT ?? '5172'
 const daemonTarget = `http://127.0.0.1:${daemonPort}`
 
 export default defineConfig({
-  plugins: [inlineLazyViews, react(), tailwindcss()],
+  // The React compiler memoises every component and hook: a change of the shell
+  // re-renders what reads it, not the whole tree. The lint already holds the
+  // source to its rules (`eslint-plugin-react-hooks`).
+  plugins: [inlineLazyViews, react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss()],
   build: {
     // crates/pdo/build.rs sets PDO_FRONTEND_OUT_DIR to a folder under cargo's
     // OUT_DIR, the one the daemon embeds (#21): a cargo build never writes

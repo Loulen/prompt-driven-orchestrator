@@ -46,7 +46,8 @@ import { useWorkbenchPanels } from "./useWorkbenchPanels";
 import RunsRail from "./RunsRail";
 import { lazyView } from "../shared/lib/lazyView";
 
-const RightPane = lazyView(() => import("./RightPane"));
+// Not before it has something to show: its code would delay the list of Runs.
+const RightPane = lazyView(() => import("./RightPane"), { shownWhen: (p) => p.paneOwner !== "selectedNode" || p.selectedRun !== null });
 const NewRunModal = lazyView(() => import("../run/components/NewRunModal"), { shownWhen: (p) => p.open, closedBy: (p) => p.onClose });
 
 /** The app shell: the Runs, Triggers and Projets on the left, the canvas in the

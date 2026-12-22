@@ -2,19 +2,14 @@ import { useCallback, useMemo, useState } from "react";
 import type { RunStatus } from "../../shared/generated/RunStatus";
 import { useNodeRun } from "../store/useNodeRun";
 import type { ArtifactSource } from "./MarkdownArtifactModal";
-import { nodeReviewTarget } from "../model/runRefs";
-import {
-  childrenOfNode,
-  countChildren,
-  useRunChildren,
-} from "../model/orchestration";
+import { nodeReviewTarget, reviewUrl } from "../model/runRefs";
+import { childrenOfNode, countChildren, useRunChildren } from "../model/orchestration";
 import NodeDetailHeader, { NodeProvisioning } from "./nodeDetail/NodeDetailHeader";
 import NodeControls, { ActionVerdictBanner } from "./nodeDetail/NodeControls";
 import NodeBanners from "./nodeDetail/NodeBanners";
 import NodeVerdicts from "./nodeDetail/NodeVerdicts";
 import { createPortal } from "react-dom";
 import { useInspectorBarSlot } from "../../pipeline/components/inspectorBarSlot";
-import { reviewUrl } from "../model/runRefs";
 import "./inspector.css";
 import DetailsPane from "./nodeDetail/DetailsPane";
 import TerminalSection from "./nodeDetail/TerminalSection";

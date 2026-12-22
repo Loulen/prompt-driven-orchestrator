@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use futures_util::StreamExt;
+use reqwest::Method;
 use serde_json::{json, Value};
 
 use crate::common::{flow, ws_text, TestDaemon};
@@ -85,7 +86,7 @@ impl<'a> Run<'a> {
     async fn command(&self, body: Value) {
         let (status, answer) = send(
             self.daemon,
-            "POST",
+            Method::POST,
             &format!("/runs/{}/commands", self.id),
             Some(body),
         )
@@ -108,8 +109,13 @@ impl<'a> Run<'a> {
 
     /// The warning shown before the overwrite, without the ids of the Triggers.
     async fn preview(&self) -> Value {
-        let path = format!("/runs/{}/pipeline/overwrite-preview", self.id);
-        let (status, mut body) = send(self.daemon, "GET", &path, None).await;
+        let (status, mut body) = send(
+            self.daemon,
+            Method::GET,
+            &format!("/runs/{}/pipeline/overwrite-preview", self.id),
+            None,
+        )
+        .await;
         assert_eq!(status, 200, "preview: {body}");
         for trigger in body["triggers"].as_array_mut().unwrap() {
             assert!(trigger["id"].is_string());
@@ -126,7 +132,7 @@ impl<'a> Run<'a> {
     async fn overwrite(&self) -> (u16, Value) {
         send(
             self.daemon,
-            "POST",
+            Method::POST,
             &format!("/runs/{}/pipeline/overwrite-default", self.id),
             None,
         )
@@ -134,9 +140,13 @@ impl<'a> Run<'a> {
     }
 }
 
-async fn send(daemon: &TestDaemon, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
-    let mut request =
-        reqwest::Client::new().request(method.parse().unwrap(), format!("{}{path}", daemon.url()));
+async fn send(
+    daemon: &TestDaemon,
+    method: Method,
+    path: &str,
+    body: Option<Value>,
+) -> (u16, Value) {
+    let mut request = reqwest::Client::new().request(method, format!("{}{path}", daemon.url()));
     if let Some(body) = body {
         request = request.json(&body);
     }
@@ -341,7 +351,7 @@ async fn a_runs_copy_reaches_the_shared_pipeline_only_by_overwriting_it() {
     let save = json!({ "yaml": yaml, "prompts": { "planner": EDITED } });
     let (status, answer) = send(
         &daemon,
-        "PUT",
+        Method::PUT,
         &format!("/runs/{}/pipeline", edited.id),
         Some(save),
     )
@@ -366,7 +376,9 @@ async fn a_runs_copy_reaches_the_shared_pipeline_only_by_overwriting_it() {
         "input_template": "x", "target_repo": daemon.target_repo(),
     });
     assert_eq!(
-        send(&daemon, "POST", "/triggers", Some(trigger)).await.0,
+        send(&daemon, Method::POST, "/triggers", Some(trigger))
+            .await
+            .0,
         201
     );
     assert_eq!(
@@ -377,7 +389,7 @@ async fn a_runs_copy_reaches_the_shared_pipeline_only_by_overwriting_it() {
     assert_eq!(
         send(
             &daemon,
-            "PUT",
+            Method::PUT,
             &format!("/pipelines/{NAME}"),
             Some(colleague)
         )

@@ -40,8 +40,11 @@ jobs:
         with:
           components: clippy, rustfmt
 
+      # The one Rust job that saves: clippy and `types-check` compile every dependency the
+      # test shards and the smoke need, which only restore.
       - uses: Swatinem/rust-cache@v2
         with:
+          shared-key: rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - run: cargo fmt --all --check
@@ -68,7 +71,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: rust
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
+          save-if: false
 
       - uses: taiki-e/install-action@nextest
 
@@ -94,7 +97,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: rust
+          save-if: false
 
       # Frontend dist is rebuilt by pdo-daemon's build.rs.
       # Setup Node + install deps so the build script can call `pnpm run build`.

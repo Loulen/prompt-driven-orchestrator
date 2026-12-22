@@ -243,63 +243,33 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn detects_run_scoped_pipeline_yaml() {
+    fn detects_the_pipeline_and_the_prompts_of_a_run() {
         let runs = Path::new("/repo/.pdo/runs");
-        let path = runs.join("run-123/pipeline.yaml");
-        let result = detect_run_scoped_change(&path, runs).unwrap();
-        assert_eq!(result.run_id, "run-123");
-        assert_eq!(result.kind, "yaml");
+        for (path, kind) in [
+            ("run-123/pipeline.yaml", "yaml"),
+            ("run-123/pipeline.prompts/planner.md", "prompt"),
+        ] {
+            let result = detect_run_scoped_change(&runs.join(path), runs).unwrap();
+            assert_eq!(result.run_id, "run-123");
+            assert_eq!(result.kind, kind);
+        }
     }
 
     #[test]
-    fn detects_run_scoped_prompt_md() {
+    fn ignores_every_other_file_of_a_run_and_out_of_the_runs() {
         let runs = Path::new("/repo/.pdo/runs");
-        let path = runs.join("run-123/pipeline.prompts/planner.md");
-        let result = detect_run_scoped_change(&path, runs).unwrap();
-        assert_eq!(result.run_id, "run-123");
-        assert_eq!(result.kind, "prompt");
-    }
-
-    #[test]
-    fn ignores_unrelated_md_in_run_dir() {
-        let runs = Path::new("/repo/.pdo/runs");
-        let path = runs.join("run-123/README.md");
-        assert!(detect_run_scoped_change(&path, runs).is_none());
-    }
-
-    #[test]
-    fn ignores_md_in_run_worktree() {
-        let runs = Path::new("/repo/.pdo/runs");
-        let path = runs.join("run-123/worktree/docs/design-brief.md");
-        assert!(detect_run_scoped_change(&path, runs).is_none());
-    }
-
-    #[test]
-    fn ignores_artifact_md_in_run_worktree() {
-        let runs = Path::new("/repo/.pdo/runs");
-        let path = runs.join("run-123/worktree/.pdo/artifacts/planner/iter-1/plan.md");
-        assert!(detect_run_scoped_change(&path, runs).is_none());
-    }
-
-    #[test]
-    fn ignores_sandcastle_md_in_run_worktree() {
-        let runs = Path::new("/repo/.pdo/runs");
-        let path = runs.join("run-123/worktree/.sandcastle/implement-prompt.md");
-        assert!(detect_run_scoped_change(&path, runs).is_none());
-    }
-
-    #[test]
-    fn ignores_yaml_not_named_pipeline() {
-        let runs = Path::new("/repo/.pdo/runs");
-        let path = runs.join("run-123/config.yaml");
-        assert!(detect_run_scoped_change(&path, runs).is_none());
-    }
-
-    #[test]
-    fn ignores_path_outside_runs_dir() {
-        let runs = Path::new("/repo/.pdo/runs");
-        let path = Path::new("/repo/.pdo/pipelines/my-pipeline.yaml");
-        assert!(detect_run_scoped_change(path, runs).is_none());
+        for path in [
+            "/repo/.pdo/runs/run-123/README.md",
+            "/repo/.pdo/runs/run-123/config.yaml",
+            "/repo/.pdo/runs/run-123/worktree/docs/design-brief.md",
+            "/repo/.pdo/runs/run-123/worktree/.pdo/artifacts/planner/iter-1/plan.md",
+            "/repo/.pdo/pipelines/my-pipeline.yaml",
+        ] {
+            assert!(
+                detect_run_scoped_change(Path::new(path), runs).is_none(),
+                "{path}"
+            );
+        }
     }
 
     #[test]

@@ -54,7 +54,6 @@ mod tests {
     use super::parse::KNOWN_TOP_LEVEL_KEYS;
     use super::*;
     use pretty_assertions::assert_eq;
-    use std::collections::HashMap;
 
     /// The diagnostics but [`START_LEADS_NOWHERE`] (CORE-241): a fixture of
     /// Start and End alone starts nothing, and checks that nothing ELSE warns.
@@ -126,48 +125,6 @@ nodes:
 "#;
 
     #[test]
-    fn parses_valid_minimal_pipeline() {
-        let result = parse_pipeline(VALID_MINIMAL).unwrap();
-        assert_eq!(result.pipeline.name, "test-pipeline");
-        assert_eq!(result.pipeline.version.as_deref(), Some("1.0"));
-        assert_eq!(result.pipeline.nodes.len(), 3);
-
-        let node = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab12cd34")
-            .unwrap();
-        assert_eq!(node.name, "planner");
-        assert_eq!(node.node_type, NodeType::Agent);
-        assert_eq!(node.inputs.len(), 1);
-        assert_eq!(node.inputs[0].name, "task");
-        assert_eq!(node.outputs.len(), 1);
-        assert_eq!(node.outputs[0].name, "plan");
-
-        assert!(besides_end_unreachable(&result).is_empty());
-    }
-
-    #[test]
-    fn fails_on_missing_node_name() {
-        let yaml = with_start_end(
-            r#"
-name: no-name
-nodes:
-  - id: ab12cd34
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: in
-    outputs:
-      - name: out
-"#,
-        );
-        let err = parse_pipeline(&yaml).unwrap_err();
-        assert!(matches!(err, ParseError::InvalidYaml(_)));
-    }
-
-    #[test]
     fn ignores_deprecated_prompt_file_field() {
         let yaml = with_start_end(
             r#"
@@ -188,6 +145,290 @@ nodes:
         assert!(besides_end_unreachable(&result).is_empty());
     }
 
+    /// Every optional key set away from its default. A new key of the document
+    /// goes here, not in a test of its own.
+    const EVERY_KEY: &str = r#"
+name: every-key
+version: "1.0"
+variables:
+  budget: { type: float, default: 2.5 }
+prompt_required: false
+grid_size: S
+wait_for_started_nodes: true
+nodes:
+  - id: start
+    name: Start
+    type: start
+    outputs:
+      - name: user_prompt
+  - id: design
+    name: Designer
+    type: agent
+    isolated_worktree: true
+    interactive: true
+    on_demand: true
+    orchestrator: true
+    auto_fail: true
+    view: { x: 100.0, y: 200.0 }
+    pin_harness: claude
+    harnesses:
+      claude: { model: opus, effort: low }
+    agent_choice: { mode: custom, harness: opencode, model: gpt-5, effort: high }
+    skills:
+      - { id: 11111111-1111-1111-1111-111111111111, name: tdd }
+    free_live_artifacts: true
+    live_artifacts:
+      - name: progress
+        port_type: html
+        instructions: What is next.
+        frontmatter:
+          status: { type: enum, allowed: [drafting, ready] }
+    interface_template:
+      file: grilling.html
+      sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      size: 12
+      prompt: Fill the data block.
+    outputs:
+      - name: spec
+        description: The spec.
+        instructions: Keep it short.
+        required: true
+        frontmatter:
+          verdict: { type: enum, allowed: [PASS, FAIL] }
+          items: { type: list }
+      - { name: shot, port_type: image }
+  - id: build
+    name: Builder
+    type: script
+    isolated_worktree: false
+    inputs:
+      - { name: screens, port_type: image_list }
+    outputs:
+      - { name: bundle, port_type: files }
+  - id: review
+    name: Reviewer
+    type: agent
+    agent_choice: { mode: profile, profile_id: reviewer }
+    outputs:
+      - name: review
+  - id: end
+    name: End
+    type: end
+    inputs:
+      - name: result
+edges:
+  - source: { node: start, port: user_prompt }
+    target: { node: design, port: task }
+  - source: { node: design, ports: [spec, shot] }
+    target: { node: build, port: spec }
+    when: { verdict: { eq: PASS } }
+    reason: "Blocked after {iter} iterations"
+    mode: manual
+    waypoints: [{ x: 10.0, y: 20.0 }]
+    target_side: top
+    source_anchor: { side: bottom, offset: 12.5 }
+    target_anchor: { side: left }
+    show_output_labels: true
+    output_label_pos: { spec: { x: 1.0, y: 2.0 } }
+    condition_label_pos: { x: 3.0, y: 4.0 }
+    below_nodes: true
+  - source: { node: design, port: spec }
+    target: { node: end, port: result }
+    else: true
+  - source: { node: build, port: bundle }
+    target: { node: review, port: bundle }
+    repeated: true
+  - source: { node: review, port: review }
+    target: { node: build, port: review }
+loops:
+  - { id: review_loop, kind: bounded, members: [build, review], max_iter: 5, max_cost_usd: 2.5 }
+  - { id: per_item, kind: collection, members: [design], over: items }
+notes:
+  - { id: note-1, content: "remember to bound this loop", view: { x: 120.0, y: 240.0 } }
+"#;
+
+    /// Panics, naming the key, when `saved` lost or changed what `written` says.
+    fn assert_kept(written: &serde_yaml::Value, saved: &serde_yaml::Value, at: &str) {
+        use serde_yaml::Value::{Mapping, Sequence};
+        match (written, saved) {
+            (Mapping(written), Mapping(saved)) => {
+                for (key, value) in written {
+                    let at = format!("{at}.{}", key.as_str().unwrap_or("?"));
+                    let kept = saved.get(key).unwrap_or_else(|| panic!("{at} is lost"));
+                    assert_kept(value, kept, &at);
+                }
+            }
+            (Sequence(written), Sequence(saved)) => {
+                assert_eq!(written.len(), saved.len(), "{at}");
+                for (i, (value, kept)) in written.iter().zip(saved).enumerate() {
+                    assert_kept(value, kept, &format!("{at}[{i}]"));
+                }
+            }
+            _ => assert_eq!(written, saved, "{at}"),
+        }
+    }
+
+    #[test]
+    fn every_key_of_the_document_survives_a_save_without_a_warning() {
+        let result = parse_pipeline(EVERY_KEY).unwrap();
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+
+        let saved = serde_yaml::to_value(&result.pipeline).unwrap();
+        assert_kept(&serde_yaml::from_str(EVERY_KEY).unwrap(), &saved, "");
+        for key in saved.as_mapping().unwrap().keys() {
+            let key = key.as_str().unwrap();
+            assert!(
+                KNOWN_TOP_LEVEL_KEYS.contains(&key),
+                "'{key}' is saved but unknown to the lint, which would warn on it (cf. #183)"
+            );
+        }
+    }
+
+    /// A key nobody set is never written: an untouched pipeline stays as it is
+    /// on disk, and a node does not read as diverged from its library entry.
+    #[test]
+    fn a_document_that_sets_no_option_saves_back_without_one() {
+        let bare = r#"
+name: bare
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: a, name: A, type: agent, outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: a, port: in } }
+  - { source: { node: a, port: out }, target: { node: end, port: result } }
+"#;
+        let expected: serde_yaml::Value = serde_yaml::from_str(
+            r#"
+name: bare
+version: null
+variables: {}
+nodes:
+  - id: start
+    name: Start
+    type: start
+    inputs: []
+    outputs: [{ name: user_prompt, port_type: markdown, frontmatter: null }]
+    interactive: false
+    view: null
+  - id: a
+    name: A
+    type: agent
+    isolated_worktree: false
+    inputs: []
+    outputs: [{ name: out, port_type: markdown, frontmatter: null }]
+    interactive: false
+    view: null
+  - id: end
+    name: End
+    type: end
+    inputs: [{ name: result, port_type: markdown, frontmatter: null }]
+    outputs: []
+    interactive: false
+    view: null
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: a, port: in } }
+  - { source: { node: a, port: out }, target: { node: end, port: result } }
+"#,
+        )
+        .unwrap();
+        let result = parse_pipeline(bare).unwrap();
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        assert!(result.pipeline.prompt_required);
+        assert_eq!(serde_yaml::to_value(&result.pipeline).unwrap(), expected);
+    }
+
+    /// `yaml` must be refused, saying `told`.
+    fn assert_refused(yaml: &str, told: &str) {
+        let err = parse_pipeline(yaml).unwrap_err().to_string();
+        assert!(err.contains(told), "expected '{told}', got: {err}\n{yaml}");
+    }
+
+    #[test]
+    fn start_and_end_are_there_once_with_their_one_port() {
+        let start = "  - { id: s, name: S, type: start, outputs: [{ name: user_prompt }] }\n";
+        let end = "  - { id: e, name: E, type: end, inputs: [{ name: result }] }\n";
+        let refused = [
+            (String::from(end), "exactly one start node, found 0"),
+            (String::from(start), "exactly one end node, found 0"),
+            (
+                start.replace("outputs", "inputs: [{ name: oops }], outputs") + end,
+                "zero inputs",
+            ),
+            (start.replace("user_prompt", "wrong") + end, "'user_prompt'"),
+            (
+                start.to_string() + &end.replace("inputs", "outputs: [{ name: oops }], inputs"),
+                "zero outputs",
+            ),
+            (
+                start.to_string() + &end.replace("result", "wrong"),
+                "'result'",
+            ),
+        ];
+        for (nodes, told) in refused {
+            assert_refused(&format!("name: p\nnodes:\n{nodes}"), told);
+        }
+    }
+
+    #[test]
+    fn a_legacy_switch_or_loop_with_the_wrong_ports_is_refused() {
+        let refused = [
+            ("type: switch, inputs: [{ name: data }]", "exactly one input named 'in'"),
+            (
+                "type: switch, inputs: [{ name: in }, { name: extra }]",
+                "exactly one input named 'in'",
+            ),
+            (
+                "type: loop, inputs: [{ name: in }, { name: break }], outputs: [{ name: body }, { name: done }]",
+                "must declare 'max_iter'",
+            ),
+            (
+                "type: loop, max_iter: 3, inputs: [{ name: in }], outputs: [{ name: body }, { name: done }]",
+                "must have input 'break'",
+            ),
+            (
+                "type: loop, max_iter: 3, inputs: [{ name: in }, { name: break }], outputs: [{ name: done }]",
+                "must have output 'body'",
+            ),
+        ];
+        for (node, told) in refused {
+            let yaml = format!("name: p\nnodes:\n  - {{ id: n, name: N, {node} }}\n");
+            assert_refused(&with_start_end(&yaml), told);
+        }
+    }
+
+    /// A `switch` reads the schema of the output wired to it: none without an
+    /// edge, none when that output declares none, none for another node type.
+    #[test]
+    fn a_switch_without_an_upstream_schema_has_none_and_guards_on_no_field() {
+        let edge =
+            "edges:\n  - { source: { node: r, port: review }, target: { node: gate, port: in } }\n";
+        let nodes = |frontmatter: &str, guard: &str| {
+            format!(
+                "name: p\nnodes:\n  - {{ id: r, name: R, type: agent, outputs: [{{ name: review{frontmatter} }}] }}\n  \
+                 - {{ id: gate, name: G, type: switch, inputs: [{{ name: in }}], outputs: [{guard}{{ name: default }}] }}\n"
+            )
+        };
+        let schema = ", frontmatter: { verdict: { type: enum, allowed: [PASS, FAIL] } }";
+        let schema_of = |yaml: &str, node: &str| {
+            let pipeline = parse_pipeline(&with_start_end(yaml)).unwrap().pipeline;
+            resolve_switch_upstream_schema(&pipeline, node)
+        };
+        assert_eq!(schema_of(&nodes(schema, ""), "gate"), None);
+        assert_eq!(schema_of(&(nodes("", "") + edge), "gate"), None);
+        assert_eq!(schema_of(&(nodes(schema, "") + edge), "r"), None);
+
+        let guard =
+            |field: &str| format!("{{ name: pass, when: {{ {field}: {{ eq: PASS }} }} }}, ");
+        for yaml in [
+            nodes(schema, &guard("other")) + edge,
+            nodes("", &guard("verdict")) + edge,
+            nodes(schema, &guard("verdict")),
+        ] {
+            assert_refused(&with_start_end(&yaml), "not found in upstream schema");
+        }
+    }
+
     #[test]
     fn errors_on_invalid_yaml() {
         let yaml = "{{not: valid: yaml:::";
@@ -203,147 +444,6 @@ nodes: []
 "#;
         let err = parse_pipeline(yaml).unwrap_err();
         assert!(matches!(err, ParseError::MissingField(_)));
-    }
-
-    #[test]
-    fn rejects_pipeline_without_start_node() {
-        let yaml = r#"
-name: no-start
-nodes:
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-  - id: ab12cd34
-    name: worker
-    type: agent
-    isolated_worktree: false
-    inputs: []
-    outputs: []
-"#;
-        let err = parse_pipeline(yaml).unwrap_err();
-        let msg = err.to_string();
-        assert!(msg.contains("start"), "error should mention start: {msg}");
-    }
-
-    #[test]
-    fn rejects_pipeline_without_end_node() {
-        let yaml = r#"
-name: no-end
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-  - id: ab12cd34
-    name: worker
-    type: agent
-    isolated_worktree: false
-    inputs: []
-    outputs: []
-"#;
-        let err = parse_pipeline(yaml).unwrap_err();
-        let msg = err.to_string();
-        assert!(msg.contains("end"), "error should mention end: {msg}");
-    }
-
-    #[test]
-    fn rejects_start_node_with_inputs() {
-        let yaml = r#"
-name: bad-start
-nodes:
-  - id: start
-    name: Start
-    type: start
-    inputs:
-      - name: oops
-    outputs:
-      - name: user_prompt
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-"#;
-        let err = parse_pipeline(yaml).unwrap_err();
-        let msg = err.to_string();
-        assert!(
-            msg.contains("zero inputs"),
-            "error should mention zero inputs: {msg}"
-        );
-    }
-
-    #[test]
-    fn rejects_start_node_with_wrong_output_port() {
-        let yaml = r#"
-name: bad-start-port
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: wrong_name
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-"#;
-        let err = parse_pipeline(yaml).unwrap_err();
-        let msg = err.to_string();
-        assert!(
-            msg.contains("user_prompt"),
-            "error should mention user_prompt: {msg}"
-        );
-    }
-
-    #[test]
-    fn rejects_end_node_with_outputs() {
-        let yaml = r#"
-name: bad-end
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-    outputs:
-      - name: oops
-"#;
-        let err = parse_pipeline(yaml).unwrap_err();
-        let msg = err.to_string();
-        assert!(
-            msg.contains("zero outputs"),
-            "error should mention zero outputs: {msg}"
-        );
-    }
-
-    #[test]
-    fn rejects_end_node_with_wrong_input_port() {
-        let yaml = r#"
-name: bad-end-port
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: wrong_name
-"#;
-        let err = parse_pipeline(yaml).unwrap_err();
-        let msg = err.to_string();
-        assert!(msg.contains("result"), "error should mention result: {msg}");
     }
 
     #[test]
@@ -368,167 +468,6 @@ edges:
     }
 
     #[test]
-    fn parses_edge_with_reason() {
-        let yaml = with_start_end(
-            r#"
-name: with-reason
-nodes:
-  - id: ab12cd34
-    name: reviewer
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: review
-edges:
-  - source: { node: ab12cd34, port: review }
-    target: { node: end, port: result }
-    reason: "Blocked after {iter} iterations"
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let edge = &result.pipeline.edges[0];
-        assert_eq!(
-            edge.reason.as_deref(),
-            Some("Blocked after {iter} iterations")
-        );
-        assert_eq!(edge.target.node, "end");
-        assert_eq!(edge.target.port, "result");
-    }
-
-    #[test]
-    fn parses_edge_with_when_clause_and_else_marker() {
-        let yaml = with_start_end(
-            r#"
-name: conditional-edges
-nodes:
-  - id: ab000001
-    name: reviewer
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: review
-  - id: ab000002
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    inputs:
-      - name: review
-    outputs:
-      - name: code
-  - id: ab000003
-    name: archiver
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: review
-    outputs:
-      - name: note
-edges:
-  - source: { node: ab000001, port: review }
-    target: { node: ab000002, port: review }
-    when:
-      verdict: { eq: FAIL }
-  - source: { node: ab000001, port: review }
-    target: { node: ab000003, port: review }
-    else: true
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let guarded = &result.pipeline.edges[0];
-        assert!(guarded.when.is_some(), "first edge should carry when:");
-        assert!(!guarded.is_else, "first edge is not an else edge");
-
-        let fallback = &result.pipeline.edges[1];
-        assert!(fallback.when.is_none(), "else edge carries no when:");
-        assert!(fallback.is_else, "second edge should be an else edge");
-
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        let reparsed = parse_pipeline(&serialized).unwrap();
-        assert!(reparsed.pipeline.edges[0].when.is_some());
-        assert!(reparsed.pipeline.edges[1].is_else);
-    }
-
-    #[test]
-    fn parses_interactive_node() {
-        let yaml = with_start_end(
-            r#"
-name: interactive-pipe
-nodes:
-  - id: ab000001
-    name: griller
-    type: agent
-    isolated_worktree: false
-    interactive: true
-    inputs:
-      - name: task
-    outputs:
-      - name: brief
-  - id: ab000002
-    name: worker
-    type: agent
-    isolated_worktree: true
-    inputs:
-      - name: brief
-    outputs:
-      - name: summary
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let griller = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab000001")
-            .unwrap();
-        assert!(griller.interactive);
-        let worker = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab000002")
-            .unwrap();
-        assert!(!worker.interactive);
-    }
-
-    #[test]
-    fn interactive_defaults_to_false() {
-        let result = parse_pipeline(VALID_MINIMAL).unwrap();
-        let planner = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab12cd34")
-            .unwrap();
-        assert!(!planner.interactive);
-    }
-
-    #[test]
-    fn parses_typed_variables_explicit_form() {
-        let yaml = with_start_end(
-            r#"
-name: typed-vars
-variables:
-  max_iter:
-    type: int
-    default: 5
-  mode:
-    type: string
-    default: strict
-  verbose:
-    type: bool
-    default: true
-nodes: []
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let vars = &result.pipeline.variables;
-        assert_eq!(vars.len(), 3);
-        assert_eq!(vars["max_iter"].var_type, VariableType::Int);
-        assert_eq!(vars["mode"].var_type, VariableType::String);
-        assert_eq!(vars["verbose"].var_type, VariableType::Bool);
-    }
-
-    #[test]
     fn parses_variables_inferred_type_from_value() {
         let yaml = with_start_end(
             r#"
@@ -549,62 +488,7 @@ nodes: []
         assert_eq!(vars["mode"].var_type, VariableType::String);
         assert_eq!(vars["verbose"].var_type, VariableType::Bool);
         assert_eq!(vars["tags"].var_type, VariableType::List);
-    }
-
-    #[test]
-    fn variable_defaults_extracts_values() {
-        let yaml = with_start_end(
-            r#"
-name: defaults-test
-variables:
-  max_iter: 5
-  threshold: 0.8
-nodes: []
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let defaults = result.pipeline.variable_defaults();
-        assert_eq!(
-            defaults["max_iter"],
-            serde_yaml::Value::Number(serde_yaml::Number::from(5))
-        );
-    }
-
-    #[test]
-    fn parses_pipeline_with_edges_and_variables() {
-        let yaml = with_start_end(
-            r#"
-name: full-pipeline
-version: "2.0"
-variables:
-  max_iter: 5
-  threshold: 0.8
-nodes:
-  - id: ab000001
-    name: planner
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: task
-    outputs:
-      - name: plan
-  - id: ab000002
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    inputs:
-      - name: plan
-    outputs:
-      - name: summary
-edges:
-  - source: { node: ab000001, port: plan }
-    target: { node: ab000002, port: plan }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert_eq!(result.pipeline.edges.len(), 1);
-        assert_eq!(result.pipeline.variables.len(), 2);
-        assert!(besides_end_unreachable(&result).is_empty());
+        assert_eq!(result.pipeline.variable_defaults()["max_iter"], 5);
     }
 
     #[test]
@@ -762,37 +646,6 @@ edges:
     }
 
     #[test]
-    fn dangling_edge_references_empty_on_well_formed_pipeline() {
-        let yaml = r#"
-name: ok
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-  - id: ab000001
-    name: planner
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: plan
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-edges:
-  - source: { node: start, port: user_prompt }
-    target: { node: ab000001, port: task }
-  - source: { node: ab000001, port: plan }
-    target: { node: end, port: result }
-"#;
-        let pipeline = parse_pipeline(yaml).unwrap().pipeline;
-        assert!(dangling_edge_references(&pipeline).is_empty());
-    }
-
-    #[test]
     fn dangling_references_flag_unknown_loop_member() {
         // A region member naming a missing node makes the region silently no-op at
         // runtime — same class as a dangling edge.
@@ -841,75 +694,6 @@ loops:
             .any(|d| d.message.contains("loop region 'per-item'")));
     }
 
-    #[test]
-    fn warns_on_edge_to_nonexistent_node() {
-        let yaml = with_start_end(
-            r#"
-name: bad-edge
-nodes:
-  - id: ab000001
-    name: planner
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: plan
-edges:
-  - source: { node: ab000001, port: plan }
-    target: { node: ghost, port: plan }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let warnings: Vec<&str> = result
-            .diagnostics
-            .iter()
-            .map(|d| d.message.as_str())
-            .collect();
-        assert!(warnings
-            .iter()
-            .any(|w| w.contains("non-existent node 'ghost'")));
-    }
-
-    #[test]
-    fn warns_on_source_port_typo_but_not_emergent_target() {
-        // Outputs stay declared, so a source-port typo is still a warning. Inputs
-        // on a regular (agent / script) node are emergent (#149): the
-        // input is derived from the edge and named after the target port, so any
-        // target port is valid by construction — no false-positive "target port
-        // not found" diagnostic (regression guard for run-minimal / edit-and-save).
-        let yaml = with_start_end(
-            r#"
-name: bad-port
-nodes:
-  - id: ab000001
-    name: planner
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: plan
-  - id: ab000002
-    name: implementer
-    type: agent
-    isolated_worktree: false
-edges:
-  - source: { node: ab000001, port: plaan }
-    target: { node: ab000002, port: anything }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let warnings: Vec<&str> = result
-            .diagnostics
-            .iter()
-            .map(|d| d.message.as_str())
-            .collect();
-        assert!(warnings
-            .iter()
-            .any(|w| w.contains("source port 'plaan' not found")));
-        assert!(
-            !warnings.iter().any(|w| w.contains("target port")),
-            "emergent input on a regular node must not warn on target port; got: {warnings:?}"
-        );
-    }
-
     // ── Multi-output edges (ADR-0073 / #843) ────────────────────────────────
     //
     // An edge carries one or more output ports of the SAME source node and stays
@@ -952,15 +736,7 @@ edges:
 "#;
 
     #[test]
-    fn parses_the_single_port_source_form() {
-        let result = parse_pipeline(TWO_OUTPUT_PIPELINE).unwrap();
-        let edge = &result.pipeline.edges[0];
-        assert_eq!(edge.source.ports, vec!["user_prompt".to_string()]);
-        assert_eq!(edge.source.port(), "user_prompt");
-    }
-
-    #[test]
-    fn parses_the_multi_port_source_form() {
+    fn an_edge_reads_every_port_it_carries() {
         let result = parse_pipeline(TWO_OUTPUT_PIPELINE).unwrap();
         let edge = &result.pipeline.edges[1];
         assert_eq!(
@@ -972,29 +748,8 @@ edges:
         assert_eq!(edge.source.port(), "out");
         assert!(edge.source.carries("spec"));
         assert!(!edge.source.carries("notes"));
-    }
-
-    #[test]
-    fn a_single_port_source_re_emits_the_unchanged_form() {
-        // THE backward-compatibility contract: re-serializing an existing edge
-        // must produce `port:`, never `ports: [..]`, or every pipeline in the
-        // wild would be rewritten on its first save.
-        let source = EdgeSource::single("ab000001", "out");
-        let yaml = serde_yaml::to_string(&source).unwrap();
-        assert!(yaml.contains("port: out"), "got: {yaml}");
-        assert!(!yaml.contains("ports:"), "got: {yaml}");
-    }
-
-    #[test]
-    fn a_multi_port_source_emits_the_additive_form() {
-        let source = EdgeSource {
-            node: "ab000001".into(),
-            ports: vec!["out".into(), "spec".into()],
-        };
-        let yaml = serde_yaml::to_string(&source).unwrap();
-        assert!(yaml.contains("ports:"), "got: {yaml}");
-        let round: EdgeSource = serde_yaml::from_str(&yaml).unwrap();
-        assert_eq!(round, source);
+        assert_eq!(edge.source.label(), "ab000001.out+spec");
+        assert_eq!(result.pipeline.edges[2].source.label(), "ab000002.out");
     }
 
     #[test]
@@ -1075,13 +830,6 @@ ports: [out, spec]
     }
 
     #[test]
-    fn the_source_label_names_every_carried_port() {
-        let result = parse_pipeline(TWO_OUTPUT_PIPELINE).unwrap();
-        assert_eq!(result.pipeline.edges[1].source.label(), "ab000001.out+spec");
-        assert_eq!(result.pipeline.edges[2].source.label(), "ab000002.out");
-    }
-
-    #[test]
     fn warns_on_structural_target_port_typo() {
         // Structural nodes (here: the End node's `result` input) keep their
         // declared, required ports — a target-port typo on them is still a warning.
@@ -1129,87 +877,6 @@ edges:
         );
     }
 
-    #[test]
-    fn no_warning_on_cycle_in_topology() {
-        let yaml = with_start_end(
-            r#"
-name: cycle
-nodes:
-  - id: ab000001
-    name: implementer
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: review
-    outputs:
-      - name: code
-  - id: ab000002
-    name: reviewer
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: code
-    outputs:
-      - name: review
-edges:
-  - source: { node: start, port: user_prompt }
-    target: { node: ab000001, port: review }
-  - source: { node: ab000001, port: code }
-    target: { node: ab000002, port: code }
-  - source: { node: ab000002, port: review }
-    target: { node: ab000001, port: review }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert!(
-            besides_end_unreachable(&result).is_empty(),
-            "cycle should not produce warnings, got: {:?}",
-            result
-                .diagnostics
-                .iter()
-                .map(|d| &d.message)
-                .collect::<Vec<_>>()
-        );
-    }
-
-    #[test]
-    fn parses_bounded_loop_region_block() {
-        // A loop is a named entry of the `loops:` block, no longer a node.
-        let yaml = with_start_end(
-            r#"
-name: with-region
-nodes:
-  - id: ab000001
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    outputs:
-      - name: code
-  - id: ab000002
-    name: reviewer
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: review
-loops:
-  - id: review_loop
-    kind: bounded
-    members: [ab000001, ab000002]
-    max_iter: 3
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert_eq!(result.pipeline.loops.len(), 1);
-        let region = &result.pipeline.loops[0];
-        assert_eq!(region.id, "review_loop");
-        assert_eq!(region.kind, LoopKind::Bounded);
-        assert_eq!(region.members, vec!["ab000001", "ab000002"]);
-        assert_eq!(
-            region.max_iter,
-            Some(serde_yaml::Value::Number(serde_yaml::Number::from(3)))
-        );
-    }
-
     fn capped_region_yaml(cap: &str, kind_and_driver: &str, variables: &str) -> String {
         with_start_end(&format!(
             r#"
@@ -1240,28 +907,6 @@ loops:
     }
 
     const BOUNDED: &str = "kind: bounded\n    max_iter: 5";
-
-    #[test]
-    fn max_cost_usd_round_trips_and_is_absent_when_unset() {
-        let yaml = capped_region_yaml("max_cost_usd: 2.5", BOUNDED, "");
-        let parsed = parse_pipeline(&yaml).unwrap().pipeline;
-        assert_eq!(
-            parsed.loops[0].max_cost_usd,
-            Some(serde_yaml::to_value(2.5).unwrap())
-        );
-        let out = serde_yaml::to_string(&parsed).unwrap();
-        assert!(out.contains("max_cost_usd: 2.5"), "{out}");
-        let reparsed = parse_pipeline(&out).unwrap().pipeline;
-        assert_eq!(reparsed.loops[0].max_cost_usd, parsed.loops[0].max_cost_usd);
-
-        let uncapped = parse_pipeline(&capped_region_yaml("", BOUNDED, ""))
-            .unwrap()
-            .pipeline;
-        assert_eq!(uncapped.loops[0].max_cost_usd, None);
-        assert!(!serde_yaml::to_string(&uncapped)
-            .unwrap()
-            .contains("max_cost_usd"));
-    }
 
     #[test]
     fn max_cost_usd_refuses_non_positive_and_non_numeric_values() {
@@ -1309,553 +954,6 @@ loops:
             .expect_err("undeclared variable")
             .to_string();
         assert!(err.contains("$nope"), "{err}");
-    }
-
-    #[test]
-    fn parses_collection_loop_region_block_and_round_trips() {
-        // A collection region carries no `max_iter` — the lap count is the
-        // collection size. The `over` driver and `kind` must round-trip.
-        let yaml = with_start_end(
-            r#"
-name: with-collection
-nodes:
-  - id: ab000001
-    name: triage
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: plan
-        frontmatter:
-          issues:
-            type: list
-  - id: ab000002
-    name: fixer
-    type: agent
-    isolated_worktree: true
-    outputs:
-      - name: fix
-loops:
-  - id: per-issue
-    kind: collection
-    over: issues
-    members: [ab000002]
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert_eq!(result.pipeline.loops.len(), 1);
-        let region = &result.pipeline.loops[0];
-        assert_eq!(region.id, "per-issue");
-        assert_eq!(region.kind, LoopKind::Collection);
-        assert_eq!(region.over.as_deref(), Some("issues"));
-        assert_eq!(region.members, vec!["ab000002"]);
-        assert_eq!(region.max_iter, None);
-
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        let reparsed = parse_pipeline(&serialized).unwrap();
-        let r = &reparsed.pipeline.loops[0];
-        assert_eq!(r.kind, LoopKind::Collection);
-        assert_eq!(r.over.as_deref(), Some("issues"));
-    }
-
-    #[test]
-    fn parses_nodes_with_view_positions() {
-        let yaml = with_start_end(
-            r#"
-name: with-view
-nodes:
-  - id: ab12cd34
-    name: planner
-    type: agent
-    isolated_worktree: false
-    view: { x: 100, y: 200 }
-    outputs:
-      - name: plan
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let node = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab12cd34")
-            .unwrap();
-        let view = node.view.as_ref().unwrap();
-        assert_eq!(view.x, 100.0);
-        assert_eq!(view.y, 200.0);
-    }
-
-    #[test]
-    fn accepts_edge_with_when_clause() {
-        // ADR-0011 supersedes #45: conditional routing lives on the edge again.
-        let yaml = with_start_end(
-            r#"
-name: conditional
-nodes:
-  - id: ab000001
-    name: reviewer
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: review
-  - id: ab000002
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    inputs:
-      - name: review
-    outputs:
-      - name: code
-edges:
-  - source: { node: ab000001, port: review }
-    target: { node: ab000002, port: review }
-    when:
-      iter: { lt: 5 }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert!(result.pipeline.edges[0].when.is_some());
-    }
-
-    #[test]
-    fn parses_repeated_flag_on_edge() {
-        // `repeated` is an edge property, not a declared input port: it marks an
-        // edge whose source artifact accumulates across iterations.
-        let yaml = with_start_end(
-            r#"
-name: repeated-edge
-nodes:
-  - id: ab000001
-    name: reviewer
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: review
-  - id: ab000002
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    outputs:
-      - name: code
-edges:
-  - source: { node: ab000001, port: review }
-    target: { node: ab000002, port: reviews }
-    repeated: true
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert!(result.pipeline.edges[0].repeated);
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        let reparsed: PipelineDef = serde_yaml::from_str(&serialized).unwrap();
-        assert!(reparsed.edges[0].repeated);
-    }
-
-    #[test]
-    fn parses_manual_edge_routing_and_round_trips() {
-        // Manual routing persists in the pipeline file so a shared workflow carries
-        // its arrows; the daemon must re-serialize it without drift.
-        let yaml = with_start_end(
-            r#"
-name: routed-edge
-nodes:
-  - id: ab000001
-    name: reviewer
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: review
-  - id: ab000002
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    outputs:
-      - name: code
-edges:
-  - source: { node: ab000001, port: review }
-    target: { node: ab000002, port: review }
-    mode: manual
-    waypoints:
-      - { x: 120, y: 40 }
-      - { x: 120, y: 220 }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let edge = &result.pipeline.edges[0];
-        assert_eq!(edge.mode, Some(EdgeRouteMode::Manual));
-        let wp = edge.waypoints.as_ref().expect("waypoints parsed");
-        assert_eq!(wp.len(), 2);
-        assert_eq!(wp[0].x, 120.0);
-        assert_eq!(wp[0].y, 40.0);
-        assert_eq!(wp[1].y, 220.0);
-
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        let reparsed: PipelineDef = serde_yaml::from_str(&serialized).unwrap();
-        let redge = &reparsed.edges[0];
-        assert_eq!(redge.mode, Some(EdgeRouteMode::Manual));
-        assert_eq!(redge.waypoints.as_ref().unwrap().len(), 2);
-    }
-
-    #[test]
-    fn parses_edge_target_side_and_round_trips() {
-        // The incoming-edge anchor side is layout, but persisted so a shared
-        // workflow keeps its arrow arrival sides.
-        let yaml = with_start_end(
-            r#"
-name: anchored-edge
-nodes:
-  - id: ab000001
-    name: planner
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: plan
-  - id: ab000002
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    outputs:
-      - name: code
-edges:
-  - source: { node: ab000001, port: plan }
-    target: { node: ab000002, port: plan }
-    target_side: top
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert_eq!(result.pipeline.edges[0].target_side, Some(PortSide::Top));
-
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        let reparsed: PipelineDef = serde_yaml::from_str(&serialized).unwrap();
-        assert_eq!(reparsed.edges[0].target_side, Some(PortSide::Top));
-    }
-
-    #[test]
-    fn edge_target_side_defaults_to_none() {
-        // An edge without an explicit anchor side parses with `target_side: None`
-        // (legacy left anchoring is the canvas default, never written to file).
-        let yaml = with_start_end(
-            r#"
-name: unanchored-edge
-nodes:
-  - id: ab000001
-    name: planner
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: plan
-  - id: ab000002
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    outputs:
-      - name: code
-edges:
-  - source: { node: ab000001, port: plan }
-    target: { node: ab000002, port: plan }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert_eq!(result.pipeline.edges[0].target_side, None);
-        // Absent ⇒ never serialized (clean file, round-trips by absence).
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        assert!(!serialized.contains("target_side"));
-        // Same for the two #844 anchors: an edge drawn before per-edge anchoring
-        // existed round-trips byte for byte.
-        assert_eq!(result.pipeline.edges[0].source_anchor, None);
-        assert_eq!(result.pipeline.edges[0].target_anchor, None);
-        assert!(!serialized.contains("source_anchor"));
-        assert!(!serialized.contains("target_anchor"));
-    }
-
-    #[test]
-    fn parses_edge_anchors_and_round_trips() {
-        // #844: WHERE on a card's border the wire leaves and lands. Layout, like
-        // `target_side`, but persisted so a shared workflow keeps its wiring.
-        let yaml = with_start_end(
-            r#"
-name: wired-edge
-nodes:
-  - id: ab000001
-    name: planner
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: plan
-  - id: ab000002
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    outputs:
-      - name: code
-edges:
-  - source: { node: ab000001, port: plan }
-    target: { node: ab000002, port: plan }
-    target_side: top
-    source_anchor: { side: bottom, offset: 80 }
-    target_anchor: { side: top, offset: 36 }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let edge = &result.pipeline.edges[0];
-        let src = edge.source_anchor.expect("source anchor parsed");
-        assert_eq!(src.side, PortSide::Bottom);
-        assert_eq!(src.offset, Some(80.0));
-        let tgt = edge.target_anchor.expect("target anchor parsed");
-        assert_eq!(tgt.side, PortSide::Top);
-        assert_eq!(tgt.offset, Some(36.0));
-
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        let reparsed: PipelineDef = serde_yaml::from_str(&serialized).unwrap();
-        assert_eq!(reparsed.edges[0].source_anchor, Some(src));
-        assert_eq!(reparsed.edges[0].target_anchor, Some(tgt));
-    }
-
-    #[test]
-    fn parses_edge_label_layout_and_round_trips() {
-        // #845: the label toggle, both label positions and the draw order are
-        // layout — parsed, kept and re-written verbatim, so a pipeline decorated
-        // on one machine renders identically on the next.
-        let yaml = with_start_end(
-            r#"
-name: decorated-edge
-nodes:
-  - id: ab000001
-    name: planner
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: plan
-      - name: notes
-  - id: ab000002
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    outputs:
-      - name: code
-edges:
-  - source: { node: ab000001, ports: [plan, notes] }
-    target: { node: ab000002, port: plan }
-    show_output_labels: false
-    output_label_pos:
-      plan: { x: 12, y: 34 }
-      notes: { x: 56, y: 78 }
-    condition_label_pos: { x: 90, y: 11 }
-    below_nodes: true
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let edge = &result.pipeline.edges[0];
-        assert_eq!(edge.show_output_labels, Some(false));
-        assert_eq!(
-            edge.output_label_pos.as_ref().unwrap()["plan"],
-            EdgeWaypoint { x: 12.0, y: 34.0 }
-        );
-        assert_eq!(
-            edge.condition_label_pos,
-            Some(EdgeWaypoint { x: 90.0, y: 11.0 })
-        );
-        assert!(edge.below_nodes);
-
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        let reparsed: PipelineDef = serde_yaml::from_str(&serialized).unwrap();
-        let redge = &reparsed.edges[0];
-        assert_eq!(redge.show_output_labels, Some(false));
-        assert_eq!(redge.output_label_pos.as_ref().unwrap().len(), 2);
-        assert_eq!(
-            redge.condition_label_pos,
-            Some(EdgeWaypoint { x: 90.0, y: 11.0 })
-        );
-        assert!(redge.below_nodes);
-    }
-
-    #[test]
-    fn edge_label_layout_defaults_to_absent() {
-        // An un-decorated edge carries none of the four, and writes none of them:
-        // the derived defaults (labels on iff the source declares >= 2 outputs,
-        // drawn above the cards, labels at their computed spots) round-trip by
-        // ABSENCE, so opening and saving a pipeline nobody re-decorated is a
-        // no-op on the file.
-        let yaml = with_start_end(
-            r#"
-name: plain-edge
-nodes:
-  - id: ab000001
-    name: planner
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: plan
-  - id: ab000002
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    outputs:
-      - name: code
-edges:
-  - source: { node: ab000001, port: plan }
-    target: { node: ab000002, port: plan }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let edge = &result.pipeline.edges[0];
-        assert_eq!(edge.show_output_labels, None);
-        assert_eq!(edge.output_label_pos, None);
-        assert_eq!(edge.condition_label_pos, None);
-        assert!(!edge.below_nodes);
-
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        for key in [
-            "show_output_labels",
-            "output_label_pos",
-            "condition_label_pos",
-            "below_nodes",
-        ] {
-            assert!(!serialized.contains(key), "{key} must not be written");
-        }
-    }
-
-    #[test]
-    fn edge_routing_defaults_to_none() {
-        // An edge without explicit routing parses with no mode and no waypoints
-        // (auto routing is recomputed deterministically, never persisted).
-        let yaml = with_start_end(
-            r#"
-name: auto-edge
-nodes:
-  - id: ab000001
-    name: planner
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: plan
-  - id: ab000002
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    outputs:
-      - name: code
-edges:
-  - source: { node: ab000001, port: plan }
-    target: { node: ab000002, port: plan }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert_eq!(result.pipeline.edges[0].mode, None);
-        assert!(result.pipeline.edges[0].waypoints.is_none());
-    }
-
-    #[test]
-    fn edge_repeated_defaults_to_false() {
-        let yaml = with_start_end(
-            r#"
-name: plain-edge
-nodes:
-  - id: ab000001
-    name: planner
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: plan
-  - id: ab000002
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    outputs:
-      - name: code
-edges:
-  - source: { node: ab000001, port: plan }
-    target: { node: ab000002, port: plan }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert!(!result.pipeline.edges[0].repeated);
-    }
-
-    #[test]
-    fn parses_multiple_nodes_with_multiple_ports() {
-        let yaml = with_start_end(
-            r#"
-name: multi-port
-nodes:
-  - id: ab000001
-    name: planner
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: task
-    outputs:
-      - name: plan
-      - name: task_list
-  - id: ab000002
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    inputs:
-      - name: plan
-      - name: task_list
-    outputs:
-      - name: summary
-  - id: ab000003
-    name: reviewer
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: summary
-    outputs:
-      - name: review
-edges:
-  - source: { node: ab000001, port: plan }
-    target: { node: ab000002, port: plan }
-  - source: { node: ab000001, port: task_list }
-    target: { node: ab000002, port: task_list }
-  - source: { node: ab000002, port: summary }
-    target: { node: ab000003, port: summary }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert_eq!(result.pipeline.edges.len(), 3);
-        assert!(besides_end_unreachable(&result).is_empty());
-    }
-
-    #[test]
-    fn parses_output_port_with_frontmatter_schema() {
-        let yaml = with_start_end(
-            r#"
-name: with-schema
-nodes:
-  - id: ab12cd34
-    name: reviewer
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: code
-    outputs:
-      - name: review
-        frontmatter:
-          verdict:
-            type: enum
-            allowed: [PASS, FAIL]
-          score:
-            type: int
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let node = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab12cd34")
-            .unwrap();
-        let port = &node.outputs[0];
-        assert_eq!(port.name, "review");
-        let schema = port.frontmatter.as_ref().unwrap();
-        assert_eq!(schema.len(), 2);
-        assert_eq!(schema["verdict"].field_type, "enum");
-        assert_eq!(
-            schema["verdict"].allowed,
-            Some(vec!["PASS".into(), "FAIL".into()])
-        );
-        assert_eq!(schema["score"].field_type, "int");
-        assert!(schema["score"].allowed.is_none());
     }
 
     /// A pipeline saved before ports lost their side and `repeated`: an output
@@ -1948,83 +1046,13 @@ edges:
     }
 
     #[test]
-    fn output_port_without_frontmatter_has_none() {
-        let result = parse_pipeline(VALID_MINIMAL).unwrap();
-        let planner = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab12cd34")
-            .unwrap();
-        let port = &planner.outputs[0];
-        assert!(port.frontmatter.is_none());
-    }
-
-    #[test]
-    fn canonical_prompt_path_for_template() {
+    fn a_prompt_sits_beside_its_pipeline_file() {
         let pp = std::path::Path::new("/pipelines/review-loop.yaml");
         let path = canonical_prompt_path(pp, "ab12cd34");
         assert_eq!(
             path.to_str().unwrap(),
             "/pipelines/review-loop.prompts/ab12cd34.md"
         );
-    }
-
-    #[test]
-    fn canonical_prompt_path_for_run() {
-        let pp = std::path::Path::new("/runs/run-1/pipeline.yaml");
-        let path = canonical_prompt_path(pp, "ab12cd34");
-        assert_eq!(
-            path.to_str().unwrap(),
-            "/runs/run-1/pipeline.prompts/ab12cd34.md"
-        );
-    }
-
-    #[test]
-    fn legacy_merge_node_parses_as_an_agent_with_its_ports() {
-        // ADR-0082: `merge` is retired with no alias and no migrator. It takes
-        // the generic unknown-type path (like `doc-only` / `code-mutating`,
-        // #653): an `agent` with the type's default isolation (shared), the
-        // ordinary warning, ports untouched so edges and prompts naming
-        // `branches` / `merged` keep working.
-        let yaml = with_start_end(
-            r#"
-name: merge-test
-nodes:
-  - id: ab000001
-    name: merge-point
-    type: merge
-    inputs:
-      - name: branches
-        repeated: true
-    outputs:
-      - name: merged
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let mg = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab000001")
-            .unwrap();
-        assert_eq!(mg.node_type, NodeType::Agent);
-        assert!(!mg.is_isolated());
-        assert_eq!(mg.isolated_worktree, Some(false));
-        assert!(
-            result
-                .diagnostics
-                .iter()
-                .any(|d| d.severity == Severity::Warning
-                    && d.message
-                        == "node 'ab000001': unknown node type 'merge', defaulting to 'agent'"),
-            "{:?}",
-            result.diagnostics
-        );
-        assert_eq!(mg.inputs.len(), 1);
-        assert_eq!(mg.inputs[0].name, "branches");
-        assert_eq!(mg.outputs.len(), 1);
-        assert_eq!(mg.outputs[0].name, "merged");
     }
 
     // --- Script node tests (#248 / ADR-0017) ---
@@ -2077,71 +1105,6 @@ nodes:
         );
     }
 
-    #[test]
-    fn parses_script_node() {
-        let yaml = with_start_end(
-            r#"
-name: script-test
-nodes:
-  - id: ab000001
-    name: notify
-    type: script
-    outputs:
-      - name: out
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let node = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab000001")
-            .unwrap();
-        assert_eq!(node.node_type, NodeType::Script);
-        assert_eq!(node.outputs.len(), 1);
-        assert_eq!(node.outputs[0].name, "out");
-    }
-
-    #[test]
-    fn script_node_is_not_rewritten_to_agent() {
-        // ⚠️ silent-failure guard: `script` must be in `valid_types`, else
-        // `parse_pipeline` degrades the node to non-isolated with a diagnostic.
-        let yaml = with_start_end(
-            r#"
-name: script-not-rewritten
-nodes:
-  - id: ab000001
-    name: notify
-    type: script
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let node = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab000001")
-            .unwrap();
-        assert_eq!(
-            node.node_type,
-            NodeType::Script,
-            "must not degrade to non-isolated"
-        );
-        assert!(
-            !result
-                .diagnostics
-                .iter()
-                .any(|d| d.message.contains("ab000001")),
-            "no rewrite diagnostic for a valid script node: {:?}",
-            result.diagnostics
-        );
-    }
-
-    #[test]
-    fn script_node_has_emergent_inputs() {
-        assert!(NodeType::Script.has_emergent_inputs());
-    }
-
     /// #669 / ADR-0062: a `script` node carrying `skills` is refused at parse with
     /// a message naming the node and the fix — a skill on a node that launches no
     /// agent would be a setting that silently does nothing.
@@ -2187,241 +1150,6 @@ edges:
             "    skills: []\n",
         );
         assert!(parse_pipeline(&tolerated).is_ok());
-    }
-
-    /// #669: an `agent` node's `skills` (ids + labels) round-trip through parse
-    /// and re-serialization; an absent key parses to an empty list and is omitted
-    /// on the way back out.
-    #[test]
-    fn agent_node_skills_round_trip_and_absent_is_omitted() {
-        let yaml = r#"
-id: a1
-name: Worker
-type: agent
-skills:
-  - id: 11111111-1111-1111-1111-111111111111
-    name: tdd
-  - id: 22222222-2222-2222-2222-222222222222
-    name: grilling
-"#;
-        let node: NodeDef = serde_yaml::from_str(yaml).unwrap();
-        assert_eq!(node.skills.len(), 2);
-        assert_eq!(node.skills[0].name, "tdd");
-        let round = serde_yaml::to_string(&node).unwrap();
-        assert!(round.contains("skills:"), "{round}");
-        let back: NodeDef = serde_yaml::from_str(&round).unwrap();
-        assert_eq!(back.skills, node.skills);
-
-        let bare: NodeDef = serde_yaml::from_str("id: a2\nname: X\ntype: agent\n").unwrap();
-        assert!(bare.skills.is_empty());
-        let round = serde_yaml::to_string(&bare).unwrap();
-        assert!(!round.contains("skills"), "{round}");
-    }
-
-    #[test]
-    fn script_node_roundtrips_via_serde() {
-        let node = NodeDef {
-            free_live_artifacts: false,
-            live_artifacts: Vec::new(),
-            isolated_worktree: None,
-            id: "s1".into(),
-            name: "notify".into(),
-            node_type: NodeType::Script,
-            inputs: vec![],
-            outputs: vec![Port {
-                name: "out".into(),
-                port_type: PortType::Markdown,
-                frontmatter: None,
-                when: None,
-                description: None,
-                instructions: None,
-                required: false,
-            }],
-            interactive: false,
-            view: None,
-            max_iter: None,
-            over: None,
-            pin_harness: None,
-            harnesses: Default::default(),
-            agent_choice: None,
-            skills: Vec::new(),
-            auto_fail: None,
-            orchestrator: false,
-            on_demand: false,
-            interface_template: None,
-        };
-        let yaml = serde_yaml::to_string(&node).unwrap();
-        assert!(yaml.contains("type: script"), "serializes to kebab: {yaml}");
-        let back: NodeDef = serde_yaml::from_str(&yaml).unwrap();
-        assert_eq!(back.node_type, NodeType::Script);
-    }
-
-    /// A node with no `agent_choice:` key parses to `None` and re-serializes
-    /// without the key — the byte-identical no-migration contract (ADR-0057).
-    #[test]
-    fn node_without_agent_choice_key_parses_to_none_and_omits_it_on_reserialize() {
-        let yaml = with_start_end(
-            r#"
-name: legacy-pipeline
-nodes:
-  - id: ab000001
-    name: planner
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: task
-    outputs:
-      - name: plan
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let node = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab000001")
-            .unwrap();
-        assert_eq!(node.agent_choice, None);
-        let round = serde_yaml::to_string(node).unwrap();
-        assert!(
-            !round.contains("agent_choice"),
-            "absent agent_choice must not appear on reserialize: {round}"
-        );
-    }
-
-    /// `agent_choice: {mode: profile, ...}` parses into
-    /// [`pdo_harness::agent_choice::AgentChoice::Profile`] and round-trips unchanged.
-    #[test]
-    fn node_agent_choice_profile_reference_round_trips() {
-        let yaml = with_start_end(
-            r#"
-name: profile-pipeline
-nodes:
-  - id: ab000001
-    name: planner
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: task
-    outputs:
-      - name: plan
-    agent_choice:
-      mode: profile
-      profile_id: reviewer
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let node = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab000001")
-            .unwrap();
-        assert_eq!(
-            node.agent_choice,
-            Some(pdo_harness::agent_choice::AgentChoice::Profile {
-                profile_id: "reviewer".into()
-            })
-        );
-        let round = serde_yaml::to_string(node).unwrap();
-        let back: NodeDef = serde_yaml::from_str(&round).unwrap();
-        assert_eq!(back.agent_choice, node.agent_choice);
-    }
-
-    /// `agent_choice: {mode: custom, ...}` parses atomically — no field is read
-    /// from `harnesses`/`pin_harness` even when both are present (ADR-0057 ¶1).
-    #[test]
-    fn node_agent_choice_custom_round_trips_and_coexists_with_legacy_fields() {
-        let yaml = with_start_end(
-            r#"
-name: custom-pipeline
-nodes:
-  - id: ab000001
-    name: planner
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: task
-    outputs:
-      - name: plan
-    pin_harness: claude
-    harnesses:
-      claude:
-        model: sonnet
-    agent_choice:
-      mode: custom
-      harness: opencode
-      model: gpt-5
-      effort: high
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let node = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab000001")
-            .unwrap();
-        assert_eq!(
-            node.agent_choice,
-            Some(pdo_harness::agent_choice::AgentChoice::Custom {
-                harness: "opencode".into(),
-                model: Some("gpt-5".into()),
-                effort: Some("high".into()),
-            })
-        );
-        // Legacy fields are still parsed and preserved verbatim — Custom wins
-        // at resolution time (`pdo_harness::agent_choice`), it does not erase them.
-        assert_eq!(node.pin_harness.as_deref(), Some("claude"));
-        assert!(node.harnesses.contains_key("claude"));
-    }
-
-    #[test]
-    fn parses_switch_node_with_when_on_outputs() {
-        let yaml = with_start_end(
-            r#"
-name: switch-test
-nodes:
-  - id: reviewer
-    name: Reviewer
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: review
-        frontmatter:
-          verdict:
-            type: enum
-            allowed: [PASS, APPROVED, FAIL]
-  - id: ab000001
-    name: verdict-switch
-    type: switch
-    inputs:
-      - name: in
-    outputs:
-      - name: pass
-        when:
-          verdict: { in: [PASS, APPROVED] }
-      - name: default
-edges:
-  - source: { node: reviewer, port: review }
-    target: { node: ab000001, port: in }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let sw = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab000001")
-            .unwrap();
-        assert_eq!(sw.node_type, NodeType::Switch);
-        assert_eq!(sw.inputs.len(), 1);
-        assert_eq!(sw.inputs[0].name, "in");
-        assert_eq!(sw.outputs.len(), 2);
-        assert_eq!(sw.outputs[0].name, "pass");
-        assert!(sw.outputs[0].when.is_some());
-        assert_eq!(sw.outputs[1].name, "default");
-        assert!(sw.outputs[1].when.is_none());
     }
 
     #[test]
@@ -2510,53 +1238,6 @@ edges:
     }
 
     #[test]
-    fn switch_node_rejects_wrong_input_name() {
-        let yaml = with_start_end(
-            r#"
-name: bad-switch
-nodes:
-  - id: ab000001
-    name: bad-switch
-    type: switch
-    inputs:
-      - name: data
-    outputs:
-      - name: default
-"#,
-        );
-        let err = parse_pipeline(&yaml).unwrap_err();
-        let msg = err.to_string();
-        assert!(
-            msg.contains("exactly one input named 'in'"),
-            "error should mention input 'in': {msg}"
-        );
-    }
-
-    #[test]
-    fn switch_node_rejects_multiple_inputs() {
-        let yaml = with_start_end(
-            r#"
-name: bad-switch
-nodes:
-  - id: ab000001
-    name: bad-switch
-    type: switch
-    inputs:
-      - name: in
-      - name: extra
-    outputs:
-      - name: default
-"#,
-        );
-        let err = parse_pipeline(&yaml).unwrap_err();
-        let msg = err.to_string();
-        assert!(
-            msg.contains("exactly one input named 'in'"),
-            "error should mention input constraint: {msg}"
-        );
-    }
-
-    #[test]
     fn parses_loop_node_with_max_iter() {
         let yaml = with_start_end(
             r#"
@@ -2586,112 +1267,6 @@ nodes:
         assert_eq!(lp.outputs.len(), 2);
         let max_iter = lp.max_iter.as_ref().unwrap();
         assert_eq!(max_iter.as_u64(), Some(5));
-    }
-
-    #[test]
-    fn parses_loop_node_with_variable_max_iter() {
-        let yaml = with_start_end(
-            r#"
-name: loop-var-test
-variables:
-  max_iter_review: 3
-nodes:
-  - id: ab000001
-    name: review-loop
-    type: loop
-    max_iter: "$max_iter_review"
-    inputs:
-      - name: in
-      - name: break
-    outputs:
-      - name: body
-      - name: done
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let lp = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab000001")
-            .unwrap();
-        let max_iter = lp.max_iter.as_ref().unwrap();
-        assert_eq!(max_iter.as_str(), Some("$max_iter_review"));
-    }
-
-    #[test]
-    fn loop_node_rejects_missing_max_iter() {
-        let yaml = with_start_end(
-            r#"
-name: bad-loop
-nodes:
-  - id: ab000001
-    name: bad-loop
-    type: loop
-    inputs:
-      - name: in
-      - name: break
-    outputs:
-      - name: body
-      - name: done
-"#,
-        );
-        let err = parse_pipeline(&yaml).unwrap_err();
-        let msg = err.to_string();
-        assert!(
-            msg.contains("must declare 'max_iter'"),
-            "error should mention max_iter: {msg}"
-        );
-    }
-
-    #[test]
-    fn loop_node_rejects_missing_break_input() {
-        let yaml = with_start_end(
-            r#"
-name: bad-loop
-nodes:
-  - id: ab000001
-    name: bad-loop
-    type: loop
-    max_iter: 3
-    inputs:
-      - name: in
-    outputs:
-      - name: body
-      - name: done
-"#,
-        );
-        let err = parse_pipeline(&yaml).unwrap_err();
-        let msg = err.to_string();
-        assert!(
-            msg.contains("must have input 'break'"),
-            "error should mention break: {msg}"
-        );
-    }
-
-    #[test]
-    fn loop_node_rejects_missing_body_output() {
-        let yaml = with_start_end(
-            r#"
-name: bad-loop
-nodes:
-  - id: ab000001
-    name: bad-loop
-    type: loop
-    max_iter: 3
-    inputs:
-      - name: in
-      - name: break
-    outputs:
-      - name: done
-"#,
-        );
-        let err = parse_pipeline(&yaml).unwrap_err();
-        let msg = err.to_string();
-        assert!(
-            msg.contains("must have output 'body'"),
-            "error should mention body: {msg}"
-        );
     }
 
     #[test]
@@ -2852,52 +1427,6 @@ edges:
     }
 
     #[test]
-    fn parse_keeps_a_declared_region_verbatim() {
-        // No-regression half of #396: a pipeline that already carries its `loops:`
-        // block keeps that entry — its own id, its own bound — and gains no
-        // duplicate region beside it.
-        let yaml = with_start_end(
-            r#"
-name: cyclic-declared
-nodes:
-  - id: ab000001
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    outputs:
-      - name: code
-  - id: ab000002
-    name: reviewer
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: review
-edges:
-  - source: { node: ab000001, port: code }
-    target: { node: ab000002, port: code }
-  - source: { node: ab000002, port: review }
-    target: { node: ab000001, port: task }
-    else: true
-loops:
-  - id: my-loop
-    kind: bounded
-    members: [ab000001, ab000002]
-    max_iter: 2
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert_eq!(result.pipeline.loops.len(), 1);
-        assert_eq!(result.pipeline.loops[0].id, "my-loop");
-        assert_eq!(
-            crate::domain::loops::resolve_region_max_iter(
-                &result.pipeline.loops[0],
-                &HashMap::new()
-            ),
-            2
-        );
-    }
-
-    #[test]
     fn parse_diagnoses_legacy_control_nodes_instead_of_wrapping_them() {
         // A `type: loop` node keeps its own bound and scheduler path, so no region
         // is derived over its cycle — that would run one loop on two counters and
@@ -2919,36 +1448,6 @@ loops:
                 && m.contains("switch 'tmkRzihO'")),
             "the diagnostic must name every legacy node and the remedy: {messages:?}"
         );
-    }
-
-    #[test]
-    fn parse_fixture_review_loop_yaml() {
-        // The seed fixture is post-ADR-0011: conditional edges plus a named bounded
-        // region, no legacy control node.
-        let yaml = include_str!("../../../../../.pdo/pipelines/review-loop.yaml");
-        let result = parse_pipeline(yaml).unwrap();
-        assert_eq!(result.pipeline.name, "review-loop");
-        assert!(!result
-            .pipeline
-            .nodes
-            .iter()
-            .any(|n| matches!(n.node_type, NodeType::Loop | NodeType::Switch)));
-        assert!(result
-            .pipeline
-            .edges
-            .iter()
-            .any(|e| e.when.is_some() || e.is_else));
-        assert_eq!(result.pipeline.loops.len(), 1);
-        assert_eq!(result.pipeline.loops[0].kind, LoopKind::Bounded);
-    }
-
-    #[test]
-    fn existing_node_types_still_parse() {
-        let result = parse_pipeline(VALID_MINIMAL).unwrap();
-        let types: Vec<&NodeType> = result.pipeline.nodes.iter().map(|n| &n.node_type).collect();
-        assert!(types.contains(&&NodeType::Start));
-        assert!(types.contains(&&NodeType::End));
-        assert!(types.contains(&&NodeType::Agent));
     }
 
     #[test]
@@ -2997,161 +1496,6 @@ edges:
             Some(vec!["PASS".into(), "FAIL".into()])
         );
         assert_eq!(schema["score"].field_type, "int");
-    }
-
-    #[test]
-    fn resolve_switch_upstream_schema_returns_none_when_no_edge() {
-        let yaml = with_start_end(
-            r#"
-name: unconnected-switch
-nodes:
-  - id: gate
-    name: Gate
-    type: switch
-    inputs:
-      - name: in
-    outputs:
-      - name: default
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let schema = resolve_switch_upstream_schema(&result.pipeline, "gate");
-        assert!(schema.is_none());
-    }
-
-    #[test]
-    fn resolve_switch_upstream_schema_returns_none_when_upstream_has_no_schema() {
-        let yaml = with_start_end(
-            r#"
-name: untyped-switch
-nodes:
-  - id: reviewer
-    name: Reviewer
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: code
-    outputs:
-      - name: review
-  - id: gate
-    name: Gate
-    type: switch
-    inputs:
-      - name: in
-    outputs:
-      - name: default
-edges:
-  - source: { node: reviewer, port: review }
-    target: { node: gate, port: in }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let schema = resolve_switch_upstream_schema(&result.pipeline, "gate");
-        assert!(schema.is_none());
-    }
-
-    #[test]
-    fn rejects_switch_when_field_not_in_upstream_schema() {
-        let yaml = with_start_end(
-            r#"
-name: bad-switch-when
-nodes:
-  - id: reviewer
-    name: Reviewer
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: code
-    outputs:
-      - name: review
-        frontmatter:
-          verdict:
-            type: enum
-            allowed: [PASS, FAIL]
-  - id: gate
-    name: Gate
-    type: switch
-    inputs:
-      - name: in
-    outputs:
-      - name: pass
-        when:
-          nonexistent_field: { eq: PASS }
-      - name: default
-edges:
-  - source: { node: reviewer, port: review }
-    target: { node: gate, port: in }
-"#,
-        );
-        let err = parse_pipeline(&yaml).unwrap_err();
-        let msg = err.to_string();
-        assert!(
-            msg.contains("nonexistent_field") && msg.contains("not found in upstream schema"),
-            "error should mention undeclared field: {msg}"
-        );
-    }
-
-    #[test]
-    fn rejects_switch_when_field_with_no_upstream_schema() {
-        let yaml = with_start_end(
-            r#"
-name: untyped-upstream
-nodes:
-  - id: reviewer
-    name: Reviewer
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: code
-    outputs:
-      - name: review
-  - id: gate
-    name: Gate
-    type: switch
-    inputs:
-      - name: in
-    outputs:
-      - name: pass
-        when:
-          verdict: { eq: PASS }
-      - name: default
-edges:
-  - source: { node: reviewer, port: review }
-    target: { node: gate, port: in }
-"#,
-        );
-        let err = parse_pipeline(&yaml).unwrap_err();
-        let msg = err.to_string();
-        assert!(
-            msg.contains("verdict") && msg.contains("not found in upstream schema"),
-            "error should mention missing schema: {msg}"
-        );
-    }
-
-    #[test]
-    fn rejects_switch_when_field_with_no_upstream_edge() {
-        let yaml = with_start_end(
-            r#"
-name: no-edge
-nodes:
-  - id: gate
-    name: Gate
-    type: switch
-    inputs:
-      - name: in
-    outputs:
-      - name: pass
-        when:
-          verdict: { eq: PASS }
-      - name: default
-"#,
-        );
-        let err = parse_pipeline(&yaml).unwrap_err();
-        let msg = err.to_string();
-        assert!(
-            msg.contains("verdict") && msg.contains("not found in upstream schema"),
-            "error should mention missing upstream: {msg}"
-        );
     }
 
     #[test]
@@ -3245,46 +1589,6 @@ nodes:
     }
 
     #[test]
-    fn accepts_switch_with_no_when_clauses() {
-        let yaml = with_start_end(
-            r#"
-name: empty-switch
-nodes:
-  - id: gate
-    name: Gate
-    type: switch
-    inputs:
-      - name: in
-    outputs:
-      - name: default
-"#,
-        );
-        let result = parse_pipeline(&yaml);
-        assert!(result.is_ok(), "switch with only default should be valid");
-    }
-
-    #[test]
-    fn resolve_switch_upstream_schema_returns_none_for_non_switch_node() {
-        let yaml = with_start_end(
-            r#"
-name: not-a-switch
-nodes:
-  - id: planner
-    name: Planner
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: task
-    outputs:
-      - name: plan
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let schema = resolve_switch_upstream_schema(&result.pipeline, "planner");
-        assert!(schema.is_none());
-    }
-
-    #[test]
     fn foreach_node_type_is_refused_at_parse() {
         // Not warn+coerce: silently rewriting a fan-out node to non-isolated would
         // run each item's work zero times. The error names the migration path.
@@ -3374,16 +1678,6 @@ edges: []
     }
 
     #[test]
-    fn a_silent_agent_parses_shared_and_says_so() {
-        // Isolation is an opt-in: a silent `agent` shares the Run worktree, and
-        // the parsed document STATES it, so an author who never touched the
-        // control still reads where the node works.
-        let mut v = node_value("id: n1\nname: X\ntype: agent\n");
-        assert!(normalize_node_value(&mut v).unwrap().is_empty());
-        assert_eq!(isolation_of(&v), Some(Some(false)));
-    }
-
-    #[test]
     fn the_stamped_default_is_the_types_default() {
         // One source for the default: what normalization writes into a silent
         // document is exactly `NodeType::default_isolation`, for every type.
@@ -3398,6 +1692,9 @@ edges: []
                 "type {t}"
             );
         }
+        // Isolation is an opt-in: a silent node shares the Run worktree.
+        assert_eq!(NodeType::Agent.default_isolation(), Some(false));
+        assert_eq!(NodeType::Script.default_isolation(), Some(false));
     }
 
     #[test]
@@ -3435,13 +1732,6 @@ edges: []
             assert_eq!(node.isolated_worktree, None);
             assert!(!node.is_isolated(), "{node_type}");
         }
-    }
-
-    #[test]
-    fn a_silent_script_parses_shared_and_says_so() {
-        let mut v = node_value("id: n1\nname: X\ntype: script\n");
-        assert!(normalize_node_value(&mut v).unwrap().is_empty());
-        assert_eq!(isolation_of(&v), Some(Some(false)));
     }
 
     #[test]
@@ -3494,63 +1784,6 @@ edges: []
     }
 
     #[test]
-    fn isolation_round_trips_through_the_pipeline_serializer() {
-        let yaml = "\
-name: iso
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-  - id: shared
-    name: Shared
-    type: agent
-    isolated_worktree: false
-  - id: forked
-    name: Forked
-    type: agent
-    isolated_worktree: true
-  - id: silent
-    name: Silent
-    type: agent
-  - id: builder
-    name: Builder
-    type: script
-  - id: sandboxed
-    name: Sandboxed
-    type: script
-    isolated_worktree: true
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-edges: []
-";
-        let parsed = parse_pipeline(yaml).unwrap().pipeline;
-        let by_id = |id: &str| parsed.nodes.iter().find(|n| n.id == id).unwrap();
-        assert_eq!(by_id("shared").isolated_worktree, Some(false));
-        assert_eq!(by_id("forked").isolated_worktree, Some(true));
-        assert_eq!(by_id("silent").isolated_worktree, Some(false));
-        assert_eq!(by_id("builder").isolated_worktree, Some(false));
-        assert_eq!(by_id("sandboxed").isolated_worktree, Some(true));
-
-        // Re-serialize and re-parse: every agent/script still states its choice.
-        let out = serde_yaml::to_string(&parsed).unwrap();
-        assert_eq!(out.matches("isolated_worktree:").count(), 5, "{out}");
-        let again = parse_pipeline(&out).unwrap().pipeline;
-        for node in &again.nodes {
-            let original = parsed.nodes.iter().find(|n| n.id == node.id).unwrap();
-            assert_eq!(
-                node.isolated_worktree, original.isolated_worktree,
-                "{}",
-                node.id
-            );
-        }
-    }
-
-    #[test]
     fn is_isolated_reads_the_line() {
         let yaml = "\
 name: iso
@@ -3584,18 +1817,6 @@ edges: []
         assert!(by_id("forked").is_isolated());
         assert!(!by_id("silent").is_isolated());
         assert!(!by_id("start").is_isolated());
-    }
-
-    #[test]
-    fn normalize_node_value_refuses_foreach() {
-        for t in ["for-each", "foreach"] {
-            let mut v = node_value(&format!("id: n1\nname: X\ntype: {t}\n"));
-            let err = normalize_node_value(&mut v).unwrap_err().to_string();
-            assert!(
-                err.contains("removed") && err.contains("pdo migrate"),
-                "{err}"
-            );
-        }
     }
 
     #[test]
@@ -3636,84 +1857,6 @@ edges: []
             "parse_pipeline diagnostics {msgs:?} must include {:?}",
             node_diags[0].message
         );
-    }
-
-    #[test]
-    fn parses_node_model_and_round_trips() {
-        let yaml = with_start_end(
-            r#"
-name: per-node-model
-nodes:
-  - id: ab000001
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    model: opus
-    outputs:
-      - name: code
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let node = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab000001")
-            .unwrap();
-        // A flat `model:` is folded into `harnesses.claude.model` on parse.
-        assert_eq!(
-            node.harnesses
-                .get("claude")
-                .and_then(|e| e.model.as_deref()),
-            Some("opus")
-        );
-
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        let result2 = parse_pipeline(&serialized).unwrap();
-        let node2 = result2
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab000001")
-            .unwrap();
-        assert_eq!(
-            node2
-                .harnesses
-                .get("claude")
-                .and_then(|e| e.model.as_deref()),
-            Some("opus")
-        );
-    }
-
-    #[test]
-    fn node_model_defaults_to_none() {
-        // A node with no `model:` parses to `None` and is never serialized — the
-        // absence gate that keeps an unset node byte-identical to a library twin
-        // with no model (the "diverged forever" guard).
-        let yaml = with_start_end(
-            r#"
-name: no-model
-nodes:
-  - id: ab000001
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    outputs:
-      - name: code
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let node = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab000001")
-            .unwrap();
-        assert!(node.harnesses.is_empty());
-        // Absent ⇒ never serialized (clean file, round-trips by absence).
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        assert!(!serialized.contains("model:"));
-        assert!(!serialized.contains("harnesses:"));
     }
 
     #[test]
@@ -3775,520 +1918,6 @@ nodes:
         );
     }
 
-    #[test]
-    fn node_effort_defaults_to_none() {
-        // A node with no `effort:` parses to `None` and is never serialized — the
-        // absence gate that keeps an unset node byte-identical to a library twin
-        // with no effort, and the launch command identical to the legacy path.
-        let yaml = with_start_end(
-            r#"
-name: no-effort
-nodes:
-  - id: ab000001
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    outputs:
-      - name: code
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let node = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "ab000001")
-            .unwrap();
-        assert!(node.harnesses.is_empty());
-        // Absent ⇒ never serialized (clean file, round-trips by absence).
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        assert!(!serialized.contains("effort:"));
-    }
-
-    #[test]
-    fn round_trip_frontmatter_output_port() {
-        let yaml = with_start_end(
-            r#"
-name: frontmatter-rt
-nodes:
-  - id: reviewer
-    name: reviewer
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: code
-    outputs:
-      - name: review
-        frontmatter:
-          verdict:
-            type: enum
-            allowed: [PASS, FAIL]
-          score:
-            type: int
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        let result2 = parse_pipeline(&serialized).unwrap();
-        let reviewer = result2
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "reviewer")
-            .unwrap();
-        let out = &reviewer.outputs[0];
-        let fm = out.frontmatter.as_ref().unwrap();
-        assert_eq!(fm["verdict"].field_type, "enum");
-        assert_eq!(
-            fm["verdict"].allowed.as_deref(),
-            Some(&["PASS".into(), "FAIL".into()][..])
-        );
-        assert_eq!(fm["score"].field_type, "int");
-    }
-
-    #[test]
-    fn round_trip_switch_with_when_clauses() {
-        let yaml = with_start_end(
-            r#"
-name: switch-rt
-nodes:
-  - id: reviewer
-    name: reviewer
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: code
-    outputs:
-      - name: review
-        frontmatter:
-          verdict:
-            type: enum
-            allowed: [PASS, APPROVED, FAIL]
-  - id: gate
-    name: gate
-    type: switch
-    inputs:
-      - name: in
-    outputs:
-      - name: pass
-        when:
-          verdict:
-            in: [PASS, APPROVED]
-      - name: rework
-        when:
-          verdict:
-            eq: FAIL
-edges:
-  - source: { node: start, port: user_prompt }
-    target: { node: reviewer, port: code }
-  - source: { node: reviewer, port: review }
-    target: { node: gate, port: in }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        let result2 = parse_pipeline(&serialized).unwrap();
-        let gate = result2
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "gate")
-            .unwrap();
-        let pass_port = gate.outputs.iter().find(|p| p.name == "pass").unwrap();
-        assert!(pass_port.when.is_some());
-        let rework_port = gate.outputs.iter().find(|p| p.name == "rework").unwrap();
-        assert!(rework_port.when.is_some());
-    }
-
-    #[test]
-    fn round_trip_multi_field_when_clause() {
-        let yaml = with_start_end(
-            r#"
-name: multi-when-rt
-nodes:
-  - id: reviewer
-    name: reviewer
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: code
-    outputs:
-      - name: review
-        frontmatter:
-          verdict:
-            type: enum
-            allowed: [PASS, FAIL]
-          complexity_score:
-            type: int
-  - id: gate
-    name: gate
-    type: switch
-    inputs:
-      - name: in
-    outputs:
-      - name: pass
-        when:
-          verdict:
-            eq: PASS
-          complexity_score:
-            lt: 3
-edges:
-  - source: { node: start, port: user_prompt }
-    target: { node: reviewer, port: code }
-  - source: { node: reviewer, port: review }
-    target: { node: gate, port: in }
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        let result2 = parse_pipeline(&serialized).unwrap();
-        let gate = result2
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "gate")
-            .unwrap();
-        let pass_port = gate.outputs.iter().find(|p| p.name == "pass").unwrap();
-        let when = pass_port.when.as_ref().unwrap();
-        assert!(when.as_mapping().unwrap().len() >= 2);
-    }
-
-    #[test]
-    fn port_type_defaults_to_markdown() {
-        let yaml = r#"
-name: test
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-  - id: worker
-    name: Worker
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: task
-    outputs:
-      - name: out
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-edges:
-  - source: { node: start, port: user_prompt }
-    target: { node: worker, port: task }
-  - source: { node: worker, port: out }
-    target: { node: end, port: result }
-"#;
-        let result = parse_pipeline(yaml).unwrap();
-        let worker = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "worker")
-            .unwrap();
-        assert_eq!(worker.outputs[0].port_type, PortType::Markdown);
-    }
-
-    #[test]
-    fn port_type_image_deserializes() {
-        let yaml = r#"
-name: test
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-  - id: designer
-    name: Designer
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: task
-    outputs:
-      - name: screenshot
-        port_type: image
-      - name: gallery
-        port_type: image_list
-      - name: report
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-edges:
-  - source: { node: start, port: user_prompt }
-    target: { node: designer, port: task }
-  - source: { node: designer, port: report }
-    target: { node: end, port: result }
-"#;
-        let result = parse_pipeline(yaml).unwrap();
-        let designer = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "designer")
-            .unwrap();
-        assert_eq!(designer.outputs[0].name, "screenshot");
-        assert_eq!(designer.outputs[0].port_type, PortType::Image);
-        assert_eq!(designer.outputs[1].name, "gallery");
-        assert_eq!(designer.outputs[1].port_type, PortType::ImageList);
-        assert_eq!(designer.outputs[2].name, "report");
-        assert_eq!(designer.outputs[2].port_type, PortType::Markdown);
-    }
-
-    #[test]
-    fn port_type_html_deserializes_and_round_trips() {
-        // A `port_type: html` output survives load → save: mapped to PortType::Html
-        // (not the markdown default) and emitted back as the bare scalar `html`.
-        let yaml = r#"
-name: test
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-  - id: designer
-    name: Designer
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: task
-    outputs:
-      - name: report
-        port_type: html
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-edges:
-  - source: { node: start, port: user_prompt }
-    target: { node: designer, port: task }
-  - source: { node: designer, port: report }
-    target: { node: end, port: result }
-"#;
-        let result = parse_pipeline(yaml).unwrap();
-        let designer = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "designer")
-            .unwrap();
-        assert_eq!(designer.outputs[0].name, "report");
-        assert_eq!(designer.outputs[0].port_type, PortType::Html);
-
-        // Enum-level serde round-trip: html <-> "html".
-        let rendered = serde_yaml::to_string(&PortType::Html).unwrap();
-        assert_eq!(rendered.trim(), "html");
-        let back: PortType = serde_yaml::from_str("html").unwrap();
-        assert_eq!(back, PortType::Html);
-    }
-
-    #[test]
-    fn port_type_image_list_deserializes_on_input_port() {
-        // The frontend emits `port_type: image_list` on INPUT ports too; the daemon
-        // read path must round-trip it to PortType::ImageList, not the markdown
-        // default.
-        let yaml = r#"
-name: test
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-  - id: tester
-    name: Tester
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: screens
-        port_type: image_list
-      - name: notes
-    outputs:
-      - name: screens-fixed
-        port_type: image_list
-      - name: result
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-edges:
-  - source: { node: start, port: user_prompt }
-    target: { node: tester, port: notes }
-  - source: { node: tester, port: result }
-    target: { node: end, port: result }
-"#;
-        let result = parse_pipeline(yaml).unwrap();
-        let tester = result
-            .pipeline
-            .nodes
-            .iter()
-            .find(|n| n.id == "tester")
-            .unwrap();
-        assert_eq!(tester.inputs[0].name, "screens");
-        assert_eq!(tester.inputs[0].port_type, PortType::ImageList);
-        assert_eq!(tester.inputs[1].name, "notes");
-        assert_eq!(tester.inputs[1].port_type, PortType::Markdown);
-        assert_eq!(tester.outputs[0].name, "screens-fixed");
-        assert_eq!(tester.outputs[0].port_type, PortType::ImageList);
-        assert_eq!(tester.outputs[1].name, "result");
-        assert_eq!(tester.outputs[1].port_type, PortType::Markdown);
-    }
-
-    #[test]
-    fn prompt_required_defaults_to_true_when_absent() {
-        let yaml = with_start_end(
-            r#"
-name: no-flag
-nodes: []
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert!(result.pipeline.prompt_required);
-    }
-
-    #[test]
-    fn prompt_required_false_round_trips() {
-        let yaml = with_start_end(
-            r#"
-name: optional-prompt
-prompt_required: false
-nodes: []
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert!(!result.pipeline.prompt_required);
-
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        let result2 = parse_pipeline(&serialized).unwrap();
-        assert!(!result2.pipeline.prompt_required);
-    }
-
-    #[test]
-    fn prompt_required_true_is_not_serialized() {
-        // The default round-trips by absence, keeping prompt-required pipelines
-        // (the common case) clean in YAML — same convention as `loops`.
-        let yaml = with_start_end(
-            r#"
-name: default-flag
-nodes: []
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        assert!(!serialized.contains("prompt_required"));
-    }
-
-    #[test]
-    fn prompt_required_false_emits_no_unknown_field_diagnostic() {
-        // prompt_required is a legitimate field; the unknown-field lint must not
-        // warn about it.
-        let yaml = with_start_end(
-            r#"
-name: optional-prompt
-prompt_required: false
-nodes: []
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert_eq!(besides_start_leads_nowhere(&result), Vec::<&str>::new());
-        assert!(!result.pipeline.prompt_required);
-    }
-
-    #[test]
-    fn grid_size_round_trips_and_absent_is_omitted() {
-        // #877 / ADR-0076: the pipeline's own wiring-grid size persists in the
-        // file, parses without an unknown-field warning, and an unset pipeline
-        // serializes without the key (it follows the reader's global default).
-        let yaml = with_start_end(
-            r#"
-name: gridded
-grid_size: L
-nodes: []
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert_eq!(besides_start_leads_nowhere(&result), Vec::<&str>::new());
-        assert_eq!(result.pipeline.grid_size, Some(GridSize::L));
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        assert!(serialized.contains("grid_size: L"), "{serialized}");
-        assert_eq!(
-            parse_pipeline(&serialized).unwrap().pipeline.grid_size,
-            Some(GridSize::L)
-        );
-
-        let plain = parse_pipeline(&with_start_end("name: plain\nnodes: []\n")).unwrap();
-        assert_eq!(plain.pipeline.grid_size, None);
-        assert!(!serde_yaml::to_string(&plain.pipeline)
-            .unwrap()
-            .contains("grid_size"));
-    }
-
-    /// ADR-0086: « on demand » is a node option that round-trips, omitted when
-    /// false so an untouched pipeline stays byte-identical.
-    #[test]
-    fn on_demand_round_trips_and_false_is_omitted() {
-        let yaml = with_start_end(
-            r#"
-name: on-demand-pipe
-nodes:
-  - id: ab000001
-    name: reviewer
-    type: agent
-    isolated_worktree: true
-    on_demand: true
-  - id: ab000002
-    name: report
-    type: script
-    isolated_worktree: false
-    on_demand: true
-  - id: ab000003
-    name: worker
-    type: agent
-    isolated_worktree: true
-"#,
-        );
-        let result = parse_pipeline(&yaml).unwrap();
-        assert!(
-            besides_end_unreachable(&result).is_empty(),
-            "{:?}",
-            result.diagnostics
-        );
-        let flag = |id: &str| {
-            result
-                .pipeline
-                .nodes
-                .iter()
-                .find(|n| n.id == id)
-                .unwrap()
-                .on_demand
-        };
-        assert!(flag("ab000001"));
-        assert!(flag("ab000002"));
-        assert!(!flag("ab000003"));
-
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        assert_eq!(
-            serialized.matches("on_demand: true").count(),
-            2,
-            "{serialized}"
-        );
-        assert!(!serialized.contains("on_demand: false"), "{serialized}");
-        let reparsed = parse_pipeline(&serialized).unwrap();
-        assert!(reparsed
-            .pipeline
-            .nodes
-            .iter()
-            .any(|n| n.id == "ab000002" && n.on_demand));
-    }
-
     /// ADR-0086: a structural node has nothing to launch — the option is
     /// refused at parse, named, rather than carried in silence.
     #[test]
@@ -4301,33 +1930,6 @@ nodes:
             assert!(err.contains("on_demand"), "{node_type}: {err}");
             assert!(err.contains(node_type), "{node_type}: {err}");
         }
-    }
-
-    /// ADR-0086: « Attente des nœuds lancés » is a root option, off by
-    /// default and absent from the YAML when off.
-    #[test]
-    fn wait_for_started_nodes_round_trips_and_false_is_omitted() {
-        let yaml = with_start_end("name: waiting\nwait_for_started_nodes: true\nnodes: []\n");
-        let result = parse_pipeline(&yaml).unwrap();
-        assert_eq!(besides_start_leads_nowhere(&result), Vec::<&str>::new());
-        assert!(result.pipeline.wait_for_started_nodes);
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        assert!(
-            serialized.contains("wait_for_started_nodes: true"),
-            "{serialized}"
-        );
-        assert!(
-            parse_pipeline(&serialized)
-                .unwrap()
-                .pipeline
-                .wait_for_started_nodes
-        );
-
-        let plain = parse_pipeline(&with_start_end("name: plain\nnodes: []\n")).unwrap();
-        assert!(!plain.pipeline.wait_for_started_nodes);
-        assert!(!serde_yaml::to_string(&plain.pipeline)
-            .unwrap()
-            .contains("wait_for_started_nodes"));
     }
 
     #[test]
@@ -4363,94 +1965,6 @@ nodes: []
             besides_start_leads_nowhere(&result),
             vec!["unknown field 'bogus_field' (ignored)"]
         );
-    }
-
-    #[test]
-    fn known_keys_cover_serialized_pipeline() {
-        // Drift guard: every top-level key PipelineDef can serialize must be in
-        // KNOWN_TOP_LEVEL_KEYS, or the lint false-positives on the next added field.
-        // The fixture sets every optional field to a non-default value so all
-        // skip_serializing_if fields are actually emitted.
-        let yaml = r#"
-name: full-fixture
-version: "1.0"
-variables:
-  max_iter_review: 3
-prompt_required: false
-grid_size: S
-wait_for_started_nodes: true
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-  - id: ab000001
-    name: implementer
-    type: agent
-    isolated_worktree: true
-    inputs:
-      - name: task
-    outputs:
-      - name: code
-  - id: ab000002
-    name: reviewer
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: code
-    outputs:
-      - name: review
-        frontmatter:
-          verdict:
-            type: enum
-            allowed: [PASS, FAIL]
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-edges:
-  - source: { node: start, port: user_prompt }
-    target: { node: ab000001, port: task }
-  - source: { node: ab000001, port: code }
-    target: { node: ab000002, port: code }
-  # Conditional routing on the EDGE (ADR-0011) — a legacy `switch` node here
-  # would trip the "run `pdo migrate`" diagnostic (#396) and make this fixture
-  # lint-dirty for a reason unrelated to what it guards.
-  - source: { node: ab000002, port: review }
-    target: { node: end, port: result }
-    when:
-      verdict: { in: [PASS] }
-loops:
-  - id: review_loop
-    kind: bounded
-    members: [ab000001, ab000002]
-    max_iter: "$max_iter_review"
-notes:
-  - id: note-1
-    content: "remember to bound this loop"
-    view:
-      x: 120.0
-      y: 240.0
-"#;
-        let result = parse_pipeline(yaml).unwrap();
-        assert!(
-            result.diagnostics.is_empty(),
-            "fixture must lint clean: {:?}",
-            result.diagnostics
-        );
-
-        let serialized = serde_yaml::to_string(&result.pipeline).unwrap();
-        let value: serde_yaml::Value = serde_yaml::from_str(&serialized).unwrap();
-        let mapping = value.as_mapping().unwrap();
-        for key in mapping.keys() {
-            let k = key.as_str().unwrap();
-            assert!(
-                KNOWN_TOP_LEVEL_KEYS.contains(&k),
-                "field '{k}' serialized but missing from KNOWN_TOP_LEVEL_KEYS — add it or the lint will false-positive (cf. #183)"
-            );
-        }
     }
 
     const INTERMEDIATE_OUTPUT: &str = r#"
@@ -4585,16 +2099,6 @@ edges:
             err.contains("edge 'ab000001.spec+progress -> ab000002.spec'"),
             "{err}"
         );
-    }
-
-    #[test]
-    fn a_migrated_intermediate_output_on_an_edge_is_refused() {
-        let yaml = with_start_end(INTERMEDIATE_OUTPUT).replace(
-            "source: { node: ab000001, port: spec }",
-            "source: { node: ab000001, port: preview }",
-        );
-        let err = parse_pipeline(&yaml).unwrap_err().to_string();
-        assert!(err.contains("live artifact 'preview'"), "{err}");
     }
 
     #[test]

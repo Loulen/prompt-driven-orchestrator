@@ -292,102 +292,96 @@ mod tests {
         }
     }
 
-    #[test]
-    fn allows_deleting_pending_node() {
-        let old = pipeline(vec![
-            simple_node("a", pipeline::NodeType::Agent),
-            simple_node("b", pipeline::NodeType::Agent),
-        ]);
-        let new = pipeline(vec![simple_node("a", pipeline::NodeType::Agent)]);
-        let rs = run_state_with_nodes(vec![
-            ("a", NodeProgress::Running),
-            ("b", NodeProgress::Pending),
-        ]);
+    /// A Run where `a` stands at `status`; `None`: the Run does not know it yet.
+    fn run_with(status: Option<NodeProgress>) -> RunProgress {
+        run_state_with_nodes(status.into_iter().map(|s| ("a", s)).collect())
+    }
 
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert!(
-            result.is_empty(),
-            "deleting a pending node should be allowed"
+    /// A Run whose loop or region `id` is at lap `current_iter`.
+    fn run_at_lap(id: &str, current_iter: i64) -> RunProgress {
+        let mut run = run_state_with_nodes(vec![]);
+        run.laps.insert(
+            id.to_string(),
+            LoopLap {
+                current_iter,
+                done: false,
+            },
         );
+        run
+    }
+
+    /// ADR-0007: a node that ran, or runs, cannot be deleted; one with a live
+    /// session cannot change type either (#211, #248). Nothing else is refused.
+    #[test]
+    fn what_a_node_accepts_depends_on_where_it_stands() {
+        use pipeline::NodeType::{Agent, Script};
+        // status, may be deleted, may change type
+        let table = [
+            (None, true, true),
+            (Some(NodeProgress::Pending), true, true),
+            (Some(NodeProgress::Running), false, false),
+            (Some(NodeProgress::AwaitingUser), false, false),
+            (Some(NodeProgress::Completed), false, true),
+            (Some(NodeProgress::Failed), false, true),
+        ];
+        let accepts = |what: &str, old: Vec<_>, new: Vec<_>, status: &Option<NodeProgress>, ok| {
+            let run = run_with(*status);
+            let refused = validate_run_mutation(&pipeline(old), &pipeline(new), &run);
+            assert_eq!(refused.is_empty(), ok, "{what}, {status:?}: {refused:?}");
+            if let (false, Some(status)) = (ok, status) {
+                assert_eq!((refused.len(), refused[0].node_id.as_str()), (1, "a"));
+                assert!(refused[0].reason.contains(status.as_str()), "{refused:?}");
+            }
+        };
+        for (status, delete, retype) in table {
+            let node = |t| vec![simple_node("a", t)];
+            accepts("delete", node(Agent), vec![], &status, delete);
+            accepts(
+                "agent to script",
+                node(Agent),
+                node(Script),
+                &status,
+                retype,
+            );
+            accepts(
+                "script to agent",
+                node(Script),
+                node(Agent),
+                &status,
+                retype,
+            );
+        }
+    }
+
+    /// The bound of a legacy loop node and of a region follow one rule: never
+    /// below the lap the Run is at.
+    #[test]
+    fn a_bound_never_drops_below_the_current_lap() {
+        let node = |max| pipeline(vec![loop_node("l", max)]);
+        let area = |max| pipeline_with_region(region("l", max));
+        let idle = run_state_with_nodes(vec![]);
+        let at_3 = run_at_lap("l", 3);
+        for make in [&node as &dyn Fn(i64) -> _, &area] {
+            for (max, run, ok) in [
+                (10, &at_3, true),
+                (3, &at_3, true),
+                (2, &at_3, false),
+                (1, &idle, true),
+            ] {
+                let refused = validate_run_mutation(&make(5), &make(max), run);
+                assert_eq!(refused.is_empty(), ok, "max_iter {max}: {refused:?}");
+                if !ok {
+                    assert_eq!((refused.len(), refused[0].node_id.as_str()), (1, "l"));
+                    assert!(refused[0].reason.contains("max_iter=2"));
+                    assert!(refused[0].reason.contains("current iteration is 3"));
+                }
+            }
+        }
     }
 
     #[test]
-    fn rejects_deleting_running_node() {
-        let old = pipeline(vec![
-            simple_node("a", pipeline::NodeType::Agent),
-            simple_node("b", pipeline::NodeType::Agent),
-        ]);
-        let new = pipeline(vec![simple_node("b", pipeline::NodeType::Agent)]);
-        let rs = run_state_with_nodes(vec![
-            ("a", NodeProgress::Running),
-            ("b", NodeProgress::Pending),
-        ]);
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].node_id, "a");
-        assert!(result[0].reason.contains("running"));
-    }
-
-    #[test]
-    fn rejects_deleting_completed_node() {
-        let old = pipeline(vec![
-            simple_node("a", pipeline::NodeType::Agent),
-            simple_node("b", pipeline::NodeType::Agent),
-        ]);
-        let new = pipeline(vec![simple_node("b", pipeline::NodeType::Agent)]);
-        let rs = run_state_with_nodes(vec![
-            ("a", NodeProgress::Completed),
-            ("b", NodeProgress::Pending),
-        ]);
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].node_id, "a");
-        assert!(result[0].reason.contains("completed"));
-    }
-
-    #[test]
-    fn rejects_deleting_failed_node() {
+    fn allows_adding_nodes_and_edges() {
         let old = pipeline(vec![simple_node("a", pipeline::NodeType::Agent)]);
-        let new = pipeline(vec![]);
-        let rs = run_state_with_nodes(vec![("a", NodeProgress::Failed)]);
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].node_id, "a");
-    }
-
-    #[test]
-    fn rejects_deleting_awaiting_user_node() {
-        let old = pipeline(vec![simple_node("a", pipeline::NodeType::Agent)]);
-        let new = pipeline(vec![]);
-        let rs = run_state_with_nodes(vec![("a", NodeProgress::AwaitingUser)]);
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].node_id, "a");
-    }
-
-    #[test]
-    fn allows_adding_new_nodes() {
-        let old = pipeline(vec![simple_node("a", pipeline::NodeType::Agent)]);
-        let new = pipeline(vec![
-            simple_node("a", pipeline::NodeType::Agent),
-            simple_node("b", pipeline::NodeType::Agent),
-        ]);
-        let rs = run_state_with_nodes(vec![("a", NodeProgress::Running)]);
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert!(result.is_empty(), "adding new nodes should be allowed");
-    }
-
-    #[test]
-    fn allows_adding_new_edges() {
-        let old = pipeline(vec![
-            simple_node("a", pipeline::NodeType::Agent),
-            simple_node("b", pipeline::NodeType::Agent),
-        ]);
         let mut new = pipeline(vec![
             simple_node("a", pipeline::NodeType::Agent),
             simple_node("b", pipeline::NodeType::Agent),
@@ -398,89 +392,12 @@ mod tests {
                 node: "b".into(),
                 port: "in".into(),
             },
-            reason: None,
-            when: None,
-            is_else: false,
-            repeated: false,
             ..Default::default()
         });
         let rs = run_state_with_nodes(vec![("a", NodeProgress::Running)]);
 
         let result = validate_run_mutation(&old, &new, &rs);
-        assert!(result.is_empty(), "adding edges should be allowed");
-    }
-
-    #[test]
-    fn allows_increasing_loop_max_iter() {
-        let old = pipeline(vec![loop_node("review-loop", 5)]);
-        let new = pipeline(vec![loop_node("review-loop", 10)]);
-        let mut rs = run_state_with_nodes(vec![]);
-        rs.laps.insert(
-            "review-loop".to_string(),
-            LoopLap {
-                current_iter: 3,
-                done: false,
-            },
-        );
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert!(
-            result.is_empty(),
-            "increasing max_iter above current_iter should be allowed"
-        );
-    }
-
-    #[test]
-    fn allows_max_iter_equal_to_current_iter() {
-        let old = pipeline(vec![loop_node("review-loop", 5)]);
-        let new = pipeline(vec![loop_node("review-loop", 3)]);
-        let mut rs = run_state_with_nodes(vec![]);
-        rs.laps.insert(
-            "review-loop".to_string(),
-            LoopLap {
-                current_iter: 3,
-                done: false,
-            },
-        );
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert!(
-            result.is_empty(),
-            "setting max_iter equal to current_iter should be allowed"
-        );
-    }
-
-    #[test]
-    fn rejects_max_iter_below_current_iter() {
-        let old = pipeline(vec![loop_node("review-loop", 5)]);
-        let new = pipeline(vec![loop_node("review-loop", 2)]);
-        let mut rs = run_state_with_nodes(vec![]);
-        rs.laps.insert(
-            "review-loop".to_string(),
-            LoopLap {
-                current_iter: 3,
-                done: false,
-            },
-        );
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].node_id, "review-loop");
-        assert!(result[0].reason.contains("max_iter=2"));
-        assert!(result[0].reason.contains("current iteration is 3"));
-    }
-
-    #[test]
-    fn loop_without_active_state_allows_any_max_iter() {
-        let old = pipeline(vec![loop_node("review-loop", 5)]);
-        let new = pipeline(vec![loop_node("review-loop", 1)]);
-        let rs = run_state_with_nodes(vec![]);
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert!(
-            result.is_empty(),
-            "loop without active state should accept any max_iter change"
-        );
+        assert!(result.is_empty(), "{result:?}");
     }
 
     #[test]
@@ -491,17 +408,9 @@ mod tests {
             loop_node("loop-1", 5),
         ]);
         let new = pipeline(vec![loop_node("loop-1", 1)]);
-        let mut rs = run_state_with_nodes(vec![
-            ("a", NodeProgress::Running),
-            ("b", NodeProgress::Completed),
-        ]);
-        rs.laps.insert(
-            "loop-1".to_string(),
-            LoopLap {
-                current_iter: 3,
-                done: false,
-            },
-        );
+        let mut rs = run_at_lap("loop-1", 3);
+        rs.nodes.insert("a".into(), NodeProgress::Running);
+        rs.nodes.insert("b".into(), NodeProgress::Completed);
 
         let result = validate_run_mutation(&old, &new, &rs);
         assert_eq!(result.len(), 3, "should report all three rejections");
@@ -530,51 +439,6 @@ mod tests {
     }
 
     #[test]
-    fn allows_increasing_region_max_iter_live() {
-        // ADR-0007 (b): editing a live bounded region's max_iter is allowed — it
-        // is the `extend_cycle` of the Pipeline Manager. The region runtime
-        // counter is keyed by the region id (loop_states), at iter 2.
-        let old = pipeline_with_region(region("review_loop", 3));
-        let new = pipeline_with_region(region("review_loop", 6));
-        let mut rs = run_state_with_nodes(vec![]);
-        rs.laps.insert(
-            "review_loop".to_string(),
-            LoopLap {
-                current_iter: 2,
-                done: false,
-            },
-        );
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert!(
-            result.is_empty(),
-            "extending a live region's max_iter must be allowed"
-        );
-    }
-
-    #[test]
-    fn rejects_region_max_iter_below_current_iter() {
-        // Lowering a live region's max_iter below the lap it is already on would
-        // strand the run mid-lap; reject it (ADR-0007 consistency invariant).
-        let old = pipeline_with_region(region("review_loop", 5));
-        let new = pipeline_with_region(region("review_loop", 2));
-        let mut rs = run_state_with_nodes(vec![]);
-        rs.laps.insert(
-            "review_loop".to_string(),
-            LoopLap {
-                current_iter: 3,
-                done: false,
-            },
-        );
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].node_id, "review_loop");
-        assert!(result[0].reason.contains("max_iter=2"));
-        assert!(result[0].reason.contains("current iteration is 3"));
-    }
-
-    #[test]
     fn rejects_removing_member_from_in_flight_region() {
         // Extended taxonomy (#211, ADR-0007 silent case): pulling a member out
         // of a region that is mid-lap would desync the lap barrier — nodes
@@ -582,14 +446,15 @@ mod tests {
         let old = pipeline_with_region(region("review_loop", 5));
         let mut new = pipeline_with_region(region("review_loop", 5));
         new.loops[0].members = vec!["impl".to_string()]; // "rev" pulled out
-        let mut rs = run_state_with_nodes(vec![]);
-        rs.laps.insert(
-            "review_loop".to_string(),
-            LoopLap {
-                current_iter: 2,
-                done: false,
-            },
-        );
+        let rs = run_at_lap("review_loop", 2);
+        let idle = run_state_with_nodes(vec![]);
+        assert!(validate_run_mutation(&old, &new, &idle).is_empty());
+
+        // Growing a live region is the safe direction: the new member joins the
+        // lap barrier from the next lap.
+        let mut grown = old.clone();
+        grown.loops[0].members.push("tester".to_string());
+        assert!(validate_run_mutation(&old, &grown, &rs).is_empty());
 
         let result = validate_run_mutation(&old, &new, &rs);
         assert_eq!(result.len(), 1, "got: {result:?}");
@@ -598,166 +463,6 @@ mod tests {
             result[0].reason.contains("rev") && result[0].reason.contains("in flight"),
             "reason must name the removed member and say the region is in flight; got: {}",
             result[0].reason
-        );
-    }
-
-    #[test]
-    fn allows_removing_member_from_region_not_in_flight() {
-        let old = pipeline_with_region(region("review_loop", 5));
-        let mut new = pipeline_with_region(region("review_loop", 5));
-        new.loops[0].members = vec!["impl".to_string()];
-        let rs = run_state_with_nodes(vec![]);
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert!(result.is_empty(), "got: {result:?}");
-    }
-
-    #[test]
-    fn allows_adding_member_to_in_flight_region() {
-        // Growing a live region is the safe direction — the new member joins
-        // the lap barrier from the next lap (same spirit as add node + edge).
-        let old = pipeline_with_region(region("review_loop", 5));
-        let mut new = pipeline_with_region(region("review_loop", 5));
-        new.loops[0].members.push("tester".to_string());
-        let mut rs = run_state_with_nodes(vec![]);
-        rs.laps.insert(
-            "review_loop".to_string(),
-            LoopLap {
-                current_iter: 2,
-                done: false,
-            },
-        );
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert!(result.is_empty(), "got: {result:?}");
-    }
-
-    #[test]
-    fn region_without_active_state_allows_any_max_iter() {
-        // No live counter for the region (not yet run / not iterating) ⇒ any
-        // max_iter is accepted; the guard only bites a live region.
-        let old = pipeline_with_region(region("review_loop", 5));
-        let new = pipeline_with_region(region("review_loop", 1));
-        let rs = run_state_with_nodes(vec![]);
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert!(result.is_empty());
-    }
-
-    #[test]
-    fn rejects_changing_type_of_running_node() {
-        // ADR-0007 (amended, #211/#206): a running node is immutable, including
-        // its type — spawn used the live pipeline, `pdo complete` replays
-        // the run snapshot; a mid-session type swap desyncs the two.
-        let old = pipeline(vec![simple_node("a", pipeline::NodeType::Agent)]);
-        let new = pipeline(vec![simple_node("a", pipeline::NodeType::Script)]);
-        let rs = run_state_with_nodes(vec![("a", NodeProgress::Running)]);
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].node_id, "a");
-        assert!(
-            result[0].reason.contains("type") && result[0].reason.contains("running"),
-            "reason must say why the type change is rejected; got: {}",
-            result[0].reason
-        );
-    }
-
-    #[test]
-    fn rejects_changing_type_of_awaiting_user_node() {
-        // An awaiting_user node still holds its tmux session — same invariant
-        // as running.
-        let old = pipeline(vec![simple_node("a", pipeline::NodeType::Agent)]);
-        let new = pipeline(vec![simple_node("a", pipeline::NodeType::Script)]);
-        let rs = run_state_with_nodes(vec![("a", NodeProgress::AwaitingUser)]);
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].node_id, "a");
-    }
-
-    #[test]
-    fn rejects_retyping_running_script_node() {
-        // #248 / ADR-0007(d): a live `script` node is immutable including its
-        // type — retyping it away (script → agent) mid-run would desync the
-        // live pipeline from the run snapshot exactly as for any other node.
-        let old = pipeline(vec![simple_node("a", pipeline::NodeType::Script)]);
-        let new = pipeline(vec![simple_node("a", pipeline::NodeType::Agent)]);
-        let rs = run_state_with_nodes(vec![("a", NodeProgress::Running)]);
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].node_id, "a");
-        assert!(
-            result[0].reason.contains("type") && result[0].reason.contains("running"),
-            "reason must explain the retype rejection; got: {}",
-            result[0].reason
-        );
-    }
-
-    #[test]
-    fn allows_retyping_pending_script_node() {
-        // A not-yet-spawned script node has no session/snapshot to desync — its
-        // type is freely editable before it runs.
-        let old = pipeline(vec![simple_node("a", pipeline::NodeType::Script)]);
-        let new = pipeline(vec![simple_node("a", pipeline::NodeType::Agent)]);
-        let rs = run_state_with_nodes(vec![("a", NodeProgress::Pending)]);
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert!(
-            result.is_empty(),
-            "retyping a pending script node is allowed; got: {result:?}"
-        );
-    }
-
-    #[test]
-    fn allows_changing_type_of_not_yet_spawned_node() {
-        // Extended taxonomy (#211, ADR-0007 silent case): a node not yet
-        // spawned (pending, or absent from run state) has no session and no
-        // snapshot to desync — its type is freely editable; the scheduler will
-        // spawn it from the live pipeline.
-        let old = pipeline(vec![
-            simple_node("a", pipeline::NodeType::Agent),
-            simple_node("b", pipeline::NodeType::Agent),
-        ]);
-        let new = pipeline(vec![
-            simple_node("a", pipeline::NodeType::Script),
-            simple_node("b", pipeline::NodeType::Script),
-        ]);
-        let rs = run_state_with_nodes(vec![("a", NodeProgress::Pending)]);
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert!(
-            result.is_empty(),
-            "type change on an unspawned node must be allowed; got: {result:?}"
-        );
-    }
-
-    #[test]
-    fn allows_changing_type_of_completed_node() {
-        // A completed node holds no live session; it will not re-run this iter,
-        // and a future lap re-spawns from the live pipeline consistently.
-        let old = pipeline(vec![simple_node("a", pipeline::NodeType::Agent)]);
-        let new = pipeline(vec![simple_node("a", pipeline::NodeType::Script)]);
-        let rs = run_state_with_nodes(vec![("a", NodeProgress::Completed)]);
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert!(result.is_empty());
-    }
-
-    #[test]
-    fn node_not_in_run_state_treated_as_pending() {
-        let old = pipeline(vec![
-            simple_node("a", pipeline::NodeType::Agent),
-            simple_node("b", pipeline::NodeType::Agent),
-        ]);
-        let new = pipeline(vec![simple_node("a", pipeline::NodeType::Agent)]);
-        let rs = run_state_with_nodes(vec![("a", NodeProgress::Running)]);
-
-        let result = validate_run_mutation(&old, &new, &rs);
-        assert!(
-            result.is_empty(),
-            "node not present in run_state should be treated as pending (deletable)"
         );
     }
 }

@@ -197,7 +197,9 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - run: cd frontend && pnpm install --frozen-lockfile
-      - run: cd frontend && pnpm exec playwright install --with-deps chromium
+      # Without `--with-deps`: the image already has Chromium's libraries, the option only
+      # adds fonts and upgrades, through apt, which took 219 s once (20 to 40 s as a rule).
+      - run: cd frontend && pnpm exec playwright install chromium
 
       # build.rs handles the frontend bundle while building the daemon.
       - run: cargo build -p pdo-daemon

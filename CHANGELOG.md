@@ -15,6 +15,25 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.140.0
+
+- An interactive agent node takes an interface template: the "Template" button beside its
+  Interactive toggle uploads an HTML page (at most 1 MB) the agent starts from to write its own
+  page, with a "Template usage prompt" telling it what to do with it. The template is replaced,
+  downloaded and removed from its menu, read only in a Run, and follows the pipeline through
+  versions, restore, duplicate, export and import. `pdo pipeline template show|set|remove|prompt`
+  does the same from the command line.
+- An interactive node that carries an interface template receives it when it starts: the file is
+  copied into the Run's artifacts (never committed, delivered to a provided Runner too), its path
+  is named in one line of the preamble, and the "Template usage prompt" follows the node's prompt
+  when it holds text. A Run keeps the template and usage prompt of its launch, and a node keeps
+  the file its start received, even when it resumes.
+- A node's panel lists the pages it mounted, in a Pages section of its I/O tab under the Live artifacts, newest first: each opens in the center or alone in a browser tab, and the list follows mounts and unmounts without a reload. When the node waits for you, its wait banner offers Open with its newest page, except for a harness dialog or a child run's wait. A page a node of the Run on screen mounted without a guide opens beside that node's panel, its terminal included.
+- `pdo page mount --replace` (and `"replace": true` on `POST /pages`) replaces a page mounted under the same name in one call: the page never answers 404 in between, the Run's log holds one event (`page_mount.replaced`), and the gesture is allowed to whoever may unmount the old page. Without the option, a name already mounted is still refused.
+- The files of a mounted directory carry an `ETag`: a request with `If-None-Match` on an unchanged file answers `304` without body, so an open page can check for a new version without downloading it.
+- Releasing an interactive node without naming the iteration (`pdo node release` without `--iter`, the release route or the `release_node_completion` command without `iter`) now releases its current iteration instead of the first one, which a relaunched node no longer waits on.
+- **Behavior change**: a Reply is no longer sent while a dialog of the agent's harness (a permission request, a menu) holds its terminal in place of the input box: its Enter could pick the dialog's default option unseen. Nothing is sent, the text is kept, and the Reply box offers to open the terminal; the route refuses it with `409 harness_dialog_on_screen`, for a mounted page to say the same. A native question on screen, a harness without an input profile and a terminal another poste drives keep the previous behavior.
+
 ## 2.139.0
 
 - One verification command for contributors: `make test SCOPE=UNIT|INTEGRATION|FULL` (UNIT by

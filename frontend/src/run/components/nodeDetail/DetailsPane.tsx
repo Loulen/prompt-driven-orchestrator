@@ -17,10 +17,12 @@ import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import PromptSection from "./PromptSection";
 import NodePagesSection from "../../../platform/components/NodePagesSection";
 import type { ListedPageMount } from "../../../platform/api/pages";
-import TranscriptTab from "./transcript/TranscriptTab";
 import { nodeIterationTimings } from "../../model/iterationDuration";
 import ExtensionDetailTab from "../../../shared/extensions/ExtensionDetailTab";
 import { useDetailTabs } from "../../../shared/extensions/catalogue";
+import { lazyView } from "../../../shared/lib/lazyView";
+
+const TranscriptTab = lazyView(() => import("./transcript/TranscriptTab"));
 
 /**
  * The lower pane of the panel: the tabs — I/O, Transcript, Orchestration for

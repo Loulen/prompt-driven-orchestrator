@@ -1,4 +1,6 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { keepSame } from "../shared/lib/keepSame";
+import { preloadViews } from "../shared/lib/lazyView";
 import { fetchArchivedRuns, fetchRuns } from "../run/api/runs";
 import { fetchDeletedProjects, fetchProjects } from "../workspace/api/projects";
 import { useRunCreationRightsStore } from "../run/store/runCreationRightsStore";
@@ -22,12 +24,17 @@ export function useRuns() {
       // CORE-377: the list leaves the archived Runs out; an instance whose
       // Runs are all archived is not a Run-less one (the welcome modal).
       if (listed.length === 0) setArchivedOnly((await fetchArchivedRuns("archived=only&limit=0")).total > 0);
-      setRuns(listed);
+      setRuns((held) => keepSame(held, listed, (r) => r.run_id));
       setLoaded(true);
     } catch {
       // ignore
     }
   }, []);
+
+  // The list is on screen: the views the first gestures open load behind it.
+  useEffect(() => {
+    if (loaded) preloadViews();
+  }, [loaded]);
 
   return { runs, runsLoaded: loaded, anyRun: runs.length > 0 || archivedOnly, refresh };
 }
@@ -43,13 +50,14 @@ export function useProjects() {
   const refresh = useCallback(async () => {
     try {
       const fetched = await fetchProjects();
-      setProjects(fetched);
+      setProjects((held) => keepSame(held, fetched, (p) => p.id));
       void useRunCreationRightsStore.getState().refresh(fetched);
     } catch {
       // ignore
     }
     try {
-      setDeleted(await fetchDeletedProjects());
+      const gone = await fetchDeletedProjects();
+      setDeleted((held) => keepSame(held, gone));
     } catch {
       // keep the last list: a Run of a Projet not listed falls back to its repository
     }

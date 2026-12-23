@@ -5,10 +5,12 @@ import "./inspect.css";
 import type { StartNodeInfo } from "../../shared/generated/StartNodeInfo";
 import { fetchArtifact, artifactUrl } from "../../run/api/artifacts";
 import type { FileInfo } from "../../run/api/nodes";
-import MarkdownArtifactModal from "../../run/components/MarkdownArtifactModal";
 import Viewer from "../../shared/ui/Viewer";
 import { imageVisuals } from "../../shared/ui/visual";
 import MarkerDetailSections from "./MarkerDetailSections";
+import { lazyView } from "../../shared/lib/lazyView";
+
+const MarkdownArtifactModal = lazyView(() => import("../../run/components/MarkdownArtifactModal"), { closedBy: (p) => p.onClose });
 
 interface Props {
   startNode: StartNodeInfo;

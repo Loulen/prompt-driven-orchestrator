@@ -120,12 +120,39 @@ async fn put_pipeline_does_not_trigger_self_broadcast() {
         .unwrap();
     assert_eq!(resp.status(), 200, "PUT should succeed");
 
-    // Watcher debounce is 1s + self-write TTL is 2s. 3s of silence proves the
-    // suppression worked end-to-end.
+    // Watcher debounce is 1s. 3s of silence proves the suppression worked
+    // end-to-end.
     let evt = next_pipeline_changed_for(&mut ws, PIPELINE_NAME, Duration::from_secs(3)).await;
     assert!(
         evt.is_none(),
         "expected no pipeline_changed broadcast for self-write, got {evt:?}"
+    );
+}
+
+#[tokio::test]
+async fn own_write_read_over_and_over_is_not_an_outside_edit() {
+    // Opening a file is an event for the watcher, so reads in a row put off the
+    // moment it settles, long after the write.
+    let daemon = TestDaemon::spawn(seed_pipeline).await.unwrap();
+
+    let mut ws = daemon.connect_ws().await.unwrap();
+    let _ = ws.next().await.unwrap().unwrap();
+
+    let url = format!("{}/pipelines/{}", daemon.url(), PIPELINE_NAME);
+    let client = reqwest::Client::new();
+    let body = serde_json::json!({ "yaml": UPDATED_YAML, "prompts": {} });
+    let saved = client.put(&url).json(&body).send().await.unwrap();
+    assert_eq!(saved.status(), 200, "PUT should succeed");
+    for _ in 0..15 {
+        let read = client.get(&url).send().await.unwrap();
+        assert_eq!(read.status(), 200);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    let evt = next_pipeline_changed_for(&mut ws, PIPELINE_NAME, Duration::from_secs(3)).await;
+    assert!(
+        evt.is_none(),
+        "the daemon took its own save for an outside edit: {evt:?}"
     );
 }
 
@@ -180,41 +207,34 @@ async fn read_only_get_does_not_trigger_broadcast() {
 }
 
 #[tokio::test]
-async fn external_write_after_self_write_ttl_expiry_still_broadcasts() {
-    // Regression check: the TTL is *time-bounded*, not "once and forever".
-    // After 2s + safety margin, an external write to the same path must trigger
-    // the broadcast again. This proves we don't accidentally permanently mute
-    // a path after the daemon writes it.
+async fn an_outside_edit_after_a_save_is_announced_however_soon() {
+    // The daemon knows its own write by the modification time it left, not by
+    // its age: an edit made outside right after a save is still an outside one,
+    // also when a read keeps the file busy in between.
     let daemon = TestDaemon::spawn(seed_pipeline).await.unwrap();
+    let url = format!("{}/pipelines/{}", daemon.url(), PIPELINE_NAME);
+    let client = reqwest::Client::new();
+    for (read_at, edit_at) in [(None, 500), (Some(500), 1200), (None, 3000)] {
+        let mut ws = daemon.connect_ws().await.unwrap();
+        let _ = ws.next().await.unwrap().unwrap();
+        let body = serde_json::json!({ "yaml": UPDATED_YAML, "prompts": {} });
+        let saved = client.put(&url).json(&body).send().await.unwrap();
+        assert_eq!(saved.status(), 200, "PUT should succeed");
+        let at = tokio::time::Instant::now();
+        if let Some(ms) = read_at {
+            tokio::time::sleep_until(at + Duration::from_millis(ms)).await;
+            let read = client.get(&url).send().await.unwrap();
+            assert_eq!(read.status(), 200);
+        }
+        tokio::time::sleep_until(at + Duration::from_millis(edit_at)).await;
+        std::fs::write(pipeline_path(daemon.repo_root()), INITIAL_YAML).unwrap();
 
-    let mut ws = daemon.connect_ws().await.unwrap();
-    let _ = ws.next().await.unwrap().unwrap();
-
-    let body = serde_json::json!({ "yaml": UPDATED_YAML, "prompts": {} });
-    reqwest::Client::new()
-        .put(format!("{}/pipelines/{}", daemon.url(), PIPELINE_NAME))
-        .json(&body)
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap();
-
-    // Wait past the 2s self-write TTL. The first PUT's debounced event will
-    // fire ~1s after the write and be suppressed; we sleep enough to clear the
-    // window before doing the external write.
-    tokio::time::sleep(Duration::from_secs(3)).await;
-
-    // Drain anything that snuck in (heartbeat etc.) so the next assertion
-    // reflects events caused by *our* external write.
-    let _ = timeout(Duration::from_millis(50), ws.next()).await;
-
-    std::fs::write(pipeline_path(daemon.repo_root()), INITIAL_YAML).unwrap();
-    let evt = next_pipeline_changed_for(&mut ws, PIPELINE_NAME, Duration::from_secs(4))
-        .await
-        .expect("post-TTL external write should broadcast");
-    assert_eq!(evt["pipeline_id"], PIPELINE_NAME);
-
-    // Force-close the socket so the daemon's WS handler exits cleanly.
-    let _ = ws.send(Message::Close(None)).await;
+        let evt = next_pipeline_changed_for(&mut ws, PIPELINE_NAME, Duration::from_secs(4)).await;
+        let evt = evt.unwrap_or_else(|| {
+            panic!("edited outside {edit_at} ms after a save, read at {read_at:?}: no word of it")
+        });
+        assert_eq!(evt["outside"], true, "{evt}");
+        // Force-close the socket so the daemon's WS handler exits cleanly.
+        let _ = ws.send(Message::Close(None)).await;
+    }
 }

@@ -57,9 +57,9 @@ fn dialog_agent(answer: &Path) -> String {
     format!(
         "touch {shown}; printf 'Managed settings\\nOnly accept if you trust your organization'\"'\"'s IT administration.\\n\
          \\n 1. Yes, I trust these settings\\n 2. No, exit Claude Code\\n'; \
-         while [ ! -f {answer} ]; do sleep 0.2; done; \
+         while [ ! -f {answer} ]; do sleep 0.05; done; \
          for i in $(seq 1 30); do echo \"working $i\"; done; \
-         while [ ! -f {finish} ]; do sleep 0.2; done; \
+         while [ ! -f {finish} ]; do sleep 0.05; done; \
          mkdir -p .pdo/artifacts/w/iter-1/out; echo done > .pdo/artifacts/w/iter-1/out/output.md; \
          pdo complete; exec sleep 600",
         answer = answer.display(),
@@ -74,7 +74,7 @@ fn exiting_dialog_agent(answer: &Path) -> String {
     format!(
         "touch {shown}; printf 'Managed settings\\nOnly accept if you trust your organization'\"'\"'s IT administration.\\n\
          \\n 1. Yes, I trust these settings\\n 2. No, exit Claude Code\\n'; \
-         while [ ! -f {answer} ]; do sleep 0.2; done; exit 1",
+         while [ ! -f {answer} ]; do sleep 0.05; done; exit 1",
         answer = answer.display(),
         shown = shown(answer).display()
     )

@@ -26,7 +26,7 @@ use crate::test_extension::runners::RUNNER;
 
 /// The tail of the agent session on the Runner: waits for `GO`, completes,
 /// keeps its session.
-const WAIT_THEN_COMPLETE: &str = "while [ ! -f GO ]; do sleep 0.2; done; pdo complete; sleep 600";
+const WAIT_THEN_COMPLETE: &str = "while [ ! -f GO ]; do sleep 0.05; done; pdo complete; sleep 600";
 
 /// One assistant message of 1 MTok of opus input: $5.
 fn five_dollars(id: &str) -> String {

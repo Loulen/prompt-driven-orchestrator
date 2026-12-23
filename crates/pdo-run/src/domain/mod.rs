@@ -52,6 +52,7 @@ pub mod harness_dialog;
 pub mod input_resolution;
 pub mod live_session;
 pub mod loop_region;
+pub mod loop_relap;
 pub mod merge_action;
 pub mod merge_state;
 pub mod on_demand;

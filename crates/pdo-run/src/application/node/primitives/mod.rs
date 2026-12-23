@@ -77,6 +77,10 @@ pub struct InvalidateNodesParams<'a> {
     pub run_id: &'a str,
     pub node_ids: &'a [String],
     pub artifacts_dir: &'a Path,
+    /// The nodes reset whose files stay on disk: the members of a loop a
+    /// Retry upstream moves to its next lap (`loop_relap`), whose next laps
+    /// write the next `iter-*` folders.
+    pub keep_artifacts: &'a [String],
 }
 
 #[allow(dead_code)]
@@ -112,7 +116,7 @@ pub fn invalidate_nodes(params: &InvalidateNodesParams<'_>) -> InvalidateNodesRe
         });
 
         let artifact_dir = params.artifacts_dir.join(node_id);
-        if artifact_dir.exists() {
+        if artifact_dir.exists() && !params.keep_artifacts.contains(node_id) {
             if let Err(e) = std::fs::remove_dir_all(&artifact_dir) {
                 tracing::warn!("failed to remove artifacts for {node_id}: {e}");
             } else {
@@ -1591,6 +1595,7 @@ mod tests {
             run_id: "run-1",
             node_ids: &["node-a".to_string(), "node-b".to_string()],
             artifacts_dir: &artifacts_dir,
+            keep_artifacts: &[],
         };
 
         let result = invalidate_nodes(&params);
@@ -1607,6 +1612,32 @@ mod tests {
     }
 
     #[test]
+    fn invalidate_nodes_keeps_the_files_it_is_told_to_keep() {
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts_dir = tmp.path().join("artifacts");
+        for node in ["member", "after"] {
+            let dir = artifacts_dir.join(node).join("iter-1").join("out");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("output.md"), node).unwrap();
+        }
+
+        let result = invalidate_nodes(&InvalidateNodesParams {
+            run_id: "run-1",
+            node_ids: &["member".to_string(), "after".to_string()],
+            artifacts_dir: &artifacts_dir,
+            keep_artifacts: &["member".to_string()],
+        });
+
+        assert_eq!(result.events.len(), 2, "both are still reset");
+        assert_eq!(
+            std::fs::read_to_string(artifacts_dir.join("member/iter-1/out/output.md")).unwrap(),
+            "member"
+        );
+        assert!(!artifacts_dir.join("after").exists());
+        assert_eq!(result.deleted_dirs, vec![artifacts_dir.join("after")]);
+    }
+
+    #[test]
     fn invalidate_nodes_empty_list_is_noop() {
         let tmp = tempfile::tempdir().unwrap();
         let artifacts_dir = tmp.path().join("artifacts");
@@ -1616,6 +1647,7 @@ mod tests {
             run_id: "run-1",
             node_ids: &[],
             artifacts_dir: &artifacts_dir,
+            keep_artifacts: &[],
         };
 
         let result = invalidate_nodes(&params);
@@ -1634,6 +1666,7 @@ mod tests {
             run_id: "run-1",
             node_ids: &["clean-node".to_string()],
             artifacts_dir: &artifacts_dir,
+            keep_artifacts: &[],
         };
 
         let result = invalidate_nodes(&params);

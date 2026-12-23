@@ -17,7 +17,7 @@ use crate::application::node_known::unknown_node;
 use crate::application::operations::on_node;
 use crate::application::reopen::embed_reopen_for_targeted_command;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
-use crate::domain::{graph_resolver, loop_region, retry_verdict, transition_guard};
+use crate::domain::{graph_resolver, loop_region, loop_relap, retry_verdict, transition_guard};
 use crate::domain::{projection, state};
 use crate::Runs;
 use pdo_kernel::Actor;
@@ -261,10 +261,22 @@ impl Runs {
                 .into_iter()
                 .collect();
 
+        // A bounded loop of the downstream goes on at its next lap, its files kept
+        // (CORE-681, `loop_relap`): its lap still at work stops first.
+        let relap = loop_relap::plan(
+            &pipeline_def,
+            &run_state,
+            &node_id,
+            &downstream,
+            &resolve_run_variables(&pipeline_def, &events),
+        );
+        super::retry_relap::stop_live_members(state, &run_id, &relap).await;
+
         let inv_params = node_primitives::InvalidateNodesParams {
             run_id: &run_id,
             node_ids: &downstream,
             artifacts_dir: &artifacts_dir,
+            keep_artifacts: &relap.keep_artifacts,
         };
         let inv_result = node_primitives::invalidate_nodes(&inv_params);
         for ev in &inv_result.events {
@@ -277,6 +289,7 @@ impl Runs {
             run_id: &run_id,
             node_ids: std::slice::from_ref(&node_id),
             artifacts_dir: &artifacts_dir,
+            keep_artifacts: &[],
         };
         let self_inv_result = node_primitives::invalidate_nodes(&self_inv);
         for ev in &self_inv_result.events {
@@ -284,6 +297,8 @@ impl Runs {
                 error!("failed to append self-invalidation event: {e}");
             }
         }
+
+        super::retry_relap::open_next_laps(state, &run_id, &relap).await;
 
         // Reload so `resolve_run_variables` sees the invalidated state. `spawn_node`
         // re-projects internally for its guard/cap, but not for these variables.

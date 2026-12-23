@@ -19,3 +19,12 @@ Elle est **dérivée, jamais écrite** : le fichier sur disque est intact (ouvri
 **Carve-out legacy.** Un cycle passant par un nœud `type: loop` (pré-ADR-0011) n'est **pas** matérialisé : ce nœud porte déjà son `max_iter` et son chemin d'itération, donc une région donnerait deux compteurs pour les mêmes laps et afficherait un `max_iter` par défaut là où le moteur applique la borne réelle — un cadran qui ment est pire que pas de cadran. Ces fichiers relèvent de `pdo migrate` ; le parse émet un diagnostic explicite plutôt que de laisser le canvas muet. **Les deux miroirs (Rust et TS) appliquent le même carve-out**, sinon dessiner n'importe quelle edge sur un pipeline legacy suffirait à créer la région mensongère.
 
 Corollaire assumé : l'id dépendant de l'ensemble des membres, agrandir un cycle *auto-matérialisé* en cours de run repart d'un compteur neuf ; sauvegarder gèle l'identité (la région devient explicite dans `loops:`).
+
+## Addendum (2026-12-23) — le compteur de lap après un Retry en amont : la relance de boucle
+
+**Un Retry d'un nœud placé avant une boucle `bounded` déjà entrée fait continuer la boucle au lap `N+1`, avec un `max_iter` monté de `N`, et garde les fichiers des laps joués.** Avant, le Retry invalidait les membres sans toucher au compteur : il restait à `N` pendant que les membres repartaient au lap 1, le premier FAIL de la nouvelle passe était jeté comme un vieux lap, et le Run restait `running` pour de bon, sans rien dire — l'inverse du « jamais de stall silencieux » de la clause (b).
+
+La relance s'écrit dans le journal, sans nouveau type d'événement : un `CommandIssued set_region_max_iter` (`cause: retry_upstream`) porte le nouveau plafond, un `LoopIterStarted` portant `relap_from: N` ouvre le lap `N+1` (et rouvre une boucle fermée par `end_region`). L'entrée de la boucle, réinitialisée par le Retry, joue le lap courant de la boucle au lieu du lap 1. Un membre encore au travail est arrêté avant la réinitialisation : un vieux lap ne décide jamais du sort du nouveau. Un journal ancien se rejoue à l'identique (pas de `relap_from`, pas de relance).
+
+Écarté : **repartir au lap 1**, qui réécrirait `iter-1`… et effacerait l'historique des laps joués (c'était aussi le comportement de fait, fichiers supprimés compris). Écarté aussi : **garder le plafond d'origine**, qui laisserait à la nouvelle passe les seuls laps restants (zéro pour une boucle épuisée).
+

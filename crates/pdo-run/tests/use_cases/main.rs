@@ -11,6 +11,7 @@ mod commands;
 mod disk_health;
 mod fakes;
 mod gestures;
+mod manual_start;
 mod on_demand;
 mod operation_projects;
 mod ports;

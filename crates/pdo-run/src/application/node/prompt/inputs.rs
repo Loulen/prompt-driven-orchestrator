@@ -3,9 +3,32 @@
 
 use std::path::{Path, PathBuf};
 
-use pdo_pipeline::domain::pipeline::{NodeDef, PortType};
+use pdo_pipeline::domain::pipeline::{NodeDef, NodeType, PipelineDef, PortType};
 
 use super::*;
+
+/// The images and the other files the Run was launched with, for a node fed by
+/// `Start`; none for any other.
+pub fn run_attachments(
+    pipeline: &PipelineDef,
+    node_id: &str,
+    artifacts_dir: &Path,
+) -> (Vec<String>, Vec<String>) {
+    let is_entry_node = pipeline.edges.iter().any(|e| {
+        e.target.node == node_id
+            && pipeline
+                .nodes
+                .iter()
+                .any(|n| n.id == e.source.node && n.node_type == NodeType::Start)
+    });
+    if !is_entry_node {
+        return (Vec::new(), Vec::new());
+    }
+    (
+        discover_input_images(artifacts_dir),
+        discover_input_files(artifacts_dir),
+    )
+}
 
 pub fn discover_input_images(artifacts_dir: &Path) -> Vec<String> {
     let input_dir = artifacts_dir.join("_input");

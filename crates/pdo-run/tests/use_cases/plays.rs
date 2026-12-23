@@ -1856,6 +1856,18 @@ set {"wait_for_started_nodes": true}
 "#,
     )
     .await;
+    plays(
+        WAITS,
+        r#"
+> launch
+  node_started a#1
+> stop a
+  node_stopped a#1 {"reason":"stopped_by_user"}
+  answered 200 {"ok":true}
+> tick
+"#,
+    )
+    .await;
 }
 
 /// A node launched by hand only: no edge starts it, nothing waits for it, and once it ran it feeds
@@ -2166,6 +2178,27 @@ node {"id": "lap", "type": "loop", "max_iter": 2, "inputs": [{"name": "in"}, {"n
   node_completed b#1
   switch_routed {"chosen_branch":"again","node_id":"sw"}
   loop_iter_started {"iter":1,"loop_node_id":"lap","max_iter":2}
+  node_started work#1
+     - in: not available yet — its upstream lap has produced nothing in this Run. Work without it.
+"#,
+    )
+    .await;
+    // It waits for the node before it.
+    plays(
+        r#"
+start -> plan
+plan -> lap
+lap.body -> work
+lap.done -> end
+node {"id": "lap", "type": "loop", "max_iter": 1, "inputs": [{"name": "in"}, {"name": "break"}], "outputs": [{"name": "body"}, {"name": "done"}]}
+"#,
+        r#"
+> launch
+  node_started plan#1
+> tick
+> plan
+  node_completed plan#1
+  loop_iter_started {"iter":1,"loop_node_id":"lap","max_iter":1}
   node_started work#1
      - in: not available yet — its upstream lap has produced nothing in this Run. Work without it.
 "#,

@@ -1,6 +1,6 @@
 //! What the manager of a Run reads.
 
-use pretty_assertions::{assert_eq, assert_str_eq};
+use pretty_assertions::assert_eq;
 
 use super::*;
 

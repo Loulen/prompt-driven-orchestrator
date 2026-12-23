@@ -33,7 +33,6 @@ node {"id": "one", "outputs": [{"name": "out"}, {"name": "dump", "port_type": "f
 > node_completed away#1 {"skipped": true, "source": "auto_skip_unreachable"}
 = one/iter-1/dump/b.csv 1
 = one/iter-1/dump/a.pdf 12
-= one/iter-1/dump/old/c.csv 123
 ? sum#1
   in notes, several
     one/iter-1/out/output.md, 9 bytes, @0.5

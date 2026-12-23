@@ -81,7 +81,9 @@ async fn status(daemon: &TestDaemon, run_id: &str) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-#[tokio::test]
+// Several threads: during the cut, the daemon waits for replies that never come, each on the
+// thread that asked. On a loaded machine, that froze the test's single thread for 40 to 80 s.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_cost_of_a_node_on_the_runner_rises_while_it_runs_and_ends_as_its_whole_transcript() {
     let f = agent_fixture(WAIT_THEN_COMPLETE).await;
     let run_id = create_run(&f.daemon).await;

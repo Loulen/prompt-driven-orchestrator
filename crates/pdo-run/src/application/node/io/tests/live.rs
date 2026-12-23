@@ -33,6 +33,7 @@ node {"id": "draw", "live_artifacts": [{"name": "page", "port_type": "html", "fr
 = draw/iter-1/live/data/a.pdf 1
 = draw/iter-1/live/data/.a.pdf.swp 1
 = draw/iter-1/live/plain.md ---|a: 1|---
+= draw/iter-1/live/also.md 1
 ? draw#1
   in in
     _input/output.md, absent
@@ -50,6 +51,8 @@ node {"id": "draw", "live_artifacts": [{"name": "page", "port_type": "html", "fr
     draw/iter-1/live/data/b.csv, 1 bytes, @1.5
   live plain, declared: draw/iter-1/live/plain.md, 2026-01-01T00:01:30+00:00
     draw/iter-1/live/plain.md, 12 bytes, @1.5 {"a":1}
+  live also: draw/iter-1/live/also.md, 2026-01-01T00:01:30+00:00
+    draw/iter-1/live/also.md, 1 bytes, @1.5
   incomplete: out
 ? draw#2
   in in

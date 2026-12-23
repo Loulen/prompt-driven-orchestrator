@@ -8,8 +8,9 @@ mod sheet;
 
 use sheet::follow;
 
-/// Two sources under one name make a list. A source whose branch was not taken gives nothing, and a
-/// source of files gives all those of its folder.
+/// Two sources under one name make a list. A source whose branch was not taken gives nothing, one
+/// that did nothing yet gives the file it will write, and a source of files gives all those of its
+/// folder.
 #[test]
 fn what_a_node_was_given() {
     follow(
@@ -17,12 +18,14 @@ fn what_a_node_was_given() {
 start -> one
 start -> two
 start -> away
+start -> late
 one -> sum.notes
 two -> sum.notes
 away -> sum.notes
 two -> sum.plan
 one.dump -> sum.dump
 two -> sum.laps repeated
+late -> sum.other
 sum -> end
 node {"id": "one", "outputs": [{"name": "out"}, {"name": "dump", "port_type": "files"}]}
 > run_started
@@ -44,6 +47,8 @@ node {"id": "one", "outputs": [{"name": "out"}, {"name": "dump", "port_type": "f
     one/iter-1/dump/b.csv, 1 bytes, @3.5
   in laps, several
     two/iter-1/out/output.md, 31 bytes, @1.5 {"verdict":"PASS"}
+  in other
+    late/iter-1/out/output.md, absent
   out out, missing
     sum/iter-1/out/output.md, absent
   incomplete: out
@@ -64,18 +69,21 @@ sum -> end
 > node_completed one#1
 > node_started one#2
 = one/iter-2/out/output.md 1
-> node_completed one#2
+> node_failed one#2
 > node_started one#3
 = one/iter-3/out/output.md 1
-> node_failed one#3
-? sum#4
+> node_completed one#3
+> node_started one#4
+= one/iter-4/out/output.md 1
+> node_failed one#4
+? sum#5
   in last
-    one/iter-2/out/output.md, 1 bytes, @3.5
+    one/iter-3/out/output.md, 1 bytes, @5.5
   in laps, several
     one/iter-1/out/output.md, 1 bytes, @1.5
-    one/iter-2/out/output.md, 1 bytes, @3.5
+    one/iter-3/out/output.md, 1 bytes, @5.5
   out out, missing
-    sum/iter-4/out/output.md, absent
+    sum/iter-5/out/output.md, absent
   incomplete: out
 "#,
     );

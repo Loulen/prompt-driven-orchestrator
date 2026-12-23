@@ -472,7 +472,7 @@ async fn a_node_that_failed_or_died() {
   answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["b","end"],"iter":2,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"a"}]}
 > {"kind": "kill_node", "node_id": "a"}
   command_issued a#1 {"command":"kill_node","iter":1,"node_id":"a"}
-  answered 200 {"noop":true,"ok":true,"reason":"node a iter 1 is already terminal: failure ignored"}
+  answered 200 {"noop":true,"ok":true,"reason":"node a iter 1 has no started iteration: failure ignored"}
 > {"kind": "kill_node", "node_id": "a", "iter": 2}
   node_failed a#2 {"reason":"killed via kill_node command","source":"kill_node"}
   command_issued a#2 {"command":"kill_node","iter":2,"node_id":"a"}

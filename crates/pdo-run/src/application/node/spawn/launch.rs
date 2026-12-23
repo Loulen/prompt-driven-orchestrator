@@ -46,8 +46,6 @@ pub(super) async fn launch(
     node: &pipeline::NodeDef,
     iter: i64,
     plan: &Plan,
-    harness_descriptor: Option<&pdo_harness::registry::HarnessDescriptor>,
-    set_env: &[(String, String)],
     full_prompt: String,
     script_env: Vec<(String, String)>,
 ) -> Result<(), SpawnOutcome> {
@@ -56,10 +54,7 @@ pub(super) async fn launch(
         role_prompt,
         run_sandboxed,
         wt,
-        resolved_harness,
-        resolved_model,
-        resolved_effort,
-        session_id,
+        agent,
         attempt,
         ..
     } = plan;
@@ -74,18 +69,11 @@ pub(super) async fn launch(
             env: script_env,
         }
     } else {
-        // Resolved above the panic span so the `NodeStarted` payload could record
-        // the same values the flags carry (#347/#424/#473/#550). A non-`script`
-        // node always has a resolved descriptor (the fail-fast returned otherwise).
-        let descriptor = harness_descriptor
+        // A non-`script` node always has its agent (the refusal returned otherwise).
+        agent
             .as_ref()
-            .expect("a non-script node resolved a harness descriptor");
-        NodeTail::Agent {
-            harness: Box::new((*descriptor).clone()),
-            model: resolved_model.clone(),
-            effort: resolved_effort.clone(),
-            session_id: session_id.clone(),
-        }
+            .expect("a non-script node resolved its agent")
+            .tail()
     };
     // A script node executes the RAW bash body (`role_prompt`), never the
     // augmented prompt — the preamble is prose an agent reads, not runnable bash.
@@ -101,8 +89,8 @@ pub(super) async fn launch(
     // the setting be a silent no-op. `claude` (and a `script` node, which never
     // arms the hook) say nothing.
     if inject_hook {
-        if let Some(r) = &resolved_harness {
-            warn_turn_end_unsupported_once(run_id, &r.harness);
+        if let Some(agent) = agent {
+            warn_turn_end_unsupported_once(run_id, agent.harness());
         }
     }
     let command = NodeCommand {
@@ -123,17 +111,16 @@ pub(super) async fn launch(
             }
             _ => None,
         },
-        skills: plan
-            .resolved_skills
-            .as_ref()
-            .map(|s| s.skills.iter().map(|a| a.id.clone()).collect())
-            .unwrap_or_default(),
+        skills: agent.as_ref().map(NodeAgent::skill_ids).unwrap_or_default(),
         working_dir: working_dir.clone(),
         prompt: spawn_prompt.to_string(),
         tail,
         // #407: when sandboxed, the tail runs in `docker exec … pdo-sbx-<run>`.
         sandbox: run_sandboxed.then(|| SandboxSpec {
-            set_env: set_env.to_vec(),
+            set_env: agent
+                .as_ref()
+                .map(|a| a.set_env.clone())
+                .unwrap_or_default(),
         }),
         turn_end_hook: inject_hook,
         // CORE-497 / ADR-0113: an interactive node's turn end declares its wait.
@@ -219,10 +206,10 @@ pub(super) async fn launch(
     }
 
     // CORE-400: a harness that may block on a dialog at start is watched for it.
-    if let (false, Some(r)) = (is_script, &resolved_harness) {
+    if let Some(agent) = agent {
         deps.runs
             .dialog_watch()
-            .watch(command.key.clone(), &session_name, &r.harness);
+            .watch(command.key.clone(), &session_name, agent.harness());
     }
 
     // #588 / ADR-0069: NO `NodeAwaitingUser` at spawn, interactive or not. A

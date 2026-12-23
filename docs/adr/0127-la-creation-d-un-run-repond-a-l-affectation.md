@@ -23,7 +23,7 @@ Chaque consommateur qui énumère les états traite `preparing` ; un test de non
 | Projection (`RunPreparing`, `RunAssigned`, fin) | `preparing` + lieu et phase ; `running` au `RunAssigned` ; effacé à la fin | `a_run_in_preparation_starts_once_its_runner_holds_its_workspace` |
 | `RunStatus::is_live` / `is_terminal` | vivant | idem |
 | Résumé de Run, liste `GET /runs` et ses filtres | `status`, `preparation` ; `never_had_a_runner` après un arrêt | `a_summary_carries_a_run_in_preparation_and_one_stopped_meanwhile`, test d'intégration |
-| Détail `GET /runs/{id}`, réponse `POST /runs` | `status`, `preparation` | `a_run_whose_clone_lasts_ten_seconds_is_answered_at_once_then_starts_once_cloned` |
+| Détail `GET /runs/{id}`, réponse `POST /runs` | `status`, `preparation` | `a_run_whose_clone_lasts_is_answered_at_once_then_starts_once_cloned` |
 | CLI `pdo run create` | ligne « preparing on … », `--wait-prepared` | `a_created_run_in_preparation_names_its_runner_and_its_phase`, `the_wait_for_a_preparation_ends_with_the_run_started_or_failed` |
 | CLI `pdo run status` | « preparing on <Runner> · <phase> », raison d'un échec | `a_run_in_preparation_names_its_runner_and_its_phase`, `a_failed_run_says_why` |
 | CLI `pdo reap` et sa politique | mot `preparing`, jamais candidat | `reap_policy` (match exhaustif) |

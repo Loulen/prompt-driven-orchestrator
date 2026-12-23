@@ -1,0 +1,26 @@
+name: scratch
+on: { push: { branches: ["feature/CORE-638-scratch-sealed-common"] } }
+permissions: { contents: read }
+concurrency: { group: "scratch-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  job:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    strategy: { fail-fast: false, max-parallel: 4, matrix: { n: ["commands-1_2","commands-2_2","sweep-1_1","graph-1_1","graph2-1_1","prompts-1_1","pipeline-1_2","pipeline-2_2","workspace-1_1","files-1_1","cost-1_1"] } }
+    env: { GIT_AUTHOR_NAME: CI, GIT_AUTHOR_EMAIL: ci@pdo.invalid, GIT_COMMITTER_NAME: CI, GIT_COMMITTER_EMAIL: ci@pdo.invalid }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with: { tool: "nextest" }
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          git config --global user.name CI; git config --global user.email ci@pdo.invalid
+          mkdir -p out; if [ -f .scratch/list.b64 ]; then base64 -d .scratch/list.b64 | gunzip > /tmp/list.json; fi
+          set -o pipefail; bash .scratch/job.sh ${{ matrix.n }} 2>&1 | tee out/log.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "out-${{ matrix.n }}", path: out }

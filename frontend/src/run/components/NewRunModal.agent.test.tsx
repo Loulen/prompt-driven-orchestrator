@@ -2,6 +2,7 @@
  * CORE-381: New Run's « Agent » stays « Inherit » and shows what the Run inherits below
  * its own tier: the Projet's profile, then the caller's default (« cheap (your
  * default) »), then the instance — never copied into the Run tier.
+ * CORE-648: in Trigger mode, the same field is what every fired Run names.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -12,7 +13,9 @@ import { UNKNOWN_RIGHTS } from "../model/runCreationRights";
 import { useRecentReposStore } from "../../stores/recentReposStore";
 import { useEditStore } from "../../pipeline/store/editStore";
 import type { Project } from "../../workspace/model/project";
+import type { AgentChoice } from "../../shared/generated/AgentChoice";
 import type { PipelineListEntry } from "../../shared/generated/PipelineListEntry";
+import type { Trigger } from "../../shared/generated/Trigger";
 import { legacyScope } from "../../test/legacy";
 import { resetExtensions, setBundleLoader } from "../../shared/extensions/store";
 import { hostReactMajor } from "../../shared/extensions/shared";
@@ -81,6 +84,12 @@ vi.mock("../../shared/authorization/api", async (importOriginal) => ({
   askAuthorization: vi.fn(async (questions: unknown[]) => questions.map(() => ({ decision: "allow" }))),
 }));
 
+vi.mock("../../trigger/api/triggers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../trigger/api/triggers")>()),
+  createTrigger: vi.fn(),
+  updateTrigger: vi.fn(),
+}));
+
 vi.mock("../../settings/api/agentDefault", () => ({
   fetchAgentDefault: vi.fn(),
   saveAgentDefault: vi.fn(),
@@ -98,6 +107,7 @@ const { fetchPipelines } = await import("../../pipeline/api/pipelines");
 const { fetchProjects } = await import("../../workspace/api/projects");
 const { fetchInstanceEnv, fetchProjectEnv } = await import("../../workspace/api/envVars");
 const { fetchAgentDefault } = await import("../../settings/api/agentDefault");
+const { createTrigger, updateTrigger } = await import("../../trigger/api/triggers");
 
 const ALPHA = {
   id: "p-alpha",
@@ -188,6 +198,70 @@ describe("New Run › Agent (CORE-381)", () => {
     await openReady();
     await waitFor(() => expect(screen.getByTestId("run-agent-control")).toHaveTextContent("claude"));
     expect(screen.queryByTestId("run-agent-inherited")).toBeNull();
+  });
+});
+
+describe("Trigger › Agent (CORE-648)", () => {
+  const nightly: Trigger = {
+    id: "trg-1",
+    name: "Nightly",
+    pipeline_id: "pipe",
+    pipeline_name: "Pipe",
+    target_repo: "/home/bob/code/alpha",
+    project_id: "p-alpha",
+    source_branch: "main",
+    input_template: "audit",
+    variables: {},
+    cron: "0 * * * *",
+    overlap_policy: "skip",
+    auto_name: true,
+    enabled: true,
+  };
+  const profile = (profile_id: string): AgentChoice => ({ mode: "profile", profile_id });
+  const custom: AgentChoice = { mode: "custom", harness: "claude", model: "opus", effort: "high" };
+
+  beforeEach(() => {
+    vi.mocked(createTrigger).mockResolvedValue(nightly);
+    vi.mocked(updateTrigger).mockResolvedValue(nightly);
+  });
+
+  async function pick(row: string) {
+    await userEvent.click(screen.getByTestId("run-agent-control"));
+    await userEvent.click(await screen.findByTestId(`run-agent-control-choice-${row}`));
+  }
+
+  it.each([
+    ["the profile chosen", "all", profile("all")],
+    ["no choice when it stays on Inherit", null, null],
+  ])("creates the Trigger with %s", async (_, row, stored) => {
+    render(<NewRunModal open={true} onClose={() => {}} onCreated={() => {}} openIntent={{ kind: "new-trigger" }} />);
+    await waitFor(() => expect(screen.getByTestId("pipeline-select")).toHaveTextContent("Pipe"));
+    await userEvent.type(screen.getByTestId("trigger-name-input"), "Nightly");
+    if (row) await pick(row);
+    await waitFor(() => expect(screen.getByTestId("create-trigger-button")).toBeEnabled());
+    await userEvent.click(screen.getByTestId("create-trigger-button"));
+    await waitFor(() => expect(createTrigger).toHaveBeenCalledOnce());
+    expect(vi.mocked(createTrigger).mock.calls[0][0].agent_choice ?? null).toEqual(stored);
+  });
+
+  it.each([
+    ["keeps the saved profile", profile("cheap"), "profile:cheap", null, profile("cheap")],
+    ["keeps a saved custom combination", custom, "custom", null, custom],
+    ["changes the profile", profile("cheap"), "profile:cheap", "all", profile("all")],
+    ["names one on a Trigger that had none", undefined, "inherit", "all", profile("all")],
+    ["clears it, back on Inherit", profile("cheap"), "profile:cheap", "inherit", null],
+  ])("reopens on the saved choice and %s", async (_, saved, shown, row, stored) => {
+    const trigger: Trigger = { ...nightly, agent_choice: saved };
+    render(<NewRunModal open={true} onClose={() => {}} onCreated={() => {}} openIntent={{ kind: "edit-trigger", trigger }} />);
+    await waitFor(() => expect(screen.getByTestId("run-agent-control")).toHaveAttribute("data-choice", shown));
+    if (row) await pick(row);
+    await waitFor(() => expect(screen.getByTestId("save-trigger-button")).toBeEnabled());
+    await userEvent.click(screen.getByTestId("save-trigger-button"));
+    await waitFor(() => expect(updateTrigger).toHaveBeenCalledOnce());
+    const [id, patch] = vi.mocked(updateTrigger).mock.calls[0];
+    expect(id).toBe("trg-1");
+    // A field the edit leaves out keeps what the daemon stored; `null` clears it.
+    expect(patch.agent_choice === undefined ? saved : patch.agent_choice).toEqual(stored);
   });
 });
 

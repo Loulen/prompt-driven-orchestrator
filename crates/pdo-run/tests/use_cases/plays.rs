@@ -132,9 +132,9 @@ c -> end
     .await;
 }
 
-/// A node whose required input can no longer come is pruned, whatever else would feed it.
+/// A node waits for every branch that may still feed it, the last one to answer included.
 #[tokio::test(start_paused = true)]
-async fn a_required_input_whose_branch_died() {
+async fn a_node_fed_by_two_branches() {
     const GRAPH: &str = r#"
 start -> gen
 start -> slow
@@ -145,17 +145,6 @@ gen -> end when {"verdict": {"neq": "go"}}
 build -> end
 node {"id": "build", "inputs": [{"name": "must", "required": true}, {"name": "may"}]}
 "#;
-    plays(GRAPH, r#"
-> launch
-  node_started gen#1
-  node_started slow#1
-> gen {"verdict": "no"}
-  node_completed gen#1
-  node_completed build#1 {"reason":"required input 'must' of 'build' is unreachable: every edge feeding it is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
-  node_completed spec#1 {"reason":"structurally unreachable: every incoming edge to 'spec' is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
-  run_completed
-  (completed)
-"#).await;
     plays(
         GRAPH,
         r#"

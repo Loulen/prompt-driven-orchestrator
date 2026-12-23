@@ -3,39 +3,41 @@ on:
   pull_request:
 permissions:
   contents: read
+env:
+  GIT_AUTHOR_NAME: PDO CI
+  GIT_AUTHOR_EMAIL: ci@pdo.invalid
+  GIT_COMMITTER_NAME: PDO CI
+  GIT_COMMITTER_EMAIL: ci@pdo.invalid
+  PDO_SKIP_FRONTEND_BUILD: "1"
 jobs:
-  planted:
-    name: planted ${{ matrix.side }}
+  double:
+    name: double ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - side: before
-            ref: a8405fc86cdf3c104bb46552c4875fbad8c769db
-          - side: after
-            ref: 6d0399be00bc79384bdfc9c0a9cbecfc4a295092
+        part: [1, 2]
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: trial
+        with: { path: trial }
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.ref }}
-          path: src
+        with: { ref: a8405fc86cdf3c104bb46552c4875fbad8c769db, path: src-main }
+      - uses: actions/checkout@v4
+        with: { ref: cddea7fe14d33a88c4bbf6b9a1b9582af3983921, path: src-waits }
+      - uses: actions/checkout@v4
+        with: { ref: d03bd8352c1cb9b8eb67742986b4107f4fa41cbb, path: src-both }
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src
-          save-if: false
-      - uses: taiki-e/install-action@nextest
-      - run: python3 trial/scripts/trial/plant.py src
-      - run: bash trial/scripts/trial/run.sh src
-        env:
-          OUT: ${{ runner.temp }}/planted
+      - run: |
+          for side in main waits both; do
+            (cd src-$side && cargo build -p pdo-daemon --examples && cargo test -p pdo-daemon --test it --no-run --message-format json | python3 -c 'import sys,json; print([j["executable"] for l in sys.stdin if l[0]=="{" for j in [json.loads(l)] if j.get("executable") and j["target"]["name"]=="it"][-1])') | tail -1 > bin-$side
+            cat bin-$side
+          done
+      - run: bash trial/scripts/trial/double.sh "$RUNNER_TEMP/double"
+        env: { RUNS: "40" }
+      - run: python3 trial/scripts/trial/read.py "$RUNNER_TEMP/double"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: planted-${{ matrix.side }}
-          path: ${{ runner.temp }}/planted
+          name: double-${{ matrix.part }}
+          path: ${{ runner.temp }}/double

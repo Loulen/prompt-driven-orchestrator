@@ -7,16 +7,16 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { installerWithoutMac, missingArchives, notesWithoutMac, updatedFormula } from "./lib/platforms.mjs";
+import { INSTALLER, installerForLinuxFirst, missingArchives, notesWithoutMac, updatedFormula } from "./lib/platforms.mjs";
 
 const [command, dir, ...args] = process.argv.slice(2);
 const read = (file) => fs.readFileSync(file, "utf8");
 const inDir = (name) => path.join(dir, name);
-const INSTALLER = "pdo-daemon-installer.sh";
 
 function check(notes) {
   const present = fs.readdirSync(dir);
-  const files = [...["pdo.rb", INSTALLER, "sha256.sum"].map(inDir), notes];
+  const installers = present.filter((name) => /^pdo-daemon-installer.*\.sh$/.test(name));
+  const files = [...["pdo.rb", "sha256.sum", ...installers].map(inDir), notes];
   const wrong = files.flatMap((file) => missingArchives(read(file), present).map((name) => `${path.basename(file)} names ${name}`));
   if (wrong.length > 0) throw new Error(`the release would name an archive it does not hold: ${wrong.join(", ")}`);
 }
@@ -26,7 +26,7 @@ const commands = {
     check(notes);
   },
   "without-mac"([notes, tag, previousTag]) {
-    fs.writeFileSync(inDir(INSTALLER), installerWithoutMac(read(inDir(INSTALLER)), tag.replace(/^v/, ""), previousTag));
+    fs.writeFileSync(inDir(INSTALLER), installerForLinuxFirst(read(inDir(INSTALLER)), tag.replace(/^v/, ""), previousTag));
     fs.writeFileSync(notes, notesWithoutMac(read(notes)));
     check(notes);
   },

@@ -6,6 +6,8 @@ export const MAC = "aarch64-apple-darwin";
 const LINUX = ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"];
 const REPO = "https://github.com/Loulen/prompt-driven-orchestrator";
 
+export const INSTALLER = "pdo-daemon-installer.sh";
+export const MAC_INSTALLER = "pdo-daemon-installer-mac.sh";
 export const archiveOf = (target) => `pdo-daemon-${target}.tar.xz`;
 const urlOf = (target, version) => `${REPO}/releases/download/v${version}/${archiveOf(target)}`;
 
@@ -21,8 +23,12 @@ export function missingArchives(text, present) {
   return [...named].filter((name) => !present.includes(name)).sort();
 }
 
-/** The installer of a release whose Mac archive is not there: a Mac is told so, and nothing changes on it. */
-export function installerWithoutMac(installer, version, previousTag) {
+/**
+ * The installer of a release published for Linux. It never changes afterwards: replacing a
+ * release's file deletes it first, and Linux would miss it. On a Mac it runs the Mac's own
+ * installer, which comes with the Mac archive; until then it says so and changes nothing.
+ */
+export function installerForLinuxFirst(installer, version, previousTag) {
   const [shebang, ...rest] = installer.split("\n");
   if (!shebang.startsWith("#!")) throw new Error("the installer does not start with a shebang");
   const previous = previousTag
@@ -31,16 +37,20 @@ export function installerWithoutMac(installer, version, previousTag) {
         `    echo "  curl --proto '=https' --tlsv1.2 -LsSf ${REPO}/releases/download/${previousTag}/pdo-daemon-installer.sh | sh"`,
       ]
     : ['    echo "Try again later."'];
-  const notice = [
+  const mac = [
     'if [ "$(uname -s)" = Darwin ]; then',
+    `  if installer=$(curl --proto '=https' --tlsv1.2 -LsSf "${REPO}/releases/download/v${version}/${MAC_INSTALLER}" 2> /dev/null); then`,
+    `    printf '%s\\n' "$installer" | sh -s -- "$@"`,
+    "    exit $?",
+    "  fi",
     "  {",
-    `    echo "PDO ${version} has no Mac archive yet: it is still being built. Nothing was changed on this Mac."`,
+    `    echo "PDO ${version} has no Mac archive yet: it is still being built, or GitHub could not be reached. Nothing was changed on this Mac."`,
     ...previous,
     "  } >&2",
     "  exit 1",
     "fi",
   ];
-  return [shebang, ...notice, ...rest].join("\n");
+  return [shebang, ...mac, ...rest].join("\n");
 }
 
 /** The notes of a release whose Mac archive is not there. */

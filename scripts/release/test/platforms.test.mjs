@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
-import { archiveOf, installerWithoutMac, MAC, missingArchives, notesWithoutMac, readFormula, updatedFormula } from "../lib/platforms.mjs";
+import { archiveOf, installerForLinuxFirst, MAC, MAC_INSTALLER, missingArchives, notesWithoutMac, readFormula, updatedFormula } from "../lib/platforms.mjs";
 
 const [ARM, INTEL] = ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"];
 const sha = (digit) => digit.repeat(64);
@@ -40,12 +44,25 @@ test("the same publication twice changes nothing", () => {
   assert.equal(linux(formula, "1.1.0", "b"), formula);
 });
 
-test("an installer without the Mac tells a Mac what to do, and keeps the rest", () => {
-  const installer = installerWithoutMac("#!/bin/sh\necho install\n", "1.1.0", "v1.0.0");
-  assert.match(installer, /^#!\/bin\/sh\nif \[ "\$\(uname -s\)" = Darwin \]; then/);
-  assert.match(installer, /releases\/download\/v1\.0\.0\/pdo-daemon-installer\.sh/);
-  assert.match(installer, /exit 1\nfi\necho install\n$/);
-  assert.doesNotMatch(installerWithoutMac("#!/bin/sh\n", "1.0.0", ""), /download/);
+test("the Linux installer runs the Mac's own on a Mac, or says it is not there and changes nothing", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "installer-"));
+  const stub = (name, script) => fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  const run = (system, curl) => {
+    stub("uname", `echo ${system}`);
+    stub("curl", curl);
+    const input = installerForLinuxFirst("#!/bin/sh\necho linux\n", "1.1.0", "v1.0.0");
+    const env = { ...process.env, PATH: `${dir}:${process.env.PATH}` };
+    const { status, stdout, stderr } = spawnSync("sh", ["-s", "--", "arg"], { input, env, encoding: "utf8" });
+    return { status, stdout, stderr };
+  };
+  const macInstaller = `case "$*" in */v1.1.0/${MAC_INSTALLER}) echo 'echo "mac $1"; exit 3' ;; *) exit 22 ;; esac`;
+  assert.deepEqual(run("Linux", "exit 9"), { status: 0, stdout: "linux\n", stderr: "" });
+  assert.deepEqual(run("Darwin", macInstaller), { status: 3, stdout: "mac arg\n", stderr: "" });
+  const none = run("Darwin", "exit 22");
+  assert.deepEqual([none.status, none.stdout], [1, ""]);
+  assert.match(none.stderr, /no Mac archive yet/);
+  assert.match(none.stderr, /releases\/download\/v1\.0\.0\/pdo-daemon-installer\.sh/);
+  fs.rmSync(dir, { recursive: true });
 });
 
 test("the notes say that the Mac archive is to come", () => {

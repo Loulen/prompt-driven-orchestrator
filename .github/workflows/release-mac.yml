@@ -97,7 +97,7 @@ jobs:
           done
           echo "::error::$TAG is not published for Linux yet. The Mac archive is built: restart this job once it is."
           exit 1
-      - name: Installer, checksums and notes with the Mac
+      - name: Mac installer, checksums and notes
         run: |
           gh release download "$TAG" --pattern dist-manifest.json --output target/distrib/linux-dist-manifest.json
           dist build "--tag=$TAG" --artifacts=global --output-format=json > "$RUNNER_TEMP/global.json"
@@ -105,18 +105,21 @@ jobs:
           dist host "--tag=$TAG" --steps=upload --steps=release --output-format=json > "$RUNNER_TEMP/dist-manifest.json"
           jq -r .announcement_github_body "$RUNNER_TEMP/dist-manifest.json" > "$RUNNER_TEMP/notes.txt"
           mkdir files
-          cp target/distrib/{pdo.rb,pdo-daemon-installer.sh,sha256.sum,"$MAC_ARCHIVE","$MAC_ARCHIVE.sha256"} "$RUNNER_TEMP/dist-manifest.json" files/
+          cp target/distrib/{pdo.rb,sha256.sum,"$MAC_ARCHIVE","$MAC_ARCHIVE.sha256"} "$RUNNER_TEMP/dist-manifest.json" files/
+          cp target/distrib/pdo-daemon-installer.sh files/pdo-daemon-installer-mac.sh
           gh release view "$TAG" --json assets --jq '.assets[].name' | while read -r name; do [ -e "files/$name" ] || touch "files/$name"; done
           node scripts/release/platforms.mjs check files "$RUNNER_TEMP/notes.txt"
           # What Linux already downloads does not change.
           gh release download "$TAG" --pattern sha256.sum --output "$RUNNER_TEMP/published.sum"
           if grep -vxFf files/sha256.sum "$RUNNER_TEMP/published.sum"; then echo "::error::A published checksum would change"; exit 1; fi
-      # The archive first: what names it comes after.
+      # The archive first: what names it comes after. Never pdo-daemon-installer.sh, which
+      # Linux downloads: `--clobber` deletes a file before it uploads the new one. On a Mac
+      # that script runs pdo-daemon-installer-mac.sh.
       - name: Add the archive to the release
         run: |
           cd files
           gh release upload "$TAG" --clobber "$MAC_ARCHIVE" "$MAC_ARCHIVE.sha256"
-          gh release upload "$TAG" --clobber pdo-daemon-installer.sh sha256.sum pdo.rb dist-manifest.json
+          gh release upload "$TAG" --clobber pdo-daemon-installer-mac.sh sha256.sum pdo.rb dist-manifest.json
           # Said outright: "Latest" stays where it is, on a newer release or on this one.
           latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.txt" "--latest=$([ "$latest" = "$TAG" ] && echo true || echo false)"

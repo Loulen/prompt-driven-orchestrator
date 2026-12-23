@@ -17,7 +17,8 @@ recevait rien.
    machine, il finit en rouge et le dit ; la release reste valide, et relancer ses jobs en échec
    suffit.
 3. **Rien de publié ne nomme une archive absente.** Entre les deux, l'installeur prévient un Mac et
-   ne change rien. Dans la formule Homebrew, chaque plateforme garde la dernière version dont
+   ne change rien. Il n'est jamais remplacé, car GitHub efface un fichier avant d'en recevoir le
+   nouveau : l'archive Mac arrive avec son propre installeur, que le premier lance sur un Mac. Dans la formule Homebrew, chaque plateforme garde la dernière version dont
    l'archive existe : la formule porte alors une version par système.
 4. **Une archive Mac en retard ne fait rien reculer.** Elle va dans sa propre release. Celle-ci ne
    redevient pas « Latest », et la formule ne fait qu'avancer, plateforme par plateforme.

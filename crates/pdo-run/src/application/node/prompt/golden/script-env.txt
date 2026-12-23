@@ -6,7 +6,8 @@ PDO_INPUT_NOTES=/run/artifacts/notes/iter-1/out/output.md
 /run/artifacts/notes/iter-3/out/output.md
 PDO_INPUT_BUNDLE=/run/artifacts/sketch/iter-1/bundle
 PDO_INPUT_SHOTS_REPEATED=1
-PDO_INPUT_SHOTS=/run/artifacts/snaps/iter-2/shots
+PDO_INPUT_SHOTS=/run/artifacts/snaps/iter-1/shots
+/run/artifacts/snaps/iter-2/shots
 PDO_INPUT_POOL_REPEATED=1
 PDO_INPUT_POOL=
 PDO_INPUT_LATER=

@@ -17,6 +17,7 @@ Your Run started from the branch `integration/x` (also in `PDO_SOURCE_BRANCH`): 
   - /run/artifacts/notes/iter-3/out/output.md
 - `bundle` (files): read every file in the folder `/run/artifacts/sketch/iter-1/bundle/`
 - `shots` (accumulated files): read every file in each of these folders:
+  - /run/artifacts/snaps/iter-1/shots/
   - /run/artifacts/snaps/iter-2/shots/
 - `pool` (accumulated): no completed iterations yet — nothing to read.
 - `later`: not available yet — its upstream `later` has produced nothing in this Run. Work without it.
@@ -26,6 +27,7 @@ Your Run started from the branch `integration/x` (also in `PDO_SOURCE_BRANCH`): 
 
 The following images were uploaded alongside the text prompt. Use the Read tool to view them:
 - `/run/artifacts/_input/screen.png`
+- `/run/artifacts/_input/flow.jpg`
 
 ## Input Files
 

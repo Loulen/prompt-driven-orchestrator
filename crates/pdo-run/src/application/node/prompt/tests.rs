@@ -13,6 +13,7 @@ use crate::domain::state::RepoPin;
 
 mod disk;
 mod manager;
+mod template;
 
 /// `told` is what `golden/<name>` holds.
 fn golden(name: &str, told: &str) {
@@ -123,7 +124,7 @@ fn with_everything<'a>(
             total: 4,
         }),
         shared_worktree_dir: Some(Path::new("/run/worktree")),
-        input_images: vec!["screen.png".into()],
+        input_images: vec!["screen.png".into(), "flow.jpg".into()],
         input_files: vec!["SPEC.md".into(), "data.json".into()],
         start_prompt_present: true,
         source_iters: HashMap::from([("plan".into(), 2), ("sketch".into(), 1)]),
@@ -131,7 +132,7 @@ fn with_everything<'a>(
             ("later".into(), Absence::NotYet),
             ("refused".into(), Absence::NotTaken),
         ]),
-        repeated_iters: HashMap::from([("notes".into(), vec![1, 3]), ("snaps".into(), vec![2])]),
+        repeated_iters: HashMap::from([("notes".into(), vec![1, 3]), ("snaps".into(), vec![1, 2])]),
         secondary_repos: vec![repo("sdk", Some("dev"), false), repo("docs", None, true)],
         partial_outputs,
         extension_preamble: Some("# House rules\n\nBe kind.\n\n"),
@@ -164,6 +165,13 @@ fn an_agent_with_nothing_reads_who_it_is_and_how_it_completes() {
         ..alone(&pipeline, "work", &none)
     };
     assert_str_eq!(build_full_prompt(&blank, "Do it."), prompt);
+    // Two variables come in no order of their own: they are not in a golden file.
+    let two = variables("{MAX: 3, mode: strict}");
+    let preamble = build_preamble(&alone(&pipeline, "work", &two));
+    let told = section(&preamble, "Pipeline Variables").lines().skip(2);
+    let mut told: Vec<_> = told.collect();
+    told.sort();
+    assert_eq!(told, ["- `$MAX` = 3", "- `$mode` = strict"]);
     let pipeline = parsed(r#"node {"id": "work", "orchestrator": true}"#);
     let orchestrator = build_full_prompt(&alone(&pipeline, "work", &none), "Do it.");
     assert_eq!(
@@ -243,68 +251,6 @@ fn the_first_node_is_told_whether_the_run_has_a_prompt() {
         "- `task`: read `/run/artifacts/_input/output.md`"
     );
     assert_eq!(told(&port("other"), true), "No inputs.");
-}
-
-/// A template goes to an interactive agent only, its name kept in the folder of its lap.
-#[test]
-fn only_an_interactive_agent_gets_its_interface_template() {
-    let none = Variables::new();
-    let graph = |fields: &str, usage: &str, page: &[u8]| {
-        let sha = template_sha256(page);
-        parsed(&format!(
-            r#"node {{"id": "work", {fields}, "interface_template": {{"file": "..", "sha256": "{sha}", "size": 6{usage}}}}}"#
-        ))
-    };
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("pipeline.yaml");
-    let stored = |page| template_path_beside(&file, &template_sha256(page)).unwrap();
-    let artifacts = dir.path().join("artifacts");
-    let delivered = |pipeline: &PipelineDef, iter| {
-        let context = AugmentContext {
-            artifacts_dir: &artifacts,
-            iter,
-            ..alone(pipeline, "work", &none)
-        };
-        let prompt = build_full_prompt(&context, "Do it.");
-        (deliver_interface_template(&file, &context), prompt)
-    };
-    let interactive = graph(r#""interactive": true"#, r#", "prompt": " \n""#, PAGE);
-    let (missing, _) = delivered(&interactive, 1);
-    let missing = format!("{:#}", missing.unwrap_err());
-    let expected = "interface template .. of node 'work' not delivered from ";
-    assert!(missing.starts_with(expected), "{missing}");
-
-    // Changed between two laps: the next one gets the new page, the last one keeps its own.
-    const NEW: &[u8] = b"Q2\n";
-    std::fs::create_dir_all(stored(PAGE).parent().unwrap()).unwrap();
-    std::fs::write(stored(PAGE), PAGE).unwrap();
-    std::fs::write(stored(NEW), NEW).unwrap();
-    let no_usage = graph(r#""interactive": true"#, "", NEW);
-    let folder = artifacts.join("_interface-templates/work");
-    let page = |iter| folder.join(format!("iter-{iter}/template.html"));
-    for (template, iter) in [(&interactive, 2), (&no_usage, 3)] {
-        let (delivered_at, prompt) = delivered(template, iter);
-        let at = page(iter);
-        assert_eq!(delivered_at.unwrap(), Some(at.clone()));
-        assert!(prompt.contains(&format!("`{}`", at.display())), "{prompt}");
-        assert!(prompt.ends_with("---\n\nDo it.\n\n---\n\n/pdo-interactive\n"));
-    }
-    assert_eq!(
-        [2, 3].map(|iter| std::fs::read(page(iter)).unwrap()),
-        [PAGE, NEW]
-    );
-
-    let mut script = interactive.clone();
-    script.nodes.iter_mut().for_each(|n| {
-        n.node_type = pdo_pipeline::domain::pipeline::NodeType::Script;
-    });
-    let without = parsed(r#"node {"id": "work", "interactive": true}"#);
-    for quiet in [graph(r#""interactive": false"#, "", PAGE), script, without] {
-        let (delivered_at, prompt) = delivered(&quiet, 4);
-        assert_eq!(delivered_at.unwrap(), None);
-        assert!(!page(4).parent().unwrap().exists());
-        assert!(!prompt.contains("Interface template"), "{prompt}");
-    }
 }
 
 /// The folder of what a node shows while it works: for one that declares some, or may choose.

@@ -56,37 +56,43 @@ fn what_an_interrupted_attempt_left_is_told_apart_from_what_the_branch_carried()
     );
     let node = pipeline.nodes.iter().find(|n| n.id == "work").unwrap();
     let reads = pdo_runner::adapters::embedded::testing::reads();
-    let left = |started: Option<&str>| {
+    let left = |iter, started: Option<&str>| {
         let started = started.map(|at| at.parse().unwrap());
-        surviving_partial_outputs(reads.as_ref(), node, &artifacts, 1, started)
+        surviving_partial_outputs(reads.as_ref(), node, &artifacts, iter, started)
             .iter()
             .map(|path| path.strip_prefix(&artifacts).unwrap().display().to_string())
             .collect::<Vec<_>>()
     };
     let write = |path: &str, text: &str| {
-        let path = artifacts.join("work/iter-1").join(path);
+        let path = artifacts.join("work").join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
     let (report, shots) = ("work/iter-1/report/output.md", "work/iter-1/shots");
+    let (before, after) = ("2000-01-01T00:00:00Z", "2999-01-01T00:00:00Z");
     git(&["init", "-q"]);
-    assert!(left(None).is_empty());
-    write("report/output.md", " \n");
+    assert!(left(1, None).is_empty());
+    write("iter-1/report/output.md", " \n");
     std::fs::create_dir_all(artifacts.join(shots)).unwrap();
-    assert!(left(None).is_empty(), "nothing in them");
-    write("report/output.md", "of another Run");
-    write("shots/one.png", "x");
-    assert_eq!(left(Some("2000-01-01T00:00:00Z")), [report, shots]);
-    assert!(
-        left(Some("2999-01-01T00:00:00Z")).is_empty(),
-        "older than the Run"
-    );
+    assert!(left(1, None).is_empty(), "nothing in them");
+    write("iter-1/report/output.md", "of another Run");
+    write("iter-1/shots/one.png", "x");
+    // A Run whose start is not known keeps what is there.
+    for started in [Some(before), None] {
+        assert_eq!(left(1, started), [report, shots], "{started:?}");
+    }
+    assert!(left(1, Some(after)).is_empty(), "older than the Run");
     git(&["add", "-f", ".pdo/artifacts"]);
     git(&["commit", "-q", "-m", "carried"]);
-    for started in [Some("2000-01-01T00:00:00Z"), None] {
-        assert!(left(started).is_empty(), "carried");
+    write("iter-2/report/output.md", "of the next lap");
+    for started in [Some(before), None] {
+        assert!(left(1, started).is_empty(), "carried");
+        let lap_2 = left(2, started);
+        assert_eq!(lap_2, ["work/iter-2/report/output.md"], "{started:?}");
     }
-    write("report/output.md", "of this Run");
-    write("shots/two.png", "x");
-    assert_eq!(left(Some("2000-01-01T00:00:00Z")), [report, shots]);
+    write("iter-1/report/output.md", "of this Run");
+    write("iter-1/shots/two.png", "x");
+    for started in [Some(before), None] {
+        assert_eq!(left(1, started), [report, shots], "{started:?}");
+    }
 }

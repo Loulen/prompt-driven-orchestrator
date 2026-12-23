@@ -9,32 +9,17 @@ use super::*;
 fn the_manager_reads_where_its_run_is_and_whether_to_name_it() {
     let prompt = |hint| build_manager_prompt("r1", "http://daemon:1", "Watch it.", hint);
     let named = prompt(RunNameHint::UserProvided);
-    let start = "# Pipeline Manager Runtime Preamble\n\nYou manage **run `r1`**.\n\n\
-                 - Daemon base URL: `http://daemon:1`\n- Run state: `curl http://daemon:1/runs/r1`\n";
-    assert!(named.starts_with(start), "{named}");
-    assert!(named.ends_with("\n---\n\nWatch it."), "{named}");
-    let urls = named.matches("http").count();
-    assert_eq!(named.matches("http://daemon:1").count(), urls);
-    assert_eq!(named.matches("http://daemon:1/runs/r1").count(), urls - 1);
-    for (hint, first) in [
-        (
-            RunNameHint::DeriveFromInput,
-            "As your first action, read the user input",
-        ),
-        (
-            RunNameHint::Placeholder,
-            "Do **not** rename it as your first action, and do **not** poll",
-        ),
-    ] {
+    golden("manager.md", &named);
+    let (head, rest) = named.split_once("\n- Daemon base URL").unwrap();
+    // With no name given, one more paragraph, and nothing else.
+    let names = [RunNameHint::DeriveFromInput, RunNameHint::Placeholder].map(|hint| {
         let told = prompt(hint);
-        let (_, line) = told.split_once("You manage **run `r1`**.\n\n").unwrap();
-        let (line, rest) = line.split_once('\n').unwrap();
-        assert!(
-            line.contains(first) && line.contains("rename_run"),
-            "{line}"
-        );
-        assert_str_eq!(rest, &named[named.find("\n- Daemon base URL").unwrap()..]);
-    }
+        let told = told.strip_prefix(head).unwrap();
+        let paragraph = told.strip_suffix(rest).unwrap();
+        let paragraph = paragraph.strip_suffix("\n- Daemon base URL");
+        paragraph.unwrap().trim_start().to_string()
+    });
+    golden("manager-names.md", &names.join("\n"));
     let message = with_first_message(&named, "Look at `check`.\n\n");
     let told = pdo_harness::steering::runtime_message("Look at `check`.");
     let expected = format!("\n\n---\n\nYou were started to handle this message first:\n\n{told}\n");

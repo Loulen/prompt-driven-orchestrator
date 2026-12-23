@@ -90,6 +90,7 @@ a -> end
 > a answers
   node_completed a#1
 > sweep
+> tick
 "#,
     )
     .await;

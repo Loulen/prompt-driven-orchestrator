@@ -15,6 +15,7 @@ mod graph_text;
 mod machine;
 mod manual_start;
 mod operation_projects;
+mod pipeline_manager;
 mod play;
 mod plays;
 mod ports;

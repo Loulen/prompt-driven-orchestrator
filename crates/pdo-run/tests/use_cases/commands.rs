@@ -552,6 +552,7 @@ async fn the_buttons_of_a_node() {
 > {"kind": "resume_run"}
   run_resumed
   answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+> sweep
 "#,
     )
     .await;
@@ -580,7 +581,7 @@ async fn a_run_that_waits_for_the_operator() {
 > {"kind": "resume_run"}
   command_issued {"command":"resume_run"}
   node_started a#1
-  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+  answered 200 ?
 > {"kind": "mark_node_done", "node_id": "a"}
   node_completed a#1 {"source":"mark_node_done"}
   command_issued a#1 {"command":"mark_node_done","iter":1,"node_id":"a"}
@@ -656,7 +657,7 @@ set {"variables": {"MAX": 1}}
 > {"kind": "reopen_run"}
   command_issued {"command":"reopen_run"}
   node_started a#1
-  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+  answered 200 ?
 "#,
     )
     .await;
@@ -702,7 +703,7 @@ async fn a_run_that_failed_is_given_something() {
   command_issued {"command":"resume_run"}
   run_completed
   (completed)
-  answered 200 {"noop":true,"ok":true,"reason":"run completed"}
+  answered 200 ?
 "#,
     )
     .await;

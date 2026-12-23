@@ -183,6 +183,15 @@ export async function open(seed: Seed = {}) {
 /** Everything on screen, or in `root`, but the cells of a terminal. */
 export function look(root: Element = document.body, titles = false) {
   const copy = root.cloneNode(true) as HTMLElement;
+  // A copy forgets what its lists have chosen.
+  const lists = root.querySelectorAll("select");
+  copy.querySelectorAll("select").forEach((list, i) => (list.selectedIndex = lists[i].selectedIndex));
+  // A field whose id is React's own is named by its label: the id changes from a run to the next.
+  const fields = root.querySelectorAll<HTMLInputElement>("input, select, textarea");
+  copy.querySelectorAll("input, select, textarea").forEach((field, i) => {
+    const label = fields[i].labels?.[0]?.textContent;
+    if (label && fields[i].id.includes("_r_") && !field.hasAttribute("aria-label")) field.setAttribute("aria-label", label.trim());
+  });
   for (const cells of copy.querySelectorAll(".xterm")) cells.remove();
   return seen(copy, { titles });
 }

@@ -7,7 +7,8 @@
 //! `Running` forever, burning an admission slot (#202). At boot [`run_boot_recovery`]
 //! detects each divergence and reconciles it fail-fast through the transition
 //! guard (via `append_event`), never silently auto-repairing:
-//!   - a terminal run still projecting a session-holding node (#215) → `Failed`;
+//!   - a terminal run still projecting a session-holding node (#215) →
+//!     `Interrupted`, an archived one in the background ([`reconcile_archived_runs`]);
 //!   - an orphaned live node whose tmux session is gone → `Failed`;
 //!   - a sub-worktree branch merged into the pipeline branch with no
 //!     `NodeCompleted` (#213 AC3) → surfaced (logged), never fabricated complete;
@@ -26,6 +27,7 @@ use crate::domain::{event, projection, state};
 use tracing::{error, warn};
 
 use crate::application::events::append_event;
+use crate::application::events::archived_run_ids;
 use crate::application::events::load_all_run_ids;
 use crate::application::events::load_events;
 use crate::application::paths::effective_repo_root;
@@ -57,7 +59,10 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
     // pass never calls itself).
     let mut held_by_children: Vec<(String, String, i64)> = Vec::new();
 
-    for run_id in &run_ids {
+    // Most of an old instance's Runs are archived: the start does not wait for
+    // them, [`reconcile_archived_runs`] visits them once the daemon serves.
+    let archived = archived_run_ids(state).await;
+    for run_id in run_ids.iter().filter(|id| !archived.contains(*id)) {
         let events = match load_events(state, run_id).await {
             Ok(e) => e,
             Err(_) => continue,
@@ -71,7 +76,7 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
         // Fail-fast can mark the whole run Failed while a sibling node is still
         // Running, so a terminal run can survive a restart with an inconsistent
         // projection. Reconcile each dangling node, then skip the live-run
-        // handling below — the run is terminal and must stay so.
+        // handling below: the run is terminal and must stay so.
         // Deliberately NOT `RunStatus::is_terminal()`: this set omits `Skipped`,
         // whose handling at boot is an open question (#237 follow-up F1).
         let run_terminal = matches!(
@@ -82,46 +87,7 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
                 | state::RunStatus::Archived
         );
         if run_terminal {
-            let dangling: Vec<(String, i64, state::NodeStatus)> = run_state
-                .nodes
-                .iter()
-                .filter(|(_, ns)| admission::node_holds_session(&ns.status))
-                .map(|(id, ns)| (id.clone(), ns.iter, ns.status.clone()))
-                .collect();
-            for (node_id, iter, node_status) in &dangling {
-                let session = pdo_session::domain::names::node_session_name(run_id, node_id, *iter);
-                let interrupted = event::Event {
-                    id: None,
-                    run_id: run_id.clone(),
-                    ts: pdo_kernel::clock::now_iso(),
-                    kind: event::EventKind::NodeInterrupted,
-                    node_id: Some(node_id.clone()),
-                    iter: Some(*iter),
-                    payload: Some(serde_json::json!({
-                        "reason": format!(
-                            "boot_recovery: run is {:?} (terminal) but node left \
-                             session-holding ({:?}) across a daemon restart \
-                             (session {session})",
-                            run_state.status, node_status
-                        )
-                    })),
-                };
-                // Through the guard: `validate_interrupt` returns NoOp once the
-                // iteration is terminal, so a second boot pass appends nothing.
-                // `finalize` does not lift a terminal run to AwaitingUser, so this
-                // only frees the phantom session-holding slot.
-                if let Err(e) = append_event(state, &interrupted).await {
-                    error!(
-                        "Boot recovery: failed to reconcile dangling {node_id} iter {iter} \
-                         in terminal run {run_id}: {e}"
-                    );
-                } else {
-                    warn!(
-                        "Boot recovery: node {node_id} iter {iter} in terminal run {run_id} \
-                         left session-holding ({node_status:?}) — marked Interrupted"
-                    );
-                }
-            }
+            interrupt_dangling_nodes(state, &run_state).await;
             continue; // terminal run: orphan/stall handling below does not apply
         }
 
@@ -280,6 +246,65 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
     // and completes its node once they have all settled.
     for (run_id, node_id, iter) in held_by_children {
         spawn_children_settled_watcher(std::sync::Arc::clone(state), run_id, node_id, iter);
+    }
+}
+
+/// The archived Runs' share of the recovery: a Run archived while one of its
+/// nodes was live keeps that node session-holding in its log, and nothing but
+/// its display reads it. Run in the background, once the daemon serves.
+pub async fn reconcile_archived_runs(state: &std::sync::Arc<Runs>) {
+    for run_id in archived_run_ids(state).await {
+        let Ok(events) = load_events(state, &run_id).await else {
+            continue;
+        };
+        if let Some(run_state) = projection::project(&events) {
+            interrupt_dangling_nodes(state, &run_state).await;
+        }
+    }
+}
+
+/// Mark `Interrupted` every node `run_state`, a terminal Run, still projects
+/// as holding a session (#215).
+async fn interrupt_dangling_nodes(state: &std::sync::Arc<Runs>, run_state: &state::RunState) {
+    let run_id = &run_state.run_id;
+    let dangling = run_state
+        .nodes
+        .iter()
+        .filter(|(_, ns)| admission::node_holds_session(&ns.status));
+    for (node_id, ns) in dangling {
+        let (iter, node_status) = (ns.iter, &ns.status);
+        let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);
+        let interrupted = event::Event {
+            id: None,
+            run_id: run_id.clone(),
+            ts: pdo_kernel::clock::now_iso(),
+            kind: event::EventKind::NodeInterrupted,
+            node_id: Some(node_id.clone()),
+            iter: Some(iter),
+            payload: Some(serde_json::json!({
+                "reason": format!(
+                    "boot_recovery: run is {:?} (terminal) but node left \
+                     session-holding ({:?}) across a daemon restart \
+                     (session {session})",
+                    run_state.status, node_status
+                )
+            })),
+        };
+        // Through the guard: `validate_interrupt` returns NoOp once the
+        // iteration is terminal, so a second boot pass appends nothing.
+        // `finalize` does not lift a terminal run to AwaitingUser, so this
+        // only frees the phantom session-holding slot.
+        if let Err(e) = append_event(state, &interrupted).await {
+            error!(
+                "Boot recovery: failed to reconcile dangling {node_id} iter {iter} \
+                 in terminal run {run_id}: {e}"
+            );
+        } else {
+            warn!(
+                "Boot recovery: node {node_id} iter {iter} in terminal run {run_id} \
+                 left session-holding ({node_status:?}) — marked Interrupted"
+            );
+        }
     }
 }
 

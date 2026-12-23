@@ -87,21 +87,28 @@ const EVERY_COMMAND: &[(&str, &str)] = &[
     ("retry a", "node r1/a retry"),
 ];
 
-/// Each command and each button asks the authorization first, and a refusal writes nothing.
+/// Each command and each button asks the authorization first, for who makes the gesture, and a refusal
+/// writes nothing.
 #[tokio::test(start_paused = true)]
 async fn every_command_and_button_asks_the_authorization_first() {
-    let play = Play::on("start -> a\na -> end").await;
+    let mut play = Play::on("start -> a\na -> end").await;
     play.gesture("launch").await;
     *play.w.host.refuse.lock().unwrap() = true;
     let before = kinds(&play.w, "r1");
+    let (run_id, node_id) = ("r1".to_string(), "b".to_string());
+    let agent = Actor::Agent { run_id, node_id };
     let mut asked = String::new();
-    for (command, _) in EVERY_COMMAND {
+    let twice = EVERY_COMMAND.iter().chain(EVERY_COMMAND);
+    for (i, (command, _)) in twice.enumerate() {
+        if i == EVERY_COMMAND.len() {
+            play.actor = agent.clone();
+        }
         play.w.host.asked.lock().unwrap().clear();
         let answer = play.gesture(command).await;
         let refused = answer.contains("answered 403") && answer.contains("operation_refused");
         assert!(refused, "{command}: {answer}");
         for (actor, operation) in play.w.host.asked.lock().unwrap().iter() {
-            assert_eq!(*actor, Actor::LocalOperator);
+            assert_eq!(*actor, play.actor, "{command}");
             asked += &format!("{command} asks {}\n", told(operation));
         }
     }
@@ -109,7 +116,7 @@ async fn every_command_and_button_asks_the_authorization_first() {
         .iter()
         .map(|(command, operation)| format!("{command} asks {operation}\n"))
         .collect();
-    pretty_assertions::assert_str_eq!(asked, expected);
+    pretty_assertions::assert_str_eq!(asked, expected.repeat(2));
     // A command that does not read is told so first, and nothing is asked.
     play.w.host.asked.lock().unwrap().clear();
     let answer = play.gesture(r#"{"kind": "ghost"}"#).await;
@@ -250,7 +257,8 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
     .await;
 }
 
-/// A Run that runs: what may be done to it, and what must wait for its end.
+/// A Run that runs: what may be done to it, and what must wait for its end. Left open: what `resume_run`
+/// answers when it wakes the Run and starts no node.
 #[tokio::test(start_paused = true)]
 async fn commands_on_a_run_that_runs() {
     plays(
@@ -363,6 +371,42 @@ loop {"id": "fix", "kind": "bounded", "members": ["work", "check"], "max_iter": 
 "#,
     )
     .await;
+    // A node that ends during a pause: what comes after it starts with the Run, and the answer names it.
+    plays(
+        "start -> a\na -> b\nb -> end",
+        r#"
+> launch
+  node_started a#1
+> {"kind": "pause_run"}
+  run_paused
+  (paused)
+  answered 200 {"ok":true}
+> a
+  node_completed a#1
+  (paused)
+> {"kind": "resume_run"}
+  run_resumed
+  node_started b#1
+     - in: read a#1/out
+  answered 200 {"ok":true,"spawned":[{"iter":1,"node_id":"b"}]}
+"#,
+    )
+    .await;
+}
+
+/// The commands on a loop are kept when the graph of the Run cannot be read: they wait in its log.
+#[tokio::test(start_paused = true)]
+async fn a_loop_commanded_when_the_graph_cannot_be_read() {
+    let play = Play::on("start -> a\na -> end").await;
+    play.gesture("launch").await;
+    std::fs::remove_file(play.w.repo.path().join(".pdo/runs/r1/pipeline.yaml")).unwrap();
+    for (command, _) in EVERY_COMMAND.iter().filter(|(c, _)| c.contains("_region")) {
+        let before = kinds(&play.w, "r1").len();
+        let answer = play.gesture(command).await;
+        assert!(answer.contains("answered 200"), "{command}: {answer}");
+        let written = &kinds(&play.w, "r1")[before..];
+        assert_eq!(written, [EventKind::CommandIssued], "{command}");
+    }
 }
 
 /// What is wrong with a node, and each way out of it.
@@ -409,7 +453,8 @@ async fn a_node_that_failed_or_died() {
 "#,
     )
     .await;
-    // The agent says it cannot, then the daemon loses its session: the operator takes it up again.
+    // The agent says it cannot, then the daemon loses its session: the operator takes it up again. A
+    // command that names no lap is about the first one.
     plays(
         GRAPH,
         r#"
@@ -425,6 +470,17 @@ async fn a_node_that_failed_or_died() {
   node_invalidated a, b, end
   node_started a#2
   answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["b","end"],"iter":2,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"a"}]}
+> {"kind": "kill_node", "node_id": "a"}
+  command_issued a#1 {"command":"kill_node","iter":1,"node_id":"a"}
+  answered 200 {"noop":true,"ok":true,"reason":"node a iter 1 is already terminal: failure ignored"}
+> {"kind": "kill_node", "node_id": "a", "iter": 2}
+  node_failed a#2 {"reason":"killed via kill_node command","source":"kill_node"}
+  command_issued a#2 {"command":"kill_node","iter":2,"node_id":"a"}
+  answered 200 {"ok":true}
+> {"kind": "restart_node", "node_id": "a", "iter": 2}
+  command_issued a#2 {"command":"restart_node","iter":2,"node_id":"a"}
+  node_started a#2
+  answered 200 {"base_sha":null,"interrupted_git_ops":[],"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"a"}]}
 > node_interrupted a#2 {"reason": "session died"}
   node_interrupted a#2 {"reason":"session died"}
   (awaiting_user)
@@ -518,6 +574,8 @@ async fn the_buttons_of_a_node() {
   node_invalidated a, b, c, end
   node_started a#3
   answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["b","c","end"],"iter":3,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":3,"node_id":"a"}]}
+> preview a
+  answered 200 {"affected_count":0,"downstream":["b","c","end"],"with_artifacts":[]}
 > retry c
   node_invalidated c, end
   node_started c#2
@@ -530,7 +588,38 @@ async fn the_buttons_of_a_node() {
 "#,
     )
     .await;
-    // None of them starts anything in a Run on pause.
+    // In a loop the same lap is played again, and what it had written no longer counts.
+    plays(
+        r#"
+start -> work
+work -> check
+check -> work when {"ok": {"eq": false}}
+check -> end when {"ok": {"eq": true}}
+loop {"id": "fix", "kind": "bounded", "members": ["work", "check"], "max_iter": 2}
+"#,
+        r#"
+> launch
+  node_started work#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+> work
+  node_completed work#1
+  node_started check#1
+     - in: read work#1/out
+> stop check
+  node_stopped check#1 {"reason":"stopped_by_user"}
+  answered 200 {"ok":true}
+> retry work
+  node_invalidated check, end, work
+  node_started work#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+  answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["check","end"],"iter":1,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":1,"node_id":"work"}]}
+> done work
+  answered 409 {"error":"missing_outputs","missing":["out"],"recoverable":true}
+"#,
+    )
+    .await;
+    // None of them starts anything in a Run on pause. Left open: what `resume_run` answers when it wakes
+    // the Run and starts no node.
     plays(
         "start -> a\na -> b\nb -> end",
         r#"
@@ -558,12 +647,15 @@ async fn the_buttons_of_a_node() {
   run_resumed
   answered 200 ?
 > sweep
+  run_interrupted {"reason":"run_stalled: no live node and nothing schedulable; blocked behind: b","reason_code":"run_stalled"}
+  (awaiting_user)
 "#,
     )
     .await;
 }
 
-/// The operator gives a Run the file it waits for, or its loop the laps it lacks.
+/// The operator gives a Run the file it waits for, or its loop the laps it lacks. Left open: what
+/// `resume_run` and `reopen_run` answer when the stopped node starts again.
 #[tokio::test(start_paused = true)]
 async fn a_run_that_waits_for_the_operator() {
     plays(
@@ -668,7 +760,8 @@ set {"variables": {"MAX": 1}}
     .await;
 }
 
-/// What is given to a Run that failed or was halted starts it again.
+/// What is given to a Run that failed or was halted starts it again. Left open: what a command answers
+/// when it wakes the Run and starts no node.
 #[tokio::test(start_paused = true)]
 async fn a_run_that_failed_is_given_something() {
     plays(
@@ -708,6 +801,49 @@ async fn a_run_that_failed_is_given_something() {
   command_issued {"command":"resume_run"}
   run_completed
   (completed)
+  answered 200 ?
+"#,
+    )
+    .await;
+    plays(
+        r#"
+start -> work
+work -> check
+check -> work when {"ok": {"eq": false}}
+check -> end when {"ok": {"eq": true}}
+loop {"id": "fix", "kind": "bounded", "members": ["work", "check"], "max_iter": 2}
+"#,
+        r#"
+> launch
+  node_started work#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+> run_halted {"message": "no way out"}
+  run_halted {"message":"no way out"}
+  (halted)
+> {"kind": "bump_region", "region_id": "fix", "additional_iter": 1}
+  command_issued {"additional_iter":1,"command":"bump_region","region_id":"fix"}
+  command_issued {"command":"resume_run"}
+  answered 200 ?
+> run_failed
+  run_failed
+  (failed)
+> {"kind": "end_region", "region_id": "fix"}
+  command_issued {"command":"end_region","region_id":"fix"}
+  command_issued {"command":"resume_run"}
+  answered 200 ?
+> run_failed
+  run_failed
+  (failed)
+> {"kind": "set_region_max_iter", "region_id": "fix", "max_iter": 4}
+  command_issued {"command":"set_region_max_iter","max_iter":4,"region_id":"fix"}
+  command_issued {"command":"resume_run"}
+  answered 200 ?
+> run_halted {"message": "no way out"}
+  run_halted {"message":"no way out"}
+  (halted)
+> {"kind": "set_region_max_cost", "region_id": "fix", "max_cost_usd": 5}
+  command_issued {"command":"set_region_max_cost","max_cost_usd":5.0,"region_id":"fix"}
+  command_issued {"command":"resume_run"}
   answered 200 ?
 "#,
     )

@@ -437,6 +437,24 @@ ok -> end
 "#,
     )
     .await;
+    // Each field a condition reads is told once.
+    plays(
+        r#"
+start -> gen
+gen -> ok when {"any": [{"verdict": {"eq": "a"}}, {"verdict": {"eq": "b"}}, {"score": {"gt": 3}}]}
+ok -> end
+"#,
+        r#"
+> launch
+  node_started gen#1
+> gen {"verdict": "c"}
+  node_completed gen#1
+  run_interrupted {"reason":"unrouted: node 'gen' (iter 1) completed but conditional routing suppressed every path to End (no live branch reaches End). Candidate edges:\n  - gen.out -> ok  when any: - verdict:     eq: a - verdict:     eq: b - score:     gt: 3  => not fired (read verdict=c, score=<absent>)\nRoute it explicitly with force_route (source 'gen' -> a target), or adjust the verdict the edges read.","reason_code":"unrouted"}
+  node_completed ok#1 {"reason":"structurally unreachable: every incoming edge to 'ok' is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
+  (awaiting_user)
+"#,
+    )
+    .await;
 }
 
 /// The laps of a review loop: out by its exit, or parked at the bound until the operator decides.
@@ -796,6 +814,42 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter":
   node_completed report#1
   run_halted {"message":"gave up on report at 1"}
   (halted)
+"#,
+    )
+    .await;
+    // That exit may be the end of the Run.
+    plays(
+        r#"
+start -> build
+build -> check
+check -> build when {"verdict": {"neq": "PASS"}}
+check -> ship when {"verdict": {"eq": "PASS"}}
+check -> end when {"iter": {"gte": 2}, "verdict": {"neq": "PASS"}}
+ship -> end
+loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter": 2}
+"#,
+        r#"
+> launch
+  node_started build#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+> build
+  node_completed build#1
+  node_started check#1
+     - in: read build#1/out
+> check {"verdict": "FAIL"}
+  node_completed check#1
+  loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":2}
+  node_started build#2
+     - in: read check#1/out
+> build
+  node_completed build#2
+  node_started check#2
+     - in: read build#2/out
+> check {"verdict": "FAIL"}
+  node_completed check#2
+  node_completed ship#1 {"reason":"structurally unreachable: every incoming edge to 'ship' is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
+  run_completed
+  (completed)
 "#,
     )
     .await;
@@ -1485,6 +1539,126 @@ loop {"id": "topics", "kind": "collection", "members": ["itemizer"], "over": "to
     .await;
 }
 
+/// A node fed by a loop starts with the exit of the loop, not between two laps because its other
+/// inputs are there.
+#[tokio::test(start_paused = true)]
+async fn a_node_held_while_a_loop_may_still_feed_it() {
+    plays(
+        r#"
+start -> build
+start -> other
+build -> check
+check -> build when {"verdict": {"eq": "FAIL"}}
+check -> join when {"verdict": {"eq": "PASS"}}
+other -> join
+join -> end
+loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter": 3}
+"#,
+        r#"
+> launch
+  node_started build#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+  node_started other#1
+> build
+  node_completed build#1
+  node_started check#1
+     - in: read build#1/out
+> other
+  node_completed other#1
+> check {"verdict": "FAIL"}
+  node_completed check#1
+  loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":3}
+  node_started build#2
+     - in: read check#1/out
+> tick
+> build
+  node_completed build#2
+  node_started check#2
+     - in: read build#2/out
+> check {"verdict": "PASS"}
+  node_completed check#2
+  node_started join#1
+     - in: read check#2/out
+     - in: read other#1/out
+"#,
+    )
+    .await;
+}
+
+/// A Run parked on one loop is still told of the other one.
+#[tokio::test(start_paused = true)]
+async fn two_loops_at_their_bound() {
+    plays(
+        r#"
+start -> a
+start -> b
+a -> a when {"ok": {"eq": false}}
+a -> end when {"ok": {"eq": true}}
+b -> b when {"ok": {"eq": false}}
+b -> end when {"ok": {"eq": true}}
+loop {"id": "first", "kind": "bounded", "members": ["a"], "max_iter": 1}
+loop {"id": "second", "kind": "bounded", "members": ["b"], "max_iter": 1}
+"#,
+        r#"
+> launch
+  node_started a#1
+     - in: not available yet — its upstream a has produced nothing in this Run. Work without it.
+  node_started b#1
+     - in: not available yet — its upstream b has produced nothing in this Run. Work without it.
+> a {"ok": false}
+  node_completed a#1
+  run_interrupted {"reason":"exhausted — unrouted: bounded region 'first' reached max_iter 1 with the continuation condition still true and no matching exit edge. Exit edges:\n  - a.out -> end  when ok:   eq: true  => not fired (read ok=false)\nRaise the cap with set_region_max_iter, or route the exit with force_route (source 'first' -> a target).","reason_code":"region_exhausted","region_id":"first"}
+  (awaiting_user)
+> b {"ok": false}
+  node_completed b#1
+  run_interrupted {"reason":"exhausted — unrouted: bounded region 'second' reached max_iter 1 with the continuation condition still true and no matching exit edge. Exit edges:\n  - b.out -> end  when ok:   eq: true  => not fired (read ok=false)\nRaise the cap with set_region_max_iter, or route the exit with force_route (source 'second' -> a target).","reason_code":"region_exhausted","region_id":"second"}
+  (awaiting_user)
+"#,
+    )
+    .await;
+}
+
+/// The scheduler looks at a Run that waits for its user, not at one that is over.
+#[tokio::test(start_paused = true)]
+async fn a_run_that_waits_or_is_over() {
+    const GRAPH: &str = "start -> a\nstart -> b\na -> c\nb -> end\nc -> end";
+    plays(
+        GRAPH,
+        r#"
+> launch
+  node_started a#1
+  node_started b#1
+> node_awaiting_user b#1 {"cause": "declared"}
+  node_awaiting_user b#1 {"cause":"declared"}
+  (awaiting_user)
+> a answers
+  node_completed a#1
+  (awaiting_user)
+> tick
+  node_started c#1
+     - in: read a#1/out
+  (awaiting_user)
+"#,
+    )
+    .await;
+    plays(
+        GRAPH,
+        r#"
+> launch
+  node_started a#1
+  node_started b#1
+> a answers
+  node_completed a#1
+> run_failed
+  run_failed
+  (failed)
+> tick
+  (failed)
+"#,
+    )
+    .await;
+}
+
 /// The cost cap of a loop is read when a lap would start, after its bound.
 #[tokio::test(start_paused = true)]
 async fn a_loop_with_a_budget() {
@@ -1583,6 +1757,14 @@ set {"variables": {"CAP": 2.5}}
   node_completed check#2
   run_interrupted {"reason":"budget reached: bounded region 'fix' reached its cost cap: $0.0061 spent of $0.0050 after lap 2/4. Its exit was not followed. Raise the cap with set_region_max_cost (max_cost_usd), route the exit with force_route (source 'fix' -> a target), or end the region with end_region.","reason_code":"region_budget_exhausted","region_id":"fix"}
   (awaiting_user)
+> cost fix 1
+  (awaiting_user)
+> {"kind": "set_region_max_cost", "region_id": "fix", "max_cost_usd": 0.01}
+  command_issued {"command":"set_region_max_cost","max_cost_usd":0.01,"region_id":"fix"}
+  command_issued {"command":"resume_run"}
+  run_interrupted {"reason":"budget reached: bounded region 'fix' reached its cost cap: $1.00 spent of $0.01 after lap 2/4. Its exit was not followed. Raise the cap with set_region_max_cost (max_cost_usd), route the exit with force_route (source 'fix' -> a target), or end the region with end_region.","reason_code":"region_budget_exhausted","region_id":"fix"}
+  (awaiting_user)
+  answered 200 {"noop":true,"ok":true,"reason":"run interrupted (awaiting user): budget reached: bounded region 'fix' reached its cost cap: $1.00 spent of $0.01 after lap 2/4. Its exit was not followed. Raise the cap with set_region_max_cost (max_cost_usd), route the exit with force_route (source 'fix' -> a target), or end the region with end_region."}
 "#,
     )
     .await;
@@ -1865,6 +2047,31 @@ set {"wait_for_started_nodes": true}
 "#,
     )
     .await;
+    // Sent to `End` by hand, it waits all the same.
+    plays(
+        r#"
+start -> a
+start -> slow
+a -> b when {"ok": {"eq": true}}
+b -> end
+set {"wait_for_started_nodes": true}
+"#,
+        r#"
+> launch
+  node_started a#1
+  node_started slow#1
+> a {"ok": false}
+  node_completed a#1
+  run_interrupted {"reason":"unrouted: node 'a' (iter 1) completed but conditional routing suppressed every path to End (no live branch reaches End). Candidate edges:\n  - a.out -> b  when ok:   eq: true  => not fired (read ok=false)\nRoute it explicitly with force_route (source 'a' -> a target), or adjust the verdict the edges read.","reason_code":"unrouted"}
+  node_completed b#1 {"reason":"structurally unreachable: every incoming edge to 'b' is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
+  (awaiting_user)
+> {"kind": "force_route", "from": "a", "target": "end"}
+  command_issued {"command":"force_route","from":"a","target":"end"}
+  command_issued {"command":"resume_run"}
+  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+"#,
+    )
+    .await;
 }
 
 /// The control nodes of the files `pdo migrate` has not rewritten.
@@ -2014,6 +2221,29 @@ set {"wait_for_started_nodes": true}
   switch_routed {"chosen_branch":"stop","node_id":"sw"}
 > slow
   node_completed slow#1
+  run_completed
+  (completed)
+"#,
+    )
+    .await;
+    // What follows the loop may be the end of the Run.
+    plays(
+        r#"
+start -> lap
+lap.body -> work
+work -> lap.break when {"done": {"eq": true}}
+lap.done -> end
+node {"id": "lap", "type": "loop", "max_iter": 2, "inputs": [{"name": "in"}, {"name": "break"}], "outputs": [{"name": "body"}, {"name": "done"}]}
+"#,
+        r#"
+> launch
+  loop_iter_started {"iter":1,"loop_node_id":"lap","max_iter":2}
+  node_started work#1
+     - in: not available yet — its upstream lap has produced nothing in this Run. Work without it.
+> work {"done": true}
+  node_completed work#1
+  loop_break_received {"loop_node_id":"lap"}
+  loop_done {"loop_node_id":"lap"}
   run_completed
   (completed)
 "#,
@@ -2213,6 +2443,28 @@ async fn a_node_and_the_runs_it_launched() {
   node_completed boss#1
   node_started after#1
      - in: read boss#1/out
+"#,
+    )
+    .await;
+    // When the Runs cannot be looked up by parent, they are all read: only its own hold a node back.
+    plays(
+        "start -> boss\nstart -> other\nboss -> end\nother -> end",
+        r#"
+> no index
+> launch
+  node_started boss#1
+  node_started other#1
+> boss launches c1
+> other
+  node_completed other#1
+> boss
+  node_awaiting_user boss#1 {"active":1,"failed":0,"reason":"children_pending"}
+  (awaiting_user)
+  answered 409 {"active":1,"error":"children_pending","failed":0,"message":"node `boss` is held by its child runs: 1 active — wait for them with `pdo run wait --all`, then complete again","node_id":"boss","recoverable":true}
+> child c1 run_completed
+  node_completed boss#1 {"source":"children_settled"}
+  run_completed
+  (completed)
 "#,
     )
     .await;

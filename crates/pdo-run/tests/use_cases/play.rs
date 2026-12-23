@@ -12,7 +12,7 @@
 //!   routed from that answer;
 //! - `> {"kind": "end_region", …}` is a command of the operator, `> retry build` and `> stop build`
 //!   the buttons of a node: each is followed by what it answers;
-//! - `> node_failed build#1 {…}` is an event that came from elsewhere;
+//! - `> node_failed build#1 {…}` and `> run_failed` are events that came from elsewhere;
 //! - `> boss launches c1` starts a child Run from a node, `> child c1 run_failed` is an event of that
 //!   Run, `> forget c1` erases it;
 //! - `> cost fix 4.5` is what the loop has cost so far, `> cost fix 4.5 partial`, `> cost fix unknown`;
@@ -100,6 +100,8 @@ impl Play {
                 };
                 *self.w.settings.defaults.lock().unwrap() = Some(defaults);
             }
+            // The Runs of a parent cannot be asked for: all of them are read.
+            (["no", "index"], _) => *self.w.store.unindexed.lock().unwrap() = true,
             (["cost", region, usd], _) => self.cost(region, usd, false),
             (["cost", region, usd, "partial"], _) => self.cost(region, usd, true),
             ([node, "launches", child], _) => {
@@ -120,6 +122,7 @@ impl Play {
                 let lap = Some((node, iter));
                 self.event("r1", "node_completed", lap, Value::Null).await;
             }
+            ([kind], _) if kind.starts_with("run_") => self.event("r1", kind, None, fields).await,
             ([node], _) => answer = self.complete(node, &fields).await,
             ([kind, node], _) => {
                 let (node, iter) = node.split_once('#').unwrap();

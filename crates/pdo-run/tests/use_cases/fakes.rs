@@ -37,6 +37,8 @@ pub struct Store {
     pub events: Mutex<Vec<Event>>,
     pub forgotten: Mutex<HashSet<String>>,
     pub broken: bool,
+    /// The Runs cannot be looked up by parent.
+    pub unindexed: Mutex<bool>,
     pub summaries: Mutex<BTreeMap<String, RunSummary>>,
     pub summaries_current: Mutex<bool>,
     pub failing_summary: Mutex<bool>,
@@ -125,7 +127,7 @@ impl EventStore for Store {
         node_id: &'a str,
     ) -> BoxFuture<'a, anyhow::Result<Vec<String>>> {
         Box::pin(async move {
-            if self.broken {
+            if self.broken || *self.unindexed.lock().unwrap() {
                 anyhow::bail!("failed to read the children");
             }
             let field = |e: &Event, key: &str| {

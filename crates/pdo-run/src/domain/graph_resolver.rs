@@ -495,6 +495,9 @@ empty.done -> end
 open.body -> lost
 lost -> end
 open.done -> end
+again.body -> redo
+redo -> again.done
+node {"id": "again", "type": "loop", "max_iter": 2, "inputs": [{"name": "in"}, {"name": "break"}], "outputs": [{"name": "body"}, {"name": "done"}]}
 node {"id": "start", "type": "start"}
 node {"id": "lap", "type": "loop", "max_iter": 2, "inputs": [{"name": "in"}, {"name": "break"}], "outputs": [{"name": "body"}, {"name": "done"}]}
 node {"id": "inner", "type": "loop", "max_iter": 2, "inputs": [{"name": "in"}, {"name": "break"}], "outputs": [{"name": "body"}, {"name": "done"}]}
@@ -508,6 +511,7 @@ node {"id": "open", "type": "loop", "max_iter": 2, "inputs": [{"name": "in"}, {"
         };
         assert_eq!(body("lap"), "check inner work");
         assert_eq!(body("inner"), "deep");
+        assert_eq!(body("again"), "redo");
         assert_eq!(body("work"), "loop node 'work' not found in pipeline");
         assert_eq!(
             body("empty"),

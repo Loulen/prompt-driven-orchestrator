@@ -386,3 +386,31 @@ pub fn collection_barrier_targets(pipeline: &PipelineDef, region: &LoopRegion) -
     }
     targets
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::graph_text;
+
+    /// What waits for a whole collection: each node its members feed, once, in the order of the edges.
+    #[test]
+    fn what_follows_a_collection() {
+        let graph = r#"
+start -> list
+list -> work
+work -> log
+work -> join
+work.notes -> join.notes
+list -> join
+join -> end
+log -> end
+loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
+"#;
+        let graph = graph_text::pipeline(graph).to_string();
+        let pipeline = pdo_pipeline::domain::pipeline::parse_pipeline(&graph)
+            .unwrap()
+            .pipeline;
+        let targets = collection_barrier_targets(&pipeline, &pipeline.loops[0]);
+        assert_eq!(targets, ["log", "join"]);
+    }
+}

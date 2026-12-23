@@ -69,6 +69,7 @@ const { default: NodeDetailPanel } = await import("./NodeDetailPanel");
 const { resetAppearance } = await import("../../hooks/useAppearance");
 const { resetUnreadable } = await import("../store/unreadableTranscripts");
 const { pinTerminalPanel, pinConversationPanel } = await import("../../test/appearance");
+const { TRANSCRIPT_POLL_MS } = await import("../store/useTranscript");
 
 function node(overrides: Partial<NodeState> = {}): NodeState {
   return {
@@ -95,11 +96,12 @@ const THREAD: TranscriptEntry[] = [
   { kind: "tool", index: 6, name: "Bash", summary: "vite build", status: "pending" },
 ];
 
-/** The daemon's paging: `limit` entries from `after`, the counts of the whole transcript. */
+/** The daemon's paging: `limit` entries from `after`, where the next page starts, the counts of the whole transcript. */
 function serve(entries: TranscriptEntry[], extra: Partial<TranscriptPage> = {}): void {
   fetchTranscriptPage.mockReset().mockImplementation(async (_run: string, _node: string, _iter: number, after: number, limit: number) => ({
     ...page(entries, extra),
     entries: entries.slice(after, after + limit),
+    ...(after + limit < entries.length ? { next: after + limit } : {}),
   }));
 }
 
@@ -325,5 +327,72 @@ describe("the Mode Conversation of a node's panel (CORE-363)", () => {
     expect(screen.getByTestId("question-chip-0-1")).toHaveTextContent("Conversation only");
     expect(screen.getByTestId("question-submit")).toBeInTheDocument();
     expect(screen.queryByTestId("conversation-open-terminal")).toBeNull();
+  });
+});
+
+// A session that dies in a tool call, then is resumed, leaves that call without an answer.
+describe("a live Conversation behind a tool call without an answer (CORE-649)", () => {
+  type Status = "pending" | "ok";
+  /** « Go », a Read, a line, a Grep, then the agent's lines: `total` entries in all. */
+  const session = (total: number, read: Status, grep: Status = "ok"): TranscriptEntry[] => [
+    { kind: "message", index: 0, speaker: "prompt", text: "Go" },
+    { kind: "tool", index: 1, name: "Read", summary: "spec.md", status: read },
+    { kind: "message", index: 2, speaker: "agent", text: "line 2" },
+    { kind: "tool", index: 3, name: "Grep", summary: "debounce", status: grep },
+    ...Array.from({ length: total - 4 }, (_, i) => ({
+      kind: "message" as const,
+      index: i + 4,
+      speaker: "agent" as const,
+      text: `line ${i + 4}`,
+    })),
+  ];
+  /** `n` live reads, each rendered before the next one starts from what it loaded. */
+  const beats = async (n: number) => {
+    for (let i = 0; i < n; i += 1) await act(() => vi.advanceTimersByTimeAsync(TRANSCRIPT_POLL_MS));
+  };
+  const states = () => screen.getAllByTestId("conversation-activity").map((row) => row.getAttribute("data-state"));
+
+  /** The panel open on the whole of a session that has `total` entries. */
+  async function openOn(total: number, read: Status, grep: Status = "ok") {
+    serve(session(total, read, grep));
+    render(<NodeDetailPanel node={node()} runId="r1" />);
+    await screen.findByText(`line ${total - 1}`);
+    // The oldest entries, when the session is longer than the first page.
+    await waitFor(() => expect(states()).toHaveLength(2));
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // A page is 50 entries: 49 entries loaded from the call on, then 50.
+  it.each([50, 51])("opened on %i entries, keeps following the agent", async (opened) => {
+    await openOn(opened, "pending");
+    serve(session(opened + 3, "pending"));
+    await beats(3);
+    expect(screen.getByText(`line ${opened + 2}`)).toBeInTheDocument();
+    serve(session(opened + 90, "pending"));
+    await beats(3);
+    expect(screen.getByText(`line ${opened + 89}`)).toBeInTheDocument();
+  });
+
+  it.each([50, 51, 120])("shows the answer that lands once %i entries are written", async (total) => {
+    await openOn(total, "pending");
+    expect(states()).toEqual(["running", "done"]);
+    serve(session(total + 3, "ok"));
+    await beats(2);
+    expect(states()).toEqual(["done", "done"]);
+    expect(screen.getByText(`line ${total + 2}`)).toBeInTheDocument();
+  });
+
+  it("shows the answer to one of two calls left without one", async () => {
+    await openOn(120, "pending", "pending");
+    serve(session(121, "pending", "ok"));
+    await beats(2);
+    expect(states()).toEqual(["running", "done"]);
+    expect(screen.getByText("line 120")).toBeInTheDocument();
   });
 });

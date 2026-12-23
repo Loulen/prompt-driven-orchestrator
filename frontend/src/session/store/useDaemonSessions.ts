@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import type { DaemonStatus } from "../../platform/model/daemon";
+import { keepSame } from "../../shared/lib/keepSame";
 import { fetchSessions } from "../api/sessions";
 
 /** The status bar's `GET /sessions`, refreshed on demand. A failed read keeps
@@ -9,7 +10,8 @@ export function useDaemonSessions() {
 
   const refresh = useCallback(async () => {
     try {
-      setSessions(await fetchSessions());
+      const read = await fetchSessions();
+      setSessions((held) => keepSame(held, read));
     } catch {
       // ignore
     }

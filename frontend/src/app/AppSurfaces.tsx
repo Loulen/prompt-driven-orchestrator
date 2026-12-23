@@ -1,9 +1,11 @@
-import SettingsSurface from "../settings/components/SettingsSurface";
-import MarketplaceSurface from "../marketplace/components/MarketplaceSurface";
-import StatsModal from "../stats/components/StatsModal";
 import type { useSurfaces } from "./useSurfaces";
 import type { ProjectsSource } from "../settings/components/settingsSurface/ProjectsSections";
 import type { AppearanceEntities } from "../settings/components/settingsSurface/surfaceProps";
+import { lazyView } from "../shared/lib/lazyView";
+
+const StatsModal = lazyView(() => import("../stats/components/StatsModal"), { shownWhen: (p) => p.open, closedBy: (p) => p.onClose });
+const MarketplaceSurface = lazyView(() => import("../marketplace/components/MarketplaceSurface"), { shownWhen: (p) => p.open, closedBy: (p) => p.onClose });
+const SettingsSurface = lazyView(() => import("../settings/components/SettingsSurface"), { shownWhen: (p) => p.open, closedBy: (p) => p.onClose });
 
 interface Props {
   surfaces: ReturnType<typeof useSurfaces>;

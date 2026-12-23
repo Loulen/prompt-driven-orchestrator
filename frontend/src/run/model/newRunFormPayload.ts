@@ -1,5 +1,6 @@
 import type { CreateTriggerRequest, UpdateTriggerRequest } from "../../trigger/api/triggers";
 import type { CreateRunRequest, TargetRepoInput } from "../api/createRun";
+import type { AgentChoice } from "../../shared/generated/AgentChoice";
 import type { PipelineListEntry } from "../../shared/generated/PipelineListEntry";
 import type { SkillRef } from "../../shared/generated/SkillRef";
 
@@ -110,12 +111,19 @@ export interface TriggerPayloadInput {
   sandbox: string;
   /** #551: the harness selector value — `""` (inherit) or a concrete name. */
   harness: string;
+  /** What the row « Agent » names: every fired Run's own tier. */
+  agentChoice: AgentChoice;
   /** #669: the Run-tier skills every fired Run carries. */
   skills?: SkillRef[];
   autoName: boolean;
   variables: Record<string, unknown>;
   /** #465: `[0]` = primary, `[1..]` = secondaries. Omit / `undefined` for a mono-repo Trigger. */
   targetRepos?: TargetRepoInput[];
+}
+
+/** « Inherit » is no choice: `null`, which also clears the one an edited Trigger had. */
+function storedAgentChoice(choice: AgentChoice): AgentChoice | null {
+  return choice.mode === "inherit" ? null : choice;
 }
 
 /**
@@ -137,6 +145,7 @@ export function buildTriggerUpdatePayload({
   maxConcurrent,
   sandbox,
   harness,
+  agentChoice,
   skills,
   autoName,
   variables,
@@ -165,6 +174,7 @@ export function buildTriggerUpdatePayload({
     // #551: `""` (Use instance default) clears back to inheriting (`null`); a concrete
     // harness name sets it. Mirror of `sandbox`.
     harness: harness || null,
+    agent_choice: storedAgentChoice(agentChoice),
     // #669: replaced wholesale on edit — an empty list clears the Trigger's skills.
     skills: skills ?? [],
     // #338: round-trip the auto-naming choice (flat bool, mirror of `enabled`).
@@ -186,6 +196,7 @@ export function buildTriggerCreatePayload({
   maxConcurrent,
   sandbox,
   harness,
+  agentChoice,
   skills,
   autoName,
   variables,
@@ -209,6 +220,7 @@ export function buildTriggerCreatePayload({
     sandbox: sandbox || null,
     // #551: `""` (Use instance default) → `null` (inherit); a concrete harness sets it.
     harness: harness || null,
+    agent_choice: storedAgentChoice(agentChoice),
     // #669: the Run-tier skills every fired Run carries; omitted when none.
     ...(skills && skills.length > 0 ? { skills } : {}),
     // #338: freeze the auto-naming choice on the new Trigger (seeded from the

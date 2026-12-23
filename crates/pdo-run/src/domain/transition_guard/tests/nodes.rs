@@ -92,7 +92,6 @@ completed
   allowed:
     node_started a#1
     node_started a#3
-    node_stopped a#2
   ignored, node a iter 2 is already completed: duplicate completion ignored:
     node_completed a#2
     node_auto_completed a#2
@@ -113,7 +112,6 @@ skipped
   allowed:
     node_started a#1
     node_started a#3
-    node_stopped a#2
   ignored, node a iter 2 is already completed: duplicate completion ignored:
     node_completed a#2
     node_auto_completed a#2
@@ -134,8 +132,6 @@ failed
     node_started a#3
     node_waiting a#2
     node_completed a#2
-    node_auto_completed a#2
-    node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
@@ -158,7 +154,6 @@ stopped
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
-    node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
   ignored, node a iter 2 is already terminal: failure ignored:
     node_failed a#2
@@ -178,7 +173,6 @@ stale
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
-    node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
   ignored, node a iter 2 is already terminal: failure ignored:
     node_failed a#2
@@ -200,7 +194,6 @@ interrupted
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
-    node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
   ignored, node a iter 2 is already terminal: interrupt ignored:
     node_interrupted a#2
@@ -251,7 +244,6 @@ running its next lap
     node_started a#1
   allowed:
     node_started a#3
-    node_stopped a#2
   ignored, node a iter 2 is already completed: duplicate completion ignored:
     node_completed a#2
     node_auto_completed a#2

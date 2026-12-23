@@ -10,11 +10,17 @@ use crate::fakes::world;
 async fn the_commands_of_the_manual_exist() {
     let manual = build_manager_preamble("r1", "http://daemon:1", RunNameHint::UserProvided);
     let mut shown = Vec::new();
-    for line in manual.lines() {
-        let example = line.trim().strip_prefix("-d '");
+    let lines: Vec<_> = manual.lines().map(str::trim).collect();
+    for call in lines.windows(3) {
+        let example = call[2].strip_prefix("-d '");
         let Some(example) = example.and_then(|line| line.strip_suffix('\'')) else {
             continue;
         };
+        let sent = [
+            "curl -X POST http://daemon:1/runs/r1/commands \\",
+            "-H 'Content-Type: application/json' \\",
+        ];
+        assert_eq!(call[..2], sent, "{example}");
         let example = example.replace("<USD>|null", "null").replace("<N>", "1");
         let example: serde_json::Value = serde_json::from_str(&example).expect(&example);
         shown.push(example["kind"].as_str().unwrap().to_string());

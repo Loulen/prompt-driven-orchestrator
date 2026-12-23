@@ -23,7 +23,7 @@ fn the_manager_reads_where_its_run_is_and_whether_to_name_it() {
         ),
         (
             RunNameHint::Placeholder,
-            "Do **not** rename it as your first action",
+            "Do **not** rename it as your first action, and do **not** poll",
         ),
     ] {
         let told = prompt(hint);

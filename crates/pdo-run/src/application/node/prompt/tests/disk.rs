@@ -83,7 +83,9 @@ fn what_an_interrupted_attempt_left_is_told_apart_from_what_the_branch_carried()
     );
     git(&["add", "-f", ".pdo/artifacts"]);
     git(&["commit", "-q", "-m", "carried"]);
-    assert!(left(Some("2000-01-01T00:00:00Z")).is_empty(), "carried");
+    for started in [Some("2000-01-01T00:00:00Z"), None] {
+        assert!(left(started).is_empty(), "carried");
+    }
     write("report/output.md", "of this Run");
     write("shots/two.png", "x");
     assert_eq!(left(Some("2000-01-01T00:00:00Z")), [report, shots]);

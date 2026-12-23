@@ -115,7 +115,7 @@ fn a_run_from_its_launch_to_its_archive() {
 > run_renamed {"name": "Fix the login"}
   run: name "Fix the login"
 > run_repos_edited {"target_repos": [{"repo": "/src/new", "alias": "new", "sha": "0a1b2c"}, {"repo": "/src/lib", "alias": "lib", "sha": "def456", "read_only": true}]}
-  target_repos[0]: alias new, no base_branch, no read_only, repo /src/new, sha 0a1b2c
+  target_repos[0]: alias new, no base_branch, no read_only, repo /src/new, sha "0a1b2c"
   target_repos[1]: alias lib, read_only true, repo /src/lib, sha def456
 > run_repos_edited {"target_repos": []}
   no target_repos[0]

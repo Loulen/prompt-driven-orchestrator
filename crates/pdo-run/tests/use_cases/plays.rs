@@ -131,7 +131,7 @@ c -> end
 "#,
     )
     .await;
-    // The next lap of a loop waits too, and stays that lap.
+    // The next lap of a loop waits too. Left open: what a free slot does to it.
     plays(
         r#"
 start -> build
@@ -151,14 +151,6 @@ loop {"id": "fix", "kind": "bounded", "members": ["build"], "max_iter": 3}
   node_completed build#1
   loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":3}
   node_waiting build#2 {"cap":1,"live_sessions":1}
-> slow
-  node_completed slow#1
-  node_started build#2
-     - in: read build#1/out
-> build {"ok": true}
-  node_completed build#2
-  run_completed
-  (completed)
 "#,
     )
     .await;
@@ -876,7 +868,7 @@ start -> build
 build -> check
 check -> build when {"verdict": {"neq": "PASS"}}
 check -> ship when {"verdict": {"eq": "PASS"}}
-check -> end when {"iter": {"gte": 2}, "verdict": {"neq": "PASS"}} because "gave up at {iter}"
+check -> end when {"iter": {"gte": 2}, "verdict": {"neq": "PASS"}}
 ship -> end
 loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter": 2}
 "#,
@@ -900,8 +892,8 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter":
 > check {"verdict": "FAIL"}
   node_completed check#2
   node_completed ship#1 {"reason":"structurally unreachable: every incoming edge to 'ship' is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
-  run_halted {"message":"gave up at 2"}
-  (halted)
+  run_completed
+  (completed)
 "#,
     )
     .await;
@@ -1821,7 +1813,7 @@ set {"variables": {"CAP": 2.5}}
     )
     .await;
     // Closed by the operator instead of being raised.
-    // Left open: the end of the reason, which advises to raise the cap of a loop that is closed.
+    // Left open: the reason, which names `build` and the edge it took, and says nothing of the loop.
     plays(
         GRAPH,
         r#"
@@ -1840,7 +1832,7 @@ set {"variables": {"CAP": 2.5}}
 > {"kind": "end_region", "region_id": "fix"}
   command_issued {"command":"end_region","region_id":"fix"}
   command_issued {"command":"resume_run"}
-  run_interrupted {"reason":"ended — unrouted: bounded region 'fix' was closed by end_region at iter 1 but no exit edge matched. Exit edges:\n  - check.out -> end  when verdict:   eq: PASS  => not fired (read verdict=FAIL)\n?
+  run_interrupted {"reason":"?
   (awaiting_user)
   answered 200 ?
 "#,

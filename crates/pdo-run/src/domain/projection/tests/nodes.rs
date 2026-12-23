@@ -173,14 +173,16 @@ fn a_run_that_waits_for_its_started_nodes_past_end() {
 >     {"id": "side", "node_type": "agent", "on_demand": true, "inputs": [], "outputs": []}, {"id": "start", "node_type": "start", "inputs": [], "outputs": []}],
 >   "edges": [{"source_node": "start", "source_port": "user_prompt", "target_node": "a", "target_port": "in"}, {"source_node": "a", "source_port": "out", "target_node": "end", "target_port": "result"},
 >     {"source_node": "side", "source_port": "out", "target_node": "end", "target_port": "result"}]}
-  edges[0]: source_node a, source_port out, target_node end, target_port result
-  edges[1]: source_node side, source_port out, target_node end, target_port result
+  edges[0]: source_node start, source_port user_prompt, target_node a, target_port in
+  edges[1]: source_node a, source_port out, target_node end, target_port result
+  edges[2]: source_node side, source_port out, target_node end, target_port result
   end_node: id end
   node_defs[0]: id end, node_type end
   node_defs[1]: id a, node_type agent
   node_defs[2]: id side, node_type agent, on_demand true
+  node_defs[3]: id start, node_type start
   run: pipeline_name p, run_id run-1, sandbox off, started_at @0, status running, wait_for_started_nodes true
-  start_node: input_path "_input/output.md", started_at @0, target_node_ids ["a","side"]
+  start_node: input_path "_input/output.md", started_at @0, target_node_ids ["a"]
 > node_started a#1
   nodes.a: iter 1, started_at @1, status running
   nodes.a.iterations[0]: iter 1, started_at @1, status running

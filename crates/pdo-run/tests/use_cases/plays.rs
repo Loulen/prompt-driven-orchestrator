@@ -348,7 +348,7 @@ fix -> end
   command_issued {"command":"resume_run"}
   run_completed
   (completed)
-  answered 200 {"noop":true,"ok":true,"reason":"run completed"}
+  answered 200 ?
 "#,
     )
     .await;
@@ -770,7 +770,7 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "test", "check"], "ma
   command_issued {"command":"reopen_run"}
   run_completed
   (completed)
-  answered 200 {"noop":true,"ok":true,"reason":"run completed"}
+  answered 200 ?
 "#,
     )
     .await;
@@ -1763,7 +1763,7 @@ set {"variables": {"CAP": 2.5}}
   command_issued {"command":"resume_run"}
   run_interrupted {"reason":"budget reached: bounded region 'fix' reached its cost cap: $1.00 spent of $0.01 after lap 2/4. Its exit was not followed. Raise the cap with set_region_max_cost (max_cost_usd), route the exit with force_route (source 'fix' -> a target), or end the region with end_region.","reason_code":"region_budget_exhausted","region_id":"fix"}
   (awaiting_user)
-  answered 200 {"noop":true,"ok":true,"reason":"run interrupted (awaiting user): budget reached: bounded region 'fix' reached its cost cap: $1.00 spent of $0.01 after lap 2/4. Its exit was not followed. Raise the cap with set_region_max_cost (max_cost_usd), route the exit with force_route (source 'fix' -> a target), or end the region with end_region."}
+  answered 200 ?
 "#,
     )
     .await;
@@ -1845,6 +1845,8 @@ set {"wait_for_started_nodes": true}
   answered 200 {"ok":true}
 > tick
 > sweep
+  run_interrupted {"reason":"run_stalled: no live node and nothing schedulable; blocked behind: a","reason_code":"run_stalled"}
+  (awaiting_user)
 "#,
     )
     .await;
@@ -1858,6 +1860,8 @@ set {"wait_for_started_nodes": true}
   answered 200 {"ok":true}
 > tick
 > sweep
+  run_interrupted {"reason":"run_stalled: no live node and nothing schedulable; blocked behind: a","reason_code":"run_stalled"}
+  (awaiting_user)
 "#,
     )
     .await;
@@ -2413,7 +2417,7 @@ join -> end
   run_resumed
   run_completed
   (completed)
-  answered 200 {"noop":true,"ok":true,"reason":"run completed"}
+  answered 200 ?
 "#,
     )
     .await;

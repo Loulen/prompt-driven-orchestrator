@@ -1,0 +1,62 @@
+diff --git a/crates/pdo-run/src/application/node/io/tests/dates.rs b/crates/pdo-run/src/application/node/io/tests/dates.rs
+index 0b92bf560..7580a4cbf 100644
+--- a/crates/pdo-run/src/application/node/io/tests/dates.rs
++++ b/crates/pdo-run/src/application/node/io/tests/dates.rs
+@@ -125,7 +125,8 @@ node {"id": "make", "outputs": [{"name": "out"}, {"name": "page", "port_type": "
+     );
+ }
+ 
+-/// A file cannot be younger than the end of its lap: a later date is the one of a copy.
++/// The date of a file is given to the millisecond. A file cannot be younger than the end of its lap: a
++/// later date is the one of a copy.
+ #[test]
+ fn when_a_file_was_written() {
+     follow(
+@@ -140,6 +141,7 @@ node {"id": "make", "outputs": [{"name": "out"}, {"name": "page", "port_type": "
+ = make/iter-1/data/a 1
+ = make/iter-1/data/b @2 1
+ = make/iter-1/data/c @7 1
++= make/iter-1/data/d @1.501 1
+ = make/iter-1/live/a.md @7 1
+ ? make#1
+   in in
+@@ -152,6 +154,7 @@ node {"id": "make", "outputs": [{"name": "out"}, {"name": "page", "port_type": "
+     make/iter-1/data/a, 1 bytes, @1.5
+     make/iter-1/data/b, 1 bytes, @2
+     make/iter-1/data/c, 1 bytes, @7
++    make/iter-1/data/d, 1 bytes, 2026-01-01T00:01:30.060Z
+   live a: make/iter-1/live/a.md, 2026-01-01T00:07:00+00:00
+     make/iter-1/live/a.md, 1 bytes, @7
+   complete
+@@ -169,6 +172,7 @@ node {"id": "make", "outputs": [{"name": "out"}, {"name": "page", "port_type": "
+     make/iter-1/data/a, 1 bytes, @1.5
+     make/iter-1/data/b, 1 bytes, @2
+     make/iter-1/data/c, 1 bytes, @2
++    make/iter-1/data/d, 1 bytes, 2026-01-01T00:01:30.060Z
+   live a: make/iter-1/live/a.md, 2026-01-01T00:07:00+00:00
+     make/iter-1/live/a.md, 1 bytes, @7
+   complete
+diff --git a/crates/pdo-run/src/application/node/io/tests/sheet.rs b/crates/pdo-run/src/application/node/io/tests/sheet.rs
+index a24f5be48..9e82e7c5c 100644
+--- a/crates/pdo-run/src/application/node/io/tests/sheet.rs
++++ b/crates/pdo-run/src/application/node/io/tests/sheet.rs
+@@ -26,7 +26,7 @@ use std::process::Command;
+ use std::time::{Duration, SystemTime};
+ 
+ use pdo_runner::adapters::embedded::testing::reads;
+-use serde_json::{json, Value};
++use serde_json::json;
+ 
+ use super::super::*;
+ use crate::application::node::outputs::{validate, ValidationError};
+@@ -199,7 +199,9 @@ fn files(files: &[FileInfo]) -> String {
+         let at = file.modified_at.as_deref().map(minute);
+         let at = at.map_or(String::new(), |at| format!(", {at}"));
+         let inherited = when(file.inherited, ", inherited");
+-        let fields: Option<Value> = file.frontmatter.as_ref().map(|fields| json!(fields));
++        // As they go on the wire: `json!` would sort them.
++        let fields = file.frontmatter.as_ref();
++        let fields = fields.map(|fields| serde_json::to_string(fields).unwrap());
+         let fields = fields.map_or(String::new(), |fields| format!(" {fields}"));
+         format!("    {}{size}{at}{inherited}{fields}\n", file.path)
+     });

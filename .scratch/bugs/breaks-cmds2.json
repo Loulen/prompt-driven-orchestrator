@@ -1,0 +1,146 @@
+[
+ [
+  "1 stop is asked for the operator",
+  "application/stop_node.rs",
+  ".authorize(actor, &on_node(\"stop\",",
+  ".authorize(if BUG { &pdo_kernel::Actor::LocalOperator } else { actor }, &on_node(\"stop\","
+ ],
+ [
+  "1 retry is asked for the operator",
+  "application/retry_node.rs",
+  ".authorize(actor, &on_node(\"retry\",",
+  ".authorize(if BUG { &pdo_kernel::Actor::LocalOperator } else { actor }, &on_node(\"retry\","
+ ],
+ [
+  "1 release_completion is asked for the operator",
+  "application/release_completion.rs",
+  ".authorize(actor, &on_node(\"release_completion\",",
+  ".authorize(if BUG { &pdo_kernel::Actor::LocalOperator } else { actor }, &on_node(\"release_completion\","
+ ],
+ [
+  "1 skip is asked for the operator",
+  "application/skip_node.rs",
+  ".authorize(actor, &on_node(\"skip\",",
+  ".authorize(if BUG { &pdo_kernel::Actor::LocalOperator } else { actor }, &on_node(\"skip\","
+ ],
+ [
+  "1 start is asked for the operator",
+  "application/start_node.rs",
+  ".authorize(actor, &on_node(\"start\",",
+  ".authorize(if BUG { &pdo_kernel::Actor::LocalOperator } else { actor }, &on_node(\"start\","
+ ],
+ [
+  "1 fail is asked for the operator",
+  "application/fail_node.rs",
+  ".authorize(actor, &on_node(\"fail\",",
+  ".authorize(if BUG { &pdo_kernel::Actor::LocalOperator } else { actor }, &on_node(\"fail\","
+ ],
+ [
+  "1 complete is asked for the operator",
+  "application/complete_node/mod.rs",
+  ".authorize(actor, &on_node(\"complete\",",
+  ".authorize(if BUG { &pdo_kernel::Actor::LocalOperator } else { actor }, &on_node(\"complete\","
+ ],
+ [
+  "1 a command is asked for the operator",
+  "application/commands/mod.rs",
+  "self.authorize(actor, &cmd.operation(&run_id))",
+  "self.authorize(if BUG { &pdo_kernel::Actor::LocalOperator } else { actor }, &cmd.operation(&run_id))"
+ ],
+ [
+  "2 a region command leaves a stopped Run",
+  "application/commands/loops.rs",
+  "    // `Running` before re-evaluating. An interactive `AwaitingUser` (no\n    // incident reason) is left alone: routing a region never overrides a\n    // node's genuine user wait.\n    let needs_reopen = matches!(\n        run_state.status,\n        state::RunStatus::Halted | state::RunStatus::Failed\n    )",
+  "    // `Running` before re-evaluating. An interactive `AwaitingUser` (no\n    // incident reason) is left alone: routing a region never overrides a\n    // node's genuine user wait.\n    let needs_reopen = (!BUG && matches!(\n        run_state.status,\n        state::RunStatus::Halted | state::RunStatus::Failed\n    ))"
+ ],
+ [
+  "2 a cap leaves a stopped Run",
+  "application/commands/loops.rs",
+  "        return (StatusCode::INTERNAL_SERVER_ERROR, format!(\"error: {e}\")).into_response();\n    }\n\n    let needs_reopen = matches!(\n        run_state.status,\n        state::RunStatus::Halted | state::RunStatus::Failed\n    )",
+  "        return (StatusCode::INTERNAL_SERVER_ERROR, format!(\"error: {e}\")).into_response();\n    }\n\n    let needs_reopen = (!BUG && matches!(\n        run_state.status,\n        state::RunStatus::Halted | state::RunStatus::Failed\n    ))"
+ ],
+ [
+  "3 the files of what follows stay",
+  "application/retry_node.rs",
+  "            node_ids: &downstream,\n            artifacts_dir: &artifacts_dir,",
+  "            node_ids: &downstream,\n            artifacts_dir: if BUG { std::path::Path::new(\"/nowhere\") } else { &artifacts_dir },"
+ ],
+ [
+  "3 the files of the node stay",
+  "application/retry_node.rs",
+  "            node_ids: std::slice::from_ref(&node_id),\n            artifacts_dir: &artifacts_dir,",
+  "            node_ids: std::slice::from_ref(&node_id),\n            artifacts_dir: if BUG { std::path::Path::new(\"/nowhere\") } else { &artifacts_dir },"
+ ],
+ [
+  "4 kill_node is always about lap 1",
+  "application/commands/parse.rs",
+  "RunCommand::KillNode {\n            node_id: required(req.node_id, \"node_id\", \"kill_node\")?,\n            iter: req.iter.unwrap_or(1),",
+  "RunCommand::KillNode {\n            node_id: required(req.node_id, \"node_id\", \"kill_node\")?,\n            iter: req.iter.filter(|_| !BUG).unwrap_or(1),"
+ ],
+ [
+  "4 restart_node is always about lap 1",
+  "application/commands/parse.rs",
+  "RunCommand::RestartNode {\n            node_id: required(req.node_id, \"node_id\", \"restart_node\")?,\n            iter: req.iter.unwrap_or(1),",
+  "RunCommand::RestartNode {\n            node_id: required(req.node_id, \"node_id\", \"restart_node\")?,\n            iter: req.iter.filter(|_| !BUG).unwrap_or(1),"
+ ],
+ [
+  "6 no lap means another one than the first",
+  "application/commands/parse.rs",
+  "RunCommand::KillNode {\n            node_id: required(req.node_id, \"node_id\", \"kill_node\")?,\n            iter: req.iter.filter(|_| !crate::past_bug(\"4 kill_node is always about lap 1\")).unwrap_or(1),",
+  "RunCommand::KillNode {\n            node_id: required(req.node_id, \"node_id\", \"kill_node\")?,\n            iter: req.iter.filter(|_| !crate::past_bug(\"4 kill_node is always about lap 1\")).unwrap_or(if crate::past_bug(\"6 no lap means another one than the first\") { 2 } else { 1 }),"
+ ],
+ [
+  "7 resume_run always says noop",
+  "application/commands/lifecycle.rs",
+  "    info!(\"resume_run: run {run_id}\");\n    (StatusCode::OK, Json(summary.into_response_body())).into_response()",
+  "    info!(\"resume_run: run {run_id}\");\n    if BUG {\n        return (StatusCode::OK, Json(serde_json::json!({ \"ok\": true, \"noop\": true, \"reason\": \"no eligible spawn\" }))).into_response();\n    }\n    (StatusCode::OK, Json(summary.into_response_body())).into_response()"
+ ],
+ [
+  "8 no graph, no region command",
+  "application/commands/loops.rs",
+  "        warn!(\n            \"{kind_str}: pipeline snapshot unreadable for run {run_id}; skipping region validation\"\n        );\n",
+  "        if BUG {\n            return (StatusCode::NOT_FOUND, \"no graph\").into_response();\n        }\n        warn!(\n            \"{kind_str}: pipeline snapshot unreadable for run {run_id}; skipping region validation\"\n        );\n"
+ ],
+ [
+  "8 no graph, no cap",
+  "application/commands/loops.rs",
+  "        warn!(\"{kind}: pipeline snapshot unreadable for run {run_id}; skipping region validation\");\n",
+  "        if BUG {\n            return (StatusCode::NOT_FOUND, \"no graph\").into_response();\n        }\n        warn!(\"{kind}: pipeline snapshot unreadable for run {run_id}; skipping region validation\");\n"
+ ],
+ [
+  "rename_run writes nothing",
+  "application/commands/lifecycle.rs",
+  "    if let Err(e) = append_event(&state, &rename_event).await {",
+  "    if BUG { return (StatusCode::OK, Json(serde_json::json!({ \"ok\": true }))).into_response(); }\n    if let Err(e) = append_event(&state, &rename_event).await {"
+ ],
+ [
+  "inject_artifact says nothing in the log",
+  "application/commands/lifecycle.rs",
+  "            \"command\": \"inject_artifact\",\n            \"path\": path,\n        })),\n    };\n",
+  "            \"command\": \"inject_artifact\",\n            \"path\": path,\n        })),\n    };\n    if BUG { return (StatusCode::OK, Json(serde_json::json!({ \"ok\": true }))).into_response(); }\n"
+ ],
+ [
+  "the name is lost",
+  "application/commands/lifecycle.rs",
+  "serde_json::json!({ \"name\": new_name })",
+  "serde_json::json!({ \"name\": if BUG { \"\" } else { new_name.as_str() } })"
+ ],
+ [
+  "new a forced route is not followed",
+  "domain/scheduler/edges.rs",
+  "if let Some(target) = run_state.forced_routes.get(completed_node_id) {",
+  "if let Some(target) = run_state.forced_routes.get(completed_node_id).filter(|_| !BUG) {"
+ ],
+ [
+  "new a route forced to End does not end the Run",
+  "domain/scheduler/edges.rs",
+  "        if end_node_id == Some(target.as_str()) {\n            actions.push(SchedulerAction::Complete);",
+  "        if !BUG && end_node_id == Some(target.as_str()) {\n            actions.push(SchedulerAction::Complete);"
+ ],
+ [
+  "new a forced route leaves a failed Run",
+  "application/commands/routing.rs",
+  "    let needs_reopen = matches!(\n        run_state.status,\n        state::RunStatus::Halted | state::RunStatus::Failed\n    ) ||",
+  "    let needs_reopen = (!BUG && matches!(\n        run_state.status,\n        state::RunStatus::Halted | state::RunStatus::Failed\n    )) ||"
+ ]
+]

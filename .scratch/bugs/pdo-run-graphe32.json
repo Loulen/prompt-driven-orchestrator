@@ -1,0 +1,194 @@
+[
+ [
+  "d2178963 a member that skipped laps runs lap 1",
+  "domain/scheduler/forward.rs",
+  "                _ => (source_iter <= max).then_some(source_iter),",
+  "                None if BUG => Some(1),\n                _ => (source_iter <= max).then_some(source_iter),"
+ ],
+ [
+  "d2178963 a member that lags runs its own next lap",
+  "domain/scheduler/forward.rs",
+  "                Some(ts) if ts.iter >= source_iter => None,",
+  "                Some(ts) if ts.iter >= source_iter => None,\n                Some(_) if BUG => Some(proposed),"
+ ],
+ [
+  "a13d2b83 a member reset by a retry runs lap 1",
+  "domain/projection/node_incident.rs",
+  "            state.invalidated.insert(node_id.clone());",
+  "            if !BUG { state.invalidated.insert(node_id.clone()); }"
+ ],
+ [
+  "fade9781 a node marked done while waiting has no lap",
+  "domain/projection/node_completion.rs",
+  "            } else if was_waiting && iter == node.iter {",
+  "            } else if was_waiting && iter == node.iter && !BUG {"
+ ],
+ [
+  "b4df6016 the clock restarts when a Runner is back",
+  "domain/projection/node_start.rs",
+  "        let kept_start = state",
+  "        let back = back && !BUG;\n        let kept_start = state"
+ ],
+ [
+  "2476011a a resume that waits does not say why",
+  "domain/projection/set_aside.rs",
+  "            aside.waits_because = text(event, \"reason\");",
+  "            aside.waits_because = if BUG { None } else { text(event, \"reason\") };"
+ ],
+ [
+  "2476011a the reason of the wait outlives it",
+  "domain/projection/set_aside.rs",
+  "            aside.phase = SetAsidePhase::Resuming;\n            aside.waits_because = None;",
+  "            aside.phase = SetAsidePhase::Resuming;\n            if !BUG { aside.waits_because = None; }"
+ ],
+ [
+  "bc3f61f8 a queued Run is dated from its creation",
+  "domain/projection/run_events.rs",
+  "                state.affectation.left_queue_at = Some(event.ts.clone());",
+  "                state.affectation.left_queue_at = if BUG { None } else { Some(event.ts.clone()) };"
+ ],
+ [
+  "5cedc003 the sweep starts a convergence after a failed lap",
+  "application/scheduler/advance.rs",
+  "    let ready = if ready.is_empty() {",
+  "    let ready = if ready.is_empty() || BUG {"
+ ],
+ [
+  "5cedc003 a forced exit still waits for a lap",
+  "domain/scheduler/liveness.rs",
+  "    if run_state.forced_routes.contains_key(region.id.as_str())\n        || run_state.forced_routes.contains_key(src)\n    {",
+  "    if !BUG && (run_state.forced_routes.contains_key(region.id.as_str())\n        || run_state.forced_routes.contains_key(src))\n    {"
+ ],
+ [
+  "e3043350 the sweep does not wait for a guarded edge",
+  "domain/graph_resolver.rs",
+  "        if conditional_undecided {",
+  "        if conditional_undecided && !BUG {"
+ ],
+ [
+  "e3043350 a loop in flight reads as decided",
+  "domain/graph_resolver.rs",
+  "    crate::domain::loop_region::bounded_region_for_member(pipeline, src).is_some_and(|region| {",
+  "    !BUG && crate::domain::loop_region::bounded_region_for_member(pipeline, src).is_some_and(|region| {"
+ ],
+ [
+  "e3043350 a barrier starts what waits for a loop",
+  "domain/scheduler/collections.rs",
+  "        .filter(|target| {\n            upstream_resolved(",
+  "        .filter(|target| {\n            BUG || upstream_resolved("
+ ],
+ [
+  "e3043350 a failed lap resolves the exit",
+  "domain/scheduler/collections.rs",
+  "            return !loop_exit_pending(",
+  "            return BUG || !loop_exit_pending("
+ ],
+ [
+  "e3043350 a closed loop still iterates",
+  "domain/scheduler/liveness.rs",
+  "    if run_state\n        .loop_states\n        .get(region.id.as_str())\n        .is_some_and(|ls| ls.done)\n    {",
+  "    if !BUG && run_state\n        .loop_states\n        .get(region.id.as_str())\n        .is_some_and(|ls| ls.done)\n    {"
+ ],
+ [
+  "e3043350 only the edge back keeps a loop alive",
+  "domain/scheduler/liveness.rs",
+  "    }) || crate::domain::loop_region::bounded_region_in_flight(pipeline, region, run_state)",
+  "    }) || !BUG && crate::domain::loop_region::bounded_region_in_flight(pipeline, region, run_state)"
+ ],
+ [
+  "e3043350 a member that ran some laps keeps the loop alive",
+  "domain/loop_region.rs",
+  "            let lap_not_reached = entry.as_deref() == Some(member.as_str())\n",
+  "            let lap_not_reached = (BUG || entry.as_deref() == Some(member.as_str()))\n"
+ ],
+ [
+  "e3043350 the exhausted loop starts what waits for a branch",
+  "domain/scheduler/regions.rs",
+  "                    for target in targets.into_iter().filter(|t| {\n                        check_all_upstream_completed(",
+  "                    for target in targets.into_iter().filter(|t| {\n                        BUG || check_all_upstream_completed("
+ ],
+ [
+  "e3043350 what follows a collection reads one lap",
+  "domain/input_resolution.rs",
+  "    edge.repeated\n        || crate",
+  "    edge.repeated\n        || !BUG && crate"
+ ],
+ [
+  "a477cefc a pruned node routes",
+  "domain/scheduler/edges.rs",
+  "    if run_state.is_pruned(completed_node_id) {",
+  "    if run_state.is_pruned(completed_node_id) && !BUG {"
+ ],
+ [
+  "a477cefc the edge of a pruned node lives",
+  "domain/scheduler/liveness.rs",
+  "    if run_state.is_pruned(src) {",
+  "    if run_state.is_pruned(src) && !BUG {"
+ ],
+ [
+  "a477cefc a node fed by pruned nodes is ready",
+  "domain/graph_resolver.rs",
+  "        if !unconditional_in.is_empty()\n",
+  "        if !BUG && !unconditional_in.is_empty()\n"
+ ],
+ [
+  "a477cefc a skip settles a settled lap again",
+  "domain/projection/node_completion.rs",
+  "        if is_skip\n",
+  "        if is_skip && !BUG\n"
+ ],
+ [
+  "a477cefc a parked Run ends",
+  "application/scheduler/interpreter.rs",
+  "            if run_state.is_parked_by_routing() {",
+  "            if run_state.is_parked_by_routing() && !BUG {"
+ ],
+ [
+  "a477cefc a Run is parked twice",
+  "application/scheduler/interpreter.rs",
+  "            if run_state.is_parked_by_routing()\n                && run_state.awaiting_reason_code",
+  "            if !BUG && run_state.is_parked_by_routing()\n                && run_state.awaiting_reason_code"
+ ],
+ [
+  "a477cefc a relaunched node stays pruned",
+  "domain/projection/node_start.rs",
+  "(« Forcer un nœud skipped »): from here on it is alive for routing.\n        node.pruned = false;",
+  "(« Forcer un nœud skipped »): from here on it is alive for routing.\n        node.pruned = node.pruned && BUG;"
+ ],
+ [
+  "a477cefc nothing is released by a pruning",
+  "application/scheduler/prune.rs",
+  "    for action in &actions {",
+  "    for action in actions.iter().filter(|_| !BUG) {"
+ ],
+ [
+  "a477cefc the preamble says not yet for not taken",
+  "domain/input_resolution.rs",
+  "            let absence = if run_state.is_pruned(src) {",
+  "            let absence = if run_state.is_pruned(src) && !BUG {"
+ ],
+ [
+  "two-edges",
+  "domain/scheduler/edges.rs",
+  "if !actions.contains(&spawn) {",
+  "if BUG || !actions.contains(&spawn) {"
+ ],
+ [
+  "self-edge",
+  "domain/scheduler/collections.rs",
+  ".filter(|e| e.source.node != target_node_id)",
+  ".filter(|e| BUG || e.source.node != target_node_id)"
+ ],
+ [
+  "dead-branch",
+  "domain/scheduler/collections.rs",
+  "let mut visiting = HashSet::new();\n        is_node_dead(",
+  "let mut visiting = HashSet::new();\n        !BUG && is_node_dead("
+ ],
+ [
+  "break",
+  "domain/scheduler/loops.rs",
+  "if loop_state.break_received {",
+  "if !BUG && loop_state.break_received {"
+ ]
+]

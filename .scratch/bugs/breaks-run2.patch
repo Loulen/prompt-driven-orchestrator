@@ -1,0 +1,354 @@
+diff --git a/crates/pdo-run/src/domain/admission.rs b/crates/pdo-run/src/domain/admission.rs
+index d06907398..1c78bc3da 100644
+--- a/crates/pdo-run/src/domain/admission.rs
++++ b/crates/pdo-run/src/domain/admission.rs
+@@ -197,9 +197,10 @@ mod tests {
+     /// node in another Run, or of a lap that no longer lives, stays counted.
+     #[test]
+     fn a_spawn_takes_back_its_own_slot() {
++        let lap_2 = "> node_started impl#1\n> node_completed impl#1\n> node_started impl#2";
+         let runs = [
+-            run("r1", "> node_started impl#2\n> node_waiting next#1"),
+-            run("r2", "> node_started impl#2"),
++            run("r1", &format!("{lap_2}\n> node_waiting next#1")),
++            run("r2", lap_2),
+         ];
+         for (run_id, node_id, iter, slots) in [
+             ("r1", "impl", 2, 1),
+diff --git a/crates/pdo-run/src/domain/projection/tests/nodes.rs b/crates/pdo-run/src/domain/projection/tests/nodes.rs
+index f7eafea97..2a5885a7f 100644
+--- a/crates/pdo-run/src/domain/projection/tests/nodes.rs
++++ b/crates/pdo-run/src/domain/projection/tests/nodes.rs
+@@ -51,21 +51,23 @@ fn laps_waits_and_skips_of_a_node() {
+ > node_resumed a#1
+ > node_completion_released a#1
+   nodes.a.iterations[0]: completion_released true, status running
++> node_failed a#1
++  nodes.a.iterations[0]: completed_at @11, status failed
+ > node_interrupted a#3 {"reason": "session_died: gone"}
+   no (derived)
+   nodes.a: failure_reason "session_died: gone", status interrupted
+   no nodes.a.awaiting
+-  nodes.a.iterations[1]: no open_wait_since, status interrupted, waited_ms 180000
++  nodes.a.iterations[1]: no open_wait_since, status interrupted, waited_ms 240000
+   run: awaiting_reason "session_died: gone", awaiting_reason_code session_died
+ > node_started a#3
+-  nodes.a: no failure_reason, started_at @12, status running
+-  nodes.a.iterations[1]: started_at @12, status running, no waited_ms
++  nodes.a: no failure_reason, started_at @13, status running
++  nodes.a.iterations[1]: started_at @13, status running, no waited_ms
+   run: no awaiting_reason, no awaiting_reason_code, sessions_spawned 3, status running
+ > node_awaiting_user a#3 {"cause": "declared", "message": "Now?"}
+   (derived): declared_wait true
+   nodes.a: status awaiting_user
+-  nodes.a.awaiting: cause declared, message "Now?", since @13
+-  nodes.a.iterations[1]: open_wait_since @13, status awaiting_user
++  nodes.a.awaiting: cause declared, message "Now?", since @14
++  nodes.a.iterations[1]: open_wait_since @14, status awaiting_user
+   run: awaiting_reason "Now?", status awaiting_user
+ > run_paused
+   no (derived)
+@@ -75,51 +77,54 @@ fn laps_waits_and_skips_of_a_node() {
+   run: awaiting_reason "Now?", status awaiting_user
+ > node_completed a#3
+   no (derived)
+-  nodes.a: completed_at @16, completed_iters [3], latest_completed_iter 3, status completed
++  nodes.a: completed_at @17, completed_iters [3], latest_completed_iter 3, status completed
+   no nodes.a.awaiting
+-  nodes.a.iterations[1]: completed_at @16, no open_wait_since, status completed, waited_ms 180000
++  nodes.a.iterations[1]: completed_at @17, no open_wait_since, status completed, waited_ms 180000
+   run: no awaiting_reason, status running
+ > node_started a#2
+-  nodes.a: no completed_at, started_at @17, status running
+-  nodes.a.iterations[1]: no completed_at, iter 2, started_at @17, status running, no waited_ms
+-  nodes.a.iterations[2]: completed_at @16, iter 3, started_at @12, status completed, waited_ms 180000
++  nodes.a: no completed_at, started_at @18, status running
++  nodes.a.iterations[1]: no completed_at, iter 2, started_at @18, status running, no waited_ms
++  nodes.a.iterations[2]: completed_at @17, iter 3, started_at @13, status completed, waited_ms 180000
+   run: sessions_spawned 4
++> node_completed a#2
++  nodes.a: completed_at @19, completed_iters [2,3], status completed
++  nodes.a.iterations[1]: completed_at @19, status completed
+ > node_started a#3
+-  nodes.a: no completed_iters, no latest_completed_iter, started_at @18
+-  nodes.a.iterations[2]: started_at @18, status running, no waited_ms
++  nodes.a: no completed_at, completed_iters [2], latest_completed_iter 2, started_at @20, status running
++  nodes.a.iterations[2]: started_at @20, status running, no waited_ms
+   run: sessions_spawned 5
+ > node_started a#3 {"back": true}
+   run: sessions_spawned 6
+ > node_completed a#3
+-  nodes.a: completed_at @20, completed_iters [3], latest_completed_iter 3, status completed
+-  nodes.a.iterations[2]: completed_at @20, status completed
++  nodes.a: completed_at @22, completed_iters [2,3], latest_completed_iter 3, status completed
++  nodes.a.iterations[2]: completed_at @22, status completed
+ > node_completed a#3 {"skipped": true, "source": "skip_node"}
+ > node_stale a#3
+   (derived): stalled true
+-  nodes.a: no completed_iters, no latest_completed_iter, status stale
++  nodes.a: completed_iters [2], latest_completed_iter 2, status stale
+   nodes.a.iterations[2]: status stale
+ > node_completed a#3 {"skipped": true, "reason": "by hand"}
+   no (derived)
+-  nodes.a: completed_at @23, completed_iters [3], latest_completed_iter 3, status completed
+-  nodes.a.iterations[2]: completed_at @23, status completed
++  nodes.a: completed_at @25, completed_iters [2,3], latest_completed_iter 3, status completed
++  nodes.a.iterations[2]: completed_at @25, status completed
+ > node_waiting w#2
+   nodes.w: iter 2, status waiting
+ > node_completed w#2
+-  nodes.w: completed_at @25, completed_iters [2], latest_completed_iter 2, status completed
+-  nodes.w.iterations[0]: completed_at @25, iter 2, status completed
++  nodes.w: completed_at @27, completed_iters [2], latest_completed_iter 2, status completed
++  nodes.w.iterations[0]: completed_at @27, iter 2, status completed
+ > node_completed ghost#1
+ > node_completed off#1 {"skipped": true, "source": "auto_skip_unreachable", "reason": "unreachable"}
+-  nodes.off: completed_at @27, completed_iters [1], iter 1, latest_completed_iter 1, pruned true, skip_reason unreachable, started_at @27, status skipped
+-  nodes.off.iterations[0]: completed_at @27, iter 1, started_at @27, status skipped
++  nodes.off: completed_at @29, completed_iters [1], iter 1, latest_completed_iter 1, pruned true, skip_reason unreachable, started_at @29, status skipped
++  nodes.off.iterations[0]: completed_at @29, iter 1, started_at @29, status skipped
+ > node_completed off#1 {"skipped": true, "source": "auto_skip_unreachable", "reason": "unreachable"}
+ > node_completed skip {"skipped": true, "source": "skip_node", "reason": "skipped by hand"}
+-  nodes.skip: completed_at @29, completed_iters [1], iter 1, latest_completed_iter 1, skip_reason "skipped by hand", started_at @29, status skipped
+-  nodes.skip.iterations[0]: completed_at @29, iter 1, started_at @29, status skipped
++  nodes.skip: completed_at @31, completed_iters [1], iter 1, latest_completed_iter 1, skip_reason "skipped by hand", started_at @31, status skipped
++  nodes.skip.iterations[0]: completed_at @31, iter 1, started_at @31, status skipped
+ > node_waiting off#1
+   nodes.off: no pruned, status waiting
+ > node_started off#1
+-  nodes.off: no completed_at, no completed_iters, no latest_completed_iter, started_at @31, status running
+-  nodes.off.iterations[0]: started_at @31, status running
++  nodes.off: no completed_at, no completed_iters, no latest_completed_iter, started_at @33, status running
++  nodes.off.iterations[0]: started_at @33, status running
+   run: sessions_spawned 7
+ > node_invalidated off
+   (derived): invalidated ["off"]
+@@ -127,8 +132,8 @@ fn laps_waits_and_skips_of_a_node() {
+   no nodes.off.iterations[0]
+ > node_invalidated off
+ > node_started off#1
+-  nodes.off: iter 1, started_at @34, status running
+-  nodes.off.iterations[0]: iter 1, started_at @34, status running
++  nodes.off: iter 1, started_at @36, status running
++  nodes.off.iterations[0]: iter 1, started_at @36, status running
+   run: sessions_spawned 8
+ > node_failed gone#1
+ > node_stopped gone#1
+diff --git a/crates/pdo-run/src/domain/scheduler/edges.rs b/crates/pdo-run/src/domain/scheduler/edges.rs
+index 6642d5a3f..bea7cf43b 100644
+--- a/crates/pdo-run/src/domain/scheduler/edges.rs
++++ b/crates/pdo-run/src/domain/scheduler/edges.rs
+@@ -402,9 +402,10 @@ mod tests {
+         }
+     }
+ 
+-    /// A command goes over the nodes that ended before a loop too: the loop does not start over.
++    /// A command goes over the nodes that ended before a loop too: they do not enter it again, on a
++    /// later lap or once it is closed.
+     #[test]
+-    fn a_loop_entered_again_keeps_its_lap() {
++    fn a_loop_is_entered_once() {
+         let graph = r#"
+ start -> gen
+ gen -> build
+@@ -420,27 +421,34 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter":
+             let none = HashMap::new();
+             evaluate_outgoing_edges_with_context(&parsed(graph), &run, "gen", &none, &none)
+         };
+-        let build = SchedulerAction::Spawn {
+-            node_id: "build".into(),
+-            iter: 1,
+-        };
+-        let first_lap = SchedulerAction::LoopIterStarted {
+-            loop_node_id: "fix".into(),
+-            iter: 1,
+-            max_iter: 3,
+-        };
+-        assert_eq!(entered(""), [first_lap, build.clone()]);
+-        let lap_2 = r#"> loop_iter_started {"loop_node_id": "fix", "iter": 2, "max_iter": 3}"#;
+-        assert_eq!(entered(lap_2), [build]);
+-        // Nor does it start a lap past its bound.
+-        let over = r#"> loop_iter_started {"loop_node_id": "fix", "iter": 3, "max_iter": 3}
+-> node_started build#3
+-> node_completed build#3
+-> node_started check#3
+-> node_completed check#3
+-> command_issued {"command": "end_region", "region_id": "fix"}"#;
++        let first_lap = [
++            SchedulerAction::LoopIterStarted {
++                loop_node_id: "fix".into(),
++                iter: 1,
++                max_iter: 3,
++            },
++            SchedulerAction::Spawn {
++                node_id: "build".into(),
++                iter: 1,
++            },
++        ];
++        assert_eq!(entered(""), first_lap);
++        // The lap is counted before its first node starts.
++        let counted = r#"> loop_iter_started {"loop_node_id": "fix", "iter": 1, "max_iter": 3}"#;
++        assert_eq!(entered(counted), first_lap[1..]);
++        let lap_2 = r#"> loop_iter_started {"loop_node_id": "fix", "iter": 1, "max_iter": 3}
++> node_started build#1
++> node_completed build#1
++> node_started check#1
++> node_completed check#1
++> loop_iter_started {"loop_node_id": "fix", "iter": 2, "max_iter": 3}
++> node_started build#2
++"#;
++        assert_eq!(entered(lap_2), []);
++        // Closed, it may leave no way to `End`, which is said, but no lap starts.
++        let end = r#"> command_issued {"command": "end_region", "region_id": "fix"}"#;
+         let started = |action: &SchedulerAction| matches!(action, SchedulerAction::Spawn { .. });
+-        assert!(!entered(over).iter().any(started));
++        assert!(!entered(&format!("{lap_2}{end}")).iter().any(started));
+     }
+ 
+     /// Nor does a collection.
+@@ -462,8 +470,9 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
+         };
+         // The collection and its two laps.
+         assert_eq!(entered(""), 3);
+-        let open =
+-            r#"> collection_started {"region_id": "fan", "entry": "work", "total_items": 2}"#;
++        let open = r#"> collection_started {"region_id": "fan", "entry": "work", "total_items": 2}
++> node_started work#1
++> node_started work#2"#;
+         assert_eq!(entered(open), 0);
+     }
+ 
+diff --git a/crates/pdo-run/src/domain/scheduler/tests/loops.rs b/crates/pdo-run/src/domain/scheduler/tests/loops.rs
+index bba33ca82..b1786c1d3 100644
+--- a/crates/pdo-run/src/domain/scheduler/tests/loops.rs
++++ b/crates/pdo-run/src/domain/scheduler/tests/loops.rs
+@@ -43,12 +43,24 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter":
+         r#"
+ > run_started
+   ready: build
++> node_started build#1
++> node_completed build#1
++  routes: start check#1
++  ready: check
++> node_started check#1
++> node_completed check#1 {"read": {"verdict": "FAIL"}}
++  routes: lap 2 of 3 in fix, start build#2
++> loop_iter_started {"loop_node_id": "fix", "iter": 2, "max_iter": 3}
++> node_started build#2
++> node_completed build#2
++  routes: start check#2
++> node_started check#2
++> node_completed check#2 {"read": {"verdict": "FAIL"}}
++  routes: lap 3 of 3 in fix, start build#3
+ > loop_iter_started {"loop_node_id": "fix", "iter": 3, "max_iter": 3}
+-  ready: build
+ > node_started build#3
+ > node_completed build#3
+   routes: start check#3
+-  ready: check
+ > node_started check#3
+ > node_completed check#3 {"read": {"verdict": "FAIL"}}
+   routes: park region_exhausted, park unrouted
+@@ -172,12 +184,19 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
+   ready: build
+ > node_started work#1
+   ready: build
+-> loop_iter_started {"loop_node_id": "review", "iter": 2, "max_iter": 2}
++> loop_iter_started {"loop_node_id": "review", "iter": 1, "max_iter": 2}
+   ready: build
++> node_started build#1
++> node_completed build#1
++  routes: start check#1
++  ready: check
++> node_started check#1
++> node_completed check#1 {"read": {"verdict": "FAIL"}}
++  routes: lap 2 of 2 in review, start build#2
++> loop_iter_started {"loop_node_id": "review", "iter": 2, "max_iter": 2}
+ > node_started build#2
+ > node_completed build#2
+   routes: start check#2
+-  ready: check
+ > node_started check#2
+ > node_completed check#2 {"read": {"verdict": "FAIL"}}
+ > node_completed work#1
+@@ -206,7 +225,15 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
+         ),
+         ("", r#"{"read": {"verdict": "FAIL"}}"#),
+     ] {
+-        let lap = if over.contains("iter_started") { 2 } else { 1 };
++        let lap_1 = r#"> node_started build#1
++> node_completed build#1
++> node_started check#1
++> node_completed check#1 {"read": {"verdict": "FAIL"}}
++"#;
++        let (lap, before) = match over.contains("iter_started") {
++            true => (2, lap_1),
++            false => (1, ""),
++        };
+         let journal = format!(
+             r#"> run_started
+ > node_started plan#1
+@@ -214,7 +241,7 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
+ > collection_started {{"region_id": "fan", "entry": "work", "members": ["work"], "total_items": 1}}
+ > node_completed fallback#1 {{"skipped": true, "source": "auto_skip_unreachable"}}
+ > node_started work#1
+-{over}> node_started build#{lap}
++{before}{over}> node_started build#{lap}
+ > node_completed build#{lap}
+ > node_started check#{lap}
+ > node_completed check#{lap} {last}
+@@ -222,7 +249,8 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
+ "#
+         );
+         let all = decided(&parsed(graph), &journal);
+-        let mut end = all.split("> node_completed check").nth(1).unwrap().to_string();
++        let (_, end) = all.rsplit_once("> node_completed check").unwrap();
++        let mut end = end.to_string();
+         // Left open: whether a node the operator routes to waits for the collection too.
+         if over.contains("force_route") {
+             end = end.replace("  routes: start sum#1\n", "");
+diff --git a/crates/pdo-run/src/domain/transition_guard/tests.rs b/crates/pdo-run/src/domain/transition_guard/tests.rs
+index 070e70e1e..f45384d61 100644
+--- a/crates/pdo-run/src/domain/transition_guard/tests.rs
++++ b/crates/pdo-run/src/domain/transition_guard/tests.rs
+@@ -18,7 +18,7 @@ fn answer(state: Option<&RunState>, asked: &str) -> String {
+ 
+ /// What the tables do not ask, by status: the guard has an answer there that a document of PDO
+ /// contradicts, or that none of them gives.
+-const LEFT_OPEN: [(&str, &[&str]); 10] = [
++const LEFT_OPEN: [(&str, &[&str]); 11] = [
+     ("completed", &["node_stopped a#2", DONE_AGAIN]),
+     (
+         "skipped",
+@@ -37,6 +37,7 @@ const LEFT_OPEN: [(&str, &[&str]); 10] = [
+     ("stale", &[SKIPPED, MARKED_DONE]),
+     ("interrupted", &[SKIPPED, MARKED_DONE]),
+     ("interrupted before it started", &[MARKED_DONE]),
++    ("paused", &["run_completed"]),
+     ("halted", &[DONE_AGAIN, "run_completed"]),
+     ("archived", &[DONE_AGAIN, "run_completed"]),
+ ];
+diff --git a/crates/pdo-run/src/domain/transition_guard/tests/runs.rs b/crates/pdo-run/src/domain/transition_guard/tests/runs.rs
+index 8794d5e21..0b7915090 100644
+--- a/crates/pdo-run/src/domain/transition_guard/tests/runs.rs
++++ b/crates/pdo-run/src/domain/transition_guard/tests/runs.rs
+@@ -109,7 +109,6 @@ paused
+     node_interrupted a#1
+     node_stale a#1
+     node_stopped a#1
+-    run_completed
+     run_resumed
+     command_issued
+   ignored, node done iter 1 is already completed: duplicate completion ignored:
+diff --git a/crates/pdo-run/tests/use_cases/plays.rs b/crates/pdo-run/tests/use_cases/plays.rs
+index a9a86b67d..4f58d66bd 100644
+--- a/crates/pdo-run/tests/use_cases/plays.rs
++++ b/crates/pdo-run/tests/use_cases/plays.rs
+@@ -1536,7 +1536,6 @@ loop {"id": "topics", "kind": "collection", "members": ["itemizer"], "over": "to
+ > itemizer
+   node_completed itemizer#1
+   collection_done {"region_id":"topics"}
+-> tick
+ "#,
+     )
+     .await;

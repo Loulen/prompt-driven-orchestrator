@@ -1,0 +1,79 @@
+diff --git a/crates/pdo-run/src/adapters/price_files/tests.rs b/crates/pdo-run/src/adapters/price_files/tests.rs
+index b4ec4f3bd..42fd7dd96 100644
+--- a/crates/pdo-run/src/adapters/price_files/tests.rs
++++ b/crates/pdo-run/src/adapters/price_files/tests.rs
+@@ -124,7 +124,7 @@ fn prices_from_files() {
+         ),
+         ["claude-opus-5 4.5 22.5 Manual", "claude-opus-6 10 50 Fetched", "mine 1 2 Manual", "2 from https://models.dev/api.json at 2026-07-30T14:12:03Z", "by hand: claude-opus-5, mine"]
+     );
+-    // Rows that cannot be a price.
++    // Rows that cannot be a price: the fetched one stays, or the one PDO ships.
+     assert_eq!(
+         told(
+             Some(
+@@ -140,11 +140,13 @@ models:
+   half: { input: 5 }
+   words: { input: five, output: 25 }
+   bare: 5
++  claude-opus-6: { input: -1, output: 50 }
++  claude-sonnet-5: { input: 2, output: -10 }
+ "#
+             ),
+-            None,
++            Some(&fetched(opus)),
+         ),
+-        ["claude-opus-5 4 20 Manual", "by hand: claude-opus-5", "price table (#427) — manual price tier (~/.pdo/prices/models.yaml) refused 9 row(s), each falling through to the next tier: `<synthetic>` (`<synthetic>` looks like a Claude Code sentinel (`<synthetic>` is priced $0 above every tier, so such a row could only ever be inert)), `bare` (missing `input`), `below` (input price is negative), `below-too` (output price is negative), `claude-opus-5-20260501` (keys are FAMILY keys and carry no date suffix — write `claude-opus-5` instead), `endless` (input price is not a finite number), `half` (missing `output`), `nan` (output price is not a finite number), `words` (`input` is not a number)"]
++        ["claude-opus-5 4 20 Manual", "claude-opus-6 10 50 Fetched", "2 from https://models.dev/api.json at 2026-07-30T14:12:03Z", "by hand: claude-opus-5", "price table (#427) — manual price tier (~/.pdo/prices/models.yaml) refused 11 row(s), each falling through to the next tier: `<synthetic>` (`<synthetic>` looks like a Claude Code sentinel (`<synthetic>` is priced $0 above every tier, so such a row could only ever be inert)), `bare` (missing `input`), `below` (input price is negative), `below-too` (output price is negative), `claude-opus-5-20260501` (keys are FAMILY keys and carry no date suffix — write `claude-opus-5` instead), `claude-opus-6` (input price is negative), `claude-sonnet-5` (output price is negative), `endless` (input price is not a finite number), `half` (missing `output`), `nan` (output price is not a finite number), `words` (`input` is not a number)"]
+     );
+     assert_eq!(
+         told(
+diff --git a/crates/pdo-run/src/adapters/run_cost/tests.rs b/crates/pdo-run/src/adapters/run_cost/tests.rs
+index 64052d415..9f7c82d46 100644
+--- a/crates/pdo-run/src/adapters/run_cost/tests.rs
++++ b/crates/pdo-run/src/adapters/run_cost/tests.rs
+@@ -125,13 +125,14 @@ fn the_models_a_session_used() {
+     claude $8.00015 derived
+ + claude s1: m3 claude-fable-9-20260101 in 1000000
+ + claude s1: m4 claude-fable-9-20260202 in 1000000
+-+ claude s1: m5 mystery in 1000000
+++ claude s1: m5 mystery in 1000000 out 4 read 3 write 2
+++ claude s1: m5 mystery in 1000000 out 4 read 3 write 2
+   a @0, claude: $8.00015 derived at least, unpriced claude-fable-9 + mystery
+     claude-fable-9-20260101 ?high: $0 estimated at least, 1000000 in, unpriced claude-fable-9
+     claude-fable-9-20260202 ?high: $0 estimated at least, 1000000 in, unpriced claude-fable-9
+     claude-opus-4-8 ?high: $5 estimated, 1000000 in
+     claude-sonnet-5-20260101 ?high: $3.00015 estimated, 1000000 in 10 out
+-    mystery ?high: $0 estimated at least, 1000000 in, unpriced mystery
++    mystery ?high: $0 estimated at least, 1000000 in 4 out 3 read 2 write, unpriced mystery
+   total $8.00015 at least, unpriced claude-fable-9 + mystery
+     claude $8.00015 derived at least, unpriced claude-fable-9 + mystery
+ "#,
+diff --git a/crates/pdo-run/src/domain/projection/tests/runs.rs b/crates/pdo-run/src/domain/projection/tests/runs.rs
+index 38120b2e5..b81d69e4e 100644
+--- a/crates/pdo-run/src/domain/projection/tests/runs.rs
++++ b/crates/pdo-run/src/domain/projection/tests/runs.rs
+@@ -299,6 +299,24 @@ fn a_run_parked_on_an_incident_then_reopened() {
+ > run_archived
+   run: completed_at @1, status archived
+   no start_node
++"#,
++    );
++    // An old one: `merge` was a type of node, and an agent solved the conflicts.
++    follow(
++        r#"
++> run_started {"pipeline_name": "p", "node_defs": [{"id": "gather", "name": "Gather", "node_type": "merge", "view_x": null, "view_y": null,
++>   "inputs": [{"name": "branches", "side": "left"}], "outputs": [{"name": "merged", "side": "right"}]}]}
++  node_defs[0]: id gather, name Gather, node_type merge
++  node_defs[0].inputs[0]: name branches
++  node_defs[0].outputs[0]: name merged
++  run: pipeline_name p, run_id run-1, sandbox off, started_at @0, status running
++  start_node: input_path "_input/output.md", started_at @0, target_node_ids ["gather"]
++> node_started gather#1 {"node_type": "merge", "isolated_worktree": true}
++  nodes.gather: isolated_worktree true, iter 1, started_at @1, status running
++  nodes.gather.iterations[0]: iter 1, started_at @1, status running
++  run: sessions_spawned 1
++> merge_resolver_started {"conflicting_node_id": "gather", "iter": 1}
++> merge_resolver_completed
+ "#,
+     );
+ }

@@ -20,7 +20,7 @@ Characteristics:
 - Uses public API only
 - Survives internal refactors
 - Describes WHAT, not HOW
-- One logical assertion per test
+- Compares the whole outcome of each step, not one field of it
 
 ## Bad Tests
 

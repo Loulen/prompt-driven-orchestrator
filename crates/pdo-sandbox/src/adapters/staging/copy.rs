@@ -315,7 +315,7 @@ fn stage_symlink(from: &Path, to: &Path, copy_root: &Path, depth: u32) {
 
 /// Recopie récursivement les `*.jsonl` de `src_dir` vers `dest_dir`, copy-if-
 /// absent-or-larger, atomiquement. Miroir de
-/// the cost fold's `collect_jsonl_recursive` (même prédicat `is_dir` +
+/// the cost fold's `collect_jsonl_paths` (même prédicat `is_dir` +
 /// extension `jsonl`) pour que le copy-set égale le read-set du coût.
 /// Best-effort : tout échec est avalé (jamais de propagation vers l'appelant).
 pub(super) fn copy_jsonl_tree(src_dir: &Path, dest_dir: &Path) {

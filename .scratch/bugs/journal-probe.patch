@@ -1,0 +1,61 @@
+diff --git a/crates/pdo-run/src/domain/journal.rs b/crates/pdo-run/src/domain/journal.rs
+index 9d66be27a..f4405de6c 100644
+--- a/crates/pdo-run/src/domain/journal.rs
++++ b/crates/pdo-run/src/domain/journal.rs
+@@ -35,7 +35,55 @@ pub(crate) fn events(journal: &str) -> Vec<Event> {
+         }
+     }
+     let events = told.iter().enumerate();
+-    events.map(|(minute, told)| event(minute, told)).collect()
++    let events: Vec<Event> = events.map(|(minute, told)| event(minute, told)).collect();
++    probe(&told, &events);
++    events
++}
++
++/// Throwaway: says which line of a journal PDO would never have written.
++fn probe(told: &[String], events: &[Event]) {
++    use super::event::EventKind as K;
++    use super::transition_guard::{validate_transition, Verdict};
++    use std::io::Write;
++    let Ok(path) = std::env::var("JOURNAL_PROBE") else { return };
++    let test = std::thread::current().name().unwrap_or("?").to_string();
++    let mut out = String::new();
++    if events.len() > 1 && events[0].kind != K::RunStarted {
++        out += &format!("{test}\tfragment\t-\t{}\n", told[0].trim());
++    }
++    if events.first().map(|e| e.kind.clone()) == Some(K::RunStarted) {
++        out += &format!("{test}\tjournal\t{}\t-\n", events.len());
++        for n in 1..events.len() {
++            let (e, state) = (&events[n], project(&events[..n]));
++            let Some(state) = state else { continue };
++            let mut says = Vec::new();
++            if e.is_node_transition() || e.kind == K::RunCompleted {
++                match validate_transition(Some(&state), e) {
++                    Verdict::Allow => {}
++                    Verdict::NoOp { reason } => says.push(format!("ignored: {reason}")),
++                    Verdict::Reject { reason } => says.push(format!("refused: {reason}")),
++                }
++            }
++            if let Some(id) = &e.node_id {
++                let node = state.nodes.get(id);
++                let lap = e.iter.unwrap_or(1);
++                let has = |lap| node.is_some_and(|n| n.iterations.iter().any(|i| i.iter == lap));
++                let starts = matches!(e.kind, K::NodeStarted | K::NodeWaiting);
++                if starts && lap > 1 && !has(lap - 1) && !has(lap) {
++                    says.push(format!("lap: starts at lap {lap} without lap {}", lap - 1));
++                }
++                if e.is_node_transition() && !starts && node.is_none() {
++                    says.push("absent: the node never started nor waited".into());
++                }
++            }
++            for why in says {
++                let line = told[n].split_whitespace().collect::<Vec<_>>().join(" ");
++                out += &format!("{test}\t{}\t{n}\t{line}\n", why);
++            }
++        }
++    }
++    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
++    f.write_all(out.as_bytes()).unwrap();
+ }
+ 
+ fn event(minute: usize, told: &str) -> Event {

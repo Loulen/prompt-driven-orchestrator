@@ -1,0 +1,92 @@
+[
+ [
+  "278 no input is required",
+  "domain/scheduler/liveness.rs",
+  "        for port in node.inputs.iter().filter(|p| p.required) {\n            let feeders: Vec<&pdo_pipeline::domain::pipeline::EdgeDef> = pipeline\n                .edges\n                .iter()\n                .filter(|e| e.target.node == node.id && e.target.port == port.name)\n                .filter(|e| crate::domain::on_demand::edge_counts(pipeline, run_state, e))\n                .collect();\n            if feeders.is_empty() {\n                continue;\n            }\n            let all_dead = feeders.iter().all(|edge| {\n                let mut v = HashSet::new();\n                edge_is_dead(pipeline, run_state, edge, frontmatter_by_node, vars, &mut v)\n            });\n            if all_dead {",
+  "        for port in node.inputs.iter().filter(|p| (p.required || crate::past_bug(\"278 every input is required\")) && !crate::past_bug(\"278 no input is required\")) {\n            let feeders: Vec<&pdo_pipeline::domain::pipeline::EdgeDef> = pipeline\n                .edges\n                .iter()\n                .filter(|e| { let (a, b) = ((e.target.node == node.id) != crate::past_bug(\"282 the inputs of the other nodes\"), ((e.target.port == port.name) != crate::past_bug(\"282 every other port\")) || crate::past_bug(\"282 the port is not compared\")); if crate::past_bug(\"282 or in place of and\") { a || b } else { a && b } })\n                .filter(|e| (crate::domain::on_demand::edge_counts(pipeline, run_state, e) || crate::past_bug(\"283 a node on demand counts\")) && !crate::past_bug(\"283 no edge counts\"))\n                .collect();\n            if (feeders.is_empty() && !crate::past_bug(\"285 no feeder is a dead input\")) || crate::past_bug(\"285 a dead input is not looked at\") {\n                continue;\n            }\n            let dead = |edge: &&pdo_pipeline::domain::pipeline::EdgeDef| {\n                let mut v = HashSet::new();\n                (edge_is_dead(pipeline, run_state, edge, frontmatter_by_node, vars, &mut v) || crate::past_bug(\"290 every edge is dead\")) && !crate::past_bug(\"290 no edge is dead\")\n            };\n            let all_dead = if crate::past_bug(\"290 one dead edge is enough\") { feeders.iter().any(dead) } else { feeders.iter().all(dead) };\n            if all_dead && !crate::past_bug(\"292 never pruned\") {"
+ ],
+ [
+  "278 every input is required",
+  "domain/scheduler/liveness.rs",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n"
+ ],
+ [
+  "282 the port is not compared",
+  "domain/scheduler/liveness.rs",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n"
+ ],
+ [
+  "282 the inputs of the other nodes",
+  "domain/scheduler/liveness.rs",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n"
+ ],
+ [
+  "282 or in place of and",
+  "domain/scheduler/liveness.rs",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n"
+ ],
+ [
+  "282 every other port",
+  "domain/scheduler/liveness.rs",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n"
+ ],
+ [
+  "283 no edge counts",
+  "domain/scheduler/liveness.rs",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n"
+ ],
+ [
+  "283 a node on demand counts",
+  "domain/scheduler/liveness.rs",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n"
+ ],
+ [
+  "285 no feeder is a dead input",
+  "domain/scheduler/liveness.rs",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n"
+ ],
+ [
+  "285 a dead input is not looked at",
+  "domain/scheduler/liveness.rs",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n"
+ ],
+ [
+  "290 no edge is dead",
+  "domain/scheduler/liveness.rs",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n"
+ ],
+ [
+  "290 every edge is dead",
+  "domain/scheduler/liveness.rs",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n"
+ ],
+ [
+  "290 one dead edge is enough",
+  "domain/scheduler/liveness.rs",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n"
+ ],
+ [
+  "292 never pruned",
+  "domain/scheduler/liveness.rs",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n",
+  "                        \"required input '{}' of '{}' is unreachable: every edge feeding it \\\n"
+ ],
+ [
+  "a loop that may still bring it is over",
+  "domain/scheduler/liveness.rs",
+  "        if bounded_loop_still_iterating(pipeline, run_state, src, source_iter, &fired, vars) {\n            return false;\n        }\n        true",
+  "        if bounded_loop_still_iterating(pipeline, run_state, src, source_iter, &fired, vars) && !crate::past_bug(\"a loop that may still bring it is over\") {\n            return false;\n        }\n        true"
+ ]
+]

@@ -79,6 +79,8 @@ mod tests {
     fn the_memory_and_the_swap_are_read_from_meminfo() {
         assert_eq!(parse_meminfo(MEMINFO), (Some(831_488), Some(0)));
         assert_eq!(parse_meminfo("MemTotal: 1 kB\n"), (None, None));
+        let unreadable = "MemAvailable: notanumber kB\nSwapFree:\n";
+        assert_eq!(parse_meminfo(unreadable), (None, None));
     }
 
     #[test]

@@ -1,0 +1,539 @@
+diff --git a/crates/pdo-pipeline/src/adapters/library_fs.rs b/crates/pdo-pipeline/src/adapters/library_fs.rs
+index bb157b9f2..225b940e6 100644
+--- a/crates/pdo-pipeline/src/adapters/library_fs.rs
++++ b/crates/pdo-pipeline/src/adapters/library_fs.rs
+@@ -200,7 +200,6 @@ mod tests {
+     use std::collections::HashMap;
+ 
+     use super::*;
+-    use crate::domain::library::{entry_from_node, SyncState};
+ 
+     thread_local! {
+         static DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+@@ -237,63 +236,12 @@ mod tests {
+         library().delete(name)
+     }
+ 
+-    fn sync_state(node: &crate::domain::pipeline::NodeDef, prompt: &str) -> SyncState {
+-        crate::domain::library::sync_state(get(&node.name).as_ref(), node, prompt)
+-    }
+-
+-    fn set_claude_entry(
+-        node: &mut crate::domain::pipeline::NodeDef,
+-        model: Option<&str>,
+-        effort: Option<&str>,
+-    ) {
+-        node.harnesses.insert(
+-            pdo_harness::registry::CLAUDE.to_string(),
+-            pdo_harness::resolver::HarnessEntry {
+-                model: model.map(str::to_string),
+-                effort: effort.map(str::to_string),
+-            },
+-        );
+-    }
+-
+-    fn make_node(name: &str) -> crate::domain::pipeline::NodeDef {
+-        crate::domain::pipeline::NodeDef {
+-            free_live_artifacts: false,
+-            live_artifacts: Vec::new(),
+-            skills: Vec::new(),
+-            isolated_worktree: None,
+-            id: "test-id".to_string(),
+-            name: name.to_string(),
+-            node_type: crate::domain::pipeline::NodeType::Agent,
+-            inputs: vec![crate::domain::pipeline::Port {
+-                name: "in".to_string(),
+-                port_type: crate::domain::pipeline::PortType::Markdown,
+-                frontmatter: None,
+-                when: None,
+-                description: None,
+-                instructions: None,
+-                required: false,
+-            }],
+-            outputs: vec![crate::domain::pipeline::Port {
+-                name: "out".to_string(),
+-                port_type: crate::domain::pipeline::PortType::Markdown,
+-                frontmatter: None,
+-                when: None,
+-                description: None,
+-                instructions: None,
+-                required: false,
+-            }],
+-            interactive: false,
+-            view: None,
+-            max_iter: None,
+-            over: None,
+-            pin_harness: None,
+-            harnesses: Default::default(),
+-            agent_choice: None,
+-            auto_fail: None,
+-            orchestrator: false,
+-            on_demand: false,
+-            interface_template: None,
+-        }
++    fn starred(name: &str, prompt: &str) -> LibraryEntry {
++        let ports = "inputs: [{name: in}]\noutputs: [{name: out}]";
++        parse_entry(&format!(
++            "name: {name}\ntype: agent\n{ports}\nprompt: {prompt}\n"
++        ))
++        .unwrap()
+     }
+ 
+     #[test]
+@@ -307,8 +255,7 @@ mod tests {
+     #[test]
+     fn crud_round_trip() {
+         with_temp_home(|| {
+-            let node = make_node("Reviewer");
+-            let entry = entry_from_node(&node, "You are a reviewer.");
++            let entry = starred("Reviewer", "You are a reviewer.");
+             save(&entry).unwrap();
+ 
+             let got = get("Reviewer").unwrap();
+@@ -419,51 +366,6 @@ mod tests {
+         });
+     }
+ 
+-    /// The entry carries each option of its node, so a node that changes any of
+-    /// them reads diverged. A new option goes in this list.
+-    #[test]
+-    fn a_node_is_synced_until_its_prompt_or_any_of_its_options_changes() {
+-        use crate::domain::pipeline::{LiveArtifact, NodeDef, PortType};
+-        type Change = fn(&mut NodeDef);
+-        let changes: [(&str, Change); 7] = [
+-            ("model", |n| {
+-                set_claude_entry(n, Some("sonnet"), Some("low"))
+-            }),
+-            ("effort", |n| {
+-                set_claude_entry(n, Some("opus"), Some("high"))
+-            }),
+-            ("no harness entry", |n| n.harnesses.clear()),
+-            ("isolation", |n| n.isolated_worktree = None),
+-            ("on demand", |n| n.on_demand = false),
+-            ("live artifacts", |n| n.live_artifacts.clear()),
+-            ("free publication", |n| n.free_live_artifacts = false),
+-        ];
+-        with_temp_home(|| {
+-            let mut node = make_node("Reviewer");
+-            assert_eq!(sync_state(&node, "p"), SyncState::Outline);
+-
+-            set_claude_entry(&mut node, Some("opus"), Some("low"));
+-            node.isolated_worktree = Some(true);
+-            node.on_demand = true;
+-            node.free_live_artifacts = true;
+-            node.live_artifacts.push(LiveArtifact {
+-                name: "progress".into(),
+-                port_type: PortType::Markdown,
+-                instructions: None,
+-                frontmatter: None,
+-            });
+-            save(&entry_from_node(&node, "p")).unwrap();
+-
+-            assert_eq!(sync_state(&node, "p"), SyncState::Synced);
+-            assert_eq!(sync_state(&node, "changed"), SyncState::Diverged);
+-            for (option, change) in changes {
+-                let mut changed = node.clone();
+-                change(&mut changed);
+-                assert_eq!(sync_state(&changed, "p"), SyncState::Diverged, "{option}");
+-            }
+-        });
+-    }
+-
+     #[test]
+     fn an_entry_starred_with_an_intermediate_output_reads_it_as_a_live_artifact() {
+         let entry = crate::domain::library::parse_entry(
+@@ -565,37 +467,29 @@ mod tests {
+         assert_eq!(parsed, entry);
+ 
+         // A type that carries no isolation writes no line for it.
+-        let mut router = make_node("Router");
++        let mut router = starred("Router", "p");
+         router.node_type = crate::domain::pipeline::NodeType::Switch;
+-        let yaml = serde_yaml::to_string(&entry_from_node(&router, "p")).unwrap();
++        router.stamp_isolation();
++        let yaml = serde_yaml::to_string(&router).unwrap();
+         assert!(!yaml.contains("isolated_worktree"), "{yaml}");
+     }
+ 
+-    /// The entry states its choice even when the node was silent about it — the
+-    /// #345 discipline applied to isolation. A silence on disk would make the very
+-    /// node that produced the entry read `diverged` against it.
++    /// The entry states its choice even when nobody made one: a silent node works in the Run's
++    /// worktree. A type that has no such choice drops a stray value.
+     #[test]
+-    fn entry_from_node_stamps_the_type_default() {
+-        let mut agent = make_node("Silent Agent");
+-        assert_eq!(agent.isolated_worktree, None);
+-        assert_eq!(
+-            entry_from_node(&agent, "p").isolated_worktree,
+-            Some(false),
+-            "a silent agent stars on the Run's worktree"
+-        );
+-
+-        agent.node_type = crate::domain::pipeline::NodeType::Script;
+-        assert_eq!(
+-            entry_from_node(&agent, "p").isolated_worktree,
+-            Some(false),
+-            "a silent script stars on the Run's worktree"
+-        );
+-
+-        // A type that carries no isolation drops a stray value rather than
+-        // round-tripping a line nobody may edit (mirrors `stamp_isolation_default`).
+-        agent.node_type = crate::domain::pipeline::NodeType::Switch;
+-        agent.isolated_worktree = Some(false);
+-        assert_eq!(entry_from_node(&agent, "p").isolated_worktree, None);
++    fn an_entry_states_the_isolation_of_its_type() {
++        use crate::domain::pipeline::NodeType::{Agent, Script, Switch};
++        for (node_type, chosen, stated) in [
++            (Agent, None, Some(false)),
++            (Script, None, Some(false)),
++            (Switch, Some(false), None),
++        ] {
++            let mut entry = starred("Silent", "p");
++            entry.node_type = node_type;
++            entry.isolated_worktree = chosen;
++            entry.stamp_isolation();
++            assert_eq!(entry.isolated_worktree, stated, "{:?}", entry.node_type);
++        }
+     }
+ 
+     /// A pre-#655 entry file carries no isolation line. Reading it as a silence
+@@ -605,11 +499,8 @@ mod tests {
+     #[test]
+     fn pre_655_entry_reads_as_its_type_default() {
+         with_temp_home(|| {
+-            let mut node = make_node("Legacy");
+-            node.isolated_worktree = None;
+-
+             // The pre-#655 file: today's entry with the isolation line removed.
+-            let today = serde_yaml::to_string(&entry_from_node(&node, "p")).unwrap();
++            let today = serde_yaml::to_string(&starred("Legacy", "p")).unwrap();
+             let legacy: String = today
+                 .lines()
+                 .filter(|l| !l.starts_with("isolated_worktree"))
+@@ -623,7 +514,7 @@ mod tests {
+ 
+             assert_eq!(get("Legacy").unwrap().isolated_worktree, Some(false));
+             assert_eq!(list()[0].isolated_worktree, Some(false));
+-            assert_eq!(sync_state(&node, "p"), SyncState::Synced);
++            assert_eq!(get("Legacy").unwrap(), starred("Legacy", "p"));
+ 
+             // A line that is there wins over the default, for a script too.
+             use crate::domain::pipeline::NodeType::{Agent, Script};
+@@ -676,13 +567,10 @@ mod tests {
+     #[test]
+     fn save_overwrites_existing_entry() {
+         with_temp_home(|| {
+-            let node = make_node("Worker");
+-            let entry1 = entry_from_node(&node, "version 1");
+-            save(&entry1).unwrap();
++            save(&starred("Worker", "version 1")).unwrap();
+             assert_eq!(get("Worker").unwrap().prompt, "version 1");
+ 
+-            let entry2 = entry_from_node(&node, "version 2");
+-            save(&entry2).unwrap();
++            save(&starred("Worker", "version 2")).unwrap();
+             assert_eq!(get("Worker").unwrap().prompt, "version 2");
+             assert_eq!(list().len(), 1);
+         });
+diff --git a/crates/pdo-pipeline/src/domain/library.rs b/crates/pdo-pipeline/src/domain/library.rs
+index a8ddde9c4..a30914f26 100644
+--- a/crates/pdo-pipeline/src/domain/library.rs
++++ b/crates/pdo-pipeline/src/domain/library.rs
+@@ -141,14 +141,6 @@ pub fn migrate_entry_yaml(
+     Ok(Some((yaml, report)))
+ }
+ 
+-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+-#[serde(rename_all = "lowercase")]
+-pub enum SyncState {
+-    Outline,
+-    Synced,
+-    Diverged,
+-}
+-
+ pub fn slugify(name: &str) -> String {
+     let mut slug = String::new();
+     for ch in name.chars() {
+@@ -164,59 +156,6 @@ pub fn slugify(name: &str) -> String {
+     slug
+ }
+ 
+-pub fn entry_from_node(node: &pipeline::NodeDef, prompt: &str) -> LibraryEntry {
+-    let mut entry = LibraryEntry {
+-        name: node.name.clone(),
+-        node_type: node.node_type.clone(),
+-        inputs: node.inputs.clone(),
+-        outputs: node.outputs.clone(),
+-        interactive: node.interactive,
+-        // The node library's schema is claude-only, so project the
+-        // `harnesses.claude` entry rather than the whole map.
+-        model: node
+-            .harnesses
+-            .get(pdo_harness::registry::CLAUDE)
+-            .and_then(|e| e.model.clone()),
+-        effort: node
+-            .harnesses
+-            .get(pdo_harness::registry::CLAUDE)
+-            .and_then(|e| e.effort.clone()),
+-        max_iter: None,
+-        branches: None,
+-        prompt: prompt.to_string(),
+-        // #655/ADR-0060: the node's workspace is part of what gets starred. Read
+-        // through `stamp_isolation` below, so a node whose document is silent
+-        // stars as its type's default rather than as a silence — otherwise the
+-        // very node that produced the entry would read `diverged` against it.
+-        isolated_worktree: node.isolated_worktree,
+-        on_demand: node.on_demand,
+-        live_artifacts: node.live_artifacts.clone(),
+-        free_live_artifacts: node.free_live_artifacts,
+-    };
+-    entry.stamp_isolation();
+-    entry
+-}
+-
+-// Only this module's unit tests call it; kept as a tested helper.
+-
+-/// Where a canvas node stands against the library: never starred, starred and
+-/// identical, or starred and edited since. `starred` is the entry of the
+-/// node's name, when there is one.
+-pub fn sync_state(
+-    starred: Option<&LibraryEntry>,
+-    node: &pipeline::NodeDef,
+-    prompt: &str,
+-) -> SyncState {
+-    let Some(entry) = starred else {
+-        return SyncState::Outline;
+-    };
+-    if entry_from_node(node, prompt) == *entry {
+-        SyncState::Synced
+-    } else {
+-        SyncState::Diverged
+-    }
+-}
+-
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/pdo-run/src/application/stale/diagnostics.rs b/crates/pdo-run/src/application/stale/diagnostics.rs
+index 3bb132883..5625f3dd5 100644
+--- a/crates/pdo-run/src/application/stale/diagnostics.rs
++++ b/crates/pdo-run/src/application/stale/diagnostics.rs
+@@ -111,12 +111,3 @@ pub fn session_holding_nodes(run_state: &state::RunState) -> Vec<(String, i64, b
+         })
+         .collect()
+ }
+-
+-pub fn running_nodes(run_state: &state::RunState) -> Vec<(String, i64)> {
+-    run_state
+-        .nodes
+-        .iter()
+-        .filter(|(_, ns)| ns.status == NodeStatus::Running)
+-        .map(|(id, ns)| (id.clone(), ns.iter))
+-        .collect()
+-}
+diff --git a/crates/pdo-run/src/domain/blackboard.rs b/crates/pdo-run/src/domain/blackboard.rs
+index b11ba9c5f..028e1e037 100644
+--- a/crates/pdo-run/src/domain/blackboard.rs
++++ b/crates/pdo-run/src/domain/blackboard.rs
+@@ -23,11 +23,6 @@ pub fn artifact_path_html(
+     port_dir(artifacts_dir, node_id, iter, port_name).join("output.html")
+ }
+ 
+-#[allow(dead_code)]
+-pub fn artifact_exists(artifacts_dir: &Path, node_id: &str, iter: i64, port_name: &str) -> bool {
+-    artifact_path(artifacts_dir, node_id, iter, port_name).exists()
+-}
+-
+ /// `<artifacts>/<node>/iter-<n>/live/`: where the node publishes its live
+ /// artifacts while it works (ADR-0089).
+ pub fn live_dir(artifacts_dir: &Path, node_id: &str, iter: i64) -> PathBuf {
+diff --git a/crates/pdo-run/src/domain/graph_resolver.rs b/crates/pdo-run/src/domain/graph_resolver.rs
+index fff4e17c0..532115630 100644
+--- a/crates/pdo-run/src/domain/graph_resolver.rs
++++ b/crates/pdo-run/src/domain/graph_resolver.rs
+@@ -292,20 +292,8 @@ pub fn region_entry(pipeline: &PipelineDef, members: &[String]) -> Option<String
+         .cloned()
+ }
+ 
+-/// Returns the set of all nodes transitively reachable from `node_id` by
+-/// following outgoing edges. The starting node is NOT included in the result.
+-///
+-/// The no-exclusions shorthand for [`downstream_subgraph_excluding`]. Production
+-/// callers (the retry path) always pass the bounded-region back-edges to exclude,
+-/// so this bare form is now exercised only by this module's unit tests — kept as
+-/// the documented base case.
+-#[allow(dead_code)]
+-pub fn downstream_subgraph(pipeline: &PipelineDef, node_id: &str) -> HashSet<String> {
+-    downstream_subgraph_excluding(pipeline, node_id, &HashSet::new())
+-}
+-
+-/// Like [`downstream_subgraph`], but skips the edges whose global index (into
+-/// `pipeline.edges`) is in `excluded_edges`. The starting node is NOT included.
++/// Every node one can reach from `node_id` by following the edges, except those whose global index
++/// (into `pipeline.edges`) is in `excluded_edges`. The starting node is NOT included.
+ ///
+ /// The retry path uses this to walk a loop's *forward* slice only: excluding a
+ /// bounded region's re-entry (back) edges (see
+@@ -340,24 +328,6 @@ pub fn downstream_subgraph_excluding(
+     visited
+ }
+ 
+-/// Returns the number of pipeline nodes that are not yet completed.
+-/// Excludes Start and End control-flow nodes from the count.
+-// #494: exercised only by this module's unit tests since demotion; kept as a tested helper.
+-#[allow(dead_code)]
+-pub fn nodes_remaining(pipeline: &PipelineDef, run_state: &RunState) -> usize {
+-    pipeline
+-        .nodes
+-        .iter()
+-        .filter(|n| !matches!(n.node_type, NodeType::Start | NodeType::End))
+-        .filter(|n| {
+-            !run_state
+-                .nodes
+-                .get(&n.id)
+-                .is_some_and(|ns| ns.status.is_settled_complete())
+-        })
+-        .count()
+-}
+-
+ /// What the plays of `tests/use_cases/plays.rs` do not go through.
+ #[cfg(test)]
+ mod tests {
+diff --git a/crates/pdo-run/src/domain/journal.rs b/crates/pdo-run/src/domain/journal.rs
+index 9d66be27a..024aceece 100644
+--- a/crates/pdo-run/src/domain/journal.rs
++++ b/crates/pdo-run/src/domain/journal.rs
+@@ -119,15 +119,12 @@ fn lines(run: &RunState) -> Lines {
+     let mut seen = serde_json::to_value(run).unwrap();
+     let mut open = run.open_region_ids();
+     open.sort();
+-    let mut reset: Vec<_> = run.invalidated.iter().collect();
+-    reset.sort();
+     seen["(derived)"] = json!({
+         "stalled": is_stalled(run),
+         "declared_wait": run.is_declared_wait(),
+         "parked_by_routing": run.is_parked_by_routing(),
+         "spawn_block": run.sandbox_spawn_block(),
+         "open_regions": open,
+-        "invalidated": reset,
+         "unreadable_entries": run.sandbox_raw_errors.entries,
+         "unreadable_env": run.sandbox_raw_errors.env,
+         "unreadable_image": run.sandbox_raw_errors.image,
+diff --git a/crates/pdo-run/src/domain/loop_region.rs b/crates/pdo-run/src/domain/loop_region.rs
+index aae65d480..b3d6e67cf 100644
+--- a/crates/pdo-run/src/domain/loop_region.rs
++++ b/crates/pdo-run/src/domain/loop_region.rs
+@@ -116,13 +116,6 @@ pub fn bounded_reentry_edges(pipeline: &PipelineDef) -> std::collections::HashSe
+         .collect()
+ }
+ 
+-/// The per-iteration edge-resolution key. Inside a region the convergence
+-/// resolution state must be keyed by `(loop id, iter, edge)`, so an edge that
+-/// fired at lap 1 is not counted resolved at lap 2.
+-pub fn resolution_key(loop_id: &str, iter: i64, edge_index: usize) -> String {
+-    format!("{loop_id}#{iter}#{edge_index}")
+-}
+-
+ /// The bounded region `node_id` is a member of. Membership means the node's
+ /// iteration is governed by the region engine — `bump_region` is the right lever
+ /// for it, never `extend_cycle`. The entry node is a member like any other.
+diff --git a/crates/pdo-run/src/domain/projection/node_incident.rs b/crates/pdo-run/src/domain/projection/node_incident.rs
+index 8655973bb..2156bfa06 100644
+--- a/crates/pdo-run/src/domain/projection/node_incident.rs
++++ b/crates/pdo-run/src/domain/projection/node_incident.rs
+@@ -173,9 +173,7 @@ pub(super) fn node_stale(state: &mut RunState, event: &Event) {
+ 
+ pub(super) fn node_invalidated(state: &mut RunState, event: &Event) {
+     if let Some(ref node_id) = event.node_id {
+-        if state.nodes.remove(node_id).is_some() {
+-            state.invalidated.insert(node_id.clone());
+-        }
++        state.nodes.remove(node_id);
+     }
+ }
+ 
+diff --git a/crates/pdo-run/src/domain/projection/tests/nodes.rs b/crates/pdo-run/src/domain/projection/tests/nodes.rs
+index 2a5885a7f..4e4e28517 100644
+--- a/crates/pdo-run/src/domain/projection/tests/nodes.rs
++++ b/crates/pdo-run/src/domain/projection/tests/nodes.rs
+@@ -127,7 +127,6 @@ fn laps_waits_and_skips_of_a_node() {
+   nodes.off.iterations[0]: started_at @33, status running
+   run: sessions_spawned 7
+ > node_invalidated off
+-  (derived): invalidated ["off"]
+   no nodes.off
+   no nodes.off.iterations[0]
+ > node_invalidated off
+diff --git a/crates/pdo-run/src/domain/state/queries.rs b/crates/pdo-run/src/domain/state/queries.rs
+index e70fc2a4e..bbc5739b4 100644
+--- a/crates/pdo-run/src/domain/state/queries.rs
++++ b/crates/pdo-run/src/domain/state/queries.rs
+@@ -61,7 +61,6 @@ impl RunState {
+             target_repo: None,
+             place: RunPlace::default(),
+             sandbox_raw_errors: SandboxRawErrors::default(),
+-            invalidated: Default::default(),
+             target_repos: Vec::new(),
+             sandbox: SandboxMode::Off,
+             sandbox_entries: None,
+diff --git a/crates/pdo-run/src/domain/state/run.rs b/crates/pdo-run/src/domain/state/run.rs
+index 3bf68e961..8e8affe72 100644
+--- a/crates/pdo-run/src/domain/state/run.rs
++++ b/crates/pdo-run/src/domain/state/run.rs
+@@ -1,6 +1,6 @@
+ //! A Run, as the projection folds its event log.
+ 
+-use std::collections::{HashMap, HashSet};
++use std::collections::HashMap;
+ 
+ use serde::{Deserialize, Serialize};
+ use ts_rs::TS;
+@@ -213,11 +213,6 @@ pub struct RunState {
+     /// internal to the projection, never on the wire.
+     #[serde(skip)]
+     pub sandbox_raw_errors: SandboxRawErrors,
+-    /// The nodes a `NodeInvalidated` took out of `nodes` (a Retry's reset
+-    /// slice): absent from `nodes` because reset, not because never run.
+-    /// Internal to the projection, never on the wire.
+-    #[serde(skip)]
+-    pub invalidated: HashSet<String>,
+     /// One-time image-prep visibility for a sandboxed Run (#410). Additive: `None`
+     /// for `off`/historical runs; `pending` while the image is pulled/built at first
+     /// use; `ready` once the container is about to run. `status` is never touched —
+diff --git a/crates/pdo-run/src/domain/variable_resolver.rs b/crates/pdo-run/src/domain/variable_resolver.rs
+index b6e4ea35d..73575872f 100644
+--- a/crates/pdo-run/src/domain/variable_resolver.rs
++++ b/crates/pdo-run/src/domain/variable_resolver.rs
+@@ -11,18 +11,6 @@ impl std::fmt::Display for ResolveError {
+     }
+ }
+ 
+-#[allow(dead_code)]
+-pub fn resolve_variables(
+-    pipeline_defaults: &HashMap<String, serde_yaml::Value>,
+-    run_overrides: &HashMap<String, serde_yaml::Value>,
+-) -> HashMap<String, serde_yaml::Value> {
+-    let mut resolved = pipeline_defaults.clone();
+-    for (k, v) in run_overrides {
+-        resolved.insert(k.clone(), v.clone());
+-    }
+-    resolved
+-}
+-
+ pub fn resolve_value(
+     operand: &serde_yaml::Value,
+     resolved_vars: &HashMap<String, serde_yaml::Value>,
+diff --git a/frontend/e2e/interrupted-node-fp.spec.ts b/frontend/e2e/interrupted-node-fp.spec.ts
+index 666709f0a..b15910b79 100644
+--- a/frontend/e2e/interrupted-node-fp.spec.ts
++++ b/frontend/e2e/interrupted-node-fp.spec.ts
+@@ -30,7 +30,7 @@ const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
+ const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
+ 
+ // A single worker node with a live session. The stale detector only probes
+-// nodes in `Running` state (`running_nodes`), so this worker must be running
++// nodes in `Running` state (`session_holding_nodes`), so this worker must be running
+ // when its session dies — the reproduce doc's "running" branch. The panel's
+ // recovery affordances key on `status === "interrupted"` alone (not node type),
+ // so a running worker turned interrupted exercises the exact fixed code path.

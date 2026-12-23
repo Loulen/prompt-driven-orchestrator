@@ -1,0 +1,8 @@
+[
+ [
+  "9 the folder is made for nothing",
+  "application/reap.rs",
+  "    let Some(content) = tmux.capture(&session) else {",
+  "    if BUG {\n        let _ = std::fs::create_dir_all(pane_snapshot_path(run_dir, node_id, iter).parent().unwrap());\n    }\n    let Some(content) = tmux.capture(&session) else {"
+ ]
+]

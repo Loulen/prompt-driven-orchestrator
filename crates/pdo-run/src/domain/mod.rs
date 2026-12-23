@@ -48,8 +48,12 @@ pub mod disk_health;
 pub mod edge_router;
 pub mod event;
 pub mod graph_resolver;
+#[cfg(test)]
+pub(crate) mod graph_text;
 pub mod harness_dialog;
 pub mod input_resolution;
+#[cfg(test)]
+pub(crate) mod journal;
 pub mod live_session;
 pub mod loop_region;
 pub mod merge_action;

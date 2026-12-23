@@ -1,0 +1,8 @@
+[
+ [
+  "5 retry_all always forces",
+  "application/commands/parse.rs",
+  "Ok(RunCommand::RetryAll {\n            force: req.force.unwrap_or(false),",
+  "Ok(RunCommand::RetryAll {\n            force: req.force.unwrap_or(BUG),"
+ ]
+]

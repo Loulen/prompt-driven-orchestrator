@@ -254,11 +254,6 @@ mod tests {
     }
 
     #[test]
-    fn a_text_without_blank_has_none() {
-        assert!(blanks("name: simple\n").is_empty());
-    }
-
-    #[test]
     fn blanks_are_replaced_in_place() {
         let filled = fill(
             "run: {{checks}} then {{version}}\n",

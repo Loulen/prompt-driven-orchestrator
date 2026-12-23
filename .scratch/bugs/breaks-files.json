@@ -1,0 +1,8 @@
+[
+ [
+  "2 a date cut to the second",
+  "application/node/io/files.rs",
+  "        .map(|t| rfc3339_ms(chrono::DateTime::<chrono::Utc>::from(t)))",
+  "        .map(|t| {\n            let at = chrono::DateTime::<chrono::Utc>::from(t);\n            rfc3339_ms(if BUG { chrono::SubsecRound::trunc_subsecs(at, 0) } else { at })\n        })"
+ ]
+]

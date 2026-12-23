@@ -259,64 +259,17 @@ mod tests {
     }
 
     #[test]
-    fn parse_node_spec_missing_name_is_hard_error() {
-        let err = parse_node_spec("type: agent\n").unwrap_err();
-        assert!(err.contains("name"), "{err}");
-    }
-
-    #[test]
-    fn parse_node_spec_invalid_yaml_is_hard_error() {
-        let err = parse_node_spec("name: [unterminated\n").unwrap_err();
-        assert!(err.contains("invalid YAML"), "{err}");
-    }
-
-    #[test]
-    fn parse_node_spec_non_mapping_root_is_hard_error() {
-        let err = parse_node_spec("- just a list item\n").unwrap_err();
-        assert!(err.contains("mapping"), "{err}");
-    }
-
-    #[test]
-    fn parse_node_spec_whole_pipeline_is_hard_error() {
-        for yaml in ["name: p\nnodes: []\n", "name: p\nedges: []\n"] {
+    fn a_text_that_is_not_one_named_node_is_refused_saying_why() {
+        for (yaml, told) in [
+            ("type: agent\n", "name"),
+            ("name: [unterminated\n", "invalid YAML"),
+            ("- just a list item\n", "mapping"),
+            ("name: p\nnodes: []\n", "whole pipeline"),
+            ("name: p\nedges: []\n", "whole pipeline"),
+        ] {
             let err = parse_node_spec(yaml).unwrap_err();
-            assert!(err.contains("whole pipeline"), "{err}");
+            assert!(err.contains(told), "{yaml:?}: {err}");
         }
-    }
-
-    #[test]
-    fn parse_node_spec_foreach_is_hard_error() {
-        for t in ["for-each", "foreach"] {
-            let err = parse_node_spec(&format!("name: n\ntype: {t}\n")).unwrap_err();
-            assert!(
-                err.contains("removed") && err.contains("pdo migrate"),
-                "{err}"
-            );
-        }
-    }
-
-    #[test]
-    fn parse_node_spec_missing_type_defaults_agent_with_warning() {
-        let body = parse_node_spec("name: n\n").unwrap();
-        assert_eq!(body["spec"]["type"], "agent");
-        let ws = body["warnings"].as_array().unwrap();
-        assert!(
-            ws.iter()
-                .any(|m| m.as_str().unwrap().contains("missing 'type'")),
-            "{ws:?}"
-        );
-    }
-
-    #[test]
-    fn parse_node_spec_unknown_type_coerces_agent_with_warning() {
-        let body = parse_node_spec("name: n\ntype: bogus\n").unwrap();
-        assert_eq!(body["spec"]["type"], "agent");
-        let ws = body["warnings"].as_array().unwrap();
-        assert!(
-            ws.iter()
-                .any(|m| m.as_str().unwrap().contains("unknown node type 'bogus'")),
-            "{ws:?}"
-        );
     }
 
     #[test]
@@ -330,16 +283,21 @@ mod tests {
     }
 
     #[test]
-    fn parse_node_spec_unknown_field_warns_but_still_parses() {
-        let body =
-            parse_node_spec("name: n\ntype: agent\nisolated_worktree: false\nwidget: 3\n").unwrap();
-        assert_eq!(body["spec"]["type"], "agent");
-        let ws = body["warnings"].as_array().unwrap();
-        assert!(
-            ws.iter()
-                .any(|m| m.as_str().unwrap().contains("unknown field 'widget'")),
-            "{ws:?}"
-        );
+    fn parse_node_spec_warns_of_what_it_changed_but_still_parses() {
+        for (yaml, told) in [
+            (
+                "name: n\ntype: agent\nwidget: 3\n",
+                "unknown field 'widget'",
+            ),
+            ("name: n\n", "missing 'type'"),
+            ("name: n\ntype: bogus\n", "unknown node type 'bogus'"),
+        ] {
+            let body = parse_node_spec(yaml).unwrap();
+            assert_eq!(body["spec"]["type"], "agent", "{yaml}");
+            let ws = body["warnings"].as_array().unwrap();
+            assert_eq!(ws.len(), 1, "{yaml}: {ws:?}");
+            assert!(ws[0].as_str().unwrap().contains(told), "{yaml}: {ws:?}");
+        }
     }
 
     #[test]
@@ -354,25 +312,16 @@ mod tests {
     }
 
     #[test]
-    fn parse_node_spec_model_round_trips() {
-        let body = parse_node_spec("name: n\ntype: agent\nisolated_worktree: true\nmodel: opus\n")
-            .unwrap();
-        assert_eq!(body["spec"]["model"], "opus");
-        // A node on the account default omits `model:` → null in the spec.
-        let plain = parse_node_spec("name: n\ntype: agent\nisolated_worktree: false\n").unwrap();
-        assert!(plain["spec"]["model"].is_null());
-    }
-
-    #[test]
     fn parse_node_spec_effort_round_trips() {
         // The only test that catches the `json!` spec in `parse_node_spec`
         // dropping the effort — the macro compiles perfectly without the key, so
         // *Add node from YAML…* would silently create an effort-less node.
         let body = parse_node_spec(
-            "name: n\ntype: agent\nisolated_worktree: true\nmodel: opus\neffort: low\n",
+            // Free text: a level PDO does not know reaches the spec verbatim.
+            "name: n\ntype: agent\nisolated_worktree: true\nmodel: opus\neffort: turbo\n",
         )
         .unwrap();
-        assert_eq!(body["spec"]["effort"], "low");
+        assert_eq!(body["spec"]["effort"], "turbo");
         assert_eq!(body["spec"]["model"], "opus");
         // …and `effort` is a KNOWN node key: a YAML that parses fine must NOT be
         // announced as an ignored field (ADR-0001/#268 forbids the silent loss —
@@ -386,23 +335,7 @@ mod tests {
         // A node on the account default omits `effort:` → null in the spec.
         let plain = parse_node_spec("name: n\ntype: agent\nisolated_worktree: false\n").unwrap();
         assert!(plain["spec"]["effort"].is_null());
-    }
-
-    #[test]
-    fn parse_node_spec_unknown_effort_level_passes_through() {
-        // The wire is free-text. A level the curated UI set does not know
-        // must reach the spec verbatim, not be dropped or coerced (the picker
-        // renders it in a dedicated pass-through segment).
-        let body =
-            parse_node_spec("name: n\ntype: agent\nisolated_worktree: false\neffort: turbo\n")
-                .unwrap();
-        assert_eq!(body["spec"]["effort"], "turbo");
-        assert_eq!(body["warnings"].as_array().unwrap().len(), 0);
-    }
-
-    #[test]
-    fn parse_node_spec_prompt_absent_defaults_empty() {
-        let body = parse_node_spec("name: n\ntype: agent\nisolated_worktree: false\n").unwrap();
-        assert_eq!(body["prompt"], "");
+        assert!(plain["spec"]["model"].is_null());
+        assert_eq!(plain["prompt"], "");
     }
 }

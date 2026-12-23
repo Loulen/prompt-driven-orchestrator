@@ -11,7 +11,7 @@ crates/pdo-kernel 133
 crates/pdo-pipeline 442
 crates/pdo-platform 298
 crates/pdo-review 108
-crates/pdo-run 1946
+crates/pdo-run 1003
 crates/pdo-runner 371
 crates/pdo-sandbox 276
 crates/pdo-session 474

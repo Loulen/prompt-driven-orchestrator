@@ -108,30 +108,34 @@ fn a_run_from_its_launch_to_its_archive() {
   nodes.plan.delivery: after b2, before a1
 > node_blocked_on_limit plan#1
 > node_auto_complete_observed plan#1
-> merge_conflict_detected plan#1
+> merge_conflict_detected plan#1 {"reason": "conflict merging plan", "detail": "CONFLICT in shared.txt"}
 > merge_resolved_in_node_favour plan#1
 > run_renamed {"name": ""}
   run: no name
 > run_renamed {"name": "Fix the login"}
   run: name "Fix the login"
+> run_repos_edited {"target_repos": [{"repo": "/src/new", "alias": "new", "sha": "0a1b2c"}, {"repo": "/src/lib", "alias": "lib", "sha": "def456", "read_only": true}]}
+  target_repos[0]: alias new, no base_branch, no read_only, repo /src/new, sha "0a1b2c"
+  target_repos[1]: alias lib, read_only true, repo /src/lib, sha def456
 > run_repos_edited {"target_repos": []}
   no target_repos[0]
+  no target_repos[1]
 > node_started build#1
-  nodes.build: iter 1, started_at @22, status running
-  nodes.build.iterations[0]: iter 1, started_at @22, status running
+  nodes.build: iter 1, started_at @23, status running
+  nodes.build.iterations[0]: iter 1, started_at @23, status running
   run: sessions_spawned 2
 > node_auto_completed plan#1
-  nodes.plan: completed_at @23, completed_iters [1], latest_completed_iter 1, status completed
-  nodes.plan.iterations[0]: completed_at @23, status completed
+  nodes.plan: completed_at @24, completed_iters [1], latest_completed_iter 1, status completed
+  nodes.plan.iterations[0]: completed_at @24, status completed
   run: waiting_for_started_nodes 1
 > node_completed build#1
-  nodes.build: completed_at @24, completed_iters [1], latest_completed_iter 1, status completed
-  nodes.build.iterations[0]: completed_at @24, status completed
+  nodes.build: completed_at @25, completed_iters [1], latest_completed_iter 1, status completed
+  nodes.build.iterations[0]: completed_at @25, status completed
   run: no waiting_for_started_nodes
 > run_completed
-  end_node.ports[0]: fired_at @25, status received
-  end_node.ports[1]: fired_at @25, status received
-  run: completed_at @25, status completed
+  end_node.ports[0]: fired_at @26, status received
+  end_node.ports[1]: fired_at @26, status received
+  run: completed_at @26, status completed
 > pipeline_modified
 > pipeline_lint
 > manager_started
@@ -141,13 +145,13 @@ fn a_run_from_its_launch_to_its_archive() {
 >   "excerpt": "x", "author": "user", "sent_at": "now", "batch_id": "b1"}
   review_comments[0]: author user, batch_id b1, excerpt x, from_ref fork, id rc1, line 3, path a.rs, sent_at now, side new, status sent, text "why?", to_ref tip
 > review_comment_replied {"id": "rc1", "author": "manager", "text": "fixed"}
-  review_comments[0].replies[0]: at @32, author manager, text fixed
+  review_comments[0].replies[0]: at @33, author manager, text fixed
 > review_comment_resolved {"id": "rc1"}
-  review_comments[0]: resolved_at @33, resolved_by user, status resolved
+  review_comments[0]: resolved_at @34, resolved_by user, status resolved
 > review_comment_reopened {"id": "rc1"}
-  review_comments[0]: reopened_at @34, reopened_by user, no resolved_at, no resolved_by, status sent
+  review_comments[0]: reopened_at @35, reopened_by user, no resolved_at, no resolved_by, status sent
 > run_archive_incomplete {"cause": "busy", "left_on_disk": ["/runs/run-1"], "bytes_left": 12}
-  archive_incomplete: at @35, bytes_left 12, cause busy, left_on_disk ["/runs/run-1"]
+  archive_incomplete: at @36, bytes_left 12, cause busy, left_on_disk ["/runs/run-1"]
 > run_archived
   no end_node
   no end_node.ports[0]
@@ -241,14 +245,14 @@ fn a_run_parked_on_an_incident_then_reopened() {
   no nodes.never
   no nodes.never.frontmatter_violations[0]
   run: no awaiting_reason, no awaiting_reason_code, no awaiting_region_id, status running
-> run_interrupted {"reason": " still nothing ", "reason_code": "run_stalled"}
-  run: awaiting_reason "still nothing", awaiting_reason_code run_stalled, status awaiting_user
+> run_interrupted {"reason": " still nothing ", "reason_code": "run_stalled", "region_id": "fan"}
+  run: awaiting_reason "still nothing", awaiting_reason_code run_stalled, awaiting_region_id fan, status awaiting_user
 > run_paused
   run: status paused
 > run_resumed
-  run: no awaiting_reason, no awaiting_reason_code, status running
-> node_started c
-  nodes.c: iter 1, started_at @22, status running
+  run: no awaiting_reason, no awaiting_reason_code, no awaiting_region_id, status running
+> node_started c {"harness": "claude", "model": "opus"}
+  nodes.c: harness claude, iter 1, started_at @22, status running
   nodes.c.iterations[0]: iter 1, started_at @22, status running
   run: sessions_spawned 7
 > node_stale c
@@ -284,6 +288,17 @@ fn a_run_parked_on_an_incident_then_reopened() {
   run: status archived
   no start_node
 > command_issued {"command": "reopen_run"}
+"#,
+    );
+    // Archived while it ran: it ends there.
+    follow(
+        r#"
+> run_started {"pipeline_name": "p"}
+  run: pipeline_name p, run_id run-1, sandbox off, started_at @0, status running
+  start_node: input_path "_input/output.md", started_at @0
+> run_archived
+  run: completed_at @1, status archived
+  no start_node
 "#,
     );
 }

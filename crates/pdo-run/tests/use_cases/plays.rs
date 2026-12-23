@@ -10,7 +10,7 @@ async fn a_fan_out_that_converges() {
     const GRAPH: &str = r#"
 start -> classify
 classify -> security when {"security": {"eq": "high"}}
-classify -> perf when {"perf": {"gte": 5}}
+classify -> perf when {"perf": {"gte": "$BAR"}}
 classify -> other else
 classify -> always
 classify.notes -> always.notes when {"perf": {"gte": 5}}
@@ -20,6 +20,7 @@ other -> deeper
 deeper -> join
 always -> join
 join -> end
+set {"variables": {"BAR": 5}}
 "#;
     plays(
         GRAPH,
@@ -127,6 +128,29 @@ c -> end
   node_completed c#1
   run_completed
   (completed)
+"#,
+    )
+    .await;
+    // The next lap of a loop waits too. Left open: what a free slot does to it.
+    plays(
+        r#"
+start -> build
+start -> slow
+build -> build when {"ok": {"eq": false}}
+build -> end when {"ok": {"eq": true}}
+slow -> end
+loop {"id": "fix", "kind": "bounded", "members": ["build"], "max_iter": 3}
+"#,
+        r#"
+> launch
+  node_started build#1
+     - in: not available yet — its upstream build has produced nothing in this Run. Work without it.
+  node_started slow#1
+> cap 1
+> build {"ok": false}
+  node_completed build#1
+  loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":3}
+  node_waiting build#2 {"cap":1,"live_sessions":1}
 "#,
     )
     .await;
@@ -302,6 +326,34 @@ join -> end
      - in: not taken — its upstream p was skipped because its branch was not taken in this Run. Work without it.
 > join
   node_completed join#1
+  run_completed
+  (completed)
+"#,
+    )
+    .await;
+}
+
+/// A convergence none of whose branches was taken is pruned with them.
+#[tokio::test(start_paused = true)]
+async fn a_convergence_whose_branches_all_die() {
+    plays(
+        r#"
+start -> gen
+gen -> a when {"go": {"eq": true}}
+gen -> b when {"go": {"eq": true}}
+gen -> end
+a -> both
+b -> both
+both -> end
+"#,
+        r#"
+> launch
+  node_started gen#1
+> gen {"go": false}
+  node_completed gen#1
+  node_completed a#1 {"reason":"structurally unreachable: every incoming edge to 'a' is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
+  node_completed b#1 {"reason":"structurally unreachable: every incoming edge to 'b' is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
+  node_completed both#1 {"reason":"structurally unreachable: every incoming edge to 'both' is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
   run_completed
   (completed)
 "#,
@@ -1757,6 +1809,75 @@ set {"variables": {"CAP": 2.5}}
   node_completed check#1
   run_completed
   (completed)
+"#,
+    )
+    .await;
+    // Closed by the operator instead of being raised.
+    // Left open: the reason, which names `build` and the edge it took, and says nothing of the loop.
+    plays(
+        GRAPH,
+        r#"
+> launch
+  node_started build#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+> build
+  node_completed build#1
+  node_started check#1
+     - in: read build#1/out
+> cost fix 3
+> check {"verdict": "FAIL"}
+  node_completed check#1
+  run_interrupted {"reason":"budget reached: bounded region 'fix' reached its cost cap: $3.00 spent of $2.50 after lap 1/4. Its exit was not followed. Raise the cap with set_region_max_cost (max_cost_usd), route the exit with force_route (source 'fix' -> a target), or end the region with end_region.","reason_code":"region_budget_exhausted","region_id":"fix"}
+  (awaiting_user)
+> {"kind": "end_region", "region_id": "fix"}
+  command_issued {"command":"end_region","region_id":"fix"}
+  command_issued {"command":"resume_run"}
+  run_interrupted {"reason":"?
+  (awaiting_user)
+  answered 200 ?
+"#,
+    )
+    .await;
+    // A loop without a cap costs what it wants; the operator gives it one, then takes it back. At the
+    // last lap the bound is what stops it.
+    plays(
+        r#"
+start -> build
+build -> build when {"ok": {"eq": false}}
+build -> end when {"ok": {"eq": true}}
+loop {"id": "fix", "kind": "bounded", "members": ["build"], "max_iter": 3}
+"#,
+        r#"
+> launch
+  node_started build#1
+     - in: not available yet — its upstream build has produced nothing in this Run. Work without it.
+> cost fix 9
+> build {"ok": false}
+  node_completed build#1
+  loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":3}
+  node_started build#2
+     - in: read build#1/out
+> {"kind": "set_region_max_cost", "region_id": "fix", "max_cost_usd": 2}
+  command_issued {"command":"set_region_max_cost","max_cost_usd":2.0,"region_id":"fix"}
+  answered 200 ?
+> build {"ok": false}
+  node_completed build#2
+  run_interrupted {"reason":"budget reached: bounded region 'fix' reached its cost cap: $9.00 spent of $2 after lap 2/3. Its exit was not followed. Raise the cap with set_region_max_cost (max_cost_usd), route the exit with force_route (source 'fix' -> a target), or end the region with end_region.","reason_code":"region_budget_exhausted","region_id":"fix"}
+  (awaiting_user)
+> {"kind": "set_region_max_cost", "region_id": "fix", "max_cost_usd": null}
+  command_issued {"command":"set_region_max_cost","max_cost_usd":null,"region_id":"fix"}
+  command_issued {"command":"resume_run"}
+  loop_iter_started {"iter":3,"loop_node_id":"fix","max_iter":3}
+  node_started build#3
+     - in: read build#2/out
+  answered 200 {"ok":true,"spawned":[{"iter":3,"node_id":"build"}]}
+> {"kind": "set_region_max_cost", "region_id": "fix", "max_cost_usd": 2}
+  command_issued {"command":"set_region_max_cost","max_cost_usd":2.0,"region_id":"fix"}
+  answered 200 ?
+> build {"ok": false}
+  node_completed build#3
+  run_interrupted {"reason":"exhausted — unrouted: bounded region 'fix' reached max_iter 3 with the continuation condition still true and no matching exit edge. Exit edges:\n  - build.out -> end  when ok:   eq: true  => not fired (read ok=false)\nRaise the cap with set_region_max_iter, or route the exit with force_route (source 'fix' -> a target).","reason_code":"region_exhausted","region_id":"fix"}
+  (awaiting_user)
 "#,
     )
     .await;

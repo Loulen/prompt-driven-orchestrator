@@ -293,6 +293,7 @@ n -> end
   ready: x
 > node_started x#1
 > node_completed gen#1 {"read": {"go": false}}
+  routes: park unrouted
   dead: n
 > node_completed n#1 {"skipped": true, "source": "auto_skip_unreachable"}
   releases: park unrouted

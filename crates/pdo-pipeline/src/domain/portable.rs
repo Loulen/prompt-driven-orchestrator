@@ -336,34 +336,16 @@ mod tests {
     /// ADR-0086: the portable document carries both options, so an imported
     /// pipeline behaves like the original.
     #[test]
-    fn export_carries_on_demand_and_the_wait_for_started_nodes() {
+    fn an_exported_pipeline_imports_with_its_options_and_live_artifacts() {
         let mut pipeline = pipeline();
         pipeline.wait_for_started_nodes = true;
-        pipeline
-            .nodes
-            .iter_mut()
-            .find(|node| node.id == "worker")
-            .unwrap()
-            .on_demand = true;
-
-        let document = super::export(&pipeline, &HashMap::new(), &Default::default()).unwrap();
-        let imported = super::interpret(&document).unwrap().pipeline;
-
-        assert!(imported.wait_for_started_nodes);
-        assert!(imported
-            .nodes
-            .iter()
-            .any(|n| n.id == "worker" && n.on_demand));
-    }
-
-    #[test]
-    fn export_and_import_keep_the_live_artifacts() {
-        let mut pipeline = pipeline();
         let worker = pipeline
             .nodes
             .iter_mut()
-            .find(|n| n.id == "worker")
+            .find(|node| node.id == "worker")
             .unwrap();
+        worker.on_demand = true;
+        worker.free_live_artifacts = true;
         worker
             .live_artifacts
             .push(crate::domain::pipeline::LiveArtifact {
@@ -372,14 +354,15 @@ mod tests {
                 instructions: None,
                 frontmatter: None,
             });
-        worker.free_live_artifacts = true;
 
         let document = super::export(&pipeline, &HashMap::new(), &Default::default()).unwrap();
-        assert!(document.contains("live_artifacts:"), "{document}");
         let imported = super::interpret(&document).unwrap().pipeline;
+
+        assert!(imported.wait_for_started_nodes);
         let worker = imported.nodes.iter().find(|n| n.id == "worker").unwrap();
-        assert_eq!(worker.live_artifacts[0].name, "preview");
+        assert!(worker.on_demand);
         assert!(worker.free_live_artifacts);
+        assert_eq!(worker.live_artifacts[0].name, "preview");
     }
 
     #[test]

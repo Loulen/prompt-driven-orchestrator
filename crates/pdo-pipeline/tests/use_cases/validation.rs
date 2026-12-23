@@ -74,14 +74,6 @@ async fn created_duplicated_and_imported_pipelines_are_born_test_pipelines() {
 }
 
 #[tokio::test]
-async fn a_deleted_pipeline_announces_its_validation_gone() {
-    let world = World::new();
-    world.registry.put("old", &pipeline_yaml("old"));
-    world.pipelines.delete(&operator(), "old").await.unwrap();
-    assert_eq!(world.events.validations_changed(), ["old"]);
-}
-
-#[tokio::test]
 async fn validating_replaces_announces_and_asks_the_validate_verb() {
     let world = World::new();
     world.registry.put("shared", &pipeline_yaml("shared"));
@@ -221,12 +213,15 @@ async fn a_rename_and_a_renaming_save_carry_the_validation() {
 }
 
 #[tokio::test]
-async fn a_deletion_forgets_the_validation() {
+async fn a_deletion_forgets_the_validation_and_says_so() {
     let world = World::new();
     world.registry.put("gone", &pipeline_yaml("gone"));
     world.validations.set("gone", PipelineValidation::None);
     world.pipelines.delete(&operator(), "gone").await.unwrap();
     assert_eq!(world.validations.of("gone"), None);
+    world.registry.put("plain", &pipeline_yaml("plain"));
+    world.pipelines.delete(&operator(), "plain").await.unwrap();
+    assert_eq!(world.events.validations_changed(), ["gone", "plain"]);
 }
 
 #[tokio::test]

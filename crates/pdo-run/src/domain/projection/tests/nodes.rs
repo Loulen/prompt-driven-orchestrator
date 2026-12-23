@@ -290,11 +290,11 @@ fn loops_collections_and_switches() {
 > command_issued {"command": "end_region", "region_id": "late"}
   (derived): open_regions ["bare"]
   loop_states.late: done true
-> command_issued {"command": "set_region_max_iter", "region_id": "late", "max_iter": 7}
-  region_max_iter_overrides: late 7
-> command_issued {"command": "set_region_max_iter", "region_id": "late", "max_iter": 0}
 > command_issued {"command": "set_region_max_iter", "region_id": "late", "max_iter": 9}
   region_max_iter_overrides: late 9
+> command_issued {"command": "set_region_max_iter", "region_id": "late", "max_iter": 0}
+> command_issued {"command": "set_region_max_iter", "region_id": "late", "max_iter": 7}
+  region_max_iter_overrides: late 7
 > command_issued {"command": "set_region_max_cost", "region_id": "late", "max_cost_usd": 2.5}
   region_max_cost_overrides: late 2.5
 > command_issued {"command": "set_region_max_cost", "region_id": "late", "max_cost_usd": -1}

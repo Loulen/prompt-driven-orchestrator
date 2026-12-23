@@ -216,6 +216,40 @@ fn a_bare_run_on_the_wire() {
           }
         })
     );
+    // A graph, a loop, collections and a second repository, all with nothing to say yet.
+    let graph = run(r#"
+> run_started {"target_repos": [{"repo": "/src/lib", "alias": "lib", "sha": "d1", "read_only": false}],
+>   "node_defs": [{"id": "a", "node_type": "agent", "isolated_worktree": false, "inputs": [], "outputs": []},
+>     {"id": "end", "node_type": "end", "inputs": [{"name": "result"}], "outputs": []}]}
+> loop_iter_started {"loop_node_id": "fix", "iter": 1, "max_iter": 2}
+> collection_started {"region_id": "fan", "entry": "a", "members": ["a"], "total_items": 1}
+> for_each_started {"foreach_node_id": "each", "total_items": 2}
+"#);
+    let wire = serde_json::to_value(&graph).unwrap();
+    let held = [
+        "collection_states",
+        "end_node",
+        "foreach_states",
+        "loop_states",
+        "node_defs",
+        "target_repos",
+    ];
+    let held = held.map(|key| (key.to_string(), wire[key].clone()));
+    let held: serde_json::Map<_, _> = held.into_iter().collect();
+    assert_eq!(
+        serde_json::Value::from(held),
+        json!({
+          "collection_states": { "fan": { "done": false, "entry": "a", "members": ["a"], "region_id": "fan", "total_items": 1 } },
+          "end_node": { "id": "end", "ports": [{ "fired_at": null, "port_name": "result", "reason": null, "status": "pending" }] },
+          "foreach_states": { "each": { "break_received": false, "done": false, "foreach_node_id": "each", "total_items": 2 } },
+          "loop_states": { "fix": { "break_received": false, "current_iter": 1, "done": false, "loop_node_id": "fix", "max_iter": 2 } },
+          "node_defs": [
+            { "id": "a", "inputs": [], "isolated_worktree": false, "node_type": "agent", "outputs": [], "view_x": null, "view_y": null },
+            { "id": "end", "inputs": [{ "name": "result" }], "node_type": "end", "outputs": [], "view_x": null, "view_y": null }
+          ],
+          "target_repos": [{ "alias": "lib", "repo": "/src/lib", "sha": "d1" }]
+        })
+    );
     // A lap written before the waits were counted.
     let old = json!({ "iter": 1, "status": "running", "started_at": null, "completed_at": null });
     let old: IterationInfo = serde_json::from_value(old).unwrap();
@@ -246,6 +280,8 @@ fn a_launch_payload_that_does_not_read() {
         r#"{"no_repo": true}"#,
         r#"{"source_fetch_error": {"kind": "auth", "message": " "}}"#,
         r#"{"source_fetch_error": {"message": "timed out"}}"#,
+        // A kind this version does not know.
+        r#"{"source_fetch_error": {"kind": "proxy_refused", "message": "407"}}"#,
         r#"{"image_source": "registry", "dockerfile": "x"}"#,
     ];
     let bare = serde_json::to_value(run("> run_started {}")).unwrap();
@@ -263,7 +299,7 @@ fn a_launch_payload_that_does_not_read() {
         }
         format!("{payload} -> {}", json!(wire))
     });
-    assert_eq!(seen, ["{\"sandbox\": \"copy\"} -> {}", "{\"sandbox\": \" pure \"} -> {}", "{\"sandbox\": 3} -> {}", "{\"sandbox\": \"full\"} -> {\"sandbox\":\"full\"}", "{\"sandbox_entries\": []} -> {\"sandbox_entries\":[]}", "{\"sandbox_entries\": \"all\"} -> {\"raw entries\":\"\\\"all\\\"\"}", "{\"sandbox_env\": {}} -> {\"sandbox_env\":{}}", "{\"sandbox_env\": {\"A\": 1}} -> {\"raw env\":\"{\\\"A\\\":1}\"}", "{\"sandbox_image\": {\"kind\": \"gone\"}} -> {\"raw image\":\"{\\\"kind\\\":\\\"gone\\\"}\"}", "{\"sandbox_image\": {\"kind\": \"registry\", \"path\": \"/x\"}} -> {\"raw image\":\"{\\\"kind\\\":\\\"registry\\\",\\\"path\\\":\\\"/x\\\"}\"}", "{\"sandbox_image\": {\"kind\": \"dockerfile\", \"path\": \"/x\"}} -> {\"sandbox_image\":{\"kind\":\"dockerfile\",\"path\":\"/x\"}}", "{\"name\": \"\", \"harness\": \"\", \"agent_choice\": 1, \"skills\": 1, \"edges\": 1, \"node_defs\": 1, \"target_repos\": 1} -> {}", "{\"node_defs\": [], \"provisioning_rules\": 1, \"pipeline_version\": 1, \"created_by\": 1, \"provenance\": 1} -> {}", "{\"no_repo\": true} -> {\"no_repo\":true}", "{\"source_fetch_error\": {\"kind\": \"auth\", \"message\": \" \"}} -> {}", "{\"source_fetch_error\": {\"message\": \"timed out\"}} -> {\"source_fetch_error\":{\"kind\":\"failed\",\"message\":\"timed out\"}}", "{\"image_source\": \"registry\", \"dockerfile\": \"x\"} -> {}"]);
+    assert_eq!(seen, ["{\"sandbox\": \"copy\"} -> {}", "{\"sandbox\": \" pure \"} -> {}", "{\"sandbox\": 3} -> {}", "{\"sandbox\": \"full\"} -> {\"sandbox\":\"full\"}", "{\"sandbox_entries\": []} -> {\"sandbox_entries\":[]}", "{\"sandbox_entries\": \"all\"} -> {\"raw entries\":\"\\\"all\\\"\"}", "{\"sandbox_env\": {}} -> {\"sandbox_env\":{}}", "{\"sandbox_env\": {\"A\": 1}} -> {\"raw env\":\"{\\\"A\\\":1}\"}", "{\"sandbox_image\": {\"kind\": \"gone\"}} -> {\"raw image\":\"{\\\"kind\\\":\\\"gone\\\"}\"}", "{\"sandbox_image\": {\"kind\": \"registry\", \"path\": \"/x\"}} -> {\"raw image\":\"{\\\"kind\\\":\\\"registry\\\",\\\"path\\\":\\\"/x\\\"}\"}", "{\"sandbox_image\": {\"kind\": \"dockerfile\", \"path\": \"/x\"}} -> {\"sandbox_image\":{\"kind\":\"dockerfile\",\"path\":\"/x\"}}", "{\"name\": \"\", \"harness\": \"\", \"agent_choice\": 1, \"skills\": 1, \"edges\": 1, \"node_defs\": 1, \"target_repos\": 1} -> {}", "{\"node_defs\": [], \"provisioning_rules\": 1, \"pipeline_version\": 1, \"created_by\": 1, \"provenance\": 1} -> {}", "{\"no_repo\": true} -> {\"no_repo\":true}", "{\"source_fetch_error\": {\"kind\": \"auth\", \"message\": \" \"}} -> {}", "{\"source_fetch_error\": {\"message\": \"timed out\"}} -> {\"source_fetch_error\":{\"kind\":\"failed\",\"message\":\"timed out\"}}", "{\"source_fetch_error\": {\"kind\": \"proxy_refused\", \"message\": \"407\"}} -> {\"source_fetch_error\":{\"kind\":\"proxy_refused\",\"message\":\"407\"}}", "{\"image_source\": \"registry\", \"dockerfile\": \"x\"} -> {}"]);
 }
 
 /// The nodes `Start` reaches: along its edges, else those no unconditional edge enters.

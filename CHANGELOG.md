@@ -15,6 +15,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.141.1
+
+- PDO no longer misses what you edit in a pipeline file outside PDO right after a save. It said nothing, and the next save erased that edit for good. PDO now needs about a second to notice the edit, then says that the file changed and keeps the edit as a version. A save made in PDO within that second still erases it, as before. A save that PDO reads again several times no longer passes for an outside edit.
+- A loop node that waited for a free session at its second lap or later now starts once a session frees, instead of leaving its Run running for good.
+- A condition on an edge now reads the field from the output the edge carries. Before, when two outputs of a node had a field of the same name, the last declared output decided the branch.
+
 ## 2.141.0
 
 - **Breaking**: releases no longer carry a binary for Intel Macs. A PDO already installed there keeps

@@ -3,7 +3,9 @@
 //! `it` binary strips every inherited `PDO_*` but the build knobs at process
 //! start (`common::host_env`); a test sets its own after.
 
-use crate::common::host_env::{inherited_node_vars, KEPT_PDO_VARS, SCRUBBED_MARKER};
+use crate::common::host_env::{
+    inherited_node_vars, without_harnesses, HOST_HARNESSES, KEPT_PDO_VARS, SCRUBBED_MARKER,
+};
 
 /// The node variables the parent hands the probe, all fake.
 const FAKE_NODE_VARS: &[(&str, &str)] = &[
@@ -32,6 +34,36 @@ fn the_strip_keeps_only_the_build_knobs_and_non_pdo_vars() {
     for kept in KEPT_PDO_VARS {
         assert!(inherited_node_vars([kept.to_string()]).is_empty(), "{kept}");
     }
+}
+
+#[test]
+fn no_harness_of_the_host_is_on_the_path_of_a_test() {
+    let path = std::env::var_os("PATH").expect("a PATH");
+    for dir in std::env::split_paths(&path) {
+        for harness in HOST_HARNESSES {
+            let found = dir.join(harness);
+            assert!(!found.exists(), "{} is still there", found.display());
+        }
+    }
+    assert!(std::env::var_os("SHELL").is_none());
+}
+
+#[test]
+fn a_folder_holding_a_harness_keeps_its_other_executables() {
+    let host = tempfile::tempdir().expect("host");
+    let cache = tempfile::tempdir().expect("cache");
+    for name in ["claude", "node"] {
+        std::fs::write(host.path().join(name), "").expect(name);
+    }
+    let shadow = without_harnesses(host.path(), cache.path()).expect("a shadow");
+    assert!(shadow.join("node").is_file());
+    assert!(!shadow.join("claude").exists());
+    // The same folder answers the same shadow, and one without a harness is itself.
+    let again = without_harnesses(host.path(), cache.path());
+    assert_eq!(again.as_deref(), Some(shadow.as_path()));
+    std::fs::remove_file(host.path().join("claude")).expect("uninstall");
+    let plain = without_harnesses(host.path(), cache.path());
+    assert_eq!(plain.as_deref(), Some(host.path()));
 }
 
 /// The marker the probe inherits: none (a process started by a node), this

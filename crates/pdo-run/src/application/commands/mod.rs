@@ -123,8 +123,10 @@ impl Runs {
         }
 
         let gesture_run = run_id.clone();
-        crate::application::gesture::by(actor, &gesture_run, dispatch(self.clone(), run_id, cmd))
-            .await
+        // Boxed: this future holds every command's. Each frame up to the HTTP
+        // handler kept room for it, 600 KB of the 2 MB a debug build has.
+        let gesture = Box::pin(dispatch(self.clone(), run_id, cmd));
+        crate::application::gesture::by(actor, &gesture_run, gesture).await
     }
 }
 

@@ -131,7 +131,7 @@ c -> end
 "#,
     )
     .await;
-    // The next lap of a loop waits too. Left open: a free slot should start it, and today it never does.
+    // The next lap of a loop waits too, and starts once a slot is free.
     plays(
         r#"
 start -> build
@@ -151,6 +151,16 @@ loop {"id": "fix", "kind": "bounded", "members": ["build"], "max_iter": 3}
   node_completed build#1
   loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":3}
   node_waiting build#2 {"cap":1,"live_sessions":1}
+  node_waiting build#2 {"cap":1,"live_sessions":1}
+> tick
+> slow
+  node_completed slow#1
+  node_started build#2
+     - in: read build#1/out
+> build {"ok": true}
+  node_completed build#2
+  run_completed
+  (completed)
 "#,
     )
     .await;
@@ -188,6 +198,22 @@ node {"id": "build", "inputs": [{"name": "must", "required": true}, {"name": "ma
      - may: read slow#1/out
 > build
   node_completed build#1
+  run_completed
+  (completed)
+"#,
+    )
+    .await;
+    // Its required input can no longer come: it is skipped, whatever else would feed it.
+    plays(
+        GRAPH,
+        r#"
+> launch
+  node_started gen#1
+  node_started slow#1
+> gen {"verdict": "no"}
+  node_completed gen#1
+  node_completed build#1 {"reason":"required input 'must' of 'build' is unreachable: every edge feeding it is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
+  node_completed spec#1 {"reason":"structurally unreachable: every incoming edge to 'spec' is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
   run_completed
   (completed)
 "#,
@@ -1536,7 +1562,6 @@ loop {"id": "topics", "kind": "collection", "members": ["itemizer"], "over": "to
 > itemizer
   node_completed itemizer#1
   collection_done {"region_id":"topics"}
-> tick
 "#,
     )
     .await;
@@ -1665,6 +1690,89 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter":
   node_started join#1
      - in: read check#2/out
      - in: read other#1/out
+"#,
+    )
+    .await;
+    // The same for a required input that the loop may still bring: the node is not skipped before the
+    // last lap, nor started on its other input alone.
+    const REQUIRED: &str = r#"
+start -> build
+start -> other
+build -> check
+check -> build when {"verdict": {"eq": "FAIL"}}
+check -> join.must when {"verdict": {"eq": "PASS"}}
+other -> join.may
+join -> after
+after -> end
+loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter": 2}
+node {"id": "join", "inputs": [{"name": "must", "required": true}, {"name": "may"}]}
+"#;
+    plays(
+        REQUIRED,
+        r#"
+> launch
+  node_started build#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+  node_started other#1
+> other
+  node_completed other#1
+> build
+  node_completed build#1
+  node_started check#1
+     - in: read build#1/out
+> check {"verdict": "FAIL"}
+  node_completed check#1
+  loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":2}
+  node_started build#2
+     - in: read check#1/out
+> build
+  node_completed build#2
+  node_started check#2
+     - in: read build#2/out
+> check {"verdict": "PASS"}
+  node_completed check#2
+  node_started join#1
+     - must: read check#2/out
+     - may: read other#1/out
+> join
+  node_completed join#1
+  node_started after#1
+     - in: read join#1/out
+> after
+  node_completed after#1
+  run_completed
+  (completed)
+"#,
+    )
+    .await;
+    plays(
+        REQUIRED,
+        r#"
+> launch
+  node_started build#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+  node_started other#1
+> other
+  node_completed other#1
+> build
+  node_completed build#1
+  node_started check#1
+     - in: read build#1/out
+> check {"verdict": "FAIL"}
+  node_completed check#1
+  loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":2}
+  node_started build#2
+     - in: read check#1/out
+> build
+  node_completed build#2
+  node_started check#2
+     - in: read build#2/out
+> check {"verdict": "FAIL"}
+  node_completed check#2
+  run_interrupted {"reason":"exhausted — unrouted: bounded region 'fix' reached max_iter 2 with the continuation condition still true and no matching exit edge. Exit edges:\n  - check.out -> join  when verdict:   eq: PASS  => not fired (read verdict=FAIL)\nRaise the cap with set_region_max_iter, or route the exit with force_route (source 'fix' -> a target).","reason_code":"region_exhausted","region_id":"fix"}
+  node_completed join#1 {"reason":"required input 'must' of 'join' is unreachable: every edge feeding it is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
+  node_completed after#1 {"reason":"structurally unreachable: every incoming edge to 'after' is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
+  (awaiting_user)
 "#,
     )
     .await;

@@ -39,6 +39,11 @@ pub trait EventStore: Send + Sync {
     fn events<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, anyhow::Result<Vec<Event>>>;
     /// The id of every Run the log holds, newest first.
     fn run_ids(&self) -> BoxFuture<'_, anyhow::Result<Vec<String>>>;
+    /// The id of every live Run ([`RunStatus::is_live`](crate::domain::state::RunStatus::is_live)),
+    /// in the order of [`run_ids`](Self::run_ids), read from the Résumés
+    /// (ADR-0084): what a pass over the Runs that may hold a session projects,
+    /// instead of the whole log.
+    fn live_run_ids(&self) -> BoxFuture<'_, anyhow::Result<Vec<String>>>;
     /// Whether `run_id` was forgotten (ADR-0024): its log is gone for good and
     /// every command on it answers `410`.
     fn is_forgotten<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, anyhow::Result<bool>>;

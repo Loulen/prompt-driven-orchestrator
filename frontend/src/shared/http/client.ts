@@ -5,6 +5,7 @@
  */
 
 import { beginOperation, fallbackLabel as operationFallbackLabel, isMutation } from "./operations";
+import { takeEarlyRead } from "./earlyReads";
 import { followSignInOf } from "./signIn";
 
 /** Same-origin: the daemon serves the UI, so every path is relative to it. */
@@ -321,7 +322,7 @@ async function send<T>(method: string, path: string, opts: RequestOpts): Promise
 
   let resp: Response;
   try {
-    resp = await fetch(url, init);
+    resp = await ((method === "GET" ? takeEarlyRead(url) : null) ?? fetch(url, init));
   } catch (e) {
     // The request never got an answer: the network or a proxy in front of
     // the daemon cut it, or the upload wait above expired. The browser's raw

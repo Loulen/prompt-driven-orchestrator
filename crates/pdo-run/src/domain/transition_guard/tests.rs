@@ -18,7 +18,7 @@ fn answer(state: Option<&RunState>, asked: &str) -> String {
 
 /// What the tables do not ask, by status: the guard has an answer there that a document of PDO
 /// contradicts, or that none of them gives.
-const LEFT_OPEN: [(&str, &[&str]); 10] = [
+const LEFT_OPEN: [(&str, &[&str]); 11] = [
     ("completed", &["node_stopped a#2", DONE_AGAIN]),
     (
         "skipped",
@@ -37,6 +37,7 @@ const LEFT_OPEN: [(&str, &[&str]); 10] = [
     ("stale", &[SKIPPED, MARKED_DONE]),
     ("interrupted", &[SKIPPED, MARKED_DONE]),
     ("interrupted before it started", &[MARKED_DONE]),
+    ("paused", &["run_completed"]),
     ("halted", &[DONE_AGAIN, "run_completed"]),
     ("archived", &[DONE_AGAIN, "run_completed"]),
 ];

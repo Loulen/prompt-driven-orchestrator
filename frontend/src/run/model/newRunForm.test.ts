@@ -165,6 +165,7 @@ describe("buildVariables", () => {
       maxConcurrent: "",
       sandbox: "",
       harness: "",
+      agentChoice: { mode: "inherit" as const },
       autoName: true,
       variables,
     };
@@ -715,6 +716,7 @@ describe("buildTriggerCreatePayload / buildTriggerUpdatePayload", () => {
     maxConcurrent: " 2 ",
     sandbox: "minimal",
     harness: "",
+    agentChoice: { mode: "inherit" as const },
     autoName: true,
     variables: { max_iter: 5 },
   };
@@ -735,6 +737,7 @@ describe("buildTriggerCreatePayload / buildTriggerUpdatePayload", () => {
       // #551: the inherit sentinel `""` maps to `null` on a Trigger (a real inherit
       // state), exactly like `sandbox`.
       harness: null,
+      agent_choice: null,
       auto_name: true,
       variables: { max_iter: 5 },
     });
@@ -758,6 +761,7 @@ describe("buildTriggerCreatePayload / buildTriggerUpdatePayload", () => {
       max_concurrent: 2,
       sandbox: "minimal",
       harness: null,
+      agent_choice: null,
       // #669: replaced wholesale on edit; no selection clears.
       skills: [],
       auto_name: true,

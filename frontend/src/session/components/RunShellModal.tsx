@@ -1,9 +1,11 @@
 import { useEffect } from "react";
 import { X } from "lucide-react";
-import TmuxTerminal from "./TmuxTerminal";
 import { terminalTitle } from "../model/terminalIdentity";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
 import { useModalScreen } from "../../shared/lib/useForegroundSurface";
+import { lazyView } from "../../shared/lib/lazyView";
+
+const TmuxTerminal = lazyView(() => import("./TmuxTerminal"));
 
 interface Props {
   /** tmux session to attach to (e.g. `pdo-shell-<run-id>`), from `openRunShell`. */

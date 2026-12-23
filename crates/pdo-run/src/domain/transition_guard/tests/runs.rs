@@ -109,7 +109,6 @@ paused
     node_interrupted a#1
     node_stale a#1
     node_stopped a#1
-    run_completed
     run_resumed
     command_issued
   ignored, node done iter 1 is already completed: duplicate completion ignored:

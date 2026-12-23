@@ -3,8 +3,8 @@
 
 use tracing::warn;
 
-use crate::application::events::load_all_run_ids;
 use crate::application::events::load_events;
+use crate::application::events::load_live_run_ids;
 use crate::domain::admission;
 use crate::domain::projection;
 use crate::Runs;
@@ -24,10 +24,13 @@ pub async fn count_global_live_sessions_excluding(
     db: &Runs,
     exclude: Option<admission::SlotExclusion<'_>>,
 ) -> usize {
-    let run_ids = match load_all_run_ids(db).await {
+    // Only a live Run holds a slot: the others are not projected. This read
+    // holds the admission lock at every launch, so it must not grow with the
+    // history of the instance.
+    let run_ids = match load_live_run_ids(db).await {
         Ok(ids) => ids,
         Err(e) => {
-            warn!("admission: failed to load run ids: {e}");
+            warn!("admission: failed to load the live runs: {e}");
             return 0;
         }
     };

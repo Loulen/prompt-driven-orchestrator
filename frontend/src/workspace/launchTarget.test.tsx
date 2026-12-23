@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BranchList } from "../shared/generated/BranchList";
@@ -20,7 +20,8 @@ const NOW = Date.parse("2026-09-18T12:00:00Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 const SHOP = "/home/me/code/shop";
 
-function Launch({ purpose, fixed, refused, open = true }: { purpose?: "run" | "trigger"; fixed?: string; refused?: string; open?: boolean }) {
+/** `pointed` is the repository the form writes by itself, as when it opens on a Trigger. */
+function Launch({ purpose, fixed, refused, open = true, pointed }: { purpose?: "run" | "trigger"; fixed?: string; refused?: string; open?: boolean; pointed?: string }) {
   const [source, setSource] = useState("");
   const list = useBranchList();
   const { load } = list;
@@ -33,6 +34,10 @@ function Launch({ purpose, fixed, refused, open = true }: { purpose?: "run" | "t
     [load, fixed],
   );
   const repo = useRepoValidation({ open, loadBranches, clearBranches: list.clear });
+  const { resetRepo } = repo;
+  useEffect(() => {
+    if (pointed !== undefined) resetRepo(pointed);
+  }, [pointed, resetRepo]);
   return (
     <>
       <RepoCombobox
@@ -237,6 +242,35 @@ describe("the repository of a launch", () => {
     expect([target(), field()[0]]).toEqual(["true /next", "[off <git-branch> mine <chevron-down>]"]);
     await typeRepo("");
     expect(field()[0]).toBe("[<git-branch> mine <chevron-down>]");
+  });
+
+  it("forgets the verdict when the form itself writes another repository, until that one answers", async () => {
+    const verdict = () => [target(), screen.queryByTestId("repo-valid") !== null, screen.queryByTestId("repo-error")?.textContent ?? null];
+    const none = ["null null", false, null];
+    lists({ branches: [tracking("main", 0, 0)] });
+    const { rerender } = render(<Launch />);
+    await typeRepo(SHOP);
+    expect(verdict()).toEqual([`true ${SHOP}`, true, null]);
+    rerender(<Launch pointed="" />); // a Trigger that has no repository
+    expect(verdict()).toEqual(none);
+
+    daemon.on("GET /repos/validate", { valid: false, error: "not a git repository" });
+    await typeRepo("/gone");
+    expect(verdict()).toEqual(["false null", false, "not a git repository"]);
+    daemon.on("GET /repos/validate", { valid: true });
+    rerender(<Launch pointed={SHOP} />);
+    expect(verdict()).toEqual(none);
+    await settle(400);
+    expect(verdict()).toEqual([`true ${SHOP}`, true, null]);
+
+    // An answer still on its way is about the repository just left.
+    const slow = held({ valid: true });
+    daemon.on("GET /repos/validate", slow.answer);
+    await typeRepo("/slow");
+    rerender(<Launch pointed="" />);
+    await act(async () => slow.release());
+    await settle();
+    expect(verdict()).toEqual(none);
   });
 
   it("shows the first of the two lists to land, then the one of the remotes, whatever fails", async () => {

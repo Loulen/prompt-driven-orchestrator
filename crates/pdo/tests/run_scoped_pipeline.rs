@@ -17,7 +17,7 @@ use crate::common::{flow, ws_text, TestDaemon};
 const NAME: &str = "run-edit-test";
 const PROMPT: &str = "You are a planner. Plan the task.\n";
 
-/// `start -> planner -> implementer`, then the nodes of `more`, each fed by the planner.
+/// `start -> planner`, then the other `agents`, each fed by the planner. None of them leads to `End`.
 fn pipeline(version: &str, agents: &[&str]) -> String {
     let mut nodes = String::new();
     let mut edges = String::new();

@@ -38,7 +38,7 @@ const click = async (testId: string) => {
 const type = (testId: string, value: string) => fireEvent.change(at(testId), { target: { value } });
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.parse("2026-09-18T12:00:00Z") });
   resetExtensions();
   daemon = workspaceDaemon({ projects: [project(), project({ id: "p2", name: "Other", members: [BACK] })] });
   daemon.on("GET /fs/browse", ({ query }: Sent) => ({ path: query.path ?? "/home/me", parent: null, entries: [], truncated: false, error: null }));
@@ -584,6 +584,7 @@ describe("the files put in the worktrees", () => {
     render(<PersistedProvisioningEditor scope="project" projectId="p1" defaultExpanded />);
     await settle();
     const hints: Record<string, string> = {};
+    fireEvent.keyDown(document.body, { key: "Tab" });
     for (const name of ["About provisioning levels", "About copy", "About hardlink", "About symlink"]) {
       act(() => button(name).focus());
       await settle(1000);

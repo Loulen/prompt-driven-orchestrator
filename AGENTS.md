@@ -26,7 +26,9 @@ Checked by `make test`; follow them before writing, a miss costs a rerun.
 - **Tests**: extend before you create. A behaviour is one more step of the scenario that already
   passes there, or one more row of a table; a new test needs another starting point or another path.
   Each area has a number of tests that may only go down, `crates/tidy/test_limits.txt`, checked by
-  `crates/tidy/tests/test_count.rs` at every level of `make test`. How to write them: `/tdd`.
+  `crates/tidy/tests/test_count.rs` at every level of `make test`. When an expected result changes,
+  read each changed line, even if a tool wrote it, and say in the PR why it is right. How to write
+  them: `/tdd`.
 - **Product name**: never written in the front's source; read it through `brandName()`. Checked by
   `frontend/src/designSystem.guards.test.ts` (vitest), in `make test` on a frontend diff (UNIT
   hands it to `vitest related`) and in `SCOPE=FULL`.

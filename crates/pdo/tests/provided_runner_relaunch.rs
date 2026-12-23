@@ -89,9 +89,9 @@ const ASKS_THEN_DIES: &str = "if [ -f untracked.txt ]; then \
      printf 'resumed with %s\\n' \"$(cat untracked.txt)\" > .pdo/artifacts/w/iter-1/out/output.md; \
      pdo complete; sleep 600; \
      else echo 'work in progress' > untracked.txt; \
-     while [ ! -f ASK ]; do sleep 0.2; done; \
+     while [ ! -f ASK ]; do sleep 0.05; done; \
      pdo wait-user --message 'which colour?'; \
-     while [ ! -f DIE ]; do sleep 0.2; done; exit 5; fi";
+     while [ ! -f DIE ]; do sleep 0.05; done; exit 5; fi";
 
 #[tokio::test]
 async fn a_recover_looks_for_the_conversation_in_the_mirror_before_the_run_moves() {

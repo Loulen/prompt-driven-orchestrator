@@ -278,6 +278,15 @@ struct Spawned {
     relinked: Arc<Mutex<Option<TcpStream>>>,
 }
 
+/// Every Runner process this provider started, known before it links.
+#[derive(Default)]
+struct Started {
+    children: Vec<Arc<Mutex<Child>>>,
+    /// The test cleans up ([`Runners::stop_all`]): no Runner starts any more.
+    /// Its daemon, still alive, opens the link of a Runner just stopped again.
+    over: bool,
+}
+
 /// A Run `wait_reason` was asked about, and for whom.
 pub type WaitReader = (String, Option<Actor>);
 
@@ -288,6 +297,7 @@ pub struct Runners {
     requests: Arc<Mutex<Vec<AssignmentRequest>>>,
     forgotten: Arc<Mutex<Vec<String>>>,
     spawned: Arc<Mutex<HashMap<RunnerId, Spawned>>>,
+    started: Arc<Mutex<Started>>,
     host: Arc<Mutex<Option<Arc<dyn Host>>>>,
     answer: Arc<Mutex<Answer>>,
     /// Why a waiting Run waits, and to whom it was said.
@@ -368,7 +378,8 @@ impl Runners {
 
     /// How the Runner's next clones go (CORE-441): each one first waits
     /// `delay_ms`, then fails saying `fail` (git's words on its stderr) when
-    /// there is one. Applies to a Runner already started too.
+    /// there is one. Applies to a Runner already started too, and to a clone
+    /// that already waits: `0` releases it.
     pub fn clone_as(&self, delay_ms: u64, fail: Option<&str>) {
         let Some(setup) = self.setup.lock().unwrap().clone() else {
             return;
@@ -385,7 +396,8 @@ impl Runners {
     }
 
     /// How the Runner's next session creations go (CORE-506): each one first
-    /// waits `delay_ms` (0: at once). Applies to a Runner already started too.
+    /// waits `delay_ms` (0: at once). Applies to a Runner already started too,
+    /// and to a creation that already waits: `0` releases it.
     pub fn launch_as(&self, delay_ms: u64) {
         let Some(setup) = self.setup.lock().unwrap().clone() else {
             return;
@@ -393,6 +405,15 @@ impl Runners {
         let dir = launch_control_dir(&setup);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("delay-ms"), delay_ms.to_string()).unwrap();
+    }
+
+    /// How many session creations ended on the Runner, made or not.
+    pub fn launches_ended(&self) -> usize {
+        let Some(setup) = self.setup.lock().unwrap().clone() else {
+            return 0;
+        };
+        std::fs::read_to_string(launch_control_dir(&setup).join("ended"))
+            .map_or(0, |ended| ended.lines().count())
     }
 
     /// Every Affectation the core asked, in order.
@@ -608,15 +629,13 @@ impl Runners {
     /// a panic too ([`Runners::guard`]): a lock a panic poisoned is taken
     /// anyway.
     pub fn stop_all(&self) {
-        for spawned in self
-            .spawned
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .values()
-        {
-            let mut child = spawned.child.lock().unwrap_or_else(|e| e.into_inner());
-            stop_child(&mut child);
-            let _ = child.wait();
+        let children = {
+            let mut started = self.started.lock().unwrap_or_else(|e| e.into_inner());
+            started.over = true;
+            std::mem::take(&mut started.children)
+        };
+        for child in children {
+            stop_child(&mut child.lock().unwrap_or_else(|e| e.into_inner()));
         }
         let setup = self.setup.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let Some(setup) = setup else {
@@ -1073,8 +1092,15 @@ impl RunnerProvider for Provider {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit());
-        let child = cmd.spawn().map_err(|e| e.to_string())?;
-        let child = Arc::new(Mutex::new(child));
+        let child = {
+            let mut started = self.0.started.lock().unwrap();
+            if started.over {
+                return Err("the test is over: no Runner starts any more".into());
+            }
+            let child = Arc::new(Mutex::new(cmd.spawn().map_err(|e| e.to_string())?));
+            started.children.push(child.clone());
+            child
+        };
 
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let listener = Arc::new(listener);
@@ -1210,13 +1236,16 @@ fn install_clone_control(setup: &mut RunnerSetup) {
              for arg in \"$@\"; do
                if [ \"$arg\" = new-session ]; then
                  ctl=\"$HOME/.pdo-test-launch\"
-                 if [ -s \"$ctl/delay-ms\" ]; then sleep \"$(awk \"BEGIN {{ print $(cat \"$ctl/delay-ms\") / 1000 }}\")\"; fi
-                 break
+                 {WAIT_DELAY}
+                 \"{tmux}\" \"$@\"
+                 code=$?
+                 echo >> \"$ctl/ended\"
+                 exit $code
                fi
              done
-             exec {} \"$@\"
+             exec \"{tmux}\" \"$@\"
 ",
-            tmux.display()
+            tmux = tmux.display()
         );
         install_shim(&bin.join("tmux"), &script);
     }
@@ -1225,7 +1254,7 @@ fn install_clone_control(setup: &mut RunnerSetup) {
          for arg in \"$@\"; do
            if [ \"$arg\" = clone ]; then
              ctl=\"$HOME/.pdo-test-clone\"
-             if [ -s \"$ctl/delay-ms\" ]; then sleep \"$(awk \"BEGIN {{ print $(cat \"$ctl/delay-ms\") / 1000 }}\")\"; fi
+             {WAIT_DELAY}
              if [ -f \"$ctl/fail\" ]; then cat \"$ctl/fail\" >&2; echo >&2; exit 128; fi
              break
            fi
@@ -1245,6 +1274,15 @@ fn install_clone_control(setup: &mut RunnerSetup) {
             .push(("PATH".into(), format!("{}:{inherited}", bin.display()))),
     }
 }
+
+/// Wait the milliseconds `$ctl/delay-ms` says, read again all along: a test
+/// that writes `0` releases what already waits.
+const WAIT_DELAY: &str = "mkdir -p \"$ctl\"; waited=0
+     while [ -f \"$ctl/delay-ms\" ]; do
+       ms=$(cat \"$ctl/delay-ms\")
+       if [ -n \"$ms\" ] && [ \"$waited\" -ge \"$ms\" ]; then break; fi
+       sleep 0.05; waited=$((waited + 50))
+     done";
 
 /// Write the executable `script` at `path`: whether it was.
 fn install_shim(path: &std::path::Path, script: &str) -> bool {

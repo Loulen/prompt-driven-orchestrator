@@ -18,22 +18,23 @@ use crate::provided_runner_resume_point::{
 /// the Runners' `$HOME`), then a wait for `$1` (the person's answer), then
 /// enough lines to scroll it off the screen.
 const DIALOG_UNTIL: &str = "touch \"$HOME/shown-$1\"; printf 'Managed settings\\nOnly accept if you trust your organization'\"'\"'s IT administration.\\n\\n 1. Yes, I trust these settings\\n 2. No, exit Claude Code\\n'; \
-     while [ ! -f $1 ]; do sleep 0.2; done; \
+     while [ ! -f $1 ]; do sleep 0.05; done; \
      for i in $(seq 1 30); do echo \"working $i\"; done";
 
 /// An agent whose harness asks at each start, launched or resumed. Launched:
 /// once answered (`ANSWER_A`), leaves an untracked file, then asks once told
-/// to (`ASK`). Resumed where that file is: once answered (`ANSWER_B`), writes
-/// its output and completes. The answer files are distinct: the Point de
+/// to (`ASK`). Resumed where that file is: once answered (`ANSWER_B`) and told
+/// to end (`FINISH`), writes its output and completes. The answer files are distinct: the Point de
 /// reprise carries the first one to the second Runner.
 fn asks_at_each_start() -> String {
     format!(
         "dialog() {{ {DIALOG_UNTIL}; }}; \
-         if [ -f untracked.txt ]; then dialog ANSWER_B; sleep 6; \
+         if [ -f untracked.txt ]; then dialog ANSWER_B; \
+         while [ ! -f FINISH ]; do sleep 0.05; done; \
          mkdir -p .pdo/artifacts/w/iter-1/out; echo done > .pdo/artifacts/w/iter-1/out/output.md; \
          pdo complete; sleep 600; \
          else dialog ANSWER_A; echo 'work in progress' > untracked.txt; \
-         while [ ! -f ASK ]; do sleep 0.2; done; \
+         while [ ! -f ASK ]; do sleep 0.05; done; \
          pdo wait-user --message 'which colour?'; sleep 600; fi"
     )
 }
@@ -103,5 +104,6 @@ async fn a_node_resumed_on_another_runner_awaits_the_dialog_its_harness_shows_th
         r["nodes"]["w"]["status"] != "awaiting_user"
     })
     .await;
+    std::fs::write(on_b.join("FINISH"), "").unwrap();
     assert_eq!(completes(&f, &run_id).await, "done\n");
 }

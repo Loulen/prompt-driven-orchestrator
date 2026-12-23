@@ -15,6 +15,7 @@ fn what_the_guard_answers_in_each_status_of_a_node() {
     node_started a#1
     node_started a#3
     node_waiting a#2
+    node_completed a#2 {"skipped": true, "reason": "nothing to do"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
     node_interrupted a#2
@@ -45,6 +46,7 @@ waiting
     node_completed a#2
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
+    node_completed a#2 {"skipped": true, "reason": "nothing to do"}
   ignored, node a iter 2 has no started iteration: failure ignored:
     node_failed a#2
   ignored, node a iter 2 has no started iteration: stale marker ignored:
@@ -57,6 +59,7 @@ running
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
+    node_completed a#2 {"skipped": true, "reason": "nothing to do"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
     node_failed a#2
@@ -75,6 +78,7 @@ awaiting its user
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
+    node_completed a#2 {"skipped": true, "reason": "nothing to do"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
     node_failed a#2
@@ -97,6 +101,7 @@ completed
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
+    node_completed a#2 {"skipped": true, "reason": "nothing to do"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
   ignored, node a iter 2 is already terminal: failure ignored:
@@ -117,6 +122,7 @@ skipped
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
+    node_completed a#2 {"skipped": true, "reason": "nothing to do"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
   ignored, node a iter 2 is already terminal: failure ignored:
@@ -133,6 +139,7 @@ failed
     node_waiting a#2
     node_completed a#2
     node_completed a#2 {"source": "mark_node_done"}
+    node_completed a#2 {"skipped": true, "reason": "nothing to do"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
     node_stopped a#2
@@ -153,6 +160,7 @@ stopped
     node_completed a#2
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
+    node_completed a#2 {"skipped": true, "reason": "nothing to do"}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
   ignored, node a iter 2 is already terminal: failure ignored:
     node_failed a#2
@@ -171,6 +179,7 @@ stale
     node_completed a#2
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
+    node_completed a#2 {"skipped": true, "reason": "nothing to do"}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
   ignored, node a iter 2 is already terminal: failure ignored:
     node_failed a#2
@@ -191,6 +200,7 @@ interrupted
     node_completed a#2
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
+    node_completed a#2 {"skipped": true, "reason": "nothing to do"}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
   ignored, node a iter 2 is already terminal: interrupt ignored:
     node_interrupted a#2
@@ -200,6 +210,7 @@ interrupted before it started
     node_started a#1
     node_started a#3
     node_waiting a#2
+    node_completed a#2 {"skipped": true, "reason": "nothing to do"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
     node_stopped a#2
@@ -232,6 +243,7 @@ restarted without a slot
     node_completed a#2
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
+    node_completed a#2 {"skipped": true, "reason": "nothing to do"}
 running its next lap
   refused, node a iter 3 is still live: refusing concurrent iter 2:
     node_started a#2
@@ -245,6 +257,7 @@ running its next lap
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
+    node_completed a#2 {"skipped": true, "reason": "nothing to do"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
   ignored, node a iter 2 is already terminal: failure ignored:
@@ -259,6 +272,7 @@ running its first lap
     node_waiting a#2
   allowed:
     node_started a#1
+    node_completed a#2 {"skipped": true, "reason": "nothing to do"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
     node_interrupted a#2

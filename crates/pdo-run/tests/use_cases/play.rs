@@ -319,10 +319,13 @@ impl Play {
                 .replace("/iter-", "#")
                 .replace('`', "")
         };
-        // A path the prompt gives and nothing wrote is the one mistake a reader would not see.
+        // A path the prompt gives and nothing wrote, or nothing in it, is the one mistake a reader
+        // would not see.
         let written = |line: &str| {
             let path = line.split([' ', '`']).find(|word| word.starts_with('/'));
-            path.is_none_or(|path| std::path::Path::new(path).exists())
+            let filled =
+                |path| std::fs::metadata(path).is_ok_and(|file| file.is_dir() || file.len() > 0);
+            path.is_none_or(filled)
         };
         let lines = lines.map(|line| {
             let missing = if written(line) { "" } else { " (NO SUCH FILE)" };

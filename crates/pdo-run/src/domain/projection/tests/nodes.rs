@@ -160,6 +160,23 @@ fn laps_waits_and_skips_of_a_node() {
   run: awaiting_reason "Which one?"
 "#,
     );
+    // A lap that starts again has to be released again.
+    follow(
+        r#"
+> run_started
+  run: pipeline_name "", run_id run-1, sandbox off, started_at @0, status running
+> node_started a#1 {"interactive": true}
+  nodes.a: iter 1, started_at @1, status running
+  nodes.a.iterations[0]: interactive true, iter 1, started_at @1, status running
+  run: sessions_spawned 1
+> node_completion_released a#1
+  nodes.a.iterations[0]: completion_released true
+> node_started a#1 {"interactive": true}
+  nodes.a: started_at @3
+  nodes.a.iterations[0]: no completion_released, started_at @3
+  run: sessions_spawned 2
+"#,
+    );
 }
 
 #[test]
@@ -299,10 +316,11 @@ fn loops_collections_and_switches() {
 > merge_resolver_failed m#1
 "#,
     );
-    // A cap that is lifted reads as null, which the journal leaves out.
+    // A cap that is lifted is null on the wire, which the journal leaves out.
     let lifted = r#"
 > run_started {"pipeline_name": "p"}
 > command_issued {"command": "set_region_max_cost", "region_id": "r", "max_cost_usd": null}
 "#;
-    assert_eq!(run(lifted).region_max_cost_overrides["r"], None);
+    let wire = serde_json::to_value(run(lifted)).unwrap();
+    assert_eq!(wire["region_max_cost_overrides"], json!({ "r": null }));
 }

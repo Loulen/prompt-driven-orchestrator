@@ -37,7 +37,8 @@ fn whose_session_it_is() {
     claude $36.5 derived
 "#,
     );
-    // What a start does not say, the pipeline of the Run says.
+    // What a start does not say, the pipeline of the Run says. `merge` is a type of node that only old
+    // Runs have.
     follow(
         r#"
 > run_started {"node_defs": [{"id": "alone", "node_type": "agent", "isolated_worktree": true}, {"id": "moved", "isolated_worktree": true}, {"id": "shared", "node_type": "agent"}, {"id": "build", "node_type": "script"}]}
@@ -46,17 +47,21 @@ fn whose_session_it_is() {
 > node_started shared#1 {"session_id": "s3"}
 > node_started build#1
 > node_started other#1 {"session_id": "s4", "node_type": "script"}
+> node_started gather#1 {"session_id": "s5", "node_type": "merge"}
 + claude nodes/alone/iter-1 s1: m1 claude-opus-4-8 in 1000000
 + claude s2: m2 claude-opus-4-8 in 1000000
 + claude s3: m3 claude-opus-4-8 in 1000000
++ claude s5: m5 claude-opus-4-8 in 1000000
   alone @1, claude: $5 derived
     claude-opus-4-8: $5 estimated, 1000000 in
   moved @2, claude: $5 derived
     claude-opus-4-8: $5 estimated, 1000000 in
   shared @3, claude: $5 derived
     claude-opus-4-8: $5 estimated, 1000000 in
-  total $15
-    claude $15 derived
+  gather @6, claude: $5 derived
+    claude-opus-4-8: $5 estimated, 1000000 in
+  total $20
+    claude $20 derived
 "#,
     );
     // Without a repository, every node works in the same folder.

@@ -11,22 +11,31 @@ use crate::domain::prices::{Price, PriceTier};
 fn told(manual: Option<&str>, fetched: Option<&str>) -> Vec<String> {
     let home = tempfile::tempdir().unwrap();
     let (manual_path, fetched_path) = PriceTable::paths(home.path());
-    std::fs::create_dir_all(manual_path.parent().unwrap()).unwrap();
     for (path, text) in [(&manual_path, manual), (&fetched_path, fetched)] {
         if let Some(text) = text {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
     }
     let table = PriceTable::load(home.path());
+    let there = [&manual_path, &fetched_path].map(|path| path.exists());
+    let written = [manual.is_some(), fetched.is_some()];
+    assert_eq!(there, written, "reading the prices writes no file");
     assert_eq!(
         table.fingerprint() == 0,
         manual.is_none() && fetched.is_none()
     );
+    let shipped = PriceTable::builtin();
+    for (model, ..) in shipped.resolved_entries() {
+        assert!(table.price_for(model).is_some(), "{model} keeps a price");
+    }
     let mut out = Vec::new();
     for (model, price, tier) in table.resolved_entries() {
         assert_eq!(table.price_for(model), Some(price));
         assert_eq!(table.tier_of(model), Some(tier));
-        if tier != PriceTier::Embedded {
+        if tier == PriceTier::Embedded {
+            assert_eq!(shipped.price_for(model), Some(price));
+        } else {
             out.push(format!("{model} {} {} {tier:?}", price.input, price.output));
         }
     }

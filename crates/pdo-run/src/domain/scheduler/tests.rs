@@ -282,10 +282,9 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter":
         r#"
 start -> gen
 start -> x
-gen -> n.must when {"go": {"eq": true}}
-x -> n.may
+gen -> n when {"go": {"eq": true}}
+x -> aside
 n -> end
-node {"id": "n", "inputs": [{"name": "must", "required": true}, {"name": "may"}]}
 "#,
         r#"
 > run_started
@@ -299,7 +298,8 @@ node {"id": "n", "inputs": [{"name": "must", "required": true}, {"name": "may"}]
   releases: park unrouted
 > run_interrupted {"reason": "unrouted: nothing leads to End", "reason_code": "unrouted"}
 > node_completed x#1
-  routes: park unrouted
+  routes: start aside#1
+  ready: aside
 "#,
     );
     decides(

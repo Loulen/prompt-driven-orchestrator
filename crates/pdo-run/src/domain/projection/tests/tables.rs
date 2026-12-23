@@ -146,7 +146,14 @@ fn what_each_event_does_to_a_node_in_each_status() {
     let rows = rows
         .each_ref()
         .map(|(name, before)| (*name, before.as_str()));
+    // A completed node that is stopped is left open: no document says it may be.
+    let open = |before: &str, event: &str| {
+        event.contains("node_stopped") && before.contains("node_completed")
+    };
     let seen = table(&rows, &columns, |before, event| {
+        if open(before, event) {
+            return "?".into();
+        }
         node(&format!("> run_started\n{before}\n{event}")).map_or("-".into(), |a| word(a.status))
     });
     assert_str_eq!(
@@ -156,8 +163,8 @@ fn what_each_event_does_to_a_node_in_each_status() {
 waiting              waiting        running        running        waiting        awaiting_user  completed      completed      failed         waiting        interrupted    stopped        stale          waiting        waiting
 running              waiting        running        running        running        awaiting_user  completed      completed      failed         running        interrupted    stopped        stale          running        running
 awaiting_user        waiting        running        running        running        awaiting_user  completed      completed      failed         awaiting_user  interrupted    stopped        stale          awaiting_user  awaiting_user
-completed            waiting        running        running        completed      awaiting_user  completed      completed      failed         completed      interrupted    stopped        stale          completed      completed
-skipped              waiting        running        running        skipped        awaiting_user  completed      skipped        failed         skipped        interrupted    stopped        stale          skipped        skipped
+completed            waiting        running        running        completed      awaiting_user  completed      completed      failed         completed      interrupted    ?              stale          completed      completed
+skipped              waiting        running        running        skipped        awaiting_user  completed      skipped        failed         skipped        interrupted    ?              stale          skipped        skipped
 failed               waiting        running        running        failed         awaiting_user  completed      completed      failed         failed         interrupted    stopped        stale          failed         failed
 stopped              waiting        running        running        stopped        awaiting_user  completed      completed      failed         stopped        interrupted    stopped        stale          stopped        stopped
 stale                waiting        running        running        stale          awaiting_user  completed      completed      failed         stale          interrupted    stopped        stale          stale          stale

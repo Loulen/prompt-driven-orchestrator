@@ -52,310 +52,109 @@ pub fn refusal_response(r: &CompletionRefusal) -> Response {
 
 #[cfg(test)]
 mod tests {
+    use pretty_assertions::assert_str_eq;
+
+    use serde_json::json;
+
     use super::*;
 
-    fn violation() -> serde_json::Value {
-        serde_json::json!({ "port": "review", "field": "verdict", "reason": "not in enum" })
-    }
-
-    /// Un échantillon par variante, produit derrière un `match` **exhaustif sans
-    /// joker** : ajouter une variante à `CompletionRefusal` sans l'échantillonner
-    /// ici ne compile plus.
-    fn every_refusal() -> Vec<CompletionRefusal> {
-        let all = vec![
-            CompletionRefusal::RunForgotten {
-                run_id: "r1".into(),
-            },
-            CompletionRefusal::RunNotFound,
-            CompletionRefusal::Internal {
-                error: "failed to load events: db is locked".into(),
-            },
-            CompletionRefusal::CompletionRejected {
-                message: "resume the run first".into(),
-            },
-            CompletionRefusal::CompletionNotReleased,
-            CompletionRefusal::NodeWaiting {
-                message: "node impl iter 1 is waiting for a session slot".into(),
-            },
-            CompletionRefusal::BackgroundWorkOpen,
-            CompletionRefusal::DeliveryFailed {
-                node_id: "impl".into(),
-                error: "git add -A failed".into(),
-            },
-            CompletionRefusal::MergeConflict {
-                node_id: "impl".into(),
-            },
-            CompletionRefusal::MissingOutputs {
-                missing: vec!["review".into()],
-            },
-            CompletionRefusal::ScriptValidationFailed {
-                detail: serde_json::json!({ "kind": "missing_outputs", "missing": ["out"] }),
-            },
-            CompletionRefusal::FrontmatterRetryPending {
-                violations: vec![violation()],
-            },
-            CompletionRefusal::FrontmatterRetryExhausted {
-                violations: vec![violation()],
-            },
-            CompletionRefusal::SecondaryRepoDirtied {
-                alias: "repoB".into(),
-                message: "tracked files modified in the read-only snapshot".into(),
-            },
-            CompletionRefusal::AppendFailed {
-                error: "disk full".into(),
-            },
-            CompletionRefusal::ChildrenPending {
-                node_id: "orch".into(),
-                active: 2,
-                failed: 1,
-            },
-        ];
-
-        // Plancher de couverture : le `match` sans joker force à nommer chaque
-        // variante, et le compte force l'échantillon à exister vraiment.
-        let mut seen = std::collections::BTreeSet::new();
-        for r in &all {
-            let key = match r {
-                CompletionRefusal::RunForgotten { .. } => "RunForgotten",
-                CompletionRefusal::RunNotFound => "RunNotFound",
-                CompletionRefusal::Internal { .. } => "Internal",
-                CompletionRefusal::CompletionRejected { .. } => "CompletionRejected",
-                CompletionRefusal::CompletionNotReleased => "CompletionNotReleased",
-                CompletionRefusal::NodeWaiting { .. } => "NodeWaiting",
-                CompletionRefusal::BackgroundWorkOpen => "BackgroundWorkOpen",
-                CompletionRefusal::DeliveryFailed { .. } => "DeliveryFailed",
-                CompletionRefusal::MergeConflict { .. } => "MergeConflict",
-                CompletionRefusal::MissingOutputs { .. } => "MissingOutputs",
-                CompletionRefusal::ScriptValidationFailed { .. } => "ScriptValidationFailed",
-                CompletionRefusal::FrontmatterRetryPending { .. } => "FrontmatterRetryPending",
-                CompletionRefusal::FrontmatterRetryExhausted { .. } => "FrontmatterRetryExhausted",
-                CompletionRefusal::SecondaryRepoDirtied { .. } => "SecondaryRepoDirtied",
-                CompletionRefusal::AppendFailed { .. } => "AppendFailed",
-                CompletionRefusal::ChildrenPending { .. } => "ChildrenPending",
-            };
-            seen.insert(key);
-        }
-        assert_eq!(
-            seen.len(),
-            all.len(),
-            "every_refusal() must hold exactly one sample per variant"
-        );
-        all
-    }
-
-    #[test]
-    fn a_refusal_never_projects_to_a_2xx() {
-        for r in every_refusal() {
-            let status = refusal_response(&r).status();
-            assert!(
-                !status.is_success(),
-                "{} projected to a 2xx ({status})",
-                r.slug()
-            );
-            assert!(
-                status.is_client_error() || status.is_server_error(),
-                "{} projected to a non-error status ({status})",
-                r.slug()
-            );
-        }
-    }
-
-    /// Une variante qui oublierait `recoverable` ferait sortir `pdo complete` en
-    /// `1` au lieu de `3`/`4`, **silencieusement** — d'où l'assertion de type.
+    /// What a client reads of each refusal, then what the log says of it. A refusal is never a success,
+    /// and `recoverable` tells an agent that it is still its turn.
     #[tokio::test]
-    async fn every_refusal_body_carries_error_and_recoverable() {
-        for r in every_refusal() {
-            let resp = refusal_response(&r);
-            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
-                .await
-                .expect("refusal body");
-            let body: serde_json::Value =
-                serde_json::from_slice(&bytes).expect("refusal body is JSON");
-            assert!(
-                body["error"].is_string(),
-                "{} has no string `error`: {body}",
-                r.slug()
-            );
-            assert_eq!(body["error"].as_str(), Some(r.slug()));
-            assert!(
-                body["recoverable"].is_boolean(),
-                "{} has no boolean `recoverable`: {body}",
-                r.slug()
-            );
-        }
-    }
-
-    /// `recoverable` arbitre entre exit `3` et exit `4` de `pdo complete`.
-    #[test]
-    fn only_still_your_turn_refusals_are_recoverable() {
-        for r in every_refusal() {
-            let expected = matches!(
-                r,
-                CompletionRefusal::MissingOutputs { .. }
-                    | CompletionRefusal::CompletionNotReleased
-                    // CORE-496: nothing recorded, a later turn end completes.
-                    | CompletionRefusal::BackgroundWorkOpen
-                    | CompletionRefusal::FrontmatterRetryPending { .. }
-                    // La liaison forte laisse la main à l'agent tant qu'aucun
-                    // enfant n'a échoué (#724).
-                    | CompletionRefusal::ChildrenPending { failed: 0, .. }
-                    // A dirtied read-only secondary leaves the node alive and
-                    // nothing recorded: revert, then complete again.
-                    | CompletionRefusal::SecondaryRepoDirtied { .. }
-            );
-            assert_eq!(r.recoverable(), expected, "{} recoverable()", r.slug());
-        }
-        // Avec un enfant `failed`, la décision est à l'utilisateur (exit 4).
-        let failed_child = CompletionRefusal::ChildrenPending {
-            node_id: "orch".into(),
-            active: 1,
-            failed: 1,
-        };
-        assert!(!failed_child.recoverable());
-    }
-
-    /// Le refus de liaison compte : le message porte les deux compteurs (#724).
-    #[test]
-    fn children_pending_message_counts_active_and_failed() {
-        let r = CompletionRefusal::ChildrenPending {
-            node_id: "orch".into(),
-            active: 2,
-            failed: 0,
-        };
-        let reason = r.reason();
-        assert!(reason.contains("2 active"), "{reason}");
-        assert!(!reason.contains("failed"), "{reason}");
-
-        let r = CompletionRefusal::ChildrenPending {
-            node_id: "orch".into(),
-            active: 1,
-            failed: 3,
-        };
-        let reason = r.reason();
-        assert!(reason.contains("1 active"), "{reason}");
-        assert!(reason.contains("3 failed"), "{reason}");
-    }
-
-    /// Le refus vaut pour tout nœud parent : il ne dit jamais « orchestrator »
-    /// et indique lui-même le geste d'attente, pour un agent qui n'a pas le
-    /// skill `pdo-orchestrate`. La variante `failed` renvoie à l'utilisateur,
-    /// pas à `pdo run wait`.
-    #[test]
-    fn children_pending_message_is_generic_and_names_pdo_run_wait() {
-        let active = CompletionRefusal::ChildrenPending {
-            node_id: "worker".into(),
-            active: 2,
-            failed: 0,
-        };
-        assert_eq!(
-            active.reason(),
-            "node `worker` is held by its child runs: 2 active — wait for them with \
-             `pdo run wait --all`, then complete again"
-        );
-        // The HTTP body carries the same sentence.
-        assert_eq!(
-            active.detail()["message"],
-            serde_json::json!(active.reason())
-        );
-
-        let failed = CompletionRefusal::ChildrenPending {
-            node_id: "worker".into(),
-            active: 0,
-            failed: 1,
-        }
-        .reason();
-        assert_eq!(
+    async fn what_each_refusal_answers() {
+        use CompletionRefusal::*;
+        let (run_id, node_id) = ("r1".to_string(), "impl".to_string());
+        let (message, error) = ("why".to_string(), "disk full".to_string());
+        let violations =
+            vec![json!({"port": "review", "field": "verdict", "reason": "not in enum"})];
+        let children = |active, failed| ChildrenPending {
+            node_id: "impl".into(),
+            active,
             failed,
-            "node `worker` is held by its child runs: 0 active, 1 failed — the node is \
-             awaiting the user: retry the failed child run or force-complete the node"
-        );
-        for message in [active.reason(), failed] {
-            assert!(!message.contains("orchestrator"), "{message}");
-        }
-    }
-
-    /// « Jamais `2xx` » **≠** « toujours `409` ».
-    #[test]
-    fn non_conflict_statuses_are_preserved() {
-        let cases = [
-            (
-                CompletionRefusal::RunForgotten { run_id: "r".into() },
-                StatusCode::GONE,
-            ),
-            (CompletionRefusal::RunNotFound, StatusCode::NOT_FOUND),
-            (
-                CompletionRefusal::Internal { error: "e".into() },
-                StatusCode::INTERNAL_SERVER_ERROR,
-            ),
-            (
-                CompletionRefusal::DeliveryFailed {
-                    node_id: "n".into(),
-                    error: "e".into(),
-                },
-                StatusCode::INTERNAL_SERVER_ERROR,
-            ),
-            (
-                CompletionRefusal::AppendFailed { error: "e".into() },
-                StatusCode::INTERNAL_SERVER_ERROR,
-            ),
-        ];
-        for (r, want) in cases {
-            assert_eq!(refusal_response(&r).status(), want, "{}", r.slug());
-        }
-    }
-
-    /// Le détail est **verbatim celui d'avant #490** : `missing` reste une liste
-    /// plate, `detail` reste imbriqué (ADR-0035 §5), `violations` garde sa forme.
-    #[tokio::test]
-    async fn detail_fields_keep_their_pre_490_shape() {
-        async fn body_of(r: CompletionRefusal) -> serde_json::Value {
-            let bytes = axum::body::to_bytes(refusal_response(&r).into_body(), usize::MAX)
-                .await
-                .unwrap();
-            serde_json::from_slice(&bytes).unwrap()
-        }
-
-        let missing = body_of(CompletionRefusal::MissingOutputs {
-            missing: vec!["review".into()],
-        })
-        .await;
-        assert_eq!(missing["missing"], serde_json::json!(["review"]));
-
-        let script = body_of(CompletionRefusal::ScriptValidationFailed {
-            detail: serde_json::json!({ "kind": "missing_outputs", "missing": ["out"] }),
-        })
-        .await;
-        assert_eq!(script["detail"]["kind"], "missing_outputs");
-        assert_eq!(script["detail"]["missing"], serde_json::json!(["out"]));
-        // Pas aplati : une trace d'audit de fail-fast reste distinguable d'un
-        // échec après retry.
-        assert!(script.get("missing").is_none());
-
-        let exhausted = body_of(CompletionRefusal::FrontmatterRetryExhausted {
-            violations: vec![violation()],
-        })
-        .await;
-        assert_eq!(exhausted["violations"][0]["field"], "verdict");
-    }
-
-    /// Sinon le client relit le `409` comme `missing_outputs` à liste vide et
-    /// n'affiche **rien**.
-    #[tokio::test]
-    async fn the_transition_guard_prose_lands_in_message() {
-        let r = CompletionRefusal::CompletionRejected {
-            message: "run r1 is failed; resume the run first".into(),
         };
-        let resp = refusal_response(&r);
-        assert_eq!(resp.status(), StatusCode::CONFLICT);
-        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(body["error"], "completion_rejected");
-        assert_eq!(body["recoverable"], false);
-        assert!(body["message"]
-            .as_str()
-            .unwrap()
-            .contains("resume the run first"));
+        let refusals = [
+            RunForgotten { run_id },
+            RunNotFound,
+            Internal {
+                error: error.clone(),
+            },
+            CompletionRejected {
+                message: message.clone(),
+            },
+            CompletionNotReleased,
+            NodeWaiting {
+                message: message.clone(),
+            },
+            BackgroundWorkOpen,
+            DeliveryFailed {
+                node_id: node_id.clone(),
+                error: error.clone(),
+            },
+            MergeConflict { node_id },
+            MissingOutputs {
+                missing: vec!["review".into(), "notes".into()],
+            },
+            ScriptValidationFailed {
+                detail: json!({"kind": "missing_outputs", "missing": ["out"]}),
+            },
+            FrontmatterRetryPending {
+                violations: violations.clone(),
+            },
+            FrontmatterRetryExhausted { violations },
+            SecondaryRepoDirtied {
+                alias: "lib".into(),
+                message,
+            },
+            AppendFailed { error },
+            children(2, 0),
+            children(2, 1),
+        ];
+        let mut told = String::new();
+        for refusal in refusals {
+            let answer = refusal_response(&refusal);
+            let status = answer.status().as_u16();
+            let body = axum::body::to_bytes(answer.into_body(), usize::MAX);
+            let body = body.await.unwrap();
+            let body = String::from_utf8_lossy(&body);
+            told += &format!("{status} {body}\n  {}\n", refusal.reason());
+        }
+        assert_str_eq!(
+            told,
+            r#"410 {"error":"run_forgotten","message":"run r1 has been forgotten","recoverable":false}
+  run r1 has been forgotten
+404 {"error":"run_not_found","message":"run not found","recoverable":false}
+  run not found
+500 {"error":"internal_error","message":"disk full","recoverable":false}
+  disk full
+409 {"error":"completion_rejected","message":"why","recoverable":false}
+  why
+409 {"error":"completion_not_released","message":"this interactive node has not been released; ask the user to choose \"Auto-approve when ready\" in the Approve menu (or to click \"Approve\"), then retry","recoverable":true}
+  interactive node completion has not been released by the user
+409 {"error":"node_waiting","message":"why","recoverable":false}
+  why
+409 {"error":"background_work_open","message":"background work the agent launched is still running; the node completes at a turn end once it has ended","recoverable":true}
+  background work the agent launched is still running; the node completes at a turn end once it has ended
+500 {"error":"delivery_failed","message":"failed to deliver impl's work: disk full","recoverable":false}
+  failed to deliver impl's work: disk full
+409 {"error":"merge_conflict","message":"merge conflict on impl","recoverable":false}
+  merge conflict on impl
+409 {"error":"missing_outputs","missing":["review","notes"],"recoverable":true}
+  missing declared outputs: review, notes
+409 {"detail":{"kind":"missing_outputs","missing":["out"]},"error":"script_validation_failed","recoverable":false}
+  script node failed output validation — fail-fast
+409 {"error":"frontmatter_retry_pending","recoverable":true,"violations":[{"field":"verdict","port":"review","reason":"not in enum"}]}
+  output frontmatter mismatch — corrective message sent, awaiting retry
+409 {"error":"frontmatter_retry_exhausted","recoverable":false,"violations":[{"field":"verdict","port":"review","reason":"not in enum"}]}
+  output validation failed after retry
+409 {"alias":"lib","error":"secondary_repo_dirtied","message":"why","recoverable":true}
+  secondary repo 'lib' dirtied: why
+500 {"error":"append_failed","message":"disk full","recoverable":false}
+  failed to append the terminal event: disk full
+409 {"active":2,"error":"children_pending","failed":0,"message":"node `impl` is held by its child runs: 2 active — wait for them with `pdo run wait --all`, then complete again","node_id":"impl","recoverable":true}
+  node `impl` is held by its child runs: 2 active — wait for them with `pdo run wait --all`, then complete again
+409 {"active":2,"error":"children_pending","failed":1,"message":"node `impl` is held by its child runs: 2 active, 1 failed — the node is awaiting the user: retry the failed child run or force-complete the node","node_id":"impl","recoverable":false}
+  node `impl` is held by its child runs: 2 active, 1 failed — the node is awaiting the user: retry the failed child run or force-complete the node
+"#
+        );
     }
 }

@@ -146,49 +146,6 @@ pub fn count_events(
         .count()
 }
 
-pub fn count_run_completed(events: &[event_log::Event]) -> usize {
-    events
-        .iter()
-        .filter(|e| e.kind == event_log::EventKind::RunCompleted)
-        .count()
-}
-
-/// `command_triplet`'s sibling for `POST …/nodes/:id/done`. Status **and**
-/// content-type, so the two surfaces are pinned by the same shape of assertion
-/// (net of #236).
-pub async fn done_triplet(
-    state: &Arc<TestState>,
-    run_id: &str,
-    node_id: &str,
-    body: &str,
-) -> (StatusCode, String, String) {
-    let resp = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri(format!("/runs/{run_id}/nodes/{node_id}/done"))
-                .header("content-type", "application/json")
-                .body(Body::from(body.to_string()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let status = resp.status();
-    let content_type = resp
-        .headers()
-        .get(axum::http::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_string();
-    let body = String::from_utf8_lossy(
-        &axum::body::to_bytes(resp.into_body(), usize::MAX)
-            .await
-            .unwrap(),
-    )
-    .into_owned();
-    (status, content_type, body)
-}
-
 /// The `reason` prose carried by the first event of `kind` for `run_id`.
 pub async fn event_reason(
     state: &Arc<TestState>,
@@ -220,28 +177,6 @@ pub fn git_in(dir: &std::path::Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-/// A throwaway git repo with one tracked file, for the two refusals that need a
-/// real worktree. Same shape as `worktree_ops`' own `init_test_repo`, which is
-/// private to that module's test tree.
-pub fn init_git_repo_for_refusal_tests(repo: &std::path::Path) {
-    let git = |args: &[&str]| {
-        let out = std::process::Command::new("git")
-            .args(args)
-            .current_dir(repo)
-            .output()
-            .expect("git");
-        assert!(out.status.success(), "git {args:?}: {out:?}");
-    };
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "user.email", "refusal@test.local"]);
-    git(&["config", "user.name", "Refusal Test"]);
-    git(&["config", "commit.gpgsign", "false"]);
-    std::fs::write(repo.join(".gitignore"), ".pdo/runs/\n").unwrap();
-    std::fs::write(repo.join("tracked.txt"), "immutable\n").unwrap();
-    git(&["add", "-A"]);
-    git(&["commit", "-q", "-m", "init"]);
-}
-
 pub fn init_test_repo(dir: &std::path::Path) {
     let run = |args: &[&str]| {
         std::process::Command::new("git")
@@ -256,20 +191,6 @@ pub fn init_test_repo(dir: &std::path::Path) {
     std::fs::write(dir.join("README.md"), "# test\n").unwrap();
     run(&["add", "README.md"]);
     run(&["commit", "-m", "initial"]);
-}
-
-/// `mark_node_done` through the command surface, as a triplet.
-pub async fn mark_done_triplet(
-    state: &Arc<TestState>,
-    run_id: &str,
-    node_id: &str,
-) -> (StatusCode, String, String) {
-    command_triplet(
-        state,
-        run_id,
-        &serde_json::json!({ "kind": "mark_node_done", "node_id": node_id, "iter": 1 }).to_string(),
-    )
-    .await
 }
 
 /// #508 hermetic seam: make `tmux_session_manager::spawn` fail at its very
@@ -301,15 +222,6 @@ pub fn plant_pdo_prompts_file(dir: &std::path::Path, commit: bool) {
     }
 }
 
-pub async fn response_json(response: Response) -> serde_json::Value {
-    serde_json::from_slice(
-        &axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap(),
-    )
-    .unwrap()
-}
-
 /// Seed a `blocker` run holding enough Running nodes to saturate the
 /// global session cap, so any legitimate spawn in the run under test lands
 /// as an observable `node_waiting` event instead of a real tmux session.
@@ -336,183 +248,6 @@ pub async fn saturate_session_cap(state: &Arc<TestState>) {
             payload: None,
         };
         append_event(state, &started).await.unwrap();
-    }
-}
-
-pub async fn seed_awaiting_run(state: &Arc<TestState>, run_id: &str, pipeline_name: &str) {
-    for event in [
-        event_log::Event {
-            id: None,
-            run_id: run_id.into(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event_log::EventKind::RunStarted,
-            node_id: None,
-            iter: None,
-            payload: Some(serde_json::json!({ "pipeline_name": pipeline_name })),
-        },
-        event_log::Event {
-            id: None,
-            run_id: run_id.into(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event_log::EventKind::NodeStarted,
-            node_id: Some("worker".into()),
-            iter: Some(1),
-            payload: None,
-        },
-        event_log::Event {
-            id: None,
-            run_id: run_id.into(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event_log::EventKind::NodeAwaitingUser,
-            node_id: Some("worker".into()),
-            iter: Some(1),
-            payload: None,
-        },
-    ] {
-        append_event(state, &event).await.unwrap();
-    }
-}
-
-pub async fn seed_completed_run(state: &Arc<TestState>, run_id: &str) {
-    let events = vec![
-        event_log::Event {
-            id: None,
-            run_id: run_id.into(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event_log::EventKind::RunStarted,
-            node_id: None,
-            iter: None,
-            payload: Some(serde_json::json!({ "pipeline_name": "test-pipe" })),
-        },
-        event_log::Event {
-            id: None,
-            run_id: run_id.into(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event_log::EventKind::NodeStarted,
-            node_id: Some("worker".into()),
-            iter: Some(1),
-            payload: None,
-        },
-        event_log::Event {
-            id: None,
-            run_id: run_id.into(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event_log::EventKind::NodeCompleted,
-            node_id: Some("worker".into()),
-            iter: Some(1),
-            payload: None,
-        },
-        event_log::Event {
-            id: None,
-            run_id: run_id.into(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event_log::EventKind::RunCompleted,
-            node_id: None,
-            iter: None,
-            payload: None,
-        },
-    ];
-    for ev in &events {
-        append_event(state, ev).await.unwrap();
-    }
-}
-
-pub fn seed_event(
-    run_id: &str,
-    kind: event_log::EventKind,
-    node_id: Option<&str>,
-    iter: Option<i64>,
-    payload: Option<serde_json::Value>,
-) -> event_log::Event {
-    event_log::Event {
-        id: None,
-        run_id: run_id.into(),
-        ts: pdo_kernel::clock::now_iso(),
-        kind,
-        node_id: node_id.map(String::from),
-        iter,
-        payload,
-    }
-}
-
-pub async fn seed_failed_run(state: &Arc<TestState>, run_id: &str, pipeline_name: &str) {
-    for event in [
-        event_log::Event {
-            id: None,
-            run_id: run_id.into(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event_log::EventKind::RunStarted,
-            node_id: None,
-            iter: None,
-            payload: Some(serde_json::json!({ "pipeline_name": pipeline_name })),
-        },
-        event_log::Event {
-            id: None,
-            run_id: run_id.into(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event_log::EventKind::NodeStarted,
-            node_id: Some("worker".into()),
-            iter: Some(1),
-            payload: None,
-        },
-        event_log::Event {
-            id: None,
-            run_id: run_id.into(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event_log::EventKind::NodeFailed,
-            node_id: Some("worker".into()),
-            iter: Some(1),
-            payload: Some(serde_json::json!({ "reason": "tool call exited 1" })),
-        },
-        event_log::Event {
-            id: None,
-            run_id: run_id.into(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event_log::EventKind::RunFailed,
-            node_id: None,
-            iter: None,
-            payload: Some(serde_json::json!({ "reason": "tool call exited 1" })),
-        },
-    ] {
-        append_event(state, &event).await.unwrap();
-    }
-}
-
-pub async fn seed_interactive_node(
-    state: &Arc<TestState>,
-    run_id: &str,
-    status: event_log::EventKind,
-) {
-    for event in [
-        event_log::Event {
-            id: None,
-            run_id: run_id.into(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event_log::EventKind::RunStarted,
-            node_id: None,
-            iter: None,
-            payload: Some(serde_json::json!({ "pipeline_name": "interactive" })),
-        },
-        event_log::Event {
-            id: None,
-            run_id: run_id.into(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event_log::EventKind::NodeStarted,
-            node_id: Some("griller".into()),
-            iter: Some(1),
-            payload: Some(serde_json::json!({ "interactive": true })),
-        },
-        event_log::Event {
-            id: None,
-            run_id: run_id.into(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: status,
-            node_id: Some("griller".into()),
-            iter: Some(1),
-            payload: None,
-        },
-    ] {
-        append_event(state, &event).await.unwrap();
     }
 }
 
@@ -840,23 +575,6 @@ pub async fn wait_run_status(
     }
 }
 
-pub fn write_artifact_for(
-    repo_root: &std::path::Path,
-    run_id: &str,
-    node_id: &str,
-    port: &str,
-    content: &str,
-) {
-    let dir = worktree_dir_for_run(repo_root, run_id)
-        .join(".pdo")
-        .join("artifacts")
-        .join(node_id)
-        .join("iter-1")
-        .join(port);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("output.md"), content).unwrap();
-}
-
 /// The pipeline the isolated restart twin needs: `worker` owns a
 /// sub-worktree, which is the ONLY node class #489 breaks.
 pub fn write_isolated_node_pipeline(dir: &std::path::Path, name: &str) {
@@ -868,44 +586,6 @@ pub fn write_isolated_node_pipeline(dir: &std::path::Path, name: &str) {
     std::fs::write(pipelines_dir.join(format!("{name}.yaml")), yaml).unwrap();
 }
 
-/// Pipeline `worker -> consumer` (both non-isolated, no declared outputs) so
-/// downstream re-spawn behavior is observable in the event log.
-pub fn write_pipeline_with_consumer(dir: &std::path::Path, name: &str) {
-    let pipelines_dir = dir.join(".pdo").join("pipelines");
-    std::fs::create_dir_all(&pipelines_dir).unwrap();
-    let yaml = format!(
-            "name: {name}\nversion: \"1.0\"\nnodes:\n{START_END_YAML}  - id: worker\n    name: worker\n    type: agent\n    isolated_worktree: false\n    inputs:\n      - name: task\n    outputs:\n      - name: result\n  - id: consumer\n    name: consumer\n    type: agent\n    isolated_worktree: false\n    inputs:\n      - name: feed\n    outputs:\n      - name: out\nedges:\n  - source: {{ node: worker, port: result }}\n    target: {{ node: consumer, port: feed }}\n"
-        );
-    std::fs::write(pipelines_dir.join(format!("{name}.yaml")), yaml).unwrap();
-}
-
-pub fn write_pipeline_with_frontmatter(dir: &std::path::Path, name: &str) {
-    let pipelines_dir = dir.join(".pdo").join("pipelines");
-    std::fs::create_dir_all(&pipelines_dir).unwrap();
-    let yaml = format!(
-            "name: {name}\nversion: \"1.0\"\nnodes:\n{START_END_YAML}  - id: worker\n    name: worker\n    type: agent\n    isolated_worktree: false\n    inputs:\n      - name: task\n    outputs:\n      - name: review\n        frontmatter:\n          verdict:\n            type: enum\n            allowed: [PASS, FAIL]\n"
-        );
-    std::fs::write(pipelines_dir.join(format!("{name}.yaml")), yaml).unwrap();
-}
-
-pub fn write_pipeline_with_outputs(dir: &std::path::Path, name: &str) {
-    let pipelines_dir = dir.join(".pdo").join("pipelines");
-    std::fs::create_dir_all(&pipelines_dir).unwrap();
-    let yaml = format!(
-            "name: {name}\nversion: \"1.0\"\nnodes:\n{START_END_YAML}  - id: worker\n    name: worker\n    type: agent\n    isolated_worktree: false\n    inputs:\n      - name: task\n    outputs:\n      - name: summary\n      - name: report\n    view: {{ x: 100, y: 100 }}\nedges: []\n"
-        );
-    std::fs::write(pipelines_dir.join(format!("{name}.yaml")), yaml).unwrap();
-}
-
-pub fn write_script_pipeline_with_outputs(dir: &std::path::Path, name: &str) {
-    let pipelines_dir = dir.join(".pdo").join("pipelines");
-    std::fs::create_dir_all(&pipelines_dir).unwrap();
-    let yaml = format!(
-            "name: {name}\nversion: \"1.0\"\nnodes:\n{START_END_YAML}  - id: worker\n    name: worker\n    type: script\n    inputs:\n      - name: task\n    outputs:\n      - name: out\n"
-        );
-    std::fs::write(pipelines_dir.join(format!("{name}.yaml")), yaml).unwrap();
-}
-
 pub fn write_test_pipeline(dir: &std::path::Path, name: &str) {
     let pipelines_dir = dir.join(".pdo").join("pipelines");
     std::fs::create_dir_all(&pipelines_dir).unwrap();
@@ -913,4 +593,84 @@ pub fn write_test_pipeline(dir: &std::path::Path, name: &str) {
             "name: {name}\nversion: \"1.0\"\nnodes:\n{START_END_YAML}  - id: worker\n    name: worker\n    type: agent\n    isolated_worktree: false\n    inputs:\n      - name: task\n    outputs:\n      - name: result\n"
         );
     std::fs::write(pipelines_dir.join(format!("{name}.yaml")), yaml).unwrap();
+}
+
+pub async fn seed_completed_run(state: &Arc<TestState>, run_id: &str) {
+    let events = vec![
+        event_log::Event {
+            id: None,
+            run_id: run_id.into(),
+            ts: pdo_kernel::clock::now_iso(),
+            kind: event_log::EventKind::RunStarted,
+            node_id: None,
+            iter: None,
+            payload: Some(serde_json::json!({ "pipeline_name": "test-pipe" })),
+        },
+        event_log::Event {
+            id: None,
+            run_id: run_id.into(),
+            ts: pdo_kernel::clock::now_iso(),
+            kind: event_log::EventKind::NodeStarted,
+            node_id: Some("worker".into()),
+            iter: Some(1),
+            payload: None,
+        },
+        event_log::Event {
+            id: None,
+            run_id: run_id.into(),
+            ts: pdo_kernel::clock::now_iso(),
+            kind: event_log::EventKind::NodeCompleted,
+            node_id: Some("worker".into()),
+            iter: Some(1),
+            payload: None,
+        },
+        event_log::Event {
+            id: None,
+            run_id: run_id.into(),
+            ts: pdo_kernel::clock::now_iso(),
+            kind: event_log::EventKind::RunCompleted,
+            node_id: None,
+            iter: None,
+            payload: None,
+        },
+    ];
+    for ev in &events {
+        append_event(state, ev).await.unwrap();
+    }
+}
+
+/// `command_triplet`'s sibling for `POST …/nodes/:id/done`. Status **and**
+/// content-type, so the two surfaces are pinned by the same shape of assertion
+/// (net of #236).
+pub async fn done_triplet(
+    state: &Arc<TestState>,
+    run_id: &str,
+    node_id: &str,
+    body: &str,
+) -> (StatusCode, String, String) {
+    let resp = build_router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/runs/{run_id}/nodes/{node_id}/done"))
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = resp.status();
+    let content_type = resp
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let body = String::from_utf8_lossy(
+        &axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .into_owned();
+    (status, content_type, body)
 }

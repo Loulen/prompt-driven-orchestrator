@@ -4,10 +4,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use pdo_extension_api::{Authorization, RequestParts};
+use pdo_extension_api::{Authorization, RequestParts, SessionLaunch};
 use pdo_harness::agent_choice::ResolvedCombo;
 use pdo_kernel::event_bus::EventBus;
-use pdo_kernel::extension_host::ExtensionHost;
+use pdo_kernel::extension_host::{ExtensionHost, NodeContribution};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use pdo_pipeline::domain::pipeline::{parse_pipeline, LoopRegion};
 use pdo_run::application::ports::*;
@@ -317,6 +317,8 @@ pub struct FakeTmux {
     pub panes: Mutex<std::collections::HashMap<String, String>>,
     /// When a session that is over was closed.
     pub closed: Mutex<std::collections::HashMap<String, std::time::SystemTime>>,
+    /// The sessions that are gone once their screen was read.
+    pub leaving: Mutex<HashSet<String>>,
 }
 
 impl Tmux for FakeTmux {
@@ -387,6 +389,10 @@ impl Tmux for FakeTmux {
         self.live.lock().unwrap().clone()
     }
     fn capture(&self, name: &str) -> Option<String> {
+        if self.leaving.lock().unwrap().remove(name) {
+            self.live.lock().unwrap().remove(name);
+            return self.panes.lock().unwrap().remove(name);
+        }
         self.panes.lock().unwrap().get(name).cloned()
     }
     fn send_keys(&self, name: &str, text: &str) {
@@ -801,6 +807,8 @@ pub struct Host {
     pub refuse_disk: Mutex<bool>,
     pub refuse_admin: Mutex<bool>,
     pub asked: Mutex<Vec<(Actor, Operation)>>,
+    /// The environment an extension gives every session.
+    pub env: Mutex<BTreeMap<String, String>>,
 }
 
 impl ExtensionHost for Host {
@@ -838,6 +846,13 @@ impl ExtensionHost for Host {
         }
     }
     fn publish(&self, _event: &serde_json::Value) {}
+    fn session_launch(&self, _launch: &SessionLaunch) -> NodeContribution {
+        let env = self.env.lock().unwrap().clone();
+        NodeContribution {
+            env,
+            preamble: None,
+        }
+    }
 }
 
 /// The context over fresh fakes, and the fakes.

@@ -147,208 +147,62 @@ pub fn frozen_git_identity(events: &[Event], node_id: &str, iter: i64) -> Commit
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pretty_assertions::assert_eq;
+    use crate::domain::journal::events;
 
-    fn ev(kind: EventKind, node_id: Option<&str>, iter: Option<i64>) -> Event {
-        Event {
-            id: None,
-            run_id: "r".to_string(),
-            ts: "2026-07-31T09:00:00Z".to_string(),
-            kind,
-            node_id: node_id.map(String::from),
-            iter,
-            payload: None,
+    /// What an older log does not say, or says in a way nobody reads, stays unknown: the plays of
+    /// `tests/use_cases/deliveries.rs` have the rest.
+    #[test]
+    fn what_a_start_does_not_say() {
+        for start in [
+            "run_started",
+            "node_started n#1",
+            r#"node_started n#1 {"base_sha": null, "run_head_sha": null, "git_identity": null}"#,
+            r#"node_started n#1 {"base_sha": " ", "run_head_sha": " ", "git_identity": "Alice"}"#,
+            r#"node_started n#2 {"base_sha": "a", "run_head_sha": "a", "isolated_worktree": true}"#,
+        ] {
+            let log = events(&format!("> {start}"));
+            assert_eq!(spawn_base_sha(&log, "n", 1), None, "{start}");
+            assert_eq!(start_head_sha(&log, "n", 1), None, "{start}");
+            assert_eq!(frozen_isolation(&log, "n", 1), None, "{start}");
+            assert!(frozen_git_identity(&log, "n", 1).is_empty(), "{start}");
         }
     }
 
-    fn spawn(node_id: &str, iter: i64, base_sha: &str) -> Event {
-        Event {
-            payload: Some(serde_json::json!({ "base_sha": base_sha })),
-            ..ev(EventKind::NodeStarted, Some(node_id), Some(iter))
-        }
-    }
-
-    fn spawn_signed(node_id: &str, iter: i64, author: &str) -> Event {
-        Event {
-            payload: Some(serde_json::json!({
-                "git_identity": { "GIT_AUTHOR_NAME": author, "GIT_COMMITTER_NAME": author },
-            })),
-            ..ev(EventKind::NodeStarted, Some(node_id), Some(iter))
-        }
-    }
-
-    fn authors(identity: &CommitIdentity) -> Vec<(String, String)> {
-        identity
-            .vars()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
-    }
-
+    /// Only the last start of this lap of this node says it.
     #[test]
-    fn the_git_identity_comes_off_the_last_node_started() {
-        let events = vec![
-            ev(EventKind::RunStarted, None, None),
-            spawn_signed("impl", 1, "Alice"),
-            ev(EventKind::NodeInterrupted, Some("impl"), Some(1)),
-            spawn_signed("impl", 1, "Bob"),
-            spawn_signed("impl", 2, "Carol"),
-        ];
-        assert_eq!(
-            authors(&frozen_git_identity(&events, "impl", 1)),
-            vec![
-                ("GIT_AUTHOR_NAME".to_string(), "Bob".to_string()),
-                ("GIT_COMMITTER_NAME".to_string(), "Bob".to_string()),
-            ]
-        );
-    }
-
-    #[test]
-    fn no_frozen_identity_is_the_empty_one() {
-        let events = vec![
-            ev(EventKind::RunStarted, None, None),
-            spawn("impl", 1, "aaaa1111"),
-            Event {
-                payload: Some(serde_json::json!({ "git_identity": "garbage" })),
-                ..ev(EventKind::NodeStarted, Some("ship"), Some(1))
-            },
-        ];
-        assert!(frozen_git_identity(&events, "impl", 1).is_empty());
-        assert!(frozen_git_identity(&events, "ship", 1).is_empty());
-        assert!(frozen_git_identity(&events, "never", 1).is_empty());
-    }
-
-    #[test]
-    fn the_start_head_comes_off_the_last_node_started() {
-        let started = |iter: i64, head: &str| Event {
-            payload: Some(serde_json::json!({ "base_sha": null, "run_head_sha": head })),
-            ..ev(EventKind::NodeStarted, Some("make"), Some(iter))
+    fn the_start_that_says_it() {
+        let says = |event: &str, what: &str| {
+            let name = format!(r#"{{"GIT_AUTHOR_NAME": "{what}"}}"#);
+            format!(
+                r#"> {event} {{"base_sha": "{what}", "run_head_sha": "{what}", "isolated_worktree": {}, "git_identity": {name}}}"#,
+                what == "right"
+            )
         };
-        let events = vec![
-            ev(EventKind::RunStarted, None, None),
-            started(1, "aaaa1111"),
-            ev(EventKind::NodeInterrupted, Some("make"), Some(1)),
-            started(1, "bbbb2222"),
-            started(2, "cccc3333"),
-            spawn("impl", 1, "dddd4444"),
+        let log = [
+            says("run_started", "a run"),
+            says("node_started n#1", "an older start"),
+            says("node_started n#1", "right"),
+            says("node_started m#1", "another node"),
+            says("node_started n#2", "another lap"),
+            says("node_awaiting_user n#1", "no start"),
         ];
-        assert_eq!(
-            start_head_sha(&events, "make", 1).as_deref(),
-            Some("bbbb2222")
-        );
-        assert_eq!(
-            start_head_sha(&events, "make", 2).as_deref(),
-            Some("cccc3333")
-        );
-        assert!(
-            start_head_sha(&events, "impl", 1).is_none(),
-            "an isolated spawn records none"
-        );
-        assert!(spawn_base_sha(&events, "make", 1).is_none());
-    }
-
-    /// Another delivery moved the Run's branch while the node ran: from the
-    /// start head, the pair would hold that sibling's work too. No start head,
-    /// so the delivery falls back to the HEAD it finds (its own leftovers only).
-    #[test]
-    fn a_sibling_delivery_since_the_start_drops_the_start_head() {
-        let started = Event {
-            payload: Some(serde_json::json!({ "run_head_sha": "aaaa1111" })),
-            ..ev(EventKind::NodeStarted, Some("make"), Some(1))
+        let read = |log: &[String]| {
+            let log = events(&log.join("\n"));
+            let identity = frozen_git_identity(&log, "n", 1);
+            let name = serde_json::to_value(identity).unwrap()["GIT_AUTHOR_NAME"].clone();
+            (
+                spawn_base_sha(&log, "n", 1).unwrap(),
+                start_head_sha(&log, "n", 1),
+                frozen_isolation(&log, "n", 1).unwrap(),
+                name.as_str().unwrap().to_string(),
+            )
         };
-        let delivered = |node: &str| Event {
-            payload: Some(serde_json::json!({ "before": "x", "after": "y" })),
-            ..ev(EventKind::NodeDelivered, Some(node), Some(1))
-        };
-        let quiet = vec![delivered("lint"), started.clone()];
-        assert_eq!(
-            start_head_sha(&quiet, "make", 1).as_deref(),
-            Some("aaaa1111")
-        );
-        let moved = vec![started, delivered("lint")];
-        assert!(start_head_sha(&moved, "make", 1).is_none());
-    }
-
-    #[test]
-    fn the_spawn_base_comes_off_the_node_started_payload() {
-        let events = vec![
-            ev(EventKind::RunStarted, None, None),
-            spawn("impl", 1, "aaaa1111"),
-            ev(EventKind::NodeCompleted, Some("impl"), Some(1)),
-            spawn("ship", 1, "bbbb2222"),
-        ];
-        assert_eq!(
-            spawn_base_sha(&events, "ship", 1).as_deref(),
-            Some("bbbb2222")
-        );
-        assert_eq!(
-            spawn_base_sha(&events, "impl", 1).as_deref(),
-            Some("aaaa1111")
-        );
-    }
-
-    /// The case where a re-spawn genuinely re-cut the sub-worktree
-    /// (`invalidate_nodes`, or a `restart_node` whose worktree was `Recyclable`).
-    #[test]
-    fn a_respawn_of_the_same_iteration_wins() {
-        let events = vec![
-            ev(EventKind::RunStarted, None, None),
-            spawn("ship", 1, "old00000"),
-            ev(EventKind::NodeFailed, Some("ship"), Some(1)),
-            spawn("ship", 1, "new11111"),
-        ];
-        assert_eq!(
-            spawn_base_sha(&events, "ship", 1).as_deref(),
-            Some("new11111")
-        );
-    }
-
-    /// …and the #489 shape, which reads the same but means something else: the
-    /// re-spawn REUSED the sub-worktree, so `ensure_sub_worktree` copied the
-    /// original base forward. "Last spawn wins" still holds, and it has to yield the
-    /// FIRST cut's SHA — that is the whole point of carrying it (ADR-0037 §6).
-    #[test]
-    fn a_reusing_respawn_carries_the_original_base_forward() {
-        let events = vec![
-            ev(EventKind::RunStarted, None, None),
-            spawn("ship", 1, "cut00000"),
-            // restart_node: the sub-worktree was `Reusable`, nothing was re-cut.
-            spawn("ship", 1, "cut00000"),
-        ];
-        assert_eq!(
-            spawn_base_sha(&events, "ship", 1).as_deref(),
-            Some("cut00000")
-        );
-    }
-
-    #[test]
-    fn each_iteration_carries_its_own_base() {
-        let events = vec![
-            ev(EventKind::RunStarted, None, None),
-            spawn("impl", 1, "lap11111"),
-            ev(EventKind::NodeCompleted, Some("impl"), Some(1)),
-            spawn("impl", 2, "lap22222"),
-        ];
-        assert_eq!(
-            spawn_base_sha(&events, "impl", 2).as_deref(),
-            Some("lap22222")
-        );
-    }
-
-    #[test]
-    fn an_unknown_base_stays_unknown() {
-        let no_payload = vec![
-            ev(EventKind::RunStarted, None, None),
-            ev(EventKind::NodeStarted, Some("ship"), Some(1)),
-        ];
-        assert!(spawn_base_sha(&no_payload, "ship", 1).is_none());
-
-        let blank = vec![
-            ev(EventKind::RunStarted, None, None),
-            spawn("ship", 1, "   "),
-        ];
-        assert!(spawn_base_sha(&blank, "ship", 1).is_none());
-
-        let never_started = vec![ev(EventKind::RunStarted, None, None)];
-        assert!(spawn_base_sha(&never_started, "ship", 1).is_none());
+        let right = || "right".to_string();
+        assert_eq!(read(&log), (right(), Some(right()), true, right()));
+        // What another node delivered since is in the tree this one started from no more.
+        let delivered = "> node_delivered m#1".to_string();
+        let waits = log[5].clone();
+        let log = [&log[..], &[delivered, waits]].concat();
+        assert_eq!(read(&log), (right(), None, true, right()));
     }
 }

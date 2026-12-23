@@ -82,81 +82,41 @@ pub fn superseded_in_log(events: &[Event], key: &AttemptKey) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use pretty_assertions::assert_eq;
+
     use super::*;
+    use crate::domain::journal::events;
 
-    fn started(node: &str, iter: i64, payload: Option<serde_json::Value>) -> Event {
-        Event {
-            id: None,
-            run_id: "r".into(),
-            ts: "2026-11-30T00:00:00Z".into(),
-            kind: EventKind::NodeStarted,
-            node_id: Some(node.into()),
-            iter: Some(iter),
-            payload,
-        }
-    }
-
+    /// A launch opens the next attempt of its lap, a session taken up again keeps its own, and a log
+    /// from before attempts were written reads 1. A completion settles the attempt it follows.
     #[test]
-    fn an_old_log_without_attempts_reads_one_then_a_restart_two_and_a_reattach_keeps_it() {
-        // An old log: no `attempt` in the payload.
-        let mut log = vec![started(
-            "n",
-            1,
-            Some(serde_json::json!({"harness": "claude"})),
-        )];
-        assert_eq!(current_attempt(&log, "n", 1), 1);
-        // A restart opens the next attempt.
-        let next = next_attempt(&log, "n", 1);
-        assert_eq!(next, 2);
-        let restart = serde_json::json!({"harness": "claude", "attempt": next});
-        log.push(started("n", 1, Some(restart.clone())));
-        assert_eq!(current_attempt(&log, "n", 1), 2);
-        // A reattach re-appends the payload it resumes: the attempt stays.
-        log.push(started("n", 1, Some(restart)));
-        assert_eq!(current_attempt(&log, "n", 1), 2);
-        assert_eq!(next_attempt(&log, "n", 1), 3);
-    }
-
-    #[test]
-    fn a_tentative_is_superseded_once_a_later_attempt_of_its_iteration_started() {
-        let key = |attempt| AttemptKey::new("r", "n", 1, attempt);
-        let mut log = vec![started("n", 1, Some(serde_json::json!({"attempt": 1})))];
-        assert!(!superseded_in_log(&log, &key(1)));
-        // A Relaunch after a Runner loss: attempt 2, maybe on another Runner.
-        log.push(started("n", 1, Some(serde_json::json!({"attempt": 2}))));
-        assert!(superseded_in_log(&log, &key(1)));
-        assert!(!superseded_in_log(&log, &key(2)));
-        // Another iteration's attempts never count.
-        assert!(!superseded_in_log(&log, &AttemptKey::new("r", "n", 2, 1)));
-    }
-
-    #[test]
-    fn an_iteration_is_settled_by_a_completion_after_its_last_start() {
-        let mut completed = started("n", 1, None);
-        completed.kind = EventKind::NodeCompleted;
-        let mut log = vec![started("n", 1, None)];
-        assert!(!settled_in_log(&log, "n", 1));
-        log.push(completed);
-        assert!(settled_in_log(&log, "n", 1));
-        // A restart opens a new attempt the completion did not settle.
-        log.push(started("n", 1, Some(serde_json::json!({"attempt": 2}))));
-        assert!(!settled_in_log(&log, "n", 1));
-        assert!(!settled_in_log(&log, "n", 2));
-    }
-
-    #[test]
-    fn each_iteration_counts_its_own_attempts() {
-        let log = vec![
-            started("n", 1, Some(serde_json::json!({"attempt": 1}))),
-            started("n", 1, Some(serde_json::json!({"attempt": 2}))),
-            started("m", 1, None),
+    fn the_attempts_of_a_lap() {
+        let log = [
+            ("run_started", 1, 1, false),
+            (r#"node_started n#1 {"harness": "claude"}"#, 1, 2, false),
+            (r#"node_started n#1 {"attempt": 0}"#, 1, 2, false),
+            (r#"node_started n#1 {"attempt": 2}"#, 2, 3, false),
+            (r#"node_started n#1 {"attempt": 2}"#, 2, 3, false),
+            ("node_auto_completed n#1", 2, 3, true),
+            (r#"node_started n#2 {"attempt": 7}"#, 2, 3, true),
+            (r#"node_started m#1 {"attempt": 7}"#, 2, 3, true),
+            (r#"node_started n#1 {"attempt": 3}"#, 3, 4, false),
+            ("node_completed m#1", 3, 4, false),
+            ("node_interrupted n#1", 3, 4, false),
+            ("node_completed n", 3, 4, true),
         ];
-        assert_eq!(next_attempt(&log, "n", 2), 1);
-        assert_eq!(
-            current_key(&log, "r", "n", 1),
-            AttemptKey::new("r", "n", 1, 2)
-        );
-        assert_eq!(current_attempt(&log, "m", 1), 1);
-        assert_eq!(current_attempt(&log, "x", 1), 1);
+        let journal = log.map(|(event, ..)| format!("> {event}\n")).concat();
+        let events = events(&journal);
+        let read = std::array::from_fn(|last| {
+            let events = &events[..=last];
+            let current = current_attempt(events, "n", 1);
+            let key = current_key(events, "run-1", "n", 1);
+            assert_eq!(key, AttemptKey::new("run-1", "n", 1, current));
+            let before = AttemptKey::new("run-1", "n", 1, current - 1);
+            assert!(superseded_in_log(events, &before) && !superseded_in_log(events, &key));
+            let next = next_attempt(events, "n", 1);
+            (log[last].0, current, next, settled_in_log(events, "n", 1))
+        });
+        assert_eq!(read, log);
     }
 }

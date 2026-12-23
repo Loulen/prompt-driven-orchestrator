@@ -8,6 +8,7 @@ mod affectation_actor;
 mod agent_chain;
 mod append_event;
 mod commands;
+mod deliveries;
 mod disk_health;
 mod fakes;
 #[path = "../../src/domain/graph_text.rs"]
@@ -21,6 +22,7 @@ mod project_tiers;
 mod projections;
 mod read_access;
 mod read_run;
+mod repository;
 mod run_projects;
 mod run_summary;
 mod scheduler;

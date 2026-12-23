@@ -12,40 +12,39 @@
 //!   routed from that answer;
 //! - `> {"kind": "end_region", …}` is a command of the operator, `> retry build` the button of a
 //!   node (`start`, `stop`, `retry` and its `preview`) or what its agent says (`done`, `release`,
-//!   `fail` and `skip` with a reason): each is followed by what it answers;
+//!   `fail` and `skip` with a reason, `done build {"auto": true}` for the hook of its harness): each is
+//!   followed by what it answers;
 //! - `> node_failed build#1 {…}` and `> run_failed` are events that came from elsewhere;
 //! - `> boss launches c1` starts a child Run from a node, `> child c1 run_failed` is an event of that
 //!   Run, `> forget c1` erases it;
 //! - `> cost fix 4.5` is what the loop has cost so far, `> cost fix 4.5 partial`, `> cost fix unknown`;
 //! - `> cap 1` is how many sessions the instance runs at once;
-//! - what happens on the machine is told by `machine.rs`.
+//! - what happens on the machine is told by `machine.rs`, and in a repository by `repository.rs`.
 
 use std::cell::Cell;
+use std::future::Future;
+use std::panic::Location;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use axum::body::Body;
+use axum::http::Request;
 use axum::response::Response;
+use axum::Extension;
 use pdo_kernel::Actor;
-use pdo_run::application::commands::RunCommandRequest;
-use pdo_run::application::complete_node::CompleteNode;
 use pdo_run::application::events::append_event;
-use pdo_run::application::fail_node::FailNode;
 use pdo_run::application::ports::InstanceDefaults;
-use pdo_run::application::release_completion::ReleaseCompletion;
-use pdo_run::application::retry_node::RetryNode;
-use pdo_run::application::retry_preview::retry_preview;
 use pdo_run::application::scheduler::advance::advance_run;
-use pdo_run::application::skip_node::SkipNode;
-use pdo_run::application::start_node::StartNode;
-use pdo_run::application::stop_node::StopNode;
 use pdo_run::domain::event::EventKind;
 use pdo_run::domain::projection::project;
 use pdo_run::domain::state::{LoopCost, NodeStatus};
 use serde_json::{json, Value};
+use tower::ServiceExt;
 
 use crate::fakes::*;
 use crate::graph_text::pipeline;
+use crate::repository::Branches;
 
 const BUTTONS: [&str; 8] = [
     "retry", "stop", "start", "preview", "done", "release", "fail", "skip",
@@ -57,6 +56,8 @@ pub struct Play {
     /// The tasks alive when nothing is going on.
     at_rest: Cell<usize>,
     pub transcripts: Mutex<Vec<PathBuf>>,
+    /// On a git repository only.
+    pub branches: Option<Branches>,
 }
 
 fn tasks() -> usize {
@@ -80,6 +81,7 @@ impl Play {
             at_rest,
             w,
             transcripts,
+            branches: None,
         }
     }
 
@@ -103,7 +105,7 @@ impl Play {
         self.at_rest.set(tasks());
     }
 
-    async fn event(&self, run: &str, kind: &str, node: Option<(&str, i64)>, fields: Value) {
+    pub async fn event(&self, run: &str, kind: &str, node: Option<(&str, i64)>, fields: Value) {
         let kind = serde_json::from_value(json!(kind)).unwrap();
         let mut event = event(run, kind, node.map(|(node, _)| node));
         event.iter = node.map(|(_, iter)| iter);
@@ -124,9 +126,12 @@ impl Play {
             self.finished().await;
             return told;
         }
+        if let Some(told) = self.on_the_files(&words).await {
+            return told;
+        }
         match (words.as_slice(), &fields) {
             (["launch" | "tick"], _) => advance_run(&self.w.runs, "r1").await,
-            ([], command) => answer = Some(self.command(command.clone()).await),
+            ([], command) => answer = Some(self.asks("POST", "commands", command).await),
             ([button, node], fields) if BUTTONS.contains(button) => {
                 answer = Some(self.button(button, node, fields).await)
             }
@@ -175,60 +180,38 @@ impl Play {
         format!("  answered {status} {}\n", String::from_utf8_lossy(&body))
     }
 
-    /// Boxed, as the daemon's own dispatch: these futures overflow a debug build's small stack.
-    async fn command(&self, command: Value) -> Response {
-        let request: RunCommandRequest = serde_json::from_value(command).unwrap();
-        let runs = &self.w.runs;
-        Box::pin(runs.run_command(&Actor::LocalOperator, "r1".into(), request)).await
+    /// What the daemon answers to a request about this Run.
+    async fn asks(&self, method: &str, path: &str, body: &Value) -> Response {
+        let actor = Extension(Actor::LocalOperator);
+        let router = pdo_run::router(self.w.runs.clone()).layer(actor);
+        let request = Request::builder().method(method);
+        let request = request.uri(format!("/runs/r1/{path}"));
+        let request = if body.is_null() {
+            request.body(Body::empty())
+        } else {
+            let request = request.header("content-type", "application/json");
+            request.body(Body::from(body.to_string()))
+        };
+        router.oneshot(request.unwrap()).await.unwrap()
     }
 
     async fn button(&self, name: &str, node: &str, fields: &Value) -> Response {
-        let (runs, actor) = (&self.w.runs, &Actor::LocalOperator);
-        let (run_id, node_id) = ("r1".to_string(), node.to_string());
-        let reason = fields["reason"].as_str().unwrap_or_default().to_string();
-        let run = project(&self.w.store.events.lock().unwrap());
-        let iter = run.and_then(|run| run.nodes.get(node).map(|n| n.iter));
-        match name {
-            "retry" => Box::pin(runs.retry_node(actor, RetryNode { run_id, node_id })).await,
-            "stop" => Box::pin(runs.stop_node(actor, StopNode { run_id, node_id })).await,
-            "start" => Box::pin(runs.start_node(actor, StartNode { run_id, node_id })).await,
-            "preview" => Box::pin(retry_preview(runs, run_id, node_id)).await,
-            "done" => {
-                let done = CompleteNode {
-                    run_id,
-                    node_id,
-                    iter: iter.unwrap_or(1),
-                    auto: false,
-                };
-                Box::pin(runs.complete_node(actor, done)).await
-            }
-            "release" => {
-                let release = ReleaseCompletion {
-                    run_id,
-                    node_id,
-                    iter,
-                };
-                Box::pin(runs.release_completion(actor, release)).await
-            }
-            "fail" => {
-                let failed = FailNode {
-                    run_id,
-                    node_id,
-                    iter,
-                    reason,
-                };
-                Box::pin(runs.fail_node(actor, failed)).await
-            }
-            _ => {
-                let skip = SkipNode {
-                    run_id,
-                    node_id,
-                    iter,
-                    reason,
-                };
-                Box::pin(runs.skip_node(actor, skip)).await
-            }
+        if name == "preview" {
+            let path = format!("nodes/{node}/retry/preview");
+            return self.asks("GET", &path, fields).await;
         }
+        let mut fields = fields.clone();
+        // The agent of a node says which lap it works on.
+        if ["done", "fail", "skip"].contains(&name) {
+            if fields.is_null() {
+                fields = json!({});
+            }
+            let run = project(&self.w.store.events.lock().unwrap());
+            let lap = run.and_then(|run| run.nodes.get(node).map(|n| n.iter));
+            fields["iter"] = json!(lap);
+        }
+        self.asks("POST", &format!("nodes/{node}/{name}"), &fields)
+            .await
     }
 
     /// Changes what the instance is set to.
@@ -291,14 +274,8 @@ impl Play {
     /// The answer to a node that says it is done, when it is refused.
     async fn complete(&self, node: &str, fields: &Value) -> Option<Response> {
         let (node_id, iter) = self.write_outputs(node, fields);
-        let complete = CompleteNode {
-            run_id: "r1".into(),
-            node_id: node_id.into(),
-            iter,
-            auto: false,
-        };
-        let answer = self.w.runs.complete_node(&Actor::LocalOperator, complete);
-        let answer = answer.await;
+        let done = format!("nodes/{node_id}/done");
+        let answer = self.asks("POST", &done, &json!({ "iter": iter })).await;
         if answer.status() == 200 {
             return None;
         }
@@ -361,8 +338,9 @@ impl Play {
                 line += &format!("#{iter}");
             }
             // How a node is launched is told by the tests of the launch.
-            let quiet = [EventKind::NodeStarted, EventKind::NodeDelivered].contains(&event.kind);
+            let quiet = event.kind == EventKind::NodeStarted;
             let mut payload = event.payload.clone().filter(|_| !quiet).unwrap_or_default();
+            Play::conflicts_only(&mut payload);
             if let Some(fields) = payload.as_object_mut() {
                 fields.remove("actor");
                 // What the machine had left when a session died.
@@ -388,6 +366,7 @@ impl Play {
         }
         let mut out = lines.concat();
         *seen = events.len();
+        out += &self.delivered();
         let run = state(&self.w, "r1");
         let status = json!(run.status);
         if status != "running" {
@@ -407,10 +386,20 @@ fn tell_thrown(out: &mut String, thrown: &mut Vec<String>) {
 
 /// Plays `play` on `graph`; fails with what it should read when it does not.
 #[track_caller]
-pub fn plays(graph: &'static str, play: &'static str) -> impl std::future::Future<Output = ()> {
-    let caller = std::panic::Location::caller();
-    async move {
-        let played = Play::on(graph).await;
+pub fn plays(graph: &'static str, play: &'static str) -> impl Future<Output = ()> {
+    let caller = Location::caller();
+    async move { Play::on(graph).await.reads_as(play, caller).await }
+}
+
+/// The same, on a git repository: `repository.rs` says what more may be told.
+#[track_caller]
+pub fn plays_on_git(graph: &'static str, play: &'static str) -> impl Future<Output = ()> {
+    let caller = Location::caller();
+    async move { Play::on_git(graph).await.reads_as(play, caller).await }
+}
+
+impl Play {
+    async fn reads_as(&self, play: &str, caller: &Location<'_>) {
         let mut seen = 1;
         let mut told = String::new();
         let play: String = play
@@ -420,8 +409,9 @@ pub fn plays(graph: &'static str, play: &'static str) -> impl std::future::Futur
             .collect();
         for line in play.lines() {
             if let Some(gesture) = line.strip_prefix("> ") {
-                let answered = Box::pin(played.gesture(gesture)).await;
-                let step = format!("{line}\n{}{answered}", played.since(&mut seen));
+                let answered = Box::pin(self.gesture(gesture)).await;
+                let step = format!("{line}\n{}{answered}", self.since(&mut seen));
+                let step = self.in_words(&step);
                 print!("{step}");
                 told += &step;
             }

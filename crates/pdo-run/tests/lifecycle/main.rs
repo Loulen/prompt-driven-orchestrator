@@ -5,7 +5,6 @@
 //! #925).
 
 mod commands;
-mod completion;
 mod harness;
 mod helpers;
 mod reads;

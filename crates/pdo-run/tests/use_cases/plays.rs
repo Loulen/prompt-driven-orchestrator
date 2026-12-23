@@ -549,6 +549,7 @@ set {"variables": {"LAPS": 2}}
     )
     .await;
     // Closed by the operator during a lap: no other lap starts.
+    // Left open: the end of the reason, which advises to raise the cap of a loop that is closed.
     plays(
         GRAPH,
         r#"
@@ -569,7 +570,7 @@ set {"variables": {"LAPS": 2}}
   answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
 > check {"verdict": "FAIL"}
   node_completed check#1
-  run_interrupted {"reason":"ended — unrouted: bounded region 'fix' was closed by end_region at iter 1 but no exit edge matched. Exit edges:\n  - check.out -> ship  when verdict:   eq: PASS  => not fired (read verdict=FAIL)\nRaise the cap with set_region_max_iter, or route the exit with force_route (source 'fix' -> a target).","reason_code":"region_ended_unrouted","region_id":"fix"}
+  run_interrupted {"reason":"ended — unrouted: bounded region 'fix' was closed by end_region at iter 1 but no exit edge matched. Exit edges:\n  - check.out -> ship  when verdict:   eq: PASS  => not fired (read verdict=FAIL)\n?
   node_completed ship#1 {"reason":"structurally unreachable: every incoming edge to 'ship' is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
   (awaiting_user)
 "#,
@@ -1200,6 +1201,7 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
 "#,
     )
     .await;
+    // Left open: what a port is told after a collection that was empty.
     plays(
         GRAPH,
         r#"
@@ -1211,13 +1213,14 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
   collection_done {"region_id":"fan"}
   node_started join#1
      - in: read list#1/out
-     - in: not available yet — its upstream work has produced nothing in this Run. Work without it.
-     - notes: not available yet — its upstream work has produced nothing in this Run. Work without it.
+     - in: ?
+     - notes: ?
   node_started log#1
-     - in: not available yet — its upstream work has produced nothing in this Run. Work without it.
+     - in: ?
 "#,
     )
     .await;
+    // Left open: what a port is told after a collection that was empty.
     plays(
         GRAPH,
         r#"
@@ -1229,10 +1232,10 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
   collection_done {"region_id":"fan"}
   node_started join#1
      - in: read list#1/out
-     - in: not available yet — its upstream work has produced nothing in this Run. Work without it.
-     - notes: not available yet — its upstream work has produced nothing in this Run. Work without it.
+     - in: ?
+     - notes: ?
   node_started log#1
-     - in: not available yet — its upstream work has produced nothing in this Run. Work without it.
+     - in: ?
 "#,
     )
     .await;
@@ -1374,6 +1377,7 @@ loop {"id": "topics", "kind": "collection", "members": ["itemizer"], "over": "to
     .await;
     // Closed on a FAIL, or exhausted, the loop no longer holds the convergence back.
     // Left open: what a port reads when its edge did not fire.
+    // Left open: the end of the reason, which advises to raise the cap of a loop that is closed.
     plays(
         GRAPH,
         r#"
@@ -1399,7 +1403,7 @@ loop {"id": "topics", "kind": "collection", "members": ["itemizer"], "over": "to
   answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
 > reviewer {"verdict": "FAIL"}
   node_completed reviewer#1
-  run_interrupted {"reason":"ended — unrouted: bounded region 'review' was closed by end_region at iter 1 but no exit edge matched. Exit edges:\n  - reviewer.out -> sum  when verdict:   eq: PASS  => not fired (read verdict=FAIL)\nRaise the cap with set_region_max_iter, or route the exit with force_route (source 'review' -> a target).","reason_code":"region_ended_unrouted","region_id":"review"}
+  run_interrupted {"reason":"ended — unrouted: bounded region 'review' was closed by end_region at iter 1 but no exit edge matched. Exit edges:\n  - reviewer.out -> sum  when verdict:   eq: PASS  => not fired (read verdict=FAIL)\n?
   (awaiting_user)
 > itemizer
   node_completed itemizer#1

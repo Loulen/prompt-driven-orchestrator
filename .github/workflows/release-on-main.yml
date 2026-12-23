@@ -7,7 +7,8 @@ name: Release on main
 #    deletes the fragments, numbers the draft ADRs and commits `chore(release)`;
 # 2. the version has no `v{version}` tag yet: tag it;
 # 3. commit and tag go to main in one atomic push. The tag starts dist (release.yml):
-#    GitHub release + Homebrew formula.
+#    GitHub release + Homebrew formula, for Linux. It also starts release-mac.yml, which
+#    adds the Mac archive to both.
 #
 # scripts/release/release-main.mjs does 1 to 3; its tests run it on a throwaway
 # repository. A push that leaves no fragment and whose tag exists is a no-op, and so
@@ -24,8 +25,8 @@ name: Release on main
 # Homebrew formula (secret HOMEBREW_TAP_TOKEN).
 #
 # dist's configuration is validated BEFORE anything is committed or tagged: an
-# invalid one fails without consuming the version. release.yml carries a hand-written
-# `concurrency` (allow-dirty = ["ci"] in Cargo.toml), so dist no longer compares it.
+# invalid one fails without consuming the version. release.yml is edited by hand
+# (allow-dirty = ["ci"] in Cargo.toml), so dist no longer compares it.
 #
 # Dry run: Actions > Release on main > Run workflow (dry_run true, the default) prints
 # the plan of the current fragments and publishes nothing; on a branch other than

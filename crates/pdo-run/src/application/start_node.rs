@@ -11,7 +11,7 @@ use tracing::{error, info, warn};
 
 use crate::application::admission_count::count_global_live_sessions;
 use crate::application::events::append_event;
-use crate::application::events::load_events;
+use crate::application::events::{load_events, reload_run_state_with};
 use crate::application::gesture;
 use crate::application::node::primitives as node_primitives;
 use crate::application::node::spawn::{agent, SpawnContext, SpawnDeps};
@@ -95,6 +95,12 @@ pub fn materialize_override_inputs(
     out
 }
 
+/// The answer to a Start on a node whose session is up.
+fn already_running() -> Response {
+    let error = Json(serde_json::json!({ "error": "node is already running" }));
+    (StatusCode::CONFLICT, error).into_response()
+}
+
 /// Force-spawn a node now, without waiting for its upstream producers. The single
 /// implementation behind both consumers: the UI **Start** button and the Pipeline
 /// Manager `start_node` `/commands` kind, so the guards live in exactly one place.
@@ -151,11 +157,7 @@ pub async fn force_spawn_node(
 
     if let Some(ns) = run_state.nodes.get(node_id) {
         if ns.status == state::NodeStatus::Running {
-            return (
-                StatusCode::CONFLICT,
-                Json(serde_json::json!({ "error": "node is already running" })),
-            )
-                .into_response();
+            return already_running();
         }
     }
 
@@ -306,6 +308,12 @@ pub async fn force_spawn_node(
     // as `spawn_node` does — or concurrent force-spawns both claim the same free slot
     // and overshoot the cap toward the tmux-server collapse point.
     let _admission_guard = state.admission_lock.lock().await;
+    // Another Start may have launched the node while this one resolved its agent:
+    // the log is read again under the lock, as `spawn_node` does (ADR-0050 §2).
+    let reloaded = reload_run_state_with(state, run_id).await;
+    if reloaded.is_some_and(|(_, run)| transition_guard::started_iteration(&run, node_id, iter)) {
+        return already_running();
+    }
     let cap = crate::adapters::env::configured_cap_with(stored_session_cap(state).await);
     let live = count_global_live_sessions(state).await;
     // CORE-527: the cap bounds the daemon's machine only.

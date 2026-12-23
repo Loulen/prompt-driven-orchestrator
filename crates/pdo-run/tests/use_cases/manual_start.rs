@@ -452,3 +452,28 @@ async fn a_start_by_hand_that_cannot_launch_says_why_and_records_nothing() {
         }
     }
 }
+
+/// Two clicks at once, then a third on the running node: one session, one
+/// `NodeStarted`, and the refused ones leave nothing behind.
+#[tokio::test]
+async fn a_node_started_by_hand_twice_launches_once() {
+    let setup = Setup {
+        worker: "    agent_choice: { mode: custom, harness: boxed, model: tiny }\n",
+        docker: Some("true"),
+        ..Default::default()
+    };
+    let Seeded { w, tmux, _home } = seeded(&setup).await;
+    let (one, other) = tokio::join!(start_by_hand(&w), start_by_hand(&w));
+    let refused = (409, json!({ "error": "node is already running" }));
+    let answers = [one, other];
+    assert!(answers.iter().any(|a| a.0 == 200), "{answers:?}");
+    assert!(answers.contains(&refused), "{answers:?}");
+
+    let log = kinds(&w, "r1");
+    assert_eq!(start_by_hand(&w).await, refused);
+    assert_eq!(kinds(&w, "r1"), log);
+    let starts = log.iter().filter(|k| **k == EventKind::NodeStarted);
+    assert_eq!(starts.count(), 1, "{log:?}");
+    assert_eq!(tmux.opened.lock().unwrap().len(), 1);
+    assert_eq!(w.skills.delivered.lock().unwrap().len(), 1);
+}

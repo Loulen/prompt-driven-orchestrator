@@ -12,6 +12,7 @@ mod disk_health;
 mod fakes;
 #[path = "../../src/domain/graph_text.rs"]
 mod graph_text;
+mod machine;
 mod manual_start;
 mod operation_projects;
 mod pipeline_manager;
@@ -26,3 +27,4 @@ mod run_projects;
 mod run_summary;
 mod scheduler;
 mod surfaces;
+mod sweeps;

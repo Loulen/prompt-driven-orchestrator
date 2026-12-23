@@ -18,12 +18,14 @@
 //!   Run, `> forget c1` erases it;
 //! - `> cost fix 4.5` is what the loop has cost so far, `> cost fix 4.5 partial`, `> cost fix unknown`;
 //! - `> cap 1` is how many sessions the instance runs at once;
-//! - `> sweep` is one look of the daemon at every Run.
+//! - what happens on the machine is told by `machine.rs`.
 //!
 //! A line that ends with `?` is compared up to there only. PDO answers something at that place that its
 //! documents do not say, or say otherwise: the comment above the play tells which.
 
 use std::cell::Cell;
+use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use axum::response::Response;
@@ -38,7 +40,6 @@ use pdo_run::application::retry_node::RetryNode;
 use pdo_run::application::retry_preview::retry_preview;
 use pdo_run::application::scheduler::advance::advance_run;
 use pdo_run::application::skip_node::SkipNode;
-use pdo_run::application::stale::sweep::run_stale_detection_supervised;
 use pdo_run::application::start_node::StartNode;
 use pdo_run::application::stop_node::StopNode;
 use pdo_run::domain::event::EventKind;
@@ -60,6 +61,7 @@ pub struct Play {
     pub actor: Actor,
     /// The tasks alive when nothing is going on.
     at_rest: Cell<usize>,
+    pub transcripts: Mutex<Vec<PathBuf>>,
 }
 
 fn tasks() -> usize {
@@ -78,8 +80,12 @@ impl Play {
 
     pub fn of(w: World) -> Play {
         let at_rest = Cell::new(tasks());
-        let actor = Actor::LocalOperator;
-        Play { at_rest, actor, w }
+        Play {
+            at_rest,
+            actor: Actor::LocalOperator,
+            w,
+            transcripts: Mutex::default(),
+        }
     }
 
     /// Waits for what the gesture left running. The clock of the test is paused: a delay is over as
@@ -97,7 +103,7 @@ impl Play {
     }
 
     /// Leaves a node that waits for its child Runs the time to look at them: every 5 seconds at most.
-    async fn children_looked_at(&self) {
+    pub async fn children_looked_at(&self) {
         tokio::time::sleep(Duration::from_secs(6)).await;
         self.at_rest.set(tasks());
     }
@@ -119,20 +125,17 @@ impl Play {
         };
         let words: Vec<_> = name.split_whitespace().collect();
         let mut answer = None;
+        if let Some(told) = self.on_the_machine(&words).await {
+            self.finished().await;
+            return told;
+        }
         match (words.as_slice(), &fields) {
             (["launch" | "tick"], _) => advance_run(&self.w.runs, "r1").await,
             ([], command) => answer = Some(self.command(command.clone()).await),
             ([button, node], fields) if BUTTONS.contains(button) => {
                 answer = Some(self.button(button, node, fields).await)
             }
-            (["cap", cap], _) => {
-                let defaults = InstanceDefaults {
-                    session_cap: Some(cap.parse().unwrap()),
-                    ..Default::default()
-                };
-                *self.w.settings.defaults.lock().unwrap() = Some(defaults);
-            }
-            (["sweep"], _) => run_stale_detection_supervised(&self.w.runs).await,
+            (["cap", cap], _) => self.defaults(|d| d.session_cap = Some(cap.parse().unwrap())),
             // The Runs of a parent cannot be asked for: all of them are read.
             (["no", "index"], _) => *self.w.store.unindexed.lock().unwrap() = true,
             (["cost", region, usd], _) => self.cost(region, usd, ""),
@@ -149,6 +152,9 @@ impl Play {
                 let child = child.to_string();
                 self.w.store.forgotten.lock().unwrap().insert(child);
                 self.children_looked_at().await;
+            }
+            ([node, "writes"], _) => {
+                self.write_outputs(node, &fields);
             }
             ([node, "answers"], _) => {
                 let (node, iter) = self.write_outputs(node, &fields);
@@ -228,6 +234,12 @@ impl Play {
                 Box::pin(runs.skip_node(actor, skip)).await
             }
         }
+    }
+
+    /// Changes what the instance is set to.
+    pub fn defaults(&self, change: impl FnOnce(&mut InstanceDefaults)) {
+        let mut defaults = self.w.settings.defaults.lock().unwrap();
+        change(defaults.get_or_insert_default());
     }
 
     fn cost(&self, region: &str, usd: &str, known: &str) {
@@ -364,6 +376,11 @@ impl Play {
                 if event.kind == EventKind::CommandIssued {
                     assert_eq!(actor, Some(json!(self.actor)), "{line}");
                 }
+                // What the machine had left when a session died.
+                if let Some(host) = fields.get_mut("diagnostics") {
+                    let host = host.as_object_mut().unwrap();
+                    host.retain(|key, _| !key.ends_with("_kb"));
+                }
                 if !fields.is_empty() {
                     line += &format!(" {payload}");
                 }
@@ -374,6 +391,13 @@ impl Play {
             out += &format!("  {line}\n");
         }
         tell_thrown(&mut out, &mut thrown);
+        // Nor do the nodes interrupted by one look at the sessions.
+        let interrupted = |line: &str| line.starts_with("  node_interrupted ");
+        let mut lines: Vec<_> = out.split_inclusive('\n').collect();
+        for some in lines.chunk_by_mut(|a, b| interrupted(a) && interrupted(b)) {
+            some.sort();
+        }
+        let mut out = lines.concat();
         *seen = events.len();
         let run = state(&self.w, "r1");
         let status = json!(run.status);

@@ -132,8 +132,8 @@ impl Play {
             (["sweep"], _) => run_stale_detection_supervised(&self.w.runs).await,
             // The Runs of a parent cannot be asked for: all of them are read.
             (["no", "index"], _) => *self.w.store.unindexed.lock().unwrap() = true,
-            (["cost", region, usd], _) => self.cost(region, usd, false),
-            (["cost", region, usd, "partial"], _) => self.cost(region, usd, true),
+            (["cost", region, usd], _) => self.cost(region, usd, ""),
+            (["cost", region, usd, known], _) => self.cost(region, usd, known),
             ([node, "launches", child], _) => {
                 let parent = json!({"parent_run_id": "r1", "parent_node_id": node});
                 self.event(child, "run_started", None, parent).await;
@@ -227,11 +227,11 @@ impl Play {
         }
     }
 
-    fn cost(&self, region: &str, usd: &str, partial: bool) {
+    fn cost(&self, region: &str, usd: &str, known: &str) {
         let cost = LoopCost {
             usd: usd.parse().ok(),
-            estimated: partial,
-            partial,
+            estimated: ["estimated", "partial"].contains(&known),
+            partial: known == "partial",
             unpriced_models: Vec::new(),
             unavailable_reasons: Vec::new(),
             executions: 2,

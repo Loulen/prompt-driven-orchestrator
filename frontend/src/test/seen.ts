@@ -1,16 +1,17 @@
 /**
  * What a screen shows, one line per block: `[button]`, `{field: value}`, `<icon>`. A state is a
  * mark in front: `off` (disabled), `on` (chosen, pressed, checked), `bad` (invalid). With
- * `titles`, what the hover says follows as `‹…›`. A scenario compares the whole screen at
- * once, so it also sees what should not be there.
+ * `titles`, what the hover says follows as `‹…›`; without `sr`, the text only a screen
+ * reader gets is left out. A scenario compares the whole screen at once, so it also sees
+ * what should not be there.
  */
-const BLOCKS = "ADDRESS ARTICLE DETAILS DIV FOOTER H1 H2 H3 HEADER LABEL LI P SECTION SUMMARY UL".split(" ");
+const BLOCKS = "ADDRESS ARTICLE DETAILS DIV FOOTER H1 H2 H3 HEADER LABEL LI P SECTION SUMMARY TR UL".split(" ");
 
-export function seen(root: Element, { titles = false } = {}): string[] {
+export function seen(root: Element, { titles = false, sr = true } = {}): string[] {
   const marks = (el: Element) => {
     const is = (name: string) => el.getAttribute(name) === "true";
     const off = is("aria-disabled") || (el as HTMLButtonElement).disabled;
-    const on = is("aria-pressed") || is("aria-selected") || is("aria-current") || (el as HTMLInputElement).checked;
+    const on = is("aria-pressed") || is("aria-selected") || is("aria-current") || is("aria-checked") || (el as HTMLInputElement).checked;
     return `${off ? "off " : ""}${on ? "on " : ""}${is("aria-invalid") ? "bad " : ""}`;
   };
   /** Two elements side by side read as two words. */
@@ -18,7 +19,7 @@ export function seen(root: Element, { titles = false } = {}): string[] {
     [...el.childNodes].map((n) => (n instanceof Element && n.previousSibling instanceof Element ? " " : "") + read(n)).join("");
   const read = (node: Node): string => {
     if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
-    if (!(node instanceof Element)) return "";
+    if (!(node instanceof Element) || (node as HTMLElement).hidden || node.hasAttribute("inert") || (!sr && node.classList.contains("d-sr"))) return "";
     const label = node.getAttribute("aria-label");
     const hover = titles && node.getAttribute("title") ? `‹${node.getAttribute("title")!.replace(/\n/g, "⏎")}›` : "";
     const inside = () => children(node).replace(/\s*\n\s*/g, " ").trim();
@@ -31,6 +32,7 @@ export function seen(root: Element, { titles = false } = {}): string[] {
       const value = node.type === "checkbox" ? "" : `: ${node.value.replace(/\n/g, "⏎") || `(${node.placeholder})`}`;
       return `{${marks(node)}${name}${value}}${hover}`;
     }
+    if (node instanceof HTMLSelectElement) return `{${marks(node)}${label ?? node.id}: ${[...node.options].map((o) => (o.selected ? `(${o.text})` : `${o.disabled ? "off " : ""}${o.text}`)).join(" | ")}}${hover}`;
     if (node.getAttribute("role") === "separator") return "\n---\n";
     const row = ["option", "menuitem"].includes(node.getAttribute("role") ?? "");
     if (node.tagName === "BUTTON" || row) {

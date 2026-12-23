@@ -27,6 +27,7 @@ import { SearchContext, searching, type SettingsQuery } from "./settingsSurface/
 import { NoSettings, SearchLine, SettingsLoading, SettingsRefused } from "./settingsSurface/SearchLine";
 import { InstanceLockContext, lockedSetter, useInstanceLock } from "./settingsSurface/lock";
 import SettingsRail from "./settingsSurface/SettingsRail";
+import SectionColumn from "./settingsSurface/SectionColumn";
 import { settingsRail } from "./settingsSurface/rail";
 import SettingsFooter from "./settingsSurface/SettingsFooter";
 import TelemetrySections from "./settingsSurface/TelemetrySections";
@@ -111,8 +112,6 @@ export default function SettingsSurface({
     () => ({ needle: needle.trim().toLowerCase(), modifiedOnly }),
     [needle, modifiedOnly],
   );
-  // The section column: the page on screen draws its list there.
-  const [navSlot, setNavSlot] = useState<HTMLDivElement | null>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const found = useFound(pagesRef, searching(query) && open);
@@ -239,12 +238,8 @@ export default function SettingsSurface({
         {/* Under a search the rows come from every category: no category is current, and
             the section column, which lists one category's sections, steps aside. */}
         <SettingsRail entries={rail} active={inSearch ? null : shownCategory} onSelect={selectCategory} />
-        <div
-          ref={setNavSlot}
-          className="set-nav set-nav--sec"
-          hidden={!!extensionPages.active || inSearch}
-        />
-        <div className="set-right">
+        <SectionColumn hidden={!!extensionPages.active || inSearch}>
+        {(navSlot) => <div className="set-right">
           {!extensionPages.active && (
             <SearchLine
               ref={searchRef}
@@ -378,7 +373,8 @@ export default function SettingsSurface({
               }}
             />
           )}
-        </div>
+        </div>}
+        </SectionColumn>
       </FullWindowShell>
 
       {confirmClose && (

@@ -7,6 +7,7 @@
 //!   their pipeline read. Released, the teardowns copy then remove.
 //! - A daemon stopped before a teardown resumes it at its next boot.
 //! - A teardown that ends after an Archivage incomplet says it is done.
+//! - A node live when its Run was archived is `interrupted` after a restart.
 
 use std::path::PathBuf;
 
@@ -225,6 +226,34 @@ async fn a_teardown_a_stopped_daemon_did_not_do_resumes_at_its_next_boot() {
     second.resume_teardowns_tick().await;
     second.teardowns_settled().await;
     assert!(!dir(&run_id).exists());
+    let _ = std::fs::remove_dir_all(durable(&second, &run_id));
+}
+
+/// The next start marks the node `interrupted` in the background: the page of
+/// the Run must not show it running for ever.
+#[tokio::test]
+async fn a_run_archived_with_a_live_node_shows_it_interrupted_after_a_restart() {
+    let root = tempfile::tempdir().unwrap();
+    write_pipeline(root.path(), "solo", &solo_pipeline_yaml("solo", false)).unwrap();
+    git_init(root.path()).unwrap();
+    let repo = root.path().to_string_lossy().into_owned();
+
+    let first = TestDaemon::spawn_at(root.path()).await.unwrap();
+    let run_id = launch(&first, json!({ "target_repo": repo })).await;
+    wait_node_status(&first, &run_id, "worker", "running").await;
+    let (code, body) = post_json(
+        &first,
+        &format!("/runs/{run_id}/commands"),
+        json!({ "kind": "cleanup_run" }),
+    )
+    .await;
+    assert_eq!(code, 200, "{body}");
+    first.teardowns_settled().await;
+    drop(first);
+
+    let second = TestDaemon::spawn_at(root.path()).await.unwrap();
+    wait_node_status(&second, &run_id, "worker", "interrupted").await;
+    wait_run_status(&second, &run_id, "archived").await;
     let _ = std::fs::remove_dir_all(durable(&second, &run_id));
 }
 

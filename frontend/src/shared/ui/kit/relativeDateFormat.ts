@@ -28,12 +28,15 @@ function startOfDay(d: Date): number {
 /** `2 Nov`, `2 Nov 2025` when the year is not `now`'s. */
 function dayMonth(t: number, now: Date): string {
   const when = new Date(t);
-  return when.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    ...(when.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
-  });
+  return (when.getFullYear() !== now.getFullYear() ? FULL_DATE : DAY_MONTH).format(when);
 }
+
+// One formatter per form, kept: `toLocaleString` builds one at each call, which
+// costs more than the rest of a row of the Runs list.
+const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short" });
+const FULL_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const DAY_MONTH = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
 const asDate = (now: Date | number) => (typeof now === "number" ? new Date(now) : now);
 
@@ -52,7 +55,7 @@ export function relativeShort(at: Instant | null | undefined, now: Date | number
   const midnight = startOfDay(today);
   if (t >= midnight || ago < 12 * HOUR) return `${Math.floor(ago / HOUR)}h`;
   if (t >= midnight - DAY) return "yesterday";
-  if (t >= midnight - 6 * DAY) return new Date(t).toLocaleDateString("en-US", { weekday: "short" });
+  if (t >= midnight - 6 * DAY) return WEEKDAY.format(t);
   return dayMonth(t, today);
 }
 
@@ -77,9 +80,5 @@ export function relativeLong(at: Instant | null | undefined, now: Date | number 
 export function exactDate(at: Instant | null | undefined): string | null {
   const t = epoch(at);
   if (t === null) return null;
-  const d = new Date(t);
-  const weekday = d.toLocaleDateString("en-US", { weekday: "short" });
-  const date = d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-  return `${weekday} ${date}, ${time}`;
+  return `${WEEKDAY.format(t)} ${FULL_DATE.format(t)}, ${TIME.format(t)}`;
 }

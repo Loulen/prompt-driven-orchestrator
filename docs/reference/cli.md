@@ -5,13 +5,14 @@ session calls. Every command also answers `--help`.
 
 ## Install
 
-Homebrew works on macOS and Linux.
+Homebrew works on macOS (Apple Silicon) and Linux.
 
 ```bash
 brew install Loulen/tap/pdo
 ```
 
-The install script supports Linux and macOS on x86_64 and ARM64.
+The install script supports macOS on Apple Silicon, and Linux on x86_64 and ARM64. There is no
+binary for Intel Macs.
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Loulen/prompt-driven-orchestrator/releases/latest/download/pdo-daemon-installer.sh | sh

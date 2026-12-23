@@ -11,18 +11,6 @@ impl std::fmt::Display for ResolveError {
     }
 }
 
-#[allow(dead_code)]
-pub fn resolve_variables(
-    pipeline_defaults: &HashMap<String, serde_yaml::Value>,
-    run_overrides: &HashMap<String, serde_yaml::Value>,
-) -> HashMap<String, serde_yaml::Value> {
-    let mut resolved = pipeline_defaults.clone();
-    for (k, v) in run_overrides {
-        resolved.insert(k.clone(), v.clone());
-    }
-    resolved
-}
-
 pub fn resolve_value(
     operand: &serde_yaml::Value,
     resolved_vars: &HashMap<String, serde_yaml::Value>,

@@ -111,12 +111,3 @@ pub fn session_holding_nodes(run_state: &state::RunState) -> Vec<(String, i64, b
         })
         .collect()
 }
-
-pub fn running_nodes(run_state: &state::RunState) -> Vec<(String, i64)> {
-    run_state
-        .nodes
-        .iter()
-        .filter(|(_, ns)| ns.status == NodeStatus::Running)
-        .map(|(id, ns)| (id.clone(), ns.iter))
-        .collect()
-}

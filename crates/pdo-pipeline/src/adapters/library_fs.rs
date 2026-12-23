@@ -200,7 +200,6 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
-    use crate::domain::library::{entry_from_node, SyncState};
 
     thread_local! {
         static DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
@@ -237,63 +236,12 @@ mod tests {
         library().delete(name)
     }
 
-    fn sync_state(node: &crate::domain::pipeline::NodeDef, prompt: &str) -> SyncState {
-        crate::domain::library::sync_state(get(&node.name).as_ref(), node, prompt)
-    }
-
-    fn set_claude_entry(
-        node: &mut crate::domain::pipeline::NodeDef,
-        model: Option<&str>,
-        effort: Option<&str>,
-    ) {
-        node.harnesses.insert(
-            pdo_harness::registry::CLAUDE.to_string(),
-            pdo_harness::resolver::HarnessEntry {
-                model: model.map(str::to_string),
-                effort: effort.map(str::to_string),
-            },
-        );
-    }
-
-    fn make_node(name: &str) -> crate::domain::pipeline::NodeDef {
-        crate::domain::pipeline::NodeDef {
-            free_live_artifacts: false,
-            live_artifacts: Vec::new(),
-            skills: Vec::new(),
-            isolated_worktree: None,
-            id: "test-id".to_string(),
-            name: name.to_string(),
-            node_type: crate::domain::pipeline::NodeType::Agent,
-            inputs: vec![crate::domain::pipeline::Port {
-                name: "in".to_string(),
-                port_type: crate::domain::pipeline::PortType::Markdown,
-                frontmatter: None,
-                when: None,
-                description: None,
-                instructions: None,
-                required: false,
-            }],
-            outputs: vec![crate::domain::pipeline::Port {
-                name: "out".to_string(),
-                port_type: crate::domain::pipeline::PortType::Markdown,
-                frontmatter: None,
-                when: None,
-                description: None,
-                instructions: None,
-                required: false,
-            }],
-            interactive: false,
-            view: None,
-            max_iter: None,
-            over: None,
-            pin_harness: None,
-            harnesses: Default::default(),
-            agent_choice: None,
-            auto_fail: None,
-            orchestrator: false,
-            on_demand: false,
-            interface_template: None,
-        }
+    fn starred(name: &str, prompt: &str) -> LibraryEntry {
+        let ports = "inputs: [{name: in}]\noutputs: [{name: out}]";
+        parse_entry(&format!(
+            "name: {name}\ntype: agent\n{ports}\nprompt: {prompt}\n"
+        ))
+        .unwrap()
     }
 
     #[test]
@@ -307,8 +255,7 @@ mod tests {
     #[test]
     fn crud_round_trip() {
         with_temp_home(|| {
-            let node = make_node("Reviewer");
-            let entry = entry_from_node(&node, "You are a reviewer.");
+            let entry = starred("Reviewer", "You are a reviewer.");
             save(&entry).unwrap();
 
             let got = get("Reviewer").unwrap();
@@ -419,51 +366,6 @@ mod tests {
         });
     }
 
-    /// The entry carries each option of its node, so a node that changes any of
-    /// them reads diverged. A new option goes in this list.
-    #[test]
-    fn a_node_is_synced_until_its_prompt_or_any_of_its_options_changes() {
-        use crate::domain::pipeline::{LiveArtifact, NodeDef, PortType};
-        type Change = fn(&mut NodeDef);
-        let changes: [(&str, Change); 7] = [
-            ("model", |n| {
-                set_claude_entry(n, Some("sonnet"), Some("low"))
-            }),
-            ("effort", |n| {
-                set_claude_entry(n, Some("opus"), Some("high"))
-            }),
-            ("no harness entry", |n| n.harnesses.clear()),
-            ("isolation", |n| n.isolated_worktree = None),
-            ("on demand", |n| n.on_demand = false),
-            ("live artifacts", |n| n.live_artifacts.clear()),
-            ("free publication", |n| n.free_live_artifacts = false),
-        ];
-        with_temp_home(|| {
-            let mut node = make_node("Reviewer");
-            assert_eq!(sync_state(&node, "p"), SyncState::Outline);
-
-            set_claude_entry(&mut node, Some("opus"), Some("low"));
-            node.isolated_worktree = Some(true);
-            node.on_demand = true;
-            node.free_live_artifacts = true;
-            node.live_artifacts.push(LiveArtifact {
-                name: "progress".into(),
-                port_type: PortType::Markdown,
-                instructions: None,
-                frontmatter: None,
-            });
-            save(&entry_from_node(&node, "p")).unwrap();
-
-            assert_eq!(sync_state(&node, "p"), SyncState::Synced);
-            assert_eq!(sync_state(&node, "changed"), SyncState::Diverged);
-            for (option, change) in changes {
-                let mut changed = node.clone();
-                change(&mut changed);
-                assert_eq!(sync_state(&changed, "p"), SyncState::Diverged, "{option}");
-            }
-        });
-    }
-
     #[test]
     fn an_entry_starred_with_an_intermediate_output_reads_it_as_a_live_artifact() {
         let entry = crate::domain::library::parse_entry(
@@ -565,37 +467,29 @@ mod tests {
         assert_eq!(parsed, entry);
 
         // A type that carries no isolation writes no line for it.
-        let mut router = make_node("Router");
+        let mut router = starred("Router", "p");
         router.node_type = crate::domain::pipeline::NodeType::Switch;
-        let yaml = serde_yaml::to_string(&entry_from_node(&router, "p")).unwrap();
+        router.stamp_isolation();
+        let yaml = serde_yaml::to_string(&router).unwrap();
         assert!(!yaml.contains("isolated_worktree"), "{yaml}");
     }
 
-    /// The entry states its choice even when the node was silent about it — the
-    /// #345 discipline applied to isolation. A silence on disk would make the very
-    /// node that produced the entry read `diverged` against it.
+    /// The entry states its choice even when nobody made one: a silent node works in the Run's
+    /// worktree. A type that has no such choice drops a stray value.
     #[test]
-    fn entry_from_node_stamps_the_type_default() {
-        let mut agent = make_node("Silent Agent");
-        assert_eq!(agent.isolated_worktree, None);
-        assert_eq!(
-            entry_from_node(&agent, "p").isolated_worktree,
-            Some(false),
-            "a silent agent stars on the Run's worktree"
-        );
-
-        agent.node_type = crate::domain::pipeline::NodeType::Script;
-        assert_eq!(
-            entry_from_node(&agent, "p").isolated_worktree,
-            Some(false),
-            "a silent script stars on the Run's worktree"
-        );
-
-        // A type that carries no isolation drops a stray value rather than
-        // round-tripping a line nobody may edit (mirrors `stamp_isolation_default`).
-        agent.node_type = crate::domain::pipeline::NodeType::Switch;
-        agent.isolated_worktree = Some(false);
-        assert_eq!(entry_from_node(&agent, "p").isolated_worktree, None);
+    fn an_entry_states_the_isolation_of_its_type() {
+        use crate::domain::pipeline::NodeType::{Agent, Script, Switch};
+        for (node_type, chosen, stated) in [
+            (Agent, None, Some(false)),
+            (Script, None, Some(false)),
+            (Switch, Some(false), None),
+        ] {
+            let mut entry = starred("Silent", "p");
+            entry.node_type = node_type;
+            entry.isolated_worktree = chosen;
+            entry.stamp_isolation();
+            assert_eq!(entry.isolated_worktree, stated, "{:?}", entry.node_type);
+        }
     }
 
     /// A pre-#655 entry file carries no isolation line. Reading it as a silence
@@ -605,11 +499,8 @@ mod tests {
     #[test]
     fn pre_655_entry_reads_as_its_type_default() {
         with_temp_home(|| {
-            let mut node = make_node("Legacy");
-            node.isolated_worktree = None;
-
             // The pre-#655 file: today's entry with the isolation line removed.
-            let today = serde_yaml::to_string(&entry_from_node(&node, "p")).unwrap();
+            let today = serde_yaml::to_string(&starred("Legacy", "p")).unwrap();
             let legacy: String = today
                 .lines()
                 .filter(|l| !l.starts_with("isolated_worktree"))
@@ -623,7 +514,7 @@ mod tests {
 
             assert_eq!(get("Legacy").unwrap().isolated_worktree, Some(false));
             assert_eq!(list()[0].isolated_worktree, Some(false));
-            assert_eq!(sync_state(&node, "p"), SyncState::Synced);
+            assert_eq!(get("Legacy").unwrap(), starred("Legacy", "p"));
 
             // A line that is there wins over the default, for a script too.
             use crate::domain::pipeline::NodeType::{Agent, Script};
@@ -676,13 +567,10 @@ mod tests {
     #[test]
     fn save_overwrites_existing_entry() {
         with_temp_home(|| {
-            let node = make_node("Worker");
-            let entry1 = entry_from_node(&node, "version 1");
-            save(&entry1).unwrap();
+            save(&starred("Worker", "version 1")).unwrap();
             assert_eq!(get("Worker").unwrap().prompt, "version 1");
 
-            let entry2 = entry_from_node(&node, "version 2");
-            save(&entry2).unwrap();
+            save(&starred("Worker", "version 2")).unwrap();
             assert_eq!(get("Worker").unwrap().prompt, "version 2");
             assert_eq!(list().len(), 1);
         });

@@ -119,15 +119,12 @@ fn lines(run: &RunState) -> Lines {
     let mut seen = serde_json::to_value(run).unwrap();
     let mut open = run.open_region_ids();
     open.sort();
-    let mut reset: Vec<_> = run.invalidated.iter().collect();
-    reset.sort();
     seen["(derived)"] = json!({
         "stalled": is_stalled(run),
         "declared_wait": run.is_declared_wait(),
         "parked_by_routing": run.is_parked_by_routing(),
         "spawn_block": run.sandbox_spawn_block(),
         "open_regions": open,
-        "invalidated": reset,
         "unreadable_entries": run.sandbox_raw_errors.entries,
         "unreadable_env": run.sandbox_raw_errors.env,
         "unreadable_image": run.sandbox_raw_errors.image,

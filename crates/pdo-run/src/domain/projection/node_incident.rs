@@ -173,9 +173,7 @@ pub(super) fn node_stale(state: &mut RunState, event: &Event) {
 
 pub(super) fn node_invalidated(state: &mut RunState, event: &Event) {
     if let Some(ref node_id) = event.node_id {
-        if state.nodes.remove(node_id).is_some() {
-            state.invalidated.insert(node_id.clone());
-        }
+        state.nodes.remove(node_id);
     }
 }
 

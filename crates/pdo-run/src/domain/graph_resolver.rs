@@ -292,20 +292,8 @@ pub fn region_entry(pipeline: &PipelineDef, members: &[String]) -> Option<String
         .cloned()
 }
 
-/// Returns the set of all nodes transitively reachable from `node_id` by
-/// following outgoing edges. The starting node is NOT included in the result.
-///
-/// The no-exclusions shorthand for [`downstream_subgraph_excluding`]. Production
-/// callers (the retry path) always pass the bounded-region back-edges to exclude,
-/// so this bare form is now exercised only by this module's unit tests — kept as
-/// the documented base case.
-#[allow(dead_code)]
-pub fn downstream_subgraph(pipeline: &PipelineDef, node_id: &str) -> HashSet<String> {
-    downstream_subgraph_excluding(pipeline, node_id, &HashSet::new())
-}
-
-/// Like [`downstream_subgraph`], but skips the edges whose global index (into
-/// `pipeline.edges`) is in `excluded_edges`. The starting node is NOT included.
+/// Every node one can reach from `node_id` by following the edges, except those whose global index
+/// (into `pipeline.edges`) is in `excluded_edges`. The starting node is NOT included.
 ///
 /// The retry path uses this to walk a loop's *forward* slice only: excluding a
 /// bounded region's re-entry (back) edges (see
@@ -338,24 +326,6 @@ pub fn downstream_subgraph_excluding(
 
     visited.remove(node_id);
     visited
-}
-
-/// Returns the number of pipeline nodes that are not yet completed.
-/// Excludes Start and End control-flow nodes from the count.
-// #494: exercised only by this module's unit tests since demotion; kept as a tested helper.
-#[allow(dead_code)]
-pub fn nodes_remaining(pipeline: &PipelineDef, run_state: &RunState) -> usize {
-    pipeline
-        .nodes
-        .iter()
-        .filter(|n| !matches!(n.node_type, NodeType::Start | NodeType::End))
-        .filter(|n| {
-            !run_state
-                .nodes
-                .get(&n.id)
-                .is_some_and(|ns| ns.status.is_settled_complete())
-        })
-        .count()
 }
 
 /// What the plays of `tests/use_cases/plays.rs` do not go through.

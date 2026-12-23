@@ -116,13 +116,6 @@ pub fn bounded_reentry_edges(pipeline: &PipelineDef) -> std::collections::HashSe
         .collect()
 }
 
-/// The per-iteration edge-resolution key. Inside a region the convergence
-/// resolution state must be keyed by `(loop id, iter, edge)`, so an edge that
-/// fired at lap 1 is not counted resolved at lap 2.
-pub fn resolution_key(loop_id: &str, iter: i64, edge_index: usize) -> String {
-    format!("{loop_id}#{iter}#{edge_index}")
-}
-
 /// The bounded region `node_id` is a member of. Membership means the node's
 /// iteration is governed by the region engine — `bump_region` is the right lever
 /// for it, never `extend_cycle`. The entry node is a member like any other.

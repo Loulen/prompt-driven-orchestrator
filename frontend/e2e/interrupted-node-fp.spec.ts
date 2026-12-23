@@ -30,7 +30,7 @@ const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
 
 // A single worker node with a live session. The stale detector only probes
-// nodes in `Running` state (`running_nodes`), so this worker must be running
+// nodes in `Running` state (`session_holding_nodes`), so this worker must be running
 // when its session dies — the reproduce doc's "running" branch. The panel's
 // recovery affordances key on `status === "interrupted"` alone (not node type),
 // so a running worker turned interrupted exercises the exact fixed code path.

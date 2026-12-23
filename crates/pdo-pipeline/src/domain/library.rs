@@ -141,14 +141,6 @@ pub fn migrate_entry_yaml(
     Ok(Some((yaml, report)))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SyncState {
-    Outline,
-    Synced,
-    Diverged,
-}
-
 pub fn slugify(name: &str) -> String {
     let mut slug = String::new();
     for ch in name.chars() {
@@ -162,59 +154,6 @@ pub fn slugify(name: &str) -> String {
         slug.push_str("node");
     }
     slug
-}
-
-pub fn entry_from_node(node: &pipeline::NodeDef, prompt: &str) -> LibraryEntry {
-    let mut entry = LibraryEntry {
-        name: node.name.clone(),
-        node_type: node.node_type.clone(),
-        inputs: node.inputs.clone(),
-        outputs: node.outputs.clone(),
-        interactive: node.interactive,
-        // The node library's schema is claude-only, so project the
-        // `harnesses.claude` entry rather than the whole map.
-        model: node
-            .harnesses
-            .get(pdo_harness::registry::CLAUDE)
-            .and_then(|e| e.model.clone()),
-        effort: node
-            .harnesses
-            .get(pdo_harness::registry::CLAUDE)
-            .and_then(|e| e.effort.clone()),
-        max_iter: None,
-        branches: None,
-        prompt: prompt.to_string(),
-        // #655/ADR-0060: the node's workspace is part of what gets starred. Read
-        // through `stamp_isolation` below, so a node whose document is silent
-        // stars as its type's default rather than as a silence — otherwise the
-        // very node that produced the entry would read `diverged` against it.
-        isolated_worktree: node.isolated_worktree,
-        on_demand: node.on_demand,
-        live_artifacts: node.live_artifacts.clone(),
-        free_live_artifacts: node.free_live_artifacts,
-    };
-    entry.stamp_isolation();
-    entry
-}
-
-// Only this module's unit tests call it; kept as a tested helper.
-
-/// Where a canvas node stands against the library: never starred, starred and
-/// identical, or starred and edited since. `starred` is the entry of the
-/// node's name, when there is one.
-pub fn sync_state(
-    starred: Option<&LibraryEntry>,
-    node: &pipeline::NodeDef,
-    prompt: &str,
-) -> SyncState {
-    let Some(entry) = starred else {
-        return SyncState::Outline;
-    };
-    if entry_from_node(node, prompt) == *entry {
-        SyncState::Synced
-    } else {
-        SyncState::Diverged
-    }
 }
 
 #[cfg(test)]

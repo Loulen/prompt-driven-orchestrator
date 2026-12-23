@@ -127,7 +127,6 @@ fn laps_waits_and_skips_of_a_node() {
   nodes.off.iterations[0]: started_at @33, status running
   run: sessions_spawned 7
 > node_invalidated off
-  (derived): invalidated ["off"]
   no nodes.off
   no nodes.off.iterations[0]
 > node_invalidated off

@@ -200,10 +200,10 @@ Works with **any harness**: if it runs in a terminal, a descriptor makes it a PD
 ### Install — macOS, Linux
 
 ```bash
-# Homebrew (macOS, Linux)
+# Homebrew (macOS on Apple Silicon, Linux)
 brew install Loulen/tap/pdo
 
-# or the install script (Linux, macOS · x86_64, ARM64)
+# or the install script (macOS on Apple Silicon, Linux on x86_64 and ARM64)
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Loulen/prompt-driven-orchestrator/releases/latest/download/pdo-daemon-installer.sh | sh
 ```
 

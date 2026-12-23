@@ -15,6 +15,35 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.141.1
+
+- PDO no longer misses what you edit in a pipeline file outside PDO right after a save. It said nothing, and the next save erased that edit for good. PDO now needs about a second to notice the edit, then says that the file changed and keeps the edit as a version. A save made in PDO within that second still erases it, as before. A save that PDO reads again several times no longer passes for an outside edit.
+- A loop node that waited for a free session at its second lap or later now starts once a session frees, instead of leaving its Run running for good.
+- A condition on an edge now reads the field from the output the edge carries. Before, when two outputs of a node had a field of the same name, the last declared output decided the branch.
+
+## 2.141.0
+
+- **Breaking**: releases no longer carry a binary for Intel Macs. A PDO already installed there keeps
+  running, but Homebrew, the install script and the Update button have nothing newer to install.
+  Nothing changes for macOS on Apple Silicon, nor for Linux on x86_64 and ARM64.
+- The interface starts faster: the page loads the list of Runs first (462 KB of compressed code instead of 1,492), then the canvas, the terminal, Settings, Stats and the other views in the background.
+- A burst of events re-renders only what changed: typing, scrolling and opening a Run stay fluid on an instance with many active Runs.
+- A visit after the first downloads nothing that did not change: the page, the shared modules and the bundles of the extensions are checked with an ETag. A file of the interface that no longer exists answers 404 instead of the page.
+- A view whose code does not load (the network fell, the daemon was updated under an open tab) says so and offers to reload the page, which goes on working: what is typed elsewhere stays.
+- Settings leaves the memory of the page when it closes.
+- On an instance with a long history, a Run launches faster and a node hands over to the next one faster: both read
+  the live Runs instead of every Run ever launched. The daemon also starts faster: it serves before it checks the
+  archived Runs.
+- The list of Runs and the disk page answer faster on such an instance.
+- One damaged row in the database no longer keeps the daemon from starting: the other Runs stay available.
+- A Trigger keeps the agent profile chosen in its form: its Runs start with that profile, and the
+  Trigger shows it again when reopened. Before, the choice was dropped without a word on creation
+  and on edition, and the Runs used the inherited agent. Back on "Inherit", the choice is cleared.
+- An open conversation keeps following an agent whose session died during a tool call and was
+  resumed. Before, it stopped 50 entries after that call and showed nothing new until the panel was
+  opened again or the page reloaded. The Transcript tab and Chat mode had the same defect. An
+  answer to that call that lands late still shows, however far back the call is.
+
 ## 2.140.1
 
 - A node started by hand (the Start button, or the Pipeline Manager's `start_node`) runs on the agent chosen for it, as when the pipeline starts it: harness, model, effort and skills, with the images and files of the Run in its prompt. It used to ignore that choice and to receive no skill.

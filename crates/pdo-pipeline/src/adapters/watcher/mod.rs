@@ -67,7 +67,7 @@ pub fn spawn_watcher(
                     continue;
                 }
 
-                if self_writes.is_recent(path) {
+                if self_writes.take(path) {
                     info!(
                         "Pipeline file changed (self-write, suppressed): {}",
                         path.display()

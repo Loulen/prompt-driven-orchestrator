@@ -1452,7 +1452,7 @@ edges:
             assert_eq!(cycle, members, "{name}: the cycle IS the region");
             assert!(
                 pipeline.edges.iter().any(|e| e.when.is_some() || e.is_else),
-                "{name}: a condition leaves its loop"
+                "{name}: one of its edges has a condition"
             );
         }
     }

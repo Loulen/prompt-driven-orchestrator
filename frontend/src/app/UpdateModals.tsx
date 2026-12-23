@@ -1,9 +1,11 @@
-import ChangelogModal from "../platform/components/ChangelogModal";
 import UpdateConfirmModal from "../platform/components/UpdateConfirmModal";
 import UpdateWaitingOverlay from "../platform/components/UpdateWaitingOverlay";
 import type { UpdateStatus } from "../platform/model/update";
 import type { useUpdateFlow } from "../platform/store/useUpdateFlow";
 import type { SettingsPosition } from "../settings/components/SettingsSurface";
+import { lazyView } from "../shared/lib/lazyView";
+
+const ChangelogModal = lazyView(() => import("../platform/components/ChangelogModal"), { closedBy: (p) => p.onClose });
 
 /** The changelog, the update's confirm and its waiting overlay (#698, #699). */
 export default function UpdateModals({

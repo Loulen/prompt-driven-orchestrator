@@ -30,6 +30,21 @@
         document.documentElement.style.setProperty("--app-zoom", String(scale / 100));
       } catch (e) {}
     </script>
+    <!-- The two reads the first screen waits for, asked while the code loads
+         instead of after it; `src/shared/http/earlyReads.ts` hands them to the
+         first call for them. -->
+    <script>
+      try {
+        if (location.pathname === "/") {
+          window.__earlyReads = { at: Date.now(), byPath: {} };
+          ["/actors/me", "/runs"].forEach(function (path) {
+            var read = fetch(path, { headers: { "X-PDO-Actor": "ui" } });
+            read.catch(function () {});
+            window.__earlyReads.byPath[path] = read;
+          });
+        }
+      } catch (e) {}
+    </script>
     <!-- The React the extensions' UI bundles import (ADR-0081): the front's own,
          shared through these shims (public/shared/), never a second copy. A
          bundle declaring another React major is not loaded at all

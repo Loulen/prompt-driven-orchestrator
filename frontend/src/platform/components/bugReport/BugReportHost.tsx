@@ -1,5 +1,7 @@
 import { useBugReport } from "../../store/bugReport";
-import BugReportModal from "./BugReportModal";
+import { lazyView } from "../../../shared/lib/lazyView";
+
+const BugReportModal = lazyView(() => import("./BugReportModal"), { closedBy: (p) => p.onClose });
 
 /** The Bug report window, while it is open (Ctrl+K, Settings › Diagnostics). */
 export default function BugReportHost() {

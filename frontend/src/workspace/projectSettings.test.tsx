@@ -77,6 +77,22 @@ const pickHarness = async (name: string) => {
   await click(`project-harness-select-option-${name}`);
 };
 
+// The sections of an extension, out of the test: the React compiler moves their callbacks to the top of
+// the file, where a variable of the test does not exist.
+const calls: unknown[] = [];
+let refusal: Error | null = null;
+const Attach = ({ entity, form }: SectionProps) => {
+  useEffect(() => {
+    const off = [form?.onSave((what) => void calls.push(what)), form?.onCancel(() => void calls.push("cancelled"))];
+    return () => off.forEach((stop) => stop?.());
+  }, [form]);
+  return <p data-testid="section">{`${entity?.name} (${entity?.id ?? "new"})`}</p>;
+};
+const Refusing = ({ form }: SectionProps) => {
+  useEffect(() => form?.onSave(() => (refusal ? Promise.reject(refusal) : undefined)), [form]);
+  return null;
+};
+
 describe("the Edit project window", () => {
   it("creates a Project from its repositories, then gives it its settings", async () => {
     const modal = await edit();
@@ -227,19 +243,6 @@ describe("the Edit project window", () => {
   });
 
   it("lets an extension's section follow the Project, save with it, and hold the window when it fails", async () => {
-    const calls: unknown[] = [];
-    const Attach = ({ entity, form }: SectionProps) => {
-      useEffect(() => {
-        const off = [form?.onSave((what) => void calls.push(what)), form?.onCancel(() => void calls.push("cancelled"))];
-        return () => off.forEach((stop) => stop?.());
-      }, [form]);
-      return <p data-testid="section">{`${entity?.name} (${entity?.id ?? "new"})`}</p>;
-    };
-    let refusal: Error | null = null;
-    const Refusing = ({ form }: SectionProps) => {
-      useEffect(() => form?.onSave(() => (refusal ? Promise.reject(refusal) : undefined)), [form]);
-      return null;
-    };
     setBundleLoader(async () => ({ Attach, Refusing }));
     const contributions = ["Attach", "Refusing"].map((component) => ({ location: "project/edit", id: component, label: "Demo", type: "section", component }));
     daemon.on("GET /ext", [

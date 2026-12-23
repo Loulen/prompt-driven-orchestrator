@@ -102,6 +102,14 @@ impl EventStore for Store {
         })
     }
 
+    fn live_run_ids(&self) -> BoxFuture<'_, anyhow::Result<Vec<String>>> {
+        Box::pin(async move {
+            let summaries = self.summaries.lock().unwrap();
+            let live = summaries.values().filter(|s| s.status.is_live());
+            Ok(live.map(|s| s.run_id.clone()).rev().collect())
+        })
+    }
+
     fn is_forgotten<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, anyhow::Result<bool>> {
         Box::pin(async move { Ok(self.forgotten.lock().unwrap().contains(run_id)) })
     }

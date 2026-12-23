@@ -3,7 +3,7 @@
 
 use tracing::warn;
 
-use crate::application::events::load_all_run_ids;
+use crate::application::events::load_live_run_ids;
 use crate::application::events::reload_run_state;
 use crate::application::node::spawn::SpawnContext;
 use crate::application::paths::effective_repo_root;
@@ -284,13 +284,13 @@ pub async fn spawn_ready_after_event(state: &Runs, run_id: &str) {
 ///
 /// Called whenever a slot may have freed. The cap is daemon-wide, so a slot freed
 /// in one Run can let a `waiting` node in a *different* Run start — hence the scan
-/// over every run. `spawn_node` re-checks admission per node, so a node that still
+/// over every live run. `spawn_node` re-checks admission per node, so a node that still
 /// can't get a slot simply stays `waiting`.
 pub async fn retry_waiting_nodes(state: &Runs) {
-    let run_ids = match load_all_run_ids(state).await {
+    let run_ids = match load_live_run_ids(state).await {
         Ok(ids) => ids,
         Err(e) => {
-            warn!("retry_waiting_nodes: failed to load run ids: {e}");
+            warn!("retry_waiting_nodes: failed to load the live runs: {e}");
             return;
         }
     };

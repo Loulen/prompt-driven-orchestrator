@@ -14,6 +14,14 @@ use crate::application::ports::{BoxFuture, EventStore};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::run_summary::RunSummary;
 
+/// The Run and the node a `run_started` names as its parent, as the index and
+/// its readers spell them; `NULL` on a damaged payload, which would otherwise
+/// fail the creation of the index, and the start with it.
+const PARENT_RUN: &str =
+    "json_extract(CASE WHEN json_valid(payload) THEN payload END, '$.parent_run_id')";
+const PARENT_NODE: &str =
+    "json_extract(CASE WHEN json_valid(payload) THEN payload END, '$.parent_node_id')";
+
 /// Create the log's tables and indexes. Idempotent.
 pub async fn init(db: &sqlx::SqlitePool) -> Result<()> {
     sqlx::query(
@@ -43,6 +51,17 @@ pub async fn init(db: &sqlx::SqlitePool) -> Result<()> {
         .execute(db)
         .await
         .context("failed to create idx_events_run_kind_id")?;
+
+    // The children of a Run or of a node (`has_children`, `child_run_ids`),
+    // asked at every node's completion and at every read of a running Run:
+    // without it, each reads the payload of every `run_started` of the log.
+    sqlx::query(&format!(
+        "CREATE INDEX IF NOT EXISTS idx_events_parent_run \
+         ON events({PARENT_RUN}) WHERE kind = 'run_started'"
+    ))
+    .execute(db)
+    .await
+    .context("failed to create idx_events_parent_run")?;
 
     // Tombstones for forgotten runs (ADR-0024): a run_id present here can never
     // receive events again — the guard is in `append`.
@@ -120,7 +139,8 @@ pub(crate) async fn load_in(conn: &mut SqliteConnection, run_id: &str) -> Result
 /// repository (the daemon's repo root when it names none), or of another
 /// spelling of it — else `null` (no Projet). Idempotent: a `run_started`
 /// carrying the key, `null` included, is never touched again, so a later
-/// change of the members moves no Run. How many Runs it recorded.
+/// change of the members moves no Run. How many Runs it recorded. A damaged
+/// payload is left as it is: it must not keep the daemon from starting.
 ///
 /// Runs at boot, before the Résumés are checked: the caller rebuilds them when
 /// it recorded any.
@@ -135,8 +155,8 @@ where
 {
     let starts: Vec<(i64, Option<String>)> = sqlx::query_as(
         "SELECT id, json_extract(payload, '$.target_repo') FROM events \
-         WHERE kind = 'run_started' AND payload IS NOT NULL \
-           AND json_type(payload, '$.project_id') IS NULL",
+         WHERE kind = 'run_started' AND json_valid(payload) \
+           AND json_type(CASE WHEN json_valid(payload) THEN payload END, '$.project_id') IS NULL",
     )
     .fetch_all(db)
     .await
@@ -219,10 +239,9 @@ pub async fn forget(db: &sqlx::SqlitePool, run_id: &str) -> Result<()> {
 /// Whether a Run was started with `run_id` as its parent; `true` when the
 /// query fails.
 pub async fn has_children(db: &sqlx::SqlitePool, run_id: &str) -> bool {
-    sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM events WHERE kind = 'run_started' \
-         AND json_extract(payload, '$.parent_run_id') = ?",
-    )
+    sqlx::query_scalar::<_, i64>(&format!(
+        "SELECT COUNT(*) FROM events WHERE kind = 'run_started' AND {PARENT_RUN} = ?"
+    ))
     .bind(run_id)
     .fetch_one(db)
     .await
@@ -237,11 +256,10 @@ pub async fn child_run_ids(
     run_id: &str,
     node_id: &str,
 ) -> Result<Vec<String>> {
-    Ok(sqlx::query_scalar::<_, String>(
+    Ok(sqlx::query_scalar::<_, String>(&format!(
         "SELECT DISTINCT run_id FROM events WHERE kind = 'run_started' \
-         AND json_extract(payload, '$.parent_run_id') = ? \
-         AND json_extract(payload, '$.parent_node_id') = ?",
-    )
+         AND {PARENT_RUN} = ? AND {PARENT_NODE} = ?"
+    ))
     .bind(run_id)
     .bind(node_id)
     .fetch_all(db)
@@ -307,6 +325,10 @@ impl EventStore for SqliteEventStore {
 
     fn run_ids(&self) -> BoxFuture<'_, Result<Vec<String>>> {
         Box::pin(run_ids(&self.db))
+    }
+
+    fn live_run_ids(&self) -> BoxFuture<'_, Result<Vec<String>>> {
+        Box::pin(summaries::live_run_ids(&self.db))
     }
 
     fn is_forgotten<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Result<bool>> {
@@ -415,6 +437,62 @@ mod tests {
             store.run_ids().await.unwrap(),
             vec!["20260301-c", "20260201-b", "20260101-a"]
         );
+    }
+
+    #[tokio::test]
+    async fn the_live_runs_are_the_ones_not_ended_newest_first() {
+        let store = store().await;
+        for run_id in ["20260101-a", "20260201-b", "20260301-c", "20260401-d"] {
+            store
+                .append(&event(run_id, EventKind::RunStarted, None))
+                .await
+                .unwrap();
+        }
+        for (run_id, kind) in [
+            ("20260201-b", EventKind::RunCompleted),
+            ("20260301-c", EventKind::RunPaused),
+            ("20260401-d", EventKind::RunFailed),
+        ] {
+            store.append(&event(run_id, kind, None)).await.unwrap();
+        }
+        let live = store.live_run_ids().await.unwrap();
+        assert_eq!(live, vec!["20260301-c", "20260101-a"]);
+        let mut projected = Vec::new();
+        for run_id in store.run_ids().await.unwrap() {
+            let events = store.events(&run_id).await.unwrap();
+            if crate::domain::projection::project(&events).is_some_and(|r| r.status.is_live()) {
+                projected.push(run_id);
+            }
+        }
+        assert_eq!(live, projected, "what a projection of the whole log says");
+    }
+
+    /// Without its index, each of these reads the JSON of every Run.
+    #[tokio::test]
+    async fn the_live_runs_and_the_children_are_read_off_an_index() {
+        let store = store().await;
+        for (query, index) in [
+            (
+                format!(
+                    "SELECT run_id FROM run_summaries WHERE {} IN ('running', 'paused')",
+                    summaries::STATUS
+                ),
+                "idx_run_summaries_status",
+            ),
+            (
+                format!(
+                    "SELECT COUNT(*) FROM events WHERE kind = 'run_started' AND {PARENT_RUN} = 'r'"
+                ),
+                "idx_events_parent_run",
+            ),
+        ] {
+            let plan: Vec<(i64, i64, i64, String)> =
+                sqlx::query_as(&format!("EXPLAIN QUERY PLAN {query}"))
+                    .fetch_all(&store.db)
+                    .await
+                    .unwrap();
+            assert!(plan[0].3.contains(index), "{plan:?}");
+        }
     }
 
     #[tokio::test]

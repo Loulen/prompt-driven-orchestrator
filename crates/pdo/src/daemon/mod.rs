@@ -7,6 +7,7 @@ pub(crate) mod config;
 pub(crate) mod env;
 mod handle;
 mod origins;
+mod revalidation;
 pub(crate) mod router_layer;
 pub(crate) mod storage;
 
@@ -178,8 +179,13 @@ pub async fn serve_with_config(
         // on orphaned Running nodes and surface git/event-log divergence.
         boot_recovery::run_boot_recovery(&run).await;
         // The teardowns a previous daemon left halfway, or incomplete, resume.
+        // Then the archived Runs, which are many, are reconciled: the start
+        // does not wait for them.
         let run = run.clone();
-        tokio::spawn(async move { pdo_run::application::archive::resume_teardowns(&run).await });
+        tokio::spawn(async move {
+            pdo_run::application::archive::resume_teardowns(&run).await;
+            boot_recovery::reconcile_archived_runs(&run).await;
+        });
     }
     // API 0.46: the Runs that waited for a Runner when the daemon stopped
     // still wait; their Affectation is asked again now, in order of creation.
@@ -211,6 +217,9 @@ pub async fn serve_with_config(
         Some(layer) => layer.apply(router),
         None => router,
     };
+    // The page, the shared modules and the extensions' bundles get an `ETag`:
+    // a browser that holds them gets a `304`. Inside the compression.
+    let app = app.layer(axum::middleware::from_fn(revalidation::revalidate));
     // CORE-516: Accept-Encoding honoured on every answer (the SPA, the
     // contexts, `/ext`), outermost so every inner layer sees plain bodies.
     let app = app.layer(compression::compression());

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Blocks, Coins, Cpu, Gauge, Play, Receipt, RotateCw, Timer, type LucideIcon } from "lucide-react";
 import FullWindowShell from "../../shared/ui/FullWindowShell";
 import { Button, IconButton } from "../../shared/ui/kit";
@@ -23,11 +23,13 @@ import {
 } from "../model/statsFilters";
 import { useRefusal } from "../../shared/authorization/useRefusals";
 import { useStatsScreen } from "./useStatsScreen";
+import { lazyView } from "../../shared/lib/lazyView";
 
 /** The Operation behind « Sync costs » (`POST /stats/prices/sync`). */
 const SYNC_PRICES = { resource: "price_table", verb: { action: "sync" } } as const;
 
-const StatsCharts = lazy(() => import("./StatsCharts"));
+const LoadingCharts = <div className="sx-empty" data-testid="stats-charts-loading">Loading charts…</div>;
+const StatsCharts = lazyView(() => import("./StatsCharts"), { fallback: LoadingCharts });
 
 interface Props {
   open: boolean;
@@ -363,13 +365,6 @@ function StatsSurface({
         </div>
       )}
       {tab && (
-      <Suspense
-        fallback={
-          <div className="sx-empty" data-testid="stats-charts-loading">
-            Loading charts…
-          </div>
-        }
-      >
         <StatsCharts
           tab={tab}
           overview={overview}
@@ -391,7 +386,6 @@ function StatsSurface({
           costView={costView}
           onCostViewChange={setCostView}
         />
-      </Suspense>
       )}
     </FullWindowShell>
   );

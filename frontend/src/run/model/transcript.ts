@@ -67,16 +67,23 @@ export function loadedEnd(view: TranscriptView): number {
   return last ? last.index + 1 : 0;
 }
 
+const running = (e: TranscriptEntry) => e.kind === "tool" && e.status === "pending";
+
 /** Where a live refresh reads from: the first tool call still running (its
  *  result may have landed), else the end of what is loaded. A running call
- *  further back than one `window` (a session that died in it) is left
- *  behind, so the read always reaches the end. */
+ *  one `window` back or more (a session that died in it) is left behind: a
+ *  read from it would bring nothing past what is loaded. */
 export function refreshFrom(view: TranscriptView, window = Infinity): number {
   const end = loadedEnd(view);
-  const pending = view.entries.find(
-    (e) => e.kind === "tool" && e.status === "pending" && end - e.index <= window,
-  );
+  const pending = view.entries.find((e) => running(e) && end - e.index < window);
   return pending ? pending.index : end;
+}
+
+/** The running calls `refreshFrom` leaves behind: their result may still
+ *  land, so a live refresh reads them again one at a time. */
+export function leftBehind(view: TranscriptView, window: number): number[] {
+  const end = loadedEnd(view);
+  return view.entries.filter((e) => running(e) && end - e.index >= window).map((e) => e.index);
 }
 
 /** The entries not loaded yet, on either side. */

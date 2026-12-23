@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo } from "react";
-import type { OpenIntent } from "../../run/components/NewRunModal";
+import type { OpenIntent } from "../../run/model/openIntent";
 import type { OpenPipeline, Selection } from "../../pipeline/store/editState";
 import type { PipelineListEntry } from "../../shared/generated/PipelineListEntry";
 import type { RunState } from "../../shared/generated/RunState";

@@ -479,6 +479,9 @@ mod provided_runner_archive_clone;
 
 #[path = "archive_before_teardown.rs"]
 mod archive_before_teardown;
+// One damaged row of `pdo.db` must not keep the daemon from starting.
+#[path = "damaged_row_at_start.rs"]
+mod damaged_row_at_start;
 // The Archivage incomplet a person sees and retries (`retry_teardown`).
 #[path = "archive_retry_teardown.rs"]
 mod archive_retry_teardown;
@@ -781,6 +784,9 @@ mod pruned_routing;
 #[path = "convergence_dataflow.rs"]
 mod convergence_dataflow;
 
+#[path = "edge_condition_carried_output.rs"]
+mod edge_condition_carried_output;
+
 #[path = "script_node.rs"]
 mod script_node;
 
@@ -828,6 +834,10 @@ mod turn_end_autocomplete;
 
 #[path = "waiting_node_starvation.rs"]
 mod waiting_node_starvation;
+
+// A loop node waiting for a slot at lap 2 or later starts once one frees (CORE-661).
+#[path = "waiting_loop_lap.rs"]
+mod waiting_loop_lap;
 
 // A `waiting` node refuses an agent's completion, is marked done (CORE-527).
 #[path = "waiting_node_completion.rs"]

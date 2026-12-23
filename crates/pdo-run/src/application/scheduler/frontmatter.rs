@@ -87,8 +87,10 @@ pub fn passthrough_switch_artifact(
 ///
 /// Every declared output port contributes its frontmatter TWICE:
 ///
-///  - under the bare field name (`verdict`), the merged, last-port-wins view the
-///    predicate grammar has always read — what an unqualified clause means;
+///  - under the bare field name (`verdict`), the merged, last-port-wins view. It
+///    is only the FALLBACK of an unqualified clause: `edge_router::edge_fields`
+///    rebinds a bare key to the value of an output the edge carries, and keeps
+///    the merged one only when no carried output holds the field;
 ///  - under the port-qualified name (`review.verdict`), so a multi-port edge can
 ///    say WHICH carried output a condition reads (ADR-0073 §3 / #843). The
 ///    frontend writes the qualified spelling as soon as an edge carries two
@@ -96,7 +98,7 @@ pub fn passthrough_switch_artifact(
 ///    pipeline keeps evaluating exactly as before.
 ///
 /// A port whose name already contains a `.` would produce an ambiguous qualified
-/// key; that is harmless here (the bare key is still authoritative) and the panel
+/// key; that is harmless here (the bare key is still read) and the panel
 /// never offers such a name.
 pub fn resolve_source_frontmatter(
     pipeline: &pipeline::PipelineDef,

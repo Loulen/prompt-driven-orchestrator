@@ -12,8 +12,10 @@
 //! Caching: a file of `assets/` carries the hash of its content in its name
 //! (Vite), so the browser keeps it for good (`immutable`); everything else
 //! (`index.html`, which names those files, and the unhashed shared modules of
-//! the extensions) is revalidated on every load (`no-cache`), so an update
-//! reaches the browser without emptying its cache.
+//! the extensions) is revalidated on every load (`no-cache`, with the `ETag`
+//! of `daemon/revalidation.rs`), so an update reaches the browser without
+//! emptying its cache. A hashed file the binary does not have is a 404, never
+//! the page.
 //!
 //! The Marque of the binary ([`Brand`]) is written into `index.html` (its title
 //! and its `data-brand`) and its logos are served under `/shared/brand/`, ahead
@@ -147,7 +149,12 @@ fn serve(
             )
                 .into_response()
         }
-        None if under_api_prefix(path) => StatusCode::NOT_FOUND.into_response(),
+        // A hashed file of another version: the page of a tab left open across
+        // an update asks for it. The page in its place, as a 200, would be
+        // read as a module and fail without saying why.
+        None if under_api_prefix(path) || path.starts_with(HASHED_DIR) => {
+            StatusCode::NOT_FOUND.into_response()
+        }
         None => serve_index(brand, &file),
     }
 }
@@ -307,6 +314,12 @@ mod tests {
         for path in ["/", "/runs/r1/review", "/some/client/route", "/sessionsx"] {
             assert_eq!(get(Brand::Pdo, path).status(), StatusCode::OK, "{path}");
         }
+    }
+
+    #[test]
+    fn a_hashed_file_of_another_version_is_a_404_never_the_page() {
+        let gone = get(Brand::Pdo, "/assets/RightPane-old.js");
+        assert_eq!(gone.status(), StatusCode::NOT_FOUND);
     }
 
     fn get(brand: Brand, path: &str) -> Response {

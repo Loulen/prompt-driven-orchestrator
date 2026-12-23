@@ -1,6 +1,8 @@
 import App from "./App";
-import ReviewPage from "../review/components/ReviewPage";
 import { reviewRunIdFromPath } from "../run/model/runRefs";
+import { lazyView } from "../shared/lib/lazyView";
+
+const ReviewPage = lazyView(() => import("../review/components/ReviewPage"), { preload: false });
 
 /**
  * The app has no router: navigation is state (selected run, pane owner). The

@@ -21,6 +21,7 @@ use crate::domain::state::AUTO_SKIP_UNREACHABLE_SOURCE;
 use crate::domain::{graph_text, journal};
 
 mod loops;
+mod required;
 
 type Fields = HashMap<String, serde_yaml::Value>;
 

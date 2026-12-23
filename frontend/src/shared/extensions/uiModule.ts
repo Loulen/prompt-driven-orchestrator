@@ -45,9 +45,7 @@ import SessionTerminal from "../../session/components/SessionTerminal";
 import TerminalZoom from "../../session/components/TerminalZoom";
 import { useTerminalZoom } from "../../session/store/useTerminalZoom";
 import { useHostedSession } from "../../session/store/useHostedSession";
-import LiveArtifacts from "../../session/components/hosted/LiveArtifacts";
 import SessionActions from "../../session/components/hosted/SessionActions";
-import SessionConfig from "../../session/components/hosted/SessionConfig";
 import SessionEvents from "../../session/components/hosted/SessionEvents";
 import SessionHeader from "../../session/components/hosted/SessionHeader";
 import SessionInfo from "../../session/components/hosted/SessionInfo";
@@ -62,6 +60,10 @@ import { openPanel } from "./topbarPanels";
 import { formatNodeLink, formatPipelineNameLink, formatRunLink } from "./deepLink";
 import { usePipelineKnown } from "./pipelineKnown";
 import { UI_MODULE_MAJOR, UI_MODULE_VERSION } from "./uiModuleVersion";
+import { lazyView } from "../lib/lazyView";
+
+const LiveArtifacts = lazyView(() => import("../../session/components/hosted/LiveArtifacts"));
+const SessionConfig = lazyView(() => import("../../session/components/hosted/SessionConfig"));
 
 export const extensionUiModule = {
   version: UI_MODULE_VERSION,

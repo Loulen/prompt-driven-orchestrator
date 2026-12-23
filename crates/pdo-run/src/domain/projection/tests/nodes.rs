@@ -51,21 +51,23 @@ fn laps_waits_and_skips_of_a_node() {
 > node_resumed a#1
 > node_completion_released a#1
   nodes.a.iterations[0]: completion_released true, status running
+> node_failed a#1
+  nodes.a.iterations[0]: completed_at @11, status failed
 > node_interrupted a#3 {"reason": "session_died: gone"}
   no (derived)
   nodes.a: failure_reason "session_died: gone", status interrupted
   no nodes.a.awaiting
-  nodes.a.iterations[1]: no open_wait_since, status interrupted, waited_ms 180000
+  nodes.a.iterations[1]: no open_wait_since, status interrupted, waited_ms 240000
   run: awaiting_reason "session_died: gone", awaiting_reason_code session_died
 > node_started a#3
-  nodes.a: no failure_reason, started_at @12, status running
-  nodes.a.iterations[1]: started_at @12, status running, no waited_ms
+  nodes.a: no failure_reason, started_at @13, status running
+  nodes.a.iterations[1]: started_at @13, status running, no waited_ms
   run: no awaiting_reason, no awaiting_reason_code, sessions_spawned 3, status running
 > node_awaiting_user a#3 {"cause": "declared", "message": "Now?"}
   (derived): declared_wait true
   nodes.a: status awaiting_user
-  nodes.a.awaiting: cause declared, message "Now?", since @13
-  nodes.a.iterations[1]: open_wait_since @13, status awaiting_user
+  nodes.a.awaiting: cause declared, message "Now?", since @14
+  nodes.a.iterations[1]: open_wait_since @14, status awaiting_user
   run: awaiting_reason "Now?", status awaiting_user
 > run_paused
   no (derived)
@@ -75,51 +77,54 @@ fn laps_waits_and_skips_of_a_node() {
   run: awaiting_reason "Now?", status awaiting_user
 > node_completed a#3
   no (derived)
-  nodes.a: completed_at @16, completed_iters [3], latest_completed_iter 3, status completed
+  nodes.a: completed_at @17, completed_iters [3], latest_completed_iter 3, status completed
   no nodes.a.awaiting
-  nodes.a.iterations[1]: completed_at @16, no open_wait_since, status completed, waited_ms 180000
+  nodes.a.iterations[1]: completed_at @17, no open_wait_since, status completed, waited_ms 180000
   run: no awaiting_reason, status running
 > node_started a#2
-  nodes.a: no completed_at, started_at @17, status running
-  nodes.a.iterations[1]: no completed_at, iter 2, started_at @17, status running, no waited_ms
-  nodes.a.iterations[2]: completed_at @16, iter 3, started_at @12, status completed, waited_ms 180000
+  nodes.a: no completed_at, started_at @18, status running
+  nodes.a.iterations[1]: no completed_at, iter 2, started_at @18, status running, no waited_ms
+  nodes.a.iterations[2]: completed_at @17, iter 3, started_at @13, status completed, waited_ms 180000
   run: sessions_spawned 4
+> node_completed a#2
+  nodes.a: completed_at @19, completed_iters [2,3], status completed
+  nodes.a.iterations[1]: completed_at @19, status completed
 > node_started a#3
-  nodes.a: no completed_iters, no latest_completed_iter, started_at @18
-  nodes.a.iterations[2]: started_at @18, status running, no waited_ms
+  nodes.a: no completed_at, completed_iters [2], latest_completed_iter 2, started_at @20, status running
+  nodes.a.iterations[2]: started_at @20, status running, no waited_ms
   run: sessions_spawned 5
 > node_started a#3 {"back": true}
   run: sessions_spawned 6
 > node_completed a#3
-  nodes.a: completed_at @20, completed_iters [3], latest_completed_iter 3, status completed
-  nodes.a.iterations[2]: completed_at @20, status completed
+  nodes.a: completed_at @22, completed_iters [2,3], latest_completed_iter 3, status completed
+  nodes.a.iterations[2]: completed_at @22, status completed
 > node_completed a#3 {"skipped": true, "source": "skip_node"}
 > node_stale a#3
   (derived): stalled true
-  nodes.a: no completed_iters, no latest_completed_iter, status stale
+  nodes.a: completed_iters [2], latest_completed_iter 2, status stale
   nodes.a.iterations[2]: status stale
 > node_completed a#3 {"skipped": true, "reason": "by hand"}
   no (derived)
-  nodes.a: completed_at @23, completed_iters [3], latest_completed_iter 3, status completed
-  nodes.a.iterations[2]: completed_at @23, status completed
+  nodes.a: completed_at @25, completed_iters [2,3], latest_completed_iter 3, status completed
+  nodes.a.iterations[2]: completed_at @25, status completed
 > node_waiting w#2
   nodes.w: iter 2, status waiting
 > node_completed w#2
-  nodes.w: completed_at @25, completed_iters [2], latest_completed_iter 2, status completed
-  nodes.w.iterations[0]: completed_at @25, iter 2, status completed
+  nodes.w: completed_at @27, completed_iters [2], latest_completed_iter 2, status completed
+  nodes.w.iterations[0]: completed_at @27, iter 2, status completed
 > node_completed ghost#1
 > node_completed off#1 {"skipped": true, "source": "auto_skip_unreachable", "reason": "unreachable"}
-  nodes.off: completed_at @27, completed_iters [1], iter 1, latest_completed_iter 1, pruned true, skip_reason unreachable, started_at @27, status skipped
-  nodes.off.iterations[0]: completed_at @27, iter 1, started_at @27, status skipped
+  nodes.off: completed_at @29, completed_iters [1], iter 1, latest_completed_iter 1, pruned true, skip_reason unreachable, started_at @29, status skipped
+  nodes.off.iterations[0]: completed_at @29, iter 1, started_at @29, status skipped
 > node_completed off#1 {"skipped": true, "source": "auto_skip_unreachable", "reason": "unreachable"}
 > node_completed skip {"skipped": true, "source": "skip_node", "reason": "skipped by hand"}
-  nodes.skip: completed_at @29, completed_iters [1], iter 1, latest_completed_iter 1, skip_reason "skipped by hand", started_at @29, status skipped
-  nodes.skip.iterations[0]: completed_at @29, iter 1, started_at @29, status skipped
+  nodes.skip: completed_at @31, completed_iters [1], iter 1, latest_completed_iter 1, skip_reason "skipped by hand", started_at @31, status skipped
+  nodes.skip.iterations[0]: completed_at @31, iter 1, started_at @31, status skipped
 > node_waiting off#1
   nodes.off: no pruned, status waiting
 > node_started off#1
-  nodes.off: no completed_at, no completed_iters, no latest_completed_iter, started_at @31, status running
-  nodes.off.iterations[0]: started_at @31, status running
+  nodes.off: no completed_at, no completed_iters, no latest_completed_iter, started_at @33, status running
+  nodes.off.iterations[0]: started_at @33, status running
   run: sessions_spawned 7
 > node_invalidated off
   (derived): invalidated ["off"]
@@ -127,8 +132,8 @@ fn laps_waits_and_skips_of_a_node() {
   no nodes.off.iterations[0]
 > node_invalidated off
 > node_started off#1
-  nodes.off: iter 1, started_at @34, status running
-  nodes.off.iterations[0]: iter 1, started_at @34, status running
+  nodes.off: iter 1, started_at @36, status running
+  nodes.off.iterations[0]: iter 1, started_at @36, status running
   run: sessions_spawned 8
 > node_failed gone#1
 > node_stopped gone#1

@@ -41,6 +41,8 @@ const LEFT_OPEN: [(&str, &[&str]); 10] = [
     ("halted", &[DONE_AGAIN, "run_completed"]),
     ("archived", &[DONE_AGAIN, "run_completed"]),
 ];
+/// `pdo skip`, said by the agent itself.
+const OWN_SKIP: &str = r#"node_completed a#2 {"skipped": true, "reason": "nothing to do"}"#;
 /// The two gestures by which a person ends a node, and the second completion of one node.
 const SKIPPED: &str = r#"node_completed a#2 {"source": "skip_node", "skipped": true}"#;
 const MARKED_DONE: &str = r#"node_completed a#2 {"source": "mark_node_done"}"#;
@@ -65,7 +67,7 @@ fn answers(name: &str, journal: &str, asked: &[&str]) -> String {
     format!("{name}\n{}", lines.collect::<String>())
 }
 
-const LAP_2: [&str; 14] = [
+const LAP_2: [&str; 15] = [
     "node_started a#2",
     "node_started a#1",
     "node_started a#3",
@@ -74,6 +76,7 @@ const LAP_2: [&str; 14] = [
     "node_auto_completed a#2",
     r#"node_completed a#2 {"source": "children_settled"}"#,
     MARKED_DONE,
+    OWN_SKIP,
     SKIPPED,
     r#"node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}"#,
     "node_failed a#2",

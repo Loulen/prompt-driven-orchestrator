@@ -153,7 +153,6 @@ stopped
     node_completed a#2
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
-    node_completed a#2 {"source": "mark_node_done"}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
   ignored, node a iter 2 is already terminal: failure ignored:
     node_failed a#2
@@ -172,7 +171,6 @@ stale
     node_completed a#2
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
-    node_completed a#2 {"source": "mark_node_done"}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
   ignored, node a iter 2 is already terminal: failure ignored:
     node_failed a#2
@@ -193,7 +191,6 @@ interrupted
     node_completed a#2
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
-    node_completed a#2 {"source": "mark_node_done"}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
   ignored, node a iter 2 is already terminal: interrupt ignored:
     node_interrupted a#2
@@ -210,7 +207,6 @@ interrupted before it started
     node_completed a#2
     node_auto_completed a#2
     node_completed a#2 {"source": "children_settled"}
-    node_completed a#2 {"source": "mark_node_done"}
   ignored, node a iter 2 has no started iteration: failure ignored:
     node_failed a#2
   ignored, node a is already interrupted: interrupt ignored:

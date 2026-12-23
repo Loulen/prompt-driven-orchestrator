@@ -402,9 +402,10 @@ mod tests {
         }
     }
 
-    /// A command goes over the nodes that ended before a loop too: the loop does not start over.
+    /// A command goes over the nodes that ended before a loop too: they do not enter it again, on a
+    /// later lap or once it is closed.
     #[test]
-    fn a_loop_entered_again_keeps_its_lap() {
+    fn a_loop_is_entered_once() {
         let graph = r#"
 start -> gen
 gen -> build
@@ -420,27 +421,34 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter":
             let none = HashMap::new();
             evaluate_outgoing_edges_with_context(&parsed(graph), &run, "gen", &none, &none)
         };
-        let build = SchedulerAction::Spawn {
-            node_id: "build".into(),
-            iter: 1,
-        };
-        let first_lap = SchedulerAction::LoopIterStarted {
-            loop_node_id: "fix".into(),
-            iter: 1,
-            max_iter: 3,
-        };
-        assert_eq!(entered(""), [first_lap, build.clone()]);
-        let lap_2 = r#"> loop_iter_started {"loop_node_id": "fix", "iter": 2, "max_iter": 3}"#;
-        assert_eq!(entered(lap_2), [build]);
-        // Nor does it start a lap past its bound.
-        let over = r#"> loop_iter_started {"loop_node_id": "fix", "iter": 3, "max_iter": 3}
-> node_started build#3
-> node_completed build#3
-> node_started check#3
-> node_completed check#3
-> command_issued {"command": "end_region", "region_id": "fix"}"#;
+        let first_lap = [
+            SchedulerAction::LoopIterStarted {
+                loop_node_id: "fix".into(),
+                iter: 1,
+                max_iter: 3,
+            },
+            SchedulerAction::Spawn {
+                node_id: "build".into(),
+                iter: 1,
+            },
+        ];
+        assert_eq!(entered(""), first_lap);
+        // The lap is counted before its first node starts.
+        let counted = r#"> loop_iter_started {"loop_node_id": "fix", "iter": 1, "max_iter": 3}"#;
+        assert_eq!(entered(counted), first_lap[1..]);
+        let lap_2 = r#"> loop_iter_started {"loop_node_id": "fix", "iter": 1, "max_iter": 3}
+> node_started build#1
+> node_completed build#1
+> node_started check#1
+> node_completed check#1
+> loop_iter_started {"loop_node_id": "fix", "iter": 2, "max_iter": 3}
+> node_started build#2
+"#;
+        assert_eq!(entered(lap_2), []);
+        // Closed, it may leave no way to `End`, which is said, but no lap starts.
+        let end = r#"> command_issued {"command": "end_region", "region_id": "fix"}"#;
         let started = |action: &SchedulerAction| matches!(action, SchedulerAction::Spawn { .. });
-        assert!(!entered(over).iter().any(started));
+        assert!(!entered(&format!("{lap_2}{end}")).iter().any(started));
     }
 
     /// Nor does a collection.
@@ -462,8 +470,9 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
         };
         // The collection and its two laps.
         assert_eq!(entered(""), 3);
-        let open =
-            r#"> collection_started {"region_id": "fan", "entry": "work", "total_items": 2}"#;
+        let open = r#"> collection_started {"region_id": "fan", "entry": "work", "total_items": 2}
+> node_started work#1
+> node_started work#2"#;
         assert_eq!(entered(open), 0);
     }
 

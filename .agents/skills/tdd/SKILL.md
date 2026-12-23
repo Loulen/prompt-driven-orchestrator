@@ -23,7 +23,7 @@ For each behaviour, in this order:
 
 1. Find the scenario or the table that already passes through this code. Search the area by the route, the screen or the function, not by the ticket.
 2. Add the behaviour to it: a step, a line of the expected whole, a row. A pure rule is a table with one row per case. A new field is a line in the test of the whole document.
-3. Create a scenario only for another starting point or another path. Its area must stay within `crates/tidy/test_limits.txt`; rows of a table are not counted.
+3. Create a scenario only for another starting point or another path.
 
 The step or the row goes red without the change: this is what closes an acceptance criterion (ADR draft-une-etape-de-scenario-ferme-un-critere). Check each behaviour at one level, the lowest that sees it.
 

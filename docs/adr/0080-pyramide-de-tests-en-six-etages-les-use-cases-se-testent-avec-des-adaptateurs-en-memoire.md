@@ -6,7 +6,7 @@
 > cases testés avec des faux ports, et les tests `oneshot` du router, qui faisaient doublon avec
 > le vrai daemon, disparaissent.
 > Amendé par ADR draft-une-etape-de-scenario-ferme-un-critere : une étape ajoutée à un scénario
-> existant ferme une AC, et le nombre de tests par zone a une limite.
+> existant ferme une AC.
 
 ## Décision
 

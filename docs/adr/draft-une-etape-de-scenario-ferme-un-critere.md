@@ -36,13 +36,10 @@ les étapes manquantes, sans test de plus.
 6. **Réécrire une zone demande deux preuves** : au moins autant de défauts introduits détectés
    qu'avant, et chaque bug corrigé dans la zone depuis trois mois, remis dans le code, fait échouer
    la nouvelle suite.
-7. **Le nombre de tests par zone a une limite** (`crates/tidy/test_limits.txt`), qui ne peut que
-   baisser. Une ligne de table n'est pas comptée.
 
 ## Alternatives écartées
 
 - **Retirer les tests en double sans réécrire.** Mesuré : un facteur 1,4 au mieux dans les zones les
   plus répétitives, et les détections baissent au-delà.
-- **Une limite sur la durée.** Elle dépend de la machine et ne dit pas quoi faire.
 - **Un seul grand scénario par écran.** Ce qui suit le premier échec n'est pas exécuté. On coupe un
   scénario quand son échec ne dit plus quel comportement est cassé.

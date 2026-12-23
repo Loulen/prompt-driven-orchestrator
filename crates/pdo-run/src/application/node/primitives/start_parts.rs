@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 use pdo_runner::application::{LaunchError, Runner};
 use pdo_runner::domain::contract::{NodeCommand, Sequenced};
 
+use crate::application::node::spawn::agent::NodeAgent;
+use crate::application::ports::NodeSkills;
 use crate::domain::state::NodeStatus;
 use crate::domain::{blackboard, event, state};
-use pdo_harness::registry;
 use pdo_pipeline::domain::pipeline::{self, PipelineDef};
 
 use super::PrimitiveOutcome;
@@ -33,31 +34,19 @@ pub struct StartNodeParams<'a> {
     /// The Tentative this start opens: one past the attempts the log holds for
     /// the iteration (`crate::domain::attempt::next_attempt`).
     pub attempt: u32,
-    /// Instance-wide default model, pre-resolved by the caller: `start_node` is
-    /// sync and DB-less, so it cannot read it itself. The node's own `model:`
-    /// still wins over it.
-    pub default_model: Option<String>,
-    /// Instance default **harness** (ADR-0046). Same DB-less contract as
-    /// [`Self::default_model`]; the node's `pin_harness` still wins over it.
-    pub default_harness: Option<String>,
-    /// Fallback tier of the model resolution for the winning harness.
-    pub default_harness_models: std::collections::BTreeMap<String, String>,
-    /// The harness carried by the **Projet** this Run was launched in (ADR-0046,
-    /// ADR-0087), pre-resolved like [`Self::default_harness`]. Feeds the `project`
-    /// tier, between the Run and the instance default; `None` makes the tier
-    /// transparent. No repository of the Run sways it.
-    pub project_harness: Option<String>,
+    /// The agent the node launches on, resolved by the caller
+    /// ([`crate::application::node::spawn::agent::resolve`], as the scheduler's
+    /// spawn): `start_node` is sync and DB-less. `None` for a `script` node.
+    pub agent: Option<NodeAgent>,
+    /// Delivers the agent's skills into the tree the node works in.
+    pub skills: &'a dyn NodeSkills,
     /// Turn-end auto-completion (ADR-0043), pre-resolved like
-    /// [`Self::default_model`]. `start_node` ANDs `!is_script` so a `script` node
+    /// [`Self::agent`]. `start_node` ANDs `!is_script` so a `script` node
     /// never arms the `Stop` hook. Must be wired here as well as in `spawn_node`,
     /// or a manual force-spawn silently ignores the instance default.
     pub inject_hook: bool,
-    /// The harness registry to resolve the winning harness name against. `Some`
-    /// honours the **disk tier**, so a force-spawn reaches a user-declared harness
-    /// exactly like the scheduler does; `None` is the embedded floor only.
-    pub harness_registry: Option<&'a registry::HarnessRegistry>,
     /// What the extensions add to this launch (API 0.8), pre-resolved by the
-    /// caller like [`Self::default_model`]: `start_node` is sync.
+    /// caller like [`Self::agent`]: `start_node` is sync.
     pub extension: pdo_kernel::extension_host::NodeContribution,
     /// CORE-382: the four layers of the declared variables, read by the caller
     /// (async); their tokens are replaced here, once the working dir is known.

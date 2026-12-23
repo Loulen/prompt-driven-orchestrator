@@ -13,6 +13,7 @@ mod fakes;
 #[path = "../../src/domain/graph_text.rs"]
 mod graph_text;
 mod machine;
+mod manual_start;
 mod operation_projects;
 mod play;
 mod plays;

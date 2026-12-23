@@ -19,6 +19,9 @@
 //! - `> cost fix 4.5` is what the loop has cost so far, `> cost fix 4.5 partial`, `> cost fix unknown`;
 //! - `> cap 1` is how many sessions the instance runs at once;
 //! - what happens on the machine is told by `machine.rs`.
+//!
+//! A line that ends with `?` is compared up to there only. PDO answers something at that place that its
+//! documents do not say, or say otherwise: the comment above the play tells which.
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -426,6 +429,20 @@ pub fn plays(graph: &'static str, play: &'static str) -> impl std::future::Futur
                 told += &step;
             }
         }
+        let told = left_open(&told, &play);
         pretty_assertions::assert_str_eq!(told.trim_end(), play.trim_end(), "{caller}");
     }
+}
+
+/// `told`, without what follows on the lines that `play` ends with a `?`.
+fn left_open(told: &str, play: &str) -> String {
+    let mut expected = play.lines();
+    let lines = told.lines().map(|line| {
+        let open = expected.next().and_then(|line| line.strip_suffix('?'));
+        match open.filter(|known| line.starts_with(known)) {
+            Some(known) => format!("{known}?\n"),
+            None => format!("{line}\n"),
+        }
+    });
+    lines.collect()
 }

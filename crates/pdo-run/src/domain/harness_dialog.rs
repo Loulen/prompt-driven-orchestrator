@@ -250,6 +250,7 @@ mod tests {
 
     const ASKED: &str = "> node_awaiting_user a#1 {\"cause\": \"harness_dialog\"}";
     const LEFT: &str = "> node_resumed a#1 {\"source\": \"harness_dialog_answered\"}";
+    const TYPED: &str = "> node_resumed a#1 {\"source\": \"pty_enter\"}";
     const ANOTHER: &str = "> node_awaiting_user a#1 {\"cause\": \"declared\"}";
 
     /// The log of a Run whose first event is at minute 0, its node `a` started at minute 1.
@@ -269,6 +270,7 @@ mod tests {
             (vec![], [Declare(dialog), Declare(dialog), Keep, Done]),
             (vec![ASKED], [Keep, Keep, Lift, Lift]),
             (vec![ASKED, LEFT], [Done; 4]),
+            (vec![ASKED, TYPED], [Done; 4]),
             (vec![ANOTHER], [Keep, Done, Keep, Done]),
             (vec!["> node_completed a#1"], [Done; 4]),
             (vec![again], [Done; 4]),

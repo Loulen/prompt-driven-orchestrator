@@ -28,6 +28,7 @@ claude   | none | -
 copilot  | transcript/copilot | completes waits
 copilot  | copilot_ends + copilot_starts | resumes
 copilot  | copilot_starts + copilot_error | -
+copilot  | none | -
 copilot  | background_work/copilot_shell_launched | resumes
 copilot  | background_work/copilot_shell_launched + background_work/copilot_shell_completed | completes waits
 pi       | pi_ends | completes
@@ -101,6 +102,16 @@ fn a_finished_turn_completes_its_node_only_when_nothing_is_missing() {
         assert_eq!(seen.detection == Detection::TurnEnded, completes, "{case}");
         assert_eq!(probes.looked_at.take().join(" "), looked_at, "{case}");
     }
+    let still_works = Probes {
+        transcript: transcript("turn_state/in_tool_call", after(5, -60.0)),
+        ..Default::default()
+    };
+    let now = after(5, 0.0);
+    assess_node(&still_works, &[], "r1", "work", 1, now, true, CLAUDE);
+    assert_eq!(
+        still_works.looked_at.take().join(" "),
+        "session pane transcript"
+    );
 }
 
 /// The turn end a person already answered is not declared again: only one written after the last

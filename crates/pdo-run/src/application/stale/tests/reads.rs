@@ -29,8 +29,8 @@ fn the_nodes_that_hold_a_session() {
 /// `stored`, then the environment, then off. A word that means nothing is not a no.
 #[test]
 fn completing_at_the_end_of_a_turn_is_asked_for() {
-    let resolved = [None, Some(0), Some(1)].map(autocomplete_turn_end_with);
-    assert_eq!(resolved, [false, false, true]);
+    let resolved = [None, Some(0), Some(1), Some(7)].map(autocomplete_turn_end_with);
+    assert_eq!(resolved, [false, false, true, true]);
     let words = |words: &str| words.split(',').map(parse_bool_setting).collect::<Vec<_>>();
     assert_eq!(words("1,true,YES, on "), [Some(true); 4]);
     assert_eq!(words("0,False,no,off"), [Some(false); 4]);

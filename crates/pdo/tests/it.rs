@@ -829,6 +829,10 @@ mod turn_end_autocomplete;
 #[path = "waiting_node_starvation.rs"]
 mod waiting_node_starvation;
 
+// A loop node waiting for a slot at lap 2 or later starts once one frees (CORE-661).
+#[path = "waiting_loop_lap.rs"]
+mod waiting_loop_lap;
+
 // A `waiting` node refuses an agent's completion, is marked done (CORE-527).
 #[path = "waiting_node_completion.rs"]
 mod waiting_node_completion;

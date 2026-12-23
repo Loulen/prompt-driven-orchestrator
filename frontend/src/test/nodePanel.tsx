@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import type { RightPaneProps } from "../app/RightPane";
 import { useGestureRightsStore } from "../run/store/gestureRightsStore";
@@ -21,8 +21,10 @@ import { resetActorsForTests } from "../shared/actors/store";
 import { resetModalFrameMemory } from "../shared/ui/kit/modalFrameMemory";
 import { resetToasts } from "../shared/ui/toast";
 import { pinTerminalPanel } from "./appearance";
-import { type Asked, fakeDaemon, settle } from "./daemon";
+import { type Asked, fakeDaemon } from "./daemon";
 import NodePanelHost from "./NodePanelHost";
+import { at, setClock } from "./clock";
+import { settled } from "./hands";
 import { seen } from "./seen";
 import { layTerminalsOut } from "./terminals";
 
@@ -31,12 +33,6 @@ import { layTerminalsOut } from "./terminals";
  * daemon in memory. What the scenarios of `run/nodePanel*.test.tsx` share. The Run is `r1`, « Add a cart »;
  * its node on screen is `impl`, « Implement »; it is 10:00 on 1 December 2026.
  */
-export const NOW = new Date(2026, 11, 1, 10, 0, 0);
-/** The instant `HH:MM[:SS]` of that day, as the daemon says it. */
-export const at = (clock: string) => {
-  const [h, m, s = 0] = clock.split(":").map(Number);
-  return new Date(2026, 11, 1, h, m, s).toISOString();
-};
 export const node = (over: Partial<NodeState> = {}): NodeState => ({
   node_id: "impl", status: "running", iter: 1, started_at: at("09:50"), completed_at: null, failure_reason: null, iterations: [], frontmatter_retries: 0, ...over,
 });
@@ -117,6 +113,9 @@ function stand(seed: Seed) {
   }), { state });
 }
 
+export { at } from "./clock";
+export { click, hint, key, press, settled, tab } from "./hands";
+
 export function aroundEachPanel() {
   beforeEach(() => {
     localStorage.clear();
@@ -153,16 +152,10 @@ export const says = (text: string, speaker: "agent" | "prompt" = "agent", over: 
 export const calls = (name: string, summary = "", over: Loose<TranscriptEntry> = {}) => ({ kind: "tool", name, summary, status: "ok", ...over }) as TranscriptEntry;
 export const thread = (...entries: TranscriptEntry[]) => entries.map((entry, index) => ({ ...entry, index }));
 
-export const settled = async () => (await settle(20), settle(20));
 /** Open the panel of `impl`, the daemon knowing `seed`. */
 export async function open(seed: Seed = {}) {
   panel = stand(seed);
-  vi.setSystemTime(NOW);
-  // One clock on every machine: 24 hours, whatever its language.
-  const clock = Date.prototype.toLocaleTimeString;
-  vi.spyOn(Date.prototype, "toLocaleTimeString").mockImplementation(function (this: Date, _, options) {
-    return clock.call(this, "en-GB", options);
-  });
+  setClock();
   terms = layTerminalsOut();
   // The app is there first: its event stream is open, the node is then chosen.
   let props: Partial<RightPaneProps> | null = null;
@@ -199,21 +192,7 @@ export const part = (testId: string, titles = false) => {
 };
 /** The verdicts and the banners between the header and the terminal. */
 export const banners = (titles = false) => look(document.querySelector(".ri-banners")!, titles);
-export const press = async (name: string | RegExp) => (fireEvent.click(screen.getByRole("button", { name })), settled());
-export const tab = async (name: string | RegExp) => (fireEvent.click(screen.getByRole("tab", { name })), settled());
-export const click = async (testId: string) => (fireEvent.click(screen.getByTestId(testId)), settled());
-/** What the hover on `el` says. */
-export async function hint(el: Element) {
-  fireEvent.pointerEnter(el);
-  fireEvent.pointerMove(el);
-  await settle(300);
-  const said = screen.queryAllByRole("tooltip").map((tip) => tip.textContent);
-  fireEvent.pointerLeave(el);
-  await settle();
-  return said;
-}
 /** What the page asked the daemon to do. */
 export const sent = () => panel.asked(/^(POST|PUT|DELETE) (?!\/authorize)/);
 /** An event of the Run reaches the page. */
 export const event = (kind: string, over: object = {}) => panel.emit({ type: "event", event: { run_id: "r1", kind, payload: {}, ...over } });
-export const key = (init: KeyboardEventInit, on: Element | Window = document.activeElement ?? window) => act(async () => fireEvent.keyDown(on, init));

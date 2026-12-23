@@ -30,7 +30,7 @@
 //!   que d'autres process Claude mutent ne doit jamais faire échouer le Run.
 //! - **`merge_back` récurse.** ~42 % des transcripts vivent dans
 //!   `projects/<enc>/<uuid>/subagents/*.jsonl` (profondeur 9). Le copy-set doit
-//!   *égaler* le read-set du coût (`collect_jsonl_recursive`),
+//!   *égaler* le read-set du coût (`collect_jsonl_paths`),
 //!   sinon le coût des runs sandboxés est sous-estimé (régression silencieuse).
 //! - **Le staging set d'un harnais est profil-agnostique et se remplit au spawn**
 //!   (#426, ADR-0031 §1 ; #708, ADR-0063 §3). [`prepare`] matérialise les entrées du

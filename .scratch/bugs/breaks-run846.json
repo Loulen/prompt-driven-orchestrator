@@ -1,0 +1,14 @@
+[
+ [
+  "846 a cycle in the body is walked for ever",
+  "domain/graph_resolver.rs",
+  "        if !body.insert(current.to_string()) {\n            continue;",
+  "        assert!(queue.len() < 1000, \"walked for ever\");\n        if !body.insert(current.to_string()) && !BUG {\n            continue;"
+ ],
+ [
+  "846 a cycle in the body is walked for ever",
+  "domain/graph_resolver.rs",
+  "            if !body.contains(target) {\n                queue.push(target);",
+  "            if !body.contains(target) || BUG {\n                queue.push(target);"
+ ]
+]

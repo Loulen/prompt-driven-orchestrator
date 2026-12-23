@@ -1,0 +1,438 @@
+diff --git a/crates/pdo-run/src/application/scheduler/advance.rs b/crates/pdo-run/src/application/scheduler/advance.rs
+index f22a584c0..cd68403d5 100644
+--- a/crates/pdo-run/src/application/scheduler/advance.rs
++++ b/crates/pdo-run/src/application/scheduler/advance.rs
+@@ -405,6 +405,8 @@ mod tests {
+                 format!("{done}\n{aside}\n> node_completed aside#1"),
+                 "a aside: yes, yes",
+             ),
++            // A node added to the graph since the launch.
++            (two, format!("{done}\n> node_started late#1"), "a: yes, yes"),
+             // A Run of before the snapshot waits for the nodes it knows.
+             (bare, String::new(), ": no, no"),
+             (bare, format!("{done}\n> node_started b#1"), "a b: no, no"),
+diff --git a/crates/pdo-run/src/domain/condition.rs b/crates/pdo-run/src/domain/condition.rs
+index e782bd39b..ab7f59037 100644
+--- a/crates/pdo-run/src/domain/condition.rs
++++ b/crates/pdo-run/src/domain/condition.rs
+@@ -243,10 +243,12 @@ mod tests {
+             ("iter: {neq: 4}", "{}", true),
+             ("iter: {lt: 4}", "{}", true),
+             ("iter: {lt: 3}", "{}", false),
++            ("iter: {lt: 2}", "{}", false),
+             ("iter: {lte: 3}", "{}", true),
+             ("iter: {lte: 2}", "{}", false),
+             ("iter: {gt: 2}", "{}", true),
+             ("iter: {gt: 3}", "{}", false),
++            ("iter: {gt: 4}", "{}", false),
+             ("iter: {gte: 3}", "{}", true),
+             ("iter: {gte: 4}", "{}", false),
+             ("iter: {in: [1, 3]}", "{}", true),
+@@ -258,6 +260,7 @@ mod tests {
+             // Every operator of a field, every field of a clause.
+             ("iter: {gte: 3, lte: 4}", "{}", true),
+             ("iter: {gte: 2, lte: 2}", "{}", false),
++            ("iter: {gte: 4, lte: 5}", "{}", false),
+             ("{iter: {eq: 3}, v: {eq: a}}", "{v: a}", true),
+             ("{iter: {eq: 3}, v: {eq: a}}", "{v: b}", false),
+             ("{iter: {eq: 4}, v: {eq: a}}", "{v: a}", false),
+diff --git a/crates/pdo-run/src/domain/graph_resolver.rs b/crates/pdo-run/src/domain/graph_resolver.rs
+index 4fafa77dd..fff4e17c0 100644
+--- a/crates/pdo-run/src/domain/graph_resolver.rs
++++ b/crates/pdo-run/src/domain/graph_resolver.rs
+@@ -487,6 +487,7 @@ loop {"id": "review", "kind": "bounded", "members": ["coder", "reviewer"], "max_
+ lap.body -> work
+ work -> inner
+ work -> check
++check -> work
+ inner.body -> deep
+ deep -> inner.break
+ check -> lap.break
+diff --git a/crates/pdo-run/src/domain/projection/tests/nodes.rs b/crates/pdo-run/src/domain/projection/tests/nodes.rs
+index 36529075b..f7eafea97 100644
+--- a/crates/pdo-run/src/domain/projection/tests/nodes.rs
++++ b/crates/pdo-run/src/domain/projection/tests/nodes.rs
+@@ -290,11 +290,13 @@ fn loops_collections_and_switches() {
+ > command_issued {"command": "end_region", "region_id": "late"}
+   (derived): open_regions ["bare"]
+   loop_states.late: done true
+-> command_issued {"command": "set_region_max_iter", "region_id": "late", "max_iter": 7}
+-  region_max_iter_overrides: late 7
+-> command_issued {"command": "set_region_max_iter", "region_id": "late", "max_iter": 0}
+ > command_issued {"command": "set_region_max_iter", "region_id": "late", "max_iter": 9}
+   region_max_iter_overrides: late 9
++> command_issued {"command": "set_region_max_iter", "region_id": "late", "max_iter": 0}
++> command_issued {"command": "set_region_max_iter", "region_id": "late", "max_iter": 7}
++  region_max_iter_overrides: late 7
++> command_issued {"command": "set_region_max_iter", "region_id": "late", "max_iter": 8}
++  region_max_iter_overrides: late 8
+ > command_issued {"command": "set_region_max_cost", "region_id": "late", "max_cost_usd": 2.5}
+   region_max_cost_overrides: late 2.5
+ > command_issued {"command": "set_region_max_cost", "region_id": "late", "max_cost_usd": -1}
+diff --git a/crates/pdo-run/src/domain/projection/tests/payloads.rs b/crates/pdo-run/src/domain/projection/tests/payloads.rs
+index 71ae959cd..24d7362ae 100644
+--- a/crates/pdo-run/src/domain/projection/tests/payloads.rs
++++ b/crates/pdo-run/src/domain/projection/tests/payloads.rs
+@@ -216,6 +216,40 @@ fn a_bare_run_on_the_wire() {
+           }
+         })
+     );
++    // A graph, a loop, collections and a second repository, all with nothing to say yet.
++    let graph = run(r#"
++> run_started {"target_repos": [{"repo": "/src/lib", "alias": "lib", "sha": "d1", "read_only": false}],
++>   "node_defs": [{"id": "a", "node_type": "agent", "isolated_worktree": false, "inputs": [], "outputs": []},
++>     {"id": "end", "node_type": "end", "inputs": [{"name": "result"}], "outputs": []}]}
++> loop_iter_started {"loop_node_id": "fix", "iter": 1, "max_iter": 2}
++> collection_started {"region_id": "fan", "entry": "a", "members": ["a"], "total_items": 1}
++> for_each_started {"foreach_node_id": "each", "total_items": 2}
++"#);
++    let wire = serde_json::to_value(&graph).unwrap();
++    let held = [
++        "collection_states",
++        "end_node",
++        "foreach_states",
++        "loop_states",
++        "node_defs",
++        "target_repos",
++    ];
++    let held = held.map(|key| (key.to_string(), wire[key].clone()));
++    let held: serde_json::Map<_, _> = held.into_iter().collect();
++    assert_eq!(
++        serde_json::Value::from(held),
++        json!({
++          "collection_states": { "fan": { "done": false, "entry": "a", "members": ["a"], "region_id": "fan", "total_items": 1 } },
++          "end_node": { "id": "end", "ports": [{ "fired_at": null, "port_name": "result", "reason": null, "status": "pending" }] },
++          "foreach_states": { "each": { "break_received": false, "done": false, "foreach_node_id": "each", "total_items": 2 } },
++          "loop_states": { "fix": { "break_received": false, "current_iter": 1, "done": false, "loop_node_id": "fix", "max_iter": 2 } },
++          "node_defs": [
++            { "id": "a", "inputs": [], "isolated_worktree": false, "node_type": "agent", "outputs": [], "view_x": null, "view_y": null },
++            { "id": "end", "inputs": [{ "name": "result" }], "node_type": "end", "outputs": [], "view_x": null, "view_y": null }
++          ],
++          "target_repos": [{ "alias": "lib", "repo": "/src/lib", "sha": "d1" }]
++        })
++    );
+     // A lap written before the waits were counted.
+     let old = json!({ "iter": 1, "status": "running", "started_at": null, "completed_at": null });
+     let old: IterationInfo = serde_json::from_value(old).unwrap();
+@@ -246,6 +280,8 @@ fn a_launch_payload_that_does_not_read() {
+         r#"{"no_repo": true}"#,
+         r#"{"source_fetch_error": {"kind": "auth", "message": " "}}"#,
+         r#"{"source_fetch_error": {"message": "timed out"}}"#,
++        // A kind this version does not know.
++        r#"{"source_fetch_error": {"kind": "proxy_refused", "message": "407"}}"#,
+         r#"{"image_source": "registry", "dockerfile": "x"}"#,
+     ];
+     let bare = serde_json::to_value(run("> run_started {}")).unwrap();
+@@ -263,7 +299,7 @@ fn a_launch_payload_that_does_not_read() {
+         }
+         format!("{payload} -> {}", json!(wire))
+     });
+-    assert_eq!(seen, ["{\"sandbox\": \"copy\"} -> {}", "{\"sandbox\": \" pure \"} -> {}", "{\"sandbox\": 3} -> {}", "{\"sandbox\": \"full\"} -> {\"sandbox\":\"full\"}", "{\"sandbox_entries\": []} -> {\"sandbox_entries\":[]}", "{\"sandbox_entries\": \"all\"} -> {\"raw entries\":\"\\\"all\\\"\"}", "{\"sandbox_env\": {}} -> {\"sandbox_env\":{}}", "{\"sandbox_env\": {\"A\": 1}} -> {\"raw env\":\"{\\\"A\\\":1}\"}", "{\"sandbox_image\": {\"kind\": \"gone\"}} -> {\"raw image\":\"{\\\"kind\\\":\\\"gone\\\"}\"}", "{\"sandbox_image\": {\"kind\": \"registry\", \"path\": \"/x\"}} -> {\"raw image\":\"{\\\"kind\\\":\\\"registry\\\",\\\"path\\\":\\\"/x\\\"}\"}", "{\"sandbox_image\": {\"kind\": \"dockerfile\", \"path\": \"/x\"}} -> {\"sandbox_image\":{\"kind\":\"dockerfile\",\"path\":\"/x\"}}", "{\"name\": \"\", \"harness\": \"\", \"agent_choice\": 1, \"skills\": 1, \"edges\": 1, \"node_defs\": 1, \"target_repos\": 1} -> {}", "{\"node_defs\": [], \"provisioning_rules\": 1, \"pipeline_version\": 1, \"created_by\": 1, \"provenance\": 1} -> {}", "{\"no_repo\": true} -> {\"no_repo\":true}", "{\"source_fetch_error\": {\"kind\": \"auth\", \"message\": \" \"}} -> {}", "{\"source_fetch_error\": {\"message\": \"timed out\"}} -> {\"source_fetch_error\":{\"kind\":\"failed\",\"message\":\"timed out\"}}", "{\"image_source\": \"registry\", \"dockerfile\": \"x\"} -> {}"]);
++    assert_eq!(seen, ["{\"sandbox\": \"copy\"} -> {}", "{\"sandbox\": \" pure \"} -> {}", "{\"sandbox\": 3} -> {}", "{\"sandbox\": \"full\"} -> {\"sandbox\":\"full\"}", "{\"sandbox_entries\": []} -> {\"sandbox_entries\":[]}", "{\"sandbox_entries\": \"all\"} -> {\"raw entries\":\"\\\"all\\\"\"}", "{\"sandbox_env\": {}} -> {\"sandbox_env\":{}}", "{\"sandbox_env\": {\"A\": 1}} -> {\"raw env\":\"{\\\"A\\\":1}\"}", "{\"sandbox_image\": {\"kind\": \"gone\"}} -> {\"raw image\":\"{\\\"kind\\\":\\\"gone\\\"}\"}", "{\"sandbox_image\": {\"kind\": \"registry\", \"path\": \"/x\"}} -> {\"raw image\":\"{\\\"kind\\\":\\\"registry\\\",\\\"path\\\":\\\"/x\\\"}\"}", "{\"sandbox_image\": {\"kind\": \"dockerfile\", \"path\": \"/x\"}} -> {\"sandbox_image\":{\"kind\":\"dockerfile\",\"path\":\"/x\"}}", "{\"name\": \"\", \"harness\": \"\", \"agent_choice\": 1, \"skills\": 1, \"edges\": 1, \"node_defs\": 1, \"target_repos\": 1} -> {}", "{\"node_defs\": [], \"provisioning_rules\": 1, \"pipeline_version\": 1, \"created_by\": 1, \"provenance\": 1} -> {}", "{\"no_repo\": true} -> {\"no_repo\":true}", "{\"source_fetch_error\": {\"kind\": \"auth\", \"message\": \" \"}} -> {}", "{\"source_fetch_error\": {\"message\": \"timed out\"}} -> {\"source_fetch_error\":{\"kind\":\"failed\",\"message\":\"timed out\"}}", "{\"source_fetch_error\": {\"kind\": \"proxy_refused\", \"message\": \"407\"}} -> {\"source_fetch_error\":{\"kind\":\"proxy_refused\",\"message\":\"407\"}}", "{\"image_source\": \"registry\", \"dockerfile\": \"x\"} -> {}"]);
+ }
+ 
+ /// The nodes `Start` reaches: along its edges, else those no unconditional edge enters.
+diff --git a/crates/pdo-run/src/domain/scheduler/tests.rs b/crates/pdo-run/src/domain/scheduler/tests.rs
+index 958f82c00..9f0cb990b 100644
+--- a/crates/pdo-run/src/domain/scheduler/tests.rs
++++ b/crates/pdo-run/src/domain/scheduler/tests.rs
+@@ -282,9 +282,10 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter":
+         r#"
+ start -> gen
+ start -> x
+-gen -> n when {"go": {"eq": true}}
++gen -> n.must when {"go": {"eq": true}}
+ x -> aside
+ n -> end
++node {"id": "n", "inputs": [{"name": "must", "required": true}]}
+ "#,
+         r#"
+ > run_started
+@@ -301,6 +302,32 @@ n -> end
+ > node_completed x#1
+   routes: start aside#1
+   ready: aside
++"#,
++    );
++    // An input that is not required, or the required input of another node, prunes nothing.
++    decides(
++        r#"
++start -> gen
++start -> x
++gen -> z.must when {"go": {"eq": true}}
++gen -> n.may when {"go": {"eq": true}}
++x -> n.must
++z -> end
++n -> end
++node {"id": "n", "inputs": [{"name": "must", "required": true}, {"name": "may"}]}
++"#,
++        r#"
++> run_started
++  ready: gen, x
++> node_started gen#1
++  ready: x
++> node_started x#1
++> node_completed gen#1 {"read": {"go": false}}
++  dead: z
++> node_completed z#1 {"skipped": true, "source": "auto_skip_unreachable"}
++> node_completed x#1
++  routes: start n#1
++  ready: n
+ "#,
+     );
+     decides(
+diff --git a/crates/pdo-run/src/domain/transition_guard/tests.rs b/crates/pdo-run/src/domain/transition_guard/tests.rs
+index 0ebc7102d..070e70e1e 100644
+--- a/crates/pdo-run/src/domain/transition_guard/tests.rs
++++ b/crates/pdo-run/src/domain/transition_guard/tests.rs
+@@ -31,7 +31,6 @@ const LEFT_OPEN: [(&str, &[&str]); 10] = [
+             "node_auto_completed a#2",
+             r#"node_completed a#2 {"source": "children_settled"}"#,
+             DONE_AGAIN,
+-            "run_completed",
+         ],
+     ),
+     ("stopped", &[SKIPPED, MARKED_DONE]),
+diff --git a/crates/pdo-run/src/domain/transition_guard/tests/runs.rs b/crates/pdo-run/src/domain/transition_guard/tests/runs.rs
+index f9059aea9..8794d5e21 100644
+--- a/crates/pdo-run/src/domain/transition_guard/tests/runs.rs
++++ b/crates/pdo-run/src/domain/transition_guard/tests/runs.rs
+@@ -164,6 +164,7 @@ failed
+     node_interrupted a#1
+     node_stale a#1
+     node_stopped a#1
++    run_completed
+     run_resumed
+     command_issued
+   refused, start event without node_id:
+diff --git a/crates/pdo-run/tests/use_cases/play.rs b/crates/pdo-run/tests/use_cases/play.rs
+index 5c22430ab..5e550eb63 100644
+--- a/crates/pdo-run/tests/use_cases/play.rs
++++ b/crates/pdo-run/tests/use_cases/play.rs
+@@ -108,8 +108,8 @@ impl Play {
+             (["sweep"], _) => run_stale_detection_supervised(&self.w.runs).await,
+             // The Runs of a parent cannot be asked for: all of them are read.
+             (["no", "index"], _) => *self.w.store.unindexed.lock().unwrap() = true,
+-            (["cost", region, usd], _) => self.cost(region, usd, false),
+-            (["cost", region, usd, "partial"], _) => self.cost(region, usd, true),
++            (["cost", region, usd], _) => self.cost(region, usd, ""),
++            (["cost", region, usd, known], _) => self.cost(region, usd, known),
+             ([node, "launches", child], _) => {
+                 let parent = json!({"parent_run_id": "r1", "parent_node_id": node});
+                 self.event(child, "run_started", None, parent).await;
+@@ -163,11 +163,11 @@ impl Play {
+         }
+     }
+ 
+-    fn cost(&self, region: &str, usd: &str, partial: bool) {
++    fn cost(&self, region: &str, usd: &str, known: &str) {
+         let cost = LoopCost {
+             usd: usd.parse().ok(),
+-            estimated: partial,
+-            partial,
++            estimated: ["estimated", "partial"].contains(&known),
++            partial: known == "partial",
+             unpriced_models: Vec::new(),
+             unavailable_reasons: Vec::new(),
+             executions: 2,
+diff --git a/crates/pdo-run/tests/use_cases/plays.rs b/crates/pdo-run/tests/use_cases/plays.rs
+index b55d8a6fa..a9a86b67d 100644
+--- a/crates/pdo-run/tests/use_cases/plays.rs
++++ b/crates/pdo-run/tests/use_cases/plays.rs
+@@ -131,7 +131,7 @@ c -> end
+ "#,
+     )
+     .await;
+-    // The next lap of a loop waits too. Left open: what a free slot does to it.
++    // The next lap of a loop waits too. Left open: a free slot should start it, and today it never does.
+     plays(
+         r#"
+ start -> build
+@@ -966,6 +966,29 @@ set {"variables": {"WHO": "ask QA"}}
+   node_completed dbg#1
+   run_halted {"message":"no bug: Works, ask QA"}
+   (halted)
++"#,
++    )
++    .await;
++    plays(
++        r#"
++start -> build
++build -> build else
++build -> end when {"verdict": {"eq": "REJECT"}} because "rejected at lap {iter}"
++loop {"id": "fix", "kind": "bounded", "members": ["build"], "max_iter": 3}
++"#,
++        r#"
++> launch
++  node_started build#1
++     - in: not available yet — its upstream build has produced nothing in this Run. Work without it.
++> build {"verdict": "FAIL"}
++  node_completed build#1
++  loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":3}
++  node_started build#2
++     - in: read build#1/out
++> build {"verdict": "REJECT"}
++  node_completed build#2
++  run_halted {"message":"rejected at lap 2"}
++  (halted)
+ "#,
+     )
+     .await;
+@@ -1253,6 +1276,7 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
+ "#,
+     )
+     .await;
++    // Nothing to fan out over: an empty list, no list at all, or what is not a list.
+     // Left open: what a port is told after a collection that was empty.
+     plays(
+         GRAPH,
+@@ -1269,6 +1293,42 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
+      - notes: ?
+   node_started log#1
+      - in: ?
++"#,
++    )
++    .await;
++    plays(
++        GRAPH,
++        r#"
++> launch
++  node_started list#1
++> list {"other": 1}
++  node_completed list#1
++  collection_empty {"region_id":"fan"}
++  collection_done {"region_id":"fan"}
++  node_started join#1
++     - in: read list#1/out
++     - in: ?
++     - notes: ?
++  node_started log#1
++     - in: ?
++"#,
++    )
++    .await;
++    plays(
++        GRAPH,
++        r#"
++> launch
++  node_started list#1
++> list {"items": "two"}
++  node_completed list#1
++  collection_empty {"region_id":"fan"}
++  collection_done {"region_id":"fan"}
++  node_started join#1
++     - in: read list#1/out
++     - in: ?
++     - notes: ?
++  node_started log#1
++     - in: ?
+ "#,
+     )
+     .await;
+@@ -1835,6 +1895,66 @@ set {"variables": {"CAP": 2.5}}
+   run_interrupted {"reason":"?
+   (awaiting_user)
+   answered 200 ?
++"#,
++    )
++    .await;
++    // Closed before it reads its cost: it looks for its exit, not at its budget.
++    plays(
++        GRAPH,
++        r#"
++> launch
++  node_started build#1
++     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
++> build
++  node_completed build#1
++  node_started check#1
++     - in: read build#1/out
++> cost fix 3
++> {"kind": "end_region", "region_id": "fix"}
++  command_issued {"command":"end_region","region_id":"fix"}
++  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
++> check {"verdict": "FAIL"}
++  node_completed check#1
++  run_interrupted {"reason":"ended — unrouted: bounded region 'fix' was closed by end_region at iter 1 but no exit edge matched. Exit edges:\n  - check.out -> end  when verdict:   eq: PASS  => not fired (read verdict=FAIL)\n?
++  (awaiting_user)
++"#,
++    )
++    .await;
++    // A loop nobody has counted yet goes on. The exit for the last lap is not the one of the budget.
++    plays(
++        r#"
++start -> build
++build -> check
++check -> build when {"verdict": {"eq": "FAIL"}}
++check -> end when {"verdict": {"eq": "PASS"}}
++check -> report when {"iter": {"gte": 4}}
++report -> end
++loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter": 4, "max_cost_usd": 2.5}
++"#,
++        r#"
++> launch
++  node_started build#1
++     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
++> build
++  node_completed build#1
++  node_started check#1
++     - in: read build#1/out
++> check {"verdict": "FAIL"}
++  node_completed check#1
++  loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":4}
++  node_started build#2
++     - in: read check#1/out
++> build
++  node_completed build#2
++  node_started check#2
++     - in: read build#2/out
++> cost fix 3 estimated
++> check {"verdict": "FAIL"}
++  node_completed check#2
++  run_interrupted {"reason":"budget reached: bounded region 'fix' reached its cost cap: ~$3.00 spent of $2.50 after lap 2/4. Its exit was not followed. Raise the cap with set_region_max_cost (max_cost_usd), route the exit with force_route (source 'fix' -> a target), or end the region with end_region.","reason_code":"region_budget_exhausted","region_id":"fix"}
++  (awaiting_user)
++> tick
++  (awaiting_user)
+ "#,
+     )
+     .await;
+@@ -1883,8 +2003,9 @@ loop {"id": "fix", "kind": "bounded", "members": ["build"], "max_iter": 3}
+     .await;
+ }
+ 
+-/// `start -> end` ends the Run at once, unless it waits for what it started. A node it started and that
+-/// did not end well keeps it open, and the next look at the Run hands it to the operator.
++/// `start -> end` ends at once a Run that starts no node. A Run that waits for what it started ends with
++/// its last node: one that did not end well keeps it open, and the next look hands it to the operator.
++/// Left open: a Run that starts a node and does not have the option to wait for it.
+ #[tokio::test(start_paused = true)]
+ async fn start_wired_to_end() {
+     plays(
+@@ -2067,6 +2188,27 @@ node {"id": "aside", "on_demand": true}
+   node_started aside#2
+      - in: read work#1/out
+   answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":[],"iter":2,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"aside"}]}
++"#,
++    )
++    .await;
++    // Without the option, a Run ends at `End`, whatever still runs.
++    plays(
++        r#"
++start -> work
++work -> end
++node {"id": "aside", "on_demand": true}
++"#,
++        r#"
++> launch
++  node_started work#1
++> {"kind": "start_node", "node_id": "aside"}
++  command_issued aside {"command":"start_node","node_id":"aside","override_ports":null}
++  node_started aside#1
++  answered 200 {"iter":1,"ok":true}
++> work
++  node_completed work#1
++  run_completed
++  (completed)
+ "#,
+     )
+     .await;

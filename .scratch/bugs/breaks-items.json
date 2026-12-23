@@ -1,0 +1,26 @@
+[
+[
+"the lap is not compared",
+"domain/harness_dialog.rs",
+"    if node.iter != iter\n        ||",
+"    if (node.iter != iter && !BUG)\n        ||"
+],
+[
+"a lap that ended may still ask",
+"domain/harness_dialog.rs",
+"        _ => DialogFacts::Gone,\n",
+"        _ if BUG => DialogFacts::Running,\n        _ => DialogFacts::Gone,\n"
+],
+[
+"a node that waits for its turn holds a session",
+"application/stale/diagnostics.rs",
+"            _ => None,\n        })\n        .collect()\n}\n\npub fn running_nodes",
+"            NodeStatus::Waiting if BUG => Some((id.clone(), ns.iter, false)),\n            _ => None,\n        })\n        .collect()\n}\n\npub fn running_nodes"
+],
+[
+"a node that ended holds a session",
+"application/stale/diagnostics.rs",
+"            _ => None,\n        })\n        .collect()\n}\n\npub fn running_nodes",
+"            NodeStatus::Completed if crate::past_bug(\"a node that ended holds a session\") => Some((id.clone(), ns.iter, false)),\n            _ => None,\n        })\n        .collect()\n}\n\npub fn running_nodes"
+]
+]

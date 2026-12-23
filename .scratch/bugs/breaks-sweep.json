@@ -1,0 +1,44 @@
+[
+ [
+  "1 a living neighbour is counted as dead",
+  "application/stale/diagnostics.rs",
+  "        .filter(|(id, it)| is_dead(id, *it))",
+  "        .filter(|(id, it)| is_dead(id, *it) || BUG)"
+ ],
+ [
+  "2 a server that is gone is written true",
+  "application/stale/diagnostics.rs",
+  "\"tmux_server_alive\": self.tmux_server_alive,",
+  "\"tmux_server_alive\": if BUG { Some(self.tmux_server_alive.is_some()) } else { self.tmux_server_alive },"
+ ],
+ [
+  "3 a memory nobody read is written 0",
+  "application/stale/diagnostics.rs",
+  "\"mem_available_kb\": self.mem_available_kb,",
+  "\"mem_available_kb\": if BUG { self.mem_available_kb.or(Some(0)) } else { self.mem_available_kb },"
+ ],
+ [
+  "3 a swap nobody read is written 0",
+  "application/stale/diagnostics.rs",
+  "\"swap_free_kb\": self.swap_free_kb,",
+  "\"swap_free_kb\": if BUG { self.swap_free_kb.or(Some(0)) } else { self.swap_free_kb },"
+ ],
+ [
+  "4 old background work lifts the wait",
+  "application/stale/turn_resume.rs",
+  "    resumed.then(|| {",
+  "    let resumed = resumed || (BUG && pdo_harness::probes::background_work_open(harness, &tail.text));\n    resumed.then(|| {"
+ ],
+ [
+  "5 a death is written after the end of its node",
+  "domain/event/mod.rs",
+  "                | EventKind::NodeInterrupted\n        )\n    }",
+  "                | EventKind::NodeInterrupted\n        ) && !(BUG && self.kind == EventKind::NodeInterrupted)\n    }"
+ ],
+ [
+  "7 the assessment keeps its diagnostics",
+  "application/stale/assess.rs",
+  "            session_death_diagnostics: Some(diag),",
+  "            session_death_diagnostics: Some(diag).filter(|_| !BUG),"
+ ]
+]

@@ -98,51 +98,42 @@ pub fn started_nodes_waited(run_state: &RunState) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::state::NodeState;
+    use crate::domain::journal;
 
-    fn node(id: &str, status: NodeStatus) -> NodeState {
-        NodeState {
-            missing_skills: Vec::new(),
-            skipped_skills: Vec::new(),
-            declared_env: Vec::new(),
-            agent: None,
-            skills: None,
-            isolated_worktree: None,
-            harness: None,
-            cost: None,
-            node_id: id.into(),
-            status,
-            iter: 1,
-            started_at: None,
-            completed_at: None,
-            failure_reason: None,
-            skip_reason: None,
-            pruned: false,
-            iterations: Vec::new(),
-            frontmatter_retries: 0,
-            frontmatter_violations: Vec::new(),
-            missing_outputs: Vec::new(),
-            delivery: None,
-            awaiting: None,
-            set_aside: false,
-        }
+    /// Past `End`, a Run says it waits for its started nodes when it has the option, and runs.
+    #[test]
+    fn who_says_it_waits_for_its_started_nodes() {
+        let waited = |option: bool, then: &str| {
+            let run = journal::run(&format!(
+                r#"> run_started {{"wait_for_started_nodes": {option},
+>   "node_defs": [{{"id": "end", "node_type": "end", "inputs": [], "outputs": []}}, {{"id": "a", "node_type": "agent", "inputs": [], "outputs": []}}],
+>   "edges": [{{"source_node": "a", "source_port": "out", "target_node": "end", "target_port": "result"}}]}}
+> node_started a#1
+> node_started long#1
+> node_completed a#1
+{then}"#
+            ));
+            run.waiting_for_started_nodes
+        };
+        assert_eq!(waited(true, ""), Some(1));
+        assert_eq!(waited(true, "> run_paused"), None);
+        assert_eq!(waited(false, ""), None);
     }
 
     #[test]
     fn only_running_waiting_and_awaiting_nodes_hold_the_end() {
-        let mut run = RunState::new("r".into(), "p".into());
-        for (id, status) in [
-            ("a", NodeStatus::Running),
-            ("b", NodeStatus::Waiting),
-            ("c", NodeStatus::AwaitingUser),
-            ("d", NodeStatus::Completed),
-            ("e", NodeStatus::Skipped),
-            ("f", NodeStatus::Failed),
-            ("g", NodeStatus::Stopped),
-            ("h", NodeStatus::Interrupted),
+        for (event, holds) in [
+            ("node_started n#1", 1),
+            ("node_waiting n#1", 1),
+            ("node_awaiting_user n#1", 1),
+            ("node_completed n#1", 0),
+            ("node_completed n#1 {\"skipped\": true}", 0),
+            ("node_failed n#1", 0),
+            ("node_stopped n#1", 0),
+            ("node_interrupted n#1", 0),
         ] {
-            run.nodes.insert(id.into(), node(id, status));
+            let run = journal::run(&format!("> run_started\n> node_started n#1\n> {event}"));
+            assert_eq!(started_nodes_alive(&run), holds, "{event}");
         }
-        assert_eq!(started_nodes_alive(&run), 3);
     }
 }

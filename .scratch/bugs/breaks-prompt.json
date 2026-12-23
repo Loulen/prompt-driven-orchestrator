@@ -1,0 +1,92 @@
+[
+ [
+  "1-usage-prompt-of-a-quiet-node",
+  "application/node/prompt/interface_template.rs",
+  "    delivered_template(node).and_then(InterfaceTemplate::usage_prompt)",
+  "    if BUG {\n        return node.interface_template.as_ref().and_then(InterfaceTemplate::usage_prompt);\n    }\n    delivered_template(node).and_then(InterfaceTemplate::usage_prompt)"
+ ],
+ [
+  "2-first-folder-only",
+  "application/node/prompt/preamble.rs",
+  "                    for path in &input.paths {\n                        preamble.push_str(&format!(\"  - {}/\\n\"",
+  "                    for path in input.paths.iter().take(if BUG { 1 } else { usize::MAX }) {\n                        preamble.push_str(&format!(\"  - {}/\\n\""
+ ],
+ [
+  "3-first-image-only",
+  "application/node/prompt/preamble.rs",
+  "for filename in &ctx.input_images {",
+  "for filename in ctx.input_images.iter().take(if BUG { 1 } else { usize::MAX }) {"
+ ],
+ [
+  "4-first-variable-only",
+  "application/node/prompt/sections.rs",
+  "for (name, value) in ctx.variables {",
+  "for (name, value) in ctx.variables.iter().take(if BUG { 1 } else { usize::MAX }) {"
+ ],
+ [
+  "5-always-the-first-lap",
+  "application/node/prompt/inputs.rs",
+  ".map(|port| output_port_path(&node.id, artifacts_dir, iter, port))\n        .filter(|path| path_holds_content(path))",
+  ".map(|port| output_port_path(&node.id, artifacts_dir, if BUG { 1 } else { iter }, port))\n        .filter(|path| path_holds_content(path))"
+ ],
+ [
+  "6-nothing-when-the-start-is-unknown",
+  "application/node/prompt/inputs.rs",
+  "    let tracked =\n        crate::application::node::io::git_tracked_paths(reads, artifacts_dir, &node.id, iter);",
+  "    if run_started_at.is_none() && BUG {\n        return Vec::new();\n    }\n    let tracked =\n        crate::application::node::io::git_tracked_paths(reads, artifacts_dir, &node.id, iter);"
+ ],
+ [
+  "7a-region-id-found-where",
+  "application/node/prompt/manager.rs",
+  "    format!(\"{preamble}{role_prompt}\")",
+  "    let preamble = if BUG { preamble.replace(r##\" it is a key of `loop_states` in\"##, \"\") } else { preamble };\n    format!(\"{preamble}{role_prompt}\")"
+ ],
+ [
+  "7b-first-lap",
+  "application/node/prompt/manager.rs",
+  "    format!(\"{preamble}{role_prompt}\")",
+  "    let preamble = if BUG { preamble.replace(r##\", not \"first lap\"\"##, \"\") } else { preamble };\n    format!(\"{preamble}{role_prompt}\")"
+ ],
+ [
+  "7c-never-the-head",
+  "application/node/prompt/manager.rs",
+  "    format!(\"{preamble}{role_prompt}\")",
+  "    let preamble = if BUG { preamble.replace(r##\" — never the cycle's head/entry node\"##, \"\") } else { preamble };\n    format!(\"{preamble}{role_prompt}\")"
+ ],
+ [
+  "7d-rejected-with-409",
+  "application/node/prompt/manager.rs",
+  "    format!(\"{preamble}{role_prompt}\")",
+  "    let preamble = if BUG { preamble.replace(r##\" this command is rejected with 409\"##, \"\") } else { preamble };\n    format!(\"{preamble}{role_prompt}\")"
+ ],
+ [
+  "7e-noop-answer",
+  "application/node/prompt/manager.rs",
+  "    format!(\"{preamble}{role_prompt}\")",
+  "    let preamble = if BUG { preamble.replace(r##\"\"noop\":true,\"reason\":\"…\"\"##, \"\") } else { preamble };\n    format!(\"{preamble}{role_prompt}\")"
+ ],
+ [
+  "7f-spawned-answer",
+  "application/node/prompt/manager.rs",
+  "    format!(\"{preamble}{role_prompt}\")",
+  "    let preamble = if BUG { preamble.replace(r##\"\"spawned\":[…]\"##, \"\") } else { preamble };\n    format!(\"{preamble}{role_prompt}\")"
+ ],
+ [
+  "8a-placeholder-name",
+  "application/node/prompt/manager.rs",
+  "    format!(\"{preamble}{role_prompt}\")",
+  "    let preamble = if BUG { preamble.replace(r##\"**This run has a placeholder display name**\"##, \"\") } else { preamble };\n    format!(\"{preamble}{role_prompt}\")"
+ ],
+ [
+  "8b-best-effort",
+  "application/node/prompt/manager.rs",
+  "    format!(\"{preamble}{role_prompt}\")",
+  "    let preamble = if BUG { preamble.replace(r##\" This is best-effort: if you never gain enough context, leave the placeholder in place.\"##, \"\") } else { preamble };\n    format!(\"{preamble}{role_prompt}\")"
+ ],
+ [
+  "8c-when-to-rename",
+  "application/node/prompt/manager.rs",
+  "    format!(\"{preamble}{role_prompt}\")",
+  "    let preamble = if BUG { preamble.replace(r##\" (typically once nodes have produced output, e.g. when the user later engages you)\"##, \"\") } else { preamble };\n    format!(\"{preamble}{role_prompt}\")"
+ ]
+]

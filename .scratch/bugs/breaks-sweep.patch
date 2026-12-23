@@ -1,0 +1,114 @@
+diff --git a/crates/pdo-run/src/application/stale/tests/death.rs b/crates/pdo-run/src/application/stale/tests/death.rs
+index 83a071c2b..86f012812 100644
+--- a/crates/pdo-run/src/application/stale/tests/death.rs
++++ b/crates/pdo-run/src/application/stale/tests/death.rs
+@@ -21,6 +21,7 @@ fn dead(harness: &str, log: &str, closed_at: Option<SystemTime>, now: SystemTime
+     let seen = assess_node(&probes, &log, "r1", "work", 1, now, true, harness);
+     assert_eq!(seen.detection, Detection::SessionDied);
+     assert!(!seen.blocked_on_limit);
++    assert_eq!(seen.session_death_diagnostics.unwrap().correlated_deaths, 1);
+     let looked_at = if harness == COPILOT {
+         "session machine transcript closing time"
+     } else {
+@@ -46,6 +47,16 @@ fn a_dead_session_interrupts_its_node_and_says_why() {
+     };
+     told(CLAUDE, "null");
+     told(COPILOT, "\"No answer from the model\"");
++    // What could not be read is not a zero.
++    let gone = SessionDeathDiagnostics {
++        tmux_server_alive: Some(false),
++        ..Default::default()
++    };
++    assert_eq!(
++        gone.to_json().to_string(),
++        "{\"correlated_deaths\":0,\"harness_error\":null,\"mem_available_kb\":null,\
++         \"swap_free_kb\":null,\"tmux_server_alive\":false}"
++    );
+ }
+ 
+ /// A session that ends in its first half minute never got to work: its harness did not start.
+diff --git a/crates/pdo-run/src/application/stale/tests/turn.rs b/crates/pdo-run/src/application/stale/tests/turn.rs
+index de09826dc..b978b1b1d 100644
+--- a/crates/pdo-run/src/application/stale/tests/turn.rs
++++ b/crates/pdo-run/src/application/stale/tests/turn.rs
+@@ -165,15 +165,20 @@ fn an_agent_that_goes_on_lifts_the_wait_of_its_turn_end() {
+     ] {
+         let run = journal::run(&WAITS.replace("turn_ended", cause));
+         let wait = run.nodes["work"].awaiting.as_ref().unwrap();
+-        let probes = Probes {
+-            transcript: transcript("turn_state/in_tool_call", after(2, seconds)),
+-            ..Default::default()
+-        };
+-        let lifted = assess_turn_resume(&probes, "r1", "work", 1, wait, harness);
+-        let expected = lifts.then(|| "node_resumed work#1 {\"source\":\"agent_resumed\"}".into());
+-        let case = format!("{harness} {cause} {seconds}");
+-        assert_eq!(lifted.as_ref().map(told), expected, "{case}");
+-        assert_eq!(probes.looked_at.take().len(), looked_at, "{case}");
++        // It works, or its turn is over and something it launched goes on.
++        let left_open = "background_work/bash_launched + turn_state/turn_ended";
++        for agent in ["turn_state/in_tool_call", left_open] {
++            let probes = Probes {
++                transcript: transcript(agent, after(2, seconds)),
++                ..Default::default()
++            };
++            let lifted = assess_turn_resume(&probes, "r1", "work", 1, wait, harness);
++            let expected =
++                lifts.then(|| "node_resumed work#1 {\"source\":\"agent_resumed\"}".into());
++            let case = format!("{harness} {cause} {seconds} {agent}");
++            assert_eq!(lifted.as_ref().map(told), expected, "{case}");
++            assert_eq!(probes.looked_at.take().len(), looked_at, "{case}");
++        }
+     }
+ }
+ 
+diff --git a/crates/pdo-run/tests/use_cases/sweeps.rs b/crates/pdo-run/tests/use_cases/sweeps.rs
+index 765ab2cf0..5cec984b2 100644
+--- a/crates/pdo-run/tests/use_cases/sweeps.rs
++++ b/crates/pdo-run/tests/use_cases/sweeps.rs
+@@ -57,6 +57,31 @@ c -> end
+   node_interrupted a#1 {"diagnostics":{"correlated_deaths":1,"harness_error":null,"tmux_server_alive":true},"reason":"session_died: tmux session pdo-r1-a-iter-1 no longer exists · it ended within 2 s of its start: check that its harness is logged in and knows the node's model"}
+   node_interrupted b#1 {"diagnostics":{"correlated_deaths":1,"harness_error":null,"tmux_server_alive":true},"reason":"session_died: tmux session pdo-r1-b-iter-1 no longer exists · it ended within 2 s of its start: check that its harness is logged in and knows the node's model"}
+   (awaiting_user)
++"#,
++    )
++    .await;
++    // Only one of the two died. Told again once its node has completed, a death changes nothing.
++    plays(
++        r#"
++start -> a
++start -> b
++a -> c
++b -> c
++c -> end
++"#,
++        r#"
++> launch
++  node_started a#1
++  node_started b#1
++> session a dies
++> sweep
++  node_interrupted a#1 {"diagnostics":{"correlated_deaths":0,"harness_error":null,"tmux_server_alive":true},"reason":"session_died: tmux session pdo-r1-a-iter-1 no longer exists · it ended within 2 s of its start: check that its harness is logged in and knows the node's model"}
++  (awaiting_user)
++> b
++  node_completed b#1
++  (awaiting_user)
++> node_interrupted b#1 {"reason": "too late"}
++  (awaiting_user)
+ "#,
+     )
+     .await;
+diff --git a/crates/pdo/tests/harness_dialog.rs b/crates/pdo/tests/harness_dialog.rs
+index 9d23a3408..db824341d 100644
+--- a/crates/pdo/tests/harness_dialog.rs
++++ b/crates/pdo/tests/harness_dialog.rs
+@@ -145,6 +145,10 @@ async fn awaits_on_the_dialog_then_resumes_once_answered(daemon: &TestDaemon, an
+         "Trust your organization's managed settings? Answer 1 (yes) or 2 (exit) in the terminal"
+     );
+     assert_eq!(awaiting["dialog"]["title"], "Claude Code is asking you");
++    assert_eq!(
++        awaiting["dialog"]["hint"],
++        "The node resumes as soon as you answer. 2 exits Claude Code: the node then fails."
++    );
+     assert_eq!(run["awaiting_reason_code"], Value::Null, "not an incident");
+     assert_eq!(
+         run["awaiting_reason"],

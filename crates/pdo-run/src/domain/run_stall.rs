@@ -185,696 +185,113 @@ pub fn run_stall_reason(
 
 #[cfg(test)]
 mod tests {
-    #![allow(unused_imports)]
-    use super::*;
-    use crate::domain::scheduler;
-    use crate::domain::scheduler::dispatcher as scheduler_dispatcher;
-    use pdo_pipeline::domain::pipeline;
-    use pretty_assertions::assert_eq;
     use std::collections::HashMap;
-    use std::path::{Path, PathBuf};
 
-    /// A Run's events, its state and their projection, as these tests read them.
-    mod event_log {
-        pub use crate::domain::event::*;
-        pub use crate::domain::projection::*;
-        pub use crate::domain::state::*;
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+    use crate::domain::graph_text;
+    use crate::domain::journal::run;
+
+    /// What is said of the Run of `journal`, `idle` seconds after its last event.
+    fn stalled(graph: &str, journal: &str, idle: Option<i64>) -> String {
+        let pipeline = graph_text::pipeline(graph).to_string();
+        let pipeline = pipeline::parse_pipeline(&pipeline).unwrap().pipeline;
+        let run = run(journal);
+        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run);
+        let loops = scheduler::seed_pending_loops(&pipeline, &run, &HashMap::new());
+        run_stall_reason(&pipeline, &run, &ready, &loops, idle).unwrap_or_else(|| "-".into())
     }
 
-    fn doc_node_def(id: &str) -> pipeline::NodeDef {
-        pipeline::NodeDef {
-            free_live_artifacts: false,
-            live_artifacts: Vec::new(),
-            skills: Vec::new(),
-            isolated_worktree: None,
-            id: id.into(),
-            name: id.into(),
-            node_type: pipeline::NodeType::Agent,
-            inputs: Vec::new(),
-            outputs: Vec::new(),
-            interactive: false,
-            view: None,
-            max_iter: None,
-            over: None,
-            pin_harness: None,
-            harnesses: Default::default(),
-            agent_choice: None,
-            auto_fail: None,
-            orchestrator: false,
-            on_demand: false,
-            interface_template: None,
-        }
-    }
+    const PAIR: &str = "start -> a\nstart -> b\na -> c\nb -> c\nc -> end";
 
-    fn edge(src: &str, tgt: &str) -> pipeline::EdgeDef {
-        pipeline::EdgeDef {
-            source: pipeline::EdgeSource::single(src, "out"),
-            target: pipeline::EdgeEndpoint {
-                node: tgt.into(),
-                port: "in".into(),
-            },
-            reason: None,
-            when: None,
-            is_else: false,
-            repeated: false,
-            ..Default::default()
-        }
-    }
-
-    /// Two non-isolated nodes wired `a -> b`. `a` is the entry node (no incoming
-    /// edges), `b` only spawns once `a` completes.
-    fn linear_two_node_pipeline() -> pipeline::PipelineDef {
-        pipeline::PipelineDef {
-            name: "linear".into(),
-            version: None,
-            variables: HashMap::new(),
-            nodes: vec![doc_node_def("a"), doc_node_def("b")],
-            edges: vec![edge("a", "b")],
-            loops: Vec::new(),
-            notes: Vec::new(),
-            prompt_required: false,
-            grid_size: None,
-            wait_for_started_nodes: false,
-        }
-    }
-
-    /// The #453 projection: a `collection` region open at `total_items`, whose
-    /// entry ran `started_laps` of them and completed every one it ran. Every
-    /// node projects Completed, no session is alive, nothing is `Stale` — the
-    /// exact shape `run_stall_reason` used to walk through without biting.
-    fn run_state_collection_wedged(
-        run_id: &str,
-        total_items: i64,
-        started_laps: i64,
-    ) -> event_log::RunState {
-        let mut rs = event_log::RunState::new(run_id.into(), "linear".into());
-        rs.status = event_log::RunStatus::Running;
-        rs.collection_states.insert(
-            "topics_fanout".into(),
-            event_log::CollectionState {
-                region_id: "topics_fanout".into(),
-                total_items,
-                done: false,
-                entry: "b".into(),
-                members: vec!["b".into()],
-            },
-        );
-        for (node_id, iters) in [("a", 1), ("b", started_laps)] {
-            rs.nodes.insert(
-                node_id.into(),
-                event_log::NodeState {
-                    missing_skills: Vec::new(),
-                    skipped_skills: Vec::new(),
-                    declared_env: Vec::new(),
-                    agent: None,
-                    skills: None,
-                    isolated_worktree: None,
-                    harness: None,
-                    cost: None,
-                    node_id: node_id.into(),
-                    status: event_log::NodeStatus::Completed,
-                    iter: iters,
-                    started_at: None,
-                    completed_at: None,
-                    failure_reason: None,
-                    skip_reason: None,
-                    pruned: false,
-                    iterations: (1..=iters)
-                        .map(|iter| event_log::IterationInfo {
-                            iter,
-                            status: event_log::NodeStatus::Completed,
-                            started_at: None,
-                            completed_at: None,
-                            interactive: false,
-                            completion_released: false,
-                            waited_ms: 0,
-                            open_wait_since: None,
-                        })
-                        .collect(),
-                    frontmatter_retries: 0,
-                    frontmatter_violations: Vec::new(),
-                    missing_outputs: Vec::new(),
-                    delivery: None,
-                    awaiting: None,
-                    set_aside: false,
-                },
+    /// Left open: a Run with nothing left to start that has been silent for long and where nothing failed.
+    #[test]
+    fn a_run_is_stalled_when_nothing_runs_and_nothing_will() {
+        let long = Some(100_000);
+        for (journal, idle, expected) in [
+            ("", Some(119), "-"),
+            ("", None, "-"),
+            (
+                "",
+                Some(120),
+                "run_stalled: ready node(s) never driven — no live node, idle 120s (silent \
+                 spawn-abort, #279): a, b",
+            ),
+            ("> node_started a#1", long, "-"),
+            (
+                "> node_started a#1\n> node_awaiting_user a#1 {\"cause\": \"declared\"}",
+                long,
+                "-",
+            ),
+            ("> run_paused", long, "-"),
+            ("> run_failed", long, "-"),
+            (
+                "> node_started a#1\n> node_started b#1\n> node_failed b#1\n> node_stopped a#1",
+                Some(0),
+                "run_stalled: no live node and nothing schedulable; blocked behind: a, b",
+            ),
+            (
+                "> node_started a#1\n> node_failed a#1\n> node_waiting b#1",
+                long,
+                "-",
+            ),
+            (
+                "> node_started a#1\n> node_completed a#1\n> node_started b#1\n> node_completed b#1\n\
+                 > node_started c#1\n> node_completed c#1",
+                Some(0),
+                "-",
+            ),
+        ] {
+            let journal = format!("> run_started\n{journal}");
+            assert_eq!(
+                stalled(PAIR, &journal, idle),
+                expected,
+                "{journal} {idle:?}"
             );
         }
-        rs
     }
 
-    fn run_state_failed_node(node_id: &str) -> event_log::RunState {
-        run_state_with_node(
-            "20260613-012555-stall",
-            node_id,
-            "agent",
-            event_log::NodeStatus::Failed,
-            1,
-        )
-    }
-
-    /// A sandboxed Run mid-prep with a `full` staging profile — the projection the
-    /// reconciler sees while the spawn is legitimately deferred.
-    fn run_state_sandbox_mid_prep(run_id: &str) -> event_log::RunState {
-        let mut rs = event_log::RunState::new(run_id.into(), "linear".into());
-        rs.sandbox = event_log::SandboxMode::Profile("full".into());
-        rs.sandbox_prep = Some(event_log::SandboxPrepState::Pending);
-        rs
-    }
-
-    fn run_state_with_node(
-        run_id: &str,
-        node_id: &str,
-        node_type: &str,
-        status: event_log::NodeStatus,
-        iter: i64,
-    ) -> event_log::RunState {
-        let mut rs = event_log::RunState::new(run_id.into(), "test".into());
-        rs.node_defs.push(event_log::NodeDefInfo {
-            isolated_worktree: None,
-            orchestrator: false,
-            on_demand: false,
-            id: node_id.into(),
-            name: None,
-            node_type: node_type.into(),
-            view_x: None,
-            view_y: None,
-            inputs: Vec::new(),
-            outputs: Vec::new(),
-        });
-        rs.nodes.insert(
-            node_id.into(),
-            event_log::NodeState {
-                missing_skills: Vec::new(),
-                skipped_skills: Vec::new(),
-                declared_env: Vec::new(),
-                agent: None,
-                skills: None,
-                isolated_worktree: None,
-                harness: None,
-                cost: None,
-                node_id: node_id.into(),
-                status,
-                iter,
-                started_at: None,
-                completed_at: None,
-                failure_reason: None,
-                skip_reason: None,
-                pruned: false,
-                iterations: Vec::new(),
-                frontmatter_retries: 0,
-                frontmatter_violations: Vec::new(),
-                missing_outputs: Vec::new(),
-                delivery: None,
-                awaiting: None,
-                set_aside: false,
-            },
-        );
-        rs
-    }
-
+    /// The box of a Run may take minutes to build, and says nothing while it does.
     #[test]
-    fn run_stall_reason_flags_a_running_run_with_a_failed_entry_and_nothing_schedulable() {
-        // #214 added scope: a Running run whose only progress hinge (entry node
-        // `a`) is Failed has no live node and nothing the scheduler can spawn —
-        // `b` depends on `a` completing, which will never happen. The run would
-        // otherwise sit Running forever (silent stall). Reconcile it terminal
-        // with a cause that explains why nothing can advance.
-        let pipeline = linear_two_node_pipeline();
-        let run_state = run_state_failed_node("a");
-
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
-        assert!(ready.is_empty(), "precondition: nothing schedulable");
-        assert!(loop_seed.is_empty(), "precondition: no loop to seed");
-
-        let reason = run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, None)
-            .expect("a Running run with no live node and nothing schedulable is stuck");
-        assert!(
-            reason.contains("a"),
-            "stall cause {reason:?} must name the failed node blocking progress"
-        );
-    }
-
-    #[test]
-    fn run_stall_reason_never_flags_a_fresh_run_with_a_schedulable_entry() {
-        // A Running run where no node has started yet is the normal initial
-        // state: the entry node is schedulable. Reconciling it would kill every
-        // run the instant it is created. Must return None.
-        let pipeline = linear_two_node_pipeline();
-        let run_state = event_log::RunState::new("20260613-fresh".into(), "linear".into());
-
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
-        assert!(!ready.is_empty(), "precondition: entry node is schedulable");
-
-        assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, None).is_none(),
-            "a run with a schedulable node has a path forward — never reconcile it"
-        );
-    }
-
-    #[test]
-    fn run_stall_reason_never_flags_a_run_with_a_live_node() {
-        // A node actively Running keeps the run alive even if the scheduler has
-        // nothing else queued. Reconciling here would race the live work to a
-        // false RunFailed. Must return None regardless of empty scheduler output.
-        let pipeline = linear_two_node_pipeline();
-        let run_state = run_state_with_node(
-            "20260613-live",
-            "a",
-            "agent",
-            event_log::NodeStatus::Running,
-            1,
-        );
-
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
-
-        assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, None).is_none(),
-            "a live Running node means the run can still finish — never reconcile it"
-        );
-    }
-
-    #[test]
-    fn run_stall_reason_never_flags_a_run_awaiting_a_human() {
-        // AwaitingUser is a legitimate live state (interactive node waiting on a
-        // person). It is not a silent stall and must never be auto-failed.
-        let pipeline = linear_two_node_pipeline();
-        let mut run_state = run_state_with_node(
-            "20260613-await",
-            "a",
-            "agent",
-            event_log::NodeStatus::AwaitingUser,
-            1,
-        );
-        run_state.status = event_log::RunStatus::AwaitingUser;
-
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
-
-        assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, None).is_none(),
-            "an AwaitingUser run is waiting on a human, not stalled"
-        );
-    }
-
-    #[test]
-    fn run_stall_reason_never_flags_a_run_with_an_open_loop_region_awaiting_a_route() {
-        // A run observed still Running with an open loop region and no live node —
-        // before its Halt lands, or awaiting a route with no failed node — must NOT
-        // be auto-failed: that steals the Pipeline Manager's recovery path.
-        //
-        // The edge `a -> b` is CONDITIONAL, so `b` is never an entry/ready node. With
-        // `a` Completed and `b` not started, NOTHING is schedulable and NOT all nodes
-        // are completed, so neither the `ready` nor the `all_completed` guard can mask
-        // the loop-awareness gap this test pins.
-        let mut conditional_edge = edge("a", "b");
-        conditional_edge.when = Some(serde_yaml::from_str("iter: { gte: 99 }").unwrap());
-        let pipeline = pipeline::PipelineDef {
-            name: "cond".into(),
-            version: None,
-            variables: HashMap::new(),
-            nodes: vec![doc_node_def("a"), doc_node_def("b")],
-            edges: vec![conditional_edge],
-            loops: Vec::new(),
-            notes: Vec::new(),
-            prompt_required: false,
-            grid_size: None,
-            wait_for_started_nodes: false,
+    fn a_run_whose_sandbox_never_comes_up_is_stalled_much_later() {
+        let started = |then: &str, idle| {
+            let journal = format!("> run_started {{\"sandbox\": \"full\"}}\n{then}");
+            stalled(PAIR, &journal, idle)
         };
-        let mut run_state = event_log::RunState::new("20260613-loop".into(), "cond".into());
-        // Entry node `a` completed; nothing else live or schedulable.
-        run_state.nodes.insert(
-            "a".into(),
-            event_log::NodeState {
-                missing_skills: Vec::new(),
-                skipped_skills: Vec::new(),
-                declared_env: Vec::new(),
-                agent: None,
-                skills: None,
-                isolated_worktree: None,
-                harness: None,
-                cost: None,
-                node_id: "a".into(),
-                status: event_log::NodeStatus::Completed,
-                iter: 2,
-                started_at: None,
-                completed_at: None,
-                failure_reason: None,
-                skip_reason: None,
-                pruned: false,
-                iterations: Vec::new(),
-                frontmatter_retries: 0,
-                frontmatter_violations: Vec::new(),
-                missing_outputs: Vec::new(),
-                delivery: None,
-                awaiting: None,
-                set_aside: false,
-            },
+        let preparing = "> sandbox_prep_started";
+        assert_eq!(started(preparing, Some(899)), "-");
+        assert_eq!(started(preparing, None), "-");
+        assert_eq!(
+            started(preparing, Some(900)),
+            "run_stalled: sandbox prep for run run-1 (profile `full`) is still in progress: its \
+             container is not up, so no session can be launched yet; idle 900s past the 900s \
+             sandbox-prep grace — the preparation task is gone and nothing will re-drive this run \
+             (#445)"
         );
-        // An open loop region (exhausted at max_iter, not done) awaiting a route.
-        run_state.loop_states.insert(
-            "review_loop".into(),
-            event_log::LoopState {
-                loop_node_id: "review_loop".into(),
-                current_iter: 2,
-                max_iter: 2,
-                break_received: false,
-                done: false,
-            },
-        );
-
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
-
-        assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, None).is_none(),
-            "a run with an open loop region awaiting a manager route must not be \
-             auto-failed — that is the manager's recovery path, not a fail-fast stall"
-        );
+        let ready = "> sandbox_prep_started\n> sandbox_prep_ready";
+        assert!(started(ready, Some(120)).starts_with("run_stalled: ready node(s) never driven"));
     }
 
+    /// The laps of a collection all start at once: one that did not never will. Once they have all
+    /// started, a region still open is left to the operator, never failed.
     #[test]
-    fn run_stall_reason_never_flags_a_run_with_a_waiting_node_behind_a_blocker() {
-        // A run with a throttled `Waiting` node behind a `Stale`/`Failed` blocker is
-        // NOT stalled: the `Waiting` node spawns the instant a slot frees, and
-        // `can_progress()` INCLUDES `Waiting` precisely so this run is left alone.
-        //
-        // Collapsing onto the admission `holds_session()` set, which EXCLUDES
-        // `Waiting`, would see "no live node", find the `Stale` blocker, and reconcile
-        // a healthy throttled run to Failed.
-        let pipeline = linear_two_node_pipeline();
-        let mut run_state =
-            event_log::RunState::new("20260629-waiting-blocker".into(), "linear".into());
-        // Entry node `a` is Stale (a concrete blocker for the fail-fast path).
-        run_state.nodes.insert(
-            "a".into(),
-            event_log::NodeState {
-                missing_skills: Vec::new(),
-                skipped_skills: Vec::new(),
-                declared_env: Vec::new(),
-                agent: None,
-                skills: None,
-                isolated_worktree: None,
-                harness: None,
-                cost: None,
-                node_id: "a".into(),
-                status: event_log::NodeStatus::Stale,
-                iter: 1,
-                started_at: None,
-                completed_at: None,
-                failure_reason: None,
-                skip_reason: None,
-                pruned: false,
-                iterations: Vec::new(),
-                frontmatter_retries: 0,
-                frontmatter_violations: Vec::new(),
-                missing_outputs: Vec::new(),
-                delivery: None,
-                awaiting: None,
-                set_aside: false,
-            },
+    fn a_collection_with_laps_that_never_started_is_stalled() {
+        let graph = "start -> list\nlist -> work\nwork -> end\n\
+                     loop {\"id\": \"fan\", \"kind\": \"collection\", \"members\": [\"work\"], \"over\": \"items\"}";
+        let one_of_three = "> run_started\n> node_started list#1\n> node_completed list#1\n\
+             > collection_started {\"region_id\": \"fan\", \"entry\": \"work\", \"members\": [\"work\"], \"total_items\": 3}\n\
+             > node_started work#1\n> node_completed work#1";
+        assert_eq!(stalled(graph, one_of_three, Some(119)), "-");
+        assert_eq!(
+            stalled(graph, one_of_three, Some(120)),
+            "run_stalled: collection region lap(s) never started — no live node, idle 120s; the \
+             barrier can never fire (#453): fan#2/3, fan#3/3"
         );
-        // Node `b` is throttled `Waiting`: ready but no admission slot yet. No
-        // node is Running/AwaitingUser, so only `can_progress`'s inclusion of
-        // `Waiting` keeps this run from being declared stalled.
-        run_state.nodes.insert(
-            "b".into(),
-            event_log::NodeState {
-                missing_skills: Vec::new(),
-                skipped_skills: Vec::new(),
-                declared_env: Vec::new(),
-                agent: None,
-                skills: None,
-                isolated_worktree: None,
-                harness: None,
-                cost: None,
-                node_id: "b".into(),
-                status: event_log::NodeStatus::Waiting,
-                iter: 1,
-                started_at: None,
-                completed_at: None,
-                failure_reason: None,
-                skip_reason: None,
-                pruned: false,
-                iterations: Vec::new(),
-                frontmatter_retries: 0,
-                frontmatter_violations: Vec::new(),
-                missing_outputs: Vec::new(),
-                delivery: None,
-                awaiting: None,
-                set_aside: false,
-            },
+        let all = format!(
+            "{one_of_three}\n> node_started work#2\n> node_completed work#2\n> node_started work#3\n\
+             > node_failed work#3"
         );
-
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
-        assert!(
-            ready.is_empty(),
-            "precondition: nothing schedulable (the Stale node never completes, \
-             so `b`'s input edge is unsatisfied)"
-        );
-        assert!(loop_seed.is_empty(), "precondition: no loop to seed");
-
-        assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, None).is_none(),
-            "a Waiting node can still progress (it spawns when a slot frees) — \
-             a run behind a blocker but holding a Waiting node is NOT stalled"
-        );
-    }
-
-    #[test]
-    fn run_stall_reason_flags_a_ready_node_never_driven_past_grace() {
-        // #279 Layer 2. After a silent spawn-abort the next node has NO event at
-        // all, so the scheduler still computes it as `ready` — the pre-#279 guard
-        // returned None ("about to be driven"). But with no live node and the run
-        // gone idle past the grace window, `advance_run` never completed for it
-        // and nothing will re-drive it (advance_run is event-triggered, the stale
-        // detector only inspects live sessions). Fail loud rather than wedge.
-        let pipeline = linear_two_node_pipeline();
-        let run_state = event_log::RunState::new("20260630-spawn-abort".into(), "linear".into());
-
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
-        assert!(
-            !ready.is_empty(),
-            "precondition: entry node `a` is ready with no event (the orphan signature)"
-        );
-        assert!(
-            run_state.nodes.values().all(|n| !n.status.can_progress()),
-            "precondition: no live node"
-        );
-
-        let reason = run_stall_reason(
-            &pipeline,
-            &run_state,
-            &ready,
-            &loop_seed,
-            Some(SPAWN_STALL_GRACE_SECS),
-        )
-        .expect("a ready node idle past the grace window with no live node is a #279 silent abort");
-        assert!(
-            reason.contains("#279): a"),
-            "cause {reason:?} must name the undriven node and reference #279"
-        );
-    }
-
-    #[test]
-    fn run_stall_reason_defers_a_ready_node_within_the_grace_window() {
-        // The normal initial state of every run: the entry node is ready and
-        // `advance_run` is about to drive it. Failing here would kill a healthy
-        // run mid-spawn. Within the grace window the idle dimension defers.
-        let pipeline = linear_two_node_pipeline();
-        let run_state = event_log::RunState::new("20260630-mid-spawn".into(), "linear".into());
-
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
-        assert!(!ready.is_empty(), "precondition: entry node is ready");
-
-        assert!(
-            run_stall_reason(
-                &pipeline,
-                &run_state,
-                &ready,
-                &loop_seed,
-                Some(SPAWN_STALL_GRACE_SECS - 1),
-            )
-            .is_none(),
-            "a ready node within the grace window is about to be driven — never fail it"
-        );
-    }
-
-    #[test]
-    fn run_stall_reason_defers_a_sandboxed_run_still_preparing_past_the_spawn_grace() {
-        // #445, the false-positive half. A sandboxed Run between SandboxPrepStarted
-        // and SandboxPrepReady has an entry node the scheduler reports ready, no live
-        // node, and — because the prep emits nothing while it works — an idle clock
-        // that keeps ticking. That is the #279 orphan signature exactly, so without a
-        // sandbox arm the reconciler would fail every prep slower than 120 s: measured
-        // 83-87 s for a 2 GB profile, and minutes on a cold `docker build`. Failing
-        // those Runs would defeat the precondition that just saved them.
-        let pipeline = linear_two_node_pipeline();
-        let run_state = run_state_sandbox_mid_prep("20260725-sbx-preparing");
-
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
-        assert!(
-            !ready.is_empty(),
-            "precondition: the deferred entry node is still in the ready set"
-        );
-
-        assert!(
-            run_stall_reason(
-                &pipeline,
-                &run_state,
-                &ready,
-                &loop_seed,
-                Some(SPAWN_STALL_GRACE_SECS * 2),
-            )
-            .is_none(),
-            "a Run whose container is still being built is preparing, not stalled — \
-             it must survive well past the 120s spawn-stall window"
-        );
-    }
-
-    #[test]
-    fn run_stall_reason_flags_a_sandbox_prep_lost_past_its_own_grace() {
-        // The other half: deferring for ever would trade a false failure for a silent
-        // stall, which ADR-0004 forbids just as strongly. Past the sandbox-prep grace
-        // the preparation task is genuinely gone (killed with a previous daemon,
-        // panicked outside its catch) and nothing will ever emit SandboxPrepReady, so
-        // the Run is failed with a cause that names the sandbox instead of blaming
-        // tmux — the diagnosability complaint in the report.
-        let pipeline = linear_two_node_pipeline();
-        let run_state = run_state_sandbox_mid_prep("20260725-sbx-lost");
-
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
-
-        let reason = run_stall_reason(
-            &pipeline,
-            &run_state,
-            &ready,
-            &loop_seed,
-            Some(SANDBOX_PREP_STALL_GRACE_SECS),
-        )
-        .expect("a prep pending past its grace window is a lost preparation, not work in flight");
-        assert!(
-            reason.contains("sandbox prep") && reason.contains("#445"),
-            "cause {reason:?} must name the sandbox preparation rather than tmux"
-        );
-    }
-
-    #[test]
-    fn run_stall_reason_defers_a_ready_node_when_idle_is_unknown() {
-        // Unknown idle (no parseable event timestamp) must never trigger the
-        // fail-fast: only a *measured* idle past the grace window does. Fail-open
-        // here would regress the pre-#279 "ready set ⇒ defer" guarantee.
-        let pipeline = linear_two_node_pipeline();
-        let run_state = event_log::RunState::new("20260630-unknown-idle".into(), "linear".into());
-
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
-
-        assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, None).is_none(),
-            "unknown idle must never fail a run — the ready node may be about to spawn"
-        );
-    }
-
-    #[test]
-    fn run_stall_reason_never_flags_a_live_node_even_past_grace() {
-        // The live-node guard precedes the idle check: a Running node idle past
-        // the grace window is healthy long-running work (a slow agent), never a
-        // #279 stall. (`idle` measures the event log, not the node's own work.)
-        let pipeline = linear_two_node_pipeline();
-        let run_state = run_state_with_node(
-            "20260630-live-old",
-            "a",
-            "agent",
-            event_log::NodeStatus::Running,
-            1,
-        );
-
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
-
-        assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, Some(100_000)).is_none(),
-            "a live Running node is never a stall, regardless of how long the log has been idle"
-        );
-    }
-
-    #[test]
-    fn run_stall_reason_flags_a_collection_region_whose_laps_never_started() {
-        // #453, the silent half. The engine fix means this state should no longer
-        // occur, but nothing else in the daemon can see it if it does: `is_stalled`
-        // needs a `Stale` node and only live tmux sessions ever become `Stale`, and
-        // there are none. So the run reported `"stalled": false` for ever while the
-        // barrier could never fire. Characterised now, and failed loud.
-        let pipeline = linear_two_node_pipeline();
-        let run_state = run_state_collection_wedged("20260727-wedged", 2, 1);
-
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
-        assert!(
-            run_state.nodes.values().all(|n| !n.status.can_progress()),
-            "precondition: no live node — the wedge signature"
-        );
-
-        let reason = run_stall_reason(
-            &pipeline,
-            &run_state,
-            &ready,
-            &loop_seed,
-            Some(SPAWN_STALL_GRACE_SECS),
-        )
-        .expect("an open collection region missing a lap, with no live node, is a stall");
-        assert!(
-            reason.contains("#453") && reason.contains("topics_fanout#2/2"),
-            "cause {reason:?} must name the region and the missing lap"
-        );
-    }
-
-    #[test]
-    fn run_stall_reason_defers_a_collection_fan_out_within_the_grace_window() {
-        // The healthy transient: `CollectionStarted` is appended and the laps are
-        // spawning right now. Below the grace window nothing is failed.
-        let pipeline = linear_two_node_pipeline();
-        let run_state = run_state_collection_wedged("20260727-fanning-out", 2, 1);
-
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
-
-        assert!(
-            run_stall_reason(
-                &pipeline,
-                &run_state,
-                &ready,
-                &loop_seed,
-                Some(SPAWN_STALL_GRACE_SECS - 1),
-            )
-            .is_none(),
-            "a fan-out caught mid-burst is not a wedge"
-        );
-    }
-
-    #[test]
-    fn run_stall_reason_ignores_a_collection_region_whose_laps_all_ran() {
-        // The control: every lap started (the post-fix world). The region is still
-        // open — the barrier fires on the next sweep — so this must NOT be read as
-        // a stall, whatever the idle clock says.
-        let pipeline = linear_two_node_pipeline();
-        let run_state = run_state_collection_wedged("20260727-all-laps", 2, 2);
-
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
-
-        assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, Some(100_000)).is_none(),
-            "every lap accounted for is not a missing-lap stall"
-        );
+        assert_eq!(stalled(graph, &all, Some(120)), "-");
     }
 }

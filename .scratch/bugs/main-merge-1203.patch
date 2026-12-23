@@ -1,0 +1,30 @@
+diff --git a/crates/pdo-run/tests/use_cases/plays.rs b/crates/pdo-run/tests/use_cases/plays.rs
+index 4f58d66bd..1f383d7d6 100644
+--- a/crates/pdo-run/tests/use_cases/plays.rs
++++ b/crates/pdo-run/tests/use_cases/plays.rs
+@@ -131,7 +131,7 @@ c -> end
+ "#,
+     )
+     .await;
+-    // The next lap of a loop waits too. Left open: a free slot should start it, and today it never does.
++    // The next lap of a loop waits too, and starts once a slot is free.
+     plays(
+         r#"
+ start -> build
+@@ -151,6 +151,16 @@ loop {"id": "fix", "kind": "bounded", "members": ["build"], "max_iter": 3}
+   node_completed build#1
+   loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":3}
+   node_waiting build#2 {"cap":1,"live_sessions":1}
++  node_waiting build#2 {"cap":1,"live_sessions":1}
++> tick
++> slow
++  node_completed slow#1
++  node_started build#2
++     - in: read build#1/out
++> build {"ok": true}
++  node_completed build#2
++  run_completed
++  (completed)
+ "#,
+     )
+     .await;

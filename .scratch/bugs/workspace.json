@@ -1,0 +1,158 @@
+[
+ [
+  "17829a72 the verdict waits for the branch list",
+  "workspace/store/useRepoValidation.ts",
+  "        setRepoValid(true);\n        setValidatedRepo(path);\n        void loadBranches(path).then((branches) => {\n          if (seq !== requestSeq.current) return;\n",
+  "        void loadBranches(path).then((branches) => {\n          if (seq !== requestSeq.current) return;\n          setRepoValid(true);\n          setValidatedRepo(path);\n"
+ ],
+ [
+  "17829a72 the previous repository's branches stay while the new ones load",
+  "workspace/store/useBranchList.ts",
+  "      if (currentRepo.current !== repoPath) {\n        setBranches([]);",
+  "      if (false) {\n        setBranches([]);"
+ ],
+ [
+  "17829a72 a late verdict about the path just left",
+  "workspace/store/useRepoValidation.ts",
+  "        const result = await validateRepo(path);\n        if (seq !== requestSeq.current) return;",
+  "        const result = await validateRepo(path);"
+ ],
+ [
+  "17829a72 clearing leaves the list loading",
+  "workspace/store/useBranchList.ts",
+  "    setLoading(false);\n    setDefaultSource(null);\n  }, []);",
+  "    setDefaultSource(null);\n  }, []);"
+ ],
+ [
+  "fcb67f30 a press in the sync popover closes it",
+  "workspace/components/SourceBranchField.tsx",
+  "if (containerRef.current?.contains(t) || (t instanceof Element && t.closest(\".d-pop\"))) return;",
+  "if (containerRef.current?.contains(t)) return;"
+ ],
+ [
+  "cd6eb400 closing the list keeps the search",
+  "workspace/components/RepoCombobox.tsx",
+  "        onClose={closeList}",
+  "        onClose={() => setDropdownOpen(false)}"
+ ],
+ [
+  "cd6eb400 Escape on a search closes the form",
+  "workspace/components/RepoCombobox.tsx",
+  "} else if (searchOnly && e.key === \"Escape\" && query !== null) {",
+  "} else if (false) {"
+ ],
+ [
+  "cd6eb400 leaving the field keeps the search",
+  "workspace/components/RepoCombobox.tsx",
+  "                setFocused(false);\n                closeList();",
+  "                setFocused(false);\n                setDropdownOpen(false);"
+ ],
+ [
+  "60f64978 a repository without a commit passes",
+  "workspace/store/useRepoValidation.ts",
+  "if (branches && branches.length === 0) {",
+  "if (false) {"
+ ],
+ [
+  "531289bd 1 paths added",
+  "workspace/components/ProvisioningResolvedPlan.tsx",
+  "?? 0, \"path\")} added",
+  "?? 0, \"path\").replace(/path$/, \"paths\")} added"
+ ],
+ [
+  "531289bd the form's refusal still shows a valid verdict",
+  "workspace/components/RepoCombobox.tsx",
+  "repoValid && !repoError && !refusal ?",
+  "repoValid && !repoError ?"
+ ],
+ [
+  "531289bd the form's refusal does not mark the field",
+  "workspace/components/RepoCombobox.tsx",
+  "(repoValid === false || !!repoError || !!refusal)",
+  "(repoValid === false || !!repoError)"
+ ],
+ [
+  "531289bd the hover of a row leaves the remote out",
+  "workspace/components/projects/ProjectRepositoryRow.tsx",
+  "title={remote ? `${path}\\n${remote}` : path}",
+  "title={path}"
+ ],
+ [
+  "4ed28965 Resolve against shows the path without ~",
+  "workspace/components/PersistedProvisioningEditor.tsx",
+  "value={typed ?? tildify(initialRepository, home)}",
+  "value={typed ?? initialRepository}"
+ ],
+ [
+  "4ed28965 a path typed with ~ is sent as typed",
+  "workspace/components/PersistedProvisioningEditor.tsx",
+  "untildify(typed, home)",
+  "typed"
+ ],
+ [
+  "4ed28965 a repository path is cut at its end",
+  "workspace/components/projects/ProjectRepositoryRow.tsx",
+  "<MidPath path={tildify(path, home)} title={false} className=\"set-rrow__path\" testId=\"project-repo-path\" />",
+  "<span className=\"truncate\" data-testid=\"project-repo-path\">{tildify(path, home)}</span>"
+ ],
+ [
+  "ddebc4fe Resolve against a repository, when none is known",
+  "workspace/components/ProvisioningRulesEditor.tsx",
+  "&& repository ? repository : null",
+  "? repository || \"a repository\" : null"
+ ],
+ [
+  "ddebc4fe the folded row spells the whole path",
+  "workspace/components/ProvisioningRulesEditor.tsx",
+  "path={tildify(resolvedAgainst, home)}",
+  "path={resolvedAgainst}"
+ ],
+ [
+  "36422cdb the list stays over a repository typed whole",
+  "workspace/components/RepoCombobox.tsx",
+  "setDropdownOpen(!offered.some((g) => g.repos.includes(next)));",
+  "setDropdownOpen(true);"
+ ],
+ [
+  "36422cdb the list opens on a mere focus",
+  "workspace/components/RepoCombobox.tsx",
+  "if (narrowing || (searchOnly && value.trim() === \"\")) setDropdownOpen(true);",
+  "setDropdownOpen(true);"
+ ],
+ [
+  "36422cdb leaving the field keeps the list",
+  "workspace/components/RepoCombobox.tsx",
+  "                setFocused(false);\n                closeList();",
+  "                setFocused(false);"
+ ],
+ [
+  "c84c0419 the path is not cut in its middle",
+  "workspace/components/RepoCombobox.tsx",
+  "const showPath = !focused && shownValue.trim() !== \"\";",
+  "const showPath = false;"
+ ],
+ [
+  "c318637b the Role column moves with « also in »",
+  "workspace/components/projects/ProjectRepositoryRow.tsx",
+  "      <span className=\"set-rrow__also\">\n        {alsoIn.length > 0 && (\n          <span className=\"d-chip\" title={`Also in ${alsoIn.join(\", \")}`} data-testid=\"project-repo-also-in\">\n            +{alsoIn.length}\n          </span>\n        )}\n      </span>",
+  "      {alsoIn.length > 0 && (\n          <span className=\"d-chip\" title={`Also in ${alsoIn.join(\", \")}`} data-testid=\"project-repo-also-in\">\n            +{alsoIn.length}\n          </span>\n      )}"
+ ],
+ [
+  "492e1ba1 the header has a column less than the rows",
+  "workspace/components/projects/ProjectDetail.tsx",
+  "            <span className=\"set-rrow__act\" />\n          </div>\n        )}\n        {project.members.map",
+  "          </div>\n        )}\n        {project.members.map"
+ ],
+ [
+  "fcb67f30 the window around the field clips the sync popover",
+  "workspace/components/SyncButton.tsx",
+  "      <AnchoredPanel anchor={anchor} open={open} onClose={onClose} align=\"end\" matchWidth={false} className=\"ln-sync__pop\">\n        <SyncPopover",
+  "      {open && (\n        <SyncPopover"
+ ],
+ [
+  "fcb67f30 the window around the field clips the sync popover",
+  "workspace/components/SyncButton.tsx",
+  "      </AnchoredPanel>",
+  "      )}"
+ ]
+]

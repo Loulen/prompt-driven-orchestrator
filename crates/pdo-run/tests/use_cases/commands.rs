@@ -1,248 +1,1311 @@
-//! `RunCommand`: the Pipeline Manager's commands — the forgotten-run gate, the
-//! parse, the Autorisation d'opération on what the command targets, then the
-//! command; the archive, `retry_all` and the Purge des caches it triggers.
+//! What the operator asks of a Run, its commands and the buttons of a node: what each writes, and what
+//! it answers (`play.rs` says how to read a play). A new command is a line in `EVERY_COMMAND` and a
+//! gesture in the play of the Run it acts on.
 
-use axum::body::to_bytes;
-use axum::response::Response;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
-use pdo_run::application::commands::RunCommandRequest;
 use pdo_run::domain::event::EventKind;
+use pdo_run::domain::state::RunStatus;
+use serde_json::json;
 
 use crate::fakes::*;
+use crate::play::{plays, Play};
 
-fn request(json: serde_json::Value) -> RunCommandRequest {
-    serde_json::from_value(json).unwrap()
-}
-
-async fn answer(response: Response) -> (u16, serde_json::Value) {
-    let status = response.status().as_u16();
-    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+/// Every command with the least it needs, and what the authorization is asked about.
+const EVERY_COMMAND: &[(&str, &str)] = &[
     (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
-    )
-}
+        r#"{"kind": "mark_node_done", "node_id": "a"}"#,
+        "node r1/a mark_node_done",
+    ),
+    (
+        r#"{"kind": "release_node_completion", "node_id": "a"}"#,
+        "node r1/a release_node_completion",
+    ),
+    (
+        r#"{"kind": "extend_cycle", "node_id": "a", "additional_iter": 1}"#,
+        "node r1/a extend_cycle",
+    ),
+    (
+        r#"{"kind": "skip_node", "node_id": "a"}"#,
+        "node r1/a skip_node",
+    ),
+    (
+        r#"{"kind": "kill_node", "node_id": "a"}"#,
+        "node r1/a kill_node",
+    ),
+    (
+        r#"{"kind": "restart_node", "node_id": "a"}"#,
+        "node r1/a restart_node",
+    ),
+    (
+        r#"{"kind": "recover_node", "node_id": "a"}"#,
+        "node r1/a recover_node",
+    ),
+    (
+        r#"{"kind": "start_node", "node_id": "a"}"#,
+        "node r1/a start_node",
+    ),
+    (
+        r#"{"kind": "bump_region", "region_id": "fix", "additional_iter": 1}"#,
+        "run r1 bump_region",
+    ),
+    (
+        r#"{"kind": "end_region", "region_id": "fix"}"#,
+        "run r1 end_region",
+    ),
+    (
+        r#"{"kind": "set_region_max_iter", "region_id": "fix", "max_iter": 1}"#,
+        "run r1 set_region_max_iter",
+    ),
+    (
+        r#"{"kind": "set_region_max_cost", "region_id": "fix", "max_cost_usd": 1}"#,
+        "run r1 set_region_max_cost",
+    ),
+    (
+        r#"{"kind": "force_route", "from": "a", "target": "end"}"#,
+        "run r1 force_route",
+    ),
+    (r#"{"kind": "pause_run"}"#, "run r1 pause_run"),
+    (r#"{"kind": "resume_run"}"#, "run r1 resume_run"),
+    (r#"{"kind": "cancel_run"}"#, "run r1 cancel_run"),
+    (r#"{"kind": "reopen_run"}"#, "run r1 reopen_run"),
+    (
+        r#"{"kind": "inject_artifact", "path": "a", "content": ""}"#,
+        "run r1 inject_artifact",
+    ),
+    (r#"{"kind": "rename_run"}"#, "run r1 rename_run"),
+    (r#"{"kind": "cleanup_run"}"#, "run r1 cleanup_run"),
+    // Retrying a teardown asks the right to archive.
+    (r#"{"kind": "retry_teardown"}"#, "run r1 cleanup_run"),
+    (r#"{"kind": "purge_caches"}"#, "run r1 purge_caches"),
+    (r#"{"kind": "retry_all"}"#, "run r1 retry_all"),
+    ("done a", "node r1/a complete"),
+    ("release a", "node r1/a release_completion"),
+    (r#"fail a {"reason": "broken"}"#, "node r1/a fail"),
+    (r#"skip a {"reason": "nothing to do"}"#, "node r1/a skip"),
+    ("start a", "node r1/a start"),
+    ("stop a", "node r1/a stop"),
+    ("retry a", "node r1/a retry"),
+];
 
-async fn command(w: &World, json: serde_json::Value) -> (u16, serde_json::Value) {
-    answer(
-        w.runs
-            .run_command(&Actor::LocalOperator, "r1".into(), request(json))
-            .await,
-    )
-    .await
-}
-
-#[tokio::test]
-async fn a_run_command_asks_about_the_run_and_a_node_command_about_its_node() {
-    let w = world();
-    seed_relay(&w, "r1").await;
-    *w.host.refuse.lock().unwrap() = true;
-
-    let (status, body) = command(&w, serde_json::json!({ "kind": "pause_run" })).await;
-    assert_eq!(status, 403, "{body}");
-    assert_eq!(body["error"], "operation_refused");
-    let (status, _) = command(
-        &w,
-        serde_json::json!({ "kind": "kill_node", "node_id": "worker" }),
-    )
-    .await;
-    assert_eq!(status, 403);
-
-    let asked: Vec<Operation> = w
-        .host
-        .asked
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|(_, op)| op.clone())
-        .collect();
-    assert_eq!(
-        asked,
-        vec![
-            Operation::new(ResourceKind::Run, Verb::Action("pause_run".into())).on("r1"),
-            Operation::new(ResourceKind::Node, Verb::Action("kill_node".into())).on("r1/worker"),
-        ]
-    );
-    assert_eq!(
-        kinds(&w, "r1"),
-        vec![EventKind::RunStarted],
-        "nothing was written"
-    );
-}
-
-#[tokio::test]
-async fn a_forgotten_run_answers_410_before_the_parse_and_the_authorization() {
-    let w = world();
-    w.store.forgotten.lock().unwrap().insert("r1".into());
-    *w.host.refuse.lock().unwrap() = true;
-
-    let (status, _) = command(&w, serde_json::json!({ "kind": "no_such_kind" })).await;
-
-    assert_eq!(status, 410);
-    assert!(w.host.asked.lock().unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn a_malformed_command_answers_400_and_asks_nothing() {
-    let w = world();
-    seed_relay(&w, "r1").await;
-
-    let (status, body) = command(&w, serde_json::json!({ "kind": "no_such_kind" })).await;
-
-    assert_eq!(status, 400, "{body}");
-    assert!(w.host.asked.lock().unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn pause_then_resume_moves_the_run() {
-    let w = world();
-    seed_relay(&w, "r1").await;
-
-    let (status, body) = command(&w, serde_json::json!({ "kind": "pause_run" })).await;
-    assert_eq!(status, 200, "{body}");
-    assert!(kinds(&w, "r1").contains(&EventKind::RunPaused));
-
-    let (status, body) = command(&w, serde_json::json!({ "kind": "resume_run" })).await;
-    assert_eq!(status, 200, "{body}");
-    assert!(kinds(&w, "r1").contains(&EventKind::RunResumed));
-}
-
-#[tokio::test]
-async fn retry_all_refuses_a_live_run_and_cleanup_archives_a_finished_one() {
-    let w = world();
-    seed_relay(&w, "r1").await;
-
-    // `retry_all` needs a terminal Run: nothing is archived, nothing created.
-    let (status, body) = command(&w, serde_json::json!({ "kind": "retry_all" })).await;
-    assert_eq!(status, 409, "{body}");
-    assert!(!kinds(&w, "r1").contains(&EventKind::RunArchived));
-
-    w.runs
-        .append_event()
-        .execute(&event("r1", EventKind::RunCompleted, None))
-        .await
-        .unwrap();
-    let (status, body) = command(&w, serde_json::json!({ "kind": "cleanup_run" })).await;
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(body["status"], "archived");
-    assert!(kinds(&w, "r1").contains(&EventKind::RunArchived));
-    w.runs.teardowns_settled(None).await;
-    // The archive released the Run's page mounts, and the command was the one
-    // Operation asked about: the archive itself is its consequence.
-    assert_eq!(*w.pages.0.lock().unwrap(), vec!["r1".to_string()]);
-    let (status, body) = command(&w, serde_json::json!({ "kind": "cleanup_run" })).await;
-    assert_eq!(status, 409, "archiving twice: {body}");
-}
-
-/// Approve / « mark done » is a terminal transition like any completion: the
-/// node's session is snapshot then killed, so a completed node never shows a
-/// live pane. Before, only the agent's own completion reaped it — a node whose
-/// `pdo complete` could not reach the daemon (a sandboxed one, say) and that a
-/// human marked done kept its session alive until the one-hour backstop.
-#[tokio::test]
-async fn mark_node_done_reaps_the_nodes_session() {
-    let w = world();
-    seed_relay(&w, "r1").await;
-    pdo_run::application::scheduler::advance::advance_run(&w.runs, "r1").await;
-    let session = pdo_session::domain::names::node_session_name("r1", "worker", 1);
-    assert!(w.tmux.live.lock().unwrap().contains(&session));
-    write_out(&w, "r1", "worker");
-
-    let (status, body) = command(
-        &w,
-        serde_json::json!({ "kind": "mark_node_done", "node_id": "worker", "iter": 1 }),
-    )
-    .await;
-
-    assert_eq!(status, 200, "{body}");
-    assert!(
-        w.tmux.killed.lock().unwrap().contains(&session),
-        "the marked-done node's session is reaped"
-    );
-    assert!(!w.tmux.live.lock().unwrap().contains(&session));
-}
-
-async fn append(w: &World, kind: EventKind) {
-    w.runs
-        .append_event()
-        .execute(&event("r1", kind, None))
-        .await
-        .unwrap();
-}
-
-/// The Purge des caches on demand: refused while the Run builds, run by the
-/// Runner on the Run's directory otherwise, and the Run stays where it was.
-#[tokio::test]
-async fn purge_caches_refuses_a_running_run_and_purges_one_that_waits_or_paused() {
-    let w = world();
-    seed_relay(&w, "r1").await;
-    let run_dir = w.repo.path().join(".pdo/runs/r1");
-
-    let (status, body) = command(&w, serde_json::json!({ "kind": "purge_caches" })).await;
-    assert_eq!(status, 409, "{body}");
-    assert!(
-        body["error"].as_str().unwrap().contains("running"),
-        "{body}"
-    );
-    assert!(w.caches.0.lock().unwrap().is_empty(), "nothing purged");
-
-    append(&w, EventKind::RunInterrupted).await;
-    let (status, body) = command(&w, serde_json::json!({ "kind": "purge_caches" })).await;
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(body["bytes_freed"], 3000);
-    assert_eq!(body["purged"].as_array().unwrap().len(), 2);
-    assert_eq!(*w.caches.0.lock().unwrap(), vec![run_dir.clone()]);
-    let after = kinds(&w, "r1");
-    assert_eq!(
-        after.last(),
-        Some(&EventKind::RunInterrupted),
-        "the Run still waits"
-    );
-
-    let w = world();
-    seed_relay(&w, "r1").await;
-    append(&w, EventKind::RunPaused).await;
-    let (status, body) = command(&w, serde_json::json!({ "kind": "purge_caches" })).await;
-    assert_eq!(status, 200, "{body}");
-}
-
-#[tokio::test]
-async fn purge_caches_refuses_an_archived_run() {
-    let w = world();
-    seed_relay(&w, "r1").await;
-    append(&w, EventKind::RunCompleted).await;
-    append(&w, EventKind::RunArchived).await;
-
-    let (status, body) = command(&w, serde_json::json!({ "kind": "purge_caches" })).await;
-
-    assert_eq!(status, 409, "{body}");
-    assert!(w.caches.0.lock().unwrap().is_empty());
-}
-
-/// The runtime's own purge: every terminal transition hands the Run's directory
-/// to the Runner, detached from the transition.
-#[tokio::test]
-async fn every_terminal_transition_purges_the_runs_caches() {
-    for kind in [
-        EventKind::RunCompleted,
-        EventKind::RunFailed,
-        EventKind::RunHalted,
-        EventKind::RunSkipped,
-    ] {
-        let w = world();
-        seed_relay(&w, "r1").await;
-
-        pdo_run::application::events::append_event(&w.runs, &event("r1", kind.clone(), None))
-            .await
-            .unwrap();
-
-        let run_dir = w.repo.path().join(".pdo/runs/r1");
-        for _ in 0..200 {
-            if !w.caches.0.lock().unwrap().is_empty() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+/// Each command and each button asks the authorization first, for who makes the gesture, and a refusal
+/// writes nothing.
+#[tokio::test(start_paused = true)]
+async fn every_command_and_button_asks_the_authorization_first() {
+    let mut play = Play::on("start -> a\na -> end").await;
+    play.gesture("launch").await;
+    *play.w.host.refuse.lock().unwrap() = true;
+    let before = kinds(&play.w, "r1");
+    let (run_id, node_id) = ("r1".to_string(), "b".to_string());
+    let agent = Actor::Agent { run_id, node_id };
+    let mut asked = String::new();
+    let twice = EVERY_COMMAND.iter().chain(EVERY_COMMAND);
+    for (i, (command, _)) in twice.enumerate() {
+        if i == EVERY_COMMAND.len() {
+            play.actor = agent.clone();
         }
-        assert_eq!(*w.caches.0.lock().unwrap(), vec![run_dir], "{kind:?}");
+        play.w.host.asked.lock().unwrap().clear();
+        let answer = play.gesture(command).await;
+        let refused = answer.contains("answered 403") && answer.contains("operation_refused");
+        assert!(refused, "{command}: {answer}");
+        for (actor, operation) in play.w.host.asked.lock().unwrap().iter() {
+            assert_eq!(*actor, play.actor, "{command}");
+            asked += &format!("{command} asks {}\n", told(operation));
+        }
     }
+    let expected: String = EVERY_COMMAND
+        .iter()
+        .map(|(command, operation)| format!("{command} asks {operation}\n"))
+        .collect();
+    pretty_assertions::assert_str_eq!(asked, expected.repeat(2));
+    // A command that does not read is told so first, and nothing is asked.
+    play.w.host.asked.lock().unwrap().clear();
+    let answer = play.gesture(r#"{"kind": "ghost"}"#).await;
+    assert!(answer.contains("answered 400"), "{answer}");
+    assert!(play.w.host.asked.lock().unwrap().is_empty());
+    assert_eq!(kinds(&play.w, "r1"), before);
+}
+
+fn told(operation: &Operation) -> String {
+    let kind = match operation.resource {
+        ResourceKind::Run => "run",
+        ResourceKind::Node => "node",
+        ref other => panic!("{other:?}"),
+    };
+    let Verb::Action(action) = &operation.verb else {
+        panic!("{operation:?}");
+    };
+    let id = operation.target.as_deref().unwrap_or("?");
+    format!("{kind} {id} {action}")
+}
+
+/// A command that does not read answers 400 with the first thing it lacks, and writes nothing.
+#[tokio::test(start_paused = true)]
+async fn commands_that_do_not_read() {
+    plays(
+        "start -> a\na -> end",
+        r#"
+> {"kind": "ghost"}
+  answered 400 {"error":"unknown command: ghost"}
+> {"kind": "mark_node_done"}
+  answered 400 {"error":"node_id required for mark_node_done"}
+> {"kind": "release_node_completion"}
+  answered 400 {"error":"node_id required for release_node_completion"}
+> {"kind": "extend_cycle"}
+  answered 400 {"error":"node_id required for extend_cycle"}
+> {"kind": "extend_cycle", "node_id": "a"}
+  answered 400 {"error":"additional_iter required for extend_cycle"}
+> {"kind": "extend_cycle", "node_id": "a", "additional_iter": 0}
+  answered 400 {"error":"additional_iter must be positive"}
+> {"kind": "skip_node"}
+  answered 400 {"error":"node_id required for skip_node"}
+> {"kind": "kill_node"}
+  answered 400 {"error":"node_id required for kill_node"}
+> {"kind": "restart_node"}
+  answered 400 {"error":"node_id required for restart_node"}
+> {"kind": "recover_node"}
+  answered 400 {"error":"node_id required for recover_node"}
+> {"kind": "start_node"}
+  answered 400 {"error":"node_id required for start_node"}
+> {"kind": "bump_region"}
+  answered 400 {"error":"region_id required for bump_region"}
+> {"kind": "bump_region", "region_id": "fix"}
+  answered 400 {"error":"additional_iter required for bump_region"}
+> {"kind": "bump_region", "region_id": "fix", "additional_iter": -1}
+  answered 400 {"error":"additional_iter must be positive"}
+> {"kind": "end_region"}
+  answered 400 {"error":"region_id required for end_region"}
+> {"kind": "set_region_max_iter"}
+  answered 400 {"error":"region_id required for set_region_max_iter"}
+> {"kind": "set_region_max_iter", "region_id": "fix"}
+  answered 400 {"error":"max_iter required for set_region_max_iter"}
+> {"kind": "set_region_max_iter", "region_id": "fix", "max_iter": 0}
+  answered 400 {"error":"max_iter must be positive"}
+> {"kind": "set_region_max_cost"}
+  answered 400 {"error":"region_id required for set_region_max_cost"}
+> {"kind": "set_region_max_cost", "region_id": "fix"}
+  answered 400 {"error":"max_cost_usd required for set_region_max_cost (a positive amount in dollars, or null to remove the cap)"}
+> {"kind": "set_region_max_cost", "region_id": "fix", "max_cost_usd": 0}
+  answered 400 {"error":"max_cost_usd must be a positive amount in dollars"}
+> {"kind": "set_region_max_cost", "region_id": "fix", "max_cost_usd": "five"}
+  answered 400 {"error":"max_cost_usd must be a positive amount in dollars, or null"}
+> {"kind": "force_route"}
+  answered 400 {"error":"from required for force_route"}
+> {"kind": "force_route", "from": "a"}
+  answered 400 {"error":"target required for force_route"}
+> {"kind": "inject_artifact"}
+  answered 400 {"error":"path required for inject_artifact"}
+> {"kind": "inject_artifact", "path": "../x"}
+  answered 400 {"error":"content required for inject_artifact"}
+> {"kind": "inject_artifact", "path": "../../etc/passwd", "content": "x"}
+  answered 400 {"error":"path traversal not allowed"}
+> {"kind": "inject_artifact", "path": "/absolute/path.md", "content": "x"}
+  answered 400 {"error":"path traversal not allowed"}
+> {"kind": "inject_artifact", "path": "ok/../../../escape", "content": "x"}
+  answered 400 {"error":"path traversal not allowed"}
+"#,
+    )
+    .await;
+}
+
+/// What a command names must exist in the Run, whatever the Run is doing.
+#[tokio::test(start_paused = true)]
+async fn commands_on_what_the_run_does_not_have() {
+    plays(
+        r#"
+start -> list
+list -> work
+work -> end
+loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
+"#,
+        r#"
+> launch
+  node_started list#1
+> {"kind": "extend_cycle", "node_id": "ghost", "additional_iter": 2}
+  answered 404 {"error":"node_not_found","message":"node 'ghost' not found in the run's pipeline","node_id":"ghost"}
+> {"kind": "bump_region", "region_id": "ghost", "additional_iter": 2}
+  answered 400 {"error":"region 'ghost' not found in pipeline"}
+> {"kind": "end_region", "region_id": "ghost"}
+  answered 400 {"error":"region 'ghost' not found in pipeline"}
+> {"kind": "set_region_max_iter", "region_id": "ghost", "max_iter": 2}
+  answered 400 {"error":"region 'ghost' not found in pipeline"}
+> {"kind": "set_region_max_cost", "region_id": "ghost", "max_cost_usd": 2}
+  answered 400 {"error":"region 'ghost' not found in pipeline"}
+> {"kind": "set_region_max_cost", "region_id": "fan", "max_cost_usd": 2}
+  answered 400 {"error":"region 'fan' is a collection: cost caps apply to bounded loops only"}
+> {"kind": "force_route", "from": "ghost", "target": "end"}
+  answered 400 {"error":"force_route source 'ghost' is neither a node nor a region in the pipeline"}
+> {"kind": "force_route", "from": "list", "target": "ghost"}
+  answered 400 {"error":"force_route target 'ghost' is not a node in the pipeline"}
+> {"kind": "mark_node_done", "node_id": "ghost"}
+  answered 404 {"error":"node_not_found","message":"node 'ghost' not found in the run's pipeline","node_id":"ghost"}
+> {"kind": "restart_node", "node_id": "ghost"}
+  answered 404 {"error":"node_not_found","message":"node 'ghost' not found in the run's pipeline","node_id":"ghost"}
+> {"kind": "recover_node", "node_id": "ghost"}
+  answered 404 {"error":"node_not_found","message":"node 'ghost' not found in the run's pipeline","node_id":"ghost"}
+> {"kind": "start_node", "node_id": "ghost"}
+  answered 404 {"error":"node_not_found","message":"node 'ghost' not found in the run's pipeline","node_id":"ghost"}
+> {"kind": "skip_node", "node_id": "ghost"}
+  answered 404 {"error":"node_not_found","message":"node 'ghost' not found in the run's pipeline","node_id":"ghost"}
+> stop ghost
+  answered 404 {"error":"node_not_found","message":"node 'ghost' not found in run state","node_id":"ghost"}
+> retry ghost
+  answered 404 {"error":"node_not_found","message":"node 'ghost' not found in the run's pipeline","node_id":"ghost"}
+> start ghost
+  answered 404 {"error":"node_not_found","message":"node 'ghost' not found in the run's pipeline","node_id":"ghost"}
+"#,
+    )
+    .await;
+}
+
+/// A Run that runs: what may be done to it, and what must wait for its end. Left open: what `resume_run`
+/// answers when it wakes the Run and starts no node.
+#[tokio::test(start_paused = true)]
+async fn commands_on_a_run_that_runs() {
+    plays(
+        r#"
+start -> work
+work -> check
+check -> work when {"ok": {"eq": false}}
+check -> end when {"ok": {"eq": true}}
+loop {"id": "fix", "kind": "bounded", "members": ["work", "check"], "max_iter": 2}
+"#,
+        r#"
+> launch
+  node_started work#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+> {"kind": "rename_run", "name": "Fix the login"}
+  run_renamed {"name":"Fix the login"}
+  answered 200 {"ok":true}
+> {"kind": "rename_run"}
+  run_renamed {"name":""}
+  answered 200 {"ok":true}
+> {"kind": "resume_run"}
+  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+> {"kind": "reopen_run"}
+  answered 409 {"error":"not_reopenable","message":"run r1 is Running: reopen_run only re-opens a terminal or incident-parked run"}
+> {"kind": "retry_all"}
+  answered 409 {"error":"retry_all requires a terminal state, run is Running"}
+> {"kind": "purge_caches"}
+  answered 409 {"error":"run is running: its build caches are in use"}
+> {"kind": "extend_cycle", "node_id": "work", "additional_iter": 2}
+  answered 409 {"error":"node 'work' is a member of loop region 'fix'; use bump_region with region_id 'fix'"}
+> {"kind": "start_node", "node_id": "work"}
+  command_issued work {"command":"start_node","node_id":"work","override_ports":null}
+  answered 409 {"error":"node is already running"}
+> start work
+  answered 409 {"error":"node is already running"}
+> {"kind": "mark_node_done", "node_id": "work"}
+  answered 409 {"error":"missing_outputs","missing":["out"],"recoverable":true}
+> done work
+  answered 409 {"error":"missing_outputs","missing":["out"],"recoverable":true}
+> {"kind": "set_region_max_iter", "region_id": "fix", "max_iter": 3}
+  command_issued {"command":"set_region_max_iter","max_iter":3,"region_id":"fix"}
+  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+> work
+  node_completed work#1
+  node_started check#1
+     - in: read work#1/out
+> check {"ok": false}
+  node_completed check#1
+  loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":3}
+  node_started work#2
+     - in: read check#1/out
+> {"kind": "restart_node", "node_id": "work", "iter": 1}
+  answered 409 {"error":"restart_refused","message":"node work iter 2 is still live: refusing concurrent iter 1","recoverable":true,"session_killed":false}
+> work
+  node_completed work#2
+  node_started check#2
+     - in: read work#2/out
+> check {"ok": false}
+  node_completed check#2
+  loop_iter_started {"iter":3,"loop_node_id":"fix","max_iter":3}
+  node_started work#3
+     - in: read check#2/out
+> work
+  node_completed work#3
+  node_started check#3
+     - in: read work#3/out
+> {"kind": "end_region", "region_id": "fix", "additional_iter": 5}
+  command_issued {"command":"end_region","region_id":"fix"}
+  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+> {"kind": "pause_run"}
+  run_paused
+  (paused)
+  answered 200 {"ok":true}
+> {"kind": "pause_run"}
+  (paused)
+  answered 409 {"error":"cannot pause run in Paused state"}
+> {"kind": "resume_run"}
+  run_resumed
+  answered 200 ?
+> check {"ok": true}
+  node_completed check#3
+  run_completed
+  (completed)
+> {"kind": "pause_run"}
+  (completed)
+  answered 409 {"error":"cannot pause run in Completed state"}
+> {"kind": "resume_run"}
+  (completed)
+  answered 200 {"noop":true,"ok":true,"reason":"run completed"}
+> stop work
+  (completed)
+  answered 409 {"error":"node is not running"}
+> {"kind": "cleanup_run", "dry_run": true}
+  (completed)
+  answered 200 {"dry_run":true,"retained":true,"runs":[],"would_archive":["r1"]}
+> {"kind": "retry_teardown"}
+  (completed)
+  answered 409 {"error":"run is not archived: only the teardown of an archived run can be retried"}
+> {"kind": "cleanup_run"}
+  run_archived
+  (archived)
+  answered 200 {"archived_children":[],"status":"archived"}
+> {"kind": "rename_run", "name": "too late"}
+  run_renamed {"name":"too late"}
+  (archived)
+  answered 200 {"ok":true}
+> {"kind": "reopen_run"}
+  (archived)
+  answered 409 {"error":"not_reopenable","message":"run r1 is Archived: reopen_run only re-opens a terminal or incident-parked run"}
+"#,
+    )
+    .await;
+    // A node that ends during a pause: what comes after it starts with the Run, and the answer names it.
+    plays(
+        "start -> a\na -> b\nb -> end",
+        r#"
+> launch
+  node_started a#1
+> {"kind": "pause_run"}
+  run_paused
+  (paused)
+  answered 200 {"ok":true}
+> a
+  node_completed a#1
+  (paused)
+> {"kind": "resume_run"}
+  run_resumed
+  node_started b#1
+     - in: read a#1/out
+  answered 200 {"ok":true,"spawned":[{"iter":1,"node_id":"b"}]}
+"#,
+    )
+    .await;
+}
+
+/// The commands on a loop are kept when the graph of the Run cannot be read: they wait in its log.
+#[tokio::test(start_paused = true)]
+async fn a_loop_commanded_when_the_graph_cannot_be_read() {
+    let play = Play::on("start -> a\na -> end").await;
+    play.gesture("launch").await;
+    std::fs::remove_file(play.w.repo.path().join(".pdo/runs/r1/pipeline.yaml")).unwrap();
+    for (command, _) in EVERY_COMMAND.iter().filter(|(c, _)| c.contains("_region")) {
+        let before = kinds(&play.w, "r1").len();
+        let answer = play.gesture(command).await;
+        assert!(answer.contains("answered 200"), "{command}: {answer}");
+        let written = &kinds(&play.w, "r1")[before..];
+        assert_eq!(written, [EventKind::CommandIssued], "{command}");
+    }
+}
+
+/// What is wrong with a node, and each way out of it.
+#[tokio::test(start_paused = true)]
+async fn a_node_that_failed_or_died() {
+    const GRAPH: &str = "start -> a\na -> b\nb -> end";
+    plays(
+        GRAPH,
+        r#"
+> launch
+  node_started a#1
+> {"kind": "kill_node", "node_id": "a"}
+  node_failed a#1 {"reason":"killed via kill_node command","source":"kill_node"}
+  command_issued a#1 {"command":"kill_node","iter":1,"node_id":"a"}
+  answered 200 {"ok":true}
+> {"kind": "kill_node", "node_id": "a"}
+  command_issued a#1 {"command":"kill_node","iter":1,"node_id":"a"}
+  answered 200 {"noop":true,"ok":true,"reason":"node a iter 1 is already terminal: failure ignored"}
+> {"kind": "restart_node", "node_id": "a"}
+  command_issued a#1 {"command":"restart_node","iter":1,"node_id":"a"}
+  node_started a#1
+  answered 200 {"base_sha":null,"interrupted_git_ops":[],"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":1,"node_id":"a"}]}
+> a
+  node_completed a#1
+  node_started b#1
+     - in: read a#1/out
+> {"kind": "kill_node", "node_id": "a"}
+  command_issued a#1 {"command":"kill_node","iter":1,"node_id":"a"}
+  answered 200 {"noop":true,"ok":true,"reason":"node a iter 1 is already terminal: failure ignored"}
+> {"kind": "restart_node", "node_id": "a"}
+  answered 409 {"error":"restart_refused","message":"node a iter 1 already completed: refusing to re-run it","recoverable":true,"session_killed":false}
+> {"kind": "recover_node", "node_id": "a"}
+  answered 409 {"error":"recover_refused","mechanism":"reattach","message":"node a iter 1 already completed: refusing to re-run it","recoverable":true}
+> b
+  node_completed b#1
+  run_completed
+  (completed)
+> {"kind": "restart_node", "node_id": "a"}
+  (completed)
+  answered 409 {"error":"restart_refused","message":"node a iter 1 already completed: refusing to re-run it","recoverable":true,"session_killed":false}
+> {"kind": "recover_node", "node_id": "a"}
+  (completed)
+  answered 409 {"error":"recover_refused","mechanism":"reattach","message":"node a iter 1 already completed: refusing to re-run it","recoverable":true}
+"#,
+    )
+    .await;
+    // The agent says it cannot, then the daemon loses its session: the operator takes it up again. A
+    // command that names no lap is about the first one.
+    plays(
+        GRAPH,
+        r#"
+> launch
+  node_started a#1
+> fail a {"reason": "broken"}
+  node_failed a#1 {"reason":"broken"}
+  run_interrupted {"reason":"agent_fail_awaiting: node a failed (awaiting your confirmation): broken","reason_code":"agent_fail_awaiting"}
+  (awaiting_user)
+  answered 200 ok
+> retry a
+  command_issued {"command":"reopen_run"}
+  node_invalidated a, b, end
+  node_started a#2
+  answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["b","end"],"iter":2,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"a"}]}
+> {"kind": "kill_node", "node_id": "a"}
+  command_issued a#1 {"command":"kill_node","iter":1,"node_id":"a"}
+  answered 200 {"noop":true,"ok":true,"reason":"node a iter 1 has no started iteration: failure ignored"}
+> {"kind": "kill_node", "node_id": "a", "iter": 2}
+  node_failed a#2 {"reason":"killed via kill_node command","source":"kill_node"}
+  command_issued a#2 {"command":"kill_node","iter":2,"node_id":"a"}
+  answered 200 {"ok":true}
+> {"kind": "restart_node", "node_id": "a", "iter": 2}
+  command_issued a#2 {"command":"restart_node","iter":2,"node_id":"a"}
+  node_started a#2
+  answered 200 {"base_sha":null,"interrupted_git_ops":[],"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"a"}]}
+> node_interrupted a#2 {"reason": "session died"}
+  node_interrupted a#2 {"reason":"session died"}
+  (awaiting_user)
+> {"kind": "recover_node", "node_id": "a", "iter": 2}
+  command_issued a#2 {"command":"recover_node","iter":2,"mechanism":"restart_with_artifacts","node_id":"a","reason":"no conversation to resume: the session died before its agent wrote one, so the node starts fresh with its partial artifacts"}
+  command_issued {"command":"reopen_run"}
+  command_issued a#2 {"command":"restart_node","iter":2,"node_id":"a"}
+  node_started a#2
+  answered 200 {"base_sha":null,"interrupted_git_ops":[],"mechanism":"restart_with_artifacts","ok":true,"reason":"no conversation to resume: the session died before its agent wrote one, so the node starts fresh with its partial artifacts","reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"a"}]}
+> a
+  node_completed a#2
+  node_started b#1
+     - in: read a#2/out
+> run_failed
+  run_failed
+  (failed)
+> retry b
+  command_issued {"command":"reopen_run"}
+  node_stopped b#1 {"reason":"stopped_by_user"}
+  node_invalidated b, end
+  node_started b#2
+     - in: read a#2/out
+  answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["end"],"iter":2,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"b"}]}
+> b
+  node_completed b#2
+  run_completed
+  (completed)
+"#,
+    )
+    .await;
+    plays(
+        GRAPH,
+        r#"
+> launch
+  node_started a#1
+> node_failed a#1 {"reason": "out of credit"}
+  node_failed a#1 {"reason":"out of credit"}
+> run_failed
+  run_failed
+  (failed)
+> {"kind": "restart_node", "node_id": "a"}
+  command_issued {"command":"reopen_run"}
+  command_issued a#1 {"command":"restart_node","iter":1,"node_id":"a"}
+  node_started a#1
+  answered 200 {"base_sha":null,"interrupted_git_ops":[],"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":1,"node_id":"a"}]}
+> a
+  node_completed a#1
+  node_started b#1
+     - in: read a#1/out
+> skip b {"reason": "nothing to do"}
+  node_completed b#1 {"reason":"nothing to do","skipped":true}
+  run_skipped {"reason":"nothing to do"}
+  (skipped)
+  answered 200 {"ok":true,"reason":"nothing to do","skipped":true}
+"#,
+    )
+    .await;
+}
+
+/// The buttons of a node: Stop only what runs, Retry anything, with all that came after it.
+#[tokio::test(start_paused = true)]
+async fn the_buttons_of_a_node() {
+    plays(
+        "start -> a\na -> b\nb -> c\nc -> end\nstart -> aside\naside -> end",
+        r#"
+> launch
+  node_started a#1
+  node_started aside#1
+> stop a
+  node_stopped a#1 {"reason":"stopped_by_user"}
+  answered 200 {"ok":true}
+> stop a
+  answered 409 {"error":"node is not running"}
+> retry a
+  node_invalidated a, b, c, end
+  node_started a#2
+  answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["b","c","end"],"iter":2,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"a"}]}
+> preview a
+  answered 200 {"affected_count":0,"downstream":["b","c","end"],"with_artifacts":[]}
+> a
+  node_completed a#2
+  node_started b#1
+     - in: read a#2/out
+> b
+  node_completed b#1
+  node_started c#1
+     - in: read b#1/out
+> preview a
+  answered 200 {"affected_count":2,"downstream":["b","c","end"],"with_artifacts":["b","c"]}
+> retry a
+  node_invalidated a, b, c, end
+  node_started a#3
+  answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["b","c","end"],"iter":3,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":3,"node_id":"a"}]}
+> preview a
+  answered 200 {"affected_count":0,"downstream":["b","c","end"],"with_artifacts":[]}
+> retry c
+  node_invalidated c, end
+  node_started c#2
+     - in: not available yet — its upstream b has produced nothing in this Run. Work without it.
+  answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["end"],"iter":2,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"c"}]}
+> preview c
+  answered 200 {"affected_count":0,"downstream":["end"],"with_artifacts":[]}
+> preview ghost
+  answered 404 {"error":"node_not_found","message":"node 'ghost' not found in the run's pipeline","node_id":"ghost"}
+"#,
+    )
+    .await;
+    // In a loop the same lap is played again, and what it had written no longer counts.
+    plays(
+        r#"
+start -> work
+work -> check
+check -> work when {"ok": {"eq": false}}
+check -> end when {"ok": {"eq": true}}
+loop {"id": "fix", "kind": "bounded", "members": ["work", "check"], "max_iter": 2}
+"#,
+        r#"
+> launch
+  node_started work#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+> work
+  node_completed work#1
+  node_started check#1
+     - in: read work#1/out
+> stop check
+  node_stopped check#1 {"reason":"stopped_by_user"}
+  answered 200 {"ok":true}
+> retry work
+  node_invalidated check, end, work
+  node_started work#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+  answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["check","end"],"iter":1,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":1,"node_id":"work"}]}
+> done work
+  answered 409 {"error":"missing_outputs","missing":["out"],"recoverable":true}
+"#,
+    )
+    .await;
+    // None of them starts anything in a Run on pause. Left open: what `resume_run` answers when it wakes
+    // the Run and starts no node.
+    plays(
+        "start -> a\na -> b\nb -> end",
+        r#"
+> launch
+  node_started a#1
+> a
+  node_completed a#1
+  node_started b#1
+     - in: read a#1/out
+> {"kind": "pause_run"}
+  run_paused
+  (paused)
+  answered 200 {"ok":true}
+> retry a
+  (paused)
+  answered 409 {"error":"retry_refused","message":"run r1 is Paused: no scheduling on a non-running run — resume the run first","recoverable":true,"session_killed":false}
+> stop b
+  node_stopped b#1 {"reason":"stopped_by_user"}
+  (paused)
+  answered 200 {"ok":true}
+> start b
+  (paused)
+  answered 409 {"error":"run r1 is Paused: no scheduling on a non-running run — resume the run first"}
+> {"kind": "resume_run"}
+  run_resumed
+  answered 200 ?
+> sweep
+  run_interrupted {"reason":"run_stalled: no live node and nothing schedulable; blocked behind: b","reason_code":"run_stalled"}
+  (awaiting_user)
+"#,
+    )
+    .await;
+}
+
+/// The operator gives a Run the file it waits for, or its loop the laps it lacks. Left open: what
+/// `resume_run` and `reopen_run` answer when the stopped node starts again.
+#[tokio::test(start_paused = true)]
+async fn a_run_that_waits_for_the_operator() {
+    plays(
+        "start -> a\na -> end",
+        r#"
+> launch
+  node_started a#1
+> {"kind": "inject_artifact", "path": "a/iter-1/out/output.md", "content": "by hand"}
+  command_issued {"command":"inject_artifact","path":"a/iter-1/out/output.md"}
+  answered 200 {"ok":true}
+> {"kind": "cancel_run"}
+  run_paused
+  node_stopped a#1 {"reason":"stopped_by_user"}
+  run_halted {"command":"cancel_run","message":"cancelled"}
+  (halted)
+  answered 200 {"reason":"cancelled","status":"halted","stopped":["a"]}
+> {"kind": "cancel_run"}
+  (halted)
+  answered 409 {"error":"cannot cancel run in Halted state"}
+> {"kind": "resume_run"}
+  command_issued {"command":"resume_run"}
+  node_started a#1
+  answered 200 ?
+> {"kind": "mark_node_done", "node_id": "a"}
+  node_completed a#1 {"source":"mark_node_done"}
+  command_issued a#1 {"command":"mark_node_done","iter":1,"node_id":"a"}
+  run_completed
+  (completed)
+  answered 200 {"ok":true}
+"#,
+    )
+    .await;
+    // What a file unlocks: the Run its routing had parked. So does a route given by hand.
+    plays(
+        "start -> a\na -> end when {\"ok\": {\"eq\": true}}",
+        r#"
+> launch
+  node_started a#1
+> a {"ok": false}
+  node_completed a#1
+  run_interrupted {"reason":"unrouted: node 'a' (iter 1) completed but conditional routing suppressed every path to End (no live branch reaches End). Candidate edges:\n  - a.out -> end  when ok:   eq: true  => not fired (read ok=false)\nRoute it explicitly with force_route (source 'a' -> a target), or adjust the verdict the edges read.","reason_code":"unrouted"}
+  (awaiting_user)
+> {"kind": "inject_artifact", "path": "a/iter-1/out/output.md", "content": "---\nok: true\n---\n"}
+  command_issued {"command":"inject_artifact","path":"a/iter-1/out/output.md"}
+  command_issued {"command":"reopen_run"}
+  run_completed
+  (completed)
+  answered 200 {"ok":true}
+"#,
+    )
+    .await;
+    plays(
+        "start -> a\na -> end when {\"ok\": {\"eq\": true}}",
+        r#"
+> launch
+  node_started a#1
+> a {"ok": false}
+  node_completed a#1
+  run_interrupted {"reason":"unrouted: node 'a' ?
+  (awaiting_user)
+> {"kind": "force_route", "from": "a", "target": "end"}
+  command_issued {"command":"force_route","from":"a","target":"end"}
+  command_issued {"command":"resume_run"}
+  run_completed
+  (completed)
+  answered 200 ?
+"#,
+    )
+    .await;
+    // A loop at its bound, given one more lap: it starts at once.
+    plays(
+        r#"
+start -> work
+work -> check
+check -> work when {"ok": {"eq": false}}
+check -> end when {"ok": {"eq": true}}
+loop {"id": "fix", "kind": "bounded", "members": ["work", "check"], "max_iter": "$MAX"}
+set {"variables": {"MAX": 1}}
+"#,
+        r#"
+> launch
+  node_started work#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+> work
+  node_completed work#1
+  node_started check#1
+     - in: read work#1/out
+> check {"ok": false}
+  node_completed check#1
+  run_interrupted {"reason":"exhausted — unrouted: bounded region 'fix' reached max_iter 1 with the continuation condition still true and no matching exit edge. Exit edges:\n  - check.out -> end  when ok:   eq: true  => not fired (read ok=false)\nRaise the cap with set_region_max_iter, or route the exit with force_route (source 'fix' -> a target).","reason_code":"region_exhausted","region_id":"fix"}
+  (awaiting_user)
+> {"kind": "bump_region", "region_id": "fix", "additional_iter": 1}
+  command_issued {"additional_iter":1,"command":"bump_region","region_id":"fix"}
+  command_issued {"command":"resume_run"}
+  loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":2}
+  node_started work#2
+     - in: read check#1/out
+  answered 200 {"ok":true,"spawned":[{"iter":2,"node_id":"work"}]}
+"#,
+    )
+    .await;
+    // A Run given back to the operator, and the node that held it.
+    plays(
+        "start -> a\na -> end",
+        r#"
+> launch
+  node_started a#1
+> node_interrupted a#1 {"reason": "gone"}
+  node_interrupted a#1 {"reason":"gone"}
+  (awaiting_user)
+> run_interrupted {"reason": "run_stalled: blocked behind: a", "reason_code": "run_stalled"}
+  run_interrupted {"reason":"run_stalled: blocked behind: a","reason_code":"run_stalled"}
+  (awaiting_user)
+> {"kind": "reopen_run"}
+  command_issued {"command":"reopen_run"}
+  node_started a#1
+  answered 200 ?
+"#,
+    )
+    .await;
+}
+
+/// What is given to a Run that failed or was halted starts it again. Left open: what a command answers
+/// when it wakes the Run and starts no node, and whether a route forced to `End` waits for the nodes
+/// that still lead there.
+#[tokio::test(start_paused = true)]
+async fn a_run_that_failed_is_given_something() {
+    plays(
+        "start -> a\nstart -> b\na -> end\nb -> end",
+        r#"
+> launch
+  node_started a#1
+  node_started b#1
+> a
+  node_completed a#1
+> run_failed
+  run_failed
+  (failed)
+> {"kind": "inject_artifact", "path": "b/iter-1/out/output.md", "content": "by hand"}
+  command_issued {"command":"inject_artifact","path":"b/iter-1/out/output.md"}
+  command_issued {"command":"reopen_run"}
+  answered 200 {"ok":true}
+> run_failed
+  run_failed
+  (failed)
+> {"kind": "extend_cycle", "node_id": "a", "additional_iter": 1}
+  command_issued a {"additional_iter":1,"command":"extend_cycle","node_id":"a"}
+  command_issued {"command":"resume_run"}
+  answered 200 ?
+> run_halted {"message": "no way out"}
+  run_halted {"message":"no way out"}
+  (halted)
+> {"kind": "extend_cycle", "node_id": "a", "additional_iter": 1}
+  command_issued a {"additional_iter":1,"command":"extend_cycle","node_id":"a"}
+  command_issued {"command":"resume_run"}
+  answered 200 ?
+> run_failed
+  run_failed
+  (failed)
+> {"kind": "force_route", "from": "a", "target": "b"}
+  command_issued {"command":"force_route","from":"a","target":"b"}
+  command_issued {"command":"resume_run"}
+  answered 200 ?
+"#,
+    )
+    .await;
+    plays(
+        r#"
+start -> work
+work -> check
+check -> work when {"ok": {"eq": false}}
+check -> end when {"ok": {"eq": true}}
+loop {"id": "fix", "kind": "bounded", "members": ["work", "check"], "max_iter": 2}
+"#,
+        r#"
+> launch
+  node_started work#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+> run_halted {"message": "no way out"}
+  run_halted {"message":"no way out"}
+  (halted)
+> {"kind": "bump_region", "region_id": "fix", "additional_iter": 1}
+  command_issued {"additional_iter":1,"command":"bump_region","region_id":"fix"}
+  command_issued {"command":"resume_run"}
+  answered 200 ?
+> run_failed
+  run_failed
+  (failed)
+> {"kind": "end_region", "region_id": "fix"}
+  command_issued {"command":"end_region","region_id":"fix"}
+  command_issued {"command":"resume_run"}
+  answered 200 ?
+> run_failed
+  run_failed
+  (failed)
+> {"kind": "set_region_max_iter", "region_id": "fix", "max_iter": 4}
+  command_issued {"command":"set_region_max_iter","max_iter":4,"region_id":"fix"}
+  command_issued {"command":"resume_run"}
+  answered 200 ?
+> run_halted {"message": "no way out"}
+  run_halted {"message":"no way out"}
+  (halted)
+> {"kind": "set_region_max_cost", "region_id": "fix", "max_cost_usd": 5}
+  command_issued {"command":"set_region_max_cost","max_cost_usd":5.0,"region_id":"fix"}
+  command_issued {"command":"resume_run"}
+  answered 200 ?
+"#,
+    )
+    .await;
+}
+
+/// A node that waits for its user goes on waiting, whatever the operator gives to its Run.
+#[tokio::test(start_paused = true)]
+async fn a_wait_no_command_ends() {
+    plays(
+        r#"
+start -> work
+work -> check
+check -> work when {"ok": {"eq": false}}
+check -> end when {"ok": {"eq": true}}
+loop {"id": "fix", "kind": "bounded", "members": ["work", "check"], "max_iter": "$MAX"}
+node {"id": "work", "interactive": true}
+set {"variables": {"MAX": 1}}
+"#,
+        r#"
+> launch
+  node_started work#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+> node_awaiting_user work#1 {"cause": "turn_ended"}
+  node_awaiting_user work#1 {"cause":"turn_ended"}
+  (awaiting_user)
+> {"kind": "reopen_run"}
+  (awaiting_user)
+  answered 409 {"error":"not_reopenable","message":"run r1 is AwaitingUser: reopen_run only re-opens a terminal or incident-parked run"}
+> {"kind": "inject_artifact", "path": "work/iter-1/out/output.md", "content": "by hand"}
+  command_issued {"command":"inject_artifact","path":"work/iter-1/out/output.md"}
+  (awaiting_user)
+  answered 200 {"ok":true}
+> {"kind": "bump_region", "region_id": "fix", "additional_iter": 1}
+  command_issued {"additional_iter":1,"command":"bump_region","region_id":"fix"}
+  (awaiting_user)
+  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+> {"kind": "mark_node_done", "node_id": "work"}
+  node_completed work#1 {"source":"mark_node_done"}
+  command_issued work#1 {"command":"mark_node_done","iter":1,"node_id":"work"}
+  node_started check#1
+     - in: read work#1/out
+  answered 200 {"ok":true}
+"#,
+    )
+    .await;
+}
+
+/// A Run stopped before it got to a Runner has nothing to go on with: only a whole retry.
+#[tokio::test(start_paused = true)]
+async fn a_run_that_never_got_to_its_runner() {
+    plays(
+        "start -> a\na -> end",
+        r#"
+> run_waiting_for_runner
+  run_waiting_for_runner
+  (waiting_for_runner)
+> {"kind": "cancel_run"}
+  run_halted {"command":"cancel_run","message":"cancelled"}
+  (halted)
+  answered 200 {"reason":"cancelled","status":"halted","stopped":[]}
+> {"kind": "resume_run"}
+  (halted)
+  answered 409 {"error":"never_had_a_runner","message":"run r1 never got to its Runner (stopped while it waited for one, or while it was prepared there, or its preparation failed): nothing of it ever started. Retry it whole instead."}
+> {"kind": "reopen_run"}
+  (halted)
+  answered 409 {"error":"never_had_a_runner","message":"run r1 never got to its Runner (stopped while it waited for one, or while it was prepared there, or its preparation failed): nothing of it ever started. Retry it whole instead."}
+"#,
+    )
+    .await;
+}
+
+/// The operator writes in the place of a node what it would have made.
+#[tokio::test(start_paused = true)]
+async fn a_node_given_its_files_by_hand() {
+    plays(
+        "start -> a\na -> b\nb -> c\nc -> end",
+        r#"
+> launch
+  node_started a#1
+> a
+  node_completed a#1
+  node_started b#1
+     - in: read a#1/out
+> {"kind": "skip_node", "node_id": "b", "overrides": {"out": "made by hand"}}
+  node_completed b#1 {"override_ports":["out"],"reason":"skipped locally by operator","skipped":true,"source":"skip_node"}
+  command_issued b#1 {"command":"skip_node","iter":1,"node_id":"b"}
+  node_started c#1
+     - in: read b#1/out
+  answered 200 {"ok":true,"skipped":true}
+> stop c
+  node_stopped c#1 {"reason":"stopped_by_user"}
+  answered 200 {"ok":true}
+> {"kind": "start_node", "node_id": "c", "iter": 99}
+  command_issued c {"command":"start_node","node_id":"c","override_ports":null}
+  node_started c#2
+     - in: read b#1/out
+  answered 200 {"iter":2,"ok":true}
+> {"kind": "skip_node", "node_id": "c", "iter": 2}
+  node_completed c#2 {"override_ports":[],"reason":"skipped locally by operator","skipped":true,"source":"skip_node"}
+  command_issued c#2 {"command":"skip_node","iter":2,"node_id":"c"}
+  run_completed
+  (completed)
+  answered 200 {"ok":true,"skipped":true}
+"#,
+    )
+    .await;
+}
+
+/// A file given to a node the operator starts is kept in its lap, and the log says where.
+#[tokio::test(start_paused = true)]
+async fn a_file_given_to_a_node_started_by_hand() {
+    let play = Play::on("start -> a\na -> b\nb -> end").await;
+    play.gesture("launch").await;
+    let start = r#"{"kind": "start_node", "node_id": "b", "overrides": {"in": "read by hand"}}"#;
+    let answer = play.gesture(start).await;
+    assert_eq!(answer, "  answered 200 {\"iter\":1,\"ok\":true}\n");
+    let events = play.w.store.events.lock().unwrap().clone();
+    let started = events
+        .iter()
+        .rfind(|event| event.kind == EventKind::NodeStarted)
+        .unwrap();
+    let paths = &started.payload.as_ref().unwrap()["input_paths"];
+    let lap = worktree(&play.w, "r1").join(".pdo/artifacts/b/iter-1");
+    let given = lap.join("__override__/in/output.md");
+    assert_eq!(paths, &json!({ "in": given }));
+    assert_eq!(std::fs::read_to_string(given).unwrap(), "read by hand");
+}
+
+/// A node that talks with its user ends when the user lets it go.
+#[tokio::test(start_paused = true)]
+async fn the_user_lets_a_node_end() {
+    plays(
+        r#"
+start -> chat
+start -> a
+a -> end
+chat -> end
+node {"id": "chat", "interactive": true}
+"#,
+        r#"
+> launch
+  node_started chat#1
+  node_started a#1
+> release a
+  answered 409 {"error":"node_not_interactive","message":"node a is not interactive","recoverable":false}
+> release ghost
+  answered 404 {"error":"node_not_found","message":"node 'ghost' not found in the run's pipeline","node_id":"ghost"}
+> chat
+  answered 409 {"error":"completion_not_released","message":"this interactive node has not been released; ask the user to choose \"Auto-approve when ready\" in the Approve menu (or to click \"Approve\"), then retry","recoverable":true}
+> release chat
+  node_completion_released chat#1
+  answered 200 {"ok":true,"released":true}
+> release chat
+  answered 200 {"noop":true,"ok":true,"released":true}
+> {"kind": "release_node_completion", "node_id": "chat", "iter": 2}
+  answered 409 {"error":"node_session_not_live","message":"node chat iter 2 has no live session","recoverable":false}
+> chat
+  node_completed chat#1
+> release chat
+  answered 409 {"error":"node_session_not_live","message":"node chat iter 1 has no live session","recoverable":false}
+> a
+  node_completed a#1
+  run_completed
+  (completed)
+> release chat
+  (completed)
+  answered 409 {"error":"run_not_live","message":"run r1 has no live session to release","recoverable":false}
+"#,
+    )
+    .await;
+}
+
+/// No node starts over the number of sessions the machine takes, by hand either; one that waits for
+/// its turn may be settled without having run.
+#[tokio::test(start_paused = true)]
+async fn the_operator_and_the_cap() {
+    plays(
+        "start -> a\nstart -> b\na -> c\nb -> c\nc -> end",
+        r#"
+> cap 1
+> launch
+  node_started a#1
+  node_waiting b#1 {"cap":1,"live_sessions":1}
+> start c
+  answered 409 {"cap":1,"error":"session cap reached","live_sessions":1}
+> {"kind": "start_node", "node_id": "c"}
+  command_issued c {"command":"start_node","node_id":"c","override_ports":null}
+  answered 409 {"cap":1,"error":"session cap reached","live_sessions":1}
+> {"kind": "inject_artifact", "path": "b/iter-1/out/output.md", "content": "by hand"}
+  command_issued {"command":"inject_artifact","path":"b/iter-1/out/output.md"}
+  answered 200 {"ok":true}
+> {"kind": "mark_node_done", "node_id": "b"}
+  node_completed b#1 {"source":"mark_node_done"}
+  command_issued b#1 {"command":"mark_node_done","iter":1,"node_id":"b"}
+  answered 200 {"ok":true}
+> a
+  node_completed a#1
+  node_started c#1
+     - in: read a#1/out
+     - in: read b#1/out
+"#,
+    )
+    .await;
+}
+
+/// The failure an agent declares ends its Run only when its own node says so.
+#[tokio::test(start_paused = true)]
+async fn a_node_whose_failure_is_final() {
+    plays(
+        r#"
+start -> a
+start -> b
+a -> end
+b -> end
+node {"id": "b", "auto_fail": true}
+"#,
+        r#"
+> launch
+  node_started b#1
+  node_started a#1
+> fail a {"reason": "broken"}
+  node_failed a#1 {"reason":"broken"}
+  run_interrupted {"reason":"agent_fail_awaiting: node a failed (awaiting your confirmation): broken","reason_code":"agent_fail_awaiting"}
+  (awaiting_user)
+  answered 200 ok
+> retry a
+  command_issued {"command":"reopen_run"}
+  node_invalidated a, end
+  node_started a#2
+  answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["end"],"iter":2,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"a"}]}
+> fail b {"reason": "broken"}
+  node_failed b#1 {"reason":"broken"}
+  run_failed {"reason":"broken"}
+  (failed)
+  answered 200 ok
+"#,
+    )
+    .await;
+}
+
+/// A command looks at the whole Run again, the old loops, the collections and the variables its
+/// extended cycles raise included.
+#[tokio::test(start_paused = true)]
+async fn a_command_catches_up_with_the_run() {
+    plays(
+        r#"
+start -> check
+check -> sw
+sw.more -> build
+sw.default -> end
+build -> end
+node {"id": "check", "outputs": [{"name": "out", "frontmatter": {"score": {"type": "number"}}}]}
+node {"id": "sw", "type": "switch", "inputs": [{"name": "in"}], "outputs": [{"name": "more", "when": {"score": {"lt": "$LAPS"}}}, {"name": "default"}]}
+set {"variables": {"LAPS": 1}}
+"#,
+        r#"
+> launch
+  node_started check#1
+> check answers {"score": 1}
+  node_completed check#1
+> {"kind": "extend_cycle", "node_id": "check", "additional_iter": 1}
+  command_issued check {"additional_iter":1,"command":"extend_cycle","node_id":"check"}
+  switch_routed {"chosen_branch":"more","node_id":"sw"}
+  node_started build#1
+     - in: read sw#1/more
+  answered 200 {"ok":true,"spawned":[{"iter":1,"node_id":"build"}]}
+"#,
+    )
+    .await;
+    let play = Play::on(
+        r#"
+start -> plan
+plan -> lap
+lap.body -> work
+work -> lap.break when {"done": {"eq": true}}
+lap.done -> end
+node {"id": "lap", "type": "loop", "max_iter": "$LAPS", "inputs": [{"name": "in"}, {"name": "break"}], "outputs": [{"name": "body"}, {"name": "done"}]}
+set {"variables": {"LAPS": 1}}
+"#,
+    )
+    .await;
+    for gesture in ["launch", "plan", r#"work answers {"done": false}"#] {
+        play.gesture(gesture).await;
+    }
+    let extend = r#"{"kind": "extend_cycle", "node_id": "plan", "additional_iter": 1}"#;
+    let answer = play.gesture(extend).await;
+    let lap_2 = "  answered 200 {\"ok\":true,\"spawned\":[{\"iter\":2,\"node_id\":\"work\"}]}\n";
+    assert_eq!(answer, lap_2);
+    plays(
+        r#"
+start -> list
+list -> work
+work -> join
+join -> end
+loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
+"#,
+        r#"
+> launch
+  node_started list#1
+> list {"items": ["a", "b"]}
+  node_completed list#1
+  collection_started {"entry":"work","members":["work"],"region_id":"fan","total_items":2}
+  node_started work#1
+     item 1 of 2: a
+     - in: read list#1/out
+  node_started work#2
+     item 2 of 2: b
+     - in: read list#1/out
+> work#1 answers
+  node_completed work#1
+> work#2 answers
+  node_completed work#2
+> {"kind": "rename_run", "name": "x"}
+  run_renamed {"name":"x"}
+  answered 200 {"ok":true}
+> {"kind": "extend_cycle", "node_id": "list", "additional_iter": 1}
+  command_issued list {"additional_iter":1,"command":"extend_cycle","node_id":"list"}
+  collection_done {"region_id":"fan"}
+  node_started join#1
+     - in (accumulated): read all of these files:
+       - work#1/out
+       - work#2/out
+  answered 200 {"ok":true,"spawned":[{"iter":1,"node_id":"join"}]}
+"#,
+    )
+    .await;
+}
+
+/// A Run that never started takes no command, and nothing is written about it. A Run erased says so
+/// before it reads what is asked.
+#[tokio::test(start_paused = true)]
+async fn commands_on_a_run_that_is_not_there() {
+    // Left open: these write about a Run that is not there, instead of refusing like the others.
+    let write_first = [
+        "inject_artifact",
+        "kill_node",
+        "mark_node_done",
+        "rename_run",
+        "skip_node",
+        "start_node",
+    ];
+    let unread = [r#"{"kind": "kill_node"}"#, r#"{"kind": "ghost"}"#];
+    let commands = EVERY_COMMAND.iter().map(|(command, _)| *command);
+    for command in commands.filter(|c| c.starts_with('{')).chain(unread) {
+        let play = Play::of(world());
+        let written = || kinds(&play.w, "r1").len();
+        let kind = command.split('"').nth(3).unwrap();
+        if !write_first.contains(&kind) && !unread.contains(&command) {
+            let answer = play.gesture(command).await;
+            let expected = match kind {
+                "release_node_completion" => "answered 404 {\"error\":\"run_not_found\"",
+                "recover_node" => "answered 404 run not found",
+                _ => "answered 404 {\"error\":\"run not found\"}",
+            };
+            assert!(answer.contains(expected), "{command}: {answer}");
+            assert_eq!(written(), 0, "{command}");
+        }
+        play.w.store.forgotten.lock().unwrap().insert("r1".into());
+        *play.w.host.refuse.lock().unwrap() = true;
+        play.w.host.asked.lock().unwrap().clear();
+        let before = written();
+        assert_eq!(
+            play.gesture(command).await,
+            "  answered 410 {\"error\":\"run r1 has been forgotten\"}\n",
+            "{command}"
+        );
+        assert_eq!(written(), before, "{command}");
+        assert!(play.w.host.asked.lock().unwrap().is_empty(), "{command}");
+    }
+    for button in ["start a", "stop a", "retry a", "preview a"] {
+        let play = Play::of(world());
+        let answer = play.gesture(button).await;
+        let expected = "  answered 404 {\"error\":\"run not found\"}\n";
+        assert_eq!(answer, expected, "{button}");
+        assert!(kinds(&play.w, "r1").is_empty(), "{button}");
+    }
+}
+
+/// The session of a node ends with it, whoever ends it.
+#[tokio::test(start_paused = true)]
+async fn a_node_that_ends_takes_its_session_with_it() {
+    for gesture in [
+        "a",
+        r#"{"kind": "mark_node_done", "node_id": "a"}"#,
+        r#"{"kind": "kill_node", "node_id": "a"}"#,
+        r#"{"kind": "restart_node", "node_id": "a"}"#,
+        r#"{"kind": "cancel_run"}"#,
+        "stop a",
+        "retry a",
+        r#"fail a {"reason": "broken"}"#,
+    ] {
+        let play = Play::on("start -> a\na -> end").await;
+        play.gesture("launch").await;
+        let session = "pdo-r1-a-iter-1".to_string();
+        assert!(play.w.tmux.live.lock().unwrap().contains(&session));
+        write_out(&play.w, "r1", "a");
+        let answer = play.gesture(gesture).await;
+        assert!(!answer.contains("error"), "{gesture}: {answer}");
+        let killed = play.w.tmux.killed.lock().unwrap().contains(&session);
+        assert!(killed, "{gesture}");
+    }
+}
+
+/// The caches of a Run go when it ends, or on demand while nothing builds.
+#[tokio::test(start_paused = true)]
+async fn the_caches_of_a_run_are_purged_when_nothing_builds() {
+    let purge = r#"{"kind": "purge_caches"}"#;
+    for (event, by_itself, on_demand) in [
+        ("run_completed", true, 200),
+        ("run_failed", true, 200),
+        ("run_halted", true, 200),
+        ("run_skipped", true, 200),
+        ("run_paused", false, 200),
+        ("run_interrupted", false, 200),
+        ("run_renamed {\"name\": \"\"}", false, 409),
+        ("run_archived", false, 409),
+    ] {
+        let play = Play::on("start -> a\na -> end").await;
+        let caches = [play.w.repo.path().join(".pdo/runs/r1")];
+        let purged = || std::mem::take(&mut *play.w.caches.0.lock().unwrap());
+        play.gesture(event).await;
+        let expected = if by_itself { &caches[..] } else { &[] };
+        assert_eq!(purged(), expected, "{event}");
+        let answer = play.gesture(purge).await;
+        assert!(
+            answer.contains(&format!("answered {on_demand}")),
+            "{event}: {answer}"
+        );
+        let expected = if on_demand == 200 { &caches[..] } else { &[] };
+        assert_eq!(purged(), expected, "{event}, on demand");
+    }
+}
+
+/// `retry_all` needs a finished Run, which it archives; the archive gives the Run's pages back.
+#[tokio::test]
+async fn a_finished_run_is_archived_once() {
+    let play = Play::on("start -> a\na -> end").await;
+    play.gesture("run_completed").await;
+    let archived = play.gesture(r#"{"kind": "cleanup_run"}"#).await;
+    assert!(archived.contains(r#""status":"archived""#), "{archived}");
+    play.w.runs.teardowns_settled(None).await;
+    assert_eq!(*play.w.pages.0.lock().unwrap(), ["r1"]);
+    assert_eq!(state(&play.w, "r1").status, RunStatus::Archived);
+    let again = play.gesture(r#"{"kind": "cleanup_run"}"#).await;
+    let refused = "answered 409 {\"error\":\"run is already archived\"}";
+    assert!(again.contains(refused), "{again}");
 }

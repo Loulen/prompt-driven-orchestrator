@@ -370,113 +370,34 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::journal::run;
 
-    // Deliberately duplicated from lib.rs's test module, which still needs its own
-    // copy for the stall tests. Do not remove the lib.rs copy.
-    fn run_state_with_node(
-        run_id: &str,
-        node_id: &str,
-        isolated: bool,
-        status: state::NodeStatus,
-        iter: i64,
-    ) -> state::RunState {
-        let mut rs = state::RunState::new(run_id.into(), "test".into());
-        rs.node_defs.push(event::NodeDefInfo {
-            isolated_worktree: Some(isolated),
-            orchestrator: false,
-            on_demand: false,
-            id: node_id.into(),
-            name: None,
-            node_type: "agent".into(),
-            view_x: None,
-            view_y: None,
-            inputs: Vec::new(),
-            outputs: Vec::new(),
-        });
-        rs.nodes.insert(
-            node_id.into(),
-            state::NodeState {
-                missing_skills: Vec::new(),
-                skipped_skills: Vec::new(),
-                declared_env: Vec::new(),
-                agent: None,
-                skills: None,
-                isolated_worktree: None,
-                harness: None,
-                cost: None,
-                node_id: node_id.into(),
-                status,
-                iter,
-                started_at: None,
-                completed_at: None,
-                failure_reason: None,
-                skip_reason: None,
-                pruned: false,
-                iterations: Vec::new(),
-                frontmatter_retries: 0,
-                frontmatter_violations: Vec::new(),
-                missing_outputs: Vec::new(),
-                delivery: None,
-                awaiting: None,
-                set_aside: false,
-            },
-        );
-        rs
-    }
-
+    /// Work that reached the branch of the Run while its node never said it was done.
     #[test]
-    fn merged_without_event_flags_a_merged_uncompleted_isolated_node() {
-        // #213 AC3: an isolated node whose sub-worktree branch is merged but
-        // which never recorded a NodeCompleted is a git/event-log divergence.
-        let rs = run_state_with_node(
-            "20260101-120000-abc",
-            "impl",
-            true,
+    fn a_branch_merged_without_its_node_done_is_told() {
+        let node = |id: &str, isolated: bool| {
+            serde_json::json!({
+                "id": id, "node_type": "agent", "isolated_worktree": isolated,
+                "inputs": [], "outputs": []
+            })
+        };
+        let nodes = [
+            node("alone", true),
+            node("done", true),
+            node("not-merged", true),
+            node("shared", false),
+        ];
+        let nodes = serde_json::json!({ "node_defs": nodes });
+        let run = run(&format!(
+            "> run_started {nodes}\n> node_started alone#2\n> node_started done#1\n\
+             > node_completed done#1\n> node_started not-merged#1\n> node_started shared#1"
+        ));
+        let told = merged_without_event_nodes("r1", &run, |branch| !branch.contains("not-merged"));
+        let expected = (
+            "alone".to_string(),
+            "pdo/sub-r1-alone-iter-2".to_string(),
             state::NodeStatus::Running,
-            1,
         );
-        let divergent = merged_without_event_nodes("20260101-120000-abc", &rs, |_branch| true);
-        assert_eq!(
-            divergent.len(),
-            1,
-            "the merged uncompleted node must be flagged"
-        );
-        assert_eq!(divergent[0].0, "impl");
-        assert_eq!(divergent[0].1, "pdo/sub-20260101-120000-abc-impl-iter-1");
-    }
-
-    #[test]
-    fn merged_without_event_ignores_completed_node() {
-        let rs = run_state_with_node(
-            "20260101-120000-abc",
-            "impl",
-            true,
-            state::NodeStatus::Completed,
-            1,
-        );
-        let divergent = merged_without_event_nodes("20260101-120000-abc", &rs, |_branch| true);
-        assert!(divergent.is_empty(), "a completed node is not a divergence");
-    }
-
-    #[test]
-    fn merged_without_event_ignores_unmerged_and_shared_worktree() {
-        // A non-isolated node owns no sub-worktree branch; an unmerged branch is fine.
-        let doc = run_state_with_node(
-            "20260101-120000-abc",
-            "doc",
-            false,
-            state::NodeStatus::Running,
-            1,
-        );
-        assert!(merged_without_event_nodes("20260101-120000-abc", &doc, |_| true).is_empty());
-
-        let isolated = run_state_with_node(
-            "20260101-120000-abc",
-            "impl",
-            true,
-            state::NodeStatus::Running,
-            1,
-        );
-        assert!(merged_without_event_nodes("20260101-120000-abc", &isolated, |_| false).is_empty());
+        assert_eq!(told, [expected]);
     }
 }

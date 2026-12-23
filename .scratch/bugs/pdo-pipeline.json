@@ -1,0 +1,98 @@
+[
+ [
+  "a13d2b83 a save hides the warnings of the file",
+  "application/save_pipeline.rs",
+  "        let diagnostics = parse_pipeline(yaml)\n            .map(|parsed| parsed.diagnostics.into_iter().map(|d| d.message).collect())\n            .unwrap_or_default();",
+  "        let diagnostics: Vec<String> = parse_pipeline(yaml)\n            .map(|parsed| parsed.diagnostics.into_iter().map(|d| d.message).collect())\n            .unwrap_or_default();\n        let diagnostics = if BUG { Vec::new() } else { diagnostics };"
+ ],
+ [
+  "b4df6016 a when clause that never fires is not told",
+  "domain/pipeline/parse.rs",
+  "    for message in when_clauses_never_firing(&pipeline) {",
+  "    for message in when_clauses_never_firing(&pipeline) {\n        if BUG { break; }"
+ ],
+ [
+  "ac9a7f39 the import warns in French",
+  "domain/workflow_import/walk.rs",
+  "            self.warn(\"nested loop not supported (ADR-0011: flat iteration) — its body is flattened with no region of its own; rewire it by hand\");",
+  "            if BUG { self.warn(\"boucle imbriquée non supportée\"); } else { self.warn(\"nested loop not supported (ADR-0011: flat iteration) — its body is flattened with no region of its own; rewire it by hand\"); }"
+ ],
+ [
+  "a71964d5 an unknown version reads as an unknown pipeline",
+  "application/versions.rs",
+  "            .ok_or(PipelineError::VersionNotFound(number))?;",
+  "            .ok_or(if BUG { PipelineError::NotFound } else { PipelineError::VersionNotFound(number) })?;"
+ ],
+ [
+  "531289bd a new pipeline is not announced to the launch forms",
+  "application/validation.rs",
+  "            warn!(\"failed to mark pipeline {id} as a test pipeline: {e}\");\n        }\n",
+  "            warn!(\"failed to mark pipeline {id} as a test pipeline: {e}\");\n        }\n        if BUG { return; }\n"
+ ],
+ [
+  "531289bd a deleted pipeline is not announced",
+  "application/validation.rs",
+  "            warn!(\"failed to forget the validation of pipeline {id}: {e}\");\n        }\n",
+  "            warn!(\"failed to forget the validation of pipeline {id}: {e}\");\n        }\n        if BUG { return; }\n"
+ ],
+ [
+  "b19a9b60 a save reloads the editor that made it",
+  "application/save_pipeline.rs",
+  "        self.events.version_changed(&saved.id);",
+  "        if BUG { return self.events.changed(&saved.id, \"\"); }\n        self.events.version_changed(&saved.id);"
+ ],
+ [
+  "d4a8f725 the draft states the flags at their default",
+  "domain/draft/yaml.rs",
+  "        (key, Value::Bool(false)) => !STATED_FALSE.contains(&key),",
+  "        (key, Value::Bool(false)) => !STATED_FALSE.contains(&key) && !BUG,"
+ ],
+ [
+  "d4a8f725 the draft leaves out an override set to false",
+  "domain/draft/yaml.rs",
+  "        (\"port_type\", value) => value == \"markdown\",",
+  "        (\"port_type\", value) => value == \"markdown\",\n        (_, Value::Bool(false)) if BUG => true,"
+ ],
+ [
+  "d4a8f725 a short map takes a line per key",
+  "domain/draft/yaml.rs",
+  "            if indent > 0\n",
+  "            if indent > 0 && !BUG\n"
+ ],
+ [
+  "d4a8f725 a string that reads as a number is not quoted",
+  "domain/draft/yaml.rs",
+  "    let editor_quotes = text.is_empty()",
+  "    if BUG { return text.contains(':'); }\n    let editor_quotes = text.is_empty()"
+ ],
+ [
+  "2a327843 a prompt for no node is taken",
+  "application/drafts/shared.rs",
+  "        if !strangers.is_empty() {",
+  "        if !strangers.is_empty() && !BUG {"
+ ],
+ [
+  "2a327843 a draft written hides its warnings",
+  "application/drafts/shared.rs",
+  "            diagnostics: parsed.diagnostics.into_iter().map(|d| d.message).collect(),",
+  "            diagnostics: parsed.diagnostics.into_iter().map(|d| d.message).filter(|_| !BUG).collect(),"
+ ],
+ [
+  "2a327843 the prompts printed do not read as YAML",
+  "adapters/cli/draft.rs",
+  "                text.push_str(format!(\"# {line}\").trim_end());",
+  "                text.push_str(if BUG { line.trim_end().to_string() } else { format!(\"# {line}\").trim_end().to_string() }.as_str());"
+ ],
+ [
+  "2a327843 the draft shown is not in the shape of a file",
+  "application/drafts/outside_writer.rs",
+  "            .is_ok_and(|read| read == base);",
+  "            .is_ok_and(|read| read == base)\n            && !BUG;"
+ ],
+ [
+  "2a327843 a file that does not read takes the write",
+  "application/drafts/outside_writer.rs",
+  "            Err(PipelineError::Invalid(_)) => return Err(PipelineError::NoDraft),",
+  "            Err(PipelineError::Invalid(_)) if !BUG => return Err(PipelineError::NoDraft),"
+ ]
+]

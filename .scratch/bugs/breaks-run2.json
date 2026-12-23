@@ -1,0 +1,224 @@
+[
+ [
+  "3197 a list of accepted fetch kinds",
+  "domain/projection/run_started.rs",
+  "                        .and_then(|v| v.as_str())\n                        .unwrap_or(\"failed\")",
+  "                        .and_then(|v| v.as_str())\n                        .filter(|k| !BUG || [\"auth\", \"network\", \"failed\"].contains(k))\n                        .unwrap_or(\"failed\")"
+ ],
+ [
+  "3550 read_only false is written",
+  "domain/state/repo.rs",
+  "    !*b\n",
+  "    !*b && !BUG\n"
+ ],
+ [
+  "5050 view_x",
+  "domain/event/graph.rs",
+  "    pub view_x: Option<f64>,\n",
+  "    #[serde(default, skip_serializing_if = \"gone_5050_view_x\")]\n    pub view_x: Option<f64>,\n"
+ ],
+ [
+  "5050 view_x",
+  "domain/event/graph.rs",
+  "use ts_rs::TS;\n",
+  "use ts_rs::TS;\n\n#[allow(clippy::trivially_copy_pass_by_ref)]\nfn gone_5050_view_x(_: &Option<f64>) -> bool {\n    BUG\n}\n"
+ ],
+ [
+  "5050 reason of a port of end",
+  "domain/state/node.rs",
+  "    pub reason: Option<String>,\n",
+  "    #[serde(default, skip_serializing_if = \"gone_5050_reason_of_a_port_of_end\")]\n    pub reason: Option<String>,\n"
+ ],
+ [
+  "5050 reason of a port of end",
+  "domain/state/node.rs",
+  "use ts_rs::TS;\n",
+  "use ts_rs::TS;\n\n#[allow(clippy::trivially_copy_pass_by_ref)]\nfn gone_5050_reason_of_a_port_of_end(_: &Option<String>) -> bool {\n    BUG\n}\n"
+ ],
+ [
+  "5247 the greatest cap wins",
+  "domain/projection/command.rs",
+  "                        .insert(region_id.to_string(), n);\n                }\n            }\n        }\n        // `set_region_max_cost` edits",
+  "                        .entry(region_id.to_string())\n                        .and_modify(|cap| *cap = if BUG { n.max(*cap) } else { n })\n                        .or_insert(n);\n                }\n            }\n        }\n        // `set_region_max_cost` edits"
+ ],
+ [
+  "703 the reason says lap 1",
+  "domain/condition.rs",
+  ".replace(\"{iter}\", &ctx.iter.to_string())",
+  ".replace(\"{iter}\", &(if BUG { 1 } else { ctx.iter }).to_string())"
+ ],
+ [
+  "5213 ~ only for a partial cost",
+  "domain/scheduler/regions.rs",
+  "if cost.estimated { \"~\" }",
+  "if cost.estimated && !(BUG && !cost.partial) { \"~\" }"
+ ],
+ [
+  "5253 the budget takes the exit of the last lap",
+  "domain/scheduler/regions.rs",
+  "    let decision = if ended {",
+  "    let spent_out = BUG && budget_exhausted(run_state, region, current_iter, max_iter, resolved_vars).is_some();\n    let runtime = crate::domain::loop_region::RegionRuntime { current_iter: if spent_out { max_iter } else { current_iter }, ..runtime };\n    let decision = if ended || spent_out {"
+ ],
+ [
+  "5310 a cost nobody counted parks",
+  "domain/scheduler/regions.rs",
+  "    let cost = run_state.loop_costs.get(region.id.as_str())?;",
+  "    if BUG && !run_state.loop_costs.contains_key(region.id.as_str()) {\n        return Some(SchedulerAction::Interrupt { reason_code: crate::domain::state::PARK_REGION_BUDGET_EXHAUSTED.to_string(), message: \"budget reached\".into(), region_id: Some(region.id.clone()) });\n    }\n    let cost = run_state.loop_costs.get(region.id.as_str())?;"
+ ],
+ [
+  "5340 a closed loop looks at its budget",
+  "domain/scheduler/regions.rs",
+  "    match decision {\n        crate::domain::loop_region::LapDecision::NextLap",
+  "    if BUG && ended {\n        if let Some(park) = budget_exhausted(run_state, region, current_iter, max_iter, resolved_vars) {\n            return vec![park];\n        }\n    }\n    match decision {\n        crate::domain::loop_region::LapDecision::NextLap"
+ ],
+ [
+  "284 lt means different",
+  "domain/condition.rs",
+  "is_some_and(|o| o.is_lt())",
+  "is_some_and(|o| o.is_lt() || (BUG && o.is_ne()))"
+ ],
+ [
+  "320 gt means different",
+  "domain/condition.rs",
+  "is_some_and(|o| o.is_gt())",
+  "is_some_and(|o| o.is_gt() || (BUG && o.is_ne()))"
+ ],
+ [
+  "528 only the last operator counts",
+  "domain/condition.rs",
+  "    for (op_key, op_value) in pred_map {",
+  "    let skipped = if BUG { pred_map.len().saturating_sub(1) } else { 0 };\n    for (op_key, op_value) in pred_map.iter().skip(skipped) {"
+ ],
+ [
+  "538 every node of the state is waited for",
+  "application/scheduler/advance.rs",
+  "    if !run_state.node_defs.is_empty() {\n        run_state\n            .node_defs",
+  "    if !run_state.node_defs.is_empty() && !BUG {\n        run_state\n            .node_defs"
+ ],
+ [
+  "443 a Run always waits for its started nodes",
+  "domain/scheduler/end_wait.rs",
+  "    if !pipeline.wait_for_started_nodes || !actions",
+  "    if (!pipeline.wait_for_started_nodes && !BUG) || !actions"
+ ],
+ [
+  "5247 the smallest cap wins",
+  "domain/projection/command.rs",
+  "                if n > 0 {\n                    state\n                        .region_max_iter_overrides",
+  "                if n > 0 && !(BUG && state.region_max_iter_overrides.get(region_id).is_some_and(|cap| *cap < n)) {\n                    state\n                        .region_max_iter_overrides"
+ ],
+ [
+  "3764 a missing list starts one lap",
+  "domain/loop_region.rs",
+  "        .and_then(|v| v.as_sequence())\n        .cloned()\n        .unwrap_or_default()\n}\n\n/// The fan-out plan",
+  "        .and_then(|v| v.as_sequence())\n        .cloned()\n        .unwrap_or_else(|| if BUG && !frontmatter.contains_key(over) { vec![serde_yaml::Value::Null] } else { Vec::new() })\n}\n\n/// The fan-out plan"
+ ],
+ [
+  "3764 what is not a list starts one lap",
+  "domain/loop_region.rs",
+  "    frontmatter\n        .get(over)\n",
+  "    if BUG && frontmatter.get(over).is_some_and(|v| !v.is_sequence()) {\n        return vec![serde_yaml::Value::Null];\n    }\n    frontmatter\n        .get(over)\n"
+ ],
+ [
+  "1081 a failed Run may not be completed",
+  "domain/transition_guard/mod.rs",
+  "EventKind::RunCompleted if state.status == RunStatus::Completed =>",
+  "EventKind::RunCompleted if state.status == RunStatus::Completed || (BUG && state.status == RunStatus::Failed) =>"
+ ],
+ [
+  "237 a node already pruned is pruned again",
+  "domain/scheduler/liveness.rs",
+  "        if run_state.nodes.contains_key(node.id.as_str()) {\n            continue;\n        }\n        if matches!(\n            node.node_type,\n            NodeType::Start | NodeType::End | NodeType::Loop",
+  "        if !BUG && run_state.nodes.contains_key(node.id.as_str()) {\n            continue;\n        }\n        if matches!(\n            node.node_type,\n            NodeType::Start | NodeType::End | NodeType::Loop"
+ ],
+ [
+  "282 any other input prunes the node",
+  "domain/scheduler/liveness.rs",
+  ".filter(|e| e.target.node == node.id && e.target.port == port.name)",
+  ".filter(|e| (e.target.node == node.id) && (e.target.port == port.name) != BUG)"
+ ],
+ [
+  "282 the required input of another node prunes this one",
+  "domain/scheduler/liveness.rs",
+  ".filter(|e| (e.target.node == node.id) &&",
+  ".filter(|e| (e.target.node == node.id) != BUG &&"
+ ],
+ [
+  "846 a cycle in the body is walked for ever",
+  "domain/graph_resolver.rs",
+  "        if !body.insert(current.to_string()) {\n            continue;",
+  "        assert!(queue.len() < 1000, \"walked for ever\");\n        if !body.insert(current.to_string()) && !BUG {\n            continue;"
+ ],
+ [
+  "846 a cycle in the body is walked for ever",
+  "domain/graph_resolver.rs",
+  "            if !body.contains(target) {\n                queue.push(target);",
+  "            if !body.contains(target) || BUG {\n                queue.push(target);"
+ ],
+ [
+  "new a lap already counted is counted again",
+  "domain/scheduler/edges.rs",
+  "if !run_state.loop_states.contains_key(region.id.as_str())",
+  "if (BUG || !run_state.loop_states.contains_key(region.id.as_str()))"
+ ],
+ [
+  "new a collection is entered twice",
+  "domain/scheduler/collections.rs",
+  "    if run_state.collection_states.contains_key(region.id.as_str()) {\n        return actions;",
+  "    if !BUG && run_state.collection_states.contains_key(region.id.as_str()) {\n        return actions;"
+ ],
+ [
+  "new a node already launched is launched again",
+  "domain/scheduler/forward.rs",
+  "            } else {\n                return None;\n            }\n        }\n    };",
+  "            } else if BUG {\n                ts.iter + 1\n            } else {\n                return None;\n            }\n        }\n    };"
+ ],
+ [
+  "new a spawn gives back the slot of another lap",
+  "domain/admission.rs",
+  "&& x.iter == node.iter",
+  "&& (BUG || x.iter == node.iter)"
+ ],
+ [
+  "new the failure of an old lap fails the node",
+  "domain/projection/node_incident.rs",
+  "            if iter >= node.iter {\n                node.status = NodeStatus::Failed;",
+  "            if BUG || iter >= node.iter {\n                node.status = NodeStatus::Failed;"
+ ],
+ [
+  "new a released lap stays failed",
+  "domain/projection/node_completion.rs",
+  "                it.status = NodeStatus::Running;\n                it.completion_released = true;",
+  "                if !BUG {\n                    it.status = NodeStatus::Running;\n                }\n                it.completion_released = true;"
+ ],
+ [
+  "new the end of a lap is written on the latest",
+  "domain/projection/node_completion.rs",
+  "                node.skip_reason = skip_reason.clone();\n            }\n            let iter = event.iter.unwrap_or(node.iter);",
+  "                node.skip_reason = skip_reason.clone();\n            }\n            let iter = if BUG { node.iter } else { event.iter.unwrap_or(node.iter) };"
+ ],
+ [
+  "new a later lap is not waited for",
+  "domain/scheduler/liveness.rs",
+  "    if region.members.iter().any(|m| m == target) {\n        return false;\n    }\n    let source_iter",
+  "    if BUG || region.members.iter().any(|m| m == target) {\n        return false;\n    }\n    let source_iter"
+ ],
+ [
+  "new the last lap waits for another",
+  "domain/scheduler/liveness.rs",
+  "    if source_iter >= max_iter {\n        return false;",
+  "    if !BUG && source_iter >= max_iter {\n        return false;"
+ ],
+ [
+  "new a closed loop still iterates",
+  "domain/scheduler/liveness.rs",
+  "        .is_some_and(|ls| ls.done)\n    {\n        return false;\n    }\n    // Force-routed",
+  "        .is_some_and(|ls| ls.done && !BUG)\n    {\n        return false;\n    }\n    // Force-routed"
+ ],
+ [
+  "new a paused Run may not be completed",
+  "domain/transition_guard/mod.rs",
+  "EventKind::RunCompleted if state.status == RunStatus::Completed ||",
+  "EventKind::RunCompleted if (BUG && state.status == RunStatus::Paused) || state.status == RunStatus::Completed ||"
+ ]
+]

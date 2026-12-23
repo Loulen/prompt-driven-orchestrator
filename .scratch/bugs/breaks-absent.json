@@ -1,0 +1,20 @@
+[
+[
+"rename_run writes nothing",
+"application/commands/lifecycle.rs",
+"    if let Err(e) = append_event(&state, &rename_event).await {",
+"    if BUG { return (StatusCode::OK, Json(serde_json::json!({ \"ok\": true }))).into_response(); }\n    if let Err(e) = append_event(&state, &rename_event).await {"
+],
+[
+"inject_artifact says nothing in the log",
+"application/commands/lifecycle.rs",
+"            \"command\": \"inject_artifact\",\n            \"path\": path,\n        })),\n    };\n",
+"            \"command\": \"inject_artifact\",\n            \"path\": path,\n        })),\n    };\n    if BUG { return (StatusCode::OK, Json(serde_json::json!({ \"ok\": true }))).into_response(); }\n"
+],
+[
+"the name is lost",
+"application/commands/lifecycle.rs",
+"serde_json::json!({ \"name\": new_name })",
+"serde_json::json!({ \"name\": if BUG { \"\" } else { new_name.as_str() } })"
+]
+]

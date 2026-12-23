@@ -1,0 +1,49 @@
+diff --git a/crates/pdo-run/src/application/stale/tests/reads.rs b/crates/pdo-run/src/application/stale/tests/reads.rs
+index bd24c785f..53072e6c3 100644
+--- a/crates/pdo-run/src/application/stale/tests/reads.rs
++++ b/crates/pdo-run/src/application/stale/tests/reads.rs
+@@ -5,6 +5,7 @@ use pretty_assertions::assert_eq;
+ use super::*;
+ 
+ /// The nodes with a session to look at: those at work, and those whose agent waits in its session.
++/// Left open: the laps of a collection, where several run at once and only the latest is looked at.
+ #[test]
+ fn the_nodes_that_hold_a_session() {
+     let waits = |cause| format!("> node_awaiting_user work#2 {{\"cause\": \"{cause}\"}}");
+@@ -17,7 +18,10 @@ fn the_nodes_that_hold_a_session() {
+         (waits("children_pending"), None),
+         ("> node_completed work#2".into(), None),
+         ("> node_interrupted work#2 {\"reason\": \"\"}".into(), None),
+-        ("> node_waiting work#3".into(), None),
++        (
++            "> node_completed work#2\n> node_waiting work#3".into(),
++            None,
++        ),
+     ] {
+         let mut run = journal::run(&format!("> run_started\n> node_started work#2\n{then}"));
+         assert_eq!(session_holding_nodes(&run).pop(), expected, "{then}");
+diff --git a/crates/pdo-run/src/domain/harness_dialog.rs b/crates/pdo-run/src/domain/harness_dialog.rs
+index 967d28a8d..5fd33593a 100644
+--- a/crates/pdo-run/src/domain/harness_dialog.rs
++++ b/crates/pdo-run/src/domain/harness_dialog.rs
+@@ -260,7 +260,7 @@ mod tests {
+     }
+ 
+     /// What the watch does of attempt 1 of `a`: its dialog on screen, then not, while it starts and
+-    /// after.
++    /// after. Left open: an item of a collection that asks once the next item started.
+     #[test]
+     fn a_dialog_is_declared_once_and_lifted_when_it_leaves_the_screen() {
+         use DialogStep::*;
+@@ -274,7 +274,10 @@ mod tests {
+             (vec![ANOTHER], [Keep, Done, Keep, Done]),
+             (vec!["> node_completed a#1"], [Done; 4]),
+             (vec![again], [Done; 4]),
+-            (vec!["> node_started a#2"], [Done; 4]),
++            (
++                vec!["> node_completed a#1", "> node_started a#2"],
++                [Done; 4],
++            ),
+         ] {
+             let events = log(&then);
+             let facts = dialog_facts(&events, &project(&events).unwrap(), "a", 1, 1);

@@ -145,6 +145,10 @@ async fn awaits_on_the_dialog_then_resumes_once_answered(daemon: &TestDaemon, an
         "Trust your organization's managed settings? Answer 1 (yes) or 2 (exit) in the terminal"
     );
     assert_eq!(awaiting["dialog"]["title"], "Claude Code is asking you");
+    assert_eq!(
+        awaiting["dialog"]["hint"],
+        "The node resumes as soon as you answer. 2 exits Claude Code: the node then fails."
+    );
     assert_eq!(run["awaiting_reason_code"], Value::Null, "not an incident");
     assert_eq!(
         run["awaiting_reason"],

@@ -258,769 +258,89 @@ pub(crate) async fn retry_as_resume(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::graph_text;
 
-    // The pure parse: wire shapes in, verdicts out, no HTTP and no daemon.
-    // `#[test]`, not `#[tokio::test]`: `CommandParseError` is `PartialEq`, so no
-    // response body has to be read back asynchronously to see what was rejected.
-
-    /// Build a wire request from its JSON, exactly as axum's extractor would.
-    fn wire(json: serde_json::Value) -> RunCommandRequest {
-        serde_json::from_value(json).expect("test fixture must deserialise")
-    }
-
-    fn parse(json: serde_json::Value) -> Result<RunCommand, CommandParseError> {
-        parse_run_command(wire(json))
-    }
-
-    fn reject(json: serde_json::Value) -> String {
-        parse(json).expect_err("expected a rejection").0
-    }
-
+    /// What a command answers once the Run was looked at again: what started, else how the Run ended,
+    /// else why nothing did. The commands themselves are played in `tests/use_cases/commands.rs`.
     #[test]
-    fn set_region_max_iter_parses_region_and_cap() {
-        assert_eq!(
-            parse(
-                serde_json::json!({ "kind": "set_region_max_iter", "region_id": "R", "max_iter": 8 })
-            ),
-            Ok(RunCommand::SetRegionMaxIter {
-                region_id: "R".into(),
-                max_iter: 8
-            })
-        );
-    }
-
-    #[test]
-    fn set_region_max_cost_parses_a_dollar_cap_and_null_as_removal() {
-        assert_eq!(
-            parse(serde_json::json!({
-                "kind": "set_region_max_cost", "region_id": "R", "max_cost_usd": 8.5
-            })),
-            Ok(RunCommand::SetRegionMaxCost {
-                region_id: "R".into(),
-                max_cost_usd: Some(8.5)
-            })
-        );
-        assert_eq!(
-            parse(serde_json::json!({
-                "kind": "set_region_max_cost", "region_id": "R", "max_cost_usd": 3
-            })),
-            Ok(RunCommand::SetRegionMaxCost {
-                region_id: "R".into(),
-                max_cost_usd: Some(3.0)
-            })
-        );
-        assert_eq!(
-            parse(serde_json::json!({
-                "kind": "set_region_max_cost", "region_id": "R", "max_cost_usd": null
-            })),
-            Ok(RunCommand::SetRegionMaxCost {
-                region_id: "R".into(),
-                max_cost_usd: None
-            })
-        );
-    }
-
-    #[test]
-    fn set_region_max_cost_refuses_a_missing_non_positive_or_non_numeric_cap() {
-        assert_eq!(
-            reject(serde_json::json!({ "kind": "set_region_max_cost" })),
-            "region_id required for set_region_max_cost"
-        );
-        assert!(
-            reject(serde_json::json!({ "kind": "set_region_max_cost", "region_id": "R" }))
-                .starts_with("max_cost_usd required for set_region_max_cost")
-        );
-        for bad in [serde_json::json!(0), serde_json::json!(-2)] {
-            assert_eq!(
-                reject(serde_json::json!({
-                    "kind": "set_region_max_cost", "region_id": "R", "max_cost_usd": bad
-                })),
-                "max_cost_usd must be a positive amount in dollars"
-            );
-        }
-        assert_eq!(
-            reject(serde_json::json!({
-                "kind": "set_region_max_cost", "region_id": "R", "max_cost_usd": "five"
-            })),
-            "max_cost_usd must be a positive amount in dollars, or null"
-        );
-    }
-
-    #[test]
-    fn set_region_max_iter_reports_region_before_cap() {
-        // `{"kind":"set_region_max_iter"}` alone complains about the region first.
-        assert_eq!(
-            reject(serde_json::json!({ "kind": "set_region_max_iter" })),
-            "region_id required for set_region_max_iter"
-        );
-        assert_eq!(
-            reject(serde_json::json!({ "kind": "set_region_max_iter", "region_id": "R" })),
-            "max_iter required for set_region_max_iter"
-        );
-        assert_eq!(
-            reject(
-                serde_json::json!({ "kind": "set_region_max_iter", "region_id": "R", "max_iter": 0 })
-            ),
-            "max_iter must be positive"
-        );
-    }
-
-    #[test]
-    fn force_route_parses_from_and_target() {
-        assert_eq!(
-            parse(serde_json::json!({ "kind": "force_route", "from": "rev", "target": "end" })),
-            Ok(RunCommand::ForceRoute {
-                from: "rev".into(),
-                target: "end".into()
-            })
-        );
-    }
-
-    #[test]
-    fn force_route_reports_source_before_target() {
-        assert_eq!(
-            reject(serde_json::json!({ "kind": "force_route" })),
-            "from required for force_route"
-        );
-        assert_eq!(
-            reject(serde_json::json!({ "kind": "force_route", "from": "rev" })),
-            "target required for force_route"
-        );
-    }
-
-    #[test]
-    fn skip_node_parses_with_default_iter_and_overrides() {
-        assert_eq!(
-            parse(serde_json::json!({ "kind": "skip_node", "node_id": "n1" })),
-            Ok(RunCommand::SkipNode {
-                node_id: "n1".into(),
-                iter: 1,
-                overrides: None
-            })
-        );
-        let with_ov = parse(serde_json::json!({
-            "kind": "skip_node",
-            "node_id": "n1",
-            "iter": 2,
-            "overrides": { "out": "hello" }
-        }))
-        .expect("valid");
-        match with_ov {
-            RunCommand::SkipNode {
-                node_id,
-                iter,
-                overrides: Some(ov),
-            } => {
-                assert_eq!(node_id, "n1");
-                assert_eq!(iter, 2);
-                assert_eq!(ov.get("out"), Some(&"hello".to_string()));
+    fn a_command_answers_what_started_or_why_nothing_did() {
+        let answer = |spawns: Vec<SpawnOutcome>, terminal| {
+            let mut summary = ReEvalSummary {
+                terminal,
+                ..Default::default()
+            };
+            for (outcome, iter) in spawns.into_iter().zip(1..) {
+                summary.record_spawn("a", iter, outcome);
             }
-            other => panic!("unexpected parse: {other:?}"),
-        }
-    }
-
-    #[test]
-    fn skip_node_requires_a_node_id() {
-        assert_eq!(
-            reject(serde_json::json!({ "kind": "skip_node" })),
-            "node_id required for skip_node"
-        );
-    }
-
-    #[test]
-    fn start_node_carries_overrides() {
-        let cmd = parse(serde_json::json!({
-            "kind": "start_node",
-            "node_id": "n1",
-            "overrides": { "task": "dummy" }
-        }))
-        .expect("valid");
-        match cmd {
-            RunCommand::StartNode {
-                node_id,
-                overrides: Some(ov),
-            } => {
-                assert_eq!(node_id, "n1");
-                assert_eq!(ov.get("task"), Some(&"dummy".to_string()));
-            }
-            other => panic!("unexpected parse: {other:?}"),
-        }
-    }
-
-    #[test]
-    fn parse_accepts_every_kind() {
-        let cases: [(serde_json::Value, RunCommand); 18] = [
-            (
-                serde_json::json!({ "kind": "mark_node_done", "node_id": "n1", "iter": 3 }),
-                RunCommand::MarkNodeDone {
-                    node_id: "n1".into(),
-                    iter: 3,
-                },
-            ),
-            (
-                serde_json::json!({ "kind": "release_node_completion", "node_id": "n1", "iter": 3 }),
-                RunCommand::ReleaseNodeCompletion {
-                    node_id: "n1".into(),
-                    iter: Some(3),
-                },
-            ),
-            (
-                serde_json::json!({ "kind": "extend_cycle", "node_id": "n1", "additional_iter": 2 }),
-                RunCommand::ExtendCycle {
-                    node_id: "n1".into(),
-                    additional_iter: 2,
-                },
-            ),
-            (
-                serde_json::json!({ "kind": "bump_region", "region_id": "r1", "additional_iter": 2 }),
-                RunCommand::Region {
-                    region_id: "r1".into(),
-                    action: RegionAction::Bump { additional_iter: 2 },
-                },
-            ),
-            (
-                serde_json::json!({ "kind": "end_region", "region_id": "r1" }),
-                RunCommand::Region {
-                    region_id: "r1".into(),
-                    action: RegionAction::End,
-                },
-            ),
-            (
-                serde_json::json!({ "kind": "pause_run" }),
-                RunCommand::PauseRun,
-            ),
-            (
-                serde_json::json!({ "kind": "resume_run" }),
-                RunCommand::ResumeRun,
-            ),
-            (
-                serde_json::json!({ "kind": "cancel_run" }),
-                RunCommand::CancelRun,
-            ),
-            (
-                serde_json::json!({ "kind": "kill_node", "node_id": "n1", "iter": 7 }),
-                RunCommand::KillNode {
-                    node_id: "n1".into(),
-                    iter: 7,
-                },
-            ),
-            (
-                serde_json::json!({ "kind": "restart_node", "node_id": "n1", "iter": 7 }),
-                RunCommand::RestartNode {
-                    node_id: "n1".into(),
-                    iter: 7,
-                },
-            ),
-            (
-                serde_json::json!({ "kind": "recover_node", "node_id": "n1", "iter": 7 }),
-                RunCommand::RecoverNode {
-                    node_id: "n1".into(),
-                    iter: 7,
-                },
-            ),
-            (
-                serde_json::json!({ "kind": "start_node", "node_id": "n1" }),
-                RunCommand::StartNode {
-                    node_id: "n1".into(),
-                    overrides: None,
-                },
-            ),
-            (
-                serde_json::json!({ "kind": "inject_artifact", "path": "a/b.md", "content": "x" }),
-                RunCommand::InjectArtifact {
-                    path: "a/b.md".into(),
-                    content: "x".into(),
-                },
-            ),
-            (
-                serde_json::json!({ "kind": "rename_run", "name": "hello" }),
-                RunCommand::RenameRun {
-                    name: "hello".into(),
-                },
-            ),
-            (
-                serde_json::json!({ "kind": "cleanup_run" }),
-                RunCommand::CleanupRun(Default::default()),
-            ),
-            (
-                serde_json::json!({ "kind": "cleanup_run", "force": true, "dry_run": true }),
-                RunCommand::CleanupRun(crate::application::archive::ArchiveOptions {
-                    force: true,
-                    dry_run: true,
-                }),
-            ),
-            (
-                serde_json::json!({ "kind": "purge_caches" }),
-                RunCommand::PurgeCaches,
-            ),
-            (
-                serde_json::json!({ "kind": "retry_all" }),
-                RunCommand::RetryAll { force: false },
-            ),
-        ];
-
-        for (json, want) in cases {
-            let label = json.to_string();
-            assert_eq!(parse(json), Ok(want), "{label}");
-        }
-    }
-
-    #[test]
-    fn parse_rejects_carry_the_exact_wire_message() {
-        for (json, want) in [
-            (
-                serde_json::json!({ "kind": "mark_node_done" }),
-                "node_id required for mark_node_done",
-            ),
-            (
-                serde_json::json!({ "kind": "release_node_completion" }),
-                "node_id required for release_node_completion",
-            ),
-            (
-                serde_json::json!({ "kind": "extend_cycle" }),
-                "node_id required for extend_cycle",
-            ),
-            (
-                serde_json::json!({ "kind": "extend_cycle", "node_id": "n1" }),
-                "additional_iter required for extend_cycle",
-            ),
-            (
-                serde_json::json!({ "kind": "extend_cycle", "node_id": "n1", "additional_iter": 0 }),
-                "additional_iter must be positive",
-            ),
-            (
-                serde_json::json!({ "kind": "bump_region" }),
-                "region_id required for bump_region",
-            ),
-            (
-                serde_json::json!({ "kind": "end_region" }),
-                "region_id required for end_region",
-            ),
-            (
-                serde_json::json!({ "kind": "bump_region", "region_id": "r1" }),
-                "additional_iter required for bump_region",
-            ),
-            (
-                serde_json::json!({ "kind": "bump_region", "region_id": "r1", "additional_iter": -1 }),
-                "additional_iter must be positive",
-            ),
-            (
-                serde_json::json!({ "kind": "kill_node" }),
-                "node_id required for kill_node",
-            ),
-            (
-                serde_json::json!({ "kind": "restart_node" }),
-                "node_id required for restart_node",
-            ),
-            (
-                serde_json::json!({ "kind": "start_node" }),
-                "node_id required for start_node",
-            ),
-            (
-                serde_json::json!({ "kind": "inject_artifact" }),
-                "path required for inject_artifact",
-            ),
-            (
-                serde_json::json!({ "kind": "inject_artifact", "path": "a.md" }),
-                "content required for inject_artifact",
-            ),
-            (
-                serde_json::json!({ "kind": "inject_artifact", "path": "../x", "content": "x" }),
-                "path traversal not allowed",
-            ),
-            (
-                serde_json::json!({ "kind": "bogus_command" }),
-                "unknown command: bogus_command",
-            ),
-        ] {
-            let label = json.to_string();
-            assert_eq!(reject(json), want, "{label}");
-        }
-    }
-
-    #[test]
-    fn parse_checks_fields_in_the_order_the_wire_expects() {
-        // Two orderings that a rewrite silently inverts. Both are observable:
-        // the same malformed request answers a different message.
-        assert_eq!(
-            reject(serde_json::json!({ "kind": "bump_region" })),
-            "region_id required for bump_region",
-            "the region comes before the count"
-        );
-        assert_eq!(
-            reject(serde_json::json!({ "kind": "inject_artifact", "path": "../escape" })),
-            "content required for inject_artifact",
-            "a missing body outranks a hostile path"
-        );
-        // And the kind match outranks every field check: an unknown kind with
-        // nothing else in the body still reports the kind.
-        assert_eq!(
-            reject(serde_json::json!({ "kind": "ghost" })),
-            "unknown command: ghost"
-        );
-    }
-
-    #[test]
-    fn parse_keeps_the_lenient_defaults() {
-        // Three leniencies that look like bugs and are not.
-        assert_eq!(
-            parse(serde_json::json!({ "kind": "mark_node_done", "node_id": "n1" })),
-            Ok(RunCommand::MarkNodeDone {
-                node_id: "n1".into(),
-                iter: 1
-            }),
-            "an omitted iter means 1, not 'current'"
-        );
-        assert_eq!(
-            parse(serde_json::json!({ "kind": "rename_run" })),
-            Ok(RunCommand::RenameRun {
-                name: String::new()
-            }),
-            "an omitted name renames to the empty string"
-        );
-        assert_eq!(
-            parse(
-                serde_json::json!({ "kind": "end_region", "region_id": "r1", "additional_iter": 5 })
-            ),
-            Ok(RunCommand::Region {
-                region_id: "r1".into(),
-                action: RegionAction::End
-            }),
-            "a stray additional_iter on end_region is accepted and dropped"
-        );
-        // `start_node` drops the wire `iter` — the server derives it.
-        assert_eq!(
-            parse(serde_json::json!({ "kind": "start_node", "node_id": "n1", "iter": 99 })),
-            Ok(RunCommand::StartNode {
-                node_id: "n1".into(),
-                overrides: None,
-            })
-        );
-    }
-
-    #[test]
-    fn parse_rejects_every_traversal_shape() {
-        for bad in [
-            "../../etc/passwd",
-            "/absolute/path.md",
-            "ok/../../../escape",
-        ] {
-            assert_eq!(
-                reject(serde_json::json!({
-                    "kind": "inject_artifact", "path": bad, "content": "x"
-                })),
-                "path traversal not allowed",
-                "{bad}"
-            );
-        }
-    }
-
-    #[test]
-    fn kind_str_round_trips_every_variant() {
-        // `kind_str` is total over `RegionAction` precisely because Bump and End are
-        // distinguished in the type.
-        for kind in [
-            "mark_node_done",
-            "release_node_completion",
-            "extend_cycle",
-            "bump_region",
-            "end_region",
-            "set_region_max_iter",
-            "set_region_max_cost",
-            "pause_run",
-            "resume_run",
-            "cancel_run",
-            "kill_node",
-            "restart_node",
-            "start_node",
-            "inject_artifact",
-            "rename_run",
-            "cleanup_run",
-            "retry_teardown",
-            "purge_caches",
-            "retry_all",
-        ] {
-            let cmd = parse(serde_json::json!({
-                "kind": kind,
-                "node_id": "n1",
-                "region_id": "r1",
-                "additional_iter": 1,
-                "max_iter": 2,
-                "max_cost_usd": 5,
-                "path": "a.md",
-                "content": "x",
-            }))
-            .unwrap_or_else(|e| panic!("{kind} must parse: {}", e.0));
-            assert_eq!(cmd.kind_str(), kind);
-        }
-    }
-
-    #[test]
-    fn parse_error_renders_as_400_json() {
-        let resp = CommandParseError("boom".to_string()).into_response();
-        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-        assert_eq!(
-            resp.headers()
-                .get(axum::http::header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok()),
-            Some("application/json")
-        );
-    }
-
-    // `into_response_body` is what makes a command answer "here is what actually
-    // happened" instead of a blind `{ok:true}`. Promised to the Pipeline Manager in
-    // its prompt preamble.
-
-    /// A plain `Spawned`, for tests that only care about the BUCKET `record_spawn`
-    /// files an outcome in. The variant's sub-worktree fields are deliberately
-    /// ignored by the summary — that detail belongs to `restart_verdict`.
-    fn spawned_sample() -> SpawnOutcome {
-        SpawnOutcome::Spawned {
+            summary.into_response_body()
+        };
+        let started = || SpawnOutcome::Spawned {
             reused_sub_worktree: false,
             base_sha: None,
             interrupted_git_ops: Vec::new(),
-        }
-    }
-
-    fn summary_with(spawned: &[(&str, i64)], skipped: &[&str]) -> ReEvalSummary {
-        let mut s = ReEvalSummary::default();
-        for (node_id, iter) in spawned {
-            s.record_spawn(node_id, *iter, spawned_sample());
-        }
-        for reason in skipped {
-            s.skipped.push((*reason).to_string());
-        }
-        s
-    }
-
-    #[test]
-    fn response_body_reports_spawns_when_anything_launched() {
-        let body = summary_with(&[("worker", 2), ("scribe", 1)], &[]).into_response_body();
-        assert_eq!(
-            body,
-            serde_json::json!({
-                "ok": true,
-                "spawned": [
-                    { "node_id": "worker", "iter": 2 },
-                    { "node_id": "scribe", "iter": 1 },
-                ]
-            })
-        );
-    }
-
-    #[test]
-    fn response_body_prefers_spawns_over_a_terminal_verdict() {
-        // A run that both spawned and went terminal reports the spawns: the
-        // manager needs to know work started, and the terminal state is visible
-        // in the projection anyway.
-        let mut s = summary_with(&[("worker", 1)], &["something was skipped"]);
-        s.terminal = Some(ReEvalTerminal::Completed);
-        let body = s.into_response_body();
-        assert_eq!(body["spawned"][0]["node_id"], "worker");
-        assert!(body.get("noop").is_none(), "got {body}");
-    }
-
-    #[test]
-    fn response_body_explains_every_flavour_of_nothing_happened() {
-        for (summary, want_reason) in [
-            (summary_with(&[], &[]), "no eligible spawn"),
-            (
-                summary_with(&[], &["worker iter 2 throttled", "scribe refused"]),
-                "worker iter 2 throttled; scribe refused",
-            ),
-            (
-                {
-                    let mut s = summary_with(&[], &["ignored once terminal"]);
-                    s.terminal = Some(ReEvalTerminal::Completed);
-                    s
-                },
-                "run completed",
-            ),
-            (
-                {
-                    let mut s = summary_with(&[], &[]);
-                    s.terminal = Some(ReEvalTerminal::Halted("region exhausted".into()));
-                    s
-                },
-                "run halted: region exhausted",
-            ),
-        ] {
-            let body = summary.into_response_body();
-            assert_eq!(
-                body,
-                serde_json::json!({ "ok": true, "noop": true, "reason": want_reason })
-            );
-        }
-    }
-
-    #[test]
-    fn record_spawn_maps_every_outcome_to_the_right_bucket() {
-        // The three non-`Spawned` outcomes all read as "why nothing started", which
-        // is why `Deferred` joins `Refused`/`Failed` rather than getting its own arm.
-        let mut s = ReEvalSummary::default();
-        s.record_spawn("a", 1, spawned_sample());
-        s.record_spawn("b", 4, SpawnOutcome::Throttled);
-        s.record_spawn(
-            "c",
-            1,
-            SpawnOutcome::Refused {
-                reason: "refused c".into(),
-            },
-        );
-        s.record_spawn(
-            "d",
-            1,
-            SpawnOutcome::Deferred {
-                reason: "deferred d".into(),
-            },
-        );
-        s.record_spawn(
-            "e",
-            1,
-            SpawnOutcome::Failed {
-                reason: "failed e".into(),
-            },
-        );
-
-        assert_eq!(s.spawned, vec![("a".to_string(), 1)]);
-        assert_eq!(
-            s.skipped,
+        };
+        let not_started = || {
+            let reason = |reason: &str| reason.to_string();
             vec![
-                "node 'b' iter 4 throttled into waiting (session cap)".to_string(),
-                "refused c".to_string(),
-                "deferred d".to_string(),
-                "failed e".to_string(),
+                SpawnOutcome::Throttled,
+                SpawnOutcome::Refused {
+                    reason: reason("live already"),
+                },
+                SpawnOutcome::Deferred {
+                    reason: reason("no container yet"),
+                },
+                SpawnOutcome::Failed {
+                    reason: reason("no tmux"),
+                },
             ]
+        };
+        let nothing =
+            |reason: &str| serde_json::json!({ "ok": true, "noop": true, "reason": reason });
+        let laps = [1, 2].map(|iter| serde_json::json!({ "iter": iter, "node_id": "a" }));
+        let spawned = serde_json::json!({ "ok": true, "spawned": laps });
+        let refused = "node 'a' iter 1 throttled into waiting (session cap); live already; \
+                       no container yet; no tmux";
+        assert_eq!(answer(vec![], None), nothing("no eligible spawn"));
+        assert_eq!(answer(not_started(), None), nothing(refused));
+        let completed = Some(ReEvalTerminal::Completed);
+        assert_eq!(answer(vec![started(), started()], completed), spawned);
+        // Left open: whether a command that ended the Run, or parked it, answers `noop` too.
+        let why = |spawns, ended| answer(spawns, Some(ended))["reason"].clone();
+        assert_eq!(
+            why(not_started(), ReEvalTerminal::Completed),
+            "run completed"
+        );
+        let halted = ReEvalTerminal::Halted("no way".into());
+        assert_eq!(why(vec![], halted), "run halted: no way");
+        let parked = ReEvalTerminal::Interrupted("no way".into());
+        assert_eq!(
+            why(vec![], parked),
+            "run interrupted (awaiting user): no way"
         );
     }
 
+    /// The variables an extended cycle raises: those its node's outgoing edges are bounded by.
     #[test]
-    fn extract_var_refs_finds_dollar_variables_in_switch_outputs() {
-        use pdo_pipeline::domain::pipeline::*;
-
-        let pipeline = PipelineDef {
-            name: "test".into(),
-            version: None,
-            variables: HashMap::new(),
-            nodes: vec![NodeDef {
-                free_live_artifacts: false,
-                live_artifacts: Vec::new(),
-                skills: Vec::new(),
-                isolated_worktree: None,
-                id: "sw1".into(),
-                name: "switch".into(),
-                node_type: NodeType::Switch,
-                inputs: vec![Port {
-                    name: "in".into(),
-                    port_type: PortType::Markdown,
-                    frontmatter: None,
-                    when: None,
-                    description: None,
-                    instructions: None,
-                    required: false,
-                }],
-                outputs: vec![Port {
-                    name: "pass".into(),
-                    port_type: PortType::Markdown,
-                    frontmatter: None,
-                    when: Some(serde_yaml::from_str("iter: { lt: \"$max_iter_review\" }").unwrap()),
-                    description: None,
-                    instructions: None,
-                    required: false,
-                }],
-                interactive: false,
-                view: None,
-                max_iter: None,
-                over: None,
-                pin_harness: None,
-                harnesses: Default::default(),
-                agent_choice: None,
-                auto_fail: None,
-                orchestrator: false,
-                on_demand: false,
-                interface_template: None,
-            }],
-            edges: vec![EdgeDef {
-                source: EdgeSource::single("reviewer", "review"),
-                target: EdgeEndpoint {
-                    node: "sw1".into(),
-                    port: "in".into(),
-                },
-                reason: None,
-                when: None,
-                is_else: false,
-                repeated: false,
-                ..Default::default()
-            }],
-            loops: Vec::new(),
-            notes: Vec::new(),
-            prompt_required: true,
-            grid_size: None,
-            wait_for_started_nodes: false,
-        };
-
-        let refs = extract_variable_refs_from_outgoing_edges(&pipeline, "reviewer");
-        assert_eq!(refs, vec!["max_iter_review"]);
-    }
-
-    #[test]
-    fn extract_var_refs_empty_for_no_vars() {
-        use pdo_pipeline::domain::pipeline::*;
-
-        let pipeline = PipelineDef {
-            name: "test".into(),
-            version: None,
-            variables: HashMap::new(),
-            nodes: vec![NodeDef {
-                free_live_artifacts: false,
-                live_artifacts: Vec::new(),
-                skills: Vec::new(),
-                isolated_worktree: None,
-                id: "b".into(),
-                name: "b".into(),
-                node_type: NodeType::Agent,
-                inputs: vec![Port {
-                    name: "in".into(),
-                    port_type: PortType::Markdown,
-                    frontmatter: None,
-                    when: None,
-                    description: None,
-                    instructions: None,
-                    required: false,
-                }],
-                outputs: vec![],
-                interactive: false,
-                view: None,
-                max_iter: None,
-                over: None,
-                pin_harness: None,
-                harnesses: Default::default(),
-                agent_choice: None,
-                auto_fail: None,
-                orchestrator: false,
-                on_demand: false,
-                interface_template: None,
-            }],
-            edges: vec![EdgeDef {
-                source: EdgeSource::single("a", "out"),
-                target: EdgeEndpoint {
-                    node: "b".into(),
-                    port: "in".into(),
-                },
-                reason: None,
-                when: None,
-                is_else: false,
-                repeated: false,
-                ..Default::default()
-            }],
-            loops: Vec::new(),
-            notes: Vec::new(),
-            prompt_required: true,
-            grid_size: None,
-            wait_for_started_nodes: false,
-        };
-
-        let refs = extract_variable_refs_from_outgoing_edges(&pipeline, "a");
-        assert!(refs.is_empty());
+    fn the_variables_that_bound_what_follows_a_node() {
+        let graph = r#"
+start -> check
+check -> sw
+check -> again
+check -> plain
+other -> far
+again -> end
+node {"id": "check", "outputs": [{"name": "out", "frontmatter": {"score": {"type": "number"}}}]}
+node {"id": "sw", "type": "switch", "inputs": [{"name": "in"}], "outputs": [{"name": "more", "when": {"score": {"lt": "$LAPS", "in": ["$ALSO", 3]}}}]}
+node {"id": "again", "max_iter": "$LAPS"}
+node {"id": "plain", "max_iter": 3}
+node {"id": "far", "max_iter": "$FAR"}
+"#;
+        let file = graph_text::pipeline(graph);
+        let pipeline = pipeline::parse_pipeline(&file.to_string())
+            .unwrap()
+            .pipeline;
+        let of = |node| extract_variable_refs_from_outgoing_edges(&pipeline, node);
+        assert_eq!(of("check"), ["ALSO", "LAPS"]);
+        assert!(of("start").is_empty());
     }
 }

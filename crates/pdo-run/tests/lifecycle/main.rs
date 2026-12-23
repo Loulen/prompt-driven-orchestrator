@@ -4,7 +4,6 @@
 //! Moved from the legacy crate's in-crate tests with the code they test (#924,
 //! #925).
 
-mod buttons;
 mod commands;
 mod completion;
 mod harness;

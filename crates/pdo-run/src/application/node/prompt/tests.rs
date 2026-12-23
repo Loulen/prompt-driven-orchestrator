@@ -87,10 +87,10 @@ refused -> build.refused
 build.spec -> end
 node {"id": "sketch", "outputs": [{"name": "bundle", "port_type": "files"}]}
 node {"id": "snaps", "outputs": [{"name": "shots", "port_type": "files"}]}
-node {"id": "build", "interactive": true, "orchestrator": true, "free_live_artifacts": true, "interface_template": {"file": "../../grilling.html", "sha256": "SHA", "size": 5, "prompt": "Run this grilling in a page.\n"}, "outputs": [{"name": "spec", "instructions": "The plan.\n\n  One line per step, `$MAX` at most.\n", "frontmatter": {"verdict": {"type": "enum", "allowed": ["PASS", "FAIL"]}}}, {"name": "count", "frontmatter": {"score": {"type": "number"}}}, {"name": "cover", "port_type": "image", "instructions": "The front page."}, {"name": "slides", "port_type": "image_list", "instructions": "One per step."}, {"name": "page", "port_type": "html", "instructions": "The report."}, {"name": "exports", "port_type": "files", "instructions": "The data."}], "live_artifacts": [{"name": "progress", "instructions": "Where you are.", "frontmatter": {"step": {"type": "string"}}}, {"name": "board", "port_type": "html"}, {"name": "screens", "port_type": "image_list"}]}
+node {"id": "build", "interactive": true, "orchestrator": true, "free_live_artifacts": true, "interface_template": {"file": "../../grilling.html", "sha256": "SHA", "size": 6, "prompt": "Run this grilling in a page.\n"}, "outputs": [{"name": "spec", "instructions": "The plan.\n\n  One line per step, `$MAX` at most.\n", "frontmatter": {"verdict": {"type": "enum", "allowed": ["PASS", "FAIL"]}}}, {"name": "count", "frontmatter": {"score": {"type": "number"}}}, {"name": "cover", "port_type": "image", "instructions": "The front page."}, {"name": "slides", "port_type": "image_list", "instructions": "One per step."}, {"name": "page", "port_type": "html", "instructions": "The report."}, {"name": "exports", "port_type": "files", "instructions": "The data."}], "live_artifacts": [{"name": "progress", "instructions": "Where you are.", "frontmatter": {"step": {"type": "string"}}}, {"name": "board", "port_type": "html"}, {"name": "screens", "port_type": "image_list"}]}
 "#;
 
-const PAGE: &[u8] = b"Q1 \xc3\xa9";
+const PAGE: &[u8] = b"Q1 \xc3\xa9\n";
 
 fn everything() -> PipelineDef {
     parsed(&EVERYTHING.replace("SHA", &template_sha256(PAGE)))
@@ -249,10 +249,10 @@ fn the_first_node_is_told_whether_the_run_has_a_prompt() {
 #[test]
 fn only_an_interactive_agent_gets_its_interface_template() {
     let none = Variables::new();
-    let graph = |fields: &str| {
+    let graph = |fields: &str, usage: &str| {
         let sha = template_sha256(PAGE);
         parsed(&format!(
-            r#"node {{"id": "work", {fields}, "interface_template": {{"file": "..", "sha256": "{sha}", "size": 5, "prompt": " \n"}}}}"#
+            r#"node {{"id": "work", {fields}, "interface_template": {{"file": "..", "sha256": "{sha}", "size": 6{usage}}}}}"#
         ))
     };
     let dir = tempfile::tempdir().unwrap();
@@ -268,7 +268,7 @@ fn only_an_interactive_agent_gets_its_interface_template() {
         let prompt = build_full_prompt(&context, "Do it.");
         (deliver_interface_template(&file, &context), prompt)
     };
-    let interactive = graph(r#""interactive": true"#);
+    let interactive = graph(r#""interactive": true"#, r#", "prompt": " \n""#);
     let (missing, _) = delivered(&interactive, 1);
     let missing = format!("{:#}", missing.unwrap_err());
     let expected = "interface template .. of node 'work' not delivered from ";
@@ -276,18 +276,22 @@ fn only_an_interactive_agent_gets_its_interface_template() {
 
     std::fs::create_dir_all(stored.parent().unwrap()).unwrap();
     std::fs::write(stored, PAGE).unwrap();
-    let (delivered_at, prompt) = delivered(&interactive, 2);
-    let at = artifacts.join("_interface-templates/work/iter-2/template.html");
-    assert_eq!(delivered_at.unwrap(), Some(at.clone()));
-    assert_eq!(std::fs::read(&at).unwrap(), PAGE);
-    assert!(prompt.contains(&format!("`{}`", at.display())), "{prompt}");
-    assert!(prompt.ends_with("---\n\nDo it.\n\n---\n\n/pdo-interactive\n"));
+    let no_usage = graph(r#""interactive": true"#, "");
+    for (template, iter) in [(&interactive, 2), (&no_usage, 3)] {
+        let (delivered_at, prompt) = delivered(template, iter);
+        let at = format!("_interface-templates/work/iter-{iter}/template.html");
+        let at = artifacts.join(at);
+        assert_eq!(delivered_at.unwrap(), Some(at.clone()));
+        assert_eq!(std::fs::read(&at).unwrap(), PAGE);
+        assert!(prompt.contains(&format!("`{}`", at.display())), "{prompt}");
+        assert!(prompt.ends_with("---\n\nDo it.\n\n---\n\n/pdo-interactive\n"));
+    }
 
     let mut script = interactive.clone();
     script.nodes.iter_mut().for_each(|n| {
         n.node_type = pdo_pipeline::domain::pipeline::NodeType::Script;
     });
-    for quiet in [graph(r#""interactive": false"#), script] {
+    for quiet in [graph(r#""interactive": false"#, ""), script] {
         let (delivered_at, prompt) = delivered(&quiet, 1);
         assert_eq!(delivered_at.unwrap(), None);
         assert!(!prompt.contains("Interface template"), "{prompt}");

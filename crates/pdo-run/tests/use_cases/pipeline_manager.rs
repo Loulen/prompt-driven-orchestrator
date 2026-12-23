@@ -28,5 +28,8 @@ async fn the_commands_of_the_manual_exist() {
                     kill_node restart_node mark_node_done release_node_completion inject_artifact \
                     cleanup_run rename_run start_node extend_cycle";
     assert_eq!(shown.join(" "), expected);
-    assert!(manual.contains("**Never call `cleanup_run` on your own initiative.**"));
+    let mut sections = manual.split("\n### ");
+    let cleanup = sections.find(|section| section.contains(". cleanup_run\n"));
+    let warned = "**Never call `cleanup_run` on your own initiative.**";
+    assert!(cleanup.unwrap().contains(warned));
 }

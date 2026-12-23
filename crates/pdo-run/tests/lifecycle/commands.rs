@@ -15,24 +15,28 @@ use crate::helpers::*;
 async fn a_command_is_posted_to_its_run() {
     let tmp = tempfile::tempdir().unwrap();
     let state = test_state_with_dir(tmp.path()).await;
-    for (command, status, answer) in [
+    seed_completed_run(&state, "r1").await;
+    for (run, command, status, answer) in [
         (
+            "r1",
             r#"{"kind": "ghost"}"#,
             400,
             r#"{"error":"unknown command: ghost"}"#,
         ),
         (
+            "never-started",
             r#"{"kind": "pause_run"}"#,
             404,
             r#"{"error":"run not found"}"#,
         ),
         (
-            r#"{"kind": "kill_node", "node_id": "n1"}"#,
+            "r1",
+            r#"{"kind": "rename_run", "name": "Fix the login"}"#,
             200,
             r#"{"ok":true}"#,
         ),
     ] {
-        let (got, content_type, body) = command_triplet(&state, "never-started", command).await;
+        let (got, content_type, body) = command_triplet(&state, run, command).await;
         assert_eq!((got.as_u16(), body.as_str()), (status, answer), "{command}");
         assert_eq!(content_type, "application/json", "{command}");
     }

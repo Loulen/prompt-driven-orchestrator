@@ -688,7 +688,7 @@ async fn a_run_that_waits_for_the_operator() {
 "#,
     )
     .await;
-    // What a file unlocks: the Run its routing had parked.
+    // What a file unlocks: the Run its routing had parked. So does a route given by hand.
     plays(
         "start -> a\na -> end when {\"ok\": {\"eq\": true}}",
         r#"
@@ -704,6 +704,24 @@ async fn a_run_that_waits_for_the_operator() {
   run_completed
   (completed)
   answered 200 {"ok":true}
+"#,
+    )
+    .await;
+    plays(
+        "start -> a\na -> end when {\"ok\": {\"eq\": true}}",
+        r#"
+> launch
+  node_started a#1
+> a {"ok": false}
+  node_completed a#1
+  run_interrupted {"reason":"unrouted: node 'a' ?
+  (awaiting_user)
+> {"kind": "force_route", "from": "a", "target": "end"}
+  command_issued {"command":"force_route","from":"a","target":"end"}
+  command_issued {"command":"resume_run"}
+  run_completed
+  (completed)
+  answered 200 ?
 "#,
     )
     .await;
@@ -761,7 +779,8 @@ set {"variables": {"MAX": 1}}
 }
 
 /// What is given to a Run that failed or was halted starts it again. Left open: what a command answers
-/// when it wakes the Run and starts no node.
+/// when it wakes the Run and starts no node, and whether a route forced to `End` waits for the nodes
+/// that still lead there.
 #[tokio::test(start_paused = true)]
 async fn a_run_that_failed_is_given_something() {
     plays(
@@ -796,11 +815,9 @@ async fn a_run_that_failed_is_given_something() {
 > run_failed
   run_failed
   (failed)
-> {"kind": "force_route", "from": "a", "target": "end"}
-  command_issued {"command":"force_route","from":"a","target":"end"}
+> {"kind": "force_route", "from": "a", "target": "b"}
+  command_issued {"command":"force_route","from":"a","target":"b"}
   command_issued {"command":"resume_run"}
-  run_completed
-  (completed)
   answered 200 ?
 "#,
     )

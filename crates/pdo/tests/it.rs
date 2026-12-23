@@ -328,6 +328,10 @@ mod trigger_fires_filter;
 #[path = "extension_node_launch.rs"]
 mod extension_node_launch;
 
+// A node in launch on the embedded Runner is alive for the sweep (CORE-679).
+#[path = "embedded_runner_launch.rs"]
+mod embedded_runner_launch;
+
 // The Miroir des transcripts of a Run on the embedded Runner (CORE-580).
 #[path = "embedded_transcript_mirror.rs"]
 mod embedded_transcript_mirror;

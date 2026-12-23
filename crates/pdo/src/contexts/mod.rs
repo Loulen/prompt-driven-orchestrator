@@ -31,7 +31,7 @@ use pdo_platform::domain::release_channel::UpdateChannel;
 use pdo_platform::domain::service_health::ServiceHealthOverride;
 use pdo_platform::Platform;
 use pdo_run::application::ports::RunDirWatch;
-use pdo_session::adapters::tmux::TmuxCli;
+use pdo_session::adapters::tmux::{SlowCreation, TmuxCli};
 use pdo_session::application::ports::Tmux;
 use pdo_session::Session;
 use pdo_settings::adapters::contexts::ProjectTiers;
@@ -90,6 +90,8 @@ pub struct ContextResources {
     pub panic_on_stale_sweep: bool,
     /// Debug-only fault injection: the first spawn panics.
     pub panic_on_spawn: bool,
+    /// Debug-only seam: each tmux session creation waits this long first.
+    pub session_creation_delay: Option<std::time::Duration>,
     /// Debug-only fault injection: when a due Trigger's name matches, its tick
     /// `panic!`s.
     pub panic_on_trigger_name: Option<String>,
@@ -121,7 +123,11 @@ pub struct Contexts {
 
 /// Wire every context. Called once per daemon, at boot.
 pub(crate) fn wire(r: ContextResources, host: Arc<dyn ExtensionHost>) -> Contexts {
-    let tmux = Arc::new(TmuxCli::for_daemon(r.port));
+    let tmux: Arc<dyn Tmux> = Arc::new(TmuxCli::for_daemon(r.port));
+    let tmux = match r.session_creation_delay {
+        Some(delay) => Arc::new(SlowCreation::new(tmux, delay)),
+        None => tmux,
+    };
     wire_over(r, tmux, host)
 }
 
@@ -335,6 +341,7 @@ pub(crate) mod testing {
                 sandbox_home_override: None,
                 panic_on_stale_sweep: false,
                 panic_on_spawn: false,
+                session_creation_delay: None,
                 panic_on_trigger_name: None,
                 price_source_url: None,
                 price_refresh_at_boot: false,

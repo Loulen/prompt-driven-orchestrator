@@ -507,6 +507,7 @@ async fn the_bank_survives_a_daemon_restart() {
         panic_on_trigger_name: None,
         panic_on_stale_sweep: false,
         panic_on_spawn: false,
+        session_creation_delay: None,
         service_health_override: None,
         docker_cmd_override: None,
         sandbox_home_override: None,

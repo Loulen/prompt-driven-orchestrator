@@ -10,8 +10,10 @@ use crate::application::sessions::Sessions;
 use crate::domain::contract::{AttemptKey, HostDiagnostics};
 
 impl Sessions for EmbeddedRunner {
+    /// Alive in tmux, or in launch: reserved and not answered yet, tmux may
+    /// still be creating it (CORE-679).
     fn session_alive(&self, session: &str) -> bool {
-        self.tmux.session_exists(session)
+        self.session_in_launch(session) || self.tmux.session_exists(session)
     }
 
     fn session_closed_at(&self, session: &str) -> Option<SystemTime> {
@@ -31,10 +33,11 @@ impl Sessions for EmbeddedRunner {
     }
 
     fn stop_tentative(&self, key: &AttemptKey, session: &str, sandboxed: bool) -> bool {
+        self.in_launch().stop_tentative(session, key.attempt);
         if !self.runs_declared(session, Some(key.attempt)) {
             return false;
         }
-        self.kill_node_session(&key.run_id, session, sandboxed);
+        self.kill_tmux_and_container(&key.run_id, session, sandboxed);
         info!("{key}: its session {session} stopped, its Tentative no longer current");
         true
     }
@@ -44,12 +47,13 @@ impl Sessions for EmbeddedRunner {
     }
 
     fn kill_session(&self, session: &str) {
+        self.in_launch().stop_session(session);
         self.tmux.kill(session);
     }
 
     fn kill_node_session(&self, run_id: &str, session: &str, sandboxed: bool) {
-        self.tmux.kill(session);
-        self.kill_in_container(run_id, session, sandboxed);
+        self.in_launch().stop_session(session);
+        self.kill_tmux_and_container(run_id, session, sandboxed);
     }
 
     fn send_message(&self, session: &str, text: &str) {
@@ -78,6 +82,10 @@ impl Sessions for EmbeddedRunner {
         iter: i64,
         sandboxed: bool,
     ) -> String {
+        self.in_launch()
+            .stop_session(&pdo_session::domain::names::node_session_name(
+                run_id, node_id, iter,
+            ));
         let session = pdo_session::application::reap::snapshot_and_kill(
             self.tmux.as_ref(),
             run_dir,
@@ -93,6 +101,13 @@ impl Sessions for EmbeddedRunner {
 }
 
 impl EmbeddedRunner {
+    /// Kill `session` and its process in the Run's container, its marks in
+    /// launch left as they are: the caller lifts the ones it stops.
+    pub(super) fn kill_tmux_and_container(&self, run_id: &str, session: &str, sandboxed: bool) {
+        self.tmux.kill(session);
+        self.kill_in_container(run_id, session, sandboxed);
+    }
+
     /// Killing the tmux-side `docker exec` client leaves the container process
     /// (reparented onto PID 1) alive, so double it with a targeted in-container
     /// kill that scans `/proc` for this session's marker. No-op for `off`.

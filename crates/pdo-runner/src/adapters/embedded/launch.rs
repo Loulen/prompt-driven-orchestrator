@@ -9,7 +9,6 @@ use pdo_session::domain::names::{node_session_iter, parse_session_name, ParsedSe
 use tracing::{info, warn};
 
 use super::EmbeddedRunner;
-use crate::application::sessions::Sessions;
 use crate::application::LaunchError;
 use crate::domain::contract::{
     AttemptKey, DeclaredSession, Iterations, NodeCommand, NodeTail, ResumeCommand, RunnerEvent,
@@ -26,6 +25,7 @@ pub(super) fn launch_node(
     runner: &EmbeddedRunner,
     command: &NodeCommand,
 ) -> Result<Sequenced, LaunchError> {
+    let _answer = runner.answer_on_drop(&command.session, command.key.attempt);
     if runner.launches().claim(&command.key) == Claim::AlreadyLaunched {
         return Err(LaunchError::AlreadyLaunched {
             reason: format!(
@@ -116,7 +116,12 @@ pub(super) fn stop_superseded(
         if !key.supersedes(iter, attempt, iterations) {
             continue;
         }
-        runner.kill_node_session(&key.run_id, &session, sandboxed);
+        // Its own Tentative only: the session of the same name this launch
+        // creates stays in launch.
+        if let Some(attempt) = attempt {
+            runner.in_launch().stop_tentative(&session, attempt);
+        }
+        runner.kill_tmux_and_container(&key.run_id, &session, sandboxed);
         info!(
             "{key}: stopped session {session} of an earlier Tentative (attempt {}) before \
              launching its own",
@@ -220,6 +225,7 @@ pub(super) fn spawn_session(
 /// so a node resumed as a new Tentative (after the loss of its Runner,
 /// ADR-0133) adopts none; one a later Tentative already supersedes is refused.
 pub(super) fn resume_node(runner: &EmbeddedRunner, command: &ResumeCommand) -> anyhow::Result<()> {
+    let _answer = runner.answer_on_drop(&command.session, command.key.attempt);
     stop_superseded(
         runner,
         &command.key,

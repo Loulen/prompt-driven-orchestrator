@@ -67,4 +67,5 @@ pdo-extension-api.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
 filetime = "0.2"
+tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite = "0.26"

@@ -2,7 +2,8 @@
 
 use super::bill::follow;
 
-/// Copilot counts its own cost, in a unit with a published price.
+/// Copilot counts its own cost, in a unit with a published price. All its sessions are in one folder: only
+/// those the Run started are its own.
 #[test]
 fn a_session_of_copilot() {
     follow(
@@ -13,6 +14,7 @@ fn a_session_of_copilot() {
     ?gpt-5 ?low: no cost, because no reported cost reading
   b @1, copilot: no cost, because missing session identity
   no total
++ copilot of-nobody-here: {"type":"session.shutdown","data":{"totalNanoAiu":900000000000}}
 + copilot s1: {"type":"session.usage_checkpoint","data":{"totalNanoAiu":5000000000}}
   a @0, copilot: $0.05 reported
     ?gpt-5 ?low: $0.05

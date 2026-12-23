@@ -110,26 +110,28 @@ fn a_run_from_its_launch_to_its_archive() {
 > node_auto_complete_observed plan#1
 > merge_conflict_detected plan#1
 > merge_resolved_in_node_favour plan#1
+> run_renamed {"name": ""}
+  run: no name
 > run_renamed {"name": "Fix the login"}
   run: name "Fix the login"
 > run_repos_edited {"target_repos": []}
   no target_repos[0]
 > node_started build#1
-  nodes.build: iter 1, started_at @21, status running
-  nodes.build.iterations[0]: iter 1, started_at @21, status running
+  nodes.build: iter 1, started_at @22, status running
+  nodes.build.iterations[0]: iter 1, started_at @22, status running
   run: sessions_spawned 2
 > node_auto_completed plan#1
-  nodes.plan: completed_at @22, completed_iters [1], latest_completed_iter 1, status completed
-  nodes.plan.iterations[0]: completed_at @22, status completed
+  nodes.plan: completed_at @23, completed_iters [1], latest_completed_iter 1, status completed
+  nodes.plan.iterations[0]: completed_at @23, status completed
   run: waiting_for_started_nodes 1
 > node_completed build#1
-  nodes.build: completed_at @23, completed_iters [1], latest_completed_iter 1, status completed
-  nodes.build.iterations[0]: completed_at @23, status completed
+  nodes.build: completed_at @24, completed_iters [1], latest_completed_iter 1, status completed
+  nodes.build.iterations[0]: completed_at @24, status completed
   run: no waiting_for_started_nodes
 > run_completed
-  end_node.ports[0]: fired_at @24, status received
-  end_node.ports[1]: fired_at @24, status received
-  run: completed_at @24, status completed
+  end_node.ports[0]: fired_at @25, status received
+  end_node.ports[1]: fired_at @25, status received
+  run: completed_at @25, status completed
 > pipeline_modified
 > pipeline_lint
 > manager_started
@@ -139,13 +141,13 @@ fn a_run_from_its_launch_to_its_archive() {
 >   "excerpt": "x", "author": "user", "sent_at": "now", "batch_id": "b1"}
   review_comments[0]: author user, batch_id b1, excerpt x, from_ref fork, id rc1, line 3, path a.rs, sent_at now, side new, status sent, text "why?", to_ref tip
 > review_comment_replied {"id": "rc1", "author": "manager", "text": "fixed"}
-  review_comments[0].replies[0]: at @31, author manager, text fixed
+  review_comments[0].replies[0]: at @32, author manager, text fixed
 > review_comment_resolved {"id": "rc1"}
-  review_comments[0]: resolved_at @32, resolved_by user, status resolved
+  review_comments[0]: resolved_at @33, resolved_by user, status resolved
 > review_comment_reopened {"id": "rc1"}
-  review_comments[0]: reopened_at @33, reopened_by user, no resolved_at, no resolved_by, status sent
+  review_comments[0]: reopened_at @34, reopened_by user, no resolved_at, no resolved_by, status sent
 > run_archive_incomplete {"cause": "busy", "left_on_disk": ["/runs/run-1"], "bytes_left": 12}
-  archive_incomplete: at @34, bytes_left 12, cause busy, left_on_disk ["/runs/run-1"]
+  archive_incomplete: at @35, bytes_left 12, cause busy, left_on_disk ["/runs/run-1"]
 > run_archived
   no end_node
   no end_node.ports[0]

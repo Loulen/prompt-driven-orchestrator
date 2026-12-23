@@ -6,11 +6,12 @@ import ViewLoadFailed from "../ui/ViewLoadFailed";
  * file holds what the shell draws at once, and the canvas, the terminal, the
  * Markdown, the diffs, Settings… come in files of their own.
  *
- * Unlike `React.lazy`, a view already loaded renders at once, in the same
- * commit: no Suspense, no flash. {@link preloadViews} loads them all once the
- * page is idle. The first openings are then of that kind, and a page left open
- * across an update of the daemon, whose files changed names, still has every
- * view. A file that does not come is said in place of its view
+ * Unlike `React.lazy`, a view already loaded when its host mounts renders at
+ * once, in the same commit: no Suspense, no flash. (Under `shownWhen`, a host
+ * mounted before the code came draws the fallback for one commit at the first
+ * opening.) {@link preloadViews} loads them all once the page is idle, so a page
+ * left open across an update of the daemon, whose files changed names, still has
+ * every view. A file that does not come is said in place of its view
  * (`ViewLoadFailed`), with a reload, and never takes the page down: what is
  * typed elsewhere stays.
  */
@@ -51,7 +52,9 @@ export function lazyView<P extends object>(
         return module.default;
       },
       (cause) => {
-        loading = null; // the next opening asks again
+        // The next opening asks again. Chromium answers a file that failed once
+        // from its module map, until the page reloads: hence the reload offered.
+        loading = null;
         throw cause;
       },
     );

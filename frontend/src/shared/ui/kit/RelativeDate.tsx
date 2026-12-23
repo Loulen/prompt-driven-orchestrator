@@ -37,6 +37,20 @@ export interface RelativeDateProps {
   [data: `data-${string}`]: string | true | undefined;
 }
 
+/** What the tooltip says; a component, so that its dates are written once it opens. */
+function ExactDates({ lines }: { lines: RelativeDateLine[] }) {
+  return (
+    <span className="d-reldate__tip" data-testid="relative-date-tip">
+      {lines.map((l) => (
+        <React.Fragment key={l.label}>
+          {l.label && <span className="d-reldate__k">{l.label}</span>}
+          <span className="d-reldate__v">{exactDate(l.at) ?? "—"}</span>
+        </React.Fragment>
+      ))}
+    </span>
+  );
+}
+
 /**
  * A Date relative: the short or the long form in a `<time>`, moving on with
  * the list's clock, and on hover or keyboard focus a tooltip with the exact
@@ -65,19 +79,9 @@ export function RelativeDate({
     );
   }
   const lines = dates ?? [{ label: "", at }];
-  const content = (
-    <span className="d-reldate__tip" data-testid="relative-date-tip">
-      {lines.map((l) => (
-        <React.Fragment key={l.label}>
-          {l.label && <span className="d-reldate__k">{l.label}</span>}
-          <span className="d-reldate__v">{exactDate(l.at) ?? "—"}</span>
-        </React.Fragment>
-      ))}
-    </span>
-  );
   const iso = typeof at === "number" ? new Date(at).toISOString() : (at as string);
   return (
-    <TooltipLayer content={content}>
+    <TooltipLayer content={<ExactDates lines={lines} />}>
       <time className={cx("d-reldate", className)} dateTime={iso} tabIndex={focusable ? 0 : undefined} data-testid={testId} {...data}>
         {text}
       </time>

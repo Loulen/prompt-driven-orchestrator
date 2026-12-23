@@ -159,8 +159,10 @@ impl Runs {
                 .into_response();
         }
 
-        state.self_writes.mark(&yaml_path);
-        if let Err(e) = std::fs::write(&yaml_path, &req.yaml) {
+        let written = state
+            .self_writes
+            .record(&yaml_path, || std::fs::write(&yaml_path, &req.yaml));
+        if let Err(e) = written {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(serde_json::json!({ "error": format!("write failed: {e}") })),
@@ -175,8 +177,10 @@ impl Runs {
             if let Some(parent) = prompt_path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            state.self_writes.mark(&prompt_path);
-            if let Err(e) = std::fs::write(&prompt_path, content) {
+            let written = state
+                .self_writes
+                .record(&prompt_path, || std::fs::write(&prompt_path, content));
+            if let Err(e) = written {
                 warn!("failed to write run prompt for {node_id}: {e}");
             }
         }

@@ -56,12 +56,15 @@ export function useShellRefresh({
   // fires; re-fetch on every transition to "connected".
   useEffect(() => {
     if (status === "connected") {
+      // The list was read before the stream opened: what happened between the
+      // two is in no event.
+      refreshRuns();
       refreshSessions();
       // #697: a reconnect is how a completed update becomes visible — and how a
       // periodic check that landed while the socket was down reaches the badge.
       refreshUpdateStatus();
     }
-  }, [status, refreshSessions, refreshUpdateStatus]);
+  }, [status, refreshRuns, refreshSessions, refreshUpdateStatus]);
 
   // On a live run with nothing selected, snap selection to the latest
   // running (or awaiting_user) node so the user immediately sees its terminal.

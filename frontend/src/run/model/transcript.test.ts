@@ -4,6 +4,7 @@ import type { TranscriptPage } from "../../shared/generated/TranscriptPage";
 import {
   EMPTY_TRANSCRIPT,
   formatBytes,
+  leftBehind,
   mergeCounts,
   mergePage,
   newerRemaining,
@@ -50,11 +51,26 @@ describe("the transcript view", () => {
     expect(refreshFrom(next)).toBe(4);
   });
 
-  it("leaves behind a running call further back than one window", () => {
-    const entries = [tool(0, "pending"), ...Array.from({ length: 60 }, (_, i) => msg(i + 1))];
-    const view = mergePage(EMPTY_TRANSCRIPT, 0, page(entries, 61));
-    expect(refreshFrom(view)).toBe(0);
-    expect(refreshFrom(view, 50)).toBe(61);
+  // CORE-649: at one window from the call, a read from it ends where the loaded entries do, and
+  // the live read never moves on again. The call is then read again on its own.
+  it.each([
+    [1, 0, []],
+    [49, 0, []],
+    [50, 50, [0]],
+    [51, 51, [0]],
+  ])("with %i entries loaded from a running call on, reads one window from entry %i, and %j alone", (loaded, from, alone) => {
+    const entries = [tool(0, "pending"), ...Array.from({ length: loaded - 1 }, (_, i) => msg(i + 1))];
+    const view = mergePage(EMPTY_TRANSCRIPT, 0, page(entries, loaded));
+    expect(refreshFrom(view, 50)).toBe(from);
+    expect(from + 50).toBeGreaterThan(loaded);
+    expect(leftBehind(view, 50)).toEqual(alone);
+  });
+
+  it("reads again every running call left behind, none of the answered ones", () => {
+    const entries = [tool(0, "pending"), tool(1, "ok"), tool(2, "pending"), ...Array.from({ length: 60 }, (_, i) => msg(i + 3)), tool(63, "pending")];
+    const view = mergePage(EMPTY_TRANSCRIPT, 0, page(entries, 64));
+    expect(refreshFrom(view, 50)).toBe(63);
+    expect(leftBehind(view, 50)).toEqual([0, 2]);
   });
 
   it("keeps the loaded entries past a shorter re-read", () => {

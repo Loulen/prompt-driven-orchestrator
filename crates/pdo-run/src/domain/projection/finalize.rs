@@ -7,7 +7,8 @@ use crate::domain::state::*;
 ///
 /// Two passes that cannot be done per-event because they depend on the whole
 /// fold being complete: (1) sort each node's iterations by `iter` and reconcile
-/// the node's top-level `iter` to the latest (handles out-of-order events), and
+/// the node's top-level `iter` to the latest (handles out-of-order events; a
+/// `waiting` node keeps the lap it waits to start), and
 /// (2) derive run-level `AwaitingUser` from node states — a `Running` run with
 /// any awaiting node is itself awaiting the user.
 pub(super) fn finalize(state: &mut RunState) {
@@ -17,8 +18,15 @@ pub(super) fn finalize(state: &mut RunState) {
     }
     for node in state.nodes.values_mut() {
         node.iterations.sort_by_key(|i| i.iter);
-        if let Some(max_iter) = node.iterations.last() {
-            node.iter = max_iter.iter;
+        if let Some(last) = node.iterations.last() {
+            // CORE-661: a node `waiting` for a session slot carries the lap it
+            // waits to start, which has no row yet (`node_waiting` opens none).
+            // Never move it below that lap; a later row still wins.
+            node.iter = if node.status == NodeStatus::Waiting {
+                node.iter.max(last.iter)
+            } else {
+                last.iter
+            };
         }
     }
 

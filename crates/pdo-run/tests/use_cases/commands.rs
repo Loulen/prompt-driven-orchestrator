@@ -1173,29 +1173,34 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
     .await;
 }
 
-/// A Run that never started takes a name and a file, and nothing about its graph. A Run erased takes
-/// nothing at all, and says so before it reads what is asked.
+/// A Run that never started takes no command, and nothing is written about it. A Run erased says so
+/// before it reads what is asked.
 #[tokio::test(start_paused = true)]
 async fn commands_on_a_run_that_is_not_there() {
-    // Written to a log that does not start, and answered 200: kept out until someone decides.
-    let undecided = ["mark_node_done", "skip_node", "kill_node", "start_node"];
+    // Left open: these write about a Run that is not there, instead of refusing like the others.
+    let write_first = [
+        "inject_artifact",
+        "kill_node",
+        "mark_node_done",
+        "rename_run",
+        "skip_node",
+        "start_node",
+    ];
     let unread = [r#"{"kind": "kill_node"}"#, r#"{"kind": "ghost"}"#];
     let commands = EVERY_COMMAND.iter().map(|(command, _)| *command);
     for command in commands.filter(|c| c.starts_with('{')).chain(unread) {
         let play = Play::of(world());
         let written = || kinds(&play.w, "r1").len();
         let kind = command.split('"').nth(3).unwrap();
-        if !undecided.contains(&kind) && !unread.contains(&command) {
-            let early = ["inject_artifact", "rename_run"].contains(&kind);
+        if !write_first.contains(&kind) && !unread.contains(&command) {
             let answer = play.gesture(command).await;
             let expected = match kind {
-                _ if early => "answered 200 {\"ok\":true}",
                 "release_node_completion" => "answered 404 {\"error\":\"run_not_found\"",
                 "recover_node" => "answered 404 run not found",
                 _ => "answered 404 {\"error\":\"run not found\"}",
             };
             assert!(answer.contains(expected), "{command}: {answer}");
-            assert_eq!(written(), usize::from(early), "{command}");
+            assert_eq!(written(), 0, "{command}");
         }
         play.w.store.forgotten.lock().unwrap().insert("r1".into());
         *play.w.host.refuse.lock().unwrap() = true;

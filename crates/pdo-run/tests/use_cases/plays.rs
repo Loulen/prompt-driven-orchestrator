@@ -1276,6 +1276,7 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
 "#,
     )
     .await;
+    // Nothing to fan out over: an empty list, no list at all, or what is not a list.
     // Left open: what a port is told after a collection that was empty.
     plays(
         GRAPH,
@@ -1283,6 +1284,42 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
 > launch
   node_started list#1
 > list {"items": []}
+  node_completed list#1
+  collection_empty {"region_id":"fan"}
+  collection_done {"region_id":"fan"}
+  node_started join#1
+     - in: read list#1/out
+     - in: ?
+     - notes: ?
+  node_started log#1
+     - in: ?
+"#,
+    )
+    .await;
+    plays(
+        GRAPH,
+        r#"
+> launch
+  node_started list#1
+> list {"other": 1}
+  node_completed list#1
+  collection_empty {"region_id":"fan"}
+  collection_done {"region_id":"fan"}
+  node_started join#1
+     - in: read list#1/out
+     - in: ?
+     - notes: ?
+  node_started log#1
+     - in: ?
+"#,
+    )
+    .await;
+    plays(
+        GRAPH,
+        r#"
+> launch
+  node_started list#1
+> list {"items": "two"}
   node_completed list#1
   collection_empty {"region_id":"fan"}
   collection_done {"region_id":"fan"}

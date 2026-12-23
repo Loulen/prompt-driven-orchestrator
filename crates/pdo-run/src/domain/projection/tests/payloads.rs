@@ -122,6 +122,44 @@ fn a_run_on_a_provided_runner() {
   run: completed_at @4, failure_reason gone, status failed
 "#,
     );
+    // The reason is the cause when nothing names one; a Run that is stopped keeps no failure.
+    follow(
+        r#"
+> run_started {"pipeline_name": "p"}
+  run: pipeline_name p, run_id run-1, sandbox off, started_at @0, status running
+  start_node: input_path "_input/output.md", started_at @0
+> run_preparing {"runner": "8f1c"}
+  preparation: phase cloning, runner "8f1c", runner_name "8f1c"
+  run: status preparing
+> run_failed {"reason": "gone"}
+  no preparation
+  preparation_failure: cause gone, phase cloning, runner "8f1c", runner_name "8f1c"
+  run: completed_at @2, failure_reason gone, status failed
+"#,
+    );
+    follow(
+        r#"
+> run_started {"pipeline_name": "p"}
+  run: pipeline_name p, run_id run-1, sandbox off, started_at @0, status running
+  start_node: input_path "_input/output.md", started_at @0
+> run_preparing {"runner": "8f1c"}
+  preparation: phase cloning, runner "8f1c", runner_name "8f1c"
+  run: status preparing
+> run_halted
+  no preparation
+  run: completed_at @2, status halted
+"#,
+    );
+    // Placed at once, it left no queue.
+    follow(
+        r#"
+> run_started {"pipeline_name": "p"}
+  run: pipeline_name p, run_id run-1, sandbox off, started_at @0, status running
+  start_node: input_path "_input/output.md", started_at @0
+> run_assigned {"runner": "8f1c"}
+  run: runner "8f1c"
+"#,
+    );
 }
 
 /// The keys the wire always holds, and what a Run without options leaves out.
@@ -178,6 +216,13 @@ fn a_bare_run_on_the_wire() {
           }
         })
     );
+    // A lap written before the waits were counted.
+    let old = json!({ "iter": 1, "status": "running", "started_at": null, "completed_at": null });
+    let old: IterationInfo = serde_json::from_value(old).unwrap();
+    assert_eq!(old.waited_ms, 0);
+    // A Run on the host waits for no container, whatever its journal says.
+    let host = run("> run_started\n> sandbox_prep_started");
+    assert_eq!(host.sandbox_spawn_block(), None);
 }
 
 /// What a `run_started` written by an older daemon, or damaged, projects.
@@ -194,6 +239,8 @@ fn a_launch_payload_that_does_not_read() {
         r#"{"sandbox_env": {}}"#,
         r#"{"sandbox_env": {"A": 1}}"#,
         r#"{"sandbox_image": {"kind": "gone"}}"#,
+        r#"{"sandbox_image": {"kind": "registry", "path": "/x"}}"#,
+        r#"{"sandbox_image": {"kind": "dockerfile", "path": "/x"}}"#,
         r#"{"name": "", "harness": "", "agent_choice": 1, "skills": 1, "edges": 1, "node_defs": 1, "target_repos": 1}"#,
         r#"{"node_defs": [], "provisioning_rules": 1, "pipeline_version": 1, "created_by": 1, "provenance": 1}"#,
         r#"{"no_repo": true}"#,
@@ -216,7 +263,7 @@ fn a_launch_payload_that_does_not_read() {
         }
         format!("{payload} -> {}", json!(wire))
     });
-    assert_eq!(seen, ["{\"sandbox\": \"copy\"} -> {}", "{\"sandbox\": \" pure \"} -> {}", "{\"sandbox\": 3} -> {}", "{\"sandbox\": \"full\"} -> {\"sandbox\":\"full\"}", "{\"sandbox_entries\": []} -> {\"sandbox_entries\":[]}", "{\"sandbox_entries\": \"all\"} -> {\"raw entries\":\"\\\"all\\\"\"}", "{\"sandbox_env\": {}} -> {\"sandbox_env\":{}}", "{\"sandbox_env\": {\"A\": 1}} -> {\"raw env\":\"{\\\"A\\\":1}\"}", "{\"sandbox_image\": {\"kind\": \"gone\"}} -> {\"raw image\":\"{\\\"kind\\\":\\\"gone\\\"}\"}", "{\"name\": \"\", \"harness\": \"\", \"agent_choice\": 1, \"skills\": 1, \"edges\": 1, \"node_defs\": 1, \"target_repos\": 1} -> {}", "{\"node_defs\": [], \"provisioning_rules\": 1, \"pipeline_version\": 1, \"created_by\": 1, \"provenance\": 1} -> {}", "{\"no_repo\": true} -> {\"no_repo\":true}", "{\"source_fetch_error\": {\"kind\": \"auth\", \"message\": \" \"}} -> {}", "{\"source_fetch_error\": {\"message\": \"timed out\"}} -> {\"source_fetch_error\":{\"kind\":\"failed\",\"message\":\"timed out\"}}", "{\"image_source\": \"registry\", \"dockerfile\": \"x\"} -> {}"]);
+    assert_eq!(seen, ["{\"sandbox\": \"copy\"} -> {}", "{\"sandbox\": \" pure \"} -> {}", "{\"sandbox\": 3} -> {}", "{\"sandbox\": \"full\"} -> {\"sandbox\":\"full\"}", "{\"sandbox_entries\": []} -> {\"sandbox_entries\":[]}", "{\"sandbox_entries\": \"all\"} -> {\"raw entries\":\"\\\"all\\\"\"}", "{\"sandbox_env\": {}} -> {\"sandbox_env\":{}}", "{\"sandbox_env\": {\"A\": 1}} -> {\"raw env\":\"{\\\"A\\\":1}\"}", "{\"sandbox_image\": {\"kind\": \"gone\"}} -> {\"raw image\":\"{\\\"kind\\\":\\\"gone\\\"}\"}", "{\"sandbox_image\": {\"kind\": \"registry\", \"path\": \"/x\"}} -> {\"raw image\":\"{\\\"kind\\\":\\\"registry\\\",\\\"path\\\":\\\"/x\\\"}\"}", "{\"sandbox_image\": {\"kind\": \"dockerfile\", \"path\": \"/x\"}} -> {\"sandbox_image\":{\"kind\":\"dockerfile\",\"path\":\"/x\"}}", "{\"name\": \"\", \"harness\": \"\", \"agent_choice\": 1, \"skills\": 1, \"edges\": 1, \"node_defs\": 1, \"target_repos\": 1} -> {}", "{\"node_defs\": [], \"provisioning_rules\": 1, \"pipeline_version\": 1, \"created_by\": 1, \"provenance\": 1} -> {}", "{\"no_repo\": true} -> {\"no_repo\":true}", "{\"source_fetch_error\": {\"kind\": \"auth\", \"message\": \" \"}} -> {}", "{\"source_fetch_error\": {\"message\": \"timed out\"}} -> {\"source_fetch_error\":{\"kind\":\"failed\",\"message\":\"timed out\"}}", "{\"image_source\": \"registry\", \"dockerfile\": \"x\"} -> {}"]);
 }
 
 /// The nodes `Start` reaches: along its edges, else those no unconditional edge enters.

@@ -121,6 +121,69 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
   ready: sum
 "#,
     );
+    // The loop ends when half of the collection is done.
+    decides(
+        graph,
+        r#"
+> run_started
+  ready: plan
+> node_started plan#1
+> node_completed plan#1 {"read": {"go": true, "items": ["a", "b"]}}
+  routes: lap 1 of 2 in review, start build#1, 2 items in fan, start work#1, start work#2
+  ready: build
+  dead: fallback
+> collection_started {"region_id": "fan", "entry": "work", "members": ["work"], "total_items": 2}
+  ready: build
+  dead: fallback
+> node_completed fallback#1 {"skipped": true, "source": "auto_skip_unreachable"}
+  ready: build
+> node_started build#1
+> node_started work#1
+> node_started work#2
+> node_completed work#1
+> node_completed build#1
+  routes: start check#1
+  ready: check
+> node_started check#1
+> node_completed check#1 {"read": {"verdict": "PASS"}}
+> node_completed work#2
+  barrier: CollectionDone { region_id: "fan" }, start sum#1
+"#,
+    );
+    // Its last lap leaves by an edge on `iter`.
+    let last_lap = graph.replace(
+        r#"check -> sum when {"verdict": {"eq": "PASS"}}"#,
+        r#"check -> sum when {"iter": {"gte": 2}}"#,
+    );
+    decides(
+        &last_lap,
+        r#"
+> run_started
+  ready: plan
+> node_started plan#1
+> node_completed plan#1 {"read": {"go": true, "items": ["a"]}}
+  routes: lap 1 of 2 in review, start build#1, 1 items in fan, start work#1
+  ready: build
+  dead: fallback
+> collection_started {"region_id": "fan", "entry": "work", "members": ["work"], "total_items": 1}
+  ready: build
+  dead: fallback
+> node_completed fallback#1 {"skipped": true, "source": "auto_skip_unreachable"}
+  ready: build
+> node_started work#1
+  ready: build
+> loop_iter_started {"loop_node_id": "review", "iter": 2, "max_iter": 2}
+  ready: build
+> node_started build#2
+> node_completed build#2
+  routes: start check#2
+  ready: check
+> node_started check#2
+> node_completed check#2 {"read": {"verdict": "FAIL"}}
+> node_completed work#1
+  barrier: CollectionDone { region_id: "fan" }, start sum#1
+"#,
+    );
     // The loop ends first, however it does.
     let mut told = String::new();
     for (over, last) in [

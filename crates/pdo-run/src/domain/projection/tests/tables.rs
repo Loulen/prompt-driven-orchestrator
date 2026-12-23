@@ -55,6 +55,10 @@ fn what_each_event_does_to_a_run_in_each_status() {
             "reopen_run",
             "> command_issued {\"command\": \"reopen_run\"}",
         ),
+        (
+            "resume_run",
+            "> command_issued {\"command\": \"resume_run\"}",
+        ),
         ("modified", "> pipeline_modified"),
         ("conflict", "> merge_conflict_detected a#1"),
     ];
@@ -63,17 +67,17 @@ fn what_each_event_does_to_a_run_in_each_status() {
     });
     assert_str_eq!(
         seen,
-        r#"                     paused         resumed        interrupted    waiting        preparing      assigned       reopen_run     modified       conflict
-running              paused         running        awaiting_user  waiting_for_runner preparing      running        running        running        running
-awaiting_user        paused         awaiting_user  awaiting_user  awaiting_user  awaiting_user  awaiting_user  running        awaiting_user  awaiting_user
-completed            completed      completed      completed      completed      completed      completed      running        completed      completed
-failed               failed         failed         failed         failed         failed         failed         running        failed         failed
-skipped              skipped        skipped        skipped        skipped        skipped        skipped        running        skipped        skipped
-halted               halted         halted         halted         halted         halted         halted         running        halted         halted
-paused               paused         running        awaiting_user  paused         paused         paused         paused         paused         paused
-archived             archived       archived       archived       archived       archived       archived       archived       archived       archived
-waiting_for_runner   waiting_for_runner waiting_for_runner awaiting_user  waiting_for_runner waiting_for_runner running        waiting_for_runner waiting_for_runner waiting_for_runner
-preparing            preparing      preparing      awaiting_user  preparing      preparing      running        preparing      preparing      preparing"#
+        r#"                     paused         resumed        interrupted    waiting        preparing      assigned       reopen_run     resume_run     modified       conflict
+running              paused         running        awaiting_user  waiting_for_runner preparing      running        running        running        running        running
+awaiting_user        paused         awaiting_user  awaiting_user  awaiting_user  awaiting_user  awaiting_user  running        running        awaiting_user  awaiting_user
+completed            completed      completed      completed      completed      completed      completed      running        running        completed      completed
+failed               failed         failed         failed         failed         failed         failed         running        running        failed         failed
+skipped              skipped        skipped        skipped        skipped        skipped        skipped        running        running        skipped        skipped
+halted               halted         halted         halted         halted         halted         halted         running        running        halted         halted
+paused               paused         running        awaiting_user  paused         paused         paused         paused         paused         paused         paused
+archived             archived       archived       archived       archived       archived       archived       archived       archived       archived       archived
+waiting_for_runner   waiting_for_runner waiting_for_runner awaiting_user  waiting_for_runner waiting_for_runner running        waiting_for_runner waiting_for_runner waiting_for_runner waiting_for_runner
+preparing            preparing      preparing      awaiting_user  preparing      preparing      running        preparing      preparing      preparing      preparing"#
     );
     let live = rows.map(|(name, before)| {
         let status = run(&format!("> run_started\n{before}")).status;
@@ -203,6 +207,9 @@ interrupted          waiting        running        running        interrupted   
             ("interrupted", [false, false, true, false])
         ]
     );
+    // No journal tells it: a node that has not started, in a list of nodes.
+    let pending = NodeStatus::Pending;
+    assert!(!pending.holds_session() && !pending.can_progress());
 }
 
 /// A Run is stalled when it runs, a node went stale and no node is active.

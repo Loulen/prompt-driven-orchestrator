@@ -10,10 +10,12 @@ fn what_the_guard_answers_in_each_status_of_a_run() {
         "node_started a#2",
         "node_waiting b#1",
         "node_completed a#1",
+        "node_auto_completed a#1",
         DONE_AGAIN,
         "node_failed a#1",
         "node_interrupted a#1",
         "node_stale a#1",
+        "node_stopped a#1",
         "node_started",
         "node_completed",
         "node_failed",
@@ -48,9 +50,11 @@ fn what_the_guard_answers_in_each_status_of_a_run() {
   allowed:
     node_waiting b#1
     node_completed a#1
+    node_auto_completed a#1
     node_failed a#1
     node_interrupted a#1
     node_stale a#1
+    node_stopped a#1
     run_completed
     run_resumed
     command_issued
@@ -73,9 +77,11 @@ awaiting_user
   allowed:
     node_waiting b#1
     node_completed a#1
+    node_auto_completed a#1
     node_failed a#1
     node_interrupted a#1
     node_stale a#1
+    node_stopped a#1
     run_completed
     run_resumed
     command_issued
@@ -98,9 +104,11 @@ paused
     node_waiting b#1
   allowed:
     node_completed a#1
+    node_auto_completed a#1
     node_failed a#1
     node_interrupted a#1
     node_stale a#1
+    node_stopped a#1
     run_completed
     run_resumed
     command_issued
@@ -123,10 +131,12 @@ completed
     node_waiting b#1
   refused, run run-1 is Completed: cannot complete node a iter 1 — resume the run first:
     node_completed a#1
+    node_auto_completed a#1
   allowed:
     node_failed a#1
     node_interrupted a#1
     node_stale a#1
+    node_stopped a#1
     run_resumed
     command_issued
   refused, start event without node_id:
@@ -148,10 +158,12 @@ failed
     node_waiting b#1
   refused, run run-1 is Failed: cannot complete node a iter 1 — resume the run first:
     node_completed a#1
+    node_auto_completed a#1
   allowed:
     node_failed a#1
     node_interrupted a#1
     node_stale a#1
+    node_stopped a#1
     run_resumed
     command_issued
   refused, start event without node_id:
@@ -171,10 +183,12 @@ skipped
     node_waiting b#1
   refused, run run-1 is Skipped: cannot complete node a iter 1 — resume the run first:
     node_completed a#1
+    node_auto_completed a#1
   allowed:
     node_failed a#1
     node_interrupted a#1
     node_stale a#1
+    node_stopped a#1
     run_resumed
     command_issued
   refused, start event without node_id:
@@ -194,10 +208,12 @@ halted
     node_waiting b#1
   refused, run run-1 is Halted: cannot complete node a iter 1 — resume the run first:
     node_completed a#1
+    node_auto_completed a#1
   allowed:
     node_failed a#1
     node_interrupted a#1
     node_stale a#1
+    node_stopped a#1
     run_resumed
     command_issued
   refused, start event without node_id:
@@ -217,10 +233,12 @@ archived
     node_waiting b#1
   refused, run run-1 is Archived: cannot complete node a iter 1 — resume the run first:
     node_completed a#1
+    node_auto_completed a#1
   allowed:
     node_failed a#1
     node_interrupted a#1
     node_stale a#1
+    node_stopped a#1
     run_resumed
     command_issued
   refused, start event without node_id:

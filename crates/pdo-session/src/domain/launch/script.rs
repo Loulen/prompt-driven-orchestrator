@@ -1236,6 +1236,144 @@ mod tests {
         }
     }
 
+    /// The tail as the session runs it, behind the node's `export … && `
+    /// (`wrap_with_env`): a background `&` that took the exports with it left
+    /// `pdo complete` without `PDO_NODE_ID`, and every script session died.
+    #[test]
+    fn a_wrapped_script_tail_completes_with_the_node_env() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = dir.path().join("body.sh");
+        std::fs::write(&body, "exit 0\n").unwrap();
+        let log = dir.path().join("pdo.log");
+        let fake = dir.path().join("pdo");
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/usr/bin/env bash\necho \"$1 $PDO_NODE_ID $PDO_NODE_ITER\" >> {}\n",
+                sh_single_quote(&log.to_string_lossy())
+            ),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!(
+            "{}:{}",
+            dir.path().display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let script = wrap_with_env(
+            "r",
+            "s",
+            2,
+            1,
+            &path,
+            &[],
+            &[],
+            &build_script_tail(&body, 60),
+        );
+        let status = std::process::Command::new("bash")
+            .arg("-c")
+            .arg(&script)
+            .env_remove("PDO_NODE_ID")
+            .env_remove("PDO_NODE_ITER")
+            .status()
+            .unwrap();
+        assert!(status.success(), "{script}");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "complete s 2\n");
+    }
+
+    /// Whether process `pid` still runs (`kill -0`).
+    fn alive(pid: &str) -> bool {
+        std::process::Command::new("kill")
+            .args(["-0", pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
+
+    /// A stopped `script` node stops its script. Its session's end hangs the
+    /// tail's bash up, but `timeout` runs the script in a process group of its
+    /// own, which the hang-up never reaches: the script went on writing into
+    /// the Run's worktree after its Stop (a Retry upstream of a loop stops the
+    /// lap still at work, CORE-681). The tail passes the hang-up on, and
+    /// signals nothing to the daemon: the node is already stopped.
+    #[test]
+    fn a_hung_up_script_tail_stops_its_script() {
+        for signal in ["HUP", "TERM"] {
+            let dir = tempfile::tempdir().unwrap();
+            let pid_file = dir.path().join("script.pid");
+            let body = dir.path().join("body.sh");
+            std::fs::write(
+                &body,
+                format!(
+                    "echo $$ > {}\nsleep 30\n",
+                    sh_single_quote(&pid_file.to_string_lossy())
+                ),
+            )
+            .unwrap();
+            let log = dir.path().join("pdo.log");
+            let fake = dir.path().join("pdo");
+            std::fs::write(
+                &fake,
+                format!(
+                    "#!/usr/bin/env bash\necho \"$*\" >> {}\n",
+                    sh_single_quote(&log.to_string_lossy())
+                ),
+            )
+            .unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let mut tail = std::process::Command::new("bash")
+                .arg("-c")
+                .arg(build_script_tail(&body, 60))
+                .env(
+                    "PATH",
+                    format!(
+                        "{}:{}",
+                        dir.path().display(),
+                        std::env::var("PATH").unwrap_or_default()
+                    ),
+                )
+                .spawn()
+                .unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let script_pid = loop {
+                let pid = std::fs::read_to_string(&pid_file).unwrap_or_default();
+                if !pid.trim().is_empty() {
+                    break pid.trim().to_string();
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the script never started"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            };
+            let status = std::process::Command::new("kill")
+                .args([&format!("-{signal}"), &tail.id().to_string()])
+                .status()
+                .unwrap();
+            assert!(status.success());
+            tail.wait().unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while alive(&script_pid) && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let still = alive(&script_pid);
+            if still {
+                let _ = std::process::Command::new("kill")
+                    .args(["-KILL", &script_pid])
+                    .status();
+            }
+            assert!(!still, "SIG{signal}: the script outlived its tail");
+            assert_eq!(
+                std::fs::read_to_string(&log).unwrap_or_default(),
+                "",
+                "SIG{signal}: a stopped node signals nothing to the daemon"
+            );
+        }
+    }
+
     #[test]
     fn build_script_tail_bypasses_cmd_override() {
         // #248: the test seam (`tmux_cmd_override`) swaps claude for a stub so CI

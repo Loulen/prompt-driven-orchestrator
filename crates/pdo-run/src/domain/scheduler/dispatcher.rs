@@ -19,8 +19,28 @@ pub fn compute_ready_to_spawn(pipeline: &PipelineDef, run_state: &RunState) -> V
             None => true,
             Some(n) => n.status.is_settled_complete(),
         })
-        .map(|node_id| ReadySpawn { node_id, iter: 1 })
+        .map(|node_id| {
+            let iter = reset_member_lap(pipeline, run_state, &node_id).unwrap_or(1);
+            ReadySpawn { node_id, iter }
+        })
         .collect()
+}
+
+/// The lap a member of a bounded loop already entered runs once a Retry reset
+/// it: the loop's current lap, the one its producer's routing spawns it at
+/// (`forward_spawn_iter`). Lap 1 would race that spawn, and a lap 1 that won
+/// would see its back-edge dropped as stale: the Run would stall (a Retry
+/// upstream of the loop opens its next lap, CORE-681). `None`: not a reset
+/// member of an entered loop, lap 1 as before.
+fn reset_member_lap(pipeline: &PipelineDef, run_state: &RunState, node_id: &str) -> Option<i64> {
+    if !run_state.invalidated.contains(node_id) {
+        return None;
+    }
+    let region = crate::domain::loop_region::bounded_region_for_member(pipeline, node_id)?;
+    run_state
+        .loop_states
+        .get(region.id.as_str())
+        .map(|ls| ls.current_iter)
 }
 
 /// Drop from `ready` the nodes still held by a bounded loop's guarded exit,
@@ -339,5 +359,71 @@ mod tests {
             .insert("implementer".into(), running_node("implementer"));
         let ready = compute_ready_to_spawn(&pipeline, &state);
         assert!(ready.is_empty());
+    }
+
+    /// `gen` feeds the loop `build`, `check`, whose FAIL re-enters `build`.
+    const RELAP: &str = r#"
+name: relap
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: gen, name: gen, type: agent, outputs: [{ name: spec }] }
+  - { id: build, name: build, type: agent, outputs: [{ name: code }] }
+  - { id: check, name: check, type: agent, outputs: [{ name: review }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - source: { node: start, port: user_prompt }
+    target: { node: gen, port: task }
+  - source: { node: gen, port: spec }
+    target: { node: build, port: spec }
+  - source: { node: build, port: code }
+    target: { node: check, port: code }
+  - source: { node: check, port: review }
+    target: { node: build, port: review }
+    when: { verdict: { eq: FAIL } }
+  - source: { node: check, port: review }
+    target: { node: end, port: result }
+    when: { verdict: { eq: PASS } }
+loops:
+  - { id: build_loop, kind: bounded, members: [build, check], max_iter: 3 }
+"#;
+
+    /// CORE-681: a Retry of `gen` reset the loop's members and opened its lap 4.
+    /// The readiness sweep runs a reset member at that lap, the one its
+    /// producer's routing spawns it at: a lap 1 racing it would see its FAIL
+    /// dropped as stale, and the Run would stall.
+    #[test]
+    fn a_member_a_retry_reset_is_ready_at_the_loops_lap() {
+        use super::super::convergence_tests::{node, DONE};
+        let pipeline = pdo_pipeline::domain::pipeline::parse_pipeline(RELAP)
+            .unwrap()
+            .pipeline;
+        let mut state = empty_run_state();
+        state.loop_states.insert(
+            "build_loop".into(),
+            crate::domain::state::LoopState {
+                loop_node_id: "build_loop".into(),
+                current_iter: 4,
+                max_iter: 6,
+                break_received: false,
+                done: false,
+            },
+        );
+        state.invalidated.insert("check".into());
+        state.nodes.insert("gen".into(), node("gen", &[(2, DONE)]));
+        state
+            .nodes
+            .insert("build".into(), node("build", &[(4, DONE)]));
+
+        assert_eq!(
+            compute_ready_to_spawn(&pipeline, &state),
+            vec![ReadySpawn {
+                node_id: "check".into(),
+                iter: 4
+            }]
+        );
+
+        // Never reset: lap 1, as before (a loop entered for the first time).
+        state.invalidated.clear();
+        assert_eq!(compute_ready_to_spawn(&pipeline, &state)[0].iter, 1);
     }
 }

@@ -249,6 +249,13 @@ fn whether_every_node_of_a_list_is_completed() {
         ),
         (None, vec![])
     );
+    // The states written before the laps were kept: the lap of the node itself.
+    let mut old = run.clone();
+    old.nodes.get_mut("a").unwrap().iterations.clear();
+    assert_eq!(
+        (old.latest_completed_iter("a"), old.completed_iters("a")),
+        (Some(1), vec![1])
+    );
 }
 
 /// The operator's gestures on regions and cycles, summed over the whole journal.

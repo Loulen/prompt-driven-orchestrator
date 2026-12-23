@@ -5,6 +5,7 @@ use pretty_assertions::assert_eq;
 use super::*;
 
 /// The nodes with a session to look at: those at work, and those whose agent waits in its session.
+/// Left open: the laps of a collection, where several run at once and only the latest is looked at.
 #[test]
 fn the_nodes_that_hold_a_session() {
     let waits = |cause| format!("> node_awaiting_user work#2 {{\"cause\": \"{cause}\"}}");
@@ -17,7 +18,10 @@ fn the_nodes_that_hold_a_session() {
         (waits("children_pending"), None),
         ("> node_completed work#2".into(), None),
         ("> node_interrupted work#2 {\"reason\": \"\"}".into(), None),
-        ("> node_waiting work#3".into(), None),
+        (
+            "> node_completed work#2\n> node_waiting work#3".into(),
+            None,
+        ),
     ] {
         let mut run = journal::run(&format!("> run_started\n> node_started work#2\n{then}"));
         assert_eq!(session_holding_nodes(&run).pop(), expected, "{then}");

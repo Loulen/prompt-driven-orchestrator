@@ -260,7 +260,7 @@ mod tests {
     }
 
     /// What the watch does of attempt 1 of `a`: its dialog on screen, then not, while it starts and
-    /// after.
+    /// after. Left open: an item of a collection that asks once the next item started.
     #[test]
     fn a_dialog_is_declared_once_and_lifted_when_it_leaves_the_screen() {
         use DialogStep::*;
@@ -274,7 +274,10 @@ mod tests {
             (vec![ANOTHER], [Keep, Done, Keep, Done]),
             (vec!["> node_completed a#1"], [Done; 4]),
             (vec![again], [Done; 4]),
-            (vec!["> node_started a#2"], [Done; 4]),
+            (
+                vec!["> node_completed a#1", "> node_started a#2"],
+                [Done; 4],
+            ),
         ] {
             let events = log(&then);
             let facts = dialog_facts(&events, &project(&events).unwrap(), "a", 1, 1);

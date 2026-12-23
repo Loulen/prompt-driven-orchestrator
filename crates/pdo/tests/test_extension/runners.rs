@@ -278,6 +278,15 @@ struct Spawned {
     relinked: Arc<Mutex<Option<TcpStream>>>,
 }
 
+/// Every Runner process this provider started, known before it links.
+#[derive(Default)]
+struct Started {
+    children: Vec<Arc<Mutex<Child>>>,
+    /// The test cleans up ([`Runners::stop_all`]): no Runner starts any more.
+    /// Its daemon, still alive, opens the link of a Runner just stopped again.
+    over: bool,
+}
+
 /// A Run `wait_reason` was asked about, and for whom.
 pub type WaitReader = (String, Option<Actor>);
 
@@ -288,6 +297,7 @@ pub struct Runners {
     requests: Arc<Mutex<Vec<AssignmentRequest>>>,
     forgotten: Arc<Mutex<Vec<String>>>,
     spawned: Arc<Mutex<HashMap<RunnerId, Spawned>>>,
+    started: Arc<Mutex<Started>>,
     host: Arc<Mutex<Option<Arc<dyn Host>>>>,
     answer: Arc<Mutex<Answer>>,
     /// Why a waiting Run waits, and to whom it was said.
@@ -619,15 +629,13 @@ impl Runners {
     /// a panic too ([`Runners::guard`]): a lock a panic poisoned is taken
     /// anyway.
     pub fn stop_all(&self) {
-        for spawned in self
-            .spawned
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .values()
-        {
-            let mut child = spawned.child.lock().unwrap_or_else(|e| e.into_inner());
-            stop_child(&mut child);
-            let _ = child.wait();
+        let children = {
+            let mut started = self.started.lock().unwrap_or_else(|e| e.into_inner());
+            started.over = true;
+            std::mem::take(&mut started.children)
+        };
+        for child in children {
+            stop_child(&mut child.lock().unwrap_or_else(|e| e.into_inner()));
         }
         let setup = self.setup.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let Some(setup) = setup else {
@@ -1084,8 +1092,15 @@ impl RunnerProvider for Provider {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit());
-        let child = cmd.spawn().map_err(|e| e.to_string())?;
-        let child = Arc::new(Mutex::new(child));
+        let child = {
+            let mut started = self.0.started.lock().unwrap();
+            if started.over {
+                return Err("the test is over: no Runner starts any more".into());
+            }
+            let child = Arc::new(Mutex::new(cmd.spawn().map_err(|e| e.to_string())?));
+            started.children.push(child.clone());
+            child
+        };
 
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let listener = Arc::new(listener);

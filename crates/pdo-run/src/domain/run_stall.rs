@@ -249,6 +249,10 @@ mod tests {
                 "{journal} {idle:?}"
             );
         }
+        // Nothing to start, and nothing that failed: there is no cause to name.
+        let closed = "start -> a\na -> b when {\"iter\": {\"gte\": 99}}\nb -> end";
+        let done = "> run_started\n> node_started a#1\n> node_completed a#1";
+        assert_eq!(stalled(closed, done, long), "-");
     }
 
     /// The box of a Run may take minutes to build, and says nothing while it does.

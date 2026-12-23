@@ -71,10 +71,12 @@ pub trait Runner: Sessions + Workspaces + Sandboxes + Reads + Send + Sync {
     /// attempt.
     fn resume_node(&self, command: &ResumeCommand) -> anyhow::Result<()>;
 
-    /// The launch of Tentative `key`, in session `session`, is about to be
-    /// reserved (its `NodeStarted`) then sent: the session is *en lancement*
-    /// from now, alive for the sweep until the launch answers or its request
-    /// times out. A Runner whose launch answers at once needs nothing.
+    /// The launch (or the resume) of Tentative `key`, in session `session`,
+    /// is about to be reserved (its `NodeStarted`) then sent: the session is
+    /// *en lancement* from now, alive for the sweep until the launch answers,
+    /// the daemon stops it, or its bound passes. Every Runner marks it: even a
+    /// launch on the daemon's machine takes the time tmux needs to create the
+    /// session (CORE-679). Nothing by default, for a double.
     fn expect_launch(&self, _key: &AttemptKey, _session: &str) {}
 
     /// `prompt` as the session of a Run reads it: a Runner that does not share

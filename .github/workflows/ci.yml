@@ -5,6 +5,15 @@ on:
     branches: [main]
   pull_request:
 
+# One run per PR and one on `main`: a newer push cancels the older run. On `main`,
+# the release commit (release-on-main.yml) follows a merge by some thirty seconds and
+# holds its tree plus the bump: only its run goes to the end. The run of the merge
+# commit could not pass anyway: `origin/main` had already moved to the release commit,
+# which the E2E compare HEAD with (ADR-0117).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   # The runner's account has no name, so git refuses to commit ("empty ident
@@ -14,10 +23,16 @@ env:
   GIT_COMMITTER_NAME: PDO CI
   GIT_COMMITTER_EMAIL: ci@pdo.invalid
 
+# The long suites run in shards, one runner each, and no job waits for another: the
+# run lasts as long as its slowest shard. `make test SCOPE=FULL` replays the `run:`
+# steps below without their shard (scripts/gates/lib/ci.mjs): the whole suite, once.
+#
+# Caches (10 GB for the repository): only `main` saves them, a PR restores main's. A
+# cache saved by a PR is read by that PR alone, and pushed main's out of the quota.
 jobs:
-  rust:
-    name: Rust
-    runs-on: ubuntu-24.04  # ubuntu-latest (26.04): the sandbox tests time out on its runner
+  rust-lint:
+    name: Rust lint
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -25,7 +40,65 @@ jobs:
         with:
           components: clippy, rustfmt
 
+      # The one Rust job that saves: clippy and `types-check` compile every dependency the
+      # test shards and the smoke need, which only restore.
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - run: cargo fmt --all --check
+      # clippy runs every check of `cargo check` before its own lints: no separate step.
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+        env:
+          PDO_SKIP_FRONTEND_BUILD: "1"
+      # The TS generated from the daemon's DTOs (ts-rs, #915) must match the Rust
+      # types: fails and shows the diff when `make types` was not run.
+      - run: make types-check
+
+  rust:
+    name: Rust tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-24.04  # ubuntu-latest (26.04): the sandbox tests time out on its runner
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
+          save-if: false
+
+      - uses: taiki-e/install-action@nextest
+
+      # The executables the integration tests install as extensions (the test
+      # extension and a fake one, built through the kit): `nextest` runs tests, it
+      # does not build examples. `--workspace`, as nextest below: with `-p`, cargo
+      # resolves other features and compiles every crate a second time.
+      - run: cargo build --workspace --examples
+        env:
+          PDO_SKIP_FRONTEND_BUILD: "1"
+      # nextest ne lance pas les doctests : la ligne `--doc` du job `smoke` est obligatoire.
+      - run: cargo nextest run --workspace --partition hash:${{ matrix.shard }}/4
+        env:
+          PDO_SKIP_FRONTEND_BUILD: "1"
+
+  smoke:
+    name: Rust doctests and smoke
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
+          save-if: false
 
       # Frontend dist is rebuilt by pdo-daemon's build.rs.
       # Setup Node + install deps so the build script can call `pnpm run build`.
@@ -42,24 +115,9 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - run: cd frontend && pnpm install --frozen-lockfile
-
-      - run: cargo check --workspace --all-targets
-      # The executables the integration tests install as extensions (the test
-      # extension and a fake one, built through the kit): `nextest` runs tests, it
-      # does not build examples.
-      - run: cargo build -p pdo-daemon --examples
-      - uses: taiki-e/install-action@nextest
-      # nextest ne lance pas les doctests : la ligne `--doc` est obligatoire.
-      - run: cargo nextest run --workspace
       - run: cargo test --workspace --doc
-      # The TS generated from the daemon's DTOs (ts-rs, #915) must match the Rust
-      # types: fails and shows the diff when `make types` was not run.
-      - run: make types-check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo fmt --all --check
 
-      # Layer 4 smoke (ADR 0004). Reuses the binary built by `cargo nextest`
-      # (les tests référencent env!("CARGO_BIN_EXE_pdo"), donc target/debug/pdo est bâti).
+      # Layer 4 smoke (ADR 0004). Builds target/debug/pdo, UI included, when missing.
       - run: bash tests/smoke.sh
 
   frontend:
@@ -81,24 +139,17 @@ jobs:
       - run: cd frontend && pnpm install --frozen-lockfile
       - run: cd frontend && pnpm run typecheck
       - run: cd frontend && pnpm run lint
-      - run: cd frontend && pnpm test
       - run: cd frontend && pnpm run build
 
-  e2e:
-    name: Frontend E2E (layer 3b)
-    runs-on: ubuntu-24.04  # Playwright 1.59 has no chromium for ubuntu-latest (26.04)
-    needs: frontend
+  vitest:
+    name: Frontend tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
-      # Full history and the remote branches: the E2E cut their Runs from the
-      # repository's default branche source (`origin/main`, ADR-0117) and compare
-      # them with HEAD, as in a developer's clone.
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
 
       - uses: pnpm/action-setup@v4
         with:
@@ -111,11 +162,48 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - run: cd frontend && pnpm install --frozen-lockfile
-      - run: cd frontend && pnpm exec playwright install --with-deps chromium
+      - run: cd frontend && pnpm test --shard=${{ matrix.shard }}/4
+
+  e2e:
+    name: Frontend E2E (${{ matrix.shard }}/5)
+    runs-on: ubuntu-24.04  # Playwright 1.59 has no chromium for ubuntu-latest (26.04)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      # Full history and the remote branches: the E2E cut their Runs from the
+      # repository's default branche source (`origin/main`, ADR-0117) and compare
+      # them with HEAD, as in a developer's clone.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: e2e
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - run: cd frontend && pnpm install --frozen-lockfile
+      # Without `--with-deps`: the image already has Chromium's libraries, the option only
+      # adds fonts and upgrades, through apt, which took 219 s once (20 to 40 s as a rule).
+      - run: cd frontend && pnpm exec playwright install chromium
 
       # build.rs handles the frontend bundle while building the daemon.
       - run: cargo build -p pdo-daemon
 
-      - run: cd frontend && pnpm run e2e
+      - run: cd frontend && pnpm run e2e --shard=${{ matrix.shard }}/5
         env:
           PDO_SKIP_FRONTEND_BUILD: "1"

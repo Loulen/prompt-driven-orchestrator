@@ -167,6 +167,11 @@ describe("the Edit project window", () => {
       "{on /srv/old} /srv /old",
       "[<star>Make default]‹Make it the default repository›‹/srv/old›",
     ]);
+    // Its provisioning comes folded, and opens in the window.
+    expect([at("provisioning-toggle").getAttribute("aria-expanded"), screen.queryByTestId("provisioning-body")]).toEqual(["false", null]);
+    await click("provisioning-toggle");
+    expect(screen.getByRole("dialog")).toContainElement(screen.getByLabelText("Copy patterns"));
+    daemon.sent();
     await save();
     const patch = '{"name":"Shop","harness":"claude","agent_choice":{"mode":"custom","harness":"claude","model":"opus"}}';
     expect([daemon.sent(), modal.said()]).toEqual([[`PATCH /projects/p1 ${patch}`], ["saved p1", "closed"]]);

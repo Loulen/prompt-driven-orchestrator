@@ -172,6 +172,7 @@ describe("the repository field", () => {
       "Risk", "[<history> ~/pay /api]", "[<history> ~ /risk Risk!]",
       "1 Project hidden",
     ]);
+    expect(screen.getAllByTestId("repo-group").map((g) => g.getAttribute("aria-label"))).toEqual(["Payments", "Risk"]);
     type("nothing like it");
     expect(shown()).toEqual(["1 Project hidden"]);
     expect(screen.getByTestId("repo-browse-trigger")).toHaveAttribute("aria-disabled", "true");

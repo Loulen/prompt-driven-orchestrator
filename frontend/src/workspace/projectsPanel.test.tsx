@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CloneJob } from "../shared/generated/CloneJob";
-import { pickOption, selectOptions } from "../test/kitSelect";
+import { pickOption, selectOptions, selectTrigger } from "../test/kitSelect";
 import { seen } from "../test/seen";
 import { branch, held, refuse, remoteBranch, workspaceDaemon, type Sent, type WorkspaceDaemon } from "../test/workspaceDaemon";
 import { fetchProjects } from "./api/projects";
@@ -63,7 +63,7 @@ const add = async (label: RegExp) => {
 };
 const menu = async () => {
   await click("project-add-repo");
-  const lines = seen(screen.getByRole("menu"));
+  const lines = seen(screen.getByRole("menu", { name: "Add repository" }));
   await click("project-add-repo");
   return lines;
 };
@@ -100,6 +100,10 @@ describe("the Projects panel", () => {
     expect(seen(row(WEB), { titles: true })).toEqual([
       "<folder-git2> ~/pay /web [<lock> Included · read-only <chevron-down>]‹Included · read-only› [remote default <chevron-down>]‹Source branch of /home/me/pay/web›‹Runs of the Project start from the default branch of the remote (origin/HEAD), fetched› no remote‹no remote› [<x> Remove /home/me/pay/web from the project]‹/home/me/pay/web›",
     ]);
+    for (const path of [API, WEB]) {
+      expect(selectTrigger(within(row(path)).getByTestId("project-repo-role"))).toHaveAccessibleName(`Role of ${path}`);
+      expect(selectTrigger(within(row(path)).getByTestId("project-repo-branch"))).toHaveAccessibleName(`Source branch of ${path}`);
+    }
     expect(selectOptions(within(row(WEB)).getByTestId("project-repo-role"))).toEqual([
       { label: "Primary", hint: "target of New Run", group: null },
       { label: "Included · read-write", hint: null, group: null },

@@ -1,121 +1,57 @@
 name: CI
-
 on:
-  push:
-    branches: [main]
   pull_request:
-
-env:
-  CARGO_TERM_COLOR: always
-  # The runner's account has no name, so git refuses to commit ("empty ident
-  # name"): the daemon's delivery commits, and so `pdo complete`, fail without it.
-  GIT_AUTHOR_NAME: PDO CI
-  GIT_AUTHOR_EMAIL: ci@pdo.invalid
-  GIT_COMMITTER_NAME: PDO CI
-  GIT_COMMITTER_EMAIL: ci@pdo.invalid
-
+permissions:
+  contents: read
 jobs:
-  rust:
-    name: Rust
-    runs-on: ubuntu-24.04  # ubuntu-latest (26.04): the sandbox tests time out on its runner
+  stress:
+    name: stress ${{ matrix.variant }} ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+        variant: [before, after]
+        include:
+          - variant: before
+            ref: a8405fc86cdf3c104bb46552c4875fbad8c769db
+          - variant: after
+            ref: 3048447de8f794e7a1d66864e3fbe089d325fa68
     steps:
       - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
-
+          path: trial
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: src
+      - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-
-      # Frontend dist is rebuilt by pdo-daemon's build.rs.
-      # Setup Node + install deps so the build script can call `pnpm run build`.
-      # pnpm/action-setup MUST run before setup-node: `cache: pnpm` shells out to
-      # `pnpm store path` to locate the cache, so the binary has to exist first.
+        with:
+          workspaces: src
+          save-if: false
       - uses: pnpm/action-setup@v4
         with:
           version: 10
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
-
-      - run: cd frontend && pnpm install --frozen-lockfile
-
-      - run: cargo check --workspace --all-targets
-      # The executables the integration tests install as extensions (the test
-      # extension and a fake one, built through the kit): `nextest` runs tests, it
-      # does not build examples.
-      - run: cargo build -p pdo-daemon --examples
+      - run: cd src/frontend && pnpm install --frozen-lockfile
+      - run: python3 trial/scripts/trial/left.py src
+      - run: cd src && cargo build -p pdo-daemon --examples
       - uses: taiki-e/install-action@nextest
-      # nextest ne lance pas les doctests : la ligne `--doc` est obligatoire.
-      - run: cargo nextest run --workspace
-      - run: cargo test --workspace --doc
-      # The TS generated from the daemon's DTOs (ts-rs, #915) must match the Rust
-      # types: fails and shows the diff when `make types` was not run.
-      - run: make types-check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo fmt --all --check
-
-      # Layer 4 smoke (ADR 0004). Reuses the binary built by `cargo nextest`
-      # (les tests référencent env!("CARGO_BIN_EXE_pdo"), donc target/debug/pdo est bâti).
-      - run: bash tests/smoke.sh
-
-  frontend:
-    name: Frontend
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
-
-      - run: cd frontend && pnpm install --frozen-lockfile
-      - run: cd frontend && pnpm run typecheck
-      - run: cd frontend && pnpm run lint
-      - run: cd frontend && pnpm test
-      - run: cd frontend && pnpm run build
-
-  e2e:
-    name: Frontend E2E (layer 3b)
-    runs-on: ubuntu-24.04  # Playwright 1.59 has no chromium for ubuntu-latest (26.04)
-    needs: frontend
-    steps:
-      # Full history and the remote branches: the E2E cut their Runs from the
-      # repository's default branche source (`origin/main`, ADR-0117) and compare
-      # them with HEAD, as in a developer's clone.
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
-
-      - run: cd frontend && pnpm install --frozen-lockfile
-      - run: cd frontend && pnpm exec playwright install --with-deps chromium
-
-      # build.rs handles the frontend bundle while building the daemon.
-      - run: cargo build -p pdo-daemon
-
-      - run: cd frontend && pnpm run e2e
+      - run: cd src && make stress FILTER='test(/^(provided_runner|harness_dialog|sandbox_tracer|update_apply)/)' RUNS=8
         env:
-          PDO_SKIP_FRONTEND_BUILD: "1"
+          TRIAL_LEFT: ${{ runner.temp }}/left.txt
+      - if: always()
+        run: |
+          echo "processes still alive after a test's clean-up:"; sort "${{ runner.temp }}/left.txt" 2>/dev/null | head -200
+          grep -ahE "(LEAK|FAIL|TIMEOUT|SIG[A-Z]+) .*\[|Summary" src/target/stress/run-*.log | sort | uniq -c | sort -rn | head -60
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stress-${{ matrix.variant }}-${{ matrix.part }}
+          path: |
+            src/target/stress/*.log
+            ${{ runner.temp }}/left.txt

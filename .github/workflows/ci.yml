@@ -12,12 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2]
-        variant: [before, after]
+        variant: [fixed]
         include:
-          - variant: before
-            ref: a8405fc86cdf3c104bb46552c4875fbad8c769db
-          - variant: after
-            ref: 3048447de8f794e7a1d66864e3fbe089d325fa68
+          - variant: fixed
+            ref: 5a68546c8fd767f14b5fa59f1f6e17f508e73c15
     steps:
       - uses: actions/checkout@v4
         with:

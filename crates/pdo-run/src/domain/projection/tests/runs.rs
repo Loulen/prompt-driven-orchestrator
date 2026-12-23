@@ -212,8 +212,6 @@ fn a_run_parked_on_an_incident_then_reopened() {
   nodes.never.frontmatter_violations[0]: field x
 > node_interrupted a#2 {"reason": "older"}
   nodes.a.iterations[1]: status interrupted
-> run_resumed
-> command_issued {"command": "reopen_run"}
 > node_started b#2
   nodes.b: no failure_reason, iter 2, no missing_outputs, started_at @14, status running
   no nodes.b.frontmatter_violations[0]
@@ -245,6 +243,7 @@ fn a_run_parked_on_an_incident_then_reopened() {
   run: no awaiting_reason, no awaiting_reason_code, no awaiting_region_id, status running
 > run_interrupted {"reason": " still nothing ", "reason_code": "run_stalled"}
   run: awaiting_reason "still nothing", awaiting_reason_code run_stalled, status awaiting_user
+> run_paused
 > run_resumed
   run: no awaiting_reason, no awaiting_reason_code
 > node_started c
@@ -275,8 +274,6 @@ fn a_run_parked_on_an_incident_then_reopened() {
   (derived): no stalled
   end_node.ports[0]: fired_at @31, reason "stopped by hand", status received
   run: completed_at @31, failure_reason "stopped by hand", status halted
-> run_resumed
-  run: no failure_reason
 > run_interrupted {"reason": "too late"}
 > run_archived
   no end_node

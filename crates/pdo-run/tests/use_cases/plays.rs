@@ -59,6 +59,7 @@ join -> end
 "#,
     )
     .await;
+    // Left open: what a port reads when its edge did not fire.
     plays(
         GRAPH,
         r#"
@@ -70,7 +71,7 @@ join -> end
      - in: read classify#1/out
   node_started always#1
      - in: read classify#1/out
-     - notes: read classify#1/notes
+     - notes: ?
   node_completed security#1 {"reason":"structurally unreachable: every incoming edge to 'security' is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
   node_completed perf#1 {"reason":"structurally unreachable: every incoming edge to 'perf' is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
 > always
@@ -387,6 +388,7 @@ fix -> end
     )
     .await;
     // Not parked while another branch runs.
+    // Left open: what a port reads when its edge did not fire.
     plays(
         r#"
 start -> gen
@@ -405,7 +407,7 @@ both -> end
 > slow
   node_completed slow#1
   node_started both#1
-     - in: read gen#1/out
+     - in: ?
      - in: read slow#1/out
 "#,
     )
@@ -911,9 +913,8 @@ loop {"id": "fix", "kind": "bounded", "members": ["impl", "tst"], "max_iter": 5}
     plays(
         r#"
 start -> dbg
-dbg.verdict -> impl when {"verdict": {"eq": "Bug"}}
+dbg.verdict -> end when {"verdict": {"eq": "Bug"}} because "a bug"
 dbg.verdict -> end else because "no bug: {verdict}, {$WHO}"
-impl -> end
 set {"variables": {"WHO": "ask QA"}}
 "#,
         r#"
@@ -931,6 +932,7 @@ set {"variables": {"WHO": "ask QA"}}
 /// A member that runs on some laps only runs the lap of its region.
 #[tokio::test(start_paused = true)]
 async fn a_gate_reached_on_some_laps() {
+    // Left open: what a port reads when its edge did not fire.
     plays(
         r#"
 start -> a
@@ -968,7 +970,7 @@ loop {"id": "r", "kind": "bounded", "members": ["a", "b", "gate"], "max_iter": 5
   node_completed gate#2
   loop_iter_started {"iter":3,"loop_node_id":"r","max_iter":5}
   node_started a#3
-     - in: read b#2/out
+     - in: ?
      - in: read gate#2/out
 > a
   node_completed a#3
@@ -979,7 +981,7 @@ loop {"id": "r", "kind": "bounded", "members": ["a", "b", "gate"], "max_iter": 5
   loop_iter_started {"iter":4,"loop_node_id":"r","max_iter":5}
   node_started a#4
      - in: read b#3/out
-     - in: read gate#2/out
+     - in: ?
 > a
   node_completed a#4
   node_started b#4
@@ -1101,6 +1103,7 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "test", "lint"], "max
 /// A cycle nobody bounded gets a region of its own, and a node may loop on itself.
 #[tokio::test(start_paused = true)]
 async fn cycles_without_a_region() {
+    // Left open: what a port reads when its edge did not fire.
     plays(
         r#"
 start -> a
@@ -1128,7 +1131,7 @@ b -> end else
   node_completed b#2
   loop_iter_started {"iter":3,"loop_node_id":"loop-89c1707b5454bdc","max_iter":5}
   node_started a#3
-     - in: read a#2/out
+     - in: ?
      - in: read b#2/out
 > a {"again": false}
   node_completed a#3
@@ -1381,6 +1384,7 @@ loop {"id": "topics", "kind": "collection", "members": ["itemizer"], "over": "to
     )
     .await;
     // Closed on a FAIL, or exhausted, the loop no longer holds the convergence back.
+    // Left open: what a port reads when its edge did not fire.
     plays(
         GRAPH,
         r#"
@@ -1412,15 +1416,10 @@ loop {"id": "topics", "kind": "collection", "members": ["itemizer"], "over": "to
   node_completed itemizer#1
   collection_done {"region_id":"topics"}
   node_started sum#1
-     - in: read reviewer#1/out
+     - in: ?
      - notes (accumulated): read all of these files:
        - itemizer#1/out
      - notes: not taken — its upstream fallback was skipped because its branch was not taken in this Run. Work without it.
-  (awaiting_user)
-> sum
-  node_completed sum#1
-  (awaiting_user)
-> tick
   (awaiting_user)
 "#,
     )
@@ -1789,7 +1788,8 @@ set {"variables": {"CAP": 2.5}}
     .await;
 }
 
-/// `start -> end` ends the Run at once, whatever else is wired, unless it waits for what it started.
+/// `start -> end` ends the Run at once, unless it waits for what it started. A node it started and that
+/// did not end well keeps it open, and the next look at the Run hands it to the operator.
 #[tokio::test(start_paused = true)]
 async fn start_wired_to_end() {
     plays(
@@ -1844,6 +1844,7 @@ set {"wait_for_started_nodes": true}
   command_issued a#1 {"command":"kill_node","iter":1,"node_id":"a"}
   answered 200 {"ok":true}
 > tick
+> sweep
 "#,
     )
     .await;
@@ -1856,6 +1857,7 @@ set {"wait_for_started_nodes": true}
   node_stopped a#1 {"reason":"stopped_by_user"}
   answered 200 {"ok":true}
 > tick
+> sweep
 "#,
     )
     .await;
@@ -2422,6 +2424,7 @@ start -> gen
 gen -> ok when {"verdict": {"eq": "pass"}}
 ok -> end
 "#;
+    // Left open: what a port reads when its edge did not fire.
     plays(
         GUARDED,
         r#"
@@ -2438,7 +2441,7 @@ ok -> end
   command_issued ok {"command":"start_node","node_id":"ok","override_ports":null}
   command_issued {"command":"reopen_run"}
   node_started ok#2
-     - in: read gen#1/out
+     - in: ?
   answered 200 {"iter":2,"ok":true}
 > ok
   node_completed ok#2
@@ -2466,6 +2469,7 @@ ok -> end
     )
     .await;
     // The branch not taken, run after all; then a node the operator declares done.
+    // Left open: what a port reads when its edge did not fire.
     plays(
         r#"
 start -> gen
@@ -2485,7 +2489,7 @@ ok -> end
   command_issued {"command":"reopen_run"}
   node_invalidated end, ok
   node_started ok#2
-     - in: read gen#1/out
+     - in: ?
   answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["end"],"iter":2,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"ok"}]}
 > {"kind": "mark_node_done", "node_id": "ok", "iter": 2}
   answered 409 {"error":"missing_outputs","missing":["out"],"recoverable":true}

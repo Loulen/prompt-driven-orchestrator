@@ -170,8 +170,8 @@ fn a_run_that_waits_for_its_started_nodes_past_end() {
         r#"
 > run_started {"pipeline_name": "p", "wait_for_started_nodes": true,
 >   "node_defs": [{"id": "end", "node_type": "end", "inputs": [], "outputs": []}, {"id": "a", "node_type": "agent", "inputs": [], "outputs": []},
->     {"id": "side", "node_type": "agent", "on_demand": true, "inputs": [], "outputs": []}],
->   "edges": [{"source_node": "a", "source_port": "out", "target_node": "end", "target_port": "result"},
+>     {"id": "side", "node_type": "agent", "on_demand": true, "inputs": [], "outputs": []}, {"id": "start", "node_type": "start", "inputs": [], "outputs": []}],
+>   "edges": [{"source_node": "start", "source_port": "user_prompt", "target_node": "a", "target_port": "in"}, {"source_node": "a", "source_port": "out", "target_node": "end", "target_port": "result"},
 >     {"source_node": "side", "source_port": "out", "target_node": "end", "target_port": "result"}]}
   edges[0]: source_node a, source_port out, target_node end, target_port result
   edges[1]: source_node side, source_port out, target_node end, target_port result

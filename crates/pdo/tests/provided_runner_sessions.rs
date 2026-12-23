@@ -15,10 +15,10 @@ use crate::provided_runner::{
 };
 use crate::test_extension::runners::RUNNER;
 
-/// The tail of an agent session on the Runner: waits for `GO`, completes,
-/// keeps its session.
-const WAIT_THEN_COMPLETE: &str =
-    "while [ ! -f GO ]; do sleep 0.2; done; pdo complete; echo $? > complete.code; sleep 600";
+/// The tail of an agent session on the Runner: says it is up, waits for `GO`,
+/// completes, keeps its session.
+const WAIT_THEN_COMPLETE: &str = "echo up > agent.up; while [ ! -f GO ]; do sleep 0.2; done; \
+     pdo complete; echo $? > complete.code; sleep 600";
 
 fn output_of(daemon: &crate::common::TestDaemon, run_id: &str, node: &str) -> String {
     std::fs::read_to_string(
@@ -84,6 +84,9 @@ async fn a_completion_asked_while_the_link_is_cut_is_applied_once_after() {
     std::fs::create_dir_all(&out).unwrap();
     std::fs::write(out.join("output.md"), "written on the Runner\n").unwrap();
 
+    // The node is `running` before its session exists: cut earlier, the link would lose the
+    // order to create it, and no agent would ask anything.
+    crate::provided_runner_tentative::wait_file(&clone.join("agent.up")).await;
     f.control.runners.cut(RUNNER, true);
     std::fs::write(clone.join("GO"), "").unwrap();
     // The agent is told « accepted, applied when the link is back ».

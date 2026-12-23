@@ -165,15 +165,20 @@ fn an_agent_that_goes_on_lifts_the_wait_of_its_turn_end() {
     ] {
         let run = journal::run(&WAITS.replace("turn_ended", cause));
         let wait = run.nodes["work"].awaiting.as_ref().unwrap();
-        let probes = Probes {
-            transcript: transcript("turn_state/in_tool_call", after(2, seconds)),
-            ..Default::default()
-        };
-        let lifted = assess_turn_resume(&probes, "r1", "work", 1, wait, harness);
-        let expected = lifts.then(|| "node_resumed work#1 {\"source\":\"agent_resumed\"}".into());
-        let case = format!("{harness} {cause} {seconds}");
-        assert_eq!(lifted.as_ref().map(told), expected, "{case}");
-        assert_eq!(probes.looked_at.take().len(), looked_at, "{case}");
+        // It works, or its turn is over and something it launched goes on.
+        let left_open = "background_work/bash_launched + turn_state/turn_ended";
+        for agent in ["turn_state/in_tool_call", left_open] {
+            let probes = Probes {
+                transcript: transcript(agent, after(2, seconds)),
+                ..Default::default()
+            };
+            let lifted = assess_turn_resume(&probes, "r1", "work", 1, wait, harness);
+            let expected =
+                lifts.then(|| "node_resumed work#1 {\"source\":\"agent_resumed\"}".into());
+            let case = format!("{harness} {cause} {seconds} {agent}");
+            assert_eq!(lifted.as_ref().map(told), expected, "{case}");
+            assert_eq!(probes.looked_at.take().len(), looked_at, "{case}");
+        }
     }
 }
 

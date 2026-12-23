@@ -21,6 +21,7 @@ fn dead(harness: &str, log: &str, closed_at: Option<SystemTime>, now: SystemTime
     let seen = assess_node(&probes, &log, "r1", "work", 1, now, true, harness);
     assert_eq!(seen.detection, Detection::SessionDied);
     assert!(!seen.blocked_on_limit);
+    assert_eq!(seen.session_death_diagnostics.unwrap().correlated_deaths, 1);
     let looked_at = if harness == COPILOT {
         "session machine transcript closing time"
     } else {
@@ -46,6 +47,16 @@ fn a_dead_session_interrupts_its_node_and_says_why() {
     };
     told(CLAUDE, "null");
     told(COPILOT, "\"No answer from the model\"");
+    // What could not be read is not a zero.
+    let gone = SessionDeathDiagnostics {
+        tmux_server_alive: Some(false),
+        ..Default::default()
+    };
+    assert_eq!(
+        gone.to_json().to_string(),
+        "{\"correlated_deaths\":0,\"harness_error\":null,\"mem_available_kb\":null,\
+         \"swap_free_kb\":null,\"tmux_server_alive\":false}"
+    );
 }
 
 /// A session that ends in its first half minute never got to work: its harness did not start.

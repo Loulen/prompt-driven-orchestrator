@@ -60,6 +60,31 @@ c -> end
 "#,
     )
     .await;
+    // Only one of the two died. Told again once its node has completed, a death changes nothing.
+    plays(
+        r#"
+start -> a
+start -> b
+a -> c
+b -> c
+c -> end
+"#,
+        r#"
+> launch
+  node_started a#1
+  node_started b#1
+> session a dies
+> sweep
+  node_interrupted a#1 {"diagnostics":{"correlated_deaths":0,"harness_error":null,"tmux_server_alive":true},"reason":"session_died: tmux session pdo-r1-a-iter-1 no longer exists · it ended within 2 s of its start: check that its harness is logged in and knows the node's model"}
+  (awaiting_user)
+> b
+  node_completed b#1
+  (awaiting_user)
+> node_interrupted b#1 {"reason": "too late"}
+  (awaiting_user)
+"#,
+    )
+    .await;
     // Seen late, it lived no longer.
     plays(
         r#"

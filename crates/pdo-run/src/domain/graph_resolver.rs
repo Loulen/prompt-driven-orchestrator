@@ -358,851 +358,180 @@ pub fn nodes_remaining(pipeline: &PipelineDef, run_state: &RunState) -> usize {
         .count()
 }
 
-#[cfg(test)]
+/// What the plays of `tests/use_cases/plays.rs` do not go through.
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::state::{NodeState, NodeStatus};
-    use pdo_pipeline::domain::pipeline::{
-        EdgeDef, EdgeEndpoint, EdgeSource, NodeDef, NodeType, Port, PortType,
-    };
+    use crate::domain::{graph_text, journal, loop_region};
     use pretty_assertions::assert_eq;
-    use std::collections::HashMap;
 
-    fn make_node(id: &str, node_type: NodeType, inputs: &[&str], outputs: &[&str]) -> NodeDef {
-        NodeDef {
-            free_live_artifacts: false,
-            live_artifacts: Vec::new(),
-            skills: Vec::new(),
-            isolated_worktree: None,
-            id: id.into(),
-            name: id.into(),
-            node_type,
-            inputs: inputs
-                .iter()
-                .map(|n| Port {
-                    name: (*n).into(),
-                    port_type: PortType::Markdown,
-                    frontmatter: None,
-                    when: None,
-                    description: None,
-                    instructions: None,
-                    required: false,
-                })
-                .collect(),
-            outputs: outputs
-                .iter()
-                .map(|n| Port {
-                    name: (*n).into(),
-                    port_type: PortType::Markdown,
-                    frontmatter: None,
-                    when: None,
-                    description: None,
-                    instructions: None,
-                    required: false,
-                })
-                .collect(),
-            interactive: false,
-            view: None,
-            max_iter: None,
-            over: None,
-            pin_harness: None,
-            harnesses: Default::default(),
-            agent_choice: None,
-            auto_fail: None,
-            orchestrator: false,
-            on_demand: false,
-            interface_template: None,
-        }
+    fn graph(text: &str) -> PipelineDef {
+        let file = graph_text::pipeline(text).to_string();
+        pdo_pipeline::domain::pipeline::parse_pipeline(&file)
+            .unwrap()
+            .pipeline
     }
 
-    fn make_loop_node(id: &str, max_iter: i64) -> NodeDef {
-        NodeDef {
-            free_live_artifacts: false,
-            live_artifacts: Vec::new(),
-            skills: Vec::new(),
-            isolated_worktree: None,
-            id: id.into(),
-            name: id.into(),
-            node_type: NodeType::Loop,
-            inputs: vec![
-                Port {
-                    name: "in".into(),
-                    port_type: PortType::Markdown,
-                    frontmatter: None,
-                    when: None,
-                    description: None,
-                    instructions: None,
-                    required: false,
-                },
-                Port {
-                    name: "break".into(),
-                    port_type: PortType::Markdown,
-                    frontmatter: None,
-                    when: None,
-                    description: None,
-                    instructions: None,
-                    required: false,
-                },
-            ],
-            outputs: vec![
-                Port {
-                    name: "body".into(),
-                    port_type: PortType::Markdown,
-                    frontmatter: None,
-                    when: None,
-                    description: None,
-                    instructions: None,
-                    required: false,
-                },
-                Port {
-                    name: "done".into(),
-                    port_type: PortType::Markdown,
-                    frontmatter: None,
-                    when: None,
-                    description: None,
-                    instructions: None,
-                    required: false,
-                },
-            ],
-            interactive: false,
-            view: None,
-            max_iter: Some(serde_yaml::Value::Number(serde_yaml::Number::from(
-                max_iter,
-            ))),
-            over: None,
-            pin_harness: None,
-            harnesses: Default::default(),
-            agent_choice: None,
-            auto_fail: None,
-            orchestrator: false,
-            on_demand: false,
-            interface_template: None,
-        }
+    fn named(nodes: impl IntoIterator<Item = String>) -> String {
+        let mut nodes: Vec<_> = nodes.into_iter().collect();
+        nodes.sort();
+        nodes.join(" ")
     }
 
-    fn make_edge(src_node: &str, src_port: &str, tgt_node: &str, tgt_port: &str) -> EdgeDef {
-        EdgeDef {
-            source: EdgeSource::single(src_node, src_port),
-            target: EdgeEndpoint {
-                node: tgt_node.into(),
-                port: tgt_port.into(),
-            },
-            reason: None,
-            when: None,
-            is_else: false,
-            repeated: false,
-            ..Default::default()
-        }
-    }
-
-    fn make_cond_edge(
-        src_node: &str,
-        src_port: &str,
-        tgt_node: &str,
-        tgt_port: &str,
-        when: Option<&str>,
-        is_else: bool,
-    ) -> EdgeDef {
-        EdgeDef {
-            source: EdgeSource::single(src_node, src_port),
-            target: EdgeEndpoint {
-                node: tgt_node.into(),
-                port: tgt_port.into(),
-            },
-            reason: None,
-            when: when.map(|s| serde_yaml::from_str(s).unwrap()),
-            is_else,
-            repeated: false,
-            ..Default::default()
-        }
-    }
-
-    fn make_pipeline(nodes: Vec<NodeDef>, edges: Vec<EdgeDef>) -> PipelineDef {
-        PipelineDef {
-            name: "test".into(),
-            version: None,
-            variables: HashMap::new(),
-            nodes,
-            edges,
-            loops: Vec::new(),
-            notes: Vec::new(),
-            prompt_required: true,
-            grid_size: None,
-            wait_for_started_nodes: false,
-        }
-    }
-
-    fn empty_run_state() -> RunState {
-        RunState::new("run-1".into(), "test".into())
-    }
-
-    fn completed_node(id: &str) -> NodeState {
-        NodeState {
-            missing_skills: Vec::new(),
-            skipped_skills: Vec::new(),
-            declared_env: Vec::new(),
-            agent: None,
-            skills: None,
-            isolated_worktree: None,
-            harness: None,
-            cost: None,
-            node_id: id.into(),
-            status: NodeStatus::Completed,
-            iter: 1,
-            started_at: Some("t0".into()),
-            completed_at: Some("t1".into()),
-            failure_reason: None,
-            skip_reason: None,
-            pruned: false,
-            iterations: Vec::new(),
-            frontmatter_retries: 0,
-            frontmatter_violations: Vec::new(),
-            missing_outputs: Vec::new(),
-            delivery: None,
-            awaiting: None,
-            set_aside: false,
-        }
-    }
-
-    fn running_node(id: &str) -> NodeState {
-        NodeState {
-            missing_skills: Vec::new(),
-            skipped_skills: Vec::new(),
-            declared_env: Vec::new(),
-            agent: None,
-            skills: None,
-            isolated_worktree: None,
-            harness: None,
-            cost: None,
-            node_id: id.into(),
-            status: NodeStatus::Running,
-            iter: 1,
-            started_at: Some("t0".into()),
-            completed_at: None,
-            failure_reason: None,
-            skip_reason: None,
-            pruned: false,
-            iterations: Vec::new(),
-            frontmatter_retries: 0,
-            frontmatter_violations: Vec::new(),
-            missing_outputs: Vec::new(),
-            delivery: None,
-            awaiting: None,
-            set_aside: false,
-        }
+    /// A retry resets what comes after the node on its lap, not the members before it.
+    #[test]
+    fn what_comes_after_a_node() {
+        let pipeline = graph(
+            r#"
+start -> plan
+plan -> build
+plan -> aside
+build -> check
+check -> build when {"verdict": {"eq": "FAIL"}}
+check -> ship else
+ship -> end
+loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter": 3}
+"#,
+        );
+        let back = loop_region::bounded_reentry_edges(&pipeline);
+        let after = |node| named(downstream_subgraph_excluding(&pipeline, node, &back));
+        assert_eq!(after("start"), "aside build check end plan ship");
+        assert_eq!(after("plan"), "aside build check end ship");
+        assert_eq!(after("build"), "check end ship");
+        assert_eq!(after("check"), "end ship");
+        assert_eq!(after("aside"), "");
+        let anywhere = downstream_subgraph_excluding(&pipeline, "check", &HashSet::new());
+        assert_eq!(named(anywhere), "build end ship");
     }
 
     #[test]
-    fn ready_nodes_skips_switch() {
-        let pipeline = make_pipeline(
-            vec![
-                make_node("upstream", NodeType::Agent, &["in"], &["out"]),
-                make_node("sw", NodeType::Switch, &["in"], &["pass", "default"]),
-                make_node("downstream", NodeType::Agent, &["in"], &["out"]),
-            ],
-            vec![
-                make_edge("upstream", "out", "sw", "in"),
-                make_edge("sw", "pass", "downstream", "in"),
-            ],
+    fn the_nodes_ready_at_launch() {
+        let pipeline = graph(
+            r#"
+start -> first
+start -> item
+start -> choice
+start -> maybe when {"iter": {"eq": 1}}
+aside -> after
+root -> end
+loop {"id": "fan", "kind": "collection", "members": ["item"], "over": "items"}
+node {"id": "aside", "on_demand": true}
+node {"id": "choice", "type": "switch", "inputs": [{"name": "in"}], "outputs": [{"name": "default"}]}
+choice.default -> end
+"#,
         );
-
-        let mut state = empty_run_state();
-        state
-            .nodes
-            .insert("upstream".into(), completed_node("upstream"));
-        let ready = ready_nodes(&pipeline, &state);
-        assert!(
-            !ready.contains(&"sw".to_string()),
-            "Switch nodes must never appear in ready_nodes"
-        );
-    }
-
-    #[test]
-    fn ready_nodes_skips_target_reached_only_by_conditional_edge() {
-        // ADR-0011: a node reached only via a conditional (`when:`) edge must not
-        // be spawned as an entry point. Whether it runs depends on the edge
-        // condition, evaluated when the producer completes — not on upstream
-        // completion alone. Otherwise the guarded branch would always fire.
-        let pipeline = make_pipeline(
-            vec![
-                make_node("classifier", NodeType::Agent, &["task"], &["triage"]),
-                make_node("hotfix", NodeType::Agent, &["triage"], &["patch"]),
-            ],
-            vec![make_cond_edge(
-                "classifier",
-                "triage",
-                "hotfix",
-                "triage",
-                Some("severity: { eq: high }"),
-                false,
-            )],
-        );
-
-        let mut state = empty_run_state();
-        state
-            .nodes
-            .insert("classifier".into(), completed_node("classifier"));
-
-        let ready = ready_nodes(&pipeline, &state);
-        assert!(
-            !ready.contains(&"hotfix".to_string()),
-            "conditional-edge target must not be an entry point: {ready:?}"
-        );
-    }
-
-    #[test]
-    fn ready_nodes_skips_target_reached_only_by_else_edge() {
-        let pipeline = make_pipeline(
-            vec![
-                make_node("classifier", NodeType::Agent, &["task"], &["triage"]),
-                make_node("backlog", NodeType::Agent, &["triage"], &["note"]),
-            ],
-            vec![make_cond_edge(
-                "classifier",
-                "triage",
-                "backlog",
-                "triage",
-                None,
-                true,
-            )],
-        );
-
-        let mut state = empty_run_state();
-        state
-            .nodes
-            .insert("classifier".into(), completed_node("classifier"));
-
-        let ready = ready_nodes(&pipeline, &state);
-        assert!(
-            !ready.contains(&"backlog".to_string()),
-            "else-edge target must not be an entry point: {ready:?}"
-        );
-    }
-
-    #[test]
-    fn ready_nodes_spawns_target_with_an_unconditional_incoming_edge() {
-        let pipeline = make_pipeline(
-            vec![
-                make_node("a", NodeType::Agent, &["task"], &["out"]),
-                make_node("b", NodeType::Agent, &["in"], &["out"]),
-            ],
-            vec![make_edge("a", "out", "b", "in")],
-        );
-
-        let mut state = empty_run_state();
-        state.nodes.insert("a".into(), completed_node("a"));
-
-        let ready = ready_nodes(&pipeline, &state);
-        assert!(ready.contains(&"b".to_string()));
-    }
-
-    #[test]
-    fn ready_nodes_linear_chain_first_ready() {
-        let pipeline = make_pipeline(
-            vec![
-                make_node("planner", NodeType::Agent, &["task"], &["plan"]),
-                make_node("implementer", NodeType::Agent, &["plan"], &["summary"]),
-            ],
-            vec![make_edge("planner", "plan", "implementer", "plan")],
-        );
-
-        let state = empty_run_state();
-        let ready = ready_nodes(&pipeline, &state);
-        assert_eq!(ready, vec!["planner"]);
-    }
-
-    #[test]
-    fn ready_nodes_fan_in_waits_for_all() {
-        let pipeline = make_pipeline(
-            vec![
-                make_node("a", NodeType::Agent, &["task"], &["out"]),
-                make_node("b", NodeType::Agent, &["task"], &["out"]),
-                make_node("c", NodeType::Agent, &["in-a", "in-b"], &["out"]),
-            ],
-            vec![
-                make_edge("a", "out", "c", "in-a"),
-                make_edge("b", "out", "c", "in-b"),
-            ],
-        );
-
-        let mut state = empty_run_state();
-        state.nodes.insert("a".into(), completed_node("a"));
-        state.nodes.insert("b".into(), running_node("b"));
-        assert!(ready_nodes(&pipeline, &state).is_empty());
-
-        state.nodes.insert("b".into(), completed_node("b"));
-        assert_eq!(ready_nodes(&pipeline, &state), vec!["c"]);
-    }
-
-    #[test]
-    fn ready_nodes_skips_loop_and_foreach() {
-        let pipeline = make_pipeline(
-            vec![
-                make_loop_node("loop1", 5),
-                make_node("worker", NodeType::Agent, &["in"], &["out"]),
-            ],
-            vec![make_edge("loop1", "body", "worker", "in")],
-        );
-
-        let ready = ready_nodes(&pipeline, &empty_run_state());
-        assert!(!ready.contains(&"loop1".to_string()));
-    }
-
-    #[test]
-    fn body_subgraph_linear_body() {
-        let pipeline = make_pipeline(
-            vec![
-                make_loop_node("loop1", 5),
-                make_node("a", NodeType::Agent, &["in"], &["out"]),
-                make_node("b", NodeType::Agent, &["in"], &["out"]),
-                make_node("sw", NodeType::Switch, &["in"], &["pass", "default"]),
-            ],
-            vec![
-                make_edge("loop1", "body", "a", "in"),
-                make_edge("a", "out", "b", "in"),
-                make_edge("b", "out", "sw", "in"),
-                make_edge("sw", "pass", "loop1", "break"),
-            ],
-        );
-
-        let body = compute_body_subgraph(&pipeline, "loop1").unwrap();
-        let expected: HashSet<String> = ["a", "b", "sw"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(body, expected);
-    }
-
-    #[test]
-    fn body_subgraph_nested_loops_opaque() {
-        let pipeline = make_pipeline(
-            vec![
-                make_loop_node("outer", 3),
-                make_loop_node("inner", 5),
-                make_node("inner_worker", NodeType::Agent, &["in"], &["out"]),
-            ],
-            vec![
-                make_edge("outer", "body", "inner", "in"),
-                make_edge("inner", "body", "inner_worker", "in"),
-                make_edge("inner_worker", "out", "inner", "break"),
-                make_edge("inner", "done", "outer", "break"),
-            ],
-        );
-
-        let body = compute_body_subgraph(&pipeline, "outer").unwrap();
-        let expected: HashSet<String> = ["inner"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(body, expected);
-    }
-
-    #[test]
-    fn body_subgraph_empty_body_error() {
-        let pipeline = make_pipeline(vec![make_loop_node("loop1", 5)], vec![]);
+        let ready = |events: &str| {
+            named(ready_nodes(
+                &pipeline,
+                &journal::run(&format!("> run_started\n{events}")),
+            ))
+        };
+        // `item` has no producer to fan it out; the others wait for a gesture or a verdict.
+        assert_eq!(ready(""), "first item root");
         assert_eq!(
-            compute_body_subgraph(&pipeline, "loop1"),
-            Err(BodyResolutionError::EmptyBody("loop1".into()))
-        );
-    }
-
-    #[test]
-    fn body_subgraph_loop_not_found() {
-        let pipeline = make_pipeline(vec![], vec![]);
-        assert_eq!(
-            compute_body_subgraph(&pipeline, "nonexistent"),
-            Err(BodyResolutionError::LoopNotFound("nonexistent".into()))
-        );
-    }
-
-    #[test]
-    fn body_subgraph_non_loop_node_returns_error() {
-        let pipeline = make_pipeline(
-            vec![make_node("a", NodeType::Agent, &["in"], &["out"])],
-            vec![],
+            ready("> node_started first#1\n> node_waiting item#1"),
+            "root"
         );
         assert_eq!(
-            compute_body_subgraph(&pipeline, "a"),
-            Err(BodyResolutionError::LoopNotFound("a".into()))
+            ready("> node_started aside#1\n> node_completed aside#1"),
+            "after first item root"
         );
     }
 
+    /// Once the Run is on its way: a guarded edge waits for its loop to be over, and a branch not taken
+    /// starts nothing by itself.
     #[test]
-    fn body_subgraph_no_exit_returns_error() {
-        let pipeline = make_pipeline(
-            vec![
-                make_loop_node("loop1", 5),
-                make_node("a", NodeType::Agent, &["in"], &["out"]),
-                make_node("b", NodeType::Agent, &["in"], &["out"]),
-            ],
-            vec![
-                make_edge("loop1", "body", "a", "in"),
-                make_edge("a", "out", "b", "in"),
-            ],
+    fn the_nodes_ready_along_the_way() {
+        let pipeline = graph(
+            r#"
+start -> notes
+start -> coder
+coder -> reviewer
+reviewer -> coder when {"verdict": {"eq": "FAIL"}}
+reviewer -> sum when {"verdict": {"eq": "PASS"}}
+notes -> sum
+notes -> aside when {"more": {"eq": true}}
+aside -> after
+sum -> end
+after -> end
+loop {"id": "review", "kind": "bounded", "members": ["coder", "reviewer"], "max_iter": 3}
+"#,
         );
+        let lap_1 = "> run_started\n> node_started notes#1\n> node_completed notes#1\n\
+                     > node_started coder#1\n> node_completed coder#1\n> node_started reviewer#1\n";
+        let answered = format!("{lap_1}> node_completed reviewer#1\n");
+        let lap_2 = format!(
+            "{answered}> loop_iter_started {{\"loop_node_id\": \"review\", \"iter\": 2}}\n"
+        );
+        let skipped = |by| {
+            format!("{lap_1}> node_completed aside#1 {{\"skipped\": true, \"source\": \"{by}\"}}")
+        };
+        for (journal, ready) in [
+            (lap_1.to_string(), ""),
+            (answered.clone(), "sum"),
+            (lap_2.clone(), ""),
+            (format!("{lap_2}> node_started coder#2"), ""),
+            (skipped("auto_skip_unreachable"), ""),
+            (skipped("skip_node"), "after"),
+        ] {
+            let state = journal::run(&journal);
+            assert_eq!(named(ready_nodes(&pipeline, &state)), ready, "{journal}");
+        }
+    }
 
+    /// The nodes an old `loop` node repeats: a loop inside it counts for one.
+    #[test]
+    fn the_body_of_an_old_loop_node() {
+        let pipeline = graph(
+            r#"
+lap.body -> work
+work -> inner
+work -> check
+inner.body -> deep
+deep -> inner.break
+check -> lap.break
+lap.done -> end
+empty.done -> end
+open.body -> lost
+lost -> end
+open.done -> end
+node {"id": "start", "type": "start"}
+node {"id": "lap", "type": "loop", "max_iter": 2, "inputs": [{"name": "in"}, {"name": "break"}], "outputs": [{"name": "body"}, {"name": "done"}]}
+node {"id": "inner", "type": "loop", "max_iter": 2, "inputs": [{"name": "in"}, {"name": "break"}], "outputs": [{"name": "body"}, {"name": "done"}]}
+node {"id": "empty", "type": "loop", "max_iter": 2, "inputs": [{"name": "in"}, {"name": "break"}], "outputs": [{"name": "body"}, {"name": "done"}]}
+node {"id": "open", "type": "loop", "max_iter": 2, "inputs": [{"name": "in"}, {"name": "break"}], "outputs": [{"name": "body"}, {"name": "done"}]}
+"#,
+        );
+        let body = |node| match compute_body_subgraph(&pipeline, node) {
+            Ok(nodes) => named(nodes),
+            Err(error) => error.to_string(),
+        };
+        assert_eq!(body("lap"), "check inner work");
+        assert_eq!(body("inner"), "deep");
+        assert_eq!(body("work"), "loop node 'work' not found in pipeline");
         assert_eq!(
-            compute_body_subgraph(&pipeline, "loop1"),
-            Err(BodyResolutionError::NoExitToBreakOrDone("loop1".into()))
+            body("empty"),
+            "loop 'empty' has an empty body (body port wired to nothing)"
+        );
+        assert_eq!(
+            body("open"),
+            "loop 'open' body has no exit path back to break or done"
         );
     }
 
+    /// The first member fed from outside, in the order of the members.
     #[test]
-    fn body_subgraph_internal_switch_all_branches_stay() {
-        let pipeline = make_pipeline(
-            vec![
-                make_loop_node("loop1", 5),
-                make_node("impl", NodeType::Agent, &["in"], &["out"]),
-                make_node("reviewer", NodeType::Agent, &["in"], &["review"]),
-                make_node("sw", NodeType::Switch, &["in"], &["pass", "default"]),
-            ],
-            vec![
-                make_edge("loop1", "body", "impl", "in"),
-                make_edge("impl", "out", "reviewer", "in"),
-                make_edge("reviewer", "review", "sw", "in"),
-                make_edge("sw", "pass", "loop1", "break"),
-                make_edge("sw", "default", "impl", "in"),
-            ],
-        );
-
-        let body = compute_body_subgraph(&pipeline, "loop1").unwrap();
-        let expected: HashSet<String> = ["impl", "reviewer", "sw"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        assert_eq!(body, expected);
-    }
-
-    #[test]
-    fn downstream_linear_chain() {
-        let pipeline = make_pipeline(
-            vec![
-                make_node("a", NodeType::Agent, &["in"], &["out"]),
-                make_node("b", NodeType::Agent, &["in"], &["out"]),
-                make_node("c", NodeType::Agent, &["in"], &["out"]),
-            ],
-            vec![
-                make_edge("a", "out", "b", "in"),
-                make_edge("b", "out", "c", "in"),
-            ],
-        );
-
-        let ds = downstream_subgraph(&pipeline, "a");
-        let expected: HashSet<String> = ["b", "c"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(ds, expected);
-    }
-
-    #[test]
-    fn downstream_branching_dag() {
-        let pipeline = make_pipeline(
-            vec![
-                make_node("a", NodeType::Agent, &["in"], &["out"]),
-                make_node("b", NodeType::Agent, &["in"], &["out"]),
-                make_node("c", NodeType::Agent, &["in"], &["out"]),
-                make_node("d", NodeType::Agent, &["in-b", "in-c"], &["out"]),
-            ],
-            vec![
-                make_edge("a", "out", "b", "in"),
-                make_edge("a", "out", "c", "in"),
-                make_edge("b", "out", "d", "in-b"),
-                make_edge("c", "out", "d", "in-c"),
-            ],
-        );
-
-        let ds = downstream_subgraph(&pipeline, "a");
-        let expected: HashSet<String> = ["b", "c", "d"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(ds, expected);
-    }
-
-    #[test]
-    fn downstream_from_leaf_is_empty() {
-        let pipeline = make_pipeline(
-            vec![
-                make_node("a", NodeType::Agent, &["in"], &["out"]),
-                make_node("b", NodeType::Agent, &["in"], &["out"]),
-            ],
-            vec![make_edge("a", "out", "b", "in")],
-        );
-
-        let ds = downstream_subgraph(&pipeline, "b");
-        assert!(ds.is_empty());
-    }
-
-    #[test]
-    fn downstream_loop_body() {
-        let pipeline = make_pipeline(
-            vec![
-                make_loop_node("loop1", 5),
-                make_node("impl", NodeType::Agent, &["in"], &["out"]),
-                make_node("reviewer", NodeType::Agent, &["in"], &["review"]),
-                make_node("downstream", NodeType::Agent, &["in"], &["out"]),
-            ],
-            vec![
-                make_edge("loop1", "body", "impl", "in"),
-                make_edge("impl", "out", "reviewer", "in"),
-                make_edge("reviewer", "review", "loop1", "break"),
-                make_edge("loop1", "done", "downstream", "in"),
-            ],
-        );
-
-        let ds = downstream_subgraph(&pipeline, "loop1");
-        let expected: HashSet<String> = ["impl", "reviewer", "downstream"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        assert_eq!(ds, expected);
-    }
-
-    #[test]
-    fn downstream_excluding_stops_at_the_back_edge() {
-        // The retry fix (loop-aware invalidation): a review loop `impl -> rev`
-        // with a back-edge `rev -> impl` and an exit `rev -> end`. The plain walk
-        // from `rev` follows the back-edge into `impl` (a same-lap upstream member
-        // that a retry must NOT reset). Excluding the back-edge's index leaves the
-        // walk with the forward slice only: `end`, never `impl`.
-        let pipeline = make_pipeline(
-            vec![
-                make_node("impl", NodeType::Agent, &["task", "review"], &["code"]),
-                make_node("rev", NodeType::Agent, &["code"], &["review"]),
-                make_node("end", NodeType::Agent, &["result"], &[]),
-            ],
-            vec![
-                make_edge("impl", "code", "rev", "code"),     // 0
-                make_edge("rev", "review", "impl", "review"), // 1 back-edge
-                make_edge("rev", "review", "end", "result"),  // 2 exit
-            ],
-        );
-
-        // Plain walk: back-edge drags `impl` in.
-        let plain = downstream_subgraph(&pipeline, "rev");
-        assert!(plain.contains("impl"), "plain walk follows the back-edge");
-
-        // Loop-aware walk: exclude the back-edge (index 1).
-        let mut excluded = HashSet::new();
-        excluded.insert(1usize);
-        let ds = downstream_subgraph_excluding(&pipeline, "rev", &excluded);
-        let expected: HashSet<String> = ["end"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(ds, expected, "same-lap upstream `impl` must be spared");
-    }
-
-    #[test]
-    fn downstream_excluding_from_entry_still_covers_the_whole_body() {
-        // Excluding the back-edge must NOT starve a retry of the entry: from
-        // `impl` (the region entry) the forward path reaches `rev` and `end`
-        // regardless — the excluded back-edge only ever pointed back at `impl`.
-        let pipeline = make_pipeline(
-            vec![
-                make_node("impl", NodeType::Agent, &["task", "review"], &["code"]),
-                make_node("rev", NodeType::Agent, &["code"], &["review"]),
-                make_node("end", NodeType::Agent, &["result"], &[]),
-            ],
-            vec![
-                make_edge("impl", "code", "rev", "code"),     // 0
-                make_edge("rev", "review", "impl", "review"), // 1 back-edge
-                make_edge("rev", "review", "end", "result"),  // 2 exit
-            ],
-        );
-
-        let mut excluded = HashSet::new();
-        excluded.insert(1usize);
-        let ds = downstream_subgraph_excluding(&pipeline, "impl", &excluded);
-        let expected: HashSet<String> = ["rev", "end"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(ds, expected);
-    }
-
-    #[test]
-    fn downstream_nested_loops() {
-        let pipeline = make_pipeline(
-            vec![
-                make_loop_node("outer", 3),
-                make_loop_node("inner", 5),
-                make_node("worker", NodeType::Agent, &["in"], &["out"]),
-                make_node("final", NodeType::Agent, &["in"], &["out"]),
-            ],
-            vec![
-                make_edge("outer", "body", "inner", "in"),
-                make_edge("inner", "body", "worker", "in"),
-                make_edge("worker", "out", "inner", "break"),
-                make_edge("inner", "done", "outer", "break"),
-                make_edge("outer", "done", "final", "in"),
-            ],
-        );
-
-        let ds = downstream_subgraph(&pipeline, "outer");
-        let expected: HashSet<String> = ["inner", "worker", "final"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        assert_eq!(ds, expected);
-    }
-
-    #[test]
-    fn downstream_switch_routing() {
-        let pipeline = make_pipeline(
-            vec![
-                make_node(
-                    "sw",
-                    NodeType::Switch,
-                    &["in"],
-                    &["pass", "fail", "default"],
-                ),
-                make_node("pass-handler", NodeType::Agent, &["in"], &["out"]),
-                make_node("fail-handler", NodeType::Agent, &["in"], &["out"]),
-                make_node("merge", NodeType::Agent, &["in-p", "in-f"], &["out"]),
-            ],
-            vec![
-                make_edge("sw", "pass", "pass-handler", "in"),
-                make_edge("sw", "fail", "fail-handler", "in"),
-                make_edge("pass-handler", "out", "merge", "in-p"),
-                make_edge("fail-handler", "out", "merge", "in-f"),
-            ],
-        );
-
-        let ds = downstream_subgraph(&pipeline, "sw");
-        let expected: HashSet<String> = ["pass-handler", "fail-handler", "merge"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        assert_eq!(ds, expected);
-    }
-
-    #[test]
-    fn downstream_does_not_include_start_node() {
-        let pipeline = make_pipeline(
-            vec![
-                make_node("a", NodeType::Agent, &["in"], &["out"]),
-                make_node("b", NodeType::Agent, &["in"], &["out"]),
-            ],
-            vec![
-                make_edge("a", "out", "b", "in"),
-                make_edge("b", "out", "a", "in"),
-            ],
-        );
-
-        let ds = downstream_subgraph(&pipeline, "a");
-        assert!(ds.contains("b"));
-        assert!(!ds.contains("a"));
-    }
-
-    #[test]
-    fn nodes_remaining_all_pending() {
-        let pipeline = make_pipeline(
-            vec![
-                make_node("a", NodeType::Agent, &["in"], &["out"]),
-                make_node("b", NodeType::Agent, &["in"], &["out"]),
-                make_node("c", NodeType::Agent, &["in"], &["out"]),
-            ],
-            vec![
-                make_edge("a", "out", "b", "in"),
-                make_edge("b", "out", "c", "in"),
-            ],
-        );
-
-        assert_eq!(nodes_remaining(&pipeline, &empty_run_state()), 3);
-    }
-
-    #[test]
-    fn nodes_remaining_partial_completion() {
-        let pipeline = make_pipeline(
-            vec![
-                make_node("a", NodeType::Agent, &["in"], &["out"]),
-                make_node("b", NodeType::Agent, &["in"], &["out"]),
-                make_node("c", NodeType::Agent, &["in"], &["out"]),
-            ],
-            vec![
-                make_edge("a", "out", "b", "in"),
-                make_edge("b", "out", "c", "in"),
-            ],
-        );
-
-        let mut state = empty_run_state();
-        state.nodes.insert("a".into(), completed_node("a"));
-        assert_eq!(nodes_remaining(&pipeline, &state), 2);
-    }
-
-    #[test]
-    fn nodes_remaining_running_counts_as_remaining() {
-        let pipeline = make_pipeline(
-            vec![
-                make_node("a", NodeType::Agent, &["in"], &["out"]),
-                make_node("b", NodeType::Agent, &["in"], &["out"]),
-            ],
-            vec![make_edge("a", "out", "b", "in")],
-        );
-
-        let mut state = empty_run_state();
-        state.nodes.insert("a".into(), running_node("a"));
-        assert_eq!(nodes_remaining(&pipeline, &state), 2);
-    }
-
-    #[test]
-    fn nodes_remaining_all_completed() {
-        let pipeline = make_pipeline(
-            vec![
-                make_node("a", NodeType::Agent, &["in"], &["out"]),
-                make_node("b", NodeType::Agent, &["in"], &["out"]),
-            ],
-            vec![make_edge("a", "out", "b", "in")],
-        );
-
-        let mut state = empty_run_state();
-        state.nodes.insert("a".into(), completed_node("a"));
-        state.nodes.insert("b".into(), completed_node("b"));
-        assert_eq!(nodes_remaining(&pipeline, &state), 0);
-    }
-
-    #[test]
-    fn nodes_remaining_excludes_start_and_end() {
-        let pipeline = make_pipeline(
-            vec![
-                make_node("start", NodeType::Start, &[], &["out"]),
-                make_node("worker", NodeType::Agent, &["in"], &["out"]),
-                make_node("end", NodeType::End, &["result"], &[]),
-            ],
-            vec![
-                make_edge("start", "out", "worker", "in"),
-                make_edge("worker", "out", "end", "result"),
-            ],
-        );
-
-        assert_eq!(nodes_remaining(&pipeline, &empty_run_state()), 1);
-    }
-
-    #[test]
-    fn nodes_remaining_with_loops_and_switches() {
-        let pipeline = make_pipeline(
-            vec![
-                make_loop_node("loop1", 5),
-                make_node("impl", NodeType::Agent, &["in"], &["out"]),
-                make_node("sw", NodeType::Switch, &["in"], &["pass", "default"]),
-            ],
-            vec![
-                make_edge("loop1", "body", "impl", "in"),
-                make_edge("impl", "out", "sw", "in"),
-                make_edge("sw", "pass", "loop1", "break"),
-            ],
-        );
-
-        let mut state = empty_run_state();
-        assert_eq!(nodes_remaining(&pipeline, &state), 3);
-
-        state.nodes.insert("impl".into(), completed_node("impl"));
-        state.nodes.insert("sw".into(), completed_node("sw"));
-        assert_eq!(nodes_remaining(&pipeline, &state), 1);
-    }
-
-    #[test]
-    fn region_entry_is_the_member_fed_from_outside() {
-        // The region entry is the member with an incoming edge from a non-member
-        // (the node where the loop is entered, re-spawned once per lap).
-        let members = vec!["impl".to_string(), "rev".to_string()];
-        let pipeline = make_pipeline(
-            vec![
-                make_node("start", NodeType::Start, &[], &["user_prompt"]),
-                make_node("impl", NodeType::Agent, &["task", "review"], &["code"]),
-                make_node("rev", NodeType::Agent, &["code"], &["review"]),
-            ],
-            vec![
-                make_edge("start", "user_prompt", "impl", "task"),
-                make_edge("impl", "code", "rev", "code"),
-                make_edge("rev", "review", "impl", "review"),
-            ],
-        );
-        assert_eq!(region_entry(&pipeline, &members), Some("impl".to_string()));
+    fn the_entry_of_a_region() {
+        let pipeline =
+            graph("start -> a\na -> b\nb -> c\nc -> b\na -> c\nx -> y\ny -> x\nc -> end");
+        let entry = |members: &[&str]| {
+            region_entry(
+                &pipeline,
+                &members.iter().map(|m| m.to_string()).collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(entry(&["b", "c"]).as_deref(), Some("b"));
+        assert_eq!(entry(&["c", "b"]).as_deref(), Some("c"));
+        assert_eq!(entry(&["x", "y"]), None);
     }
 }

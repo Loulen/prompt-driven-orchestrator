@@ -49,149 +49,32 @@ mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
 
-    fn val_i(n: i64) -> serde_yaml::Value {
-        serde_yaml::Value::Number(serde_yaml::Number::from(n))
-    }
-
-    fn val_s(s: &str) -> serde_yaml::Value {
-        serde_yaml::Value::String(s.into())
-    }
-
-    fn val_f(f: f64) -> serde_yaml::Value {
-        serde_yaml::Value::Number(serde_yaml::Number::from(f))
-    }
-
-    fn val_b(b: bool) -> serde_yaml::Value {
-        serde_yaml::Value::Bool(b)
-    }
-
+    /// `$name` is the variable, anywhere in a list; everything else stays as it is.
     #[test]
-    fn literal_int_passthrough() {
-        let defaults: HashMap<String, serde_yaml::Value> =
-            [("max_iter".into(), val_i(5))].into_iter().collect();
-        let overrides = HashMap::new();
-        let resolved = resolve_variables(&defaults, &overrides);
-        assert_eq!(resolved["max_iter"], val_i(5));
-    }
-
-    #[test]
-    fn literal_string_passthrough() {
-        let defaults: HashMap<String, serde_yaml::Value> =
-            [("mode".into(), val_s("strict"))].into_iter().collect();
-        let overrides = HashMap::new();
-        let resolved = resolve_variables(&defaults, &overrides);
-        assert_eq!(resolved["mode"], val_s("strict"));
-    }
-
-    #[test]
-    fn literal_float_passthrough() {
-        let defaults: HashMap<String, serde_yaml::Value> =
-            [("threshold".into(), val_f(0.8))].into_iter().collect();
-        let overrides = HashMap::new();
-        let resolved = resolve_variables(&defaults, &overrides);
-        assert_eq!(resolved["threshold"], val_f(0.8));
-    }
-
-    #[test]
-    fn literal_bool_passthrough() {
-        let defaults: HashMap<String, serde_yaml::Value> =
-            [("verbose".into(), val_b(true))].into_iter().collect();
-        let overrides = HashMap::new();
-        let resolved = resolve_variables(&defaults, &overrides);
-        assert_eq!(resolved["verbose"], val_b(true));
-    }
-
-    #[test]
-    fn run_override_takes_precedence_over_pipeline_default() {
-        let defaults: HashMap<String, serde_yaml::Value> =
-            [("max_iter".into(), val_i(5))].into_iter().collect();
-        let overrides: HashMap<String, serde_yaml::Value> =
-            [("max_iter".into(), val_i(10))].into_iter().collect();
-        let resolved = resolve_variables(&defaults, &overrides);
-        assert_eq!(resolved["max_iter"], val_i(10));
-    }
-
-    #[test]
-    fn non_overridden_variable_keeps_default() {
-        let defaults: HashMap<String, serde_yaml::Value> = [
-            ("max_iter".into(), val_i(5)),
-            ("threshold".into(), val_f(0.8)),
-        ]
-        .into_iter()
-        .collect();
-        let overrides: HashMap<String, serde_yaml::Value> =
-            [("max_iter".into(), val_i(10))].into_iter().collect();
-        let resolved = resolve_variables(&defaults, &overrides);
-        assert_eq!(resolved["max_iter"], val_i(10));
-        assert_eq!(resolved["threshold"], val_f(0.8));
-    }
-
-    #[test]
-    fn override_can_change_type() {
-        let defaults: HashMap<String, serde_yaml::Value> =
-            [("max_iter".into(), val_i(5))].into_iter().collect();
-        let overrides: HashMap<String, serde_yaml::Value> =
-            [("max_iter".into(), val_s("unlimited"))]
-                .into_iter()
-                .collect();
-        let resolved = resolve_variables(&defaults, &overrides);
-        assert_eq!(resolved["max_iter"], val_s("unlimited"));
-    }
-
-    #[test]
-    fn resolves_dollar_var_to_value() {
-        let vars: HashMap<String, serde_yaml::Value> =
-            [("max_iter".into(), val_i(5))].into_iter().collect();
-        let operand = val_s("$max_iter");
-        let result = resolve_value(&operand, &vars).unwrap();
-        assert_eq!(result, val_i(5));
-    }
-
-    #[test]
-    fn non_dollar_string_passes_through() {
-        let vars = HashMap::new();
-        let operand = val_s("PASS");
-        let result = resolve_value(&operand, &vars).unwrap();
-        assert_eq!(result, val_s("PASS"));
-    }
-
-    #[test]
-    fn integer_operand_passes_through() {
-        let vars = HashMap::new();
-        let operand = val_i(42);
-        let result = resolve_value(&operand, &vars).unwrap();
-        assert_eq!(result, val_i(42));
-    }
-
-    #[test]
-    fn missing_variable_returns_error() {
-        let vars = HashMap::new();
-        let operand = val_s("$nonexistent");
-        let err = resolve_value(&operand, &vars).unwrap_err();
-        assert_eq!(err.variable_name, "nonexistent");
-    }
-
-    #[test]
-    fn resolves_dollar_var_to_string_value() {
-        let vars: HashMap<String, serde_yaml::Value> =
-            [("mode".into(), val_s("strict"))].into_iter().collect();
-        let operand = val_s("$mode");
-        let result = resolve_value(&operand, &vars).unwrap();
-        assert_eq!(result, val_s("strict"));
-    }
-
-    #[test]
-    fn empty_defaults_and_overrides() {
-        let resolved = resolve_variables(&HashMap::new(), &HashMap::new());
-        assert!(resolved.is_empty());
-    }
-
-    #[test]
-    fn override_adds_new_variable_not_in_defaults() {
-        let defaults = HashMap::new();
-        let overrides: HashMap<String, serde_yaml::Value> =
-            [("extra".into(), val_i(99))].into_iter().collect();
-        let resolved = resolve_variables(&defaults, &overrides);
-        assert_eq!(resolved["extra"], val_i(99));
+    fn what_an_operand_becomes() {
+        let vars = serde_yaml::from_str("{max: 5, mode: strict, list: [1, $max]}").unwrap();
+        let becomes = |operand: &str| {
+            let operand = serde_yaml::from_str(operand).unwrap();
+            match resolve_value(&operand, &vars) {
+                Ok(value) => serde_json::to_string(&value).unwrap(),
+                Err(error) => error.to_string(),
+            }
+        };
+        let rows = [
+            ("$max", "5"),
+            ("$mode", r#""strict""#),
+            ("max", r#""max""#),
+            ("a$max", r#""a$max""#),
+            ("42", "42"),
+            ("0.5", "0.5"),
+            ("true", "true"),
+            ("[1, $max, [$mode]]", r#"[1,5,["strict"]]"#),
+            ("$list", r#"[1,"$max"]"#), // the value of a variable is not read again
+            ("$nobody", "undefined variable: $nobody"),
+            ("[1, $nobody]", "undefined variable: $nobody"),
+        ];
+        for (operand, value) in rows {
+            assert_eq!(becomes(operand), value, "{operand}");
+        }
     }
 }

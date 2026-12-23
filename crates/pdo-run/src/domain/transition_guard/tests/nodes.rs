@@ -22,6 +22,7 @@ fn what_the_guard_answers_in_each_status_of_a_node() {
   refused, node a iter 2 was never started (no node_started event): cannot complete:
     node_completed a#2
     node_auto_completed a#2
+    node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
   ignored, node a iter 2 has no started iteration: failure ignored:
     node_failed a#2
@@ -43,6 +44,7 @@ waiting
   refused, node a iter 2 is waiting for a session slot: it holds no session, so an agent cannot complete it; a person or the Pipeline Manager can mark it done:
     node_completed a#2
     node_auto_completed a#2
+    node_completed a#2 {"source": "children_settled"}
   ignored, node a iter 2 has no started iteration: failure ignored:
     node_failed a#2
   ignored, node a iter 2 has no started iteration: stale marker ignored:
@@ -53,6 +55,7 @@ running
     node_waiting a#2
     node_completed a#2
     node_auto_completed a#2
+    node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
@@ -70,6 +73,7 @@ awaiting its user
     node_waiting a#2
     node_completed a#2
     node_auto_completed a#2
+    node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
@@ -92,6 +96,7 @@ completed
   ignored, node a iter 2 is already completed: duplicate completion ignored:
     node_completed a#2
     node_auto_completed a#2
+    node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
@@ -112,6 +117,7 @@ skipped
   ignored, node a iter 2 is already completed: duplicate completion ignored:
     node_completed a#2
     node_auto_completed a#2
+    node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
@@ -129,6 +135,7 @@ failed
     node_waiting a#2
     node_completed a#2
     node_auto_completed a#2
+    node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
@@ -149,6 +156,7 @@ stopped
   refused, node a iter 2 is Stopped: cannot complete:
     node_completed a#2
     node_auto_completed a#2
+    node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
@@ -168,6 +176,7 @@ stale
   refused, node a iter 2 is Stale: cannot complete:
     node_completed a#2
     node_auto_completed a#2
+    node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
@@ -189,6 +198,7 @@ interrupted
   refused, node a iter 2 is Interrupted: cannot complete:
     node_completed a#2
     node_auto_completed a#2
+    node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
@@ -206,6 +216,7 @@ interrupted before it started
   refused, node a iter 2 was never started (no node_started event): cannot complete:
     node_completed a#2
     node_auto_completed a#2
+    node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
   ignored, node a iter 2 has no started iteration: failure ignored:
     node_failed a#2
@@ -231,6 +242,7 @@ restarted without a slot
   refused, node a iter 2 is waiting for a session slot: it holds no session, so an agent cannot complete it; a person or the Pipeline Manager can mark it done:
     node_completed a#2
     node_auto_completed a#2
+    node_completed a#2 {"source": "children_settled"}
 running its next lap
   refused, node a iter 3 is still live: refusing concurrent iter 2:
     node_started a#2
@@ -243,6 +255,7 @@ running its next lap
   ignored, node a iter 2 is already completed: duplicate completion ignored:
     node_completed a#2
     node_auto_completed a#2
+    node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
     node_completed a#2 {"source": "skip_node", "skipped": true}
     node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}
@@ -267,6 +280,7 @@ running its first lap
   refused, node a iter 2 was never started (no node_started event): cannot complete:
     node_completed a#2
     node_auto_completed a#2
+    node_completed a#2 {"source": "children_settled"}
     node_completed a#2 {"source": "mark_node_done"}
   ignored, node a iter 2 has no started iteration: failure ignored:
     node_failed a#2

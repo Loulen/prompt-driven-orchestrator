@@ -33,13 +33,14 @@ fn answers(name: &str, journal: &str, asked: &[&str]) -> String {
     format!("{name}\n{}", lines.collect::<String>())
 }
 
-const LAP_2: [&str; 13] = [
+const LAP_2: [&str; 14] = [
     "node_started a#2",
     "node_started a#1",
     "node_started a#3",
     "node_waiting a#2",
     "node_completed a#2",
     "node_auto_completed a#2",
+    r#"node_completed a#2 {"source": "children_settled"}"#,
     r#"node_completed a#2 {"source": "mark_node_done"}"#,
     r#"node_completed a#2 {"source": "skip_node", "skipped": true}"#,
     r#"node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}"#,

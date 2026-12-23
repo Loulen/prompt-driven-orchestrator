@@ -91,12 +91,41 @@ test("FULL runs each CI step once, cheapest first, nextest without fail-fast, th
   assert.equal(steps[5].reason, "CI rust");
 });
 
+test("a sharded suite is replayed whole, once; any other expression is refused", () => {
+  const sharded = `jobs:
+  rust:
+    strategy:
+      matrix:
+        shard: [1, 2]
+    steps:
+      - run: cargo nextest run --workspace --partition hash:\${{ matrix.shard }}/2
+        env:
+          PDO_SKIP_FRONTEND_BUILD: "1"
+  vitest:
+    steps:
+      - run: cd frontend && pnpm test --shard=\${{ matrix.shard }}/2
+  e2e:
+    steps:
+      - run: cd frontend && pnpm run e2e --shard=\${{ matrix.shard }}/2
+        env:
+          PDO_SKIP_FRONTEND_BUILD: "1"
+`;
+  assert.deepEqual(fullSteps(ciRunSteps(sharded)).map((s) => s.command), [
+    "node --disable-warning=ExperimentalWarning --test 'scripts/*/test/*.test.mjs'",
+    "cd frontend && pnpm test",
+    // The smoke step reads the UI of the binary nextest built: the skip is the runner's.
+    "cargo nextest run --workspace --no-fail-fast",
+    "export PDO_SKIP_FRONTEND_BUILD=1; cd frontend && pnpm run e2e",
+  ]);
+  const other = "jobs:\n  rust:\n    steps:\n      - run: cargo test --features \${{ matrix.feature }}\n";
+  assert.throws(() => fullSteps(ciRunSteps(other)), /expression/);
+});
+
 test("on the repository's CI: every declared step, E2E included, each once", () => {
   const commands = fullSteps(ciRunSteps(CI)).map((s) => s.command);
   for (const expected of [
-    "cargo check --workspace --all-targets",
     // The executables the installed-extension tests install: nextest builds no example.
-    "cargo build -p pdo-daemon --examples",
+    "cargo build --workspace --examples",
     "cargo nextest run --workspace --no-fail-fast",
     "cargo test --workspace --doc",
     "make types-check",
@@ -118,7 +147,7 @@ test("on the repository's CI: every declared step, E2E included, each once", () 
   assert.equal(commands.at(-1), "export PDO_SKIP_FRONTEND_BUILD=1; cd frontend && pnpm run e2e");
 });
 
-test("on the repository's CI: vitest is a step of the frontend job, listed once", () => {
+test("on the repository's CI: vitest is a step of its own job, listed once", () => {
   const vitest = fullSteps(ciRunSteps(CI)).filter((s) => s.command === VITEST);
-  assert.deepEqual(vitest.map((s) => s.reason), ["CI frontend"]);
+  assert.deepEqual(vitest.map((s) => s.reason), ["CI vitest"]);
 });

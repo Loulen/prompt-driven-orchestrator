@@ -421,6 +421,11 @@ mod tests {
                 format!("{done}\n> run_waiting_for_runner"),
                 "a: no, no",
             ),
+            (
+                bare,
+                format!("> run_preparing {{\"runner\": \"r\"}}\n{done}"),
+                "a: no, no",
+            ),
             (bare, format!("{done}\n> run_completed"), "a: no, no"),
             (bare, format!("{done}\n> run_failed"), "a: no, no"),
             (bare, format!("{done}\n> run_halted"), "a: no, no"),

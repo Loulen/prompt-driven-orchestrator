@@ -354,7 +354,10 @@ impl Play {
             let quiet = [EventKind::NodeStarted, EventKind::NodeDelivered].contains(&event.kind);
             let mut payload = event.payload.clone().filter(|_| !quiet).unwrap_or_default();
             if let Some(fields) = payload.as_object_mut() {
-                fields.remove("actor");
+                let actor = fields.remove("actor");
+                if event.kind == EventKind::CommandIssued {
+                    assert_eq!(actor, Some(json!({ "kind": "local_operator" })), "{line}");
+                }
                 if !fields.is_empty() {
                     line += &format!(" {payload}");
                 }

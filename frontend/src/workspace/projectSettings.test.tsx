@@ -227,17 +227,22 @@ describe("the Edit project window", () => {
   });
 
   it("lets an extension's section follow the Project, save with it, and hold the window when it fails", async () => {
+    // Beside the components, not inside: the React compiler moves a function that reads nothing of
+    // its component to the top of the file, where the variables of the test do not exist.
     const calls: unknown[] = [];
+    const saved = (what: unknown) => void calls.push(what);
+    const cancelled = () => void calls.push("cancelled");
+    let refusal: Error | null = null;
+    const refuse = () => (refusal ? Promise.reject(refusal) : undefined);
     const Attach = ({ entity, form }: SectionProps) => {
       useEffect(() => {
-        const off = [form?.onSave((what) => void calls.push(what)), form?.onCancel(() => void calls.push("cancelled"))];
+        const off = [form?.onSave(saved), form?.onCancel(cancelled)];
         return () => off.forEach((stop) => stop?.());
       }, [form]);
       return <p data-testid="section">{`${entity?.name} (${entity?.id ?? "new"})`}</p>;
     };
-    let refusal: Error | null = null;
     const Refusing = ({ form }: SectionProps) => {
-      useEffect(() => form?.onSave(() => (refusal ? Promise.reject(refusal) : undefined)), [form]);
+      useEffect(() => form?.onSave(refuse), [form]);
       return null;
     };
     setBundleLoader(async () => ({ Attach, Refusing }));

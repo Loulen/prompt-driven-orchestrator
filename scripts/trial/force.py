@@ -54,5 +54,5 @@ if "late" in sys.argv[2]:
                     host.runner_lost(&name, "its process exited");""")
 sub("""            "--reconnect-ms".to_string(),
             "1000".to_string(),""", """            "--reconnect-ms".to_string(),
-            "300".to_string(),""")
+            "480".to_string(),""")
 f.write_text(s); print(sys.argv)

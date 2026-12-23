@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1]
+        part: [1, 2]
     steps:
       - uses: actions/checkout@v4
         with: { path: trial }
@@ -38,7 +38,7 @@ jobs:
             cat bin-$side
           done
       - run: bash trial/scripts/trial/double.sh "$RUNNER_TEMP/double"
-        env: { RUNS: "10" }
+        env: { RUNS: "14" }
       - run: python3 trial/scripts/trial/read.py "$RUNNER_TEMP/double"
       - if: always()
         uses: actions/upload-artifact@v4

@@ -137,6 +137,10 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
             "> command_issued {\"command\": \"force_route\", \"from\": \"review\", \"target\": \"sum\"}\n",
             r#"{"read": {"verdict": "FAIL"}}"#,
         ),
+        (
+            "> command_issued {\"command\": \"force_route\", \"from\": \"check\", \"target\": \"sum\"}\n",
+            r#"{"read": {"verdict": "FAIL"}}"#,
+        ),
         ("", r#"{"read": {"verdict": "FAIL"}}"#),
     ] {
         let lap = if over.contains("iter_started") { 2 } else { 1 };
@@ -174,6 +178,11 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
 > node_completed work#1
   barrier: CollectionDone { region_id: "fan" }, start sum#1
 > command_issued {"command": "force_route", "from": "review", "target": "sum"}
+> node_completed check#1 {"read": {"verdict": "FAIL"}}
+  routes: start sum#1
+> node_completed work#1
+  barrier: CollectionDone { region_id: "fan" }, start sum#1
+> command_issued {"command": "force_route", "from": "check", "target": "sum"}
 > node_completed check#1 {"read": {"verdict": "FAIL"}}
   routes: start sum#1
 > node_completed work#1
@@ -230,4 +239,22 @@ node {"id": "lap", "type": "loop", "max_iter": 2, "inputs": [{"name": "in"}, {"n
   old loop: LoopDone { loop_node_id: "lap" }, start after#1
 "#,
     );
+}
+
+/// A cap counts laps, and a collection has none: neither its pipeline nor the operator gives it one.
+#[test]
+fn a_collection_has_no_cost_cap() {
+    let pipeline = parsed(
+        r#"
+start -> work
+work -> end
+loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
+"#,
+    );
+    let journal = r#"> run_started
+> command_issued {"command": "set_region_max_cost", "region_id": "fan", "max_cost_usd": 1.0}"#;
+    let run = project(&journal::events(journal)).unwrap();
+    assert_eq!(run.region_max_cost_overrides["fan"], Some(1.0));
+    let cap = effective_region_max_cost(&run, &pipeline.loops[0], &Fields::new());
+    assert_eq!(cap, None);
 }

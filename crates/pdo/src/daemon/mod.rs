@@ -7,6 +7,7 @@ pub(crate) mod config;
 pub(crate) mod env;
 mod handle;
 mod origins;
+mod revalidation;
 pub(crate) mod router_layer;
 pub(crate) mod storage;
 
@@ -216,6 +217,9 @@ pub async fn serve_with_config(
         Some(layer) => layer.apply(router),
         None => router,
     };
+    // The page, the shared modules and the extensions' bundles get an `ETag`:
+    // a browser that holds them gets a `304`. Inside the compression.
+    let app = app.layer(axum::middleware::from_fn(revalidation::revalidate));
     // CORE-516: Accept-Encoding honoured on every answer (the SPA, the
     // contexts, `/ext`), outermost so every inner layer sees plain bodies.
     let app = app.layer(compression::compression());

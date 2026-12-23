@@ -7,7 +7,6 @@ import { Bot, FileCode, FolderGit2, GitCompare, History, Info, Puzzle, X } from 
 import { EmptyState, IconButton } from "../../shared/ui/kit";
 import InfoTabs, { type InfoTabItem } from "./InfoTabs";
 import "./inspect.css";
-import DiffTab from "../../review/components/DiffTab";
 import RepositoriesSection from "../../run/components/RepositoriesSection";
 import { deliverySignature } from "../../review/model/diffTab";
 import { useReviewUnread } from "../../review/store/useReviewUnread";
@@ -25,6 +24,9 @@ import { YamlTab } from "./YamlTab";
 import VersionsTab from "./VersionsTab";
 import { useEditStore } from "../store/editStore";
 import { resolveInfoTab, type TabId } from "../../lib/infoPanelReconcile";
+import { lazyView } from "../../shared/lib/lazyView";
+
+const DiffTab = lazyView(() => import("../../review/components/DiffTab"));
 
 export type { TabId };
 

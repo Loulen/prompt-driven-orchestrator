@@ -6,12 +6,14 @@ import { useState } from "react";
 import { Bot, CircleX, Loader, Play, Settings, Square } from "lucide-react";
 import { Banner, Button, EmptyState, IconButton } from "../../shared/ui/kit";
 import "./inspect.css";
-import TmuxTerminal from "../../session/components/TmuxTerminal";
 import { runLabel, terminalTitle } from "../../session/model/terminalIdentity";
 import { startRunManager, stopRunManager } from "../../run/api/manager";
 import type { RunState } from "../../shared/generated/RunState";
 import { armTerminalFocusOnMouse } from "../../session/model/terminalFocusIntent";
 import { useWhyNotOnRun } from "../../run/store/gestureRightsStore";
+import { lazyView } from "../../shared/lib/lazyView";
+
+const TmuxTerminal = lazyView(() => import("../../session/components/TmuxTerminal"));
 
 export function ManagerTab({
   run,

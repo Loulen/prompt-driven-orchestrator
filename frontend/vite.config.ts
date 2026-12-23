@@ -1,13 +1,42 @@
 import { defineConfig } from 'vitest/config'
-import react from '@vitejs/plugin-react'
+import react, { reactCompilerPreset } from '@vitejs/plugin-react'
+import babel from '@rolldown/plugin-babel'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
+import type { Plugin } from 'vite'
+
+/**
+ * The unit tests render the views `lazyView` splits off without waiting for a
+ * file: `const X = lazyView(() => import("./X"), …)` gets the component itself
+ * as its last argument. The built interface, which the end-to-end tests play,
+ * loads them on demand.
+ */
+const inlineLazyViews: Plugin = {
+  name: 'pdo:inline-lazy-views',
+  enforce: 'pre',
+  transform(code, id) {
+    if (!process.env.VITEST || !code.includes('lazyView(() => import(')) return
+    const imports: string[] = []
+    const out = code.replace(
+      /lazyView\(\(\) => import\((["'][^"']+["'])\)(?:, (\{[^\n]*\}))?\)/g,
+      (_, from, options) => {
+        const name = `__inlined${imports.length}`
+        imports.push(`import ${name} from ${from};`)
+        return `lazyView(() => import(${from}), ${options ?? '{}'}, () => ${name})`
+      },
+    )
+    if (!id.includes('node_modules')) return { code: `${imports.join(' ')} ${out}`, map: null }
+  },
+}
 
 const daemonPort = process.env.PDO_PORT ?? '5172'
 const daemonTarget = `http://127.0.0.1:${daemonPort}`
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  // The React compiler memoises every component and hook: a change of the shell
+  // re-renders what reads it, not the whole tree. The lint already holds the
+  // source to its rules (`eslint-plugin-react-hooks`).
+  plugins: [inlineLazyViews, react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss()],
   build: {
     // crates/pdo/build.rs sets PDO_FRONTEND_OUT_DIR to a folder under cargo's
     // OUT_DIR, the one the daemon embeds (#21): a cargo build never writes
@@ -15,6 +44,26 @@ export default defineConfig({
     // project root when told to.
     outDir: process.env.PDO_FRONTEND_OUT_DIR ?? 'dist',
     emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            // What the page needs at once, in one file.
+            { name: 'index', tags: ['$initial'], priority: 2 },
+            // The front's modules several views share, gathered by the views
+            // that use them: a hundred files of 1 KB cost more than they save.
+            {
+              name: 'shared',
+              test: /[\\/]src[\\/]|[\\/]lucide-react[\\/]/,
+              minShareCount: 2,
+              entriesAware: true,
+              entriesAwareMergeThreshold: 40_000,
+              priority: 1,
+            },
+          ],
+        },
+      },
+    },
   },
   resolve: {
     alias: {

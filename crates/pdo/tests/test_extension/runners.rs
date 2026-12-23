@@ -368,7 +368,8 @@ impl Runners {
 
     /// How the Runner's next clones go (CORE-441): each one first waits
     /// `delay_ms`, then fails saying `fail` (git's words on its stderr) when
-    /// there is one. Applies to a Runner already started too.
+    /// there is one. Applies to a Runner already started too, and to a clone
+    /// that already waits: `0` releases it.
     pub fn clone_as(&self, delay_ms: u64, fail: Option<&str>) {
         let Some(setup) = self.setup.lock().unwrap().clone() else {
             return;
@@ -385,7 +386,8 @@ impl Runners {
     }
 
     /// How the Runner's next session creations go (CORE-506): each one first
-    /// waits `delay_ms` (0: at once). Applies to a Runner already started too.
+    /// waits `delay_ms` (0: at once). Applies to a Runner already started too,
+    /// and to a creation that already waits: `0` releases it.
     pub fn launch_as(&self, delay_ms: u64) {
         let Some(setup) = self.setup.lock().unwrap().clone() else {
             return;
@@ -393,6 +395,15 @@ impl Runners {
         let dir = launch_control_dir(&setup);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("delay-ms"), delay_ms.to_string()).unwrap();
+    }
+
+    /// How many session creations ended on the Runner, made or not.
+    pub fn launches_ended(&self) -> usize {
+        let Some(setup) = self.setup.lock().unwrap().clone() else {
+            return 0;
+        };
+        std::fs::read_to_string(launch_control_dir(&setup).join("ended"))
+            .map_or(0, |ended| ended.lines().count())
     }
 
     /// Every Affectation the core asked, in order.
@@ -1210,13 +1221,16 @@ fn install_clone_control(setup: &mut RunnerSetup) {
              for arg in \"$@\"; do
                if [ \"$arg\" = new-session ]; then
                  ctl=\"$HOME/.pdo-test-launch\"
-                 if [ -s \"$ctl/delay-ms\" ]; then sleep \"$(awk \"BEGIN {{ print $(cat \"$ctl/delay-ms\") / 1000 }}\")\"; fi
-                 break
+                 {WAIT_DELAY}
+                 \"{tmux}\" \"$@\"
+                 code=$?
+                 echo >> \"$ctl/ended\"
+                 exit $code
                fi
              done
-             exec {} \"$@\"
+             exec \"{tmux}\" \"$@\"
 ",
-            tmux.display()
+            tmux = tmux.display()
         );
         install_shim(&bin.join("tmux"), &script);
     }
@@ -1225,7 +1239,7 @@ fn install_clone_control(setup: &mut RunnerSetup) {
          for arg in \"$@\"; do
            if [ \"$arg\" = clone ]; then
              ctl=\"$HOME/.pdo-test-clone\"
-             if [ -s \"$ctl/delay-ms\" ]; then sleep \"$(awk \"BEGIN {{ print $(cat \"$ctl/delay-ms\") / 1000 }}\")\"; fi
+             {WAIT_DELAY}
              if [ -f \"$ctl/fail\" ]; then cat \"$ctl/fail\" >&2; echo >&2; exit 128; fi
              break
            fi
@@ -1245,6 +1259,15 @@ fn install_clone_control(setup: &mut RunnerSetup) {
             .push(("PATH".into(), format!("{}:{inherited}", bin.display()))),
     }
 }
+
+/// Wait the milliseconds `$ctl/delay-ms` says, read again all along: a test
+/// that writes `0` releases what already waits.
+const WAIT_DELAY: &str = "mkdir -p \"$ctl\"; waited=0
+     while [ -f \"$ctl/delay-ms\" ]; do
+       ms=$(cat \"$ctl/delay-ms\")
+       if [ -n \"$ms\" ] && [ \"$waited\" -ge \"$ms\" ]; then break; fi
+       sleep 0.05; waited=$((waited + 50))
+     done";
 
 /// Write the executable `script` at `path`: whether it was.
 fn install_shim(path: &std::path::Path, script: &str) -> bool {

@@ -44,17 +44,26 @@ async fn until_shown(answer: &Path) {
     }
 }
 
+/// The file that lets an agent of this suite end its work, next to `answer`:
+/// written once the node was seen resumed.
+fn finish(answer: &Path) -> PathBuf {
+    answer.with_file_name("finish")
+}
+
 /// An agent that shows the dialog, waits for `answer` to exist (the person's
-/// answer), scrolls the dialog off its screen, then completes.
+/// answer), scrolls the dialog off its screen, then completes once told to
+/// ([`finish`]).
 fn dialog_agent(answer: &Path) -> String {
     format!(
         "touch {shown}; printf 'Managed settings\\nOnly accept if you trust your organization'\"'\"'s IT administration.\\n\
          \\n 1. Yes, I trust these settings\\n 2. No, exit Claude Code\\n'; \
          while [ ! -f {answer} ]; do sleep 0.2; done; \
-         for i in $(seq 1 30); do echo \"working $i\"; done; sleep 6; \
+         for i in $(seq 1 30); do echo \"working $i\"; done; \
+         while [ ! -f {finish} ]; do sleep 0.2; done; \
          mkdir -p .pdo/artifacts/w/iter-1/out; echo done > .pdo/artifacts/w/iter-1/out/output.md; \
          pdo complete; exec sleep 600",
         answer = answer.display(),
+        finish = finish(answer).display(),
         shown = shown(answer).display()
     )
 }
@@ -149,6 +158,7 @@ async fn awaits_on_the_dialog_then_resumes_once_answered(daemon: &TestDaemon, an
     .await;
     assert_eq!(run["nodes"]["w"]["status"], "running", "{run:#}");
     assert_eq!(run["nodes"]["w"]["awaiting"], Value::Null, "{run:#}");
+    std::fs::write(finish(answer), "").unwrap();
     let run = wait_for(
         daemon,
         &run_id,

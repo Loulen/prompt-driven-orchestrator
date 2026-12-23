@@ -276,6 +276,8 @@ struct Spawned {
     /// the provider ([`RunnerSetup::relink_signals`]): the next `open_link`
     /// takes it.
     relinked: Arc<Mutex<Option<TcpStream>>>,
+    /// Stopped for another process of the same Runner: its end is no loss.
+    replaced: Arc<AtomicBool>,
 }
 
 /// Every Runner process this provider started, known before it links.
@@ -1021,6 +1023,16 @@ impl RunnerProvider for Provider {
         if let Some(link) = self.0.link_again(runner, &setup, inbound.clone())? {
             return Ok(link);
         }
+        // The daemon may have opened the link again between the end of a process and the loss said
+        // of it: that start still runs. Left alone, it would stop all that runs on the root it
+        // shares with the next one.
+        if let Some(former) = self.0.spawned.lock().unwrap().get(runner) {
+            let mut child = former.child.lock().unwrap();
+            if matches!(child.try_wait(), Ok(None)) {
+                former.replaced.store(true, Ordering::SeqCst);
+                stop_child(&mut child);
+            }
+        }
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
         let addr = listener.local_addr().map_err(|e| e.to_string())?;
         let mut args = vec![
@@ -1122,11 +1134,16 @@ impl RunnerProvider for Provider {
         let machine = setup
             .exit_stops_its_sessions
             .then(|| (setup.tmux_tmpdir.clone(), setup.root.join(runner.as_str())));
+        let replaced = Arc::new(AtomicBool::new(false));
+        let was_replaced = replaced.clone();
         std::thread::spawn(move || loop {
             // blocking: a thread of its own watches the Runner process
             std::thread::sleep(Duration::from_millis(100));
             let exited = !matches!(watched.lock().unwrap().try_wait(), Ok(None));
             if exited {
+                if was_replaced.load(Ordering::SeqCst) {
+                    return;
+                }
                 inbound.closed("the Runner process exited");
                 let emptied = quiet && drained.lock().unwrap().iter().any(|(r, _)| *r == name);
                 if emptied {
@@ -1149,6 +1166,7 @@ impl RunnerProvider for Provider {
                 listener,
                 presumed_lost: false,
                 relinked: Arc::default(),
+                replaced,
             },
         );
         Ok(link)

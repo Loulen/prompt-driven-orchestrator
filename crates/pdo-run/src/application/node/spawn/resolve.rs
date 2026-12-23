@@ -9,7 +9,7 @@ use super::*;
 use crate::domain::event;
 use pdo_pipeline::domain::pipeline;
 
-use super::guards::Loaded;
+use super::agent::RunLog;
 
 /// The agentic combination the node launches on, with the tier that supplied
 /// it; `None` for a `script` node.
@@ -17,10 +17,10 @@ pub(super) async fn harness(
     deps: SpawnDeps<'_>,
     spawn_ctx: &SpawnContext<'_>,
     node: &pipeline::NodeDef,
-    loaded: &Loaded,
+    run: Option<RunLog<'_>>,
 ) -> Option<agent_choice::Resolved> {
     let run_id = spawn_ctx.run_id;
-    let projected = loaded.as_ref().map(|(_, s)| s);
+    let projected = run.map(|(_, s)| s);
     // #550/ADR-0046: resolve the harness ONCE, here — before any side effect — so
     // its result freezes into `NodeStarted` and is re-posed at resume (ADR-0007).
     // A `script` node launches no agent (ADR-0017), so it resolves no harness. The
@@ -63,10 +63,10 @@ pub(super) async fn skills(
     deps: SpawnDeps<'_>,
     spawn_ctx: &SpawnContext<'_>,
     node: &pipeline::NodeDef,
-    loaded: &Loaded,
+    run: Option<RunLog<'_>>,
 ) -> Option<pdo_skill::domain::selection::ResolvedSkills> {
     let run_id = spawn_ctx.run_id;
-    let projected = loaded.as_ref().map(|(_, s)| s);
+    let projected = run.map(|(_, s)| s);
     // #669 / ADR-0062: the **skills actifs** of this NodeRun — the strict
     // additive union of the four tiers, resolved HERE at spawn like the harness
     // (ADR-0046 sharing: editing a tier reaches a node not yet launched, never a
@@ -85,7 +85,7 @@ pub(super) async fn skills(
     let resolved_skills = if node.node_type == pipeline::NodeType::Script {
         None
     } else {
-        let frozen_base = loaded.as_ref().and_then(|(events, _)| {
+        let frozen_base = run.and_then(|(events, _)| {
             events
                 .iter()
                 .find(|e| e.kind == event::EventKind::RunStarted)

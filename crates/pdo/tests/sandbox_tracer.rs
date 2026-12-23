@@ -1442,12 +1442,12 @@ async fn trigger_without_sandbox_defers_to_instance_default() {
 // advance path with no precondition — and the node's tail `docker exec`ed into a container
 // that did not exist yet.
 //
-// A fake `docker` whose `create` SLEEPS gives a deterministic prep window; in production
+// A fake `docker` whose `create` is HELD gives a deterministic prep window; in production
 // the window is ~1 GB of `~/.claude` staging (83-87 s measured for a 2 GB profile).
 
-/// Like [`write_fake_docker`] but `create` sleeps `secs` first, holding the Run in
-/// `sandbox_prep = pending` long enough to fire a watcher event inside the window.
-fn write_slow_create_docker(secs: u64) -> (TempDir, String, PathBuf) {
+/// Like [`write_fake_docker`] but `create` first waits for [`release_create`], or the end
+/// of the test (its folder gone), holding the Run in `sandbox_prep = pending` meanwhile.
+fn write_held_create_docker() -> (TempDir, String, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("fake-docker");
     let log = dir.path().join("argv.log");
@@ -1461,14 +1461,20 @@ fn write_slow_create_docker(secs: u64) -> (TempDir, String, PathBuf) {
          case \"$1\" in\n\
          image) exit 0 ;;\n\
          container) printf '%s' 'Error: No such container' >&2; exit 1 ;;\n\
-         create) sleep {secs}; exit 0 ;;\n\
+         create) while [ -d {dir} ] && [ ! -e {dir}/go ]; do sleep 0.05; done; exit 0 ;;\n\
          *) exit 0 ;;\n\
          esac\n",
         log = sq(&log.display().to_string()),
+        dir = sq(&dir.path().display().to_string()),
     );
     std::fs::write(&bin, script).unwrap();
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
     (dir, bin.to_str().unwrap().to_string(), log)
+}
+
+/// Let the `create` of [`write_held_create_docker`] go.
+fn release_create(fake_dir: &TempDir) {
+    std::fs::write(fake_dir.path().join("go"), "").unwrap();
 }
 
 async fn wait_for_event_kind(
@@ -1494,9 +1500,8 @@ async fn wait_for_event_kind(
 #[tokio::test]
 async fn watcher_advance_mid_prep_never_spawns_and_is_replayed() {
     ensure_pdo_on_path();
-    // Longer than the watcher's ~1s debounce plus the round trips below, so the
-    // `pipeline_modified` advance provably lands inside the prep window.
-    let (_fake_dir, docker, log) = write_slow_create_docker(6);
+    // Held until the `pipeline_modified` advance landed inside the prep window.
+    let (fake_dir, docker, log) = write_held_create_docker();
     let daemon =
         TestDaemon::spawn_with_docker_override(seed("#!/usr/bin/env bash\ntrue\n"), docker)
             .await
@@ -1564,6 +1569,7 @@ async fn watcher_advance_mid_prep_never_spawns_and_is_replayed() {
     );
 
     // The deferred spawn is replayed once the container is up.
+    release_create(&fake_dir);
     assert!(
         wait_for_event_kind(
             &daemon,
@@ -1810,8 +1816,8 @@ async fn sandbox_prep_identifies_the_host_uid_in_the_container() {
 #[tokio::test]
 async fn restart_node_mid_prep_is_refused_before_anything_is_touched() {
     ensure_pdo_on_path();
-    // Longer than the round trips below, so the restart provably lands inside the window.
-    let (_fake_dir, docker, _log) = write_slow_create_docker(6);
+    // Held until the end, so the restart provably lands inside the window.
+    let (fake_dir, docker, _log) = write_held_create_docker();
     let daemon =
         TestDaemon::spawn_with_docker_override(seed("#!/usr/bin/env bash\ntrue\n"), docker)
             .await
@@ -1861,4 +1867,5 @@ async fn restart_node_mid_prep_is_refused_before_anything_is_touched() {
         "a pre-kill refusal appends nothing: {:#?}",
         &after[before.len().min(after.len())..]
     );
+    release_create(&fake_dir);
 }

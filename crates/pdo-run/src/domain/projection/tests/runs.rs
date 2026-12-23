@@ -212,23 +212,21 @@ fn a_run_parked_on_an_incident_then_reopened() {
   nodes.never.frontmatter_violations[0]: field x
 > node_interrupted a#2 {"reason": "older"}
   nodes.a.iterations[1]: status interrupted
-> run_resumed
-> command_issued {"command": "reopen_run"}
 > node_started b#2
-  nodes.b: no failure_reason, iter 2, no missing_outputs, started_at @14, status running
+  nodes.b: no failure_reason, iter 2, no missing_outputs, started_at @12, status running
   no nodes.b.frontmatter_violations[0]
-  nodes.b.iterations[1]: iter 2, started_at @14, status running
+  nodes.b.iterations[1]: iter 2, started_at @12, status running
   run: awaiting_reason "no code here", no awaiting_reason_code, sessions_spawned 5
 > node_stopped b#2 {"reason": "killed"}
-  nodes.b: completed_at @15, failure_reason killed, status stopped
-  nodes.b.iterations[1]: completed_at @15, status stopped
+  nodes.b: completed_at @13, failure_reason killed, status stopped
+  nodes.b.iterations[1]: completed_at @13, status stopped
 > node_started s#1
-  nodes.s: iter 1, started_at @16, status running
-  nodes.s.iterations[0]: iter 1, started_at @16, status running
+  nodes.s: iter 1, started_at @14, status running
+  nodes.s.iterations[0]: iter 1, started_at @14, status running
   run: sessions_spawned 6
 > node_stopped s#1
-  nodes.s: completed_at @17, status stopped
-  nodes.s.iterations[0]: completed_at @17, status stopped
+  nodes.s: completed_at @15, status stopped
+  nodes.s.iterations[0]: completed_at @15, status stopped
 > collection_started {"region_id": "fan", "entry": "s", "total_items": 2}
   (derived): open_regions ["fan"]
   collection_states.fan: entry s, members ["s"], total_items 2
@@ -245,38 +243,40 @@ fn a_run_parked_on_an_incident_then_reopened() {
   run: no awaiting_reason, no awaiting_reason_code, no awaiting_region_id, status running
 > run_interrupted {"reason": " still nothing ", "reason_code": "run_stalled"}
   run: awaiting_reason "still nothing", awaiting_reason_code run_stalled, status awaiting_user
+> run_paused
+  run: status paused
 > run_resumed
-  run: no awaiting_reason, no awaiting_reason_code
+  run: no awaiting_reason, no awaiting_reason_code, status running
 > node_started c
-  nodes.c: iter 1, started_at @23, status running
-  nodes.c.iterations[0]: iter 1, started_at @23, status running
+  nodes.c: iter 1, started_at @22, status running
+  nodes.c.iterations[0]: iter 1, started_at @22, status running
   run: sessions_spawned 7
 > node_stale c
+  (derived): stalled true
   nodes.c: status stale
   nodes.c.iterations[0]: status stale
 > run_failed {"reason": " budget "}
-  run: completed_at @25, failure_reason budget, status failed
+  (derived): no stalled
+  run: completed_at @24, failure_reason budget, status failed
 > command_issued {"command": "reopen_run"}
   (derived): stalled true
   run: no completed_at, no failure_reason, status running
 > run_failed {"reason": "  "}
   (derived): no stalled
-  run: completed_at @27, status failed
+  run: completed_at @26, status failed
 > command_issued {"command": "reopen_run"}
   (derived): stalled true
   run: no completed_at, status running
 > run_skipped {"reason": "nothing to do"}
   (derived): no stalled
-  run: completed_at @29, failure_reason "nothing to do", status skipped
+  run: completed_at @28, failure_reason "nothing to do", status skipped
 > command_issued {"command": "reopen_run"}
   (derived): stalled true
   run: no completed_at, no failure_reason, status running
 > run_halted {"reason": "stop", "message": "stopped by hand"}
   (derived): no stalled
-  end_node.ports[0]: fired_at @31, reason "stopped by hand", status received
-  run: completed_at @31, failure_reason "stopped by hand", status halted
-> run_resumed
-  run: no failure_reason
+  end_node.ports[0]: fired_at @30, reason "stopped by hand", status received
+  run: completed_at @30, failure_reason "stopped by hand", status halted
 > run_interrupted {"reason": "too late"}
 > run_archived
   no end_node

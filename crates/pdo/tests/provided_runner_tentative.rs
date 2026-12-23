@@ -35,7 +35,7 @@ use crate::test_extension::runners::RUNNER;
 pub(crate) const TAIL: &str =
     "H=\"$HOME/tentatives\"; T=\"$PDO_NODE_ITER.$PDO_ATTEMPT\"; mkdir -p \"$H\"; \
      echo $$ > \"$H/$T.pid\"; \
-     while [ ! -f \"$H/go-$T\" ]; do sleep 0.2; done; \
+     while [ ! -f \"$H/go-$T\" ]; do sleep 0.05; done; \
      mkdir -p .pdo/artifacts/w/iter-$PDO_NODE_ITER/out; \
      echo \"done by $T\" > .pdo/artifacts/w/iter-$PDO_NODE_ITER/out/output.md; \
      setsid sh -c 'trap \"\" TERM; pdo complete > \"$0.log\" 2>&1; echo \"complete=$?\" > \"$0\"' \"$H/$T.complete\"; \
@@ -119,7 +119,7 @@ pub(crate) async fn wait_file(path: &Path) -> String {
             "{} never written",
             path.display()
         );
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 

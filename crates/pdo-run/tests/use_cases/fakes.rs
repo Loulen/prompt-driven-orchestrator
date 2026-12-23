@@ -506,9 +506,10 @@ impl Projects for FakeProjects {
     }
 }
 
-/// The skill bank, and the deliveries asked of it.
+/// The skill bank, and the deliveries asked of it; `broken` makes them fail.
 #[derive(Default)]
 pub struct FakeSkills {
+    pub broken: Mutex<bool>,
     pub bank: Mutex<BTreeMap<String, String>>,
     pub delivered: Mutex<Vec<(PathBuf, Vec<String>)>>,
     pub withdrawn: Mutex<Vec<(PathBuf, String)>>,
@@ -525,6 +526,9 @@ impl NodeSkills for FakeSkills {
         _run_id: &str,
         skills: &[ActiveSkill],
     ) -> anyhow::Result<Vec<SkippedSkill>> {
+        if *self.broken.lock().unwrap() {
+            anyhow::bail!("the disk is full");
+        }
         self.delivered.lock().unwrap().push((
             worktree.to_path_buf(),
             skills.iter().map(|s| s.id.clone()).collect(),

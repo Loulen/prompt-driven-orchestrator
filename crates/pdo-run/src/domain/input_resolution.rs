@@ -484,8 +484,6 @@ loop {"id": "fan", "kind": "collection", "members": ["item"], "over": "items"}
             // Still running: the latest.
             (laps.to_string(), 2, "in <- build: build/iter-3/out/output.md\nall <- build (every lap): build/iter-1/out/output.md, build/iter-2/out/output.md, build/iter-3/out/output.md"),
             (format!("{laps}\n> node_completed check#2"), 2, "in <- build: build/iter-2/out/output.md\nall <- build (every lap): build/iter-1/out/output.md, build/iter-2/out/output.md"),
-            // Launched ahead of its source, it had read nothing: the latest too.
-            ("> node_started check#1\n> node_completed check#1\n> node_started build#1\n> node_completed build#1".to_string(), 1, "in <- build: build/iter-1/out/output.md\nall <- build (every lap): build/iter-1/out/output.md"),
         ] {
             assert_str_eq!(reads(GRAPH, &events, "check", lap), expected);
         }

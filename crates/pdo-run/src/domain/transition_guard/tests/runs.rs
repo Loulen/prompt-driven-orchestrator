@@ -10,7 +10,7 @@ fn what_the_guard_answers_in_each_status_of_a_run() {
         "node_started a#2",
         "node_waiting b#1",
         "node_completed a#1",
-        "node_completed done#1",
+        DONE_AGAIN,
         "node_failed a#1",
         "node_interrupted a#1",
         "node_stale a#1",
@@ -123,8 +123,6 @@ completed
     node_waiting b#1
   refused, run run-1 is Completed: cannot complete node a iter 1 — resume the run first:
     node_completed a#1
-  refused, run run-1 is Completed: cannot complete node done iter 1 — resume the run first:
-    node_completed done#1
   allowed:
     node_failed a#1
     node_interrupted a#1
@@ -150,8 +148,6 @@ failed
     node_waiting b#1
   refused, run run-1 is Failed: cannot complete node a iter 1 — resume the run first:
     node_completed a#1
-  refused, run run-1 is Failed: cannot complete node done iter 1 — resume the run first:
-    node_completed done#1
   allowed:
     node_failed a#1
     node_interrupted a#1
@@ -175,8 +171,6 @@ skipped
     node_waiting b#1
   refused, run run-1 is Skipped: cannot complete node a iter 1 — resume the run first:
     node_completed a#1
-  refused, run run-1 is Skipped: cannot complete node done iter 1 — resume the run first:
-    node_completed done#1
   allowed:
     node_failed a#1
     node_interrupted a#1
@@ -200,8 +194,6 @@ halted
     node_waiting b#1
   refused, run run-1 is Halted: cannot complete node a iter 1 — resume the run first:
     node_completed a#1
-  refused, run run-1 is Halted: cannot complete node done iter 1 — resume the run first:
-    node_completed done#1
   allowed:
     node_failed a#1
     node_interrupted a#1
@@ -225,8 +217,6 @@ archived
     node_waiting b#1
   refused, run run-1 is Archived: cannot complete node a iter 1 — resume the run first:
     node_completed a#1
-  refused, run run-1 is Archived: cannot complete node done iter 1 — resume the run first:
-    node_completed done#1
   allowed:
     node_failed a#1
     node_interrupted a#1

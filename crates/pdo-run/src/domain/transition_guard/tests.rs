@@ -31,7 +31,6 @@ const LEFT_OPEN: [(&str, &[&str]); 10] = [
             "node_auto_completed a#2",
             r#"node_completed a#2 {"source": "children_settled"}"#,
             DONE_AGAIN,
-            "run_completed",
         ],
     ),
     ("stopped", &[SKIPPED, MARKED_DONE]),

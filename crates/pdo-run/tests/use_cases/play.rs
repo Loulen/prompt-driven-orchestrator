@@ -57,6 +57,8 @@ const BUTTONS: [&str; 8] = [
 /// One Run being played.
 pub struct Play {
     pub w: World,
+    /// Who makes the gestures.
+    pub actor: Actor,
     /// The tasks alive when nothing is going on.
     at_rest: Cell<usize>,
     pub transcripts: Mutex<Vec<PathBuf>>,
@@ -78,11 +80,11 @@ impl Play {
 
     pub fn of(w: World) -> Play {
         let at_rest = Cell::new(tasks());
-        let transcripts = Mutex::default();
         Play {
             at_rest,
+            actor: Actor::LocalOperator,
             w,
-            transcripts,
+            transcripts: Mutex::default(),
         }
     }
 
@@ -136,8 +138,8 @@ impl Play {
             (["cap", cap], _) => self.defaults(|d| d.session_cap = Some(cap.parse().unwrap())),
             // The Runs of a parent cannot be asked for: all of them are read.
             (["no", "index"], _) => *self.w.store.unindexed.lock().unwrap() = true,
-            (["cost", region, usd], _) => self.cost(region, usd, false),
-            (["cost", region, usd, "partial"], _) => self.cost(region, usd, true),
+            (["cost", region, usd], _) => self.cost(region, usd, ""),
+            (["cost", region, usd, known], _) => self.cost(region, usd, known),
             ([node, "launches", child], _) => {
                 let parent = json!({"parent_run_id": "r1", "parent_node_id": node});
                 self.event(child, "run_started", None, parent).await;
@@ -182,11 +184,11 @@ impl Play {
     async fn command(&self, command: Value) -> Response {
         let request: RunCommandRequest = serde_json::from_value(command).unwrap();
         let runs = &self.w.runs;
-        Box::pin(runs.run_command(&Actor::LocalOperator, "r1".into(), request)).await
+        Box::pin(runs.run_command(&self.actor, "r1".into(), request)).await
     }
 
     async fn button(&self, name: &str, node: &str, fields: &Value) -> Response {
-        let (runs, actor) = (&self.w.runs, &Actor::LocalOperator);
+        let (runs, actor) = (&self.w.runs, &self.actor);
         let (run_id, node_id) = ("r1".to_string(), node.to_string());
         let reason = fields["reason"].as_str().unwrap_or_default().to_string();
         let run = project(&self.w.store.events.lock().unwrap());
@@ -240,11 +242,11 @@ impl Play {
         change(defaults.get_or_insert_default());
     }
 
-    fn cost(&self, region: &str, usd: &str, partial: bool) {
+    fn cost(&self, region: &str, usd: &str, known: &str) {
         let cost = LoopCost {
             usd: usd.parse().ok(),
-            estimated: partial,
-            partial,
+            estimated: ["estimated", "partial"].contains(&known),
+            partial: known == "partial",
             unpriced_models: Vec::new(),
             unavailable_reasons: Vec::new(),
             executions: 2,
@@ -300,7 +302,7 @@ impl Play {
             iter,
             auto: false,
         };
-        let answer = self.w.runs.complete_node(&Actor::LocalOperator, complete);
+        let answer = self.w.runs.complete_node(&self.actor, complete);
         let answer = answer.await;
         if answer.status() == 200 {
             return None;
@@ -372,7 +374,7 @@ impl Play {
             if let Some(fields) = payload.as_object_mut() {
                 let actor = fields.remove("actor");
                 if event.kind == EventKind::CommandIssued {
-                    assert_eq!(actor, Some(json!({ "kind": "local_operator" })), "{line}");
+                    assert_eq!(actor, Some(json!(self.actor)), "{line}");
                 }
                 // What the machine had left when a session died.
                 if let Some(host) = fields.get_mut("diagnostics") {

@@ -131,7 +131,7 @@ c -> end
 "#,
     )
     .await;
-    // The next lap of a loop waits too. Left open: what a free slot does to it.
+    // The next lap of a loop waits too. Left open: a free slot should start it, and today it never does.
     plays(
         r#"
 start -> build
@@ -969,6 +969,29 @@ set {"variables": {"WHO": "ask QA"}}
 "#,
     )
     .await;
+    plays(
+        r#"
+start -> build
+build -> build else
+build -> end when {"verdict": {"eq": "REJECT"}} because "rejected at lap {iter}"
+loop {"id": "fix", "kind": "bounded", "members": ["build"], "max_iter": 3}
+"#,
+        r#"
+> launch
+  node_started build#1
+     - in: not available yet — its upstream build has produced nothing in this Run. Work without it.
+> build {"verdict": "FAIL"}
+  node_completed build#1
+  loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":3}
+  node_started build#2
+     - in: read build#1/out
+> build {"verdict": "REJECT"}
+  node_completed build#2
+  run_halted {"message":"rejected at lap 2"}
+  (halted)
+"#,
+    )
+    .await;
 }
 
 /// A member that runs on some laps only runs the lap of its region.
@@ -1253,6 +1276,7 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
 "#,
     )
     .await;
+    // Nothing to fan out over: an empty list, no list at all, or what is not a list.
     // Left open: what a port is told after a collection that was empty.
     plays(
         GRAPH,
@@ -1260,6 +1284,42 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
 > launch
   node_started list#1
 > list {"items": []}
+  node_completed list#1
+  collection_empty {"region_id":"fan"}
+  collection_done {"region_id":"fan"}
+  node_started join#1
+     - in: read list#1/out
+     - in: ?
+     - notes: ?
+  node_started log#1
+     - in: ?
+"#,
+    )
+    .await;
+    plays(
+        GRAPH,
+        r#"
+> launch
+  node_started list#1
+> list {"other": 1}
+  node_completed list#1
+  collection_empty {"region_id":"fan"}
+  collection_done {"region_id":"fan"}
+  node_started join#1
+     - in: read list#1/out
+     - in: ?
+     - notes: ?
+  node_started log#1
+     - in: ?
+"#,
+    )
+    .await;
+    plays(
+        GRAPH,
+        r#"
+> launch
+  node_started list#1
+> list {"items": "two"}
   node_completed list#1
   collection_empty {"region_id":"fan"}
   collection_done {"region_id":"fan"}
@@ -1838,6 +1898,66 @@ set {"variables": {"CAP": 2.5}}
 "#,
     )
     .await;
+    // Closed before it reads its cost: it looks for its exit, not at its budget.
+    plays(
+        GRAPH,
+        r#"
+> launch
+  node_started build#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+> build
+  node_completed build#1
+  node_started check#1
+     - in: read build#1/out
+> cost fix 3
+> {"kind": "end_region", "region_id": "fix"}
+  command_issued {"command":"end_region","region_id":"fix"}
+  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+> check {"verdict": "FAIL"}
+  node_completed check#1
+  run_interrupted {"reason":"ended — unrouted: bounded region 'fix' was closed by end_region at iter 1 but no exit edge matched. Exit edges:\n  - check.out -> end  when verdict:   eq: PASS  => not fired (read verdict=FAIL)\n?
+  (awaiting_user)
+"#,
+    )
+    .await;
+    // A loop nobody has counted yet goes on. The exit for the last lap is not the one of the budget.
+    plays(
+        r#"
+start -> build
+build -> check
+check -> build when {"verdict": {"eq": "FAIL"}}
+check -> end when {"verdict": {"eq": "PASS"}}
+check -> report when {"iter": {"gte": 4}}
+report -> end
+loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter": 4, "max_cost_usd": 2.5}
+"#,
+        r#"
+> launch
+  node_started build#1
+     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
+> build
+  node_completed build#1
+  node_started check#1
+     - in: read build#1/out
+> check {"verdict": "FAIL"}
+  node_completed check#1
+  loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":4}
+  node_started build#2
+     - in: read check#1/out
+> build
+  node_completed build#2
+  node_started check#2
+     - in: read build#2/out
+> cost fix 3 estimated
+> check {"verdict": "FAIL"}
+  node_completed check#2
+  run_interrupted {"reason":"budget reached: bounded region 'fix' reached its cost cap: ~$3.00 spent of $2.50 after lap 2/4. Its exit was not followed. Raise the cap with set_region_max_cost (max_cost_usd), route the exit with force_route (source 'fix' -> a target), or end the region with end_region.","reason_code":"region_budget_exhausted","region_id":"fix"}
+  (awaiting_user)
+> tick
+  (awaiting_user)
+"#,
+    )
+    .await;
     // A loop without a cap costs what it wants; the operator gives it one, then takes it back. At the
     // last lap the bound is what stops it.
     plays(
@@ -1883,8 +2003,9 @@ loop {"id": "fix", "kind": "bounded", "members": ["build"], "max_iter": 3}
     .await;
 }
 
-/// `start -> end` ends the Run at once, unless it waits for what it started. A node it started and that
-/// did not end well keeps it open, and the next look at the Run hands it to the operator.
+/// `start -> end` ends at once a Run that starts no node. A Run that waits for what it started ends with
+/// its last node: one that did not end well keeps it open, and the next look hands it to the operator.
+/// Left open: a Run that starts a node and does not have the option to wait for it.
 #[tokio::test(start_paused = true)]
 async fn start_wired_to_end() {
     plays(
@@ -2067,6 +2188,27 @@ node {"id": "aside", "on_demand": true}
   node_started aside#2
      - in: read work#1/out
   answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":[],"iter":2,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"aside"}]}
+"#,
+    )
+    .await;
+    // Without the option, a Run ends at `End`, whatever still runs.
+    plays(
+        r#"
+start -> work
+work -> end
+node {"id": "aside", "on_demand": true}
+"#,
+        r#"
+> launch
+  node_started work#1
+> {"kind": "start_node", "node_id": "aside"}
+  command_issued aside {"command":"start_node","node_id":"aside","override_ports":null}
+  node_started aside#1
+  answered 200 {"iter":1,"ok":true}
+> work
+  node_completed work#1
+  run_completed
+  (completed)
 "#,
     )
     .await;

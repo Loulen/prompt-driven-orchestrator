@@ -282,9 +282,10 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter":
         r#"
 start -> gen
 start -> x
-gen -> n when {"go": {"eq": true}}
+gen -> n.must when {"go": {"eq": true}}
 x -> aside
 n -> end
+node {"id": "n", "inputs": [{"name": "must", "required": true}]}
 "#,
         r#"
 > run_started
@@ -301,6 +302,32 @@ n -> end
 > node_completed x#1
   routes: start aside#1
   ready: aside
+"#,
+    );
+    // An input that is not required, or the required input of another node, prunes nothing.
+    decides(
+        r#"
+start -> gen
+start -> x
+gen -> z.must when {"go": {"eq": true}}
+gen -> n.may when {"go": {"eq": true}}
+x -> n.must
+z -> end
+n -> end
+node {"id": "n", "inputs": [{"name": "must", "required": true}, {"name": "may"}]}
+"#,
+        r#"
+> run_started
+  ready: gen, x
+> node_started gen#1
+  ready: x
+> node_started x#1
+> node_completed gen#1 {"read": {"go": false}}
+  dead: z
+> node_completed z#1 {"skipped": true, "source": "auto_skip_unreachable"}
+> node_completed x#1
+  routes: start n#1
+  ready: n
 "#,
     );
     decides(

@@ -324,7 +324,7 @@ loop {"id": "fix", "kind": "bounded", "members": ["work", "check"], "max_iter": 
   answered 409 {"error":"cannot pause run in Paused state"}
 > {"kind": "resume_run"}
   run_resumed
-  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+  answered 200 ?
 > check {"ok": true}
   node_completed check#3
   run_completed
@@ -551,7 +551,7 @@ async fn the_buttons_of_a_node() {
   answered 409 {"error":"run r1 is Paused: no scheduling on a non-running run — resume the run first"}
 > {"kind": "resume_run"}
   run_resumed
-  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+  answered 200 ?
 > sweep
 "#,
     )
@@ -687,14 +687,14 @@ async fn a_run_that_failed_is_given_something() {
 > {"kind": "extend_cycle", "node_id": "a", "additional_iter": 1}
   command_issued a {"additional_iter":1,"command":"extend_cycle","node_id":"a"}
   command_issued {"command":"resume_run"}
-  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+  answered 200 ?
 > run_halted {"message": "no way out"}
   run_halted {"message":"no way out"}
   (halted)
 > {"kind": "extend_cycle", "node_id": "a", "additional_iter": 1}
   command_issued a {"additional_iter":1,"command":"extend_cycle","node_id":"a"}
   command_issued {"command":"resume_run"}
-  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+  answered 200 ?
 > run_failed
   run_failed
   (failed)

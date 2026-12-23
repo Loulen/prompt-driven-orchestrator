@@ -57,9 +57,9 @@ fn laps_waits_and_skips_of_a_node() {
   no nodes.a.awaiting
   nodes.a.iterations[1]: no open_wait_since, status interrupted, waited_ms 180000
   run: awaiting_reason "session_died: gone", awaiting_reason_code session_died
-> node_started a#3 {"back": true}
-  nodes.a: no failure_reason, status running
-  nodes.a.iterations[1]: status running, no waited_ms
+> node_started a#3
+  nodes.a: no failure_reason, started_at @12, status running
+  nodes.a.iterations[1]: started_at @12, status running, no waited_ms
   run: no awaiting_reason, no awaiting_reason_code, sessions_spawned 3, status running
 > node_awaiting_user a#3 {"cause": "declared", "message": "Now?"}
   (derived): declared_wait true
@@ -82,15 +82,13 @@ fn laps_waits_and_skips_of_a_node() {
 > node_started a#2
   nodes.a: no completed_at, started_at @17, status running
   nodes.a.iterations[1]: no completed_at, iter 2, started_at @17, status running, no waited_ms
-  nodes.a.iterations[2]: completed_at @16, iter 3, started_at @7, status completed, waited_ms 180000
+  nodes.a.iterations[2]: completed_at @16, iter 3, started_at @12, status completed, waited_ms 180000
   run: sessions_spawned 4
 > node_started a#3
   nodes.a: no completed_iters, no latest_completed_iter, started_at @18
   nodes.a.iterations[2]: started_at @18, status running, no waited_ms
   run: sessions_spawned 5
-> node_started a#3
-  nodes.a: started_at @19
-  nodes.a.iterations[2]: started_at @19
+> node_started a#3 {"back": true}
   run: sessions_spawned 6
 > node_completed a#3
   nodes.a: completed_at @20, completed_iters [3], latest_completed_iter 3, status completed

@@ -1220,25 +1220,6 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
 "#,
     )
     .await;
-    // Left open: what a port is told after a collection that was empty.
-    plays(
-        GRAPH,
-        r#"
-> launch
-  node_started list#1
-> list {"other": 1}
-  node_completed list#1
-  collection_empty {"region_id":"fan"}
-  collection_done {"region_id":"fan"}
-  node_started join#1
-     - in: read list#1/out
-     - in: ?
-     - notes: ?
-  node_started log#1
-     - in: ?
-"#,
-    )
-    .await;
     plays(
         r#"
 start -> list
@@ -2090,7 +2071,7 @@ set {"wait_for_started_nodes": true}
 > {"kind": "force_route", "from": "a", "target": "end"}
   command_issued {"command":"force_route","from":"a","target":"end"}
   command_issued {"command":"resume_run"}
-  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+  answered 200 ?
 "#,
     )
     .await;

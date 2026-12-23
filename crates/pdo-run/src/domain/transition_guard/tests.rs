@@ -18,25 +18,33 @@ fn answer(state: Option<&RunState>, asked: &str) -> String {
 
 /// What the tables do not ask, by status: the guard has an answer there that a document of PDO
 /// contradicts, or that none of them gives.
-const LEFT_OPEN: [(&str, &[&str]); 9] = [
-    ("completed", &["node_stopped a#2"]),
-    ("skipped", &["node_stopped a#2", "run_completed"]),
+const LEFT_OPEN: [(&str, &[&str]); 10] = [
+    ("completed", &["node_stopped a#2", DONE_AGAIN]),
+    (
+        "skipped",
+        &["node_stopped a#2", DONE_AGAIN, "run_completed"],
+    ),
     ("running its next lap", &["node_stopped a#2"]),
     (
         "failed",
         &[
             "node_auto_completed a#2",
             r#"node_completed a#2 {"source": "children_settled"}"#,
+            DONE_AGAIN,
             "run_completed",
         ],
     ),
-    ("stopped", &[BY_HAND]),
-    ("stale", &[BY_HAND]),
-    ("interrupted", &[BY_HAND]),
-    ("halted", &["run_completed"]),
-    ("archived", &["run_completed"]),
+    ("stopped", &[SKIPPED, MARKED_DONE]),
+    ("stale", &[SKIPPED, MARKED_DONE]),
+    ("interrupted", &[SKIPPED, MARKED_DONE]),
+    ("interrupted before it started", &[MARKED_DONE]),
+    ("halted", &[DONE_AGAIN, "run_completed"]),
+    ("archived", &[DONE_AGAIN, "run_completed"]),
 ];
-const BY_HAND: &str = r#"node_completed a#2 {"source": "skip_node", "skipped": true}"#;
+/// The two gestures by which a person ends a node, and the second completion of one node.
+const SKIPPED: &str = r#"node_completed a#2 {"source": "skip_node", "skipped": true}"#;
+const MARKED_DONE: &str = r#"node_completed a#2 {"source": "mark_node_done"}"#;
+const DONE_AGAIN: &str = "node_completed done#1";
 
 /// The events asked after `journal`, by answer.
 fn answers(name: &str, journal: &str, asked: &[&str]) -> String {
@@ -65,8 +73,8 @@ const LAP_2: [&str; 14] = [
     "node_completed a#2",
     "node_auto_completed a#2",
     r#"node_completed a#2 {"source": "children_settled"}"#,
-    r#"node_completed a#2 {"source": "mark_node_done"}"#,
-    BY_HAND,
+    MARKED_DONE,
+    SKIPPED,
     r#"node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}"#,
     "node_failed a#2",
     "node_interrupted a#2",

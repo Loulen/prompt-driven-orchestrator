@@ -300,6 +300,14 @@ async fn an_edit_of_a_runs_copy_makes_that_run_advance_over_the_new_graph() {
         .until(grew, &format!("{} starts reviewer", grown.id))
         .await;
 
+    // One edit the watcher hears of once: moved into place as many editors do, on a file nobody
+    // reads or writes any more. (It also hears of each reading, the daemon's own included.)
+    let moved = announced.now().await;
+    let aside = daemon.repo_root().join("aside.md");
+    std::fs::write(&aside, "You are a planner nobody asks any more.\n").unwrap();
+    std::fs::rename(&aside, cut.dir().join(prompt)).unwrap();
+    announced.until(moved, &file(&cut, "prompt", prompt)).await;
+
     // Scoped kill: this daemon's tmux server only, never the user's default.
     let _ = std::process::Command::new("tmux")
         .args(["-L", &daemon.tmux_socket(), "kill-server"])

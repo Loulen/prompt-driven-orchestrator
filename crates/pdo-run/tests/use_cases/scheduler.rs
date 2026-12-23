@@ -62,17 +62,29 @@ async fn a_run_whose_first_event_holds_no_pipeline_is_driven_from_its_file() {
     assert_eq!(state(&w, "r1").status, RunStatus::Completed);
 }
 
-/// CORE-503: a Runner given to the Run later gets what the operator wrote for a skipped node.
+/// CORE-503: a Runner given to the Run later gets the files the operator wrote.
 #[tokio::test]
-async fn the_outputs_of_a_node_skipped_by_hand_are_kept_for_the_next_runner() {
-    let w = world();
-    let file = pipeline("start -> a\na -> b\nb -> end").to_string();
-    seed_frozen(&w, "r1", &file).await;
-    advance_run(&w.runs, "r1").await;
-    let skip = r#"{"kind": "skip_node", "node_id": "b", "overrides": {"out": "by hand"}}"#;
-    let skip: RunCommandRequest = serde_json::from_str(skip).unwrap();
-    let skipped = w.runs.run_command(&Actor::LocalOperator, "r1".into(), skip);
-    assert_eq!(Box::pin(skipped).await.status(), 200);
-    let kept = injected_ledger::pending(&worktree(&w, "r1"));
-    assert!(kept.contains_key("b/iter-1/out/output.md"), "{kept:?}");
+async fn the_files_written_by_hand_are_kept_for_the_next_runner() {
+    for (command, file) in [
+        (
+            r#"{"kind": "skip_node", "node_id": "b", "overrides": {"out": "by hand"}}"#,
+            "b/iter-1/out/output.md",
+        ),
+        (
+            r#"{"kind": "inject_artifact", "path": "a/iter-1/out/output.md", "content": "by hand"}"#,
+            "a/iter-1/out/output.md",
+        ),
+    ] {
+        let w = world();
+        let graph = pipeline("start -> a\na -> b\nb -> end").to_string();
+        seed_frozen(&w, "r1", &graph).await;
+        advance_run(&w.runs, "r1").await;
+        let command: RunCommandRequest = serde_json::from_str(command).unwrap();
+        let answer = w
+            .runs
+            .run_command(&Actor::LocalOperator, "r1".into(), command);
+        assert_eq!(Box::pin(answer).await.status(), 200);
+        let kept = injected_ledger::pending(&worktree(&w, "r1"));
+        assert_eq!(kept.into_keys().collect::<Vec<_>>(), [file]);
+    }
 }

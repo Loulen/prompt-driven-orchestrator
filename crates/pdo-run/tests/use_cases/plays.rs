@@ -1869,8 +1869,10 @@ aside -> review.notes
 review -> end
 aside -> late
 work -> gated when {"never": {"eq": true}}
+work -> fed
 node {"id": "aside", "on_demand": true}
 node {"id": "gated", "on_demand": true}
+node {"id": "fed", "on_demand": true}
 node {"id": "lonely", "on_demand": true}
 "#;
     // Launched once the Run is over, it takes it up again; what ran does not run again.
@@ -2081,6 +2083,58 @@ set {"wait_for_started_nodes": true}
 "#,
     )
     .await;
+    // A route forced to `End` counts like an edge.
+    plays(
+        r#"
+start -> a
+start -> slow
+aside -> end
+node {"id": "aside", "on_demand": true}
+set {"wait_for_started_nodes": true}
+"#,
+        r#"
+> launch
+  node_started a#1
+  node_started slow#1
+> {"kind": "force_route", "from": "a", "target": "end"}
+  command_issued {"command":"force_route","from":"a","target":"end"}
+  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+> a
+  node_completed a#1
+> tick
+> slow
+  node_completed slow#1
+  run_completed
+  (completed)
+"#,
+    )
+    .await;
+    // One edge that halts wins over the ones that complete.
+    plays(
+        r#"
+start -> a
+start -> b
+start -> slow
+a -> end
+b -> end because "b said no"
+set {"wait_for_started_nodes": true}
+"#,
+        r#"
+> launch
+  node_started a#1
+  node_started b#1
+  node_started slow#1
+> a
+  node_completed a#1
+> b
+  node_completed b#1
+> slow
+  node_completed slow#1
+  run_halted {"message":"b said no"}
+  (halted)
+"#,
+    )
+    .await;
 }
 
 /// The control nodes of the files `pdo migrate` has not rewritten.
@@ -2173,6 +2227,38 @@ node {"id": "lap", "type": "loop", "max_iter": 2, "inputs": [{"name": "in"}, {"n
 > check {"done": false}
   node_completed check#2
   loop_max_reached {"loop_node_id":"lap","max_iter":2}
+  loop_done {"loop_node_id":"lap"}
+  node_started after#1
+     - in: not available yet — its upstream lap has produced nothing in this Run. Work without it.
+> after
+  node_completed after#1
+  run_completed
+  (completed)
+"#,
+    )
+    .await;
+    // Its break ends it at once, whatever else runs in the lap.
+    plays(
+        r#"
+start -> lap
+lap.body -> work
+lap.body -> slow
+work -> lap.break when {"done": {"eq": true}}
+slow -> lap.break when {"done": {"eq": true}}
+lap.done -> after
+after -> end
+node {"id": "lap", "type": "loop", "max_iter": 2, "inputs": [{"name": "in"}, {"name": "break"}], "outputs": [{"name": "body"}, {"name": "done"}]}
+"#,
+        r#"
+> launch
+  loop_iter_started {"iter":1,"loop_node_id":"lap","max_iter":2}
+  node_started work#1
+     - in: not available yet — its upstream lap has produced nothing in this Run. Work without it.
+  node_started slow#1
+     - in: not available yet — its upstream lap has produced nothing in this Run. Work without it.
+> work {"done": true}
+  node_completed work#1
+  loop_break_received {"loop_node_id":"lap"}
   loop_done {"loop_node_id":"lap"}
   node_started after#1
      - in: not available yet — its upstream lap has produced nothing in this Run. Work without it.

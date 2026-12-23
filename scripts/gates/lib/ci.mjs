@@ -101,7 +101,7 @@ const RANKS = [
   [/^cargo check\b/, 50],
   [/^cargo clippy\b/, 51],
   [/types-check\b/, 52],
-  [/^cargo build -p [\w-]+ --examples\b/, 60],
+  [/^cargo build (?:-p [\w-]+|--workspace) --examples\b/, 60],
   [/^cargo nextest run\b/, 61],
   [/^cargo test .*--doc\b/, 62],
   [/pnpm run build\b/, 70],
@@ -121,8 +121,24 @@ const EXTRA = [
   { name: "vitest", command: VITEST },
 ];
 
+// The CI runs a long suite in shards, one runner each (`--partition hash:${{ matrix.shard }}/4`,
+// `--shard=${{ matrix.shard }}/5`): FULL drops the shard and runs the whole suite once.
+const SHARD = / --(?:partition|shard)[= ]\S*\$\{\{ matrix\.\w+ \}\}\S*/g;
+// The Rust jobs of the CI compile without the UI, their runners having no `node_modules`.
+// FULL installs them, and its smoke step checks the UI of the binary these steps build.
+const RUST_WITHOUT_UI = /^export PDO_SKIP_FRONTEND_BUILD=1; (?=cargo )/;
+
+/** `command` as FULL replays it from a checkout. Refuses an expression it cannot resolve. */
+function replay({ job, command }) {
+  let replayed = command.replace(SHARD, "").replace(RUST_WITHOUT_UI, "");
+  if (replayed.includes("${{")) throw new Error(`job ${job}: the expression in \`${command}\` is not replayed by FULL`);
+  if (/^cargo nextest run\b/.test(replayed) && !/--no-fail-fast/.test(replayed)) replayed += " --no-fail-fast";
+  return replayed.replace(/(playwright install) --with-deps\b/, "$1");
+}
+
 /**
- * FULL's steps: each CI step once (an install both jobs do runs once), nextest
+ * FULL's steps: each CI step once (an install both jobs do runs once), a sharded suite
+ * whole, nextest
  * listing every failure of its step, plus the script tests, from the cheapest to
  * the most expensive (stable within a rank). `--with-deps` is dropped from the
  * browser install: it installs system packages, the CI's business, not a checkout's.
@@ -132,8 +148,7 @@ export function fullSteps(ciSteps) {
   const seen = new Set();
   const steps = [];
   for (const { job, command } of ciSteps) {
-    let replayed = /^cargo nextest run\b/.test(command) && !/--no-fail-fast/.test(command) ? `${command} --no-fail-fast` : command;
-    replayed = replayed.replace(/(playwright install) --with-deps\b/, "$1");
+    const replayed = replay({ job, command });
     if (seen.has(replayed)) continue;
     seen.add(replayed);
     steps.push({ name: replayed, command: replayed, reason: `CI ${job}` });

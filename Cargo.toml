@@ -119,9 +119,11 @@ tidy = { path = "crates/tidy" }
 [workspace.metadata.dist]
 cargo-dist-version = "0.32.0"
 ci = "github"
-# release.yml carries a hand-written `concurrency` (publications in the order of their
-# tags, ADR-0095), which dist does not generate for a tag trigger. To upgrade dist:
-# drop this line, `dist generate`, put the `concurrency` block back, restore the line.
+# release.yml is edited by hand, and dist generates none of it: the `concurrency`
+# (publications in the order of their tags, ADR-0095), the targets passed to dist and the
+# two steps that call scripts/release/platforms.mjs (Linux first, ADR
+# draft-publication-linux-d-abord). To upgrade dist: drop this line, `dist generate`, put
+# those edits back from the diff, restore the line.
 allow-dirty = ["ci"]
 # Pas de Windows (couplage systemd/launchd) : shell + Homebrew suffisent pour un
 # public dev Linux+macOS. Le curl|sh de dist remplace l'ancien install.sh fait main.
@@ -148,10 +150,8 @@ github-build-setup = "../build-setup.yml"
 install-path = "~/.local/bin"
 # Les PR ne construisent que le plan ; rien ne publie hors tag `v*`.
 pr-run-mode = "plan"
-# dist 0.32 builds aarch64-apple-darwin on `macos-14` by default; GitHub retired
-# that image ("The configuration 'macos-14-arm64-us-default' is not supported").
-[workspace.metadata.dist.github-custom-runners]
-aarch64-apple-darwin = "macos-15"
+# aarch64-apple-darwin is not built by release.yml: release-mac.yml builds it, on the
+# machine it names, and adds it to the release Linux already has.
 
 # Profil de build utilisé par `dist build` (`cargo build --profile dist`). Requis :
 # sans lui, la release échoue avec « error: profile `dist` is not defined ». Normalement

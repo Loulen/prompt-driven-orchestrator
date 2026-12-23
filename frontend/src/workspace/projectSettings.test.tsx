@@ -111,6 +111,12 @@ describe("the Edit project window", () => {
 
   it("keeps the Project it created when a later step is refused, and edits it on the next try", async () => {
     const modal = await edit();
+    // Refused itself, the creation leaves nothing behind: the window still makes a new Project.
+    daemon.on("POST /projects", refuse("front already belongs to Risk"));
+    await save();
+    expect([daemon.sent().length, modal.said(), problem()]).toEqual([1, [], "front already belongs to Risk"]);
+    expect(screen.getByRole("dialog")).toHaveAccessibleName("New project");
+    daemon.on("POST /projects", undefined);
     await pickHarness("opencode");
     await click("project-env-add");
     type("project-env-name-0", "TOKEN");
@@ -324,15 +330,20 @@ describe("the variables of a Project", () => {
     expect(screen.queryByTestId("project-env-error")).toBeNull();
     modal.unmount();
 
-    // A layer that could not be read is greyed, and never written over.
-    daemon.on("GET /projects/p1/env", refuse("The vault is locked"));
+    // A layer is greyed until it is read, and never written over when it could not be.
+    const answer = held(refuse("The vault is locked"));
+    daemon.on("GET /projects/p1/env", answer.answer);
     daemon.state.env.instance = [variable("REGION", "eu")];
     const locked = await open();
-    expect([at("project-env-error").textContent, env()]).toEqual(["The vault is locked", [
+    const greyed = [
       "Name Value From",
       "{REGION (inherited): REGION} {REGION value (inherited): eu} instance",
       "[off <plus>Variable] Tokens: [off {run_id}] [off {node_id}] [off {iter}] [off {run_dir}] [off {worktree}] [off {repo}]",
-    ]]);
+    ];
+    expect([screen.queryByTestId("project-env-error"), env()]).toEqual([null, greyed]);
+    await act(async () => answer.release());
+    await settle();
+    expect([at("project-env-error").textContent, env()]).toEqual(["The vault is locked", greyed]);
     await save();
     expect([daemon.sent(/PUT/), locked.said()]).toEqual([[], ["saved p1", "closed"]]);
   });
@@ -466,7 +477,8 @@ describe("the files put in the worktrees", () => {
       "Mode conflict in Project — .env is declared as copy and symlink. Keep one. [Jump to copy] [Jump to symlink]",
       "Mode conflict in Instance — x is declared as copy and hardlink. Keep one.",
     ]);
-    expect(["Copy", "Hardlink", "Symlink"].map((m) => area(m).getAttribute("aria-invalid"))).toEqual(["true", "false", "true"]);
+    const areas = (attribute: string) => ["Copy", "Hardlink", "Symlink"].map((m) => area(m).getAttribute(attribute));
+    expect([areas("aria-invalid"), areas("spellcheck")]).toEqual([["true", "false", "true"], ["false", "false", "false"]]);
     expect(at("provisioning-mode-grid")).toHaveTextContent("conflict");
     expect(at("provisioning-plan-count")).toHaveTextContent("1 path added · 0 Git paths skipped");
     fireEvent.click(button("Jump to copy rule for .env"));
@@ -481,6 +493,7 @@ describe("the files put in the worktrees", () => {
     await settle(150);
     expect([screen.queryAllByRole("alert"), !!screen.queryByTestId("provisioning-body"), button("Save provisioning")]).toEqual([[], true, button("Save provisioning")]);
     expect(button("Save provisioning")).toBeEnabled();
+    expect(area("Symlink")).toHaveFocus(); // the caret stays where the conflict was fixed
 
     // A preview that fails blocks the same way, and says why.
     daemon.on("POST /repos/provisioning/preview", refuse("not a git repository"));
@@ -565,15 +578,19 @@ describe("the files put in the worktrees", () => {
       "2 paths added · 1 Git path skipped",
     ]);
     expect(area("Copy").readOnly).toBe(true);
-    // The Run declares the folder in another mode: the inherited rule is struck out.
-    const struck = [...at("provisioning-mode-grid").querySelectorAll(".line-through")].map((r) => seen(r).join());
-    expect(struck).toEqual(["cache Instance · 3"]);
+    // Struck out: the inherited rule the Run declares in another mode, and the path a finer level excludes.
+    const struck = [...editor("run").querySelectorAll(".line-through")].map((r) => seen(r).join());
+    expect(struck).toEqual(["cache Instance · 3", "cache/tmp · excluded by Project"]);
     await settle(200);
     expect(daemon.sent(/preview/)).toEqual([]);
     onValidity.mockClear();
     daemon.on("POST /repos/provisioning/preview", refuse("not a git repository"));
     const live = render(<ProvisioningRulesEditor {...run} repository={BACK} />);
+    const block = within(live.container);
+    expect([block.queryByTestId("provisioning-body"), block.queryByRole("alert")]).toEqual([null, null]);
     await settle(150);
+    // Folded, it opens by itself to say why.
+    expect([block.queryByTestId("provisioning-body") !== null, block.getByRole("alert").textContent]).toEqual([true, "not a git repository"]);
     expect(onValidity.mock.calls.splice(0)).toEqual([[false, "Provisioning preview failed: not a git repository"]]);
     live.unmount();
     render(<ProvisioningRulesEditor {...run} repository={FRONT} frozenPlan={CONFLICT} />);
@@ -583,20 +600,27 @@ describe("the files put in the worktrees", () => {
   it("explains the levels and the modes to the keyboard too", async () => {
     render(<PersistedProvisioningEditor scope="project" projectId="p1" defaultExpanded />);
     await settle();
-    const hints: Record<string, string> = {};
-    fireEvent.keyDown(document.body, { key: "Tab" });
-    for (const name of ["About provisioning levels", "About copy", "About hardlink", "About symlink"]) {
-      act(() => button(name).focus());
+    const read = async (name: string, enter: () => void, leave: () => void) => {
+      enter();
       await settle(1000);
-      hints[name] = screen.getByRole("tooltip").textContent!.slice(0, 40);
-      act(() => button(name).blur());
+      const said = screen.getByRole("tooltip").textContent;
+      leave();
       await settle(1000);
+      return [name, said];
+    };
+    const names = ["About provisioning levels", "About copy", "About hardlink", "About symlink"];
+    const [onHover, onFocus]: (string | null)[][][] = [[], []];
+    for (const name of names) {
+      onHover.push(await read(name, () => (fireEvent.pointerEnter(button(name)), fireEvent.pointerMove(button(name))), () => fireEvent.pointerLeave(button(name))));
     }
-    expect(hints).toEqual({
-      "About provisioning levels": "Rules add up Instance → Project → Run → ",
-      "About copy": "Independent copy. Edits in the worktree ",
-      "About hardlink": "Same file on disk, no extra space. In-pl",
-      "About symlink": "A link to the original path (a whole fol",
-    });
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    for (const name of names) onFocus.push(await read(name, () => act(() => button(name).focus()), () => act(() => button(name).blur())));
+    expect(onFocus).toEqual([
+      ["About provisioning levels", "Rules add up Instance → Project → Run → Node. A finer level can change the mode or exclude (!) an inherited pattern."],
+      ["About copy", "Independent copy. Edits in the worktree never touch the original. Uses disk space. Good for a .env you may tweak."],
+      ["About hardlink", "Same file on disk, no extra space. In-place edits show up on both sides. Files only, same filesystem as the repository."],
+      ["About symlink", "A link to the original path (a whole folder can be linked). Everything is shared, writes included. Good for large caches like node_modules."],
+    ]);
+    expect(onHover).toEqual(onFocus);
   });
 });

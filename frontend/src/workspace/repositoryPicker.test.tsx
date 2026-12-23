@@ -109,6 +109,13 @@ describe("the repository field", () => {
     expect(shown()).toEqual(["Recent", "[<history> /srv /ops]"]);
     blur();
     expect(shown()).toBeNull();
+    // A path without a folder above it has nothing to cut.
+    for (const whole of ["repo", "/"]) {
+      type(whole);
+      blur();
+      expect(f.screen()[1]).toBe(`{Path or URL: ${whole}} ${whole}`);
+    }
+    expect(input()).toHaveAttribute("spellcheck", "false"); // a path, not prose
   });
 
   it("shows the verdict on the repository, a hint or a refusal taking its place", () => {
@@ -181,7 +188,7 @@ describe("the repository field", () => {
     blur();
     expect(f.screen().slice(0, 2)).toEqual(["<folder-git2>", "{Search your Projects' repositories: /home/me/risk} ~ /risk"]);
     focus();
-    expect([shown(), input().selectionEnd]).toEqual([null, "/home/me/risk".length]);
+    expect([f.screen()[0], shown(), input().selectionEnd]).toEqual(["<folder-git2>", null, "/home/me/risk".length]);
     type("API");
     expect(f.screen().slice(0, 2)).toEqual(["<search>", "{Search your Projects' repositories: API}"]);
     expect(shown()).toEqual(["Payments", "[<history> ~/pay /api]", "Risk", "[<history> ~/pay /api]"]);
@@ -191,6 +198,7 @@ describe("the repository field", () => {
     type("nope");
     expect(shown()).toEqual(["No repository matches."]);
     fireEvent.keyDown(input(), { key: "Enter" });
+    expect([input().getAttribute("aria-invalid"), screen.queryByTestId("repo-error")]).toEqual([null, null]);
     type("pay");
     fireEvent.keyDown(input(), { key: "Enter" });
     expect(onPick.mock.calls.slice(1)).toEqual([["/home/me/pay/api", expect.objectContaining({ projectId: "p1" })]]);
@@ -213,7 +221,8 @@ describe("the repository field", () => {
     expect([onPick.mock.calls.length, f.onChange.mock.calls]).toEqual([2, []]);
     f.unmount();
 
-    field({ groups: GROUPS, searchOnly: true, value: "" });
+    const empty = field({ groups: GROUPS, searchOnly: true, value: "" });
+    expect(empty.screen()[0]).toBe("<search>");
     focus();
     expect(shown()).toHaveLength(6);
   });
@@ -233,6 +242,7 @@ describe("the explorer", () => {
     const f = field({ recentRepos: [], value: "shop" });
     fireEvent.click(screen.getByTestId("repo-browse-trigger"));
     expect(dialog()).toHaveAccessibleName("Choose a folder");
+    expect(dialog()).toHaveAttribute("aria-modal", "true"); // what the keys of the side panels look for
     expect(seen(dialog()!).join()).toContain("Loading…");
     const home = await screenOf("/home/me");
     expect(home).toEqual(["[<arrow-up> Up one level] /home /me", "[<folder> code]", "[<folder> link <link2: symlink>]"].map((l) => expect.stringContaining(l)));
@@ -356,7 +366,7 @@ describe("the explorer", () => {
     const under = vi.fn();
     document.addEventListener("keydown", under);
     const ways: (() => unknown)[] = [
-      () => user.keyboard("{Escape}"),
+      () => expect(fireEvent.keyDown(document.activeElement!, { key: "Escape" })).toBe(false), // the browser does nothing of its own with it
       () => user.click(screen.getByRole("button", { name: "Cancel" })),
       () => user.click(screen.getByRole("button", { name: "Take it" })),
       () => clickBackdrop(screen.getByTestId("fs-browse-backdrop")),

@@ -45,6 +45,7 @@ describe("branches", () => {
   it("orders each group: main, master, then the latest tip, the name on a tie, the undated last", () => {
     const { locals, remotes } = branches.groupBranches([
       branch("undated"),
+      branch("origin/mine", { last_commit_at: "2026-02-01T00:00:00Z" }), // the kind says local, not the name
       branch("old", { last_commit_at: "2026-01-01T00:00:00Z" }),
       remoteBranch("origin/feature/main", { last_commit_at: "2026-09-01T00:00:00Z" }),
       branch("zeta", { last_commit_at: "2026-09-01T00:00:00Z" }),
@@ -55,7 +56,7 @@ describe("branches", () => {
       remoteBranch("origin/main"),
       branch("main"),
     ]);
-    expect(locals.map((b) => b.name)).toEqual(["main", "master", "alpha", "zeta", "old", "undated"]);
+    expect(locals.map((b) => b.name)).toEqual(["main", "master", "alpha", "zeta", "origin/mine", "old", "undated"]);
     expect(remotes.map((b) => b.name)).toEqual(["origin/main", "origin/recent", "origin/feature/main", "origin/garbled"]);
   });
 
@@ -112,6 +113,7 @@ describe("branches", () => {
       state(tracking("x", 0, 3), true, failed),
       state(tracking("x", 0, 3), false, noRemote),
       state(tracking("x", 0, 3), false, failed),
+      state(tracking("x", 0, 0), false, failed),
       state(undefined),
       state(remoteBranch("origin/x")),
       state(branch("x")),
@@ -121,6 +123,7 @@ describe("branches", () => {
     ]).toEqual([
       { kind: "fetching" },
       { kind: "no-upstream", lastFetchAt: at, noRemote: true },
+      { kind: "unknown", error: failed, lastFetchAt: at },
       { kind: "unknown", error: failed, lastFetchAt: at },
       { kind: "no-upstream", lastFetchAt: at },
       { kind: "remote", lastFetchAt: at },
@@ -213,7 +216,7 @@ describe("clones", () => {
       "HTTPS://H/x", "  https://h/x  ", "git@h:a/b", "git@h:x/",
     ];
     const others = [
-      "", "/home/me/x", "h:x", "ftp://h/x", "xhttps://h/x", "https://", "https:///", "git@h", "git@h:", "git@h://", "@h:x", "git@:x",
+      "", "/home/me/x", "h:x", "ftp://h/x", "git+https://h/x", "xhttps://h/x", "https://", "https:///", "git@h", "git@h:", "git@h://", "@h:x", "git@:x",
       "a/b@h:x", "git@h:a b",
     ];
     expect([...urls, ...others].filter(isRemoteUrl)).toEqual(urls);
@@ -256,6 +259,7 @@ describe("declared variables", () => {
       [[{ name: "S", secret: true, override: true }], ["0: Type a value or remove the override"]],
       [[{ name: "S", secret: true, stored: true }], []],
       [[{ name: "S", stored: true }], ["0: Type a value to unmark the secret"]],
+      [[{ name: "S", stored: true, value: "x" }], []],
     ]);
   });
 
@@ -278,9 +282,10 @@ describe("declared variables", () => {
       { name: "NONE", value: "", secret: false },
       { name: "NEW", value: "v", secret: true },
     ]);
-    expect(env.toDeclared([{ ...rows[1], value: "typed" }])).toEqual([{ name: "TOKEN", value: "typed", secret: true }]);
-    expect(env.sameLayer(rows, layer)).toBe(true);
-    expect(env.sameLayer(rows.slice(1), layer)).toBe(false);
+    const retyped = (secret: boolean) => env.toDeclared([{ ...rows[1], value: "typed", secret }]);
+    expect([retyped(true), retyped(false)]).toEqual([true, false].map((secret) => [{ name: "TOKEN", value: "typed", secret }]));
+    // A blank line alone changes nothing.
+    expect([rows, [...rows, env.blankRow()], rows.slice(1)].map((r) => env.sameLayer(r, layer))).toEqual([true, true, false]);
   });
 
   it("merges the layers, the nearest winning, and sums them up", () => {
@@ -382,7 +387,7 @@ describe("Projects", () => {
   });
 
   it("sorts the Projects, counts their Runs, and names the others holding a repository", () => {
-    expect(projects.sortedProjects(all).map((x) => x.id)).toEqual(["p2", "p0", "p1"]);
+    expect(projects.sortedProjects([...all, p("p3", "checkout")]).map((x) => x.id)).toEqual(["p3", "p2", "p0", "p1"]);
     expect(all.map((x) => x.id)).toEqual(["p1", "p2", "p0"]);
     expect(projects.runCountByProject([{ project_id: "p1" }, {}, { project_id: null }, { project_id: "p1" }, { project_id: "p2" }]))
       .toEqual(new Map([["p1", 2], ["p2", 1]]));
@@ -394,7 +399,7 @@ describe("Projects", () => {
   it("offers the repositories a Project does not hold yet, each once, from the Projects one reads", () => {
     expect(projects.recentToAdd(["/api", "/new", "/ops"], shop, ["/ops"])).toEqual(["/new"]);
     expect(projects.recentToAdd(["/api", "/new"], shop)).toEqual(["/new"]);
-    expect(projects.repositoriesFromMyProjects(all, shop, new Set(["p0", "p1", "p2"]))).toEqual([
+    expect(projects.repositoriesFromMyProjects([twin, shop, infra], shop, new Set(["p0", "p1", "p2"]))).toEqual([
       { path: "/ops", projectName: "Infra" },
       { path: "/docs", projectName: "Shop" },
     ]);
@@ -438,7 +443,7 @@ describe("Projects", () => {
   it("lists the branches a Project may fix: local names first, then the remotes' without their remote, no Run branch", () => {
     expect(projects.fixableBranches([
       remoteBranch("origin/HEAD"), remoteBranch("origin/main"), remoteBranch("origin/feat/x"), remoteBranch("origin/pdo/run-2"),
-      branch("main"), branch("pdo/run-1"), branch("pdo/docs"),
+      branch("pdo/docs"), branch("pdo/run-1"), branch("main"),
     ])).toEqual(["main", "pdo/docs", "feat/x"]);
   });
 });

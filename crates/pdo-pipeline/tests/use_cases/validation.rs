@@ -219,7 +219,9 @@ async fn a_deletion_forgets_the_validation_and_says_so() {
     world.validations.set("gone", PipelineValidation::None);
     world.pipelines.delete(&operator(), "gone").await.unwrap();
     assert_eq!(world.validations.of("gone"), None);
-    assert_eq!(world.events.validations_changed(), ["gone"]);
+    world.registry.put("plain", &pipeline_yaml("plain"));
+    world.pipelines.delete(&operator(), "plain").await.unwrap();
+    assert_eq!(world.events.validations_changed(), ["gone", "plain"]);
 }
 
 #[tokio::test]

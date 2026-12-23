@@ -201,6 +201,7 @@ nodes:
     name: Builder
     type: script
     isolated_worktree: false
+    on_demand: true
     inputs:
       - { name: screens, port_type: image_list }
     outputs:
@@ -228,13 +229,14 @@ edges:
     target_side: top
     source_anchor: { side: bottom, offset: 12.5 }
     target_anchor: { side: left }
-    show_output_labels: true
+    show_output_labels: false
     output_label_pos: { spec: { x: 1.0, y: 2.0 } }
     condition_label_pos: { x: 3.0, y: 4.0 }
     below_nodes: true
   - source: { node: design, port: spec }
     target: { node: end, port: result }
     else: true
+    show_output_labels: true
   - source: { node: build, port: bundle }
     target: { node: review, port: bundle }
     repeated: true
@@ -273,8 +275,11 @@ notes:
         let result = parse_pipeline(EVERY_KEY).unwrap();
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
 
+        let written: serde_yaml::Value = serde_yaml::from_str(EVERY_KEY).unwrap();
         let saved = serde_yaml::to_value(&result.pipeline).unwrap();
-        assert_kept(&serde_yaml::from_str(EVERY_KEY).unwrap(), &saved, "");
+        assert_kept(&written, &saved, "");
+        // A region gains nothing it did not set: no cap, no bound, no list.
+        assert_eq!(saved["loops"], written["loops"]);
         for key in saved.as_mapping().unwrap().keys() {
             let key = key.as_str().unwrap();
             assert!(
@@ -431,9 +436,11 @@ edges:
 
     #[test]
     fn errors_on_invalid_yaml() {
-        let yaml = "{{not: valid: yaml:::";
-        let err = parse_pipeline(yaml).unwrap_err();
-        assert!(matches!(err, ParseError::InvalidYaml(_)));
+        let nameless_node = with_start_end("name: p\nnodes:\n  - { id: ab12cd34, type: agent }\n");
+        for yaml in ["{{not: valid: yaml:::", &nameless_node] {
+            let err = parse_pipeline(yaml).unwrap_err();
+            assert!(matches!(err, ParseError::InvalidYaml(_)), "{yaml}: {err}");
+        }
     }
 
     #[test]
@@ -1771,15 +1778,23 @@ edges: []
         // types take the generic unknown-type path — the message must not name
         // them any differently than `bogus`. ADR-0082: `merge` is retired the
         // same way.
+        let ports = "inputs: [{ name: branches }]\noutputs: [{ name: merged }]\n";
         for retired in ["doc-only", "code-mutating", "merge"] {
-            let mut v = node_value(&format!("id: n1\nname: X\ntype: {retired}\n"));
+            let mut v = node_value(&format!("id: n1\nname: X\ntype: {retired}\n{ports}"));
             let diags = normalize_node_value(&mut v).unwrap();
             assert_eq!(diags.len(), 1, "type {retired}");
+            assert_eq!(diags[0].severity, Severity::Warning);
             assert_eq!(
                 diags[0].message,
                 format!("node 'n1': unknown node type '{retired}', defaulting to 'agent'")
             );
-            assert_eq!(type_str(&v).as_deref(), Some("agent"));
+            // From then on an ordinary agent: shared by default, its ports as they were.
+            assert_eq!(
+                v,
+                node_value(&format!(
+                    "id: n1\nname: X\ntype: agent\n{ports}isolated_worktree: false\n"
+                ))
+            );
         }
     }
 

@@ -83,7 +83,21 @@ const sync = () => screen.getByTestId("branch-sync");
 const popover = () => screen.queryByTestId("branch-sync-popover");
 /** The source field at a glance: the trigger, then the freshness button and its tone. */
 const field = () => [...seen(trigger()), `${sync().title} (${sync().dataset.syncState}, ${sync().dataset.tone})`];
-const card = () => seen(popover()!).filter((l) => !l.includes("fetch on open"));
+/** The sync popover, whose last line promises the same in every state. */
+const card = () => {
+  const lines = seen(popover()!);
+  expect(lines.pop()).toBe("fetch on open · on repo change · here never merges, rebases or pushes");
+  return lines;
+};
+/** What hovering the field says, line by line. */
+const hovered = async () => {
+  fireEvent.pointerEnter(trigger());
+  fireEvent.pointerMove(trigger());
+  await settle(400);
+  const lines = [...screen.getByTestId("tooltip-content").children].map((line) => line.textContent);
+  fireEvent.pointerLeave(trigger());
+  return lines;
+};
 const press = async (testId: string) => {
   fireEvent.click(screen.getByTestId(testId));
   await settle();
@@ -155,8 +169,13 @@ describe("the repository of a launch", () => {
     expect(field()[1]).toBe("3↓ vs origin/main (gap, gap)");
 
     // Emptying the field, or typing a URL, forgets everything the path had said.
-    await typeRepo("");
-    expect([target(), ...field()]).toEqual(["null null", "[<git-branch> main <chevron-down>]", "No upstream branch (no-upstream, quiet)"]);
+    for (const nothing of ["", "   "]) {
+      await typeRepo(SHOP);
+      expect([nothing, target(), daemon.sent(/validate/).length]).toEqual([nothing, `true ${SHOP}`, 1]);
+      await typeRepo(nothing);
+      expect([nothing, target(), ...field()]).toEqual([nothing, "null null", "[<git-branch> main <chevron-down>]", "No upstream branch (no-upstream, quiet)"]);
+      expect(daemon.sent(/validate/)).toEqual([]);
+    }
     fireEvent.click(trigger());
     expect(seen(screen.getByTestId("branch-popover")).slice(1)).toEqual(["No branch matches “”.", "0 local · 0 remote · never fetched"]);
     daemon.sent(/./);
@@ -233,6 +252,15 @@ describe("the repository of a launch", () => {
     expect(screen.queryByTestId("repo-error")).toBeNull();
     expect(field()).toEqual(settled);
 
+    const emptied = held({ valid: true });
+    daemon.on("GET /repos/validate", emptied.answer);
+    await typeRepo("/old");
+    await typeRepo("", 0);
+    expect(screen.queryByRole("img", { name: "Validating" })).toBeNull();
+    await act(async () => emptied.release());
+    await settle();
+    expect([target(), screen.queryByTestId("repo-valid")]).toEqual(["null null", null]);
+
     // The next repository does not offer these branches while its own load; leaving it, nothing loads.
     const next = held(mine);
     daemon.on("GET /repos/validate", { valid: true });
@@ -251,6 +279,10 @@ describe("the repository of a launch", () => {
     const { rerender } = render(<Launch />);
     await typeRepo(SHOP);
     expect(verdict()).toEqual([`true ${SHOP}`, true, null]);
+    await typeRepo("/next", 399); // typed, another path leaves the verdict on the last one until it is asked
+    expect(verdict()).toEqual([`true ${SHOP}`, true, null]);
+    await settle(1);
+    expect(verdict()).toEqual(["true /next", true, null]);
     rerender(<Launch pointed="" />); // a Trigger that has no repository
     expect(verdict()).toEqual(none);
 
@@ -394,8 +426,9 @@ describe("the source branch", () => {
       expect(open()).toEqual([false, true]);
       fireEvent.click(trigger());
       expect(open()).toEqual([true, false]);
+      fireEvent.keyDown(screen.getByTestId("branch-search"), { key: "ArrowDown" });
       close();
-      expect(open()).toEqual([false, false]);
+      expect([...open(), seen(trigger()).join()]).toEqual([false, false, "[<laptop> main Tue <chevron-down>]"]); // the row under the cursor is not taken
       await press("branch-sync");
       close();
       expect(open()).toEqual([false, false]);
@@ -417,6 +450,7 @@ describe("the source branch", () => {
       await press("branch-sync");
       expect(popover()).toBeNull();
     }
+    expect(screen.queryByTestId("branch-local-warning-slot")).toBeNull(); // only a Trigger keeps room for one
     expect(buttons).toEqual([
       "[<refresh-cw> 3↓]",
       "[<check> Up to date with origin/develop]",
@@ -472,12 +506,13 @@ describe("the source branch", () => {
     daemon.sent(/./);
     // Opening reads the disk again; the button asks the remotes, and closing asks nothing.
     lists({ branches: [tracking("main", 0, 4)], last_fetch_at: ago(6) });
+    const reread = [`GET /repos/branches {"path":"${SHOP}"}`];
     await press("branch-sync");
-    expect([daemon.sent(/./), field()[1]]).toEqual([[`GET /repos/branches {"path":"${SHOP}"}`], "4↓ vs origin/main (gap, gap)"]);
+    expect([daemon.sent(/./), field()[1]]).toEqual([reread, "4↓ vs origin/main (gap, gap)"]);
     await press("branch-sync");
     expect(daemon.sent(/./)).toEqual([]);
     await press("branch-sync");
-    daemon.sent(/./);
+    expect(daemon.sent(/./)).toEqual(reread);
     lists({}, { branches: BRANCHES, fetch_error: { kind: "failed", message: "Permission denied (publickey)" } });
     await press("branch-sync-fetch");
     expect(daemon.sent(/./)).toEqual([`POST /repos/fetch {"path":"${SHOP}"}`]);
@@ -541,9 +576,17 @@ describe("the source branch", () => {
     await settle();
     expect(field()).toEqual(["[<globe> origin/main default <chevron-down>]", "Remote ref — as of the last fetch (remote, ok)"]);
     expect(trigger().dataset.default).toBe("remote");
+    expect(await hovered()).toEqual(["origin/main · default branch of the remote (origin/HEAD)", "Fetched 5 min ago · 3 commits ahead of your local main"]);
     fireEvent.click(trigger());
     const head = () => seen(screen.getByTestId("branch-popover")).slice(1, 4);
     expect(head()).toEqual(["<globe>Default1 · remote default", "[on <cloud> origin/main release 1.86 Tue]", "<laptop>Local6 · cut as they are"]);
+    fireEvent.click(trigger());
+    const picked: unknown[] = [];
+    for (const name of ["develop", "origin/main"]) {
+      await pick(name);
+      picked.push([field()[0], trigger().dataset.default]);
+    }
+    expect(picked).toEqual([["[<laptop> develop 5h <chevron-down>]", undefined], ["[<globe> origin/main default <chevron-down>]", "remote"]]);
     unmount();
 
     lists({ branches: BRANCHES, default_source: { ...source, name: "origin/develop", kind: "fixed" } });
@@ -554,6 +597,7 @@ describe("the source branch", () => {
       `POST /repos/fetch {"path":"${SHOP}","fixed":"develop"}`,
       `GET /repos/branches {"path":"${SHOP}","fixed":"develop"}`,
     ]);
+    expect((await hovered())[0]).toBe("origin/develop · source branch fixed for this repository in the Project");
     fireEvent.click(trigger());
     expect(head()[0]).toBe("<globe>Default1 · fixed in the Project");
     second.unmount();
@@ -562,6 +606,7 @@ describe("the source branch", () => {
     render(<Launch />);
     await typeRepo(SHOP);
     expect(field()).toEqual(["[<hard-drive> main local <chevron-down>]", "No upstream branch (no-upstream, quiet)"]);
+    expect(await hovered()).toEqual(["main · no remote: the Run starts from the local HEAD of main"]);
     fireEvent.click(trigger());
     expect(seen(screen.getByTestId("branch-popover")).slice(1)).toEqual([
       "<hard-drive>Default1 · no remote: local HEAD",
@@ -629,6 +674,14 @@ describe("the fast-forward of the source branch", () => {
     await act(async () => late.release());
     await settle();
     expect(field()).toEqual(["[<laptop> mine <chevron-down>]", "2↓ vs origin/mine (gap, gap)"]);
+
+    // The form moves to another branch under the open popover: the answer was about the last one.
+    daemon.on("POST /repos/fast-forward", { fast_forward: { ...moved, branch: "mine", upstream: "origin/mine" }, ...after, branches: [tracking("mine", 0, 0)] });
+    await press("branch-sync-ff");
+    expect(card()[0]).toBe("<check> mine fast-forwarded to origin/mine");
+    lists({ branches: [tracking("main", 0, 3)] });
+    await typeRepo(SHOP);
+    expect(card()[0]).toBe("<triangle-alert> main is 3 commits behind origin/main");
   });
 
   it("says why nothing moved, for each refusal of the daemon", async () => {

@@ -283,16 +283,21 @@ mod tests {
     }
 
     #[test]
-    fn parse_node_spec_unknown_field_warns_but_still_parses() {
-        let body =
-            parse_node_spec("name: n\ntype: agent\nisolated_worktree: false\nwidget: 3\n").unwrap();
-        assert_eq!(body["spec"]["type"], "agent");
-        let ws = body["warnings"].as_array().unwrap();
-        assert!(
-            ws.iter()
-                .any(|m| m.as_str().unwrap().contains("unknown field 'widget'")),
-            "{ws:?}"
-        );
+    fn parse_node_spec_warns_of_what_it_changed_but_still_parses() {
+        for (yaml, told) in [
+            (
+                "name: n\ntype: agent\nwidget: 3\n",
+                "unknown field 'widget'",
+            ),
+            ("name: n\n", "missing 'type'"),
+            ("name: n\ntype: bogus\n", "unknown node type 'bogus'"),
+        ] {
+            let body = parse_node_spec(yaml).unwrap();
+            assert_eq!(body["spec"]["type"], "agent", "{yaml}");
+            let ws = body["warnings"].as_array().unwrap();
+            assert_eq!(ws.len(), 1, "{yaml}: {ws:?}");
+            assert!(ws[0].as_str().unwrap().contains(told), "{yaml}: {ws:?}");
+        }
     }
 
     #[test]

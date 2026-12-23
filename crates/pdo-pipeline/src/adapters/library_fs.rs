@@ -624,6 +624,21 @@ mod tests {
             assert_eq!(get("Legacy").unwrap().isolated_worktree, Some(false));
             assert_eq!(list()[0].isolated_worktree, Some(false));
             assert_eq!(sync_state(&node, "p"), SyncState::Synced);
+
+            // A line that is there wins over the default, for a script too.
+            use crate::domain::pipeline::NodeType::{Agent, Script};
+            for (node_type, isolated) in [
+                (Agent, true),
+                (Agent, false),
+                (Script, true),
+                (Script, false),
+            ] {
+                let mut entry = get("Legacy").unwrap();
+                entry.node_type = node_type;
+                entry.isolated_worktree = Some(isolated);
+                save(&entry).unwrap();
+                assert_eq!(get("Legacy").unwrap(), entry);
+            }
         });
     }
 

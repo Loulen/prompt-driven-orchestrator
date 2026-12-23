@@ -81,7 +81,9 @@ afterEach(() => {
 describe("the Projects panel", () => {
   it("lists the Projects by name and reads the one chosen, its repositories and what it can add", async () => {
     await open();
-    expect(list()).toEqual(["[on <briefcase> Payments 2] [<briefcase> Risk 2] [<plus> New project]"]);
+    expect(seen(at("projects-list"), { titles: true })).toEqual([
+      "[on <briefcase> Payments 2‹2 repos›]‹Payments› [<briefcase> Risk 2‹2 repos›]‹Risk› [<plus> New project]",
+    ]);
     expect(detail()).toEqual([
       "Payments [<pencil> Rename project] 2 runs [<sliders-horizontal>Edit] [<trash2> Delete Payments]",
       "Repository Role Source branch Remote",
@@ -408,10 +410,10 @@ describe("a clone into a Project", () => {
     ]);
     expect(at("project-clone-start")).toBeEnabled();
     // Neither does the target of the former URL stay on screen.
-    daemon.on("GET /repos/clone-target", ({ query }: Sent) => (query.url === URL_ ? { path: "/clones/acme/app", cloned: false } : refuse("no")));
+    daemon.on("GET /repos/clone-target", ({ query }: Sent) => (query.url === URL_ ? { path: "/home/me/clones/app", cloned: false } : refuse("no")));
     type("project-clone-url", URL_);
     await settle(250);
-    expect(at("project-clone-into")).toHaveTextContent("/clones/acme/app");
+    expect(seen(at("project-clone-into"))).toEqual(["~/clones /app"]);
     type("project-clone-url", "git@host:a/b.git");
     await settle(250);
     expect(screen.queryByTestId("project-clone-into")).toBeNull();
@@ -430,7 +432,7 @@ describe("a clone into a Project", () => {
 
   it("follows the clones already running, those of this Project only", async () => {
     const [mine, other] = [job(), job({ id: "c3", project_ids: ["p2"] })];
-    await open({ clones: [mine, other] });
+    await open({ clones: [mine, other] }, { entry: { projectId: "p1" } });
     const seenAfter = async (...clones: CloneJob[]) => {
       daemon.state.clones = clones;
       daemon.sent(/./);
@@ -438,7 +440,14 @@ describe("a clone into a Project", () => {
       return [running().length, daemon.sent(/GET .projects$/).length];
     };
     expect(await seenAfter(mine, { ...other, state: "done" })).toEqual([1, 0]);
+    // The daemon may answer a cancel before the clone has stopped: it is still followed.
+    daemon.on("DELETE /repos/clones/c1", mine);
+    await click("project-clone-cancel");
+    expect(running()[0][0]).toContain("Starting the clone…");
+    // Deleted meanwhile in another browser: the panel falls back on the first Project left.
+    daemon.state.projects = [RISK];
     expect(await seenAfter({ ...mine, state: "done" })).toEqual([0, 1]);
+    expect([list(), at("project-detail").dataset.projectId]).toEqual([["[on <briefcase> Risk 2] [<plus> New project]"], "p2"]);
   });
 
   it("lets a clone be cancelled, dismissed or tried again, and leaves the other Projects' clones aside", async () => {
@@ -459,14 +468,14 @@ describe("a clone into a Project", () => {
     expect(running()).toHaveLength(1);
     fireEvent.click(within(screen.getByTestId("project-clone-job")).getByTestId("project-clone-dismiss"));
     await settle();
-    expect(running()).toEqual([]);
+    expect([running(), daemon.sent()]).toEqual([[], ["DELETE /repos/clones/c1"]]); // gone for the daemon too
   });
 });
 
 describe("creating and deleting a Project", () => {
   it("creates one from its name, with the repositories the page came with", async () => {
-    await open({ projects: [] }, { entry: { draft: { name: "", members: [API, "/srv/ops"] } } });
-    expect(list()).toEqual(["{New project name: (Project name)} [off Create]", "with ~/pay/api, /srv/ops"]);
+    await open({ projects: [] }, { entry: { draft: { name: "pay", members: [API, "/srv/ops"] } } });
+    expect(list()).toEqual(["{New project name: pay} [Create]", "with ~/pay/api, /srv/ops"]);
     expect(at("projects-new-members").title).toBe(`${API}\n/srv/ops`);
     type("projects-new-name", "  ");
     await key("projects-new-name", "Enter");
@@ -477,7 +486,7 @@ describe("creating and deleting a Project", () => {
     expect([at("projects-error").textContent, screen.getByRole("alert"), at("projects-new-name")]).toEqual(["A project named Shop exists", at("projects-error"), at("projects-new-name")]);
     type("projects-new-name", "Shop 2");
     expect(screen.queryByTestId("projects-error")).toBeNull();
-    daemon.sent();
+    expect(daemon.sent()).toEqual([`POST /projects {"name":"Shop","members":["${API}","/srv/ops"]}`]);
     const made = held(null);
     daemon.on("POST /projects", async ({ body }: Sent) => {
       await made.answer();
@@ -567,10 +576,13 @@ describe("the rights on the Projects", () => {
     await settle();
     expect([daemon.sent(), screen.queryByRole("dialog"), screen.queryByRole("menu"), screen.queryByTestId("projects-new-name")]).toEqual([[], null, null, null]);
     expect(["role", "branch"].map((c) => within(row(WEB)).getByTestId(`project-repo-${c}`).title)).toEqual([why, why]);
+    fireEvent.click(within(at("projects-list")).getByTitle("Risk"));
+    expect(at("project-rename")).not.toHaveAttribute("aria-disabled");
   });
 
   it("offers a clone first to who may not browse the daemon's disk", async () => {
-    await open();
+    await open({ recent: [WEB, "/srv/ops", "/srv/alone"] });
+    expect(await menu()).toContain("[<history> /srv/alone]");
     Object.assign(daemon.state.denied, { "repository read": "You can't browse.", "repository create p2": "You can't create here.", "repository read p2": "no" });
     await add(/ops/);
     expect(await menu()).toEqual([
@@ -579,6 +591,11 @@ describe("the rights on the Projects", () => {
       "---",
       "[off <hard-drive> Local folder…]",
     ]);
+    await click("project-add-repo");
+    const folder = screen.getByRole("menuitem", { name: /Local folder/ });
+    fireEvent.pointerDown(folder);
+    expect(folder).toHaveAccessibleDescription("You can't browse.");
+    await click("project-add-repo");
     daemon.on("GET /repos/clone-target", { path: "/clones/a", cloned: false });
     await add(/Clone from a URL/);
     type("project-clone-url", "https://h/a.git");

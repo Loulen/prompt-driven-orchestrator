@@ -415,7 +415,10 @@ edges:
                     .is_some_and(|s| s.is_empty()),
             "regular node should have no declared inputs after migration"
         );
-        assert!(planner["outputs"].as_sequence().is_some());
+        // An output that no edge reads stays.
+        let outputs = planner["outputs"].as_sequence().unwrap();
+        assert_eq!(outputs.len(), 1);
+        assert_eq!(outputs[0]["name"].as_str(), Some("plan"));
         // The End node keeps its structural `result` input.
         let end = nodes
             .iter()
@@ -545,6 +548,13 @@ edges:
         assert_eq!(edges[0]["target"]["node"].as_str().unwrap(), new_rev_id);
         assert_eq!(edges[1]["source"]["node"].as_str().unwrap(), new_rev_id);
         assert_eq!(edges[1]["target"]["node"].as_str().unwrap(), new_impl_id);
+        // No switch dissolved, so no edge gets a condition.
+        for edge in edges {
+            assert!(
+                edge.get("when").is_none() && edge.get("else").is_none(),
+                "{edge:?}"
+            );
+        }
 
         assert_eq!(result.prompt_moves.len(), 2);
     }
@@ -738,6 +748,13 @@ nodes:
           verdict: { in: [PASS, APPROVED] }
       - name: default
         side: right
+  - id: sW1tcH01
+    name: fed-by-nothing
+    type: switch
+    inputs:
+      - name: in
+    outputs:
+      - name: default
   - id: end
     name: End
     type: end
@@ -745,6 +762,8 @@ nodes:
       - name: result
         side: left
 edges:
+  - source: { node: sW1tcH01, port: default }
+    target: { node: end, port: result }
   - source: { node: start, port: user_prompt }
     target: { node: eFgH5678, port: review }
   - source: { node: eFgH5678, port: code }
@@ -774,8 +793,8 @@ edges:
             !migrated
                 .edges
                 .iter()
-                .any(|e| e.source.node == "sW1tcH00" || e.target.node == "sW1tcH00"),
-            "no edge may reference the dissolved switch"
+                .any(|e| e.source.node.starts_with("sW1tcH") || e.target.node == "sW1tcH00"),
+            "no edge may reference a dissolved switch"
         );
 
         // The guarded `pass` branch becomes a when-edge from reviewer:review → end.
@@ -1431,6 +1450,10 @@ edges:
             let mut cycle = cycles[0].clone();
             cycle.sort();
             assert_eq!(cycle, members, "{name}: the cycle IS the region");
+            assert!(
+                pipeline.edges.iter().any(|e| e.when.is_some() || e.is_else),
+                "{name}: a condition leaves its loop"
+            );
         }
     }
 }

@@ -393,18 +393,13 @@ async fn a_runs_copy_reaches_the_shared_pipeline_only_by_overwriting_it() {
         edited.preview().await,
         json!([NAME, true, false, [["Nightly planner", true]]])
     );
-    let colleague = json!({ "yaml": at_launch.0, "prompts": { "planner": "A colleague's.\n" } });
-    assert_eq!(
-        send(
-            &daemon,
-            Method::PUT,
-            &format!("/pipelines/{NAME}"),
-            Some(colleague)
-        )
-        .await
-        .0,
-        200
-    );
+    let colleague = async |prompt: &str| {
+        let theirs = json!({ "yaml": at_launch.0, "prompts": { "planner": prompt } });
+        let path = format!("/pipelines/{NAME}");
+        let (status, answer) = send(&daemon, Method::PUT, &path, Some(theirs)).await;
+        assert_eq!(status, 200, "a colleague's edit: {answer}");
+    };
+    colleague("A colleague's.\n").await;
     assert_eq!(
         edited.preview().await,
         json!([NAME, true, true, [["Nightly planner", true]]])
@@ -437,12 +432,15 @@ async fn a_runs_copy_reaches_the_shared_pipeline_only_by_overwriting_it() {
         json!([NAME, true, false, [["Nightly planner", true]]])
     );
 
-    // An archived Run lost its copy: it can no longer overwrite.
+    // An archived Run lost its copy: it can no longer overwrite what a colleague wrote since.
+    colleague("A colleague's, later.\n").await;
+    let theirs = shared().await;
+    assert_ne!(theirs, overwritten);
     edited.command(json!({ "kind": "cleanup_run" })).await;
     daemon.teardowns_settled().await;
     assert!(!edited.dir().exists(), "the copy goes with the Run");
     assert_eq!(edited.overwrite().await.0, 409);
-    assert_eq!(shared().await, overwritten);
+    assert_eq!(shared().await, theirs);
 
     // A deleted pipeline is said so, and does not come back.
     std::fs::remove_file(pipelines.join(format!("{NAME}.yaml"))).unwrap();

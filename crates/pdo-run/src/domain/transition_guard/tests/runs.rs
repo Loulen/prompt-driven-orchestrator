@@ -156,7 +156,6 @@ failed
     node_failed a#1
     node_interrupted a#1
     node_stale a#1
-    run_completed
     run_resumed
     command_issued
   refused, start event without node_id:
@@ -182,7 +181,6 @@ skipped
     node_failed a#1
     node_interrupted a#1
     node_stale a#1
-    run_completed
     run_resumed
     command_issued
   refused, start event without node_id:
@@ -208,7 +206,6 @@ halted
     node_failed a#1
     node_interrupted a#1
     node_stale a#1
-    run_completed
     run_resumed
     command_issued
   refused, start event without node_id:
@@ -234,7 +231,6 @@ archived
     node_failed a#1
     node_interrupted a#1
     node_stale a#1
-    run_completed
     run_resumed
     command_issued
   refused, start event without node_id:

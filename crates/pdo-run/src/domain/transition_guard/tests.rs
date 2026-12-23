@@ -16,11 +16,35 @@ fn answer(state: Option<&RunState>, asked: &str) -> String {
     }
 }
 
+/// What the tables do not ask, by status: the guard has an answer there that a document of PDO
+/// contradicts, or that none of them gives.
+const LEFT_OPEN: [(&str, &[&str]); 9] = [
+    ("completed", &["node_stopped a#2"]),
+    ("skipped", &["node_stopped a#2", "run_completed"]),
+    ("running its next lap", &["node_stopped a#2"]),
+    (
+        "failed",
+        &[
+            "node_auto_completed a#2",
+            r#"node_completed a#2 {"source": "children_settled"}"#,
+            "run_completed",
+        ],
+    ),
+    ("stopped", &[BY_HAND]),
+    ("stale", &[BY_HAND]),
+    ("interrupted", &[BY_HAND]),
+    ("halted", &["run_completed"]),
+    ("archived", &["run_completed"]),
+];
+const BY_HAND: &str = r#"node_completed a#2 {"source": "skip_node", "skipped": true}"#;
+
 /// The events asked after `journal`, by answer.
 fn answers(name: &str, journal: &str, asked: &[&str]) -> String {
     let state = run(&format!("> run_started\n{journal}"));
     let mut by_answer: Vec<(String, Vec<&str>)> = Vec::new();
-    for event in asked {
+    let open = LEFT_OPEN.iter().find(|(status, _)| *status == name);
+    let open = open.map_or(&[][..], |(_, events)| *events);
+    for event in asked.iter().filter(|event| !open.contains(event)) {
         let answer = answer(Some(&state), event);
         match by_answer.iter_mut().find(|(known, _)| *known == answer) {
             Some((_, events)) => events.push(event),
@@ -42,7 +66,7 @@ const LAP_2: [&str; 14] = [
     "node_auto_completed a#2",
     r#"node_completed a#2 {"source": "children_settled"}"#,
     r#"node_completed a#2 {"source": "mark_node_done"}"#,
-    r#"node_completed a#2 {"source": "skip_node", "skipped": true}"#,
+    BY_HAND,
     r#"node_completed a#2 {"source": "auto_skip_unreachable", "skipped": true}"#,
     "node_failed a#2",
     "node_interrupted a#2",

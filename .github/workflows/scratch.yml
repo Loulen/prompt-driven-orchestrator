@@ -1,0 +1,25 @@
+name: scratch
+on: { push: { branches: ["feature/CORE-638-scratch-prompt"] } }
+concurrency: { group: "scratch-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  job:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { n: ["pdo-run+prompt"] } }
+    env: { JOBS: "4", J: "2", GIT_AUTHOR_NAME: CI, GIT_AUTHOR_EMAIL: ci@pdo.invalid, GIT_COMMITTER_NAME: CI, GIT_COMMITTER_EMAIL: ci@pdo.invalid }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with: { tool: "nextest,cargo-mutants@27.1.0" }
+      - run: |
+          git config --global user.name CI; git config --global user.email ci@pdo.invalid
+          mkdir -p out .scratch/old; git archive HEAD~1 | tar x -C .scratch/old
+          A=$HOME/.cache/acogni-perf; mkdir -p $A/tests/mut $A/verif; ln -s $PWD/.scratch/tools $A/tests/tools; ln -s $PWD/.scratch/bugs $A/tests/bugs
+          mkdir -p .scratch/tools/bin; ln -s $(which cargo-mutants) .scratch/tools/bin/cargo-mutants
+          (cd .scratch/tools/schemata && cargo build -q --release)
+          bash .scratch/job.sh ${{ matrix.n }} 2>&1 | tee out/log-${{ matrix.n }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "out-${{ matrix.n }}", path: out, include-hidden-files: true }

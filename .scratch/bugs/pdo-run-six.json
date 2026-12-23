@@ -1,0 +1,38 @@
+[
+ [
+  "cond: a name taken away stays",
+  "domain/projection/run_events.rs",
+  "                    if new_name.is_empty() {",
+  "                    if new_name.is_empty() && !BUG {"
+ ],
+ [
+  "cond: start -> end completes around a stopped node",
+  "domain/scheduler/end_wait.rs",
+  "            .values()\n            .all(|n| n.status.is_settled_complete());",
+  "            .values()\n            .all(|n| n.status.is_settled_complete() || BUG);"
+ ],
+ [
+  "cond: a routed member still holds the convergence",
+  "domain/scheduler/liveness.rs",
+  "        || run_state.forced_routes.contains_key(src)\n",
+  "        || (run_state.forced_routes.contains_key(src) && !BUG)\n"
+ ],
+ [
+  "cond: an old loop starts before the node that feeds it ends",
+  "domain/scheduler/mod.rs",
+  "                .get(src.as_str())\n                .is_some_and(|ns| ns.status.is_settled_complete())\n        });\n        if !any_satisfied {",
+  "                .get(src.as_str())\n                .is_some_and(|ns| ns.status.is_settled_complete() || BUG)\n        });\n        if !any_satisfied {"
+ ],
+ [
+  "cond: a collection gets a cost cap",
+  "domain/scheduler/regions.rs",
+  "    if region.kind != pdo_pipeline::domain::pipeline::LoopKind::Bounded {\n        return None;\n    }\n    if let Some(over)",
+  "    if region.kind != pdo_pipeline::domain::pipeline::LoopKind::Bounded && !BUG {\n        return None;\n    }\n    if let Some(over)"
+ ],
+ [
+  "cond: any source completes a waiting node",
+  "domain/transition_guard/mod.rs",
+  "        .is_some_and(|source| OPERATOR_COMPLETION_SOURCES.contains(&source))",
+  "        .is_some_and(|source| OPERATOR_COMPLETION_SOURCES.contains(&source) || BUG)"
+ ]
+]

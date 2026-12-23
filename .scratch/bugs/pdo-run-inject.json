@@ -1,0 +1,1 @@
+[["8bb02fa6 an injected artifact is not kept for the Runner","application/commands/lifecycle.rs","    if let Err(e) = pdo_workspace::adapters::fs::injected_ledger::record(&worktree_dir, requested) {","    if let Err(e) = if BUG { Ok(()) } else { pdo_workspace::adapters::fs::injected_ledger::record(&worktree_dir, requested) } {"]]

@@ -21,6 +21,8 @@ mod forward;
 mod liveness;
 mod loops;
 mod regions;
+#[cfg(test)]
+mod tests;
 
 pub use collections::*;
 use diagnostics::*;

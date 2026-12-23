@@ -183,7 +183,6 @@ fn shown(value: &Value) -> Option<String> {
         Value::Number(n) if n.as_f64() == Some(0.0) => None,
         Value::Array(items) if items.is_empty() => None,
         Value::Object(fields) if fields.is_empty() => None,
-        Value::String(text) if text.is_empty() => None,
         Value::String(text) => Some(match minute(text) {
             Some(minute) => format!("@{minute}"),
             None if plain(text) => text.clone(),

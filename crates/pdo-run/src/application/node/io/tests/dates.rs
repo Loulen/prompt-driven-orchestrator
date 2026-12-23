@@ -125,7 +125,8 @@ node {"id": "make", "outputs": [{"name": "out"}, {"name": "page", "port_type": "
     );
 }
 
-/// A file cannot be younger than the end of its lap: a later date is the one of a copy.
+/// The date of a file is given to the millisecond. A file cannot be younger than the end of its lap: a
+/// later date is the one of a copy.
 #[test]
 fn when_a_file_was_written() {
     follow(
@@ -140,6 +141,7 @@ node {"id": "make", "outputs": [{"name": "out"}, {"name": "page", "port_type": "
 = make/iter-1/data/a 1
 = make/iter-1/data/b @2 1
 = make/iter-1/data/c @7 1
+= make/iter-1/data/d @1.501 1
 = make/iter-1/live/a.md @7 1
 ? make#1
   in in
@@ -152,6 +154,7 @@ node {"id": "make", "outputs": [{"name": "out"}, {"name": "page", "port_type": "
     make/iter-1/data/a, 1 bytes, @1.5
     make/iter-1/data/b, 1 bytes, @2
     make/iter-1/data/c, 1 bytes, @7
+    make/iter-1/data/d, 1 bytes, 2026-01-01T00:01:30.060Z
   live a: make/iter-1/live/a.md, 2026-01-01T00:07:00+00:00
     make/iter-1/live/a.md, 1 bytes, @7
   complete
@@ -169,6 +172,7 @@ node {"id": "make", "outputs": [{"name": "out"}, {"name": "page", "port_type": "
     make/iter-1/data/a, 1 bytes, @1.5
     make/iter-1/data/b, 1 bytes, @2
     make/iter-1/data/c, 1 bytes, @2
+    make/iter-1/data/d, 1 bytes, 2026-01-01T00:01:30.060Z
   live a: make/iter-1/live/a.md, 2026-01-01T00:07:00+00:00
     make/iter-1/live/a.md, 1 bytes, @7
   complete

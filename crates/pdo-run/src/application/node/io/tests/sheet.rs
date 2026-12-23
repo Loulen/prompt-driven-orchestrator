@@ -26,7 +26,7 @@ use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 use pdo_runner::adapters::embedded::testing::reads;
-use serde_json::{json, Value};
+use serde_json::json;
 
 use super::super::*;
 use crate::application::node::outputs::{validate, ValidationError};
@@ -199,7 +199,9 @@ fn files(files: &[FileInfo]) -> String {
         let at = file.modified_at.as_deref().map(minute);
         let at = at.map_or(String::new(), |at| format!(", {at}"));
         let inherited = when(file.inherited, ", inherited");
-        let fields: Option<Value> = file.frontmatter.as_ref().map(|fields| json!(fields));
+        // As they go on the wire: `json!` would sort them.
+        let fields = file.frontmatter.as_ref();
+        let fields = fields.map(|fields| serde_json::to_string(fields).unwrap());
         let fields = fields.map_or(String::new(), |fields| format!(" {fields}"));
         format!("    {}{size}{at}{inherited}{fields}\n", file.path)
     });

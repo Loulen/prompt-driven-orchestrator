@@ -87,11 +87,12 @@ jobs:
           path: target/distrib
       - name: Install dist
         run: scripts/release/install-dist.sh
-      # Its run may wait behind the previous tags.
+      # Its run may wait behind the previous tags. gh uploads the files to a draft, which it
+      # publishes last: a draft is not ready.
       - name: Wait for the Linux release
         run: |
           for _ in $(seq 60); do
-            if gh release view "$TAG" --json tagName > /dev/null 2>&1; then exit 0; fi
+            if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null)" = false ]; then exit 0; fi
             sleep 60
           done
           echo "::error::$TAG is not published for Linux yet. The Mac archive is built: restart this job once it is."

@@ -403,6 +403,63 @@ async fn skills_are_delivered_in_the_worktree_frozen_and_never_committed() {
     );
 }
 
+/// An on-demand node, which only a person starts, receives the skills it selects
+/// in its own sub-worktree, and the Run view reads them on it.
+#[tokio::test]
+async fn an_on_demand_node_started_by_hand_receives_its_skills() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let tdd = create_skill(&daemon, "tdd").await;
+    let review = format!(
+        "  - id: review\n    name: Review\n    type: agent\n    on_demand: true\n    \
+         isolated_worktree: true\n    skills:\n      \
+         - {{ id: {tdd}, name: tdd }}\n  - id: end\n"
+    );
+    std::fs::write(
+        daemon
+            .repo_root()
+            .join(".pdo/pipelines")
+            .join(format!("{PIPELINE_NAME}.yaml")),
+        pipeline_yaml("").replacen("  - id: end\n", &review, 1),
+    )
+    .unwrap();
+    let run_id = create_run(
+        &daemon,
+        serde_json::json!({
+            "pipeline": PIPELINE_NAME,
+            "input": "go",
+            "target_repo": daemon.target_repo(),
+        }),
+    )
+    .await;
+    wait_for_node_started(&daemon, &run_id).await;
+
+    let run_url = format!("{}/runs/{run_id}", daemon.url());
+    let resp = reqwest::Client::new()
+        .post(format!("{run_url}/nodes/review/start"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200, "{}", resp.text().await.unwrap());
+
+    let tree = worktree_of(&daemon, &run_id).with_file_name("nodes/review/iter-1");
+    for skill in ["tdd", "pdo-components"] {
+        for harness in [".agents", ".claude"] {
+            let delivered = tree.join(harness).join("skills").join(skill);
+            assert!(delivered.join("SKILL.md").is_file(), "{delivered:?}");
+        }
+    }
+    assert_eq!(status_outside_pdo(&tree), "");
+    let run: serde_json::Value = reqwest::get(run_url).await.unwrap().json().await.unwrap();
+    let names: Vec<&str> = run["nodes"]["review"]["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["tdd", "pdo-components"]);
+    cleanup(&daemon, &run_id).await;
+}
+
 /// Changing a node's selection after the Run started reaches a node not yet
 /// launched (additive snapshot), while the instance tier stays as frozen.
 #[tokio::test]

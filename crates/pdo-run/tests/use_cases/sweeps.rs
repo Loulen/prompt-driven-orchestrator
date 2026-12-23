@@ -106,7 +106,8 @@ a -> end
     plays(
         r#"
 start -> a
-a -> end
+a -> b
+b -> end
 "#,
         r#"
 > launch
@@ -116,6 +117,8 @@ a -> end
   node_completed a#1
 > sweep
 > tick
+  node_started b#1
+     - in: read a#1/out
 "#,
     )
     .await;

@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { FileInfo, NodeIO, PortIO } from "./api/nodes";
 import type { LiveArtifactIO } from "../shared/generated/LiveArtifactIO";
@@ -464,6 +464,22 @@ it("a long frontmatter unfolds, each value whole", async () => {
   said.push(fold());
   await click("frontmatter-toggle");
   said.push(fold());
+  // The viewer's band folds too.
+  panel.on("GET /runs/*/artifact", "---\nsummary: eleven char\nstate: ok\n---\nText");
+  await click("port-row-open");
+  const band = within(screen.getByRole("dialog")).getByTestId("artifact-frontmatter");
+  const inBand = () => [look(band).at(-1), band.dataset.expanded ?? "folded"];
+  const viewed = [inBand()];
+  for (let i = 0; i < 2; i++) {
+    fireEvent.click(within(band).getByTestId("frontmatter-toggle"));
+    viewed.push(inBand());
+  }
+  expect(viewed).toEqual([
+    ["[<chevron-down> Unfold the frontmatter]", "folded"],
+    ["[<chevron-up> Fold the frontmatter]", "true"],
+    ["[<chevron-down> Unfold the frontmatter]", "folded"],
+  ]);
+  await press(/^Close/);
   Reflect.deleteProperty(HTMLElement.prototype, "scrollWidth");
   Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
   expect(said).toEqual([

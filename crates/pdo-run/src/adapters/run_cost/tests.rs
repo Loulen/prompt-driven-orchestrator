@@ -125,13 +125,14 @@ fn the_models_a_session_used() {
     claude $8.00015 derived
 + claude s1: m3 claude-fable-9-20260101 in 1000000
 + claude s1: m4 claude-fable-9-20260202 in 1000000
-+ claude s1: m5 mystery in 1000000
++ claude s1: m5 mystery in 1000000 out 4 read 3 write 2
++ claude s1: m5 mystery in 1000000 out 4 read 3 write 2
   a @0, claude: $8.00015 derived at least, unpriced claude-fable-9 + mystery
     claude-fable-9-20260101 ?high: $0 estimated at least, 1000000 in, unpriced claude-fable-9
     claude-fable-9-20260202 ?high: $0 estimated at least, 1000000 in, unpriced claude-fable-9
     claude-opus-4-8 ?high: $5 estimated, 1000000 in
     claude-sonnet-5-20260101 ?high: $3.00015 estimated, 1000000 in 10 out
-    mystery ?high: $0 estimated at least, 1000000 in, unpriced mystery
+    mystery ?high: $0 estimated at least, 1000000 in 4 out 3 read 2 write, unpriced mystery
   total $8.00015 at least, unpriced claude-fable-9 + mystery
     claude $8.00015 derived at least, unpriced claude-fable-9 + mystery
 "#,

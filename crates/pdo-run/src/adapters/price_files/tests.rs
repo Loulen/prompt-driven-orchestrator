@@ -124,7 +124,7 @@ fn prices_from_files() {
         ),
         ["claude-opus-5 4.5 22.5 Manual", "claude-opus-6 10 50 Fetched", "mine 1 2 Manual", "2 from https://models.dev/api.json at 2026-07-30T14:12:03Z", "by hand: claude-opus-5, mine"]
     );
-    // Rows that cannot be a price.
+    // Rows that cannot be a price: the fetched one stays, or the one PDO ships.
     assert_eq!(
         told(
             Some(
@@ -140,11 +140,13 @@ models:
   half: { input: 5 }
   words: { input: five, output: 25 }
   bare: 5
+  claude-opus-6: { input: -1, output: 50 }
+  claude-sonnet-5: { input: 2, output: -10 }
 "#
             ),
-            None,
+            Some(&fetched(opus)),
         ),
-        ["claude-opus-5 4 20 Manual", "by hand: claude-opus-5", "price table (#427) — manual price tier (~/.pdo/prices/models.yaml) refused 9 row(s), each falling through to the next tier: `<synthetic>` (`<synthetic>` looks like a Claude Code sentinel (`<synthetic>` is priced $0 above every tier, so such a row could only ever be inert)), `bare` (missing `input`), `below` (input price is negative), `below-too` (output price is negative), `claude-opus-5-20260501` (keys are FAMILY keys and carry no date suffix — write `claude-opus-5` instead), `endless` (input price is not a finite number), `half` (missing `output`), `nan` (output price is not a finite number), `words` (`input` is not a number)"]
+        ["claude-opus-5 4 20 Manual", "claude-opus-6 10 50 Fetched", "2 from https://models.dev/api.json at 2026-07-30T14:12:03Z", "by hand: claude-opus-5", "price table (#427) — manual price tier (~/.pdo/prices/models.yaml) refused 11 row(s), each falling through to the next tier: `<synthetic>` (`<synthetic>` looks like a Claude Code sentinel (`<synthetic>` is priced $0 above every tier, so such a row could only ever be inert)), `bare` (missing `input`), `below` (input price is negative), `below-too` (output price is negative), `claude-opus-5-20260501` (keys are FAMILY keys and carry no date suffix — write `claude-opus-5` instead), `claude-opus-6` (input price is negative), `claude-sonnet-5` (output price is negative), `endless` (input price is not a finite number), `half` (missing `output`), `nan` (output price is not a finite number), `words` (`input` is not a number)"]
     );
     assert_eq!(
         told(

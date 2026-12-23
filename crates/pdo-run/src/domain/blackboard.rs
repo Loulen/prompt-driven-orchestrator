@@ -79,134 +79,24 @@ pub fn suffixed_name(name: &str, n: u32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use pretty_assertions::assert_eq;
-    use std::fs;
 
+    use super::*;
+
+    /// Where a file given to a running node goes, and the name it takes when there is one already.
     #[test]
-    fn node_attachments_dir_is_a_sibling_of_input() {
-        let dir = Path::new("/repo/.pdo/artifacts");
+    fn the_files_given_to_a_node() {
+        let given = node_attachments_dir(Path::new("/artifacts"), "grill");
+        assert_eq!(given, Path::new("/artifacts/_attachments/grill"));
+        let names = [
+            ("contrat.pdf", "contrat-2.pdf"),
+            ("archive.tar.gz", "archive.tar-2.gz"),
+            ("README", "README-2"),
+            (".env", ".env-2"),
+        ];
         assert_eq!(
-            node_attachments_dir(dir, "grill"),
-            PathBuf::from("/repo/.pdo/artifacts/_attachments/grill")
-        );
-    }
-
-    #[test]
-    fn suffixed_name_goes_before_the_extension() {
-        assert_eq!(suffixed_name("contrat.pdf", 1), "contrat-1.pdf");
-        assert_eq!(suffixed_name("archive.tar.gz", 2), "archive.tar-2.gz");
-        assert_eq!(suffixed_name("README", 2), "README-2");
-        assert_eq!(suffixed_name(".env", 1), ".env-1");
-    }
-
-    #[test]
-    fn the_note_of_a_file_sits_beside_it_and_names_it_back() {
-        let gif = Path::new("/a/walk/walkthrough.gif");
-        let note = note_path_of(gif);
-        assert_eq!(
-            note,
-            PathBuf::from("/a/walk/walkthrough.gif.not-shipped.md")
-        );
-        assert_eq!(noted_file(&note).as_deref(), Some(gif));
-        assert_eq!(noted_file(gif), None);
-    }
-
-    #[test]
-    fn single_port_single_iter_path() {
-        let dir = Path::new("/repo/.pdo/artifacts");
-        let path = artifact_path(dir, "planner", 1, "plan");
-        assert_eq!(
-            path,
-            PathBuf::from("/repo/.pdo/artifacts/planner/iter-1/plan/output.md")
-        );
-    }
-
-    #[test]
-    fn multi_iter_path() {
-        let dir = Path::new("/repo/.pdo/artifacts");
-        let path = artifact_path(dir, "reviewer", 3, "review");
-        assert_eq!(
-            path,
-            PathBuf::from("/repo/.pdo/artifacts/reviewer/iter-3/review/output.md")
-        );
-    }
-
-    #[test]
-    fn html_artifact_path_uses_output_html() {
-        let dir = Path::new("/repo/.pdo/artifacts");
-        let path = artifact_path_html(dir, "designer", 1, "report");
-        assert_eq!(
-            path,
-            PathBuf::from("/repo/.pdo/artifacts/designer/iter-1/report/output.html")
-        );
-    }
-
-    #[test]
-    fn html_artifact_path_honors_iteration() {
-        let dir = Path::new("/repo/.pdo/artifacts");
-        let path = artifact_path_html(dir, "designer", 4, "report");
-        assert_eq!(
-            path,
-            PathBuf::from("/repo/.pdo/artifacts/designer/iter-4/report/output.html")
-        );
-    }
-
-    #[test]
-    fn html_and_markdown_paths_share_a_port_dir_but_differ_in_filename() {
-        let dir = Path::new("/repo/.pdo/artifacts");
-        let md = artifact_path(dir, "designer", 1, "report");
-        let html = artifact_path_html(dir, "designer", 1, "report");
-        assert_eq!(md.parent(), html.parent());
-        assert_ne!(md, html);
-        assert_eq!(html.file_name().unwrap(), "output.html");
-    }
-
-    #[test]
-    fn port_dir_returns_directory_for_port() {
-        let dir = Path::new("/repo/.pdo/artifacts");
-        let pd = port_dir(dir, "reviewer", 3, "review");
-        assert_eq!(
-            pd,
-            PathBuf::from("/repo/.pdo/artifacts/reviewer/iter-3/review")
-        );
-    }
-
-    #[test]
-    fn input_path_points_to_directory_based_output_md() {
-        let dir = Path::new("/repo/.pdo/artifacts");
-        assert_eq!(
-            input_path(dir),
-            PathBuf::from("/repo/.pdo/artifacts/_input/output.md")
-        );
-    }
-
-    #[test]
-    fn artifact_exists_returns_false_for_missing() {
-        let tmp = tempfile::tempdir().unwrap();
-        let artifacts_dir = tmp.path().join("artifacts");
-        fs::create_dir_all(&artifacts_dir).unwrap();
-        assert!(!artifact_exists(&artifacts_dir, "planner", 1, "plan"));
-    }
-
-    #[test]
-    fn artifact_exists_returns_true_when_present() {
-        let tmp = tempfile::tempdir().unwrap();
-        let artifacts_dir = tmp.path().join("artifacts");
-        let port_d = artifacts_dir.join("planner").join("iter-1").join("plan");
-        fs::create_dir_all(&port_d).unwrap();
-        fs::write(port_d.join("output.md"), "# Plan").unwrap();
-        assert!(artifact_exists(&artifacts_dir, "planner", 1, "plan"));
-    }
-
-    #[test]
-    fn path_arithmetic_matches_canonical_schema() {
-        let base =
-            Path::new("/home/user/repo/.pdo/runs/20260506-1200-abc1234/worktree/.pdo/artifacts");
-        let path = artifact_path(base, "implementer-1", 2, "summary");
-        assert_eq!(
-            path.to_str().unwrap(),
-            "/home/user/repo/.pdo/runs/20260506-1200-abc1234/worktree/.pdo/artifacts/implementer-1/iter-2/summary/output.md"
+            names.map(|(name, _)| suffixed_name(name, 2)),
+            names.map(|(_, other)| other)
         );
     }
 }

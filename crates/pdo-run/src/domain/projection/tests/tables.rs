@@ -146,9 +146,12 @@ fn what_each_event_does_to_a_node_in_each_status() {
     let rows = rows
         .each_ref()
         .map(|(name, before)| (*name, before.as_str()));
-    // A completed node that is stopped is left open: no document says it may be.
+    // Left open: a completed node that is stopped, which no document allows, and a node cut short in
+    // a Run that reopens, which `CONTEXT.md` wants started again.
     let open = |before: &str, event: &str| {
+        let cut = ["node_stopped", "node_interrupted"].map(|kind| before.contains(kind));
         event.contains("node_stopped") && before.contains("node_completed")
+            || event.contains("reopen_run") && cut.contains(&true)
     };
     let seen = table(&rows, &columns, |before, event| {
         if open(before, event) {
@@ -166,9 +169,9 @@ awaiting_user        waiting        running        running        running       
 completed            waiting        running        running        completed      awaiting_user  completed      completed      failed         completed      interrupted    ?              stale          completed      completed
 skipped              waiting        running        running        skipped        awaiting_user  completed      skipped        failed         skipped        interrupted    ?              stale          skipped        skipped
 failed               waiting        running        running        failed         awaiting_user  completed      completed      failed         failed         interrupted    stopped        stale          failed         failed
-stopped              waiting        running        running        stopped        awaiting_user  completed      completed      failed         stopped        interrupted    stopped        stale          stopped        stopped
+stopped              waiting        running        running        stopped        awaiting_user  completed      completed      failed         stopped        interrupted    stopped        stale          stopped        ?
 stale                waiting        running        running        stale          awaiting_user  completed      completed      failed         stale          interrupted    stopped        stale          stale          stale
-interrupted          waiting        running        running        interrupted    awaiting_user  completed      completed      failed         interrupted    interrupted    stopped        stale          interrupted    interrupted"#
+interrupted          waiting        running        running        interrupted    awaiting_user  completed      completed      failed         interrupted    interrupted    stopped        stale          interrupted    ?"#
     );
     let says = rows.map(|(name, before)| {
         let Some(NodeState { status, .. }) = node(&format!("> run_started\n{before}")) else {

@@ -72,3 +72,14 @@ test("a window whose file is gone says so, and the page keeps what is typed", as
   await expect(page.getByTestId("settings-header-category")).toBeVisible();
   expect(crashes).toEqual([]);
 });
+
+test("a list of the left panel whose file is gone keeps the tabs", async ({ page }) => {
+  await page.route("**/assets/TriggersListPanel-*.js", (route) => route.fulfill({ status: 404 }));
+  await page.goto("/");
+  await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("tab", { name: "Triggers" }).click();
+  await expect(page.getByTestId("view-load-failed")).toBeVisible();
+  await page.getByRole("tab", { name: "Runs" }).click();
+  await expect(page.getByTestId("view-load-failed")).toHaveCount(0);
+  await expect(page.getByTestId("run-search-loupe")).toBeVisible();
+});

@@ -47,6 +47,20 @@ describe("lazyView", () => {
     expect(await screen.findByText("Panel one")).toBeInTheDocument();
   });
 
+  it("keeps its header while the code loads and when it did not come", async () => {
+    const load = vi.fn(async () => ({ default: Panel }));
+    load.mockRejectedValueOnce(new Error("404"));
+    const View = lazyView(load, { header: <p>Tabs</p> });
+    const first = render(<View name="one" />);
+    expect(screen.getByText("Tabs")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Reload the page" })).toBeInTheDocument();
+    expect(screen.getByText("Tabs")).toBeInTheDocument();
+    first.unmount();
+    render(<View name="one" />);
+    expect(await screen.findByText("Panel one")).toBeInTheDocument();
+    expect(screen.queryByText("Tabs")).toBeNull();
+  });
+
   it("says in a window that a window did not come: it closes, the page keeps what is typed, the next opening asks again", async () => {
     const load = vi.fn(async () => ({ default: Panel }));
     load.mockRejectedValueOnce(new Error("404"));

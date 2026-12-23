@@ -13,10 +13,12 @@ import RunsPane from "../run/components/runsList/RunsPane";
 import RunsModals from "../run/components/runsList/RunsModals";
 import { useRunsPane } from "../run/store/runsList/useRunsPane";
 import { LeftTabsProvider, type LeftTab as LeftTabItem } from "../shared/ui/leftTabs";
+import LeftPaneBar from "../shared/ui/LeftPaneBar";
 import { lazyView } from "../shared/lib/lazyView";
 
-const TriggersListPanel = lazyView(() => import("../trigger/components/TriggersListPanel"));
-const PipelinesPane = lazyView(() => import("../pipeline/components/PipelinesPane"));
+// The header of a pane holds the tabs: without its code, the other tabs stay.
+const TriggersListPanel = lazyView(() => import("../trigger/components/TriggersListPanel"), { header: <LeftPaneBar title="Triggers" /> });
+const PipelinesPane = lazyView(() => import("../pipeline/components/PipelinesPane"), { header: <LeftPaneBar title="Pipelines" /> });
 
 type LeftTab = "runs" | "triggers" | "library";
 

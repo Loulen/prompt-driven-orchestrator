@@ -26,6 +26,9 @@ export interface LazyViewOptions<P> {
   closedBy?: (props: P) => () => void;
   /** Drawn while the code loads. */
   fallback?: ReactNode;
+  /** Drawn above the view's place until its code is there, and above its
+   *  failure: what the view's own header holds for others (a strip of tabs). */
+  header?: ReactNode;
 }
 
 type Module<P> = { default: ComponentType<P> };
@@ -34,7 +37,7 @@ const preloads = new Set<() => Promise<unknown>>();
 
 export function lazyView<P extends object>(
   load: () => Promise<Module<P>>,
-  { preload = true, shownWhen, closedBy, fallback = null }: LazyViewOptions<P> = {},
+  { preload = true, shownWhen, closedBy, fallback = null, header = null }: LazyViewOptions<P> = {},
   /** The component itself, when the bundler inlined it (the unit tests: `vite.config.ts`). */
   inlined?: () => ComponentType<P>,
 ): (props: P) => ReactElement | null {
@@ -80,7 +83,12 @@ export function lazyView<P extends object>(
     }, [missing]);
     if (Component && (shown || mounted)) return <Component {...props} />;
     if (!shown) return null;
-    return failed ? <ViewLoadFailed onClose={closedBy?.(props)} /> : <>{fallback}</>;
+    return (
+      <>
+        {header}
+        {failed ? <ViewLoadFailed onClose={closedBy?.(props)} /> : fallback}
+      </>
+    );
   }
   return View;
 }

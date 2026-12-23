@@ -366,3 +366,37 @@ pub(super) fn route_outgoing_edges(
 
     actions
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::{graph_text, journal};
+
+    /// A command goes over every settled node, the pruned ones too, in no order: a play would see
+    /// what this one routes one time in two.
+    #[test]
+    fn a_pruned_node_routes_nothing() {
+        let graph = "start -> gen\ngen -> ok when {\"go\": {\"eq\": true}}\nok -> end";
+        let graph = graph_text::pipeline(graph).to_string();
+        let pipeline = pdo_pipeline::domain::pipeline::parse_pipeline(&graph)
+            .unwrap()
+            .pipeline;
+        for (source, routed) in [
+            (crate::domain::state::AUTO_SKIP_UNREACHABLE_SOURCE, vec![]),
+            (
+                crate::domain::state::SKIP_NODE_SOURCE,
+                vec![SchedulerAction::Complete],
+            ),
+        ] {
+            let run = journal::run(&format!(
+                r#"> run_started
+> node_started gen#1
+> node_completed gen#1
+> node_completed ok#1 {{"skipped": true, "source": "{source}"}}"#
+            ));
+            let none = HashMap::new();
+            let actions = evaluate_outgoing_edges_with_context(&pipeline, &run, "ok", &none, &none);
+            assert_eq!(actions, routed, "{source}");
+        }
+    }
+}

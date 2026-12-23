@@ -9,13 +9,13 @@ use pdo_harness::agent_choice::ResolvedCombo;
 use pdo_kernel::event_bus::EventBus;
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
-use pdo_pipeline::domain::pipeline::parse_pipeline;
+use pdo_pipeline::domain::pipeline::{parse_pipeline, LoopRegion};
 use pdo_run::application::ports::*;
 use pdo_run::domain::build_cache::PurgeReport;
 use pdo_run::domain::event::{edge_info_from_pipeline, node_def_from_pipeline, Event, EventKind};
 use pdo_run::domain::projection::project;
 use pdo_run::domain::run_summary::{summarize, RunSummary};
-use pdo_run::domain::state::{CostStat, RunState};
+use pdo_run::domain::state::{CostStat, LoopCost, RunState};
 use pdo_run::{Runs, RunsOptions, RunsPorts};
 use pdo_sandbox::application::ports::{SandboxProfileRepository, StoreError};
 use pdo_sandbox::domain::profile::draft::ProfileDraft;
@@ -242,6 +242,8 @@ impl EventBus for Bus {
 #[derive(Default)]
 pub struct Disk {
     pub filled: Mutex<Vec<(String, usize)>>,
+    /// What each loop has cost.
+    pub loops: Mutex<HashMap<String, LoopCost>>,
 }
 
 impl LiveFacts for Disk {
@@ -273,6 +275,15 @@ impl LiveFacts for Disk {
                 by_harness: Vec::new(),
             })
         })
+    }
+
+    fn loop_costs<'a>(
+        &'a self,
+        _run: &'a RunState,
+        _events: &'a [Event],
+        _regions: &'a [LoopRegion],
+    ) -> BoxFuture<'a, HashMap<String, LoopCost>> {
+        Box::pin(async move { self.loops.lock().unwrap().clone() })
     }
 }
 
@@ -1157,9 +1168,4 @@ pub fn worktree(w: &World, run_id: &str) -> std::path::PathBuf {
         .join(".pdo/runs")
         .join(run_id)
         .join("worktree")
-}
-
-/// Let the detached completion tails run to the end.
-pub async fn settle() {
-    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
 }

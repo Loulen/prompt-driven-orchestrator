@@ -22,7 +22,7 @@ use pdo_runner::application::registry::Placed;
 use tracing::{error, info, warn};
 
 use crate::application::create_run::CreateRunRequest;
-use crate::application::events::{append_event, load_events};
+use crate::application::events::{append_event, archived_run_ids, load_events};
 use crate::application::paths::effective_repo_root;
 use crate::domain::admission::node_holds_session;
 use crate::domain::event::{Event, EventKind};
@@ -192,7 +192,11 @@ impl Runs {
     }
 
     async fn restore_assignments(&self) -> anyhow::Result<()> {
+        let archived = archived_run_ids(self).await;
         for run_id in self.store.run_ids().await? {
+            if archived.contains(&run_id) {
+                continue;
+            }
             // A journal that cannot be read: its Run is said live to every
             // Runner, never tidied on a read error (ADR-0136).
             let Some(state) = load_events(self, &run_id)

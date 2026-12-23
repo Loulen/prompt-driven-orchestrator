@@ -137,8 +137,10 @@ pub async fn children_wait(
 
     let mut first = true;
     loop {
+        // Read twice a second while a node waits: its Run's family only.
         let runs =
-            crate::application::projections::project_all_overlaid(state.store.as_ref()).await;
+            crate::application::projections::project_family_overlaid(state.store.as_ref(), &run_id)
+                .await;
         let snapshot = children_wait_snapshot(&runs, &run_id, &node_id, &since);
         if first {
             first = false;

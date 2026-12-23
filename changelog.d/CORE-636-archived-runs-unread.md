@@ -1,0 +1,9 @@
+---
+level: patch
+---
+
+- On an instance with a long history, a Run launches faster and a node hands over to the next one faster: both read
+  the live Runs instead of every Run ever launched. The daemon also starts faster: it serves before it checks the
+  archived Runs.
+- The list of Runs and the disk page answer faster on such an instance.
+- One damaged row in the database no longer keeps the daemon from starting: the other Runs stay available.

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RunState } from "../../shared/generated/RunState";
+import { keepSame } from "../../shared/lib/keepSame";
 import { fetchRun } from "../api/runs";
 import { isLiveRun } from "../model/runStatus";
 import { SAFETY_NET_MS } from "./useLiveRefresh";
@@ -20,7 +21,7 @@ export function useSelectedRun() {
     if (!id) return;
     try {
       const data = await fetchRun(id);
-      if (currentIdRef.current === id) setRun(data);
+      if (currentIdRef.current === id) setRun((held) => keepSame(held, data));
     } catch {
       // ignore
     }

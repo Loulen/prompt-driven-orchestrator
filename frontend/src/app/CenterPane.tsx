@@ -1,5 +1,4 @@
 import { Play, Workflow } from "lucide-react";
-import EditCanvas from "../pipeline/components/EditCanvas";
 import TabBar from "../pipeline/components/TabBar";
 import { useEditStore } from "../pipeline/store/editStore";
 import MountedPageView from "../platform/components/MountedPageView";
@@ -13,6 +12,9 @@ import { useRunCreationRightsStore } from "../run/store/runCreationRightsStore";
 import type { Project } from "../workspace/model/project";
 import type { useRunNavigation } from "./useRunNavigation";
 import ChildRunBar from "./ChildRunBar";
+import { lazyView } from "../shared/lib/lazyView";
+
+const EditCanvas = lazyView(() => import("../pipeline/components/EditCanvas"));
 
 /**
  * The center of the shell: the tab bar, the way back to a parent node

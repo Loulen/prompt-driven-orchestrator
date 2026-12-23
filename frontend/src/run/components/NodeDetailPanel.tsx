@@ -1,21 +1,15 @@
 import { useCallback, useMemo, useState } from "react";
 import type { RunStatus } from "../../shared/generated/RunStatus";
 import { useNodeRun } from "../store/useNodeRun";
-import MarkdownArtifactModal from "./MarkdownArtifactModal";
 import type { ArtifactSource } from "./MarkdownArtifactModal";
-import { nodeReviewTarget } from "../model/runRefs";
-import {
-  childrenOfNode,
-  countChildren,
-  useRunChildren,
-} from "../model/orchestration";
+import { nodeReviewTarget, reviewUrl } from "../model/runRefs";
+import { childrenOfNode, countChildren, useRunChildren } from "../model/orchestration";
 import NodeDetailHeader, { NodeProvisioning } from "./nodeDetail/NodeDetailHeader";
 import NodeControls, { ActionVerdictBanner } from "./nodeDetail/NodeControls";
 import NodeBanners from "./nodeDetail/NodeBanners";
 import NodeVerdicts from "./nodeDetail/NodeVerdicts";
 import { createPortal } from "react-dom";
 import { useInspectorBarSlot } from "../../pipeline/components/inspectorBarSlot";
-import { reviewUrl } from "../model/runRefs";
 import "./inspector.css";
 import DetailsPane from "./nodeDetail/DetailsPane";
 import TerminalSection from "./nodeDetail/TerminalSection";
@@ -33,6 +27,9 @@ import { useOrchestrationFocusTab } from "../store/orchestrationFocus";
 import { useSelectedIter } from "../store/useSelectedIter";
 import { useSessionView } from "./nodeDetail/conversation/useSessionView";
 import { useNodePages } from "../../platform/store/useNodePages";
+import { lazyView } from "../../shared/lib/lazyView";
+
+const MarkdownArtifactModal = lazyView(() => import("./MarkdownArtifactModal"), { closedBy: (p) => p.onClose });
 
 /** A node's detail, its own for each Run: two Runs of one pipeline share their
  *  node ids, and what the panel seeds at mount (its folded terminal, the chosen

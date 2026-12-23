@@ -1,9 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useDaemonSocket } from "../../run/store/useDaemonSocket";
-import TmuxTerminal from "./TmuxTerminal";
 import { useTerminalZoom } from "../store/useTerminalZoom";
 import { terminalFontFactor } from "../model/terminalZoom";
 import "../../run/components/inspector.css";
+import { lazyView } from "../../shared/lib/lazyView";
+
+const TmuxTerminal = lazyView(() => import("./TmuxTerminal"));
 
 export interface SessionTerminalProps {
   /** The session's id: its tmux session's name (a Session hébergée's `id`,

@@ -37,6 +37,16 @@ pub enum RunStatus {
 }
 
 impl RunStatus {
+    /// The live statuses, those [`is_live`](Self::is_live) accepts: what a
+    /// query asks for by name.
+    pub const LIVE: [RunStatus; 5] = [
+        RunStatus::Running,
+        RunStatus::AwaitingUser,
+        RunStatus::Paused,
+        RunStatus::WaitingForRunner,
+        RunStatus::Preparing,
+    ];
+
     /// A Run is "live" while it is `Running`, `AwaitingUser`, `Paused`,
     /// `WaitingForRunner` or `Preparing`. While live, its session-holding nodes still consume
     /// an admission slot and a new trigger fire is blocked by an overlapping
@@ -47,14 +57,7 @@ impl RunStatus {
     /// `Skipped` is a graceful no-op (#245); `Halted` is terminal-but-resumable
     /// but, while halted, holds nothing either.
     pub fn is_live(&self) -> bool {
-        matches!(
-            self,
-            RunStatus::Running
-                | RunStatus::AwaitingUser
-                | RunStatus::Paused
-                | RunStatus::WaitingForRunner
-                | RunStatus::Preparing
-        )
+        Self::LIVE.contains(self)
     }
 
     /// Whether nothing of the Run has started yet, and nothing may: it waits

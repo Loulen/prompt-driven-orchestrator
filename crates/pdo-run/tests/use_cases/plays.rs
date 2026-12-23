@@ -1536,7 +1536,6 @@ loop {"id": "topics", "kind": "collection", "members": ["itemizer"], "over": "to
 > itemizer
   node_completed itemizer#1
   collection_done {"region_id":"topics"}
-> tick
 "#,
     )
     .await;

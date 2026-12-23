@@ -270,7 +270,7 @@ mod tests {
             for (outcome, iter) in spawns.into_iter().zip(1..) {
                 summary.record_spawn("a", iter, outcome);
             }
-            summary.into_response_body().to_string()
+            summary.into_response_body()
         };
         let started = || SpawnOutcome::Spawned {
             reused_sub_worktree: false,
@@ -292,24 +292,29 @@ mod tests {
                 },
             ]
         };
-        let nothing = |reason: &str| {
-            serde_json::json!({ "ok": true, "noop": true, "reason": reason }).to_string()
-        };
-        let spawned =
-            r#"{"ok":true,"spawned":[{"iter":1,"node_id":"a"},{"iter":2,"node_id":"a"}]}"#;
-        let completed = || Some(ReEvalTerminal::Completed);
+        let nothing =
+            |reason: &str| serde_json::json!({ "ok": true, "noop": true, "reason": reason });
+        let laps = [1, 2].map(|iter| serde_json::json!({ "iter": iter, "node_id": "a" }));
+        let spawned = serde_json::json!({ "ok": true, "spawned": laps });
         let refused = "node 'a' iter 1 throttled into waiting (session cap); live already; \
                        no container yet; no tmux";
         assert_eq!(answer(vec![], None), nothing("no eligible spawn"));
         assert_eq!(answer(not_started(), None), nothing(refused));
-        assert_eq!(answer(not_started(), completed()), nothing("run completed"));
-        assert_eq!(answer(vec![started(), started()], completed()), spawned);
+        let completed = Some(ReEvalTerminal::Completed);
+        assert_eq!(answer(vec![started(), started()], completed), spawned);
+        // Left open: whether a command that ended the Run, or parked it, answers `noop` too.
+        let why = |spawns, ended| answer(spawns, Some(ended))["reason"].clone();
+        assert_eq!(
+            why(not_started(), ReEvalTerminal::Completed),
+            "run completed"
+        );
         let halted = ReEvalTerminal::Halted("no way".into());
-        let halted = answer(vec![], Some(halted));
-        assert_eq!(halted, nothing("run halted: no way"));
+        assert_eq!(why(vec![], halted), "run halted: no way");
         let parked = ReEvalTerminal::Interrupted("no way".into());
-        let parked = answer(vec![], Some(parked));
-        assert_eq!(parked, nothing("run interrupted (awaiting user): no way"));
+        assert_eq!(
+            why(vec![], parked),
+            "run interrupted (awaiting user): no way"
+        );
     }
 
     /// The variables an extended cycle raises: those its node's outgoing edges are bounded by.

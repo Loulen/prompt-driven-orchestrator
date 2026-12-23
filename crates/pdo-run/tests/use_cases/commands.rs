@@ -110,6 +110,11 @@ async fn every_command_and_button_asks_the_authorization_first() {
         .map(|(command, operation)| format!("{command} asks {operation}\n"))
         .collect();
     pretty_assertions::assert_str_eq!(asked, expected);
+    // A command that does not read is told so first, and nothing is asked.
+    play.w.host.asked.lock().unwrap().clear();
+    let answer = play.gesture(r#"{"kind": "ghost"}"#).await;
+    assert!(answer.contains("answered 400"), "{answer}");
+    assert!(play.w.host.asked.lock().unwrap().is_empty());
     assert_eq!(kinds(&play.w, "r1"), before);
 }
 
@@ -1047,10 +1052,11 @@ async fn commands_on_a_run_that_is_not_there() {
         if !undecided.contains(&kind) && !unread.contains(&command) {
             let early = ["inject_artifact", "rename_run"].contains(&kind);
             let answer = play.gesture(command).await;
-            let expected = if early {
-                "answered 200"
-            } else {
-                "answered 404"
+            let expected = match kind {
+                _ if early => "answered 200 {\"ok\":true}",
+                "release_node_completion" => "answered 404 {\"error\":\"run_not_found\"",
+                "recover_node" => "answered 404 run not found",
+                _ => "answered 404 {\"error\":\"run not found\"}",
             };
             assert!(answer.contains(expected), "{command}: {answer}");
             assert_eq!(written(), usize::from(early), "{command}");
@@ -1066,6 +1072,13 @@ async fn commands_on_a_run_that_is_not_there() {
         );
         assert_eq!(written(), before, "{command}");
         assert!(play.w.host.asked.lock().unwrap().is_empty(), "{command}");
+    }
+    for button in ["start a", "stop a", "retry a", "preview a"] {
+        let play = Play::of(world());
+        let answer = play.gesture(button).await;
+        let expected = "  answered 404 {\"error\":\"run not found\"}\n";
+        assert_eq!(answer, expected, "{button}");
+        assert!(kinds(&play.w, "r1").is_empty(), "{button}");
     }
 }
 
@@ -1135,5 +1148,6 @@ async fn a_finished_run_is_archived_once() {
     assert_eq!(*play.w.pages.0.lock().unwrap(), ["r1"]);
     assert_eq!(state(&play.w, "r1").status, RunStatus::Archived);
     let again = play.gesture(r#"{"kind": "cleanup_run"}"#).await;
-    assert!(again.contains("answered 409"), "{again}");
+    let refused = "answered 409 {\"error\":\"run is already archived\"}";
+    assert!(again.contains(refused), "{again}");
 }

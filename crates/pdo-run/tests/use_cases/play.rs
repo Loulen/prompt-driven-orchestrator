@@ -367,7 +367,10 @@ impl Play {
             let quiet = [EventKind::NodeStarted, EventKind::NodeDelivered].contains(&event.kind);
             let mut payload = event.payload.clone().filter(|_| !quiet).unwrap_or_default();
             if let Some(fields) = payload.as_object_mut() {
-                fields.remove("actor");
+                let actor = fields.remove("actor");
+                if event.kind == EventKind::CommandIssued {
+                    assert_eq!(actor, Some(json!({ "kind": "local_operator" })), "{line}");
+                }
                 // What the machine had left when a session died.
                 if let Some(host) = fields.get_mut("diagnostics") {
                     let host = host.as_object_mut().unwrap();

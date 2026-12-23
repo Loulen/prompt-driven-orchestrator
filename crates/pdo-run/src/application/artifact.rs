@@ -261,59 +261,40 @@ fn zip_folder(dir: &Path) -> std::io::Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use pretty_assertions::assert_eq;
 
-    #[test]
-    fn a_port_report_is_named_after_its_node_and_port() {
-        assert_eq!(
-            download_name("planner/iter-1/plan/output.md"),
-            "planner-plan.md"
-        );
-        assert_eq!(
-            download_name("planner/iter-3/page/output.html"),
-            "planner-page-iter-3.html"
-        );
-    }
+    use super::*;
 
+    /// The name a file is saved under: its own, unless it is the one every node writes.
     #[test]
-    fn a_dropped_file_keeps_its_own_name() {
+    fn the_name_of_a_download() {
+        let names = [
+            ("planner/iter-1/plan/output.md", "planner-plan.md"),
+            (
+                "planner/iter-3/page/output.html",
+                "planner-page-iter-3.html",
+            ),
+            ("designer/iter-1/mockups/cart.pdf", "cart.pdf"),
+            ("designer/iter-1/exports/output.csv", "output.csv"),
+            ("_input/output.md", "_input.md"),
+            ("planner/last/plan/output.md", "plan.md"),
+            ("output.md", "output.md"),
+        ];
         assert_eq!(
-            download_name("designer/iter-1/mockups/cart.pdf"),
-            "cart.pdf"
+            names.map(|(path, _)| download_name(path)),
+            names.map(|(_, name)| name)
         );
-        assert_eq!(download_name("_input/brief.csv"), "brief.csv");
+        // A folder is saved whole.
+        let folders = [
+            ("designer/iter-1/mockups", "designer-mockups"),
+            ("designer/iter-2/mockups/", "designer-mockups-iter-2"),
+            ("_input", "_input"),
+        ];
         assert_eq!(
-            download_name("designer/iter-1/exports/output.csv"),
-            "output.csv"
+            folders.map(|(path, _)| readable_stem(path)),
+            folders.map(|(_, name)| name)
         );
-    }
-
-    #[test]
-    fn the_run_prompt_is_named_after_its_folder() {
-        assert_eq!(download_name("_input/output.md"), "_input.md");
-    }
-
-    #[test]
-    fn a_port_folder_zip_is_named_after_its_node_and_port() {
-        assert_eq!(readable_stem("designer/iter-1/mockups"), "designer-mockups");
-        assert_eq!(
-            readable_stem("designer/iter-2/mockups/"),
-            "designer-mockups-iter-2"
-        );
-    }
-
-    #[test]
-    fn an_attachment_name_never_breaks_the_header() {
-        let value = attachment("ré\"sumé.pdf");
-        let text = value.to_str().unwrap();
-        assert!(
-            text.starts_with("attachment; filename=\"r__sum_.pdf\""),
-            "{text}"
-        );
-        assert!(
-            text.contains("filename*=UTF-8''r%C3%A9%22sum%C3%A9.pdf"),
-            "{text}"
-        );
+        let header = attachment("ré\"s\\u mé_1.pdf");
+        assert_eq!(header.to_str().unwrap(), "attachment; filename=\"r__s_u m__1.pdf\"; filename*=UTF-8''r%C3%A9%22s%5Cu%20m%C3%A9_1.pdf");
     }
 }

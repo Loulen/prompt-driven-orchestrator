@@ -14,6 +14,7 @@ use crate::application::events::append_event;
 use crate::application::events::load_events;
 use crate::application::gesture;
 use crate::application::node::primitives as node_primitives;
+use crate::application::node::spawn::{agent, SpawnContext, SpawnDeps};
 use crate::application::operations::on_node;
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_pipeline_path;
@@ -21,9 +22,6 @@ use crate::application::paths::run_scoped_pipeline_path;
 use crate::application::reopen::embed_reopen_for_targeted_command;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::application::settings::stored_autocomplete_turn_end;
-use crate::application::settings::stored_default_harness;
-use crate::application::settings::stored_default_harness_models;
-use crate::application::settings::stored_default_model;
 use crate::application::settings::stored_session_cap;
 use crate::domain::{admission, transition_guard};
 use crate::domain::{event, projection, state};
@@ -233,6 +231,13 @@ pub async fn force_spawn_node(
             .into_response();
     };
     let pipeline_def = parse_result.pipeline;
+    let refused = |reason: String| {
+        let error = Json(serde_json::json!({ "error": reason }));
+        (StatusCode::BAD_REQUEST, error).into_response()
+    };
+    let Some(node) = pipeline_def.nodes.iter().find(|n| n.id == node_id) else {
+        return refused(format!("node '{node_id}' not found in pipeline"));
+    };
 
     let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
@@ -244,20 +249,27 @@ pub async fn force_spawn_node(
         .map(|ov| materialize_override_inputs(&artifacts_dir, node_id, iter, ov))
         .filter(|m| !m.is_empty());
 
-    // Resolve against the DISK TIER, so a manual Start reaches a user-declared
-    // harness exactly like the scheduler's `spawn_node` does. Bound before `params`
-    // so the borrow outlives `start_node`. Absent HOME degrades to the embedded floor.
-    let harness_home_root = state.runner().host_home();
-    let harness_registry = pdo_harness::adapters::descriptor_file::load(&harness_home_root);
+    // The very resolution of the scheduler's spawn: a node gets the same agent,
+    // model, effort and skills whoever starts it.
+    let spawn_ctx = SpawnContext {
+        pipeline: &pipeline_def,
+        run_id,
+        pipeline_path: &pipeline_path,
+        worktree_dir: &worktree_dir,
+        artifacts_dir: &artifacts_dir,
+        resolved_vars: &resolved_vars,
+        repo_root: &repo_root,
+    };
+    let run = Some((events.as_slice(), &run_state));
+    let resolving = agent::resolve(SpawnDeps::from_state(state), &spawn_ctx, node, run);
+    let agent = match Box::pin(resolving).await {
+        Ok(agent) => agent,
+        Err(refusal) => return refused(refusal.reason),
+    };
 
     use crate::application::node::extension_launch as ext;
-    let extension_contribution = match pipeline_def.nodes.iter().find(|n| n.id == node_id) {
-        Some(node) => {
-            let kind = ext::node_kind(&node.node_type);
-            ext::contribution(state, &run_state, node_id, iter, kind).await
-        }
-        None => ext::with_public_url(Default::default(), state).await,
-    };
+    let kind = ext::node_kind(&node.node_type);
+    let extension_contribution = ext::contribution(state, &run_state, node_id, iter, kind).await;
     // CORE-382: the declared variables, read fresh for this launch.
     let declared_layers = crate::application::node::declared_env::DeclaredLayers::read(
         state,
@@ -281,25 +293,11 @@ pub async fn force_spawn_node(
         daemon_port: state.port,
         runner: state.runner(),
         attempt: crate::domain::attempt::next_attempt(&events, node_id, iter),
-        // Resolve fresh so a force-spawn honours the instance default too: wiring
-        // only the scheduler seam leaves this path at the account default, a silent
-        // bug visible only on a manual force-spawn.
-        default_model: stored_default_model(state).await,
-        default_harness: stored_default_harness(state).await,
-        default_harness_models: stored_default_harness_models(state).await,
-        // The Projet tier, resolved fresh so a manual force-spawn honours a Projet
-        // setting attached mid-Run. A DB error degrades to a transparent tier.
-        project_harness: crate::application::node::project_tiers::project_harness(
-            state,
-            run_state.project_id.as_deref(),
-        )
-        .await
-        .ok()
-        .flatten(),
-        // Same reasoning as `default_model`: resolve fresh, or a force-spawned node
-        // silently misses the `Stop` hook on this seam alone.
+        agent,
+        skills: state.skills.as_ref(),
+        // Read fresh, or a force-spawned node silently misses the `Stop` hook on
+        // this seam alone.
         inject_hook: stored_autocomplete_turn_end(state).await,
-        harness_registry: Some(&harness_registry),
         extension: extension_contribution,
         declared_layers,
     };
@@ -358,6 +356,14 @@ pub async fn force_spawn_node(
                     state
                         .sessions()
                         .started_named(&spawn.session_name, run_state.created_by.clone());
+                    // CORE-400: its harness may block on a dialog at start.
+                    if let Some(agent) = &params.agent {
+                        state.dialog_watch().watch(
+                            spawn.key().clone(),
+                            &spawn.session_name,
+                            agent.harness(),
+                        );
+                    }
                 }
             }
             Err(e) => error!("failed to spawn tmux session: {e}"),
@@ -378,10 +384,6 @@ pub async fn force_spawn_node(
             Json(serde_json::json!({ "ok": true, "already_running": true })),
         )
             .into_response(),
-        node_primitives::PrimitiveOutcome::Rejected { reason } => (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": reason })),
-        )
-            .into_response(),
+        node_primitives::PrimitiveOutcome::Rejected { reason } => refused(reason),
     }
 }

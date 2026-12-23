@@ -432,6 +432,15 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter":
         assert_eq!(entered(""), [first_lap, build.clone()]);
         let lap_2 = r#"> loop_iter_started {"loop_node_id": "fix", "iter": 2, "max_iter": 3}"#;
         assert_eq!(entered(lap_2), [build]);
+        // Nor does it start a lap past its bound.
+        let over = r#"> loop_iter_started {"loop_node_id": "fix", "iter": 3, "max_iter": 3}
+> node_started build#3
+> node_completed build#3
+> node_started check#3
+> node_completed check#3
+> command_issued {"command": "end_region", "region_id": "fix"}"#;
+        let started = |action: &SchedulerAction| matches!(action, SchedulerAction::Spawn { .. });
+        assert!(!entered(over).iter().any(started));
     }
 
     /// Nor does a collection.

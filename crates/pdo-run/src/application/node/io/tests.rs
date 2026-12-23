@@ -51,6 +51,34 @@ node {"id": "one", "outputs": [{"name": "out"}, {"name": "dump", "port_type": "f
   complete
 "#,
     );
+    // Of a source that did several laps, the last one it completed, or all of those.
+    follow(
+        r#"
+start -> one
+one -> sum.last
+one -> sum.laps repeated
+sum -> end
+> run_started
+> node_started one#1
+= one/iter-1/out/output.md 1
+> node_completed one#1
+> node_started one#2
+= one/iter-2/out/output.md 1
+> node_completed one#2
+> node_started one#3
+= one/iter-3/out/output.md 1
+> node_failed one#3
+? sum#4
+  in last
+    one/iter-2/out/output.md, 1 bytes, @3.5
+  in laps, several
+    one/iter-1/out/output.md, 1 bytes, @1.5
+    one/iter-2/out/output.md, 1 bytes, @3.5
+  out out, missing
+    sum/iter-4/out/output.md, absent
+  incomplete: out
+"#,
+    );
 }
 
 /// The nodes after the start read the prompt of the Run and the files given with it. Its images are

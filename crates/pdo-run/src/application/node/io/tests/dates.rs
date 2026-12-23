@@ -2,8 +2,8 @@
 
 use super::sheet::follow;
 
-/// A file that was there before the node started is shown as the one of an older session: by its
-/// date, or because it came with the branch.
+/// A file that was there before the node started, or before the Run when it did not start yet, is
+/// shown as the one of an older session: by its date, or because it came with the branch.
 #[test]
 fn a_file_older_than_its_node() {
     follow(
@@ -15,6 +15,7 @@ node {"id": "make", "outputs": [{"name": "out"}, {"name": "page", "port_type": "
 = make/iter-1/out/output.md ---|verdict: PASS|---
 = make/iter-1/page/output.html 1
 = make/iter-1/shots/a.png 1
+= make/iter-1/shots/b.png @-0.5 1
 = make/iter-1/data/a 1
 = make/iter-1/live/a.md 1
 ? make#1
@@ -26,6 +27,7 @@ node {"id": "make", "outputs": [{"name": "out"}, {"name": "page", "port_type": "
     make/iter-1/page/output.html, 1 bytes, @0.5
   out shots (image_list)
     make/iter-1/shots/a.png, 1 bytes, @0.5
+    make/iter-1/shots/b.png, 1 bytes, @-0.5, inherited
   out data (files)
     make/iter-1/data/a, 1 bytes, @0.5
   out never, missing
@@ -46,6 +48,7 @@ node {"id": "make", "outputs": [{"name": "out"}, {"name": "page", "port_type": "
     make/iter-1/page/output.html, 1 bytes, @0.5, inherited
   out shots (image_list)
     make/iter-1/shots/a.png, 1 bytes, @0.5, inherited
+    make/iter-1/shots/b.png, 1 bytes, @-0.5, inherited
     make/iter-1/shots/c.png, 1 bytes, @1
   out data (files)
     make/iter-1/data/a, 1 bytes, @0.5, inherited
@@ -67,6 +70,7 @@ node {"id": "make", "outputs": [{"name": "out"}, {"name": "page", "port_type": "
     make/iter-1/page/output.html, 1 bytes, @0.5, inherited
   out shots (image_list)
     make/iter-1/shots/a.png, 1 bytes, @0.5, inherited
+    make/iter-1/shots/b.png, 1 bytes, @-0.5, inherited
     make/iter-1/shots/c.png, 1 bytes, @1, inherited
   out data (files)
     make/iter-1/data/a, 1 bytes, @0.5, inherited

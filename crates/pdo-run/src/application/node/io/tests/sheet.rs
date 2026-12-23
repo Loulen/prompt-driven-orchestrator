@@ -114,9 +114,9 @@ impl Played {
         };
         std::fs::create_dir_all(path_on_disk.parent().unwrap()).unwrap();
         std::fs::write(&path_on_disk, text.replace('|', "\n")).unwrap();
-        let start: chrono::DateTime<chrono::Utc> = journal::at(1).parse().unwrap();
-        let written = SystemTime::from(start) - Duration::from_secs(60)
-            + Duration::from_secs_f64(60.0 * minute);
+        let start: chrono::DateTime<chrono::Utc> = journal::at(0).parse().unwrap();
+        let minute_before = SystemTime::from(start) - Duration::from_secs(60);
+        let written = minute_before + Duration::from_secs_f64(60.0 * (minute + 1.0));
         let file = std::fs::File::options().write(true).open(path_on_disk);
         file.unwrap().set_modified(written).unwrap();
     }

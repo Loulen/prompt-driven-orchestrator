@@ -96,15 +96,16 @@ node {"id": "draw", "live_artifacts": [{"name": "progress", "frontmatter": {"ste
     draw/iter-1/live/progress.md, 29 bytes, @1.5 {"status":"ready","step":3}
   incomplete: out
 = draw/iter-1/live/progress.md ---|status: [|---
+= draw/iter-1/out/output.md Done.
 ? draw#1
   in in
     _input/output.md, absent
-  out out, missing
-    draw/iter-1/out/output.md, absent
+  out out
+    draw/iter-1/out/output.md, 5 bytes, @1.5
   live progress, declared: draw/iter-1/live/progress.md, 2026-01-01T00:01:30+00:00
     draw/iter-1/live/progress.md, 17 bytes, @1.5
     (frontmatter): frontmatter could not be parsed
-  incomplete: out
+  complete
 "#,
     );
 }

@@ -16,7 +16,11 @@
 //! - `> boss launches c1` starts a child Run from a node, `> child c1 run_failed` is an event of that
 //!   Run, `> forget c1` erases it;
 //! - `> cost fix 4.5` is what the loop has cost so far, `> cost fix 4.5 partial`, `> cost fix unknown`;
-//! - `> cap 1` is how many sessions the instance runs at once.
+//! - `> cap 1` is how many sessions the instance runs at once;
+//! - `> sweep` is one look of the daemon at every Run.
+//!
+//! A line that ends with `?` is compared up to there only. PDO answers something at that place that its
+//! documents do not say, or say otherwise: the comment above the play tells which.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -28,6 +32,7 @@ use pdo_run::application::complete_node::CompleteNode;
 use pdo_run::application::ports::InstanceDefaults;
 use pdo_run::application::retry_node::RetryNode;
 use pdo_run::application::scheduler::advance::advance_run;
+use pdo_run::application::stale::sweep::run_stale_detection_supervised;
 use pdo_run::application::stop_node::StopNode;
 use pdo_run::domain::event::EventKind;
 use pdo_run::domain::state::{LoopCost, NodeStatus};
@@ -100,6 +105,7 @@ impl Play {
                 };
                 *self.w.settings.defaults.lock().unwrap() = Some(defaults);
             }
+            (["sweep"], _) => run_stale_detection_supervised(&self.w.runs).await,
             // The Runs of a parent cannot be asked for: all of them are read.
             (["no", "index"], _) => *self.w.store.unindexed.lock().unwrap() = true,
             (["cost", region, usd], _) => self.cost(region, usd, false),
@@ -340,6 +346,20 @@ pub fn plays(graph: &'static str, play: &'static str) -> impl std::future::Futur
                 told += &step;
             }
         }
+        let told = left_open(&told, &play);
         pretty_assertions::assert_str_eq!(told.trim_end(), play.trim_end(), "{caller}");
     }
+}
+
+/// `told`, without what follows on the lines that `play` ends with a `?`.
+fn left_open(told: &str, play: &str) -> String {
+    let mut expected = play.lines();
+    let lines = told.lines().map(|line| {
+        let open = expected.next().and_then(|line| line.strip_suffix('?'));
+        match open.filter(|known| line.starts_with(known)) {
+            Some(known) => format!("{known}?\n"),
+            None => format!("{line}\n"),
+        }
+    });
+    lines.collect()
 }

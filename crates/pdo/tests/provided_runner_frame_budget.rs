@@ -23,7 +23,7 @@ use crate::provided_runner_tentative::wait_file;
 use crate::test_extension::runners::RUNNER;
 
 const TAIL: &str = "H=\"$HOME/frames\"; mkdir -p \"$H\"; \
-     while [ ! -f \"$H/go-$PDO_RUN_ID\" ]; do sleep 0.2; done; \
+     while [ ! -f \"$H/go-$PDO_RUN_ID\" ]; do sleep 0.05; done; \
      d=.pdo/artifacts/w/iter-$PDO_NODE_ITER; mkdir -p \"$d/out\" \"$d/live/review\"; \
      echo \"done in $PDO_RUN_ID\" > \"$d/out/output.md\"; \
      if [ -f \"$H/heavy-$PDO_RUN_ID\" ]; then c=\"$H/clips-$PDO_RUN_ID\"; mkdir -p \"$c\"; \

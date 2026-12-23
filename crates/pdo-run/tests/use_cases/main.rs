@@ -13,8 +13,8 @@ mod fakes;
 mod gestures;
 #[path = "../../src/domain/graph_text.rs"]
 mod graph_text;
-mod manual;
 mod operation_projects;
+mod pipeline_manager;
 mod play;
 mod plays;
 mod ports;

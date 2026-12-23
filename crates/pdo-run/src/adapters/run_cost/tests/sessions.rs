@@ -147,7 +147,6 @@ fn a_start_without_a_session_id() {
 > node_started {"harness": "claude", "session_id": "s1"}
 > node_started {"harness": "pi", "session_id": "s2", "isolated_worktree": true}
 > node_started {"harness": "copilot", "session_id": "s3"}
-+ claude s1: m1 claude-opus-4-8 in 1000000
 + copilot s3: {"type":"session.shutdown","data":{"totalNanoAiu":100000000000}}
   (no node) @0, claude: no cost, because missing node identity
   (no node) @1, pi: no cost, because missing node identity

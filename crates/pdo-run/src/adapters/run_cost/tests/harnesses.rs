@@ -19,14 +19,18 @@ fn a_session_of_copilot() {
   b @1, copilot: no cost, because missing session identity
   total $0.05
     copilot $0.05 reported
+"#,
+    );
+    follow(
+        r#"
+> node_started a#1 {"harness": "copilot", "session_id": "s1", "model": "gpt-5", "effort": "low"}
 + copilot s1: {"type":"session.model_change","data":{"newModel":"gpt-5.6-sol","reasoningEffort":"medium"}}
 + copilot s1: {"type":"session.usage_checkpoint","data":{"totalNanoAiu":10000000000}}
 + copilot s1: {"type":"session.model_change","data":{"newModel":"claude-sonnet-4-5"}}
 + copilot s1: {"type":"session.shutdown","data":{"totalNanoAiu":25000000000}}
   a @0, copilot: $0.25 reported
-    gpt-5.6-sol medium: $0.05
+    gpt-5.6-sol medium: $0.1
     claude-sonnet-4-5 medium: $0.15
-  b @1, copilot: no cost, because missing session identity
   total $0.25
     copilot $0.25 reported
 "#,

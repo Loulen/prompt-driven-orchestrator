@@ -34,7 +34,7 @@ const WORKS_THEN_ASKS: &str =
      printf 'resumed with %s\\n' \"$(cat untracked.txt)\" > $A/w/iter-1/out/output.md; \
      pdo complete; sleep 600; \
      else echo 'work in progress' > untracked.txt; \
-     while [ ! -f ASK ]; do sleep 0.2; done; \
+     while [ ! -f ASK ]; do sleep 0.05; done; \
      pdo wait-user --message 'which colour?'; sleep 600; fi";
 
 pub(crate) fn on_two_runners(setup: &mut crate::test_extension::runners::RunnerSetup) {
@@ -99,7 +99,7 @@ pub(crate) async fn until(what: &str, limit: Duration, done: impl Fn() -> bool) 
             std::time::Instant::now() < deadline,
             "timed out waiting for {what}"
         );
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 

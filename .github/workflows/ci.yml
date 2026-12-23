@@ -4,22 +4,18 @@ on:
 permissions:
   contents: read
 jobs:
-  stress:
-    name: stress ${{ matrix.variant }} ${{ matrix.part }}
+  planted:
+    name: planted ${{ matrix.side }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
-        variant: [pr1196, pr1201, both]
         include:
-          - variant: pr1196
-            ref: 015aa592e6a816e16616d898d40dd497824800e1
-          - variant: pr1201
-            ref: cddea7fe14d33a88c4bbf6b9a1b9582af3983921
-          - variant: both
-            ref: d03bd8352c1cb9b8eb67742986b4107f4fa41cbb
+          - side: before
+            ref: a8405fc86cdf3c104bb46552c4875fbad8c769db
+          - side: after
+            ref: 6d0399be00bc79384bdfc9c0a9cbecfc4a295092
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,27 +29,13 @@ jobs:
         with:
           workspaces: src
           save-if: false
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: cd src/frontend && pnpm install --frozen-lockfile
-      - run: python3 trial/scripts/trial/left.py src
-      - run: cd src && cargo build -p pdo-daemon --examples
       - uses: taiki-e/install-action@nextest
-      - run: cd src && make stress FILTER='test(/^(provided_runner|harness_dialog|sandbox_tracer|update_apply)/)' RUNS=8
+      - run: python3 trial/scripts/trial/plant.py src
+      - run: bash trial/scripts/trial/run.sh src
         env:
-          TRIAL_LEFT: ${{ runner.temp }}/left.txt
-      - if: always()
-        run: |
-          echo "processes still alive after a test's clean-up:"; sort "${{ runner.temp }}/left.txt" 2>/dev/null | head -200
-          grep -ahE "(LEAK|FAIL|TIMEOUT|SIG[A-Z]+) .*\[|Summary" src/target/stress/run-*.log | sort | uniq -c | sort -rn | head -60
+          OUT: ${{ runner.temp }}/planted
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: stress-${{ matrix.variant }}-${{ matrix.part }}
-          path: |
-            src/target/stress/*.log
-            ${{ runner.temp }}/left.txt
+          name: planted-${{ matrix.side }}
+          path: ${{ runner.temp }}/planted

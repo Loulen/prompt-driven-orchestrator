@@ -413,6 +413,8 @@ gen.dump -> work.all repeated
 lap -> work.laps repeated
 other -> work
 work -> end
+gen.out+dump -> sum repeated
+sum -> end
 node {"id": "gen", "outputs": [{"name": "out"}, {"name": "dump", "port_type": "files"}]}
 "#;
         assert_str_eq!(
@@ -431,18 +433,26 @@ other: NotYet"#
         // Laps that failed, were stopped or still run give nothing; one skipped by hand does.
         let laps = "> node_started gen#1\n> node_completed gen#1\n> node_started gen#2\n> node_failed gen#2
 > node_completed lap#1 {\"skipped\": true, \"source\": \"skip_node\"}
-> node_started lap#2\n> node_completed lap#2\n> node_started lap#3
+> node_started lap#2\n> node_completed lap#2\n> node_started lap#3\n> node_failed lap#3
+> node_started lap#4\n> node_completed lap#4\n> node_started lap#5
 > node_completed other#1 {\"skipped\": true, \"source\": \"auto_skip_unreachable\"}";
         assert_str_eq!(
             reads(GRAPH, laps, "work", 7),
             r#"in <- start (prompt): _input/output.md
 out <- gen: gen/iter-1/out/output.md
 dump <- gen (folder): gen/iter-1/dump
-log <- lap: lap/iter-2/out/output.md
+log <- lap: lap/iter-4/out/output.md
 all <- gen (every lap) (folder): gen/iter-1/dump
-laps <- lap (every lap): lap/iter-1/out/output.md, lap/iter-2/out/output.md
+laps <- lap (every lap): lap/iter-1/out/output.md, lap/iter-2/out/output.md, lap/iter-4/out/output.md
 in <- other: other/iter-1/out/output.md
 other: NotTaken"#
+        );
+        // Every lap of each port of one edge.
+        let two = "> node_started gen#1\n> node_completed gen#1\n> node_started gen#2\n> node_completed gen#2";
+        assert_str_eq!(
+            reads(GRAPH, two, "sum", 1),
+            r#"out <- gen (every lap): gen/iter-1/out/output.md, gen/iter-2/out/output.md
+dump <- gen (every lap) (folder): gen/iter-1/dump, gen/iter-2/dump"#
         );
     }
 
@@ -456,7 +466,7 @@ item -> join
 join -> end
 loop {"id": "fan", "kind": "collection", "members": ["item"], "over": "items"}
 "#;
-        let done = "> node_started item#1\n> node_started item#2\n> node_completed item#2\n> node_completed item#1";
+        let done = "> node_started item#2\n> node_completed item#2\n> node_started item#1\n> node_completed item#1";
         assert_str_eq!(
             reads(GRAPH, done, "join", 1),
             "in <- item (every lap): item/iter-1/out/output.md, item/iter-2/out/output.md"

@@ -405,6 +405,8 @@ mod tests {
                 format!("{done}\n{aside}\n> node_completed aside#1"),
                 "a aside: yes, yes",
             ),
+            // A node added to the graph since the launch.
+            (two, format!("{done}\n> node_started late#1"), "a: yes, yes"),
             // A Run of before the snapshot waits for the nodes it knows.
             (bare, String::new(), ": no, no"),
             (bare, format!("{done}\n> node_started b#1"), "a b: no, no"),

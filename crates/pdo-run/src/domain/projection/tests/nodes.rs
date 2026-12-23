@@ -140,7 +140,7 @@ fn laps_waits_and_skips_of_a_node() {
     follow(
         r#"
 > run_started
-  run: run_id run-1, sandbox off, started_at @0, status running
+  run: pipeline_name "", run_id run-1, sandbox off, started_at @0, status running
 > node_started a#1
   nodes.a: iter 1, started_at @1, status running
   nodes.a.iterations[0]: iter 1, started_at @1, status running
@@ -249,8 +249,9 @@ fn loops_collections_and_switches() {
   collection_states.fan: done true
 > collection_started {"region_id": "bare"}
   (derived): open_regions ["bare"]
+  collection_states.bare: entry ""
 > collection_empty {"region_id": "none"}
-  collection_states.none: done true
+  collection_states.none: done true, entry ""
 > collection_started {"totally": "unrelated"}
 > switch_routed {"node_id": "sw", "chosen_branch": "pass"}
   nodes.sw: completed_at @19, completed_iters [1], iter 1, latest_completed_iter 1, started_at @19, status completed

@@ -8,6 +8,61 @@
 //! keeps it. The Makefile's `NO_PDO_ENV` strips the same set, as defence in
 //! depth; the Playwright side is `frontend/e2e/e2e-home.ts`.
 
+use std::path::{Path, PathBuf};
+
+/// The harnesses a daemon probes at its boot (`pdo-harness`, `registry/builtins.rs`).
+pub const HOST_HARNESSES: &[&str] = &["claude", "opencode", "copilot", "pi"];
+
+/// Gives this process the environment of the CI's runner: no real harness on the
+/// `PATH`, and no `$SHELL`, whose interactive rc files would put them back (ADR-0055).
+///
+/// nextest runs one process per test, and each test daemon probed the harnesses of the
+/// developer's machine at its boot: an interactive shell, then up to seven `node` and
+/// `bun` processes, 1263 times over. A test that needs a harness installs a fake one.
+///
+/// A folder of the `PATH` holding a harness is replaced by one of links to its other
+/// executables (`~/.local/bin` or an nvm `bin` hold much more than a harness), under
+/// `cache` (the target folder), made once per state of the folder.
+fn hide_host_harnesses(cache: &Path) {
+    std::env::remove_var("SHELL");
+    let Some(path) = std::env::var_os("PATH") else {
+        return;
+    };
+    let dirs = std::env::split_paths(&path).filter_map(|dir| without_harnesses(&dir, cache));
+    if let Ok(path) = std::env::join_paths(dirs) {
+        std::env::set_var("PATH", path);
+    }
+}
+
+/// `dir` when it holds no harness, else its shadow under `cache`; `None` when the shadow
+/// cannot be made: the folder then leaves the `PATH`.
+pub fn without_harnesses(dir: &Path, cache: &Path) -> Option<PathBuf> {
+    if !HOST_HARNESSES.iter().any(|name| dir.join(name).exists()) {
+        return Some(dir.to_path_buf());
+    }
+    let mut key = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(&dir, &mut key);
+    let modified = std::fs::metadata(dir).and_then(|m| m.modified()).ok()?;
+    std::hash::Hash::hash(&modified, &mut key);
+    let shadow = cache.join(format!("path-{:016x}", std::hash::Hasher::finish(&key)));
+    if shadow.is_dir() {
+        return Some(shadow);
+    }
+    // Filled aside then renamed: two test processes may make it at the same time.
+    let draft = cache.join(format!("path-draft-{}", std::process::id()));
+    std::fs::create_dir_all(&draft).ok()?;
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let name = entry.file_name();
+        if !HOST_HARNESSES.iter().any(|harness| name == *harness) {
+            let _ = std::os::unix::fs::symlink(entry.path(), draft.join(&name));
+        }
+    }
+    if std::fs::rename(&draft, &shadow).is_err() {
+        let _ = std::fs::remove_dir_all(&draft);
+    }
+    shadow.is_dir().then_some(shadow)
+}
+
 /// The only inherited `PDO_*` kept: the build knobs. An allow-list, so a new
 /// node variable is stripped with no change here.
 pub const KEPT_PDO_VARS: &[&str] = &[
@@ -48,6 +103,7 @@ pub fn scrub_inherited_pdo_env() {
         for key in inherited_node_vars(keys) {
             std::env::remove_var(key);
         }
+        hide_host_harnesses(Path::new(env!("CARGO_TARGET_TMPDIR")));
     }
     std::env::set_var(SCRUBBED_MARKER, std::process::id().to_string());
 }

@@ -366,3 +366,131 @@ pub(super) fn route_outgoing_edges(
 
     actions
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::{graph_text, journal};
+
+    fn parsed(graph: &str) -> PipelineDef {
+        let file = graph_text::pipeline(graph).to_string();
+        let parsed = pdo_pipeline::domain::pipeline::parse_pipeline(&file);
+        parsed.unwrap().pipeline
+    }
+
+    /// A command goes over every settled node, the pruned ones too, in no order: a play would see
+    /// what this one routes one time in two.
+    #[test]
+    fn a_pruned_node_routes_nothing() {
+        let pipeline = parsed("start -> gen\ngen -> ok when {\"go\": {\"eq\": true}}\nok -> end");
+        for (source, routed) in [
+            (crate::domain::state::AUTO_SKIP_UNREACHABLE_SOURCE, vec![]),
+            (
+                crate::domain::state::SKIP_NODE_SOURCE,
+                vec![SchedulerAction::Complete],
+            ),
+        ] {
+            let run = journal::run(&format!(
+                r#"> run_started
+> node_started gen#1
+> node_completed gen#1
+> node_completed ok#1 {{"skipped": true, "source": "{source}"}}"#
+            ));
+            let none = HashMap::new();
+            let actions = evaluate_outgoing_edges_with_context(&pipeline, &run, "ok", &none, &none);
+            assert_eq!(actions, routed, "{source}");
+        }
+    }
+
+    /// A command goes over the nodes that ended before a loop too: the loop does not start over.
+    #[test]
+    fn a_loop_entered_again_keeps_its_lap() {
+        let graph = r#"
+start -> gen
+gen -> build
+build -> check
+check -> build when {"ok": {"eq": false}}
+check -> end when {"ok": {"eq": true}}
+loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter": 3}
+"#;
+        let entered = |since: &str| {
+            let run = journal::run(&format!(
+                "> run_started\n> node_started gen#1\n> node_completed gen#1\n{since}"
+            ));
+            let none = HashMap::new();
+            evaluate_outgoing_edges_with_context(&parsed(graph), &run, "gen", &none, &none)
+        };
+        let build = SchedulerAction::Spawn {
+            node_id: "build".into(),
+            iter: 1,
+        };
+        let first_lap = SchedulerAction::LoopIterStarted {
+            loop_node_id: "fix".into(),
+            iter: 1,
+            max_iter: 3,
+        };
+        assert_eq!(entered(""), [first_lap, build.clone()]);
+        let lap_2 = r#"> loop_iter_started {"loop_node_id": "fix", "iter": 2, "max_iter": 3}"#;
+        assert_eq!(entered(lap_2), [build]);
+        // Nor does it start a lap past its bound.
+        let over = r#"> loop_iter_started {"loop_node_id": "fix", "iter": 3, "max_iter": 3}
+> node_started build#3
+> node_completed build#3
+> node_started check#3
+> node_completed check#3
+> command_issued {"command": "end_region", "region_id": "fix"}"#;
+        let started = |action: &SchedulerAction| matches!(action, SchedulerAction::Spawn { .. });
+        assert!(!entered(over).iter().any(started));
+    }
+
+    /// Nor does a collection.
+    #[test]
+    fn a_collection_entered_again_starts_no_lap() {
+        let graph = r#"
+start -> list
+list -> work
+work -> end
+loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
+"#;
+        let items = HashMap::from([("items".to_string(), serde_yaml::from_str("[1, 2]").unwrap())]);
+        let entered = |since: &str| {
+            let run = journal::run(&format!(
+                "> run_started\n> node_started list#1\n> node_completed list#1\n{since}"
+            ));
+            let none = HashMap::new();
+            evaluate_outgoing_edges_with_context(&parsed(graph), &run, "list", &none, &items).len()
+        };
+        // The collection and its two laps.
+        assert_eq!(entered(""), 3);
+        let open =
+            r#"> collection_started {"region_id": "fan", "entry": "work", "total_items": 2}"#;
+        assert_eq!(entered(open), 0);
+    }
+
+    /// An old switch node sends the Run down the branch it chose.
+    #[test]
+    fn a_switch_feeds_the_branch_it_chose() {
+        let graph = r#"
+gen -> sw
+sw.again -> fix
+sw.default -> ship
+node {"id": "gen", "outputs": [{"name": "out", "frontmatter": {"verdict": {"type": "string"}}}]}
+node {"id": "sw", "type": "switch", "inputs": [{"name": "in"}], "outputs": [{"name": "again", "when": {"verdict": {"eq": "$BAD"}}}, {"name": "default"}]}
+fix -> end
+ship -> end
+start -> gen
+"#;
+        let run = journal::run("> run_started\n> node_started gen#1\n> node_completed gen#1");
+        for (verdict, chosen) in [("FAIL", "fix"), ("PASS", "ship")] {
+            let fields = HashMap::from([("verdict".to_string(), verdict.into())]);
+            let vars = HashMap::from([("BAD".to_string(), "FAIL".into())]);
+            let actions =
+                evaluate_outgoing_edges_with_context(&parsed(graph), &run, "sw", &vars, &fields);
+            let started = actions.iter().filter_map(|action| match action {
+                SchedulerAction::Spawn { node_id, .. } => Some(node_id.as_str()),
+                _ => None,
+            });
+            assert_eq!(started.collect::<Vec<_>>(), [chosen], "{actions:?}");
+        }
+    }
+}

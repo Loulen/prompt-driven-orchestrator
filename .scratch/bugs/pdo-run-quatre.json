@@ -1,0 +1,4 @@
+[["two-edges","domain/scheduler/edges.rs","if !actions.contains(&spawn) {","if BUG || !actions.contains(&spawn) {"],
+ ["self-edge","domain/scheduler/collections.rs",".filter(|e| e.source.node != target_node_id)",".filter(|e| BUG || e.source.node != target_node_id)"],
+ ["dead-branch","domain/scheduler/collections.rs","let mut visiting = HashSet::new();\n        is_node_dead(","let mut visiting = HashSet::new();\n        !BUG && is_node_dead("],
+ ["break","domain/scheduler/loops.rs","if loop_state.break_received {","if !BUG && loop_state.break_received {"]]

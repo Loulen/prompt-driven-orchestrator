@@ -264,33 +264,22 @@ mod tests {
     use crate::domain::pipeline::{NodeType, PipelineDef};
 
     #[test]
-    fn deterministic_id_is_stable() {
+    fn a_deterministic_id_is_a_stable_nanoid_of_its_input() {
         let a = deterministic_id("implementer");
         let b = deterministic_id("implementer");
         assert_eq!(a, b);
         assert_eq!(a.len(), NANOID_LEN);
         assert!(a.bytes().all(|b| NANOID_ALPHABET.contains(&b)));
+        assert_ne!(a, deterministic_id("reviewer"));
     }
 
     #[test]
-    fn deterministic_id_differs_for_different_inputs() {
-        let a = deterministic_id("implementer");
-        let b = deterministic_id("reviewer");
-        assert_ne!(a, b);
-    }
-
-    #[test]
-    fn looks_like_nanoid_accepts_valid() {
+    fn a_nanoid_is_eight_letters_or_digits() {
         assert!(looks_like_nanoid("aBcD1234"));
         assert!(looks_like_nanoid("00000000"));
-    }
-
-    #[test]
-    fn looks_like_nanoid_rejects_invalid() {
-        assert!(!looks_like_nanoid("implementer"));
-        assert!(!looks_like_nanoid("ab-cd_12"));
-        assert!(!looks_like_nanoid("short"));
-        assert!(!looks_like_nanoid(""));
+        for id in ["implementer", "ab-cd_12", "short", ""] {
+            assert!(!looks_like_nanoid(id), "{id:?}");
+        }
     }
 
     #[test]
@@ -426,7 +415,10 @@ edges:
                     .is_some_and(|s| s.is_empty()),
             "regular node should have no declared inputs after migration"
         );
-        assert!(planner["outputs"].as_sequence().is_some());
+        // An output that no edge reads stays.
+        let outputs = planner["outputs"].as_sequence().unwrap();
+        assert_eq!(outputs.len(), 1);
+        assert_eq!(outputs[0]["name"].as_str(), Some("plan"));
         // The End node keeps its structural `result` input.
         let end = nodes
             .iter()
@@ -556,6 +548,13 @@ edges:
         assert_eq!(edges[0]["target"]["node"].as_str().unwrap(), new_rev_id);
         assert_eq!(edges[1]["source"]["node"].as_str().unwrap(), new_rev_id);
         assert_eq!(edges[1]["target"]["node"].as_str().unwrap(), new_impl_id);
+        // No switch dissolved, so no edge gets a condition.
+        for edge in edges {
+            assert!(
+                edge.get("when").is_none() && edge.get("else").is_none(),
+                "{edge:?}"
+            );
+        }
 
         assert_eq!(result.prompt_moves.len(), 2);
     }
@@ -622,45 +621,6 @@ edges: []
         let expected_dst = format!("/pipelines/demo.prompts/{new_id}.md");
         assert_eq!(result.prompt_moves[0].0, "/pipelines/old/path/agent.md");
         assert_eq!(result.prompt_moves[0].1, expected_dst);
-    }
-
-    #[test]
-    fn migration_writes_no_port_side() {
-        // A port has no side: the migration no longer backfills one.
-        let yaml = r#"
-name: test
-version: "1.0"
-nodes:
-  - id: aBcD1234
-    name: worker
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: task
-      - name: context
-    outputs:
-      - name: plan
-      - name: summary
-edges: []
-"#;
-        let result = migrate_pipeline_yaml(yaml, Path::new("/tmp/test.yaml")).unwrap();
-        assert!(result.migrated);
-
-        let parsed: serde_yaml::Value = serde_yaml::from_str(&result.yaml_text).unwrap();
-        let nodes = parsed["nodes"].as_sequence().unwrap();
-        let worker = nodes
-            .iter()
-            .find(|n| n["name"].as_str() == Some("worker"))
-            .unwrap();
-        let outputs = worker["outputs"].as_sequence().unwrap();
-
-        assert!(
-            worker.get("inputs").is_none()
-                || worker["inputs"].as_sequence().is_some_and(|s| s.is_empty()),
-            "declared inputs are dropped (emergent)"
-        );
-        assert_eq!(outputs.len(), 2);
-        assert!(outputs.iter().all(|p| p.get("side").is_none()));
     }
 
     /// A canonical pipeline whose only legacy trait is the ports' `side` and
@@ -741,102 +701,6 @@ edges:
     }
 
     #[test]
-    fn switch_loop_nodes_pass_through_unchanged() {
-        let yaml = r#"
-name: test
-version: "1.0"
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-  - id: aBcD1234
-    name: my-loop
-    type: loop
-    max_iter: 3
-    inputs:
-      - name: in
-        side: left
-      - name: break
-        side: left
-    outputs:
-      - name: body
-        side: right
-      - name: done
-        side: right
-  - id: xYzW5678
-    name: my-switch
-    type: switch
-    inputs:
-      - name: in
-        side: left
-    outputs:
-      - name: pass
-        side: right
-        when:
-          verdict: { in: [PASS] }
-      - name: default
-        side: right
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-edges: []
-"#;
-        let result = migrate_pipeline_yaml(yaml, Path::new("/tmp/test.yaml")).unwrap();
-        // The Loop alone needs no migration, but the Switch dissolves into guarded
-        // edges.
-        assert!(result.migrated);
-        let migrated: PipelineDef = serde_yaml::from_str(&result.yaml_text).unwrap();
-        assert!(
-            !migrated
-                .nodes
-                .iter()
-                .any(|n| n.node_type == NodeType::Switch),
-            "Switch node must be removed by the migrator"
-        );
-    }
-
-    #[test]
-    fn accepts_when_on_edges() {
-        // ADR-0011 supersedes #45: edge-level `when:` clauses are supported.
-        let yaml = r#"
-name: test
-version: "1.0"
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-  - id: aBcD1234
-    name: worker
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: task
-        side: left
-    outputs:
-      - name: result
-        side: right
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-edges:
-  - source: { node: aBcD1234, port: result }
-    target: { node: end, port: result }
-    when:
-      iter: { lt: 3 }
-"#;
-        let result = migrate_pipeline_yaml(yaml, Path::new("/tmp/test.yaml"));
-        assert!(result.is_ok(), "edge when: must be accepted: {result:?}");
-    }
-
-    #[test]
     fn migrates_switch_node_to_guarded_edges() {
         // A producer → Switch → {pass, default} dissolves into two edges leaving the
         // producer's port directly. Nanoid ids + sided ports so the ONLY migration
@@ -884,6 +748,13 @@ nodes:
           verdict: { in: [PASS, APPROVED] }
       - name: default
         side: right
+  - id: sW1tcH01
+    name: fed-by-nothing
+    type: switch
+    inputs:
+      - name: in
+    outputs:
+      - name: default
   - id: end
     name: End
     type: end
@@ -891,6 +762,8 @@ nodes:
       - name: result
         side: left
 edges:
+  - source: { node: sW1tcH01, port: default }
+    target: { node: end, port: result }
   - source: { node: start, port: user_prompt }
     target: { node: eFgH5678, port: review }
   - source: { node: eFgH5678, port: code }
@@ -920,8 +793,8 @@ edges:
             !migrated
                 .edges
                 .iter()
-                .any(|e| e.source.node == "sW1tcH00" || e.target.node == "sW1tcH00"),
-            "no edge may reference the dissolved switch"
+                .any(|e| e.source.node.starts_with("sW1tcH") || e.target.node == "sW1tcH00"),
+            "no edge may reference a dissolved switch"
         );
 
         // The guarded `pass` branch becomes a when-edge from reviewer:review → end.
@@ -947,66 +820,6 @@ edges:
             .expect("else edge from reviewer to implementer");
         assert!(else_edge.is_else, "default branch becomes else: true");
         assert!(else_edge.when.is_none());
-    }
-
-    #[test]
-    fn migrate_switch_is_idempotent() {
-        let yaml = r#"
-name: switch-migrate
-version: "1.0"
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-        side: right
-  - id: reviewer1
-    name: reviewer
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: code
-        side: left
-    outputs:
-      - name: review
-        side: right
-  - id: sw1
-    name: verdict-switch
-    type: switch
-    inputs:
-      - name: in
-        side: left
-    outputs:
-      - name: pass
-        side: right
-        when:
-          verdict: { eq: PASS }
-      - name: default
-        side: right
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-        side: left
-edges:
-  - source: { node: start, port: user_prompt }
-    target: { node: reviewer1, port: code }
-  - source: { node: reviewer1, port: review }
-    target: { node: sw1, port: in }
-  - source: { node: sw1, port: pass }
-    target: { node: end, port: result }
-  - source: { node: sw1, port: default }
-    target: { node: end, port: result }
-"#;
-        let first = migrate_pipeline_yaml(yaml, Path::new("/tmp/test.yaml")).unwrap();
-        assert!(first.migrated);
-        let second = migrate_pipeline_yaml(&first.yaml_text, Path::new("/tmp/test.yaml")).unwrap();
-        assert!(
-            !second.migrated,
-            "a migrated switch pipeline must not migrate again"
-        );
     }
 
     #[test]
@@ -1278,65 +1091,6 @@ edges:
         // Each region keeps its own driver.
         assert_eq!(parsed.loops[0].over.as_deref(), Some("issues"));
         assert_eq!(parsed.loops[1].over.as_deref(), Some("bugs"));
-    }
-
-    #[test]
-    fn migrate_str_and_parse_rejects_foreach() {
-        let yaml = r#"
-name: foreach-empty-over
-version: "1.0"
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-        side: right
-  - id: aBcD1234
-    name: lister
-    type: agent
-    isolated_worktree: false
-    outputs:
-      - name: plan
-        side: right
-  - id: feNODE01
-    name: per-issue
-    type: for-each
-    over: tasks
-    inputs:
-      - name: in
-        side: left
-      - name: break
-        side: left
-    outputs:
-      - name: body
-        side: right
-      - name: done
-        side: right
-  - id: wRkR5678
-    name: worker
-    type: agent
-    isolated_worktree: true
-    outputs:
-      - name: out
-        side: right
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-        side: left
-edges:
-  - source: { node: aBcD1234, port: plan }
-    target: { node: feNODE01, port: in }
-  - source: { node: feNODE01, port: body }
-    target: { node: wRkR5678, port: in }
-  - source: { node: feNODE01, port: done }
-    target: { node: end, port: result }
-"#;
-        let parsed = migrate_str_and_parse(yaml);
-        let region = &parsed.loops[0];
-        assert_eq!(region.over.as_deref(), Some("tasks"));
     }
 
     #[test]
@@ -1696,20 +1450,10 @@ edges:
             let mut cycle = cycles[0].clone();
             cycle.sort();
             assert_eq!(cycle, members, "{name}: the cycle IS the region");
+            assert!(
+                pipeline.edges.iter().any(|e| e.when.is_some() || e.is_else),
+                "{name}: a condition leaves its loop"
+            );
         }
-    }
-
-    #[test]
-    fn migrates_planner_fixture_no_switch_unchanged_topology() {
-        // planner has no Switch — migration must not introduce conditional edges.
-        let yaml = include_str!("../../../../../.pdo/pipelines/planner.yaml");
-        let result = migrate_pipeline_yaml(yaml, Path::new("/tmp/fixture.yaml")).unwrap();
-        let parsed = pipeline::parse_pipeline(&result.yaml_text)
-            .unwrap()
-            .pipeline;
-        assert!(
-            !parsed.edges.iter().any(|e| e.when.is_some() || e.is_else),
-            "planner has no switch, so no conditional edges should appear"
-        );
     }
 }

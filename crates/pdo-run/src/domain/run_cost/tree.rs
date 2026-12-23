@@ -167,165 +167,192 @@ pub fn tree_cost(
 
 #[cfg(test)]
 mod tests {
+    use pretty_assertions::assert_eq;
+
     use super::*;
     use crate::domain::state::CostForm;
 
-    fn claude(usd: f64) -> CostStat {
-        CostStat {
-            usd,
-            partial: false,
-            unpriced_models: Vec::new(),
-            uncosted_harnesses: Vec::new(),
-            by_harness: vec![HarnessCost {
-                harness: "claude".into(),
-                usd,
-                form: CostForm::Derived,
-                partial: false,
-                unpriced_models: Vec::new(),
-                reported_in_usd: false,
-            }],
-        }
-    }
-
-    fn partial(usd: f64, model: &str) -> CostStat {
-        let mut c = claude(usd);
-        c.partial = true;
-        c.unpriced_models = vec![model.into()];
-        c.by_harness[0].partial = true;
-        c.by_harness[0].unpriced_models = vec![model.into()];
-        c
-    }
-
-    fn approx(a: f64, b: f64) -> bool {
-        (a - b).abs() < 1e-9
-    }
-
-    #[test]
-    fn descendants_walk_every_depth_and_leave_other_trees_out() {
-        let links = [
-            ("root", None),
-            ("a", Some("root")),
-            ("b", Some("root")),
-            ("a1", Some("a")),
-            ("a1x", Some("a1")),
-            ("other", None),
-            ("o1", Some("other")),
-        ];
-        let tree = RunTree::from_links(links);
-        assert_eq!(
-            tree.descendants("root"),
-            vec![
-                ("a".to_string(), 1),
-                ("b".to_string(), 1),
-                ("a1".to_string(), 2),
-                ("a1x".to_string(), 3)
-            ]
-        );
-        assert_eq!(tree.descendants("a1x"), vec![]);
-        assert_eq!(
-            tree.descendants("a"),
-            vec![("a1".to_string(), 1), ("a1x".to_string(), 2)]
-        );
-    }
-
-    #[test]
-    fn a_forgotten_descendant_takes_its_subtree_out() {
-        // `a` was forgotten: its log is gone, so it is not among the links,
-        // and neither is its link to `root`. Its child `a1` keeps pointing at
-        // it and roots its own tree.
-        let links = [("root", None), ("b", Some("root")), ("a1", Some("a"))];
-        assert_eq!(
-            RunTree::from_links(links).descendants("root"),
-            vec![("b".to_string(), 1)]
-        );
-    }
-
-    #[test]
-    fn a_cycle_is_cut() {
-        let links = [("x", Some("y")), ("y", Some("x"))];
-        assert_eq!(
-            RunTree::from_links(links).descendants("x"),
-            vec![("y".to_string(), 1)]
-        );
-    }
-
-    #[test]
-    fn a_run_without_descendant_has_no_tree_cost() {
-        assert_eq!(tree_cost(Some(claude(1.0)), &[]), None);
-    }
-
-    #[test]
-    fn the_tree_sums_the_parent_and_every_depth() {
-        let t = tree_cost(
-            Some(claude(0.8)),
-            &[
-                (1, Some(claude(1.0))),
-                (1, Some(claude(1.1))),
-                (2, Some(claude(1.3))),
-            ],
-        )
-        .unwrap();
-        assert!(approx(t.total.as_ref().unwrap().usd, 4.2));
-        assert!(approx(t.parent.as_ref().unwrap().usd, 0.8));
-        assert!(approx(t.children.as_ref().unwrap().usd, 3.4));
-        assert_eq!(t.descendants, 3);
-        assert_eq!(t.unavailable_runs, 0);
-        assert_eq!(t.by_depth.len(), 2);
-        assert_eq!((t.by_depth[0].depth, t.by_depth[0].runs), (1, 2));
-        assert!(approx(t.by_depth[0].cost.as_ref().unwrap().usd, 2.1));
-        assert_eq!((t.by_depth[1].depth, t.by_depth[1].runs), (2, 1));
-        assert!(approx(t.by_depth[1].cost.as_ref().unwrap().usd, 1.3));
-        // The per-harness slices are cumulated.
-        let slices = &t.total.as_ref().unwrap().by_harness;
-        assert_eq!(slices.len(), 1);
-        assert!(approx(slices[0].usd, 4.2));
-    }
-
-    #[test]
-    fn an_uncomputable_descendant_refuses_the_sums_it_belongs_to_only() {
-        let t = tree_cost(Some(claude(1.0)), &[(1, Some(claude(2.0))), (2, None)]).unwrap();
-        assert_eq!(t.total, None, "« — »: the tree is not summable");
-        assert_eq!(t.children, None);
-        assert!(
-            approx(t.parent.as_ref().unwrap().usd, 1.0),
-            "the parent slice stays"
-        );
-        assert!(
-            approx(t.by_depth[0].cost.as_ref().unwrap().usd, 2.0),
-            "depth 1 stays"
-        );
-        assert_eq!(t.by_depth[1].cost, None);
-        assert_eq!(t.unavailable_runs, 1);
-    }
-
-    #[test]
-    fn an_uncosted_harness_makes_the_sum_unavailable_but_keeps_the_slices() {
-        let opencode = CostStat {
+    /// A Run's cost from `claude 1 + pi 2 mystery + opencode ?`: what each harness cost, the model it
+    /// has no price for, `?` for a harness that does not tell its cost. `-` is a cost nobody can read.
+    fn cost(told: &str) -> Option<CostStat> {
+        let mut cost = CostStat {
             usd: 0.0,
             partial: false,
             unpriced_models: Vec::new(),
-            uncosted_harnesses: vec!["opencode".into()],
-            by_harness: vec![claude(0.5).by_harness[0].clone()],
+            uncosted_harnesses: Vec::new(),
+            by_harness: Vec::new(),
         };
-        let t = tree_cost(Some(claude(1.0)), &[(1, Some(opencode))]).unwrap();
-        let total = t.total.unwrap();
-        assert_eq!(total.uncosted_harnesses, ["opencode"]);
-        assert!(!total.partial);
-        assert!(approx(total.by_harness[0].usd, 1.5));
-        assert_eq!(t.unavailable_runs, 0);
+        for told in told.split(" + ") {
+            let words: Vec<&str> = told.split(' ').collect();
+            let (harness, usd) = match words[..] {
+                ["-"] => return None,
+                [harness, "?"] => {
+                    cost.uncosted_harnesses.push(harness.into());
+                    continue;
+                }
+                [harness, usd, ..] => (harness, usd.parse().unwrap()),
+                _ => panic!("{told}"),
+            };
+            let unpriced: Vec<String> = words[2..].iter().map(|model| model.to_string()).collect();
+            cost.usd += usd;
+            cost.partial |= !unpriced.is_empty();
+            cost.unpriced_models.extend(unpriced.clone());
+            cost.by_harness.push(HarnessCost {
+                harness: harness.into(),
+                usd,
+                form: CostForm::Derived,
+                partial: !unpriced.is_empty(),
+                unpriced_models: unpriced,
+                reported_in_usd: harness == "pi",
+            });
+        }
+        Some(cost)
     }
 
+    fn told(cost: &Option<CostStat>) -> String {
+        let Some(cost) = cost else {
+            return "-".into();
+        };
+        let amount = |usd: f64, partial: bool, unpriced: &[String]| {
+            let usd = (usd * 1e6).round() / 1e6;
+            let least = if partial { " at least" } else { "" };
+            format!("{usd}{least} {}", unpriced.join(" "))
+                .trim_end()
+                .to_string()
+        };
+        let harnesses = cost.by_harness.iter().map(|harness| {
+            let exact = if harness.reported_in_usd { "" } else { "~" };
+            let amount = amount(harness.usd, harness.partial, &harness.unpriced_models);
+            format!("{} {exact}{amount}", harness.harness)
+        });
+        let harnesses = harnesses.collect::<Vec<_>>().join(" + ");
+        let total = amount(cost.usd, cost.partial, &cost.unpriced_models);
+        match cost.uncosted_harnesses.join(" ") {
+            silent if silent.is_empty() => format!("{total} = {harnesses}"),
+            silent => format!("{total} without {silent} = {harnesses}"),
+        }
+    }
+
+    fn tree(parent: &str, descendants: &[(u32, &str)]) -> Vec<String> {
+        let descendants: Vec<_> = descendants
+            .iter()
+            .map(|(at, told)| (*at, cost(told)))
+            .collect();
+        let Some(tree) = tree_cost(cost(parent), &descendants) else {
+            return Vec::new();
+        };
+        let mut out = vec![
+            format!("total {}", told(&tree.total)),
+            format!("parent {}", told(&tree.parent)),
+            format!("{} below {}", tree.descendants, told(&tree.children)),
+        ];
+        for depth in &tree.by_depth {
+            out.push(format!(
+                "{} at {} {}",
+                depth.runs,
+                depth.depth,
+                told(&depth.cost)
+            ));
+        }
+        if tree.unavailable_runs > 0 {
+            out.push(format!("{} unreadable", tree.unavailable_runs));
+        }
+        out
+    }
+
+    /// The cost of a Run and of all those it launched, depth by depth. A cost nobody can read takes
+    /// away every sum it is in, and no other.
     #[test]
-    fn a_lower_bound_descendant_makes_the_tree_a_lower_bound() {
-        let t = tree_cost(Some(claude(1.0)), &[(1, Some(partial(0.5, "mystery")))]).unwrap();
-        let total = t.total.unwrap();
-        assert!(approx(total.usd, 1.5));
-        assert!(total.partial);
-        assert_eq!(total.unpriced_models, ["mystery"]);
-        assert!(total.by_harness[0].partial);
-        assert!(
-            !t.parent.unwrap().partial,
-            "the parent's own cost is untouched"
+    fn what_a_run_and_its_children_cost() {
+        assert_eq!(tree("claude 1", &[]), Vec::<String>::new());
+        assert_eq!(
+            tree(
+                "claude 0.8",
+                &[(2, "pi 1.3"), (1, "claude 1 + pi 2"), (1, "claude 1.1")]
+            ),
+            [
+                "total 6.2 = claude ~2.9 + pi 3.3",
+                "parent 0.8 = claude ~0.8",
+                "3 below 5.4 = claude ~2.1 + pi 3.3",
+                "2 at 1 4.1 = claude ~2.1 + pi 2",
+                "1 at 2 1.3 = pi 1.3"
+            ]
         );
+        assert_eq!(
+            tree("claude 1", &[(1, "pi 2"), (2, "-")]),
+            [
+                "total -",
+                "parent 1 = claude ~1",
+                "2 below -",
+                "1 at 1 2 = pi 2",
+                "1 at 2 -",
+                "1 unreadable"
+            ]
+        );
+        assert_eq!(
+            tree("-", &[(1, "claude 2")]),
+            [
+                "total -",
+                "parent -",
+                "1 below 2 = claude ~2",
+                "1 at 1 2 = claude ~2",
+                "1 unreadable"
+            ]
+        );
+        // A lower bound anywhere, a harness that tells nothing anywhere.
+        assert_eq!(
+            tree(
+                "claude 1 opus-9",
+                &[(1, "claude 2 mystery"), (1, "claude 2 mystery")]
+            ),
+            [
+                "total 5 at least mystery opus-9 = claude ~5 at least mystery opus-9",
+                "parent 1 at least opus-9 = claude ~1 at least opus-9",
+                "2 below 4 at least mystery = claude ~4 at least mystery",
+                "2 at 1 4 at least mystery = claude ~4 at least mystery"
+            ]
+        );
+        assert_eq!(
+            tree(
+                "claude 1 mystery",
+                &[
+                    (1, "claude 2 + opencode ?"),
+                    (2, "agy ?"),
+                    (2, "opencode ?")
+                ]
+            ),
+            [
+                "total 0 without agy opencode = claude ~3 at least mystery",
+                "parent 1 at least mystery = claude ~1 at least mystery",
+                "3 below 0 without agy opencode = claude ~2",
+                "1 at 1 0 without opencode = claude ~2",
+                "2 at 2 0 without agy opencode = "
+            ]
+        );
+    }
+
+    /// Who a Run launched, from what each Run says of its parent.
+    #[test]
+    fn who_a_run_launched() {
+        let below = |run: &str, links: &str| -> String {
+            let links: Vec<_> = links
+                .split_whitespace()
+                .map(|link| match link.split_once('<') {
+                    Some((run, parent)) => (run, Some(parent)),
+                    None => (link, None),
+                })
+                .collect();
+            let below = RunTree::from_links(links).descendants(run);
+            let below = below.iter().map(|(run, depth)| format!("{run}@{depth}"));
+            below.collect::<Vec<_>>().join(" ")
+        };
+        let runs = "root b<root a<root a1<a a1x<a1 other o1<other";
+        assert_eq!(below("root", runs), "a@1 b@1 a1@2 a1x@3");
+        assert_eq!(below("a", runs), "a1@1 a1x@2");
+        assert_eq!(below("a1x", runs), "");
+        // `a` was forgotten, and what it launched with it.
+        assert_eq!(below("root", "root b<root a1<a"), "b@1");
+        // The daemon never writes a circle: it is cut.
+        assert_eq!(below("x", "x<y y<x"), "y@1");
     }
 }

@@ -301,4 +301,22 @@ fn a_run_parked_on_an_incident_then_reopened() {
   no start_node
 "#,
     );
+    // An old one: `merge` was a type of node, and an agent solved the conflicts.
+    follow(
+        r#"
+> run_started {"pipeline_name": "p", "node_defs": [{"id": "gather", "name": "Gather", "node_type": "merge", "view_x": null, "view_y": null,
+>   "inputs": [{"name": "branches", "side": "left"}], "outputs": [{"name": "merged", "side": "right"}]}]}
+  node_defs[0]: id gather, name Gather, node_type merge
+  node_defs[0].inputs[0]: name branches
+  node_defs[0].outputs[0]: name merged
+  run: pipeline_name p, run_id run-1, sandbox off, started_at @0, status running
+  start_node: input_path "_input/output.md", started_at @0, target_node_ids ["gather"]
+> node_started gather#1 {"node_type": "merge", "isolated_worktree": true}
+  nodes.gather: isolated_worktree true, iter 1, started_at @1, status running
+  nodes.gather.iterations[0]: iter 1, started_at @1, status running
+  run: sessions_spawned 1
+> merge_resolver_started {"conflicting_node_id": "gather", "iter": 1}
+> merge_resolver_completed
+"#,
+    );
 }

@@ -713,6 +713,10 @@ mod restart_node_truth;
 #[path = "retry_loop_member.rs"]
 mod retry_loop_member;
 
+// A Retry before a bounded loop goes on at its next lap (CORE-681).
+#[path = "retry_before_loop.rs"]
+mod retry_before_loop;
+
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;
 

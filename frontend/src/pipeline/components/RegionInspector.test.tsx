@@ -253,6 +253,19 @@ describe("RegionInspector — Plafond de coût", () => {
     expect(screen.getByTestId("region-followed-note")).toHaveTextContent("Edit for this run");
   });
 
+  it("reads the lap against the bound a Retry upstream raised, the declared one beside it (CORE-681)", () => {
+    selectRegion([reviewLoop], "review_loop");
+    const run = runWith({
+      loop_states: { review_loop: { loop_node_id: "review_loop", current_iter: 4, max_iter: 6, break_received: false, done: false } },
+      region_max_iter_overrides: { review_loop: 6 },
+    });
+    render(<RegionInspector runState={run} locked />);
+    expect(screen.getByText(/lap 4\/6/)).toBeInTheDocument();
+    expect(screen.getByText(/max 6 \(declared 3\)/)).toBeInTheDocument();
+    // The field still edits the declared bound.
+    expect(screen.getByTestId("region-max-iter")).toHaveValue(3);
+  });
+
   it("shows no Loop cost section off a Run", () => {
     selectRegion([{ ...reviewLoop, max_cost_usd: 5 }], "review_loop");
     render(<RegionInspector />);

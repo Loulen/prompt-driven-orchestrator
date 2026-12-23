@@ -100,6 +100,11 @@ pub(super) fn apply_loop_event(state: &mut RunState, event: &Event) {
                         });
                     ls.current_iter = iter;
                     ls.max_iter = max_iter;
+                    // A relance de boucle (a Retry upstream, `loop_relap`) opens
+                    // the next lap of a loop that may have been ended by hand.
+                    if payload.get("relap_from").is_some() {
+                        ls.done = false;
+                    }
                 }
             }
         }

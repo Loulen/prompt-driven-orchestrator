@@ -26,13 +26,23 @@ const LEAF: &str =
     "#!/usr/bin/env bash\nset -euo pipefail\nprintf 'done\\n' > \"$PDO_OUTPUT_OUT\"\n";
 
 /// The pipeline: `start -> a`, `a` declares `outputs` in that order, then
-/// `edges` (YAML, already indented) leave `a`; `b` and `c` both feed `end`.
+/// `edges` (YAML, already indented) leave `a`; `b` and `c` both feed `end`. `c`
+/// is there only when an edge leads to it: without one it would start with the
+/// Run and race with `a`.
 fn pipeline_yaml(outputs: &[&str], edges: &str, loops: &str) -> String {
     let outs = outputs
         .iter()
         .map(|o| format!("{{ name: {o} }}"))
         .collect::<Vec<_>>()
         .join(", ");
+    let (c_node, c_edge) = if edges.contains("node: c,") {
+        (
+            "  - { id: c, name: c, type: script, outputs: [{ name: out }] }\n",
+            "  - source: { node: c, port: out }\n    target: { node: end, port: result }\n",
+        )
+    } else {
+        ("", "")
+    };
     format!(
         r#"name: {PIPELINE}
 version: "1.0"
@@ -40,16 +50,13 @@ nodes:
   - {{ id: start, name: Start, type: start, outputs: [{{ name: user_prompt }}] }}
   - {{ id: a, name: a, type: script, outputs: [{outs}] }}
   - {{ id: b, name: b, type: script, outputs: [{{ name: out }}] }}
-  - {{ id: c, name: c, type: script, outputs: [{{ name: out }}] }}
-  - {{ id: end, name: End, type: end, inputs: [{{ name: result }}] }}
+{c_node}  - {{ id: end, name: End, type: end, inputs: [{{ name: result }}] }}
 edges:
   - source: {{ node: start, port: user_prompt }}
     target: {{ node: a, port: task }}
 {edges}  - source: {{ node: b, port: out }}
     target: {{ node: end, port: result }}
-  - source: {{ node: c, port: out }}
-    target: {{ node: end, port: result }}
-{loops}"#
+{c_edge}{loops}"#
     )
 }
 
@@ -195,6 +202,37 @@ async fn a_carried_output_beats_a_non_carried_one_declared_later() {
     assert_took_b(&daemon, &run_id, &run).await;
 }
 
+/// Whatever the order in which the node declares them.
+#[tokio::test]
+async fn between_two_carried_outputs_the_first_port_of_the_edge_wins() {
+    for outputs in [["review", "notes"], ["notes", "review"]] {
+        let (daemon, run_id, run) = run_to_end(
+            pipeline_yaml(&outputs, &two_port_edges("{ verdict: { eq: PASS } }"), ""),
+            producer(&[("review", "verdict: PASS"), ("notes", "verdict: FAIL")]),
+        )
+        .await;
+        assert_took_b(&daemon, &run_id, &run).await;
+    }
+}
+
+#[tokio::test]
+async fn the_second_carried_output_beats_a_non_carried_one_declared_later() {
+    let (daemon, run_id, run) = run_to_end(
+        pipeline_yaml(
+            &["review", "notes", "extra"],
+            &two_port_edges("{ verdict: { eq: PASS } }"),
+            "",
+        ),
+        producer(&[
+            ("review", "note: n"),
+            ("notes", "verdict: PASS"),
+            ("extra", "verdict: FAIL"),
+        ]),
+    )
+    .await;
+    assert_took_b(&daemon, &run_id, &run).await;
+}
+
 #[tokio::test]
 async fn a_qualified_field_keeps_reading_its_own_output() {
     let (daemon, run_id, run) = run_to_end(
@@ -234,6 +272,26 @@ async fn a_loop_exit_reads_the_carried_output_and_the_park_message_names_it() {
         run["nodes"]["b"]["status"] != "completed" && run["nodes"]["b"]["status"] != "running",
         "b never starts: {run}"
     );
+    let reason = run["awaiting_reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains("verdict=FAIL") && !reason.contains("verdict=PASS"),
+        "the park message names the value the routing read: {reason}"
+    );
+}
+
+#[tokio::test]
+async fn a_run_no_edge_matches_names_the_value_the_routing_read() {
+    let edges = "  - source: { node: a, port: review }
+    target: { node: b, port: review }
+    when: { verdict: { eq: PASS } }
+";
+    let (_daemon, _run_id, run) = run_to_end(
+        pipeline_yaml(&["review", "notes"], edges, ""),
+        producer(&[("review", "verdict: FAIL"), ("notes", "verdict: PASS")]),
+    )
+    .await;
+    assert_eq!(run["status"], "awaiting_user", "{run}");
+    assert_eq!(run["awaiting_reason_code"], "unrouted", "{run}");
     let reason = run["awaiting_reason"].as_str().unwrap_or_default();
     assert!(
         reason.contains("verdict=FAIL") && !reason.contains("verdict=PASS"),

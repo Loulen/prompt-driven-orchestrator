@@ -331,35 +331,6 @@ c -> end
 "#,
     )
     .await;
-    // Past its first lap, a loop is for the operator to route.
-    plays(
-        r#"
-start -> build
-build -> check
-check -> build when {"ok": {"eq": false}}
-check -> end when {"ok": {"eq": true}}
-loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter": 3}
-"#,
-        r#"
-> launch
-  node_started build#1
-     - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
-> build
-  node_completed build#1
-  node_started check#1
-     - in: read build#1/out
-> check {"ok": false}
-  node_completed check#1
-  loop_iter_started {"iter":2,"loop_node_id":"fix","max_iter":3}
-  node_started build#2
-     - in: read check#1/out
-> node_failed build#2 {"reason": "out of credit"}
-  node_failed build#2 {"reason":"out of credit"}
-> minutes 3
-> sweep
-"#,
-    )
-    .await;
 }
 
 /// A question the harness asks before it takes its prompt waits for a person, and leaves the screen

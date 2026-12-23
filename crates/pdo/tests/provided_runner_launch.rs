@@ -27,13 +27,30 @@ use crate::test_extension::runners::sessions_under;
 const TAIL: &str = "H=\"$HOME/tentatives\"; T=\"$PDO_NODE_ITER.$PDO_ATTEMPT\"; \
      mkdir -p \"$H\"; echo $$ > \"$H/$T.pid\"; sleep 600";
 
-/// How long the Runner takes to create each session.
-const SLOW: Duration = Duration::from_secs(5);
+/// The Runner holds each session creation until [`release`]: longer than any
+/// of these tests lasts.
+const HELD_MS: u64 = 120_000;
+/// What « at once » means while a creation is held: room for a loaded machine.
+const AT_ONCE: Duration = Duration::from_secs(20);
 
-async fn slow_fixture() -> Fixture {
+async fn held_fixture() -> Fixture {
     let f = agent_fixture(TAIL).await;
-    f.control.runners.launch_as(SLOW.as_millis() as u64);
+    f.control.runners.launch_as(HELD_MS);
     f
+}
+
+/// Let the creations held go, and the next ones at once.
+fn release(f: &Fixture) {
+    f.control.runners.launch_as(0);
+}
+
+/// Until `count` session creations ended on the Runner.
+async fn until_launches_ended(f: &Fixture, count: usize) {
+    let deadline = Instant::now() + AT_ONCE;
+    while f.control.runners.launches_ended() < count {
+        assert!(Instant::now() < deadline, "the creation never ended");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 fn interruptions(events: &[Value]) -> usize {
@@ -53,44 +70,41 @@ fn runner_sessions(f: &Fixture, run_id: &str) -> Vec<String> {
 }
 
 /// Until `w`'s `NodeStarted` is in the log while its session is not created
-/// yet: its session *en lancement*. Swept all along when `sweep`: how many
-/// sweeps ran while it launched.
-async fn until_launching(f: &Fixture, run_id: &str, sweep: bool) -> usize {
+/// yet: its session *en lancement*.
+async fn until_launching(f: &Fixture, run_id: &str) {
     let pid = tentatives(f).join("1.1.pid");
     let deadline = Instant::now() + Duration::from_secs(60);
-    let mut swept = 0;
-    loop {
-        let started = events(&f.daemon, run_id)
-            .await
-            .iter()
-            .any(|e| e["kind"] == "node_started" && e["node_id"] == "w");
+    while !events(&f.daemon, run_id)
+        .await
+        .iter()
+        .any(|e| e["kind"] == "node_started" && e["node_id"] == "w")
+    {
         assert!(
-            !pid.exists() || started,
+            !pid.exists(),
             "the session was created before its NodeStarted"
         );
-        if started && !sweep {
-            assert!(!pid.exists(), "the Runner created the session at once");
-            return 0;
-        }
-        if started && pid.exists() {
-            return swept;
-        }
-        if sweep {
-            f.daemon.run_stale_detection_tick().await;
-            swept += usize::from(started && !pid.exists());
-        }
         assert!(Instant::now() < deadline, "w never started");
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    assert!(!pid.exists(), "the Runner created the session at once");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_sweep_while_the_session_launches_does_not_interrupt_the_node() {
-    let f = slow_fixture().await;
+    let f = held_fixture().await;
     let run_id = create_run(&f.daemon).await;
+    until_launching(&f, &run_id).await;
     // Swept again and again while the Runner creates the session.
-    let swept = until_launching(&f, &run_id, true).await;
-    assert!(swept >= 3, "only {swept} sweeps while the session launched");
+    for _ in 0..5 {
+        f.daemon.run_stale_detection_tick().await;
+    }
+    release(&f);
+    let pid_file = tentatives(&f).join("1.1.pid");
+    let deadline = Instant::now() + AT_ONCE;
+    while !pid_file.exists() {
+        f.daemon.run_stale_detection_tick().await;
+        assert!(Instant::now() < deadline, "the session was never created");
+    }
     let pid = pid_of(&f, "1.1").await;
     f.daemon.run_stale_detection_tick().await;
     let run = wait_node(&f.daemon, &run_id, "w", "running").await;
@@ -104,15 +118,18 @@ async fn a_sweep_while_the_session_launches_does_not_interrupt_the_node() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_node_killed_while_its_session_launches_leaves_no_session() {
-    let f = slow_fixture().await;
+    let f = held_fixture().await;
     let run_id = create_run(&f.daemon).await;
-    until_launching(&f, &run_id, false).await;
-    post(
-        &f,
-        &format!("/runs/{run_id}/commands"),
-        json!({ "kind": "kill_node", "node_id": "w", "iter": 1 }),
-    )
-    .await;
+    until_launching(&f, &run_id).await;
+    // The kill is recorded at once, and answered once the creation ended.
+    let url = format!("{}/runs/{run_id}/commands", f.daemon.url());
+    let kill = tokio::spawn(async move {
+        reqwest::Client::new()
+            .post(url)
+            .json(&json!({ "kind": "kill_node", "node_id": "w", "iter": 1 }))
+            .send()
+            .await
+    });
     wait_for(
         &f.daemon,
         &run_id,
@@ -122,7 +139,10 @@ async fn a_node_killed_while_its_session_launches_leaves_no_session() {
     )
     .await;
     // The creation ends, then nothing of it is left.
-    tokio::time::sleep(SLOW + Duration::from_secs(2)).await;
+    assert!(!tentatives(&f).join("1.1.pid").exists());
+    release(&f);
+    assert!(kill.await.unwrap().unwrap().status().is_success());
+    until_launches_ended(&f, 1).await;
     until_no_session(&f, &run_id).await;
     if let Ok(pid) = std::fs::read_to_string(tentatives(&f).join("1.1.pid")) {
         until_stopped(
@@ -148,14 +168,14 @@ async fn until_no_session(f: &Fixture, run_id: &str) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_node_stopped_while_its_session_launches_is_stopped_at_once_never_died() {
-    let f = slow_fixture().await;
+    let f = held_fixture().await;
     let run_id = create_run(&f.daemon).await;
-    until_launching(&f, &run_id, false).await;
+    until_launching(&f, &run_id).await;
     // The Stop waits for the launch on the Runner: answered once it ends.
     let url = format!("{}/runs/{run_id}/nodes/w/stop", f.daemon.url());
     let stop = tokio::spawn(async move { reqwest::Client::new().post(url).send().await });
     // Recorded at once, before the session exists, swept all along.
-    let deadline = Instant::now() + SLOW;
+    let deadline = Instant::now() + AT_ONCE;
     loop {
         f.daemon.run_stale_detection_tick().await;
         let log = events(&f.daemon, &run_id).await;
@@ -171,6 +191,7 @@ async fn a_node_stopped_while_its_session_launches_is_stopped_at_once_never_died
         );
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+    release(&f);
     assert!(stop.await.unwrap().unwrap().status().is_success());
     f.daemon.run_stale_detection_tick().await;
     let log = events(&f.daemon, &run_id).await;
@@ -187,9 +208,9 @@ fn take_overs(events: &[Value]) -> usize {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_terminal_opened_while_the_session_launches_attaches_once_it_exists() {
-    let f = slow_fixture().await;
+    let f = held_fixture().await;
     let run_id = create_run(&f.daemon).await;
-    until_launching(&f, &run_id, false).await;
+    until_launching(&f, &run_id).await;
     let session = format!("pdo-{run_id}-w-iter-1");
     let (mut ws, _) =
         tokio_tungstenite::connect_async(format!("ws://{}/sessions/{session}/pty", f.daemon.addr))
@@ -202,8 +223,9 @@ async fn a_terminal_opened_while_the_session_launches_attaches_once_it_exists() 
         "the session was created at once"
     );
     assert_eq!(take_overs(&events(&f.daemon, &run_id).await), 0);
+    release(&f);
     // Once created, the session draws in the terminal.
-    let drawn = tokio::time::timeout(SLOW * 4, async {
+    let drawn = tokio::time::timeout(AT_ONCE, async {
         loop {
             match ws.next().await {
                 Some(Ok(Message::Binary(bytes))) if !bytes.is_empty() => return true,
@@ -228,15 +250,27 @@ async fn a_terminal_opened_while_the_session_launches_attaches_once_it_exists() 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_restart_while_the_session_launches_leaves_only_the_new_tentative() {
-    let f = slow_fixture().await;
+    let f = held_fixture().await;
     let run_id = create_run(&f.daemon).await;
-    until_launching(&f, &run_id, false).await;
-    post(
+    until_launching(&f, &run_id).await;
+    let command = format!("/runs/{run_id}/commands");
+    let restart = post(
         &f,
-        &format!("/runs/{run_id}/commands"),
+        &command,
         json!({ "kind": "restart_node", "node_id": "w", "iter": 1 }),
-    )
-    .await;
+    );
+    // Asked while the first session is still held.
+    tokio::pin!(restart);
+    let answered = tokio::select! {
+        _ = &mut restart => true,
+        () = tokio::time::sleep(Duration::from_secs(1)) => false,
+    };
+    assert!(!tentatives(&f).join("1.1.pid").exists());
+    release(&f);
+    if !answered {
+        restart.await;
+    }
+    until_launches_ended(&f, 2).await;
     let second = pid_of(&f, "1.2").await;
     if let Ok(first) = std::fs::read_to_string(tentatives(&f).join("1.1.pid")) {
         until_stopped(first.trim().parse().unwrap(), "the replaced Tentative").await;

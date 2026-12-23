@@ -251,6 +251,8 @@ mod tests {
             OnceLock::new();
         RUNNER.get_or_init(pdo_runner::adapters::embedded::testing::reads)
     }
+    use crate::application::node::spawn::agent::NodeAgent;
+    use crate::application::ports::{BoxFuture, NodeSkills};
     use crate::domain::state::IterationInfo;
     use crate::domain::state::NodeState;
     use crate::domain::state::NodeStatus;
@@ -260,6 +262,42 @@ mod tests {
     };
     use pretty_assertions::assert_eq;
     use std::collections::HashMap;
+
+    /// The agent of a node nobody chose one for: `claude`, no skill.
+    fn on_claude() -> Option<NodeAgent> {
+        use pdo_harness::{agent_choice, registry};
+        Some(NodeAgent {
+            resolved: agent_choice::resolve(
+                &Default::default(),
+                &Default::default(),
+                agent_choice::DEFAULT_PROFILE_ID,
+            ),
+            descriptor: registry::claude(),
+            set_env: Vec::new(),
+            skills: Default::default(),
+            session_id: None,
+        })
+    }
+
+    struct NoSkills;
+
+    impl NodeSkills for NoSkills {
+        fn bank_names(&self) -> BoxFuture<'_, std::collections::BTreeMap<String, String>> {
+            Box::pin(async { Default::default() })
+        }
+        fn deliver(
+            &self,
+            _: &Path,
+            _: &Path,
+            _: &str,
+            _: &[pdo_skill::domain::selection::ActiveSkill],
+        ) -> anyhow::Result<Vec<pdo_skill::domain::delivery::SkippedSkill>> {
+            Ok(Vec::new())
+        }
+        fn withdraw(&self, _: &Path, _: &str) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
 
     fn make_node(id: &str, node_type: NodeType, inputs: &[&str], outputs: &[&str]) -> NodeDef {
         NodeDef {
@@ -512,12 +550,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: on_claude(),
+            skills: &NoSkills,
             inject_hook: false,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };
@@ -560,12 +595,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: on_claude(),
+            skills: &NoSkills,
             inject_hook: false,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };
@@ -608,12 +640,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: on_claude(),
+            skills: &NoSkills,
             inject_hook: true,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };
@@ -667,12 +696,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: on_claude(),
+            skills: &NoSkills,
             inject_hook: true,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };
@@ -733,12 +759,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: None,
+            skills: &NoSkills,
             inject_hook: true,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };
@@ -788,12 +811,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: on_claude(),
+            skills: &NoSkills,
             inject_hook: false,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };
@@ -841,12 +861,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: on_claude(),
+            skills: &NoSkills,
             inject_hook: false,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };
@@ -905,12 +922,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: on_claude(),
+            skills: &NoSkills,
             inject_hook: false,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };
@@ -972,12 +986,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: on_claude(),
+            skills: &NoSkills,
             inject_hook: false,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };
@@ -1036,12 +1047,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: on_claude(),
+            skills: &NoSkills,
             inject_hook: false,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };
@@ -1185,12 +1193,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: on_claude(),
+            skills: &NoSkills,
             inject_hook: false,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };
@@ -1262,12 +1267,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: on_claude(),
+            skills: &NoSkills,
             inject_hook: false,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };
@@ -1378,12 +1380,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: on_claude(),
+            skills: &NoSkills,
             inject_hook: false,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };
@@ -1450,12 +1449,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: on_claude(),
+            skills: &NoSkills,
             inject_hook: false,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };
@@ -1522,12 +1518,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: on_claude(),
+            skills: &NoSkills,
             inject_hook: false,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };
@@ -1773,12 +1766,9 @@ mod tests {
             daemon_port: 5172,
             runner: test_runner(),
             attempt: 1,
-            default_model: None,
-            default_harness: None,
-            default_harness_models: Default::default(),
-            project_harness: None,
+            agent: on_claude(),
+            skills: &NoSkills,
             inject_hook: false,
-            harness_registry: None,
             extension: Default::default(),
             declared_layers: Default::default(),
         };

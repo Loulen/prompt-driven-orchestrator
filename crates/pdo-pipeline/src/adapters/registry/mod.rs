@@ -41,8 +41,8 @@ impl FsPipelineRegistry {
     }
 
     fn write_marked(&self, path: &Path, content: &str) -> std::io::Result<()> {
-        self.self_writes.mark(path);
-        std::fs::write(path, content)
+        self.self_writes
+            .record(path, || std::fs::write(path, content))
     }
 }
 
@@ -106,8 +106,10 @@ impl PipelineRegistry for FsPipelineRegistry {
         let (_, orphans) = pipeline::split_live_prompts(saved, &on_disk);
         for node_id in orphans {
             let prompt_path = pipeline::canonical_prompt_path(&path, &node_id);
-            self.self_writes.mark(&prompt_path);
-            match std::fs::remove_file(&prompt_path) {
+            let removed = self
+                .self_writes
+                .record(&prompt_path, || std::fs::remove_file(&prompt_path));
+            match removed {
                 Ok(()) => info!("Removed prompt of deleted node {node_id}"),
                 Err(e) => warn!("failed to remove prompt for deleted node {node_id}: {e}"),
             }
@@ -123,12 +125,13 @@ impl PipelineRegistry for FsPipelineRegistry {
         // The client already knows about this file: it asked for it. Without the
         // mark, the watcher re-announced it as an outside change and an editor
         // opened on it within the debounce showed a conflict (#823).
-        self.self_writes.mark(&path);
-        let write_result = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .and_then(|mut file| std::io::Write::write_all(&mut file, yaml.as_bytes()));
+        let write_result = self.self_writes.record(&path, || {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .and_then(|mut file| std::io::Write::write_all(&mut file, yaml.as_bytes()))
+        });
         match write_result {
             Ok(()) => Ok(path),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(CreateFailure::Exists),
@@ -139,10 +142,12 @@ impl PipelineRegistry for FsPipelineRegistry {
     fn relocate(&self, from: &str, to: &str, yaml: &str) -> Result<PathBuf, String> {
         let dir = self.dir().ok_or_else(|| NO_REGISTRY.to_string())?;
         let path = self.path_of(from);
-        self.self_writes.mark(&path);
-        let new_path = entries::move_pipeline_entry(&dir, &path, to, yaml)?;
-        self.self_writes.mark(&new_path);
-        Ok(new_path)
+        let new_path = dir.join(format!("{to}.yaml"));
+        self.self_writes.record(&path, || {
+            self.self_writes.record(&new_path, || {
+                entries::move_pipeline_entry(&dir, &path, to, yaml)
+            })
+        })
     }
 
     fn publish(
@@ -233,7 +238,7 @@ mod tests {
         let (repo, registry, writes) = registry();
         let path = registry.create("fresh", PIPELINE).unwrap();
         assert_eq!(path, dir(&repo).join("fresh.yaml"));
-        assert!(writes.is_recent(&path));
+        assert!(writes.take(&path));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), PIPELINE);
         assert_eq!(
             registry.create("fresh", "name: other\n"),
@@ -253,7 +258,7 @@ mod tests {
         registry.write_prompts("review", &prompts);
         let worker = dir(&repo).join("review.prompts/worker.md");
         assert_eq!(std::fs::read_to_string(&worker).unwrap(), "do the work");
-        assert!(writes.is_recent(&worker));
+        assert!(writes.take(&worker));
         assert_eq!(registry.prompts("review").len(), 2);
 
         registry.prune_prompts("review", &parsed(PIPELINE));
@@ -280,8 +285,8 @@ mod tests {
         assert!(!dir(&repo).join("old-name.prompts").exists());
         assert_eq!(std::fs::read_to_string(&moved).unwrap(), "name: New name\n");
         assert_eq!(registry.prompts("new-name")["worker"], "kept");
-        assert!(writes.is_recent(&dir(&repo).join("old-name.yaml")));
-        assert!(writes.is_recent(&moved));
+        assert!(writes.take(&dir(&repo).join("old-name.yaml")));
+        assert!(writes.take(&moved));
     }
 
     #[test]
@@ -305,7 +310,7 @@ mod tests {
         );
         // A publish is not the daemon editing an open document: the watcher
         // announces the new entry.
-        assert!(!writes.is_recent(&path));
+        assert!(!writes.take(&path));
         assert!(registry
             .publish("copy", &parsed(PIPELINE), &prompts, &BTreeMap::new())
             .is_err());

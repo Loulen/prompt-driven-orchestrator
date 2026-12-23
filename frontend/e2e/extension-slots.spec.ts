@@ -256,6 +256,10 @@ async function playTestExtension(page: Page, reactMajor = REACT_MAJOR) {
   return { bundleRequests: () => bundleRequests, commands: () => commands };
 }
 
+// The page may read the list of Runs again just as a test ends: a mock still
+// waiting for the daemon's answer would then throw, and fail the test.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "wait" }));
+
 test.beforeEach(async ({ page, baseURL }) => {
   if (runId) return;
   const resp = await page.request.post(`${baseURL}/runs`, {

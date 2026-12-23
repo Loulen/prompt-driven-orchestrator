@@ -4,8 +4,10 @@ import InjectedArchitecture from "./InjectedArchitecture";
 import type { FormField } from "../../../model/formReply";
 import InjectedForm from "./InjectedForm";
 import InjectedTable from "./InjectedTable";
-import InjectedChart from "./InjectedChart";
 import { CHART_KINDS, isDrawable, type ChartSpec } from "../../../model/chartData";
+import { lazyView } from "../../../../shared/lib/lazyView";
+
+const InjectedChart = lazyView(() => import("./InjectedChart"));
 
 /**
  * The closed catalogue of injected components (ADR draft « Les composants

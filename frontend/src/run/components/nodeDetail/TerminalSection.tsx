@@ -9,7 +9,6 @@ import {
   ResizablePanel,
   ResizableHandle,
 } from "../../../shared/ui/resizable";
-import TmuxTerminal from "../../../session/components/TmuxTerminal";
 import { runLabel, terminalTitle } from "../../../session/model/terminalIdentity";
 import SessionTools from "../../../session/components/SessionTools";
 import { useThreadCopy } from "./conversation/useThreadCopy";
@@ -27,6 +26,9 @@ import type { FrozenTerminal } from "./conversation/useSessionView";
 import { useForegroundSurface } from "../../../shared/lib/useForegroundSurface";
 import { isOnScreen } from "../../../shared/lib/foreground";
 import { shortcutKbd } from "../../../shared/lib/shortcuts";
+import { lazyView } from "../../../shared/lib/lazyView";
+
+const TmuxTerminal = lazyView(() => import("../../../session/components/TmuxTerminal"));
 
 /** #44: the enlarged terminal's drop shadow and backdrop. */
 const OVERLAY_SHADOW = "0 30px 80px var(--shadow)";

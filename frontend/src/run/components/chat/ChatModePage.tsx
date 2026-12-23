@@ -13,7 +13,6 @@ import {
   IconButton,
   StatusIcon,
 } from "../../../shared/ui/kit";
-import TmuxTerminal from "../../../session/components/TmuxTerminal";
 import { useChatTerminal } from "./useChatTerminal";
 import type { RunState } from "../../../shared/generated/RunState";
 import { chatNodeOf } from "../../model/chatNode";
@@ -31,6 +30,9 @@ import ChatPath from "./ChatPath";
 import ChatDrawer from "./ChatDrawer";
 import { ApproveSlotsContext } from "./approveSlots";
 import "./chatMode.css";
+import { lazyView } from "../../../shared/lib/lazyView";
+
+const TmuxTerminal = lazyView(() => import("../../../session/components/TmuxTerminal"));
 
 /**
  * The Run's page in Mode Chat (CONTEXT.md « Mode Chat », CORE-461): the Runs

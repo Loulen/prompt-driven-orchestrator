@@ -43,12 +43,24 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter":
         r#"
 > run_started
   ready: build
+> node_started build#1
+> node_completed build#1
+  routes: start check#1
+  ready: check
+> node_started check#1
+> node_completed check#1 {"read": {"verdict": "FAIL"}}
+  routes: lap 2 of 3 in fix, start build#2
+> loop_iter_started {"loop_node_id": "fix", "iter": 2, "max_iter": 3}
+> node_started build#2
+> node_completed build#2
+  routes: start check#2
+> node_started check#2
+> node_completed check#2 {"read": {"verdict": "FAIL"}}
+  routes: lap 3 of 3 in fix, start build#3
 > loop_iter_started {"loop_node_id": "fix", "iter": 3, "max_iter": 3}
-  ready: build
 > node_started build#3
 > node_completed build#3
   routes: start check#3
-  ready: check
 > node_started check#3
 > node_completed check#3 {"read": {"verdict": "FAIL"}}
   routes: park region_exhausted, park unrouted
@@ -172,12 +184,19 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
   ready: build
 > node_started work#1
   ready: build
-> loop_iter_started {"loop_node_id": "review", "iter": 2, "max_iter": 2}
+> loop_iter_started {"loop_node_id": "review", "iter": 1, "max_iter": 2}
   ready: build
+> node_started build#1
+> node_completed build#1
+  routes: start check#1
+  ready: check
+> node_started check#1
+> node_completed check#1 {"read": {"verdict": "FAIL"}}
+  routes: lap 2 of 2 in review, start build#2
+> loop_iter_started {"loop_node_id": "review", "iter": 2, "max_iter": 2}
 > node_started build#2
 > node_completed build#2
   routes: start check#2
-  ready: check
 > node_started check#2
 > node_completed check#2 {"read": {"verdict": "FAIL"}}
 > node_completed work#1
@@ -206,7 +225,15 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
         ),
         ("", r#"{"read": {"verdict": "FAIL"}}"#),
     ] {
-        let lap = if over.contains("iter_started") { 2 } else { 1 };
+        let lap_1 = r#"> node_started build#1
+> node_completed build#1
+> node_started check#1
+> node_completed check#1 {"read": {"verdict": "FAIL"}}
+"#;
+        let (lap, before) = match over.contains("iter_started") {
+            true => (2, lap_1),
+            false => (1, ""),
+        };
         let journal = format!(
             r#"> run_started
 > node_started plan#1
@@ -214,7 +241,7 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
 > collection_started {{"region_id": "fan", "entry": "work", "members": ["work"], "total_items": 1}}
 > node_completed fallback#1 {{"skipped": true, "source": "auto_skip_unreachable"}}
 > node_started work#1
-{over}> node_started build#{lap}
+{before}{over}> node_started build#{lap}
 > node_completed build#{lap}
 > node_started check#{lap}
 > node_completed check#{lap} {last}
@@ -222,7 +249,8 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
 "#
         );
         let all = decided(&parsed(graph), &journal);
-        let mut end = all.split("> node_completed check").nth(1).unwrap().to_string();
+        let (_, end) = all.rsplit_once("> node_completed check").unwrap();
+        let mut end = end.to_string();
         // Left open: whether a node the operator routes to waits for the collection too.
         if over.contains("force_route") {
             end = end.replace("  routes: start sum#1\n", "");

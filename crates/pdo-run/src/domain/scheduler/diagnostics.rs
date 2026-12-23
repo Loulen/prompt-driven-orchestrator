@@ -171,6 +171,8 @@ pub(super) fn describe_candidate_edges(
             "(unconditional)".to_string()
         };
         let fired = fired_indices.contains(&idx);
+        // The values the routing read: the edge's own view, carried outputs first.
+        let fields = edge_router::edge_fields(frontmatter_fields, edge);
         // `iter` reads the source's lap, not a frontmatter field.
         let reads: Vec<String> = edge
             .when
@@ -182,7 +184,7 @@ pub(super) fn describe_candidate_edges(
                 if f == "iter" {
                     format!("iter={source_iter}")
                 } else {
-                    match frontmatter_fields.get(&f) {
+                    match fields.get(&f) {
                         Some(v) => format!("{f}={}", yaml_token(v)),
                         None => format!("{f}=<absent>"),
                     }
@@ -241,6 +243,8 @@ pub(super) fn describe_region_exit_edges(
         let fired =
             !edge_router::fired_edges(&single, frontmatter_fields, resolved_vars, current_iter)
                 .is_empty();
+        // The values the routing read: the edge's own view, carried outputs first.
+        let fields = edge_router::edge_fields(frontmatter_fields, edge);
         let reads: Vec<String> = edge
             .when
             .as_ref()
@@ -251,7 +255,7 @@ pub(super) fn describe_region_exit_edges(
                 if f == "iter" {
                     format!("iter={current_iter}")
                 } else {
-                    match frontmatter_fields.get(&f) {
+                    match fields.get(&f) {
                         Some(v) => format!("{f}={}", yaml_token(v)),
                         None => format!("{f}=<absent>"),
                     }

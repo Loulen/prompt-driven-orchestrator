@@ -1,6 +1,8 @@
 //! A Run's log as the use cases read and write it: append (with the terminal
 //! merge-back), emit the scheduler's actions, load and project.
 
+use std::collections::HashSet;
+
 use anyhow::Result;
 use axum::extract::Json;
 use axum::http::StatusCode;
@@ -198,6 +200,23 @@ pub async fn load_events(runs: &Runs, run_id: &str) -> Result<Vec<event::Event>>
 /// The id of every Run of the log, newest first.
 pub async fn load_all_run_ids(runs: &Runs) -> Result<Vec<String>> {
     runs.store.run_ids().await
+}
+
+/// The id of every archived Run, off the Résumés (ADR-0084); none when they
+/// cannot be read: the caller then looks at every Run.
+pub async fn archived_run_ids(runs: &Runs) -> HashSet<String> {
+    let summaries = runs.store.summaries().await.unwrap_or_default();
+    summaries
+        .into_iter()
+        .filter(|s| s.status == state::RunStatus::Archived)
+        .map(|s| s.run_id)
+        .collect()
+}
+
+/// The id of every live Run, newest first, off the Résumés (ADR-0084): the
+/// only Runs that may hold a session, wait for a slot or go stale.
+pub async fn load_live_run_ids(runs: &Runs) -> Result<Vec<String>> {
+    runs.store.live_run_ids().await
 }
 
 /// Reload events and re-project the run state; `None` (logged) when the log

@@ -4,6 +4,7 @@ import type { TranscriptOrder } from "../../lib/uiPrefs";
 import { useArchivedSinceLoad } from "./runsList/archivedSinceLoad";
 import {
   EMPTY_TRANSCRIPT,
+  leftBehind,
   loadedEnd,
   mergeCounts,
   mergePage,
@@ -22,8 +23,8 @@ export const TRANSCRIPT_POLL_MS = 2000;
  *  first read of a view shown newest first — its entries when they reach the
  *  end, else only the counts (the tail is read next). A whole page rather
  *  than one entry: the transcripts that fit in one page, most of them, take a
- *  single read. */
-type ReadMode = "page" | "counts" | "head";
+ *  single read. `call` reads one tool call again, beside any other read. */
+type ReadMode = "page" | "counts" | "head" | "call";
 
 /**
  * A node iteration's transcript, loaded page by page, never whole:
@@ -73,14 +74,15 @@ export function useTranscript(
 
   const read = useCallback(
     async (after: number, limit: number, mode: ReadMode = "page") => {
-      if (busy.current) return;
-      busy.current = true;
+      const beside = mode === "call";
+      if (busy.current && !beside) return;
+      if (!beside) busy.current = true;
       const gen = generation.current;
       try {
         const page = await fetchTranscriptPage(runId, nodeId, iter, after, limit);
         if (!mounted.current || gen !== generation.current) return;
         setView((v) => {
-          const whole = mode === "page" || (mode === "head" && page.next == null);
+          const whole = mode === "page" || beside || (mode === "head" && page.next == null);
           const next = whole ? mergePage(v, after, page) : mergeCounts(v, page);
           viewRef.current = next;
           return next;
@@ -92,7 +94,7 @@ export function useTranscript(
         setError(e instanceof Error ? e.message : "cannot read the transcript");
         setLoaded(true);
       } finally {
-        if (gen === generation.current) busy.current = false;
+        if (!beside && gen === generation.current) busy.current = false;
       }
     },
     [runId, nodeId, iter],
@@ -125,7 +127,10 @@ export function useTranscript(
     if (order === "newest-first" && loaded && !error && view.entries.length === 0 && view.total > 0) loadOlder();
   }, [order, loaded, error, view, loadOlder]);
 
+  // Which of the calls left behind is read again next.
+  const turn = useRef(0);
   const refresh = useCallback(() => {
+    if (busy.current) return;
     const v = viewRef.current;
     if (order === "newest-first" && v.entries.length === 0) {
       void read(0, 1, "counts");
@@ -136,6 +141,8 @@ export function useTranscript(
     // per beat when the session writes faster than that.
     if (order === "oldest-first" && from >= loadedEnd(v) && newerRemaining(v) > 0) void read(v.total, 1, "counts");
     else void read(from, TRANSCRIPT_PAGE);
+    const behind = leftBehind(v, TRANSCRIPT_PAGE);
+    if (behind.length > 0) void read(behind[turn.current++ % behind.length], 1, "call");
   }, [read, order]);
 
   // Live: re-read on a cadence. An iteration that settles under the reader's

@@ -14,6 +14,14 @@ use crate::application::ports::{BoxFuture, EventStore};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::run_summary::RunSummary;
 
+/// The Run and the node a `run_started` names as its parent, as the index and
+/// its readers spell them; `NULL` on a damaged payload, which would otherwise
+/// fail the creation of the index, and the start with it.
+const PARENT_RUN: &str =
+    "json_extract(CASE WHEN json_valid(payload) THEN payload END, '$.parent_run_id')";
+const PARENT_NODE: &str =
+    "json_extract(CASE WHEN json_valid(payload) THEN payload END, '$.parent_node_id')";
+
 /// Create the log's tables and indexes. Idempotent.
 pub async fn init(db: &sqlx::SqlitePool) -> Result<()> {
     sqlx::query(
@@ -47,10 +55,10 @@ pub async fn init(db: &sqlx::SqlitePool) -> Result<()> {
     // The children of a Run or of a node (`has_children`, `child_run_ids`),
     // asked at every node's completion and at every read of a running Run:
     // without it, each reads the payload of every `run_started` of the log.
-    sqlx::query(
+    sqlx::query(&format!(
         "CREATE INDEX IF NOT EXISTS idx_events_parent_run \
-         ON events(json_extract(payload, '$.parent_run_id')) WHERE kind = 'run_started'",
-    )
+         ON events({PARENT_RUN}) WHERE kind = 'run_started'"
+    ))
     .execute(db)
     .await
     .context("failed to create idx_events_parent_run")?;
@@ -131,7 +139,8 @@ pub(crate) async fn load_in(conn: &mut SqliteConnection, run_id: &str) -> Result
 /// repository (the daemon's repo root when it names none), or of another
 /// spelling of it — else `null` (no Projet). Idempotent: a `run_started`
 /// carrying the key, `null` included, is never touched again, so a later
-/// change of the members moves no Run. How many Runs it recorded.
+/// change of the members moves no Run. How many Runs it recorded. A damaged
+/// payload is left as it is: it must not keep the daemon from starting.
 ///
 /// Runs at boot, before the Résumés are checked: the caller rebuilds them when
 /// it recorded any.
@@ -146,8 +155,8 @@ where
 {
     let starts: Vec<(i64, Option<String>)> = sqlx::query_as(
         "SELECT id, json_extract(payload, '$.target_repo') FROM events \
-         WHERE kind = 'run_started' AND payload IS NOT NULL \
-           AND json_type(payload, '$.project_id') IS NULL",
+         WHERE kind = 'run_started' AND json_valid(payload) \
+           AND json_type(CASE WHEN json_valid(payload) THEN payload END, '$.project_id') IS NULL",
     )
     .fetch_all(db)
     .await
@@ -230,10 +239,9 @@ pub async fn forget(db: &sqlx::SqlitePool, run_id: &str) -> Result<()> {
 /// Whether a Run was started with `run_id` as its parent; `true` when the
 /// query fails.
 pub async fn has_children(db: &sqlx::SqlitePool, run_id: &str) -> bool {
-    sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM events WHERE kind = 'run_started' \
-         AND json_extract(payload, '$.parent_run_id') = ?",
-    )
+    sqlx::query_scalar::<_, i64>(&format!(
+        "SELECT COUNT(*) FROM events WHERE kind = 'run_started' AND {PARENT_RUN} = ?"
+    ))
     .bind(run_id)
     .fetch_one(db)
     .await
@@ -248,11 +256,10 @@ pub async fn child_run_ids(
     run_id: &str,
     node_id: &str,
 ) -> Result<Vec<String>> {
-    Ok(sqlx::query_scalar::<_, String>(
+    Ok(sqlx::query_scalar::<_, String>(&format!(
         "SELECT DISTINCT run_id FROM events WHERE kind = 'run_started' \
-         AND json_extract(payload, '$.parent_run_id') = ? \
-         AND json_extract(payload, '$.parent_node_id') = ?",
-    )
+         AND {PARENT_RUN} = ? AND {PARENT_NODE} = ?"
+    ))
     .bind(run_id)
     .bind(node_id)
     .fetch_all(db)
@@ -466,13 +473,16 @@ mod tests {
         let store = store().await;
         for (query, index) in [
             (
-                "SELECT run_id FROM run_summaries \
-                 WHERE json_extract(summary, '$.status') IN ('running', 'paused')",
+                format!(
+                    "SELECT run_id FROM run_summaries WHERE {} IN ('running', 'paused')",
+                    summaries::STATUS
+                ),
                 "idx_run_summaries_status",
             ),
             (
-                "SELECT COUNT(*) FROM events WHERE kind = 'run_started' \
-                 AND json_extract(payload, '$.parent_run_id') = 'r'",
+                format!(
+                    "SELECT COUNT(*) FROM events WHERE kind = 'run_started' AND {PARENT_RUN} = 'r'"
+                ),
                 "idx_events_parent_run",
             ),
         ] {

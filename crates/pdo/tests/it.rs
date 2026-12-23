@@ -479,6 +479,9 @@ mod provided_runner_archive_clone;
 
 #[path = "archive_before_teardown.rs"]
 mod archive_before_teardown;
+// One damaged row of `pdo.db` must not keep the daemon from starting.
+#[path = "damaged_row_at_start.rs"]
+mod damaged_row_at_start;
 // The Archivage incomplet a person sees and retries (`retry_teardown`).
 #[path = "archive_retry_teardown.rs"]
 mod archive_retry_teardown;

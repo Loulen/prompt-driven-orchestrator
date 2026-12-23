@@ -17,6 +17,11 @@ use crate::domain::state::RunStatus;
 
 use super::sqlite_event_store::load_in;
 
+/// The status of a Résumé, as its index holds it; `NULL` on a damaged row,
+/// which would otherwise fail the creation of the index, and the start with it.
+pub(super) const STATUS: &str =
+    "json_extract(CASE WHEN json_valid(summary) THEN summary END, '$.status')";
+
 /// Create the tables. Idempotent.
 pub(crate) async fn init(db: &sqlx::SqlitePool) -> Result<()> {
     sqlx::query(
@@ -29,10 +34,9 @@ pub(crate) async fn init(db: &sqlx::SqlitePool) -> Result<()> {
     .await
     .context("failed to create run_summaries table")?;
     // The live Runs are asked at every launch and every completion of a node.
-    sqlx::query(
-        "CREATE INDEX IF NOT EXISTS idx_run_summaries_status \
-         ON run_summaries(json_extract(summary, '$.status'), run_id)",
-    )
+    sqlx::query(&format!(
+        "CREATE INDEX IF NOT EXISTS idx_run_summaries_status ON run_summaries({STATUS}, run_id)"
+    ))
     .execute(db)
     .await
     .context("failed to create idx_run_summaries_status")?;
@@ -210,10 +214,10 @@ pub(crate) async fn list(db: &sqlx::SqlitePool) -> Result<Vec<RunSummary>> {
 /// read off the index of the statuses: no Résumé parsed.
 pub(crate) async fn live_run_ids(db: &sqlx::SqlitePool) -> Result<Vec<String>> {
     catch_up_or_serve(db).await;
-    let mut query = sqlx::query_scalar(
-        "SELECT run_id FROM run_summaries \
-         WHERE json_extract(summary, '$.status') IN (?, ?, ?, ?, ?) ORDER BY run_id DESC",
+    let live = format!(
+        "SELECT run_id FROM run_summaries WHERE {STATUS} IN (?, ?, ?, ?, ?) ORDER BY run_id DESC"
     );
+    let mut query = sqlx::query_scalar(&live);
     for status in &RunStatus::LIVE {
         let word = serde_json::to_value(status)?;
         query = query.bind(word.as_str().map(String::from));
@@ -243,7 +247,7 @@ fn parse(run_id: &str, summary: &str) -> Option<RunSummary> {
 }
 
 /// Whether the mark is this version's and the log's last event, and every
-/// Résumé has its log.
+/// Résumé is whole and has its log.
 pub(crate) async fn current(db: &sqlx::SqlitePool) -> Result<bool> {
     let mark: Option<(i64, i64)> =
         sqlx::query_as("SELECT version, last_event_id FROM run_summaries_mark WHERE id = 1")
@@ -255,14 +259,15 @@ pub(crate) async fn current(db: &sqlx::SqlitePool) -> Result<bool> {
         .await
         .context("failed to read the last event")?;
     // A Run forgotten by a daemon that did not keep the Résumés leaves one
-    // behind, whatever the last event.
-    let orphans: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM run_summaries WHERE run_id NOT IN (SELECT run_id FROM events)",
+    // behind, whatever the last event; a damaged one is read again from the log.
+    let stray: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM run_summaries \
+         WHERE run_id NOT IN (SELECT run_id FROM events) OR NOT json_valid(summary)",
     )
     .fetch_one(db)
     .await
     .context("failed to check the run summaries")?;
-    Ok(mark == Some((SUMMARY_VERSION, last)) && orphans == 0)
+    Ok(mark == Some((SUMMARY_VERSION, last)) && stray == 0)
 }
 
 /// Replace every Résumé and mark them current, in one transaction.

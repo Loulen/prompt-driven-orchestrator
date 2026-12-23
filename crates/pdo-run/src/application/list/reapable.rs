@@ -104,12 +104,19 @@ impl Runs {
     pub async fn list_reapable(&self, actor: &pdo_kernel::Actor, q: ReapableQuery) -> Response {
         let mut readable = self.readable(actor);
         let state = self;
-        let run_ids = match state.store().run_ids().await {
-            Ok(ids) => ids,
+        // The Résumés (ADR-0084) say which Runs are ended and not archived;
+        // only these are projected.
+        let mut run_ids: Vec<String> = match state.store().summaries().await {
+            Ok(summaries) => summaries
+                .into_iter()
+                .filter(|s| s.status.is_terminal() && s.status != RunStatus::Archived)
+                .map(|s| s.run_id)
+                .collect(),
             Err(e) => {
                 return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
             }
         };
+        run_ids.sort_unstable_by(|a, b| b.cmp(a));
 
         let now = chrono::Utc::now();
         let mut entries = Vec::new();

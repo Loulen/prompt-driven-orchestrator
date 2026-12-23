@@ -42,7 +42,7 @@ import {
 export default function PipelinesPane({
   projects = [],
   selectedPipelineId,
-}: { projects?: Project[]; selectedPipelineId?: string | null } = {}) {
+}: { projects?: Project[]; selectedPipelineId?: string | null }) {
   // #774 — inline rename of a Pipelines-tab row. Same pattern as the run rows
   // above: the pencil flips the row's name into an input; Enter/blur commits,
   // Escape cancels.

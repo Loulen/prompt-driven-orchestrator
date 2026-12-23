@@ -197,9 +197,10 @@ mod tests {
     /// node in another Run, or of a lap that no longer lives, stays counted.
     #[test]
     fn a_spawn_takes_back_its_own_slot() {
+        let lap_2 = "> node_started impl#1\n> node_completed impl#1\n> node_started impl#2";
         let runs = [
-            run("r1", "> node_started impl#2\n> node_waiting next#1"),
-            run("r2", "> node_started impl#2"),
+            run("r1", &format!("{lap_2}\n> node_waiting next#1")),
+            run("r2", lap_2),
         ];
         for (run_id, node_id, iter, slots) in [
             ("r1", "impl", 2, 1),

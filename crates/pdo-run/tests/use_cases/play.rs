@@ -17,9 +17,12 @@
 //! - `> boss launches c1` starts a child Run from a node, `> child c1 run_failed` is an event of that
 //!   Run, `> forget c1` erases it;
 //! - `> cost fix 4.5` is what the loop has cost so far, `> cost fix 4.5 partial`, `> cost fix unknown`;
-//! - `> cap 1` is how many sessions the instance runs at once.
+//! - `> cap 1` is how many sessions the instance runs at once;
+//! - what happens on the machine is told by `machine.rs`.
 
 use std::cell::Cell;
+use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use axum::response::Response;
@@ -53,6 +56,7 @@ pub struct Play {
     pub w: World,
     /// The tasks alive when nothing is going on.
     at_rest: Cell<usize>,
+    pub transcripts: Mutex<Vec<PathBuf>>,
 }
 
 fn tasks() -> usize {
@@ -71,7 +75,12 @@ impl Play {
 
     pub fn of(w: World) -> Play {
         let at_rest = Cell::new(tasks());
-        Play { at_rest, w }
+        let transcripts = Mutex::default();
+        Play {
+            at_rest,
+            w,
+            transcripts,
+        }
     }
 
     /// Waits for what the gesture left running. The clock of the test is paused: a delay is over as
@@ -89,7 +98,7 @@ impl Play {
     }
 
     /// Leaves a node that waits for its child Runs the time to look at them: every 5 seconds at most.
-    async fn children_looked_at(&self) {
+    pub async fn children_looked_at(&self) {
         tokio::time::sleep(Duration::from_secs(6)).await;
         self.at_rest.set(tasks());
     }
@@ -111,19 +120,17 @@ impl Play {
         };
         let words: Vec<_> = name.split_whitespace().collect();
         let mut answer = None;
+        if let Some(told) = self.on_the_machine(&words).await {
+            self.finished().await;
+            return told;
+        }
         match (words.as_slice(), &fields) {
             (["launch" | "tick"], _) => advance_run(&self.w.runs, "r1").await,
             ([], command) => answer = Some(self.command(command.clone()).await),
             ([button, node], fields) if BUTTONS.contains(button) => {
                 answer = Some(self.button(button, node, fields).await)
             }
-            (["cap", cap], _) => {
-                let defaults = InstanceDefaults {
-                    session_cap: Some(cap.parse().unwrap()),
-                    ..Default::default()
-                };
-                *self.w.settings.defaults.lock().unwrap() = Some(defaults);
-            }
+            (["cap", cap], _) => self.defaults(|d| d.session_cap = Some(cap.parse().unwrap())),
             // The Runs of a parent cannot be asked for: all of them are read.
             (["no", "index"], _) => *self.w.store.unindexed.lock().unwrap() = true,
             (["cost", region, usd], _) => self.cost(region, usd, false),
@@ -140,6 +147,9 @@ impl Play {
                 let child = child.to_string();
                 self.w.store.forgotten.lock().unwrap().insert(child);
                 self.children_looked_at().await;
+            }
+            ([node, "writes"], _) => {
+                self.write_outputs(node, &fields);
             }
             ([node, "answers"], _) => {
                 let (node, iter) = self.write_outputs(node, &fields);
@@ -219,6 +229,12 @@ impl Play {
                 Box::pin(runs.skip_node(actor, skip)).await
             }
         }
+    }
+
+    /// Changes what the instance is set to.
+    pub fn defaults(&self, change: impl FnOnce(&mut InstanceDefaults)) {
+        let mut defaults = self.w.settings.defaults.lock().unwrap();
+        change(defaults.get_or_insert_default());
     }
 
     fn cost(&self, region: &str, usd: &str, partial: bool) {
@@ -349,6 +365,11 @@ impl Play {
             let mut payload = event.payload.clone().filter(|_| !quiet).unwrap_or_default();
             if let Some(fields) = payload.as_object_mut() {
                 fields.remove("actor");
+                // What the machine had left when a session died.
+                if let Some(host) = fields.get_mut("diagnostics") {
+                    let host = host.as_object_mut().unwrap();
+                    host.retain(|key, _| !key.ends_with("_kb"));
+                }
                 if !fields.is_empty() {
                     line += &format!(" {payload}");
                 }
@@ -359,6 +380,13 @@ impl Play {
             out += &format!("  {line}\n");
         }
         tell_thrown(&mut out, &mut thrown);
+        // Nor do the nodes interrupted by one look at the sessions.
+        let interrupted = |line: &str| line.starts_with("  node_interrupted ");
+        let mut lines: Vec<_> = out.split_inclusive('\n').collect();
+        for some in lines.chunk_by_mut(|a, b| interrupted(a) && interrupted(b)) {
+            some.sort();
+        }
+        let mut out = lines.concat();
         *seen = events.len();
         let run = state(&self.w, "r1");
         let status = json!(run.status);

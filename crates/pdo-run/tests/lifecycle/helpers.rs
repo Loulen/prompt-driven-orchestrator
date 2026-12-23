@@ -595,19 +595,6 @@ pub fn seed_io_test(dir: &std::path::Path, run_id: &str) {
     .unwrap();
 }
 
-pub async fn seed_node_completed(state: &Arc<TestState>, run_id: &str, node_id: &str, iter: i64) {
-    let ev = event_log::Event {
-        id: None,
-        run_id: run_id.into(),
-        ts: pdo_kernel::clock::now_iso(),
-        kind: event_log::EventKind::NodeCompleted,
-        node_id: Some(node_id.into()),
-        iter: Some(iter),
-        payload: None,
-    };
-    append_event(state, &ev).await.unwrap();
-}
-
 pub async fn seed_node_started(state: &Arc<TestState>, run_id: &str, node_id: &str, iter: i64) {
     let ev = event_log::Event {
         id: None,

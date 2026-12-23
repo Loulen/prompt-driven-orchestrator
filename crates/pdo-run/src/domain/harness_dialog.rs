@@ -242,244 +242,78 @@ fn declared_in_tentative(events: &[Event], node_id: &str, iter: i64) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::domain::projection::project;
     use pdo_harness::probes::CLAUDE_DIALOGS;
 
-    fn dialog() -> &'static HarnessDialog {
-        &CLAUDE_DIALOGS[0]
+    use super::*;
+    use crate::domain::journal::{at as minute, events};
+    use crate::domain::projection::project;
+
+    const ASKED: &str = "> node_awaiting_user a#1 {\"cause\": \"harness_dialog\"}";
+    const LEFT: &str = "> node_resumed a#1 {\"source\": \"harness_dialog_answered\"}";
+    const ANOTHER: &str = "> node_awaiting_user a#1 {\"cause\": \"declared\"}";
+
+    /// The log of a Run whose first event is at minute 0, its node `a` started at minute 1.
+    fn log(then: &[&str]) -> Vec<Event> {
+        let start = "> run_started\n> node_started a#1 {\"attempt\": 1}";
+        events(&[&[start], then].concat().join("\n"))
     }
 
-    fn event(kind: EventKind, payload: Option<serde_json::Value>) -> Event {
-        let node = (kind != EventKind::RunStarted).then(|| "n".to_string());
-        Event {
-            id: None,
-            run_id: "r".into(),
-            ts: "2026-12-01T00:00:00Z".into(),
-            kind,
-            iter: node.as_ref().map(|_| 1),
-            node_id: node,
-            payload,
+    /// What the watch does of attempt 1 of `a`: its dialog on screen, then not, while it starts and
+    /// after.
+    #[test]
+    fn a_dialog_is_declared_once_and_lifted_when_it_leaves_the_screen() {
+        use DialogStep::*;
+        let dialog = &CLAUDE_DIALOGS[0];
+        let again = "> node_started a#1 {\"attempt\": 2}";
+        for (then, expected) in [
+            (vec![], [Declare(dialog), Declare(dialog), Keep, Done]),
+            (vec![ASKED], [Keep, Keep, Lift, Lift]),
+            (vec![ASKED, LEFT], [Done; 4]),
+            (vec![ANOTHER], [Keep, Done, Keep, Done]),
+            (vec!["> node_completed a#1"], [Done; 4]),
+            (vec![again], [Done; 4]),
+            (vec!["> node_started a#2"], [Done; 4]),
+        ] {
+            let events = log(&then);
+            let facts = dialog_facts(&events, &project(&events).unwrap(), "a", 1, 1);
+            let steps = [
+                (Some(dialog), true),
+                (Some(dialog), false),
+                (None, true),
+                (None, false),
+            ];
+            let steps = steps.map(|(shown, starting)| next_step(&facts, shown, starting));
+            assert_eq!(steps, expected, "{then:?}");
         }
+        let events = log(&[ASKED, LEFT, again]);
+        let facts = dialog_facts(&events, &project(&events).unwrap(), "a", 1, 2);
+        assert_eq!(facts, DialogFacts::Running, "a new attempt may be asked");
     }
 
-    fn started(attempt: u32) -> Event {
-        event(
-            EventKind::NodeStarted,
-            Some(serde_json::json!({ "attempt": attempt })),
-        )
-    }
-
-    fn log(tail: Vec<Event>) -> Vec<Event> {
-        let mut events = vec![
-            event(
-                EventKind::RunStarted,
-                Some(serde_json::json!({ "pipeline_name": "p" })),
-            ),
-            started(1),
-        ];
-        events.extend(tail);
-        events
-    }
-
-    fn facts(events: &[Event], attempt: u32) -> DialogFacts {
-        dialog_facts(events, &project(events).unwrap(), "n", 1, attempt)
-    }
-
-    fn declared() -> Event {
-        event(
-            EventKind::NodeAwaitingUser,
-            Some(awaiting_payload(dialog())),
-        )
-    }
-
+    /// A session that ends on its dialog, or just after, was closed by the answer.
     #[test]
-    fn a_running_node_showing_the_dialog_declares_the_wait() {
-        let events = log(vec![]);
-        assert_eq!(facts(&events, 1), DialogFacts::Running);
-        assert_eq!(
-            next_step(&DialogFacts::Running, Some(dialog()), true),
-            DialogStep::Declare(dialog())
+    fn a_session_that_ends_after_its_dialog_died_of_something_else() {
+        let summary = "Trust it?";
+        let asked = format!(
+            "> node_awaiting_user a#1 {{\"cause\": \"harness_dialog\", \"dialog\": {{\"summary\": \"{summary}\"}}}}"
         );
-    }
-
-    #[test]
-    fn a_node_without_the_dialog_is_left_alone_and_unwatched_once_started() {
-        assert_eq!(
-            next_step(&DialogFacts::Running, None, true),
-            DialogStep::Keep
-        );
-        assert_eq!(
-            next_step(&DialogFacts::Running, None, false),
-            DialogStep::Done
-        );
-    }
-
-    #[test]
-    fn the_wait_lifts_once_the_dialog_left_the_screen() {
-        let events = log(vec![declared()]);
-        assert_eq!(facts(&events, 1), DialogFacts::AwaitingDialog);
-        assert_eq!(
-            next_step(&DialogFacts::AwaitingDialog, Some(dialog()), false),
-            DialogStep::Keep
-        );
-        assert_eq!(
-            next_step(&DialogFacts::AwaitingDialog, None, false),
-            DialogStep::Lift
-        );
-    }
-
-    #[test]
-    fn an_answered_dialog_still_on_the_screen_declares_nothing_again() {
-        let events = log(vec![
-            declared(),
-            event(
-                EventKind::NodeResumed,
-                Some(serde_json::json!({ "source": "pty_enter" })),
-            ),
-        ]);
-        assert_eq!(facts(&events, 1), DialogFacts::Answered);
-        assert_eq!(
-            next_step(&DialogFacts::Answered, Some(dialog()), true),
-            DialogStep::Done
-        );
-    }
-
-    #[test]
-    fn a_restarted_tentative_may_declare_again_and_the_old_one_is_gone() {
-        let events = log(vec![
-            declared(),
-            event(
-                EventKind::NodeResumed,
-                Some(serde_json::json!({ "source": "pty_enter" })),
-            ),
-            started(2),
-        ]);
-        assert_eq!(facts(&events, 1), DialogFacts::Gone);
-        assert_eq!(facts(&events, 2), DialogFacts::Running);
-    }
-
-    #[test]
-    fn a_wait_of_another_cause_is_never_lifted_by_the_watch() {
-        let events = log(vec![event(
-            EventKind::NodeAwaitingUser,
-            Some(serde_json::json!({ "cause": "declared", "message": "Colour?" })),
-        )]);
-        assert_eq!(facts(&events, 1), DialogFacts::AwaitingOther);
-        assert_eq!(
-            next_step(&DialogFacts::AwaitingOther, None, true),
-            DialogStep::Keep
-        );
-        assert_eq!(
-            next_step(&DialogFacts::AwaitingOther, None, false),
-            DialogStep::Done
-        );
-    }
-
-    fn at_secs(ts: &str) -> SystemTime {
-        at(ts).unwrap()
-    }
-
-    fn resumed_at(ts: &str) -> Event {
-        let mut e = event(
-            EventKind::NodeResumed,
-            Some(serde_json::json!({ "source": SOURCE_DIALOG_ANSWERED })),
-        );
-        e.ts = ts.into();
-        e
-    }
-
-    #[test]
-    fn a_session_ending_on_its_dialog_exited_on_it() {
-        let summary = "Claude Code asks to trust your organization's managed settings";
-        let end = at_secs("2026-12-01T00:00:30Z");
-        // Still waiting: the answer exited the harness.
-        let events = log(vec![declared()]);
-        assert_eq!(
-            exited_on_dialog(&events, "n", 1, end).as_deref(),
-            Some(summary)
-        );
-        // The dialog left the screen just before the harness exited.
-        let events = log(vec![declared(), resumed_at("2026-12-01T00:00:25Z")]);
-        assert_eq!(
-            exited_on_dialog(&events, "n", 1, end).as_deref(),
-            Some(summary)
-        );
-    }
-
-    #[test]
-    fn a_session_dying_under_its_work_did_not_exit_on_a_dialog() {
-        let end = at_secs("2026-12-01T00:10:00Z");
-        // Answered long before: the harness worked, then died.
-        let events = log(vec![declared(), resumed_at("2026-12-01T00:00:25Z")]);
-        assert_eq!(exited_on_dialog(&events, "n", 1, end), None);
-        // No dialog at all, or another cause of wait.
-        assert_eq!(exited_on_dialog(&log(vec![]), "n", 1, end), None);
-        let question = event(
-            EventKind::NodeAwaitingUser,
-            Some(serde_json::json!({ "cause": "declared", "message": "Colour?" })),
-        );
-        assert_eq!(exited_on_dialog(&log(vec![question]), "n", 1, end), None);
-        // A dialog of an older Tentative says nothing of the restarted one.
-        let events = log(vec![declared(), started(2)]);
-        assert_eq!(exited_on_dialog(&events, "n", 1, end), None);
-    }
-
-    #[test]
-    fn the_exit_on_a_dialog_fails_the_node_and_parks_the_run_saying_what_was_asked() {
-        let summary = "Claude Code asks to trust your organization's managed settings";
-        let mut events = log(vec![declared()]);
-        events.extend(dialog_exit_events("r", "n", 1, summary));
-        let run = project(&events).unwrap();
-        let node = &run.nodes["n"];
-        assert_eq!(node.status, NodeStatus::Failed);
-        assert_eq!(
-            node.failure_reason.as_deref(),
-            Some(
-                "harness_dialog_exit: Claude Code asks to trust your organization's managed \
-                 settings, and the answer exited it · restart the node to be asked again"
-            )
-        );
-        assert_eq!(run.status, crate::domain::state::RunStatus::AwaitingUser);
-        assert_eq!(
-            run.awaiting_reason_code.as_deref(),
-            Some(REASON_DIALOG_EXIT)
-        );
-        assert_eq!(
-            run.awaiting_reason.as_deref(),
-            Some(
-                "harness_dialog_exit: n: Claude Code asks to trust your organization's managed \
-                 settings, and the answer exited it · restart the node to be asked again"
-            )
-        );
-    }
-
-    #[test]
-    fn a_settled_node_is_gone() {
-        let events = log(vec![event(EventKind::NodeCompleted, None)]);
-        assert_eq!(facts(&events, 1), DialogFacts::Gone);
-    }
-
-    #[test]
-    fn the_declared_wait_carries_the_dialogs_words_to_the_node_and_the_run() {
-        let run = project(&log(vec![declared()])).unwrap();
-        let awaiting = run.nodes["n"].awaiting.as_ref().unwrap();
-        assert_eq!(awaiting.cause, AWAITING_CAUSE_HARNESS_DIALOG);
-        assert_eq!(
-            awaiting.message.as_deref(),
-            Some("Trust your organization's managed settings? Answer 1 (yes) or 2 (exit) in the terminal")
-        );
-        let shown = awaiting.dialog.as_ref().unwrap();
-        assert_eq!(shown.title, "Claude Code is asking you");
-        assert_eq!(
-            shown.hint,
-            "The node resumes as soon as you answer. 2 exits Claude Code: the node then fails."
-        );
-        // The Info tab's « Awaiting you »: not an incident.
-        assert_eq!(run.awaiting_reason_code, None);
-        assert_eq!(
-            run.awaiting_reason.as_deref(),
-            Some("n: Claude Code asks to trust your organization's managed settings · answer in the node's terminal")
-        );
+        let unsaid = "its harness asked a question at start";
+        let again = "> node_started a#1";
+        for (then, seconds, expected) in [
+            (vec![asked.as_str()], 3600, Some(summary)),
+            (vec![ASKED], 0, Some(unsaid)),
+            (vec![&asked, LEFT], -1, Some(summary)),
+            (vec![&asked, LEFT], 10, Some(summary)),
+            (vec![&asked, LEFT], 11, None),
+            (vec![&asked, again], 0, None),
+            (vec![ANOTHER], 0, None),
+            (vec![], 0, None),
+        ] {
+            let last = chrono::DateTime::parse_from_rfc3339(&minute(then.len() + 1)).unwrap();
+            let ended = last + chrono::Duration::seconds(seconds);
+            let ended = SystemTime::from(ended.with_timezone(&chrono::Utc));
+            let exited = exited_on_dialog(&log(&then), "a", 1, ended);
+            assert_eq!(exited.as_deref(), expected, "{then:?} {seconds}");
+        }
     }
 }

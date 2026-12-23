@@ -1552,6 +1552,9 @@ check -> build when {"verdict": {"eq": "FAIL"}}
 check -> join when {"verdict": {"eq": "PASS"}}
 other -> join
 join -> end
+start -> more
+more -> free
+free -> end
 loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter": 3}
 "#,
         r#"
@@ -1559,6 +1562,7 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter":
   node_started build#1
      - in: not available yet — its upstream check has produced nothing in this Run. Work without it.
   node_started other#1
+  node_started more#1
 > build
   node_completed build#1
   node_started check#1
@@ -1571,6 +1575,11 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "check"], "max_iter":
   node_started build#2
      - in: read check#1/out
 > tick
+> more answers
+  node_completed more#1
+> tick
+  node_started free#1
+     - in: read more#1/out
 > build
   node_completed build#2
   node_started check#2

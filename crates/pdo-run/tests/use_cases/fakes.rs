@@ -313,6 +313,10 @@ pub struct FakeTmux {
     pub pasted: Mutex<Vec<(String, String)>>,
     /// The environment each session was created with (`new-session -e`).
     pub env: Mutex<std::collections::HashMap<String, Vec<(String, String)>>>,
+    /// What is on the screen of a session.
+    pub panes: Mutex<std::collections::HashMap<String, String>>,
+    /// When a session that is over was closed.
+    pub closed: Mutex<std::collections::HashMap<String, std::time::SystemTime>>,
 }
 
 impl Tmux for FakeTmux {
@@ -373,14 +377,17 @@ impl Tmux for FakeTmux {
     fn session_exists(&self, name: &str) -> bool {
         self.live.lock().unwrap().contains(name)
     }
+    fn session_closed_at(&self, name: &str) -> Option<std::time::SystemTime> {
+        self.closed.lock().unwrap().get(name).copied()
+    }
     fn server_alive(&self) -> Option<bool> {
         Some(true)
     }
     fn list_pdo_sessions(&self) -> HashSet<String> {
         self.live.lock().unwrap().clone()
     }
-    fn capture(&self, _name: &str) -> Option<String> {
-        None
+    fn capture(&self, name: &str) -> Option<String> {
+        self.panes.lock().unwrap().get(name).cloned()
     }
     fn send_keys(&self, name: &str, text: &str) {
         self.typed
@@ -419,9 +426,13 @@ impl Tmux for FakeTmux {
     }
 }
 
-/// The declared waits the context asked for.
+/// The declared waits the context asked for: of a completion that was not released, then of a turn the
+/// sweep saw end.
 #[derive(Default)]
-pub struct Waits(pub Mutex<Vec<(String, String, i64)>>);
+pub struct Waits(
+    pub Mutex<Vec<(String, String, i64)>>,
+    pub Mutex<Vec<(String, String, i64)>>,
+);
 
 impl DeclaredWaits for Waits {
     fn on_completion_not_released<'a>(
@@ -438,13 +449,14 @@ impl DeclaredWaits for Waits {
         })
     }
 
-    /// No use case of these tests sweeps.
     fn on_swept_turn_end<'a>(
         &'a self,
-        _run_id: &'a str,
-        _node_id: &'a str,
-        _iter: i64,
+        run_id: &'a str,
+        node_id: &'a str,
+        iter: i64,
     ) -> BoxFuture<'a, ()> {
+        let wait = (run_id.to_string(), node_id.to_string(), iter);
+        self.1.lock().unwrap().push(wait);
         Box::pin(async {})
     }
 }

@@ -487,6 +487,7 @@ loop {"id": "review", "kind": "bounded", "members": ["coder", "reviewer"], "max_
 lap.body -> work
 work -> inner
 work -> check
+check -> work
 inner.body -> deep
 deep -> inner.break
 check -> lap.break

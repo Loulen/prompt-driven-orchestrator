@@ -131,7 +131,7 @@ c -> end
 "#,
     )
     .await;
-    // The next lap of a loop waits too. Left open: what a free slot does to it.
+    // The next lap of a loop waits too. Left open: a free slot should start it, and today it never does.
     plays(
         r#"
 start -> build
@@ -2003,8 +2003,9 @@ loop {"id": "fix", "kind": "bounded", "members": ["build"], "max_iter": 3}
     .await;
 }
 
-/// `start -> end` ends the Run at once, unless it waits for what it started. A node it started and that
-/// did not end well keeps it open, and the next look at the Run hands it to the operator.
+/// `start -> end` ends at once a Run that starts no node. A Run that waits for what it started ends with
+/// its last node: one that did not end well keeps it open, and the next look hands it to the operator.
+/// Left open: a Run that starts a node and does not have the option to wait for it.
 #[tokio::test(start_paused = true)]
 async fn start_wired_to_end() {
     plays(

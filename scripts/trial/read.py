@@ -1,7 +1,7 @@
 import re, sys, glob, datetime as d, statistics as s
 out = sys.argv[1]
 at = lambda l: d.datetime.fromisoformat(re.search(r"\d{4}-\d\d-\d\dT[\d:.]+", l)[0])
-for side in ("main", "waits", "both"):
+for side in ("main", "waits", "fixed"):
     runs = failed = three = 0; used = []; ends = []
     for f in sorted(glob.glob(f"{out}/{side}-*.log")):
         t = re.sub(r"\x1b\[[0-9;]*m", "", open(f, errors="replace").read()).splitlines()

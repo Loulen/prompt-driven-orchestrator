@@ -203,16 +203,16 @@ pub(super) async fn prepare(
     })
 }
 
-pub(super) async fn deliver_skills(
-    deps: SpawnDeps<'_>,
-    spawn_ctx: &SpawnContext<'_>,
-    node: &pipeline::NodeDef,
-    iter: i64,
+/// Deliver the skills of `agent` into `working_dir`, the tree its NodeRun works
+/// in; the ones it had to skip, or why the node cannot start.
+pub(crate) fn deliver_skills(
+    skills: &dyn crate::application::ports::NodeSkills,
+    run_id: &str,
+    run_dir: &std::path::Path,
+    node_id: &str,
     working_dir: &std::path::Path,
-    resolved_skills: Option<&pdo_skill::domain::selection::ResolvedSkills>,
-    orphan_to_reap: Option<&(PathBuf, String)>,
-) -> Result<Vec<pdo_skill::domain::delivery::SkippedSkill>, SpawnOutcome> {
-    let run_id = spawn_ctx.run_id;
+    agent: Option<&NodeAgent>,
+) -> Result<Vec<pdo_skill::domain::delivery::SkippedSkill>, String> {
     // #672 / ADR-0062: deliver the skills actifs into the tree this NodeRun works
     // in — its own sub-worktree, or the shared Run worktree (where the Run's frozen
     // base already sits since create; only what is new is written). The content
@@ -221,40 +221,17 @@ pub(super) async fn deliver_skills(
     // per skill in the target repo's `info/exclude` and recorded for the completion
     // commit's filter. A versioned homonym is skipped and recorded on `NodeStarted`
     // (visible on the node); an I/O failure refuses the spawn like provisioning.
-    let mut skipped_skills: Vec<pdo_skill::domain::delivery::SkippedSkill> = Vec::new();
-    if let Some(resolved) = resolved_skills {
-        let delivery =
-            deps.skills
-                .deliver(working_dir, spawn_ctx.run_dir(), run_id, &resolved.skills);
-        match delivery {
-            Ok(skipped) => {
-                for s in &skipped {
-                    warn!(
-                        "run {run_id} node {}: skill '{}' not delivered: {}",
-                        node.id, s.name, s.reason
-                    );
-                }
-                skipped_skills = skipped;
-            }
-            Err(e) => {
-                let reason = format!(
-                    "skill delivery failed for {}: {e:#}; no node was spawned",
-                    node.id
-                );
-                interrupt_spawn_before_start(
-                    deps,
-                    spawn_ctx.repo_root,
-                    run_id,
-                    &node.id,
-                    iter,
-                    orphan_to_reap,
-                    &reason,
-                )
-                .await;
-                return Err(SpawnOutcome::Failed { reason });
-            }
-        }
+    let Some(agent) = agent else {
+        return Ok(Vec::new());
+    };
+    let skipped = skills
+        .deliver(working_dir, run_dir, run_id, &agent.skills.skills)
+        .map_err(|e| format!("skill delivery failed for {node_id}: {e:#}; no node was spawned"))?;
+    for s in &skipped {
+        warn!(
+            "run {run_id} node {node_id}: skill '{}' not delivered: {}",
+            s.name, s.reason
+        );
     }
-
-    Ok(skipped_skills)
+    Ok(skipped)
 }

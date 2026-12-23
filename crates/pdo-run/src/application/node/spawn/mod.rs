@@ -17,6 +17,8 @@ use pdo_pipeline::domain::pipeline;
 
 use crate::Runs;
 
+pub mod agent;
+use agent::NodeAgent;
 mod guards;
 mod harness;
 mod interrupts;
@@ -26,6 +28,7 @@ mod reserve;
 mod resolve;
 mod warnings;
 mod worktree;
+pub(crate) use worktree::deliver_skills;
 
 pub struct SpawnContext<'a> {
     pub pipeline: &'a pipeline::PipelineDef,
@@ -156,17 +159,9 @@ struct Plan {
     foreach_context: Option<crate::application::node::prompt::ForEachContext>,
     run_sandboxed: bool,
     wt: worktree::Worktree,
-    resolved_harness: Option<pdo_harness::agent_choice::ResolvedCombo>,
-    /// CORE-381: the tier that supplied `resolved_harness`, and how.
-    agent_source: Option<(
-        pdo_harness::agent_choice::Tier,
-        pdo_harness::agent_choice::Via,
-    )>,
-    resolved_skills: Option<pdo_skill::domain::selection::ResolvedSkills>,
+    /// `None` for a `script` node.
+    agent: Option<NodeAgent>,
     skipped_skills: Vec<pdo_skill::domain::delivery::SkippedSkill>,
-    resolved_model: Option<String>,
-    resolved_effort: Option<String>,
-    session_id: Option<String>,
     /// What the extensions add to this launch (API 0.8): variables, preamble.
     /// The declared variables are already in its `env`.
     extension: pdo_kernel::extension_host::NodeContribution,
@@ -228,22 +223,12 @@ pub async fn spawn_node(
 
     let foreach_context = warnings::find_collection_context(spawn_ctx, &node.id, iter);
 
-    let resolved = resolve::harness(deps, spawn_ctx, node, &loaded).await;
-    let agent_source = resolved.as_ref().map(|r| (r.tier, r.via.clone()));
-    let resolved_harness = resolved.map(|r| r.combo);
-    let resolved_skills = resolve::skills(deps, spawn_ctx, node, &loaded).await;
-    let (harness_descriptor, set_env) = match harness::prepare(
-        deps,
-        spawn_ctx,
-        node,
-        iter,
-        resolved_harness.as_ref(),
-        run_sandboxed,
-    )
-    .await
-    {
-        Ok(prepared) => prepared,
-        Err(outcome) => return outcome,
+    let run = loaded
+        .as_ref()
+        .map(|(events, run)| (events.as_slice(), run));
+    let agent = match agent::resolve(deps, spawn_ctx, node, run).await {
+        Ok(agent) => agent,
+        Err(refusal) => return refusal.interrupt(deps, spawn_ctx, node, iter).await,
     };
     // CORE-388: a Run whose Runner was lost moves to a new Affectation
     // before anything of this node is made; failing that, the launch below
@@ -253,39 +238,25 @@ pub async fn spawn_node(
         Ok(wt) => wt,
         Err(outcome) => return outcome,
     };
-    let skipped_skills = match worktree::deliver_skills(
-        deps,
-        spawn_ctx,
-        node,
-        iter,
+    let skipped_skills = match deliver_skills(
+        deps.skills,
+        run_id,
+        spawn_ctx.run_dir(),
+        &node.id,
         &wt.working_dir,
-        resolved_skills.as_ref(),
-        wt.orphan_to_reap.as_ref(),
-    )
-    .await
-    {
+        agent.as_ref(),
+    ) {
         Ok(skipped) => skipped,
-        Err(outcome) => return outcome,
+        Err(reason) => {
+            let orphan = wt.orphan_to_reap.as_ref();
+            let root = spawn_ctx.repo_root;
+            interrupts::interrupt_spawn_before_start(
+                deps, root, run_id, &node.id, iter, orphan, &reason,
+            )
+            .await;
+            return SpawnOutcome::Failed { reason };
+        }
     };
-
-    // #550/#347/#424: the model and effort come from the harness resolved above
-    // (post node → instance precedence, post empty-string collapse), read from the
-    // winning harness's entry — NOT the raw NodeDef. The `NodeStarted` payload
-    // records these resolved values (what the flags really carried, which the
-    // resume path reads back). `__manager__` is an infra
-    // session with no NodeDef and stays at the account default — it does not route
-    // through `spawn_node`.
-    let resolved_model = resolved_harness.as_ref().and_then(|r| r.model.clone());
-    let resolved_effort = resolved_harness.as_ref().and_then(|r| r.effort.clone());
-    // #473/#550: pin a session id only for a harness that can honour it
-    // (`claude`); a harness that cannot (`opencode`: a fresh id errors) gets
-    // `None` and is attributed by working dir. Recorded on `NodeStarted` so the
-    // resume path and the sweep read it back; a fresh id per spawn means a
-    // `restart_node` of the same iteration gets its own transcript.
-    let session_id: Option<String> = harness_descriptor
-        .as_ref()
-        .filter(|d| d.pins_session_id())
-        .map(|_| uuid::Uuid::new_v4().to_string());
 
     use crate::application::node::extension_launch as ext;
     let mut extension = match &loaded {
@@ -316,9 +287,9 @@ pub async fn spawn_node(
                 spawn_ctx.repo_root,
             );
             let taken = session_names(
-                harness_descriptor.as_ref().map(|d| d.env.as_slice()),
+                agent.as_ref().map(|a| a.descriptor.env.as_slice()),
                 node.node_type == pipeline::NodeType::Script,
-                &set_env,
+                agent.as_ref().map_or(&[], |a| a.set_env.as_slice()),
             );
             apply(&mut extension, &resolved, run, &taken)
         }
@@ -331,13 +302,8 @@ pub async fn spawn_node(
         foreach_context,
         run_sandboxed,
         wt,
-        resolved_harness,
-        agent_source,
-        resolved_skills,
+        agent,
         skipped_skills,
-        resolved_model,
-        resolved_effort,
-        session_id,
         iterations: iterations_of(
             spawn_ctx.pipeline,
             loaded.as_ref().map(|(_, run)| run),
@@ -366,18 +332,8 @@ pub async fn spawn_node(
             Ok(reserved) => reserved,
             Err(outcome) => return outcome,
         };
-    if let Err(outcome) = launch::launch(
-        deps,
-        spawn_ctx,
-        node,
-        iter,
-        &plan,
-        harness_descriptor.as_ref(),
-        &set_env,
-        full_prompt,
-        script_env,
-    )
-    .await
+    if let Err(outcome) =
+        launch::launch(deps, spawn_ctx, node, iter, &plan, full_prompt, script_env).await
     {
         return outcome;
     }

@@ -45,94 +45,6 @@ use tokio::time;
 
 use crate::harness::*;
 
-pub const ADR25_LOOP_YAML: &str = r#"name: adr25-loop
-version: "1.0"
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-  - id: worker
-    name: worker
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: task
-    outputs:
-      - name: result
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-edges:
-  - source: { node: start, port: user_prompt }
-    target: { node: worker, port: task }
-  - source: { node: worker, port: result }
-    target: { node: end, port: result }
-loops:
-  - id: review_loop
-    kind: bounded
-    members: [worker]
-    max_iter: 3
-"#;
-
-pub const ADR25_LEGACY_YAML: &str = r#"name: adr25-legacy
-version: "1.0"
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-  - id: planner
-    name: planner
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: task
-    outputs:
-      - name: plan
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-edges:
-  - source: { node: start, port: user_prompt }
-    target: { node: planner, port: task }
-"#;
-
-/// Seed a run whose pipeline SNAPSHOT is the given YAML, plus its events.
-pub async fn seed_adr25_run(
-    dir: &std::path::Path,
-    state: &Arc<TestState>,
-    run_id: &str,
-    pipeline_name: &str,
-    yaml: &str,
-    events: &[event_log::Event],
-) {
-    let run_dir = dir.join(".pdo").join("runs").join(run_id);
-    std::fs::create_dir_all(&run_dir).unwrap();
-    std::fs::write(run_dir.join("pipeline.yaml"), yaml).unwrap();
-    append_event(
-        state,
-        &seed_event(
-            run_id,
-            event_log::EventKind::RunStarted,
-            None,
-            None,
-            Some(serde_json::json!({ "pipeline_name": pipeline_name })),
-        ),
-    )
-    .await
-    .unwrap();
-    for ev in events {
-        append_event(state, ev).await.unwrap();
-    }
-}
-
 pub const JSON_CT: &str = "application/json";
 
 pub const START_END_YAML: &str = "  - id: start\n    name: Start\n    type: start\n    outputs:\n      - name: user_prompt\n  - id: end\n    name: End\n    type: end\n    inputs:\n      - name: result\n";
@@ -996,41 +908,6 @@ pub fn write_pipeline_with_outputs(dir: &std::path::Path, name: &str) {
             "name: {name}\nversion: \"1.0\"\nnodes:\n{START_END_YAML}  - id: worker\n    name: worker\n    type: agent\n    isolated_worktree: false\n    inputs:\n      - name: task\n    outputs:\n      - name: summary\n      - name: report\n    view: {{ x: 100, y: 100 }}\nedges: []\n"
         );
     std::fs::write(pipelines_dir.join(format!("{name}.yaml")), yaml).unwrap();
-}
-
-/// A one-node (`worker`) pipeline written where both the run-scoped and the
-/// library resolver look, for the retry handler's `parse_pipeline`.
-pub fn write_retry_pipeline(repo_root: &std::path::Path) {
-    let pipeline_yaml = "\
-name: test-pipe
-nodes:
-  - id: start
-    name: Start
-    type: start
-    outputs:
-      - name: user_prompt
-  - id: worker
-    name: Worker
-    type: agent
-    isolated_worktree: false
-    inputs:
-      - name: task
-    outputs:
-      - name: code
-  - id: end
-    name: End
-    type: end
-    inputs:
-      - name: result
-edges:
-  - source: { node: start, port: user_prompt }
-    target: { node: worker, port: task }
-  - source: { node: worker, port: code }
-    target: { node: end, port: result }
-";
-    let pipelines_dir = repo_root.join(".pdo").join("pipelines");
-    std::fs::create_dir_all(&pipelines_dir).unwrap();
-    std::fs::write(pipelines_dir.join("test-pipe.yaml"), pipeline_yaml).unwrap();
 }
 
 pub fn write_script_pipeline_with_outputs(dir: &std::path::Path, name: &str) {

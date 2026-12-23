@@ -10,8 +10,9 @@
 //! - `> check {"verdict": "FAIL"}` completes the running lap of a node with these fields in its
 //!   outputs, `> worker#2` one lap among several, and `> check answers {…}` stops before anything is
 //!   routed from that answer;
-//! - `> {"kind": "end_region", …}` is a command of the operator, `> retry build` and `> stop build`
-//!   the buttons of a node: each is followed by what it answers;
+//! - `> {"kind": "end_region", …}` is a command of the operator, `> retry build` the button of a
+//!   node (`start`, `stop`, `retry` and its `preview`) or what its agent says (`done`, `release`,
+//!   `fail` and `skip` with a reason): each is followed by what it answers;
 //! - `> node_failed build#1 {…}` and `> run_failed` are events that came from elsewhere;
 //! - `> boss launches c1` starts a child Run from a node, `> child c1 run_failed` is an event of that
 //!   Run, `> forget c1` erases it;
@@ -29,21 +30,34 @@ use axum::response::Response;
 use pdo_kernel::Actor;
 use pdo_run::application::commands::RunCommandRequest;
 use pdo_run::application::complete_node::CompleteNode;
+use pdo_run::application::events::append_event;
+use pdo_run::application::fail_node::FailNode;
 use pdo_run::application::ports::InstanceDefaults;
+use pdo_run::application::release_completion::ReleaseCompletion;
 use pdo_run::application::retry_node::RetryNode;
+use pdo_run::application::retry_preview::retry_preview;
 use pdo_run::application::scheduler::advance::advance_run;
+use pdo_run::application::skip_node::SkipNode;
 use pdo_run::application::stale::sweep::run_stale_detection_supervised;
+use pdo_run::application::start_node::StartNode;
 use pdo_run::application::stop_node::StopNode;
 use pdo_run::domain::event::EventKind;
+use pdo_run::domain::projection::project;
 use pdo_run::domain::state::{LoopCost, NodeStatus};
 use serde_json::{json, Value};
 
 use crate::fakes::*;
 use crate::graph_text::pipeline;
 
+const BUTTONS: [&str; 8] = [
+    "retry", "stop", "start", "preview", "done", "release", "fail", "skip",
+];
+
 /// One Run being played.
-struct Play {
-    w: World,
+pub struct Play {
+    pub w: World,
+    /// Who makes the gestures.
+    pub actor: Actor,
     /// The tasks alive when nothing is going on.
     at_rest: Cell<usize>,
 }
@@ -55,6 +69,19 @@ fn tasks() -> usize {
 }
 
 impl Play {
+    /// The Run `r1` of the pipeline `graph`, before anything is launched.
+    pub async fn on(graph: &str) -> Play {
+        let w = world();
+        seed_frozen(&w, "r1", &pipeline(graph).to_string()).await;
+        Play::of(w)
+    }
+
+    pub fn of(w: World) -> Play {
+        let at_rest = Cell::new(tasks());
+        let actor = Actor::LocalOperator;
+        Play { at_rest, actor, w }
+    }
+
     /// Waits for what the gesture left running. The clock of the test is paused: a delay is over as
     /// soon as nothing else runs.
     async fn finished(&self) {
@@ -80,11 +107,11 @@ impl Play {
         let mut event = event(run, kind, node.map(|(node, _)| node));
         event.iter = node.map(|(_, iter)| iter);
         event.payload = Some(fields).filter(|fields| !fields.is_null());
-        self.w.runs.append_event().execute(&event).await.unwrap();
+        append_event(&self.w.runs, &event).await.unwrap();
     }
 
     /// What was answered to a gesture of the operator, after what the gesture left running.
-    async fn gesture(&self, told: &str) -> String {
+    pub async fn gesture(&self, told: &str) -> String {
         let (name, fields) = told.split_at(told.find('{').unwrap_or(told.len()));
         let fields: Value = match fields {
             "" => Value::Null,
@@ -95,8 +122,8 @@ impl Play {
         match (words.as_slice(), &fields) {
             (["launch" | "tick"], _) => advance_run(&self.w.runs, "r1").await,
             ([], command) => answer = Some(self.command(command.clone()).await),
-            ([button @ ("retry" | "stop"), node], _) => {
-                answer = Some(self.button(button, node).await)
+            ([button, node], fields) if BUTTONS.contains(button) => {
+                answer = Some(self.button(button, node, fields).await)
             }
             (["cap", cap], _) => {
                 let defaults = InstanceDefaults {
@@ -151,15 +178,55 @@ impl Play {
     async fn command(&self, command: Value) -> Response {
         let request: RunCommandRequest = serde_json::from_value(command).unwrap();
         let runs = &self.w.runs;
-        Box::pin(runs.run_command(&Actor::LocalOperator, "r1".into(), request)).await
+        Box::pin(runs.run_command(&self.actor, "r1".into(), request)).await
     }
 
-    async fn button(&self, name: &str, node: &str) -> Response {
-        let (runs, actor) = (&self.w.runs, &Actor::LocalOperator);
+    async fn button(&self, name: &str, node: &str, fields: &Value) -> Response {
+        let (runs, actor) = (&self.w.runs, &self.actor);
         let (run_id, node_id) = ("r1".to_string(), node.to_string());
+        let reason = fields["reason"].as_str().unwrap_or_default().to_string();
+        let run = project(&self.w.store.events.lock().unwrap());
+        let iter = run.and_then(|run| run.nodes.get(node).map(|n| n.iter));
         match name {
             "retry" => Box::pin(runs.retry_node(actor, RetryNode { run_id, node_id })).await,
-            _ => Box::pin(runs.stop_node(actor, StopNode { run_id, node_id })).await,
+            "stop" => Box::pin(runs.stop_node(actor, StopNode { run_id, node_id })).await,
+            "start" => Box::pin(runs.start_node(actor, StartNode { run_id, node_id })).await,
+            "preview" => Box::pin(retry_preview(runs, run_id, node_id)).await,
+            "done" => {
+                let done = CompleteNode {
+                    run_id,
+                    node_id,
+                    iter: iter.unwrap_or(1),
+                    auto: false,
+                };
+                Box::pin(runs.complete_node(actor, done)).await
+            }
+            "release" => {
+                let release = ReleaseCompletion {
+                    run_id,
+                    node_id,
+                    iter,
+                };
+                Box::pin(runs.release_completion(actor, release)).await
+            }
+            "fail" => {
+                let failed = FailNode {
+                    run_id,
+                    node_id,
+                    iter,
+                    reason,
+                };
+                Box::pin(runs.fail_node(actor, failed)).await
+            }
+            _ => {
+                let skip = SkipNode {
+                    run_id,
+                    node_id,
+                    iter,
+                    reason,
+                };
+                Box::pin(runs.skip_node(actor, skip)).await
+            }
         }
     }
 
@@ -223,7 +290,7 @@ impl Play {
             iter,
             auto: false,
         };
-        let answer = self.w.runs.complete_node(&Actor::LocalOperator, complete);
+        let answer = self.w.runs.complete_node(&self.actor, complete);
         let answer = answer.await;
         if answer.status() == 200 {
             return None;
@@ -293,7 +360,10 @@ impl Play {
             let quiet = [EventKind::NodeStarted, EventKind::NodeDelivered].contains(&event.kind);
             let mut payload = event.payload.clone().filter(|_| !quiet).unwrap_or_default();
             if let Some(fields) = payload.as_object_mut() {
-                fields.remove("actor");
+                let actor = fields.remove("actor");
+                if event.kind == EventKind::CommandIssued {
+                    assert_eq!(actor, Some(json!(self.actor)), "{line}");
+                }
                 if !fields.is_empty() {
                     line += &format!(" {payload}");
                 }
@@ -327,13 +397,7 @@ fn tell_thrown(out: &mut String, thrown: &mut Vec<String>) {
 pub fn plays(graph: &'static str, play: &'static str) -> impl std::future::Future<Output = ()> {
     let caller = std::panic::Location::caller();
     async move {
-        let w = world();
-        let file = pipeline(graph);
-        seed_frozen(&w, "r1", &file.to_string()).await;
-        let played = Play {
-            at_rest: Cell::new(tasks()),
-            w,
-        };
+        let played = Play::on(graph).await;
         let mut seen = 1;
         let mut told = String::new();
         let play: String = play

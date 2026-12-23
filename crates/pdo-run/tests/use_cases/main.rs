@@ -10,7 +10,6 @@ mod append_event;
 mod commands;
 mod disk_health;
 mod fakes;
-mod gestures;
 #[path = "../../src/domain/graph_text.rs"]
 mod graph_text;
 mod manual_start;

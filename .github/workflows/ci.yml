@@ -12,10 +12,14 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2]
-        variant: [both]
+        variant: [pr1196, pr1201, both]
         include:
+          - variant: pr1196
+            ref: 015aa592e6a816e16616d898d40dd497824800e1
+          - variant: pr1201
+            ref: cddea7fe14d33a88c4bbf6b9a1b9582af3983921
           - variant: both
-            ref: 3640b7caf61a08a58aaed3b773468cdd6de7f699
+            ref: d03bd8352c1cb9b8eb67742986b4107f4fa41cbb
     steps:
       - uses: actions/checkout@v4
         with:

@@ -558,6 +558,8 @@ async fn the_buttons_of_a_node() {
   run_resumed
   answered 200 ?
 > sweep
+  run_interrupted {"reason":"run_stalled: no live node and nothing schedulable; blocked behind: b","reason_code":"run_stalled"}
+  (awaiting_user)
 "#,
     )
     .await;

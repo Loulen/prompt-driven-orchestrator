@@ -15,6 +15,10 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.142.4
+
+- A stopped or an interrupted node can be skipped while other nodes of the Run still work: it reads "Skipped" and the Run goes on without it. The skip was refused until the Run was parked.
+
 ## 2.142.3
 
 - Reopening a Run whose agent's session died starts the dead nodes again, each at its own lap and

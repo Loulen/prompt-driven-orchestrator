@@ -6,7 +6,7 @@ import { vi } from "vitest";
  * clients, the real probed sockets and the real stores, and reads what was sent.
  */
 
-/** One request the page made: `POST /sessions/s1/attach`, its query, its body. */
+/** One request the page made: `POST /sessions/s1/attach`, its query (a repeated name has its values joined by a comma), its body. */
 export interface Asked {
   method: string;
   path: string;
@@ -152,7 +152,7 @@ export function fakeDaemon(routes: Record<string, Answer> = {}) {
     const request: Asked = {
       method,
       path: decodeURIComponent(url.pathname),
-      query: Object.fromEntries(url.searchParams),
+      query: Object.fromEntries([...url.searchParams.keys()].map((k) => [k, url.searchParams.getAll(k).join(",")])),
       body: typeof body === "string" ? JSON.parse(body) : (body ?? undefined),
     };
     asked.push(request);

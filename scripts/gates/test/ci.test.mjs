@@ -62,6 +62,8 @@ test("a `run:` under a named step is read; a condition or a job default on it is
   assert.deepEqual(ciRunSteps(named).map((s) => s.command), ["cargo test", "cargo fmt --check"]);
   const cond = "jobs:\n  rust:\n    steps:\n      - name: Test\n        if: github.event_name == 'push'\n        run: cargo test\n";
   assert.throws(() => ciRunSteps(cond), /sets if/);
+  const upload = "jobs:\n  rust:\n    steps:\n      - run: cargo test\n      - uses: actions/upload-artifact@v7\n        if: failure()\n";
+  assert.deepEqual(ciRunSteps(upload), [{ job: "rust", command: "cargo test" }]);
   const after = "jobs:\n  rust:\n    steps:\n      - run: cargo test\n        continue-on-error: true\n";
   assert.throws(() => ciRunSteps(after), /continue-on-error/);
   const defaults = "jobs:\n  rust:\n    defaults:\n      run:\n        working-directory: x\n    steps:\n      - run: cargo test\n";

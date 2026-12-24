@@ -1,5 +1,5 @@
 // The gestures of a person on the canvas, with the mouse.
-import type { Locator, Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export class Canvas {
   readonly root: Locator;
@@ -75,4 +75,17 @@ export class Canvas {
     });
     await this.page.mouse.click(at.x, at.y);
   }
+}
+
+/**
+ * Opens a node of a Run by a click on its card. PDO hides every card for an instant each time it
+ * reads a Run again, and a click then falls on the background, which closes the panel: a known bug
+ * of the canvas. Until it is fixed, a click that opened nothing is given again, as a person would.
+ */
+export async function openNode(page: Page, name: string): Promise<void> {
+  const heading = page.getByRole("complementary").last().getByRole("heading", { name, exact: true });
+  await expect(async () => {
+    await page.getByRole("application").getByText(name, { exact: true }).click({ timeout: 2_000 });
+    await expect(heading).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
 }

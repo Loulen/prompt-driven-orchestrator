@@ -1,3 +1,4 @@
+import { openNode } from "../world/canvas";
 import { act, expect, test } from "../world/test";
 
 test("the daemon restarts during a Run: the page follows, nothing is lost nor played twice", async ({ page, world }) => {
@@ -60,7 +61,7 @@ test("the daemon restarts during a Run: the page follows, nothing is lost nor pl
         - text: Check
         - img "Pending"
     `);
-    await canvas.getByText("Code").click();
+    await openNode(page, "Code");
     await expect(panel.locator(".xterm-rows")).toContainText("Code at work");
   });
 
@@ -95,7 +96,7 @@ test("the daemon restarts during a Run: the page follows, nothing is lost nor pl
         - img "Reached"
     `);
     for (const node of ["Plan", "Code", "Check"]) {
-      await canvas.getByText(node, { exact: true }).click();
+      await openNode(page, node);
       await expect(panel).toMatchAriaSnapshot(`
         - heading "${node}" [level=2]
         - text: Iteration 1

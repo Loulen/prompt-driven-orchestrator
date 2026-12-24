@@ -196,6 +196,14 @@ jobs:
         env:
           PDO_SKIP_FRONTEND_BUILD: "1"
 
+      # The trace, the page and PDO's own account of a journey that failed.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-journeys
+          path: frontend/test-results
+          retention-days: 14
+
   e2e:
     name: Frontend E2E (${{ matrix.shard }}/5)
     runs-on: ubuntu-24.04  # Playwright 1.59 has no chromium for ubuntu-latest (26.04)

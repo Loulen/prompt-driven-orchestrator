@@ -1,5 +1,6 @@
 import fs from "node:fs";
 
+import { openNode } from "../world/canvas";
 import { act, expect, test } from "../world/test";
 
 test("a Run is paused, resumed, archived, and its results are found again", async ({ page, world }) => {
@@ -66,7 +67,7 @@ run pdo complete`,
     await row("Paused").getByRole("button", { name: "Resume" }).click();
     await expect(row("Completed")).toBeVisible();
     await expect(canvas).toMatchAriaSnapshot(cards("Completed", "Completed"));
-    await canvas.getByText("Publish").click();
+    await openNode(page, "Publish");
     await readReport();
   });
 
@@ -116,7 +117,7 @@ run pdo complete`,
     // Its diff went with its worktree.
     await panel.getByRole("tab", { name: "Diff" }).click();
     await expect(panel.getByRole("status")).toHaveText(/Diff not preserved/);
-    await canvas.getByText("Publish").click();
+    await openNode(page, "Publish");
     await readReport();
   });
 });

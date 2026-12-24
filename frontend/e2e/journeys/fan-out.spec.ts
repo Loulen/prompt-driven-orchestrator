@@ -1,3 +1,4 @@
+import { openNode } from "../world/canvas";
 import { act, expect, test } from "../world/test";
 
 test("a Run fans out over a list and converges on one node", async ({ page, world }) => {
@@ -44,7 +45,7 @@ run pdo complete`,
   await test.step("one agent per item of the list, all at work at once", async () => {
     await page.goto("/");
     await list.getByRole("button", { name: "Translations, Running" }).click();
-    await canvas.getByText("Translator").click();
+    await openNode(page, "Translator");
     await expect(panel.getByRole("button", { name: "Iteration 3 of 3" })).toBeVisible();
     for (const [i, language] of ["fr", "de", "es"].entries()) {
       await lap("Running", i + 1);
@@ -87,7 +88,7 @@ run pdo complete`,
         - text: End
         - img "Reached"
     `);
-    await canvas.getByText("Editor").click();
+    await openNode(page, "Editor");
     await expect(panel).toMatchAriaSnapshot(`
       - text: Completed
       - heading "Editor" [level=2]

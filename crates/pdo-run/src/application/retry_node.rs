@@ -8,17 +8,15 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use tracing::{error, info};
 
-use crate::application::events::append_event;
-use crate::application::events::load_events;
-use crate::application::events::reload_run_state;
+use crate::application::events::{append_event, load_events, load_projected, reload_run_state};
 use crate::application::gesture;
 use crate::application::node::{primitives as node_primitives, spawn as node_spawn};
 use crate::application::node_known::unknown_node;
 use crate::application::operations::on_node;
-use crate::application::reopen::embed_reopen_for_targeted_command;
+use crate::application::reopen::{embed_reopen_for_targeted_command, preview_reopen};
 use crate::application::scheduler::frontmatter::resolve_run_variables;
+use crate::domain::state;
 use crate::domain::{graph_resolver, loop_region, loop_relap, retry_verdict, transition_guard};
-use crate::domain::{projection, state};
 use crate::Runs;
 use pdo_kernel::Actor;
 use pdo_pipeline::domain::pipeline;
@@ -79,25 +77,11 @@ impl Runs {
         let RetryNode { run_id, node_id } = command;
         let state = self;
 
-        let events = match load_events(state, &run_id).await {
-            Ok(e) => e,
-            Err(e) => {
-                return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
-            }
-        };
-        let run_state = match projection::project(&events) {
-            Some(s) => s,
-            None => {
-                return (
-                    StatusCode::NOT_FOUND,
-                    Json(serde_json::json!({ "error": "run not found" })),
-                )
-                    .into_response();
-            }
+        let (events, run_state) = match load_projected(state, &run_id).await {
+            Ok(loaded) => loaded,
+            Err(refusal) => return *refusal,
         };
 
-        // An unknown node is refused before the re-open below: a mistyped id must
-        // not reopen a finished Run.
         if let Some(refusal) = unknown_node(state, &run_state, &node_id) {
             return refusal;
         }
@@ -115,15 +99,11 @@ impl Runs {
         // re-deriving the iter afterwards would read 1 and collide branch names.
         let current_iter = run_state.nodes.get(&node_id).map(|ns| ns.iter).unwrap_or(1);
 
-        // A retry on a terminal (or incident-parked) Run re-opens it atomically here,
-        // BEFORE the liveness probe below sees it. The human's retry IS the re-open
-        // gesture (ADR-0009 amended).
-        let run_state = match embed_reopen_for_targeted_command(state, &run_id, run_state).await {
-            Ok(s) => s,
-            Err(e) => {
-                return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response()
-            }
-        };
+        // A retry on a terminal (or incident-parked) Run re-opens it: the human's retry
+        // IS the re-open gesture (ADR-0009 amended). The probes below read the Run as
+        // re-opened; the re-open itself is written once they all passed, so a refused
+        // retry leaves an ended Run ended.
+        let run_state = preview_reopen(&events, run_state);
 
         // HEAD PROBE 1 — run-liveness. The FIRST gesture: a refusal here leaves ZERO side
         // effects. The iter feeds the refusal template only, so the pre-parse
@@ -156,18 +136,6 @@ impl Runs {
                 "node_retry deferred for {node_id} in run {run_id}: {}",
                 refusal.reason()
             );
-            return crate::adapters::http::verdicts::retry_response(
-                &retry_verdict::RetryVerdict::Refused(refusal),
-            );
-        }
-
-        // CORE-388: a Run whose Runner was lost moves to the Runner of a new
-        // Affectation before its retry starts anything.
-        if let Err(message) = Box::pin(state.relaunch_elsewhere(&run_id)).await {
-            let refusal = retry_verdict::RetryRefusal::RetryRejected {
-                message,
-                session_killed: false,
-            };
             return crate::adapters::http::verdicts::retry_response(
                 &retry_verdict::RetryVerdict::Refused(refusal),
             );
@@ -215,12 +183,34 @@ impl Runs {
             );
         };
 
+        // CORE-388: a Run whose Runner was lost moves to the Runner of a new
+        // Affectation before its retry starts anything, once nothing else can refuse it.
+        if let Err(message) = Box::pin(state.relaunch_elsewhere(&run_id)).await {
+            let refusal = retry_verdict::RetryRefusal::RetryRejected {
+                message,
+                session_killed: false,
+            };
+            return crate::adapters::http::verdicts::retry_response(
+                &retry_verdict::RetryVerdict::Refused(refusal),
+            );
+        }
+
         let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
         let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
 
         // FROM HERE ON THERE ARE SIDE EFFECTS: the Run is provably live, the sandbox is
         // ready, and the target exists. No tick reads the Run before the node starts.
         let reset = state.begin_reset(&run_id).await;
+
+        // The re-open the probes assumed, asked of the log as it reads now: the move to
+        // another Runner takes a while.
+        let as_projected = match load_projected(state, &run_id).await {
+            Ok((_, run)) => run,
+            Err(refusal) => return *refusal,
+        };
+        if let Err(e) = embed_reopen_for_targeted_command(state, &run_id, as_projected).await {
+            return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
+        }
 
         if run_state
             .nodes

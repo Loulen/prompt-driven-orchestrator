@@ -10,7 +10,9 @@ use pdo_extension_api::{
     Actor, Assignment, AssignmentRequest, FrameLink, FrameSink, RunnerId, RunnerProvider,
 };
 use pdo_kernel::extension_host::GitCredentials;
+use pdo_run::application::retry_node::RetryNode;
 use pdo_run::domain::event::EventKind;
+use pdo_run::domain::state::RunStatus;
 use pdo_runner::adapters::remote::{RemoteTimeouts, RemoteWiring};
 use pdo_runner::application::registry::Declaration;
 use pdo_runner::application::relay::{AgentApi, NetworkGit};
@@ -200,4 +202,35 @@ async fn a_runner_back_reattaching_a_run_restores_it_with_its_creator() {
         let _ = on.reset_mirror(RUN, w.repo.path());
     });
     assert_eq!(actor, Some(Some(alice())));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_retry_that_cannot_move_an_ended_run_off_its_lost_runner_leaves_it_ended() {
+    let (w, _) = world_seeing(&Arc::new(SeenActors::default()));
+    assigned_run(&w, Some(alice())).await;
+    let r1 = RunnerId::new("r1");
+    w.runs.runners().record(RUN, Some(r1.clone()));
+    w.runs.runner_lost(&r1, "gone").await;
+    w.runs
+        .append_event()
+        .execute(&event(RUN, EventKind::RunHalted, None))
+        .await
+        .unwrap();
+    let before = kinds(&w, RUN);
+
+    // Its mirror cannot be reset: its `origin` does not exist.
+    let retry = RetryNode {
+        run_id: RUN.into(),
+        node_id: "worker".into(),
+    };
+    let response = w.runs.retry_node(&Actor::LocalOperator, retry).await;
+
+    assert_eq!(response.status(), 409);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body = String::from_utf8_lossy(&body);
+    assert!(body.contains("the mirror could not be reset"), "{body}");
+    assert_eq!(kinds(&w, RUN), before, "a refused retry wrote nothing");
+    assert_eq!(state(&w, RUN).status, RunStatus::Halted);
 }

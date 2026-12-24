@@ -106,6 +106,8 @@ export interface TourRun {
    * named `implementer` and isolated, so two steps of *First pipeline* land here).
    * Auto-advancing would flash past the explanation, which is the only thing those
    * steps have to give, so the popover asks for an explicit `Next` instead.
+   * It only decides that `Next` is asked for; whether `Next` is enabled still
+   * reads the step's condition (see {@link canAdvance}).
    */
   satisfiedOnEntry: boolean;
   failure: TourFailure | null;
@@ -140,13 +142,14 @@ export function isStepDone(step: TourStep, o: TourObservation): boolean {
 /**
  * May the user press `Next` / may the step advance on its own?
  *
- * An acknowledge step (no `done`) and a step satisfied on entry are always ready:
- * there is nothing left to observe, only something to read.
+ * An acknowledge step (no `done`) is always ready: there is nothing to observe,
+ * only something to read. Any other step follows the current state, even one
+ * satisfied on entry: undo its work and `Next` is disabled again.
  */
 export function canAdvance(tour: TourDef, run: TourRun, o: TourObservation): boolean {
   const step = currentStep(tour, run);
   if (!step) return false;
-  if (!step.done || run.satisfiedOnEntry) return true;
+  if (!step.done) return true;
   return step.done(o);
 }
 
@@ -248,8 +251,9 @@ export function canGoBack(tour: TourDef, run: TourRun, o: TourObservation): bool
 /**
  * The `Previous` button: re-enter the step before by the same path as advancing
  * (`satisfiedOnEntry` recomputed, `missingSince` and `failure` reset). A replayed
- * step whose condition holds is shown again and waits for `Next`; one that does
- * not is live and advances on its own gesture. No state is added to the run: no
+ * step whose condition holds is shown again and waits for `Next`, which the reader
+ * disables again by undoing the step; one that does not hold is live and
+ * advances on its own gesture. No state is added to the run: no
  * « furthest step », no review mode. Does nothing when {@link canGoBack} says no.
  */
 export function goBack(tour: TourDef, run: TourRun, o: TourObservation): TourRun {

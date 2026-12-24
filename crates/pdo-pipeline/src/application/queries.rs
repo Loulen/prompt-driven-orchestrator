@@ -132,11 +132,13 @@ impl Pipelines {
         Ok(parse_pipeline(&yaml)?.pipeline)
     }
 
-    /// The portable document of `id` (ADR-0059): its YAML and its prompts in
-    /// one file, harness selections stripped.
+    /// The portable document of `id` (ADR-0059): its YAML, its prompts and
+    /// its Modèles d'interface in one file, harness selections stripped.
     pub fn export_document(&self, id: &str) -> Result<String, PipelineError> {
         let pipeline = self.parsed(id)?;
-        portable::export(&pipeline, &self.registry.prompts(id)).map_err(PipelineError::Storage)
+        let templates = self.templates_named(id, &pipeline);
+        portable::export(&pipeline, &self.registry.prompts(id), &templates)
+            .map_err(PipelineError::Storage)
     }
 
     /// The skills sidecar of `id`'s portable document (#673); `None` when it

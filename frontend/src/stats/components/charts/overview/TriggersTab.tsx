@@ -7,12 +7,14 @@ import {
   Kpis,
   Panel,
 } from "../common/ChartPrimitives";
-import { AXIS_PROPS, CHART } from "../common/chartTheme";
+import { axisProps, useChartColors } from "../common/chartTheme";
 
 /** A pipeline name on the x axis, cut so long names never overlap. */
 const shortName = (name: string) => (name.length > 18 ? `${name.slice(0, 17)}…` : name);
 
 export function TriggersTab({ overview }: { overview: StatsOverview }) {
+  const colors = useChartColors();
+  const axis = axisProps(colors);
   const kpi = overview.triggers_created_runs;
   const fires = overview.fires_by_pipeline.reduce((sum, fire) => sum + fire.count, 0);
   return (
@@ -51,11 +53,11 @@ export function TriggersTab({ overview }: { overview: StatsOverview }) {
               }))}
               margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
             >
-              <CartesianGrid stroke={CHART.grid} strokeDasharray="2 3" vertical={false} />
-              <XAxis dataKey="bucket" {...AXIS_PROPS} tickFormatter={shortName} interval={0} />
-              <YAxis allowDecimals={false} {...AXIS_PROPS} width={44} />
-              <RTooltip cursor={{ fill: CHART.cursor }} content={<ChartTooltip />} />
-              <Bar dataKey="count" name="Fires" fill={CHART.fires} maxBarSize={48} isAnimationActive={false} />
+              <CartesianGrid stroke={colors.grid} strokeDasharray="2 3" vertical={false} />
+              <XAxis dataKey="bucket" {...axis} tickFormatter={shortName} interval={0} />
+              <YAxis allowDecimals={false} {...axis} width={44} />
+              <RTooltip cursor={{ fill: colors.cursor }} content={<ChartTooltip />} />
+              <Bar dataKey="count" name="Fires" fill={colors.fires} maxBarSize={48} isAnimationActive={false} />
             </BarChart>
           </ChartFrame>
         )}

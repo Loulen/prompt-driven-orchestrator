@@ -25,6 +25,11 @@
 //! live session (ended, an older iteration, never started), a blank or
 //! oversized text. A node whose Run was set aside (ADR-0133) holds no
 //! session: its Réponse is kept, and asks for the Reprise of its Run.
+//!
+//! Refused while a dialog of the harness holds the screen (CORE-630): its
+//! Enter would pick the dialog's default option, unseen from a panel or a
+//! page. Told by the Profil de saisie's read of the screen: no input box, and
+//! no native question open in the transcript (pasted over, as before).
 
 use std::sync::Arc;
 
@@ -37,7 +42,8 @@ use tracing::{info, warn};
 use crate::application::agent_input::{press, TypingLocks, TYPING_PACE};
 use crate::application::declared_wait::{node_target, TypedInput};
 use crate::application::ports::{
-    NoInputProfiles, NoRunProjects, NodeInputs, NodeWaits, RunProjects, Tmux,
+    NoInputProfiles, NoQuestions, NoRunProjects, NodeInputs, NodeQuestions, NodeWaits,
+    QuestionLookup, RunProjects, Tmux,
 };
 use crate::application::shared_terminal::SharedTerminalRegistry;
 use crate::application::terminal_text::live_node_session;
@@ -95,6 +101,9 @@ pub enum ReplyError {
     /// The node waits set aside, and its Run could not be read to keep the
     /// Réponse: why.
     NotKept(String),
+    /// A dialog of the harness holds the screen in place of its input box
+    /// (CORE-630): answer it in the terminal, then send again.
+    HarnessDialog,
 }
 
 pub struct Reply {
@@ -105,6 +114,7 @@ pub struct Reply {
     projects: Arc<dyn RunProjects>,
     terminals: Arc<SharedTerminalRegistry>,
     inputs: Arc<dyn NodeInputs>,
+    questions: Arc<dyn NodeQuestions>,
     pace: std::time::Duration,
     /// The sessions being typed into, shared with the agent's input gestures.
     typing: Arc<TypingLocks>,
@@ -128,6 +138,7 @@ impl Reply {
             projects: Arc::new(NoRunProjects),
             terminals: Arc::default(),
             inputs: Arc::new(NoInputProfiles),
+            questions: Arc::new(NoQuestions),
             pace: TYPING_PACE,
             typing: Arc::default(),
             one_at_a_time: Mutex::new(()),
@@ -137,6 +148,13 @@ impl Reply {
     /// The same use case, the harnesses' Profils de saisie read in `inputs`.
     pub fn with_inputs(mut self, inputs: Arc<dyn NodeInputs>) -> Self {
         self.inputs = inputs;
+        self
+    }
+
+    /// The same use case, telling a native question on screen from a dialog
+    /// of the harness by the transcripts `questions` reads.
+    pub fn with_questions(mut self, questions: Arc<dyn NodeQuestions>) -> Self {
+        self.questions = questions;
         self
     }
 
@@ -212,9 +230,7 @@ impl Reply {
             }
         };
 
-        if !self.deliver(&command, &session).await {
-            return Err(ReplyError::Failed(session));
-        }
+        self.deliver(&command, iter, &session).await?;
         let resumed = self.lift(actor, &command, iter, &session).await;
         let pilot_elsewhere = self
             .terminals
@@ -234,34 +250,54 @@ impl Reply {
         })
     }
 
-    /// Hand the text over, without Enter, then press Enter. `false` when tmux
-    /// refused a keystroke.
+    /// Hand the text over, without Enter, then press Enter.
     ///
     /// Typed through the harness's Profil de saisie when the screen shows the
     /// input box and no other poste drives the terminal: what the input held
     /// is emptied first, so nothing of an earlier text goes with it. Otherwise
     /// one bracketed paste, as before CORE-488 and for a harness without a
-    /// profile: a dialog on screen takes it as one input, never as keys a
+    /// profile: a native question takes it as one input, never as keys a
     /// letter or a digit of which would pick an option; and a pilot's text in
     /// progress is neither erased nor mixed with keys typed for seconds — it
     /// goes with the Réponse, as one turn. A `script` node, the one session
     /// that runs no harness, was refused before.
-    async fn deliver(&self, command: &ReplyCommand, session: &str) -> bool {
+    ///
+    /// Refused, nothing sent, when the screen read shows neither the input
+    /// box nor an open native question: a dialog of the harness.
+    async fn deliver(
+        &self,
+        command: &ReplyCommand,
+        iter: i64,
+        session: &str,
+    ) -> Result<(), ReplyError> {
         let _typing = self.typing.lock(session).await;
         let profile = self
             .inputs
             .input_profile(&command.run_id, &command.node_id)
             .await;
-        let held = profile.as_ref().and_then(|profile| {
+        let screen = profile.as_ref().and_then(|profile| {
             if self
                 .terminals
                 .driven_elsewhere(session, command.poste.as_deref())
             {
                 return None;
             }
-            let held = profile.read(&self.tmux.capture(session)?)?;
-            Some((profile, held))
+            Some((profile, self.tmux.capture(session)?))
         });
+        let held = match screen {
+            Some((profile, screen)) => match profile.read(&screen) {
+                Some(held) => Some((profile, held)),
+                None if self.native_question_open(command, iter).await => None,
+                None => {
+                    info!(
+                        "Run {}: a reply to {} iter-{iter} is refused, a dialog holds its screen",
+                        command.run_id, command.node_id
+                    );
+                    return Err(ReplyError::HarnessDialog);
+                }
+            },
+            None => None,
+        };
         let handed = match held {
             Some((profile, held)) => {
                 let mut keys = profile.clear_keys(held.lines);
@@ -274,7 +310,22 @@ impl Reply {
             }
             None => self.tmux.paste_without_enter(session, &command.text),
         };
-        handed && self.tmux.press_enter(session)
+        if handed && self.tmux.press_enter(session) {
+            Ok(())
+        } else {
+            Err(ReplyError::Failed(session.to_string()))
+        }
+    }
+
+    /// Whether the transcript of `(node, iter)` shows a native question with
+    /// no answer yet: its dialog is the one on screen.
+    async fn native_question_open(&self, command: &ReplyCommand, iter: i64) -> bool {
+        matches!(
+            self.questions
+                .last_question(&command.run_id, &command.node_id, iter)
+                .await,
+            Ok(QuestionLookup::Read { last: Some(last), .. }) if last.pending
+        )
     }
 
     /// The Réponse kept, when its node waits set aside: the Reprise of its

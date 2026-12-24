@@ -241,6 +241,65 @@ async fn a_node_on_a_runner_mounts_a_page_and_hands_a_file_to_an_extension() {
     assert!(!directory.exists());
 }
 
+/// `pdo page mount --replace` from a node on a Runner: the new folder is sent,
+/// the daemon serves it in place of the first, whose copy goes.
+#[tokio::test]
+async fn a_node_on_a_runner_replaces_its_page_and_the_old_copy_goes() {
+    let a = "#!/usr/bin/env bash\nset -u\n\
+             mkdir -p proto\n\
+             printf 'version 1' > proto/index.html\n\
+             pdo page mount proto proto > /dev/null 2>&1; echo \"mount=$?\" >> codes\n\
+             pdo page list > list.out 2>&1\n\
+             printf 'version 2' > proto/index.html\n\
+             pdo page mount proto proto --replace > /dev/null 2>&1; echo \"replace=$?\" >> codes\n\
+             rm -rf proto\n\
+             cat codes list.out > \"$PDO_OUTPUT_OUT\"\n\
+             rm codes list.out\n"
+        .to_string();
+    let f = fixture([a, script("b")], |_| {}).await;
+    let run_id = create_run(&f.daemon).await;
+    let run = wait_for(
+        &f.daemon,
+        &run_id,
+        "the Run to end",
+        Duration::from_secs(90),
+        |r| r["status"] == "completed" || r["status"] == "failed",
+    )
+    .await;
+    assert_eq!(run["status"], "completed", "{run:#}");
+    let output = output_of(&f.daemon, &run_id);
+    assert!(
+        output.contains("mount=0") && output.contains("replace=0"),
+        "{output}"
+    );
+    let first = output
+        .lines()
+        .find_map(|line| line.strip_prefix("proto\t"))
+        .and_then(|rest| rest.split('\t').next())
+        .unwrap_or_else(|| panic!("no first copy listed: {output}"));
+
+    let index = reqwest::get(format!("{}/pages/proto/", f.daemon.url()))
+        .await
+        .unwrap();
+    assert_eq!(index.text().await.unwrap(), "version 2");
+    let pages = f.daemon.get_json("/pages").await;
+    let now = pages[0]["directory"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert_ne!(now, first, "{pages:#}");
+    assert!(Path::new(&now).exists());
+    assert!(!Path::new(first).exists(), "the old copy goes: {first}");
+    let events = f.daemon.get_json(&format!("/runs/{run_id}/events")).await;
+    let replaced = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["payload"]["command"] == "page_mount.replaced")
+        .count();
+    assert_eq!(replaced, 1);
+}
+
 #[tokio::test]
 async fn a_file_too_large_for_the_daemon_is_refused_saying_so() {
     let a = "#!/usr/bin/env bash\nset -u\n\

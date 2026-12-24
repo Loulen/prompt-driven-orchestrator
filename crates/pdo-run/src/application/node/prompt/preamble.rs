@@ -24,8 +24,16 @@ pub fn build_preamble(ctx: &AugmentContext<'_>) -> String {
         "You are node `{}` in pipeline `{}`, iteration {}.\n\n",
         ctx.node.id, ctx.pipeline.name, ctx.iter
     ));
+    if let Some(branch) = ctx.source_branch {
+        preamble.push_str(&format!(
+            "Your Run started from the branch `{branch}` (also in `{}`): the base of your \
+             diffs and checks.\n\n",
+            crate::domain::run_branches::SOURCE_BRANCH_ENV
+        ));
+    }
 
     push_inputs(&mut preamble, ctx, &inputs);
+    super::interface_template::push_interface_template(&mut preamble, ctx);
     push_outputs(&mut preamble, ctx, &outputs);
     push_live_artifacts(&mut preamble, ctx);
     push_partial_outputs(&mut preamble, ctx);
@@ -57,8 +65,8 @@ pub(super) fn push_inputs(
                 // ADR-0082: a convergence consumes only the branches that fired;
                 // this one was not taken, so it has nothing to read.
                 preamble.push_str(&format!(
-                    "- `{}`: not taken — its upstream `{}` was skipped because its branch \
-                     was not taken in this Run. Work without it.\n",
+                    "- `{}`: not taken — the branch from its upstream `{}` was not taken \
+                     in this Run. Work without it.\n",
                     input.port_name, input.source_node
                 ));
             } else if let Some(Absence::NotYet) = absence {

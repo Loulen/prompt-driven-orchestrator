@@ -17,6 +17,7 @@ pub fn run_page(action: PageAction) -> Result<()> {
             port,
             guide,
             project,
+            replace,
         } => {
             let directory = directory
                 .map(|directory| {
@@ -37,6 +38,7 @@ pub fn run_page(action: PageAction) -> Result<()> {
                 "port": port,
                 "guide": guide,
                 "project_id": project,
+                "replace": replace,
             });
             let answer = daemon.post("/pages", Some(&body))?.ok()?;
             let mounted: MountedPage =

@@ -9,12 +9,29 @@ import type { SetAsideResume } from "../../shared/generated/SetAsideResume";
  * silently, in the Mode Chat as in the Mode Canvas: its bubble in the
  * conversation is the receipt (CORE-488). Sent to a node set aside
  * (ADR-0133), it is kept, and the line says where its Reprise stands.
+ * Refused while a dialog of the harness holds the screen (CORE-630): the
+ * line says so and offers the terminal.
  */
 export type ReplyOutcome =
   | { kind: "idle" }
   | { kind: "sent"; pilotElsewhere: boolean }
   | { kind: "kept"; resume: SetAsideResume }
-  | { kind: "refused"; message: string };
+  | { kind: "refused"; message: string }
+  | { kind: "dialog" };
+
+/** The reason the route names when a dialog of the harness holds the screen (CORE-630). */
+export const HARNESS_DIALOG = "harness_dialog_on_screen";
+
+/** The refusal's lead, in bold, then what to do. */
+export const DIALOG_LEAD = "Not sent: the agent's terminal shows a dialog.";
+export const DIALOG_DETAIL =
+  "A permission request waits there: answer it in the terminal, then send again. Your text is kept.";
+
+/** What a refused Réponse says: the dialog on screen by its reason, any other in the daemon's words. */
+export function refusedOutcome(body: unknown, message: string): ReplyOutcome {
+  const reason = (body as { error?: unknown } | null | undefined)?.error;
+  return reason === HARNESS_DIALOG ? { kind: "dialog" } : { kind: "refused", message };
+}
 
 /** The send button's tooltip: its key, then the line break's (CORE-488). */
 export const SEND_HINT = "New line · Shift+Enter";
@@ -34,6 +51,8 @@ export function replyStatus(outcome: ReplyOutcome): string {
       return keptStatus(outcome.resume);
     case "refused":
       return notSent(outcome.message);
+    case "dialog":
+      return `${DIALOG_LEAD} ${DIALOG_DETAIL}`;
   }
 }
 

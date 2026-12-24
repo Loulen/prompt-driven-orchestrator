@@ -37,6 +37,7 @@ pub use workspace::SeededSkills;
 pub use super::build_cache::PurgeReport;
 pub use super::disk::DiskReport;
 pub use super::end_of_run::{EntrustedRun, EntrustedState};
+pub use super::harness_versions::HarnessVersions;
 pub use super::host_diagnostics::HostDiagnostics;
 
 use serde::{Deserialize, Serialize};
@@ -91,7 +92,9 @@ pub fn carries_disk(protocol: u32) -> bool {
 ///   session stopped, what its transcript gained since the Fin de nœud.
 /// - 9: the state of a Run's clone ([`RunnerRequest::CloneState`]): what it
 ///   holds that its remote does not, read before an archive deletes it.
-pub const PROTOCOL_REVISION: u32 = 9;
+/// - 10: the versions of the harnesses the Runner carries
+///   ([`Welcome::harnesses`], [`RunnerEvent::HarnessVersions`]).
+pub const PROTOCOL_REVISION: u32 = 10;
 
 /// The revision from which a Runner opens port streams ([`PortOpen`]): a
 /// mount de port of a Run on an older Runner is a 502 that says so.
@@ -144,6 +147,11 @@ pub const LAST_DELTA_REVISION: u32 = 8;
 /// Run's work is not retained.
 pub const CLONE_STATE_REVISION: u32 = 9;
 
+/// The revision from which a Runner declares the versions of its harnesses
+/// ([`Welcome::harnesses`], [`RunnerEvent::HarnessVersions`]): a peer below
+/// it declares none, and is never sent the event.
+pub const HARNESS_VERSIONS_REVISION: u32 = 10;
+
 /// The decision side opens the link with it: the versions it speaks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -192,6 +200,12 @@ pub struct Welcome {
     /// reattaches or stops. Empty from a Runner that declares nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sessions: Vec<DeclaredSession>,
+    /// The versions of the harnesses installed on the Runner (revision 10),
+    /// as its last probe read them; `None` from a Runner that declares none
+    /// (an older one, or one whose first probe has not ended: its
+    /// [`RunnerEvent::HarnessVersions`] follows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harnesses: Option<HarnessVersions>,
 }
 
 /// A node session a Runner declares at the opening of a link: its name, and
@@ -317,6 +331,7 @@ mod tests {
             revision: SESSIONS_DECLARED_REVISION,
             inherited_sessions_stopped: None,
             instance: None,
+            harnesses: None,
             sessions: vec![
                 DeclaredSession {
                     session: "pdo-r-w-iter-1".into(),
@@ -347,6 +362,53 @@ mod tests {
             ..welcome
         };
         assert!(!serde_json::to_string(&bare).unwrap().contains("sessions"));
+    }
+
+    #[test]
+    fn a_welcome_declares_the_versions_of_its_harnesses_or_leaves_the_field_out() {
+        let harnesses: HarnessVersions = [
+            ("claude".to_string(), "2.1.355 (Claude Code)".to_string()),
+            ("pi".to_string(), "0.85.1".to_string()),
+        ]
+        .into();
+        let welcome = Welcome {
+            protocol: PROTOCOL_VERSION,
+            runner: "r1".into(),
+            revision: HARNESS_VERSIONS_REVISION,
+            inherited_sessions_stopped: None,
+            instance: None,
+            sessions: vec![],
+            harnesses: Some(harnesses.clone()),
+        };
+        let json = serde_json::to_value(&welcome).unwrap();
+        assert_eq!(json["harnesses"]["claude"], "2.1.355 (Claude Code)");
+        assert_eq!(serde_json::from_value::<Welcome>(json).unwrap(), welcome);
+        // A Runner that declares nothing: the field stays off the wire, and
+        // reads back as none.
+        let bare = Welcome {
+            harnesses: None,
+            ..welcome.clone()
+        };
+        let json = serde_json::to_string(&bare).unwrap();
+        assert!(!json.contains("harnesses"), "{json}");
+        assert_eq!(
+            serde_json::from_str::<Welcome>(&json).unwrap().harnesses,
+            None
+        );
+        // A daemon of an earlier revision reads the Welcome without it.
+        #[derive(Deserialize)]
+        struct EarlierWelcome {
+            protocol: u32,
+            runner: String,
+            #[serde(default)]
+            revision: u32,
+        }
+        let earlier: EarlierWelcome =
+            serde_json::from_value(serde_json::to_value(&welcome).unwrap()).unwrap();
+        assert_eq!(
+            (earlier.protocol, earlier.runner.as_str(), earlier.revision),
+            (PROTOCOL_VERSION, "r1", HARNESS_VERSIONS_REVISION)
+        );
     }
 
     #[test]

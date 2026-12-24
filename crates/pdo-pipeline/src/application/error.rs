@@ -4,7 +4,7 @@
 use pdo_kernel::authorization::Denied;
 use pdo_skill::domain::error::SkillError;
 
-use crate::domain::pipeline::ParseError;
+use crate::domain::pipeline::{ParseError, TemplateRefusal};
 
 #[derive(Debug)]
 pub enum PipelineError {
@@ -39,6 +39,10 @@ pub enum PipelineError {
     Skills(SkillError),
     /// A write, move or delete failed, in the filesystem's words.
     Storage(String),
+    /// A Modèle d'interface the rules refuse (not HTML, too large).
+    Template(TemplateRefusal),
+    /// The pipeline keeps no template of that SHA-256.
+    TemplateNotFound,
 }
 
 impl From<Denied> for PipelineError {

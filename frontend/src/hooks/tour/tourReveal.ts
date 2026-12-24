@@ -5,7 +5,7 @@
  * on the aim, so the reader's own scrolling stays theirs).
  */
 
-import { canvasNodeIdOf, revealCanvasNode } from "../../lib/canvasReveal";
+import { canvasNodeIdOf, revealCanvasNodes } from "../../lib/canvasReveal";
 
 interface Box {
   top: number;
@@ -51,18 +51,21 @@ export function cutOff(el: Element): boolean {
 }
 
 /**
- * Put the target where the reader can act on it. A canvas card cannot be
- * scrolled to: it is absolutely positioned inside a transformed viewport, so
+ * Put the step's targets where the reader can act on them. A canvas card cannot
+ * be scrolled to: it is absolutely positioned inside a transformed viewport, so
  * `scrollIntoView` on it moves nothing (#825, FP iteration 2) — the canvas is
- * asked instead, and decides for itself whether the card is already in frame.
- * Anything else is scrolled only when cut off, on both axes, through every
- * scrolling ancestor.
+ * asked instead, for **every** card of the step at once, and decides for itself
+ * whether they are already in frame. Asking for the first one only left End
+ * under the inspector on « Connect tester to End » (CORE-609).
+ * Anything else — the first target, when no card is lit — is scrolled only when
+ * cut off, on both axes, through every scrolling ancestor.
  */
-export function revealTarget(el: Element): void {
-  const nodeId = canvasNodeIdOf(el);
-  if (nodeId) {
-    revealCanvasNode(nodeId);
+export function revealTargets(elements: readonly Element[]): void {
+  const nodeIds = [...new Set(elements.map(canvasNodeIdOf).filter((id): id is string => id != null))];
+  if (nodeIds.length > 0) {
+    revealCanvasNodes(nodeIds);
     return;
   }
-  if (cutOff(el)) el.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+  const el = elements[0];
+  if (el && cutOff(el)) el.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
 }

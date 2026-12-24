@@ -6,7 +6,6 @@ import { useSelectedRunGestures } from "../run/store/gestureRightsStore";
 import { useDaemonSessions } from "../session/store/useDaemonSessions";
 import { useRightPaneRouter } from "../hooks/useRightPaneRouter";
 import UnifiedLeftPanel from "./UnifiedLeftPanel";
-import NewRunModal from "../run/components/NewRunModal";
 import StarterSetupHost from "../pipeline/components/starterSetup/StarterSetupHost";
 import { useUpdateStatus } from "../platform/store/useUpdateStatus";
 import { useUpdateFlow } from "../platform/store/useUpdateFlow";
@@ -22,6 +21,7 @@ import { useSurfaces } from "./useSurfaces";
 import { useAppTour } from "./useAppTour";
 import { useRunNavigation } from "./useRunNavigation";
 import { useMountedPageShell } from "./usePageLink";
+import { usePageAuthorPane } from "./usePageAuthorPane";
 import { useGuideNavigation } from "./useGuideNavigation";
 import { contextRunOf, selectedPipelineOf, selectedRunOf, selectedTriggerOf } from "./selection";
 import { useShellSelection } from "./useShellSelection";
@@ -33,7 +33,6 @@ import { useDaemonEvents } from "./useDaemonEvents";
 import { useInfoPanel } from "./useInfoPanel";
 import CenterPane from "./CenterPane";
 import Workbench from "./Workbench";
-import RightPane from "./RightPane";
 import PausedFireConfirm from "./PausedFireConfirm";
 import AppSurfaces from "./AppSurfaces";
 import { useMarketplaceBadge } from "../marketplace/store/useMarketplaceBadge";
@@ -45,6 +44,11 @@ import { useWaitingAlerts } from "../run/store/useWaitingAlerts";
 import { useChatShell } from "./useChatShell";
 import { useWorkbenchPanels } from "./useWorkbenchPanels";
 import RunsRail from "./RunsRail";
+import { lazyView } from "../shared/lib/lazyView";
+
+// Not before it has something to show: its code would delay the list of Runs.
+const RightPane = lazyView(() => import("./RightPane"), { shownWhen: (p) => p.paneOwner !== "selectedNode" || p.selectedRun !== null });
+const NewRunModal = lazyView(() => import("../run/components/NewRunModal"), { shownWhen: (p) => p.open, closedBy: (p) => p.onClose });
 
 /** The app shell: the Runs, Triggers and Projets on the left, the canvas in the
  *  center, the inspector on the right, the status bar, and every global modal. */
@@ -102,6 +106,8 @@ export default function App() {
   const editTab = openTabs.find((t) => t.id === editActiveTabId);
   // A mounted page's tab shown in the centre (its guide owns the right pane).
   const { activePage, guideShown } = useMountedPageShell(editActiveTabId, selectedTriggerId);
+  // CORE-628: a page its node of the Run shown mounted, without a guide, keeps that node's panel.
+  const pageKeepsNode = usePageAuthorPane(activePage, editTab, selectedRun);
   const isEditingRun = editTab?.scope === "run";
   const hasEditTab = editTab != null;
 
@@ -157,6 +163,7 @@ export default function App() {
       selectedRun,
       pageOpen: activePage != null,
       guideShown,
+      pageKeepsNode,
     });
 
   useShellRefresh({

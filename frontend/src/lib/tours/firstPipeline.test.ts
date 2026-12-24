@@ -1267,6 +1267,22 @@ describe("replaying a step with Previous", () => {
     expect(needsConfirm(FIRST_PIPELINE_TOUR, run, fake.obs())).toBe(true);
   });
 
+  it("disables Next on Name it implementer once the name is cleared after Previous", () => {
+    const fake = new FakeApp();
+    let run = at(fake, "implementer-interactive");
+    run = goBack(FIRST_PIPELINE_TOUR, run, fake.obs());
+    expect(currentStep(FIRST_PIPELINE_TOUR, run)?.id).toBe("name-implementer");
+    expect(canAdvance(FIRST_PIPELINE_TOUR, run, fake.obs())).toBe(true);
+    fake.type(NAME_INPUT, "");
+    expect(canAdvance(FIRST_PIPELINE_TOUR, run, fake.obs())).toBe(false);
+    expect(confirmStep(FIRST_PIPELINE_TOUR, run, fake.obs())).toBe(run);
+    fake.type(NAME_INPUT, "implementer");
+    run = observeTour(FIRST_PIPELINE_TOUR, run, fake.obs(), 100);
+    expect(currentStep(FIRST_PIPELINE_TOUR, run)?.id, "redone, it waits for Next").toBe("name-implementer");
+    run = confirmStep(FIRST_PIPELINE_TOUR, run, fake.obs());
+    expect(currentStep(FIRST_PIPELINE_TOUR, run)?.id).toBe("implementer-interactive");
+  });
+
   it("asks to click the edge first when the condition is missing and another edge is selected", () => {
     const fake = new FakeApp();
     at(fake, "save");
@@ -1360,6 +1376,18 @@ describe("the step that renames the image_list output", () => {
     const note = stepNote(step, SHAPE_OBS) ?? "";
     expect(note).toContain("Escape");
     expect(note).toContain("closes the tour");
+  });
+
+  // FP of CORE-606: a refused name is said under the card, outside its slot.
+  // Lit with the slot while it shows, so the dim never covers the reason.
+  it("lights the output alone, and its notices too while they show", () => {
+    const fake = new FakeApp();
+    expect(step.target(fake.obs())).toEqual(['[data-output-index="1"]']);
+    fake.show('[data-output-notices-index="1"]');
+    expect(step.target(fake.obs())).toEqual([
+      '[data-output-index="1"]',
+      '[data-output-notices-index="1"]',
+    ]);
   });
 
   it("explains a lost target like the steps around it", () => {

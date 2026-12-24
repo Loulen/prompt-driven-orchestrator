@@ -11,7 +11,7 @@ use pdo_pipeline::adapters::draft_doc::YDraftDocuments;
 use pdo_pipeline::application::ports::*;
 use pdo_pipeline::domain::draft::DraftSummary;
 use pdo_pipeline::domain::library::LibraryEntry;
-use pdo_pipeline::domain::pipeline::{split_live_prompts, PipelineDef};
+use pdo_pipeline::domain::pipeline::{referenced_templates, split_live_prompts, PipelineDef};
 use pdo_pipeline::domain::validation::PipelineValidation;
 use pdo_pipeline::domain::version::{PipelineVersion, PipelineVersionRef, VersionMeta};
 use pdo_pipeline::{Pipelines, PipelinesPorts};
@@ -63,6 +63,8 @@ impl ExtensionHost for Host {
 pub struct Entry {
     pub yaml: String,
     pub prompts: HashMap<String, String>,
+    /// The Modèles d'interface kept beside it, by SHA-256.
+    pub templates: BTreeMap<String, String>,
 }
 
 /// The registry, as a map from id to file. `dir: None` is a registry whose
@@ -89,7 +91,7 @@ impl Registry {
             id.to_string(),
             Entry {
                 yaml: yaml.to_string(),
-                prompts: HashMap::new(),
+                ..Entry::default()
             },
         );
     }
@@ -199,19 +201,36 @@ impl PipelineRegistry for Registry {
         id: &str,
         pipeline: &PipelineDef,
         prompts: &HashMap<String, String>,
+        templates: &BTreeMap<String, String>,
     ) -> Result<PathBuf, String> {
         if self.exists(id) {
             return Err("pipeline identity is no longer available".into());
         }
         let (prompts, _) = split_live_prompts(pipeline, prompts);
+        let named = referenced_templates(pipeline);
+        let templates = templates
+            .iter()
+            .filter(|(sha256, _)| named.contains(*sha256))
+            .map(|(sha256, html)| (sha256.clone(), html.clone()))
+            .collect();
         self.entries.lock().unwrap().insert(
             id.to_string(),
             Entry {
                 yaml: serde_yaml::to_string(pipeline).unwrap(),
                 prompts,
+                templates,
             },
         );
         Ok(self.path(id))
+    }
+    fn template(&self, id: &str, sha256: &str) -> Option<String> {
+        self.get(id)?.templates.get(sha256).cloned()
+    }
+    fn put_template(&self, id: &str, sha256: &str, html: &str) -> Result<(), String> {
+        let mut entries = self.entries.lock().unwrap();
+        let entry = entries.get_mut(id).ok_or("no such pipeline")?;
+        entry.templates.insert(sha256.to_string(), html.to_string());
+        Ok(())
     }
     fn remove(&self, id: &str) -> Result<(), String> {
         self.entries

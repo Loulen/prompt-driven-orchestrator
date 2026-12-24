@@ -69,7 +69,7 @@ impl Pipelines {
         imported.name = name;
         let path = self
             .registry
-            .publish(&id, &imported, &result.prompts)
+            .publish(&id, &imported, &result.prompts, &Default::default())
             .map_err(WorkflowImportError::Publish)?;
         Ok(ImportedWorkflow {
             id,

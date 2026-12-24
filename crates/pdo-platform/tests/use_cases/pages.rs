@@ -61,6 +61,7 @@ impl World {
             self.host.clone() as Arc<dyn ExtensionHost>,
             self.lock.clone(),
             Arc::new(self.place()),
+            Arc::new(MountSessions::default()),
         )
     }
 
@@ -90,6 +91,14 @@ fn command(name: &str, directory: &str) -> MountPageCommand {
         hint: ActorHint::Cli,
         project_id: None,
         files: None,
+        replace: false,
+    }
+}
+
+fn replacing(name: &str, directory: &str) -> MountPageCommand {
+    MountPageCommand {
+        replace: true,
+        ..command(name, directory)
     }
 }
 
@@ -728,6 +737,10 @@ async fn a_guide_is_mounted_with_its_page_and_its_author() {
   link: /runs/r1/review?file=src%2Fa.ts
 - title: The other page
   link: sub/b.html#x
+- title: A screen of the app
+  link: '#/administration/roles'
+- title: A variant of the index
+  link: ./?x=1
 ";
     let mount = w
         .mount_over(files)
@@ -735,13 +748,15 @@ async fn a_guide_is_mounted_with_its_page_and_its_author() {
         .await
         .unwrap();
     let entries = mount.guide.expect("a guide");
-    assert_eq!(entries.len(), 5);
+    assert_eq!(entries.len(), 7);
+    assert_eq!(entries[5].link, "#/administration/roles");
+    assert_eq!(entries[6].link, "./?x=1");
     assert_eq!(entries[0].title, "Start with option A");
     assert_eq!(entries[0].text, "The chosen snap.");
     assert_eq!(entries[3].link, "/runs/r1/review?file=src%2Fa.ts");
     assert_eq!(mount.node_id.as_deref(), Some("n1"));
     let stored = w.pages.0.lock().unwrap()["demo"].clone();
-    assert_eq!(stored.guide.unwrap().len(), 5);
+    assert_eq!(stored.guide.unwrap().len(), 7);
 }
 
 #[tokio::test]
@@ -794,6 +809,28 @@ async fn an_invalid_guide_is_refused_with_its_reason_and_nothing_is_mounted() {
         );
         assert!(w.runs.commands.lock().unwrap().is_empty());
     }
+}
+
+#[tokio::test]
+async fn a_link_to_the_page_index_needs_an_index() {
+    let (w, _) = guided_world();
+    let without_index = Files::of(
+        [("/srv/demo/sub/b.html".to_string(), b"b".to_vec())]
+            .into_iter()
+            .collect(),
+    );
+    let err = w
+        .mount_over(without_index)
+        .execute(&agent(), guided("- title: t\n  link: ./?x=1\n"))
+        .await
+        .unwrap_err();
+    match err {
+        MountPageError::Invalid(MountError::Invalid(message)) => {
+            assert_eq!(message, "guide entry 1: `./?x=1` is not a file of the page")
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(w.pages.0.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -985,4 +1022,158 @@ async fn a_port_mount_is_refused_a_name_that_is_no_dns_label_files_or_port_zero(
     let rows = w.audit.rows.lock().unwrap();
     let actions: Vec<&str> = rows.iter().map(|row| row.action.as_str()).collect();
     assert_eq!(actions, ["page_mount.mounted", "page_mount.unmounted"]);
+}
+
+/// A replace takes the place of the mount of its name at once: one mount
+/// stored throughout, one event in the Run's log, the new one returned.
+#[tokio::test]
+async fn a_replace_takes_the_place_of_the_mount_and_is_journaled_once() {
+    let w = world_in_p1();
+    w.mount()
+        .execute(&agent(), command("demo", "/srv/a"))
+        .await
+        .unwrap();
+    let mount = w
+        .mount()
+        .execute(&agent(), replacing("demo", "/srv/b"))
+        .await
+        .unwrap();
+    assert_eq!(mount.directory(), Some("/srv/b"));
+    assert_eq!(mount.project_id.as_deref(), Some("p1"));
+    let stored = w.pages.0.lock().unwrap().clone();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored["demo"].directory(), Some("/srv/b"));
+    let commands = w.runs.commands.lock().unwrap();
+    let actions: Vec<&str> = commands.iter().map(|c| c.2.as_str()).collect();
+    assert_eq!(actions, ["page_mount.mounted", "page_mount.replaced"]);
+    assert_eq!(commands[1].3["directory"], "/srv/b", "names the new mount");
+}
+
+#[tokio::test]
+async fn a_replace_of_a_free_name_mounts_as_without_it() {
+    let w = World::allowing();
+    let mount = w
+        .mount()
+        .execute(&Actor::LocalOperator, replacing("demo", "/srv/a"))
+        .await
+        .unwrap();
+    assert_eq!(mount.directory(), Some("/srv/a"));
+    let rows = w.audit.rows.lock().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].action, "page_mount.mounted");
+    assert!(
+        !w.host.asked().iter().any(|o| o.verb == Verb::Delete),
+        "nothing to unmount"
+    );
+}
+
+/// Out of a Run: one audit row with the mount before and after. Its owner
+/// replaces it without asking; without a Projet named, it keeps its own.
+#[tokio::test]
+async fn an_owner_replaces_its_mount_in_its_projet_with_one_audit_row() {
+    let w = World::allowing();
+    let in_p1 = MountPageCommand {
+        project_id: Some("p1".into()),
+        ..command("demo", "/srv/a")
+    };
+    w.mount()
+        .execute(&Actor::LocalOperator, in_p1)
+        .await
+        .unwrap();
+    let mount = w
+        .mount()
+        .execute(&Actor::LocalOperator, replacing("demo", "/srv/b"))
+        .await
+        .unwrap();
+    assert_eq!(mount.project_id.as_deref(), Some("p1"), "keeps its Projet");
+    let rows = w.audit.rows.lock().unwrap().clone();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].action, "page_mount.replaced");
+    assert_eq!(rows[1].before.as_ref().unwrap()["directory"], "/srv/a");
+    assert_eq!(rows[1].after.as_ref().unwrap()["directory"], "/srv/b");
+    let asked = w.host.asked();
+    assert!(!asked.iter().any(|o| o.verb == Verb::Delete), "its owner");
+    assert_eq!(asked.last().unwrap().verb, Verb::Create);
+    assert_eq!(asked.last().unwrap().projects, ["p1"]);
+}
+
+/// Anyone else is judged as unmounting it: `page_mount` × `delete` in the
+/// Projet of the mount replaced; refused, the mount is left as it was.
+#[tokio::test]
+async fn a_replace_by_whoever_may_not_unmount_is_refused_and_changes_nothing() {
+    let runs = FakeRuns {
+        live_sessions: vec![("r1".into(), "n1".into())],
+        projects: [("r1".to_string(), vec!["p1".to_string()])]
+            .into_iter()
+            .collect(),
+        ..FakeRuns::default()
+    };
+    let w = World::new(
+        runs,
+        Host::refusing_when(|_, operation| operation.verb == Verb::Delete),
+    );
+    w.mount()
+        .execute(&agent(), command("demo", "/srv/a"))
+        .await
+        .unwrap();
+    let refused = w
+        .mount()
+        .execute(&agent(), replacing("demo", "/srv/b"))
+        .await;
+    assert!(
+        matches!(&refused, Err(MountPageError::Refused(denied)) if denied.sentence() == "You can't."),
+        "{refused:?}"
+    );
+    let delete = asked(&w, Verb::Delete);
+    assert_eq!(delete.target.as_deref(), Some("demo"));
+    assert_eq!(delete.projects, ["p1"]);
+    assert_eq!(
+        w.pages.0.lock().unwrap()["demo"].directory(),
+        Some("/srv/a")
+    );
+    assert_eq!(w.runs.commands.lock().unwrap().len(), 1, "no event");
+}
+
+/// From a node on a Runner: the files sent again are kept, the old copy goes.
+#[tokio::test]
+async fn a_page_sent_again_replaces_the_daemons_copy_and_discards_the_old() {
+    let runs = FakeRuns {
+        live_sessions: vec![("r1".into(), "n1".into())],
+        ..FakeRuns::default()
+    };
+    let w = World::new(runs, Host::allowing());
+    let sent_with = |replace| MountPageCommand {
+        files: Some(vec![sent("index.html")]),
+        replace,
+        ..command("proto", "/on/the/runner")
+    };
+    w.mount().execute(&agent(), sent_with(false)).await.unwrap();
+    let mount = w.mount().execute(&agent(), sent_with(true)).await.unwrap();
+    assert_eq!(mount.directory(), Some("/sent/proto-2"));
+    assert_eq!(w.files.discarded(), ["/sent/proto"]);
+}
+
+#[tokio::test]
+async fn a_replace_whose_journal_fails_restores_the_mount_replaced() {
+    let runs = FakeRuns {
+        live_sessions: vec![("r1".into(), "n1".into())],
+        journal_fails: true,
+        ..FakeRuns::default()
+    };
+    let w = World::new(runs, Host::allowing());
+    w.mount()
+        .execute(&Actor::LocalOperator, command("demo", "/srv/a"))
+        .await
+        .unwrap();
+    let err = w
+        .mount()
+        .execute(&agent(), replacing("demo", "/srv/b"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, MountPageError::Journal(_)));
+    assert_eq!(
+        w.pages.0.lock().unwrap()["demo"].directory(),
+        Some("/srv/a"),
+        "restored"
+    );
 }

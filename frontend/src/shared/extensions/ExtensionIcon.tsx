@@ -1,26 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 /** Whether each icon URL loaded: fetched once per page, shared by every button. */
 const loadedIcons = new Map<string, boolean>();
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
 
 function useIconLoaded(url: string | null | undefined): boolean {
-  const [, settled] = useState(0);
   useEffect(() => {
     if (!url || loadedIcons.has(url)) return;
-    let alive = true;
     const settle = (loaded: boolean) => {
       loadedIcons.set(url, loaded);
-      if (alive) settled((n) => n + 1);
+      listeners.forEach((listener) => listener());
     };
     const probe = new Image();
     probe.onload = () => settle(true);
     probe.onerror = () => settle(false);
     probe.src = url;
-    return () => {
-      alive = false;
-    };
   }, [url]);
-  return Boolean(url) && loadedIcons.get(url as string) === true;
+  return useSyncExternalStore(subscribe, () => Boolean(url) && loadedIcons.get(url as string) === true);
 }
 
 /**

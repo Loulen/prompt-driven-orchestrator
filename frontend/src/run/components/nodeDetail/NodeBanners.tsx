@@ -18,6 +18,8 @@ import {
   RUNNER_LOST_PREFIX,
 } from "../../model/nodeStatus";
 import type { NodeGestureRefusals } from "./types";
+import type { ListedPageMount } from "../../../platform/api/pages";
+import { OpenNodePageButton } from "../../../platform/components/NodePagesSection";
 
 // The prefix the daemon puts on a merge-back conflict's interruption reason
 // (`merge_conflict: <detail>`, #601).
@@ -210,6 +212,7 @@ export default function NodeBanners({
   refused,
   runId,
   setAside = null,
+  latestPage = null,
 }: {
   node: NodeState;
   isArchived?: boolean;
@@ -235,6 +238,8 @@ export default function NodeBanners({
   runId: string;
   /** ADR-0133: the Run is set aside; its banner shows on a node it set aside. */
   setAside?: SetAside | null;
+  /** CORE-628: the newest page the node mounted, which the wait of its latest iteration opens. */
+  latestPage?: ListedPageMount | null;
 }) {
   const shownAside = !isArchived && node.set_aside === true && selectedIter === node.iter ? setAside : null;
   // While its Reprise is under way or waits for a Runner, that banner says what comes next.
@@ -265,6 +270,7 @@ export default function NodeBanners({
           onOpenOrchestration={onOpenOrchestration}
           failedChildren={failedChildren}
           failedChildId={failedChildId}
+          pageAction={latestPage && selectedIter === node.iter && <OpenNodePageButton page={latestPage} />}
         />
       )}
       {shownAside && <SetAsideBanner runId={runId} setAside={shownAside} />}

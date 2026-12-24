@@ -1,21 +1,15 @@
 import { useCallback, useMemo, useState } from "react";
 import type { RunStatus } from "../../shared/generated/RunStatus";
 import { useNodeRun } from "../store/useNodeRun";
-import MarkdownArtifactModal from "./MarkdownArtifactModal";
 import type { ArtifactSource } from "./MarkdownArtifactModal";
-import { nodeReviewTarget } from "../model/runRefs";
-import {
-  childrenOfNode,
-  countChildren,
-  useRunChildren,
-} from "../model/orchestration";
+import { nodeReviewTarget, reviewUrl } from "../model/runRefs";
+import { childrenOfNode, countChildren, useRunChildren } from "../model/orchestration";
 import NodeDetailHeader, { NodeProvisioning } from "./nodeDetail/NodeDetailHeader";
 import NodeControls, { ActionVerdictBanner } from "./nodeDetail/NodeControls";
 import NodeBanners from "./nodeDetail/NodeBanners";
 import NodeVerdicts from "./nodeDetail/NodeVerdicts";
 import { createPortal } from "react-dom";
 import { useInspectorBarSlot } from "../../pipeline/components/inspectorBarSlot";
-import { reviewUrl } from "../model/runRefs";
 import "./inspector.css";
 import DetailsPane from "./nodeDetail/DetailsPane";
 import TerminalSection from "./nodeDetail/TerminalSection";
@@ -32,6 +26,10 @@ import { useFocusTab } from "../store/runSearchStore";
 import { useOrchestrationFocusTab } from "../store/orchestrationFocus";
 import { useSelectedIter } from "../store/useSelectedIter";
 import { useSessionView } from "./nodeDetail/conversation/useSessionView";
+import { useNodePages } from "../../platform/store/useNodePages";
+import { lazyView } from "../../shared/lib/lazyView";
+
+const MarkdownArtifactModal = lazyView(() => import("./MarkdownArtifactModal"), { closedBy: (p) => p.onClose });
 
 /** A node's detail, its own for each Run: two Runs of one pipeline share their
  *  node ids, and what the panel seeds at mount (its folded terminal, the chosen
@@ -181,6 +179,8 @@ function NodeDetailPanelOfRun({
   const awaitsApproval =
     nodeAwaitsOnLatestIter && node.awaiting?.cause === "completion_not_released";
 
+  // CORE-628: the pages the node mounted, newest first: listed in I/O, the newest in its wait banner.
+  const pages = useNodePages(runId, node.node_id);
   const { approveRef, approveRinged, showApprove } = useShowApprove(node.iter, awaitsApproval, setTerminalView);
   // Approve ▾ reads the same in the panel and in the enlarged terminal.
   const approveProps = {
@@ -192,15 +192,10 @@ function NodeDetailPanelOfRun({
     markVerdict,
     releaseVerdict,
   };
-  // #369: the I/O poll (`setInputs`/`setOutputs`) re-renders this panel every
-  // tick (1s live, 5s settled). Building the modal's `source` prop as an inline
-  // object literal handed the child a fresh reference on every one of those
-  // re-renders; the modal keyed a fetch effect on that reference, so it re-ran
-  // `fetchNodeIO` + `setFiles(new array)` + `setFileIndex(0)` on every tick,
-  // which momentarily emptied the body and unmounted/remounted the rendered
-  // markdown (mermaid diagram → back to its empty `aria-busy` state → flicker).
-  // Memoize on the structural keys so the reference stays stable across ticks
-  // and only changes when the underlying identity actually does.
+  // #369: the I/O poll re-renders this panel every tick (1s live, 5s settled).
+  // An inline `source` object handed the modal a fresh reference each tick; its
+  // fetch effect keyed on it re-ran and emptied the body (mermaid flicker).
+  // Memoize on the structural keys so the reference stays stable across ticks.
   const modalSource = useMemo<ArtifactSource | null>(() => {
     if (!modal) return null;
     return !modal.single && node.iterations && node.iterations.length > 1
@@ -290,6 +285,7 @@ function NodeDetailPanelOfRun({
           refused={refused}
           runId={runId}
           setAside={setAside}
+          latestPage={pages[0] ?? null}
         />
       </div>
 
@@ -346,6 +342,7 @@ function NodeDetailPanelOfRun({
             inputs={inputs}
             outputs={outputs}
             live={live}
+            pages={pages}
             promptText={promptText}
             onOpenFile={(portKind, portName, files, portType) =>
               setModal({ portName, files, portKind, portType })

@@ -57,6 +57,15 @@ fn fixture(dir: &Path, name: &str, body: &str) -> String {
     format!("sh {}", path.display())
 }
 
+/// A fixture's body: exit 0 once [`release`]d, or once the test ended (its folder gone).
+const HELD: &str = "dir=$(dirname \"$1\")\n\
+     while [ -d \"$dir\" ] && [ ! -e \"$dir/go\" ]; do sleep 0.05; done\nexit 0";
+
+/// Let the [`HELD`] fixture of `daemon` go: the file is beside its script.
+fn release(daemon: &TestDaemon) {
+    std::fs::write(daemon.repo_root().join(".pdo/update/go"), "").unwrap();
+}
+
 fn seed(_repo: &Path) -> anyhow::Result<()> {
     Ok(())
 }
@@ -108,12 +117,7 @@ async fn apply_homebrew_answers_at_once_and_the_fixture_receives_the_brew_comman
     // The fixture outlives the request: an apply that waited for it would answer
     // `succeeded`, not `running`. No wall-clock bound: one flakes under a loaded
     // test run and proves nothing against an executor that exits at once.
-    let daemon = spawn(
-        InstallMethod::Homebrew,
-        Supervision::Systemd,
-        "sleep 3\nexit 0",
-    )
-    .await;
+    let daemon = spawn(InstallMethod::Homebrew, Supervision::Systemd, HELD).await;
 
     // Before: the read reports the gate open and no attempt yet.
     let before = update_json(&daemon).await;
@@ -139,6 +143,7 @@ async fn apply_homebrew_answers_at_once_and_the_fixture_receives_the_brew_comman
     assert_eq!(body["from_version"], env!("CARGO_PKG_VERSION"));
 
     // The attempt ends: exit 0 recorded by the daemon that outlived the fixture.
+    release(&daemon);
     let attempt = wait_for_status(&daemon, &id, "succeeded").await;
     assert_eq!(attempt["exit_code"], 0);
     assert_eq!(attempt["method"], "homebrew");
@@ -338,12 +343,7 @@ async fn a_failed_executor_is_recorded_with_its_exit_code_and_does_not_block_a_r
 
 #[tokio::test]
 async fn a_running_attempt_makes_a_second_apply_answer_409() {
-    let daemon = spawn(
-        InstallMethod::Homebrew,
-        Supervision::None,
-        "sleep 2\nexit 0",
-    )
-    .await;
+    let daemon = spawn(InstallMethod::Homebrew, Supervision::None, HELD).await;
     let resp = apply(&daemon).await;
     assert_eq!(resp.status(), 202);
     let id = resp.json::<serde_json::Value>().await.unwrap()["attempt_id"]
@@ -355,6 +355,7 @@ async fn a_running_attempt_makes_a_second_apply_answer_409() {
     assert!(body["apply_blocked_reason"].as_str().unwrap().contains(&id));
     let resp = apply(&daemon).await;
     assert_eq!(resp.status(), 409);
+    release(&daemon);
     wait_for_status(&daemon, &id, "succeeded").await;
     assert_eq!(update_json(&daemon).await["can_apply"], true);
 }
@@ -610,6 +611,10 @@ impl Drop for Home {
 
 /// A REAL `pdo daemon` from a copy of the binary under `home/bin/pdo`,
 /// unsupervised, whose Update runs `upgrade` and waits `verify` seconds.
+///
+/// `upgrade` waits for [`RealDaemon::apply`] to have its answer: these commands
+/// end in milliseconds, and the executor stops the daemon right after, on a
+/// loaded machine before it wrote its `202`.
 struct RealDaemon {
     home: Home,
     bin: std::path::PathBuf,
@@ -624,7 +629,11 @@ impl RealDaemon {
         let bin = home.path().join("bin/pdo");
         std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
         std::fs::copy(env!("CARGO_BIN_EXE_pdo"), &bin).unwrap();
-        let upgrade = upgrade(home.path(), &bin);
+        let upgrade = format!(
+            "while [ -d {home} ] && [ ! -e {home}/answered ]; do sleep 0.05; done; {}",
+            upgrade(home.path(), &bin),
+            home = home.path().display()
+        );
         let port = {
             let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             l.local_addr().unwrap().port()
@@ -682,10 +691,9 @@ impl RealDaemon {
             .await
             .unwrap();
         assert_eq!(resp.status(), 202);
-        resp.json::<serde_json::Value>().await.unwrap()["attempt_id"]
-            .as_str()
-            .unwrap()
-            .to_string()
+        let body = resp.json::<serde_json::Value>().await.unwrap();
+        std::fs::write(self.home.path().join("answered"), "").unwrap();
+        body["attempt_id"].as_str().unwrap().to_string()
     }
 
     /// Wait for a daemon to answer with the attempt `id` in `status`.

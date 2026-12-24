@@ -36,7 +36,7 @@ use pdo_pipeline::domain::pipeline;
 pub(super) async fn sweep_auto_skips(state: &Runs, run_id: &str) {
     let mut passes = 0usize;
     loop {
-        let events = match load_events(state, run_id).await {
+        let events = match state.load_events_for_tick(run_id).await {
             Ok(e) => e,
             Err(_) => return,
         };
@@ -149,8 +149,10 @@ async fn release_pruned(state: &Runs, ctx: &SpawnContext<'_>, pruned: &[String])
 
 /// Skip each of `skips` — `(node_id, reason)` as [`scheduler::unreachable_nodes`]
 /// returns them — with an empty output, so a downstream resolver finds a
-/// concrete artifact rather than a missing file. Returns the nodes skipped.
-/// Fires no edge: that is the caller's business.
+/// concrete artifact rather than a missing file, unless one is already there: a
+/// member of a loop that ran in an earlier lap, reset by a Retry before the
+/// loop, keeps its files (CORE-681). Returns the nodes skipped. Fires no edge:
+/// that is the caller's business.
 pub(crate) async fn append_auto_skips(
     state: &Runs,
     run_id: &str,
@@ -158,16 +160,14 @@ pub(crate) async fn append_auto_skips(
     artifacts_dir: &std::path::Path,
     skips: &[(String, String)],
 ) -> Vec<String> {
-    let no_overrides = std::collections::HashMap::new();
     let mut skipped_ids = Vec::new();
     for (node_id, reason) in skips {
         // A structurally-unreachable node never started, so it skips at iter 1.
         let iter = 1;
-        if let Err(e) = crate::application::node::primitives::write_skip_outputs(
+        if let Err(e) = crate::application::node::primitives::write_missing_skip_outputs(
             pipeline,
             node_id,
             iter,
-            &no_overrides,
             artifacts_dir,
         ) {
             error!("auto-skip: failed to write outputs for {node_id} in {run_id}: {e}");

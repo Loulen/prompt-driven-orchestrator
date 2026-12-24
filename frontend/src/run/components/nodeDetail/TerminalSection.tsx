@@ -9,11 +9,10 @@ import {
   ResizablePanel,
   ResizableHandle,
 } from "../../../shared/ui/resizable";
-import TmuxTerminal from "../../../session/components/TmuxTerminal";
 import { runLabel, terminalTitle } from "../../../session/model/terminalIdentity";
 import SessionTools from "../../../session/components/SessionTools";
 import { useThreadCopy } from "./conversation/useThreadCopy";
-import { terminalPlaceholder } from "../../model/nodeStatus";
+import { iterationStartOnShow, terminalPlaceholder } from "../../model/nodeStatus";
 import { importBlockedReason, SEND_NEEDS_CONTROL } from "../../model/nodeImport";
 import ImportFilesModal from "./ImportFilesModal";
 import type { TerminalView } from "./types";
@@ -27,6 +26,9 @@ import type { FrozenTerminal } from "./conversation/useSessionView";
 import { useForegroundSurface } from "../../../shared/lib/useForegroundSurface";
 import { isOnScreen } from "../../../shared/lib/foreground";
 import { shortcutKbd } from "../../../shared/lib/shortcuts";
+import { lazyView } from "../../../shared/lib/lazyView";
+
+const TmuxTerminal = lazyView(() => import("../../../session/components/TmuxTerminal"));
 
 /** #44: the enlarged terminal's drop shadow and backdrop. */
 const OVERLAY_SHADOW = "0 30px 80px var(--shadow)";
@@ -219,6 +221,8 @@ export default function TerminalSection({
             expanded && completion.show ? completion.renderApprove(setGesturePopover) : undefined
           }
           status={selectedIterStatus}
+          // CORE-653: a new start while live is a restart in place.
+          sessionStart={iterationStartOnShow(node, selectedIter)}
           // #617: the iteration this panel is showing, so a terminal one can
           // read back the pane PDO froze when it reaped the session. The
           // selected iter — not `node.iter` — because the IterSelector can be

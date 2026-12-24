@@ -38,7 +38,13 @@
 //!   again once thawed.
 //! - **An older Runner** ([`RunnerSetup::declares_nothing`]): the sessions
 //!   its `Welcome` declares (revision 5) are dropped on the way; with
-//!   [`RunnerSetup::says_revision`], its `Welcome` says that revision.
+//!   [`RunnerSetup::says_revision`], its `Welcome` says that revision, and
+//!   below 10 the versions of its harnesses are dropped too (its `Welcome`'s
+//!   and its `harness_versions` events).
+//! - **The harnesses of the Runner**: its `pdo runner` probes those on its
+//!   own harness `PATH` (`PDO_HARNESS_PROBE_PATH` in [`RunnerSetup::env`],
+//!   never inherited from the test's environment), every
+//!   `--harness-probe-ms` in [`RunnerSetup::args`].
 //! - **`runner_name`**: [`RUNNER_NAME`] for [`RUNNER`], the id otherwise.
 //! - **`forget`**: recorded ([`Runners::forgotten`]).
 //! - **A Run set aside** (ADR-0133): [`Runners::set_aside`] (or `POST
@@ -276,6 +282,17 @@ struct Spawned {
     /// the provider ([`RunnerSetup::relink_signals`]): the next `open_link`
     /// takes it.
     relinked: Arc<Mutex<Option<TcpStream>>>,
+    /// Stopped for another process of the same Runner: its end is no loss.
+    replaced: Arc<AtomicBool>,
+}
+
+/// Every Runner process this provider started, known before it links.
+#[derive(Default)]
+struct Started {
+    children: Vec<Arc<Mutex<Child>>>,
+    /// The test cleans up ([`Runners::stop_all`]): no Runner starts any more.
+    /// Its daemon, still alive, opens the link of a Runner just stopped again.
+    over: bool,
 }
 
 /// A Run `wait_reason` was asked about, and for whom.
@@ -288,6 +305,7 @@ pub struct Runners {
     requests: Arc<Mutex<Vec<AssignmentRequest>>>,
     forgotten: Arc<Mutex<Vec<String>>>,
     spawned: Arc<Mutex<HashMap<RunnerId, Spawned>>>,
+    started: Arc<Mutex<Started>>,
     host: Arc<Mutex<Option<Arc<dyn Host>>>>,
     answer: Arc<Mutex<Answer>>,
     /// Why a waiting Run waits, and to whom it was said.
@@ -368,7 +386,8 @@ impl Runners {
 
     /// How the Runner's next clones go (CORE-441): each one first waits
     /// `delay_ms`, then fails saying `fail` (git's words on its stderr) when
-    /// there is one. Applies to a Runner already started too.
+    /// there is one. Applies to a Runner already started too, and to a clone
+    /// that already waits: `0` releases it.
     pub fn clone_as(&self, delay_ms: u64, fail: Option<&str>) {
         let Some(setup) = self.setup.lock().unwrap().clone() else {
             return;
@@ -385,7 +404,8 @@ impl Runners {
     }
 
     /// How the Runner's next session creations go (CORE-506): each one first
-    /// waits `delay_ms` (0: at once). Applies to a Runner already started too.
+    /// waits `delay_ms` (0: at once). Applies to a Runner already started too,
+    /// and to a creation that already waits: `0` releases it.
     pub fn launch_as(&self, delay_ms: u64) {
         let Some(setup) = self.setup.lock().unwrap().clone() else {
             return;
@@ -393,6 +413,15 @@ impl Runners {
         let dir = launch_control_dir(&setup);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("delay-ms"), delay_ms.to_string()).unwrap();
+    }
+
+    /// How many session creations ended on the Runner, made or not.
+    pub fn launches_ended(&self) -> usize {
+        let Some(setup) = self.setup.lock().unwrap().clone() else {
+            return 0;
+        };
+        std::fs::read_to_string(launch_control_dir(&setup).join("ended"))
+            .map_or(0, |ended| ended.lines().count())
     }
 
     /// Every Affectation the core asked, in order.
@@ -608,15 +637,13 @@ impl Runners {
     /// a panic too ([`Runners::guard`]): a lock a panic poisoned is taken
     /// anyway.
     pub fn stop_all(&self) {
-        for spawned in self
-            .spawned
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .values()
-        {
-            let mut child = spawned.child.lock().unwrap_or_else(|e| e.into_inner());
-            stop_child(&mut child);
-            let _ = child.wait();
+        let children = {
+            let mut started = self.started.lock().unwrap_or_else(|e| e.into_inner());
+            started.over = true;
+            std::mem::take(&mut started.children)
+        };
+        for child in children {
+            stop_child(&mut child.lock().unwrap_or_else(|e| e.into_inner()));
         }
         let setup = self.setup.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let Some(setup) = setup else {
@@ -1002,6 +1029,16 @@ impl RunnerProvider for Provider {
         if let Some(link) = self.0.link_again(runner, &setup, inbound.clone())? {
             return Ok(link);
         }
+        // The daemon may have opened the link again between the end of a process and the loss said
+        // of it: that start still runs. Left alone, it would stop all that runs on the root it
+        // shares with the next one.
+        if let Some(former) = self.0.spawned.lock().unwrap().get(runner) {
+            let mut child = former.child.lock().unwrap();
+            if matches!(child.try_wait(), Ok(None)) {
+                former.replaced.store(true, Ordering::SeqCst);
+                stop_child(&mut child);
+            }
+        }
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
         let addr = listener.local_addr().map_err(|e| e.to_string())?;
         let mut args = vec![
@@ -1073,8 +1110,15 @@ impl RunnerProvider for Provider {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit());
-        let child = cmd.spawn().map_err(|e| e.to_string())?;
-        let child = Arc::new(Mutex::new(child));
+        let child = {
+            let mut started = self.0.started.lock().unwrap();
+            if started.over {
+                return Err("the test is over: no Runner starts any more".into());
+            }
+            let child = Arc::new(Mutex::new(cmd.spawn().map_err(|e| e.to_string())?));
+            started.children.push(child.clone());
+            child
+        };
 
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let listener = Arc::new(listener);
@@ -1096,11 +1140,16 @@ impl RunnerProvider for Provider {
         let machine = setup
             .exit_stops_its_sessions
             .then(|| (setup.tmux_tmpdir.clone(), setup.root.join(runner.as_str())));
+        let replaced = Arc::new(AtomicBool::new(false));
+        let was_replaced = replaced.clone();
         std::thread::spawn(move || loop {
             // blocking: a thread of its own watches the Runner process
             std::thread::sleep(Duration::from_millis(100));
             let exited = !matches!(watched.lock().unwrap().try_wait(), Ok(None));
             if exited {
+                if was_replaced.load(Ordering::SeqCst) {
+                    return;
+                }
                 inbound.closed("the Runner process exited");
                 let emptied = quiet && drained.lock().unwrap().iter().any(|(r, _)| *r == name);
                 if emptied {
@@ -1123,6 +1172,7 @@ impl RunnerProvider for Provider {
                 listener,
                 presumed_lost: false,
                 relinked: Arc::default(),
+                replaced,
             },
         );
         Ok(link)
@@ -1210,13 +1260,16 @@ fn install_clone_control(setup: &mut RunnerSetup) {
              for arg in \"$@\"; do
                if [ \"$arg\" = new-session ]; then
                  ctl=\"$HOME/.pdo-test-launch\"
-                 if [ -s \"$ctl/delay-ms\" ]; then sleep \"$(awk \"BEGIN {{ print $(cat \"$ctl/delay-ms\") / 1000 }}\")\"; fi
-                 break
+                 {WAIT_DELAY}
+                 \"{tmux}\" \"$@\"
+                 code=$?
+                 echo >> \"$ctl/ended\"
+                 exit $code
                fi
              done
-             exec {} \"$@\"
+             exec \"{tmux}\" \"$@\"
 ",
-            tmux.display()
+            tmux = tmux.display()
         );
         install_shim(&bin.join("tmux"), &script);
     }
@@ -1225,7 +1278,7 @@ fn install_clone_control(setup: &mut RunnerSetup) {
          for arg in \"$@\"; do
            if [ \"$arg\" = clone ]; then
              ctl=\"$HOME/.pdo-test-clone\"
-             if [ -s \"$ctl/delay-ms\" ]; then sleep \"$(awk \"BEGIN {{ print $(cat \"$ctl/delay-ms\") / 1000 }}\")\"; fi
+             {WAIT_DELAY}
              if [ -f \"$ctl/fail\" ]; then cat \"$ctl/fail\" >&2; echo >&2; exit 128; fi
              break
            fi
@@ -1245,6 +1298,15 @@ fn install_clone_control(setup: &mut RunnerSetup) {
             .push(("PATH".into(), format!("{}:{inherited}", bin.display()))),
     }
 }
+
+/// Wait the milliseconds `$ctl/delay-ms` says, read again all along: a test
+/// that writes `0` releases what already waits.
+const WAIT_DELAY: &str = "mkdir -p \"$ctl\"; waited=0
+     while [ -f \"$ctl/delay-ms\" ]; do
+       ms=$(cat \"$ctl/delay-ms\")
+       if [ -n \"$ms\" ] && [ \"$waited\" -ge \"$ms\" ]; then break; fi
+       sleep 0.05; waited=$((waited + 50))
+     done";
 
 /// Write the executable `script` at `path`: whether it was.
 fn install_shim(path: &std::path::Path, script: &str) -> bool {
@@ -1466,7 +1528,22 @@ struct Older {
     says_revision: Option<u32>,
 }
 
+/// The first revision whose Runner declares the versions of its harnesses.
+const HARNESS_VERSIONS_REVISION: u64 = 10;
+
 impl Older {
+    /// Whether the frame reaches the daemon: a Runner of a revision that
+    /// declares no harness versions sends none.
+    fn keeps(&self, frame: &RunnerFrame) -> bool {
+        !(self.below_harness_versions()
+            && frame.body.pointer("/event/event") == Some(&"harness_versions".into()))
+    }
+
+    fn below_harness_versions(&self) -> bool {
+        self.says_revision
+            .is_some_and(|r| u64::from(r) < HARNESS_VERSIONS_REVISION)
+    }
+
     fn rewrite(&self, frame: &mut RunnerFrame) {
         let Some(fields) = frame
             .body
@@ -1481,6 +1558,9 @@ impl Older {
         let welcome = fields.contains_key("protocol") && fields.contains_key("runner");
         if let (Some(revision), true) = (self.says_revision, welcome) {
             fields.insert("revision".into(), revision.into());
+        }
+        if welcome && self.below_harness_versions() {
+            fields.remove("harnesses");
         }
     }
 }
@@ -1519,6 +1599,9 @@ impl TcpLink {
                     continue;
                 }
                 if let Ok(mut frame) = serde_json::from_str::<RunnerFrame>(&line) {
+                    if !older.keeps(&frame) {
+                        continue;
+                    }
                     older.rewrite(&mut frame);
                     inbound.frame(frame);
                 }

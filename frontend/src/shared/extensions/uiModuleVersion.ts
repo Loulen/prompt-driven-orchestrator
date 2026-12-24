@@ -5,8 +5,8 @@
  * `crates/pdo-extension-api/src/contract.rs`), so one number says whether a
  * bundle fits. A bundle built against another major is not loaded
  * (`store.ts`), as for React. A structural test
- * (`crates/tidy/tests/shared_module.rs`, `make fast`) fails when these lines
+ * (`crates/tidy/tests/shared_module.rs`, at every level of `make test`) fails when these lines
  * drift from those two sources.
  */
-export const UI_MODULE_VERSION = "0.61.2";
+export const UI_MODULE_VERSION = "0.63.3";
 export const UI_MODULE_MAJOR = 1;

@@ -3,6 +3,7 @@ import type { EdgeInfo } from "../shared/generated/EdgeInfo";
 import type { EdgeTriggerStatus } from "../pipeline/model/pipeline";
 import type { RunState } from "../shared/generated/RunState";
 import { formatWhenPill } from "../pipeline/components/editEdgeDerivation";
+import type { OperandReader } from "./conditionText";
 import { emergentInputs, primaryPort } from "./edgePorts";
 
 /**
@@ -22,6 +23,7 @@ import { emergentInputs, primaryPort } from "./edgePorts";
 export function deriveEdgeTrigger(
   runState: RunState | null | undefined,
   edge: EdgeDef,
+  value?: OperandReader,
 ): EdgeTriggerStatus | null {
   if (!runState) return null;
 
@@ -34,7 +36,7 @@ export function deriveEdgeTrigger(
   const whenClause = runEdge?.when_clause ?? edge.when ?? null;
   const lastValue =
     whenClause && typeof whenClause === "object"
-      ? formatWhenPill(whenClause)
+      ? formatWhenPill(whenClause, value)
       : edge.else
         ? "else"
         : null;

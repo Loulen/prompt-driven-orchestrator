@@ -139,6 +139,13 @@ struct State {
     /// The Instance the current link's Welcome said (ADR-0133): which
     /// process of the Runner answers.
     instance: Option<String>,
+    /// The versions of its harnesses it last declared (revision 10): its
+    /// Welcome's, then each event's; `None` from a Runner that declares none.
+    harnesses: Option<crate::domain::contract::HarnessVersions>,
+    /// The opening of the link (its `generation`) during which the Runner
+    /// last sent its versions by event: a Welcome of that opening, built
+    /// before, does not replace them.
+    harnesses_heard: u64,
 }
 
 /// The daemon's end of one provided Runner.
@@ -192,6 +199,8 @@ impl RemoteRunner {
                 last_delta_taken: HashSet::new(),
                 relayed: HashMap::new(),
                 instance: None,
+                harnesses: None,
+                harnesses_heard: 0,
             }),
             opening: Mutex::new(()),
             transcripts: Mutex::new(()),

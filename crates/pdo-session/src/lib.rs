@@ -139,7 +139,7 @@ impl Session {
                 .with_projects(projects.clone()),
             answer_question: AnswerQuestion::new(
                 waits.clone(),
-                questions,
+                questions.clone(),
                 tmux.clone(),
                 extensions.clone(),
             )
@@ -161,6 +161,7 @@ impl Session {
             .with_projects(projects.clone())
             .with_terminals(shared_terminals.clone())
             .with_inputs(inputs.clone())
+            .with_questions(questions)
             .with_typing(typing.clone()),
             agent_input: AgentInput::new(
                 waits.clone(),

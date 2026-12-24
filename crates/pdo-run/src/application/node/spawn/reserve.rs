@@ -11,6 +11,7 @@ use super::interrupts::*;
 use super::*;
 use crate::application::events::{append_event_with, reload_run_state_with};
 use crate::application::node::prompt as prompt_augmenter;
+use crate::application::scheduler::frontmatter::incoming_frontmatter;
 use crate::application::supervision::panic_payload_message;
 use crate::domain::{event, input_resolution};
 use pdo_pipeline::domain::pipeline;
@@ -33,13 +34,8 @@ pub(super) async fn reserve(
         foreach_context,
         run_sandboxed,
         wt,
-        resolved_harness,
-        agent_source,
-        resolved_skills,
+        agent,
         skipped_skills,
-        resolved_model,
-        resolved_effort,
-        session_id,
         extension,
         attempt,
         declared_env,
@@ -85,22 +81,11 @@ pub(super) async fn reserve(
             panic!("PDO_DEBUG_PANIC_SPAWN fault injection (#279)");
         }
 
-        let is_entry_node = spawn_ctx.pipeline.edges.iter().any(|e| {
-            e.target.node == node.id
-                && spawn_ctx
-                    .pipeline
-                    .nodes
-                    .iter()
-                    .any(|n| n.id == e.source.node && n.node_type == pipeline::NodeType::Start)
-        });
-        let (input_images, input_files) = if is_entry_node {
-            (
-                prompt_augmenter::discover_input_images(spawn_ctx.artifacts_dir),
-                prompt_augmenter::discover_input_files(spawn_ctx.artifacts_dir),
-            )
-        } else {
-            (Vec::new(), Vec::new())
-        };
+        let (input_images, input_files) = prompt_augmenter::run_attachments(
+            spawn_ctx.pipeline,
+            &node.id,
+            spawn_ctx.artifacts_dir,
+        );
 
         // Canonical input resolution (#194 / #210): re-project the run state at
         // spawn time so each input path follows its source's latest COMPLETED
@@ -115,31 +100,51 @@ pub(super) async fn reserve(
         // the snapshot files).
         let (source_iters, repeated_iters, absent_sources, secondary_repos, run_started_at) =
             match reload_run_state_with(deps.runs, run_id).await {
-                Some((_, fresh_state)) => (
-                    input_resolution::resolved_source_iters(
+                Some((_, fresh_state)) => {
+                    let source_iters = input_resolution::resolved_source_iters(
                         spawn_ctx.pipeline,
                         &fresh_state,
                         &node.id,
                         iter,
-                    ),
-                    input_resolution::resolved_repeated_iters(
+                    );
+                    // ADR-0082: a source counts as delivered only if its edge
+                    // into this node fired at the iteration read (CORE-651).
+                    let absent_sources = input_resolution::absent_sources(
                         spawn_ctx.pipeline,
                         &fresh_state,
                         &node.id,
-                    ),
-                    input_resolution::absent_sources(spawn_ctx.pipeline, &fresh_state, &node.id),
-                    prompt_augmenter::secondary_repo_contexts(
-                        spawn_ctx.run_dir(),
-                        &fresh_state.target_repos,
-                    ),
-                    // #796: the run's own start, to tell an interrupted attempt's
-                    // output from one inherited through git.
-                    fresh_state.started_at.as_deref().and_then(|ts| {
-                        chrono::DateTime::parse_from_rfc3339(ts)
-                            .ok()
-                            .map(|dt| dt.with_timezone(&chrono::Utc))
-                    }),
-                ),
+                        iter,
+                        &input_resolution::Routing {
+                            source_iters: &source_iters,
+                            frontmatter_by_node: &incoming_frontmatter(
+                                spawn_ctx.pipeline,
+                                &source_iters,
+                                spawn_ctx.artifacts_dir,
+                            ),
+                            vars: spawn_ctx.resolved_vars,
+                        },
+                    );
+                    (
+                        source_iters,
+                        input_resolution::resolved_repeated_iters(
+                            spawn_ctx.pipeline,
+                            &fresh_state,
+                            &node.id,
+                        ),
+                        absent_sources,
+                        prompt_augmenter::secondary_repo_contexts(
+                            spawn_ctx.run_dir(),
+                            &fresh_state.target_repos,
+                        ),
+                        // #796: the run's own start, to tell an interrupted attempt's
+                        // output from one inherited through git.
+                        fresh_state.started_at.as_deref().and_then(|ts| {
+                            chrono::DateTime::parse_from_rfc3339(ts)
+                                .ok()
+                                .map(|dt| dt.with_timezone(&chrono::Utc))
+                        }),
+                    )
+                }
                 None => (
                     HashMap::new(),
                     HashMap::new(),
@@ -219,8 +224,9 @@ pub(super) async fn reserve(
                 .get(pdo_kernel::public_url::PUBLIC_URL_ENV)
                 .map(String::as_str),
             question_tool_framed: prompt_augmenter::question_tool_framed(
-                resolved_harness.as_ref().map(|r| r.harness.as_str()),
+                agent.as_ref().map(NodeAgent::harness),
             ),
+            source_branch: crate::application::node::extension_launch::source_branch(extension),
         };
 
         let full_prompt = prompt_augmenter::build_full_prompt(&aug_ctx, role_prompt);
@@ -229,6 +235,8 @@ pub(super) async fn reserve(
         // them). A `script` (#248 / ADR-0017) can't read the prose preamble: its
         // I/O env catalogue is handed back to the spawn below.
         prompt_augmenter::precreate_output_dirs(&aug_ctx);
+        // CORE-627: the template the preamble names, there before the launch.
+        prompt_augmenter::deliver_interface_template(spawn_ctx.pipeline_path, &aug_ctx)?;
         let script_env = if node.node_type == pipeline::NodeType::Script {
             prompt_augmenter::build_script_env(&aug_ctx)
         } else {
@@ -269,54 +277,6 @@ pub(super) async fn reserve(
                 "isolated_worktree": has_sub_worktree,
                 "provisioning": node_provisioning,
                 "provisioning_plan": node_provisioning_plan,
-                // #424: the launch-time model and effort, **resolved** (post
-                // node → instance precedence, post empty-string collapse) — not
-                // the raw `NodeDef` values. This is what the resume path reads
-                // back to re-pose `--effort`, so it has to be what the flag
-                // actually carried. `None` serializes as JSON `null`; a script
-                // node records both as `null` since it launches no agent.
-                // Recording `model` alongside is deliberate even though nothing
-                // reads it yet: the meaning of an effort level depends on the
-                // model (supported levels and the default both vary per model),
-                // so storing the effort alone would store half a fact.
-                "model": resolved_model.as_deref(),
-                "effort": resolved_effort.as_deref(),
-                // #550/ADR-0046: the harness resolved at spawn, FROZEN here so the
-                // resume path re-poses what was launched, never what the YAML or a
-                // tier says now (ADR-0007). `null` for a `script` node (no agent).
-                "harness": resolved_harness.as_ref().map(|r| r.harness.as_str()),
-                // CORE-381: the tier of the chain that supplied it, and the
-                // profile it named, FROZEN with it: the inspector reads where
-                // the combination came from, and a later change of a Défaut
-                // or a profile never rewrites it.
-                "agent_tier": agent_source.as_ref().map(|(tier, _)| tier),
-                "agent_profile_id": agent_source.as_ref().and_then(|(_, via)| match via {
-                    pdo_harness::agent_choice::Via::Profile { profile_id } => Some(profile_id),
-                    _ => None,
-                }),
-                "agent_custom": agent_source
-                    .as_ref()
-                    .is_some_and(|(_, via)| *via == pdo_harness::agent_choice::Via::Custom),
-                // #669/ADR-0062: the skills actifs this session receives, FROZEN
-                // with their origin tier (ids + current bank names), and the ids the
-                // bank no longer had — the node runs without those, and the Run view
-                // says so. `null` / empty for a `script` node (no agent).
-                "skills": resolved_skills.as_ref().map(|r| &r.skills),
-                "missing_skills": resolved_skills
-                    .as_ref()
-                    .map(|r| r.missing.clone())
-                    .unwrap_or_default(),
-                // #672: what the delivery could not write into the worktree (a
-                // versioned homonym, an occupied path, content gone) — the node
-                // runs without those and the node view says so.
-                "skipped_skills": skipped_skills,
-                // #473: the pinned Claude Code session id the agent launches with
-                // (`claude --session-id <uuid>`). The sweep resolves this node's
-                // transcript by it (`<uuid>.jsonl`), and the resume path re-enters
-                // it (`--resume <uuid>`). `null` for a `script` node (no claude) and
-                // for every pre-#473 row (legacy newest-mtime resolution / bare
-                // `--continue`), so no migration is needed.
-                "session_id": session_id.as_deref(),
                 // #503 / ADR-0036: the sub-worktree's base commit — what the
                 // merge-back compares the pipeline tip against to decide whether a
                 // conflict is the run's own history rewritten by this node. `null`
@@ -329,6 +289,7 @@ pub(super) async fn reserve(
                 "attempt": attempt, // CORE-387: the Tentative this launch opens.
             })),
         };
+        agent::freeze(&mut node_started, agent.as_ref(), skipped_skills);
         crate::application::node::extension_launch::freeze_extension_env(
             &mut node_started,
             extension,

@@ -112,8 +112,9 @@ export const READING_STEPS: TourStep[] = [
     skippable: true,
     advanceHint: "advances when the inspector shows the node",
     // No `confirm`: a reader who still owes the click should have it advance the
-    // moment they make it. The `Next` on this card comes from `satisfiedOnEntry`,
-    // which is the case the branched body above is written for.
+    // moment they make it. Entered with the node already shown, `satisfiedOnEntry`
+    // makes the card wait for `Next` (the branched body above is written for that
+    // case), and `Next` stays enabled while the inspector shows the node.
     done: (o) => inspectorShows(o, followedNode(o.app)),
   },
   {

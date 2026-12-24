@@ -26,6 +26,7 @@ mod parse_cost_cap;
 mod recover;
 mod reeval;
 mod reeval_pass;
+mod relaunch_dead;
 mod request;
 mod restart;
 mod resume_elsewhere;
@@ -123,8 +124,10 @@ impl Runs {
         }
 
         let gesture_run = run_id.clone();
-        crate::application::gesture::by(actor, &gesture_run, dispatch(self.clone(), run_id, cmd))
-            .await
+        // Boxed: this future holds every command's. Each frame up to the HTTP
+        // handler kept room for it, 600 KB of the 2 MB a debug build has.
+        let gesture = Box::pin(dispatch(self.clone(), run_id, cmd));
+        crate::application::gesture::by(actor, &gesture_run, gesture).await
     }
 }
 
@@ -459,7 +462,7 @@ mod tests {
                 serde_json::json!({ "kind": "release_node_completion", "node_id": "n1", "iter": 3 }),
                 RunCommand::ReleaseNodeCompletion {
                     node_id: "n1".into(),
-                    iter: 3,
+                    iter: Some(3),
                 },
             ),
             (
@@ -936,6 +939,7 @@ mod tests {
                 auto_fail: None,
                 orchestrator: false,
                 on_demand: false,
+                interface_template: None,
             }],
             edges: vec![EdgeDef {
                 source: EdgeSource::single("reviewer", "review"),
@@ -996,6 +1000,7 @@ mod tests {
                 auto_fail: None,
                 orchestrator: false,
                 on_demand: false,
+                interface_template: None,
             }],
             edges: vec![EdgeDef {
                 source: EdgeSource::single("a", "out"),

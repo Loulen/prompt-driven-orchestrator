@@ -135,7 +135,7 @@ impl Pipelines {
             _ => None,
         };
         let kept = match old {
-            Some(old) => Some(self.keep_as_pipeline(actor, &old).await?),
+            Some(old) => Some(self.keep_as_pipeline(actor, id, &old).await?),
             None => None,
         };
         let (renamed, saved_id) = self.write_saved(actor, id, yaml, prompts).await?;

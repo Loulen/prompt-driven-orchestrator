@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { rightPaneCollapsed, rightPaneOwner } from "./rightPaneOwner";
+import { pageAuthorNode, rightPaneCollapsed, rightPaneOwner } from "./rightPaneOwner";
 import type { RightPaneContentInputs, RightPaneInputs } from "./rightPaneOwner";
 
 const base: RightPaneInputs = {
@@ -139,5 +139,26 @@ describe("a mounted page's tab", () => {
     expect(rightPaneCollapsed({ ...page, guideShown: true })).toBe(false);
     expect(rightPaneCollapsed({ ...page, guideShown: false })).toBe(true);
     expect(rightPaneCollapsed(page)).toBe(true);
+  });
+});
+
+describe("a page mounted by a node of the Run shown (CORE-628)", () => {
+  const page = { run_id: "r1", node_id: "ask", guide: null };
+
+  it("keeps its author's panel when it has no guide", () => {
+    expect(pageAuthorNode(page, "r1")).toBe("ask");
+    expect(rightPaneOwner({ ...base, hasEditTab: true, pageOpen: true, pageKeepsNode: true })).toBe("editTab");
+  });
+
+  it("keeps its guide when it has one", () => {
+    expect(pageAuthorNode({ ...page, guide: [{}] }, "r1")).toBeNull();
+    expect(rightPaneOwner({ ...base, hasEditTab: true, pageOpen: true, pageKeepsNode: false })).toBe("page");
+  });
+
+  it("owns the pane as before when another Run is shown, none is, or nobody's node mounted it", () => {
+    expect(pageAuthorNode(page, "r2")).toBeNull();
+    expect(pageAuthorNode(page, null)).toBeNull();
+    expect(pageAuthorNode({ run_id: null, node_id: null, guide: null }, "r1")).toBeNull();
+    expect(pageAuthorNode(null, "r1")).toBeNull();
   });
 });

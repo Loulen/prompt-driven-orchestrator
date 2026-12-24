@@ -39,7 +39,19 @@ pub const NODE_WRITE_MAX_BYTES: usize = 16 * 1024;
 /// What an extension asks its [`Host`](crate::Host) to write
 /// ([`Host::write_to_node`](crate::Host::write_to_node)): `text` into the
 /// session of the Node `node_id` of the Run `run_id`, at the iteration `iter`
-/// (its current one when `None`).
+/// (its current one when `None`): pasted on one line, then submitted, and the
+/// Node resumes (`running`).
+///
+/// The Operation `session` × `take_control` (in the Projets of the Node's
+/// Run) is asked first (`403`, reason [`NODE_WRITE_REFUSED`]). Then the Node
+/// must wait for a person at that iteration, else nothing is written: `409`
+/// (`404` for a Run or a Node the core does not know), reason
+/// [`NODE_NOT_WAITING`]. A blank text or one over [`NODE_WRITE_MAX_BYTES`] is
+/// `400`.
+///
+/// Once written, the Actor is announced as taking control
+/// ([`SESSION_TAKEN_OVER`](crate::SESSION_TAKEN_OVER)) and the Node's
+/// resumption carries it. Two writes to the same Node never both land.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NodeWrite {

@@ -2,12 +2,13 @@
 //! node iteration's start, handed back to the caller to append then launch
 //! (ADR-0038). No scheduling, no graph traversal.
 
+use crate::application::node::spawn::agent::{self, NodeAgent};
 use crate::domain::event::{self, EventKind};
 use pdo_pipeline::domain::pipeline;
 use pdo_runner::domain::contract::{AttemptKey, NodeCommand, NodeTail, SandboxSpec};
 
 use super::start_parts::{has_node_started_event, node_type_str, resolve_inputs};
-use super::start_prep::{prepare_working_dir, resolve_harness, staging_set_env};
+use super::start_prep::{prepare_working_dir, WorkingDir};
 use super::{PrimitiveOutcome, StartNodeParams, StartNodeResult, StartNodeSpawn};
 
 /// A start refused for `reason`: nothing to append, nothing to launch.
@@ -55,11 +56,16 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
     // CORE-383: a Run sans dépôt has no sub-worktree, every node works in `work/`.
     let has_sub_worktree = node.is_isolated() && !params.run_state.place.no_repo;
 
-    let (working_dir, spawn_base_sha, node_provisioning) =
-        match prepare_working_dir(params, node, has_sub_worktree) {
-            Ok(prepared) => prepared,
-            Err(reason) => return rejected(reason),
-        };
+    let WorkingDir {
+        path: working_dir,
+        base_sha: spawn_base_sha,
+        provisioning: node_provisioning,
+        provisioning_plan: node_provisioning_plan,
+        skipped_skills,
+    } = match prepare_working_dir(params, node, has_sub_worktree) {
+        Ok(prepared) => prepared,
+        Err(reason) => return rejected(reason),
+    };
     // CORE-382: the declared variables of this session, over the extensions'.
     let declared_env = params.declared_layers.resolve(
         params.run_id,
@@ -93,19 +99,43 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         }
     };
 
-    // A `script` node (ADR-0017) resolves no harness. Resolved before the
-    // preamble, which reads the harness's native question tool (CORE-350).
+    // A `script` node (ADR-0017) launches no agent.
     let is_script = node.node_type == pipeline::NodeType::Script;
-    let (resolved_harness, harness_descriptor) = match resolve_harness(params, node, is_script) {
-        Ok(resolved) => resolved,
-        Err(reason) => return rejected(reason),
-    };
+    let agent = params.agent.as_ref();
+    let (input_images, input_files) = crate::application::node::prompt::run_attachments(
+        params.pipeline,
+        params.node_id,
+        params.artifacts_dir,
+    );
 
     // A sandboxed node's session execs into the container, where `localhost` is
     // the container — hence the same resolver as the manager preamble. Defensive:
     // no node preamble prints `AugmentContext.daemon_url` yet.
     let sandboxed = !params.run_state.sandbox.is_off();
 
+    let source_iters = crate::domain::input_resolution::resolved_source_iters(
+        params.pipeline,
+        params.run_state,
+        params.node_id,
+        params.iter,
+    );
+    // ADR-0082: a source counts as delivered only if its edge into this node
+    // fired at the iteration read (CORE-651).
+    let absent_sources = crate::domain::input_resolution::absent_sources(
+        params.pipeline,
+        params.run_state,
+        params.node_id,
+        params.iter,
+        &crate::domain::input_resolution::Routing {
+            source_iters: &source_iters,
+            frontmatter_by_node: &crate::application::scheduler::frontmatter::incoming_frontmatter(
+                params.pipeline,
+                &source_iters,
+                params.artifacts_dir,
+            ),
+            vars: params.resolved_vars,
+        },
+    );
     let aug_ctx = crate::application::node::prompt::AugmentContext {
         pipeline: params.pipeline,
         node,
@@ -120,25 +150,16 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         // ever builds a preamble for a node that spawns a session, so the
         // two are exhaustive and mutually exclusive.
         shared_worktree_dir: (!has_sub_worktree).then_some(working_dir.as_path()),
-        input_images: Vec::new(),
-        input_files: Vec::new(),
+        input_images,
+        input_files,
         start_prompt_present,
-        source_iters: crate::domain::input_resolution::resolved_source_iters(
-            params.pipeline,
-            params.run_state,
-            params.node_id,
-            params.iter,
-        ),
+        source_iters,
         repeated_iters: crate::domain::input_resolution::resolved_repeated_iters(
             params.pipeline,
             params.run_state,
             params.node_id,
         ),
-        absent_sources: crate::domain::input_resolution::absent_sources(
-            params.pipeline,
-            params.run_state,
-            params.node_id,
-        ),
+        absent_sources,
         // Absolute snapshot paths: the sub-worktree does not inherit the snapshot
         // files.
         secondary_repos: crate::application::node::prompt::secondary_repo_contexts(
@@ -160,8 +181,10 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
             .get(pdo_kernel::public_url::PUBLIC_URL_ENV)
             .map(String::as_str),
         question_tool_framed: crate::application::node::prompt::question_tool_framed(
-            resolved_harness.as_ref().map(|r| r.harness.as_str()),
+            agent.map(NodeAgent::harness),
         ),
+        // CORE-616: the same value the session receives.
+        source_branch: crate::application::node::extension_launch::source_branch(&params.extension),
     };
 
     let full_prompt = crate::application::node::prompt::build_full_prompt(&aug_ctx, &role_prompt);
@@ -189,52 +212,35 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
     };
     // Every node type, as the scheduler's spawn (a shell redirect needs them).
     crate::application::node::prompt::precreate_output_dirs(&aug_ctx);
+    // CORE-627: the template the preamble names, there before the launch.
+    if let Err(e) =
+        crate::application::node::prompt::deliver_interface_template(params.pipeline_path, &aug_ctx)
+    {
+        return rejected(format!("{e:#}"));
+    }
     let script_env = if is_script {
         crate::application::node::prompt::build_script_env(&aug_ctx)
     } else {
         Vec::new()
     };
-    // Model + effort feed both the tail and the `NodeStarted` payload, which the
-    // resume path reads back to re-pose `--effort`.
-    // #708 / ADR-0063 §3: fill the resolved harness's staging set into this Run's
-    // staging (once per Run, idempotent behind the marker) so a force-spawned node
-    // carries the same staged home + env as a scheduled one. `None` home ⇒ skip (a
-    // scheduler spawn or the manager fills it). A fill error degrades to no env
-    // rather than failing this manual path — the scheduler spawn is the fail-fast.
-    let sandbox_set_env = staging_set_env(params, sandboxed, harness_descriptor.as_ref());
+    let sandbox_set_env = agent.map(|a| a.set_env.clone()).unwrap_or_default();
     let declared_env = {
         use crate::application::node::declared_env::{apply, session_names};
         let taken = session_names(
-            harness_descriptor.as_ref().map(|d| d.env.as_slice()),
+            agent.map(|a| a.descriptor.env.as_slice()),
             is_script,
             &sandbox_set_env,
         );
         apply(&mut extension, &declared_env, params.run_state, &taken)
     };
 
-    let resolved_model = resolved_harness.as_ref().and_then(|r| r.model.clone());
-    let resolved_effort = resolved_harness.as_ref().and_then(|r| r.effort.clone());
-    // Pin a session id only for a harness that can honour it (`claude`).
-    let session_id: Option<String> = harness_descriptor
-        .as_ref()
-        .filter(|d| d.pins_session_id())
-        .map(|_| uuid::Uuid::new_v4().to_string());
     let tail = if is_script {
         NodeTail::Script {
             timeout_secs: pdo_session::domain::launch::SCRIPT_TIMEOUT_SECS,
             env: script_env,
         }
     } else {
-        NodeTail::Agent {
-            harness: Box::new(
-                harness_descriptor
-                    .clone()
-                    .expect("a non-script node resolved a harness descriptor"),
-            ),
-            model: resolved_model.clone(),
-            effort: resolved_effort.clone(),
-            session_id: session_id.clone(),
-        }
+        agent.expect("a non-script node resolved its agent").tail()
     };
 
     let mut node_started = event::Event {
@@ -263,16 +269,8 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
             // `spawn_node` payload — every later reader asks this event.
             "isolated_worktree": has_sub_worktree,
             "provisioning": node_provisioning,
+            "provisioning_plan": node_provisioning_plan,
             "input_paths": input_paths,
-            // Launch-time model + effort, **resolved**. Mirrors the `spawn_node`
-            // payload.
-            "model": resolved_model.as_deref(),
-            "effort": resolved_effort.as_deref(),
-            // FROZEN so the resume path re-poses what was launched (ADR-0007).
-            "harness": resolved_harness.as_ref().map(|r| r.harness.as_str()),
-            // Read back by the sweep (transcript resolution) and the resume path.
-            // `null` for a script node and for legacy rows.
-            "session_id": session_id,
             // #503: the sub-worktree's base commit. Absent for a node with no
             // sub-worktree (a non-isolated agent/script), which never merges back.
             "base_sha": spawn_base_sha,
@@ -287,6 +285,7 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         })),
     };
 
+    agent::freeze(&mut node_started, agent, &skipped_skills);
     crate::application::node::extension_launch::freeze_extension_env(&mut node_started, &extension);
     crate::application::node::declared_env::freeze(&mut node_started, &declared_env);
     let session_name =
@@ -321,7 +320,7 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
                 }
                 _ => None,
             },
-            skills: Vec::new(),
+            skills: agent.map(NodeAgent::skill_ids).unwrap_or_default(),
             prompt: spawn_prompt.to_string(),
             working_dir,
             tail,

@@ -1,0 +1,25 @@
+diff --git a/frontend/src/shared/lib/formatDiskBytes.test.ts b/frontend/src/shared/lib/formatDiskBytes.test.ts
+index 0f2a05aa2..dea2036b2 100644
+--- a/frontend/src/shared/lib/formatDiskBytes.test.ts
++++ b/frontend/src/shared/lib/formatDiskBytes.test.ts
+@@ -15,6 +15,7 @@ describe("formatDiskBytes", () => {
+     expect(formatDiskBytes(300 * GB)).toBe("300 GB");
+     expect(formatDiskBytes(9.97 * GB)).toBe("10 GB");
+     expect(formatDiskBytes(2 * 1024 * GB)).toBe("2.0 TB");
++    expect(formatDiskBytes(3 * 1024 * 1024 * GB)).toBe("3.0 PB");
+   });
+ 
+   it("never prints a negative or a NaN", () => {
+diff --git a/frontend/src/shared/lib/formatDiskBytes.ts b/frontend/src/shared/lib/formatDiskBytes.ts
+index c05d1faf9..082d2ab5b 100644
+--- a/frontend/src/shared/lib/formatDiskBytes.ts
++++ b/frontend/src/shared/lib/formatDiskBytes.ts
+@@ -3,7 +3,7 @@
+  * 1024 B): "18 GB", "4.5 GB", "512 B". One decimal under 10 of a unit, none
+  * from 10 on, as the disk health shows its figures.
+  */
+-const UNITS = ["KB", "MB", "GB", "TB"] as const;
++const UNITS = ["KB", "MB", "GB", "TB", "PB"] as const;
+ 
+ export function formatDiskBytes(bytes: number): string {
+   if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, Math.round(bytes || 0))} B`;

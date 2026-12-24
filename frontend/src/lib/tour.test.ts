@@ -201,6 +201,20 @@ describe("free input and acknowledge steps", () => {
     run = confirmStep(tour, run, obs(["#isolated"]));
     expect(run.index).toBe(1);
   });
+
+  it("disables Next when a step satisfied on entry is undone, and re-enables it when redone", () => {
+    let flag = true;
+    const tour = tourOf(step("isolated", { done: () => flag }), step("b"));
+    const o = obs(["#isolated"]);
+    const run = startTour(tour, o);
+    expect(run.satisfiedOnEntry).toBe(true);
+    flag = false;
+    expect(canAdvance(tour, run, o)).toBe(false);
+    flag = true;
+    expect(canAdvance(tour, run, o)).toBe(true);
+    expect(needsConfirm(tour, run, o)).toBe(true);
+    expect(observeTour(tour, run, o, 100).index).toBe(0);
+  });
 });
 
 describe("skipping", () => {
@@ -553,5 +567,34 @@ describe("replaying the previous step (Rejeu d'étape)", () => {
     expect(needsConfirm(tour, run, o)).toBe(false);
     run = observeTour(tour, run, obs(["#named", "#add", "#node"]), 100);
     expect(run.index).toBe(2);
+  });
+
+  describe("a replayed step the reader undoes: Next follows the current state", () => {
+    const named = (v: string) => obs(["#name", "#b"], { "#f": v });
+    const tour = tourOf(step("name", { done: (o) => (o.value("#f") ?? "") !== "" }), step("b"));
+
+    it("disables Next once the field is cleared, though the step was satisfied on entry", () => {
+      const run = goBack(tour, at(tour, 1, named("implementer")), named("implementer"));
+      expect(run.satisfiedOnEntry).toBe(true);
+      expect(canAdvance(tour, run, named(""))).toBe(false);
+      expect(needsConfirm(tour, run, named(""))).toBe(true);
+    });
+
+    it("refuses Next while the field is cleared", () => {
+      const run = goBack(tour, at(tour, 1, named("implementer")), named("implementer"));
+      const confirmed = confirmStep(tour, run, named(""));
+      expect(confirmed).toBe(run);
+      expect(currentStep(tour, confirmed)?.id).toBe("name");
+    });
+
+    it("redone, waits for Next without advancing on its own, then Next moves on", () => {
+      let run = goBack(tour, at(tour, 1, named("implementer")), named("implementer"));
+      run = observeTour(tour, run, named(""), 100);
+      run = observeTour(tour, run, named("implementer"), 200);
+      expect(run.index).toBe(0);
+      expect(canAdvance(tour, run, named("implementer"))).toBe(true);
+      run = confirmStep(tour, run, named("implementer"));
+      expect(currentStep(tour, run)?.id).toBe("b");
+    });
   });
 });

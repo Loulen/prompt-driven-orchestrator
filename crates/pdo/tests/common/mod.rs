@@ -6,6 +6,8 @@
 #![allow(dead_code)]
 
 pub mod flow;
+pub mod host_env;
+pub mod slow_tmux;
 
 use std::net::SocketAddr;
 use std::path::Path;
@@ -1294,7 +1296,8 @@ impl Drop for TestDaemon {
 
 /// A suite run from a node session inherits that instance's settings through
 /// the environment; the daemon under test must start from none of them. No
-/// test sets these variables (nextest runs one process per test).
+/// test sets these variables (nextest runs one process per test). Already gone
+/// since the process-start strip (`host_env`, CORE-596): kept as a no-op guard.
 fn scrub_host_env() {
     std::env::remove_var(pdo_kernel::public_url::PUBLIC_URL_ENV);
     std::env::remove_var(pdo_kernel::pages_domain::PAGES_DOMAIN_ENV);

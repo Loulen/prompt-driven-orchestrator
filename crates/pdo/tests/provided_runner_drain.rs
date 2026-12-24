@@ -91,7 +91,7 @@ edges:
 /// (`FINISH`); `x` writes what it finds of that work, and completes.
 const W_THEN_X: &str = "O=.pdo/artifacts/$PDO_NODE_ID/iter-1/out; mkdir -p $O; \
      case $PDO_NODE_ID in \
-     w) echo 'work of w' > w.txt; while [ ! -f FINISH ]; do sleep 0.2; done; \
+     w) echo 'work of w' > w.txt; while [ ! -f FINISH ]; do sleep 0.05; done; \
         echo done > $O/output.md;; \
      x) printf 'x found %s\\n' \"$(cat w.txt)\" > $O/output.md;; \
      esac; pdo complete; sleep 600";

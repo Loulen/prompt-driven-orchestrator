@@ -14,6 +14,27 @@
 
 mod common;
 
+/// CORE-596: strips the inherited `PDO_*` (a PDO node's identity) before
+/// `main`, single-threaded, so neither the in-process daemons nor any child
+/// see it, under `cargo nextest` and `cargo test` alike. A child re-running
+/// this binary keeps the `PDO_*` its parent set (`host_env::SCRUBBED_MARKER`).
+/// Linux and macOS only, the platforms PDO builds on. See `common::host_env`.
+#[used]
+#[cfg_attr(
+    any(target_os = "linux", target_os = "android"),
+    link_section = ".init_array"
+)]
+#[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]
+static SCRUB_INHERITED_PDO_ENV: extern "C" fn() = {
+    extern "C" fn scrub() {
+        common::host_env::scrub_inherited_pdo_env();
+    }
+    scrub
+};
+
+#[path = "host_env_scrub.rs"]
+mod host_env_scrub;
+
 pub(crate) static HARNESS_PROBE_ENV_LOCK: tokio::sync::Mutex<()> =
     tokio::sync::Mutex::const_new(());
 
@@ -43,6 +64,8 @@ mod cli_run_create;
 
 #[path = "default_source_branch.rs"]
 mod default_source_branch;
+#[path = "node_source_branch.rs"]
+mod node_source_branch;
 #[path = "project_launch_defaults.rs"]
 mod project_launch_defaults;
 #[path = "run_project_of_repository.rs"]
@@ -82,6 +105,9 @@ mod cli_pipeline;
 #[path = "cli_pipeline_draft.rs"]
 mod cli_pipeline_draft;
 
+#[path = "cli_pipeline_template.rs"]
+mod cli_pipeline_template;
+
 #[path = "cli_wait_exit_codes.rs"]
 mod cli_wait_exit_codes;
 
@@ -110,7 +136,7 @@ mod wait_for_started_nodes;
 mod daemon_bind;
 
 // The structural checks (route coverage, hexagonal rule, 400 lines, doc links)
-// read the repository as text: they live in `crates/tidy` (`make fast`).
+// read the repository as text: they live in `crates/tidy` (every level of `make test`).
 
 // The composition root: `serve(config, extensions)` and the `identify` middleware.
 #[path = "composition_root.rs"]
@@ -151,6 +177,9 @@ mod provided_runner_tentative;
 // earlier Tentatives are stopped (CORE-502).
 #[path = "provided_runner_reconnect.rs"]
 mod provided_runner_reconnect;
+// The versions of the harnesses a Runner declares, read by an extension.
+#[path = "provided_runner_harness_versions.rs"]
+mod provided_runner_harness_versions;
 // What a Run leaves on its Runner stops at its end and its archive
 // (ADR-0136, the Ménage de fin de Run).
 #[path = "provided_runner_end_of_run.rs"]
@@ -189,6 +218,11 @@ mod provided_runner_launch;
 // and hands a file to an extension's command line from the Runner's disk.
 #[path = "provided_runner_files.rs"]
 mod provided_runner_files;
+
+// The Modèle d'interface of an interactive node reaches its agent, on the
+// embedded Runner and on a provided one, never committed (CORE-627).
+#[path = "interface_template_launch.rs"]
+mod interface_template_launch;
 
 // `recover_node` resumes the conversation on the Runner still connected
 // (CORE-401).
@@ -296,6 +330,10 @@ mod trigger_fires_filter;
 // variables and preamble, `CLAUDE_CONFIG_DIR`, a suspended Trigger.
 #[path = "extension_node_launch.rs"]
 mod extension_node_launch;
+
+// A node in launch on the embedded Runner is alive for the sweep (CORE-679).
+#[path = "embedded_runner_launch.rs"]
+mod embedded_runner_launch;
 
 // The Miroir des transcripts of a Run on the embedded Runner (CORE-580).
 #[path = "embedded_transcript_mirror.rs"]
@@ -448,6 +486,9 @@ mod provided_runner_archive_clone;
 
 #[path = "archive_before_teardown.rs"]
 mod archive_before_teardown;
+// One damaged row of `pdo.db` must not keep the daemon from starting.
+#[path = "damaged_row_at_start.rs"]
+mod damaged_row_at_start;
 // The Archivage incomplet a person sees and retries (`retry_teardown`).
 #[path = "archive_retry_teardown.rs"]
 mod archive_retry_teardown;
@@ -675,6 +716,10 @@ mod restart_node_truth;
 #[path = "retry_loop_member.rs"]
 mod retry_loop_member;
 
+// A Retry before a bounded loop goes on at its next lap (CORE-681).
+#[path = "retry_before_loop.rs"]
+mod retry_before_loop;
+
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;
 
@@ -750,6 +795,9 @@ mod pruned_routing;
 #[path = "convergence_dataflow.rs"]
 mod convergence_dataflow;
 
+#[path = "edge_condition_carried_output.rs"]
+mod edge_condition_carried_output;
+
 #[path = "script_node.rs"]
 mod script_node;
 
@@ -797,6 +845,10 @@ mod turn_end_autocomplete;
 
 #[path = "waiting_node_starvation.rs"]
 mod waiting_node_starvation;
+
+// A loop node waiting for a slot at lap 2 or later starts once one frees (CORE-661).
+#[path = "waiting_loop_lap.rs"]
+mod waiting_loop_lap;
 
 // A `waiting` node refuses an agent's completion, is marked done (CORE-527).
 #[path = "waiting_node_completion.rs"]

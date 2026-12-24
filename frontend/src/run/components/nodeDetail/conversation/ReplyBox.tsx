@@ -1,13 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { MessageSquareQuote, SendHorizontal } from "lucide-react";
+import { MessageSquareQuote, SendHorizontal, SquareTerminal } from "lucide-react";
 import { Button, IconButton, TextArea, Tooltip, usePending } from "../../../../shared/ui/kit";
 import { ApiError, apiErrorMessage } from "../../../../shared/http/client";
 import { replyToNode } from "../../../../session/api/sessions";
 import { useDraft } from "../../../store/draftStore";
 import { withPrefill } from "../../../model/askAbout";
 import {
+  DIALOG_DETAIL,
+  DIALOG_LEAD,
   PICK_EMPTY_REASON,
   pickedReply,
+  refusedOutcome,
   replyStatus,
   SEND_HINT,
   sendPickedLabel,
@@ -49,6 +52,11 @@ interface ReplyBoxProps {
    * their « proposes » label.
    */
   notice?: ReactNode;
+  /**
+   * Shows the node's terminal: offered when a dialog of the harness refused the Réponse
+   * (CORE-630), to answer it there.
+   */
+  onOpenTerminal?: () => void;
 }
 
 /** How many lines the line's field grows to before it scrolls. */
@@ -74,7 +82,18 @@ export const REPLY_EMPTY_REASON = "Write a message first";
  * Réponse; with `--multi`, the chips are checked, then « Send N selected »
  * sends them joined. The box stays free for any other answer.
  */
-export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, prefill, line, onSend, notice }: ReplyBoxProps) {
+export default function ReplyBox({
+  runId,
+  nodeId,
+  iter,
+  awaiting,
+  proposed,
+  prefill,
+  line,
+  onSend,
+  notice,
+  onOpenTerminal,
+}: ReplyBoxProps) {
   const [text, setText] = useDraft(runId);
   const input = useRef<HTMLTextAreaElement>(null);
   // Each new prefill lands once in the Brouillon (a store: never written during a render), then
@@ -125,7 +144,7 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
           : cause instanceof Error
             ? cause.message
             : "The reply was not sent";
-      setOutcome({ kind: "refused", message });
+      setOutcome(refusedOutcome(cause instanceof ApiError ? cause.body : undefined, message));
     }
   };
 
@@ -165,10 +184,12 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
   };
 
   const status = replyStatus(outcome);
+  const dialog = outcome.kind === "dialog" && <DialogRefusal onOpenTerminal={onOpenTerminal} />;
   return (
     <div className="ri-reply" data-awaiting={awaiting ? "" : undefined} data-line={line ? "" : undefined} data-testid="reply-box">
       {notice}
-      {status && line && (
+      {line && dialog}
+      {status && line && !dialog && (
         <p className="ri-reply__status" data-kind={outcome.kind} role="alert" data-testid="reply-status">
           {status}
         </p>
@@ -261,7 +282,8 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
           </Tooltip>
         )}
       </div>
-      {status && !line && (
+      {!line && dialog}
+      {status && !line && !dialog && (
         <p
           className="ri-reply__status"
           data-kind={outcome.kind === "kept" && outcome.resume.refusal ? "refused" : outcome.kind}
@@ -270,6 +292,25 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
         >
           {status}
         </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The Réponse refused while a dialog of the harness holds the screen (CORE-630), in the
+ * awaiting tone: what happened, where to answer, the text kept, and the way to the terminal.
+ */
+function DialogRefusal({ onOpenTerminal }: { onOpenTerminal?: () => void }) {
+  return (
+    <div className="ri-reply__status ri-reply__dialog" data-kind="dialog" role="alert" data-testid="reply-status">
+      <p className="ri-reply__dialog-text">
+        <strong>{DIALOG_LEAD}</strong> {DIALOG_DETAIL}
+      </p>
+      {onOpenTerminal && (
+        <Button size="sm" tone="ghost" icon={SquareTerminal} onClick={onOpenTerminal} data-testid="reply-open-terminal">
+          Open terminal
+        </Button>
       )}
     </div>
   );

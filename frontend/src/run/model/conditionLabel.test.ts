@@ -63,3 +63,18 @@ describe("conditionPredicates", () => {
     expect(conditionPredicates(null)).toEqual([]);
   });
 });
+
+describe("a `$var` operand on a Run (CORE-624)", () => {
+  const value = (v: unknown) => (v === "$max_iter" ? 5 : v);
+
+  it("labels the condition with the value, the predicate's detail too", () => {
+    expect(conditionLabel({ iter: { gte: "$max_iter" } }, false, value)).toBe("Iter ≥ 5");
+    expect(conditionPredicates({ iter: { gte: "$max_iter" } }, value)).toEqual([{ field: "iter", op: "gte", value: "5" }]);
+    expect(conditionPredicates({ any: [{ iter: { gte: "$max_iter" } }] }, value)[0].value).toBe("Iter ≥ 5");
+  });
+
+  it("keeps the name without a reader", () => {
+    expect(conditionLabel({ iter: { gte: "$max_iter" } }, false)).toBe("Iter ≥ $max_iter");
+    expect(conditionPredicates({ iter: { gte: "$max_iter" } })[0].value).toBe("$max_iter");
+  });
+});

@@ -15,10 +15,14 @@ import IOSection from "./IOSection";
 import LiveSection from "./LiveSection";
 import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import PromptSection from "./PromptSection";
-import TranscriptTab from "./transcript/TranscriptTab";
+import NodePagesSection from "../../../platform/components/NodePagesSection";
+import type { ListedPageMount } from "../../../platform/api/pages";
 import { nodeIterationTimings } from "../../model/iterationDuration";
 import ExtensionDetailTab from "../../../shared/extensions/ExtensionDetailTab";
 import { useDetailTabs } from "../../../shared/extensions/catalogue";
+import { lazyView } from "../../../shared/lib/lazyView";
+
+const TranscriptTab = lazyView(() => import("./transcript/TranscriptTab"));
 
 /**
  * The lower pane of the panel: the tabs — I/O, Transcript, Orchestration for
@@ -41,6 +45,7 @@ export default function DetailsPane({
   inputs,
   outputs,
   live = [],
+  pages = [],
   promptText,
   onOpenFile,
   onOpenNote,
@@ -68,6 +73,8 @@ export default function DetailsPane({
   outputs: PortIO[];
   /** ADR-0089: the iteration's live artifacts. */
   live?: LiveArtifactIO[];
+  /** CORE-628: the pages the node mounted, the newest first. */
+  pages?: ListedPageMount[];
   promptText: string | null;
   onOpenFile: (
     portKind: "input" | "output" | "live",
@@ -198,6 +205,8 @@ export default function DetailsPane({
               onOpenNote={onOpenNote && ((name, file) => onOpenNote("live", name, file))}
             />
           )}
+          {/* CORE-628: the pages the node mounted, under the Live artifacts. */}
+          <NodePagesSection pages={pages} />
           {inputs.length > 0 && (
             <IOSection
               title="Inputs"

@@ -324,19 +324,9 @@ pub trait Host: Send + Sync {
     }
 
     /// Write `write.text` into the session of a Node that waits for a person (API 0.23), on behalf
-    /// of `actor`, as if `actor` had typed it in the Node's terminal and pressed Enter: pasted on
-    /// one line, then submitted, and the Node resumes (`running`).
-    ///
-    /// The Operation `session` × `take_control` (in the Projets of the Node's Run) is asked first
-    /// (`403`, reason `refused`). Then the Node must wait for a person at that iteration, else
-    /// nothing is written: `409` (`404` for a Run or a Node the core does not know), reason
-    /// [`NODE_NOT_WAITING`](crate::NODE_NOT_WAITING). A blank text or one over
-    /// [`NODE_WRITE_MAX_BYTES`](crate::NODE_WRITE_MAX_BYTES) is `400`.
-    ///
-    /// Once written, `actor` is announced as taking control
-    /// ([`SESSION_TAKEN_OVER`](crate::SESSION_TAKEN_OVER)) and the Node's resumption carries
-    /// `actor`. Two writes to the same Node never both land. Await it from a route or a task, not
-    /// from a hook. By default (and with the [`NeutralHost`]), `503`.
+    /// of `actor`, as if `actor` had typed it and pressed Enter; the Node resumes. Asked, refused
+    /// and announced as [`NodeWrite`] says. Await it from a route or a task, not from a hook. By
+    /// default (and with the [`NeutralHost`]), `503`.
     fn write_to_node(&self, _actor: &Actor, _write: NodeWrite) -> NodeWriting {
         Box::pin(std::future::ready(Err(NodeNotWritten::unavailable(
             "this host writes into no Node session",
@@ -361,6 +351,13 @@ pub trait Host: Send + Sync {
     /// The instance's effective session cap ([`crate::SessionCapRead`]); `None` by default.
     fn session_cap(&self) -> crate::SessionCapRead {
         Box::pin(std::future::ready(None))
+    }
+
+    /// The versions of the harnesses of the daemon's machine and of each provided Runner
+    /// ([`crate::HarnessVersions`]); a Runner that declares none is absent. Await it from a route
+    /// or a task. Empty by default.
+    fn harness_versions(&self) -> crate::HarnessVersionsRead {
+        Box::pin(std::future::ready(crate::HarnessVersions::default()))
     }
 
     /// One of this extension's Runners is lost (API 0.41): every live node of its Runs is

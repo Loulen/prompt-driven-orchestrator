@@ -34,7 +34,7 @@ const WORKS_THEN_ASKS: &str =
      printf 'resumed with %s\\n' \"$(cat untracked.txt)\" > $A/w/iter-1/out/output.md; \
      pdo complete; sleep 600; \
      else echo 'work in progress' > untracked.txt; \
-     while [ ! -f ASK ]; do sleep 0.2; done; \
+     while [ ! -f ASK ]; do sleep 0.05; done; \
      pdo wait-user --message 'which colour?'; sleep 600; fi";
 
 pub(crate) fn on_two_runners(setup: &mut crate::test_extension::runners::RunnerSetup) {
@@ -99,7 +99,7 @@ pub(crate) async fn until(what: &str, limit: Duration, done: impl Fn() -> bool) 
             std::time::Instant::now() < deadline,
             "timed out waiting for {what}"
         );
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
@@ -125,7 +125,34 @@ pub(crate) async fn waiting_with_its_resume_point(
         holds_a_conversation(f, run_id, &clone).await;
     }
     asks_with_its_resume_point(f, run_id, &clone).await;
+    if conversation {
+        subagent_in_the_mirror(f, run_id).await;
+    }
     clone
+}
+
+/// The annex conversation of `w` (its subagent) in the daemon's mirror: it
+/// travels with the Point de reprise, written there once the push answers,
+/// after the hidden ref is already visible on the remote.
+async fn subagent_in_the_mirror(f: &Fixture, run_id: &str) {
+    let sid = f.daemon.pinned_session_id(run_id, "w").await;
+    let mirrored = f
+        .daemon
+        .repo_root()
+        .join(".pdo/runs")
+        .join(run_id)
+        .join("transcripts")
+        .join(pdo_harness::claude_transcript::encode_working_dir(
+            &worktree(&f.daemon, run_id),
+        ))
+        .join(&sid)
+        .join("subagents/agent-1.jsonl");
+    until(
+        "the subagent's conversation in the mirror",
+        Duration::from_secs(20),
+        || mirrored.is_file(),
+    )
+    .await;
 }
 
 /// `w`'s conversation on its Runner, in `clone`, holds a code word, relayed

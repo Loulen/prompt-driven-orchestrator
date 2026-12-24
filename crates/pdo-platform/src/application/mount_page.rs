@@ -1,15 +1,18 @@
 //! Mount a directory as a live page, or the port of an app served at its own
 //! origin (`pdo page mount`, `POST /pages`), with an optional reading guide
-//! checked before anything is stored.
+//! checked before anything is stored. With `replace`, the mount takes the
+//! place of the one of its name at once: the page never answers 404 in
+//! between, and the gesture is journaled once.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use pdo_kernel::authorization::{authorize, Denied};
+use pdo_kernel::authorization::{authorize, granted, Denied};
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::sent_files::{self, SentFile};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 
+use super::enter_port_mount::MountSessions;
 use super::page_journal::{journal, PageMountLock, SessionClaim};
 use super::place_page_mount::PlacePageMount;
 use super::ports::{InsertError, PageFiles, PageMountRepository, Runs, StorageError};
@@ -44,6 +47,18 @@ pub struct MountPageCommand {
     /// share: kept on the daemon's side and mounted there, in place of
     /// `directory` (theirs).
     pub files: Option<Vec<SentFile>>,
+    /// Take the place of the mount of the same name, if any, instead of
+    /// being refused as a duplicate: allowed to whoever may unmount it.
+    pub replace: bool,
+}
+
+/// Where a mount goes: the session it comes from, its owner, its Projet, and
+/// the mount it replaces.
+struct Place {
+    session: Option<SessionClaim>,
+    owner: Option<Actor>,
+    project_id: Option<String>,
+    replaced: Option<PageMount>,
 }
 
 /// Why the page was not mounted.
@@ -66,9 +81,12 @@ pub struct MountPage {
     host: Arc<dyn ExtensionHost>,
     lock: PageMountLock,
     place: Arc<PlacePageMount>,
+    /// The sessions of the mounts de port: a replaced one's are forgotten.
+    sessions: Arc<MountSessions>,
 }
 
 impl MountPage {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         pages: Arc<dyn PageMountRepository>,
         files: Arc<dyn PageFiles>,
@@ -77,6 +95,7 @@ impl MountPage {
         host: Arc<dyn ExtensionHost>,
         lock: PageMountLock,
         place: Arc<PlacePageMount>,
+        sessions: Arc<MountSessions>,
     ) -> Self {
         Self {
             pages,
@@ -86,6 +105,7 @@ impl MountPage {
             host,
             lock,
             place,
+            sessions,
         }
     }
 
@@ -93,12 +113,28 @@ impl MountPage {
     /// it), is in the Projet of that Run, owned by the one who created it, and
     /// journaled in its log; anyone else's is theirs, in the Projet they name
     /// (none by default), and audited. The mount is judged in its Projet.
+    ///
+    /// A replace is judged as unmounting then mounting: the mount it replaces
+    /// is removed by its owner, or by whoever may delete it in its Projet. A
+    /// caller who names no Projet keeps the replaced mount's.
     pub async fn execute(
         &self,
         actor: &Actor,
         mut command: MountPageCommand,
     ) -> Result<PageMount, MountPageError> {
         let session = SessionClaim::of(actor);
+        // Under the lock from here: the mount judged for the replace is the
+        // one replaced.
+        let _guard = self.lock.lock().await;
+        let replaced = if command.replace {
+            let name = &command.name;
+            self.pages
+                .get(name)
+                .await
+                .map_err(MountPageError::Storage)?
+        } else {
+            None
+        };
         let (owner, project_id) = match &session {
             Some(claim) => {
                 let project = self.place.project_of_run(&claim.run_id).await;
@@ -109,12 +145,27 @@ impl MountPage {
                 }
                 (self.runs.creator_of_run(&claim.run_id).await, project)
             }
-            None => (Some(actor.clone()), command.project_id.clone()),
+            None => (
+                Some(actor.clone()),
+                command
+                    .project_id
+                    .clone()
+                    .or_else(|| replaced.as_ref().and_then(|mount| mount.project_id.clone())),
+            ),
         };
         let operation =
             Operation::new(ResourceKind::PageMount, Verb::Create).in_projects(project_id.clone());
         authorize(self.host.as_ref(), actor, &operation).map_err(MountPageError::Refused)?;
-        let _guard = self.lock.lock().await;
+        if let Some(replaced) = &replaced {
+            let delete = Operation::new(ResourceKind::PageMount, Verb::Delete)
+                .on(replaced.name.as_str())
+                .in_projects(replaced.projects());
+            if replaced.is_owned_by(actor) {
+                granted(actor, &delete);
+            } else {
+                authorize(self.host.as_ref(), actor, &delete).map_err(MountPageError::Refused)?;
+            }
+        }
         if let Some(claim) = &session {
             self.runs
                 .verify(&claim.run_id, &claim.node_id)
@@ -135,9 +186,13 @@ impl MountPage {
                     )));
                 }
                 let source = PageSource::Port { port };
-                return self
-                    .mount(command, source, session, owner, project_id)
-                    .await;
+                let place = Place {
+                    session,
+                    owner,
+                    project_id,
+                    replaced,
+                };
+                return self.mount(command, source, place).await;
             }
         };
         validate_name(&command.name).map_err(MountPageError::Invalid)?;
@@ -163,11 +218,14 @@ impl MountPage {
             }
             None => None,
         };
+        let place = Place {
+            session,
+            owner,
+            project_id,
+            replaced,
+        };
         let mounted = match self.directory_of(sent.as_deref().unwrap_or(&directory)) {
-            Ok(source) => {
-                self.mount(command, source, session, owner, project_id)
-                    .await
-            }
+            Ok(source) => self.mount(command, source, place).await,
             Err(error) => Err(error),
         };
         if let (Err(_), Some(sent)) = (&mounted, &sent) {
@@ -188,15 +246,19 @@ impl MountPage {
         })
     }
 
-    /// The mount of `command`, serving `source`.
+    /// The mount of `command`, serving `source`, where `place` puts it.
     async fn mount(
         &self,
         command: MountPageCommand,
         source: PageSource,
-        session: Option<SessionClaim>,
-        owner: Option<Actor>,
-        project_id: Option<String>,
+        place: Place,
     ) -> Result<PageMount, MountPageError> {
+        let Place {
+            session,
+            owner,
+            project_id,
+            replaced,
+        } = place;
         let guide = match &command.guide {
             Some(raw) => Some(
                 self.checked_guide(raw, &source)
@@ -215,7 +277,11 @@ impl MountPage {
             owner,
             project_id,
         };
-        match self.pages.insert(&mount).await {
+        let stored = match &replaced {
+            Some(_) => self.pages.replace(&mount).await.map_err(InsertError::from),
+            None => self.pages.insert(&mount).await,
+        };
+        match stored {
             Ok(()) => {}
             Err(InsertError::Duplicate) => {
                 return Err(MountPageError::Invalid(MountError::Duplicate(command.name)))
@@ -223,18 +289,26 @@ impl MountPage {
             Err(InsertError::Storage(e)) => return Err(MountPageError::Storage(e)),
         }
 
+        let action = match replaced {
+            Some(_) => "page_mount.replaced",
+            None => "page_mount.mounted",
+        };
         if let Err(error) = journal(
             &self.runs,
             &self.audit,
             session.as_ref(),
             command.hint,
-            "page_mount.mounted",
-            None,
+            action,
+            replaced.as_ref().map(|old| serde_json::json!(old)),
             Some(serde_json::json!(mount)),
         )
         .await
         {
-            if let Err(rollback) = self.pages.remove(&mount.name).await {
+            let rollback = match &replaced {
+                Some(old) => self.pages.replace(old).await,
+                None => self.pages.remove(&mount.name).await.map(|_| ()),
+            };
+            if let Err(rollback) = rollback {
                 tracing::error!(
                     "failed to roll back page mount {} after event error: {rollback}",
                     mount.name
@@ -242,13 +316,23 @@ impl MountPage {
             }
             return Err(MountPageError::Journal(error));
         }
+        if let Some(old) = replaced {
+            // What unmounting it would have done: nobody enters the app
+            // replaced any more, and its copy sent goes.
+            self.sessions.forget(&old.name);
+            if let Some(directory) = old.directory() {
+                if old.directory() != mount.directory() {
+                    self.files.discard_sent(std::path::Path::new(directory));
+                }
+            }
+        }
         Ok(mount)
     }
 
     /// The guide's entries, once its format is right and every link leads
     /// somewhere: a Run and node that exist, a file beneath a mounted
-    /// directory. A path of a mount de port is the app's (relative or from its
-    /// root, `/login`): never checked.
+    /// directory (its `index.html` for `./?x=1`). A path of a mount de port
+    /// is the app's (relative or from its root, `/login`): never checked.
     async fn checked_guide(
         &self,
         raw: &str,

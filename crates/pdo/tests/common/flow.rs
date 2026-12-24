@@ -120,7 +120,7 @@ pub async fn create_run(daemon: &TestDaemon, pipeline: &str) -> String {
 
 /// Poll `GET /runs/{run_id}` until `check` accepts it (30 s budget). The
 /// budget only bounds how long a real failure takes to show: 10 s ran out
-/// under the full gate on a machine shared with other Runs, a spawn there
+/// under a full test run on a machine shared with other Runs, a spawn there
 /// taking several seconds.
 pub async fn wait_run<F>(
     daemon: &TestDaemon,

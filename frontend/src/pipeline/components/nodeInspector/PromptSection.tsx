@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Info, Lock } from "lucide-react";
 import { Section } from "../../../shared/ui/kit";
 import { firstName, presenceStyle } from "../../model/presence";
@@ -27,6 +28,7 @@ export default function PromptSection({
   isScript,
   isInteractive,
   isOrchestrator,
+  templateUsagePrompt = false,
   promptContent,
   updatePrompt,
   skillBank,
@@ -39,6 +41,8 @@ export default function PromptSection({
   isScript: boolean;
   isInteractive: boolean;
   isOrchestrator: boolean;
+  /** The node's Consigne du modèle holds text: it is added under the prompt at launch. */
+  templateUsagePrompt?: boolean;
   promptContent: string;
   updatePrompt: (nodeId: string, content: string) => void;
   skillBank: SkillBank;
@@ -49,6 +53,7 @@ export default function PromptSection({
   /** The last skill the completion added to this node, for the line under the prompt. */
   lastAddedSkill?: string | null;
 }) {
+  const { t } = useTranslation("pipeline");
   // ADR-0088: who else types in this prompt of the shared draft.
   const typing = useTypingInPrompt(nodeId);
   const received = useMemo(
@@ -153,6 +158,11 @@ export default function PromptSection({
                 {line}
               </code>
             ))}
+          {templateUsagePrompt && (
+            <span className="d-chip" title={t("nodeInspector.template.usagePrompt.help")} data-testid="node-template-launch">
+              {t("nodeInspector.template.usagePrompt.launch")}
+            </span>
+          )}
         </div>
       )}
       {/* The completion says it once it added a skill; how to call it is in the prompt's tooltip. */}
@@ -166,5 +176,7 @@ export default function PromptSection({
 }
 
 const SCRIPT_HELP =
-  "Bash, run deterministically. $PDO_INPUT_<PORT>, $PDO_OUTPUT_<PORT>, $PDO_ARTIFACTS_DIR, $PDO_VAR_<NAME>. " +
+  "Bash, run deterministically. $PDO_INPUT_<PORT>, $PDO_OUTPUT_<PORT>, $PDO_ARTIFACTS_DIR, $PDO_VAR_<NAME>, " +
+  "$PDO_SOURCE_BRANCH (the branch the run started from), $PDO_SECONDARY_REPOS and $PDO_SECONDARY_BASE_BRANCHES (alias=value lines); " +
+  "these may be unset (no named branch, no secondary): read them as ${VAR:-} under set -u. " +
   "Write output.md to $PDO_OUTPUT_<PORT> (frontmatter drives a when: edge). Exit 0 completes; non-zero or timeout fails.";

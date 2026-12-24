@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Path as AxumPath, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::{Extension, Json};
 use pdo_kernel::sent_files::SentFile;
@@ -17,6 +17,7 @@ use crate::application::mount_page::{MountPageCommand, MountPageError, MountTarg
 use crate::application::read_pages::ReadPageError;
 use crate::application::unmount_page::UnmountPageError;
 use crate::domain::page_mount::{MountError, PageMount};
+use crate::domain::page_validator;
 use crate::Platform;
 
 const STORAGE_ERROR: &str = "page mount storage error";
@@ -42,6 +43,10 @@ pub(super) struct CreatePageMountRequest {
     /// (a node on a Runner): mounted from the daemon's copy of them.
     #[serde(default)]
     files: Option<Vec<SentFile>>,
+    /// Take the place of the mount of the same name at once, instead of a
+    /// `409`; a name not mounted yet mounts as without it.
+    #[serde(default)]
+    replace: bool,
 }
 
 /// The mount, and the instance's Public URL its links are printed under
@@ -153,6 +158,7 @@ pub(super) async fn mount(
         hint,
         project_id: request.project_id,
         files: request.files,
+        replace: request.replace,
     };
     match platform.mount_page.execute(&actor, command).await {
         Ok(mount) => {
@@ -265,25 +271,53 @@ pub(super) async fn serve_root(
     State(platform): State<Arc<Platform>>,
     Extension(actor): Extension<Actor>,
     AxumPath(name): AxumPath<String>,
+    headers: HeaderMap,
 ) -> Response {
-    serve(&platform, &actor, &name, "").await
+    serve_held(&platform, &actor, &name, "", held(&headers)).await
 }
 
 pub(super) async fn serve_file(
     State(platform): State<Arc<Platform>>,
     Extension(actor): Extension<Actor>,
     AxumPath((name, path)): AxumPath<(String, String)>,
+    headers: HeaderMap,
 ) -> Response {
-    serve(&platform, &actor, &name, &path).await
+    serve_held(&platform, &actor, &name, &path, held(&headers)).await
+}
+
+/// The `If-None-Match` of a request: the versions of the file it holds.
+fn held(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
 }
 
 pub(super) async fn serve(platform: &Platform, actor: &Actor, name: &str, path: &str) -> Response {
+    serve_held(platform, actor, name, path, None).await
+}
+
+/// Serve the file `path` of the mount `name`, with its `ETag`: a `304`
+/// without body when `held` (`If-None-Match`) names it.
+async fn serve_held(
+    platform: &Platform,
+    actor: &Actor,
+    name: &str,
+    path: &str,
+    held: Option<&str>,
+) -> Response {
     match platform.read_pages.file(actor, name, path).await {
         Ok(Some(file)) => {
+            let etag = page_validator::etag(&file.contents);
+            if held.is_some_and(|held| page_validator::not_modified(held, &etag)) {
+                return (StatusCode::NOT_MODIFIED, [(header::ETAG, etag)]).into_response();
+            }
             let mime = mime_guess::from_path(&file.mime_path).first_or_octet_stream();
             (
                 StatusCode::OK,
-                [(header::CONTENT_TYPE, mime.as_ref())],
+                [
+                    (header::CONTENT_TYPE, mime.as_ref().to_string()),
+                    (header::ETAG, etag),
+                ],
                 file.contents,
             )
                 .into_response()

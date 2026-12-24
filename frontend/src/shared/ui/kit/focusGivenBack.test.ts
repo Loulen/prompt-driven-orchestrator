@@ -11,7 +11,7 @@ describe("focusGivenBack", () => {
     expect(givenBack(other)).toBe(false);
   });
 
-  // The full gate: a dialog opened with nothing focused had the body as its
+  // A full test run: a dialog opened with nothing focused had the body as its
   // opener, and every tooltip of the next test stayed shut for 500 ms.
   it("ignores a body opener, which would hold every element", () => {
     const button = document.createElement("button");

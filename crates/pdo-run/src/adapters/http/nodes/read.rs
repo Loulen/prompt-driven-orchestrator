@@ -18,6 +18,7 @@ use crate::application::node::io as node_io_resolver;
 use crate::application::node::launch::snapshot_isolation;
 use crate::application::paths::archived_or_live_artifacts_dir;
 use crate::application::paths::archived_or_live_pipeline_yaml;
+use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
 
@@ -78,7 +79,7 @@ pub(in crate::adapters::http) async fn node_io(
 ) -> Response {
     let iter = query.iter;
 
-    let (_, run_state) = match load_projected(&state, &run_id).await {
+    let (events, run_state) = match load_projected(&state, &run_id).await {
         Ok(t) => t,
         Err(resp) => return *resp,
     };
@@ -110,7 +111,9 @@ pub(in crate::adapters::http) async fn node_io(
     let artifacts_dir = archived_or_live_artifacts_dir(&state, &run_state, &run_id);
 
     // The resolver reads `repeated` pools through the projection, so a failed
-    // iteration's artifact on disk is never surfaced as resolvable.
+    // iteration's artifact on disk is never surfaced as resolvable. The Run's
+    // variables let it drop a source whose edge did not fire (CORE-651).
+    let vars = resolve_run_variables(&pipeline, &events);
     let io = node_io_resolver::resolve(
         state.runner(),
         &pipeline,
@@ -118,6 +121,7 @@ pub(in crate::adapters::http) async fn node_io(
         &node_id,
         iter,
         &run_state,
+        &vars,
     );
     Json(io).into_response()
 }

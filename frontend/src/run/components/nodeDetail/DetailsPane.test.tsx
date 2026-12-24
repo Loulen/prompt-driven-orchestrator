@@ -144,3 +144,57 @@ describe("DetailsPane properties (CORE-378)", () => {
     expect(props).not.toHaveTextContent("pdo-r1-worker-iter-1");
   });
 });
+
+describe("DetailsPane, the pages the node mounted (CORE-628)", () => {
+  const page = {
+    name: "grilling",
+    directory: "/srv/grilling",
+    run_id: "r1",
+    node_id: "worker",
+    created_at: "2026-12-21T10:00:00Z",
+    owner: null,
+    project_id: null,
+    guide: null,
+  };
+  const live = [
+    {
+      name: "progress",
+      port_type: "markdown",
+      declared: true,
+      path: "worker/iter-2/live/progress.md",
+      files: [],
+      schema_warnings: [],
+      updated_at: null,
+    },
+  ] as never;
+  it("sit under the Live artifacts, above the Properties", () => {
+    render(
+      <DetailsPane
+        node={node}
+        runId="r1"
+        showOrchestration={false}
+        detailTab="io"
+        onSelectTab={() => {}}
+        childCounts={{ total: 0, running: 0, awaiting: 0, failed: 0, done: 0 } as never}
+        nodeChildren={[]}
+        inputs={[]}
+        outputs={[]}
+        live={live}
+        pages={[page]}
+        promptText={null}
+        onOpenFile={() => {}}
+        selectedIter={2}
+        onSelectIter={() => {}}
+        iterLive
+      />,
+    );
+    const sections = [...document.querySelectorAll("[data-testid='live-section'], [data-testid='node-pages-section'], [data-testid='node-properties']")];
+    expect(sections.map((s) => s.getAttribute("data-testid"))).toEqual(["live-section", "node-pages-section", "node-properties"]);
+    expect(screen.getByTestId("node-page-row")).toHaveAttribute("data-page", "grilling");
+  });
+
+  it("show nothing more for a node without a page", () => {
+    render(<Pane tab="io" onSelectTab={() => {}} />);
+    expect(screen.queryByTestId("node-pages-section")).toBeNull();
+  });
+});

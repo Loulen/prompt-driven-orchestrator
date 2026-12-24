@@ -96,10 +96,17 @@ impl Runs {
 
 /// The pipeline a Run ran (archived or live) with its prompts — what the Run's
 /// portable document and its skills sidecar are both built from.
+/// A Run's pipeline, its prompts and its Modèles d'interface by SHA-256.
+type RunPipelineExport = (
+    pipeline::PipelineDef,
+    HashMap<String, String>,
+    std::collections::BTreeMap<String, String>,
+);
+
 async fn run_pipeline_for_export(
     state: &Runs,
     run_id: &str,
-) -> Result<(pipeline::PipelineDef, HashMap<String, String>), Box<Response>> {
+) -> Result<RunPipelineExport, Box<Response>> {
     let run_state = state
         .store()
         .events(run_id)
@@ -128,6 +135,7 @@ async fn run_pipeline_for_export(
     Ok((
         parsed.pipeline,
         pdo_pipeline::adapters::registry::read_prompts_dir(&prompts_dir),
+        pdo_pipeline::adapters::registry::read_templates_dir(&prompts_dir),
     ))
 }
 
@@ -136,7 +144,7 @@ impl Runs {
     /// Run's pipeline.
     pub async fn run_pipeline_skills(&self, run_id: &str) -> Response {
         match run_pipeline_for_export(self, run_id).await {
-            Ok((pipeline, _)) => pdo_pipeline::adapters::http::skills_sidecar_response(
+            Ok((pipeline, _, _)) => pdo_pipeline::adapters::http::skills_sidecar_response(
                 pdo_pipeline::application::sidecar_export(self.bank.as_ref(), &pipeline),
             ),
             Err(response) => *response,
@@ -146,11 +154,11 @@ impl Runs {
     /// `GET /runs/{run_id}/pipeline/document`: the Run's pipeline as a portable
     /// document.
     pub async fn run_pipeline_document(&self, run_id: &str) -> Response {
-        let (pipeline, prompts) = match run_pipeline_for_export(self, run_id).await {
+        let (pipeline, prompts, templates) = match run_pipeline_for_export(self, run_id).await {
             Ok(found) => found,
             Err(response) => return *response,
         };
-        match pdo_pipeline::domain::portable::export(&pipeline, &prompts) {
+        match pdo_pipeline::domain::portable::export(&pipeline, &prompts, &templates) {
             Ok(document) => (
                 [(header::CONTENT_TYPE, "application/yaml; charset=utf-8")],
                 document,

@@ -9,15 +9,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use super::in_launch::SessionsInLaunch;
 use crate::domain::contract::{HostDiagnostics, SessionProbe};
-
-/// A launch not answered yet.
-#[derive(Debug, Clone, Copy)]
-struct InLaunch {
-    /// Past it, the launch is taken as failed (its request timed out).
-    until: Instant,
-    stopped: bool,
-}
 
 /// The probes of one Runner's sessions.
 #[derive(Debug)]
@@ -29,11 +22,8 @@ pub struct ProbeCache {
     /// When the daemon launched each session (and the wall clock then): a
     /// report the Runner built before that launch says nothing of it.
     launched_at: HashMap<String, (Instant, u64)>,
-    /// The Tentatives (a session and its attempt) whose launch is reserved or
-    /// sent and not answered yet: until when at most, and whether the daemon
-    /// stopped them meanwhile. The Tentatives of one iteration share their
-    /// session's name: each is told apart by its attempt.
-    launching: HashMap<(String, u32), InLaunch>,
+    /// The Tentatives whose launch is reserved or sent and not answered yet.
+    launching: SessionsInLaunch,
     /// The diagnostics of the Runner's machine its last report carried.
     host: Option<HostDiagnostics>,
 }
@@ -45,7 +35,7 @@ impl ProbeCache {
             last_beat: None,
             sessions: HashMap::new(),
             launched_at: HashMap::new(),
-            launching: HashMap::new(),
+            launching: SessionsInLaunch::default(),
             host: None,
         }
     }
@@ -100,7 +90,7 @@ impl ProbeCache {
         self.sessions.extend(reported);
         self.launched_at
             .retain(|_, (at, _)| now.saturating_duration_since(*at) <= timeout);
-        self.launching.retain(|_, launch| now < launch.until);
+        self.launching.expire(now);
     }
 
     /// The daemon launched `session` on the Runner: alive until a report says
@@ -124,13 +114,7 @@ impl ProbeCache {
     /// ([`Self::launch_answered`]) or `until` passes, whatever a report says
     /// meanwhile. Marked again, it keeps whether it was stopped.
     pub fn launching(&mut self, session: &str, attempt: u32, until: Instant) {
-        self.launching
-            .entry((session.to_string(), attempt))
-            .and_modify(|launch| launch.until = until)
-            .or_insert(InLaunch {
-                until,
-                stopped: false,
-            });
+        self.launching.mark(session, attempt, until);
     }
 
     /// The Runner answered the launch of Tentative `attempt` of `session`:
@@ -138,10 +122,7 @@ impl ProbeCache {
     /// not when the launch failed, nor when the daemon stopped it while it
     /// launched. Another Tentative still in launch stays so.
     pub fn launch_answered(&mut self, session: &str, attempt: u32, created: bool) -> bool {
-        let stopped = self
-            .launching
-            .remove(&(session.to_string(), attempt))
-            .is_some_and(|launch| launch.stopped);
+        let stopped = self.launching.answered(session, attempt);
         if created && !stopped {
             self.launched(session);
             return true;
@@ -155,20 +136,14 @@ impl ProbeCache {
     /// The daemon killed `session`, whatever Tentative it runs: one in
     /// launch is stopped too.
     pub fn killed(&mut self, session: &str) {
-        for ((name, _), launch) in self.launching.iter_mut() {
-            if name == session {
-                launch.stopped = true;
-            }
-        }
+        self.launching.stop_session(session);
         self.dead(session);
     }
 
     /// The daemon stopped `session` because it ran Tentative `attempt`: a
     /// later Tentative in launch is not.
     pub fn stopped_tentative(&mut self, session: &str, attempt: u32) {
-        if let Some(launch) = self.launching.get_mut(&(session.to_string(), attempt)) {
-            launch.stopped = true;
-        }
+        self.launching.stop_tentative(session, attempt);
         self.dead(session);
     }
 
@@ -182,9 +157,7 @@ impl ProbeCache {
 
     /// Whether a Tentative of `session` is in launch at `now`, not stopped.
     pub fn in_launch(&self, session: &str, now: Instant) -> bool {
-        self.launching
-            .iter()
-            .any(|((name, _), launch)| name == session && !launch.stopped && now < launch.until)
+        self.launching.in_launch(session, now)
     }
 
     /// Whether the Runner's heartbeat is recent at `now`.

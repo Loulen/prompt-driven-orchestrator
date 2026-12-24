@@ -9,6 +9,7 @@ pub mod install;
 pub mod mount_access;
 pub mod page_guide;
 pub mod page_mount;
+pub mod page_validator;
 pub mod port_proxy;
 pub mod release;
 pub mod release_channel;

@@ -1,7 +1,7 @@
 import { Info } from "lucide-react";
 import type { StatsDistribution } from "../../../../shared/generated/StatsDistribution";
 import type { StatsPerformanceAggregate } from "../../../../shared/generated/StatsPerformanceAggregate";
-import { harnessColor } from "../../../../harness/model/color";
+import { useHarnessColor } from "../../../../harness/store/useHarnessColor";
 import { Tooltip } from "../../../../shared/ui/tooltip";
 import type { DurationMode } from "../../../model/statsFilters";
 import {
@@ -28,6 +28,7 @@ export function PerformanceCards({
    *  median. */
   partialByKind: boolean;
 }) {
+  const harnessColor = useHarnessColor();
   const durationField = metricField("duration", mode);
   const central = (value: StatsDistribution, metric: PerformanceMetric) => {
     if (partialByKind || !value.stats) return "—";
@@ -89,6 +90,7 @@ export function SteeredCard({
   aggregate: StatsPerformanceAggregate;
   partialByKind?: boolean;
 }) {
+  const harnessColor = useHarnessColor();
   return (
     <div
       className="sx-card sx-card--wide"

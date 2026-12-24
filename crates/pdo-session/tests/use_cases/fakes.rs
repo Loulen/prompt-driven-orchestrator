@@ -824,3 +824,27 @@ pub fn claude_screen(lines: &[&str]) -> String {
     screen.push("  ⏵⏵ bypass permissions on".to_string());
     screen.join("\n")
 }
+
+/// A node's transcript as the run side reads it: its latest native question.
+pub struct Questions(pub Mutex<Result<QuestionLookup, String>>);
+
+impl Questions {
+    pub fn read(harness: &str, last: Option<pdo_harness::transcript::LastQuestion>) -> Arc<Self> {
+        Arc::new(Self(Mutex::new(Ok(QuestionLookup::Read {
+            harness: harness.into(),
+            last,
+        }))))
+    }
+}
+
+impl NodeQuestions for Questions {
+    fn last_question<'a>(
+        &'a self,
+        _run_id: &'a str,
+        _node_id: &'a str,
+        _iter: i64,
+    ) -> BoxFuture<'a, Result<QuestionLookup, String>> {
+        let answer = self.0.lock().unwrap().clone();
+        Box::pin(async move { answer })
+    }
+}

@@ -1,4 +1,4 @@
-// What the scoped and the full gate both write: the test commands outside cargo,
+// What the levels of `make test` share (lib/plan.mjs, lib/ci.mjs): the test commands outside cargo,
 // and the way a long list of files is shown.
 
 export const VITEST = "cd frontend && pnpm test";

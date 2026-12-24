@@ -19,6 +19,10 @@
 //! - `node_primitives::resolve_inputs` (manual `start_node` forensic payload),
 //! - `node_io_resolver::resolve` (the inspector `/io` endpoint + `node_done`).
 //!
+//! Which incoming sources delivered nothing (pruned, not run yet, or ran but
+//! their edge did not fire) is [`crate::domain::input_absence`], re-exported
+//! here.
+//!
 //! This is a pure module: it takes the pre-resolved iteration maps (built by
 //! [`resolved_source_iters`] / [`resolved_repeated_iters`] from a `RunState`)
 //! rather than a `RunState` itself, so `prompt_augmenter` — which is pure and
@@ -28,6 +32,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+/// Which sources delivered nothing to a consumer lives in its own module.
+pub use crate::domain::input_absence::{absent_sources, Absence, Routing};
 use crate::domain::state::RunState;
 use pdo_pipeline::domain::pipeline::{EdgeDef, PipelineDef};
 
@@ -64,47 +70,6 @@ pub fn resolved_source_iters(
                 e.source.node.clone(),
                 source_iter(run_state, &e.source.node, consumer_iter),
             )
-        })
-        .collect()
-}
-
-/// Why an upstream node has nothing for its consumer to read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Absence {
-    /// It has no completed iteration yet: the consumer was launched ahead of it
-    /// (an on-demand node, ADR-0086, a force-started node).
-    NotYet,
-    /// It was pruned: its branch was not taken, so it never ran and fires
-    /// nothing. A convergence consumes only the branches that fired (ADR-0082).
-    NotTaken,
-}
-
-/// The upstream nodes feeding `node_id` that delivered nothing to read, and
-/// why. `Start` is never absent (it is the Run's prompt).
-pub fn absent_sources(
-    pipeline: &PipelineDef,
-    run_state: &RunState,
-    node_id: &str,
-) -> HashMap<String, Absence> {
-    pipeline
-        .edges
-        .iter()
-        .filter(|e| e.target.node == node_id)
-        .map(|e| e.source.node.as_str())
-        .filter(|src| {
-            !pipeline.nodes.iter().any(|n| {
-                n.id == *src && n.node_type == pdo_pipeline::domain::pipeline::NodeType::Start
-            })
-        })
-        .filter_map(|src| {
-            let absence = if run_state.is_pruned(src) {
-                Absence::NotTaken
-            } else if run_state.latest_completed_iter(src).is_none() {
-                Absence::NotYet
-            } else {
-                return None;
-            };
-            Some((src.to_string(), absence))
         })
         .collect()
 }
@@ -702,6 +667,7 @@ mod tests {
             auto_fail: None,
             orchestrator: false,
             on_demand: false,
+            interface_template: None,
         }
     }
 

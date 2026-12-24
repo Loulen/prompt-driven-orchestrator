@@ -43,6 +43,14 @@ impl ReEvalSummary {
         }
     }
 
+    /// This summary, then what `later` did: one answer for both.
+    pub(super) fn then(mut self, later: ReEvalSummary) -> ReEvalSummary {
+        self.spawned.extend(later.spawned);
+        self.skipped.extend(later.skipped);
+        self.terminal = later.terminal.or(self.terminal);
+        self
+    }
+
     /// The truthful command-response body: spawns happened → `{ok, spawned}`,
     /// nothing launched → `{ok, noop, reason}`.
     pub(super) fn into_response_body(self) -> serde_json::Value {

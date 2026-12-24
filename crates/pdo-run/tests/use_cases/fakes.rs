@@ -102,6 +102,14 @@ impl EventStore for Store {
         })
     }
 
+    fn live_run_ids(&self) -> BoxFuture<'_, anyhow::Result<Vec<String>>> {
+        Box::pin(async move {
+            let summaries = self.summaries.lock().unwrap();
+            let live = summaries.values().filter(|s| s.status.is_live());
+            Ok(live.map(|s| s.run_id.clone()).rev().collect())
+        })
+    }
+
     fn is_forgotten<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, anyhow::Result<bool>> {
         Box::pin(async move { Ok(self.forgotten.lock().unwrap().contains(run_id)) })
     }
@@ -493,9 +501,10 @@ impl Projects for FakeProjects {
     }
 }
 
-/// The skill bank, and the deliveries asked of it.
+/// The skill bank, and the deliveries asked of it; `broken` makes them fail.
 #[derive(Default)]
 pub struct FakeSkills {
+    pub broken: Mutex<bool>,
     pub bank: Mutex<BTreeMap<String, String>>,
     pub delivered: Mutex<Vec<(PathBuf, Vec<String>)>>,
     pub withdrawn: Mutex<Vec<(PathBuf, String)>>,
@@ -512,6 +521,9 @@ impl NodeSkills for FakeSkills {
         _run_id: &str,
         skills: &[ActiveSkill],
     ) -> anyhow::Result<Vec<SkippedSkill>> {
+        if *self.broken.lock().unwrap() {
+            anyhow::bail!("the disk is full");
+        }
         self.delivered.lock().unwrap().push((
             worktree.to_path_buf(),
             skills.iter().map(|s| s.id.clone()).collect(),

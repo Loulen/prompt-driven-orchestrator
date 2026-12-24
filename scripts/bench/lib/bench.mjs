@@ -2,7 +2,7 @@
 // the worktree removed whatever happens. Every effect goes through `ops`, so the
 // sequence is tested without git, cargo or make.
 
-import { benchMeasures, makeTargets } from "./plan.mjs";
+import { benchMeasures, hasLevels, makeTargets } from "./plan.mjs";
 
 /**
  * The outcome of a measure from its exit code and whether its output named the
@@ -33,7 +33,8 @@ export async function runBench(ref, { ops, minFreeGb = 25, log = console.log }) 
   const measures = [];
   try {
     const sccache = ops.sccache();
-    const plan = benchMeasures({ targets: makeTargets(ops.readMakefile(dir)), sccache: Boolean(sccache) });
+    const makefile = ops.readMakefile(dir);
+    const plan = benchMeasures({ targets: makeTargets(makefile), sccache: Boolean(sccache), levels: hasLevels(makefile) });
     if (sccache) await ops.startCache();
     let stop = null;
     for (const m of plan) {

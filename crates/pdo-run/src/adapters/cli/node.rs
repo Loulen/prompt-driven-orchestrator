@@ -106,6 +106,7 @@ pub enum NodeAction {
     Release {
         run_id: String,
         node_id: String,
+        /// The iteration to release; without it, the node's current one.
         #[arg(long)]
         iter: Option<i64>,
         #[arg(long)]

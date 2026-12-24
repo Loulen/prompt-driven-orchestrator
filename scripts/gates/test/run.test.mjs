@@ -4,31 +4,43 @@ import { errorLine, failureLines, runSteps, shellExec, verdictLine } from "../li
 
 const fakeExec = (results) => async (step) => ({ code: results[step.name]?.code ?? 0, output: results[step.name]?.output ?? "" });
 
-test("a failed step does not stop the gate; the summary lists every failure, with its lines", async () => {
+test("the first failed step stops the run; the table gives each step's duration, the rest not run", async () => {
   const lines = [];
   const steps = [
+    { name: "typecheck", command: "pnpm run typecheck", reason: "r" },
     { name: "nextest", command: "cargo nextest run", reason: "r" },
     { name: "clippy", command: "cargo clippy", reason: "r" },
-    { name: "vitest", command: "pnpm test", reason: "r" },
   ];
   const ran = [];
+  let t = 0;
   const exec = async (step) => {
     ran.push(step.name);
-    return fakeExec({
-      nextest: { code: 100, output: "    PASS [0.1s] a\n        FAIL [   0.010s] pdo-kernel id::tests::broken\n" },
-      vitest: { code: 1, output: " ✓ ok\n FAIL  src/a.test.ts > a > breaks\n" },
-    })(step);
+    return fakeExec({ typecheck: { code: 2, output: "src/a.ts(1,1): error TS2322: nope\nerror: tsc failed\n" } })(step);
   };
-  const code = await runSteps(steps, { exec, log: (l) => lines.push(l), now: () => 0 });
+  const code = await runSteps(steps, { exec, log: (l) => lines.push(l), now: () => (t += 1000) });
   assert.equal(code, 1);
-  assert.deepEqual(ran, ["nextest", "clippy", "vitest"]);
-  const summary = lines.slice(lines.findIndex((l) => /^2 of 3 steps failed/.test(l))).join("\n");
-  assert.match(summary, /FAILED nextest \(exit 100\)/);
-  assert.match(summary, /FAIL \[ {3}0\.010s\] pdo-kernel id::tests::broken/);
-  assert.match(summary, /FAILED vitest \(exit 1\)/);
-  assert.match(summary, /FAIL {2}src\/a\.test\.ts > a > breaks/);
-  assert.doesNotMatch(summary, /clippy/);
-  assert.equal(lines.at(-1), "GATE: FAILED nextest, vitest");
+  assert.deepEqual(ran, ["typecheck"]);
+  const table = lines.slice(lines.indexOf("\n==> Steps"));
+  assert.match(table[1], /^ {4}FAILED {2}\s+1\.0 s {2}typecheck$/);
+  assert.match(table[2], /^ {4}not run\s+- {2}nextest$/);
+  assert.match(table[3], /^ {4}not run\s+- {2}clippy$/);
+  const summary = lines.slice(lines.findIndex((l) => /^stopped at the first failure, 1 of 3 steps run/.test(l))).join("\n");
+  assert.match(summary, /2 not run/);
+  assert.match(summary, /FAILED typecheck \(exit 2\)/);
+  assert.match(summary, /error: tsc failed/);
+  assert.equal(lines.at(-1), "GATE: FAILED typecheck");
+});
+
+test("a step lists all of its own failures: nextest's lines are all kept", async () => {
+  const lines = [];
+  const output = "        FAIL [   0.010s] pdo-kernel a\n        FAIL [   0.020s] pdo-kernel b\n";
+  const code = await runSteps([{ name: "nextest", command: "cargo nextest run --no-fail-fast" }], {
+    exec: fakeExec({ nextest: { code: 100, output } }),
+    log: (l) => lines.push(l),
+    now: () => 0,
+  });
+  assert.equal(code, 1);
+  assert.ok(lines.some((l) => /pdo-kernel a/.test(l)) && lines.some((l) => /pdo-kernel b/.test(l)));
 });
 
 test("every step is announced with its command and reason, then timed", async () => {
@@ -78,4 +90,28 @@ test("shellExec hands its env to the step", async () => {
   const { code, output } = await shellExec(process.cwd(), { ...process.env, FOO: "bar" })({ command: "printf %s \"$FOO\"" });
   assert.equal(code, 0);
   assert.equal(output, "bar");
+});
+
+test("the steps the memory spares are listed as skipped; each step that ran is reported", async () => {
+  const lines = [];
+  const heard = [];
+  const code = await runSteps([{ name: "nextest", command: "cargo nextest run -p a" }], {
+    exec: fakeExec({}),
+    log: (l) => lines.push(l),
+    now: () => 0,
+    skipped: [{ name: "fmt" }],
+    onResult: (step, c) => heard.push([step.name, c]),
+  });
+  assert.equal(code, 0);
+  assert.deepEqual(heard, [["nextest", 0]]);
+  assert.ok(lines.some((l) => /^ {4}skipped\s+- {2}fmt \(green on the last pass, untouched since\)$/.test(l)));
+  assert.ok(lines.some((l) => /^all 1 steps passed in .*, 1 skipped/.test(l)));
+});
+
+test("every step spared: the run says there is nothing to rerun, and is green", async () => {
+  const lines = [];
+  const code = await runSteps([], { exec: fakeExec({}), log: (l) => lines.push(l), now: () => 0, skipped: [{ name: "fmt" }, { name: "tidy" }] });
+  assert.equal(code, 0);
+  assert.ok(lines.includes("nothing to rerun: the 2 steps were green on the last pass, untouched since"));
+  assert.equal(lines.at(-1), "GATE: OK");
 });

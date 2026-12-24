@@ -8,7 +8,6 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "PDO's session context: tmux behind a port, the PTY bridge and shared terminal, the declared wait, the Agents de support"
 publish = false
 

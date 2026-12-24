@@ -3,10 +3,12 @@
 //! routes; a thin client, the rules stay behind them. `fill` alone is local.
 
 mod body;
+mod document;
 mod draft;
 mod fill;
 mod library;
 mod render;
+mod template;
 
 use anyhow::{Context, Result};
 use clap::Subcommand;
@@ -18,6 +20,7 @@ pub use draft::DraftAction;
 pub use library::LibraryAction;
 use pdo_platform::adapters::cli::daemon::read_text;
 use render::{answer, diagnose, list_lines, saved_line, validation, version_lines, warn, yaml};
+pub use template::TemplateAction;
 
 #[derive(Subcommand, Debug)]
 pub enum PipelineAction {
@@ -168,6 +171,12 @@ pub enum PipelineAction {
         #[command(subcommand)]
         action: DraftAction,
     },
+    /// The Modèle d'interface of an interactive node and its Consigne du
+    /// modèle: show, set, remove, and write the prompt.
+    Template {
+        #[command(subcommand)]
+        action: TemplateAction,
+    },
     /// The node library.
     Library {
         #[command(subcommand)]
@@ -313,7 +322,9 @@ fn run_on_daemon(daemon: &Daemon, action: PipelineAction) -> Result<()> {
                 format!("v{number} restored: {}", saved_line(s, &id))
             });
         }
-        PipelineAction::Export { id, output, skills } => export(daemon, &id, output, skills)?,
+        PipelineAction::Export { id, output, skills } => {
+            document::export(daemon, &id, output, skills)?
+        }
         PipelineAction::Import { file, skills, json } => {
             let sidecar = skills
                 .map(|zip| std::fs::read(&zip).with_context(|| format!("cannot read {zip}")))
@@ -341,6 +352,7 @@ fn run_on_daemon(daemon: &Daemon, action: PipelineAction) -> Result<()> {
             }
         }
         PipelineAction::Draft { action } => draft::run_draft(daemon, action)?,
+        PipelineAction::Template { action } => template::run_template(daemon, action)?,
         PipelineAction::Library { action } => library::run_library(daemon, action)?,
         PipelineAction::Fill { .. } => unreachable!("`fill` never reaches the daemon"),
     }
@@ -370,30 +382,4 @@ fn version(daemon: &Daemon, id: &str, number: u32) -> Result<Value> {
         .get(&format!("/pipelines/{}/versions/{number}", segment(id)))?
         .ok()?
         .json()
-}
-
-/// The portable document to `output` (the standard output when absent), and
-/// its skills zip to `skills` when the pipeline references a skill.
-fn export(daemon: &Daemon, id: &str, output: Option<String>, skills: Option<String>) -> Result<()> {
-    let document = daemon
-        .get(&format!("/pipelines/{}/document", segment(id)))?
-        .ok()?
-        .text();
-    if let Some(zip) = skills {
-        let bytes = daemon.get_bytes(&format!("/pipelines/{}/document/skills", segment(id)))?;
-        if bytes.is_empty() {
-            eprintln!("{id} references no skill: no zip written");
-        } else {
-            std::fs::write(&zip, bytes).with_context(|| format!("cannot write {zip}"))?;
-            eprintln!("skills written to {zip}");
-        }
-    }
-    match output {
-        Some(path) => {
-            std::fs::write(&path, document).with_context(|| format!("cannot write {path}"))?;
-            eprintln!("{id} exported to {path}");
-        }
-        None => print!("{document}"),
-    }
-    Ok(())
 }

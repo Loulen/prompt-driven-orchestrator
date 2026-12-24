@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RUN_INTENT, type OpenIntent } from "../run/components/NewRunModal";
+import { RUN_INTENT, type OpenIntent } from "../run/model/openIntent";
 import type { Trigger } from "../shared/generated/Trigger";
 import { useEditStore } from "../pipeline/store/editStore";
 import { showToast } from "../shared/ui/toast";

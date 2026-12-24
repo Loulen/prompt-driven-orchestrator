@@ -7,6 +7,8 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::application::node::outputs::output_missing;
+use crate::application::scheduler::frontmatter::incoming_frontmatter;
+use crate::domain::input_resolution::{absent_sources, Absence, Routing};
 use crate::domain::state::RunState;
 use pdo_pipeline::domain::pipeline::{PipelineDef, PortType};
 
@@ -76,6 +78,10 @@ pub struct NodeIO {
 /// would surface artifacts of failed iterations. Works identically for live and
 /// archived runs (#315): the projection comes from the durable event log, never
 /// purged by archival; only *where files are read* differs.
+///
+/// `vars` are the Run's resolved variables: with them, a source whose edge into
+/// `node_id` did not fire at the iteration read is no input, as at spawn
+/// (ADR-0082, CORE-651).
 pub fn resolve(
     reads: &dyn pdo_runner::application::reads::Reads,
     pipeline: &PipelineDef,
@@ -83,6 +89,7 @@ pub fn resolve(
     node_id: &str,
     iter: i64,
     run_state: &RunState,
+    vars: &HashMap<String, serde_yaml::Value>,
 ) -> NodeIO {
     let node = pipeline.nodes.iter().find(|n| n.id == node_id);
     let node = match node {
@@ -114,14 +121,26 @@ pub fn resolve(
         &source_iters,
         &repeated_iters,
     );
+    // ADR-0082: a convergence consumes only the branches that fired. A source
+    // pruned, or whose edge into this node did not fire at the iteration read,
+    // is no input of this node: the same rule the spawn applies.
+    let absent = absent_sources(
+        pipeline,
+        run_state,
+        node_id,
+        iter,
+        &Routing {
+            source_iters: &source_iters,
+            frontmatter_by_node: &incoming_frontmatter(pipeline, &source_iters, artifacts_dir),
+            vars,
+        },
+    );
 
     let mut inputs: Vec<PortIO> = Vec::new();
     let mut input_index: HashMap<String, usize> = HashMap::new();
 
     for input in resolved {
-        // ADR-0082: a convergence consumes only the branches that fired. A
-        // pruned source's branch was not taken: it is no input of this node.
-        if run_state.is_pruned(&input.source_node) {
+        if absent.get(&input.source_node) == Some(&Absence::NotTaken) {
             continue;
         }
         // A `files` source hands over its folder: list the files in it.
@@ -336,6 +355,7 @@ mod tests {
             node_id,
             iter,
             run_state,
+            &HashMap::new(),
         )
     }
 
@@ -450,6 +470,7 @@ mod tests {
                     auto_fail: None,
                     orchestrator: false,
                     on_demand: false,
+                    interface_template: None,
                 },
                 NodeDef {
                     free_live_artifacts: false,
@@ -487,6 +508,7 @@ mod tests {
                     auto_fail: None,
                     orchestrator: false,
                     on_demand: false,
+                    interface_template: None,
                 },
             ],
             edges: vec![EdgeDef {
@@ -708,6 +730,7 @@ mod tests {
                     auto_fail: None,
                     orchestrator: false,
                     on_demand: false,
+                    interface_template: None,
                 },
                 NodeDef {
                     free_live_artifacts: false,
@@ -745,6 +768,7 @@ mod tests {
                     auto_fail: None,
                     orchestrator: false,
                     on_demand: false,
+                    interface_template: None,
                 },
             ],
             edges: vec![EdgeDef {
@@ -938,6 +962,7 @@ mod tests {
                     auto_fail: None,
                     orchestrator: false,
                     on_demand: false,
+                    interface_template: None,
                 },
                 NodeDef {
                     free_live_artifacts: false,
@@ -967,6 +992,7 @@ mod tests {
                     auto_fail: None,
                     orchestrator: false,
                     on_demand: false,
+                    interface_template: None,
                 },
                 NodeDef {
                     free_live_artifacts: false,
@@ -996,6 +1022,7 @@ mod tests {
                     auto_fail: None,
                     orchestrator: false,
                     on_demand: false,
+                    interface_template: None,
                 },
             ],
             edges: vec![
@@ -1089,6 +1116,7 @@ mod tests {
                     auto_fail: None,
                     orchestrator: false,
                     on_demand: false,
+                    interface_template: None,
                 },
                 NodeDef {
                     free_live_artifacts: false,
@@ -1111,6 +1139,7 @@ mod tests {
                     auto_fail: None,
                     orchestrator: false,
                     on_demand: false,
+                    interface_template: None,
                 },
             ],
             edges: vec![EdgeDef {
@@ -1186,6 +1215,7 @@ mod tests {
             auto_fail: None,
             orchestrator: false,
             on_demand: false,
+            interface_template: None,
         };
         let mk_edge = |src: &str| EdgeDef {
             source: EdgeSource::single(src, "plan"),
@@ -1273,6 +1303,7 @@ mod tests {
             auto_fail: None,
             orchestrator: false,
             on_demand: false,
+            interface_template: None,
         };
         let mk_edge = |src: &str, port: &str| EdgeDef {
             source: EdgeSource::single(src, port),
@@ -1378,6 +1409,176 @@ loops:
         );
     }
 
+    /// `gen` (when `verdict = pass`) and `slow` converge on `both`, each on
+    /// its own port, and both on the shared port `x` (CORE-651).
+    const FIRED_CONVERGENCE: &str = r#"
+name: fired-convergence
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: gen, name: gen, type: agent, outputs: [{ name: draft }] }
+  - { id: slow, name: slow, type: agent, outputs: [{ name: note }] }
+  - { id: both, name: both, type: agent, outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: gen, port: task } }
+  - { source: { node: start, port: user_prompt }, target: { node: slow, port: task } }
+  - { source: { node: slow, port: note }, target: { node: both, port: note } }
+  - { source: { node: slow, port: note }, target: { node: both, port: x } }
+  - source: { node: gen, port: draft }
+    target: { node: both, port: draft }
+    when: { verdict: { eq: pass } }
+  - source: { node: gen, port: draft }
+    target: { node: both, port: x }
+    when: { verdict: { eq: pass } }
+  - { source: { node: both, port: out }, target: { node: end, port: result } }
+"#;
+
+    /// The inputs `both` lists, as `port: path, path`, once `gen` wrote `verdict`.
+    fn fired_convergence_inputs(verdict: &str) -> Vec<String> {
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts = tmp.path().join("artifacts");
+        for (node, port, body) in [
+            ("gen", "draft", format!("---\nverdict: {verdict}\n---\n")),
+            ("slow", "note", "slow".to_string()),
+        ] {
+            let dir = artifacts.join(format!("{node}/iter-1/{port}"));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("output.md"), body).unwrap();
+        }
+        let pipeline = pdo_pipeline::domain::pipeline::parse_pipeline(FIRED_CONVERGENCE)
+            .unwrap()
+            .pipeline;
+        let mut run_state = run_state_with("gen", &[(1, NodeStatus::Completed)]);
+        let slow = run_state_with("slow", &[(1, NodeStatus::Completed)])
+            .nodes
+            .remove("slow")
+            .unwrap();
+        run_state.nodes.insert("slow".into(), slow);
+
+        let io = resolve(&pipeline, &artifacts, "both", 1, &run_state);
+
+        io.inputs
+            .iter()
+            .map(|i| {
+                let paths: Vec<&str> = i.files.iter().map(|f| f.path.as_str()).collect();
+                format!("{}: {}", i.port, paths.join(", "))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_source_whose_edge_did_not_fire_is_no_input() {
+        assert_eq!(
+            fired_convergence_inputs("other"),
+            vec![
+                "note: slow/iter-1/note/output.md",
+                "x: slow/iter-1/note/output.md",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_source_whose_edge_fired_is_listed() {
+        assert_eq!(
+            fired_convergence_inputs("pass"),
+            vec![
+                "note: slow/iter-1/note/output.md",
+                "x: slow/iter-1/note/output.md, gen/iter-1/draft/output.md",
+                "draft: gen/iter-1/draft/output.md",
+            ]
+        );
+    }
+
+    /// Bounded region {a, b, c}: `a -> b` when `route = b`, `a -> c` else,
+    /// `b -> c`, back-edge `c -> a`.
+    const LAP_CONVERGENCE: &str = r#"
+name: lap-convergence
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: a, name: a, type: agent, outputs: [{ name: out }] }
+  - { id: b, name: b, type: agent, outputs: [{ name: out }] }
+  - { id: c, name: c, type: agent, outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: a, port: task } }
+  - source: { node: a, port: out }
+    target: { node: b, port: in }
+    when: { route: { eq: b } }
+  - { source: { node: a, port: out }, target: { node: c, port: from_a }, else: true }
+  - { source: { node: b, port: out }, target: { node: c, port: from_b } }
+  - source: { node: c, port: out }
+    target: { node: a, port: again }
+    when: { verdict: { eq: FAIL } }
+  - source: { node: c, port: out }
+    target: { node: end, port: result }
+    when: { verdict: { eq: PASS } }
+loops:
+  - { id: lap_loop, kind: bounded, members: [a, b, c], max_iter: 3 }
+"#;
+
+    #[test]
+    fn an_ended_lap_lists_what_fired_at_that_lap() {
+        // Lap 1: a routed to b, c read b. Lap 2: a routed to c. Read after lap
+        // 2, lap 1 of c still lists b only: a's `else` did not fire at lap 1.
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts = tmp.path().join("artifacts");
+        for (node, iter, body) in [
+            ("a", 1, "---\nroute: b\n---\n"),
+            ("a", 2, "---\nroute: c\n---\n"),
+            ("b", 1, "b"),
+        ] {
+            let dir = artifacts.join(format!("{node}/iter-{iter}/out"));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("output.md"), body).unwrap();
+        }
+        let pipeline = pdo_pipeline::domain::pipeline::parse_pipeline(LAP_CONVERGENCE)
+            .unwrap()
+            .pipeline;
+        // (node, iter, started, completed), minutes past 10:00.
+        let laps = [
+            ("a", 1, 0, 1),
+            ("b", 1, 1, 2),
+            ("c", 1, 2, 3),
+            ("a", 2, 3, 4),
+            ("c", 2, 4, 5),
+        ];
+        let mut run_state = empty_run_state();
+        for (node, iter, started, completed) in laps {
+            let at = |m: i32| Some(format!("2026-12-24T10:{m:02}:00Z"));
+            let mut state = run_state
+                .nodes
+                .remove(node)
+                .unwrap_or_else(|| run_state_with(node, &[]).nodes.remove(node).unwrap());
+            state.iterations.push(IterationInfo {
+                iter,
+                status: NodeStatus::Completed,
+                started_at: at(started),
+                completed_at: at(completed),
+                interactive: false,
+                completion_released: false,
+                waited_ms: 0,
+                open_wait_since: None,
+            });
+            state.iter = iter;
+            state.status = NodeStatus::Completed;
+            run_state.nodes.insert(node.into(), state);
+        }
+
+        let io = resolve(&pipeline, &artifacts, "c", 1, &run_state);
+
+        let listed: Vec<(&str, Vec<&str>)> = io
+            .inputs
+            .iter()
+            .map(|i| {
+                (
+                    i.port.as_str(),
+                    i.files.iter().map(|f| f.path.as_str()).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(listed, vec![("from_b", vec!["b/iter-1/out/output.md"])]);
+    }
+
     #[test]
     fn missing_node_returns_empty_io() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1424,6 +1625,7 @@ loops:
                 auto_fail: None,
                 orchestrator: false,
                 on_demand: false,
+                interface_template: None,
             }],
             edges: Vec::new(),
             loops: Vec::new(),

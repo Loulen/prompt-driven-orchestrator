@@ -1,12 +1,14 @@
 import type { ReactNode } from "react";
 import { usePageMode } from "../hooks/usePageMode";
-import ChatModePage from "../run/components/chat/ChatModePage";
 import type { RunState } from "../shared/generated/RunState";
 import { useEditStore } from "../pipeline/store/editStore";
 import { selectedRunOf, type Selection } from "./selection";
 import { writeNodeAddress } from "./useSelectionAddress";
 import { chatNodeOf } from "../run/model/chatNode";
 import { chosenNode, useLandedNode } from "../run/store/landedNode";
+import { lazyView } from "../shared/lib/lazyView";
+
+const ChatModePage = lazyView(() => import("../run/components/chat/ChatModePage"));
 
 /**
  * The Mode Chat in the shell (CONTEXT.md « Mode Chat », CORE-461): shown when
@@ -48,6 +50,7 @@ export function useChatShell({
         hotkeys={!surfaceOpen}
         edges={editTab?.runId === runOfSelection ? editTab.pipeline.edges : null}
         loops={editTab?.runId === runOfSelection ? editTab.pipeline.loops : undefined}
+        variables={editTab?.runId === runOfSelection ? editTab.pipeline.variables : undefined}
         onOpenCanvas={() => setMode("canvas")}
         onSelectNode={(id) => {
           // The node read names itself in the address: « Back » goes back to the one before (CORE-482).

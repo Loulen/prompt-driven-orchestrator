@@ -14,15 +14,24 @@ use pdo_pipeline::domain::pipeline;
 use serde::Deserialize;
 use tracing::{info, warn};
 
+use crate::application::events::append_event;
 use crate::application::operations::on_run;
 use crate::application::paths::{run_scoped_pipeline_path, run_scoped_prompts_dir};
+use crate::application::scheduler::frontmatter::launch_variables;
+use crate::domain::event::{Event, EventKind};
+use crate::domain::loop_relap::laps_before_pass;
 use crate::domain::projection::project;
 use crate::domain::state::RunState;
 use crate::Runs;
 
 /// What the pipeline context's run-edit rules read of a Run: each node's
-/// status, each loop's lap.
-fn run_progress(run_state: &RunState) -> pdo_pipeline::domain::mutation::RunProgress {
+/// status, each loop's lap and the laps before its pass under way, the values
+/// the Run was launched with.
+fn run_progress(
+    run_state: &RunState,
+    pipeline: &pipeline::PipelineDef,
+    events: &[Event],
+) -> pdo_pipeline::domain::mutation::RunProgress {
     use crate::domain::state::NodeStatus as S;
     use pdo_pipeline::domain::mutation::{LoopLap, NodeProgress as P, RunProgress};
     RunProgress {
@@ -58,6 +67,12 @@ fn run_progress(run_state: &RunState) -> pdo_pipeline::domain::mutation::RunProg
                 )
             })
             .collect(),
+        laps_before_pass: pipeline
+            .loops
+            .iter()
+            .map(|region| (region.id.clone(), laps_before_pass(events, region)))
+            .collect(),
+        launch_variables: launch_variables(events),
     }
 }
 
@@ -142,10 +157,11 @@ impl Runs {
             }
         };
 
+        let progress = run_progress(&run_state, &new_pipeline, &events);
         let rejections = pdo_pipeline::domain::mutation::validate_run_mutation(
             &old_pipeline,
             &new_pipeline,
-            &run_progress(&run_state),
+            &progress,
         );
         if !rejections.is_empty() {
             let details: Vec<_> = rejections
@@ -159,8 +175,10 @@ impl Runs {
                 .into_response();
         }
 
-        state.self_writes.mark(&yaml_path);
-        if let Err(e) = std::fs::write(&yaml_path, &req.yaml) {
+        let written = state
+            .self_writes
+            .record(&yaml_path, || std::fs::write(&yaml_path, &req.yaml));
+        if let Err(e) = written {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(serde_json::json!({ "error": format!("write failed: {e}") })),
@@ -175,9 +193,48 @@ impl Runs {
             if let Some(parent) = prompt_path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            state.self_writes.mark(&prompt_path);
-            if let Err(e) = std::fs::write(&prompt_path, content) {
+            let written = state
+                .self_writes
+                .record(&prompt_path, || std::fs::write(&prompt_path, content));
+            if let Err(e) = written {
                 warn!("failed to write run prompt for {node_id}: {e}");
+            }
+        }
+
+        // A number of laps changed here counts for the pass under way (CORE-681). A
+        // cap in the log (a Retry before the loop, `--max`) wins over the file: it
+        // moves too, or the edit would be saved and ignored.
+        for (region_id, count) in pdo_pipeline::domain::mutation::changed_lap_counts(
+            &old_pipeline,
+            &new_pipeline,
+            &progress.launch_variables,
+        ) {
+            if !run_state.region_max_iter_overrides.contains_key(&region_id) {
+                continue;
+            }
+            let before = progress.laps_before_pass.get(&region_id).unwrap_or(&0);
+            let moved = Event {
+                id: None,
+                run_id: run_id.to_string(),
+                ts: pdo_kernel::clock::now_iso(),
+                kind: EventKind::CommandIssued,
+                node_id: None,
+                iter: None,
+                payload: Some(serde_json::json!({
+                    "command": "set_region_max_iter",
+                    "region_id": region_id,
+                    "max_iter": before + count,
+                    "cause": "pipeline_edit",
+                })),
+            };
+            if let Err(e) = append_event(state, &moved).await {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({
+                        "error": format!("saved, but the laps of '{region_id}' stay as they were: {e}")
+                    })),
+                )
+                    .into_response();
             }
         }
 

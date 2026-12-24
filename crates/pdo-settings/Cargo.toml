@@ -9,7 +9,6 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "PDO's settings context: the instance settings page and the agentic profiles"
 publish = false
 autotests = false

@@ -267,6 +267,20 @@ pub trait NodeQuestions: Send + Sync {
     ) -> BoxFuture<'a, Result<QuestionLookup, String>>;
 }
 
+/// No transcript is read: a use case's until it is given the run side's.
+pub struct NoQuestions;
+
+impl NodeQuestions for NoQuestions {
+    fn last_question<'a>(
+        &'a self,
+        _run_id: &'a str,
+        _node_id: &'a str,
+        _iter: i64,
+    ) -> BoxFuture<'a, Result<QuestionLookup, String>> {
+        Box::pin(async { Ok(QuestionLookup::NoTranscript) })
+    }
+}
+
 /// No Run is in any Projet: a use case's Projets until it is given its own.
 pub struct NoRunProjects;
 

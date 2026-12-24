@@ -340,7 +340,7 @@ class FakeApp {
     this.show(TRIGGERS_LIST, TRIGGER_ROW);
   }
   openPipelines() {
-    this.hide(TRIGGERS_LIST, TRIGGER_ROW);
+    this.hide(RUNS_TAB_OPEN, NEW_RUN, RUN_ROW, RUN_SELECT, ARCHIVED_SECTION, TRIGGERS_LIST, TRIGGER_ROW);
     this.show(NEW_PIPELINE, PIPELINE_ROW);
   }
 }
@@ -490,6 +490,17 @@ describe("gestures advance only on the observed state", () => {
     expect(observeTour(TOUR, run, fake.obs(), 100).index).toBe(run.index);
     fake.openRun();
     expect(observeTour(TOUR, run, fake.obs(), 200).index).toBe(run.index + 1);
+  });
+
+  it("holds the open-run step on the Pipelines tab until the Run opens", () => {
+    const fake = new FakeApp();
+    fake.openPipelines();
+    const run = at("open-run", fake);
+    expect(observeTour(TOUR, run, fake.obs(), 100).index).toBe(run.index);
+    fake.openRunsTab();
+    expect(observeTour(TOUR, run, fake.obs(), 200).index).toBe(run.index);
+    fake.openRun();
+    expect(observeTour(TOUR, run, fake.obs(), 300).index).toBe(run.index + 1);
   });
 
   it("sends a reader on another tab to the Runs tab for their Run", () => {
@@ -660,8 +671,11 @@ describe("gestures advance only on the observed state", () => {
 
   it("only asks for Next on the Runs tab when it is already open", () => {
     const fake = new FakeApp();
-    const run = beginSteps(TOUR, startTour(TOUR, fake.obs()), fake.obs());
-    const entered = confirmStep(TOUR, { ...run, index: STEPS.findIndex((s) => s.id === "runs-tab") - 1, satisfiedOnEntry: true }, fake.obs());
+    fake.openRun();
+    const run = at("open-start", fake);
+    // The step before is really done: Next moves on from it onto the Runs tab.
+    fake.clickStart();
+    const entered = confirmStep(TOUR, run, fake.obs());
     expect(currentStep(TOUR, entered)?.id).toBe("runs-tab");
     expect(entered.satisfiedOnEntry).toBe(true);
     expect(needsConfirm(TOUR, entered, fake.obs())).toBe(true);
@@ -884,6 +898,24 @@ describe("the copy", () => {
     expect(stepBody(stepById("open-run"), fake.obs())).toContain(`Click \`${MY_RUN}\` in the list.`);
     fake.openRun();
     expect(stepBody(stepById("open-run"), fake.obs())).toContain(`\`${MY_RUN}\` is open.`);
+  });
+
+  it("asks a reader on the Pipelines tab to click Runs first, then their Run", () => {
+    const fake = new FakeApp();
+    fake.openPipelines();
+    const body = stepBody(stepById("open-run"), fake.obs());
+    expect(body).toMatch(/^Click Runs/);
+    expect(body).toContain(`\`${MY_RUN}\``);
+    fake.openRunsTab();
+    const after = stepBody(stepById("open-run"), fake.obs());
+    expect(after).toContain(`Click \`${MY_RUN}\` in the list.`);
+    expect(after).not.toMatch(/^Click Runs/);
+  });
+
+  it("asks a reader on the Triggers tab to click Runs first", () => {
+    const fake = new FakeApp();
+    fake.openTriggers();
+    expect(stepBody(stepById("open-run"), fake.obs())).toMatch(/^Click Runs/);
   });
 });
 

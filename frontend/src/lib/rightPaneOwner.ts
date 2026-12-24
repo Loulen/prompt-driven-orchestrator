@@ -11,6 +11,9 @@ export interface RightPaneInputs {
   hasEditTab: boolean;
   /** A mounted page's tab owns the centre (its guide, the pane). */
   pageOpen?: boolean;
+  /** That page was mounted by a node of the Run shown, without a guide: the
+   *  pane keeps that node's panel (CORE-628, `pageAuthorNode`). */
+  pageKeepsNode?: boolean;
 }
 
 /**
@@ -18,7 +21,9 @@ export interface RightPaneInputs {
  *
  * Precedence (highest first):
  *  0. `page`    — a mounted page's tab is shown in the centre: the pane is its
- *                 reading guide (or nothing, and it collapses).
+ *                 reading guide (or nothing, and it collapses). Not for a page
+ *                 a node of the Run shown mounted without a guide: its node's
+ *                 panel stays (CORE-628), through the owners below.
  *  1. `info`    — the explicit pipeline/run info overlay, toggled from the canvas.
  *  2. `trigger` — a Trigger is selected in the left panel. It wins over an open
  *                 edit tab: opening a run leaves a *persistent* edit tab behind
@@ -36,11 +41,29 @@ export interface RightPaneInputs {
  * The owners are mutually exclusive: callers render exactly one branch.
  */
 export function rightPaneOwner(input: RightPaneInputs): RightPaneOwner {
-  if (input.pageOpen) return "page";
+  if (input.pageOpen && !input.pageKeepsNode) return "page";
   if (input.infoPanelOpen) return "info";
   if (input.triggerSelected) return "trigger";
   if (input.hasEditTab) return "editTab";
   return "selectedNode";
+}
+
+/** What of a mounted page says who mounted it and whether it has a guide. */
+export interface PageAuthorship {
+  run_id: string | null;
+  node_id: string | null;
+  guide: readonly unknown[] | null;
+}
+
+/**
+ * The node whose panel stays in the right pane while `page` shows in the centre
+ * (CORE-628): its author, when a node of the Run shown (`shownRunId`) mounted it
+ * without a guide. `null` otherwise: a page with a guide keeps its guide, any
+ * other page owns the pane as before.
+ */
+export function pageAuthorNode(page: PageAuthorship | null, shownRunId: string | null): string | null {
+  if (!page || shownRunId == null || page.run_id !== shownRunId || !page.node_id) return null;
+  return page.guide?.length ? null : page.node_id;
 }
 
 export interface RightPaneContentInputs {

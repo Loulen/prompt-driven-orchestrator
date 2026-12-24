@@ -21,12 +21,27 @@ pub(super) async fn open(repo_root: &Path) -> Result<(sqlx::SqlitePool, std::pat
 
     let db = sqlx::sqlite::SqlitePoolOptions::new()
         .max_connections(5)
-        .connect(&format!("sqlite:{}?mode=rwc", db_path.display()))
+        .connect_with(connect_options(&db_path))
         .await
         .context("failed to open SQLite database")?;
 
     init_db(&db, repo_root).await?;
     Ok((db, db_path))
+}
+
+/// How every connection to `pdo.db` opens (ADR-0146):
+/// WAL, so a read never waits for a write, and `synchronous=NORMAL`, no fsync
+/// per commit. The journal mode persists in the file and converts an existing
+/// base at its first open; `synchronous` is per connection, hence one builder
+/// for the pool and the seed connection. `busy_timeout` stays at sqlx's 5 s:
+/// writers are still serialized.
+fn connect_options(db_path: &Path) -> sqlx::sqlite::SqliteConnectOptions {
+    use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
+    SqliteConnectOptions::new()
+        .filename(db_path)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Normal)
 }
 
 /// The boot's fix-ups: the Banque de skills' seed (PDO's skills, then the
@@ -45,7 +60,7 @@ pub(super) async fn prepare(
     //
     // A dedicated connection, closed as soon as the seed is done: the seed
     // must not leave its statements in the serving pool's caches.
-    match sqlx::SqlitePool::connect(&format!("sqlite:{}?mode=rwc", db_path.display())).await {
+    match sqlx::SqlitePool::connect_with(connect_options(db_path)).await {
         Ok(seed_db) => {
             let seeding = skills(
                 &seed_db,
@@ -222,7 +237,8 @@ async fn record_legacy_trigger_projects(db: &sqlx::SqlitePool) -> Result<()> {
     Ok(())
 }
 
-// --- API handlers ---
+#[cfg(test)]
+mod wal_tests;
 
 #[cfg(test)]
 mod tests {

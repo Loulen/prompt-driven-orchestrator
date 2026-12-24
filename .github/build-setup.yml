@@ -8,6 +8,7 @@
 # CE FICHIER EST LA SOURCE, PAS release.yml. Le prochain `dist generate` réécrit
 # .github/workflows/release.yml à partir d'ici : patcher release.yml seul se perd
 # au régénération suivante.
+# .github/workflows/release-mac.yml, écrit à la main, recopie ces étapes : les changer là aussi.
 #
 # ORDRE : `Set up pnpm` AVANT `setup-node`. `cache: pnpm` fait shell-out à
 # `pnpm store path` pour trouver le répertoire de cache, donc pnpm doit déjà être

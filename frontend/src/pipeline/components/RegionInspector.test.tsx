@@ -253,6 +253,19 @@ describe("RegionInspector — Plafond de coût", () => {
     expect(screen.getByTestId("region-followed-note")).toHaveTextContent("Edit for this run");
   });
 
+  it("reads the lap against the bound a Retry upstream raised, the declared one beside it (CORE-681)", () => {
+    selectRegion([reviewLoop], "review_loop");
+    const run = runWith({
+      loop_states: { review_loop: { loop_node_id: "review_loop", current_iter: 4, max_iter: 6, break_received: false, done: false } },
+      region_max_iter_overrides: { review_loop: 6 },
+    });
+    render(<RegionInspector runState={run} locked />);
+    expect(screen.getByText(/lap 4\/6/)).toBeInTheDocument();
+    expect(screen.getByText(/max 6 \(declared 3\)/)).toBeInTheDocument();
+    // The field still edits the declared bound.
+    expect(screen.getByTestId("region-max-iter")).toHaveValue(3);
+  });
+
   it("shows no Loop cost section off a Run", () => {
     selectRegion([{ ...reviewLoop, max_cost_usd: 5 }], "review_loop");
     render(<RegionInspector />);
@@ -378,5 +391,43 @@ describe("RegionInspector — the cost cap edited for this run", () => {
     fireEvent.change(input, { target: { value: "8" } });
     expect(regionOf()!.max_cost_usd).toBe(8);
     expect(input).toHaveValue("8");
+  });
+});
+
+describe("RegionInspector — a $var bound on a Run (CORE-624)", () => {
+  const varLoop: LoopRegion = { ...reviewLoop, max_iter: "$max_iter" };
+
+  function selectVarLoop() {
+    selectRegion([varLoop], "review_loop");
+    const tab = useEditStore.getState().openTabs[0];
+    useEditStore.setState({
+      openTabs: [{ ...tab, pipeline: { ...tab.pipeline, variables: { max_iter: { type: "int", default: 5 } } } }],
+    });
+  }
+
+  beforeEach(() => {
+    useEditStore.setState({ openTabs: [], activeTabId: null, selection: { kind: "none", id: null } });
+  });
+
+  it("reads the lap and the bound as the value the Run applies, the field keeping the YAML", () => {
+    selectVarLoop();
+    render(<RegionInspector runState={runWith()} locked />);
+    expect(screen.getByText(/lap 4\/5/)).toBeInTheDocument();
+    expect(screen.getByText(/review_loop · max 5/)).toBeInTheDocument();
+    expect(screen.getByTestId("region-max-iter")).toHaveValue("$max_iter");
+  });
+
+  it("reads the launch value, then the live override", () => {
+    selectVarLoop();
+    const { rerender } = render(<RegionInspector runState={runWith({ variables: { max_iter: 3 } })} locked />);
+    expect(screen.getByText(/review_loop · max 3/)).toBeInTheDocument();
+    rerender(<RegionInspector runState={runWith({ variables: { max_iter: 3 }, region_max_iter_overrides: { review_loop: 8 } })} locked />);
+    expect(screen.getByText(/lap 4\/8/)).toBeInTheDocument();
+  });
+
+  it("keeps the variable's name off a Run", () => {
+    selectVarLoop();
+    render(<RegionInspector runState={null} />);
+    expect(screen.getByText(/review_loop · max \$max_iter/)).toBeInTheDocument();
   });
 });

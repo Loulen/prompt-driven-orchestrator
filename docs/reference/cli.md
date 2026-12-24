@@ -5,13 +5,14 @@ session calls. Every command also answers `--help`.
 
 ## Install
 
-Homebrew works on macOS and Linux.
+Homebrew works on macOS (Apple Silicon) and Linux.
 
 ```bash
 brew install Loulen/tap/pdo
 ```
 
-The install script supports Linux and macOS on x86_64 and ARM64.
+The install script supports macOS on Apple Silicon, and Linux on x86_64 and ARM64. There is no
+binary for Intel Macs.
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Loulen/prompt-driven-orchestrator/releases/latest/download/pdo-daemon-installer.sh | sh
@@ -27,6 +28,10 @@ Both methods install a checksum-verified `pdo` binary on your `PATH`.
 | Update with Homebrew | `brew update && brew upgrade Loulen/tap/pdo` (`brew update` first: a stale tap hides the latest formula) |
 | Update with the script | Run the install script again |
 | Install a specific release | Replace `latest` with a tag such as `v1.31.2` |
+
+A release is out for Linux first, and its Mac archive joins it once it is built. Until then a Mac
+keeps its version: Homebrew answers that PDO is already installed, and the install script says
+that the archive is not there yet and changes nothing.
 
 ## Runtime requirements
 
@@ -107,7 +112,7 @@ defaults otherwise), and check with `--dry-run` first. Check it with
 | `pdo node skip <run-id> <node-id> [--iter <n>] [--output <port>=<content>]… [--json]` | Skip a node: it counts as done with empty outputs (or those given) and the Run goes on. |
 | `pdo node restart\|kill\|recover\|done <run-id> <node-id> [--iter <n>] [--json]` | Restart an iteration from scratch, kill it (it fails), recover an interrupted one, or mark it done. Without `--iter`, the node's latest iteration. |
 | `pdo node start\|stop <run-id> <node-id> [--json]` | The canvas's Start and Stop; a stopped node is `stopped`, never failed. |
-| `pdo node release <run-id> <node-id> [--iter <n>] [--json]` | Release the completion an interactive node holds for its user. |
+| `pdo node release <run-id> <node-id> [--iter <n>] [--json]` | Release the completion an interactive node holds for its user. Without `--iter`, its current iteration (a relaunched node waits on its last one). |
 | `pdo node extend <run-id> <node-id> <n> [--json]` | Run a cycle node `n` more iterations. |
 | `pdo node attach <run-id> <node-id> <file>… [--iter <n>] [--json]` | Import files into a node that holds a live session (one budget per import, `max_attachments_mb`). |
 | `pdo node answer <run-id> <node-id> [--pick <q>=<option>]… [--other <q>=<text>]… [--iter <n>] [--json]` | Answer the native question waiting in a node's session, as its card in the Conversation does: PDO types into the session the keys that pick the options in the harness's dialog (`claude` only), and the harness's hook after the tool lifts the wait. Questions and options are numbered from 1; `--pick` repeats for the options of a multiple choice, `--other` gives your own answer (alone on a single choice). Refused with its reason, nothing typed, exit 1: no question waits (`no_pending_question`), it already has its answer (`already_answered`), no wait of PDO holds it (`not_held`: answer it in the terminal), the harness has none (`no_native_question`), the answers do not fit the questions (`invalid_answer`). |
@@ -128,11 +133,12 @@ defaults otherwise), and check with `--dry-run` first. Check it with
 | `pdo pipeline restore <id> <n> [--json]` | Bring version `n` back: its YAML and prompts are saved as a new version, under the pipeline's current name (Restore then Save in the editor). |
 | `pdo pipeline export <id> [-o <file>] [--skills <zip>]` | The pipeline as a portable document, and its skills sidecar when it references skills. |
 | `pdo pipeline import <file\|-> [--skills <zip>] [--json]` | Import a portable document (and its skills sidecar): `export` then `import` gives back the same pipeline. |
+| `pdo pipeline template show\|set\|remove\|prompt <id> <node> …` | The Modèle d'interface of an interactive agent node and its Consigne du modèle (Template usage prompt in the editor). `show` prints the file, its size and SHA-256, then the prompt; `-o <file>` (`-` for stdout) writes the file as uploaded. `set <file>` attaches an HTML file (`.html` or `.htm`, at most 1 MiB), replacing the one there and keeping the prompt; another type or a bigger file is refused with its reason, exit 1, nothing written. `remove` drops the template and its prompt. `prompt <text>`, `prompt --file <file\|->` writes the prompt, `prompt --clear` empties it. Each write saves the pipeline as its next version. The file is kept beside the prompts, in `<id>.prompts/templates/<sha256>.html`. |
 | `pdo pipeline fill --list <template>… [--json]`, `pdo pipeline fill --values <file.json\|-> --out <dir> <template>… [--json]` | Fill starter pipeline templates, locally: no daemon is reached. A blank is `{{name}}`, a name of lowercase letters and underscores. `--list` prints each template's blanks, one line per template (`<file>: a, b`). `--values` takes a JSON object, blank name -> value (a text, a number or a boolean), and writes each template filled into `<dir>` (created when absent) under its file name; a multi-line value takes the indentation of the line its blank sits on, so it stays inside a YAML block scalar. A blank without a value is refused with the template and the blank named, a `{{` left after the fill (a misspelt blank such as `{{ Name }}`, or one a value brought) with the template, the line and the text from the `{{`; exit 1, and nothing is written for any template; a value no template uses is a warning on stderr. `--list` warns on stderr of each `{{` that is no blank, with its line. `--json` prints `[{template, path, blanks, not_blanks: [{line, fragment}]}]` for `--list`, `{written: [{template, path}], unused}` for a fill. |
 | `pdo starter-pipelines setup <project> [--source-branch <branch>] [--json]` | Start the Run d'initialisation of a Project (`POST /starter-pipelines/setup`), named « Set up starter pipelines », on its primary repository and on `<branch>` (the Project's default otherwise): its single interactive node, with the `pdo-starter-pipelines` skill, reads the repository, fills the five starter pipelines with you, imports and validates them. The setup pipeline `setup-starter-pipelines` is imported first when the registry has none, as a test pipeline; one already there, edited or not, is used as it is. Asks `run` × `create`, and `pipeline` × `create` when it imports, in the Project: a refusal prints its sentence and creates nothing. Prints `Run <id> created: <link>`, the link under `PDO_PUBLIC_URL` (else the daemon's address); `--json` prints the daemon's answer. |
 | `pdo pipeline parse-node <file\|->` | Read one node's YAML as the canvas would add it. |
 | `pdo pipeline library list\|save\|delete\|instantiate\|import …` | The node library: `list`, `save <file>` (an entry, JSON or YAML), `delete <name>`, `instantiate <name>` (the node spec and its prompt), `import <workflow.js>` (a Claude Code workflow as a draft pipeline). |
-| `pdo page mount <name> <directory> [--guide <file>] [--project <id>]` | Serve a directory under `/pages/<name>/` and print its full address. `--guide` attaches a reading guide (see [below](#reading-guide-of-a-mounted-page)): PDO then shows the page in a tab with the guide beside it, and the command prints that view's address first. `--project` puts the page in that Projet: who may read pages there reads it. Without it the page is in no Projet; from a node session it is always in the Projet of the Run. From a node on a Runner whose disk the daemon does not share, the folder is sent (50 MB at most) and the daemon serves its own copy, after the node ended too. A refusal prints its sentence. |
+| `pdo page mount <name> <directory> [--guide <file>] [--project <id>] [--replace]` | Serve a directory under `/pages/<name>/` and print its full address. `--guide` attaches a reading guide (see [below](#reading-guide-of-a-mounted-page)): PDO then shows the page in a tab with the guide beside it, and the command prints that view's address first. `--project` puts the page in that Projet: who may read pages there reads it. Without it the page is in no Projet; from a node session it is always in the Projet of the Run. From a node on a Runner whose disk the daemon does not share, the folder is sent (50 MB at most) and the daemon serves its own copy, after the node ended too. A name already mounted is refused, unless `--replace`: the new mount takes the place of the old one in one call, the page never answering 404 in between, with one event in the Run's log (one audit row outside a Run); it is allowed to whoever may unmount the old one (its owner, or the right to delete pages in its Projet), keeps its Projet when `--project` is not given, and discards the daemon's copy of a page sent before. A name not mounted yet mounts as without it. Each file served carries an `ETag`: a request with `If-None-Match` on an unchanged file answers `304` without body, so an open page can ask whether it changed instead of downloading it again. A refusal prints its sentence. |
 | `pdo page mount <name> --port <port> [--guide <file>] [--project <id>]` | Mount the port of an app listening in loopback of this machine (a **port mount**); from a node on a remote Runner, of that Runner's machine, reached through the link the Runner opened to the daemon (its `pdo` must speak runner contract revision 7): the app is served, in HTTP and WebSocket and without any rewrite, at the root of its own origin `<name>.<Pages domain>`, and the command prints that address and the **entry link** `<Public URL>/pages/<name>/open`. The app is entered through that link only: PDO checks that you may read the page, the mount's origin trades a one-use ticket for its own cookie, and without it sends you back through PDO (`?to=<path>` keeps the page asked). The name is a DNS label (`[a-z0-9-]`, 63 characters at most, no dash at either end). The origin needs a wildcard DNS record and certificate for `*.<Pages domain>` pointing at PDO (see [Port mounts through a proxy](reverse-proxy.md#port-mounts-through-a-proxy)); PDO does not check them. Nothing listening on the port answers a 502 naming the port and the machine; a Runner disconnected or too old answers a 502 that says so; an unmounted name answers a 404. One mount carries at most 32 connections at once. Same owner, Projet, rights and life as a directory mount. |
 | `pdo page list` | List the page mounts you may read: name, directory (`:<port>` for a port mount), Run, creation, Projet, and the entry link of a port mount. |
 | `pdo page unmount <name>` | Remove a page mount: yours, or one you may unmount in its Projet. A refusal prints its sentence; an unknown page exits `4`. |
@@ -224,7 +230,8 @@ Exposing the daemon beyond `localhost` is covered in [reverse-proxy.md](reverse-
 
 ## Reading guide of a mounted page
 
-A guide is a YAML (or JSON) list of entries; `text` is optional:
+A guide is a YAML (or JSON) list of entries. Each entry has a `title` (required), a `text`
+(optional) and a `link` (required); `pdo page mount --help` shows the same format:
 
 ```yaml
 - title: Start with option A
@@ -247,7 +254,9 @@ A link leads into PDO or into the page:
 | `/runs/<run>/review?file=<path>` | The Run's Review, on that file (or the first file under that folder) |
 | `#/ext/<extension>/…` | An extension's page |
 | `#<anchor>` | That anchor of the page |
-| `<relative path>` | That file of the page, beneath the mounted directory; for a port mount, that path of the app (`login` and `/login` alike) |
+| `#/<route>` | That route of the page's own app (`#/administration/roles`): the frame's fragment changes, the page stays. a link starting with `#/runs/` or `#/ext/` stays a PDO link |
+| `<relative path>` | That file of the page, beneath the mounted directory, with an optional `?query#hash`; for a port mount, that path of the app (`login` and `/login` alike) |
+| `./?<query>` | The page's index with that query (`./?x=1`); a mounted directory needs an `index.html` |
 | `/<path>` | Port mount only: that path from the app's root (`/login`, `/orders?id=3`); `/runs/…` stays a Review link |
 
 The daemon checks the guide before mounting: at most 50 entries, a title on each, every Run and

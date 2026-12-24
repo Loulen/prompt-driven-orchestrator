@@ -7,10 +7,12 @@ import type { SetAside } from "../../../../shared/generated/SetAside";
 import { conversationRefusal, shownMode } from "../../../model/conversation";
 import { proposedAnswers, replyAwaited, replyOffered } from "../../../model/reply";
 import { knownUnreadable, rememberUnreadable } from "../../../store/unreadableTranscripts";
-import ConversationView from "./ConversationView";
 import ReplyBox from "./ReplyBox";
 import SessionViewSwitch from "./SessionViewSwitch";
 import { SetAsideTerminalFooter } from "../SetAsideBanner";
+import { lazyView } from "../../../../shared/lib/lazyView";
+
+const ConversationView = lazyView(() => import("./ConversationView"));
 
 /** How the terminal of a node set aside reads: its last screen, read only. */
 export interface FrozenTerminal {
@@ -111,6 +113,7 @@ export function useSessionView({
           iter={iter}
           awaiting={replyAwaited(node)}
           proposed={proposedAnswers(node)}
+          onOpenTerminal={openTerminal}
         />
       ) : null,
       frozen: aside

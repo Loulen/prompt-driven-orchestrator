@@ -108,7 +108,12 @@ export default function OutputPortCard({
           </div>
         )}
       </div>
-      <div className="ei-port__notices" data-testid={`output-port-notices-${port.name}`}>
+      {/* Addressed by slot like the card: a tour lights them with it while they show. */}
+      <div
+        className="ei-port__notices"
+        data-testid={`output-port-notices-${port.name}`}
+        data-output-notices-index={index}
+      >
         <PortRenameNotices portName={port.name} draft={nameDraft} wiring={wiring} />
       </div>
     </>

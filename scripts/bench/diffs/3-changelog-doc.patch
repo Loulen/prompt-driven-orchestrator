@@ -1,0 +1,11 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -18,0 +19 @@
++- The contributing guide says where the durations of the verification levels are measured.
+diff --git a/docs/agents/run-scenario.md b/docs/agents/run-scenario.md
+--- a/docs/agents/run-scenario.md
++++ b/docs/agents/run-scenario.md
+@@ -257,0 +258,2 @@
++
++A measure of the verification levels reads its durations from `make bench-gates`.

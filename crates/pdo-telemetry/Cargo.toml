@@ -9,7 +9,6 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "PDO's telemetry context: OTLP export and /metrics of the instance's metrics and traces"
 publish = false
 autotests = false

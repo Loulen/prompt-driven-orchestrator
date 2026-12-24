@@ -40,6 +40,13 @@ pub(super) fn push_secondary_repos(preamble: &mut String, ctx: &AugmentContext<'
              by **absolute path** — your sub-worktree does not contain them. Each is a \
              worktree pinned to a fixed commit.\n\n",
         );
+        if ctx.secondary_repos.iter().any(|s| s.base_branch.is_some()) {
+            preamble.push_str(&format!(
+                "Each one's base branch, the one it was pinned from, is also in `{}` \
+                 (`alias=branch` lines).\n\n",
+                crate::domain::run_branches::SECONDARY_BASE_BRANCHES_ENV
+            ));
+        }
 
         if !writable.is_empty() {
             preamble.push_str(
@@ -53,8 +60,10 @@ pub(super) fn push_secondary_repos(preamble: &mut String, ctx: &AugmentContext<'
             );
             for sec in &writable {
                 preamble.push_str(&format!(
-                    "- `{}` (writable, pinned @ `{}`): `{}`\n",
-                    sec.alias, sec.sha, sec.abs_path
+                    "- `{}` (writable, {}): `{}`\n",
+                    sec.alias,
+                    pin_label(sec),
+                    sec.abs_path
                 ));
             }
             preamble.push('\n');
@@ -68,12 +77,22 @@ pub(super) fn push_secondary_repos(preamble: &mut String, ctx: &AugmentContext<'
             );
             for sec in &read_only {
                 preamble.push_str(&format!(
-                    "- `{}` (read-only, pinned @ `{}`): `{}`\n",
-                    sec.alias, sec.sha, sec.abs_path
+                    "- `{}` (read-only, {}): `{}`\n",
+                    sec.alias,
+                    pin_label(sec),
+                    sec.abs_path
                 ));
             }
             preamble.push('\n');
         }
+    }
+}
+
+/// Where a secondary is pinned: its commit, and the branch it was pinned from.
+fn pin_label(sec: &super::SecondaryRepoContext) -> String {
+    match &sec.base_branch {
+        Some(branch) => format!("pinned @ `{}`, base branch `{branch}`", sec.sha),
+        None => format!("pinned @ `{}`", sec.sha),
     }
 }
 

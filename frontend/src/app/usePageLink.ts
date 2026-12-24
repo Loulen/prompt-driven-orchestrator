@@ -1,10 +1,9 @@
 import { useEffect } from "react";
-import { dismissTransientOverlays } from "../lib/overlays";
 import { fetchPageMounts } from "../platform/api/pages";
 import { parsePageLink } from "../platform/model/mountedPage";
 import { useActivePage, useMountedPages } from "../platform/store/mountedPages";
+import { openMountedPage } from "../platform/store/openMountedPage";
 import type { PageMount } from "../shared/generated/PageMount";
-import { usePages } from "../shared/extensions/deepLink";
 import { toast } from "../shared/ui/toast";
 import { listenToAddress } from "./addressListener";
 
@@ -56,9 +55,7 @@ export function usePageLink(): void {
       }
       if (attempt !== latest || parsePageLink(window.location.hash) !== name) return;
       if (mount) {
-        usePages.setState({ open: null, requested: null });
-        dismissTransientOverlays();
-        useMountedPages.getState().openPage(mount);
+        openMountedPage(mount);
         return;
       }
       if (failure) toast(failure, "error");

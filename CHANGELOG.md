@@ -7,15 +7,167 @@ latest entries. The full history lives in the git log and in the
 the commits. The history of PDO 1.x, up to 1.132.0, is archived in
 [docs/CHANGELOG-v1.md](docs/CHANGELOG-v1.md).
 
-Work not released yet sits under `## Unreleased`, the first entry; "What's new" does not show it.
-`make release-bump` turns it into the version's entry when a story merges into `main`.
+Nobody writes here by hand: each change writes its entry and its semver level in a fragment of
+[changelog.d/](changelog.d/README.md), and the CI of `main` assembles the fragments into the
+version's entry when it releases.
 
 The project follows semantic versioning. It has **no backward-compatibility goal**: a break is
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.142.3
 
+- Reopening a Run whose agent's session died starts the dead nodes again, each at its own lap and
+  over its partial files. It used to answer that all was well and start nothing.
+- `pdo run reopen --json`, and the resume of a stopped Run over HTTP, name the nodes they start, or
+  say why nothing started. On a finished Run, they answered `noop` while a node was starting.
+- After a Run is cancelled then reopened, the terminal already open on a node shows its new session
+  by itself instead of staying on the last screen of the old one.
+- `pdo run reopen --help` says that it also reopens a Run parked by an incident.
+- A Retry is no longer refused, nor its loop left stuck, when PDO moves the Run forward at the same
+  moment (its pipeline file was just written, for instance): the reset is now seen as one step.
+
+## 2.142.2
+
+- The Pipeline Assistant no longer wires an exhaustion edge on a bounded loop: a loop that reaches its max_iter parks the run awaiting you, to raise the cap or cancel the run.
+- On a Run, loop counters, the region inspector and edge conditions show the value of a pipeline variable instead of its name.
+- When a Run's folder is removed while a node works, its completion is now refused instead of committing the repository's pending changes on the branch you have checked out.
+- A node where several branches meet now reads only the branches whose edge fired. A node that ran
+  but whose conditional edge into it did not match is no longer handed as an input: its agent is
+  told "the branch from its upstream was not taken in this Run", and a script gets an empty
+  `PDO_INPUT_<PORT>` for it, so a port fed by several conditional edges carries the file of the
+  edge that fired. The node panel's inputs list the same branches, for a past lap too. Inside a
+  loop, a lap no longer reads a member that only ran at an earlier lap.
+  A loop exit that never fired (the loop ran out of laps) is now not taken for the node it feeds:
+  add an `else` edge to keep reading the last lap. A script that scanned every upstream folder to
+  find the fired branch can drop that workaround.
+- After Restart clean on a running node, its open terminal shows the new session by itself instead of staying on "Terminal connection closed".
+
+## 2.142.1
+
+- A node that starts on the daemon's machine during the 30 second liveness check is no longer taken for dead and interrupted with a message about its harness login.
+- A Retry on a node placed before a bounded loop no longer leaves the Run "running" for good: the loop goes on at its next lap, with as many laps as it was allowed before (at most 3: a Retry during lap 2 goes on at lap 3 of 5, a second one during lap 3 at lap 4 of 6; a maximum changed by hand counts), a loop ended by hand opens again, a lap still at work is stopped, and the files of the laps already played are kept. The loop's corner and inspector read the raised bound (`3/5`, not `3/3`).
+- "Edit for this run" is no longer refused because a loop went past its declared number of laps, unless the edit changes that number; a number changed there counts for the laps under way, also after a Retry or `pdo run region --max`.
+- Stopping a `script` node now stops its script: it no longer runs on until its timeout and writes into the Run's worktree after the Stop.
+- A chart on screen, in Stats or in a message of the chat, takes the colours of the page when the theme, the dark mode or the status palette changes. It kept the old ones until the page was reloaded.
+
+## 2.142.0
+
+- A provided Runner declares the versions of the harnesses installed on its machine (runner
+  contract revision 10): at the opening of its link, then each time one changes, probed every
+  `--harness-probe-ms` (10 minutes by default) and before each node, without restarting `pdo
+  runner`. An extension reads them, with those of the daemon's machine, through the new
+  `Host::harness_versions`; a Runner of an earlier build declares none and is simply absent.
+
+## 2.141.2
+
+- A release is out for Linux as soon as its Linux builds are done. Its Mac archive joins it once a
+  Mac machine has built it, and no longer delays the release nor the next one. Until then a Mac
+  keeps its version: Homebrew answers that PDO is already installed, and the install script says
+  that the archive is not there yet and changes nothing.
+
+## 2.141.1
+
+- PDO no longer misses what you edit in a pipeline file outside PDO right after a save. It said nothing, and the next save erased that edit for good. PDO now needs about a second to notice the edit, then says that the file changed and keeps the edit as a version. A save made in PDO within that second still erases it, as before. A save that PDO reads again several times no longer passes for an outside edit.
+- A loop node that waited for a free session at its second lap or later now starts once a session frees, instead of leaving its Run running for good.
+- A condition on an edge now reads the field from the output the edge carries. Before, when two outputs of a node had a field of the same name, the last declared output decided the branch.
+
+## 2.141.0
+
+- **Breaking**: releases no longer carry a binary for Intel Macs. A PDO already installed there keeps
+  running, but Homebrew, the install script and the Update button have nothing newer to install.
+  Nothing changes for macOS on Apple Silicon, nor for Linux on x86_64 and ARM64.
+- The interface starts faster: the page loads the list of Runs first (462 KB of compressed code instead of 1,492), then the canvas, the terminal, Settings, Stats and the other views in the background.
+- A burst of events re-renders only what changed: typing, scrolling and opening a Run stay fluid on an instance with many active Runs.
+- A visit after the first downloads nothing that did not change: the page, the shared modules and the bundles of the extensions are checked with an ETag. A file of the interface that no longer exists answers 404 instead of the page.
+- A view whose code does not load (the network fell, the daemon was updated under an open tab) says so and offers to reload the page, which goes on working: what is typed elsewhere stays.
+- Settings leaves the memory of the page when it closes.
+- On an instance with a long history, a Run launches faster and a node hands over to the next one faster: both read
+  the live Runs instead of every Run ever launched. The daemon also starts faster: it serves before it checks the
+  archived Runs.
+- The list of Runs and the disk page answer faster on such an instance.
+- One damaged row in the database no longer keeps the daemon from starting: the other Runs stay available.
+- A Trigger keeps the agent profile chosen in its form: its Runs start with that profile, and the
+  Trigger shows it again when reopened. Before, the choice was dropped without a word on creation
+  and on edition, and the Runs used the inherited agent. Back on "Inherit", the choice is cleared.
+- An open conversation keeps following an agent whose session died during a tool call and was
+  resumed. Before, it stopped 50 entries after that call and showed nothing new until the panel was
+  opened again or the page reloaded. The Transcript tab and Chat mode had the same defect. An
+  answer to that call that lands late still shows, however far back the call is.
+
+## 2.140.1
+
+- A node started by hand (the Start button, or the Pipeline Manager's `start_node`) runs on the agent chosen for it, as when the pipeline starts it: harness, model, effort and skills, with the images and files of the Run in its prompt. It used to ignore that choice and to receive no skill.
+- **Behavior change**: starting a node by hand on a harness that is not installed is now refused, with the reason. The node used to start on the instance's default harness (`claude` unless changed).
+- Several starts of the same node sent at the same moment launch it once: the late ones answer that it is already running. Each of them used to be recorded, and the Run counted sessions that did not exist.
+
+## 2.140.0
+
+- An interactive agent node takes an interface template: the "Template" button beside its
+  Interactive toggle uploads an HTML page (at most 1 MB) the agent starts from to write its own
+  page, with a "Template usage prompt" telling it what to do with it. The template is replaced,
+  downloaded and removed from its menu, read only in a Run, and follows the pipeline through
+  versions, restore, duplicate, export and import. `pdo pipeline template show|set|remove|prompt`
+  does the same from the command line.
+- An interactive node that carries an interface template receives it when it starts: the file is
+  copied into the Run's artifacts (never committed, delivered to a provided Runner too), its path
+  is named in one line of the preamble, and the "Template usage prompt" follows the node's prompt
+  when it holds text. A Run keeps the template and usage prompt of its launch, and a node keeps
+  the file its start received, even when it resumes.
+- A node's panel lists the pages it mounted, in a Pages section of its I/O tab under the Live artifacts, newest first: each opens in the center or alone in a browser tab, and the list follows mounts and unmounts without a reload. When the node waits for you, its wait banner offers Open with its newest page, except for a harness dialog or a child run's wait. A page a node of the Run on screen mounted without a guide opens beside that node's panel, its terminal included.
+- `pdo page mount --replace` (and `"replace": true` on `POST /pages`) replaces a page mounted under the same name in one call: the page never answers 404 in between, the Run's log holds one event (`page_mount.replaced`), and the gesture is allowed to whoever may unmount the old page. Without the option, a name already mounted is still refused.
+- The files of a mounted directory carry an `ETag`: a request with `If-None-Match` on an unchanged file answers `304` without body, so an open page can check for a new version without downloading it.
+- Releasing an interactive node without naming the iteration (`pdo node release` without `--iter`, the release route or the `release_node_completion` command without `iter`) now releases its current iteration instead of the first one, which a relaunched node no longer waits on.
+- **Behavior change**: a Reply is no longer sent while a dialog of the agent's harness (a permission request, a menu) holds its terminal in place of the input box: its Enter could pick the dialog's default option unseen. Nothing is sent, the text is kept, and the Reply box offers to open the terminal; the route refuses it with `409 harness_dialog_on_screen`, for a mounted page to say the same. A native question on screen, a harness without an input profile and a terminal another poste drives keep the previous behavior.
+
+## 2.139.0
+
+- One verification command for contributors: `make test SCOPE=UNIT|INTEGRATION|FULL` (UNIT by
+  default) replaces `make fast`, `make scoped`, `make gate` and `make e2e`. Each level computes its
+  plan from the diff since the branch the run started from (`BASE=`, else `PDO_SOURCE_BRANCH`),
+  runs its steps from the cheapest to the most expensive, stops at the first failure and ends on the
+  duration of each step. UNIT tests the touched crates alone and runs `vitest related`;
+  INTEGRATION adds their dependents, clippy, `cargo check`, the exported types and doctests; FULL
+  runs every CI step, E2E included. A doc-only delta stops after the structural checks; at UNIT,
+  an embedded Markdown file such as the CHANGELOG no longer runs the tests of its crate. UNIT refuses a change to the extension contract's surface that neither raises
+  `CONTRACT_MINOR` nor declares `Contract: unchanged (<why>)`.
+- `make test` remembers: UNIT reruns only the steps that failed and those the delta since its
+  last pass touches; INTEGRATION and FULL answer "already green on <sha>" at once on a commit
+  already green at that level or above, with a clean tree and the same toolchain. `FRESH=1`
+  forces a complete pass.
+- The verification measured before and after: `make bench-gates REF="<before> <after>" PAIRS=default`
+  applies the same diffs (a central crate, the front alone, CHANGELOG and docs, a one-line fix
+  after a failure) on each ref and times every level it has; `make bench-replay RUN=<id>` sets the
+  `make scoped` passes of a real Run against one UNIT pass now, iteration by iteration.
+- Every node knows the branch its run started from: `PDO_SOURCE_BRANCH` (the branch the launch
+  named, else the default the run retained) for agent and script nodes alike, one line of the
+  agent's preamble, and each secondary repository's base branch in `PDO_SECONDARY_BASE_BRANCHES`
+  (`alias=branch` lines) and on its line of the preamble.
+- Fixed: in a tour, Next is disabled again when you undo a step that was already done when it
+  opened, such as clearing the name "implementer" after Previous.
+- Fixed: in the First run tour, reopening the folder explorer after picking the wrong folder starts
+  at /tmp again, where the training repository is.
+- Fixed: a tour step that lights two canvas cards, such as "Connect tester to End", brings both
+  into view together: the second one is no longer left under the inspector.
+- Fixed: the first card of the Overview tour now tells you to open the Runs tab first when you
+  start the tour from another tab.
+- Fixed: during a guided tour, a click on the dimmed area now applies a name you typed in a field,
+  like any click outside the field, instead of keeping the field focused with the name unapplied.
+- Pipeline inspector: when a port name is refused, the message scrolls into view instead of staying
+  below the visible part of the pane. In the "First pipeline" tour, the step that names the second
+  output lights that message too, instead of leaving it under the dimmed area.
+- Fixed: a double-click on Next, Previous or Skip in a tour moves one step only: it no longer
+  skips the step after.
+- A Run created while it waits for a Runner no longer carries a blank "waiting" reason, remedy or
+  link in the answer of POST /runs: a blank text from the Runner provider counts as nothing said.
+- Daemon database: reads no longer wait for a write in progress, and each write costs fewer disk
+  syncs. `pdo.db` switches to WAL at the first start, with nothing to do. To copy it, use
+  `sqlite3 pdo.db ".backup copy.db"`, or stop the daemon and copy it with `pdo.db-wal` and
+  `pdo.db-shm`.
+- Page guide: a link may lead to a route of the page's own app (`#/administration/roles`) or to
+  its index with a query (`./?x=1`), where both were refused. `pdo page mount --help` documents
+  the guide format: `title` and `link` required, `text` optional, and every accepted link.
+  A relative link holding a backslash is now refused: a browser reads it as `/`.
 - Fixed: a Run created with an input and no name now shows its placeholder name "Untitled run ..."
   until it is renamed, even with the Pipeline Manager off, instead of having no name at all. The
   commit PDO writes for what a Node left uncommitted names the Run's Pipeline while the Run still
@@ -23,22 +175,27 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - New seam: an extension that opens a hosted session may name a pilot guard, an Operation of its
   own (`OpenSession::guarded_by`, `pilot_guard` on the wire). The core records it with the session
   and asks it, before its own Operation, for every gesture that drives the terminal: opening it,
-  popping it out, taking control, laying a text, configuring and relaunching, and for terminating
-  the session. Whoever it refuses gets no terminal at all, not even read-only, and does not end
-  the session: an extension that ends its guarded sessions on behalf of an Actor needs that Actor
-  to pass the guard. Sessions without a guard are unchanged.
+  popping it out, taking control, laying a text, configuring and relaunching. Whoever it refuses
+  gets no terminal at all, not even read-only. Sessions without a guard are unchanged.
 - The terminal says why it stays empty: `GET /sessions/<id>/pty/access` answers how the
   caller may open a session's terminal, or the refusal its PTY upgrade gets, and the interface
   shows that sentence over a terminal it may not open. A refused "Detach to OS terminal" says
   its sentence in a toast instead of failing silently. The route answers `404` for a session
   with no terminal to open.
 - A concealed refusal of the pilot guard answers `404`, with no sentence, on every gesture it
-  guards by the session's id: the terminal, its access route, the window, configuring,
-  relaunching and terminating.
+  guards by the session's id: the terminal, its access route, the window, configuring and
+  relaunching.
 - Fixed: "Detach to OS terminal" on a session absent from the daemon's tmux answers `404`, no
   terminal session, instead of a `500` when the window failed to attach. The access route and
   the window word that `404` as for a terminal a concealed refusal hides, so neither tells them
   apart.
+- Releases are cut by the CI of `main`: each change writes its CHANGELOG entry and its semver level
+  (`level: patch|minor|major`, and `api:` when it touches the extension API) in a file of its own,
+  `changelog.d/<ticket>-<slug>.md`, instead of under a shared `## Unreleased`. On every push to
+  `main`, the CI takes the highest level of the fragments left, bumps the versions, assembles the
+  fragments into the version's entry, numbers the draft ADRs, commits `chore(release)`, tags it and
+  publishes, one push after the other in their order. `make release-bump DRY_RUN=1` shows the plan;
+  `make unreleased-to-fragment` moves a former `## Unreleased` entry into a fragment.
 
 ## 2.138.0
 

@@ -298,7 +298,8 @@ process.stdin.setEncoding("utf8").on("data", onKeys);
 process.stdout.on("resize", redraw);
 
 let message = positional.join(" ");
-const task = message || firstMessage();
+// A resumed agent still knows its task, whatever it is told on its return.
+const task = ((flags["--resume"] || flags["--continue"]) && firstMessage()) || message;
 for (;;) {
   if (message) await turn(message, task);
   message = await nextMessage();

@@ -149,6 +149,12 @@ it("names a node and says how it behaves", async () => {
   const copied: string[] = [];
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => void copied.push(t) } });
   await click(control("button", "Copy id"));
+  // A node with a skill of its own gets those of its toggles too.
+  await act(async () => store().updateNode("b", { skills: [{ id: "s", name: "S" }] }));
+  await select("b");
+  await click("node-interactive-toggle");
+  await click("node-orchestrator-toggle");
+  expect(tab().pipeline.nodes[1].skills!.map((held) => held.id)).toEqual(["s", "pdo-interactive", "pdo-orchestrate"]);
   expect([seen, copied]).toEqual([
     [
       ["typed, not left", "in the pane", "- {Name: A}‹A›", "+ {Name: Draw}‹Draw›"],

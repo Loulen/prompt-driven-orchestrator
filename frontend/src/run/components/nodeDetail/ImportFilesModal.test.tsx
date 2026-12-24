@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ApiError } from "../../../shared/http/client";
 
@@ -99,6 +99,29 @@ describe("ImportFilesModal", () => {
       `I imported a file for you: \`${suffixed}\` (path relative to the worktree root).`,
       `I imported a file for you: \`${annexe}\` (path relative to the worktree root).`,
     ]);
+  });
+
+  it("keeps a file picked while React is busy: the picker's list is emptied before it renders", () => {
+    setup({ initialFiles: [] });
+    const input = screen.getByTestId("import-input");
+    // As in a browser, `files` is live: emptying the input's value empties it.
+    let live: File[] = [];
+    Object.defineProperty(input, "files", { configurable: true, get: () => live });
+    Object.defineProperty(input, "value", {
+      configurable: true,
+      get: () => "",
+      set: () => live.splice(0),
+    });
+    // Two picks in one batch: React runs the updater of the second one later.
+    act(() => {
+      for (const name of ["first.pdf", "second.pdf"]) {
+        live = [pdf(name)];
+        fireEvent.change(input);
+      }
+    });
+    expect(screen.getByTestId("import-files")).toHaveTextContent("first.pdf");
+    expect(screen.getByTestId("import-files")).toHaveTextContent("second.pdf");
+    expect(screen.getByTestId("import-submit")).toBeEnabled();
   });
 
   it("over the instance budget: a clear message and Import stays off", async () => {

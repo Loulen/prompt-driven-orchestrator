@@ -78,10 +78,12 @@ fn a_folder_that_cannot_be_made_fails_the_launch_saying_why() {
     );
 }
 
+type Answer = fn() -> Result<PathBuf, String>;
+
 /// An extension's folders: what was asked of it, and its answer.
 struct Theirs {
     asked: Mutex<Vec<String>>,
-    answer: fn() -> Result<PathBuf, String>,
+    answer: Answer,
 }
 
 impl RunnerPrivateDirs for Theirs {
@@ -95,7 +97,7 @@ impl RunnerPrivateDirs for Theirs {
     }
 }
 
-fn theirs(answer: fn() -> Result<PathBuf, String>) -> Arc<Theirs> {
+fn theirs(answer: Answer) -> Arc<Theirs> {
     Arc::new(Theirs {
         asked: Mutex::default(),
         answer,
@@ -121,7 +123,7 @@ fn an_extension_that_keeps_the_folders_makes_and_removes_them() {
 #[test]
 fn an_extension_that_refuses_panics_or_answers_no_path_fails_the_launch() {
     let home = tempfile::tempdir().unwrap();
-    let answers: [(fn() -> Result<PathBuf, String>, &str); 3] = [
+    let answers: [(Answer, &str); 3] = [
         (|| Err("no such user".into()), "no such user"),
         (|| panic!("a bug"), "panicked"),
         (|| Ok("relative/r1".into()), "absolute path"),

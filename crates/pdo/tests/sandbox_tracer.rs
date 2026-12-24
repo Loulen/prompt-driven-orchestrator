@@ -966,11 +966,11 @@ async fn full_never_mounts_the_real_host_claude() {
         }
     }
     // The `full` default declares nothing outside `~/.claude`, so the profile extra-mount
-    // queue is empty: the 4 fixed mounts + pi's empty home root anchor (#708), whose
+    // queue is empty: the 5 fixed mounts + pi's empty home root anchor (#708), whose
     // source is a staged path, never the host.
     assert_eq!(
         specs.len(),
-        5,
+        6,
         "`full` adds no `$HOME`-exception mount, only pi's home root; specs={specs:?}"
     );
     assert!(

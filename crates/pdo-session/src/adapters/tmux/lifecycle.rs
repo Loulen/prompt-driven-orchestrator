@@ -2,12 +2,22 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::process::{Command, Output};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
 use super::launch_file::LaunchFile;
 use super::tmux;
 use crate::application::ports::PaneExit;
+
+/// How long a creation is asked again of a server that is closing: a safety
+/// limit, since a close lasts milliseconds. With the wait for the script to be
+/// read, it stays under the launch bound of a Runner.
+const CLOSING_SERVER_DEADLINE: Duration = Duration::from_secs(5);
+
+/// The pause before asking again.
+const CLOSING_SERVER_PAUSE: Duration = Duration::from_millis(50);
 
 /// `new-session -d -s <name> -c <working_dir> exec bash <file>`, where the file
 /// holds `script` ([`LaunchFile`]): the values the script exports never reach
@@ -28,7 +38,7 @@ pub(super) fn new_session(
     script: &str,
     what: Option<&str>,
     env: &[(&str, &str)],
-    dead_pane_grace: Option<std::time::Duration>,
+    dead_pane_grace: Option<Duration>,
 ) -> Result<()> {
     let label = what.map(|w| format!(" ({w})")).unwrap_or_default();
     let launch = LaunchFile::write(script)
@@ -57,14 +67,14 @@ pub(super) fn new_session(
     for (var, value) in env {
         command.arg("-e").arg(format!("{var}={value}"));
     }
-    let output = command
+    command
         .arg("-c")
         .arg(working_dir)
         .arg(match dead_pane_grace {
             Some(grace) => launch.command_telling_its_exit(socket, &exit_option(name), grace),
             None => launch.command(),
-        })
-        .output()
+        });
+    let output = create_past_a_closing_server(&mut command, &launch, name)
         .with_context(|| format!("failed to run tmux new-session{label}"))?;
 
     if !output.status.success() {
@@ -87,6 +97,37 @@ pub(super) fn new_session(
         .output();
     record_closings(socket);
     Ok(())
+}
+
+/// Run `command`, the `new-session` of `name`, again as long as it meets a
+/// server that is closing: tmux exits with its last session, and a client can
+/// still connect to it meanwhile. Only while the launch file is unread: once
+/// read, the session did start, and its script must not run twice.
+fn create_past_a_closing_server(
+    command: &mut Command,
+    launch: &LaunchFile,
+    name: &str,
+) -> std::io::Result<Output> {
+    let start = Instant::now();
+    loop {
+        let output = command.output()?;
+        if output.status.success()
+            || !server_was_closing(&String::from_utf8_lossy(&output.stderr))
+            || !launch.is_unread()
+            || start.elapsed() >= CLOSING_SERVER_DEADLINE
+        {
+            return Ok(output);
+        }
+        tracing::warn!("tmux was closing when session {name} was created: asking again");
+        std::thread::sleep(CLOSING_SERVER_PAUSE);
+    }
+}
+
+/// Whether tmux's client lost its server without a word, as when it connects
+/// while the server closes. `server exited` alone is a server stopped on
+/// purpose.
+fn server_was_closing(stderr: &str) -> bool {
+    stderr.contains("server exited unexpectedly")
 }
 
 /// The server-wide `session-closed` hook slot PDO owns: an index of its own, so
@@ -128,7 +169,7 @@ pub(super) fn session_closed_at(socket: &str, session_name: &str) -> Option<std:
         .trim()
         .parse()
         .ok()?;
-    Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+    Some(std::time::UNIX_EPOCH + Duration::from_secs(secs))
 }
 
 /// When the session's window last had output (`#{window_activity}`, seconds
@@ -150,7 +191,7 @@ pub(super) fn last_output_at(socket: &str, session_name: &str) -> Option<std::ti
         .trim()
         .parse()
         .ok()?;
-    Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+    Some(std::time::UNIX_EPOCH + Duration::from_secs(secs))
 }
 
 /// The global user option where a session that keeps its dead pane writes
@@ -340,6 +381,20 @@ pub(super) fn list_pdo_sessions(socket: &str) -> HashSet<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_closing_server_is_worth_another_attempt() {
+        assert!(server_was_closing("server exited unexpectedly\n"));
+        for other in [
+            "duplicate session: x\n",
+            "server exited\n",
+            "no server running on /tmp/tmux-1000/pdo\n",
+            "error connecting to /tmp/tmux-1000/pdo (Permission denied)\n",
+            "",
+        ] {
+            assert!(!server_was_closing(other), "{other:?}");
+        }
+    }
 
     #[test]
     fn a_dead_pane_tells_its_exit_code_or_its_signal_a_live_one_nothing() {

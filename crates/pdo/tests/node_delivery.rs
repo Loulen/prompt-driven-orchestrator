@@ -613,6 +613,11 @@ async fn assert_delivery_refused(daemon: &TestDaemon, run_id: &str) {
     );
     assert_eq!(run["status"], "awaiting_user", "the run parks: {run}");
     assert_eq!(run["awaiting_reason_code"], "delivery_failed", "run: {run}");
+    let reason = run["awaiting_reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains("not the root of a git worktree"),
+        "the banner names the guard, not a raw git error: {reason}"
+    );
     assert_eq!(
         user_state(repo),
         before,
@@ -651,8 +656,9 @@ async fn a_recreated_run_folder_refuses_delivery_and_leaves_the_user_branch_alon
     assert_delivery_refused(&daemon, &run_id).await;
 }
 
-/// The isolated variant: the whole Run folder is gone, then both the Run
-/// worktree and the node's sub-worktree are recreated as plain folders.
+/// The isolated variant: the whole Run folder is gone, then the agent writes
+/// back into its own cwd, so only the node's sub-worktree comes back, as a plain
+/// folder; the Run worktree stays missing.
 #[tokio::test]
 async fn an_isolated_node_in_a_recreated_run_folder_refuses_delivery() {
     let name = "deliver-recreated-isolated";
@@ -670,8 +676,8 @@ async fn an_isolated_node_in_a_recreated_run_folder_refuses_delivery() {
 
     dirty_the_user_repo(daemon.repo_root());
     std::fs::remove_dir_all(daemon.repo_root().join(".pdo/runs").join(&run_id)).unwrap();
-    recreate_with_a_file(&run_worktree(&daemon, &run_id));
     recreate_with_a_file(&sub_worktree(&daemon, &run_id, "worker"));
+    assert!(!run_worktree(&daemon, &run_id).exists());
 
     assert_delivery_refused(&daemon, &run_id).await;
 }

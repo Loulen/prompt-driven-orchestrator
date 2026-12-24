@@ -217,3 +217,46 @@ fn an_isolated_delivery_refuses_when_its_sub_worktree_was_recreated() {
     assert_eq!(user_state(repo), before);
     assert_eq!(git(repo, &["rev-parse", &branch]), run_tip);
 }
+
+/// The whole Run folder removed, the agent writing back into its own cwd: only
+/// the sub-worktree's path comes back, the Run worktree is gone. The refusal must
+/// name the guard, not a raw git error on the missing folder.
+#[test]
+fn an_isolated_delivery_refuses_with_the_guard_when_the_whole_run_folder_was_removed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path();
+    user_repo_with_pending_work(repo, false);
+    let (wt, branch) = run_worktree(repo, "r1");
+    let sub_wt = sub_worktree_path(repo, "r1", "n1", 1);
+    let sub_branch = sub_worktree_branch("r1", "n1", 1);
+    create_sub_worktree(repo, &sub_wt, &sub_branch, &branch).unwrap();
+    let run_tip = git(repo, &["rev-parse", &branch]);
+    std::fs::remove_dir_all(repo.join(".pdo/runs/r1")).unwrap();
+    std::fs::create_dir_all(&sub_wt).unwrap();
+    std::fs::write(sub_wt.join("work.rs"), "pub fn work() {}\n").unwrap();
+    assert!(!wt.exists(), "the Run worktree stays gone");
+    let before = user_state(repo);
+
+    let result = deliver_node_work(
+        &wt,
+        &sub_wt,
+        true,
+        &sub_branch,
+        &DeliveryLabel::of_node("n1", 1),
+        None,
+        &CommitIdentity::default(),
+    );
+
+    let message = format!("{:#}", result.expect_err("refused before any git write"));
+    assert!(message.contains(&wt.display().to_string()), "{message}");
+    assert!(
+        message.contains("not the root of a git worktree"),
+        "{message}"
+    );
+    assert_eq!(
+        user_state(repo),
+        before,
+        "the user's repository is untouched"
+    );
+    assert_eq!(git(repo, &["rev-parse", &branch]), run_tip);
+}

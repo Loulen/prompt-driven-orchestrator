@@ -225,6 +225,9 @@ pub fn deliver_node_work(
     identity: &CommitIdentity,
 ) -> Result<DeliveryOutcome> {
     let DeliveryLabel { node_id, iter, .. } = label;
+    // CORE-642: checked before the first git call, so a Run worktree that is gone
+    // or recreated refuses with the guard's reason, not a raw git error.
+    ensure_worktree_root(run_worktree_dir)?;
     let before = rev_parse(run_worktree_dir, "HEAD")?;
 
     if !isolated {

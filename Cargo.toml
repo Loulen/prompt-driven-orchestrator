@@ -121,9 +121,9 @@ cargo-dist-version = "0.32.0"
 ci = "github"
 # release.yml is edited by hand, and dist generates none of it: the `concurrency`
 # (publications in the order of their tags, ADR-0095), the targets passed to dist and the
-# two steps that call scripts/release/platforms.mjs (Linux first, ADR
-# draft-publication-linux-d-abord). To upgrade dist: drop this line, `dist generate`, put
-# those edits back from the diff, restore the line.
+# two steps that call scripts/release/platforms.mjs (Linux first, see
+# docs/agents/git-flow.md). To upgrade dist: drop this line, `dist generate`, put those edits
+# back from the diff, restore the line.
 allow-dirty = ["ci"]
 # Pas de Windows (couplage systemd/launchd) : shell + Homebrew suffisent pour un
 # public dev Linux+macOS. Le curl|sh de dist remplace l'ancien install.sh fait main.

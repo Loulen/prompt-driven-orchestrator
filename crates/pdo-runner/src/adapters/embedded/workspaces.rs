@@ -220,6 +220,14 @@ impl Workspaces for EmbeddedRunner {
             }
         }
     }
+
+    fn remove_private_dir(&self, run_id: &str) -> anyhow::Result<()> {
+        self.drop_private_dir(run_id)
+    }
+
+    fn private_dir_left(&self, run_id: &str) -> Option<PathBuf> {
+        self.private_dir_on_disk(run_id)
+    }
 }
 
 /// The workspace context's outcome, as the contract carries it.

@@ -84,6 +84,7 @@ mod public_url;
 mod reference_repos;
 mod run_creation;
 mod run_history;
+mod run_private_dir;
 mod run_view;
 mod runner;
 mod runner_capacity;
@@ -157,6 +158,7 @@ pub use run_history::{
     HistoricRun, HistoryRead, HistoryUnread, NodeSteering, RunEvent, RunEventsRead, RunPeriod,
     RunSteeringRead, RunsRead,
 };
+pub use run_private_dir::{RunnerPrivateDirs, RUN_PRIVATE_DIR};
 pub use run_view::{
     Presence, RunCost, RunCostRead, RunDepthCost, RunNames, RunTreeCost, RunWorktree,
     PRESENCE_ARRIVED, PRESENCE_LEFT,
@@ -256,5 +258,7 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `HostedSession::pilot_guard`; the versions of the harnesses only added
 /// `Host::harness_versions`, `HarnessVersions` and `HarnessVersionsRead`; the
 /// Plancher imposé of the Sandbox only added `Host::impose_sandbox`,
-/// `SandboxFloor` and `AssignmentRequest::embedded_excluded`).
+/// `SandboxFloor` and `AssignmentRequest::embedded_excluded`; the
+/// Dossier privé of a Run only added `RUN_PRIVATE_DIR`,
+/// `Extension::runner_private_dirs` and `RunnerPrivateDirs`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

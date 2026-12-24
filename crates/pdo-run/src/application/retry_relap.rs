@@ -1,15 +1,28 @@
 //! The relance de boucle of a Retry ([`crate::domain::loop_relap`]), as the
 //! Retry appends it: the lap still at work stops, then the next lap opens.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
+use tokio::sync::OwnedMutexGuard;
 use tracing::error;
 
+use crate::application::affectation::Rebinding;
 use crate::application::events::append_event;
 use crate::application::node::primitives as node_primitives;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::loop_relap::RelapPlan;
 use crate::Runs;
+
+/// The Runs a Retry is resetting: its reset is several events, and an advance
+/// between two of them would launch again what the Retry just took out.
+static RESETS: LazyLock<Rebinding> = LazyLock::new(Default::default);
+
+/// Wait for `run_id`'s turn, held by a Retry from its first event to its
+/// launch, and by the relay of a pipeline edit while the Run advances. Its two
+/// holders take no other turn before it.
+pub(super) async fn reset_turn(run_id: &str) -> OwnedMutexGuard<()> {
+    RESETS.turn(run_id).await
+}
 
 /// Stop every member still at work in a loop the Retry covers: recorded
 /// first, then its session is killed (CORE-526), as the retried node. Its late

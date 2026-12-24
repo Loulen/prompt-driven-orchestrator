@@ -222,6 +222,12 @@ impl Runs {
         // ready, and the target exists. No tick reads the Run before the node starts.
         let reset = state.begin_reset(&run_id).await;
 
+        // An advance that held the turn may have launched a node: read the Run again.
+        let _turn = super::retry_relap::reset_turn(&run_id).await;
+        let (events, run_state) = reload_run_state(state, &run_id)
+            .await
+            .unwrap_or((events, run_state));
+
         if run_state
             .nodes
             .get(&node_id)

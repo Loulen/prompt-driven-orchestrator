@@ -12,6 +12,7 @@ mod frame_limit;
 mod harness_versions;
 mod outputs_relay;
 mod port_open;
+mod private_dir;
 mod reconciled;
 mod seed;
 mod transcript_relay;

@@ -198,6 +198,7 @@ impl Runs {
 pub(crate) fn holds_disk(state: &Runs, summary: &RunSummary) -> bool {
     summary.status != RunStatus::Archived
         || needs_teardown(state, &run_dir_of_summary(state, summary), &summary.run_id)
+        || state.runner().private_dir_left(&summary.run_id).is_some()
 }
 
 /// Queue the teardown of every Run archived whose folders are still on the

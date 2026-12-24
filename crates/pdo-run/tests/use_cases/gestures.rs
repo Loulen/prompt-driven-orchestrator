@@ -7,6 +7,7 @@ use axum::response::Response;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use pdo_run::application::complete_node::CompleteNode;
 use pdo_run::application::fail_node::FailNode;
+use pdo_run::application::pipeline_modified::relay_pipeline_modifications;
 use pdo_run::application::release_completion::ReleaseCompletion;
 use pdo_run::application::retry_node::RetryNode;
 use pdo_run::application::scheduler::advance::advance_run;
@@ -351,4 +352,44 @@ async fn a_gesture_on_an_unknown_run_is_refused_by_name() {
 
     assert_eq!(status, 404);
     assert_eq!(body["error"], "run not found");
+}
+
+/// The watcher announces the files of a Run one by one, seconds after they are
+/// written: an announcement may land in the middle of a Retry.
+#[tokio::test]
+async fn an_edit_announced_during_a_retry_launches_nothing_before_the_retry_does() {
+    let w = running_worker().await;
+    let (edits, announced) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(relay_pipeline_modifications(w.runs.clone(), announced));
+    *w.store.edits_on_reset.lock().unwrap() = Some(edits);
+
+    let (status, body) = body(
+        w.runs
+            .retry_node(
+                &Actor::LocalOperator,
+                RetryNode {
+                    run_id: "r1".into(),
+                    node_id: "worker".into(),
+                },
+            )
+            .await,
+    )
+    .await;
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(state(&w, "r1").nodes["worker"].iter, 2);
+    let launches = |w: &World| {
+        kinds(w, "r1")
+            .iter()
+            .filter(|k| **k == EventKind::NodeStarted)
+            .count()
+    };
+    assert_eq!(launches(&w), 2, "the first launch, then the Retry's");
+    settle().await;
+    assert_eq!(
+        launches(&w),
+        2,
+        "the announcement launched nothing after it"
+    );
+    assert!(kinds(&w, "r1").contains(&EventKind::PipelineModified));
 }

@@ -174,6 +174,31 @@ it("the thread follows the agent, leaves a reader where they are, and loads what
   expect([screenOf.shows(), reads().length - before]).toEqual([["line 130", "line 132"], 0]);
 });
 
+it("the thread follows the agent past a call left without an answer, and shows the answer when it lands (CORE-649)", async () => {
+  const session = (n: number, read: "pending" | "ok", grep: "pending" | "ok") =>
+    thread(says("Go", "prompt"), calls("Read", "a.ts", { status: read }), says("Meanwhile"), calls("Grep", "cart", { status: grep }), ...Array.from({ length: n - 4 }, (_, i) => says(`line ${i + 4}`)));
+  const { reopen } = await open({ transcript: session(50, "pending", "ok") });
+  const steps: Record<string, unknown> = {};
+  // A page is 50 entries: the calls are in the last one, on its edge, or behind it.
+  for (const n of [50, 51, 52, 53, 120]) {
+    panel.state.transcript = session(n, "pending", "pending");
+    await reopen();
+    const beat = async (more: number, read: "pending" | "ok", grep: "pending" | "ok") => {
+      panel.state.transcript = session(n + more, read, grep);
+      for (let read = 0; read < 3; read++) await settle(2_000);
+      return `${items().at(-1)}, ${screen.getAllByTestId("conversation-activity").map((el) => el.dataset.state).join(" ")}`;
+    };
+    steps[`opened on ${n}`] = [await beat(0, "pending", "pending"), await beat(3, "pending", "pending"), await beat(90, "pending", "pending"), await beat(91, "pending", "ok"), await beat(94, "ok", "ok")];
+  }
+  expect(steps).toEqual({
+    "opened on 50": ["agent: line 49, running running", "agent: line 52, running running", "agent: line 139, running running", "agent: line 140, running done", "agent: line 143, done done"],
+    "opened on 51": ["agent: line 50, running running", "agent: line 53, running running", "agent: line 140, running running", "agent: line 141, running done", "agent: line 144, done done"],
+    "opened on 52": ["agent: line 51, running running", "agent: line 54, running running", "agent: line 141, running running", "agent: line 142, running done", "agent: line 145, done done"],
+    "opened on 53": ["agent: line 52, running running", "agent: line 55, running running", "agent: line 142, running running", "agent: line 143, running done", "agent: line 146, done done"],
+    "opened on 120": ["agent: line 119, running running", "agent: line 122, running running", "agent: line 209, running running", "agent: line 210, running done", "agent: line 213, done done"],
+  });
+});
+
 it("a short thread loads what is older until it fills the pane", async () => {
   drawThread();
   const long = thread(...Array.from({ length: 52 }, (_, i) => calls("Bash", `${i}`)));

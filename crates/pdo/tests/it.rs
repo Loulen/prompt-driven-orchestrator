@@ -331,6 +331,10 @@ mod trigger_fires_filter;
 #[path = "extension_node_launch.rs"]
 mod extension_node_launch;
 
+// A node in launch on the embedded Runner is alive for the sweep (CORE-679).
+#[path = "embedded_runner_launch.rs"]
+mod embedded_runner_launch;
+
 // The Miroir des transcripts of a Run on the embedded Runner (CORE-580).
 #[path = "embedded_transcript_mirror.rs"]
 mod embedded_transcript_mirror;
@@ -711,6 +715,10 @@ mod restart_node_truth;
 
 #[path = "retry_loop_member.rs"]
 mod retry_loop_member;
+
+// A Retry before a bounded loop goes on at its next lap (CORE-681).
+#[path = "retry_before_loop.rs"]
+mod retry_before_loop;
 
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;

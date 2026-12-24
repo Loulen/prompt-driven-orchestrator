@@ -7,6 +7,7 @@
 
 pub mod flow;
 pub mod host_env;
+pub mod slow_tmux;
 
 use std::net::SocketAddr;
 use std::path::Path;

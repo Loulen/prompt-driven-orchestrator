@@ -16,15 +16,14 @@ import {
 } from "recharts";
 import { useState } from "react";
 import { Table2 } from "lucide-react";
-import { useTheme } from "../../../../hooks/useTheme";
+import { useCssColor } from "../../../../hooks/useCssColor";
 import { IconButton } from "../../../../shared/ui/kit";
 import { useComponentFrame } from "./frame";
 import { FrameTools } from "./FrameTools";
-import { CHART } from "../../../../stats/components/charts/common/chartTheme";
-import { cssColor } from "../../../../lib/cssColor";
+import { axisProps, useChartColors } from "../../../../stats/components/charts/common/chartTheme";
 import { toRows, type ChartSpec } from "../../../model/chartData";
 
-/** Series colours: the design system's status hues, read live so a theme switch repaints. */
+/** Series colours: the design system's status hues. */
 const SERIES_TOKENS = [
   "--color-accent",
   "--color-st-done",
@@ -69,14 +68,15 @@ function Tip({ active, payload, label }: { active?: boolean; payload?: readonly 
  * tokens.
  */
 export default function InjectedChart({ spec }: { spec: ChartSpec }) {
-  useTheme(); // recharts bakes colours into props: re-render on a theme switch
+  const color = useCssColor();
+  const chart = useChartColors();
   const framed = useComponentFrame() !== null;
   const [showValues, setShowValues] = useState(false);
   const { kind, labels, series, title } = spec;
   const rows = toRows(spec);
-  const colors = SERIES_TOKENS.map((t) => cssColor(t));
-  const pieColors = PIE_TOKENS.map((t) => cssColor(t));
-  const axis = { stroke: CHART.axis, tickLine: false, tick: { fill: cssColor("--text-2") } } as const;
+  const colors = SERIES_TOKENS.map((t) => color(t));
+  const pieColors = PIE_TOKENS.map((t) => color(t));
+  const axis = { ...axisProps(chart), tick: { fill: color("--text-2") } };
   const margin = { top: 8, right: 20, bottom: 0, left: -12 };
 
   let plot: React.ReactElement;
@@ -95,10 +95,10 @@ export default function InjectedChart({ spec }: { spec: ChartSpec }) {
   } else if (kind === "scatter") {
     plot = (
       <ScatterChart margin={margin}>
-        <CartesianGrid stroke={CHART.grid} />
+        <CartesianGrid stroke={chart.grid} />
         <XAxis type="number" dataKey="x" name="x" {...axis} />
         <YAxis type="number" dataKey="y" name="y" {...axis} />
-        <Tooltip content={<Tip />} cursor={{ strokeDasharray: "3 3", stroke: CHART.axis }} />
+        <Tooltip content={<Tip />} cursor={{ strokeDasharray: "3 3", stroke: chart.axis }} />
         {series.map((s, si) => (
           <Scatter
             key={si}
@@ -113,10 +113,10 @@ export default function InjectedChart({ spec }: { spec: ChartSpec }) {
   } else if (kind === "bar") {
     plot = (
       <BarChart data={rows} margin={margin}>
-        <CartesianGrid stroke={CHART.grid} vertical={false} />
+        <CartesianGrid stroke={chart.grid} vertical={false} />
         <XAxis dataKey="label" {...axis} />
         <YAxis {...axis} />
-        <Tooltip content={<Tip />} cursor={{ fill: CHART.cursor }} />
+        <Tooltip content={<Tip />} cursor={{ fill: chart.cursor }} />
         {series.map((s, si) => (
           <Bar key={si} dataKey={`s${si}`} name={s.name} fill={colors[si]} radius={[2, 2, 0, 0]} isAnimationActive={false} />
         ))}
@@ -125,10 +125,10 @@ export default function InjectedChart({ spec }: { spec: ChartSpec }) {
   } else {
     plot = (
       <LineChart data={rows} margin={margin}>
-        <CartesianGrid stroke={CHART.grid} vertical={false} />
+        <CartesianGrid stroke={chart.grid} vertical={false} />
         <XAxis dataKey="label" {...axis} />
         <YAxis {...axis} />
-        <Tooltip content={<Tip />} cursor={{ stroke: CHART.axis }} />
+        <Tooltip content={<Tip />} cursor={{ stroke: chart.axis }} />
         {series.map((s, si) => (
           <Line key={si} dataKey={`s${si}`} name={s.name} stroke={colors[si]} strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
         ))}

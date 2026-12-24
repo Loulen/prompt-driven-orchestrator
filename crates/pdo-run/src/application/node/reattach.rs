@@ -310,6 +310,12 @@ pub(crate) async fn enter_tentative(
         iter: Some(iter),
         payload,
     };
+    // CORE-679: a launch follows, its session en lancement from now on, as a
+    // spawn's (`reserve.rs`); a session back is not launched again.
+    if !matches!(reentry, Reentry::SessionBack) {
+        let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);
+        state.runner().expect_launch(&key, &session);
+    }
     // The guard also enforces run-liveness on this append; a refusal means
     // the event log has no room for this session.
     append_event(state, &started)

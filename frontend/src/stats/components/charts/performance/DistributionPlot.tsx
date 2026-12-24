@@ -1,6 +1,6 @@
 import type { StatsDistribution } from "../../../../shared/generated/StatsDistribution";
 import type { StatsSteeredRate } from "../../../../shared/generated/StatsSteeredRate";
-import { harnessColor } from "../../../../harness/model/color";
+import { useHarnessColor } from "../../../../harness/store/useHarnessColor";
 import { Tooltip } from "../../../../shared/ui/tooltip";
 import type { StatsZoom } from "../../../model/statsFilters";
 import {
@@ -48,6 +48,7 @@ export function DistributionPlot({
    *  instead of vanishing. */
   ghost?: { q1: number; q3: number } | null;
 }) {
+  const harnessColor = useHarnessColor();
   const metric = fieldMetric(field);
   if (!value.stats) {
     const detail = distributionDetail(name, harness, field, value, zoom);

@@ -17,9 +17,10 @@ use crate::domain::state::{LoopCost, LoopMemberCost};
 /// rides `LoopIterStarted`; a collection's entry is `CollectionStarted`. The
 /// Run's first entry opens the window at the very start of the log, so lap-1
 /// executions logged before a first `LoopIterStarted` still count; a later
-/// entry whose counter went *back* (a re-entry of the loop) opens a fresh
-/// window. A repeated `iter` (a re-emitted lap) is not a re-entry.
-fn loop_window_start(events: &[Event], region: &LoopRegion) -> usize {
+/// entry whose counter went *back* (a re-entry of the loop), or a relance de
+/// boucle (`relap_from`), opens a fresh window. A repeated `iter` (a
+/// re-emitted lap) is not a re-entry.
+pub(crate) fn loop_window_start(events: &[Event], region: &LoopRegion) -> usize {
     let mut start = 0;
     let mut previous: Option<i64> = None;
     for (index, event) in events.iter().enumerate() {
@@ -41,9 +42,12 @@ fn loop_window_start(events: &[Event], region: &LoopRegion) -> usize {
             }
             _ => continue,
         };
+        // A relance de boucle (a Retry upstream, `loop_relap`) opens a new span
+        // of the declared laps: its cost starts again too.
+        let relap = payload.get("relap_from").is_some();
         let reentry = match (region.kind, previous) {
-            (_, None) => false,
-            (LoopKind::Bounded, Some(previous)) => iter < previous,
+            (_, None) => relap,
+            (LoopKind::Bounded, Some(previous)) => iter < previous || relap,
             // Every `CollectionStarted` after the first is a fresh fan-out.
             (LoopKind::Collection, Some(_)) => true,
         };
@@ -350,6 +354,26 @@ mod tests {
             costs["L"]
         );
         assert_eq!(costs["L"].executions, 1);
+    }
+
+    #[test]
+    fn loop_cost_restarts_at_a_relance_de_boucle() {
+        let relap = event(
+            EventKind::LoopIterStarted,
+            serde_json::json!({ "loop_node_id": "L", "iter": 3, "max_iter": 5, "relap_from": 2 }),
+        );
+        let events = vec![lap("L", 1), other(), lap("L", 2), other(), relap, other()];
+        let breakdown = breakdown_of(vec![
+            node_share("write", 1, Some(1.0)),
+            node_share("write", 3, Some(2.0)),
+            node_share("write", 5, Some(4.0)),
+        ]);
+        let costs = loop_costs(&breakdown, &events, &[bounded("L", &["write"])]);
+        assert!(
+            (costs["L"].usd.unwrap() - 4.0).abs() < 1e-9,
+            "{:?}",
+            costs["L"]
+        );
     }
 
     #[test]

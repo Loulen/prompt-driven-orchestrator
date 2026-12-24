@@ -10,14 +10,30 @@ export function regionMaxIterText(maxIter: LoopRegion["max_iter"]): string {
 }
 
 /**
- * A region's lap on a Run: the max `iter` across its members (the daemon
- * stamps every member with the region's lap), `0` before any ran.
+ * A region's lap on a Run: the lap the daemon tracks for it (`loop_states`), or
+ * the max `iter` across its members (the daemon stamps every member with the
+ * region's lap), whichever is higher; `0` before any ran. The tracked lap
+ * counts while the members are reset: a Retry upstream of the loop opens its
+ * next lap before any member runs again (CORE-681).
  */
-export function regionCurrentIter(region: Pick<LoopRegion, "members">, runState: RunState): number {
-  return region.members.reduce((max, id) => Math.max(max, runState.nodes[id]?.iter ?? 0), 0);
+export function regionCurrentIter(region: Pick<LoopRegion, "id" | "members">, runState: RunState): number {
+  const members = region.members.reduce((max, id) => Math.max(max, runState.nodes[id]?.iter ?? 0), 0);
+  return Math.max(members, runState.loop_states?.[region.id]?.current_iter ?? 0);
+}
+
+/**
+ * The bound a region applies on a Run: its live `set_region_max_iter` override
+ * (a raise by hand, or the next laps a Retry upstream of the loop granted,
+ * CORE-681), else its declared `max_iter`. The scheduler reads the same.
+ */
+export function regionMaxIterOnRun(
+  region: Pick<LoopRegion, "id" | "max_iter">,
+  runState: RunState,
+): LoopRegion["max_iter"] {
+  return runState.region_max_iter_overrides?.[region.id] ?? region.max_iter;
 }
 
 /** A bounded region's lap over its bound, `4/5`, as its corner reads it on a Run. */
-export function regionLapText(region: Pick<LoopRegion, "members" | "max_iter">, runState: RunState): string {
-  return `${regionCurrentIter(region, runState)}/${regionMaxIterText(region.max_iter)}`;
+export function regionLapText(region: Pick<LoopRegion, "id" | "members" | "max_iter">, runState: RunState): string {
+  return `${regionCurrentIter(region, runState)}/${regionMaxIterText(regionMaxIterOnRun(region, runState))}`;
 }

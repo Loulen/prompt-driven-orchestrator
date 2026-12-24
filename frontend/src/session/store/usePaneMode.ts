@@ -6,6 +6,7 @@ import {
   type PaneMode,
   type PaneSource,
 } from "../model/terminalPane";
+import { isLive } from "../model/terminalConnection";
 
 /**
  * Whether a terminal attaches live or shows the pane the daemon froze (#617).
@@ -15,6 +16,11 @@ import {
  * may not even have frozen the snapshot yet), while a node opened after it
  * settled reads the snapshot. A retry spawns a new iteration — a new session name
  * — so the live path is re-entered there, which is what this re-decision is for.
+ *
+ * A node that runs again at the same iteration (stopped, then its Run reopened)
+ * keeps its session name: its live status alone takes the terminal off the
+ * snapshot. Straight to the attach, never through the probe: reading the pane of
+ * a live node whose session is not up yet makes the daemon launch its agent.
  *
  * `reprobe` takes a live terminal back to the probe: for the node that settled
  * under the user's eyes once its socket fell. The daemon froze the pane before
@@ -40,6 +46,9 @@ export function usePaneMode(
   if (decidedFor !== identity) {
     setDecidedFor(identity);
     setMode(reaped ? "probing" : "live");
+    setFrozen(null);
+  } else if (mode !== "live" && !held && isLive(status)) {
+    setMode("live");
     setFrozen(null);
   }
 

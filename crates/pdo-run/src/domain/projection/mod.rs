@@ -5456,6 +5456,196 @@ mod tests {
         assert!(!state.is_pruned("untaken"));
     }
 
+    /// One event of `worker`, on `iter`.
+    fn on_worker(kind: EventKind, iter: i64, payload: serde_json::Value) -> Event {
+        let mut event = make_event(kind, Some("worker"), Some(iter));
+        event.payload = Some(payload);
+        event
+    }
+
+    fn operator_skip_of(iter: i64) -> Event {
+        on_worker(
+            EventKind::NodeCompleted,
+            iter,
+            serde_json::json!({
+                "source": "skip_node", "skipped": true,
+                "reason": "skipped locally by operator"
+            }),
+        )
+    }
+
+    /// A Run whose log holds `events`, all of `worker`.
+    fn run_of_worker(events: Vec<Event>) -> RunState {
+        let mut log = vec![make_event_with_payload(
+            EventKind::RunStarted,
+            None,
+            serde_json::json!({ "pipeline_name": "p" }),
+        )];
+        log.extend(events);
+        project(&log).unwrap()
+    }
+
+    /// `worker` fanned out over two laps, both started.
+    fn two_laps_started() -> Vec<Event> {
+        let none = || serde_json::json!({});
+        vec![
+            make_event_with_payload(
+                EventKind::CollectionStarted,
+                None,
+                serde_json::json!({
+                    "region_id": "fan", "entry": "worker", "members": ["worker"],
+                    "total_items": 2, "items": ["a", "b"]
+                }),
+            ),
+            on_worker(EventKind::NodeStarted, 1, none()),
+            on_worker(EventKind::NodeStarted, 2, none()),
+        ]
+    }
+
+    fn laps(run: &RunState) -> Vec<(i64, NodeStatus)> {
+        run.nodes["worker"]
+            .iterations
+            .iter()
+            .map(|it| (it.iter, it.status.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn the_operator_skip_of_an_ended_iteration_reads_skipped_with_its_reason() {
+        for ended in [EventKind::NodeStopped, EventKind::NodeInterrupted] {
+            let run = run_of_worker(vec![
+                on_worker(EventKind::NodeStarted, 1, serde_json::json!({})),
+                on_worker(
+                    ended.clone(),
+                    1,
+                    serde_json::json!({ "reason": "why it ended", "missing": ["out"] }),
+                ),
+                operator_skip_of(1),
+            ]);
+            let node = &run.nodes["worker"];
+            assert_eq!(node.status, NodeStatus::Skipped, "{ended:?}");
+            assert_eq!(laps(&run), [(1, NodeStatus::Skipped)]);
+            assert_eq!(
+                node.skip_reason.as_deref(),
+                Some("skipped locally by operator")
+            );
+            assert_eq!(node.failure_reason, None);
+            assert!(node.missing_outputs.is_empty());
+            assert!(node.completed_at.is_some());
+            assert!(!run.is_pruned("worker"));
+            assert_eq!(run.status, RunStatus::Running);
+        }
+    }
+
+    #[test]
+    fn the_operator_skip_of_a_node_interrupted_before_it_started_opens_its_iteration() {
+        let mut log = vec![
+            on_worker(
+                EventKind::NodeInterrupted,
+                1,
+                serde_json::json!({ "reason": "spawn_aborted: no binary" }),
+            ),
+            operator_skip_of(1),
+        ];
+        let run = run_of_worker(log.clone());
+        assert_eq!(run.nodes["worker"].status, NodeStatus::Skipped);
+        assert_eq!(laps(&run), [(1, NodeStatus::Skipped)]);
+
+        // The same skip again is a duplicate, for the guard and the replay.
+        assert!(matches!(
+            crate::domain::transition_guard::validate_transition(Some(&run), &operator_skip_of(1)),
+            crate::domain::transition_guard::Verdict::NoOp { .. }
+        ));
+        log.push(operator_skip_of(1));
+        assert_eq!(laps(&run_of_worker(log)), [(1, NodeStatus::Skipped)]);
+    }
+
+    #[test]
+    fn the_operator_skip_of_a_stopped_lap_counts_beside_a_completed_one() {
+        let mut log = two_laps_started();
+        log.extend([
+            on_worker(EventKind::NodeStopped, 2, serde_json::json!({})),
+            on_worker(EventKind::NodeCompleted, 1, serde_json::json!({})),
+        ]);
+        assert_eq!(
+            run_of_worker(log.clone()).nodes["worker"].status,
+            NodeStatus::Completed,
+            "the last lap to complete gives the node its status"
+        );
+        log.push(operator_skip_of(2));
+        assert_eq!(
+            laps(&run_of_worker(log)),
+            [(1, NodeStatus::Completed), (2, NodeStatus::Skipped)]
+        );
+    }
+
+    #[test]
+    fn a_lap_completed_after_another_was_skipped_leaves_no_skip_reason() {
+        let mut log = two_laps_started();
+        log.extend([
+            on_worker(EventKind::NodeStopped, 2, serde_json::json!({})),
+            operator_skip_of(2),
+            on_worker(EventKind::NodeCompleted, 1, serde_json::json!({})),
+        ]);
+        let run = run_of_worker(log);
+        assert_eq!(run.nodes["worker"].status, NodeStatus::Completed);
+        assert_eq!(run.nodes["worker"].skip_reason, None);
+    }
+
+    #[test]
+    fn the_operator_skip_of_one_interrupted_lap_leaves_the_run_waiting_for_the_other() {
+        let interrupted = |iter| {
+            on_worker(
+                EventKind::NodeInterrupted,
+                iter,
+                serde_json::json!({ "reason": "boot_recovery: its session is gone" }),
+            )
+        };
+        for (first, second) in [(1, 2), (2, 1)] {
+            let mut log = two_laps_started();
+            log.extend([interrupted(1), interrupted(2), operator_skip_of(first)]);
+            let run = run_of_worker(log.clone());
+            assert_eq!(run.status, RunStatus::AwaitingUser, "lap {second} is dead");
+            assert_eq!(run.awaiting_reason_code.as_deref(), Some("boot_recovery"));
+
+            log.push(operator_skip_of(second));
+            let run = run_of_worker(log);
+            assert_eq!(run.status, RunStatus::Running);
+            assert_eq!(run.nodes["worker"].status, NodeStatus::Skipped);
+        }
+    }
+
+    #[test]
+    fn the_operator_skip_of_an_old_iteration_leaves_the_node_on_its_current_one() {
+        // The Start of a stopped node opens its next iteration.
+        let run = run_of_worker(vec![
+            on_worker(EventKind::NodeStarted, 1, serde_json::json!({})),
+            on_worker(EventKind::NodeStopped, 1, serde_json::json!({})),
+            on_worker(EventKind::NodeStarted, 2, serde_json::json!({})),
+            operator_skip_of(1),
+        ]);
+        assert_eq!(run.nodes["worker"].status, NodeStatus::Running);
+        assert_eq!(
+            laps(&run),
+            [(1, NodeStatus::Skipped), (2, NodeStatus::Running)]
+        );
+    }
+
+    #[test]
+    fn the_operator_skip_of_a_failed_or_a_running_node_still_reads_completed() {
+        for failed in [true, false] {
+            let mut log = vec![on_worker(EventKind::NodeStarted, 1, serde_json::json!({}))];
+            if failed {
+                log.push(on_worker(EventKind::NodeFailed, 1, serde_json::json!({})));
+            }
+            log.push(operator_skip_of(1));
+            let run = run_of_worker(log);
+            assert_eq!(run.nodes["worker"].status, NodeStatus::Completed);
+            assert_eq!(laps(&run), [(1, NodeStatus::Completed)]);
+            assert_eq!(run.nodes["worker"].skip_reason, None);
+        }
+    }
+
     #[test]
     fn a_plain_completion_of_a_never_started_node_is_a_projection_noop() {
         // Without the skip marker, a stray NodeCompleted for an absent node stays a

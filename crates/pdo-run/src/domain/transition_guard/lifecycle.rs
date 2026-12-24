@@ -41,6 +41,12 @@ pub(super) fn validate_completion(state: &RunState, event: &Event) -> Verdict {
         Some(NodeStatus::Running) | Some(NodeStatus::AwaitingUser) | Some(NodeStatus::Failed) => {
             Verdict::Allow
         }
+        // CORE-658: the operator gives up on the result of a node that ended
+        // without one; the Run goes on, whatever its other nodes do. Nobody
+        // else: the late `pdo complete` of a stopped agent settles nothing.
+        Some(NodeStatus::Stopped | NodeStatus::Interrupted) if operator_skip(event) => {
+            Verdict::Allow
+        }
         Some(other) => Verdict::reject(RejectReason::IterationNotCompletable {
             node_id: node_id.to_string(),
             iter,

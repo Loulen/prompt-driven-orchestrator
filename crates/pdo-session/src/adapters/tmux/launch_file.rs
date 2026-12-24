@@ -87,6 +87,12 @@ impl LaunchFile {
         )
     }
 
+    /// Whether `bash` has not read the file yet: its first line deletes it, so
+    /// while the file is there, nothing of the script ran.
+    pub(super) fn is_unread(&self) -> bool {
+        self.path.exists()
+    }
+
     /// Wait until `bash` has read the file and deleted it, up to
     /// [`READ_DEADLINE`]: whether it did. When it did not, the session never
     /// started its script, and the drop deletes the file unread.
@@ -96,10 +102,10 @@ impl LaunchFile {
 
     fn await_read_within(&self, deadline: Duration) -> bool {
         let start = Instant::now();
-        while self.path.exists() && start.elapsed() < deadline {
+        while self.is_unread() && start.elapsed() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }
-        !self.path.exists()
+        !self.is_unread()
     }
 
     #[cfg(test)]

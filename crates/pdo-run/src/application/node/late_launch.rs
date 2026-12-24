@@ -16,9 +16,10 @@ use crate::Runs;
 
 /// Whether the session Tentative `key` launched no longer has a node to run
 /// for: a later Tentative runs its iteration, or its iteration was stopped,
-/// interrupted or failed meanwhile. A Tentative its node completed is not
-/// one (the reap of its completion freezes its pane, then stops it), nor one
-/// whose node runs or waits for its user.
+/// interrupted or failed meanwhile, even if the operator skipped it since
+/// (`Skipped`: on an iteration that was launched, only that skip gives it). A
+/// Tentative its node completed is not one (the reap of its completion freezes
+/// its pane, then stops it), nor one whose node runs or waits for its user.
 pub(crate) fn moved_on(events: &[Event], run: &state::RunState, key: &AttemptKey) -> bool {
     if superseded_in_log(events, key) {
         return true;
@@ -26,7 +27,11 @@ pub(crate) fn moved_on(events: &[Event], run: &state::RunState, key: &AttemptKey
     matches!(
         iteration_status(run, &key.node_id, key.iter),
         Some(
-            NodeStatus::Failed | NodeStatus::Stopped | NodeStatus::Stale | NodeStatus::Interrupted
+            NodeStatus::Failed
+                | NodeStatus::Stopped
+                | NodeStatus::Stale
+                | NodeStatus::Interrupted
+                | NodeStatus::Skipped
         )
     )
 }
@@ -134,6 +139,18 @@ mod tests {
             Some(serde_json::json!({ "reason": "stopped" })),
         )]);
         assert!(moved(&stopped, 1));
+    }
+
+    #[test]
+    fn a_launch_whose_node_was_stopped_then_skipped_has_moved_on() {
+        let skipped = log(&[
+            event(EventKind::NodeStopped, None),
+            event(
+                EventKind::NodeCompleted,
+                Some(serde_json::json!({ "source": "skip_node", "skipped": true })),
+            ),
+        ]);
+        assert!(moved(&skipped, 1));
     }
 
     #[test]

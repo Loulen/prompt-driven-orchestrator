@@ -923,7 +923,8 @@ let session = host
   session), `pilot_guard` (its Garde de pilotage, absent without one), `created_at`, `updated_at`.
 - **Reading** (`hosted_session(key)`, `hosted_sessions()`) is synchronous and answers only the
   calling extension's sessions, ended ones included.
-- **Terminating** asks `session` × `terminate` on the session (its id, in its Projet), ends it
+- **Terminating** asks its [Garde de pilotage](#a-garde-de-pilotage), when it has one, then
+  `session` × `terminate` on the session (its id, in its Projet), ends it
   (`terminated`), then kills its process. Its record stays. An ended session is answered as it
   is, with the reason it ended for; `404` for a key never given. Terminated while it is still
   being launched, the session never runs: `open_session` answers it ended.
@@ -1023,12 +1024,16 @@ On the wire, the guard is the Operation as it serializes, its `resource` the wir
   Host or by its id: guard, then `session` × `type`, `configure` or `relaunch`; refused, nothing
   pasted, changed or relaunched: `403` through the Host, `403` by its id (`404` when the refusal
   is concealed).
+- **Terminating** it, through the Host or by its id (`POST /sessions/<id>/terminate`): guard,
+  then `session` × `terminate`. Stopping it ends what its starter runs there; refused, it goes
+  on: `403` through the Host, `403` by its id (`404` when the refusal is concealed). Forgetting
+  an ended session and its zoom do not ask the guard.
 
 The guard is asked before the core's Operations, so its refusal is what a person reads, even one
 `session` × `read` would hide the session from: an extension that conceals a session from
 someone conceals its guard's refusal to them too. A concealed refusal of the guard answers every
 gesture it guards by the session's id (its terminal, its access route, its window, configuring,
-relaunching) as for a session nobody has: `404`, no sentence. It conceals only what the guard
+relaunching, terminating) as for a session nobody has: `404`, no sentence. It conceals only what the guard
 guards: the reads answer `session` × `read`, so an extension that hides the whole session from
 someone conceals that read too. The core does not check that whoever opens the
 session holds its guard, and the guard stays the same for the session's whole life, relaunches

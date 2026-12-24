@@ -69,6 +69,11 @@ export function loadedEnd(view: TranscriptView): number {
 
 const running = (e: TranscriptEntry) => e.kind === "tool" && e.status === "pending";
 
+/** Whether a loaded tool call has no answer yet. */
+export function hasPending(view: TranscriptView): boolean {
+  return view.entries.some(running);
+}
+
 /** Where a live refresh reads from: the first tool call still running (its
  *  result may have landed), else the end of what is loaded. A running call
  *  one `window` back or more (a session that died in it) is left behind: a

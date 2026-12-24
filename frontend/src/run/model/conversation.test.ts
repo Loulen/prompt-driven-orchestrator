@@ -13,6 +13,7 @@ import {
   threadItems,
   activityCount,
   activityDigest,
+  hasUnanswered,
   type ThreadItem,
   type ToolEntry,
 } from "./conversation";
@@ -100,10 +101,18 @@ describe("the thread of a Conversation", () => {
 
   it("spins an activity on its running step, names it, else the first", () => {
     expect(activityState([tool(1), tool(2, "pending")], true)).toBe("running");
-    expect(activityState([tool(1), tool(2, "pending")], false)).toBe("done");
     expect(activityState([tool(1, "error"), tool(2)], false)).toBe("error");
+    expect(activityState([tool(1), tool(2)], false)).toBe("done");
     expect(activityLead([tool(1), tool(2, "pending"), tool(3)]).index).toBe(2);
     expect(activityLead([tool(1), tool(2)]).index).toBe(1);
+  });
+
+  it("reads a call an ended iteration never answered as unanswered, never as done; a failed one keeps its cross (CORE-662)", () => {
+    expect(activityState([tool(1), tool(2, "pending")], false)).toBe("unanswered");
+    expect(activityState([tool(1, "error"), tool(2, "pending")], false)).toBe("error");
+    expect(hasUnanswered([tool(1, "error"), tool(2, "pending")], false)).toBe(true);
+    expect(hasUnanswered([tool(1), tool(2, "pending")], true)).toBe(false);
+    expect(hasUnanswered([tool(1, "error"), tool(2)], false)).toBe(false);
   });
 });
 

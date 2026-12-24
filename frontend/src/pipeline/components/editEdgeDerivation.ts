@@ -9,21 +9,23 @@ import { anchorHandleId, landsByDrop, rimHandleId } from "../../lib/anchorSide";
 import { carriedPorts, declaredOutputs, missingCarriedPorts, primaryPort } from "../../lib/edgePorts";
 import { outputLabelSlots, resolveOutputLabels } from "../../lib/edgeLabels";
 import type { EditorPipelineDef } from "../model/pipeline";
-import { clauseText } from "../../lib/conditionText";
+import { clauseText, type OperandReader } from "../../lib/conditionText";
+import { resolveOperand, runVariableLookup, type RunVariableSource } from "../model/runVariables";
 
 /**
  * Renders a `when:` clause (ADR-0002 grammar) as a compact, human-readable pill
  * string for the canvas. Multiple predicates are joined with "and", the members
  * of an `any` with "or"; `in` / `not_in` show a bracketed list. The shape
  * mirrors the mechanical predicate grammar exactly — no LLM-eval, no free
- * expression (ADR-0011).
+ * expression (ADR-0011). `value`: what an operand shows, on a Run the value of
+ * its `$var` (CORE-624); the operand as written by default.
  */
-export function formatWhenPill(when: unknown): string {
+export function formatWhenPill(when: unknown, value?: OperandReader): string {
   // Not the grammar's map (a bare string, a list): shown as written, never
   // walked key by key — a string would read « 0 and 1 and 2 … ».
   if (typeof when === "string") return when;
   if (when == null || typeof when !== "object" || Array.isArray(when)) return JSON.stringify(when);
-  return clauseText(when as Record<string, unknown>, (field) => field);
+  return clauseText(when as Record<string, unknown>, (field) => field, value);
 }
 
 export type EditEdgeData = OrthogonalEdgeData;
@@ -140,12 +142,12 @@ export function resolveSourceSide(edge: EditorPipelineDef["edges"][number]): Por
 }
 
 /** The condition pill's text: `else`, the formatted `when`, or none. */
-function conditionLabel(e: EditorPipelineDef["edges"][number]): string | undefined {
+function conditionLabel(e: EditorPipelineDef["edges"][number], value?: OperandReader): string | undefined {
   if (e.else === true) return "else";
   // Typed as the grammar's map, but the YAML may hold anything (a bare string).
   const when: unknown = e.when;
   if (typeof when === "string") return when.trim() === "" ? undefined : when;
-  if (when != null && typeof when === "object" && Object.keys(when).length > 0) return formatWhenPill(when);
+  if (when != null && typeof when === "object" && Object.keys(when).length > 0) return formatWhenPill(when, value);
   return undefined;
 }
 
@@ -161,7 +163,13 @@ export function whenNeverFires(when: unknown): boolean {
   return typeof when !== "object" || Array.isArray(when);
 }
 
-export function deriveEditEdges(pipeline: EditorPipelineDef): Edge<EditEdgeData>[] {
+/**
+ * `run`: the Run the pipeline is shown on; its pills then read the value of
+ * each `$var` operand (CORE-624). Absent on a template, which keeps the names.
+ */
+export function deriveEditEdges(pipeline: EditorPipelineDef, run?: RunVariableSource | null): Edge<EditEdgeData>[] {
+  const lookup = run ? runVariableLookup(pipeline, run) : null;
+  const value: OperandReader | undefined = lookup ? (operand) => resolveOperand(operand, lookup) : undefined;
   const endNodeId = pipeline.nodes.find((n) => n.type === "end")?.id;
 
   // Output-label slots (#845): fan-out edges drawn from one departure point
@@ -178,7 +186,7 @@ export function deriveEditEdges(pipeline: EditorPipelineDef): Edge<EditEdgeData>
   // Pinned condition pills (#845), so an edge's unpinned pill keeps off the
   // ones the author placed on other edges.
   const pinnedPills = pipeline.edges.flatMap((e, i) => {
-    const label = conditionLabel(e);
+    const label = conditionLabel(e, value);
     return label && e.condition_label_pos ? [{ edgeIndex: i, x: e.condition_label_pos.x, y: e.condition_label_pos.y, label }] : [];
   });
 
@@ -214,7 +222,7 @@ export function deriveEditEdges(pipeline: EditorPipelineDef): Edge<EditEdgeData>
     // signal carried by `isDashed`, untouched here.
     const strokeColor = "var(--text-3)";
 
-    const label = conditionLabel(e);
+    const label = conditionLabel(e, value);
 
     // Orthogonal routing (#154): the custom edge computes its own right-angle
     // path (auto: pathfind around nodes; manual: through persisted waypoints)

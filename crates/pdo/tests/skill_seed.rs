@@ -139,6 +139,9 @@ async fn startup_seeds_the_skill_in_the_pdo_folder_and_flags_it_locked() {
         .expect("pipeline-doctor");
     assert_eq!(doctor["folder_id"], "skf-pdo");
     assert_eq!(doctor["locked"], true);
+    // CORE-623: v3, an exhausted bounded loop is the human's signal.
+    let doctor_detail = get_json(&daemon, "/settings/skills/pipeline-doctor").await;
+    assert_eq!(doctor_detail["frontmatter"]["skill_version"], 3);
     let doctor_dir = daemon.repo_root().join(".pdo/skills/pipeline-doctor");
     assert!(doctor_dir.join("SKILL.md").is_file());
     for reference in ["editing-the-draft.md", "pipeline-yaml.md"] {

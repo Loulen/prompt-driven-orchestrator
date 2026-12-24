@@ -82,6 +82,10 @@ pub fn commit_and_merge_sub_worktree_inner(
     spawn_base: Option<&str>,
     identity: &CommitIdentity,
 ) -> Result<MergeResult> {
+    // CORE-642: every step below writes in the Run's worktree (merge, abort, #503
+    // resolution). Checked first, so a refusal leaves the sub-worktree's work
+    // exactly as the node left it.
+    ensure_worktree_root(pipeline_worktree_dir)?;
     // The node's own commits are kept; only what it left uncommitted becomes a
     // commit here, and nothing at all when it left nothing (#654).
     stage_and_commit(sub_worktree_dir, label, identity)?;

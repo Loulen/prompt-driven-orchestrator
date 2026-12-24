@@ -25,6 +25,56 @@ pub fn is_git_worktree(dir: &std::path::Path) -> bool {
         })
 }
 
+/// Is `dir` the root of a git working tree **of its own**?
+///
+/// [`is_git_worktree`] answers yes for any subfolder of a repository, so a Run
+/// worktree removed while a node works, then recreated by the node writing into
+/// it again (`mkdir -p`), reads as a worktree whose top is the user's repository:
+/// a `git add -A` there takes the user's pending changes onto the branch they
+/// have checked out (CORE-642). A linked worktree, a clone or a repository answers
+/// its own folder to `--show-toplevel`; a subfolder answers its enclosing one.
+///
+/// Also the "already a repository" probe of the scaffold (#824).
+pub fn is_worktree_root(dir: &Path) -> bool {
+    if !dir.is_dir() {
+        return false;
+    }
+    let Ok(out) = std::process::Command::new("git")
+        .args(["rev-parse", "--show-toplevel"])
+        .current_dir(dir)
+        .output()
+    else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    let top = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if top.is_empty() {
+        return false;
+    }
+    // Both sides canonicalised: `/tmp` is a symlink to `/private/tmp` on macOS, and
+    // git answers with the resolved form.
+    match (std::fs::canonicalize(&top), std::fs::canonicalize(dir)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => top == dir.to_string_lossy(),
+    }
+}
+
+/// Refuse a git write in `dir` unless it is the root of its own worktree
+/// ([`is_worktree_root`]): the guard of every delivery write (CORE-642). The
+/// message reaches the Run's banner through `delivery_failed`.
+pub fn ensure_worktree_root(dir: &Path) -> Result<()> {
+    if is_worktree_root(dir) {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "{} is not the root of a git worktree (the Run's folder was removed or recreated): \
+         refusing to commit there, the enclosing repository is left untouched",
+        dir.display()
+    )
+}
+
 pub fn worktree_has_tracked_changes(worktree_dir: &std::path::Path) -> Result<bool> {
     let output = std::process::Command::new("git")
         .args(["status", "--porcelain"])

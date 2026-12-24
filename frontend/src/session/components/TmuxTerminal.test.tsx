@@ -770,8 +770,13 @@ describe("TmuxTerminal", () => {
         vi.advanceTimersByTime(GRACE);
       });
     };
-    const live = (status = "running") => (
-      <TmuxTerminal session="pdo-run-1-impl-iter-1" status={status} paneSource={paneSource} />
+    const live = (status = "running", sessionStart?: string | null) => (
+      <TmuxTerminal
+        session="pdo-run-1-impl-iter-1"
+        status={status}
+        paneSource={paneSource}
+        sessionStart={sessionStart}
+      />
     );
 
     beforeEach(() => {
@@ -954,6 +959,108 @@ describe("TmuxTerminal", () => {
       rerender(live("awaiting_user"));
       // running → awaiting_user is the same session asking a question: no new socket.
       expect(probedOpens).toHaveLength(1);
+    });
+
+    /**
+     * CORE-653: Restart clean on a running node kills its session and starts a
+     * new one under the same name; the daemon closes the socket cleanly and the
+     * status never leaves `running`. The iteration's new start is the session
+     * coming back: the terminal reconnects once the fallen socket's grace is
+     * over, without Reconnect.
+     */
+    describe("a live session restarted in place (CORE-653)", () => {
+      const T1 = "2026-12-24T11:49:22.204Z";
+      const T2 = "2026-12-24T11:49:28.334Z";
+
+      it("reconnects at the end of the grace when the new start arrives before the veil", () => {
+        const { rerender } = render(live("running", T1));
+        opened();
+        act(() => probedStates[0]("hors_ligne"));
+        rerender(live("running", T2));
+        // Not yet: the new session may not exist when its start is recorded.
+        expect(probedOpens).toHaveLength(1);
+        act(() => {
+          vi.advanceTimersByTime(GRACE);
+        });
+        expect(probedOpens).toHaveLength(2);
+        expect(probedOpens[1].path).toContain("/sessions/pdo-run-1-impl-iter-1/pty");
+        opened();
+        expect(screen.queryByTestId("term-veil")).toBeNull();
+      });
+
+      it("reconnects at once when the new start arrives after the veil", () => {
+        const { rerender } = render(live("running", T1));
+        opened();
+        fall();
+        expect(screen.getByTestId("term-veil")).toBeInTheDocument();
+        rerender(live("running", T2));
+        expect(probedOpens).toHaveLength(2);
+        opened();
+        expect(screen.queryByTestId("term-veil")).toBeNull();
+      });
+
+      it("does not reconnect when the start stays the same across running and awaiting_user", () => {
+        const { rerender } = render(live("running", T1));
+        opened();
+        fall();
+        rerender(live("awaiting_user", T1));
+        rerender(live("running", T1));
+        expect(probedOpens).toHaveLength(1);
+      });
+
+      it("does not reconnect a socket that never fell when the start changes", () => {
+        const { rerender } = render(live("running", T1));
+        opened();
+        rerender(live("running", T2));
+        act(() => {
+          vi.advanceTimersByTime(GRACE * 3);
+        });
+        expect(probedOpens).toHaveLength(1);
+      });
+
+      it("forgets a comeback seen for another session", () => {
+        const { rerender } = render(live("running", T1));
+        opened();
+        act(() => probedStates[0]("hors_ligne"));
+        rerender(live("running", T2));
+        rerender(
+          <TmuxTerminal session="pdo-run-1-impl-iter-2" status="running" paneSource={paneSource} sessionStart={T2} />,
+        );
+        const opens = probedOpens.length;
+        act(() => {
+          vi.advanceTimersByTime(GRACE);
+        });
+        // The new session's own attach only, no reconnect carried over.
+        expect(probedOpens).toHaveLength(opens);
+      });
+
+      it("forgets a comeback once the node is no longer live", () => {
+        const { rerender } = render(live("running", T1));
+        opened();
+        rerender(live("running", T2));
+        rerender(live("interrupted", T2));
+        act(() => probedStates[0]("hors_ligne"));
+        act(() => {
+          vi.advanceTimersByTime(GRACE);
+        });
+        expect(probedOpens).toHaveLength(1);
+      });
+
+      it("does not take a switch to another session, with another start, for a comeback", () => {
+        const { rerender } = render(live("running", T1));
+        opened();
+        const iter2 = (start: string) => (
+          <TmuxTerminal session="pdo-run-1-impl-iter-2" status="running" paneSource={paneSource} sessionStart={start} />
+        );
+        rerender(iter2(T2));
+        const opens = probedOpens.length;
+        act(() => probedStates[opens - 1]("hors_ligne"));
+        act(() => {
+          vi.advanceTimersByTime(GRACE);
+        });
+        // Its socket fell for real: veiled, nothing reopened behind the user's back.
+        expect(probedOpens).toHaveLength(opens);
+      });
     });
 
     it("never writes the daemon's beat into the pane", () => {

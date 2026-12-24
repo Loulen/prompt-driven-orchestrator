@@ -65,8 +65,8 @@ pub(super) fn push_inputs(
                 // ADR-0082: a convergence consumes only the branches that fired;
                 // this one was not taken, so it has nothing to read.
                 preamble.push_str(&format!(
-                    "- `{}`: not taken — its upstream `{}` was skipped because its branch \
-                     was not taken in this Run. Work without it.\n",
+                    "- `{}`: not taken — the branch from its upstream `{}` was not taken \
+                     in this Run. Work without it.\n",
                     input.port_name, input.source_node
                 ));
             } else if let Some(Absence::NotYet) = absence {

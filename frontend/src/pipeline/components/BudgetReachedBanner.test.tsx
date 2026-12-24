@@ -69,6 +69,18 @@ describe("BudgetReachedBanner", () => {
     );
   });
 
+  it("reads a $var bound as the value the Run applies (CORE-624)", () => {
+    const pipeline = {
+      ...PIPELINE,
+      variables: { max_iter: { type: "int", default: 5 } },
+      loops: [{ id: "review-loop", kind: "bounded", members: ["implement", "review"], max_iter: "$max_iter" }],
+    } as unknown as EditorPipelineDef;
+    const { rerender } = render(<BudgetReachedBanner run={parkedRun()} regionId="review-loop" pipeline={pipeline} />);
+    expect(screen.getByTestId("run-budget-reason")).toHaveTextContent("after lap 4/5.");
+    rerender(<BudgetReachedBanner run={parkedRun({ variables: { max_iter: 3 } })} regionId="review-loop" pipeline={pipeline} />);
+    expect(screen.getByTestId("run-budget-reason")).toHaveTextContent("after lap 4/3.");
+  });
+
   it("leaves the lap out when the Run's pipeline is not at hand", () => {
     render(<BudgetReachedBanner run={parkedRun()} regionId="review-loop" pipeline={null} />);
     expect(screen.getByTestId("run-budget-reason")).toHaveTextContent(

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 
+import { openNode } from "../world/canvas";
 import { act, expect, test } from "../world/test";
 
 test("a node fails: read why, retry, the Run finishes", async ({ page, world }) => {
@@ -83,7 +84,7 @@ else run "pdo fail --reason 'The registry answers 401: no token.'"; fi`,
   });
 
   await test.step("an agent that gives up says why, and what it did before", async () => {
-    await canvas.getByText("Publish").click();
+    await openNode(page, "Publish");
     await expect(panel).toMatchAriaSnapshot(`
       - text: Failed
       - heading "Publish" [level=2]
@@ -126,7 +127,7 @@ else run "pdo fail --reason 'The registry answers 401: no token.'"; fi`,
   });
 
   await test.step("what was done before the second failure was not done again", async () => {
-    await canvas.getByText("Build").click();
+    await openNode(page, "Build");
     await expect(panel).toMatchAriaSnapshot(`
       - text: Completed
       - heading "Build" [level=2]

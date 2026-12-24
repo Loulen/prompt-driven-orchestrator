@@ -20,17 +20,19 @@ const quoted = (value) => (/^[\w./:-]*$/.test(value) ? value : `'${value.replace
  * The `run:` commands of the workflow `text`, `{ job, command }`, in file order. A step's
  * `env:` mapping of plain values becomes an `export NAME=value; ` prefix. Refuses what a plain
  * `bash -c` from the repository root would not replay: a multi-line `run:`, a step's
- * `working-directory:`, `shell:`, `if:`, `continue-on-error:` or `timeout-minutes:`, an
+ * `working-directory:`, `shell:`, `if:`, `continue-on-error:` or `timeout-minutes:` (an
+ * action, `uses:`, may set them: it is never replayed), an
  * `env:` value from an expression, a job's `defaults:` or `env:`.
  */
 export function ciRunSteps(text) {
   const steps = [];
   let job = null;
   let inSteps = false;
-  let current = null; // { env: [], run: null, pending: null } of the step being read
+  let current = null; // { env: [], run: null, refused: null } of the step being read
   let envIndent = null; // the indentation of the open `env:` of the current step
   const flush = () => {
     if (current?.run !== null && current?.run !== undefined) {
+      if (current.refused) throw new Error(`job ${current.job}: a step sets ${current.refused}, which FULL does not replay`);
       const prefix = current.env.map(([k, v]) => `export ${k}=${quoted(v)}; `).join("");
       steps.push({ job: current.job, command: `${prefix}${current.run}` });
     }
@@ -66,7 +68,7 @@ export function ciRunSteps(text) {
     }
     if (STEP.test(line)) {
       flush();
-      current = { job, env: [], run: null };
+      current = { job, env: [], run: null, refused: null };
     }
     if (!current) continue;
     const env = ENV_KEY.exec(line);
@@ -80,8 +82,8 @@ export function ciRunSteps(text) {
       if (/^[|>]/.test(command)) throw new Error(`job ${job}: a multi-line \`run:\` is not replayed by FULL`);
       current.run = command;
     } else if (UNREPLAYABLE.test(line.replace(/^(\s*)- /, "$1  "))) {
-      const key = line.trim().replace(/^- /, "").split(":")[0];
-      throw new Error(`job ${job}: a step sets ${key}, which FULL does not replay`);
+      // Refused once the step turns out to run a command: FULL replays no action.
+      current.refused ??= line.trim().replace(/^- /, "").split(":")[0];
     }
   }
   flush();

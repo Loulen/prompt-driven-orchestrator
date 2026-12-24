@@ -1,3 +1,4 @@
+import { openNode } from "../world/canvas";
 import { act, expect, test } from "../world/test";
 
 test("a Trigger is created, starts a Run, is paused and no longer fires", async ({ page, world }) => {
@@ -39,7 +40,7 @@ test("a Trigger is created, starts a Run, is paused and no longer fires", async 
     await show("Runs");
     await expect(list.getByRole("button", { name: /, Completed$/ })).toHaveCount(1);
     await list.getByRole("button", { name: /, Completed$/ }).click();
-    await page.getByRole("application").getByText("Checker").click();
+    await openNode(page, "Checker");
     await panel.getByRole("button", { name: "Open report" }).first().click();
     await expect(page.getByRole("dialog", { name: "report" }).getByText("Checked: Check the prices.")).toBeVisible();
     await page.keyboard.press("Escape");

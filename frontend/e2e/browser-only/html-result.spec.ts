@@ -1,3 +1,4 @@
+import { openNode } from "../world/canvas";
 import { act, expect, test } from "../world/test";
 
 // An agent's HTML page is read inside PDO, whose daemon takes orders from any page of its origin:
@@ -32,7 +33,7 @@ test("an HTML result is drawn, and none of its scripts run", async ({ page, worl
   world.expectedErrors.push(/^Blocked script execution in 'about:srcdoc'/);
   await page.goto("/");
   await page.getByRole("button", { name: "Sales, Completed" }).click();
-  await page.getByRole("application").getByText("Analyst").click();
+  await openNode(page, "Analyst");
   await page.getByRole("complementary").last().getByRole("button", { name: "Open page" }).first().click();
   const drawn = page.frameLocator("iframe");
   await expect(drawn.getByRole("heading", { name: "Quarterly sales" })).toHaveCSS("color", "rgb(1, 2, 3)");

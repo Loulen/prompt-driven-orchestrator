@@ -1,3 +1,4 @@
+import { openNode } from "../world/canvas";
 import { act, expect, test } from "../world/test";
 
 test("a review loop: refused with remarks, done again, accepted", async ({ page, world }) => {
@@ -57,14 +58,14 @@ run pdo complete`,
     await list.getByRole("button", { name: "Right price, Running" }).click();
     world.openGate("fixer-1");
     await expect(canvas).toMatchAriaSnapshot(cards(/^1\/3/, "Completed", "Running"));
-    await canvas.getByText("Reviewer").click();
+    await openNode(page, "Reviewer");
     await expect(panel.locator(".xterm-rows")).toContainText("I read: I tried 11.");
   });
 
   await test.step("refused: the first agent starts again, and is told the remarks", async () => {
     world.openGate("reviewer-1");
     await expect(canvas).toMatchAriaSnapshot(cards(/^2\/3/, "Running", "Completed"));
-    await canvas.getByText("Fixer").click();
+    await openNode(page, "Fixer");
     await expect(panel.getByRole("button", { name: "Iteration 2 of 2" })).toBeVisible();
     await expect(panel.locator(".xterm-rows")).toContainText("I was told: It must be 12, tax included.");
     await expect(panel).toMatchAriaSnapshot(`
@@ -88,7 +89,7 @@ run pdo complete`,
       ["Reviewer", "review", ["FAIL", "It must be 12, tax included."], ["PASS", "Twelve is right."]],
       ["Fixer", "patch", ["I tried 11."], ["I tried 12."]],
     ] as const) {
-      await canvas.getByText(node).click();
+      await openNode(page, node);
       await panel.getByRole("button", { name: `Open ${port}` }).first().click();
       const file = page.getByRole("dialog", { name: port });
       await expect(file).toContainText("iter 2 of 2");

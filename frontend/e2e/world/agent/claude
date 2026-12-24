@@ -1,0 +1,4 @@
+#!/bin/sh
+# The fake `claude` of the browser tests: first on the daemon's PATH, so PDO finds
+# it, launches it and reads it exactly as the real one. See claude.mjs.
+exec node "$(dirname "$(readlink -f "$0")")/claude.mjs" "$@"

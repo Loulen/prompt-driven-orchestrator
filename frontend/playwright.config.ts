@@ -26,6 +26,8 @@ export default defineConfig({
   testDir: "./e2e",
   // Only the specs: `e2e/*.test.ts` are vitest unit tests of the harness.
   testMatch: "**/*.spec.ts",
+  // These have a daemon each: playwright.journeys.config.ts.
+  testIgnore: ["journeys/**", "browser-only/**"],
   // CORE-341: reaps the Runs the suite created and fails on any branch or
   // worktree they leave in the repo it runs from (e2e/run-ledger.ts). Runs
   // after the webServer starts; its teardown runs before the webServer stops.
@@ -118,11 +120,6 @@ export default defineConfig({
     // stub instead of standing up a second `webServer` + project. This stays
     // entirely in the test harness — no product API (honours ADR-0009 vs a
     // runtime per-run node-command surface):
-    //   - `scroller`  → alt-screen + Application Cursor Mode + 80 markers, then
-    //                   block on `cat`. The exact mode where xterm.js's wheel→
-    //                   arrow-key translation activates (xterm-scroll-wheel).
-    //   - `echoer`    → `cat`, so typed input echoes back through the PTY bridge
-    //                   (terminal-preview's keystroke-echo assertion).
     //   - `waiter`    → after a beat (the node is running), declares a wait on
     //                   its user with the real CLI, `pdo wait-user --message …`,
     //                   then keeps the PTY alive (waiting-alert.spec.ts).
@@ -152,11 +149,6 @@ export default defineConfig({
         PDO_EXTENSION_DEFAULT_SOURCES: "off",
         PDO_TMUX_CMD_OVERRIDE:
           'case "$PDO_NODE_ID" in ' +
-          "scroller) " +
-          "printf '\\033[?1049h\\033[?1h'; " +
-          "i=1; while [ $i -le 80 ]; do printf 'MARKER_LINE_%d\\r\\n' \"$i\"; i=$((i+1)); done; " +
-          "printf 'OUTPUT_DONE\\r\\n'; exec cat ;; " +
-          "echoer) exec cat ;; " +
           `waiter) sleep 1; '${PDO_BIN}' wait-user --message '${E2E_WAITER_MESSAGE}'; exec sleep 600 ;; ` +
           "*) exec sleep 600 ;; " +
           "esac",

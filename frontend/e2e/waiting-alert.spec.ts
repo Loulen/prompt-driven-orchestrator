@@ -321,32 +321,6 @@ test.describe("Settings › Notifications", () => {
 });
 
 test.describe("Waiting alert — the notification", () => {
-  test("a live wait on a hidden tab notifies; the click opens the Run on the waiting node", async ({ page, baseURL }) => {
-    await installRecorder(page, { permission: "granted", visibility: "hidden", prefs: { notification: true, sound: false } });
-    await page.goto("/");
-    await connected(page);
-
-    const runName = `alert-${Date.now()}`;
-    const runId = await launchWaiterRun(page, baseURL, runName);
-
-    await expect.poll(() => recorded(page), { timeout: 20_000 }).toEqual([
-      {
-        title: "waiter is waiting for you",
-        body: `${runName} · Question · « ${WAITER_MESSAGE} »`,
-        tag: `${runId}:waiter:1`,
-      },
-    ]);
-
-    // The click: the tab comes back, the Run opens, the waiting node is selected.
-    await page.evaluate(() => {
-      const w = window as unknown as { __visibility: string; __notifications: Array<{ onclick: (() => void) | null }> };
-      w.__visibility = "visible";
-      w.__notifications[0].onclick?.();
-    });
-    await expect(page.getByTestId("awaiting-banner")).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByTestId("awaiting-banner")).toContainText(WAITER_MESSAGE);
-  });
-
   test("no alert while the tab is in view", async ({ page, baseURL }) => {
     await installRecorder(page, { permission: "granted", visibility: "visible", prefs: { notification: true, sound: true } });
     await page.goto("/");

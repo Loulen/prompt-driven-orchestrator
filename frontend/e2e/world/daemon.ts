@@ -85,7 +85,8 @@ export class Daemon {
       if (child.exitCode !== null || Date.now() > deadline) {
         throw new Error(`the daemon did not start on port ${this.port}:\n${this.log.slice(-4_000)}`);
       }
-      if (await fetch(`${this.url}/runs`).then((answer) => answer.ok, () => false)) return;
+      // A daemon that asks to sign in is started too.
+      if (await fetch(`${this.url}/runs`).then((answer) => answer.ok || answer.status === 401, () => false)) return;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   }

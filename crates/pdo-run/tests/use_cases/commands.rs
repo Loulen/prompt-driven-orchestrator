@@ -1178,18 +1178,27 @@ loop {"id": "items", "kind": "collection", "members": ["fan"], "over": "items"}
 "#,
     )
     .await;
-    // An interruption may leave the session alive: it is replaced, its neighbour's is not.
-    let play = Play::on(PAIR).await;
-    for gesture in [
-        "launch",
-        r#"node_interrupted a#1 {"reason": "outputs refused"}"#,
-        r#"{"kind": "reopen_run"}"#,
+    // An interruption may leave the session alive: it is replaced, its neighbour's is not. Nor is that
+    // of a lap already done.
+    let died = r#"node_interrupted a#1 {"reason": "outputs refused"}"#;
+    let not_launched = r#"node_interrupted w#2 {"reason": "spawn_aborted: no binary"}"#;
+    let fail = r#"c answers {"verdict": "FAIL"}"#;
+    let lap_2 = r#"loop_iter_started {"loop_node_id": "turn", "iter": 2, "max_iter": 5}"#;
+    for (graph, before, expected) in [
+        (PAIR, &["launch", died][..], &["pdo-r1-a-iter-1"][..]),
+        (LOOP, &["launch", "w", fail, lap_2, not_launched], &[]),
     ] {
-        play.gesture(gesture).await;
+        let play = Play::on(graph).await;
+        for gesture in before {
+            play.gesture(gesture).await;
+        }
+        play.w.tmux.killed.lock().unwrap().clear();
+        let answer = play.gesture(r#"{"kind": "reopen_run"}"#).await;
+        assert!(answer.starts_with("  answered 200"), "{answer}");
+        let mut killed = play.w.tmux.killed.lock().unwrap().clone();
+        killed.retain(|session| session.contains("-iter-"));
+        assert_eq!(killed, expected);
     }
-    let mut killed = play.w.tmux.killed.lock().unwrap().clone();
-    killed.retain(|session| session.contains("-iter-"));
-    assert_eq!(killed, ["pdo-r1-a-iter-1"]);
 }
 
 /// On a finished Run it is the scheduler that starts the nodes: the answer names them all the same

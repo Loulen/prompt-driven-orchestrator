@@ -35,8 +35,14 @@ loops:
   - { id: fan, kind: collection, over: topics, members: [item] }
 "#;
 
+const TWO_TOPICS: &str = "---\ntopics: [one, two]\n---\n";
+
 async fn complete(w: &World, node_id: &str, output: &str) {
-    let dir = worktree(w, "r1").join(format!(".pdo/artifacts/{node_id}/iter-1/out"));
+    complete_lap(w, node_id, 1, output).await;
+}
+
+async fn complete_lap(w: &World, node_id: &str, iter: i64, output: &str) {
+    let dir = worktree(w, "r1").join(format!(".pdo/artifacts/{node_id}/iter-{iter}/out"));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("output.md"), output).unwrap();
     let answer = w
@@ -46,12 +52,12 @@ async fn complete(w: &World, node_id: &str, output: &str) {
             CompleteNode {
                 run_id: "r1".into(),
                 node_id: node_id.into(),
-                iter: 1,
+                iter,
                 auto: false,
             },
         )
         .await;
-    assert_eq!(answer.status(), 200, "{node_id} completes");
+    assert_eq!(answer.status(), 200, "{node_id} lap {iter} completes");
 }
 
 fn assert_halted_with_nothing_live(w: &World) {
@@ -96,7 +102,7 @@ async fn a_halt_stops_every_lap_of_a_collection_at_work() {
     let w = world();
     seed_frozen(&w, "r1", GATE_BESIDE_A_COLLECTION).await;
     advance_run(&w.runs, "r1").await;
-    complete(&w, "list", "---\ntopics: [one, two]\n---\n").await;
+    complete(&w, "list", TWO_TOPICS).await;
     eventually(&w, "r1", "both laps start", |k| {
         k.iter().filter(|k| **k == EventKind::NodeStarted).count() == 4
     })
@@ -168,20 +174,24 @@ edges:
 "#;
 
 /// The Run waits for its started nodes, and the last of them reaches `End`
-/// without a reason: by its own edge, by a collection's barrier, or by the
-/// `done` port of a legacy loop. The reason deferred meanwhile still ends it.
+/// without a reason: by its own edge, by a collection's barrier once every lap
+/// is done, or by the `done` port of a legacy loop. The reason deferred
+/// meanwhile still ends it.
 #[tokio::test]
 async fn a_deferred_halt_is_not_lost_to_the_last_node_reaching_end() {
-    let one_topic = "---\ntopics: [one]\n---\n";
     for (yaml, last_nodes) in [
-        (GATE_BESIDE_A_NODE, vec![("slow", "done\n")]),
+        (GATE_BESIDE_A_NODE, vec![("slow", 1, "done\n")]),
         (
             GATE_BESIDE_A_COLLECTION,
-            vec![("list", one_topic), ("item", "done\n")],
+            vec![
+                ("list", 1, TWO_TOPICS),
+                ("item", 1, "done\n"),
+                ("item", 2, "done\n"),
+            ],
         ),
         (
             GATE_BESIDE_A_LOOP_NODE,
-            vec![("list", "done\n"), ("item", "done\n")],
+            vec![("list", 1, "done\n"), ("item", 1, "done\n")],
         ),
     ] {
         let w = world();
@@ -190,18 +200,105 @@ async fn a_deferred_halt_is_not_lost_to_the_last_node_reaching_end() {
 
         complete(&w, "gate", "done\n").await;
         settle().await;
-        for (node_id, output) in last_nodes {
+        for (node_id, lap, output) in last_nodes {
             assert_eq!(
                 state(&w, "r1").status,
                 RunStatus::Running,
-                "waits for {node_id}: {:?}",
+                "waits for {node_id} lap {lap}: {:?}",
                 kinds(&w, "r1")
             );
-            complete(&w, node_id, output).await;
+            assert_eq!(
+                state(&w, "r1").waiting_for_started_nodes,
+                None,
+                "not past End: {node_id} lap {lap} still leads there"
+            );
+            complete_lap(&w, node_id, lap, output).await;
             settle().await;
         }
 
         assert_halted_with_nothing_live(&w);
         assert!(!kinds(&w, "r1").contains(&EventKind::RunCompleted));
+    }
+}
+
+/// `list → item` (a collection) `→ end`, beside `slow`, which leads nowhere.
+const COLLECTION_BESIDE_A_NODE: &str = r#"name: collection-beside-a-node
+version: "1.0"
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: slow, name: Slow, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
+  - id: list
+    name: List
+    type: agent
+    isolated_worktree: false
+    inputs: [{ name: task }]
+    outputs: [{ name: out, frontmatter: { topics: { type: list } } }]
+  - { id: item, name: Item, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: slow, port: task } }
+  - { source: { node: start, port: user_prompt }, target: { node: list, port: task } }
+  - { source: { node: list, port: out }, target: { node: item, port: task } }
+  - { source: { node: item, port: out }, target: { node: end, port: result } }
+loops:
+  - { id: fan, kind: collection, over: topics, members: [item] }
+"#;
+
+/// The collection reaches `End` while another node works: one beside it, or
+/// the one its own barrier launches (`slow`, fed by `item`). The Run waits for
+/// it, then completes, once.
+#[tokio::test]
+async fn a_collection_that_reached_end_first_completes_the_run_after_the_last_node() {
+    let two_laps = vec![
+        ("list", 1, TWO_TOPICS),
+        ("item", 1, "done\n"),
+        ("item", 2, "done\n"),
+    ];
+    let after_the_collection = COLLECTION_BESIDE_A_NODE.replace(
+        "source: { node: start, port: user_prompt }, target: { node: slow",
+        "source: { node: item, port: out }, target: { node: slow",
+    );
+    for (case, yaml, before) in [
+        ("beside it", COLLECTION_BESIDE_A_NODE, two_laps.clone()),
+        (
+            "beside it, no item",
+            COLLECTION_BESIDE_A_NODE,
+            vec![("list", 1, "---\ntopics: []\n---\n")],
+        ),
+        ("launched by its barrier", &after_the_collection, two_laps),
+    ] {
+        let w = world();
+        seed_frozen(&w, "r1", &waiting(yaml)).await;
+        advance_run(&w.runs, "r1").await;
+        for (node_id, lap, output) in before {
+            complete_lap(&w, node_id, lap, output).await;
+            settle().await;
+        }
+        let run = state(&w, "r1");
+        assert_eq!(
+            run.status,
+            RunStatus::Running,
+            "{case}: {:?}",
+            kinds(&w, "r1")
+        );
+        assert_eq!(run.nodes["slow"].status, NodeStatus::Running, "{case}");
+        if run.nodes.contains_key("item") {
+            assert_eq!(run.waiting_for_started_nodes, Some(1), "{case}");
+        }
+
+        complete(&w, "slow", "done\n").await;
+        settle().await;
+
+        let log = kinds(&w, "r1");
+        assert_eq!(
+            state(&w, "r1").status,
+            RunStatus::Completed,
+            "{case}: {log:?}"
+        );
+        let ends = log
+            .iter()
+            .filter(|k| **k == EventKind::RunCompleted)
+            .count();
+        assert_eq!(ends, 1, "{case}: {log:?}");
     }
 }

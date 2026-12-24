@@ -152,10 +152,10 @@ pub(super) async fn settle_loops_collections_and_end(
     // resolved off every completed producer's frontmatter (ADR-0082).
     let fresh_frontmatter_by_node =
         resolve_completed_frontmatter(pipeline, &fresh_run_state, artifacts_dir);
-    // A `reason:` the Run deferred while it waited for its started nodes is not
-    // lost to the loop or the barrier that completes last.
-    let keep_deferred_halt = |actions| {
-        scheduler::deferred_halt_wins(
+    // A loop or a barrier that reaches `End` ends the Run like an ordinary edge:
+    // not over a node it launches itself, nor over a deferred `reason:`.
+    let defer_end = |actions| {
+        scheduler::defer_end_for_started_nodes(
             pipeline,
             &fresh_run_state,
             actions,
@@ -169,7 +169,7 @@ pub(super) async fn settle_loops_collections_and_end(
         .iter()
         .filter(|n| n.node_type == pipeline::NodeType::Loop)
     {
-        let loop_actions = keep_deferred_halt(scheduler::evaluate_loop_body_completion(
+        let loop_actions = defer_end(scheduler::evaluate_loop_body_completion(
             pipeline,
             &fresh_run_state,
             &loop_node.id,
@@ -203,7 +203,7 @@ pub(super) async fn settle_loops_collections_and_end(
         .iter()
         .filter(|r| r.kind == pipeline::LoopKind::Collection)
     {
-        let collection_actions = keep_deferred_halt(scheduler::evaluate_collection_barrier(
+        let collection_actions = defer_end(scheduler::evaluate_collection_barrier(
             pipeline,
             &fresh_run_state,
             region,

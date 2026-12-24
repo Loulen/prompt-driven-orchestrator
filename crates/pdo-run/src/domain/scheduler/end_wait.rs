@@ -11,7 +11,8 @@ use crate::domain::state::RunStatus;
 /// `reason:`) while a node is still `running`, `waiting` or `awaiting_user`,
 /// or this very pass spawns one; once none is, a `Halt` dropped earlier wins
 /// over a `Complete` ([`deferred_halt_wins`]). A pipeline that does not wait
-/// gets its actions back untouched — the Run ends at `End`, as before.
+/// gets its actions back untouched — the Run ends at `End`, as before. Every
+/// emitter of an end that a last node can trigger goes through here.
 pub fn defer_end_for_started_nodes(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -34,10 +35,9 @@ pub fn defer_end_for_started_nodes(
 /// Turn a `Complete` into the `Halt` the Run deferred while it waited for its
 /// started nodes: the last of them may reach `End` without a `reason:`, and
 /// must not complete the Run over the reason another producer left on
-/// (CORE-665). Every emitter of a `Complete` that a last node can trigger goes
-/// through here. A pass that halts by itself, or a Run that still waits, is
-/// left as it is.
-pub fn deferred_halt_wins(
+/// (CORE-665). A pass that halts by itself, or a Run that still waits, is left
+/// as it is.
+fn deferred_halt_wins(
     pipeline: &PipelineDef,
     run_state: &RunState,
     mut actions: Vec<SchedulerAction>,
@@ -120,9 +120,10 @@ pub fn end_reached_action(
         .cloned()
 }
 
-/// How the routing of each settled producer of `End`, replayed as it ran, ends
-/// the Run: one `Halt` or `Complete` per edge that reaches it, none while the
-/// Run has not reached `End`.
+/// How the routing of each settled producer of `End`, and the barrier of each
+/// closed collection, replayed as they ran, end the Run: one `Halt` or
+/// `Complete` per edge that reaches it, none while the Run has not reached
+/// `End`.
 fn ends_of_settled_producers(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -198,6 +199,11 @@ fn ends_of_settled_producers(
             .filter(ends_the_run),
         );
     }
+    ends.extend(
+        replay_fired_barriers(pipeline, run_state, frontmatter_by_node, vars)
+            .into_iter()
+            .filter(ends_the_run),
+    );
     ends
 }
 

@@ -240,9 +240,21 @@ describe("Overview prepares", () => {
       `Example Trigger ${MY_TRIGGER} active (it never fires a Run)`, `Run ${MY_RUN} completed`,
     ]);
 
+    expect(TOUR.intro!.prepare.map((item) => item.pending)).toEqual([
+      "Training repository /tmp/pdo-tutorial…", "Pipeline tutorial-overview in the Library…", `Example Trigger ${MY_TRIGGER}…`, `Run ${MY_RUN} running…`,
+    ]);
+
     await prepare();
     expect([writes(daemon).slice(5), found()]).toEqual([[repo], ["new", "new", ["tutorial-overview"]]]);
     expect(daemon.unknown).toEqual([]);
+
+    // Another tab just created the pipeline; the daemon refuses, and says why.
+    const other = instance();
+    other.on("POST /pipelines", new Status(409, { error: "already exists" }));
+    await step("pipeline").run();
+    expect(writes(other)).toHaveLength(1);
+    other.on("POST /repos/create", new Status(400, { error: "/tmp is read-only" }));
+    await expect(step("repo").run()).rejects.toThrow("/tmp is read-only");
   });
 
   it("a completed Run of this browser, the newest, or a new one", async () => {

@@ -81,7 +81,7 @@ it("writes paths under the daemon's home with a tilde, and back", () => {
     },
     ([path, home]) => untildify(path!, home),
   );
-  table({ "a folder": ["/work/shop-api/", "shop-api"], "a URL": ["git@host:team/api", "api"], "the root": ["/", "/"], "no slash": ["api", "api"] }, baseName);
+  table({ "a folder": ["/work/shop-api//", "shop-api"], "a URL": ["git@host:team/api", "api"], "the root": ["/", "/"], "no slash": ["api", "api"] }, baseName);
 });
 
 it("reads a condition as a sentence", () => {

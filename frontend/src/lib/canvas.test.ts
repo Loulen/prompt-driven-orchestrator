@@ -56,6 +56,7 @@ it("a drawn cycle gets its loop, a loop dies with its last cycle, and a deleted 
       "a loop on part of it does not cover it": [graph("a b c", "a>b b>c c>a", [bounded("a", "b")]), [loop("a", "b", "c")]],
       "back by its second way out": [graph("a b c", "a>c a>b b>a"), [loop("a", "b")]],
       "a loop that leads into another one": [graph("a b c", "a>b b>a c>a c>c"), [loop("a", "b"), loop("c")]],
+      "one that leads to a later node's: in the pipeline's order": [graph("a b c", "a>c c>c a>b b>a"), [loop("a", "b"), loop("c")]],
       "a loop of as many others does not either": [graph("a b c", "a>b b>a", [bounded("a", "c")]), [loop("a", "b")]],
       "through a node of the old loop type": [graph("a legacy", "a>legacy legacy>a"), []],
       "towards a node that is gone": [graph("a", "a>ghost ghost>a"), []],
@@ -207,14 +208,14 @@ it("cards that grow push down what lies under their row, and only that", () => {
 });
 
 it("compact cards rise by what their row can give: no two meet, nothing turns, and off again is the input", () => {
-  const rects = heights("0:65>30 100:65>30 100:87>52 100:120>30 300:65>30");
+  const rects = heights("0:65>30 100:87>52 100:65>30 100:120>30 300:65>30");
   expect(compactBands(rects)).toEqual([
     { top: 0, bottom: 65, gain: 35, before: 0, rampFrom: 30 },
     { top: 100, bottom: 220, gain: 35, before: 35, rampFrom: 130 },
     { top: 300, bottom: 365, gain: 35, before: 70, rampFrom: 330 },
   ]);
   const out = compactLayout(rects, [{ id: "p", x: 3, y: 47.5 }, { id: "q", x: 9, y: 500 }]);
-  expect(Object.values(out.rects)).toEqual([[0, 0, 30], [260, 65, 30], [520, 65, 52], [780, 65, 30], [1040, 230, 30]].map(([x, y, h]) => ({ x, y, w: 208, h })));
+  expect(Object.values(out.rects)).toEqual([[0, 0, 30], [260, 65, 52], [520, 65, 30], [780, 65, 30], [1040, 230, 30]].map(([x, y, h]) => ({ x, y, w: 208, h })));
   expect(out.points).toEqual({ p: { x: 3, y: 30 }, q: { x: 9, y: 395 } });
   expect(compactLayout(rects).points).toEqual({});
   // End is no taller: its row stays, and so does what is under it.

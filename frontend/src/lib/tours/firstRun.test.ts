@@ -208,6 +208,8 @@ describe("First run", () => {
         [],
       ]);
       expect(localStorage.getItem("pdo.newRun.lastProject")).toBe("new"); // New Run opens on it
+      const { files } = JSON.parse(repo.replace("POST /repos/create ", "")) as { files: { content: string }[] };
+      expect(files.map((file) => file.content.split("\n")[0])).toEqual(["# pdo-tutorial", "Notes"]);
 
       const { yaml, prompts } = JSON.parse(written.replace("PUT /pipelines/tutorial-interactive ", ""));
       const { nodes, edges } = load(yaml) as { nodes: { id: string; view: { x: number; y: number } }[]; edges: unknown[] };

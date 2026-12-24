@@ -308,6 +308,7 @@ it("the panel says whether an edge fired once its source is done, with the claus
       "nor one from another output": [[state("completed", "running", ran({ source_port: "spec" })), edge], fired(true)],
       "nor one from another node": [[state("completed", "running", ran({ source_node: "other" })), edge], fired(true)],
       "nor one to another node": [[state("completed", "running", ran({ target_node: "other" })), edge], fired(true)],
+      "a clause written by hand that is no map": [[state("completed", "running"), { ...edge, when: "iter >= max" as never }], { fired: true, last_value: null, evaluated_at: "reviewer done", iter: 2 }],
       "otherwise": [[state("completed", "running"), { ...edge, when: undefined, else: true }], fired(true, "else")],
       "no condition": [[state("completed", "running"), { ...edge, when: undefined }], fired(true, null)],
       "End received it": [[end([["result", "received", null]]), toEnd], fired(true, null)],

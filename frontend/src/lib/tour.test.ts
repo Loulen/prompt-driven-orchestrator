@@ -254,7 +254,8 @@ it("a panel shown read-only can be explored, never changed", async () => {
   });
   const events = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "auxclick", "beforeinput", "paste", "cut", "drop", "wheel"];
   const allowed = (selector: string) => events.filter((type) => passes(selector, type));
-  expect([allowed("aside textarea"), allowed("select"), allowed("#target"), allowed("#free")]).toEqual([["wheel"], ["wheel"], events, events]);
+  // The panel itself, between its controls, has nothing to change.
+  expect([allowed("aside textarea"), allowed("select"), allowed("#target"), allowed("#free"), allowed("aside")]).toEqual([["wheel"], ["wheel"], events, events, events]);
 
   // A drop or a key can reach a bare text, or the page itself.
   const onto = (target: Node, event: Event) => fireEvent(target, event);

@@ -13,7 +13,7 @@ type Complete<T> = { [K in keyof Required<T>]: NonNullable<T[K]> };
 
 const port = (name: string): Complete<PortDef> => ({
   name, port_type: "html", required: true, description: "not saved", instructions: "Name the owner.\nSay when.",
-  frontmatter: { verdict: { type: "enum", allowed: ["PASS", "FAIL"] }, done: { type: "bool", allowed: null } }, when: { verdict: { eq: "PASS" } },
+  frontmatter: { verdict: { type: "enum", allowed: ["PASS", "FAIL"] }, done: { type: "bool", allowed: null }, note: { type: "string", allowed: undefined } }, when: { verdict: { eq: "PASS" } },
 });
 const NODE: Complete<EditorNodeDef> = {
   id: "n1", name: "Node: one", type: "agent", interactive: true, orchestrator: true, on_demand: true, free_live_artifacts: true, auto_fail: false, isolated_worktree: true,
@@ -81,7 +81,8 @@ const PORT = `
       verdict:
         type: enum
         allowed: [PASS, FAIL]
-      done: { type: bool }`;
+      done: { type: bool }
+      note: { type: string }`;
 const PORT_REST = `
     when:
       verdict: { eq: PASS }

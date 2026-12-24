@@ -78,6 +78,7 @@ it("keeps the info panel on the pipeline it describes, and on a tab it has", () 
   table(
     {
       "another pipeline": [["a", "b"], true],
+      "another one that differs after an @": [["long-pipeline-name@one", "long-pipeline-name@two"], true],
       "another Run of the same pipeline": [["__run__A", "__run__B"], true],
       "the first tab": [[null, "__run__b"], true],
       "no tab any more": [["a", null], true],

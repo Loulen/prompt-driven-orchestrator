@@ -15,6 +15,10 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.2
+
+- A tool call its session never answered reads "no result" with a neutral icon in the Conversation and in Chat mode once its node has ended, as in the Transcript tab: it showed a green check. An answer written a few seconds after the node ended now shows without a reload.
+
 ## 2.143.1
 
 - A node that starts just as the previous one ends no longer stays "Interrupted" with "server exited unexpectedly": PDO asks tmux again.

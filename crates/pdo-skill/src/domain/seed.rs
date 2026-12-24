@@ -95,6 +95,8 @@ pub const STARTER_SETUP_PIPELINE_ID: &str = "setup-starter-pipelines";
 /// The seeded `pipeline-doctor` `SKILL.md` (CORE-534, spec « Pipeline Doctor »):
 /// best practices for designing a pipeline. No node toggle selects it: a
 /// skill PDO manages, it reaches the support agent with the others.
+/// v3 (CORE-623): an exhausted bounded loop is a legitimate state, the
+/// human's signal; no exhaustion edge.
 pub const PIPELINE_DOCTOR_SKILL_MD: &str = include_str!("seed/pipeline-doctor/SKILL.md");
 
 /// The reference files of `pipeline-doctor`: the pipeline YAML and how to edit
@@ -399,7 +401,7 @@ mod tests {
     #[test]
     fn pipeline_doctor_carries_the_spec_text_and_a_tracing_mode_never_a_gate() {
         let md = PIPELINE_DOCTOR_SKILL_MD;
-        assert!(md.contains("skill_version: 2"));
+        assert!(md.contains("skill_version: 3"));
         assert!(!md.contains("> v8"), "no drafting marker");
         assert!(!md.contains("validée"), "no drafting marker");
         assert!(md.contains("## 0. Start from the human"));
@@ -416,18 +418,23 @@ mod tests {
             .unwrap()
             .1;
         // The YAML knowledge: nodes, multi-port edges, conditions, `else`,
-        // bounded loops with their exhaustion exit, convergence.
+        // bounded loops and their exhausted state, convergence.
         for needle in [
             "isolated_worktree:",
             "ports: [spec, mockup]",
             "`<port>.<field>`",
             "else: true",
             "max_iter:",
-            "iter: { gte: 3 }",
+            "region_exhausted",
             "## Convergence",
         ] {
             assert!(yaml.contains(needle), "{needle}");
         }
+        // An exhausted loop is the human's signal (CORE-623): no exhaustion
+        // edge, the run awaits the user, who raises the cap or cancels.
+        assert!(md.contains("region_exhausted") && md.contains("--max <n>"));
+        assert!(!md.contains("exhaustion exit") && !md.contains("its own edge"));
+        assert!(!yaml.contains("iter: { gte") && !yaml.contains("exhaustion exit"));
         // The operators the runtime evaluates (`neq`, not `ne`).
         assert!(yaml.contains("`neq`") && !yaml.contains("`ne`"));
         // `mode: manual` is a tracing mode, never a gate.

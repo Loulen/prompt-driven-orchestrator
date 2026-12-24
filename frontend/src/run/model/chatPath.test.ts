@@ -152,6 +152,24 @@ describe("nodeCounter", () => {
     expect(chatPathOf(r, "plan", back, fan).exits[1].loop).toBeNull();
   });
 
+  it("reads a `$var` bound and a `$var` condition as the Run's value (CORE-624)", () => {
+    const r = run({ plan: "running", impl: "pending" });
+    Object.assign(r.nodes.plan, laps(1, 1));
+    const back = [edge("plan", "impl", { when: { iter: { gte: "$max_iter" } } as never }), edge("plan", "plan", { else: true })];
+    const loops = [{ id: "mine", kind: "bounded", members: ["plan"], max_iter: "$max_iter" }] as never;
+    const variables = { max_iter: { default: 5 } };
+    const path = chatPathOf(r, "plan", back, loops, variables);
+    expect(path.exits.map((x) => [x.label, x.loop])).toEqual([["Iter ≥ 5", null], ["else", "1/5"]]);
+    expect(nodeCounter(r, "plan", path, { loops, variables })?.label).toBe("1/5");
+    // The launch value wins over the default; without the tab, only the launch values are known.
+    const launched = { ...r, variables: { max_iter: 3 } } as RunState;
+    expect(chatPathOf(launched, "plan", back, loops, variables).exits[0].label).toBe("Iter ≥ 3");
+    expect(chatPathOf(r, "plan", back, loops).exits.map((x) => [x.label, x.loop])).toEqual([
+      ["Iter ≥ $max_iter", null],
+      ["else", "1/$max_iter"],
+    ]);
+  });
+
   it("counts an iteration read in the thread on the same denominator as the current one", () => {
     const r = run({ plan: "completed", impl: "running" }, {
       loop_states: { mine: { loop_node_id: "mine", current_iter: 2, max_iter: 5, break_received: false, done: false } },

@@ -25,6 +25,7 @@ import type { Project } from "../workspace/model/project";
 import { resolveNodeInspector } from "../lib/structuralMarkers";
 import { markerReached } from "../pipeline/components/editNodeDerivation";
 import { deriveEdgeTrigger } from "../lib/edgeTrigger";
+import { runOperandReader } from "../run/model/chatPath";
 import { useInspectorTab } from "../hooks/useInspectorTab";
 import { useOnHitChosen } from "../run/store/runSearchStore";
 import { useEditStore } from "../pipeline/store/editStore";
@@ -115,8 +116,8 @@ export default function RightPane({
       ? editTab.pipeline.edges[selection.edgeIndex] ?? null
       : null;
   const edgeTrigger =
-    selectedEdge && editTab?.scope === "run"
-      ? deriveEdgeTrigger(selectedRun, selectedEdge)
+    selectedEdge && editTab?.scope === "run" && selectedRun
+      ? deriveEdgeTrigger(selectedRun, selectedEdge, runOperandReader(selectedRun, editTab.pipeline.variables))
       : null;
 
   const isEditingRun = editTab?.scope === "run";

@@ -210,6 +210,15 @@ export function iterationStatusOnShow(node: NodeState, iter: number): NodeStatus
 }
 
 /**
+ * When iteration `iter` of the node started, as the panel shows it: its row's,
+ * the node's own for the current iteration whose row lacks it; `null` when
+ * unknown. The terminal reads a change of it as a restart in place (CORE-653).
+ */
+export function iterationStartOnShow(node: NodeState, iter: number): string | null {
+  return nodeIterationTimings(node).find((i) => i.iter === iter)?.started_at ?? null;
+}
+
+/**
  * Whether the node's panel attaches a terminal to iteration `selectedIter`:
  * not before the node starts, nor on the current iteration of a node `waiting`
  * for a session slot, which holds no session (CORE-527: a throttled Restart

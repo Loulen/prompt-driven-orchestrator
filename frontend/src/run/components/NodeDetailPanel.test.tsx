@@ -89,6 +89,7 @@ function MockTmuxTerminal({
   expanded,
   onExpand,
   status,
+  sessionStart,
   paneSource,
   onSpectatingChange,
   toolbarIdentity,
@@ -101,6 +102,7 @@ function MockTmuxTerminal({
   onExpand?: () => void;
   expandKbd?: string;
   status?: string;
+  sessionStart?: string | null;
   paneSource?: { runId: string; nodeId: string; iter: number };
   onSpectatingChange?: (spectating: boolean) => void;
   toolbarIdentity?: React.ReactNode;
@@ -119,6 +121,7 @@ function MockTmuxTerminal({
       data-title={title}
       data-expanded={expanded}
       data-status={status}
+      data-session-start={sessionStart ?? undefined}
       data-pane-source={paneSource ? JSON.stringify(paneSource) : undefined}
     >
       {/* #44: the toolbar slots the enlarged view fills. */}
@@ -1124,6 +1127,34 @@ describe("NodeDetailPanel", () => {
       expect(term.getAttribute("data-pane-source")).toBe(
         JSON.stringify({ runId: "run-1", nodeId: "cop", iter: 1 }),
       );
+    });
+  });
+
+  // CORE-653: the terminal reads a new start while live as a restart in place.
+  describe("the start of the shown iteration", () => {
+    it("is handed to the terminal, the node's own for a current row that lacks it, the row's for an older one", async () => {
+      render(
+        <NodeDetailPanel
+          node={makeNode({
+            status: "running",
+            node_id: "cop",
+            iter: 2,
+            started_at: "2026-12-24T11:49:28.334Z",
+            iterations: [
+              { iter: 1, status: "completed", started_at: "2026-12-24T11:40:00.000Z", completed_at: null },
+              { iter: 2, status: "running", started_at: null, completed_at: null },
+            ],
+          })}
+          runId="run-1"
+        />,
+      );
+      await act(async () => {});
+      expect(screen.getByTestId("tmux-terminal")).toHaveAttribute("data-session-start", "2026-12-24T11:49:28.334Z");
+
+      fireEvent.click(screen.getByRole("button", { name: /^Iteration 2 of/ }));
+      fireEvent.click(await screen.findByTestId("iter-option-1"));
+      await act(async () => {});
+      expect(screen.getByTestId("tmux-terminal")).toHaveAttribute("data-session-start", "2026-12-24T11:40:00.000Z");
     });
   });
 

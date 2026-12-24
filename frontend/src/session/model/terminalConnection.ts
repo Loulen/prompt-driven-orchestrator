@@ -45,14 +45,30 @@ export function isVeiled(mode: PaneMode, dropped: boolean, settled: boolean): bo
 /** The statuses of a node whose session is up. */
 const LIVE_STATUSES = new Set(["running", "awaiting_user"]);
 
+/** What the terminal knows of its node's session at one moment: its status,
+ *  and when it started (the shown iteration's `started_at`, if known). */
+export interface SessionMark {
+  status: string | undefined;
+  startedAt?: string | null;
+}
+
+/** Whether a node of this status holds its session up. */
+export const isLive = (status: string | undefined): boolean => status !== undefined && LIVE_STATUSES.has(status);
+
 /**
- * Whether the node's session came back: its status turned live from one that
- * is not (a restart or a recovery of an `interrupted` node, a retry of a
- * `failed` one, under the same session name). The terminal whose socket fell
- * with the old session reconnects then, by itself — it stayed on « Terminal
- * connection closed » until Reconnect (FP of CORE-227). `running` ⇄
- * `awaiting_user` is the same session.
+ * Whether the node's session came back under the same session name, so the
+ * terminal whose socket fell with the old one reconnects by itself:
+ * - its status turned live from one known and not live (a restart or a
+ *   recovery of an `interrupted` node, a retry of a `failed` one; it stayed on
+ *   « Terminal connection closed » until Reconnect, FP of CORE-227);
+ * - or it stayed live and its start changed (a restart in place of a live
+ *   session, Restart clean: the status never leaves `running`, CORE-653).
+ *
+ * `running` ⇄ `awaiting_user` with the same start is the same session; so is a
+ * Runner back, which keeps `started_at`. An unknown start proves nothing.
  */
-export function sessionCameBack(previous: string | undefined, next: string | undefined): boolean {
-  return next !== undefined && LIVE_STATUSES.has(next) && previous !== undefined && !LIVE_STATUSES.has(previous);
+export function sessionCameBack(previous: SessionMark, next: SessionMark): boolean {
+  if (!isLive(next.status) || previous.status === undefined) return false;
+  if (!isLive(previous.status)) return true;
+  return previous.startedAt != null && next.startedAt != null && previous.startedAt !== next.startedAt;
 }

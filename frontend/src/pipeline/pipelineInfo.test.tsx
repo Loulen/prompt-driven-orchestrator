@@ -309,6 +309,8 @@ it("lists the draft and the versions, shows one read only and restores one", asy
   late({ versions: list });
   await step("again", click(control("button", "Retry")));
   await step("read", change(() => answer(), 50));
+  // What came from outside PDO is set apart by its colour.
+  seen.push([...document.querySelectorAll(".pi-vrow__title[data-ext]")].map((title) => title.textContent));
   daemon.on("GET /pipelines/flow/versions", { versions: list });
   await step("a change in the draft", change(() => store().updateNode("a", { name: "Again" }), 500));
   await step("a minute later", settle(60_000));
@@ -356,6 +358,7 @@ it("lists the draft and the versions, shows one read only and restores one", asy
       "+ v2 Add a loop (theo (t)) T(‹theo (t)›‹theo (t)› 12 Dec <play>4‹4 runs› [<eye> View v2] [<rotate-ccw> Restore v2 into the draft]‹v2 · Add a loop · Dec 12, 10:00 AM›",
       "+ v1 v1 file‹The file the versions started from› 11 Dec <play>1‹1 run› [<eye> View v1] [<rotate-ccw> Restore v1 into the draft]‹v1 · Dec 11, 10:00 AM›",
     ],
+    ["external edit"],
     [
       "a change in the draft",
       "- a agent A @0,0 out out",

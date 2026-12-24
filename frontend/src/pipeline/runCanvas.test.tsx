@@ -288,6 +288,9 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
   const nodes = () => ({ a: lap(2), b: lap(1), c: lap(2), d: lap(1), e: lap(2) });
   const page = await live(rounds(), runOf(nodes(), { loop_costs: { review: cost(3.9, 5), solo: cost(0.85, 1), each: cost(2) } as never, collection_states: { each: { region_id: "each", total_items: 4, done: false, entry: "d", members: ["d", "e"] } } }));
   const loops = () => short(/^(region-chrome-.*|c)$/);
+  // What a budget turns amber and spent laps turn red: a loop's frame, its corner, the badge of a loop of one node.
+  const tints = () => [...document.querySelectorAll<HTMLElement>(".cv-region, .cv-region__corner, .cv-n__loop")]
+    .filter((el) => el.matches("[data-budget], [data-exhausted]")).map((el) => `${el.matches("[data-budget]") ? "amber" : "red"} ${/(corner|loop|region)$/.exec(el.className)![0]}`);
   const seen: unknown[] = [["under way", ...loops()]];
   await page.run(runOf(nodes(), { loop_costs: { review: cost(4, 5) } as never }));
   seen.push(["four fifths spent, the list not read yet", ...loops()]);
@@ -303,6 +306,9 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
   seen.push(["out of laps, unnamed", ...short(/^region-chrome-review$/)]);
   await page.run(runOf(nodes(), { status: "awaiting_user", awaiting_reason_code: "region_exhausted" }));
   seen.push(["unnamed, laps left", ...short(/^region-chrome-review$/)]);
+  // The last lap allowed is under way: the loop is not stuck yet.
+  await page.run(runOf({ ...nodes(), a: lap(3) }));
+  seen.push(["last lap", ...short(/^region-chrome-review$/), ...tints()]);
   // A Retry upstream of the loop opened its next lap with more of them allowed, its nodes not run again yet.
   const raised = { region_max_iter_overrides: { review: 5 }, loop_states: { review: { loop_node_id: "review", current_iter: 3, max_iter: 5, break_received: false, done: false } } };
   for (const over of [{}, { status: "awaiting_user", awaiting_reason_code: "region_exhausted" }] as const) {
@@ -317,18 +323,18 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
   }
   await page.run(runOf({ ...nodes(), a: lap(3) }, { status: "awaiting_user", awaiting_reason_code: "region_exhausted", awaiting_region_id: "review" }));
   // Red on the loop that is stuck, and on it alone.
-  seen.push(["out of laps", ...loops(), [...document.querySelectorAll<HTMLElement>("[data-testid=loop-region-header]")].map((el) => el.dataset.exhausted ?? "-").join(" ")]);
+  seen.push(["out of laps", ...loops(), tints()]);
   await click("loop-region-route-from-manager");
   seen.push([daemon.sent(), picked()]);
   await page.run(runOf(nodes(), { status: "awaiting_user", awaiting_reason_code: "region_budget_exhausted", awaiting_region_id: "review", loop_costs: { review: cost(5.2, 5) } as never }));
-  seen.push(["out of money", ...loops()]);
+  seen.push(["out of money", ...loops(), tints()]);
   await click("loop-region-end");
   seen.push([daemon.sent(), picked()]);
   await click("loop-region-raise-cap");
   await settle(300);
   seen.push([picked(), tab().runEditing, toolbar(), look("pane")]);
   await page.run(runOf(nodes(), { status: "awaiting_user", awaiting_reason_code: "region_budget_exhausted", awaiting_region_id: "solo", loop_costs: { solo: cost(1.2, 1) } as never }));
-  seen.push(["a loop of one node", ...loops()]);
+  seen.push(["a loop of one node", ...loops(), tints()]);
   expect(seen).toEqual([
     [
       "under way",
@@ -347,6 +353,7 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
     ["a list with a cap", "region-chrome-each @580,-26 248x279 | [<split> 2 items · $4.00]"],
     ["out of laps, unnamed", "region-chrome-review @-20,-26 248x307 | [<repeat> 3/3 · ≤ $5] / exhausted · unrouted[Route from manager]"],
     ["unnamed, laps left", "region-chrome-review @-20,-26 248x279 | [<repeat> 2/3 · ≤ $5]"],
+    ["last lap", "region-chrome-review @-20,-26 248x279 | [<repeat> 3/3 · ≤ $5]"],
     ["more laps allowed on the Run", "region-chrome-review @-20,-26 248x279 | [<repeat> 3/5 · ≤ $5]"],
     ["more laps allowed on the Run", "region-chrome-review @-20,-26 248x279 | [<repeat> 3/5 · ≤ $5]"],
     ["interrupted completed", "open", "interrupted"],
@@ -358,7 +365,7 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
       "region-chrome-review @-20,-26 248x307 | [<repeat> 3/3 · ≤ $5] / exhausted · unrouted[Route from manager]",
       "region-chrome-each @580,-26 248x279 | [<split> 2 items]",
       "c @300,0 208x49 status=running st=running | <bot: Agent> C ↻ 2/2 · ≤ $1 <loader-circle: Running> / <timer> 10m 0s <coins> ·",
-      "true -",
+      ["red region", "red corner"],
     ],
     [[`POST /runs/r1/commands {"kind":"end_region","region_id":"review"}`], "none"],
     [
@@ -366,6 +373,7 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
       "region-chrome-review @-20,-26 248x307 warn | [<wallet> 2/3 · $5.20 / $5] / budget reached[raise cap] [end region]",
       "region-chrome-each @580,-26 248x279 | [<split> 2 items]",
       "c @300,0 208x49 status=running st=running | <bot: Agent> C ↻ 2/2 · ≤ $1 <loader-circle: Running> / <timer> 10m 0s <coins> ·",
+      ["amber region", "amber corner"],
     ],
     [[`POST /runs/r1/commands {"kind":"end_region","region_id":"review"}`], "none"],
     [
@@ -396,6 +404,7 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
       "region-chrome-review @-20,-26 248x312 | [<repeat> 2/3 · ≤ $5]",
       "region-chrome-each @580,-26 248x312 | [<split> 2 items]",
       "c @300,0 208x83 status=running st=running warn | <bot: Agent> C ↻ 2/2 · $1.20 / $1 <loader-circle: Running> / <bot> inherit <repeat> ×2 <timer> 10m 0s <coins> · / budget reached · awaiting you",
+      ["amber loop"],
     ],
   ]);
 });
@@ -436,8 +445,9 @@ it("keeps the way out of a stuck loop above the cards and the wires, its frame l
 const small = () => flow([start(put(0, 0)), node("a", put(0, 200)), node("b", put(400, 200)), end(put(400, 400))], ["start.prompt>a.in", "a.out>b.in"], { notes: [{ id: "n", content: "hi", ...put(700, 0) }], name: "Flow" });
 /** Every gesture that changes a drawing: what each one changed. */
 async function handle() {
+  const from = nodeEl("a").style.transform;
   await dragCard("a", 40, 40);
-  const drag = changed();
+  const drag = [...changed(), nodeEl("a").style.transform === from ? "stays" : "moves"];
   await dragCard("n", 40, 40);
   const note = changed();
   await pull([rim("b", "bottom"), within("end", 40, 4)]);
@@ -454,7 +464,10 @@ async function handle() {
 it("only lets a Run be looked at until it is edited for itself, then asks before it drops an edit", async () => {
   const page = await live(small(), runOf({ a: step("running") }));
   // What the pointer says of a border: a wire may start there, or not.
-  const border = () => nodeEl("a").querySelector<HTMLElement>("[data-handleid=rim-right]")!.style.cursor;
+  const border = () => {
+    const rim = nodeEl("a").querySelector<HTMLElement>("[data-handleid=rim-right]")!;
+    return `${rim.style.cursor}${rim.matches(".connectable") ? ", takes a wire" : ""}`;
+  };
   const locked = [toolbar(), await handle(), cards(/^b$/).length, border()];
   await hit(middle("b"));
   const seen: unknown[] = [locked, picked()];
@@ -499,7 +512,7 @@ it("only lets a Run be looked at until it is edited for itself, then asks before
       [
         "[<pencil> Edit] [<maximize> Fit view] [<zoom-in> Zoom in] [<zoom-out> Zoom out] <icon> [<search> Search the Run's transcripts] [<info> Pipeline info]",
       ],
-      { drag: [], note: [], wired: [], menu: null, undone: [] },
+      { drag: ["stays"], note: [], wired: [], menu: null, undone: [] },
       1,
       "default",
     ],
@@ -509,13 +522,13 @@ it("only lets a Run be looked at until it is edited for itself, then asks before
       [
         "[on <pencil> Finish editing] [<plus> Add] [off <undo2> Undo] [off <redo2> Redo] [<maximize> Fit view] [<zoom-in> Zoom in] [<zoom-out> Zoom out] <icon> [<search> Search the Run's transcripts] [<info> Pipeline info]",
       ],
-      { drag: ["- a agent A @0,200 out out", "+ a agent A @40,240 out out"], note: [`- note n @700,0 "hi"`, `+ note n @740,40 "hi"`], wired: [
+      { drag: ["- a agent A @0,200 out out", "+ a agent A @40,240 out out", "moves"], note: [`- note n @700,0 "hi"`, `+ note n @740,40 "hi"`], wired: [
         `+ b.out>end.result {"mode":"manual","source_anchor":{"offset":104,"side":"bottom"},"target_anchor":{"offset":40,"side":"top"},"target_side":"top","waypoints":[{"x":474,"y":295},{"x":474,"y":355},{"x":444,"y":355},{"x":444,"y":370}]}`,
       ], menu: ["[<copy>Duplicate]", "[<file-down>Export as YAML…]", "[<trash2>Delete]"], undone: [
         `- b.out>end.result {"mode":"manual","source_anchor":{"offset":104,"side":"bottom"},"target_anchor":{"offset":40,"side":"top"},"target_side":"top","waypoints":[{"x":474,"y":295},{"x":474,"y":355},{"x":444,"y":355},{"x":444,"y":370}]}`,
       ] },
       true,
-      "crosshair",
+      "crosshair, takes a wire",
     ],
     [
       "Finish editing with unsaved changes?‹Finish editing with unsaved changes?›",
@@ -538,7 +551,7 @@ it("only lets a Run be looked at until it is edited for itself, then asks before
         `+ b agent B @400,200 out out {"isolated_worktree":false}`,
       ],
       ["[<maximize> Fit view] [<zoom-in> Zoom in] [<zoom-out> Zoom out] [<search> Search the Run's transcripts] [<info> Pipeline info]"],
-      { drag: [], note: [], wired: [], menu: null, undone: [] },
+      { drag: ["stays"], note: [], wired: [], menu: null, undone: [] },
     ],
   ]);
 });

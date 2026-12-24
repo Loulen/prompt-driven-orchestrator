@@ -33,9 +33,12 @@ it("says which loop spent its budget, and leads to its cap or ends it", async ()
   await click("run-budget-end-region");
   await settle(50);
   seen.push([daemon.sent(), toasts()]);
+  // Opened by hand, the settings of the pipeline stay in front of what is picked: the name of the loop closes them.
+  await click("toolbar-info");
   await click("run-budget-region");
   seen.push([picked(), shown("run-budget-reached"), shown("region-inspector")]);
   await act(async () => store().setSelection({ kind: "none", id: null }));
+  await click("toolbar-info");
   await click("run-budget-raise-cap");
   await settle(300);
   seen.push([picked(), tab().runEditing, document.activeElement === at("region-max-cost")]);
@@ -44,6 +47,11 @@ it("says which loop spent its budget, and leads to its cap or ends it", async ()
   seen.push(banner());
   await page.run(parked({ awaiting_region_id: undefined }));
   seen.push([shown("run-budget-reached"), look("run-awaiting-reason")]);
+  // The same loop named by another stop, then the budget of a Run that goes on.
+  await page.run(parked({ awaiting_reason_code: "region_exhausted" }));
+  seen.push(["laps spent", shown("run-budget-reached")]);
+  await page.run(parked({ status: "running" }));
+  seen.push(["going on", shown("run-budget-reached")]);
   expect(seen).toEqual([
     [
       "status! <wallet> Budget reached · awaiting you Loop review [raise cap] [end region]‹Loop review›",
@@ -61,6 +69,8 @@ it("says which loop spent its budget, and leads to its cap or ends it", async ()
       "Loop [gone] reached its cost cap. Its exit was not followed. Raise the cap and resume, or end the region.",
     ],
     [false, ["<circle-question-mark> Interrupted · awaiting you the budget‹the budget›"]],
+    ["laps spent", false],
+    ["going on", false],
   ]);
 });
 
@@ -87,6 +97,9 @@ it("says what was written in the draft from outside the page, and by whom", asyn
   await act(async () => daemon.draft("p").tell({ type: "participants", participants: [me, agent] } as never));
   await settle(50);
   seen.push(["Alice at home", lines(), look("draft-presence", { roles: true }), cards(/^a$/)]);
+  // More from the same hand stays on its line, which one press takes away.
+  await tell({ kind: "command_line", actor: alice, display: { name: "Alice Martin", avatar_url: null }, fields: ["name of b"] } as never);
+  seen.push(lines()!.slice(1));
   await click(control("button", "Dismiss", screen.getAllByTestId("draft-notice")[1]));
   seen.push(lines());
   await click("draft-notice-see-version");
@@ -109,6 +122,7 @@ it("says what was written in the draft from outside the page, and by whom", asyn
         "a @0,0 208x65 | <bot>Agent‹Alice Martin's agent› / <bot: Agent> A‹A› / <bot> inherit‹Inherits the run agent: inherit› <git-fork> run‹Worktree: run› <file-text: markdown> out‹out · markdown›",
       ],
     ],
+    ["status! <square-terminal> You wrote from the command line · name of a and name of b‹You wrote from the command line · name of a and name of b› [<x> Dismiss]"],
     [
       "status! <file-diff> p.yaml changed outside · kept as v1 · external edit · merged: prompt of a and edge a → b‹p.yaml changed outside · kept as v1 · external edit · merged: prompt of a and edge a → b› [See v1] [<x> Dismiss]",
     ],

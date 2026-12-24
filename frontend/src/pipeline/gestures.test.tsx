@@ -130,6 +130,9 @@ it("draws a wire from any side of a card to any side of another, along the way t
   await draw("into the left of End", rim("b", "left", 20), { x: 380, y: 412 }, rim("end", "left"));
   await draw("onto a note", rim("b", "right"), middle("n"));
   await draw("into the void", rim("a", "right"), { x: 300, y: 500 });
+  // A wire is pulled: a click on a border, then on another card, draws none.
+  for (const place of [rim("a", "right"), rim("b", "left"), rim("a", "bottom"), middle("b")]) await hit(place);
+  seen.push(["two clicks", ...changed(), picked()]);
   expect(seen).toEqual([
     [
       "right to left",
@@ -201,6 +204,7 @@ it("draws a wire from any side of a card to any side of another, along the way t
     ],
     ["onto a note", "none"],
     ["into the void", "none"],
+    ["two clicks", "node b"],
   ]);
 });
 
@@ -456,7 +460,8 @@ it("holds a corridor out of the card it lands on, until the hand is past it", as
 it("moves a wire's labels where the hand drops them", async () => {
   await openEditor({ p: { ...pair({ when: { ok: { eq: true } }, show_output_labels: true }, "one.x+y>two.in"), nodes: [node("one", { ...put(0, 0), outputs: outputs("x", "y") }), node("two", put(400, 300))] } });
   const seen: unknown[] = [wires()];
-  const label = (kind: string) => document.querySelector(`[data-testid^="edge-${kind}"]:not(button)`)!;
+  // The layer they are on lets the pointer through: a label the hand can take asks for it.
+  const label = (kind: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid^="edge-${kind}"]:not(button)`)].find((el) => el.style.pointerEvents === "all")!;
   for (const [what, kind, keys] of [["an output", "output-label-e-0-y", {}], ["the condition", "condition-label-e-0", {}], ["by its right button", "condition-label-e-0", { button: 2 }]] as const) {
     const el = label(kind);
     const from = spot(el);

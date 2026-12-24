@@ -24,6 +24,7 @@ const doc = () => flow([
   node("a", { name: "Reviewer", interactive: true, orchestrator: true, on_demand: true, skills: [skill("tdd")] }),
   node("sh", { type: "script", name: undefined, outputs: [] }),
   node("bare"),
+  node("plain"),
 ]);
 type Before = NonNullable<NonNullable<Parameters<typeof openEditor>[1]>["before"]>;
 const open = (nodes: Record<string, Partial<NodeState>>, over: object = {}, before?: Before) => {
@@ -48,7 +49,7 @@ it("shows what ran on one tab, and what it runs with on the other", async () => 
       { name: "TARGET", value: "/runs/r1/target", layer: "project", secret: false },
       { name: "TOKEN", value: null, layer: "project", secret: true },
     ],
-  } as never }, { skills: [skill("house")] });
+  } as never, plain: { declared_env: [] } as never }, { skills: [skill("house")] });
   await select("a");
   seen.push(pane());
   await click("inspector-tab-config");
@@ -60,6 +61,8 @@ it("shows what ran on one tab, and what it runs with on the other", async () => 
   seen.push(["a script that did not run", pane()]);
   await select("bare");
   seen.push(["an agent that did not run", pane()]);
+  await select("plain");
+  seen.push(["given no variable", pane()!.filter((line) => /nvironment|variable/.test(line))]);
   expect(seen).toEqual([
     ["(Inspector) [on <play> Run]‹Run› [<lock> Config]‹Config›", "[<panel-right-close> Collapse the node panel]", "the panel of a"],
     [
@@ -116,6 +119,7 @@ it("shows what ran on one tab, and what it runs with on the other", async () => 
         "No prompt",
       ],
     ],
+    ["given no variable", ["[open <chevron-down> Environment 0]", "No declared variable"]],
   ]);
 
 });

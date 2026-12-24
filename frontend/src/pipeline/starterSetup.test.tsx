@@ -100,6 +100,13 @@ it("asks for a Project among several, and reads its own repository", async () =>
   fireEvent.mouseDown(screen.getAllByTestId("project-option").find((o) => o.dataset.projectId === "bill")!);
   await settle(200);
   seen.push(look("starter-setup-repo"), await held(), daemon.sent(/GET \/repos\/branches/));
+  // With another window in front, Ctrl+Enter is not for this one.
+  await click("starter-setup-new-project");
+  await press("Enter", { ctrlKey: true }, screen.getAllByRole("dialog").at(-1)!);
+  await settle(100);
+  seen.push(["New project in front", screen.getAllByRole("dialog").length, daemon.sent()]);
+  await press("Escape", {}, screen.getAllByRole("dialog").at(-1)!);
+  await settle(300);
   daemon.on("POST /starter-pipelines/setup", new Refusal(403, { message: "You may not create a pipeline in Billing" }));
   await press("Enter", { ctrlKey: true }, at("starter-setup"));
   await settle(100);
@@ -110,6 +117,7 @@ it("asks for a Project among several, and reads its own repository", async () =>
     ["/code /web‹/code/web›"],
     null,
     [`GET /repos/branches {"path":"/code/web"}`],
+    ["New project in front", 2, []],
     [
       "refused",
       [`POST /starter-pipelines/setup {"project_id":"bill","source_branch":"origin/main"}`],
@@ -136,7 +144,7 @@ it("creates a Project first when there is none, then hands the keyboard to the b
     await press("Enter", { ctrlKey: true }, screen.getAllByRole("dialog").at(-1)!);
   }
   await settle(300);
-  seen.push([screen.getAllByRole("dialog").length, look("project-combobox"), document.activeElement === screen.queryByTestId("starter-setup-add-local-folder"), await held()]);
+  seen.push([screen.getAllByRole("dialog").length, look("project-combobox"), document.activeElement === screen.queryByTestId("starter-setup-add-local-folder"), await held(), modal()!.filter((line) => /repository yet/.test(line))]);
   // The repository comes from elsewhere while the window waits.
   daemon.state.projects = [{ ...BARE, members: ["/code/new"] }];
   await act(async () => void window.dispatchEvent(new Event("focus")));
@@ -147,7 +155,7 @@ it("creates a Project first when there is none, then hands the keyboard to the b
     true,
     "Create a project first: the agent reads its repository",
     ["Ctrl+Enter goes to the window in front", []],
-    [1, ["[<briefcase> Bare 0 repos <chevron-down>]‹Bare · ›"], true, "This project has no repository: add a local folder"],
+    [1, ["[<briefcase> Bare 0 repos <chevron-down>]‹Bare · ›"], true, "This project has no repository: add a local folder", ["<folder-git2>No repository yet [<hard-drive>Add a local folder…]"]],
     ["/code /new‹/code/new›"],
     null,
   ]);

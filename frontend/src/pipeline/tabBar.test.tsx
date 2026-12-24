@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PAGE_MODE_STORAGE_KEY } from "../lib/pageMode";
 import type { RunListEntry } from "../shared/generated/RunListEntry";
 import { daemon, openEditor, startEditor, stopEditor, store, tab, toasts } from "../test/editor";
+import { hint } from "../test/hands";
 import { expectModalFrame, expectRememberedAs, forgetModalFrames } from "../test/modalFrame";
 import { flow, node } from "../test/pipelineDoc";
 import { runOf, step as ran } from "../test/runs";
@@ -47,13 +48,15 @@ it("shows a tab per document, with its state, and brings one to the front", asyn
   await unsaved("b");
   await change(() => patch("c", { externalDirty: true }));
   const bar = () => look("tab-list", { roles: true });
-  seen.push(bar());
+  // A tab with a dot keeps it where the others have their cross.
+  seen.push(bar(), [...document.querySelectorAll<HTMLElement>(".sh-tab__end[data-dirty] > .sh-tab__dot")].map((dot) => (dot.dataset.external ? "changed on disk" : "unsaved")));
   await click(button("b"));
   seen.push(store().activeTabId, bar());
   expect(seen).toEqual([
     [
       "(Open documents) [<file-code-corner> a.yaml (Close a.yaml) <x>‹Close›]‹a.yaml› [<file-code-corner> b.yaml (Unsaved) (Close b.yaml) <x>‹Close›]‹b.yaml› [<file-code-corner> c.yaml (Changed on disk) (Close c.yaml) <x>‹Close›]‹c.yaml› [<hourglass: Stalled> Add a search (Close Add a search) <x>‹Close›]‹Add a search› [on <file-code-corner> a.yaml @ v1 (Close a.yaml @ v1) <x>‹Close›]‹a.yaml @ v1›",
     ],
+    ["unsaved", "changed on disk"],
     "b",
     [
       "(Open documents) [<file-code-corner> a.yaml (Close a.yaml) <x>‹Close›]‹a.yaml› [on <file-code-corner> b.yaml (Unsaved) (Close b.yaml) <x>‹Close›]‹b.yaml› [<file-code-corner> c.yaml (Changed on disk) (Close c.yaml) <x>‹Close›]‹c.yaml› [<hourglass: Stalled> Add a search (Close Add a search) <x>‹Close›]‹Add a search› [<file-code-corner> a.yaml @ v1 (Close a.yaml @ v1) <x>‹Close›]‹a.yaml @ v1›",
@@ -281,8 +284,10 @@ it("saves a draft as a new version, the old one kept apart or replaced", async (
   seen.push(put(), toasts(), [...daemon.pipelines.keys()]);
   await change(() => store().updateNode("a", { name: "At last" }), 200);
   await click("save-button");
+  const red = () => at("save-version-confirm").matches(".d-btn--danger");
+  seen.push(red());
   await click(control("radio", /Replace v9/));
-  seen.push(body());
+  seen.push(body(), red());
   await click("save-version-confirm");
   await settle(200);
   seen.push(put(), toasts());
@@ -321,12 +326,14 @@ it("saves a draft as a new version, the old one kept apart or replaced", async (
     [{ new_version: true, title: "v9", keep_old: true }],
     ["<circle-check> Saved v9 · kept p (v8)‹Saved v9 · kept p (v8)› [<x> Dismiss]‹Dismiss›"],
     ["p", "p-v8"],
+    false,
     [
       "[New version v10] [Keep v9 apart] [on Replace v9]",
       "Title {off Version title: v9}‹Replace keeps the title of v9›",
       "Overwrites v9, same number",
       "[Cancel] [<save>Replace v9Ctrl ↵]‹Replace v9 (Ctrl+Enter)›",
     ],
+    true,
     [{ new_version: false, keep_old: false }],
     [
       "<circle-check> Saved v9 · kept p (v8)‹Saved v9 · kept p (v8)› [<x> Dismiss]‹Dismiss›",
@@ -367,7 +374,7 @@ it("offers a pipeline to the Projects ticked, and keeps those the reader cannot 
   const badge = () => [look("toolbar-validation-indicator"), at("toolbar-validation-indicator").getAttribute("aria-label")];
   const verdict = () => [at("validate-projects-heading").textContent, at("validate-verdict").textContent];
   const box = (id: string) => click(`validate-project-${id}`);
-  seen.push(badge());
+  seen.push(badge(), await hint(at("toolbar-validation-indicator")));
   await click("validate-button");
   seen.push(look("validate-pipeline-modal"), verdict());
   expectModalFrame(at("validate-pipeline-modal"), "s");
@@ -416,6 +423,7 @@ it("offers a pipeline to the Projects ticked, and keeps those the reader cannot 
   expect(seen).toEqual([
     false,
     [["<folders> 1"], "Validated for: Alpha"],
+    ["Validated for: Alpha"],
     [
       "Validate p‹Validate p›",
       "[100%] [<maximize2> Expand] [<x> Close]",
@@ -489,6 +497,7 @@ it("saves a Run for itself, or makes its version everyone's after a warning", as
   await change(() => store().updateNode("a", { name: "Dirty" }), 200);
   seen.push(shown("overwrite-default-modal"), await openModal());
   expectModalFrame(at("overwrite-default-modal"), "m");
+  expectRememberedAs(at("overwrite-default-modal"), "overwrite-default-pipeline");
   daemon.sent();
   daemon.on("POST /runs/r1/pipeline/overwrite-default", refuse("the default pipeline no longer exists"));
   await click("overwrite-default-confirm");

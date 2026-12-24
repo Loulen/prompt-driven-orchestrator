@@ -47,7 +47,7 @@ async function open(entries: Record<string, object> = {}, { props = {}, before }
   return view;
 }
 const row = (id: string) => at(`library-row-${id}`);
-const list = () => [...document.querySelectorAll<HTMLElement>("[data-testid^=library-row-][role=button]")].map((r) => [r.dataset.open && "open", r.dataset.checked && "ticked", look(r, { roles: true })!.join(" / ").replace(/ ?\[<pencil>.*$/, "")].filter(Boolean).join(" "));
+const list = () => [...document.querySelectorAll<HTMLElement>("[data-testid^=library-row-][role=button]")].map((r) => [r.dataset.open && "open", r.dataset.checked && r.querySelector("[data-testid=select-check]") && "ticked", r.matches("[data-invalid]") && "in red", look(r, { roles: true })!.join(" / ").replace(/ ?\[<pencil>.*$/, "")].filter(Boolean).join(" "));
 const names = () => screen.queryAllByTestId("library-row-name").map((n) => n.textContent);
 const inRow = (id: string, name: RegExp | string) => control("button", name, row(id));
 const front = () => store().activeTabId;
@@ -70,7 +70,7 @@ it("lists the pipelines with their version, their draft, who is on it, and where
     "Pipelines‹Pipelines›",
     [
       "(Select alone) <workflow> ‹Select alone⏎Shift+click for a range› alone‹alone› (Test pipeline: not validated for any project) <flask-conical> 0 v1‹Version 1› mark 22 Dec‹Edited 12/22/2026, 10:00:00 AM›",
-      "(Select broken) <workflow> ‹Select broken⏎Shift+click for a range› broken‹broken› (Invalid: line 3: no such node) <circle-alert> (Validated for all projects (current and future)) <globe> All v1‹Version 1› mark 22 Dec‹Edited 12/22/2026, 10:00:00 AM›",
+      "in red (Select broken) <workflow> ‹Select broken⏎Shift+click for a range› broken‹broken› (Invalid: line 3: no such node) <circle-alert> (Validated for all projects (current and future)) <globe> All v1‹Version 1› mark 22 Dec‹Edited 12/22/2026, 10:00:00 AM›",
       "(Select drafted) <workflow> ‹Select drafted⏎Shift+click for a range› drafted‹drafted› (Ada Lovelace) AL‹Ada Lovelace› (Validated for all projects (current and future)) <globe> All v1‹Version 1› draft: 1 change mark",
       "(Select same) <workflow> ‹Select same⏎Shift+click for a range› same‹same› (Validated for all projects (current and future)) <globe> All mark",
       "(Select shared) <workflow> ‹Select shared⏎Shift+click for a range› shared‹shared› (Validated for: Shop) <folders> 1 v1‹Version 1› draft: 2 changes mark",
@@ -170,9 +170,11 @@ it("renames a pipeline in its row", async () => {
   seen.push([names(), daemon.sent(), store().openTabs.map((t) => t.id)]);
   row("b").focus();
   await press("F2");
+  // A click in the field is for the field: the row does not open.
+  await click(field()!);
   await type(field()!, "dropped");
   await press("Escape", {}, field()!);
-  seen.push([names(), field()]);
+  seen.push([names(), field(), front()]);
   await press("F2", {}, row("b"));
   await type(field()!, "ship");
   fireEvent.blur(field()!);
@@ -186,7 +188,7 @@ it("renames a pipeline in its row", async () => {
   expect(seen).toEqual([
     ["a", true, "a", null],
     [["b", "ship"], [`PUT /pipelines/a/rename {"name":"ship"}`], ["ship"]],
-    [["b", "ship"], null],
+    [["b", "ship"], null, "ship"],
     ["a name taken", ["b", "ship"], [`PUT /pipelines/b/rename {"name":"ship"}`]],
     ["no name", ["b", "ship"], []],
   ]);
@@ -365,6 +367,7 @@ it("creates a pipeline under a name nobody has", async () => {
   await settle(300);
   seen.push([window_(), front(), names()]);
   await click("new-pipeline-button");
+  expectRememberedAs(at("new-pipeline-dialog"), "new-pipeline");
   await click(control("button", "Cancel", screen.getByRole("dialog")));
   seen.push(window_());
   expect(seen).toEqual([

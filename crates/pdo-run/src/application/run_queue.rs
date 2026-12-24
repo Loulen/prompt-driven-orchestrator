@@ -3,7 +3,9 @@
 //! nothing of it starts. When the provider signals that a place may have
 //! freed (`Host::runner_place_freed`), and at the daemon's start, the core
 //! walks the waiting Runs in order of creation and asks again for each one's
-//! Affectation, up to the first one that still waits. A Run that leaves the
+//! Affectation, up to the first one that still waits. A Run that only a
+//! provided Runner may take (its `off` stands under a Plancher imposé) holds
+//! back nobody. A Run that leaves the
 //! queue goes to its Runner (its branch pushed and cloned there for a provided
 //! one) and starts; a Run refused meanwhile fails with the provider's reason.
 //!
@@ -20,6 +22,7 @@ use pdo_runner::application::registry::Placed;
 use tracing::{info, warn};
 
 use crate::application::affectation::{record_assignment, Assigned};
+use crate::application::create_run::freeze;
 use crate::application::create_run::target::Refusal;
 use crate::application::events::{emit_run_event, load_events};
 use crate::application::paths::effective_repo_root;
@@ -173,6 +176,9 @@ enum Departure {
     Left,
     /// It still waits: so do the Runs behind it.
     StillWaits,
+    /// It still waits for a provided Runner, the only ones its Plancher
+    /// imposé leaves it: the Runs behind it may start on the embedded one.
+    WaitsAside,
 }
 
 impl Runs {
@@ -237,12 +243,17 @@ impl Runs {
             .waiting(true);
         let request = harnesses.asked_in(request);
         let runners = self.runners().clone();
+        let floor = self.floor_of_waiting(&state);
         let placed = {
-            let (runners, repo) = (runners.clone(), repo.clone());
-            tokio::task::spawn_blocking(move || runners.assign(&request, &repo)).await
+            let (runners, floor) = (runners.clone(), floor.clone());
+            // A Run sans dépôt has nothing to clone on a Runner (CORE-383).
+            let repo = (!state.place.no_repo).then(|| repo.clone());
+            tokio::task::spawn_blocking(move || floor.place(&runners, request, repo.as_deref()))
+                .await
         };
         let affectation = match placed {
             Ok(Placed::On(affectation)) => affectation,
+            Ok(Placed::Waits(_)) if floor.excludes_embedded() => return Departure::WaitsAside,
             Ok(Placed::Waits(_)) => return Departure::StillWaits,
             Ok(Placed::Refused(refusal)) => {
                 self.fail_waiting(run_id, refused_sentence(&refusal)).await;
@@ -267,7 +278,19 @@ impl Runs {
             name: affectation.name,
             waits: false,
         };
-        self.leave_queue(run_id, &assigned).await;
+        // On the embedded Runner, an extension may impose the Sandbox.
+        let raised = match floor.raises().filter(|_| assigned.is_embedded()) {
+            Some(imposed) => match freeze::raised(self, imposed).await {
+                Ok(sandbox) => Some(sandbox),
+                Err((_, body)) => {
+                    let why = body["error"].as_str().unwrap_or("no Sandbox").to_string();
+                    self.fail_waiting(run_id, why).await;
+                    return Departure::Left;
+                }
+            },
+            None => None,
+        };
+        self.leave_queue(run_id, &assigned, raised.as_ref()).await;
         // Stopped meanwhile: the Runner it was given frees its place.
         if !self.start_after_wait(run_id).await && assigned.runner.is_some() {
             let (run, root) = (run_id.to_string(), repo);
@@ -320,18 +343,22 @@ impl Runs {
     }
 
     /// Record that the Run left the queue for its Runner (`RunAssigned`,
-    /// `runner: null` for the embedded one): it is `Running` again.
-    async fn leave_queue(&self, run_id: &str, assigned: &Assigned) {
+    /// `runner: null` for the embedded one, with the Sandbox it was `raised`
+    /// to there): it is `Running` again.
+    async fn leave_queue(
+        &self,
+        run_id: &str,
+        assigned: &Assigned,
+        raised: Option<&freeze::Sandbox>,
+    ) {
         if assigned.runner.is_some() {
             record_assignment(self, run_id, assigned, None).await;
         } else {
-            emit_run_event(
-                self,
-                run_id,
-                EventKind::RunAssigned,
-                Some(serde_json::json!({ "runner": null, "waited": true })),
-            )
-            .await;
+            let mut payload = serde_json::json!({ "runner": null, "waited": true });
+            if let Some(sandbox) = raised {
+                sandbox.write(&mut payload);
+            }
+            emit_run_event(self, run_id, EventKind::RunAssigned, Some(payload)).await;
         }
         info!(
             "run {run_id}: leaves the queue for {}",

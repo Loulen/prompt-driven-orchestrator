@@ -57,6 +57,11 @@ pub struct CreateRunRequest {
     /// against the fresh instance default.
     #[serde(default)]
     pub sandbox: Option<SandboxMode>,
+    /// `sandbox` was carried over from a Run that named none (a retry): it
+    /// holds over the instance default, but a Plancher imposé raises it as it
+    /// would have raised the original. `#[serde(skip)]`: no body sets it.
+    #[serde(skip)]
+    pub sandbox_unchosen: bool,
     /// The agentic harness this Run chooses (ADR-0046) — the `run` tier of
     /// `nœud → Run → Projet → instance → plancher (claude)`. Free text
     /// (ADR-0045: PDO never validates a harness name; an unknown one fails fast

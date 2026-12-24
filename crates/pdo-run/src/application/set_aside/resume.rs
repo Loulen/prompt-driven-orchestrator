@@ -185,7 +185,8 @@ impl Runs {
             .in_project(self.run_project(run_id))
             .by(state.created_by.clone())
             .resuming(previous)
-            .waiting(waiting);
+            .waiting(waiting)
+            .excluding_embedded(self.floor_of_started(&state).excludes_embedded());
         let request = harnesses.asked_in(request);
         let repo = effective_repo_root(self, &state);
         let runners = self.runners().clone();

@@ -2836,6 +2836,43 @@ describe("NewRunModal — sandbox selector (#410)", () => {
     expect(screen.queryByTestId("sandbox-doomed-warning")).not.toBeInTheDocument();
   });
 
+  it("says who imposes the Sandbox, that the default needs Docker and that off waits, and never blocks", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue(
+      settingsFixture({
+        default_sandbox: { effective: "off", source: "default", stored: null, env: null, default: "off", reason: null },
+        sandbox_docker: { available: false, reason: "Docker daemon unreachable", checked_at: "x" },
+        sandbox_floor: { profile: "full", imposed_by: [{ id: "guard", name: "Guard" }] },
+      }),
+    );
+    vi.mocked(fetchPipelines).mockResolvedValue([
+      makePipeline({ id: "p1", name: "P", scope: legacyScope("repo"), prompt_required: false }),
+    ]);
+    renderModal();
+    await enterValidRepo();
+
+    expect(await screen.findByTestId("sandbox-imposed")).toHaveTextContent("Imposed by Guard");
+    const select = screen.getByTestId("sandbox-select") as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      "Default (off · Sandbox full on the daemon's machine)",
+      "Off · remote Runners only",
+      "full (Docker unavailable)",
+      "minimal (Docker unavailable)",
+    ]);
+    expect(screen.getByTestId("sandbox-floor-docker")).toHaveTextContent("Needs Docker");
+    expect(screen.getByTestId("sandbox-floor-note")).toHaveTextContent(/no Docker there/);
+
+    vi.useRealTimers();
+    await waitFor(() => expect(screen.getByTestId("launch-button")).toBeEnabled());
+
+    fireEvent.change(select, { target: { value: "off" } });
+    expect(screen.queryByTestId("sandbox-floor-docker")).not.toBeInTheDocument();
+    expect(screen.getByTestId("sandbox-floor-note")).toHaveTextContent(
+      "This Run waits for a remote Runner: the daemon's machine only takes Runs in a Sandbox.",
+    );
+    fireEvent.click(screen.getByTestId("launch-button"));
+    await waitFor(() => expect(createRun).toHaveBeenCalledWith(expect.objectContaining({ sandbox: "off" })));
+  });
+
   it("passes the chosen sandbox mode to createRun", async () => {
     vi.mocked(fetchSettings).mockResolvedValue(
       settingsFixture({

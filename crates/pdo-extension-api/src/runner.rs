@@ -47,7 +47,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Actor, NodeModel, PipelineNode};
+use crate::{Actor, AssignmentRefusal, NodeModel, PipelineNode};
 
 /// How a provider names one of its Runners. Opaque to the core, which only
 /// hands it back ([`RunnerProvider::open_link`]) and records it on the Run.
@@ -99,6 +99,13 @@ pub struct AssignmentRequest {
     /// Whether the Run is sandboxed. A sandboxed Run always stays on the
     /// embedded Runner: the core ignores any other answer.
     pub sandboxed: bool,
+    /// Whether the embedded Runner does not take this Run: an extension
+    /// imposes the Sandbox there
+    /// ([`Host::impose_sandbox`](crate::Host::impose_sandbox)) and this Run
+    /// stays out of one (its creation chose `off`, or it already ran without
+    /// one on a provided Runner). Name a Runner, or answer
+    /// [`Assignment::Wait`]; [`Assignment::Embedded`] makes it wait too.
+    pub embedded_excluded: bool,
     /// The Runner the Run was on, when the request is a relaunch after that
     /// Runner was lost: a provider may give it back when it is there again,
     /// before any other. Whichever Runner it names, the embedded one
@@ -148,6 +155,7 @@ impl AssignmentRequest {
             project_id: None,
             actor: None,
             sandboxed: false,
+            embedded_excluded: false,
             relaunch_of: None,
             previous_runner: None,
             waiting: false,
@@ -170,6 +178,13 @@ impl AssignmentRequest {
 
     pub fn sandboxed(mut self, sandboxed: bool) -> Self {
         self.sandboxed = sandboxed;
+        self
+    }
+
+    /// Whether the embedded Runner does not take the Run
+    /// ([`Self::embedded_excluded`]).
+    pub fn excluding_embedded(mut self, excluded: bool) -> Self {
+        self.embedded_excluded = excluded;
         self
     }
 
@@ -236,35 +251,6 @@ pub enum Assignment {
     /// its reason and its remedy). A waiting Run refused later fails with
     /// that reason. Ignored for a sandboxed Run.
     Refused(AssignmentRefusal),
-}
-
-/// Why a provider refuses a Run (API 0.46): a stable code a program branches
-/// on, the reason a person reads, and what they can do about it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct AssignmentRefusal {
-    /// A stable code (`snake_case`), chosen by the provider.
-    pub code: String,
-    /// Why, in a sentence a person reads where the creation was asked (an
-    /// error of `pdo run create`, a fire of a Trigger, the New Run form).
-    pub reason: String,
-    /// What to do about it, if anything can be done.
-    pub remedy: Option<String>,
-}
-
-impl AssignmentRefusal {
-    pub fn new(code: impl Into<String>, reason: impl Into<String>) -> Self {
-        Self {
-            code: code.into(),
-            reason: reason.into(),
-            remedy: None,
-        }
-    }
-
-    pub fn with_remedy(mut self, remedy: impl Into<String>) -> Self {
-        self.remedy = Some(remedy.into());
-        self
-    }
 }
 
 /// Why a frame could not be sent: the link is down.

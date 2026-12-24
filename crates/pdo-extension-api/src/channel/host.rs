@@ -20,7 +20,7 @@ use serde_json::Value;
 
 use crate::{
     Actor, EntityRef, ExtensionEvent, HarnessesQuery, HostedConfig, NewRun, NodeWrite, OpenSession,
-    Operation, OperationApplied, RunPeriod,
+    Operation, OperationApplied, RunPeriod, SandboxFloor,
 };
 
 /// `POST`, in the extension -> daemon direction: a [`HostCall`].
@@ -55,6 +55,8 @@ pub enum HostCall {
     RunProject { run_id: String },
     /// -> `null`.
     TriggersChanged,
+    /// -> `null`.
+    ImposeSandbox { floor: Option<SandboxFloor> },
     /// -> `Vec<Presence>`.
     Presences { run_id: String },
     /// -> `Option<RunCost>`.

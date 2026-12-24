@@ -186,6 +186,8 @@ async fn get_settings_default_shape_stored_null() {
     for kept in ["default_sandbox", "sandbox_profiles", "sandbox_docker"] {
         assert!(view.get(kept).is_some(), "`{kept}` must stay: {view}");
     }
+    // No extension imposes the Sandbox here: said, not left out.
+    assert_eq!(view.get("sandbox_floor"), Some(&serde_json::Value::Null));
 }
 
 #[tokio::test]

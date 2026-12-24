@@ -177,6 +177,9 @@ mod provided_runner_tentative;
 // earlier Tentatives are stopped (CORE-502).
 #[path = "provided_runner_reconnect.rs"]
 mod provided_runner_reconnect;
+// The versions of the harnesses a Runner declares, read by an extension.
+#[path = "provided_runner_harness_versions.rs"]
+mod provided_runner_harness_versions;
 // What a Run leaves on its Runner stops at its end and its archive
 // (ADR-0136, the Ménage de fin de Run).
 #[path = "provided_runner_end_of_run.rs"]

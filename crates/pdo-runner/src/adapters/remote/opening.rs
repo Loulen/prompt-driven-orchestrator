@@ -90,6 +90,13 @@ impl RemoteRunner {
             state.revision = welcome.revision;
             state.instance = welcome.instance.clone();
             state.probes.beat(Instant::now());
+            // A new link declares them anew; an event of this opening came
+            // after the Welcome was built, and is newer.
+            if state.harnesses_heard != generation {
+                state.harnesses = welcome.harnesses.clone().filter(|_| {
+                    welcome.revision >= crate::domain::contract::HARNESS_VERSIONS_REVISION
+                });
+            }
         }
         // What still runs there: the decision side reattaches or stops it.
         // Only from a peer that negotiated it (revision 5). From revision 6,

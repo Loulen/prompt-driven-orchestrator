@@ -157,6 +157,7 @@ impl Runner for EmbeddedRunner {
             inherited_sessions_stopped: None,
             instance: None,
             sessions: Vec::new(),
+            harnesses: None,
         })
     }
 

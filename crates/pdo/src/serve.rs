@@ -205,6 +205,17 @@ fn identify_layer(
             runs: runs.clone(),
             runtime: tokio::runtime::Handle::try_current().ok(),
         }));
+        // Its `Host::harness_versions` reads the daemon's machine's and its
+        // Runners'.
+        let settings = crate::ports::Late::new();
+        settings.set(&contexts.settings);
+        started.serve_harness_versions(Arc::new(
+            crate::ports::harness_versions::DaemonHarnessVersions {
+                settings,
+                runs: runs.clone(),
+                runtime: tokio::runtime::Handle::try_current().ok(),
+            },
+        ));
         started.serve_runner_signals(Arc::new(crate::ports::runners::RunsRunnerSignals {
             runs,
             runtime: tokio::runtime::Handle::try_current().ok(),

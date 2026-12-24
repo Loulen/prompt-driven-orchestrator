@@ -32,11 +32,16 @@ test("DRY_RUN shows the minor, the entry, the ADR number and the citations to re
 
 test("the bump writes versions, CHANGELOG and ADR in one commit and deletes the fragments", (t) => {
   const repo = fixture(t, two);
+  // A version file that cites the draft too: its version and its citation both change.
+  repo.write("Cargo.toml", `${repo.read("Cargo.toml")}# Per ADR draft-new-rule.\n`);
+  repo.git("commit", "-q", "--amend", "-am", "base");
   repo.write("unrelated.txt", "left alone\n");
   const before = versionsOf(repo);
   const { code, out } = repo.run("release-bump.mjs");
   assert.equal(code, 0, out);
   const after = versionsOf(repo);
+  assert.equal(after.workspace, before.workspace.replace(/\.(\d+)\.\d+$/, (_, min) => `.${Number(min) + 1}.0`));
+  assert.match(repo.read("Cargo.toml"), /\n# Per ADR-0002\.\n$/);
   const [maj, min, patch] = before.api.split(".").map(Number);
   assert.equal(after.api, `${maj}.${min}.${patch + 1}`);
   assert.match(repo.git("log", "-1", "--format=%B"), new RegExp(`^chore\\(release\\): v${after.workspace.replace(/\./g, "\\.")}\\n\\nContract: unchanged`));

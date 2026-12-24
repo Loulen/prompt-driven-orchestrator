@@ -1,5 +1,7 @@
 import { closeStarterSetup, useStarterSetup } from "../../store/starterSetup";
-import StarterSetupModal from "./StarterSetupModal";
+import { lazyView } from "../../../shared/lib/lazyView";
+
+const StarterSetupModal = lazyView(() => import("./StarterSetupModal"), { closedBy: (p) => p.onClose });
 
 /**
  * The « Set up starter pipelines » window while it is open, mounted once by

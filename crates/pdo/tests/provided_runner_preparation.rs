@@ -3,10 +3,10 @@
 //! The test extension's Runner clones as `Runners::clone_as` says (slow,
 //! failing).
 //!
-//! - a clone that lasts 10 s: `POST /runs` answers in less than a second,
-//!   the Run `preparing` on its Runner (`cloning`), in its detail, the list
-//!   and `pdo run status`; no node, no Pipeline Manager; then its first node
-//!   starts and the Run completes;
+//! - while the clone lasts, `POST /runs` has answered, the Run `preparing` on
+//!   its Runner (`cloning`), in its detail, the list and `pdo run status`; no
+//!   node, no Pipeline Manager; once cloned, its first node starts and the Run
+//!   completes;
 //! - `pdo run create` answers at once the same way; `--wait-prepared` waits
 //!   for the clone;
 //! - a clone that fails (an unreadable repository) fails the Run with the
@@ -31,11 +31,16 @@ use crate::provided_runner::{
 use crate::test_extension::runners::{RunnerSetup, RUNNER, RUNNER_NAME};
 use crate::test_extension::{Control, Refusal, TestExtension};
 
-/// How long a slow clone lasts.
-const SLOW_CLONE_MS: u64 = 10_000;
-/// What « at once » means beside [`SLOW_CLONE_MS`]: well before the clone
-/// ends, with room for a loaded machine (a whole suite on a few cores).
-const AT_ONCE: Duration = Duration::from_millis(SLOW_CLONE_MS / 2);
+/// A clone held until the test releases it ([`release_clones`]): what answers
+/// meanwhile did not wait for it. Longer than any of these tests lasts.
+const HELD_CLONE_MS: u64 = 120_000;
+/// What « at once » means while a clone is held: room for a loaded machine.
+const AT_ONCE: Duration = Duration::from_secs(20);
+
+/// Let the clone held by [`HELD_CLONE_MS`] go, and the next ones at once.
+fn release_clones(f: &Fixture) {
+    f.control.runners.clone_as(0, None);
+}
 
 /// What git says of a repository it cannot read.
 const UNREADABLE: &str = "fatal: repository '/nowhere/remote.git' does not exist";
@@ -138,9 +143,9 @@ fn create_args(f: &Fixture, more: &[&str]) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn a_run_whose_clone_lasts_ten_seconds_is_answered_at_once_then_starts_once_cloned() {
+async fn a_run_whose_clone_lasts_is_answered_at_once_then_starts_once_cloned() {
     let f = fixture([script("a"), script("b")], |_| {}).await;
-    f.control.runners.clone_as(SLOW_CLONE_MS, None);
+    f.control.runners.clone_as(HELD_CLONE_MS, None);
 
     let (status, body, took) = post_run(&f.daemon).await;
     assert_eq!(status, 201, "{body}");
@@ -179,6 +184,7 @@ async fn a_run_whose_clone_lasts_ten_seconds_is_answered_at_once_then_starts_onc
         .unwrap();
     assert_eq!(manager.status(), 409, "no Manager before the clone");
 
+    release_clones(&f);
     let run = until_done(&f, &run_id).await;
     assert_eq!(run["status"], "completed", "{run:#}");
     assert_eq!(run["runner"], RUNNER, "{run:#}");
@@ -200,7 +206,7 @@ async fn a_run_whose_clone_lasts_ten_seconds_is_answered_at_once_then_starts_onc
 #[tokio::test]
 async fn the_cli_answers_at_once_and_waits_for_the_clone_when_asked() {
     let f = fixture([script("a"), script("b")], |_| {}).await;
-    f.control.runners.clone_as(3_000, None);
+    f.control.runners.clone_as(HELD_CLONE_MS, None);
 
     let asked = Instant::now();
     let output = pdo(&f, create_args(&f, &[])).await;
@@ -211,9 +217,28 @@ async fn the_cli_answers_at_once_and_waits_for_the_clone_when_asked() {
         stdout.contains(&format!("created, preparing on {RUNNER_NAME} · cloning")),
         "{stdout}"
     );
-    assert!(took < Duration::from_millis(2_500), "returned in {took:?}");
+    assert!(took < AT_ONCE, "returned in {took:?}");
 
-    let output = pdo(&f, create_args(&f, &["--wait-prepared"])).await;
+    let waiting = pdo(&f, create_args(&f, &["--wait-prepared"]));
+    tokio::pin!(waiting);
+    // Its Run is there, its clone held: the CLI still waits.
+    let deadline = Instant::now() + AT_ONCE;
+    while f.daemon.get_json("/runs").await.as_array().unwrap().len() < 2 {
+        assert!(
+            Instant::now() < deadline,
+            "the second Run was never created"
+        );
+        tokio::select! {
+            output = &mut waiting => panic!("returned before the clone: {output:?}"),
+            () = tokio::time::sleep(Duration::from_millis(100)) => {}
+        }
+    }
+    tokio::select! {
+        output = &mut waiting => panic!("returned before the clone: {output:?}"),
+        () = tokio::time::sleep(Duration::from_millis(500)) => {}
+    }
+    release_clones(&f);
+    let output = waiting.await;
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "{output:?}");
     let run_id = stdout
@@ -307,7 +332,7 @@ async fn a_primary_clone_refused_fails_the_run_with_the_named_refusal() {
 #[tokio::test]
 async fn a_fire_of_a_trigger_is_started_at_the_affectation() {
     let f = fixture([script("a"), script("b")], |_| {}).await;
-    f.control.runners.clone_as(SLOW_CLONE_MS, None);
+    f.control.runners.clone_as(HELD_CLONE_MS, None);
     let client = reqwest::Client::new();
     let trigger: Value = client
         .post(format!("{}/triggers", f.daemon.url()))
@@ -344,6 +369,7 @@ async fn a_fire_of_a_trigger_is_started_at_the_affectation() {
     );
     let run_id = fires[0]["run_id"].as_str().expect("its Run").to_string();
     assert_eq!(run_state(&f.daemon, &run_id).await["status"], "preparing");
+    release_clones(&f);
     let run = until_done(&f, &run_id).await;
     assert_eq!(run["status"], "completed", "{run:#}");
 }
@@ -351,7 +377,7 @@ async fn a_fire_of_a_trigger_is_started_at_the_affectation() {
 #[tokio::test]
 async fn stopping_a_run_in_preparation_ends_it_without_starting_anything() {
     let f = fixture([script("a"), script("b")], |_| {}).await;
-    f.control.runners.clone_as(3_000, None);
+    f.control.runners.clone_as(HELD_CLONE_MS, None);
     let run_id = preparing_run(&f.daemon).await;
     let resp = reqwest::Client::new()
         .post(format!("{}/runs/{run_id}/commands", f.daemon.url()))
@@ -365,6 +391,7 @@ async fn stopping_a_run_in_preparation_ends_it_without_starting_anything() {
     assert_eq!(run["never_had_a_runner"], true, "{run:#}");
 
     // Its clone ends: the Runner frees it, nothing starts.
+    release_clones(&f);
     let deadline = Instant::now() + Duration::from_secs(30);
     while !f.control.runners.forgotten().contains(&run_id) {
         assert!(Instant::now() < deadline, "the provider was never told");

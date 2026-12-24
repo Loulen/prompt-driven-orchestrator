@@ -5,13 +5,14 @@ session calls. Every command also answers `--help`.
 
 ## Install
 
-Homebrew works on macOS and Linux.
+Homebrew works on macOS (Apple Silicon) and Linux.
 
 ```bash
 brew install Loulen/tap/pdo
 ```
 
-The install script supports Linux and macOS on x86_64 and ARM64.
+The install script supports macOS on Apple Silicon, and Linux on x86_64 and ARM64. There is no
+binary for Intel Macs.
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Loulen/prompt-driven-orchestrator/releases/latest/download/pdo-daemon-installer.sh | sh
@@ -27,6 +28,10 @@ Both methods install a checksum-verified `pdo` binary on your `PATH`.
 | Update with Homebrew | `brew update && brew upgrade Loulen/tap/pdo` (`brew update` first: a stale tap hides the latest formula) |
 | Update with the script | Run the install script again |
 | Install a specific release | Replace `latest` with a tag such as `v1.31.2` |
+
+A release is out for Linux first, and its Mac archive joins it once it is built. Until then a Mac
+keeps its version: Homebrew answers that PDO is already installed, and the install script says
+that the archive is not there yet and changes nothing.
 
 ## Runtime requirements
 

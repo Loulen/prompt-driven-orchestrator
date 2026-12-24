@@ -135,7 +135,9 @@ of `main`, after the merge.
    are numbered and their citations rewritten; one commit `chore(release): vX.Y.Z` and its tag go
    to `main` in one push, and the tag publishes (`release.yml`). Its passes are serialized: two
    merges a few minutes apart release in their order. `Run workflow` on it (dry run by default)
-   prints the plan and publishes nothing.
+   prints the plan and publishes nothing. The release is out for Linux first: the same tag starts
+   `release-mac.yml`, which adds the Mac archive once a machine has built it. That run is red when
+   GitHub found no machine: `Re-run failed jobs` on it, even after a newer release, is enough.
 4. **A story that changes the extension kit** writes the release order of the three repositories
    in its PR (Release section): the core merged and tagged, then `Loulen/pdo-extensions` pins the
    kit on that tag and publishes, then the Distribution. The steps are in

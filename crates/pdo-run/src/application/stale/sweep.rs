@@ -9,8 +9,8 @@ use crate::application::complete_node::complete_node_iteration;
 use crate::application::complete_node::CompletionAttempt;
 use crate::application::complete_node::CompletionSource;
 use crate::application::events::append_event;
-use crate::application::events::load_all_run_ids;
 use crate::application::events::load_events;
+use crate::application::events::load_live_run_ids;
 use crate::application::node::launch::find_launch_harness;
 use crate::application::node::launch::find_launch_session_id;
 use crate::application::node::launch::node_run_isolation;
@@ -132,10 +132,10 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
         panic!("PDO_DEBUG_PANIC_STALE fault injection (#251)");
     }
 
-    let run_ids = match load_all_run_ids(state).await {
+    let run_ids = match load_live_run_ids(state).await {
         Ok(ids) => ids,
         Err(e) => {
-            warn!("Stale detector: failed to load run ids: {e}");
+            warn!("Stale detector: failed to load the live runs: {e}");
             return;
         }
     };

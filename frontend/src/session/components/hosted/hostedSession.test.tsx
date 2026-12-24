@@ -139,10 +139,15 @@ describe("what @pdo/extension-ui hands out", () => {
     expect(extensionUiModule.SessionActions).toBe(SessionActions);
     expect(extensionUiModule.SessionWaiting).toBe(SessionWaiting);
     expect(extensionUiModule.SessionTabs).toBe(SessionTabs);
-    expect(extensionUiModule.LiveArtifacts).toBe(LiveArtifacts);
     expect(extensionUiModule.SessionInfo).toBe(SessionInfo);
-    expect(extensionUiModule.SessionConfig).toBe(SessionConfig);
     expect(extensionUiModule.SessionEvents).toBe(SessionEvents);
+  });
+
+  it("hands out the live artifacts and the configuration as views loaded on demand", () => {
+    expect(extensionUiModule.LiveArtifacts).toBeTypeOf("function");
+    expect(extensionUiModule.LiveArtifacts).not.toBe(LiveArtifacts);
+    expect(extensionUiModule.SessionConfig).toBeTypeOf("function");
+    expect(extensionUiModule.SessionConfig).not.toBe(SessionConfig);
   });
 });
 

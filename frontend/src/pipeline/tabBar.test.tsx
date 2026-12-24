@@ -284,8 +284,10 @@ it("saves a draft as a new version, the old one kept apart or replaced", async (
   seen.push(put(), toasts(), [...daemon.pipelines.keys()]);
   await change(() => store().updateNode("a", { name: "At last" }), 200);
   await click("save-button");
+  const red = () => at("save-version-confirm").matches(".d-btn--danger");
+  seen.push(red());
   await click(control("radio", /Replace v9/));
-  seen.push(body());
+  seen.push(body(), red());
   await click("save-version-confirm");
   await settle(200);
   seen.push(put(), toasts());
@@ -324,12 +326,14 @@ it("saves a draft as a new version, the old one kept apart or replaced", async (
     [{ new_version: true, title: "v9", keep_old: true }],
     ["<circle-check> Saved v9 · kept p (v8)‹Saved v9 · kept p (v8)› [<x> Dismiss]‹Dismiss›"],
     ["p", "p-v8"],
+    false,
     [
       "[New version v10] [Keep v9 apart] [on Replace v9]",
       "Title {off Version title: v9}‹Replace keeps the title of v9›",
       "Overwrites v9, same number",
       "[Cancel] [<save>Replace v9Ctrl ↵]‹Replace v9 (Ctrl+Enter)›",
     ],
+    true,
     [{ new_version: false, keep_old: false }],
     [
       "<circle-check> Saved v9 · kept p (v8)‹Saved v9 · kept p (v8)› [<x> Dismiss]‹Dismiss›",

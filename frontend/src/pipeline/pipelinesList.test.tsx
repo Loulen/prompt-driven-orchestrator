@@ -47,7 +47,7 @@ async function open(entries: Record<string, object> = {}, { props = {}, before }
   return view;
 }
 const row = (id: string) => at(`library-row-${id}`);
-const list = () => [...document.querySelectorAll<HTMLElement>("[data-testid^=library-row-][role=button]")].map((r) => [r.dataset.open && "open", r.dataset.checked && "ticked", r.matches("[data-invalid]") && "in red", look(r, { roles: true })!.join(" / ").replace(/ ?\[<pencil>.*$/, "")].filter(Boolean).join(" "));
+const list = () => [...document.querySelectorAll<HTMLElement>("[data-testid^=library-row-][role=button]")].map((r) => [r.dataset.open && "open", r.dataset.checked && r.querySelector("[data-testid=select-check]") && "ticked", r.matches("[data-invalid]") && "in red", look(r, { roles: true })!.join(" / ").replace(/ ?\[<pencil>.*$/, "")].filter(Boolean).join(" "));
 const names = () => screen.queryAllByTestId("library-row-name").map((n) => n.textContent);
 const inRow = (id: string, name: RegExp | string) => control("button", name, row(id));
 const front = () => store().activeTabId;
@@ -170,9 +170,11 @@ it("renames a pipeline in its row", async () => {
   seen.push([names(), daemon.sent(), store().openTabs.map((t) => t.id)]);
   row("b").focus();
   await press("F2");
+  // A click in the field is for the field: the row does not open.
+  await click(field()!);
   await type(field()!, "dropped");
   await press("Escape", {}, field()!);
-  seen.push([names(), field()]);
+  seen.push([names(), field(), front()]);
   await press("F2", {}, row("b"));
   await type(field()!, "ship");
   fireEvent.blur(field()!);
@@ -186,7 +188,7 @@ it("renames a pipeline in its row", async () => {
   expect(seen).toEqual([
     ["a", true, "a", null],
     [["b", "ship"], [`PUT /pipelines/a/rename {"name":"ship"}`], ["ship"]],
-    [["b", "ship"], null],
+    [["b", "ship"], null, "ship"],
     ["a name taken", ["b", "ship"], [`PUT /pipelines/b/rename {"name":"ship"}`]],
     ["no name", ["b", "ship"], []],
   ]);

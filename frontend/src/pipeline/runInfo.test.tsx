@@ -46,7 +46,7 @@ it("says what a Run is: where it ran, when, on what and from where", async () =>
     loc: { insertions: 1482, deletions: 37, files_changed: 1 }, cost: usd(1.234), ...over,
   } as Partial<RunState>);
   const page = await open(run(), (d) => d.on("GET /triggers/nightly", { id: "nightly", name: "Nightly audit" }));
-  seen.push(pane());
+  seen.push(pane(), at("stat-loc-open-diff").textContent);
   await settle(2000);
   seen.push(["two seconds later", ...effect()]);
   await page.run(run({ status: "completed", completed_at: clock("09:59") }));
@@ -82,6 +82,7 @@ it("says what a Run is: where it ran, when, on what and from where", async () =>
       "l‹l› list = [a]‹list = [a]›",
       `s‹s› string = "x"‹string = "x"›`,
     ],
+    "+1,482−37· 1 file",
     [
       "two seconds later",
       "in the pane",

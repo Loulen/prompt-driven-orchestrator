@@ -38,6 +38,7 @@ it("says which loop spent its budget, and leads to its cap or ends it", async ()
   await click("run-budget-region");
   seen.push([picked(), shown("run-budget-reached"), shown("region-inspector")]);
   await act(async () => store().setSelection({ kind: "none", id: null }));
+  await click("toolbar-info");
   await click("run-budget-raise-cap");
   await settle(300);
   seen.push([picked(), tab().runEditing, document.activeElement === at("region-max-cost")]);
@@ -96,6 +97,9 @@ it("says what was written in the draft from outside the page, and by whom", asyn
   await act(async () => daemon.draft("p").tell({ type: "participants", participants: [me, agent] } as never));
   await settle(50);
   seen.push(["Alice at home", lines(), look("draft-presence", { roles: true }), cards(/^a$/)]);
+  // More from the same hand stays on its line, which one press takes away.
+  await tell({ kind: "command_line", actor: alice, display: { name: "Alice Martin", avatar_url: null }, fields: ["name of b"] } as never);
+  seen.push(lines()!.slice(1));
   await click(control("button", "Dismiss", screen.getAllByTestId("draft-notice")[1]));
   seen.push(lines());
   await click("draft-notice-see-version");
@@ -118,6 +122,7 @@ it("says what was written in the draft from outside the page, and by whom", asyn
         "a @0,0 208x65 | <bot>Agent‹Alice Martin's agent› / <bot: Agent> A‹A› / <bot> inherit‹Inherits the run agent: inherit› <git-fork> run‹Worktree: run› <file-text: markdown> out‹out · markdown›",
       ],
     ],
+    ["status! <square-terminal> You wrote from the command line · name of a and name of b‹You wrote from the command line · name of a and name of b› [<x> Dismiss]"],
     [
       "status! <file-diff> p.yaml changed outside · kept as v1 · external edit · merged: prompt of a and edge a → b‹p.yaml changed outside · kept as v1 · external edit · merged: prompt of a and edge a → b› [See v1] [<x> Dismiss]",
     ],

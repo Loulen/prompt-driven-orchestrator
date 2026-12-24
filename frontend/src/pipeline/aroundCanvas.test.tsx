@@ -281,7 +281,7 @@ it("opens on the whole drawing, never larger than drawn, and again as the pane o
 
 it("shows a version read only, and brings it back into the draft as one change", async () => {
   const old = flow([node("a", put(0, 0)), node("gone", put(0, 200))], [], { name: "Old name" });
-  await openEditor({ p: { pipeline: pair({ name: "p" }), prompts: { a: "New." }, versions: [{ number: 2, title: "Second", pipeline: pair({ name: "p" }), prompts: { a: "New." }, saved_at: "2026-12-01T10:00:00Z" }, { author: { kind: "identified", namespace: "t", id: "theo" }, number: 1, title: "v1", pipeline: old, prompts: { a: "Old." }, saved_at: "2026-10-14T10:00:00Z" }] } });
+  await openEditor({ p: { pipeline: pair({ name: "p" }), prompts: { a: "New." }, versions: [{ number: 2, title: "Second", pipeline: pair({ name: "p" }), prompts: { a: "New." }, saved_at: "2026-12-01T10:00:00Z" }, { author: { kind: "identified", namespace: "t", id: "theo" }, number: 1, title: "First", pipeline: old, prompts: { a: "Old." }, saved_at: "2026-10-14T10:00:00Z" }] } });
   await act(() => store().loadPipelines());
   await act(() => store().openPipelineVersion("p", 1));
   await settle(300);
@@ -312,7 +312,7 @@ it("shows a version read only, and brings it back into the draft as one change",
   seen.push(store().openTabs.map((t) => t.id));
   expect(seen).toEqual([
     [
-      "[<info> Pipeline info] <history> v1 read only T(‹theo (t)› theo (t)‹theo (t)› Oct 14‹10/14/2026, 10:00:00 AM› [<rotate-ccw>Restore into draft] [<x> Close v1]",
+      "[<info> Pipeline info] <history> v1 First‹First› read only T(‹theo (t)› theo (t)‹theo (t)› Oct 14‹10/14/2026, 10:00:00 AM› [<rotate-ccw>Restore into draft] [<x> Close v1]",
       "<bot: Agent> A‹A›",
       "<bot> inherit‹Inherits the run agent: inherit› <git-fork> run‹Worktree: run› <file-text: markdown> out‹out · markdown›",
     ],

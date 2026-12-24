@@ -15,6 +15,18 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.142.3
+
+- Reopening a Run whose agent's session died starts the dead nodes again, each at its own lap and
+  over its partial files. It used to answer that all was well and start nothing.
+- `pdo run reopen --json`, and the resume of a stopped Run over HTTP, name the nodes they start, or
+  say why nothing started. On a finished Run, they answered `noop` while a node was starting.
+- After a Run is cancelled then reopened, the terminal already open on a node shows its new session
+  by itself instead of staying on the last screen of the old one.
+- `pdo run reopen --help` says that it also reopens a Run parked by an incident.
+- A Retry is no longer refused, nor its loop left stuck, when PDO moves the Run forward at the same
+  moment (its pipeline file was just written, for instance): the reset is now seen as one step.
+
 ## 2.142.2
 
 - The Pipeline Assistant no longer wires an exhaustion edge on a bounded loop: a loop that reaches its max_iter parks the run awaiting you, to raise the cap or cancel the run.

@@ -9,6 +9,7 @@ use pdo_harness::agent_choice::ResolvedCombo;
 use pdo_kernel::event_bus::EventBus;
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_pipeline::adapters::watcher::RunPipelineModified;
 use pdo_pipeline::domain::pipeline::parse_pipeline;
 use pdo_run::application::ports::*;
 use pdo_run::domain::build_cache::PurgeReport;
@@ -25,13 +26,15 @@ use pdo_skill::domain::delivery::SkippedSkill;
 use pdo_skill::domain::selection::ActiveSkill;
 use pdo_workspace::domain::project::Project;
 use pdo_workspace::domain::provisioning::{ProvisioningRules, ProvisioningScope, ScopedRules};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc::UnboundedSender};
 
 /// The event log, as a list, with the Résumé de Run of each (ADR-0084). A
 /// Run listed in `forgotten` refuses every append; `broken` makes every read
 /// fail; `failing_summary` makes the next append fail once its event is
 /// written, as a failed transaction would: neither the event nor the Résumé
-/// stays. `summaries_current` is the mark of a rebuild.
+/// stays. `summaries_current` is the mark of a rebuild. `edits_on_reset`
+/// announces an edit of the Run's pipeline after every `NodeInvalidated`, and
+/// leaves its relay the time to act on it.
 #[derive(Default)]
 pub struct Store {
     pub events: Mutex<Vec<Event>>,
@@ -40,32 +43,49 @@ pub struct Store {
     pub summaries: Mutex<BTreeMap<String, RunSummary>>,
     pub summaries_current: Mutex<bool>,
     pub failing_summary: Mutex<bool>,
+    pub edits_on_reset: Mutex<Option<UnboundedSender<RunPipelineModified>>>,
+}
+
+impl Store {
+    fn write(&self, event: &Event) -> anyhow::Result<()> {
+        if self.forgotten.lock().unwrap().contains(&event.run_id) {
+            anyhow::bail!("run {} has been forgotten", event.run_id);
+        }
+        let mut events = self.events.lock().unwrap();
+        let mut stored = event.clone();
+        stored.id = Some(events.len() as i64 + 1);
+        let mut log: Vec<Event> = events
+            .iter()
+            .filter(|e| e.run_id == event.run_id)
+            .cloned()
+            .collect();
+        log.push(stored.clone());
+        if std::mem::take(&mut *self.failing_summary.lock().unwrap()) {
+            anyhow::bail!("failed to write the run summary");
+        }
+        let mut summaries = self.summaries.lock().unwrap();
+        match summarize(&log) {
+            Some(summary) => summaries.insert(event.run_id.clone(), summary),
+            None => summaries.remove(&event.run_id),
+        };
+        events.push(stored);
+        Ok(())
+    }
 }
 
 impl EventStore for Store {
     fn append<'a>(&'a self, event: &'a Event) -> BoxFuture<'a, anyhow::Result<()>> {
         Box::pin(async move {
-            if self.forgotten.lock().unwrap().contains(&event.run_id) {
-                anyhow::bail!("run {} has been forgotten", event.run_id);
+            self.write(event)?;
+            let edits = self.edits_on_reset.lock().unwrap().clone();
+            if let Some(edits) = edits.filter(|_| event.kind == EventKind::NodeInvalidated) {
+                let _ = edits.send(RunPipelineModified {
+                    run_id: event.run_id.clone(),
+                    kind: "prompt",
+                    path: PathBuf::from("worker.md"),
+                });
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             }
-            let mut events = self.events.lock().unwrap();
-            let mut stored = event.clone();
-            stored.id = Some(events.len() as i64 + 1);
-            let mut log: Vec<Event> = events
-                .iter()
-                .filter(|e| e.run_id == event.run_id)
-                .cloned()
-                .collect();
-            log.push(stored.clone());
-            if std::mem::take(&mut *self.failing_summary.lock().unwrap()) {
-                anyhow::bail!("failed to write the run summary");
-            }
-            let mut summaries = self.summaries.lock().unwrap();
-            match summarize(&log) {
-                Some(summary) => summaries.insert(event.run_id.clone(), summary),
-                None => summaries.remove(&event.run_id),
-            };
-            events.push(stored);
             Ok(())
         })
     }

@@ -221,6 +221,12 @@ impl Runs {
         // FROM HERE ON THERE ARE SIDE EFFECTS: the Run is provably live, the sandbox is
         // ready, and the target exists.
 
+        // An advance that held the turn may have launched a node: read the Run again.
+        let _turn = super::retry_relap::reset_turn(&run_id).await;
+        let (events, run_state) = reload_run_state(state, &run_id)
+            .await
+            .unwrap_or((events, run_state));
+
         if run_state
             .nodes
             .get(&node_id)

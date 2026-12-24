@@ -15,6 +15,14 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.0
+
+- **Behavior change**: the pilot guard of a hosted session is now asked for terminating it too,
+  through the Host and by the session's id. Whoever it refuses does not end the session: `403`
+  with its sentence, or `404` without one when the refusal is concealed. An extension that ends
+  its guarded sessions on behalf of an Actor needs that Actor to pass the guard. Sessions without
+  a guard are unchanged. An extension that relies on it asks for contract 1.7.
+
 ## 2.142.4
 
 - A stopped or an interrupted node can be skipped while other nodes of the Run still work: it reads "Skipped" and the Run goes on without it. The skip was refused until the Run was parked.

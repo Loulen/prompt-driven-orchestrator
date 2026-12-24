@@ -57,10 +57,12 @@ it("says what is wrong with a pipeline on one line, and what could be better unt
   await act(() => store().openPipeline("clean"));
   await act(() => store().openPipeline("named"));
   await settle(100);
-  seen.push(look("lint-banner"));
+  // What a style sheet cuts, no line says: the class that lets the message take all its lines.
+  const whole = () => at("lint-banner").querySelector(".cv-line__msg")!.className;
+  seen.push(look("lint-banner"), whole());
   wide.mockRestore();
   await click("lint-banner-toggle");
-  seen.push(look("lint-banner"));
+  seen.push(look("lint-banner"), whole());
   // The pipeline of a Run is as it was launched: nothing to warn of.
   await act(() => store().openRunPipeline("r1"));
   await settle(100);
@@ -91,9 +93,11 @@ it("says what is wrong with a pipeline on one line, and what could be better unt
     [
       "<triangle-alert: Warning> 1 Agent profile Reviewer fast no longer exists. Node WORK falls back to the next tier. Pick a profile or set Custom.‹Agent profile Reviewer fast no longer exists. Node WORK falls back to the next tier. Pick a profile or set Custom.› [Show<chevron-down>]",
     ],
+    "cv-line__msg",
     [
       "<triangle-alert: Warning> 1 Agent profile Reviewer fast no longer exists. Node WORK falls back to the next tier. Pick a profile or set Custom.‹Agent profile Reviewer fast no longer exists. Node WORK falls back to the next tier. Pick a profile or set Custom.› [Hide<chevron-up>]",
     ],
+    "cv-line__msg cv-line__msg--full",
     ["__run__r1", ["`work` reads **nothing**"], null],
   ]);
 });

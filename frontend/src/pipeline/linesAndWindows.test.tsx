@@ -44,6 +44,11 @@ it("says which loop spent its budget, and leads to its cap or ends it", async ()
   seen.push(banner());
   await page.run(parked({ awaiting_region_id: undefined }));
   seen.push([shown("run-budget-reached"), look("run-awaiting-reason")]);
+  // The same loop named by another stop, then the budget of a Run that goes on.
+  await page.run(parked({ awaiting_reason_code: "region_exhausted" }));
+  seen.push(["laps spent", shown("run-budget-reached")]);
+  await page.run(parked({ status: "running" }));
+  seen.push(["going on", shown("run-budget-reached")]);
   expect(seen).toEqual([
     [
       "status! <wallet> Budget reached · awaiting you Loop review [raise cap] [end region]‹Loop review›",
@@ -61,6 +66,8 @@ it("says which loop spent its budget, and leads to its cap or ends it", async ()
       "Loop [gone] reached its cost cap. Its exit was not followed. Raise the cap and resume, or end the region.",
     ],
     [false, ["<circle-question-mark> Interrupted · awaiting you the budget‹the budget›"]],
+    ["laps spent", false],
+    ["going on", false],
   ]);
 });
 

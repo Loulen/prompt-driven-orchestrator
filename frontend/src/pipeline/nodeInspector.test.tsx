@@ -918,6 +918,8 @@ it("declares, renames, types and removes what a node gives", async () => {
   await step("an unwired one renamed, not left", type(name("log"), "journal"));
   await step("an image", type(control("combobox", "Output type", card("plan")), "image"));
   await step("a Markdown page again", type(control("combobox", "Output type", card("plan")), "markdown"));
+  // The types say on hover what their name does not.
+  seen.push([...at(control("combobox", "Output type", card("plan"))).querySelectorAll("option")].filter((o) => o.title).map((o) => `${o.text}: ${o.title}`));
   await step("folded", click(control("button", "Toggle output body", card("plan"))));
   await step("unfolded", click(control("button", "Toggle output body", card("plan"))));
   await step("removed", click(control("button", "Delete port", card("log"))));
@@ -1020,6 +1022,7 @@ it("declares, renames, types and removes what a node gives", async () => {
       "+ {Field name: ripe}‹ripe› {bad Field type: (banana (unknown)) | enum | int | string | bool | list}‹Unknown type: banana› [<x> Delete field]",
       "+ [<plus>field]‹Add a frontmatter field›",
     ],
+    ["Files: one file or more, any format"],
     [
       "folded",
       "in the pane",

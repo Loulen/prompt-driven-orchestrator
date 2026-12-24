@@ -130,6 +130,9 @@ it("draws a wire from any side of a card to any side of another, along the way t
   await draw("into the left of End", rim("b", "left", 20), { x: 380, y: 412 }, rim("end", "left"));
   await draw("onto a note", rim("b", "right"), middle("n"));
   await draw("into the void", rim("a", "right"), { x: 300, y: 500 });
+  // A wire is pulled: a click on a border, then on another card, draws none.
+  for (const place of [rim("a", "right"), rim("b", "left"), rim("a", "bottom"), middle("b")]) await hit(place);
+  seen.push(["two clicks", ...changed(), picked()]);
   expect(seen).toEqual([
     [
       "right to left",
@@ -201,6 +204,7 @@ it("draws a wire from any side of a card to any side of another, along the way t
     ],
     ["onto a note", "none"],
     ["into the void", "none"],
+    ["two clicks", "node b"],
   ]);
 });
 

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PAGE_MODE_STORAGE_KEY } from "../lib/pageMode";
 import type { RunListEntry } from "../shared/generated/RunListEntry";
 import { daemon, openEditor, startEditor, stopEditor, store, tab, toasts } from "../test/editor";
+import { hint } from "../test/hands";
 import { expectModalFrame, expectRememberedAs, forgetModalFrames } from "../test/modalFrame";
 import { flow, node } from "../test/pipelineDoc";
 import { runOf, step as ran } from "../test/runs";
@@ -367,7 +368,7 @@ it("offers a pipeline to the Projects ticked, and keeps those the reader cannot 
   const badge = () => [look("toolbar-validation-indicator"), at("toolbar-validation-indicator").getAttribute("aria-label")];
   const verdict = () => [at("validate-projects-heading").textContent, at("validate-verdict").textContent];
   const box = (id: string) => click(`validate-project-${id}`);
-  seen.push(badge());
+  seen.push(badge(), await hint(at("toolbar-validation-indicator")));
   await click("validate-button");
   seen.push(look("validate-pipeline-modal"), verdict());
   expectModalFrame(at("validate-pipeline-modal"), "s");
@@ -416,6 +417,7 @@ it("offers a pipeline to the Projects ticked, and keeps those the reader cannot 
   expect(seen).toEqual([
     false,
     [["<folders> 1"], "Validated for: Alpha"],
+    ["Validated for: Alpha"],
     [
       "Validate p‹Validate p›",
       "[100%] [<maximize2> Expand] [<x> Close]",

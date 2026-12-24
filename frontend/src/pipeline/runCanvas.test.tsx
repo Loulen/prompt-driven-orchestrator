@@ -436,8 +436,9 @@ it("keeps the way out of a stuck loop above the cards and the wires, its frame l
 const small = () => flow([start(put(0, 0)), node("a", put(0, 200)), node("b", put(400, 200)), end(put(400, 400))], ["start.prompt>a.in", "a.out>b.in"], { notes: [{ id: "n", content: "hi", ...put(700, 0) }], name: "Flow" });
 /** Every gesture that changes a drawing: what each one changed. */
 async function handle() {
+  const from = nodeEl("a").style.transform;
   await dragCard("a", 40, 40);
-  const drag = changed();
+  const drag = [...changed(), nodeEl("a").style.transform === from ? "stays" : "moves"];
   await dragCard("n", 40, 40);
   const note = changed();
   await pull([rim("b", "bottom"), within("end", 40, 4)]);
@@ -454,7 +455,10 @@ async function handle() {
 it("only lets a Run be looked at until it is edited for itself, then asks before it drops an edit", async () => {
   const page = await live(small(), runOf({ a: step("running") }));
   // What the pointer says of a border: a wire may start there, or not.
-  const border = () => nodeEl("a").querySelector<HTMLElement>("[data-handleid=rim-right]")!.style.cursor;
+  const border = () => {
+    const rim = nodeEl("a").querySelector<HTMLElement>("[data-handleid=rim-right]")!;
+    return `${rim.style.cursor}${rim.matches(".connectable") ? ", takes a wire" : ""}`;
+  };
   const locked = [toolbar(), await handle(), cards(/^b$/).length, border()];
   await hit(middle("b"));
   const seen: unknown[] = [locked, picked()];
@@ -499,7 +503,7 @@ it("only lets a Run be looked at until it is edited for itself, then asks before
       [
         "[<pencil> Edit] [<maximize> Fit view] [<zoom-in> Zoom in] [<zoom-out> Zoom out] <icon> [<search> Search the Run's transcripts] [<info> Pipeline info]",
       ],
-      { drag: [], note: [], wired: [], menu: null, undone: [] },
+      { drag: ["stays"], note: [], wired: [], menu: null, undone: [] },
       1,
       "default",
     ],
@@ -509,13 +513,13 @@ it("only lets a Run be looked at until it is edited for itself, then asks before
       [
         "[on <pencil> Finish editing] [<plus> Add] [off <undo2> Undo] [off <redo2> Redo] [<maximize> Fit view] [<zoom-in> Zoom in] [<zoom-out> Zoom out] <icon> [<search> Search the Run's transcripts] [<info> Pipeline info]",
       ],
-      { drag: ["- a agent A @0,200 out out", "+ a agent A @40,240 out out"], note: [`- note n @700,0 "hi"`, `+ note n @740,40 "hi"`], wired: [
+      { drag: ["- a agent A @0,200 out out", "+ a agent A @40,240 out out", "moves"], note: [`- note n @700,0 "hi"`, `+ note n @740,40 "hi"`], wired: [
         `+ b.out>end.result {"mode":"manual","source_anchor":{"offset":104,"side":"bottom"},"target_anchor":{"offset":40,"side":"top"},"target_side":"top","waypoints":[{"x":474,"y":295},{"x":474,"y":355},{"x":444,"y":355},{"x":444,"y":370}]}`,
       ], menu: ["[<copy>Duplicate]", "[<file-down>Export as YAML…]", "[<trash2>Delete]"], undone: [
         `- b.out>end.result {"mode":"manual","source_anchor":{"offset":104,"side":"bottom"},"target_anchor":{"offset":40,"side":"top"},"target_side":"top","waypoints":[{"x":474,"y":295},{"x":474,"y":355},{"x":444,"y":355},{"x":444,"y":370}]}`,
       ] },
       true,
-      "crosshair",
+      "crosshair, takes a wire",
     ],
     [
       "Finish editing with unsaved changes?‹Finish editing with unsaved changes?›",
@@ -538,7 +542,7 @@ it("only lets a Run be looked at until it is edited for itself, then asks before
         `+ b agent B @400,200 out out {"isolated_worktree":false}`,
       ],
       ["[<maximize> Fit view] [<zoom-in> Zoom in] [<zoom-out> Zoom out] [<search> Search the Run's transcripts] [<info> Pipeline info]"],
-      { drag: [], note: [], wired: [], menu: null, undone: [] },
+      { drag: ["stays"], note: [], wired: [], menu: null, undone: [] },
     ],
   ]);
 });

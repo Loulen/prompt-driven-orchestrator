@@ -76,6 +76,9 @@ it("one value: the keys open the list on it, step over what is off, find a name 
     ["r", at(fix)],
     [() => settle(700), at(fix)],
     ["m", at(main)],
+    // With Ctrl, a letter is the browser's.
+    [() => settle(700), at(main)],
+    [() => void ["ctrlKey", "metaKey", "altKey"].forEach((held) => expect(fireEvent.keyDown(document.activeElement!, { key: "f", [held]: true })).toBe(true)), at(main)],
     ["Escape", null],
     [" ", at(main)],
     ["Enter", null],

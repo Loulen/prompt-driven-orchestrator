@@ -29,7 +29,10 @@ const menus = () => screen.queryAllByRole("menu").map((m) => m.getAttribute("ari
 /** A key where the focus is, and the click a browser makes of Enter or Space on a button. */
 async function key(name: string) {
   const el = document.activeElement!;
-  if (fireEvent.keyDown(el, { key: name }) && (name === "Enter" || name === " ")) fireEvent.click(el);
+  const left = fireEvent.keyDown(el, { key: name });
+  if (left && (name === "Enter" || name === " ")) fireEvent.click(el);
+  // The page behind does not scroll under the menu.
+  if (/^(Arrow(Up|Down)|Home|End)$/.test(name)) expect([name, left]).toEqual([name, false]);
   await settle(50);
 }
 

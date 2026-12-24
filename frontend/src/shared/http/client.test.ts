@@ -83,7 +83,9 @@ it("follows a mutation in the status bar until the daemon answers, and says its 
 
 it("writes the address, the body and who asks, and reads the answer as the caller wants it", async () => {
   const sent: unknown[] = [];
-  vi.stubGlobal("fetch", (url: string, { method, headers, body, keepalive }: RequestInit) => {
+  vi.stubGlobal("fetch", (url: string, { method, headers, body, keepalive, signal }: RequestInit) => {
+    // Only an upload is given up after a time of our own.
+    expect([url, signal === undefined]).toEqual([url, !(body instanceof FormData)]);
     sent.push([`${method} ${url}`, headers, body instanceof FormData ? [...body.keys()] : body instanceof Blob ? `${body.size} bytes` : body, keepalive]);
     return Promise.resolve(new Response('{"ok":true}'));
   });

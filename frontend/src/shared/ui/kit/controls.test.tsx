@@ -12,6 +12,7 @@ import { seen } from "../../../test/seen";
 import { extensionUiModule } from "../../extensions/uiModule";
 import * as kit from "./index";
 import { MultiSelect } from "./MultiSelect";
+import { withCode } from "../withCode";
 import { NODE_STATUS, RUN_STATUS } from "./statusMeta";
 
 const { Banner, Button, Checkbox, Chip, EmptyState, Field, IconButton, Kbd, KeyValue, Section, Segmented, SplitButton, StatusIcon, Switch, Tabs, TextInput, Select } = kit;
@@ -305,6 +306,7 @@ it("the pieces that only show something: texts, states, progress, and a head tha
     ["nothing yet", <EmptyState icon={Rocket} action={<Button>New environment</Button>}>No environment</EmptyState>, ["<rocket> No environment [New environment]"]],
     ["facts", <KeyValue rows={[{ k: "Commit", v: "b81e07d", mono: true }, { k: "Owner", v: <b>Ada</b>, tip: "Ada L." }]} />, ["Commit‹Commit› b81e07d‹b81e07d›", "Owner‹Owner› Ada‹Ada L.›"]],
     ["a key", <Kbd title="Search">Ctrl+K</Kbd>, ["Ctrl+K‹Search›"]],
+    ["a text that names a field", <p>{withCode("Set `port` to `8080`, never to ``.")}</p>, ["Set port to 8080, never to ``."]],
     ["section", <Section title="Deploys" count={3} aside="2 live"><p>body</p></Section>, ["[<chevron-down> Deploys 3] 2 live", "body"]],
     ["section closed", <Section title="Deploys" count={0} closed><p>body</p></Section>, ["[<chevron-right> Deploys 0]"]],
   ];
@@ -314,6 +316,7 @@ it("the pieces that only show something: texts, states, progress, and a head tha
     // Every colour written on an element is a token of the Theme, never a value of its own.
     expect(container.innerHTML).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|font-size:/i);
     if (name === "nothing yet") expect(screen.getByRole("status")).toHaveTextContent("No environment");
+    if (name === "a text that names a field") expect([...container.querySelectorAll("code.d-code")].map((el) => el.textContent)).toEqual(["port", "8080"]);
     if (name === "chip") fireEvent.click(screen.getByRole("button", { name: "Remove production" }));
     unmount();
     return [name, lines];

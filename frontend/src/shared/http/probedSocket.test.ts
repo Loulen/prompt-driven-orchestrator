@@ -72,7 +72,7 @@ it("opens the event stream only once the daemon answers, and opens it again afte
   window.dispatchEvent(new Event("online"));
   await settle();
   expect(since()).toEqual([]);
-  probe = new Status(502); // a proxy in front of a stopped daemon
+  probe = new Status(500); // a proxy in front of a stopped daemon
   show("visible");
   await settle();
   expect([since(), daemon.sockets]).toEqual([["170 probe /actors/me"], []]);

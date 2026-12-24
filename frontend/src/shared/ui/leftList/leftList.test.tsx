@@ -79,6 +79,9 @@ it("a group's head folds by itself, and keeps its own buttons' gestures to them"
     "2 awaiting you",
     "1 Run left files behind",
   ]);
+  rerender(head({ ...folds, collapsed: true, awaiting: 0 }));
+  expect(screen.queryByTestId("group-awaiting")).toBeNull();
+  rerender(head({ ...folds, collapsed: true, allSelected: true, deleted: true }));
   const all = screen.getByRole("checkbox", { name: "Select all in shop-web" });
   expect(all).toHaveAttribute("aria-checked", "true");
   const gestures: [string, () => unknown, string[]][] = [

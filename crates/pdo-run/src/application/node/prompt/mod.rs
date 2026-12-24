@@ -869,7 +869,8 @@ mod tests {
         let preamble = build_preamble(&ctx);
         assert!(
             preamble.contains(
-                "- `work`: not taken — its upstream `drafter` was skipped because its branch"
+                "- `work`: not taken — the branch from its upstream `drafter` was not taken \
+                 in this Run. Work without it."
             ),
             "{preamble}"
         );

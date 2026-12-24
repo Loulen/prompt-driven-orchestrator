@@ -105,6 +105,9 @@ it("draws each wire along its bends, with what it carries and when it goes", asy
     "  broken @518,549 <unlink> gone · port absent [<trash2> Delete broken edge]‹Delete edge›‹gone · port absent›",
     "e-9 far>two 800,549 770,549 638,549 638,233 608,233",
   ]);
+  // Picked, a wire changes colour, and it alone.
+  await act(async () => store().setSelection({ kind: "edge", id: null, edgeIndex: 1 }));
+  expect(wires().filter((line) => line.includes("selected-edge"))).toEqual(["e-1 one>two 208,233 238,233 370,233 400,233 selected-edge 1 handles"]);
   // The broken one goes in one click, from its label.
   await click("edge-broken-delete-e-8");
   await settle(100);

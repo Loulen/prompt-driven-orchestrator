@@ -71,6 +71,11 @@ it("moves a card, several at once, or a note, one step of Undo each", async () =
     await settle(600);
     seen.push(["undo", ...changed()]);
   }
+  // A pipeline without a loop loses a card, and what held to it.
+  await hit(middle("a"), { button: 2 });
+  await click("ctx-delete-node");
+  await settle(300);
+  seen.push(["deleted", ...changed()]);
   expect(seen).toEqual([
     ["a card", "- a agent A @0,100 out out", "+ a agent A @40,160 out out", "none"],
     ["a note", `- note n @700,0 "hi"`, `+ note n @670,25 "hi"`, "none"],
@@ -102,6 +107,7 @@ it("moves a card, several at once, or a note, one step of Undo each", async () =
     ["undo", "- a agent A @50,360 out out", "- b agent B @410,300 out x+y", "+ a agent A @40,160 out out", "+ b agent B @400,100 out x+y"],
     ["undo", `- note n @670,25 "hi"`, `+ note n @700,0 "hi"`],
     ["undo", "- a agent A @40,160 out out", "+ a agent A @0,100 out out"],
+    ["deleted", "- a agent A @0,100 out out", "- start.prompt>a.in"],
   ]);
 });
 
@@ -426,6 +432,14 @@ it("holds a corridor out of the card it lands on, until the hand is past it", as
   const seen: unknown[] = [["at rest", ...wires()]];
   await hit({ x: 100, y: 120 }, { on: line() });
   const flat = () => [...document.querySelectorAll("[data-testid^=edge-seg-handle-e-0-]")].find((el) => Math.abs(spot(el).y - 150) < 20)!;
+  const held = spot(flat());
+  const letGo = await pull([held, { x: held.x, y: held.y + 20 }], { on: flat(), hold: true });
+  await settle(100);
+  seen.push(["still in the hand", ...wires()]);
+  await letGo();
+  await click("toolbar-undo");
+  await settle(600);
+  changed();
   for (const [what, dy] of [["above it", 20], ["on it", 80], ["below it", 170]] as const) {
     const { x, y } = spot(flat());
     await pull([{ x, y }, { x, y: y + dy }], { on: flat() });
@@ -436,6 +450,7 @@ it("holds a corridor out of the card it lands on, until the hand is past it", as
   }
   expect(seen).toEqual([
     ["at rest", "e-0 one>two 100,65 100,95 100,150 -30,150 -30,233 -10,233 20,233"],
+    ["still in the hand", "e-0 one>two 100,65 100,95 100,180 -30,180 -30,233 -10,233 20,233 selected-edge 4 handles"],
     [
       "above it",
       `- one.out>two.in {"mode":"manual","source_anchor":{"offset":100,"side":"bottom"},"target_anchor":{"offset":33,"side":"left"},"waypoints":[{"x":100,"y":150},{"x":-30,"y":150}]}`,
@@ -471,6 +486,7 @@ it("moves a wire's labels where the hand drops them", async () => {
     await pull([from, { x: from.x + 50, y: from.y - 30 }], { on: el, keys });
     seen.push([what, ...changed(), ...wires(), picked()]);
   }
+  await hit({ x: 600, y: 900 });
   await hit(spot(label("condition-label-e-0")), { on: label("condition-label-e-0") });
   seen.push(["clicked", picked(), ...changed()]);
   await hit({ x: 600, y: 900 });

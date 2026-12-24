@@ -140,7 +140,7 @@ it("names the Runner it was given, and dates apart what waited for one", async (
   for (const over of runs) {
     await open(runOf({}, over));
     seen.push([Object.keys(over).join(" "), only(new RegExp(`${wants.source}|sandbox|Preparing|Waiting`))]);
-    ticking.push(document.querySelector(".pi-stats__cell[data-live]") !== null);
+    ticking.push(document.querySelector(".pi-stats__cell[data-live]") !== null && shown("stat-duration-live"));
     await stopEditor();
     startEditor();
   }
@@ -659,6 +659,10 @@ it("calls to its tabs: a delivery, an answer in the review, a Run that waits wit
   await click("info-tab-diff");
   await page.run(runOf({}, { no_repo: true }));
   seen.push(["without repository", tabs()]);
+  await page.run(runOf({}, { loc: { insertions: 1, deletions: 0, files_changed: 1 } } as never));
+  await click("info-tab-info");
+  await click("stat-loc-open-diff");
+  seen.push(["from its changes", tabs()]);
   expect(seen).toEqual([
     ["Info*", "Diff", "Repos", "Manager", "YAML"],
     ["delivered", ["Info*", "Diff dot var(--color-st-running)", "Repos", "Manager", "YAML"]],
@@ -670,6 +674,7 @@ it("calls to its tabs: a delivery, an answer in the review, a Run that waits wit
     ["waits", ["Info*", "Diff", "Repos", "Manager dot var(--color-st-await)", "YAML"]],
     ["with its manager", ["Info*", "Diff", "Repos", "Manager", "YAML"]],
     ["without repository", ["Info*", "Repos", "Manager", "YAML"]],
+    ["from its changes", ["Info", "Diff*", "Repos", "Manager", "YAML"]],
   ]);
 });
 

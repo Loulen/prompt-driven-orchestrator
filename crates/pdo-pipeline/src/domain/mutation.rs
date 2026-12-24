@@ -664,19 +664,17 @@ mod tests {
         };
         let literal = pipeline_with_region(region("review_loop", 4));
         let launched = |n: i64| HashMap::from([("laps".to_string(), serde_yaml::Value::from(n))]);
-        let changed = |old: &pipeline::PipelineDef, new: &pipeline::PipelineDef, vars| {
-            changed_lap_counts(old, new, vars)
-        };
         let to = |n: i64| vec![("review_loop".to_string(), n)];
-        assert_eq!(changed(&laps(3), &laps(3), &HashMap::new()), vec![]);
-        assert_eq!(changed(&laps(3), &laps(4), &HashMap::new()), to(4));
+        let (none, six) = (HashMap::new(), launched(6));
+        assert_eq!(changed_lap_counts(&laps(3), &laps(3), &none), vec![]);
+        assert_eq!(changed_lap_counts(&laps(3), &laps(4), &none), to(4));
         assert_eq!(
-            changed(&laps(3), &laps(4), &launched(6)),
+            changed_lap_counts(&laps(3), &laps(4), &six),
             vec![],
-            "the launch's value wins"
+            "the launch's value wins over the default"
         );
-        assert_eq!(changed(&laps(3), &literal, &launched(6)), to(4));
-        assert_eq!(changed(&literal, &laps(3), &launched(6)), to(6));
+        assert_eq!(changed_lap_counts(&laps(3), &literal, &six), to(4));
+        assert_eq!(changed_lap_counts(&literal, &laps(3), &six), to(6));
     }
 
     #[test]

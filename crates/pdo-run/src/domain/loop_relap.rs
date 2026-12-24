@@ -316,7 +316,8 @@ loops:
     #[test]
     fn a_pass_gets_the_laps_the_one_before_was_allowed() {
         use Step::{Lap, Max, Retry};
-        let table: [(&str, &[Step], &[(i64, i64)]); 9] = [
+        type Case<'a> = (&'a str, &'a [Step], &'a [(i64, i64)]);
+        let table: [Case; 9] = [
             ("3 laps, lap 2", &[Lap, Retry], &[(3, 5)]),
             (
                 "again at lap 3: 6, not 8",

@@ -930,6 +930,22 @@ describe("TmuxTerminal", () => {
       expect(screen.queryByTestId("term-veil")).toBeNull();
     });
 
+    it("opens one socket, unveiled, when a node stopped after its connection fell runs again", async () => {
+      fetchPaneMock.mockResolvedValue({ content: "", session_name: "pdo-run-1-impl-iter-1", resumed: false, stale: false, source: "snapshot" });
+      const { rerender } = render(live());
+      opened();
+      fall();
+      rerender(live("stopped"));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByText("snapshot · session reaped")).toBeInTheDocument();
+
+      rerender(live("running"));
+      expect(probedOpens).toHaveLength(2);
+      expect(screen.queryByTestId("term-veil")).toBeNull();
+    });
+
     it("does not reconnect on a status that is not the session coming back", () => {
       const { rerender } = render(live());
       opened();
@@ -1169,6 +1185,50 @@ describe("TmuxTerminal", () => {
 
       expect(wsInstances).toHaveLength(1);
       expect(wsInstances[0].url).toContain("/sessions/pdo-run-1-cop-iter-2/pty");
+    });
+
+    // Cancel, then `pdo run reopen`: the node runs again at the same iteration, so
+    // under the same session name. The terminal open on it stayed on the snapshot.
+    describe("a reaped iteration that runs again", () => {
+      const shown = (status: string, held: { as: string } | null = null) => (
+        <TmuxTerminal session="pdo-run-1-cop-iter-1" status={status} paneSource={paneSource} held={held} />
+      );
+
+      it.each(["running", "awaiting_user"])("attaches to the new session once the node is %s", async (status) => {
+        frozenPane("the old conversation");
+        const { rerender } = render(shown("stopped"));
+        expect(await screen.findByText("snapshot · session reaped")).toBeInTheDocument();
+
+        // Not live yet: the reopened node waits to be launched.
+        rerender(shown("pending"));
+        expect(wsInstances).toHaveLength(0);
+
+        rerender(shown(status));
+        expect(wsInstances).toHaveLength(1);
+        expect(wsInstances[0].url).toContain("/sessions/pdo-run-1-cop-iter-1/pty");
+        expect(screen.queryByText("snapshot · session reaped")).toBeNull();
+        // Reading the pane of a live node may launch its agent: never asked.
+        expect(fetchPaneMock).toHaveBeenCalledTimes(1);
+      });
+
+      it("ignores the snapshot that arrives after the node runs again", async () => {
+        let answer: (pane: unknown) => void = () => {};
+        fetchPaneMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+        const { rerender } = render(shown("stopped"));
+        rerender(shown("running"));
+        await act(async () => answer({ content: "old", source: "snapshot" }));
+        expect(wsInstances).toHaveLength(1);
+        expect(screen.queryByText("snapshot · session reaped")).toBeNull();
+      });
+
+      it("keeps the last screen of a node set aside, whatever its status becomes", async () => {
+        frozenPane("❯ ");
+        const { rerender } = render(shown("awaiting_user", { as: "set aside" }));
+        expect(await screen.findByText("snapshot · set aside")).toBeInTheDocument();
+        rerender(shown("running", { as: "set aside" }));
+        expect(screen.getByText("snapshot · set aside")).toBeInTheDocument();
+        expect(wsInstances).toHaveLength(0);
+      });
     });
 
     it("probes once, not once per parent render tick", async () => {

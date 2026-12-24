@@ -155,7 +155,7 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
     }
 
     let summary = re_evaluate_after_command(&state, &run_id).await;
-    drive_after_reopen(&state, &run_id, &summary).await;
+    let summary = drive_after_reopen(&state, &run_id, summary).await;
 
     info!("resume_run: run {run_id}");
     (StatusCode::OK, Json(summary.into_response_body())).into_response()
@@ -165,16 +165,25 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
 /// the completed nodes: it spawns what no edge reaches — a dropped
 /// `interrupted`/`stopped` node fed by `Start` only — and runs what a
 /// completion during a pause skipped (the auto-skip sweep, pending loop seeds,
-/// the completion gate). A no-op once the re-evaluation ended the Run.
-async fn drive_after_reopen(state: &Runs, run_id: &str, summary: &ReEvalSummary) {
+/// the completion gate). A no-op once the re-evaluation ended the Run. Returns
+/// `summary` with what the tick launched, so the answer names it.
+async fn drive_after_reopen(
+    state: &Runs,
+    run_id: &str,
+    mut summary: ReEvalSummary,
+) -> ReEvalSummary {
     if summary.terminal.is_none() {
         // Boxed: the advance tick is a large future, and inlined into every
         // command handler it overflows the stack of a debug build.
-        Box::pin(
+        let launches = Box::pin(
             crate::application::scheduler::node_completion::spawn_ready_after_event(state, run_id),
         )
         .await;
+        for launch in launches {
+            summary.record_spawn(&launch.node_id, launch.iter, launch.outcome);
+        }
     }
+    summary
 }
 
 pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
@@ -255,7 +264,7 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
 
     let relaunched = Box::pin(relaunch_dead_nodes(&state, &run_id)).await;
     let summary = relaunched.then(re_evaluate_after_command(&state, &run_id).await);
-    drive_after_reopen(&state, &run_id, &summary).await;
+    let summary = drive_after_reopen(&state, &run_id, summary).await;
 
     info!("reopen_run: run {run_id}");
     (StatusCode::OK, Json(summary.into_response_body())).into_response()

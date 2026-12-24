@@ -118,6 +118,11 @@ async fn reopening_a_cancelled_run_runs_the_stopped_node_again() {
 
     let (status, body) = command(&daemon, &run_id, "reopen_run").await;
     assert_eq!(status, 200, "reopen_run: {body}");
+    assert_eq!(
+        body,
+        serde_json::json!({ "ok": true, "spawned": [{ "node_id": "worker", "iter": 1 }] }),
+        "the answer names what started"
+    );
     let run = wait_node_status(&daemon, &run_id, "worker", "running").await;
     assert_eq!(run["status"], "running", "{run}");
     assert!(

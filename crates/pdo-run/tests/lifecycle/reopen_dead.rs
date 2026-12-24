@@ -1,5 +1,6 @@
 //! `reopen_run` on a Run parked by dead sessions: which laps start again, and
-//! what the answer says of them.
+//! what the answer says of them; then the answer on a finished Run, whose nodes
+//! the scheduler's tick starts.
 
 use std::sync::Arc;
 
@@ -137,6 +138,7 @@ fn spawned(laps: &[(&str, i64)]) -> Value {
 
 use EventKind::{
     NodeAwaitingUser as Asks, NodeCompleted as Done, NodeInterrupted as Died, NodeStarted as Up,
+    NodeStopped,
 };
 
 /// The Run of a loop whose lap 2 was opened by `c`.
@@ -320,4 +322,66 @@ async fn a_lap_already_done_is_not_played_again() {
     let laps: Vec<i64> = of_w.map(|(_, iter)| *iter).collect();
     assert_eq!(laps, [1], "lap 1 ran once: {answer}");
     assert_eq!(answer["noop"], true, "{answer}");
+}
+
+/// `start → a → end`, `a` stopped by a cancel.
+async fn cancelled() -> Parked {
+    let log = [(Up, "a", 1), (NodeStopped, "a", 1)];
+    let parked = Parked::new(&yaml(&["a"], ONE), &log).await;
+    parked
+        .run_event(EventKind::RunHalted, json!({ "message": "cancelled" }))
+        .await;
+    assert_eq!(parked.run().await.status, RunStatus::Halted);
+    parked
+}
+
+#[tokio::test]
+async fn reopening_or_resuming_a_finished_run_names_the_node_it_starts() {
+    for kind in ["reopen_run", "resume_run"] {
+        let parked = cancelled().await;
+        let (status, answer) = parked.command(json!({ "kind": kind })).await;
+        assert_eq!(status, StatusCode::OK, "{kind}: {answer}");
+        assert_eq!(answer, spawned(&[("a", 1)]), "{kind}");
+        assert_eq!(
+            parked.run().await.nodes["a"].status,
+            NodeStatus::Running,
+            "{kind}"
+        );
+    }
+}
+
+/// `start → turn → w → turn → end`, `turn` a legacy `type: loop` node: the tick
+/// opens its first lap, no edge does.
+#[tokio::test]
+async fn reopening_a_finished_run_names_the_body_of_the_loop_it_opens() {
+    const EDGES: &str = r#"
+  - { source: { node: start, port: user_prompt }, target: { node: turn, port: in } }
+  - { source: { node: turn, port: body }, target: { node: w, port: in } }
+  - { source: { node: w, port: out }, target: { node: turn, port: break } }
+  - { source: { node: turn, port: done }, target: { node: end, port: result } }
+"#;
+    let turn = "nodes:\n  - { id: turn, name: turn, type: loop, max_iter: 3, \
+                inputs: [ { name: in }, { name: break } ], \
+                outputs: [ { name: body }, { name: done } ] }\n";
+    let yaml = yaml(&["w"], EDGES).replacen("nodes:\n", turn, 1);
+    let parked = Parked::new(&yaml, &[]).await;
+    parked
+        .run_event(EventKind::RunHalted, json!({ "message": "cancelled" }))
+        .await;
+    assert_eq!(parked.reopen().await, spawned(&[("w", 1)]));
+    assert_eq!(parked.starts().await, [("w".to_string(), 1)]);
+}
+
+#[tokio::test]
+async fn reopening_a_finished_run_at_the_session_cap_says_the_node_waits() {
+    let parked = cancelled().await;
+    saturate_session_cap(&parked.state).await;
+    assert_eq!(
+        parked.reopen().await,
+        json!({
+            "ok": true,
+            "noop": true,
+            "reason": "node 'a' iter 1 throttled into waiting (session cap)",
+        })
+    );
 }

@@ -45,6 +45,9 @@ export function isVeiled(mode: PaneMode, dropped: boolean, settled: boolean): bo
 /** The statuses of a node whose session is up. */
 const LIVE_STATUSES = new Set(["running", "awaiting_user"]);
 
+/** Whether a node of this status holds its session up. */
+export const isLive = (status: string | undefined): boolean => status !== undefined && LIVE_STATUSES.has(status);
+
 /**
  * Whether the node's session came back: its status turned live from one that
  * is not (a restart or a recovery of an `interrupted` node, a retry of a
@@ -54,5 +57,5 @@ const LIVE_STATUSES = new Set(["running", "awaiting_user"]);
  * `awaiting_user` is the same session.
  */
 export function sessionCameBack(previous: string | undefined, next: string | undefined): boolean {
-  return next !== undefined && LIVE_STATUSES.has(next) && previous !== undefined && !LIVE_STATUSES.has(previous);
+  return isLive(next) && previous !== undefined && !isLive(previous);
 }

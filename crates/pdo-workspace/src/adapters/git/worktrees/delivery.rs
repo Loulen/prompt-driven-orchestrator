@@ -38,6 +38,9 @@ use super::*;
 /// loss ADR-0004 forbids. `bail!` here surfaces as
 /// `CompletionRefusal::DeliveryFailed`, which is loud and parks the Run.
 ///
+/// `worktree_dir` must be the root of its own worktree ([`ensure_worktree_root`],
+/// CORE-642): checked before anything is staged.
+///
 /// `identity` signs the commit (CORE-43); an empty one leaves git to the
 /// daemon's own environment and configuration.
 pub fn stage_and_commit(
@@ -45,6 +48,9 @@ pub fn stage_and_commit(
     label: &DeliveryLabel,
     identity: &CommitIdentity,
 ) -> Result<Option<String>> {
+    // CORE-642: a folder recreated inside the user's repository would stage and
+    // commit the user's pending changes on the branch they have checked out.
+    ensure_worktree_root(worktree_dir)?;
     let add_output = std::process::Command::new("git")
         .args(["add", "-A"])
         .current_dir(worktree_dir)
@@ -219,6 +225,9 @@ pub fn deliver_node_work(
     identity: &CommitIdentity,
 ) -> Result<DeliveryOutcome> {
     let DeliveryLabel { node_id, iter, .. } = label;
+    // CORE-642: checked before the first git call, so a Run worktree that is gone
+    // or recreated refuses with the guard's reason, not a raw git error.
+    ensure_worktree_root(run_worktree_dir)?;
     let before = rev_parse(run_worktree_dir, "HEAD")?;
 
     if !isolated {

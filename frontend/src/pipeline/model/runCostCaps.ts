@@ -2,6 +2,7 @@
 // plafond-de-cout-de-boucle): the live `set_region_max_cost` overrides the Run
 // carries, folded into what the editor shows, and the commands a Save issues.
 import type { LoopRegion } from "../../shared/generated/LoopRegion";
+import { runVariableValue, type WithVariables } from "./runVariables";
 
 /** A Run's live cost-cap overrides: a dollar cap, or `null` when it was removed. */
 export type CostCapOverrides = Readonly<Record<string, number | null>>;
@@ -24,10 +25,6 @@ export interface RunCapSource {
   variables?: Readonly<Record<string, unknown>> | null;
 }
 
-interface WithVariables {
-  variables?: Readonly<Record<string, { default?: unknown } | undefined>> | null;
-}
-
 /**
  * A `$var` cap's value in dollars: the one the Run was launched with, then the
  * declared default. `null` when it does not resolve to a positive amount.
@@ -37,7 +34,7 @@ export function resolveCapVariable(
   pipeline: WithVariables,
   run: Pick<RunCapSource, "variables"> | null | undefined,
 ): number | null {
-  const raw = run?.variables?.[name] !== undefined ? run.variables[name] : pipeline.variables?.[name]?.default;
+  const raw = runVariableValue(name, pipeline, run);
   const n = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
   return Number.isFinite(n) && n > 0 ? n : null;
 }

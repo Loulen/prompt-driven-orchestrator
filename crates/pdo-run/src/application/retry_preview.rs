@@ -81,7 +81,9 @@ pub async fn retry_preview(state: &Runs, run_id: String, node_id: String) -> Res
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
 
     // Must mirror `node_retry`'s loop-aware invalidation exactly, or the preview
-    // promises something the retry will not do.
+    // promises something the retry will not do. The members of a bounded loop
+    // the Retry moves to its next lap (`loop_relap`) are reset too, so they stay
+    // listed; their files are kept, only their next laps write new ones.
     let excluded_edges = loop_region::bounded_reentry_edges(&pipeline_def);
     let mut downstream: Vec<String> =
         graph_resolver::downstream_subgraph_excluding(&pipeline_def, &node_id, &excluded_edges)

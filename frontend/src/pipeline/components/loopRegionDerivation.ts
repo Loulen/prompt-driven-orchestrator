@@ -7,7 +7,7 @@ import type { RunState } from "../../shared/generated/RunState";
 import type { EditorPipelineDef } from "../model/pipeline";
 import type { Box } from "../../lib/compactLayout";
 import { deriveRegionCost, parkedOn, regionCostText, type RegionCost } from "./loopRegionCost";
-import { regionCurrentIter, regionMaxIterText } from "../model/loopRegionLap";
+import { regionCurrentIter, regionMaxIter, regionMaxIterText } from "../model/loopRegionLap";
 
 export { regionCurrentIter, regionLapText } from "../model/loopRegionLap";
 
@@ -81,12 +81,15 @@ export function deriveLoopRegions(
       .filter((n): n is NonNullable<typeof n> => n != null);
     if (members.length === 0) continue;
 
-    const maxText = regionMaxIterText(region.max_iter);
+    // On a Run, the bound it applies: its override (a raise, or the laps
+    // a Retry upstream granted, CORE-681), a `$var`'s value (CORE-624).
+    const bound = { pipeline, run: runState, editing: editingRun };
+    const maxText = regionMaxIterText(region, bound);
     // Region-wide current iter: the daemon stamps each member node with the
     // region's iteration, so the live lap is the max iter across members.
     const currentIter = runState ? regionCurrentIter(region, runState) : 0;
-    const maxNum =
-      typeof region.max_iter === "number" ? region.max_iter : null;
+    const maxIter = regionMaxIter(region, bound);
+    const maxNum = typeof maxIter === "number" ? maxIter : null;
     // A collection region (#151) never "exhausts" — the lap count is the
     // collection size, not a bounded cap. Idle shows the `over` driver.
     const isCollection = region.kind === "collection";

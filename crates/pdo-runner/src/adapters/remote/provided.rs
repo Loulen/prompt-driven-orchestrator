@@ -279,6 +279,10 @@ impl ProvidedRunner for RemoteRunner {
         self.clone_state_of(run_id, pushed)
     }
 
+    fn harness_versions(&self) -> Option<crate::domain::contract::HarnessVersions> {
+        self.state().harnesses.clone()
+    }
+
     fn disk(&self) -> ProvidedDisk {
         let state = self.state();
         let (report, received_at, age) = match &state.disk {

@@ -39,18 +39,18 @@ pub fn resolve_run_variables(
     events: &[event::Event],
 ) -> HashMap<String, serde_yaml::Value> {
     let mut resolved_vars = pipeline.variable_defaults();
-    if let Some(payload) = events.first().and_then(|e| e.payload.as_ref()) {
-        if let Some(vars) = payload.get("variables") {
-            if let Ok(overrides) =
-                serde_json::from_value::<HashMap<String, serde_yaml::Value>>(vars.clone())
-            {
-                for (k, v) in overrides {
-                    resolved_vars.insert(k, v);
-                }
-            }
-        }
-    }
+    resolved_vars.extend(launch_variables(events));
     resolved_vars
+}
+
+/// The values the Run was launched with, which win over the pipeline's defaults.
+pub fn launch_variables(events: &[event::Event]) -> HashMap<String, serde_yaml::Value> {
+    events
+        .first()
+        .and_then(|e| e.payload.as_ref())
+        .and_then(|payload| payload.get("variables"))
+        .and_then(|vars| serde_json::from_value(vars.clone()).ok())
+        .unwrap_or_default()
 }
 
 pub fn passthrough_switch_artifact(
@@ -129,6 +129,35 @@ pub fn resolve_source_frontmatter(
     fields
 }
 
+/// Output frontmatter of every source in `source_iters` (source node id -> the
+/// iteration the consumer reads, e.g.
+/// [`input_resolution::resolved_source_iters`]: the latest completed one, never
+/// a running or failed later attempt), read at that iteration. Feeds
+/// [`input_resolution::absent_sources`], which judges whether each source's
+/// edge into the consumer fired (ADR-0082). `Start` is left out.
+///
+/// [`input_resolution::resolved_source_iters`]: crate::domain::input_resolution::resolved_source_iters
+/// [`input_resolution::absent_sources`]: crate::domain::input_resolution::absent_sources
+pub fn incoming_frontmatter(
+    pipeline: &pipeline::PipelineDef,
+    source_iters: &HashMap<String, i64>,
+    artifacts_dir: &std::path::Path,
+) -> HashMap<String, HashMap<String, serde_yaml::Value>> {
+    source_iters
+        .iter()
+        .filter(|(src, _)| {
+            !pipeline
+                .nodes
+                .iter()
+                .any(|n| &n.id == *src && n.node_type == pipeline::NodeType::Start)
+        })
+        .map(|(src, iter)| {
+            let fm = resolve_source_frontmatter(pipeline, src, *iter, artifacts_dir);
+            (src.clone(), fm)
+        })
+        .collect()
+}
+
 /// Output frontmatter of every settled node in `run_state`, keyed by node id.
 /// Feeds convergence suppression (ADR-0011) so a convergence node does not stall on a branch
 /// an upstream conditional/`else` edge permanently suppressed.
@@ -144,7 +173,13 @@ pub fn resolve_completed_frontmatter(
         if !node_state.status.is_settled_complete() {
             continue;
         }
-        let fm = resolve_source_frontmatter(pipeline, node_id, node_state.iter, artifacts_dir);
+        // A pruned one never ran: a file at its iteration is an earlier lap's, which
+        // its skip left alone (CORE-681), and says nothing of this pass.
+        let fm = if node_state.pruned {
+            HashMap::new()
+        } else {
+            resolve_source_frontmatter(pipeline, node_id, node_state.iter, artifacts_dir)
+        };
         by_node.insert(node_id.clone(), fm);
     }
     by_node
@@ -209,6 +244,55 @@ mod tests {
         assert_eq!(
             fields.get("out.verdict"),
             Some(&serde_yaml::Value::String("PASS".into()))
+        );
+    }
+
+    /// CORE-651: the frontmatter a convergence judges a source's edge on is the
+    /// one of the iteration it reads, the latest completed, not a running one.
+    #[test]
+    fn incoming_frontmatter_reads_the_latest_completed_iteration() {
+        use crate::domain::state::{IterationInfo, NodeStatus};
+        let dir = tempfile::tempdir().unwrap();
+        let artifacts = dir.path();
+        for (iter, verdict) in [(1, "one"), (2, "two"), (3, "three")] {
+            let path = blackboard::artifact_path(artifacts, "gen", iter, "out");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, format!("---\nverdict: {verdict}\n---\n")).unwrap();
+        }
+        let yaml = "name: p\nnodes:\n  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }\n  - { id: gen, name: gen, type: agent, outputs: [{ name: out }] }\n  - { id: both, name: both, type: agent, outputs: [{ name: out }] }\n  - { id: end, name: End, type: end, inputs: [{ name: result }] }\nedges:\n  - { source: { node: start, port: user_prompt }, target: { node: gen, port: task } }\n  - { source: { node: start, port: user_prompt }, target: { node: both, port: task } }\n  - { source: { node: gen, port: out }, target: { node: both, port: draft } }\n  - { source: { node: both, port: out }, target: { node: end, port: result } }\n";
+        let pipeline = pipeline::parse_pipeline(yaml).unwrap().pipeline;
+
+        let mut run_state = state::RunState::new("r".into(), "p".into());
+        let lap = |iter, status: NodeStatus| IterationInfo {
+            iter,
+            status,
+            started_at: None,
+            completed_at: None,
+            interactive: false,
+            completion_released: false,
+            waited_ms: 0,
+            open_wait_since: None,
+        };
+        let mut gen: state::NodeState = serde_json::from_value(serde_json::json!({
+            "node_id": "gen", "status": "running", "iter": 3
+        }))
+        .unwrap();
+        gen.iterations = vec![
+            lap(1, NodeStatus::Completed),
+            lap(2, NodeStatus::Completed),
+            lap(3, NodeStatus::Running),
+        ];
+        run_state.nodes.insert("gen".into(), gen);
+
+        let source_iters = crate::domain::input_resolution::resolved_source_iters(
+            &pipeline, &run_state, "both", 3,
+        );
+        let by_node = incoming_frontmatter(&pipeline, &source_iters, artifacts);
+
+        assert_eq!(by_node.keys().collect::<Vec<_>>(), vec!["gen"]);
+        assert_eq!(
+            by_node["gen"].get("verdict"),
+            Some(&serde_yaml::Value::String("two".into()))
         );
     }
 

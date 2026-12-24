@@ -8,6 +8,7 @@ import {
   PUSH_FAILED_CAUSE,
   retryVerb,
   terminalPlaceholder,
+  iterationStartOnShow,
   iterationStatusOnShow,
   terminalShown,
   verdictHeadline,
@@ -32,6 +33,44 @@ describe("iterationStatusOnShow", () => {
   it("falls back on the node's status without a row", () => {
     const node = { node_id: "w", status: "waiting", iter: 1, iterations: [] } as unknown as NodeState;
     expect(iterationStatusOnShow(node, 1)).toBe("waiting");
+  });
+});
+
+describe("iterationStartOnShow", () => {
+  const T0 = "2026-12-24T11:40:00.000Z";
+  const T1 = "2026-12-24T11:49:22.204Z";
+
+  it("reads the node's start for the current iteration whose row lacks it", () => {
+    const node = {
+      node_id: "n",
+      status: "running",
+      iter: 2,
+      started_at: T1,
+      iterations: [
+        { iter: 1, status: "completed", started_at: T0, completed_at: T0 },
+        { iter: 2, status: "running", started_at: null, completed_at: null },
+      ],
+    } as unknown as NodeState;
+    expect(iterationStartOnShow(node, 2)).toBe(T1);
+  });
+
+  it("reads an older iteration's own start", () => {
+    const node = {
+      node_id: "n",
+      status: "running",
+      iter: 2,
+      started_at: T1,
+      iterations: [
+        { iter: 1, status: "completed", started_at: T0, completed_at: T0 },
+        { iter: 2, status: "running", started_at: T1, completed_at: null },
+      ],
+    } as unknown as NodeState;
+    expect(iterationStartOnShow(node, 1)).toBe(T0);
+  });
+
+  it("knows no start without a row", () => {
+    const node = { node_id: "n", status: "running", iter: 1, started_at: T1, iterations: [] } as unknown as NodeState;
+    expect(iterationStartOnShow(node, 1)).toBeNull();
   });
 });
 

@@ -25,6 +25,7 @@ mod bug_report;
 mod call;
 mod creation;
 mod git;
+mod harness_versions;
 mod host_of;
 mod hosted;
 mod identity;
@@ -44,7 +45,8 @@ mod skills;
 pub use bug_report::{BugReportNotReceived, OfferedDestination};
 pub use creation::{CreationRefusal, RunCreator};
 pub use git::{actor_in_sentence, GitCredentials, GitRefusal, ProvidedFor, CORE_GIT_VARIABLES};
-use host_of::{panic_message, ExtensionHostOf};
+pub use harness_versions::HarnessVersionSource;
+use host_of::ExtensionHostOf;
 pub use hosted::HostedSessions;
 pub use identity::Identification;
 pub use launch::{is_env_name, NodeContribution, TriggerSuspension, CLAUDE_CONFIG_DIR};
@@ -61,6 +63,15 @@ pub use run_view::RunViews;
 pub use runners::RunnerSignals;
 pub use session_cap::SessionCaps;
 pub use skills::ProvidedSkills;
+
+/// What a panic said, when it said it with a string.
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
+    payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("no message")
+}
 
 /// What the daemon gives its extension host once its resources are open.
 pub struct HostServices {

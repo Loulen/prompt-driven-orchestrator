@@ -23,37 +23,61 @@ function isClauseMap(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === "object" && !Array.isArray(value);
 }
 
-function predicateParts(field: string, predicate: unknown, label: (field: string) => string): string[] {
+/** Turns an operand into what is shown: the value of a `$var` on a Run (CORE-624). */
+export type OperandReader = (value: unknown) => unknown;
+
+const asWritten: OperandReader = (value) => value;
+
+function predicateParts(
+  field: string,
+  predicate: unknown,
+  label: (field: string) => string,
+  value: OperandReader,
+): string[] {
   if (!isClauseMap(predicate)) return [label(field)];
-  return Object.entries(predicate).map(([op, value]) => {
-    if (op === "in") return `${label(field)} in [${conditionValueList(value)}]`;
-    if (op === "not_in") return `${label(field)} not in [${conditionValueList(value)}]`;
-    return `${label(field)} ${OP_SYMBOLS[op] ?? op} ${String(value)}`;
+  return Object.entries(predicate).map(([op, operand]) => {
+    const shown = value(operand);
+    if (op === "in") return `${label(field)} in [${conditionValueList(shown)}]`;
+    if (op === "not_in") return `${label(field)} not in [${conditionValueList(shown)}]`;
+    return `${label(field)} ${OP_SYMBOLS[op] ?? op} ${String(shown)}`;
   });
 }
 
-/** The members of an `any`, each read as a simple condition, joined by « or ». */
-export function disjunctionText(members: unknown[], label: (field: string) => string): string {
+/**
+ * The members of an `any`, each read as a simple condition, joined by « or ».
+ * `value`: what an operand shows, the operand as written by default.
+ */
+export function disjunctionText(
+  members: unknown[],
+  label: (field: string) => string,
+  value: OperandReader = asWritten,
+): string {
   if (members.length === 0) return EMPTY_ANY;
   return members
-    .map((member) => (isClauseMap(member) ? clauseText(member, label) : JSON.stringify(member)))
+    .map((member) => (isClauseMap(member) ? clauseText(member, label, value) : JSON.stringify(member)))
     .join(" or ");
 }
 
 /**
  * A clause map read as text: its predicates joined by « and », the disjunction
  * `any` as « A or B » (CORE-537), bracketed when it sits beside other
- * predicates. `label` spells a field. `""` for an empty map.
+ * predicates. `label` spells a field; `value` gives an operand what it shows
+ * (only operands: a field named `$x` is never resolved, as on the daemon).
+ * `""` for an empty map.
  */
-export function clauseText(when: Record<string, unknown>, label: (field: string) => string): string {
+export function clauseText(
+  when: Record<string, unknown>,
+  label: (field: string) => string,
+  value: OperandReader = asWritten,
+): string {
   const entries = Object.entries(when);
   const parts: string[] = [];
   for (const [field, predicate] of entries) {
     if (field === "any" && Array.isArray(predicate)) {
-      const text = disjunctionText(predicate, label);
+      const text = disjunctionText(predicate, label, value);
       parts.push(entries.length > 1 && predicate.length > 1 ? `(${text})` : text);
     } else {
-      parts.push(...predicateParts(field, predicate, label));
+      parts.push(...predicateParts(field, predicate, label, value));
     }
   }
   return parts.join(" and ");

@@ -15,6 +15,38 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.142.2
+
+- The Pipeline Assistant no longer wires an exhaustion edge on a bounded loop: a loop that reaches its max_iter parks the run awaiting you, to raise the cap or cancel the run.
+- On a Run, loop counters, the region inspector and edge conditions show the value of a pipeline variable instead of its name.
+- When a Run's folder is removed while a node works, its completion is now refused instead of committing the repository's pending changes on the branch you have checked out.
+- A node where several branches meet now reads only the branches whose edge fired. A node that ran
+  but whose conditional edge into it did not match is no longer handed as an input: its agent is
+  told "the branch from its upstream was not taken in this Run", and a script gets an empty
+  `PDO_INPUT_<PORT>` for it, so a port fed by several conditional edges carries the file of the
+  edge that fired. The node panel's inputs list the same branches, for a past lap too. Inside a
+  loop, a lap no longer reads a member that only ran at an earlier lap.
+  A loop exit that never fired (the loop ran out of laps) is now not taken for the node it feeds:
+  add an `else` edge to keep reading the last lap. A script that scanned every upstream folder to
+  find the fired branch can drop that workaround.
+- After Restart clean on a running node, its open terminal shows the new session by itself instead of staying on "Terminal connection closed".
+
+## 2.142.1
+
+- A node that starts on the daemon's machine during the 30 second liveness check is no longer taken for dead and interrupted with a message about its harness login.
+- A Retry on a node placed before a bounded loop no longer leaves the Run "running" for good: the loop goes on at its next lap, with as many laps as it was allowed before (at most 3: a Retry during lap 2 goes on at lap 3 of 5, a second one during lap 3 at lap 4 of 6; a maximum changed by hand counts), a loop ended by hand opens again, a lap still at work is stopped, and the files of the laps already played are kept. The loop's corner and inspector read the raised bound (`3/5`, not `3/3`).
+- "Edit for this run" is no longer refused because a loop went past its declared number of laps, unless the edit changes that number; a number changed there counts for the laps under way, also after a Retry or `pdo run region --max`.
+- Stopping a `script` node now stops its script: it no longer runs on until its timeout and writes into the Run's worktree after the Stop.
+- A chart on screen, in Stats or in a message of the chat, takes the colours of the page when the theme, the dark mode or the status palette changes. It kept the old ones until the page was reloaded.
+
+## 2.142.0
+
+- A provided Runner declares the versions of the harnesses installed on its machine (runner
+  contract revision 10): at the opening of its link, then each time one changes, probed every
+  `--harness-probe-ms` (10 minutes by default) and before each node, without restarting `pdo
+  runner`. An extension reads them, with those of the daemon's machine, through the new
+  `Host::harness_versions`; a Runner of an earlier build declares none and is simply absent.
+
 ## 2.141.2
 
 - A release is out for Linux as soon as its Linux builds are done. Its Mac archive joins it once a

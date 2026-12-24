@@ -11,6 +11,7 @@ use super::interrupts::*;
 use super::*;
 use crate::application::events::{append_event_with, reload_run_state_with};
 use crate::application::node::prompt as prompt_augmenter;
+use crate::application::scheduler::frontmatter::incoming_frontmatter;
 use crate::application::supervision::panic_payload_message;
 use crate::domain::{event, input_resolution};
 use pdo_pipeline::domain::pipeline;
@@ -99,31 +100,51 @@ pub(super) async fn reserve(
         // the snapshot files).
         let (source_iters, repeated_iters, absent_sources, secondary_repos, run_started_at) =
             match reload_run_state_with(deps.runs, run_id).await {
-                Some((_, fresh_state)) => (
-                    input_resolution::resolved_source_iters(
+                Some((_, fresh_state)) => {
+                    let source_iters = input_resolution::resolved_source_iters(
                         spawn_ctx.pipeline,
                         &fresh_state,
                         &node.id,
                         iter,
-                    ),
-                    input_resolution::resolved_repeated_iters(
+                    );
+                    // ADR-0082: a source counts as delivered only if its edge
+                    // into this node fired at the iteration read (CORE-651).
+                    let absent_sources = input_resolution::absent_sources(
                         spawn_ctx.pipeline,
                         &fresh_state,
                         &node.id,
-                    ),
-                    input_resolution::absent_sources(spawn_ctx.pipeline, &fresh_state, &node.id),
-                    prompt_augmenter::secondary_repo_contexts(
-                        spawn_ctx.run_dir(),
-                        &fresh_state.target_repos,
-                    ),
-                    // #796: the run's own start, to tell an interrupted attempt's
-                    // output from one inherited through git.
-                    fresh_state.started_at.as_deref().and_then(|ts| {
-                        chrono::DateTime::parse_from_rfc3339(ts)
-                            .ok()
-                            .map(|dt| dt.with_timezone(&chrono::Utc))
-                    }),
-                ),
+                        iter,
+                        &input_resolution::Routing {
+                            source_iters: &source_iters,
+                            frontmatter_by_node: &incoming_frontmatter(
+                                spawn_ctx.pipeline,
+                                &source_iters,
+                                spawn_ctx.artifacts_dir,
+                            ),
+                            vars: spawn_ctx.resolved_vars,
+                        },
+                    );
+                    (
+                        source_iters,
+                        input_resolution::resolved_repeated_iters(
+                            spawn_ctx.pipeline,
+                            &fresh_state,
+                            &node.id,
+                        ),
+                        absent_sources,
+                        prompt_augmenter::secondary_repo_contexts(
+                            spawn_ctx.run_dir(),
+                            &fresh_state.target_repos,
+                        ),
+                        // #796: the run's own start, to tell an interrupted attempt's
+                        // output from one inherited through git.
+                        fresh_state.started_at.as_deref().and_then(|ts| {
+                            chrono::DateTime::parse_from_rfc3339(ts)
+                                .ok()
+                                .map(|dt| dt.with_timezone(&chrono::Utc))
+                        }),
+                    )
+                }
                 None => (
                     HashMap::new(),
                     HashMap::new(),

@@ -175,6 +175,10 @@
 //! - **`Host::session_cap`** (`session_cap.rs`): `GET
 //!   /ext/test/session-cap` answers the instance's effective session cap,
 //!   read again at each call.
+//! - **`Host::harness_versions`** (`harness_versions.rs`): `GET
+//!   /ext/test/harness-versions` answers the versions of the harnesses of
+//!   the daemon's machine and of each provided Runner, read again at each
+//!   call.
 //! - [`SecondTestExtension`] (`test2`): a second extension with a section at
 //!   `project/edit` and one at `run/new`, a tab at `session/detail` and a
 //!   global action of `palette` ranked 1, so two extensions share a location,
@@ -198,6 +202,7 @@ pub mod banner;
 pub mod bug_reports;
 pub mod creation;
 pub mod gate;
+pub mod harness_versions;
 pub mod history;
 pub mod hosted;
 pub mod interop;

@@ -177,6 +177,9 @@ mod provided_runner_tentative;
 // earlier Tentatives are stopped (CORE-502).
 #[path = "provided_runner_reconnect.rs"]
 mod provided_runner_reconnect;
+// The versions of the harnesses a Runner declares, read by an extension.
+#[path = "provided_runner_harness_versions.rs"]
+mod provided_runner_harness_versions;
 // What a Run leaves on its Runner stops at its end and its archive
 // (ADR-0136, the Ménage de fin de Run).
 #[path = "provided_runner_end_of_run.rs"]
@@ -327,6 +330,10 @@ mod trigger_fires_filter;
 // variables and preamble, `CLAUDE_CONFIG_DIR`, a suspended Trigger.
 #[path = "extension_node_launch.rs"]
 mod extension_node_launch;
+
+// A node in launch on the embedded Runner is alive for the sweep (CORE-679).
+#[path = "embedded_runner_launch.rs"]
+mod embedded_runner_launch;
 
 // The Miroir des transcripts of a Run on the embedded Runner (CORE-580).
 #[path = "embedded_transcript_mirror.rs"]
@@ -708,6 +715,10 @@ mod restart_node_truth;
 
 #[path = "retry_loop_member.rs"]
 mod retry_loop_member;
+
+// A Retry before a bounded loop goes on at its next lap (CORE-681).
+#[path = "retry_before_loop.rs"]
+mod retry_before_loop;
 
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;

@@ -169,6 +169,55 @@ loops:
     max_iter: 1
 "#;
 
+/// `gen` (when `verdict = pass`) and `slow` converge on `both`: two branches that
+/// both run, one of whose edge may not fire.
+const CONVERGE: &str = r#"name: converge-lab
+version: "1.0"
+nodes:
+  - id: start
+    name: Start
+    type: start
+    outputs:
+      - name: user_prompt
+  - id: gen
+    name: Gen
+    type: agent
+    isolated_worktree: false
+    outputs:
+      - name: out
+  - id: slow
+    name: Slow
+    type: agent
+    isolated_worktree: false
+    outputs:
+      - name: out
+  - id: both
+    name: Both
+    type: agent
+    isolated_worktree: false
+    outputs:
+      - name: out
+  - id: end
+    name: End
+    type: end
+    inputs:
+      - name: result
+edges:
+  - source: { node: start, port: user_prompt }
+    target: { node: gen, port: task }
+  - source: { node: start, port: user_prompt }
+    target: { node: slow, port: task }
+  - source: { node: gen, port: out }
+    target: { node: both, port: draft }
+    when:
+      verdict:
+        eq: pass
+  - source: { node: slow, port: out }
+    target: { node: both, port: note }
+  - source: { node: both, port: out }
+    target: { node: end, port: result }
+"#;
+
 /// Complete `node_id` at iter 1 with an `out` whose frontmatter says
 /// `verdict`, the way its agent would.
 async fn complete_with(w: &World, run_id: &str, node_id: &str, verdict: &str) {
@@ -295,7 +344,7 @@ async fn a_convergence_reads_only_the_branches_that_fired() {
     let preamble =
         std::fs::read_to_string(worktree(&w, "r1").join(".pdo/prompts/join-iter-1.md")).unwrap();
     assert!(
-        preamble.contains("- `c`: not taken — its upstream `e2` was skipped"),
+        preamble.contains("- `c`: not taken — the branch from its upstream `e2` was not taken"),
         "{preamble}"
     );
     assert!(
@@ -329,4 +378,32 @@ async fn an_exhausted_loop_whose_exit_branch_is_pruned_stays_parked() {
         !log.contains(&EventKind::RunCompleted),
         "an exhausted loop completed the Run through its pruned exit: {log:?}"
     );
+}
+
+#[tokio::test]
+async fn a_convergence_does_not_read_a_branch_that_ran_but_did_not_fire() {
+    let w = world();
+    seed_frozen(&w, "r1", CONVERGE).await;
+    advance_run(&w.runs, "r1").await;
+
+    // `gen` runs and completes, but its edge into `both` does not fire.
+    complete_with(&w, "r1", "gen", "other").await;
+    let run = state(&w, "r1");
+    assert!(!run.is_pruned("gen"), "{:?}", run.nodes);
+    complete_with(&w, "r1", "slow", "done").await;
+    assert_eq!(state(&w, "r1").nodes["both"].status, NodeStatus::Running);
+
+    let preamble =
+        std::fs::read_to_string(worktree(&w, "r1").join(".pdo/prompts/both-iter-1.md")).unwrap();
+    assert!(
+        preamble.contains(
+            "- `draft`: not taken — the branch from its upstream `gen` was not taken in this Run."
+        ),
+        "{preamble}"
+    );
+    assert!(
+        !preamble.contains("gen/iter-1/out/output.md"),
+        "the convergence was pointed at the output of an edge that did not fire: {preamble}"
+    );
+    assert!(preamble.contains("slow/iter-1/out/output.md"), "{preamble}");
 }

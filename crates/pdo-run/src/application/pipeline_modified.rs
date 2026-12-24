@@ -9,7 +9,6 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tracing::error;
 
 use crate::application::events::append_event;
-use crate::application::retry_relap::reset_turn;
 use crate::application::scheduler::node_completion::spawn_ready_after_event;
 use crate::domain::event::{Event, EventKind};
 use crate::Runs;
@@ -37,8 +36,6 @@ pub async fn relay_pipeline_modifications(
             continue;
         }
 
-        // Never in the middle of a Retry's reset.
-        let _turn = reset_turn(&modified.run_id).await;
         spawn_ready_after_event(&state, &modified.run_id).await;
     }
 }

@@ -26,7 +26,7 @@ use pdo_skill::domain::delivery::SkippedSkill;
 use pdo_skill::domain::selection::ActiveSkill;
 use pdo_workspace::domain::project::Project;
 use pdo_workspace::domain::provisioning::{ProvisioningRules, ProvisioningScope, ScopedRules};
-use tokio::sync::{broadcast, mpsc::UnboundedSender};
+use tokio::sync::{broadcast, mpsc::UnboundedSender, oneshot};
 
 /// The event log, as a list, with the Résumé de Run of each (ADR-0084). A
 /// Run listed in `forgotten` refuses every append; `broken` makes every read
@@ -34,7 +34,9 @@ use tokio::sync::{broadcast, mpsc::UnboundedSender};
 /// written, as a failed transaction would: neither the event nor the Résumé
 /// stays. `summaries_current` is the mark of a rebuild. `edits_on_reset`
 /// announces an edit of the Run's pipeline after every `NodeInvalidated`, and
-/// leaves its relay the time to act on it.
+/// leaves its relay the time to act on it. `read_by_relay` is told of the next
+/// read of a Run whose pipeline was edited, held long enough for a gesture made
+/// meanwhile to queue behind it.
 #[derive(Default)]
 pub struct Store {
     pub events: Mutex<Vec<Event>>,
@@ -44,6 +46,7 @@ pub struct Store {
     pub summaries_current: Mutex<bool>,
     pub failing_summary: Mutex<bool>,
     pub edits_on_reset: Mutex<Option<UnboundedSender<RunPipelineModified>>>,
+    pub read_by_relay: Mutex<Option<oneshot::Sender<()>>>,
 }
 
 impl Store {
@@ -95,14 +98,22 @@ impl EventStore for Store {
             if self.broken {
                 anyhow::bail!("failed to load events");
             }
-            Ok(self
+            let log: Vec<Event> = self
                 .events
                 .lock()
                 .unwrap()
                 .iter()
                 .filter(|e| e.run_id == run_id)
                 .cloned()
-                .collect())
+                .collect();
+            if log.iter().any(|e| e.kind == EventKind::PipelineModified) {
+                let reading = self.read_by_relay.lock().unwrap().take();
+                if let Some(reading) = reading {
+                    let _ = reading.send(());
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+            }
+            Ok(log)
         })
     }
 

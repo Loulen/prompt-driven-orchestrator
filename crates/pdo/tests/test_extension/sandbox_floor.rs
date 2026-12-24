@@ -3,8 +3,8 @@
 //!
 //! - `PUT /ext/test/sandbox-floor {"floor": "sandboxed"}` poses it, `{"floor":
 //!   null}` lifts it.
-//! - `PDO_TEST_SANDBOX_FLOOR=sandboxed` (the demo daemon) has it posed when
-//!   the extension starts, as a real one does.
+//! - `PDO_TEST_SANDBOX_FLOOR=sandboxed` (the demo daemon, or the process of the
+//!   installed one) has it posed when the extension starts, as a real one does.
 
 use pdo::extension_api::axum::http::StatusCode;
 use pdo::extension_api::axum::response::{IntoResponse, Response};

@@ -32,6 +32,11 @@ impl ImposedSandbox {
 }
 
 impl Extensions {
+    /// The floor extension `id` poses itself, whatever the others pose.
+    pub fn sandbox_floor_of(&self, id: &str) -> Option<SandboxFloor> {
+        self.registry.floors().get(id).copied()
+    }
+
     /// The highest floor among those the registered extensions pose. One
     /// posed by an extension removed since does not hold.
     pub(super) fn imposed_floor(&self) -> Option<ImposedSandbox> {

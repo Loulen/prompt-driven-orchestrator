@@ -12,7 +12,7 @@ use super::release::Declared;
 use super::store::{copy_dir, Origin, Record};
 use super::supervisor::{ExtensionSupervisor, Launched};
 use super::view::{ExtensionState, ExtensionView};
-use super::wire::{locate, start, stop_process};
+use super::wire::{locate, stop_process};
 
 impl ExtensionSupervisor {
     /// Install the extension at `path` (its folder, or its executable) from a
@@ -108,10 +108,9 @@ impl ExtensionSupervisor {
     ) -> Result<(), Refusal> {
         let paths = self.paths()?;
         let id = &record.id;
-        let data_dir = paths.data_root.join(id);
-        std::fs::create_dir_all(&data_dir)
-            .map_err(|e| Refusal::Disk(format!("cannot create the data folder of `{id}`: {e}")))?;
-        start(&launched.target, &mut launched.process, &data_dir).await?;
+        // Nothing an earlier install of this id left holds.
+        self.host.floors.set(id, None);
+        self.start_as(id, launched).await?;
         if let Some(parent) = record.dir.parent() {
             std::fs::create_dir_all(parent).map_err(|e| Refusal::Disk(e.to_string()))?;
         }
@@ -182,7 +181,6 @@ impl ExtensionSupervisor {
         record: &Record,
         generation: Option<u64>,
     ) -> Result<Option<Launched>, Refusal> {
-        let paths = self.paths()?;
         let mut launched = self
             .launch(&record.id, &record.executable_path(), &record.dir)
             .await?;
@@ -192,9 +190,7 @@ impl ExtensionSupervisor {
         }
         let outcome = async {
             self.check_same(record, &launched.handshake)?;
-            let data_dir = paths.data_root.join(&record.id);
-            std::fs::create_dir_all(&data_dir).map_err(|e| Refusal::Disk(e.to_string()))?;
-            start(&launched.target, &mut launched.process, &data_dir).await?;
+            self.start_as(&record.id, &mut launched).await?;
             self.expose(&record.id, &launched)
         }
         .await;
@@ -304,6 +300,7 @@ impl ExtensionSupervisor {
             (entry.stop, entry.target.map(|target| target.secret))
         };
         self.extensions.remove(id);
+        self.host.floors.set(id, None);
         self.withdraw_skills(id).await;
         stop_process(stop).await;
         if let Some(secret) = secret {

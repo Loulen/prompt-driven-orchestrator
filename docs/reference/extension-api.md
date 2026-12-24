@@ -1641,10 +1641,12 @@ profile meets it, since a profile says what a Sandbox contains and none isolates
 another. The enum is `non_exhaustive` and ordered: when several extensions pose one, the highest
 holds, and every extension that poses that one is named.
 
-- **Pose it in each `start`.** The core keeps it until you lift it (`impose_sandbox(None)`), your
-  extension is removed or the daemon stops; it is stored nowhere. It reads it again at each
-  placement, so posing or lifting it needs no restart. A compiled extension starts before any Run
-  is placed; an installed one starts shortly after the daemon, which places Runs meanwhile.
+- **State it in each `start`, `None` included.** It holds until you lift it (`impose_sandbox(None)`)
+  or your extension is removed; the core reads it again at each placement, so posing or lifting it
+  needs no restart. A daemon that restarts forgets a compiled extension's, whose `start` runs before
+  any Run is placed. It puts back an installed one's before placing any Run, since its process
+  answers later: the floor holds meanwhile, and while the process is down. A `start` that says
+  nothing lifts nothing, so a version that no longer imposes the Sandbox has to lift it.
 - **It applies where the Run is placed**, not when it is created, whichever way it was created
   (JSON, multipart, a Trigger's fire). On a provided Runner nothing changes. On the embedded
   Runner:

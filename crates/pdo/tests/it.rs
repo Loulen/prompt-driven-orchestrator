@@ -470,6 +470,9 @@ mod extension_session_cap;
 // An extension imposes the Sandbox on the embedded Runner.
 #[path = "extension_sandbox_floor.rs"]
 mod extension_sandbox_floor;
+// ... from the `start` of an installed one, before and after its process answers.
+#[path = "extension_installed_sandbox_floor.rs"]
+mod extension_installed_sandbox_floor;
 
 #[path = "extension_run_view.rs"]
 mod extension_run_view;

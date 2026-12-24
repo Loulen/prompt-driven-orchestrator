@@ -14,10 +14,11 @@ use serde::{Deserialize, Serialize};
 /// there; one that chose `off` is not taken there and waits for a provided
 /// Runner ([`AssignmentRequest::embedded_excluded`](crate::AssignmentRequest::embedded_excluded)).
 ///
-/// The core keeps it until the extension lifts it, is removed, or the daemon
-/// stops: pose it in each [`Extension::start`](crate::Extension::start). An
-/// extension compiled in is started before any Run is placed; an installed
-/// one shortly after the daemon, which places Runs meanwhile.
+/// It holds until the extension lifts it or is removed. State yours in each
+/// [`Extension::start`](crate::Extension::start), `None` included: a daemon
+/// that restarts forgets that of an extension compiled in, which it starts
+/// before placing any Run, and puts back that of an installed one, whose
+/// process answers later or never.
 ///
 /// One rung today. The staging profiles are not rungs: they say what a
 /// Sandbox contains, none isolates more than another, so any of them meets

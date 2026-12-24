@@ -45,8 +45,14 @@ Run sans choix explicite se fixe au placement.
 - **Un Run que le plancher fait attendre ne retient pas les suivants** : la file s'arrête d'habitude
   au premier Run qui attend encore, et un `off` peut attendre indéfiniment. Lever le plancher, ou
   retirer l'extension, redemande le placement des Runs en attente.
-- **Le plancher se pose par un appel** (`Host::impose_sandbox`), en mémoire, à chaque `start`. Une
-  Extension installée démarre peu après le daemon : un Run placé entre les deux y échappe.
+- **Le plancher se pose par un appel** (`Host::impose_sandbox`), à chaque `start`, et tient jusqu'à
+  ce que l'extension le lève ou soit retirée. Une Extension installée répond après le démarrage du
+  daemon, qui place déjà des Runs : le daemon garde donc son plancher sur disque
+  (`extension-bin/sandbox-floors.json`) et le remet avant tout placement, comme il enregistre
+  l'extension depuis son dernier handshake pour que son `authorize` refuse aussitôt. Il tient aussi
+  quand le process est tombé ou ne revient pas. Un `start` qui n'en dit rien ne le lève pas : un
+  `start` qui échoue ferait sinon partir sur l'hôte les Runs qu'il retient. Suspendre les
+  placements jusqu'au démarrage des extensions a été écarté : une seule en panne bloquerait tout.
 
 Le plancher ne vaut que pour les Runs. Une session hors Run n'a pas de Sandbox (ADR-0092), et un
 Runner fourni n'en implémente pas (ADR-0114).

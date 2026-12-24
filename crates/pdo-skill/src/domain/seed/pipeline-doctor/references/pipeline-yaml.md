@@ -102,8 +102,9 @@ the condition holds.
 
 - **Operators**: `eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `in`, `not_in` (`in`
   takes a list). Several operators on one field must all hold.
-- **Special fields**: `iter` (the loop iteration, from 1) and `$variables` as
-  operands (`iter: { gte: "$max_iter" }`).
+- **Special fields**: `iter` (the loop iteration, from 1; `iter: { eq: 1 }` for
+  a step only on the first lap) and `$variables` as operands
+  (`score: { gte: "$min_score" }`).
 - **Multi-output edge**: qualify the field with the output it reads,
   `<port>.<field>` (`spec.has_design_work: { eq: true }`). `iter`, `$variables`
   and `any` are never qualified.
@@ -123,18 +124,15 @@ loops:
 ```
 
 The `else` edge from a member back to the region's first node closes the loop;
-`max_iter` bounds it. Wire the **exhaustion exit** as its own edge, so the
-region never blocks « exhausted, unrouted ». It is the one condition that reads
-two fields: without the verdict, a `Pass` on the last lap would take both the
-exit and the `Pass` edge.
+`max_iter` bounds it.
 
-```yaml
-  - source: { node: review, port: out }
-    target: { node: end, port: result }
-    when:
-      iter: { gte: 3 }
-      Verdict: { neq: Pass }
-```
+Wire no exhaustion edge: the loop leaves through its success edge
+(`Verdict: { eq: Pass }`) or not at all. When the last lap still fails, the
+region stops re-entering and parks the run, awaiting the user, with the reason
+`region_exhausted`: never a silent stall, never an end. That is the intended
+state: a human reads why the loop did not converge, then raises the cap
+(`pdo run region <run> <region> --max <n>`, the next lap starts at once) or
+cancels the run (`pdo run cancel <run>`).
 
 One loop per pipeline, never nested: an inner loop goes into its own pipeline,
 which the outer one orchestrates.

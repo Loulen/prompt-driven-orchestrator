@@ -1,17 +1,20 @@
 //! `ImportFiles`: files from the user's machine given to a node that holds a
 //! live session (« Fichier importé en cours de Run »). They land in the Run's
 //! Blackboard under `.pdo/artifacts/_attachments/<node-id>/` of its worktree:
-//! never committed, removed with the Run. The agent is not told; the UI hands
-//! the user a text to send it.
+//! never committed, removed with the Run. When the session runs on a provided
+//! Runner, they are sent there too, and imported only once it took them. The
+//! agent is not told; the UI hands the user a text to send it.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use pdo_kernel::authorization::Denied;
 use pdo_kernel::Actor;
+use pdo_runner::domain::seed_batches::MAX_SHIPPED_BYTES;
 use pdo_session::domain::declared_wait::{live_target, WaitRefusal};
 use pdo_session::domain::names::node_session_name;
 use pdo_workspace::domain::worktree_layout::RUN_ARTIFACTS_RELATIVE;
+use tracing::warn;
 
 use crate::application::events::load_events;
 use crate::application::operations::on_node;
@@ -40,8 +43,22 @@ pub struct ImportedFile {
 #[derive(Debug, Clone)]
 pub struct ImportTarget {
     pub iter: i64,
+    run_id: String,
     worktree: PathBuf,
     relative_dir: PathBuf,
+    /// The provided Runner the session runs on, as people read it; `None` on
+    /// the embedded Runner, which works in `worktree` itself.
+    runner: Option<String>,
+}
+
+/// What one import put in the worktree, to take back if it fails.
+#[derive(Debug, Default)]
+struct Written {
+    files: Vec<ImportedFile>,
+    /// The node's folder was not there before.
+    folder: bool,
+    /// Nor the `.gitignore` of the attachments.
+    gitignore: bool,
 }
 
 /// Why nothing was imported.
@@ -55,6 +72,20 @@ pub enum ImportError {
     WorktreeMissing,
     /// The Run's log could not be read.
     Storage(String),
+    /// `file` is over what the link to the provided Runner `runner` carries
+    /// ([`MAX_SHIPPED_BYTES`]).
+    FileTooLargeForRunner {
+        file: String,
+        runner: String,
+    },
+    /// The daemon could not write the files into its worktree.
+    WriteFailed(String),
+    /// The provided Runner `runner` did not take the files: unreachable,
+    /// silent, or refusing them.
+    RunnerDidNotTake {
+        runner: String,
+        cause: String,
+    },
 }
 
 impl Runs {
@@ -91,11 +122,63 @@ impl Runs {
         if !worktree.is_dir() {
             return Err(ImportError::WorktreeMissing);
         }
+        let runners = self.runners();
         Ok(ImportTarget {
             iter,
+            run_id: run_id.to_string(),
             worktree,
             relative_dir: node_attachments_dir(Path::new(RUN_ARTIFACTS_RELATIVE), node_id),
+            runner: runners.runner_of(run_id).map(|id| runners.name_of(&id)),
         })
+    }
+
+    /// The second step: `files` where the node's session reads them. All or
+    /// nothing on the daemon: a file the provided Runner cannot receive is
+    /// refused before anything is written, and what was written is taken back
+    /// when that Runner does not take it all. Ends even if the caller stops
+    /// waiting, so that no import stays half-done.
+    pub async fn import_files(
+        &self,
+        target: &ImportTarget,
+        files: Vec<ImportFile>,
+    ) -> Result<Vec<ImportedFile>, ImportError> {
+        if let Some(runner) = &target.runner {
+            if let Some(file) = files
+                .iter()
+                .find(|file| file.data.len() as u64 > MAX_SHIPPED_BYTES)
+            {
+                return Err(ImportError::FileTooLargeForRunner {
+                    file: file.name.clone(),
+                    runner: runner.clone(),
+                });
+            }
+        }
+        let port = self.runner_link().runner().clone();
+        let target = target.clone();
+        tokio::task::spawn_blocking(move || {
+            let written = target.write(&files).map_err(|e| {
+                ImportError::WriteFailed(format!(
+                    "failed to write into {}: {e}",
+                    target.relative_dir().display()
+                ))
+            })?;
+            if let Some(runner) = &target.runner {
+                if let Err(e) = port.send_files(&target.run_id, &target.to_send(&written)) {
+                    warn!(
+                        "run {}: import not taken by the Runner `{runner}`: {e:#}",
+                        target.run_id
+                    );
+                    target.take_back(&written);
+                    return Err(ImportError::RunnerDidNotTake {
+                        runner: runner.clone(),
+                        cause: e.root_cause().to_string(),
+                    });
+                }
+            }
+            Ok(written.files)
+        })
+        .await
+        .map_err(|e| ImportError::WriteFailed(format!("the import crashed: {e}")))?
     }
 }
 
@@ -105,40 +188,64 @@ impl ImportTarget {
         &self.relative_dir
     }
 
+    /// The `.gitignore` of the attachments, relative to the worktree root.
+    fn gitignore(&self) -> PathBuf {
+        self.relative_dir.with_file_name(".gitignore")
+    }
+
     /// Write every file, in order. A name already present (on disk, or earlier
     /// in the same import) is never overwritten: the file takes the first free
     /// `-1`, `-2`… suffix. All or nothing: on a write error, what this call
     /// wrote is removed before the error is returned.
-    pub fn write(&self, files: &[ImportFile]) -> std::io::Result<Vec<ImportedFile>> {
+    fn write(&self, files: &[ImportFile]) -> std::io::Result<Written> {
         let dir = self.worktree.join(&self.relative_dir);
-        let created = !dir.exists();
+        let mut written = Written {
+            folder: !dir.exists(),
+            ..Written::default()
+        };
         std::fs::create_dir_all(&dir)?;
-        let mut written: Vec<ImportedFile> = Vec::new();
         let result = files
             .iter()
-            .try_for_each(|file| self.write_one(&dir, file, &mut written));
+            .try_for_each(|file| self.write_one(&dir, file, &mut written.files));
         if let Err(e) = result {
-            for file in &written {
-                let _ = std::fs::remove_file(self.worktree.join(&file.path));
-            }
-            if created {
-                // Only empty folders go: another node's imports stay.
-                let _ = std::fs::remove_dir(&dir);
-                if let Some(parent) = dir.parent() {
-                    let _ = std::fs::remove_dir(parent);
-                }
-            }
+            self.take_back(&written);
             return Err(e);
         }
         // Out of `git status` whatever the repository ignores: the Blackboard
         // is never committed anyway (the delivery leaves the artifacts out).
-        if let Some(attachments) = dir.parent() {
-            let ignore = attachments.join(".gitignore");
-            if !ignore.exists() {
-                let _ = std::fs::write(ignore, "*\n");
-            }
+        let ignore = self.worktree.join(self.gitignore());
+        if !ignore.exists() {
+            written.gitignore = std::fs::write(ignore, "*\n").is_ok();
         }
         Ok(written)
+    }
+
+    /// What the Runner must receive of `written`: the `.gitignore` first, so
+    /// that git never sees a file there without it.
+    fn to_send(&self, written: &Written) -> Vec<PathBuf> {
+        std::iter::once(self.gitignore())
+            .chain(written.files.iter().map(|file| PathBuf::from(&file.path)))
+            .collect()
+    }
+
+    /// Remove what an import wrote. Only empty folders go: another import's
+    /// files, of this node or of another, stay with their `.gitignore`.
+    fn take_back(&self, written: &Written) {
+        for file in &written.files {
+            let _ = std::fs::remove_file(self.worktree.join(&file.path));
+        }
+        let dir = self.worktree.join(&self.relative_dir);
+        if !written.folder || std::fs::remove_dir(&dir).is_err() {
+            return;
+        }
+        let Some(attachments) = dir.parent() else {
+            return;
+        };
+        let alone = std::fs::read_dir(attachments).is_ok_and(|entries| entries.count() == 1);
+        if written.gitignore && alone {
+            let _ = std::fs::remove_file(self.worktree.join(self.gitignore()));
+        }
+        let _ = std::fs::remove_dir(attachments);
     }
 
     fn write_one(

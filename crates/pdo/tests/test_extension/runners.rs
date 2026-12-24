@@ -68,7 +68,8 @@
 //!   Run left to lose); with [`RunnerSetup::forget_frees_a_place`], each
 //!   `forget` signals a place freed. [`Runners::hold`] keeps a Runner from
 //!   linking (its machine stopped): `open_link` fails, as for a Runner not
-//!   connected, until released.
+//!   connected, until released; [`Runners::disconnect`] closes its open link
+//!   first, no loss declared.
 //! - **Slow or failing clones** (CORE-441): the Runner's `PATH` starts with a
 //!   `git` that, for a clone, waits then fails as [`Runners::clone_as`] (or
 //!   `PUT /ext/test/runners/clone {"delay_ms", "fail"}`) says, then runs the
@@ -269,6 +270,8 @@ pub const REFUSAL_CODE: &str = "test_no_runner";
 
 struct Spawned {
     child: Arc<Mutex<Child>>,
+    /// The daemon's end of its current link.
+    inbound: Arc<dyn FrameSink>,
     cut: Arc<AtomicBool>,
     /// Where the process links: kept, so that once the daemon closed its
     /// link, the process links again there and is accepted by the next
@@ -596,6 +599,21 @@ impl Runners {
         }
     }
 
+    /// Close the link of `runner` and [hold](Self::hold) it, without declaring
+    /// it lost: its network is gone, its process and its sessions run on.
+    pub fn disconnect(&self, runner: &str) {
+        self.hold(runner, true);
+        let inbound = self
+            .spawned
+            .lock()
+            .unwrap()
+            .get(&RunnerId::new(runner))
+            .map(|spawned| spawned.inbound.clone());
+        if let Some(inbound) = inbound {
+            inbound.closed("disconnected by the test");
+        }
+    }
+
     /// How many times the core asked to open a link to `runner`, held or
     /// not.
     pub fn links_asked(&self, runner: &str) -> usize {
@@ -897,6 +915,7 @@ impl Runners {
             },
         };
         live.presumed_lost = false;
+        live.inbound = inbound.clone();
         live.cut = Arc::new(AtomicBool::new(false));
         link_over(stream, setup, inbound, live.cut.clone()).map(Some)
     }
@@ -1136,6 +1155,7 @@ impl RunnerProvider for Provider {
         // The process gone: the link closes, the Runner is declared lost
         // (but a drained one, by a provider a Drain empties).
         let (watched, host, name) = (child.clone(), self.0.host.clone(), runner.clone());
+        let linked = inbound.clone();
         let (drained, quiet) = (self.0.drained.clone(), setup.drained_exit_is_no_loss);
         let machine = setup
             .exit_stops_its_sessions
@@ -1168,6 +1188,7 @@ impl RunnerProvider for Provider {
             runner.clone(),
             Spawned {
                 child,
+                inbound: linked,
                 cut,
                 listener,
                 presumed_lost: false,

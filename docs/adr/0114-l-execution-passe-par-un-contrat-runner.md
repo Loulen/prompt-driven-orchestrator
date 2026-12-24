@@ -398,6 +398,22 @@ chaque ouverture : l'événement, fiable, est renvoyé tant qu'il n'est pas appl
   Runner », les notes de ceux restés sur le Runner. La note donne la taille en Mo, sans référence
   interne.
 
+**Amendement (CORE-715) : un fichier importé en cours de Run part par `Seed`, session vive.** Un
+fichier qu'une personne importe dans un nœud qui tourne était écrit dans le miroir du daemon
+seulement : l'agent recevait un chemin absent de son Runner. L'opération `send_files` du port
+Runner (sans effet sur le Runner embarqué) envoie les fichiers de cet import, et le `.gitignore`
+de leur dossier, par les mêmes lots. Trois règles :
+
+- l'import attend chaque lot au plus le délai d'une commande (60 s, au lieu des 10 min d'un
+  lancement) et s'arrête au premier lot en échec ; il ne répond qu'une fois tout pris ;
+- **tout ou rien côté daemon** : Runner injoignable, muet ou qui refuse, la copie du daemon est
+  retirée et l'import refusé avec la cause (`runner_unreachable`), sans file d'attente ni renvoi.
+  Un lot déjà pris reste sur le Runner ; les fichiers partent avec `overwrite`, un nouvel import
+  du même nom le remplace ;
+- un fichier de plus de 8 Mio n'est pas laissé de côté en silence, comme au `Seed` d'un
+  lancement : l'import entier est refusé **avant toute écriture**, en nommant le fichier et la
+  limite (`file_too_large_for_runner`).
+
 Le protocole ne change pas : plusieurs `Seed` pour un même Run étaient déjà légaux, le Runner
 applique chacun indépendamment. Pas de nouvelle version ni de nouvelle révision ; un Runner plus
 ancien reste compatible.

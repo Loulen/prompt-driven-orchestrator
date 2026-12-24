@@ -41,13 +41,17 @@ pub struct RunnerModeOptions {
     /// On its stop signal, how long past [`Self::drain_turn_delay`] it waits
     /// for the daemon to say it is drained before it stops anyway.
     pub drain_grace: Duration,
+    /// How often the Runner probes the versions of its harnesses (each one
+    /// also before every launch of a node), declaring them when they changed;
+    /// zero: never (its `Welcome` declares none).
+    pub harness_probe: Duration,
 }
 
 impl RunnerModeOptions {
     /// The options `args` names (`--root`, `--name`, `--tmux-cmd`,
     /// `--heartbeat-ms`, `--resend-ms`, `--completion-wait-ms`,
     /// `--reconnect-ms`, `--disk-measure-ms`, `--transcript-ms`,
-    /// `--drain-turn-ms`, `--drain-grace-ms`, and the
+    /// `--drain-turn-ms`, `--drain-grace-ms`, `--harness-probe-ms`, and the
     /// Dépôts de référence's `--reference…`), with their defaults.
     pub fn from_args(args: &RunnerModeArgs) -> anyhow::Result<Self> {
         let ms = |name: &str, default: u64| -> anyhow::Result<Duration> {
@@ -85,6 +89,7 @@ impl RunnerModeOptions {
                 pdo_extension_api::DRAIN_TURN_DELAY.as_millis() as u64,
             )?,
             drain_grace: ms("drain-grace-ms", 30_000)?,
+            harness_probe: ms("harness-probe-ms", 600_000)?,
         })
     }
 }

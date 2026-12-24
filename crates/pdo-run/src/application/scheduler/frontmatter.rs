@@ -39,18 +39,18 @@ pub fn resolve_run_variables(
     events: &[event::Event],
 ) -> HashMap<String, serde_yaml::Value> {
     let mut resolved_vars = pipeline.variable_defaults();
-    if let Some(payload) = events.first().and_then(|e| e.payload.as_ref()) {
-        if let Some(vars) = payload.get("variables") {
-            if let Ok(overrides) =
-                serde_json::from_value::<HashMap<String, serde_yaml::Value>>(vars.clone())
-            {
-                for (k, v) in overrides {
-                    resolved_vars.insert(k, v);
-                }
-            }
-        }
-    }
+    resolved_vars.extend(launch_variables(events));
     resolved_vars
+}
+
+/// The values the Run was launched with, which win over the pipeline's defaults.
+pub fn launch_variables(events: &[event::Event]) -> HashMap<String, serde_yaml::Value> {
+    events
+        .first()
+        .and_then(|e| e.payload.as_ref())
+        .and_then(|payload| payload.get("variables"))
+        .and_then(|vars| serde_json::from_value(vars.clone()).ok())
+        .unwrap_or_default()
 }
 
 pub fn passthrough_switch_artifact(
@@ -144,7 +144,13 @@ pub fn resolve_completed_frontmatter(
         if !node_state.status.is_settled_complete() {
             continue;
         }
-        let fm = resolve_source_frontmatter(pipeline, node_id, node_state.iter, artifacts_dir);
+        // A pruned one never ran: a file at its iteration is an earlier lap's, which
+        // its skip left alone (CORE-681), and says nothing of this pass.
+        let fm = if node_state.pruned {
+            HashMap::new()
+        } else {
+            resolve_source_frontmatter(pipeline, node_id, node_state.iter, artifacts_dir)
+        };
         by_node.insert(node_id.clone(), fm);
     }
     by_node

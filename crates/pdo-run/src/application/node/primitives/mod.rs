@@ -77,6 +77,10 @@ pub struct InvalidateNodesParams<'a> {
     pub run_id: &'a str,
     pub node_ids: &'a [String],
     pub artifacts_dir: &'a Path,
+    /// The nodes reset whose files stay on disk: the members of a loop a
+    /// Retry upstream moves to its next lap (`loop_relap`), whose next laps
+    /// write the next `iter-*` folders.
+    pub keep_artifacts: &'a [String],
 }
 
 #[allow(dead_code)]
@@ -112,7 +116,7 @@ pub fn invalidate_nodes(params: &InvalidateNodesParams<'_>) -> InvalidateNodesRe
         });
 
         let artifact_dir = params.artifacts_dir.join(node_id);
-        if artifact_dir.exists() {
+        if artifact_dir.exists() && !params.keep_artifacts.contains(node_id) {
             if let Err(e) = std::fs::remove_dir_all(&artifact_dir) {
                 tracing::warn!("failed to remove artifacts for {node_id}: {e}");
             } else {
@@ -196,6 +200,31 @@ pub fn write_skip_outputs(
     overrides: &HashMap<String, String>,
     artifacts_dir: &Path,
 ) -> Result<Vec<String>, String> {
+    let ports = skip_output_ports(pipeline, node_id);
+    deposit_skip_outputs(node_id, iter, &ports, overrides, artifacts_dir)?;
+    Ok(ports)
+}
+
+/// [`write_skip_outputs`] for a skip nobody asked for: a port whose folder
+/// already holds a file keeps it as it is, and gets no empty output beside it.
+pub fn write_missing_skip_outputs(
+    pipeline: &PipelineDef,
+    node_id: &str,
+    iter: i64,
+    artifacts_dir: &Path,
+) -> Result<(), String> {
+    let ports: Vec<String> = skip_output_ports(pipeline, node_id)
+        .into_iter()
+        .filter(|port| {
+            let folder = blackboard::port_dir(artifacts_dir, node_id, iter, port);
+            !std::fs::read_dir(folder).is_ok_and(|mut files| files.next().is_some())
+        })
+        .collect();
+    deposit_skip_outputs(node_id, iter, &ports, &HashMap::new(), artifacts_dir)
+}
+
+/// The ports a skipped node leaves an output for.
+fn skip_output_ports(pipeline: &PipelineDef, node_id: &str) -> Vec<String> {
     let mut ports: Vec<String> = Vec::new();
     if let Some(node) = pipeline.nodes.iter().find(|n| n.id == node_id) {
         for out in &node.outputs {
@@ -217,7 +246,16 @@ pub fn write_skip_outputs(
     if ports.is_empty() {
         ports.push("output".to_string());
     }
+    ports
+}
 
+fn deposit_skip_outputs(
+    node_id: &str,
+    iter: i64,
+    ports: &[String],
+    overrides: &HashMap<String, String>,
+    artifacts_dir: &Path,
+) -> Result<(), String> {
     let artifacts: HashMap<String, String> = ports
         .iter()
         .map(|port| {
@@ -235,7 +273,7 @@ pub fn write_skip_outputs(
     });
     match inject.outcome {
         PrimitiveOutcome::Rejected { reason } => Err(reason),
-        _ => Ok(ports),
+        _ => Ok(()),
     }
 }
 
@@ -1093,6 +1131,37 @@ mod tests {
         }
     }
 
+    /// CORE-681: a skip nobody asked for never writes over a file, nor beside one.
+    #[test]
+    fn write_missing_skip_outputs_leaves_every_file_that_is_there() {
+        let tmp = tempfile::tempdir().unwrap();
+        let yaml = "name: p\nnodes:\n  - id: start\n    name: Start\n    type: start\n    outputs:\n      - name: user_prompt\n  - id: lint\n    name: lint\n    type: agent\n    isolated_worktree: false\n    outputs:\n      - name: notes\n      - name: shots\n        type: files\n      - name: spare\n  - id: end\n    name: End\n    type: end\n    inputs:\n      - name: result\nedges:\n  - source: {node: start, port: user_prompt}\n    target: {node: lint, port: brief}\n  - source: {node: lint, port: notes}\n    target: {node: end, port: result}\n";
+        let pipeline = pdo_pipeline::domain::pipeline::parse_pipeline(yaml)
+            .unwrap()
+            .pipeline;
+        let lap = tmp.path().join("lint/iter-1");
+        std::fs::create_dir_all(lap.join("notes")).unwrap();
+        std::fs::create_dir_all(lap.join("shots")).unwrap();
+        std::fs::write(lap.join("notes/output.md"), "lap 1").unwrap();
+        std::fs::write(lap.join("shots/a.png"), "png").unwrap();
+
+        write_missing_skip_outputs(&pipeline, "lint", 1, tmp.path()).unwrap();
+
+        let read = |f: &str| std::fs::read_to_string(lap.join(f)).ok();
+        assert_eq!(read("notes/output.md").as_deref(), Some("lap 1"));
+        assert_eq!(read("shots/a.png").as_deref(), Some("png"));
+        assert_eq!(
+            read("shots/output.md"),
+            None,
+            "nothing beside the lap's own files"
+        );
+        assert_eq!(
+            read("spare/output.md").as_deref(),
+            Some(""),
+            "no file: the empty one"
+        );
+    }
+
     #[test]
     fn write_skip_outputs_writes_nothing_for_a_live_artifact() {
         let mut node = make_node("skipme", NodeType::Agent, &["task"], &["report"]);
@@ -1591,6 +1660,7 @@ mod tests {
             run_id: "run-1",
             node_ids: &["node-a".to_string(), "node-b".to_string()],
             artifacts_dir: &artifacts_dir,
+            keep_artifacts: &[],
         };
 
         let result = invalidate_nodes(&params);
@@ -1607,6 +1677,32 @@ mod tests {
     }
 
     #[test]
+    fn invalidate_nodes_keeps_the_files_it_is_told_to_keep() {
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts_dir = tmp.path().join("artifacts");
+        for node in ["member", "after"] {
+            let dir = artifacts_dir.join(node).join("iter-1").join("out");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("output.md"), node).unwrap();
+        }
+
+        let result = invalidate_nodes(&InvalidateNodesParams {
+            run_id: "run-1",
+            node_ids: &["member".to_string(), "after".to_string()],
+            artifacts_dir: &artifacts_dir,
+            keep_artifacts: &["member".to_string()],
+        });
+
+        assert_eq!(result.events.len(), 2, "both are still reset");
+        assert_eq!(
+            std::fs::read_to_string(artifacts_dir.join("member/iter-1/out/output.md")).unwrap(),
+            "member"
+        );
+        assert!(!artifacts_dir.join("after").exists());
+        assert_eq!(result.deleted_dirs, vec![artifacts_dir.join("after")]);
+    }
+
+    #[test]
     fn invalidate_nodes_empty_list_is_noop() {
         let tmp = tempfile::tempdir().unwrap();
         let artifacts_dir = tmp.path().join("artifacts");
@@ -1616,6 +1712,7 @@ mod tests {
             run_id: "run-1",
             node_ids: &[],
             artifacts_dir: &artifacts_dir,
+            keep_artifacts: &[],
         };
 
         let result = invalidate_nodes(&params);
@@ -1634,6 +1731,7 @@ mod tests {
             run_id: "run-1",
             node_ids: &["clean-node".to_string()],
             artifacts_dir: &artifacts_dir,
+            keep_artifacts: &[],
         };
 
         let result = invalidate_nodes(&params);

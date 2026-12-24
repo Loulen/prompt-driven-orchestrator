@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { StatsCostEntity } from "../../../../shared/generated/StatsCostEntity";
-import { harnessColor } from "../../../../harness/model/color";
+import { useHarnessColor } from "../../../../harness/store/useHarnessColor";
 import { InBar, SortTh } from "../common/SortHeader";
 import { sortRows, useTableSort } from "../common/tableSort";
 import { Tooltip } from "../../../../shared/ui/tooltip";
@@ -51,6 +51,7 @@ export function CostTable({
    *  sorts them. */
   tree?: CostTree;
 }) {
+  const harnessColor = useHarnessColor();
   // Sorted by cost at first (`overlays.statsBreakdown`); a header sorts by its column.
   const [sort, onSort] = useTableSort({ key: tree ? "" : "total", dir: "desc" });
   const [treeOpen, setTreeOpen] = useState<Set<string>>(() => new Set(tree?.expanded));

@@ -35,6 +35,13 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
                 });
                 return;
             }
+            // Before each launch of a node, the harnesses are probed again.
+            if matches!(
+                *request,
+                RunnerRequest::LaunchNode(_) | RunnerRequest::ResumeNode(_)
+            ) {
+                side.probe_harnesses_soon();
+            }
             let side = side.clone();
             // Its place among the gestures on its session, in the order they
             // arrived (CORE-506).

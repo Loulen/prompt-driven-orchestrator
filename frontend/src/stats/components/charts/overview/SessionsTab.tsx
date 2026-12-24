@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { StatsOverview } from "../../../../shared/generated/StatsOverview";
 import type { StatsSessionEntity } from "../../../../shared/generated/StatsSessionEntity";
-import { harnessColor } from "../../../../harness/model/color";
+import { useHarnessColor } from "../../../../harness/store/useHarnessColor";
 import type { MasterSelection } from "../../../store/absorptionSelection";
 import { useStatsAbsorption } from "../../../store/useStatsAbsorption";
 import { SESSIONS_COUNT } from "../../../model/rowCounts";
@@ -29,6 +29,7 @@ export function SessionsTab({
   onAbsorptionsChanged: () => void;
   frame: TabFrame;
 }) {
+  const harnessColor = useHarnessColor();
   const rows = useMemo(
     () =>
       [...overview.sessions_by_pipeline].sort(
@@ -144,6 +145,7 @@ export function SessionTable({
   /** Node rows under one Pipeline (#892): select and combine them. */
   selection?: MasterSelection;
 }) {
+  const harnessColor = useHarnessColor();
   const [sort, onSort] = useTableSort({ key: "total", dir: "desc" });
   const sorted = sortRows(rows, sort, (row, key) =>
     key === "name"

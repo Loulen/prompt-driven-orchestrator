@@ -56,6 +56,7 @@ pub mod input_resolution;
 pub(crate) mod journal;
 pub mod live_session;
 pub mod loop_region;
+pub mod loop_relap;
 pub mod merge_action;
 pub mod merge_state;
 pub mod on_demand;

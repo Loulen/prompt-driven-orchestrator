@@ -6,7 +6,8 @@
 //!
 //! - `routes` is what the node that just ended asks for, `releases` what a pruned node lets go;
 //! - `barrier` is what a collection asks for, `old loop` what a `loop` node does;
-//! - `ready` are the nodes that any later pass would start, `dead` the ones it would prune.
+//! - `ready` are the nodes that any later pass would start, at lap 1 unless told, `dead` the ones it
+//!   would prune.
 //!
 //! `"read"` in the payload of a node that ends is what its outputs say. When a node asks for two
 //! parks, the Run keeps the first.
@@ -22,6 +23,7 @@ use crate::domain::{graph_text, journal};
 
 mod loops;
 mod required;
+mod retried;
 
 type Fields = HashMap<String, serde_yaml::Value>;
 
@@ -93,10 +95,11 @@ fn decided(pipeline: &PipelineDef, journal: &str) -> String {
         }
         let ready = dispatcher::compute_ready_to_spawn(pipeline, &run);
         let ready = dispatcher::hold_pending_loop_exits(pipeline, &run, ready, &read, &vars);
-        say(
-            "ready",
-            ready.into_iter().map(|node| node.node_id).collect(),
-        );
+        let ready = ready.into_iter().map(|node| match node.iter {
+            1 => node.node_id,
+            lap => format!("{}#{lap}", node.node_id),
+        });
+        say("ready", ready.collect());
         let dead = unreachable_nodes(pipeline, &run, &read, &vars);
         say("dead", dead.into_iter().map(|(node, _)| node).collect());
     }

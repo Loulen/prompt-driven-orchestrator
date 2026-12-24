@@ -328,6 +328,10 @@ impl Host for ExtensionHostOf {
         self.read_session_cap()
     }
 
+    fn harness_versions(&self) -> pdo_extension_api::HarnessVersionsRead {
+        self.read_harness_versions()
+    }
+
     fn call_extension(
         &self,
         actor: &Actor,
@@ -387,13 +391,4 @@ impl Host for ExtensionHostOf {
         let signals = self.runner_signals();
         signals.map_or_else(super::runners::not_wired_relaunch, |s| s.relaunch(request))
     }
-}
-
-/// What a panic said, when it said it with a string.
-pub(super) fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
-    payload
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("no message")
 }

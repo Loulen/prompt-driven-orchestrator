@@ -53,12 +53,42 @@ pub struct LoopLap {
 pub struct RunProgress {
     pub nodes: HashMap<String, NodeProgress>,
     pub laps: HashMap<String, LoopLap>,
+    /// The laps each region had played before the pass under way (a Retry of a
+    /// node before the loop opens a new pass): its number of laps counts from
+    /// there. Absent: none.
+    pub laps_before_pass: HashMap<String, i64>,
+    /// The values the Run was launched with, over the pipeline's defaults: what
+    /// a `$var` number of laps reads.
+    pub launch_variables: HashMap<String, serde_yaml::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MutationRejection {
     pub node_id: String,
     pub reason: String,
+}
+
+/// The bounded regions whose number of laps the edit changes, with the new one.
+pub fn changed_lap_counts(
+    old: &PipelineDef,
+    new: &PipelineDef,
+    launch_variables: &HashMap<String, serde_yaml::Value>,
+) -> Vec<(String, i64)> {
+    let counts = |pipeline: &PipelineDef| -> Vec<(String, i64)> {
+        let mut vars = pipeline.variable_defaults();
+        vars.extend(launch_variables.clone());
+        pipeline
+            .loops
+            .iter()
+            .filter(|region| region.kind == LoopKind::Bounded)
+            .map(|region| (region.id.clone(), resolve_region_max_iter(region, &vars)))
+            .collect()
+    };
+    let before: HashMap<String, i64> = counts(old).into_iter().collect();
+    counts(new)
+        .into_iter()
+        .filter(|(id, count)| before.get(id) != Some(count))
+        .collect()
 }
 
 pub fn validate_run_mutation(
@@ -150,23 +180,28 @@ pub fn validate_run_mutation(
     // the Pipeline Manager. The only guard is the same consistency invariant the
     // legacy Loop node had: the new bound may not drop below the lap the region
     // is already on, which would strand the run mid-lap. The region runtime
-    // counter is keyed by the region `id` in `loop_states`.
-    let resolved_vars: HashMap<String, serde_yaml::Value> = HashMap::new();
-    for region in &new.loops {
-        if region.kind != LoopKind::Bounded {
-            continue;
-        }
-        let Some(loop_state) = run.laps.get(&region.id) else {
+    // counter is keyed by the region `id` in `loop_states`. An edit that leaves
+    // the number alone is never refused for it: a loop a Retry relaunched, or
+    // whose cap was raised in flight, laps past its declared number (CORE-681).
+    for (region_id, count) in changed_lap_counts(old, new, &run.launch_variables) {
+        let Some(loop_state) = run.laps.get(&region_id) else {
             continue;
         };
-        let new_max = resolve_region_max_iter(region, &resolved_vars);
-        if new_max < loop_state.current_iter {
+        let before = run.laps_before_pass.get(&region_id).copied().unwrap_or(0);
+        let last = before + count;
+        if last < loop_state.current_iter {
+            let counted = if before > 0 {
+                format!(" (its last lap would be {last})")
+            } else {
+                String::new()
+            };
             rejections.push(MutationRejection {
-                node_id: region.id.clone(),
                 reason: format!(
-                    "cannot set max_iter={} on loop '{}': current iteration is {}",
-                    new_max, region.id, loop_state.current_iter
+                    "cannot set max_iter={count} on loop '{region_id}'{counted}: current \
+                     iteration is {}",
+                    loop_state.current_iter
                 ),
+                node_id: region_id,
             });
         }
     }
@@ -288,7 +323,7 @@ mod tests {
                 .into_iter()
                 .map(|(id, status)| (id.to_string(), status))
                 .collect(),
-            laps: HashMap::new(),
+            ..RunProgress::default()
         }
     }
 
@@ -376,6 +411,60 @@ mod tests {
                     assert!(refused[0].reason.contains("current iteration is 3"));
                 }
             }
+        }
+    }
+
+    /// The number of laps of a region is the one of a pass: it counts from the laps
+    /// played before the pass a Retry opened. An edit that leaves it alone is
+    /// accepted wherever the loop is: a Retry or `--max` takes it past that number.
+    #[test]
+    fn a_region_past_its_number_of_laps() {
+        // the number and the default of `$laps`, before then after the edit; the laps
+        // before the pass, the current one; `$laps` at the launch; the refusal
+        let table = [
+            (("3", 0), ("3", 0), (2, 4), None, ""),
+            (("3", 0), ("2", 0), (2, 4), None, ""),
+            (
+                ("3", 0),
+                ("1", 0),
+                (2, 4),
+                None,
+                "1 (its last lap would be 3)",
+            ),
+            (("3", 0), ("3", 0), (0, 4), None, ""),
+            (("5", 0), ("3", 0), (0, 4), None, "3"),
+            (("$laps", 3), ("$laps", 3), (0, 7), None, ""),
+            (("$laps", 3), ("$laps", 4), (0, 7), None, "4"),
+            (("$laps", 3), ("$laps", 4), (0, 7), Some(6), ""),
+            (("$laps", 3), ("4", 3), (0, 7), Some(6), "4"),
+            (("4", 3), ("$laps", 3), (0, 7), Some(6), "6"),
+        ];
+        let laps = |(max, default): (&str, i64)| {
+            let mut area = region("l", 0);
+            area.max_iter = Some(serde_yaml::from_str(max).unwrap());
+            let mut pipeline = pipeline_with_region(area);
+            let variables = format!("laps: {{ type: int, default: {default} }}");
+            pipeline.variables = serde_yaml::from_str(&variables).unwrap();
+            pipeline
+        };
+        for (old, new, (before, lap), launched, refused) in table {
+            let mut run = run_at_lap("l", lap);
+            run.laps_before_pass.insert("l".into(), before);
+            let launched = launched.map(|laps: i64| ("laps".to_string(), laps.into()));
+            run.launch_variables = launched.into_iter().collect();
+            let told = validate_run_mutation(&laps(old), &laps(new), &run);
+            let told: Vec<_> = told.into_iter().map(|r| (r.node_id, r.reason)).collect();
+            let expected: Vec<_> = Some(refused)
+                .filter(|refused| !refused.is_empty())
+                .map(|refused| {
+                    let (max, last) = refused.split_at(refused.find(' ').unwrap_or(refused.len()));
+                    let at = format!("current iteration is {lap}");
+                    let reason = format!("cannot set max_iter={max} on loop 'l'{last}: {at}");
+                    ("l".to_string(), reason)
+                })
+                .into_iter()
+                .collect();
+            assert_eq!(told, expected, "{old:?} to {new:?} at lap {lap}");
         }
     }
 

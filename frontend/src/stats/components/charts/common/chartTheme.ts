@@ -1,39 +1,37 @@
-import { cssColor } from "../../../../lib/cssColor";
+import { useCssColor } from "../../../../hooks/useCssColor";
+
+/** The colours recharts takes as props, resolved. */
+export interface ChartColors {
+  runs: string;
+  errors: string;
+  fires: string;
+  grid: string;
+  axis: string;
+  cursor: string;
+}
 
 /**
- * Chart colours (#759). Getters, not constants: recharts takes resolved colours
- * as props, so each read must happen at RENDER time against the live palette.
- * `StatsCharts` subscribes to the theme so a switch re-renders the subtree and
- * these are read again. The type of the ticks comes from the sheet
- * (`.sx-chart`), never from a prop.
+ * Chart colours (#759), read again on a switch of Theme, of mode or of status
+ * palette (`useCssColor`): recharts bakes them into props, nothing re-themes on
+ * its own. The type of the ticks comes from the sheet (`.sx-chart`), never from
+ * a prop.
  */
-export const CHART = {
-  get runs() {
-    return cssColor("--color-st-running");
-  },
-  get errors() {
-    return cssColor("--color-st-failed");
-  },
-  get fires() {
-    return cssColor("--color-st-done");
-  },
-  get grid() {
-    return cssColor("--line-soft");
-  },
-  get axis() {
-    return cssColor("--line");
-  },
-  get cursor() {
-    return cssColor("--hover");
-  },
-};
+export function useChartColors(): ChartColors {
+  const color = useCssColor();
+  return {
+    runs: color("--color-st-running"),
+    errors: color("--color-st-failed"),
+    fires: color("--color-st-done"),
+    grid: color("--line-soft"),
+    axis: color("--line"),
+    cursor: color("--hover"),
+  };
+}
 
-export const AXIS_PROPS = {
-  get stroke() {
-    return CHART.axis;
-  },
-  tickLine: false,
-};
+/** What every axis of Stats takes. */
+export function axisProps(colors: ChartColors) {
+  return { stroke: colors.axis, tickLine: false };
+}
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

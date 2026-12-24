@@ -12,6 +12,7 @@ import { useWhyNotOnRun } from "../../run/store/gestureRightsStore";
 import { toastRefusal } from "../../shared/authorization/refusal";
 import { deriveRegionCost, regionCapUsd } from "./loopRegionCost";
 import { regionCurrentIter } from "./loopRegionDerivation";
+import { regionMaxIterOnRun, regionMaxIterText } from "../model/loopRegionLap";
 import {
   CapOvershootNote,
   CostCapField,
@@ -82,6 +83,12 @@ export default function RegionInspector({
 
   const onRun = runState != null;
   const currentIter = onRun ? regionCurrentIter(region, runState) : 0;
+  const declaredText = maxIterValue === "" ? "—" : String(maxIterValue);
+  // On a Run, the bound it applies (a raise, or the laps a Retry upstream of
+  // the loop granted, CORE-681); the field below edits the declared one.
+  const applied = onRun ? regionMaxIterOnRun(region, runState) : region.max_iter;
+  const raised = isBounded && applied != null && applied !== region.max_iter;
+  const appliedText = raised ? regionMaxIterText(applied) : declaredText;
   const loopCost = runState?.loop_costs?.[region.id];
   // « Edit for this run »: the tab is what the cap reads, edits included.
   const editingRun = onRun && !locked;
@@ -117,7 +124,7 @@ export default function RegionInspector({
           </span>
           <span className="ei-bar__sub">
             {isBounded ? "loop" : "collection"}
-            {onRun && isBounded && currentIter > 0 && ` · lap ${currentIter}/${maxIterValue === "" ? "—" : maxIterValue}`}
+            {onRun && isBounded && currentIter > 0 && ` · lap ${currentIter}/${appliedText}`}
           </span>
         </span>
         {editingRun && (
@@ -128,7 +135,8 @@ export default function RegionInspector({
         )}
       </div>
       <div className="ei-idline">
-        {region.id} · {isBounded ? `max ${maxIterValue === "" ? "—" : maxIterValue}` : `over ${region.over ?? "—"}`}
+        {region.id} · {isBounded ? `max ${appliedText}` : `over ${region.over ?? "—"}`}
+        {raised && ` (declared ${declaredText})`}
         {isBounded && capText != null && ` · ≤ ${capText}`}
       </div>
 

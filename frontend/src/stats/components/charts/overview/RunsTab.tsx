@@ -9,7 +9,7 @@ import {
   Panel,
 } from "../common/ChartPrimitives";
 import { chartAxes } from "../common/chartAxes";
-import { CHART } from "../common/chartTheme";
+import { useChartColors } from "../common/chartTheme";
 
 export function RunsTab({
   overview,
@@ -18,6 +18,7 @@ export function RunsTab({
   overview: StatsOverview;
   completedOnly: boolean;
 }) {
+  const colors = useChartColors();
   if (overview.buckets.length === 0)
     return <EmptyNote>No runs in this period.</EmptyNote>;
   const runs = new Map(overview.runs.map((row) => [row.bucket, row.count]));
@@ -69,18 +70,18 @@ export function RunsTab({
         aside={
           <ChartLegend
             items={[
-              { key: "other", label: "Not failed", color: CHART.runs, total: String(notFailed) },
-              { key: "failed", label: "Failed", color: CHART.errors, total: String(totalErrors) },
+              { key: "other", label: "Not failed", color: colors.runs, total: String(notFailed) },
+              { key: "failed", label: "Failed", color: colors.errors, total: String(totalErrors) },
             ]}
           />
         }
       >
         <ChartFrame>
           <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            {chartAxes(false)}
-            <RTooltip cursor={{ fill: CHART.cursor }} content={<ChartTooltip />} />
-            <Bar dataKey="other" name="Not failed" stackId="runs" fill={CHART.runs} maxBarSize={28} isAnimationActive={false} />
-            <Bar dataKey="failed" name="Failed" stackId="runs" fill={CHART.errors} maxBarSize={28} isAnimationActive={false} />
+            {chartAxes(colors, false)}
+            <RTooltip cursor={{ fill: colors.cursor }} content={<ChartTooltip />} />
+            <Bar dataKey="other" name="Not failed" stackId="runs" fill={colors.runs} maxBarSize={28} isAnimationActive={false} />
+            <Bar dataKey="failed" name="Failed" stackId="runs" fill={colors.errors} maxBarSize={28} isAnimationActive={false} />
           </BarChart>
         </ChartFrame>
       </Panel>

@@ -14,8 +14,8 @@ const HARNESS_LIGHTNESS: Record<Mode, number> = { dark: 58, light: 34 };
  * Stable series colour shared by every harness visualization.
  *
  * Reads the live mode off `<html>` rather than taking it as an argument: the
- * ten call sites sit in nested chart components, and the colour is presentation,
- * not data. `StatsCharts` subscribes to the theme so a switch re-renders them.
+ * colour is presentation, not data. A component that must follow a switch of
+ * Theme or mode reads it through `useHarnessColor`.
  */
 export function harnessColor(name: string): string {
   const mode = currentMode();

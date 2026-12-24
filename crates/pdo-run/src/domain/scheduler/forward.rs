@@ -13,6 +13,8 @@ use super::*;
 /// - a bounded-region member is never spawned past its effective `max_iter`;
 /// - a member fed by a member of its region runs its producer's lap (never run,
 ///   invalidated by a Retry, or lagging), never a lap behind or ahead of it;
+/// - a region entry a Retry upstream reset runs the region's current lap, the
+///   one the relance de boucle opened;
 /// - a pure self-edge is inert outside a region.
 pub(super) fn forward_spawn_iter(
     pipeline: &PipelineDef,
@@ -52,6 +54,23 @@ pub(super) fn forward_spawn_iter(
         // Honour a live `set_region_max_iter` raise here too: on the YAML bound,
         // the region head would re-enter but its body node would refuse the new lap.
         let max = effective_region_max_iter(run_state, region, resolved_vars);
+        let entry = graph_resolver::region_entry(pipeline, &region.members);
+
+        // The relance de boucle (`loop_relap`): a Retry upstream reset the
+        // region's entry and opened the region's next lap. The entry, fed from
+        // outside, runs that lap, never lap 1 again: lap 1's back-edge would be
+        // dropped as stale and the Run would stall. `invalidated` tells a reset
+        // entry from one never run.
+        if Some(target_id) == entry.as_deref()
+            && !region.members.iter().any(|m| m == source_id)
+            && !run_state.nodes.contains_key(target_id)
+            && run_state.invalidated.contains(target_id)
+        {
+            if let Some(ls) = run_state.loop_states.get(region.id.as_str()) {
+                return (ls.current_iter <= max).then_some(ls.current_iter);
+            }
+        }
+
         if proposed > max {
             return None;
         }
@@ -65,9 +84,7 @@ pub(super) fn forward_spawn_iter(
         // target that already caught up would be re-spawned a lap ahead of the
         // source's output. The region entry is fed by the re-entry edge, whose
         // lap the loop's routing decides.
-        if region.members.iter().any(|m| m == source_id)
-            && Some(target_id) != graph_resolver::region_entry(pipeline, &region.members).as_deref()
-        {
+        if region.members.iter().any(|m| m == source_id) && Some(target_id) != entry.as_deref() {
             let source_iter = run_state.nodes.get(source_id).map(|n| n.iter).unwrap_or(1);
             return match run_state.nodes.get(target_id) {
                 Some(ts) if ts.iter >= source_iter => None,

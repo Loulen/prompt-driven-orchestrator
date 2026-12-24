@@ -146,4 +146,37 @@ fn what_a_loop_cost() {
     claude $35 derived
 "#,
     );
+    // So is the pass a Retry of the node before the loop opens, though its laps go on counting.
+    follow(
+        r#"
+% fix bounded write
+> loop_iter_started {"loop_node_id": "fix", "iter": 1}
+> node_started write#1 {"harness": "claude", "session_id": "s1"}
++ claude s1: m1 claude-opus-4-8 in 1000000
+> loop_iter_started {"loop_node_id": "fix", "iter": 2}
+> node_started write#2 {"harness": "claude", "session_id": "s2"}
++ claude s2: m2 claude-opus-4-8 in 2000000
+  write @1, claude: $5 derived
+    claude-opus-4-8: $5 estimated, 1000000 in
+  write @3, claude: $10 derived
+    claude-opus-4-8: $10 estimated, 2000000 in
+  loop fix: $15 estimated, 2 of 2 read
+    write: $15 estimated, 2 started
+  total $15
+    claude $15 derived
+> loop_iter_started {"loop_node_id": "fix", "iter": 3, "relap_from": 2}
+> node_started write#3 {"harness": "claude", "session_id": "s3"}
++ claude s3: m3 claude-opus-4-8 in 4000000
+  write @1, claude: $5 derived
+    claude-opus-4-8: $5 estimated, 1000000 in
+  write @3, claude: $10 derived
+    claude-opus-4-8: $10 estimated, 2000000 in
+  write @5, claude: $20 derived
+    claude-opus-4-8: $20 estimated, 4000000 in
+  loop fix: $20 estimated, 1 of 1 read
+    write: $20 estimated, 1 started
+  total $35
+    claude $35 derived
+"#,
+    );
 }

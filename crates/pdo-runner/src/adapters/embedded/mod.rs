@@ -4,6 +4,7 @@
 //! [`crate::application::Runner`] port; the decision side never reaches the
 //! mechanics but through it.
 
+mod in_launch;
 mod launch;
 mod mirror;
 mod reads;
@@ -11,6 +12,7 @@ mod sandbox;
 mod sessions;
 mod workspaces;
 
+pub use in_launch::EMBEDDED_LAUNCH_BOUND;
 pub use launch::SandboxExec;
 
 use std::path::PathBuf;
@@ -26,7 +28,7 @@ use crate::domain::contract::{
     Welcome, PROTOCOL_VERSION,
 };
 use crate::domain::end_of_run::RunTidy;
-use crate::domain::guarantees::{LaunchRegistry, Outbox};
+use crate::domain::guarantees::{LaunchRegistry, Outbox, SessionsInLaunch};
 
 /// The name the embedded Runner goes by on the link.
 pub const EMBEDDED_RUNNER: &str = "embedded";
@@ -50,6 +52,9 @@ pub struct EmbeddedRunner {
     profiles: Arc<dyn SandboxProfileRepository>,
     options: EmbeddedOptions,
     launches: Mutex<LaunchRegistry>,
+    /// The sessions whose launch is reserved and not answered yet: alive for
+    /// the sweep while tmux creates them (CORE-679).
+    in_launch: Mutex<SessionsInLaunch>,
     outbox: Mutex<Outbox>,
     sink: Arc<dyn EventSink>,
     /// Serializes the merge-back of a delivery into a Run's branch.
@@ -68,6 +73,7 @@ impl EmbeddedRunner {
             profiles,
             options,
             launches: Mutex::new(LaunchRegistry::default()),
+            in_launch: Mutex::new(SessionsInLaunch::default()),
             outbox: Mutex::new(Outbox::default()),
             sink,
             merge_lock: tokio::sync::Mutex::new(()),
@@ -151,6 +157,7 @@ impl Runner for EmbeddedRunner {
             inherited_sessions_stopped: None,
             instance: None,
             sessions: Vec::new(),
+            harnesses: None,
         })
     }
 
@@ -165,6 +172,14 @@ impl Runner for EmbeddedRunner {
         }
     }
 
+    /// The session is *en lancement* from now (CORE-679): tmux creates it
+    /// while the sweep may already look for it.
+    fn expect_launch(&self, key: &AttemptKey, session: &str) {
+        self.mark_in_launch(session, key.attempt);
+    }
+
+    /// What tmux holds, never what the daemon expects: boot recovery judges
+    /// on it.
     fn inventory(&self, candidates: &[(AttemptKey, String)]) -> Vec<LiveAttempt> {
         candidates
             .iter()

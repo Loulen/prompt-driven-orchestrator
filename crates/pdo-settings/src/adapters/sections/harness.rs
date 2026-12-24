@@ -1,7 +1,7 @@
 //! The harnesses: the settings page's descriptors block (each harness's offer,
 //! the refused descriptors, the file's path — the settings surface is where a
 //! broken descriptor is ALWAYS said), the check a default harness must pass,
-//! and the catalogues' warm-up.
+//! the catalogues' warm-up, and the versions of the installed harnesses.
 
 use pdo_harness::adapters::descriptor_file::{load, load_or_builtin};
 use pdo_harness::adapters::http::descriptors_view::descriptors_view;
@@ -73,5 +73,60 @@ impl Harnesses for HarnessCatalogue {
                 o.has_effort,
             ))
         })
+    }
+
+    fn versions(&self) -> BoxFuture<'_, std::collections::BTreeMap<String, String>> {
+        Box::pin(async move {
+            let home = self.home.path();
+            let registry = load_or_builtin(home.as_deref());
+            list_offers(&self.reader, &registry)
+                .await
+                .into_iter()
+                .filter(|o| o.installed)
+                .filter_map(|o| Some((o.name, o.cached.version?)))
+                .collect()
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use pdo_harness::application::ports::BinaryProbe;
+    use pdo_harness::domain::catalogue::Catalogue;
+
+    use super::*;
+
+    /// `claude` installed and answering; `pi` installed, silent; the others
+    /// not installed.
+    struct Installed;
+
+    impl BinaryProbe for Installed {
+        fn installed(&self, binary: &str) -> bool {
+            matches!(binary, "claude" | "pi")
+        }
+        fn version(&self, binary: &str) -> Option<String> {
+            (binary == "claude").then(|| "2.1.355 (Claude Code)".to_string())
+        }
+        fn catalogue(&self, _binary: &str) -> Catalogue {
+            Catalogue::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn the_versions_are_those_of_the_installed_harnesses_that_answered_one() {
+        let home = tempfile::tempdir().unwrap();
+        let harnesses = HarnessCatalogue {
+            home: HostHome {
+                override_home: Some(home.path().to_path_buf()),
+            },
+            reader: CatalogueReader::new(Arc::new(Installed), || Duration::from_secs(3600)),
+        };
+        assert_eq!(
+            harnesses.versions().await,
+            [("claude".to_string(), "2.1.355 (Claude Code)".to_string())].into()
+        );
     }
 }

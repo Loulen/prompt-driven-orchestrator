@@ -67,6 +67,11 @@ pub(super) struct FakeEnd {
     pub(super) clone_state: Mutex<crate::domain::contract::CloneState>,
     /// The link drops every frame of the daemon, open as it stays.
     pub(super) drops: Mutex<bool>,
+    /// The versions of the harnesses the fake Runner's `Welcome` declares.
+    pub(super) harnesses: Mutex<Option<crate::domain::contract::HarnessVersions>>,
+    /// Versions the fake Runner sends by event before its `Welcome`, as a
+    /// probe that ended while the link opened.
+    pub(super) declares_on_hello: Mutex<Option<crate::domain::contract::HarnessVersions>>,
 }
 
 impl FakeEnd {
@@ -87,6 +92,7 @@ impl FakeEnd {
                 inherited_sessions_stopped: None,
                 instance: self.instance.lock().unwrap().clone(),
                 sessions: self.declares.lock().unwrap().clone(),
+                harnesses: self.harnesses.lock().unwrap().clone(),
             }),
             RunnerRequest::Seed { .. } if *self.refuse_seed.lock().unwrap() => {
                 Reply::err("disk full")
@@ -187,6 +193,15 @@ impl FrameLink for FakeLink {
         }
         match from_frame::<ToRunner>(frame) {
             Ok(ToRunner::Request { id, request }) => {
+                if matches!(*request, RunnerRequest::Hello(_)) {
+                    let probed = self.0.declares_on_hello.lock().unwrap().take();
+                    if let Some(harnesses) = probed {
+                        self.0.send_from_runner(FromRunner::Event(Sequenced {
+                            seq: 1,
+                            event: RunnerEvent::HarnessVersions { harnesses },
+                        }));
+                    }
+                }
                 let reply = self.0.answer(&request);
                 self.0.requests.lock().unwrap().push(*request);
                 self.0.send_from_runner(FromRunner::Reply { id, reply });

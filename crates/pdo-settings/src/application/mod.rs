@@ -9,6 +9,7 @@ pub mod agent_default;
 pub mod agent_profiles;
 pub mod appearance;
 pub mod boot;
+pub mod harness_versions;
 pub mod ports;
 pub mod read_settings;
 pub mod refresh_catalogue;

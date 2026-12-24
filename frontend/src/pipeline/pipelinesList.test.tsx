@@ -4,6 +4,8 @@ import { hostReactMajor } from "../shared/extensions/shared";
 import { setBundleLoader } from "../shared/extensions/store";
 import ExtensionContextProvider from "../shared/extensions/ExtensionContextProvider";
 import Toaster from "../shared/ui/Toaster";
+import { ELEMENTS_STORAGE_KEY } from "../lib/appearance";
+import { resetAppearance } from "../hooks/useAppearance";
 import { useSelectionStore } from "../stores/selectionStore";
 import { SKILLS_CHANGED } from "../skill/store/useSkillBank";
 import { startEditor, stopEditor, store, toasts } from "../test/editor";
@@ -72,6 +74,45 @@ it("lists the pipelines with their version, their draft, who is on it, and where
       "(Select drafted) <workflow> ‹Select drafted⏎Shift+click for a range› drafted‹drafted› (Ada Lovelace) AL‹Ada Lovelace› (Validated for all projects (current and future)) <globe> All v1‹Version 1› draft: 1 change mark",
       "(Select same) <workflow> ‹Select same⏎Shift+click for a range› same‹same› (Validated for all projects (current and future)) <globe> All mark",
       "(Select shared) <workflow> ‹Select shared⏎Shift+click for a range› shared‹shared› (Validated for: Shop) <folders> 1 v1‹Version 1› draft: 2 changes mark",
+    ],
+  ]);
+});
+
+it("draws a pipeline on one line once all of the second is hidden", async () => {
+  for (const names of [[], ["version", "modified"], ["version", "modified", "draft"]]) {
+    localStorage.setItem(ELEMENTS_STORAGE_KEY, JSON.stringify(Object.fromEntries(names.map((name) => [`pipelines.list.${name}`, false]))));
+    resetAppearance();
+    await open({ ship: { version: { number: 3, title: "" }, modified: "2026-12-20T10:00:00Z", draft: { changes: 2, nodes: 1, participants: [] } } });
+    seen.push([names.join(" "), row("ship").dataset.lines, shown("library-row-meta"), look(row("ship"))]);
+    await stopEditor();
+    startEditor();
+  }
+  localStorage.removeItem(ELEMENTS_STORAGE_KEY);
+  resetAppearance();
+  expect(seen).toEqual([
+    [
+      "",
+      "2",
+      true,
+      [
+        "<workflow> ‹Select ship⏎Shift+click for a range› ship‹ship› <globe> All v3‹Version 3› draft: 2 changes 20 Dec‹Edited 12/20/2026, 10:00:00 AM› [<pencil> Rename pipeline] [<copy> Duplicate pipeline] [<trash2> Delete pipeline] [<ellipsis> More actions for ship]‹More actions›",
+      ],
+    ],
+    [
+      "version modified",
+      "2",
+      true,
+      [
+        "<workflow> ‹Select ship⏎Shift+click for a range› ship‹ship› <globe> All draft: 2 changes [<pencil> Rename pipeline] [<copy> Duplicate pipeline] [<trash2> Delete pipeline] [<ellipsis> More actions for ship]‹More actions›",
+      ],
+    ],
+    [
+      "version modified draft",
+      "1",
+      false,
+      [
+        "<workflow> ‹Select ship⏎Shift+click for a range› ship‹ship› <globe> All [<pencil> Rename pipeline] [<copy> Duplicate pipeline] [<trash2> Delete pipeline] [<ellipsis> More actions for ship]‹More actions›",
+      ],
     ],
   ]);
 });

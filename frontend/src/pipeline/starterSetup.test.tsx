@@ -155,6 +155,8 @@ it("creates a Project first when there is none, then hands the keyboard to the b
 
 it("gives a repository to a Project that has none", async () => {
   await open([BARE], (d) => d.on("GET /fs/browse", ({ query }: Sent) => (query.path === "/home/me/new" ? { path: "/home/me/new", parent: "/home/me", entries: [] } : { path: "/home/me", parent: "/home", entries: [{ name: "new", path: "/home/me/new", kind: "dir", is_repo: true }] })));
+  // Nothing was asked: no button takes the keyboard.
+  expect(document.activeElement?.closest("button") ?? null).toBe(null);
   const pickFolder = async () => {
     await click("starter-setup-add-local-folder");
     await settle(100);

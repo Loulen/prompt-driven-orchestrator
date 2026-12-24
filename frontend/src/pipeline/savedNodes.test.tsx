@@ -141,6 +141,16 @@ it("says why the saved nodes cannot be read", async () => {
   await openEditor({ p: flow([node("a")]) }, { before: (d) => (filled(d), d.on("GET /library", forbid("You can't see this instance's library."))) });
   await open();
   expect(list()).toEqual(["Library", "<library> You can't see this instance's library."]);
+  await stopEditor();
+  startEditor();
+  // Read before, refused since: what was read goes.
+  await openEditor({ p: flow([node("a")]) }, { before: filled });
+  await open();
+  daemon.on("GET /library", forbid("You can't see this instance's library."));
+  await press("Delete", {}, document.querySelector(".cv-menu--library__list [role=menuitem]")!);
+  await settle(300);
+  if (!list()) await open();
+  expect(list()).toEqual(["Library", "<library> You can't see this instance's library."]);
 });
 
 const yaml = "name: Writer\ntype: agent\n";

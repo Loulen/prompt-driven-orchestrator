@@ -431,6 +431,22 @@ it("says that a toggle lost its skill, and gives it back", async () => {
   ]);
 });
 
+it("offers no effort where the harness gives none, and keeps the one a node has", async () => {
+  const p = (effort: string | null) => flow([node("a", { agent_choice: { mode: "custom", harness: "bare", model: null, effort } } as never)]);
+  const seen: unknown[] = [];
+  for (const effort of [null, "high"]) {
+    await openEditor({ p: p(effort) }, { before: (d) => d.on("GET /settings", { harness_descriptors: { path: null, names: ["bare"], harnesses: [harness("bare", { models: ["one"] })], rejected: [], reason: null } }) });
+    await select("a");
+    seen.push([effort, look("node-agent-control-custom")]);
+    await stopEditor();
+    startEditor();
+  }
+  expect(seen).toEqual([
+    [null, ["[bare <chevron-down>]‹bare› [default <chevron-down>]‹default›"]],
+    ["high", ["[bare <chevron-down>]‹bare› [default <chevron-down>]‹default› [high <chevron-down>]‹high›"]],
+  ]);
+});
+
 it("runs a node on what it inherits, on a profile or on a combination of its own", async () => {
   await open({ p: flow([node("a"), node("b"), node("old", { harnesses: { claude: { model: "tiny", effort: "off" } } }), node("gone", { agent_choice: { mode: "profile", profile_id: "zed" } }), node("odd", { agent_choice: { mode: "custom", harness: "mystery", model: "m1", effort: "turbo" } })]) });
   const seen: unknown[] = [];

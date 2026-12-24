@@ -43,6 +43,14 @@ impl ReEvalSummary {
         }
     }
 
+    /// This summary, then what `later` did: one answer for both.
+    pub(super) fn then(mut self, later: ReEvalSummary) -> ReEvalSummary {
+        self.spawned.extend(later.spawned);
+        self.skipped.extend(later.skipped);
+        self.terminal = later.terminal.or(self.terminal);
+        self
+    }
+
     /// The truthful command-response body: spawns happened → `{ok, spawned}`,
     /// nothing launched → `{ok, noop, reason}`.
     pub(super) fn into_response_body(self) -> serde_json::Value {
@@ -81,7 +89,7 @@ impl ReEvalSummary {
 /// throttled node in another run would starve. The sweep is global and idempotent.
 pub(super) async fn re_evaluate_after_command(state: &Runs, run_id: &str) -> ReEvalSummary {
     let summary = {
-        let _advancing = state.advance_gate.advancing(run_id).await;
+        let _advance = state.begin_advance(run_id).await;
         re_evaluate_after_command_inner(state, run_id).await
     };
     if summary.terminal.is_some() {

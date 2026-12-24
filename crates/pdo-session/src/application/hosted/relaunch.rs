@@ -268,16 +268,16 @@ impl Hosted {
 
     /// The Operation `session` × `action` on the session named `id`, in the
     /// Projet of its record (in none for a name not recorded), for `actor`.
-    /// A gesture that drives its terminal ([`PILOTING`]) asks its Garde de
-    /// pilotage first, as the extension wrote it.
+    /// A gesture its Garde de pilotage guards ([`PILOTING`]) asks it first,
+    /// as the extension wrote it.
     pub(super) fn allowed(&self, actor: &Actor, action: &str, id: &str) -> Result<(), Denied> {
         self.guard_allows(actor, action, id)?;
         self.core_allows(actor, action, id)
     }
 
     /// The Garde de pilotage of the session named `id`, for a gesture
-    /// `action` that drives its terminal ([`PILOTING`]); always allowed for
-    /// any other gesture, or a session without one.
+    /// `action` it guards ([`PILOTING`]); always allowed for any other
+    /// gesture, or a session without one.
     pub(super) fn guard_allows(&self, actor: &Actor, action: &str, id: &str) -> Result<(), Denied> {
         if !PILOTING.contains(&action) {
             return Ok(());

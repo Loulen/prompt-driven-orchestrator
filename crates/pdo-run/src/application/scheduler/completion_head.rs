@@ -7,8 +7,8 @@
 use crate::domain::{event, projection, state};
 use tracing::{error, info};
 
-use crate::application::advance_gate::reset_since_completion;
 use crate::application::events::load_events;
+use crate::application::run_reset::reset_since_completion;
 use crate::application::scheduler::node_completion::handle_node_completion;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
 use crate::domain::transition_guard;
@@ -193,7 +193,7 @@ pub async fn complete_node(
         Box::pin(retry_waiting_nodes(state)).await;
         return CompletionOutcome::StillRunning;
     }
-    let _advancing = state.advance_gate.advancing(run_id).await;
+    let _advance = state.begin_advance(run_id).await;
     // A Retry went first and reset this node: what follows it is its next run's.
     if Box::pin(was_reset(state, run_id, completed_node_id)).await {
         info!("complete_node: {completed_node_id} of run {run_id} was reset since it completed");

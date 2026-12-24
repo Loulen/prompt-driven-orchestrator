@@ -1,21 +1,22 @@
 //! The Garde de pilotage of a Session hébergée: the Operation its extension
 //! named when it opened it, which the core asks, as it is written and before
-//! its own, for every gesture that drives its terminal. A refusal ends the
-//! gesture: a person it refuses gets nothing of the terminal, not even a
-//! read-only view.
+//! its own, for every gesture that drives its terminal, and for ending it. A
+//! refusal ends the gesture: a person it refuses gets nothing of the
+//! terminal, not even a read-only view, and does not end the session.
 
 use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation};
 
-use crate::application::hosted::{CONFIGURE, RELAUNCH, TYPE};
+use crate::application::hosted::{CONFIGURE, RELAUNCH, TERMINATE, TYPE};
 use crate::application::ports::{pilot_guard_of_session, RunProjects};
 
-/// The gestures of a Session hébergée that drive its terminal, beside opening
-/// and taking control of it: its Garde de pilotage is asked for each. Laying a
-/// text writes into its input; a new configuration, then a relaunch, drives
-/// its agent, and a relaunch starts it under the caller's Droits.
-pub const PILOTING: [&str; 3] = [TYPE, CONFIGURE, RELAUNCH];
+/// The gestures of a Session hébergée its Garde de pilotage is asked for,
+/// beside opening its terminal and taking control of it. Laying a text writes
+/// into its input; a new configuration, then a relaunch, drives its agent,
+/// and a relaunch starts it under the caller's Droits; terminating it stops
+/// what its starter runs there, which only who may drive it decides.
+pub const PILOTING: [&str; 4] = [TYPE, CONFIGURE, RELAUNCH, TERMINATE];
 
 /// Whether `actor` passes `guard`: always without one, else its answer, the
 /// guard asked as the extension wrote it.

@@ -137,9 +137,9 @@ pub struct Runs {
     /// appended the reservation event (`NodeStarted` / `NodeWaiting`). Without
     /// it, concurrent spawns all observe the same free slot and overshoot the cap.
     pub(crate) admission_lock: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) resets: crate::application::run_reset::RunResets,
     /// One walk of the waiting Runs at a time (`walk_waiting_runs`).
     pub(crate) queue_walk: tokio::sync::Mutex<()>,
-    pub(crate) advance_gate: crate::application::advance_gate::AdvanceGate,
     /// Epoch-millis of the **start** of the most recent stale-detection sweep, or
     /// `0` if it has never swept. Written at sweep start so a wedged sweep
     /// freezes the value; an isolated panic still advances it. Surfaced by
@@ -261,8 +261,8 @@ impl Runs {
             repo_root: options.repo_root.clone(),
             port: options.daemon_port,
             admission_lock: Arc::new(tokio::sync::Mutex::new(())),
+            resets: Default::default(),
             queue_walk: tokio::sync::Mutex::new(()),
-            advance_gate: Default::default(),
             last_stale_tick_ms: Arc::new(AtomicI64::new(0)),
             blocked_on_limit: Arc::new(AtomicI64::new(0)),
             panic_on_stale_sweep: Arc::new(AtomicBool::new(options.panic_on_stale_sweep)),

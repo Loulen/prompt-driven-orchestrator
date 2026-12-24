@@ -275,11 +275,11 @@ pub async fn reevaluate_end(state: &Runs, run_id: &str) {
 }
 
 /// The single-pass advancement tick owned by [`run_advance::advance_run`],
-/// kept apart from a Retry of the Run. Never call it from a completion's tail,
-/// which holds the gate already.
-pub async fn spawn_ready_after_event(state: &Runs, run_id: &str) {
-    let _advancing = state.advance_gate.advancing(run_id).await;
-    run_advance::advance_run(state, run_id).await;
+/// outside any reset of the Run. Never call it from a completion's tail, which
+/// holds the Run's advance already.
+pub async fn spawn_ready_after_event(state: &Runs, run_id: &str) -> Vec<run_advance::Launch> {
+    let _advance = state.begin_advance(run_id).await;
+    run_advance::advance_run(state, run_id).await
 }
 
 /// Re-drive nodes throttled into `waiting` by the session cap, across *all* runs.

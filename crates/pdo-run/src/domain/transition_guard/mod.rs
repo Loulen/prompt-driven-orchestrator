@@ -75,7 +75,8 @@ pub enum RejectReason {
     /// Start refused: the iteration is already `Completed` (never redo it).
     IterationAlreadyCompleted { node_id: String, iter: i64 },
     /// Completion refused: the iteration exists but sits in a status one cannot
-    /// complete from (`Stopped`/`Stale`/…).
+    /// complete from (`Stopped`/`Interrupted`/`Stale`). The operator's skip
+    /// ([`operator_skip`]) is refused on `Stale` only.
     IterationNotCompletable {
         node_id: String,
         iter: i64,
@@ -215,12 +216,20 @@ pub const OPERATOR_COMPLETION_SOURCES: [&str; 3] = [
 /// Whether `event` is a completion a person or the Pipeline Manager makes
 /// ([`OPERATOR_COMPLETION_SOURCES`]).
 pub fn operator_completion(event: &Event) -> bool {
-    event
-        .payload
-        .as_ref()
-        .and_then(|p| p.get("source"))
-        .and_then(|v| v.as_str())
-        .is_some_and(|source| OPERATOR_COMPLETION_SOURCES.contains(&source))
+    completion_source(event).is_some_and(|source| OPERATOR_COMPLETION_SOURCES.contains(&source))
+}
+
+/// Whether `event` is the operator's local skip (`skip_node`), the one
+/// completion a `Stopped` or an `Interrupted` iteration accepts (CORE-658).
+/// Its `source` says so, never its `skipped: true`: the `pdo skip` of the
+/// node's agent and the reachability auto-skip carry that marker too.
+pub fn operator_skip(event: &Event) -> bool {
+    completion_source(event) == Some(crate::domain::state::SKIP_NODE_SOURCE)
+}
+
+/// Who completes, when the completion says so: its `source`.
+fn completion_source(event: &Event) -> Option<&str> {
+    event.payload.as_ref()?.get("source")?.as_str()
 }
 
 /// The iteration currently holding (or owed) a live agent session for this
@@ -743,6 +752,95 @@ mod tests {
                 assert_eq!(validate_transition(Some(state), &done), Verdict::Allow);
             }
         }
+    }
+
+    /// `worker` iteration 1 started, then ended by `kind`.
+    fn ended_by(kind: EventKind) -> Vec<Event> {
+        vec![
+            ev(EventKind::RunStarted, None, None),
+            ev(EventKind::NodeStarted, Some("worker"), Some(1)),
+            ev(kind, Some("worker"), Some(1)),
+        ]
+    }
+
+    fn completion_with(payload: serde_json::Value) -> Event {
+        let mut event = ev(EventKind::NodeCompleted, Some("worker"), Some(1));
+        event.payload = Some(payload);
+        event
+    }
+
+    fn operator_skips_worker() -> Event {
+        completion_with(serde_json::json!({ "source": "skip_node", "skipped": true }))
+    }
+
+    #[test]
+    fn the_operator_skips_a_stopped_or_an_interrupted_iteration() {
+        for kind in [EventKind::NodeStopped, EventKind::NodeInterrupted] {
+            let state = state_from(&ended_by(kind.clone()));
+            assert_eq!(
+                validate_transition(Some(&state), &operator_skips_worker()),
+                Verdict::Allow,
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_other_completion_settles_a_stopped_or_an_interrupted_iteration() {
+        for (kind, name) in [
+            (EventKind::NodeStopped, "Stopped"),
+            (EventKind::NodeInterrupted, "Interrupted"),
+        ] {
+            let state = state_from(&ended_by(kind));
+            for payload in [
+                serde_json::json!({}),
+                // `pdo skip`, by the node's agent.
+                serde_json::json!({ "skipped": true, "reason": "nothing" }),
+                serde_json::json!({ "source": "mark_node_done" }),
+                serde_json::json!({ "source": "auto_skip_unreachable", "skipped": true }),
+                serde_json::json!({ "source": "children_settled" }),
+            ] {
+                match validate_transition(Some(&state), &completion_with(payload.clone())) {
+                    Verdict::Reject { reason } => {
+                        assert!(
+                            matches!(reason, RejectReason::IterationNotCompletable { .. }),
+                            "{payload}: {reason:?}"
+                        );
+                        assert_eq!(
+                            reason.to_string(),
+                            format!("node worker iter 1 is {name}: cannot complete")
+                        );
+                    }
+                    other => panic!("{name}, {payload}: expected Reject, got {other:?}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_operator_does_not_skip_a_stale_iteration() {
+        let state = state_from(&ended_by(EventKind::NodeStale));
+        assert_reject(
+            validate_transition(Some(&state), &operator_skips_worker()),
+            "is Stale: cannot complete",
+        );
+    }
+
+    #[test]
+    fn the_operator_skips_a_stopped_iteration_of_a_paused_run_not_of_an_archived_one() {
+        let mut state = state_from(&ended_by(EventKind::NodeStopped));
+        state.status = RunStatus::Paused;
+        assert_eq!(
+            validate_transition(Some(&state), &operator_skips_worker()),
+            Verdict::Allow
+        );
+        state.status = RunStatus::Archived;
+        assert!(matches!(
+            validate_transition(Some(&state), &operator_skips_worker()),
+            Verdict::Reject {
+                reason: RejectReason::RunNotLive { .. }
+            }
+        ));
     }
 
     #[test]

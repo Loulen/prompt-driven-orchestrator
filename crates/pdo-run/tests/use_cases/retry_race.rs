@@ -1,11 +1,13 @@
 //! A Retry and what else advances the same Run (the tail of a completion, an
-//! edit of its pipeline), interleaved: it never launches what the Retry is
-//! resetting.
+//! edit of its pipeline, a reopening), interleaved: it never launches what the
+//! Retry is resetting.
 
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
 use pdo_kernel::Actor;
+use pdo_run::application::commands::RunCommandRequest;
 use pdo_run::application::retry_node::RetryNode;
 use pdo_run::application::scheduler::advance::{complete_node, CompletionOrder};
 use pdo_run::application::scheduler::node_completion::spawn_ready_after_event;
@@ -31,6 +33,36 @@ enum Advance {
     Tick,
 }
 
+/// The next writer of an event of `kind` stops right after it.
+fn pause_after(w: &World, kind: EventKind) -> Arc<Pause> {
+    let pause = Arc::new(Pause {
+        kind,
+        reached: Default::default(),
+        go: Default::default(),
+    });
+    *w.store.pause.lock().unwrap() = Some(pause.clone());
+    pause
+}
+
+async fn reached(pause: &Pause) {
+    tokio::time::timeout(Duration::from_secs(10), pause.reached.notified())
+        .await
+        .unwrap_or_else(|_| panic!("no {:?} written", pause.kind));
+}
+
+/// The Retry of `worker`, answered with its status.
+fn retry_worker(w: &World) -> impl Future<Output = u16> + Send + 'static {
+    let runs = w.runs.clone();
+    async move {
+        let command = RetryNode {
+            run_id: "r1".into(),
+            node_id: "worker".into(),
+        };
+        let answer = runs.retry_node(&Actor::LocalOperator, command).await;
+        answer.status().as_u16()
+    }
+}
+
 /// `worker` done, `second` running; `worker` retried, the Retry stopped right
 /// after its first write of `kind`, while `other` advances the Run.
 async fn retried_during(other: Advance, kind: EventKind) -> World {
@@ -45,22 +77,9 @@ async fn retried_during(other: Advance, kind: EventKind) -> World {
         let event = event("r1", kind, Some(node));
         w.runs.append_event().execute(&event).await.unwrap();
     }
-    let pause = Arc::new(Pause {
-        kind,
-        reached: Default::default(),
-        go: Default::default(),
-    });
-    *w.store.pause.lock().unwrap() = Some(pause.clone());
-
-    let runs = w.runs.clone();
-    let retry = tokio::spawn(async move {
-        let command = RetryNode {
-            run_id: "r1".into(),
-            node_id: "worker".into(),
-        };
-        runs.retry_node(&Actor::LocalOperator, command).await
-    });
-    pause.reached.notified().await;
+    let pause = pause_after(&w, kind);
+    let retry = tokio::spawn(retry_worker(&w));
+    reached(&pause).await;
     let runs = w.runs.clone();
     let advance = tokio::spawn(async move {
         match other {
@@ -74,13 +93,15 @@ async fn retried_during(other: Advance, kind: EventKind) -> World {
                 )
                 .await;
             }
-            Advance::Tick => spawn_ready_after_event(&runs, "r1").await,
+            Advance::Tick => {
+                spawn_ready_after_event(&runs, "r1").await;
+            }
         }
     });
     tokio::time::sleep(Duration::from_millis(100)).await;
     pause.go.notify_one();
 
-    assert_eq!(retry.await.unwrap().status(), 200);
+    assert_eq!(retry.await.unwrap(), 200);
     advance.await.unwrap();
     w
 }
@@ -104,4 +125,39 @@ async fn an_edit_of_the_pipeline_during_the_reset_launches_nothing_the_retry_res
     let w = retried_during(Advance::Tick, EventKind::NodeInvalidated).await;
     assert_eq!(starts(&w, "worker"), [1, 2], "{:?}", kinds(&w, "r1"));
     assert_eq!(starts(&w, "second"), [1], "{:?}", kinds(&w, "r1"));
+}
+
+/// The reopening starts the dead nodes itself, a stopped one included: the
+/// Retry of a node at work stops it first, and that node is not dead.
+#[tokio::test]
+async fn a_reopening_during_the_reset_does_not_start_the_node_the_retry_stopped() {
+    let w = world();
+    seed_relay(&w, "r1").await;
+    for kind in [EventKind::NodeStarted, EventKind::NodeInterrupted] {
+        let mut event = event("r1", kind, Some("worker"));
+        event.payload = Some(serde_json::json!({ "reason": "session_died: gone" }));
+        w.runs.append_event().execute(&event).await.unwrap();
+    }
+    let reopened = pause_after(&w, EventKind::CommandIssued);
+    let runs = w.runs.clone();
+    let reopening = tokio::spawn(async move {
+        let request: RunCommandRequest =
+            serde_json::from_value(serde_json::json!({ "kind": "reopen_run" })).unwrap();
+        runs.run_command(&Actor::LocalOperator, "r1".into(), request)
+            .await
+    });
+    reached(&reopened).await;
+    // Started again meanwhile by someone else, then retried.
+    let again = event("r1", EventKind::NodeStarted, Some("worker"));
+    w.runs.append_event().execute(&again).await.unwrap();
+    let stopped = pause_after(&w, EventKind::NodeStopped);
+    let retry = tokio::spawn(retry_worker(&w));
+    reached(&stopped).await;
+    reopened.go.notify_one();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    stopped.go.notify_one();
+
+    assert_eq!(retry.await.unwrap(), 200);
+    reopening.await.unwrap();
+    assert_eq!(starts(&w, "worker"), [1, 1, 2], "{:?}", kinds(&w, "r1"));
 }

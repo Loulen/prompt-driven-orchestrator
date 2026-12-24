@@ -109,7 +109,7 @@ defaults otherwise), and check with `--dry-run` first. Check it with
 | `pdo run pipeline save <run-id> --yaml <file>\|--file <json> [--json]` | Edit the Run's pipeline mid-run, within what its progress allows: a YAML (its prompts stay), or the `{yaml, prompts}` object `show --json` prints. |
 | `pdo run pipeline overwrite-default <run-id> [--preview] [--json]` | Copy the Run's pipeline over the shared one it was launched from; `--preview` says what it would touch (changed since the launch, the Triggers that fire it). |
 | `pdo node retry <run-id> <node-id> [--preview] [--json]` | Retry a node, as the canvas does: what it fed downstream is invalidated and it runs again, reopening a finished Run. `--preview` only prints what would be invalidated. |
-| `pdo node skip <run-id> <node-id> [--iter <n>] [--output <port>=<content>]… [--json]` | Skip a node: it counts as done with empty outputs (or those given) and the Run goes on. |
+| `pdo node skip <run-id> <node-id> [--iter <n>] [--output <port>=<content>]… [--json]` | Skip a node: it counts as done with empty outputs (or those given) and the Run goes on; a stopped or an interrupted node included, while others work. |
 | `pdo node restart\|kill\|recover\|done <run-id> <node-id> [--iter <n>] [--json]` | Restart an iteration from scratch, kill it (it fails), recover an interrupted one, or mark it done. Without `--iter`, the node's latest iteration. |
 | `pdo node start\|stop <run-id> <node-id> [--json]` | The canvas's Start and Stop; a stopped node is `stopped`, never failed. |
 | `pdo node release <run-id> <node-id> [--iter <n>] [--json]` | Release the completion an interactive node holds for its user. Without `--iter`, its current iteration (a relaunched node waits on its last one). |

@@ -1,7 +1,11 @@
 //! Stage 3 (ADR-0080): the tmux adapter against a real tmux server, on a
 //! private socket of its own.
 
-use std::path::Path;
+use std::io::Read;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use pdo_session::adapters::tmux::TmuxCli;
@@ -28,14 +32,23 @@ impl Drop for Server {
     }
 }
 
+/// The folder tmux keeps its `tmux-<uid>` folders in.
+fn tmux_tmp() -> PathBuf {
+    std::env::var_os("TMUX_TMPDIR")
+        .filter(|dir| !dir.is_empty())
+        .unwrap_or_else(|| "/tmp".into())
+        .into()
+}
+
 /// Remove the socket file of `socket` under `${TMUX_TMPDIR:-/tmp}/tmux-*/`:
 /// `kill-server` stops the server but leaves the file. The name is this
 /// test's own (it embeds the test's pid), so no other server's is touched.
 fn remove_socket_file(socket: &str) {
-    let tmux_tmp = std::env::var_os("TMUX_TMPDIR")
-        .filter(|dir| !dir.is_empty())
-        .unwrap_or_else(|| "/tmp".into());
-    for dir in std::fs::read_dir(tmux_tmp).into_iter().flatten().flatten() {
+    for dir in std::fs::read_dir(tmux_tmp())
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         if dir.file_name().to_string_lossy().starts_with("tmux-") {
             let _ = std::fs::remove_file(dir.path().join(socket));
         }
@@ -436,4 +449,174 @@ fn a_creation_over_a_live_session_keeps_its_end_markers() {
     tmux.new_session("pdo-it-marked", dir.path(), "sleep 30", None)
         .unwrap();
     assert_eq!(tmux.session_closed_at("pdo-it-marked"), None);
+}
+
+/// What a [`ClosingServer`] does once it received a `new-session`, before it
+/// drops the connection.
+#[derive(PartialEq)]
+enum OnCreation {
+    /// Its close is over: the next client starts a server of its own.
+    StopListening,
+    /// It never ends its close.
+    KeepClosing,
+    /// The session's script was read (it deletes its launch file), then the
+    /// close goes on: whatever tmux answers, the session did start.
+    ReadTheScript,
+}
+
+/// A tmux server that is closing: it accepts every client and drops it, to
+/// which the real client answers `server exited unexpectedly`. It listens on
+/// the socket file of `socket`, so the adapter reaches it as it would tmux.
+struct ClosingServer {
+    /// The launch file each `new-session` received named, in order.
+    creations: Arc<Mutex<Vec<PathBuf>>>,
+}
+
+impl ClosingServer {
+    /// `scratch` is any folder this process created: its owner is the uid in
+    /// the name of tmux's folder.
+    fn on_socket(socket: &str, scratch: &Path, on_creation: OnCreation) -> Self {
+        let uid = std::fs::metadata(scratch).unwrap().uid();
+        let dir = tmux_tmp().join(format!("tmux-{uid}"));
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&dir)
+            .unwrap();
+        let listener = UnixListener::bind(dir.join(socket)).unwrap();
+        let creations = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&creations);
+        // Ends with the test's process when it never stops listening.
+        std::thread::spawn(move || {
+            while let Ok((mut client, _)) = listener.accept() {
+                let Some(launch_file) = launch_file_of_a_creation(&mut client) else {
+                    continue;
+                };
+                if on_creation == OnCreation::ReadTheScript {
+                    std::fs::remove_file(&launch_file).unwrap();
+                }
+                seen.lock().unwrap().push(launch_file);
+                if on_creation == OnCreation::StopListening {
+                    // Before the client is dropped: its next attempt must not
+                    // find this listener.
+                    drop(listener);
+                    return;
+                }
+            }
+        });
+        Self { creations }
+    }
+
+    fn creations(&self) -> Vec<PathBuf> {
+        self.creations.lock().unwrap().clone()
+    }
+}
+
+/// Read what a tmux client sends until its command is known: the launch file
+/// its `new-session` names, `None` for any other command. The arguments travel
+/// NUL-separated, so a name between two NULs is an argument, never a part of
+/// the environment the client sends first.
+fn launch_file_of_a_creation(client: &mut UnixStream) -> Option<PathBuf> {
+    let has = |sent: &[u8], arg: &str| {
+        let arg = format!("\0{arg}\0");
+        sent.windows(arg.len()).any(|w| w == arg.as_bytes())
+    };
+    client
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let mut sent = Vec::new();
+    let mut chunk = [0; 4096];
+    loop {
+        match client.read(&mut chunk) {
+            Ok(n) if n > 0 => sent.extend_from_slice(&chunk[..n]),
+            _ => return None,
+        }
+        if ["has-session", "set-option", "kill-server"]
+            .iter()
+            .any(|other| has(&sent, other))
+        {
+            return None;
+        }
+        if has(&sent, "new-session") {
+            let text = String::from_utf8_lossy(&sent);
+            let launch_file = text
+                .split_once("\0exec bash '")
+                .and_then(|(_, rest)| rest.split_once("'\0"));
+            if let Some((path, _)) = launch_file {
+                return Some(PathBuf::from(path));
+            }
+        }
+    }
+}
+
+/// CORE-709: tmux exits with its last session, and the session of the next
+/// node can reach that server while it closes. The creation goes past it, and
+/// its script runs once.
+#[test]
+fn a_session_is_created_past_a_server_that_is_closing() {
+    let server = Server::new("closing");
+    let tmux = &server.0;
+    let dir = tempfile::tempdir().unwrap();
+    let closing = ClosingServer::on_socket(tmux.socket(), dir.path(), OnCreation::StopListening);
+
+    tmux.new_session(
+        "pdo-it-next",
+        dir.path(),
+        "echo ran >> runs; sleep 30",
+        None,
+    )
+    .unwrap();
+
+    assert_eq!(closing.creations().len(), 1, "the race was played");
+    assert!(tmux.session_exists("pdo-it-next"));
+    let runs = || std::fs::read_to_string(dir.path().join("runs")).unwrap_or_default();
+    assert!(wait_until(|| !runs().is_empty()));
+    assert_eq!(runs(), "ran\n");
+}
+
+/// The attempts are bounded: a server that never ends its close fails the
+/// creation with tmux's own words, and the script's file does not stay.
+#[test]
+fn a_server_that_never_stops_closing_fails_the_creation() {
+    let server = Server::new("closing-forever");
+    let tmux = &server.0;
+    let dir = tempfile::tempdir().unwrap();
+    let closing = ClosingServer::on_socket(tmux.socket(), dir.path(), OnCreation::KeepClosing);
+
+    let start = Instant::now();
+    let err = tmux
+        .new_session("pdo-it-never", dir.path(), "sleep 30", None)
+        .unwrap_err()
+        .to_string();
+    let elapsed = start.elapsed();
+
+    assert!(
+        err.starts_with("tmux new-session failed:") && err.contains("server exited unexpectedly"),
+        "{err}"
+    );
+    let creations = closing.creations();
+    assert!(creations.len() > 1, "tried again: {creations:?}");
+    assert!(
+        elapsed >= Duration::from_secs(5) && elapsed < Duration::from_secs(20),
+        "{elapsed:?}"
+    );
+    assert!(creations.iter().all(|file| !file.exists()));
+}
+
+/// A session whose script was read did start, whatever tmux answered: another
+/// attempt could run its agent twice.
+#[test]
+fn a_session_whose_script_was_read_is_not_created_again() {
+    let server = Server::new("closing-read");
+    let tmux = &server.0;
+    let dir = tempfile::tempdir().unwrap();
+    let closing = ClosingServer::on_socket(tmux.socket(), dir.path(), OnCreation::ReadTheScript);
+
+    let err = tmux
+        .new_session("pdo-it-read-once", dir.path(), "sleep 30", None)
+        .unwrap_err()
+        .to_string();
+
+    assert!(err.contains("server exited unexpectedly"), "{err}");
+    assert_eq!(closing.creations().len(), 1);
 }

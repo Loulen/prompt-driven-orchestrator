@@ -10,6 +10,7 @@ mod completion;
 mod harness;
 mod helpers;
 mod reads;
+mod reopen_dead;
 mod spawn;
 mod surfaces;
 mod sweeps;

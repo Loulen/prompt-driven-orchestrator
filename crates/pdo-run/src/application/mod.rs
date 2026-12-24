@@ -38,7 +38,6 @@
 //!   pipeline on disk ([`pipeline_modified`]).
 
 pub mod admission_count;
-pub mod advance_gate;
 pub mod affectation;
 pub mod agent_chain;
 pub mod append_event;
@@ -88,6 +87,7 @@ pub mod run_id;
 pub mod run_pipeline;
 pub mod run_projects;
 pub mod run_queue;
+pub(crate) mod run_reset;
 pub mod run_summary;
 pub mod run_worktrees;
 pub mod runner_events;

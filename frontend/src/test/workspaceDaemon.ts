@@ -28,6 +28,8 @@ export class Refusal {
   }
 }
 export const refuse = (sentence: string, status = 409) => new Refusal(status, { message: sentence });
+/** A gesture the caller has no right to: the daemon's sentence is for a person, its reason is not. */
+export const forbid = (sentence: string) => new Refusal(403, { error: "operation_refused", reason: "a technical reason", sentence });
 
 /** An answer that waits: `release` lets it go. */
 export function held<T>(value: T) {
@@ -65,6 +67,8 @@ export function workspaceDaemon(seed: { projects?: Project[]; recent?: string[];
   };
   const sent: Sent[] = [];
   const answers = new Map<string, Answer>();
+  /** The routes of a scenario's own area: `undefined` leaves the request to the workspace's. */
+  let area: (sent: Sent) => unknown = () => undefined;
 
   const project = (path: string) => {
     const found = state.projects.find((p) => p.id === path.split("/")[2]);
@@ -79,9 +83,9 @@ export function workspaceDaemon(seed: { projects?: Project[]; recent?: string[];
     switch (at) {
       case "POST /authorize":
         return {
-          decisions: (b.operations as { resource: string; verb: string; target?: string; projects?: string[] }[]).map((q) => {
+          decisions: (b.operations as { resource: string; verb: string | { action: string }; target?: string; projects?: string[] }[]).map((q) => {
             const on = q.target ?? q.projects?.[0];
-            const sentence = state.denied[[q.resource, q.verb, on].filter(Boolean).join(" ")];
+            const sentence = state.denied[[q.resource, typeof q.verb === "string" ? q.verb : q.verb.action, on].filter(Boolean).join(" ")];
             return sentence ? { decision: "deny", reason: "no", sentence } : { decision: "allow" };
           }),
         };
@@ -173,7 +177,13 @@ export function workspaceDaemon(seed: { projects?: Project[]; recent?: string[];
     };
     sent.push(request);
     const own = answers.get(`${request.method} ${request.path}`);
-    const answer = await (own === undefined ? route(request) : typeof own === "function" ? own(request) : own);
+    const routed = () => {
+      const answer = area(request);
+      return answer === undefined ? route(request) : answer;
+    };
+    const answer = await (own === undefined ? routed() : typeof own === "function" ? own(request) : own);
+    // A text (a log) goes as it is.
+    if (answer instanceof Response) return answer.clone();
     const [status, body] = answer instanceof Refusal ? [answer.status, answer.body] : [200, answer];
     return new Response(JSON.stringify(body ?? null), { status });
   });
@@ -185,6 +195,10 @@ export function workspaceDaemon(seed: { projects?: Project[]; recent?: string[];
 
   return {
     state,
+    /** Adds an area's own routes in front of the workspace's (`undefined`: not one of them). */
+    serve(routes: (sent: Sent) => unknown) {
+      area = routes;
+    },
     /** Answers `METHOD /path` with a value, a Refusal, or what the function returns. */
     on(at: string, answer: Answer) {
       answers.set(at, answer);

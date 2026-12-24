@@ -10,8 +10,7 @@ use axum::response::{IntoResponse, Response};
 use tracing::{error, info, warn};
 
 use crate::application::admission_count::count_global_live_sessions;
-use crate::application::events::append_event;
-use crate::application::events::{load_events, reload_run_state_with};
+use crate::application::events::{append_event, load_projected};
 use crate::application::gesture;
 use crate::application::node::primitives as node_primitives;
 use crate::application::node::spawn::{agent, SpawnContext, SpawnDeps};
@@ -19,12 +18,12 @@ use crate::application::operations::on_node;
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_pipeline_path;
 use crate::application::paths::run_scoped_pipeline_path;
-use crate::application::reopen::embed_reopen_for_targeted_command;
+use crate::application::reopen::{embed_reopen_for_targeted_command, preview_reopen};
 use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::application::settings::stored_autocomplete_turn_end;
 use crate::application::settings::stored_session_cap;
 use crate::domain::{admission, transition_guard};
-use crate::domain::{event, projection, state};
+use crate::domain::{event, state};
 use crate::Runs;
 use pdo_kernel::Actor;
 use pdo_pipeline::domain::pipeline;
@@ -123,7 +122,8 @@ fn already_running() -> Response {
 ///    than queueing to `waiting` — "start now" must not silently defer.
 ///
 /// `issued`, the audit of the command that asked, is written right before the
-/// `NodeStarted`: a refused start leaves no trace (ADR-0037 §3).
+/// `NodeStarted`, after the re-open of an ended Run (ADR-0049): a refused start
+/// writes no event (ADR-0037 §3).
 pub async fn force_spawn_node(
     state: &Arc<Runs>,
     run_id: &str,
@@ -131,38 +131,20 @@ pub async fn force_spawn_node(
     overrides: Option<&HashMap<String, String>>,
     issued: Option<event::Event>,
 ) -> Response {
-    let events = match load_events(state, run_id).await {
-        Ok(e) => e,
-        Err(e) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
-        }
-    };
-    let run_state = match projection::project(&events) {
-        Some(s) => s,
-        None => {
-            return (
-                StatusCode::NOT_FOUND,
-                Json(serde_json::json!({ "error": "run not found" })),
-            )
-                .into_response();
-        }
+    let (events, run_state) = match load_projected(state, run_id).await {
+        Ok(loaded) => loaded,
+        Err(refusal) => return *refusal,
     };
 
-    // An unknown node is refused before the re-open below: a mistyped id must
-    // not reopen a finished Run.
     if let Some(refusal) = crate::application::node_known::unknown_node(state, &run_state, node_id)
     {
         return refusal;
     }
 
-    // A Start on a terminal (or incident-parked) Run re-opens it atomically
-    // (ADR-0049). Must run before the guards below, so they see a live Run.
-    let run_state = match embed_reopen_for_targeted_command(state, run_id, run_state).await {
-        Ok(s) => s,
-        Err(e) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response()
-        }
-    };
+    // A Start on a terminal (or incident-parked) Run re-opens it (ADR-0049). The
+    // guards below read the Run as re-opened; the re-open itself is written once
+    // the start is admitted, so a refusal leaves an ended Run ended.
+    let run_state = preview_reopen(&events, run_state);
 
     if let Some(ns) = run_state.nodes.get(node_id) {
         if ns.status == state::NodeStatus::Running {
@@ -303,8 +285,11 @@ pub async fn force_spawn_node(
     let _admission_guard = state.admission_lock.lock().await;
     // Another Start may have launched the node while this one resolved its agent:
     // the log is read again under the lock, as `spawn_node` does (ADR-0050 §2).
-    let reloaded = reload_run_state_with(state, run_id).await;
-    if reloaded.is_some_and(|(_, run)| transition_guard::started_iteration(&run, node_id, iter)) {
+    let as_projected = match load_projected(state, run_id).await {
+        Ok((_, run)) => run,
+        Err(refusal) => return *refusal,
+    };
+    if transition_guard::started_iteration(&as_projected, node_id, iter) {
         return already_running();
     }
     let cap = crate::adapters::env::configured_cap_with(stored_session_cap(state).await);
@@ -322,11 +307,18 @@ pub async fn force_spawn_node(
             .into_response();
     }
 
+    let result = node_primitives::start_node(&params);
+    let executed = result.outcome == node_primitives::PrimitiveOutcome::Executed;
+    if executed {
+        // Asked of the state as projected: the preview already reads live.
+        if let Err(e) = embed_reopen_for_targeted_command(state, run_id, as_projected).await {
+            return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
+        }
+    }
     let issued = issued.map(|ev| event::Event {
         ts: pdo_kernel::clock::now_iso(),
         ..ev
     });
-    let result = node_primitives::start_node(&params);
 
     // CORE-506: en lancement from its reservation on.
     if let Some(spawn) = &result.spawn {
@@ -334,7 +326,6 @@ pub async fn force_spawn_node(
             .runner()
             .expect_launch(spawn.key(), &spawn.session_name);
     }
-    let executed = result.outcome == node_primitives::PrimitiveOutcome::Executed;
     for ev in issued.iter().filter(|_| executed).chain(&result.events) {
         if let Err(e) = append_event(state, ev).await {
             error!("failed to append event: {e}");

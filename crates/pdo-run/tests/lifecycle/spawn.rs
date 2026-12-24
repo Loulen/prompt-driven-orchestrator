@@ -300,6 +300,106 @@ async fn force_spawn_at_session_cap_is_rejected() {
     assert_eq!(after.len(), before, "{after:?}");
 }
 
+/// A start refused on an ended Run leaves it ended: its re-open (ADR-0049) is
+/// written with the start, never ahead of a refusal. Both ways in, on a Run
+/// that is over and on one parked by an interrupted node.
+#[tokio::test]
+async fn force_spawn_refused_at_session_cap_does_not_reopen_an_ended_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_test_pipeline(tmp.path(), "test-pipe");
+    let state = test_state_with_dir(tmp.path()).await;
+    saturate_session_cap(&state).await;
+
+    let halted = "cap-halted";
+    seed_run_for_node_control(&state, halted, "test-pipe").await;
+    seed_run_terminal(&state, halted, event_log::EventKind::RunHalted).await;
+
+    let parked = "cap-parked";
+    seed_run_for_node_control(&state, parked, "test-pipe").await;
+    seed_node_started(&state, parked, "worker", 1).await;
+    let interrupted = event_log::Event {
+        id: None,
+        run_id: parked.into(),
+        ts: pdo_kernel::clock::now_iso(),
+        kind: event_log::EventKind::NodeInterrupted,
+        node_id: Some("worker".into()),
+        iter: Some(1),
+        payload: None,
+    };
+    append_event(&state, &interrupted).await.unwrap();
+
+    for (run_id, status) in [
+        (halted, event_log::RunStatus::Halted),
+        (parked, event_log::RunStatus::AwaitingUser),
+    ] {
+        let before = load_events(&state.db, run_id).await.unwrap();
+        assert_eq!(event_log::project(&before).unwrap().status, status);
+
+        let (code, _, body) = command_triplet(
+            &state,
+            run_id,
+            r#"{"kind":"start_node","node_id":"worker"}"#,
+        )
+        .await;
+        assert_eq!(code, StatusCode::CONFLICT, "{run_id}: {body}");
+        assert!(body.contains("session cap reached"), "{run_id}: {body}");
+
+        let button = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/runs/{run_id}/nodes/worker/start"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(button.status(), StatusCode::CONFLICT, "{run_id}");
+
+        let after = load_events(&state.db, run_id).await.unwrap();
+        assert_eq!(after.len(), before.len(), "{run_id}: {after:?}");
+        assert_eq!(event_log::project(&after).unwrap().status, status);
+    }
+}
+
+/// An admitted start on an ended Run writes, in order, the re-open, the audit
+/// of the command, then the start.
+#[tokio::test]
+async fn start_node_command_on_an_ended_run_reopens_then_starts() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_test_pipeline(tmp.path(), "test-pipe");
+    let state = test_state_with_dir(tmp.path()).await;
+    let run_id = "start-cmd-ended";
+    seed_run_for_node_control(&state, run_id, "test-pipe").await;
+    seed_run_terminal(&state, run_id, event_log::EventKind::RunHalted).await;
+    let before = load_events(&state.db, run_id).await.unwrap().len();
+
+    let (code, _, body) = command_triplet(
+        &state,
+        run_id,
+        r#"{"kind":"start_node","node_id":"worker"}"#,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+
+    let events = load_events(&state.db, run_id).await.unwrap();
+    let written: Vec<_> = events[before..before + 3]
+        .iter()
+        .map(|e| {
+            let command = e.payload.as_ref().and_then(|p| p["command"].as_str());
+            (e.kind.clone(), command)
+        })
+        .collect();
+    assert_eq!(
+        written,
+        [
+            (event_log::EventKind::CommandIssued, Some("reopen_run")),
+            (event_log::EventKind::CommandIssued, Some("start_node")),
+            (event_log::EventKind::NodeStarted, None),
+        ]
+    );
+}
+
 /// INV-3: at the daemon-wide session cap, `spawn_node` throttles the
 /// node into `waiting` (appending `NodeWaiting`) instead of starting it — no
 /// NodeStarted, no session. Pure in-memory (no git, no tmux).

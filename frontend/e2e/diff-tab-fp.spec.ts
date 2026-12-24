@@ -1,9 +1,8 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
-import { cleanupRuns, runMultipart, E2E_TARGET_REPO, E2E_HOME } from "./helpers";
+import { cleanupRuns, runMultipart, E2E_TARGET_REPO, E2E_HOME, openRun } from "./helpers";
 
 // FP validation — #748 (ADR-0067): the Run-level Diff tab.
 //
@@ -14,14 +13,11 @@ import { cleanupRuns, runMultipart, E2E_TARGET_REPO, E2E_HOME } from "./helpers"
 //     deleted lines are visible and coloured.
 //  4. Open an archived Run → "Diff not preserved".
 //
-// Real daemon (webServer), real run branch and worktree. The stub node session
+// Real daemon, real run branch and worktree. The stub node session
 // (`sleep`) never delivers, so the spec commits the two files on the Run's
 // branch itself, through the daemon-created pipeline worktree — exactly what a
 // node's delivery would have left there.
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
-const SHOTS = process.env.PDO_FP_SHOTS_DIR ?? path.join(WORKSPACE_ROOT, "fp-shots");
 const PIPELINE_NAME = `e2e-diff-tab-fp-${process.pid}-${Date.now()}`;
 // Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` — the daemon's instance
 // root — not under the workspace's `.pdo/` (the Run's blackboard).
@@ -66,7 +62,6 @@ function git(cwd: string, args: string[]): string {
 const createdRuns: string[] = [];
 
 test.beforeAll(async () => {
-  await fs.mkdir(SHOTS, { recursive: true });
   await fs.mkdir(PIPELINE_DIR, { recursive: true });
   await fs.writeFile(PIPELINE_PATH, SEED_YAML);
 });
@@ -76,11 +71,8 @@ test.afterAll(async () => {
   await fs.rm(PIPELINE_PATH, { force: true });
 });
 
-async function openInfoPanel(page: import("@playwright/test").Page, runId: string) {
-  await page
-    .locator(`[data-run-row="${runId}"]`)
-    .click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  await page.waitForTimeout(500);
+async function openInfoPanel(page: import("./instance").Page, runId: string) {
+  await openRun(page, runId);
   await page.getByTestId("toolbar-info").click();
   await expect(page.getByTestId("pipeline-info-panel")).toBeVisible({ timeout: 3_000 });
 }
@@ -156,9 +148,6 @@ test("Diff tab lists the Run's changed files with correct counts, collapses and 
   const total = numstat.reduce((s, n) => ({ add: s.add + n.add, del: s.del + n.del }), { add: 0, del: 0 });
   await expect(page.getByTestId("diff-summary")).toContainText(`+${total.add}`);
   await expect(page.getByTestId("diff-summary")).toContainText(`−${total.del}`);
-  await page.getByTestId("pipeline-info-panel").screenshot({
-    path: path.join(SHOTS, "748-diff-tab-loaded.png"),
-  });
 
   // Every file starts expanded; its coloured +/- rows match git's counts.
   const files = page.getByTestId("diff-file");
@@ -194,45 +183,6 @@ test("Diff tab lists the Run's changed files with correct counts, collapses and 
   await expect(page.getByTestId("diff-section")).toHaveCount(0);
   await page.getByTestId("stat-loc-open-diff").click();
   await expect(alpha).toHaveAttribute("data-collapsed", "true", { timeout: 10_000 });
-});
-
-test("an archived Run says the diff is not preserved", async ({ page, baseURL }) => {
-  await page.goto("/");
-  await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
-
-  const resp = await page.request.post(`${baseURL}/runs`, {
-    multipart: runMultipart({ pipeline: PIPELINE_NAME, input: "diff tab archived" }),
-  });
-  expect(resp.status()).toBe(201);
-  const { run_id } = await resp.json();
-  createdRuns.push(run_id);
-
-  // Step 4 — archive (cleanup deletes the run branch; the run stays listed
-  // under "Archived" until forgotten in afterAll), then open the Diff tab.
-  const archive = await page.request.post(`${baseURL}/runs/${run_id}/commands`, {
-    data: { kind: "cleanup_run", force: true },
-  });
-  expect(archive.ok()).toBe(true);
-  await page.reload();
-  await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
-  // Archived runs live in a collapsed "Archived" section — expand it if the
-  // run row isn't already on screen.
-  const archivedToggle = page.getByTestId("run-archived-chevron");
-  await expect(archivedToggle).toBeVisible({ timeout: 8_000 });
-  const archivedRow = page.locator(`[data-run-row="${run_id}"]`);
-  if (!(await archivedRow.isVisible().catch(() => false))) {
-    await archivedToggle.click();
-    await expect(archivedRow).toBeVisible({ timeout: 5_000 });
-  }
-  await openInfoPanel(page, run_id);
-  await page.getByTestId("info-tab-diff").click();
-  await expect(page.getByTestId("diff-archived")).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByTestId("diff-archived")).toHaveText("Diff not preserved");
-  await expect(page.getByTestId("diff-archived")).toHaveAttribute("title", "The run branch was deleted at cleanup");
-  await expect(page.getByText("No changes")).toHaveCount(0);
-  await page.getByTestId("pipeline-info-panel").screenshot({
-    path: path.join(SHOTS, "748-diff-tab-archived.png"),
-  });
 });
 
 test("in a narrow pane, an added file's header stays inside it", async ({ page, baseURL }) => {

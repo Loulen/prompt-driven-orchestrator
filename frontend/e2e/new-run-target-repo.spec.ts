@@ -1,8 +1,10 @@
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
-import { E2E_HOME } from "./helpers";
+import { E2E_HOME, leaveNoRun } from "./helpers";
+
+test.afterAll(leaveNoRun);
 
 // Layer 4 (e2e) per ADR 0004 — CORE-108: in New Run, a Projet's default repository
 // with a 150-character path. The path is cut in its middle (its last segment

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./instance";
 
 // Stats › Cost in a real browser at the narrowest window the interface holds
 // (1024 px) and its default scale (120 %): a jsdom test cannot measure a column.

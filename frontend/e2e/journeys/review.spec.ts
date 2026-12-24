@@ -56,8 +56,9 @@ test("a diff is reviewed: a comment on a line, the agent answers, it is resolved
     await expect(
       page.getByText("On price.js line 2, const total = (net) => net * (1 + vat);: noted, you said Why not round it?", { exact: true }),
     ).toBeVisible();
-    // It removed the line of the other: the page may already have set that comment apart.
-    await expect(removed.or(apart)).toBeVisible();
+    // It removed the line of the other: the page may already have set that comment apart, or, as it
+    // reads the diff again, show it in both places for an instant.
+    await expect(removed.or(apart).filter({ visible: true }).first()).toBeVisible();
   });
 
   await test.step("the diff read again holds what the agent changed, and the comment of the lost line", async () => {

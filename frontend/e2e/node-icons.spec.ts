@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import { openPipelineForEdit, E2E_HOME } from "./helpers";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -110,7 +110,6 @@ test("each node type renders its structural icon", async ({ page }) => {
   });
 
   await openPipelineForEdit(page, PIPELINE_NAME);
-  await page.waitForTimeout(500);
 
   // First-class structural icons.
   await expect(page.locator("[data-testid='node-icon-start']").first()).toBeVisible({ timeout: 3_000 });
@@ -133,7 +132,6 @@ test("no text pills are present on any node", async ({ page }) => {
   });
 
   await openPipelineForEdit(page, PIPELINE_NAME);
-  await page.waitForTimeout(500);
 
   // Wait for the canvas to render (scope to the canvas node, not the Library
   // list entry which also surfaces the pipeline/node names).
@@ -166,7 +164,6 @@ test("the isolation marker rides only the nodes that fork a worktree (#653)", as
   });
 
   await openPipelineForEdit(page, PIPELINE_NAME);
-  await page.waitForTimeout(500);
 
   // Two markers: the isolated Agent, and the isolated convergence Agent.
   // The Agent that shares the Run worktree carries none — absence IS the signal.

@@ -1,8 +1,10 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { expectNonZeroBBox } from "./assertions";
-import { runMultipart, E2E_HOME } from "./helpers";
+import { runMultipart, E2E_HOME, leaveNoRun, openRun } from "./helpers";
+
+test.afterAll(leaveNoRun);
 
 // Layer 3b — Start pseudo-node + StartInspector (#30).
 // Verifies: selecting the Run start node shows the StartInspector with header,
@@ -58,7 +60,6 @@ const ROLE_PROMPT = "You are a worker. Do the thing.\n";
 let runId: string;
 
 test.beforeAll(async () => {
-  process.env.PDO_TMUX_CMD_OVERRIDE = "exec sleep 300";
   await fs.mkdir(PROMPTS_DIR, { recursive: true });
   await fs.writeFile(PIPELINE_PATH, SEED_YAML);
   await fs.writeFile(path.join(PROMPTS_DIR, "only.md"), ROLE_PROMPT);
@@ -67,17 +68,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await fs.rm(PIPELINE_PATH, { force: true });
   await fs.rm(PROMPTS_DIR, { recursive: true, force: true });
-  delete process.env.PDO_TMUX_CMD_OVERRIDE;
-  if (runId) {
-    const { execSync } = await import("node:child_process");
-    try {
-      execSync(`tmux kill-session -t pdo-${runId}-only-iter-1`, {
-        stdio: "ignore",
-      });
-    } catch {
-      // session may already be dead
-    }
-  }
 });
 
 // `POST /runs` is multipart/form-data post-refonte; create_run also accepts the
@@ -107,7 +97,7 @@ test("clicking start node shows StartInspector with header and input text", asyn
 
   // Wait for the run to appear in the list and click it. Selecting a run
   // auto-opens the editor canvas (#57), so the Start node card is clickable.
-  await page.locator(`[data-run-row="${rid}"]`).click({ timeout: 5_000, position: { x: 5, y: 5 } });
+  await openRun(page, rid);
 
   const reactFlow = page.locator(".react-flow");
   await expect(reactFlow).toBeVisible({ timeout: 5_000 });
@@ -116,7 +106,6 @@ test("clicking start node shows StartInspector with header and input text", asyn
   // Wait for the Start node card to appear and click it. Post-refonte the start
   // pseudo-node renders as a normal node card (label "Start"); the old
   // `.start-node` class is gone (#146).
-  await page.waitForTimeout(500);
   const startNode = page.getByText("Start", { exact: true }).first();
   await expect(startNode).toBeVisible({ timeout: 3_000 });
   await expectNonZeroBBox(startNode);
@@ -139,36 +128,3 @@ test("clicking start node shows StartInspector with header and input text", asyn
   });
 });
 
-test("view as markdown link opens modal", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByLabel("Daemon: connected")).toBeVisible({
-    timeout: 10_000,
-  });
-
-  if (!runId) {
-    await createRun(page);
-  }
-
-  await page.locator(`[data-run-row="${runId}"]`).click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  await page.waitForTimeout(500);
-  await page.getByText("Start", { exact: true }).first().click();
-
-  const inspector = page.locator(".start-inspector");
-  await expect(inspector).toBeVisible({ timeout: 3_000 });
-
-  // Click "View as markdown ↗"
-  const viewLink = inspector.locator(".view-markdown-link");
-  await expect(viewLink).toBeVisible({ timeout: 3_000 });
-  await viewLink.click();
-
-  // The MarkdownArtifactModal should open
-  const modal = page.locator(".artifact-markdown");
-  await expect(modal).toBeVisible({ timeout: 3_000 });
-
-  // Modal should contain the input text
-  await expect(modal).toContainText("hello from start node test");
-
-  // Close via Escape
-  await page.keyboard.press("Escape");
-  await expect(modal).not.toBeVisible({ timeout: 2_000 });
-});

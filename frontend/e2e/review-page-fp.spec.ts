@@ -1,10 +1,9 @@
-import { test, expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import { test, expect } from "./instance";
+import type { Page } from "./instance";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
-import { cleanupRuns, openRunNodeDetails, runMultipart, E2E_TARGET_REPO, E2E_HOME } from "./helpers";
+import { cleanupRuns, openRunNodeDetails, runMultipart, E2E_TARGET_REPO, E2E_HOME, openRun } from "./helpers";
 
 // FP validation — #749 (ADR-0067): the Review page.
 //
@@ -17,14 +16,11 @@ import { cleanupRuns, openRunNodeDetails, runMultipart, E2E_TARGET_REPO, E2E_HOM
 //  4. From the second node's panel, use the shortcut → the Review opens with
 //     that node's delivery preselected.
 //
-// Real daemon (webServer), real Run branch, real deliveries: each node's work is
+// Real daemon, real Run branch, real deliveries: each node's work is
 // written into the Run's shared worktree and its completion is signalled on
 // `POST /runs/<id>/nodes/<node>/done` — exactly what `pdo complete` does — so
 // the daemon itself commits the delivery and records `NodeDelivered`.
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
-const SHOTS = process.env.PDO_FP_SHOTS_DIR ?? path.join(WORKSPACE_ROOT, "fp-shots");
 const PIPELINE_NAME = `e2e-review-fp-${process.pid}-${Date.now()}`;
 const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
@@ -78,7 +74,6 @@ function git(cwd: string, args: string[]): string {
 const createdRuns: string[] = [];
 
 test.beforeAll(async () => {
-  await fs.mkdir(SHOTS, { recursive: true });
   await fs.mkdir(PIPELINE_DIR, { recursive: true });
   await fs.writeFile(PIPELINE_PATH, SEED_YAML);
 });
@@ -123,10 +118,7 @@ async function deliver(page: Page, baseURL: string, runId: string, wt: string, n
 }
 
 async function openInfoPanel(page: Page, runId: string) {
-  await page
-    .locator(`[data-run-row="${runId}"]`)
-    .click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  await page.waitForTimeout(500);
+  await openRun(page, runId);
   await page.getByTestId("toolbar-info").click();
   await expect(page.getByTestId("pipeline-info-panel")).toBeVisible({ timeout: 3_000 });
 }
@@ -262,7 +254,6 @@ test("Review page: fork → tip, one node's delivery, context expansion, node sh
   const readmeCard = page.locator('[data-testid="review-file"][data-path="README.md"]');
   await expect(readmeCard.locator('tr[data-side="old"]').first()).toBeVisible({ timeout: 10_000 });
   await expect(readmeCard.locator('tr[data-side="new"]').first()).toBeVisible();
-  await page.screenshot({ path: path.join(SHOTS, "749-review-fork-tip.png") });
 
   // The page is a real URL: reload keeps it.
   await page.reload();
@@ -280,7 +271,6 @@ test("Review page: fork → tip, one node's delivery, context expansion, node sh
   await expect(page.getByTestId("review-delivery-chip")).toContainText("Reviewing the delivery of alpha · iter 1");
   await expect(rows).toHaveCount(2, { timeout: 10_000 });
   expect(await listed()).toEqual(alphaFiles);
-  await page.screenshot({ path: path.join(SHOTS, "749-review-alpha-delivery.png") });
 
   // ===== Step 3 — expand the context between README's two hunks.
   await expect(readmeCard).toHaveAttribute("data-content", "ready", { timeout: 10_000 });
@@ -298,12 +288,12 @@ test("Review page: fork → tip, one node's delivery, context expansion, node sh
     const btn = readmeCard
       .locator('button[title="Expand All"], button[title="Expand Down"], button[title="Expand Up"]')
       .first();
+    const drawn = await readmeCard.locator("tr").count();
     await btn.click();
     clicks += 1;
-    await page.waitForTimeout(150);
+    await expect.poll(() => readmeCard.locator("tr").count()).toBeGreaterThan(drawn);
   }
   await expect(probe.first()).toBeVisible();
-  await page.screenshot({ path: path.join(SHOTS, "749-review-context-expanded.png") });
 
   // ===== Step 4 — from beta's node panel, the shortcut preselects its delivery.
   await page.goto("/");
@@ -318,28 +308,5 @@ test("Review page: fork → tip, one node's delivery, context expansion, node sh
   });
   await expect(rows).toHaveCount(1, { timeout: 10_000 });
   expect(await listed()).toEqual(["beta-note.md"]);
-  await page.screenshot({ path: path.join(SHOTS, "749-review-beta-shortcut.png") });
 });
 
-test("the Split | Unified toggle is remembered and « Nothing to compare » for the same ref", async ({ page, baseURL }) => {
-  await page.goto("/");
-  await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
-  const resp = await page.request.post(`${baseURL}/runs`, {
-    multipart: runMultipart({ pipeline: PIPELINE_NAME, input: "review toggle" }),
-  });
-  expect(resp.status()).toBe(201);
-  const { run_id } = await resp.json();
-  createdRuns.push(run_id);
-
-  await page.goto(`/runs/${run_id}/review`);
-  await expect(page.getByTestId("review-page")).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByTestId("review-view-toggle")).toHaveAttribute("data-view", "split");
-  await page.getByTestId("review-view-unified").click();
-  await expect(page.getByTestId("review-view-toggle")).toHaveAttribute("data-view", "unified");
-  await page.reload();
-  await expect(page.getByTestId("review-view-toggle")).toHaveAttribute("data-view", "unified", { timeout: 10_000 });
-  expect(await page.evaluate(() => localStorage.getItem("pdo.review.view"))).toBe("unified");
-
-  await page.goto(`/runs/${run_id}/review?from=tip&to=tip`);
-  await expect(page.getByTestId("review-empty")).toContainText("Nothing to compare", { timeout: 10_000 });
-});

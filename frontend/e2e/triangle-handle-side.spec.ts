@@ -1,7 +1,9 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { runMultipart, E2E_HOME } from "./helpers";
+import { runMultipart, E2E_HOME, leaveNoRun, openRun } from "./helpers";
+
+test.afterAll(leaveNoRun);
 
 // Layer 4 — a declared output `side` places NO canvas handle any more (#40, #844).
 //
@@ -67,8 +69,6 @@ edges:
 let runId: string;
 
 test.beforeAll(async () => {
-  process.env.PDO_TMUX_CMD_OVERRIDE =
-    "exec sh -c \"sleep 300\"";
   await fs.mkdir(PROMPTS_DIR, { recursive: true });
   await fs.writeFile(PIPELINE_PATH, SEED_YAML);
   await fs.writeFile(path.join(PROMPTS_DIR, "checker.md"), "Do the task.\n");
@@ -77,20 +77,9 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await fs.rm(PIPELINE_PATH, { force: true });
   await fs.rm(PROMPTS_DIR, { recursive: true, force: true });
-  delete process.env.PDO_TMUX_CMD_OVERRIDE;
-  if (runId) {
-    const { execSync } = await import("node:child_process");
-    try {
-      execSync(`tmux kill-session -t pdo-${runId}-checker-iter-1`, {
-        stdio: "ignore",
-      });
-    } catch {
-      // session may already be dead
-    }
-  }
 });
 
-test("output port with side:top renders its dot handle on the top edge", async ({
+test("an output declared side:top gets no handle of its own: the card offers its four sides", async ({
   page,
   baseURL,
 }) => {
@@ -109,13 +98,10 @@ test("output port with side:top renders its dot handle on the top edge", async (
   const json = await resp.json();
   runId = json.run_id;
 
-  await page.locator(`[data-run-row="${runId}"]`).click({ timeout: 5_000, position: { x: 5, y: 5 } });
+  await openRun(page, runId);
 
   const reactFlow = page.locator(".react-flow");
   await expect(reactFlow).toBeVisible({ timeout: 5_000 });
-
-  // Wait for the node to render
-  await page.waitForTimeout(500);
 
   // The checker declares `side: top` on its `result` output. That places nothing:
   // there is no per-output handle on a card any more (#844).

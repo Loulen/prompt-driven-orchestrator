@@ -1,9 +1,11 @@
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
-import { E2E_HOME } from "./helpers";
+import { E2E_HOME, leaveNoRun } from "./helpers";
+
+test.afterAll(leaveNoRun);
 
 // Layer 4 (e2e) per ADR 0004 — proves #940 in a real browser at a LOW window
 // (1280×600): the Edit project modal is bounded to the window like New Run. Its

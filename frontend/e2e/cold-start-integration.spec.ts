@@ -1,9 +1,8 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import { expectNonZeroBBox } from "./assertions";
-import { openRunNodeDetails, cleanupRuns, runMultipart, E2E_HOME } from "./helpers";
+import { openRunNodeDetails, cleanupRuns, runMultipart, E2E_HOME, E2E_TARGET_REPO, openRun } from "./helpers";
 
 // Layer 4 — Cold-start integration spec (#37).
 // Drives the full flow from empty state: goto("/") → connected → click run →
@@ -17,8 +16,6 @@ import { openRunNodeDetails, cleanupRuns, runMultipart, E2E_HOME } from "./helpe
 // its canvas + node detail + output modal from a cold load with zero console
 // errors.
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
 const PIPELINE_NAME = `e2e-cold-start-${process.pid}-${Date.now()}`;
 // Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059), not in the
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
@@ -111,7 +108,7 @@ test("cold-start full flow: run → node → modal, no console errors", async ({
 
   // Seed an output artifact so the Outputs section is populated
   const artifactsDir = path.join(
-    WORKSPACE_ROOT,
+    E2E_TARGET_REPO,
     ".pdo",
     "runs",
     runId,
@@ -128,7 +125,7 @@ test("cold-start full flow: run → node → modal, no console errors", async ({
   );
 
   // 3. Click the run from the list
-  await page.locator(`[data-run-row="${runId}"]`).click({ timeout: 5_000, position: { x: 5, y: 5 } });
+  await openRun(page, runId);
 
   // 4. Assert .react-flow has non-zero bounding box (canvas-height-0 guard)
   const reactFlow = page.locator(".react-flow");

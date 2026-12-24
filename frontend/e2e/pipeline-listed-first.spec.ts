@@ -1,9 +1,11 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
-import { openPipelineForEdit, E2E_HOME } from "./helpers";
+import { openPipelineForEdit, E2E_HOME, leaveNoRun } from "./helpers";
+
+test.afterAll(leaveNoRun);
 
 // Layer 4 (e2e) per ADR 0004 — a Pipeline validated for all Projets and listed
 // first for some (CONTEXT.md « Pipeline validé »). The Validate modal keeps the

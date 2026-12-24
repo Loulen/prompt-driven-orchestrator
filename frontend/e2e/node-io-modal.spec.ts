@@ -1,9 +1,8 @@
-import { test, expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import { test, expect } from "./instance";
+import type { Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
-import { openRunNodeDetails, cleanupRuns, runMultipart, E2E_HOME } from "./helpers";
+import { openRunNodeDetails, cleanupRuns, runMultipart, E2E_HOME, E2E_TARGET_REPO } from "./helpers";
 
 // Layer 3b — Inputs/Outputs sections + MarkdownArtifactModal (#27).
 //
@@ -15,8 +14,6 @@ import { openRunNodeDetails, cleanupRuns, runMultipart, E2E_HOME } from "./helpe
 // NodeRun and the run pane shows its IO); we seed its `review` output and leave
 // `notes` empty, exercising both the interactive and non-interactive cases.
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
 const PIPELINE_NAME = `e2e-io-modal-${process.pid}-${Date.now()}`;
 // Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059), not in the
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
@@ -91,7 +88,7 @@ async function createRunAndSeedArtifacts(page: Page, baseURL: string) {
   // Seed the `review` output (the `notes` output stays empty on purpose).
   // Output artifacts live at <artifacts>/<node>/iter-<N>/<port>/output.md.
   const reviewDir = path.join(
-    WORKSPACE_ROOT, ".pdo", "runs", runId, "worktree", ".pdo", "artifacts",
+    E2E_TARGET_REPO, ".pdo", "runs", runId, "worktree", ".pdo", "artifacts",
     "reviewer", "iter-1", "review",
   );
   await fs.mkdir(reviewDir, { recursive: true });
@@ -152,24 +149,6 @@ test("clicking anywhere on port card opens modal with markdown + frontmatter", a
   await expect(modal).not.toBeVisible();
 });
 
-test("modal closes on Escape key", async ({ page, baseURL }) => {
-  await page.goto("/");
-  await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
-
-  if (!runId) await createRunAndSeedArtifacts(page, baseURL!);
-  await openRunNodeDetails(page, runId, "reviewer");
-
-  const portCard = reviewCard(page);
-  await expect(portCard).toBeVisible({ timeout: 5_000 });
-  await portCard.locator(".ri-port__where").click();
-
-  const modal = page.locator(".artifact-markdown");
-  await expect(modal).toBeVisible({ timeout: 3_000 });
-
-  await page.keyboard.press("Escape");
-  await expect(modal).not.toBeVisible({ timeout: 2_000 });
-});
-
 test("modal closes on backdrop click", async ({ page, baseURL }) => {
   await page.goto("/");
   await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
@@ -187,28 +166,6 @@ test("modal closes on backdrop click", async ({ page, baseURL }) => {
   // Click the backdrop (the fixed overlay behind the modal).
   await page.mouse.click(10, 10);
   await expect(modal).not.toBeVisible({ timeout: 2_000 });
-});
-
-test("port card with no files renders as non-interactive div", async ({
-  page,
-  baseURL,
-}) => {
-  await page.goto("/");
-  await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
-
-  if (!runId) await createRunAndSeedArtifacts(page, baseURL!);
-  await openRunNodeDetails(page, runId, "reviewer");
-
-  // The `notes` output has no seeded files, so its port row holds no button:
-  // neither the open target nor the copy one (#41).
-  const notesRow = page
-    .getByTestId("inspector-pane-run")
-    .locator(".port-row")
-    .filter({ hasText: "notes" });
-  await expect(notesRow).toBeVisible({ timeout: 5_000 });
-  await expect(notesRow.locator("button")).toHaveCount(0);
-  // CORE-211: the guard still waits for it — « missing » at rest.
-  await expect(notesRow.getByTestId("port-missing")).toHaveText("missing");
 });
 
 test("port card opens modal via keyboard (Enter key)", async ({

@@ -611,6 +611,10 @@ impl Drop for Home {
 
 /// A REAL `pdo daemon` from a copy of the binary under `home/bin/pdo`,
 /// unsupervised, whose Update runs `upgrade` and waits `verify` seconds.
+///
+/// `upgrade` waits for [`RealDaemon::apply`] to have its answer: these commands
+/// end in milliseconds, and the executor stops the daemon right after, on a
+/// loaded machine before it wrote its `202`.
 struct RealDaemon {
     home: Home,
     bin: std::path::PathBuf,
@@ -625,7 +629,11 @@ impl RealDaemon {
         let bin = home.path().join("bin/pdo");
         std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
         std::fs::copy(env!("CARGO_BIN_EXE_pdo"), &bin).unwrap();
-        let upgrade = upgrade(home.path(), &bin);
+        let upgrade = format!(
+            "while [ -d {home} ] && [ ! -e {home}/answered ]; do sleep 0.05; done; {}",
+            upgrade(home.path(), &bin),
+            home = home.path().display()
+        );
         let port = {
             let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             l.local_addr().unwrap().port()
@@ -683,10 +691,9 @@ impl RealDaemon {
             .await
             .unwrap();
         assert_eq!(resp.status(), 202);
-        resp.json::<serde_json::Value>().await.unwrap()["attempt_id"]
-            .as_str()
-            .unwrap()
-            .to_string()
+        let body = resp.json::<serde_json::Value>().await.unwrap();
+        std::fs::write(self.home.path().join("answered"), "").unwrap();
+        body["attempt_id"].as_str().unwrap().to_string()
     }
 
     /// Wait for a daemon to answer with the attempt `id` in `status`.

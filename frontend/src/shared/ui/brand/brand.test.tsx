@@ -1,103 +1,91 @@
-/**
- * The Marque of the binary, as the front reads it (CORE-225): the daemon writes
- * `data-brand` on `<html>` before the bundle loads; the marks, the lockup and
- * the « by Acogni » signature draw from it.
- */
-import { render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import { brandName, currentBrand } from "./brand";
-import { BrandMark } from "./BrandMark";
+// The product's name and marks: the daemon writes on <html> which one this page is served under.
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it } from "vitest";
+import { initTheme } from "../../../hooks/useTheme";
+import ThemeSelect from "../ThemeSelect";
+import { StatsIcon, ReviewIcon, SettingsIcon } from "./AccentIcons";
 import { BrandLockup } from "./BrandLockup";
+import { BrandMark } from "./BrandMark";
+import { brandName, currentBrand } from "./brand";
 import { BySignature } from "./BySignature";
-import { SettingsIcon } from "./AccentIcons";
 
-function servedAs(id: string | null) {
-  if (id == null) delete document.documentElement.dataset.brand;
-  else document.documentElement.dataset.brand = id;
-}
-
-afterEach(() => servedAs(null));
-
-describe("the Marque the page was served under", () => {
-  it("is PDO when the page names none, or one the core does not know", () => {
-    expect(currentBrand()).toEqual({ id: "pdo", name: "PDO" });
-    servedAs("acme");
-    expect(brandName()).toBe("PDO");
-    servedAs("toString");
-    expect(brandName()).toBe("PDO");
-  });
-
-  it("is Acogni Driver when the daemon declares it", () => {
-    servedAs("acogni-driver");
-    expect(currentBrand()).toEqual({ id: "acogni-driver", name: "Acogni Driver" });
-  });
+afterEach(() => {
+  cleanup();
+  delete document.documentElement.dataset.brand;
 });
 
-describe("BrandMark", () => {
-  it("draws PDO's steps, an image named PDO, its accent kept ruby under every Theme", () => {
-    render(<BrandMark size={16} />);
-    const mark = screen.getByRole("img", { name: "PDO" });
-    expect(mark).toHaveAttribute("data-brand", "pdo");
-    expect(mark).toHaveAttribute("width", "16");
-    expect(mark).toHaveAttribute("viewBox", "0 0 64 64");
-    expect(mark.getAttribute("class")).toContain("acogni-brand");
-    expect(mark.querySelector('[fill="var(--brand-accent)"]')).not.toBeNull();
-    // Decorative: never a control.
-    expect(mark).not.toHaveAttribute("tabindex");
+it("the page wears the mark it is served under, PDO's when it names none or one nobody knows", () => {
+  const looks: [string | null, string, string, string, string][] = [
+    [null, "pdo", "PDO", "0 0 64 64", "brand-lockup"],
+    ["acme", "pdo", "PDO", "0 0 64 64", "brand-lockup"],
+    ["toString", "pdo", "PDO", "0 0 64 64", "brand-lockup"],
+    ["acogni-driver", "acogni-driver", "Acogni Driver", "0 -1460 1520 1520", "acogni-lockup"],
+  ];
+  const got = looks.map(([served]) => {
+    if (served === null) delete document.documentElement.dataset.brand;
+    else document.documentElement.dataset.brand = served;
+    const { unmount } = render(
+      <>
+        <BrandMark size={20} />
+        <BrandLockup />
+        <BrandMark decorative />
+      </>,
+    );
+    // The third one stands beside the name already written: silent.
+    const [mark, lockup, ...more] = screen.getAllByRole("img", { name: brandName() });
+    const silent = screen.getAllByTestId("brand-mark")[1];
+    expect([more.length, silent.getAttribute("aria-hidden"), silent.getAttribute("width"), mark.getAttribute("width")]).toEqual([0, "true", "16", "20"]);
+    // The accent is the brand's own under every Theme, and the wordmark shows its Driver tag, room left under its g.
+    for (const drawn of [mark, lockup]) expect([drawn.innerHTML.includes("var(--brand-accent)"), drawn.innerHTML.includes("--primary")]).toEqual([true, false]);
+    expect(mark).toHaveClass("acogni-brand");
+    if (served === "acogni-driver") expect([lockup.textContent, lockup.querySelector("svg")!.getAttribute("viewBox")]).toEqual(["Driver", "-60 -1540 6970 2100"]);
+    else expect([lockup.textContent, lockup.querySelector("svg")!.getAttribute("viewBox")]).toEqual(["PDO", "0 0 64 64"]);
+    const look = [served, currentBrand().id, brandName(), mark.getAttribute("viewBox"), lockup.dataset.testid];
+    expect(mark.dataset.brand).toBe(currentBrand().id);
+    unmount();
+    return look;
   });
-
-  it("hides from assistive technologies when the name is written next to it", () => {
-    render(<BrandMark decorative />);
-    expect(screen.queryByRole("img")).toBeNull();
-    expect(screen.getByTestId("brand-mark")).toHaveAttribute("aria-hidden", "true");
-  });
-
-  it("draws the A of Acogni under Acogni Driver", () => {
-    servedAs("acogni-driver");
-    render(<BrandMark />);
-    const mark = screen.getByRole("img", { name: "Acogni Driver" });
-    expect(mark).toHaveAttribute("data-brand", "acogni-driver");
-    expect(mark).toHaveAttribute("viewBox", "0 -1460 1520 1520");
-    expect(mark.querySelector('[fill="var(--brand-accent)"]')).not.toBeNull();
-    expect(mark.innerHTML).not.toContain("--primary");
-  });
+  expect(got).toEqual(looks);
 });
 
-describe("BrandLockup", () => {
-  it("is PDO's mark and its name under PDO", () => {
-    render(<BrandLockup />);
-    const lockup = screen.getByRole("img", { name: "PDO" });
-    expect(lockup).toHaveAttribute("data-testid", "brand-lockup");
-    expect(lockup).toHaveTextContent("PDO");
-    expect(lockup.querySelector(".tr-lockup__mark.acogni-brand")).not.toBeNull();
-  });
-
-  it("is the Acogni wordmark and its Driver tag under Acogni Driver, room left under the g", () => {
-    servedAs("acogni-driver");
-    render(<BrandLockup />);
-    const lockup = screen.getByRole("img", { name: "Acogni Driver" });
-    expect(lockup).toHaveAttribute("data-testid", "acogni-lockup");
-    expect(lockup).toHaveTextContent("Driver");
-    expect(lockup.querySelector("svg")).toHaveAttribute("viewBox", "-60 -1540 6970 2100");
-    expect(lockup.innerHTML).toContain("stroke:var(--brand-accent)");
-    expect(lockup.innerHTML).not.toContain("--primary");
-  });
+it("signs « by Acogni » as a text, and draws its icons with an accent, at the size and stroke asked for", () => {
+  render(
+    <>
+      <BySignature />
+      <SettingsIcon size={14} strokeWidth={1.5} />
+      <StatsIcon size={14} strokeWidth={1.5} data-testid="stats" />
+      <ReviewIcon data-testid="review" className="mine" />
+    </>,
+  );
+  const signature = screen.getByTestId("by-acogni");
+  expect([signature.textContent?.trim(), signature.querySelector("a")]).toEqual(["by Acogni", null]);
+  const [signed, settings] = screen.getAllByTestId("acogni-gear");
+  expect(signature).toContainElement(signed);
+  const [stats, review] = [screen.getByTestId("stats"), screen.getByTestId("review")];
+  expect([settings, stats, review].map((icon) => [icon.getAttribute("width"), icon.getAttribute("stroke-width"), icon.getAttribute("class"), icon.querySelector("[stroke^=var]")!.getAttribute("stroke")])).toEqual([
+    ["14", null, "acogni-brand", "var(--brand-accent)"],
+    ["14", "1.5", "acc-icon", "var(--primary)"],
+    ["24", "2", "acc-icon mine", "var(--primary)"],
+  ]);
 });
 
-describe("the gear of Acogni", () => {
-  it("signs « by Acogni » as text, never a link", () => {
-    render(<BySignature />);
-    const signature = screen.getByTestId("by-acogni");
-    expect(signature).toHaveTextContent("by Acogni");
-    expect(signature.querySelector("a")).toBeNull();
-    expect(signature.querySelector('[data-testid="acogni-gear"]')).not.toBeNull();
-  });
-
-  it("is the Settings icon, its triangle in the ruby under every Theme", () => {
-    render(<SettingsIcon size={14} strokeWidth={1.5} aria-hidden />);
-    const gear = screen.getByTestId("acogni-gear");
-    expect(gear).toHaveAttribute("width", "14");
-    expect(gear.getAttribute("class")).toContain("acogni-brand");
-    expect(gear.querySelector('[stroke="var(--brand-accent)"]')).not.toBeNull();
-  });
+it("the Theme is chosen between Acogni and Classic, kept by the browser, the mode left as it is", async () => {
+  localStorage.clear();
+  initTheme();
+  const user = userEvent.setup();
+  render(<ThemeSelect />);
+  const html = document.documentElement;
+  const state = () => [
+    screen.getAllByRole("radio").map((r) => `${r.textContent} ${r.getAttribute("aria-checked")} ${r.tabIndex}`),
+    [html.dataset.theme, html.dataset.mode, localStorage.getItem("pdo.ui.theme")],
+  ];
+  expect(screen.getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
+  expect(state()).toEqual([["Acogni true 0", "Classic false -1"], ["acogni", "dark", null]]);
+  await user.tab();
+  await user.keyboard("{ArrowRight}");
+  expect([document.activeElement?.textContent, ...state()]).toEqual(["Classic", ["Acogni false -1", "Classic true 0"], ["classic", "dark", "classic"]]);
+  await user.click(screen.getByRole("radio", { name: "Acogni" }));
+  expect(state()).toEqual([["Acogni true 0", "Classic false -1"], ["acogni", "dark", "acogni"]]);
+  localStorage.clear();
 });

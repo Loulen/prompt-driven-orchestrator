@@ -1,235 +1,220 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+// The full-window screens (Settings, Stats, a Run's Review): their header, their sections, their
+// side panel, and whose Escape it is.
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
-import FullWindowShell, { type ShellDrawer } from "./FullWindowShell";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { pressAgrandir } from "../../test/agrandir";
+import { fakeObservers } from "../../test/observers";
+import { seen } from "../../test/seen";
+import { foreground } from "../lib/foreground";
+import { installAgrandirShortcut } from "../lib/agrandirShortcut";
+import FullWindowShell from "./FullWindowShell";
 
-function renderShell(drawer: ShellDrawer | null, onEscape = vi.fn()) {
-  const onClose = vi.fn();
-  render(
+type Props = Partial<React.ComponentProps<typeof FullWindowShell>>;
+const log: string[] = [];
+beforeEach(() => void (log.length = 0));
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+/** A surface with a side panel its button opens, and Escape closes first. */
+function Surface(props: Props) {
+  const [section, setSection] = useState("a");
+  const [panel, setPanel] = useState(false);
+  const closePanel = () => (log.push("panel closed"), setPanel(false));
+  return (
     <FullWindowShell
       title="Surface"
+      subtitle={section === "a" ? "Alpha" : "Beta"}
       testId="surface"
-      rail={[{ id: "a", label: "A" }]}
-      activeRail="a"
-      onRailChange={() => {}}
+      rail={[
+        { id: "a", label: "Alpha", icon: <i>@</i> },
+        { id: "b", label: "Beta", dirty: true },
+        { id: "c", label: "Gamma", dirty: true, dirtyLabel: "2 unsent comments" },
+      ]}
+      activeRail={section}
+      onRailChange={setSection}
       railAriaLabel="Sections"
-      railTestIdPrefix="surface-tab"
-      onEscape={onEscape}
-      onClose={onClose}
+      railTestIdPrefix="tab"
+      headerActions={
+        <button type="button" onClick={() => setPanel(true)}>
+          Open
+        </button>
+      }
+      onEscape={() => (panel ? closePanel() : log.push("escaped"))}
+      onClose={() => log.push("closed")}
       closeLabel="Close surface"
-      drawer={drawer}
+      drawer={
+        panel
+          ? {
+              title: "Panel",
+              escHint: "Esc returns to Surface",
+              widthClassName: "w-[420px]",
+              testId: "surface-panel",
+              dataAttributes: { "data-drawer": "x" },
+              actions: <button type="button">Act</button>,
+              onClose: closePanel,
+              content: <p>Panel body</p>,
+            }
+          : null
+      }
+      footer={<p>Footer</p>}
+      {...props}
     >
-      <p data-testid="surface-main">Main</p>
-    </FullWindowShell>,
+      <button type="button">Main</button>
+    </FullWindowShell>
   );
-  return { onClose, onEscape };
 }
+const button = (name: string) => screen.getByRole("button", { name });
+const escape = (el: Element | Window = window) => fireEvent.keyDown(el, { key: "Escape" });
 
-function panel(overrides: Partial<ShellDrawer> = {}): ShellDrawer {
-  return {
-    title: "Panel",
-    escHint: "Esc returns to Surface",
-    widthClassName: "w-[min(420px,90vw)]",
-    testId: "surface-panel",
-    onClose: vi.fn(),
-    content: <p>Panel body</p>,
-    ...overrides,
+it("lays its header, its sections on the left or in a strip on top, and its page under the app's top bar", () => {
+  const scrolled: string[] = [];
+  const own = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: HTMLElement) {
+    scrolled.push(this.dataset.testid!);
   };
-}
-
-describe("FullWindowShell — secondary panel frame (#944)", () => {
-  it("renders nothing without a panel", () => {
-    renderShell(null);
-    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
-  });
-
-  it("frames the panel under the header with its title, actions, Escape hint and ✕", () => {
-    renderShell(
-      panel({
-        actions: <button type="button">Act</button>,
-        dataAttributes: { "data-drawer": "x" },
-      }),
-    );
-    const aside = screen.getByTestId("surface-panel");
-    expect(aside).toHaveClass("top-(--h-topbar)", "bottom-0", "right-0");
-    expect(aside).toHaveClass("w-[min(420px,90vw)]");
-    expect(aside).toHaveAttribute("data-drawer", "x");
-    expect(within(aside).getByRole("heading", { name: "Panel" })).toBeInTheDocument();
-    expect(aside).toHaveTextContent("Esc returns to Surface");
-    expect(within(aside).getByRole("button", { name: "Act" })).toBeInTheDocument();
-    expect(aside).toHaveTextContent("Panel body");
-    // The surface's own ✕ stays available next to the panel's.
-    expect(screen.getByRole("button", { name: "Close surface" })).toBeInTheDocument();
-  });
-
-  it("closes through its ✕, named from the testId unless told otherwise", () => {
-    const onClose = vi.fn();
-    const { onClose: onSurfaceClose } = renderShell(panel({ onClose }));
-    fireEvent.click(screen.getByTestId("surface-panel-close"));
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(onSurfaceClose).not.toHaveBeenCalled();
-    expect(screen.getByTestId("surface-panel-close")).toHaveAccessibleName("Close panel");
-  });
-
-  it("honours a custom close testId", () => {
-    renderShell(panel({ closeTestId: "custom-close" }));
-    expect(screen.getByTestId("custom-close")).toBeInTheDocument();
-  });
-
-  it("does not close on a click in the main pane; Escape goes to the host", () => {
-    const onClose = vi.fn();
-    const { onEscape } = renderShell(panel({ onClose }));
-    fireEvent.click(screen.getByTestId("surface-main"));
-    expect(onClose).not.toHaveBeenCalled();
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(onEscape).toHaveBeenCalledTimes(1);
-  });
-
-  it("consumes the Escape it handles, so a dialog the host opens on it is not cancelled by the same key (IIP-14)", () => {
-    renderShell(null);
-    // fireEvent returns false when a listener called preventDefault().
-    expect(fireEvent.keyDown(window, { key: "Escape", cancelable: true })).toBe(false);
-  });
-
-  it("leaves alone an Escape a layer inside already took", () => {
-    const { onEscape } = renderShell(null);
-    const event = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
-    event.preventDefault();
-    window.dispatchEvent(event);
-    expect(onEscape).not.toHaveBeenCalled();
-  });
-
-  describe("focus return", () => {
-    function Harness() {
-      const [open, setOpen] = useState(false);
-      return (
-        <FullWindowShell
-          title="Surface"
-          testId="surface"
-          rail={[{ id: "a", label: "A" }]}
-          activeRail="a"
-          onRailChange={() => {}}
-          railAriaLabel="Sections"
-          railTestIdPrefix="surface-tab"
-          onEscape={() => setOpen(false)}
-          onClose={() => {}}
-          closeLabel="Close surface"
-          headerActions={
-            <button type="button" data-testid="opener" onClick={() => setOpen((v) => !v)}>
-              Open
-            </button>
-          }
-          drawer={open ? panel({ onClose: () => setOpen(false) }) : null}
-        >
-          <button type="button" data-testid="elsewhere">
-            Elsewhere
-          </button>
-        </FullWindowShell>
-      );
-    }
-
-    it("gives focus back to the opener when the panel closes on its ✕ or Escape", () => {
-      render(<Harness />);
-      const opener = screen.getByTestId("opener");
-      opener.focus();
-      fireEvent.click(opener);
-      screen.getByTestId("surface-panel-close").focus();
-      fireEvent.click(screen.getByTestId("surface-panel-close"));
-      expect(screen.queryByTestId("surface-panel")).not.toBeInTheDocument();
-      expect(opener).toHaveFocus();
-
-      fireEvent.click(opener);
-      (document.activeElement as HTMLElement).blur();
-      fireEvent.keyDown(window, { key: "Escape" });
-      expect(opener).toHaveFocus();
-    });
-
-    it("leaves focus alone when the user moved it elsewhere", () => {
-      render(<Harness />);
-      const opener = screen.getByTestId("opener");
-      opener.focus();
-      fireEvent.click(opener);
-      screen.getByTestId("elsewhere").focus();
-      fireEvent.keyDown(window, { key: "Escape" });
-      expect(screen.queryByTestId("surface-panel")).not.toBeInTheDocument();
-      expect(screen.getByTestId("elsewhere")).toHaveFocus();
-    });
-  });
-});
-
-describe("FullWindowShell — a strip of tabs under the header", () => {
-  function Strip() {
-    const [active, setActive] = useState("a");
-    return (
-      <FullWindowShell
-        title="Surface"
-        subtitle={active === "a" ? "Alpha" : "Beta"}
-        testId="surface"
-        rail={[
-          { id: "a", label: "Alpha", icon: <span data-testid="icon-a" /> },
-          { id: "b", label: "Beta" },
-        ]}
-        railPlacement="top"
-        railAside={<span data-testid="strip-aside">dates</span>}
-        activeRail={active}
-        onRailChange={setActive}
-        railAriaLabel="Sections"
-        railTestIdPrefix="surface-tab"
-        onClose={() => {}}
-        closeLabel="Close surface"
-      >
-        <p>Main</p>
-      </FullWindowShell>
-    );
+  try {
+    /** What it shows, then the chosen section, the focus and the title after each key. */
+    const look = (props: Props, keys: string[]) => {
+      const { container, unmount } = render(<Surface {...props} />);
+      const shows = seen(container, { titles: true });
+      const rail = screen.getByRole("tablist", { name: "Sections" });
+      const after = keys.map((key) => {
+        if (key === "click") fireEvent.click(screen.getByTestId("tab-b"));
+        else fireEvent.keyDown(rail, { key });
+        const chosen = within(rail).getAllByRole("tab").filter((t) => t.getAttribute("aria-selected") === "true" && t.tabIndex === 0);
+        return `${key}: ${chosen.map((t) => t.dataset.testid)}, on ${document.activeElement?.getAttribute("data-testid")}, ${screen.getByTestId("surface-header").querySelector("h2")!.textContent}`;
+      });
+      unmount();
+      return [...shows, ...after];
+    };
+    expect(look({}, ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "ArrowRight", "x", "click"])).toEqual([
+      "SurfaceAlpha",
+      "[Open]",
+      "[<x> Close surface]",
+      "[on Alpha] [Beta ‹Unsaved changes›] [Gamma ‹2 unsent comments›]",
+      "[Main]",
+      "Footer",
+      "ArrowDown: tab-b, on tab-b, SurfaceBeta",
+      "ArrowDown: tab-c, on tab-c, SurfaceBeta",
+      "ArrowDown: tab-a, on tab-a, SurfaceAlpha",
+      "ArrowUp: tab-c, on tab-c, SurfaceBeta",
+      "ArrowRight: tab-c, on tab-c, SurfaceBeta",
+      "x: tab-c, on tab-c, SurfaceBeta",
+      "click: tab-b, on tab-c, SurfaceBeta",
+    ]);
+    expect(scrolled).toEqual([]);
+    expect(look({ railPlacement: "top", railAside: <span>dates</span> }, ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "ArrowDown", "x", "click"])).toEqual([
+      "SurfaceAlpha",
+      "[Open]",
+      "[<x> Close surface]",
+      "[on @ Alpha‹Alpha›] [Beta‹Beta› ‹Unsaved changes›] [Gamma‹Gamma› ‹2 unsent comments›]",
+      "dates",
+      "[Main]",
+      "Footer",
+      "ArrowRight: tab-b, on tab-b, SurfaceBeta",
+      "ArrowRight: tab-c, on tab-c, SurfaceBeta",
+      "ArrowRight: tab-a, on tab-a, SurfaceAlpha",
+      "ArrowLeft: tab-c, on tab-c, SurfaceBeta",
+      "ArrowDown: tab-c, on tab-c, SurfaceBeta",
+      "x: tab-c, on tab-c, SurfaceBeta",
+      "click: tab-b, on tab-c, SurfaceBeta",
+    ]);
+    // Only the strip scrolls, and brings the chosen tab into view.
+    expect([...new Set(scrolled)]).toEqual(["tab-a", "tab-b", "tab-c"]);
+  } finally {
+    // jsdom has none: its absence is put back, not an `undefined` of its own.
+    if (own) Element.prototype.scrollIntoView = own;
+    else delete (Element.prototype as Partial<Element>).scrollIntoView;
   }
-
-  it("draws the tabs with their icons, the aside at the end, and walks them with ← →", () => {
-    render(<Strip />);
-    const strip = screen.getByRole("tablist", { name: "Sections" });
-    expect(screen.getByTestId("surface-header")).not.toContainElement(strip);
-    expect(within(strip).getByTestId("icon-a")).toBeInTheDocument();
-    expect(screen.getByTestId("strip-aside")).toBeInTheDocument();
-    expect(screen.getByTestId("surface-header")).toHaveTextContent("SurfaceAlpha");
-
-    fireEvent.keyDown(strip, { key: "ArrowRight" });
-    expect(screen.getByTestId("surface-tab-b")).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByTestId("surface-header")).toHaveTextContent("SurfaceBeta");
-    // ↑ ↓ belong to the left rail only.
-    fireEvent.keyDown(strip, { key: "ArrowDown" });
-    expect(screen.getByTestId("surface-tab-b")).toHaveAttribute("aria-selected", "true");
-    fireEvent.keyDown(strip, { key: "ArrowLeft" });
-    expect(screen.getByTestId("surface-tab-a")).toHaveAttribute("aria-selected", "true");
-  });
-
-  it("cuts a long tab name, named in full on hover, and scrolls the tab chosen into view", () => {
-    const scrollIntoView = vi.fn();
-    const original = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scrollIntoView;
-    try {
-      render(<Strip />);
-      const label = screen.getByText("Beta");
-      expect(label).toHaveClass("truncate");
-      expect(label).toHaveAttribute("title", "Beta");
-      fireEvent.keyDown(screen.getByRole("tablist", { name: "Sections" }), { key: "ArrowRight" });
-      expect((scrollIntoView.mock.instances.at(-1) as unknown as HTMLElement).dataset.testid).toBe("surface-tab-b");
-    } finally {
-      // jsdom ships none: put back its absence, not an own `undefined`.
-      if (original) Element.prototype.scrollIntoView = original;
-      else delete (Element.prototype as Partial<Element>).scrollIntoView;
-    }
-  });
+  // It starts at the bottom edge of the top bar and of the banners under it, which stay in reach.
+  render(<Surface />);
+  expect(screen.getByTestId("surface-layer").className).toContain("top-[calc(var(--h-topbar)+var(--h-appbanner,0px))]");
+  expect(screen.getByTestId("surface").className).toContain("_-_var(--h-topbar)_-_var(--h-appbanner,0px)");
 });
 
-describe("FullWindowShell — under the top bar (CORE-183)", () => {
-  it("lays its layer under the app's top bar, never over it", () => {
-    renderShell(null);
-    const layer = screen.getByTestId("surface-layer");
-    // The layer starts at the top bar's bottom edge, under the extensions' application banners
-    // (`app/banner`): the bar and the banners stay on screen and clickable.
-    expect(layer.className).toContain("top-[calc(var(--h-topbar)+var(--h-appbanner,0px))]");
-    expect(layer.className).not.toContain("inset-0");
-    expect(screen.getByTestId("surface").className).toContain("_-_var(--h-topbar)_-_var(--h-appbanner,0px)");
-    // The header keeps its ✕.
-    expect(within(screen.getByTestId("surface-header")).getByRole("button", { name: "Close surface" })).toBeTruthy();
+it("a strip of tabs too long for its place fades on the side where some are hidden", () => {
+  const strip = { shown: 300, all: 300, at: 0 };
+  const sizes = { clientWidth: () => strip.shown, scrollWidth: () => strip.all, scrollLeft: () => strip.at };
+  const own = Object.entries(sizes).map(([name, get]) => {
+    const before = Object.getOwnPropertyDescriptor(Element.prototype, name)!;
+    Object.defineProperty(Element.prototype, name, { configurable: true, get });
+    return () => Object.defineProperty(Element.prototype, name, before);
   });
+  const { resized } = fakeObservers();
+  try {
+    const { rerender } = render(<Surface railPlacement="top" />);
+    const rail = screen.getByRole("tablist", { name: "Sections" });
+    let mask = "";
+    Object.defineProperty(rail.style, "maskImage", { set: (value: string) => (mask = value) }); // jsdom drops a mask with a `calc`
+    const fades = () => (/linear-gradient\(to right, (\w+), .*, (\w+)\)/.exec(mask) ?? ["", "none"]).slice(1).map((c) => (c === "transparent" ? "fades" : c)).join(" ");
+    const scroll = (at: number) => ((strip.at = at), fireEvent.scroll(rail));
+    const steps: [string, () => unknown, string][] = [
+      ["all in place", () => {}, "none"],
+      ["the window is narrowed", () => ((strip.all = 500), (strip.shown = 200), resized(rail)), "black fades"],
+      ["scrolled a little", () => scroll(40), "fades fades"],
+      ["to the end", () => scroll(300), "fades black"],
+      ["back to the start", () => scroll(0), "black fades"],
+      ["wide enough again", () => ((strip.shown = 500), resized(rail)), "none"],
+      ["one tab more", () => ((strip.all = 600), rerender(<Surface railPlacement="top" rail={[{ id: "a", label: "Alpha" }, { id: "d", label: "Delta" }]} />)), "black fades"],
+    ];
+    const got = steps.map(([name, gesture]) => (gesture(), [name, fades()]));
+    expect(got).toEqual(steps.map(([name, , fade]) => [name, fade]));
+  } finally {
+    own.forEach((back) => back());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("its side panel closes by its own cross, gives the focus back to what opened it, unless the user is elsewhere", () => {
+  render(<Surface />);
+  expect(screen.queryByRole("complementary")).toBeNull();
+  const open = () => {
+    button("Open").focus();
+    fireEvent.click(button("Open"));
+  };
+  open();
+  const panel = screen.getByRole("complementary", { name: "Panel" });
+  expect(seen(panel)).toEqual(["Panel", "[Act] Esc returns to Surface", "[<x> Close panel]", "Panel body"]);
+  expect([panel.dataset.testid, panel.dataset.drawer, panel.classList.contains("w-[420px]"), panel.classList.contains("top-(--h-topbar)")]).toEqual(["surface-panel", "x", true, true]);
+  fireEvent.click(button("Main"));
+  const steps: [string, () => unknown, string][] = [
+    ["its cross, from inside", () => (screen.getByTestId("surface-panel-close").focus(), fireEvent.click(button("Close panel"))), "Open"],
+    ["Escape, the focus nowhere", () => ((document.activeElement as HTMLElement).blur(), escape()), "Open"],
+    ["Escape, the user in the page", () => (button("Main").focus(), escape()), "Main"],
+  ];
+  const got = steps.map(([name, close]) => {
+    if (!screen.queryByRole("complementary")) open();
+    close();
+    return [name, screen.queryByRole("complementary"), document.activeElement?.textContent];
+  });
+  expect(got).toEqual(steps.map(([name, , at]) => [name, null, at]));
+  // The surface itself was never closed.
+  expect(log).toEqual(["panel closed", "panel closed", "panel closed"]);
+});
+
+it("takes an Escape nobody took, so that the same key does not cancel what it opens; without a say on Escape, it closes", () => {
+  const { rerender } = render(<Surface />);
+  // `false`: the browser is told the key is taken.
+  expect(escape()).toBe(false);
+  const taken = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+  taken.preventDefault();
+  window.dispatchEvent(taken);
+  expect(fireEvent.keyDown(window, { key: "a" })).toBe(true);
+  rerender(<Surface onEscape={undefined} />);
+  escape();
+  fireEvent.click(button("Close surface"));
+  expect(log).toEqual(["escaped", "closed", "closed"]);
+
+  // A screen over the page: the shortcut that expands does nothing to what is under it.
+  const under = vi.fn();
+  const off = foreground.register({ kind: "target", layer: "terminal", toggle: under });
+  const uninstall = installAgrandirShortcut();
+  expect([pressAgrandir(), under.mock.calls.length]).toEqual([false, 0]);
+  cleanup();
+  expect([pressAgrandir(), under.mock.calls.length]).toEqual([true, 1]);
+  uninstall();
+  off();
 });

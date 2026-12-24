@@ -121,17 +121,20 @@ pub enum NodeStatus {
     Running,
     AwaitingUser,
     Completed,
-    /// The node was **auto-skipped** as structurally unreachable (#620): its
-    /// producing branch was not taken, so nothing would ever spawn it, and the
-    /// resilience sweep pruned it with an empty output rather than let the run
-    /// hang. **Terminal and satisfied**, exactly like `Completed` for every
-    /// scheduling gate (run-completion, re-spawn refusal, upstream-completion /
-    /// reachability) — see [`NodeStatus::is_settled_complete`]. It is a distinct
-    /// variant ONLY so the UI can grey it out and show *why* it was pruned,
+    /// The node was **skipped** and has no result of its own (#620). Either the
+    /// resilience sweep pruned it as structurally unreachable (its producing
+    /// branch was not taken, so nothing would ever spawn it) rather than let
+    /// the run hang, or the operator skipped it (`skip_node`): never started,
+    /// stopped or interrupted. **Terminal and satisfied**, exactly like
+    /// `Completed` for every scheduling gate (run-completion, re-spawn refusal,
+    /// upstream-completion / reachability) — see [`NodeStatus::is_settled_complete`]. It is a distinct
+    /// variant ONLY so the UI can grey it out and show *why* it was skipped,
     /// instead of the green "done" cadre a real success wears (a pruned branch
-    /// must not read as a branch that ran). The node never held a session, so it
-    /// carries no transient `Running` window. Projected from a `NodeCompleted`
-    /// carrying `skipped: true` (`sweep_auto_skips` / `skip_node`).
+    /// must not read as a branch that ran). It holds no session: a node that never
+    /// ran goes through no transient `Running` window. Projected from a
+    /// `NodeCompleted` carrying `skipped: true` (`sweep_auto_skips` /
+    /// `skip_node`); the skip of a running or a failed node, and the `pdo skip`
+    /// of its agent, read `Completed`.
     Skipped,
     Failed,
     Stopped,
@@ -190,8 +193,8 @@ impl NodeStatus {
     /// (`transition_guard`), upstream-completion / reachability
     /// (`check_all_upstream_completed`, `edge_is_dead`, loop/collection barriers).
     ///
-    /// `{Completed, Skipped}` (#620). A `Skipped` node never ran — its branch was
-    /// not taken and the resilience sweep pruned it with an empty output — but it is
+    /// `{Completed, Skipped}` (#620). A `Skipped` node has no result of its own —
+    /// pruned with an empty output, or skipped by the operator — but it is
     /// as *settled* as a `Completed` one and must satisfy the same gates, or the run
     /// would hang waiting on a node that can never spawn. The two differ ONLY in
     /// display (green "done" vs greyed "skipped"); every semantic predicate that

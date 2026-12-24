@@ -5,6 +5,8 @@
 use std::collections::HashSet;
 use std::sync::Mutex;
 
+use pdo_session::domain::names::{manager_session_name, shell_session_name};
+
 use super::*;
 use crate::application::sandbox_prep::remove_sandbox_container_best_effort;
 
@@ -72,6 +74,34 @@ impl Rearmed {
     }
 }
 
+/// The preparation failed, maybe with the container up (it does not reach the
+/// daemon). The end-of-run tidy of an ended Run is behind it: stop its
+/// container here, or it idles until the archive. Left alone while the Run
+/// lives (a paused one may have nodes in it), or while its shell or its
+/// Pipeline Manager, which run in it, are open.
+async fn put_down(state: &Runs, run_id: &str) {
+    let status = match load_projected(state, run_id).await {
+        Ok((_, now)) => now.status,
+        Err(refusal) => {
+            if refusal.status() == StatusCode::NOT_FOUND {
+                remove_sandbox_container_best_effort(state, run_id);
+            }
+            return;
+        }
+    };
+    if status == state::RunStatus::Archived {
+        remove_sandbox_container_best_effort(state, run_id);
+        return;
+    }
+    let runner = state.runner();
+    let occupied = [shell_session_name(run_id), manager_session_name(run_id)]
+        .iter()
+        .any(|session| runner.session_alive(session));
+    if status.is_terminal() && !occupied {
+        runner.stop_container(run_id).await;
+    }
+}
+
 /// Bring the container of `run_state` up again, before the scheduler `docker
 /// exec`s into it: created without `--restart`, and skipped by the boot
 /// recovery on a terminal Run, it is down after a host reboot. Fails
@@ -101,12 +131,14 @@ pub(super) async fn rearm_sandbox(
     };
     let asked_on = run_state.status.clone();
     // On its own task: a caller that gives up on a long build drops this
-    // future, and the claim must last as long as the build does.
+    // future, and the claim must last as long as the build does, then as the
+    // stop of a container it leaves up: the next gesture must not find it.
     let prepared = tokio::spawn(async move {
-        run_sandbox::prepare(&claim.state, &run_state, true)
-            .await
-            .map(|()| claim)
-            .map_err(|e| format!("{e:#}"))
+        if let Err(e) = run_sandbox::prepare(&claim.state, &run_state, true).await {
+            put_down(&claim.state, &claim.run_id).await;
+            return Err(format!("{e:#}"));
+        }
+        Ok(claim)
     })
     .await
     .unwrap_or_else(|e| Err(e.to_string()));

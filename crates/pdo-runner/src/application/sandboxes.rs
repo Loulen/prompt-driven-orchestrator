@@ -183,6 +183,10 @@ pub trait Sandboxes: Send + Sync {
     /// Remove a Run's container, detached and best-effort.
     fn remove_container(&self, run_id: &str);
 
+    /// Stop a Run's container and keep it for its next preparation: done once
+    /// this answers. Best-effort.
+    fn stop_container(&self, run_id: &str) -> BoxFuture<'_, ()>;
+
     /// Where a Run's transcripts are.
     fn transcript_locations(&self, run_id: &str, sandboxed: bool) -> TranscriptLocations;
 

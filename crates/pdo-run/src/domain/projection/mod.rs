@@ -45,6 +45,13 @@ use crate::domain::declared_wait::DeclaredWaitLedger;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::state::RunState;
 
+/// The Secrets confiés of a Run go when it ends.
+fn erase_with_run(state: &mut RunState) {
+    if state.status.is_terminal() {
+        state.secrets.erase();
+    }
+}
+
 pub fn project(events: &[Event]) -> Option<RunState> {
     if events.is_empty() {
         return None;
@@ -77,6 +84,11 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             | EventKind::SandboxPrepReady => {
                 apply_run_event(&mut state, event);
                 set_aside::end_with_run(&mut state);
+                erase_with_run(&mut state);
+            }
+            EventKind::RunSecretGiven => {
+                state.secrets.give(event);
+                erase_with_run(&mut state);
             }
             EventKind::RunSetAside
             | EventKind::RunResumeAsked

@@ -1,9 +1,11 @@
-//! The preparation of a Run on this Runner: its clone, then its Dossier privé.
+//! The preparation of a Run on this Runner: its clone, then its Dossier privé,
+//! and the Secrets confiés that reach it there.
 
 use tracing::info;
 
 use super::{ClonedRun, RunnerSide};
-use crate::domain::contract::{PrepareRun, RunPrepared};
+use crate::application::secrets::Secrets;
+use crate::domain::contract::{PrepareRun, Reply, RunPrepared, SecretOp};
 
 /// Clone the Run ([`clone_run`]) and hold it.
 pub(super) fn prepare_run(side: &RunnerSide, prepare: PrepareRun) -> anyhow::Result<RunPrepared> {
@@ -36,4 +38,17 @@ pub(super) fn prepare_run(side: &RunnerSide, prepare: PrepareRun) -> anyhow::Res
         took_ms: Some(took.as_millis() as u64),
         reference: served.map(|s| s.as_str().to_string()),
     })
+}
+
+/// One gesture on the secrets of `run_id`, a Run cloned here.
+pub(super) fn secret_op(side: &RunnerSide, run_id: &str, op: SecretOp) -> Reply {
+    if let Err(e) = side.run(run_id) {
+        return Reply::err(format!("{e:#}"));
+    }
+    match op {
+        SecretOp::Put { name, value } => {
+            Reply::from_result(side.embedded.put_secret(run_id, &name, &value))
+        }
+        SecretOp::Names => Reply::from_result(side.embedded.secret_names(run_id)),
+    }
 }

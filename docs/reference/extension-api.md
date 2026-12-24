@@ -1634,6 +1634,32 @@ What a Run on a provided Runner does differently:
     alone. Both run on a blocking thread, and a panic counts as an `Err`.
   - The archive of a Run does not wait for its Runner: a Runner that is down removes the folder, as
     the workspace, when it links again on the same root.
+- **It keeps the secrets given to each Run** (*Secrets confiés*, protocol revision 11). A person
+  gives a Run a secret while it runs (`pdo secret set <NAME>`, `PUT /runs/{run_id}/secrets/{name}`);
+  a Node uses it with `pdo secret exec <NAME> -- <command>`, which reads the file
+  `pdo-secrets/<NAME>` (the constant `RUN_SECRETS_DIR`) of the Run's private folder: the value and
+  nothing else, `0600` in a folder `0700`, both owned by the user of the sessions. Keep your own
+  files of a Run elsewhere in the folder. The value travels in a frame of the link, which the
+  extension carries unread as any other: a transport that logs its frames would log it.
+  - With the default folder, there is nothing to write. A `RunnerPrivateDirs` that makes the folders
+    itself keeps the secrets too, by three methods; without them, a secret given to a Run of that
+    Runner is refused with a reason.
+  - `put_secret(run_id, name, value: &[u8]) -> Result<(), String>`: write the file whole or not at
+    all, over the one of that name. `name` holds only letters, digits and `_`. Hand the value to what
+    writes as the other user on its standard input, never on a command line, and never put it in a
+    log nor in the reason of an `Err`, which the person who gave the secret reads.
+  - `secret_names(run_id) -> Result<Vec<String>, String>`: the names of the files there, none
+    without a folder.
+  - `remove_secrets(run_id) -> Result<(), String>`: erase them all and leave the rest of the folder,
+    `Ok` when there is none. Called when the daemon tells the Runner that the Run ended, before its
+    processes are stopped, and again with each later list while the Run is held. An `Err` is logged;
+    `remove` erases them with the folder.
+  - **A Run that changes Runner takes its secrets along**: the daemon keeps a copy in the private
+    folder of the Run on its own machine until the Run ends, and calls `put_secret` for each on the
+    new Runner before the first session. A secret the Runner cannot keep then refuses the launch.
+  - A Runner of an earlier revision is sent none: the gift is refused, asking to update its `pdo`.
+  - The three are called as `create` and `remove` are: on a blocking thread, a panic counting as an
+    `Err`, from a process that may have started since.
 - **Its harnesses are declared.** A Runner of protocol revision 10 probes the harnesses installed
   on its machine (each one of the registry, embedded or declared in its `~/.pdo/harnesses/`, whose
   binary is on its harness `PATH`: `<binary> --version`) at its start, every `--harness-probe-ms`
@@ -1995,6 +2021,7 @@ the disk of a Run is not reclaimed:
 | --- | --- |
 | `run_archived` | the Run left the list (one event per Run of a cascade, children first); `heads`, by repository (its path, or the URL of a secondary), the commit the Run ended on there; no payload when it had none |
 | `run_archive_incomplete` | its teardown could not keep or remove everything: `cause` (in words), `left_on_disk` (the absolute folders it left, its run folder first, so that nothing is lost), `bytes_left` (their size when it was found, absent before it was measured) |
+| `run_secret_given` | a person gave the Run a secret: `name`, never the value, and `actor`. The Run's `secrets` lists those `given` (`name`, `given_at`, `given_by`) and the names `erased` when it ended |
 | `run_teardown_done` | after a `run_archive_incomplete`, a teardown that left nothing on the disk: the Archivage incomplet is over; no payload |
 
 The Run stays `archived` throughout. A daemon that meets the same cause again at boot sends nothing

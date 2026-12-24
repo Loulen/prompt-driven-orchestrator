@@ -101,6 +101,17 @@ pub const TOKENS: &[&str] = &["run_id", "node_id", "iter", "run_dir", "worktree"
 /// Why `name` cannot be declared, or `None` when it can: a shell identifier
 /// the core does not set itself.
 pub fn name_refusal(name: &str) -> Option<String> {
+    refusal(name, "it cannot be declared")
+}
+
+/// Why `name` cannot name a **Secret confié** (CONTEXT.md), or `None` when it
+/// can: the variable that carries it follows the rule of the declared ones.
+pub fn secret_name_refusal(name: &str) -> Option<String> {
+    refusal(name, "it cannot name a secret")
+}
+
+/// The rule of both; `reserved` ends the refusal of a name the core sets.
+fn refusal(name: &str, reserved: &str) -> Option<String> {
     let mut chars = name.chars();
     let valid = chars
         .next()
@@ -113,7 +124,7 @@ pub fn name_refusal(name: &str) -> Option<String> {
     }
     if RESERVED_NAMES.contains(&name) || name.starts_with(RESERVED_PREFIX) {
         return Some(format!(
-            "`{name}` is reserved by PDO (PATH, HOME, PDO_*): it cannot be declared"
+            "`{name}` is reserved by PDO (PATH, HOME, PDO_*): {reserved}"
         ));
     }
     None
@@ -371,6 +382,16 @@ mod tests {
             resolved[0].value.as_deref(),
             Some("/repo/.pdo/runs/r1/target")
         );
+    }
+
+    #[test]
+    fn a_secret_is_refused_the_same_names_as_a_secret() {
+        assert_eq!(
+            secret_name_refusal("PATH").unwrap(),
+            "`PATH` is reserved by PDO (PATH, HOME, PDO_*): it cannot name a secret"
+        );
+        assert!(secret_name_refusal("A-B").unwrap().contains("not a valid"));
+        assert_eq!(secret_name_refusal("DEMO"), None);
     }
 
     #[test]

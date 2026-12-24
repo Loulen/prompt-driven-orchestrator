@@ -171,3 +171,27 @@ async fn a_run_set_aside_stays_live_on_the_runner_it_left_until_it_is_gone() {
         .unwrap();
     assert!(w.registry.entrusted_to(&RunnerId::new("r2")).is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_runner_a_run_left_is_told_when_it_ends_or_is_set_aside_elsewhere() {
+    let r2 = RunnerId::new("r2");
+    for ends in [true, false] {
+        let w = world();
+        *w.end.revision.lock().unwrap() = ENTRUSTED_RUNS_REVISION;
+        assigned(&w, A);
+        open_link(&w).await;
+        w.registry.assignments_loaded();
+        w.registry.set_aside_from(A, &RunnerId::new("r1"));
+        // Resumed on another one: `r1` still holds its workspace.
+        w.registry.record(A, Some(r2.clone()));
+        let (registry, elsewhere) = (w.registry.clone(), r2.clone());
+        tokio::task::spawn_blocking(move || match ends {
+            true => registry.end_of_run(A, Path::new("/daemon/a"), RunTidy::Ended),
+            false => registry.set_aside_from(A, &elsewhere),
+        })
+        .await
+        .unwrap();
+        assert_eq!(lists(&w).last(), Some(&vec![]), "ends: {ends}");
+        assert_eq!(lists(&w).len(), 2, "told once more");
+    }
+}

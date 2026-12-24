@@ -162,6 +162,11 @@ pub enum EventKind {
     /// `"run_teardown_done"`.
     RunTeardownDone,
     RunRenamed,
+    /// A person gave the Run a **Secret confié** (CONTEXT.md): its nodes can
+    /// use it (`pdo secret exec`) until the Run ends. Payload: `name`, never
+    /// the value, and `actor`. Projects `RunState::secrets`; given again under
+    /// the same name, the last one holds. Wire form: `"run_secret_given"`.
+    RunSecretGiven,
     /// The Run's read-only secondary list was edited mid-run (#465 slice 2,
     /// ADR-0042). The payload carries the **complete, re-frozen** active list under
     /// `target_repos` (a `Vec<RepoPin>`, SHAs already resolved and aliases already

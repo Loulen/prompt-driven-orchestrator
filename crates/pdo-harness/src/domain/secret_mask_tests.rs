@@ -1,7 +1,7 @@
 use super::*;
 
 fn masked(text: &str) -> String {
-    mask_text(text, &[]).into_owned()
+    mask_text(text, &KnownSecrets::default()).into_owned()
 }
 
 /// A text with its fake secrets assembled at run time: no literal in the
@@ -120,7 +120,10 @@ fn secret_assignments_lose_their_value() {
 
 #[test]
 fn declared_secret_values_are_masked_wherever_they_appear() {
-    let secrets = vec!["Very-Private-42".to_string(), "abc".to_string()];
+    let secrets = KnownSecrets {
+        values: vec!["Very-Private-42".to_string(), "abc".to_string()],
+        ..Default::default()
+    };
     assert_eq!(
         mask_text("echo Very-Private-42 and abc", &secrets),
         m("echo {M} and abc")
@@ -130,7 +133,10 @@ fn declared_secret_values_are_masked_wherever_they_appear() {
 #[test]
 fn a_text_without_a_secret_is_borrowed_as_is() {
     let text = "nothing to see, alice@example.com stays";
-    assert!(matches!(mask_text(text, &[]), Cow::Borrowed(_)));
+    assert!(matches!(
+        mask_text(text, &KnownSecrets::default()),
+        Cow::Borrowed(_)
+    ));
 }
 
 #[test]
@@ -141,7 +147,7 @@ fn a_jsonl_line_stays_valid_and_its_usage_untouched() {
         \"usage\":{\"input_tokens\":12,\"output_tokens\":3},\
         \"content\":[{\"type\":\"text\",\"text\":\"use <GL>xY12ab34CD56ef78GH90\"}]}}\n",
     );
-    let out = mask_line(&line, &[]);
+    let out = mask_line(&line, &KnownSecrets::default());
     assert!(out.ends_with('\n'));
     let value: serde_json::Value = serde_json::from_str(out.trim_end()).unwrap();
     assert_eq!(
@@ -156,30 +162,36 @@ fn a_jsonl_line_stays_valid_and_its_usage_untouched() {
 #[test]
 fn a_jsonl_line_without_a_secret_is_kept_byte_for_byte() {
     let line = "{ \"b\": 1,  \"a\": \"plain\" }\n";
-    assert!(matches!(mask_line(line, &[]), Cow::Borrowed(_)));
+    assert!(matches!(
+        mask_line(line, &KnownSecrets::default()),
+        Cow::Borrowed(_)
+    ));
 }
 
 #[test]
 fn a_line_that_is_no_json_is_masked_as_text_without_breaking_its_quotes() {
     let line = "{\"text\":\"TOKEN=abcdefgh123\\nnext\", \"cut";
     assert_eq!(
-        mask_line(line, &[]),
+        mask_line(line, &KnownSecrets::default()),
         m("{\"text\":\"TOKEN={M}\\nnext\", \"cut")
     );
     let key = f("{\"t\":\"-----BEGIN <PK>-----\\nMIIE\\n-----END <PK>-----\"} x");
-    assert_eq!(mask_line(&key, &[]), m("{\"t\":\"{M}\"} x"));
+    assert_eq!(
+        mask_line(&key, &KnownSecrets::default()),
+        m("{\"t\":\"{M}\"} x")
+    );
 }
 
 #[test]
 fn a_private_key_header_cut_inside_a_character_does_not_panic() {
     let text = format!("-----BEGIN {} la clé est protégée", "é".repeat(60));
-    assert_eq!(mask_text(&text, &[]), text);
+    assert_eq!(mask_text(&text, &KnownSecrets::default()), text);
 }
 
 #[test]
 fn the_value_of_a_key_naming_a_secret_is_masked() {
     let line = "{\"input\":{\"password\":\"hunter2xyz\",\"headers\":{\"Authorization\":\"Bearer opaque123\"},\"max_tokens\":\"4096\"}}";
-    let out = mask_line(line, &[]);
+    let out = mask_line(line, &KnownSecrets::default());
     let value: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(value["input"]["password"], MARKER);
     assert_eq!(

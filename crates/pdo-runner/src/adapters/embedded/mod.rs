@@ -10,6 +10,7 @@ mod mirror;
 mod private_dir;
 mod reads;
 mod sandbox;
+mod secrets;
 mod sessions;
 mod workspaces;
 

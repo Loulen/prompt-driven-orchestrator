@@ -3,14 +3,14 @@
 //! another Unix user would: none unless the Runner's command line says where
 //! (`--private-dirs <base>`, through `RunnerSetup::args`), so a folder is
 //! `<base>/<run id>`. Every call is written in `<base>/calls`, one `create
-//! <run>` or `remove <run>` per line; while `<base>/stuck` exists, a removal
-//! is refused and leaves the folder.
+//! <run>`, `remove <run>`, `put <run>/<name>` or `erase <run>` per line; while
+//! `<base>/stuck` exists, a removal is refused and leaves the folder.
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use pdo::extension_api::{RunnerModeArgs, RunnerPrivateDirs};
+use pdo::extension_api::{RunnerModeArgs, RunnerPrivateDirs, RUN_SECRETS_DIR};
 
 struct Under(PathBuf);
 
@@ -46,6 +46,31 @@ impl RunnerPrivateDirs for Under {
             return Err("the folder is stuck".into());
         }
         match std::fs::remove_dir_all(self.0.join(run_id)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    }
+
+    fn put_secret(&self, run_id: &str, name: &str, value: &[u8]) -> Result<(), String> {
+        self.called("put", &format!("{run_id}/{name}"));
+        let dir = self.0.join(run_id).join(RUN_SECRETS_DIR);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join(name), value).map_err(|e| e.to_string())
+    }
+
+    fn secret_names(&self, run_id: &str) -> Result<Vec<String>, String> {
+        let names = std::fs::read_dir(self.0.join(run_id).join(RUN_SECRETS_DIR));
+        Ok(names
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect())
+    }
+
+    fn remove_secrets(&self, run_id: &str) -> Result<(), String> {
+        self.called("erase", run_id);
+        match std::fs::remove_dir_all(self.0.join(run_id).join(RUN_SECRETS_DIR)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
             _ => Ok(()),
         }

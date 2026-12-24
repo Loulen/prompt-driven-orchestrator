@@ -44,12 +44,15 @@ impl Entrusting {
 
 impl RunnerRegistry {
     /// `run_id` ended or is gone: tidied on the embedded Runner, or its
-    /// provided Runner told what it is entrusted now.
+    /// provided Runner told what it is entrusted now. So is the one it was
+    /// set aside from before it resumed elsewhere: what it still holds of the
+    /// Run, its Secrets confiés included, does not outlive it there.
     pub(super) fn tidy_run(&self, run_id: &str, run_dir: &Path, tidy: RunTidy) {
         let Some(runner) = self.runner_of(run_id).or_else(|| self.left_by(run_id)) else {
             self.embedded.end_of_run(run_id, run_dir, tidy);
             return;
         };
+        let left = self.aside_runs().get(run_id).cloned();
         match tidy {
             RunTidy::Ended => {
                 self.ended_runs().insert(run_id.to_string());
@@ -61,6 +64,10 @@ impl RunnerRegistry {
             }
         }
         self.entrust(&runner);
+        if let Some(left) = left.filter(|left| *left != runner) {
+            self.aside_runs().remove(run_id);
+            self.entrust(&left);
+        }
     }
 
     /// `run_id` left `runner` (archived, forgotten): it is not ended any
@@ -75,10 +82,16 @@ impl RunnerRegistry {
 
     /// `run_id` was set aside from `runner` (ADR-0133), its Affectation
     /// given back: its workspace stays there, said live, until the Run runs
-    /// again on a Runner or is gone.
+    /// again on a Runner or is gone. A Runner it left before that one is
+    /// told it holds the Run no more.
     pub fn set_aside_from(&self, run_id: &str, runner: &RunnerId) {
-        let _held = self.entrusting.hold();
-        self.aside_runs().insert(run_id.to_string(), runner.clone());
+        let before = {
+            let _held = self.entrusting.hold();
+            self.aside_runs().insert(run_id.to_string(), runner.clone())
+        };
+        if let Some(before) = before.filter(|before| before != runner) {
+            self.entrust(&before);
+        }
     }
 
     /// The Runner `run_id` was set aside from, while it runs nowhere.

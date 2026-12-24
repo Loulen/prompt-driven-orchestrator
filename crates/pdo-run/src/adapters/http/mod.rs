@@ -18,6 +18,7 @@ mod presence;
 pub mod read_guard;
 mod run_detail;
 pub mod runs;
+mod secrets;
 mod set_aside;
 mod stale;
 mod starter_setup;
@@ -87,6 +88,9 @@ pub fn router(runs: Arc<Runs>) -> Router {
         .route("/runs/{run_id}/manager/stop", post(runs::stop_manager))
         // ADR-0133: set a Run aside (its Reprise: an answer, `resume_run`).
         .route("/runs/{run_id}/set-aside", post(set_aside::set_aside))
+        // The Secrets confiés of the Run: names out, a value only in.
+        .route("/runs/{run_id}/secrets", get(secrets::list))
+        .route("/runs/{run_id}/secrets/{name}", put(secrets::give))
         .route("/ws", get(ws::upgrade))
         .route("/runs/{run_id}", get(run_detail::detail))
         .route("/runs/{run_id}/events", get(run_detail::events))

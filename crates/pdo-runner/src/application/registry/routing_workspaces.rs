@@ -1,4 +1,4 @@
-//! The workspace and sandbox operations, routed to the Runner of the Run a
+//! The workspace, secret and sandbox operations, routed to the Runner of the Run a
 //! path belongs to; the reads, always the daemon's (a provided Runner's Run
 //! is read from its mirror).
 
@@ -12,11 +12,12 @@ use crate::application::reads::{GitError, Integration, Reads};
 use crate::application::sandboxes::{
     MirrorRequest, SandboxPrepError, SandboxRequest, Sandboxes, TranscriptLocations,
 };
+use crate::application::secrets::Secrets;
 use crate::application::workspaces::{
     DeliverRequest, EnsuredSubWorktree, SubWorktreeState, Workspaces,
 };
 use crate::application::BoxFuture;
-use crate::domain::contract::Sequenced;
+use crate::domain::contract::{SecretValue, Sequenced};
 
 impl Workspaces for RunnerRegistry {
     fn create_worktree(
@@ -144,6 +145,34 @@ impl Workspaces for RunnerRegistry {
 
     fn private_dir_left(&self, run_id: &str) -> Option<PathBuf> {
         self.embedded.private_dir_left(run_id)
+    }
+}
+
+impl Secrets for RunnerRegistry {
+    /// On the daemon's machine always, its copy what the next Runner of the
+    /// Run is given (a Reprise elsewhere), then on the provided Runner that
+    /// holds the Run. A Run given a secret lives: no list said before tidies it.
+    fn put_secret(&self, run_id: &str, name: &str, value: &SecretValue) -> anyhow::Result<()> {
+        self.revived(run_id);
+        self.embedded.put_secret(run_id, name, value)?;
+        match self.provided_for(run_id) {
+            Some(provided) => provided.put_secret(run_id, name, value),
+            None => Ok(()),
+        }
+    }
+
+    fn secret_names(&self, run_id: &str) -> anyhow::Result<Vec<String>> {
+        self.of_run(run_id).secret_names(run_id)
+    }
+
+    /// The daemon's copy: a provided Runner erases its own, told that the
+    /// Run ended ([`RunTidy`](crate::domain::end_of_run::RunTidy)).
+    fn remove_secrets(&self, run_id: &str) -> anyhow::Result<()> {
+        self.embedded.remove_secrets(run_id)
+    }
+
+    fn secrets_kept(&self, run_id: &str) -> anyhow::Result<Vec<(String, SecretValue)>> {
+        self.embedded.secrets_kept(run_id)
     }
 }
 

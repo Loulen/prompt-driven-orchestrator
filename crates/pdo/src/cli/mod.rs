@@ -12,6 +12,7 @@ mod docs;
 mod ext;
 mod migrate;
 mod whoami;
+mod with_secret;
 
 use std::net::IpAddr;
 
@@ -21,7 +22,7 @@ use pdo_platform::adapters::cli::{
     AuditArgs, BugReportAction, PageAction, ServiceAction, UpdateAction,
 };
 use pdo_review::adapters::cli::ReviewAction;
-use pdo_run::adapters::cli::{NodeAction, RunAction, StarterPipelinesAction};
+use pdo_run::adapters::cli::{NodeAction, RunAction, SecretAction, StarterPipelinesAction};
 use pdo_session::adapters::cli::support::SupportAction;
 use pdo_session::adapters::cli::SessionAction;
 use pdo_settings::adapters::cli::SettingsAction;
@@ -34,6 +35,7 @@ pub use docs::run_docs;
 pub use ext::run_ext;
 pub use migrate::run_migrate;
 pub use whoami::run_whoami;
+pub use with_secret::exec_with_secret;
 
 const DEFAULT_PORT: u16 = pdo_platform::domain::service_unit::DEFAULT_PORT;
 
@@ -187,6 +189,14 @@ pub enum Commands {
     Run {
         #[command(subcommand)]
         action: Box<RunAction>,
+    },
+    /// The secrets given to a Run while it runs: a token or a password its
+    /// nodes need. `set` gives one, typed without echo; `exec` runs one
+    /// command with it in its environment; `list` names them. No command
+    /// prints a value. They are erased when the Run ends.
+    Secret {
+        #[command(subcommand)]
+        action: SecretAction,
     },
     /// Mount directories as live pages through the daemon.
     Page {

@@ -69,9 +69,10 @@ pub(super) struct FakeEnd {
     pub(super) drops: Mutex<bool>,
     /// The versions of the harnesses the fake Runner's `Welcome` declares.
     pub(super) harnesses: Mutex<Option<crate::domain::contract::HarnessVersions>>,
-    /// Versions the fake Runner sends by event before its `Welcome`, as a
-    /// probe that ended while the link opened.
+    /// Versions it sends by event before its `Welcome` (a probe just ended).
     pub(super) declares_on_hello: Mutex<Option<crate::domain::contract::HarnessVersions>>,
+    /// The fake Runner answers every `Secrets` with an error.
+    pub(super) refuse_secrets: Mutex<bool>,
 }
 
 impl FakeEnd {
@@ -137,6 +138,7 @@ impl FakeEnd {
                     })
                     .collect::<Vec<_>>(),
             ),
+            RunnerRequest::Secrets { op, .. } => super::secrets::answer(self, op),
             _ => Reply::ok(()),
         }
     }

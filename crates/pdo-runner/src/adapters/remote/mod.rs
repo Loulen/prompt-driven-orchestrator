@@ -25,6 +25,7 @@ mod provided;
 mod purge;
 mod resume_point;
 mod runs;
+mod secrets;
 mod seeded_skills;
 mod terminal;
 mod workspaces;

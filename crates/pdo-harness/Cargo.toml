@@ -13,6 +13,8 @@ aho-corasick = "1.1"
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
+# The fingerprint a secret given to a Run is masked by.
+sha2.workspace = true
 # The probe's disposable TMPDIR (CORE-140).
 tempfile.workspace = true
 tokio.workspace = true

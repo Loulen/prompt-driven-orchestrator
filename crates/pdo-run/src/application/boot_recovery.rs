@@ -72,6 +72,11 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
             None => continue,
         };
 
+        // Its Secrets confiés, when the daemon stopped as the Run ended.
+        if run_state.status.is_terminal() {
+            crate::application::run_secrets::erase_on_end(state, run_id).await;
+        }
+
         // (0) Terminal run still projecting a session-holding node (#215).
         // Fail-fast can mark the whole run Failed while a sibling node is still
         // Running, so a terminal run can survive a restart with an inconsistent

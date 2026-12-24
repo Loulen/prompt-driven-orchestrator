@@ -19,6 +19,7 @@ import type { RepoPin } from "./RepoPin";
 import type { ReviewComment } from "./ReviewComment";
 import type { RunPreparation } from "./RunPreparation";
 import type { RunProvenance } from "./RunProvenance";
+import type { RunSecrets } from "./RunSecrets";
 import type { RunStatus } from "./RunStatus";
 import type { SandboxMode } from "./SandboxMode";
 import type { SandboxPrepState } from "./SandboxPrepState";
@@ -226,18 +227,18 @@ sandbox_prep?: SandboxPrepState,
  * Its Archivage incomplet, from its last `RunArchiveIncomplete`, until a
  * `RunTeardownDone`. Boxed: a `RunState` is moved through deep stacks.
  */
-archive_incomplete?: ArchiveIncomplete, source_branch?: string, 
+archive_incomplete?: ArchiveIncomplete, 
+/**
+ * The Secrets confiés it was given: names, never a value.
+ */
+secrets?: RunSecrets, source_branch?: string, 
 /**
  * Why the **pre-cut fetch** of the Trigger fire that created this Run failed
  * (#804, ADR-0070 §1), frozen from the `RunStarted` payload.
  *
- * Set ONLY on a fired Run whose fetch did not happen. Absent on every manual
- * Run (its form fetched before it opened), on every CLI-created child (it cuts
- * without fetching, by design — ADR-0070 §3) and on every fire that refreshed
- * fine. Its presence is **not** a failure signal: the Run started, from the
- * last state known locally, and the detail says so rather than leaving someone
- * to wonder why the fork point looks old. Nothing branches on it — it drives a
- * sentence, never `status`, admission or liveness.
+ * Set ONLY on a fired Run whose fetch did not happen: a manual Run's form
+ * fetched before, a CLI-created child never does (ADR-0070 §3). **Not** a
+ * failure signal: it drives a sentence, never `status` nor liveness.
  */
 source_fetch_error?: SourceFetchError, 
 /**

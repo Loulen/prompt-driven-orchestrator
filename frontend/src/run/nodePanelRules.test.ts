@@ -7,7 +7,7 @@ import type { SetAsidePhase } from "../shared/generated/SetAsidePhase";
 import type { TranscriptEntry } from "../shared/generated/TranscriptEntry";
 import { calls, says, thread } from "../test/nodePanel";
 import { table } from "../test/table";
-import { activityCount, activityDigest, formAnswer, liveFormAnswer, promptMarkdown, threadItems, type ToolEntry } from "./model/conversation";
+import { activityCount, activityDigest, activityState, formAnswer, hasUnanswered, liveFormAnswer, promptMarkdown, threadItems, type ToolEntry } from "./model/conversation";
 import { displayedDurations, iterationDurations, type IterationTiming } from "./model/iterationDuration";
 import { liveDisplayPath, newestUpdate } from "./model/liveArtifacts";
 import { answeredPreview, clickOption, NO_PICK, questionCardState, typeOther } from "./model/nativeQuestion";
@@ -123,6 +123,23 @@ describe("a call of the agent", () => {
       (tools) => [activityDigest(tools), activityDigest(tools, true)],
     );
     table<number, string>({ one: [1, "1 action"], several: [3, "3 actions"] }, activityCount);
+  });
+
+  it("left without an answer by an iteration that ended is not done; beside a failed one, the cross stays (CORE-662)", () => {
+    type Status = "ok" | "error" | "pending";
+    table<[Status[], boolean], [string, boolean]>(
+      {
+        "at work": [[["ok", "pending"], true], ["running", false]],
+        "all answered": [[["ok", "ok"], false], ["done", false]],
+        "one failed": [[["error", "ok"], false], ["error", false]],
+        "one unanswered": [[["ok", "pending"], false], ["unanswered", true]],
+        "one failed, one unanswered": [[["error", "pending"], false], ["error", true]],
+      },
+      ([went, live]) => {
+        const tools = went.map((status) => calls("Bash", "ls", { status }) as ToolEntry);
+        return [activityState(tools, live), hasUnanswered(tools, live)];
+      },
+    );
   });
 
   it("reads claude's bash mode as code, whatever the code holds", () => {

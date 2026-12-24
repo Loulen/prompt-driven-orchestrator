@@ -4,6 +4,7 @@ import type { TranscriptOrder } from "../../lib/uiPrefs";
 import { useArchivedSinceLoad } from "./runsList/archivedSinceLoad";
 import {
   EMPTY_TRANSCRIPT,
+  hasPending,
   leftBehind,
   loadedEnd,
   mergeCounts,
@@ -18,6 +19,8 @@ import {
 export const TRANSCRIPT_PAGE = 50;
 /** How often a live iteration's transcript is re-read, in ms. */
 export const TRANSCRIPT_POLL_MS = 2000;
+/** How many more times an iteration that just ended is re-read while a call has no answer. */
+const SETTLE_READS = 5;
 
 /** What a read folds into the view: its entries, only its counts, or — the
  *  first read of a view shown newest first — its entries when they reach the
@@ -36,6 +39,7 @@ type ReadMode = "page" | "counts" | "head" | "call";
  *
  * While the iteration is `live`, it reads what the session appends (and the
  * results of the tool calls still running), never the whole transcript again.
+ * Ended with a call still without an answer, it reads a few more times.
  * Past the loaded entries, a live read only updates the counts: the reader
  * loads the rest by scrolling.
  *
@@ -146,14 +150,20 @@ export function useTranscript(
   }, [read, order]);
 
   // Live: re-read on a cadence. An iteration that settles under the reader's
-  // eyes gets one last read, for what landed as it ended.
+  // eyes gets one last read, for what landed as it ended, then a few more while
+  // a call has no answer: the last one may land seconds after the end.
   const wasLive = useRef(live);
   useEffect(() => {
     const settled = wasLive.current && !live;
     wasLive.current = live;
     if (settled) refresh();
-    if (!live) return;
-    const timer = window.setInterval(refresh, TRANSCRIPT_POLL_MS);
+    if (!live && !settled) return;
+    let left = live ? Infinity : SETTLE_READS;
+    const timer = window.setInterval(() => {
+      if (!live && (left === 0 || !hasPending(viewRef.current))) return window.clearInterval(timer);
+      left -= 1;
+      refresh();
+    }, TRANSCRIPT_POLL_MS);
     return () => window.clearInterval(timer);
   }, [live, refresh]);
 

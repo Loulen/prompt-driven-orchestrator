@@ -121,7 +121,7 @@ it("the thread reads the transcript as a chat: the brief folded, PDO's lines apa
       "<loader-circle>No output yet",
     ],
     [
-      "[<circle-check> Bash · npm run build‹npm run build› +1 <chevron-down>]",
+      "[<circle-dashed> Bash · npm run build‹npm run build› no result‹The session ended before this call returned› +1 <chevron-down>]",
       "[<chevron-right> <wrench> Grep cart‹cart›]",
       "[<chevron-down> <wrench> Bash npm run build‹npm run build› no result‹The session ended before this call returned›]",
       "Input",
@@ -197,6 +197,36 @@ it("the thread follows the agent past a call left without an answer, and shows t
     "opened on 53": ["agent: line 52, running running", "agent: line 55, running running", "agent: line 142, running running", "agent: line 143, running done", "agent: line 146, done done"],
     "opened on 120": ["agent: line 119, running running", "agent: line 122, running running", "agent: line 209, running running", "agent: line 210, running done", "agent: line 213, done done"],
   });
+});
+
+it("a call its iteration ended without answering says so; its answer is looked for five more times (CORE-662)", async () => {
+  const went = (last: "pending" | "ok") => thread(says("Go", "prompt"), calls("Grep", "cart"), says("Building."), calls("Bash", "vite build", { status: last }));
+  const { node, reopen } = await open({ transcript: went("pending") });
+  const steps: Record<string, unknown> = {};
+  for (const [what, status, last] of [["its answer lands", "completed", "ok"], ["it never does", "interrupted", "pending"]] as const) {
+    panel.state.transcript = went("pending");
+    await reopen({ status: "running", completed_at: null });
+    const reads = () => panel.asked(/transcript\?/).length;
+    let before = reads();
+    await node({ status, completed_at: at("10:00") });
+    const seen = [[reads() - before, ...items().slice(1)]];
+    panel.state.transcript = went(last);
+    before = reads();
+    for (let beat = 0; beat < 8; beat++) await settle(2_000);
+    steps[what] = [...seen, [reads() - before, ...items().slice(1)]];
+  }
+  // A failed call keeps its cross beside the one the row names.
+  panel.state.transcript = thread(says("Go", "prompt"), calls("Bash", "make", { status: "error" }), calls("Read", "spec.md", { status: "pending" }));
+  await reopen({ status: "failed", completed_at: at("10:00") });
+  const before = ["done: [<circle-check> Grep · cart <chevron-right>]", "agent: Building."];
+  const unanswered = "unanswered: [<circle-dashed> Bash · vite build no result <chevron-right>]";
+  expect([steps, items().at(-1)]).toEqual([
+    {
+      "its answer lands": [[1, ...before, unanswered], [1, ...before, "done: [<circle-check> Bash · vite build <chevron-right>]"]],
+      "it never does": [[1, ...before, unanswered], [5, ...before, unanswered]],
+    },
+    "error: [<circle-x> Read · spec.md no result +1 <chevron-right>]",
+  ]);
 });
 
 it("a short thread loads what is older until it fills the pane", async () => {

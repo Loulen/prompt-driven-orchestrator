@@ -29,7 +29,7 @@ it("holds one section per lap of each agent, in the order they started, under th
   const waits = ran("later", [["waiting", null]]);
   const run = chatRun([analyst(), reviewer({ status: "awaiting_user" }), build, alongside, lost, bare, waits]);
   run.node_defs.push(...["build", "scout", "lost", "bare", "later", "ghost"].map((id) => ({ id, node_type: id === "build" ? "script" : id === "scout" ? undefined : "agent" }) as never));
-  const page = await openChat(run, { transcripts: { "scout/1": thread(calls("Bash", "ls -la"), calls("Read", "/repo/README.md")) } });
+  const page = await openChat(run, { transcripts: { "scout/1": thread(calls("Bash", "ls -la"), calls("Read", "/repo/README.md")), "lost/1": thread(calls("Bash", "make", { status: "pending" })) } });
   expect([...screen.getByTestId("chat-thread-list").children].map((el) => look(el))).toEqual([
     ["Run started · 08:59 · ship"],
     ["<bot: Agent> Analyst <circle-check: Completed> iteration 1 09:00 → 09:10 10m 0s", "<message-square> No message"],
@@ -47,7 +47,8 @@ it("holds one section per lap of each agent, in the order they started, under th
       "<user-round: Interactive agent> Reviewer <circle-question-mark: Awaiting you> iteration 2 09:31 → 29m 0s",
       "<loader-circle> Waiting for the first message",
     ],
-    ["<bot: Agent> lost <circle-x: Failed> iteration 1", "<message-square> No message"],
+    // It ended before its call was answered (CORE-662).
+    ["<bot: Agent> lost <circle-x: Failed> iteration 1", "[<circle-dashed> 1 action · Bash make no result <chevron-right>]"],
   ]);
   expect(screen.getAllByTestId("chat-node-section").map((el) => `${el.dataset.section}${el.dataset.live ? " live" : ""} ${within(el).getByTestId("chat-node-separator").dataset.st}`)).toEqual([
     "analyst/1 done",

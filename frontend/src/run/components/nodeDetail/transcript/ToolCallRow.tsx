@@ -7,6 +7,7 @@ import type { TranscriptToolStatus } from "../../../../shared/generated/Transcri
 import { fetchToolCallDetail } from "../../../api/transcript";
 import { formatBytes } from "../../../model/transcript";
 import { useFocusUnfold } from "../../../store/runSearchStore";
+import NoResult from "./NoResult";
 
 /** A tool call of the transcript, folded on one line (name, summary, lines
  *  changed, output size); its input — or its diff, for a call that replaces
@@ -122,11 +123,7 @@ export default function ToolCallRow({
             running
           </span>
         )}
-        {status === "pending" && !live && (
-          <span className="ri-tx__st" title="The session ended before this call returned">
-            no result
-          </span>
-        )}
+        {status === "pending" && !live && <NoResult />}
       </button>
       {open && (
         <div className="ri-tx__detail" data-testid="transcript-tool-detail">

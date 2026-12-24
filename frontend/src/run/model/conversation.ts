@@ -168,13 +168,19 @@ function codeBlock(code: string, lang: string): string {
   return `${fence}${lang}\n${code}\n${fence}`;
 }
 
-/** Where an activity row stands: its step still running, one failed, or all done. */
-export type ActivityState = "running" | "error" | "done";
+/** Where an activity row stands: its step still running, one failed, one the
+ *  iteration ended without answering, or all done. */
+export type ActivityState = "running" | "error" | "unanswered" | "done";
 
 export function activityState(tools: readonly ToolEntry[], live: boolean): ActivityState {
   if (live && tools.some((tool) => tool.status === "pending")) return "running";
   if (tools.some((tool) => tool.status === "error")) return "error";
-  return "done";
+  return hasUnanswered(tools, live) ? "unanswered" : "done";
+}
+
+/** Whether the iteration ended before one of these calls returned (beside a failed one too). */
+export function hasUnanswered(tools: readonly ToolEntry[], live: boolean): boolean {
+  return !live && tools.some((tool) => tool.status === "pending");
 }
 
 /** « 1 action », « 3 actions ». */

@@ -70,6 +70,23 @@ async fn a_run_command_asks_about_the_run_and_a_node_command_about_its_node() {
     );
 }
 
+/// The Autorisation comes before the Run: who may not send a command does not
+/// learn which Runs exist.
+#[tokio::test]
+async fn a_refused_command_answers_403_on_an_unknown_run_too() {
+    let w = world();
+    *w.host.refuse.lock().unwrap() = true;
+
+    let (status, body) = command(
+        &w,
+        serde_json::json!({ "kind": "kill_node", "node_id": "worker" }),
+    )
+    .await;
+
+    assert_eq!(status, 403, "{body}");
+    assert_eq!(kinds(&w, "r1"), vec![], "nothing was written");
+}
+
 #[tokio::test]
 async fn a_forgotten_run_answers_410_before_the_parse_and_the_authorization() {
     let w = world();

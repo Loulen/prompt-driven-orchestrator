@@ -217,6 +217,11 @@ async fn a_failed_run_is_reopened_and_an_unknown_run_exits_4() {
         vec!["run", "show", "no-such-run"],
         vec!["run", "cancel", "no-such-run"],
         vec!["run", "pipeline", "show", "no-such-run"],
+        vec!["run", "rename", "no-such-run", "Renamed"],
+        vec!["run", "inject", "no-such-run", "a.md", "--content", "x"],
+        vec!["node", "kill", "no-such-run", "worker", "--iter", "1"],
+        vec!["node", "skip", "no-such-run", "worker", "--iter", "1"],
+        vec!["node", "done", "no-such-run", "worker", "--iter", "1"],
     ] {
         let out = pdo(&daemon, &args).await;
         assert_eq!(out.code, Some(4), "{args:?}: {}{}", out.stdout, out.stderr);

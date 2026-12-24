@@ -121,27 +121,50 @@ async fn start_node_command_force_spawns_pending_node() {
         "force-spawn returned {status}: {body}"
     );
 
+    // The command is logged once the start is admitted: right before the
+    // `NodeStarted` the force-spawn produced.
     let events = load_events(&state.db, run_id).await.unwrap();
-    // The audit CommandIssued event landed...
-    assert!(
-        events
-            .iter()
-            .any(|e| e.kind == event_log::EventKind::CommandIssued
-                && e.payload
-                    .as_ref()
-                    .and_then(|p| p.get("command"))
-                    .and_then(|c| c.as_str())
-                    == Some("start_node")),
-        "expected a start_node CommandIssued audit event"
+    let issued = events
+        .iter()
+        .position(|e| {
+            e.kind == event_log::EventKind::CommandIssued
+                && e.payload.as_ref().and_then(|p| p.get("command"))
+                    == Some(&serde_json::json!("start_node"))
+        })
+        .expect("a start_node CommandIssued audit event");
+    let started = &events[issued + 1];
+    assert_eq!(
+        (&started.kind, started.node_id.as_deref()),
+        (&event_log::EventKind::NodeStarted, Some("worker"))
     );
-    // ...and so did the NodeStarted the force-spawn produced.
-    assert!(
-        events
-            .iter()
-            .any(|e| e.kind == event_log::EventKind::NodeStarted
-                && e.node_id.as_deref() == Some("worker")),
-        "expected a NodeStarted event for the force-spawned worker"
+}
+
+/// A start the Run refuses leaves its log as it was: the Start button's 409
+/// never wrote anything, the command's writes nothing either.
+#[tokio::test]
+async fn start_node_command_refused_on_a_running_node_writes_nothing() {
+    let state = test_state().await;
+    let run_id = "start-cmd-running";
+    seed_run_for_node_control(&state, run_id, "test-pipe").await;
+    seed_node_started(&state, run_id, "worker", 1).await;
+    let before = load_events(&state.db, run_id).await.unwrap().len();
+
+    let (status, _, body) = command_triplet(
+        &state,
+        run_id,
+        r#"{"kind":"start_node","node_id":"worker"}"#,
+    )
+    .await;
+
+    assert_eq!(
+        (status, body.as_str()),
+        (
+            StatusCode::CONFLICT,
+            r#"{"error":"node is already running"}"#
+        )
     );
+    let after = load_events(&state.db, run_id).await.unwrap();
+    assert_eq!(after.len(), before, "{after:?}");
 }
 
 #[tokio::test]
@@ -241,6 +264,7 @@ async fn force_spawn_at_session_cap_is_rejected() {
 
     let run_id = "cap-target";
     seed_run_for_node_control(&state, run_id, "test-pipe").await;
+    let before = load_events(&state.db, run_id).await.unwrap().len();
 
     let app = build_router(state.clone());
     let resp = app
@@ -261,14 +285,19 @@ async fn force_spawn_at_session_cap_is_rejected() {
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["error"], "session cap reached");
 
-    // The target's worker must not have started.
-    let events = load_events(&state.db, run_id).await.unwrap();
-    assert!(
-        !events
-            .iter()
-            .any(|e| e.kind == event_log::EventKind::NodeStarted),
-        "no NodeStarted may be appended when force-spawn is rejected at the cap"
-    );
+    // The Manager's command gets the same refusal.
+    let (status, _, body) = command_triplet(
+        &state,
+        run_id,
+        r#"{"kind":"start_node","node_id":"worker"}"#,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(body.contains("session cap reached"), "{body}");
+
+    // Neither started the worker nor left a trace in the target's log.
+    let after = load_events(&state.db, run_id).await.unwrap();
+    assert_eq!(after.len(), before, "{after:?}");
 }
 
 /// INV-3: at the daemon-wide session cap, `spawn_node` throttles the

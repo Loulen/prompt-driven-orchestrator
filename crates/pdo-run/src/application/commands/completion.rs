@@ -8,21 +8,17 @@ pub(super) async fn mark_node_done(
     node_id: String,
     iter: i64,
 ) -> Response {
-    // NOT `load_projected`, which would 404 on an unstarted run: this arm
-    // needs the `Option<RunState>` itself, so `None` maps to `Allow` and
-    // falls back on a synthetic empty `RunState`.
-    let events = match load_events(&state, &run_id).await {
-        Ok(e) => e,
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("error: {e}") })),
-            )
-                .into_response();
-        }
+    let (events, run_state) = match load_projected(&state, &run_id).await {
+        Ok(v) => v,
+        Err(resp) => return *resp,
     };
-    let run_state = projection::project(&events);
 
+    // A duplicate never re-opens the Run: answer its no-op first.
+    if let Some(stop) =
+        duplicate_completion_stop(&run_state, "mark_node_done", &run_id, &node_id, iter)
+    {
+        return stop.into_response();
+    }
     // ADR-0049: completing a node on a terminal (or incident-parked) Run
     // embeds the re-open, so the completion lands on a live Run instead of
     // the guard's "resume the run first" 409. The re-open is written only
@@ -30,21 +26,9 @@ pub(super) async fn mark_node_done(
     // validation and the delivery all read its **preview**, so a refusal —
     // a push the remote refuses, say — leaves the Run as it was instead of
     // `running` with no node live.
-    let (run_state, needs_reopen) = match run_state {
-        Some(rs) => {
-            // A duplicate never re-opens the Run: answer its no-op first.
-            if let Some(stop) =
-                duplicate_completion_stop(&rs, "mark_node_done", &run_id, &node_id, iter)
-            {
-                return stop.into_response();
-            }
-            let needs_reopen =
-                crate::application::reopen::needs_reopen(&rs).then(|| Box::new(rs.clone()));
-            let preview = crate::application::reopen::preview_reopen(&events, rs);
-            (Some(preview), needs_reopen)
-        }
-        None => (None, None),
-    };
+    let needs_reopen =
+        crate::application::reopen::needs_reopen(&run_state).then(|| Box::new(run_state.clone()));
+    let run_state = crate::application::reopen::preview_reopen(&events, run_state);
 
     // Validate against the projected state BEFORE any side effect (output
     // validation, append, downstream dispatch) — the same pure decision as
@@ -53,7 +37,7 @@ pub(super) async fn mark_node_done(
     // The invariant cannot live on `CompletionAttempt`: this arm never
     // builds one, and it is the whole UI path.
     if let Some(stop) = completion_head_gate(
-        run_advance::evaluate_mark_done_head(run_state.as_ref(), &run_id, &node_id, iter),
+        run_advance::evaluate_mark_done_head(Some(&run_state), &run_id, &node_id, iter),
         "mark_node_done",
         &run_id,
         &node_id,
@@ -62,10 +46,8 @@ pub(super) async fn mark_node_done(
         return stop.into_response();
     }
 
-    let empty_run_state = state::RunState::new(run_id.clone(), String::new());
-    let rs_ref = run_state.as_ref().unwrap_or(&empty_run_state);
-    let pipeline_path = resolve_run_pipeline_path(&state, rs_ref);
-    let worktree_dir = crate::application::paths::run_worktree(&state, rs_ref);
+    let pipeline_path = resolve_run_pipeline_path(&state, &run_state);
+    let worktree_dir = crate::application::paths::run_worktree(&state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
 
     // The shared chokepoint (#490). Both surfaces project the refusal
@@ -78,7 +60,7 @@ pub(super) async fn mark_node_done(
         iter,
         &artifacts_dir,
         &run_id,
-        rs_ref,
+        &run_state,
     )
     .await
     {
@@ -97,10 +79,10 @@ pub(super) async fn mark_node_done(
     // CORE-383: a Run sans dépôt has no branch to deliver onto. CORE-527: a
     // node marked done while `waiting`, before it ever started, did no work
     // and has no sub-worktree: nothing to deliver either.
-    let never_started = rs_ref.nodes.get(&node_id).is_some_and(|n| {
+    let never_started = run_state.nodes.get(&node_id).is_some_and(|n| {
         n.status == state::NodeStatus::Waiting && !n.iterations.iter().any(|i| i.iter == iter)
     });
-    let delivered = if rs_ref.place.no_repo || never_started {
+    let delivered = if run_state.place.no_repo || never_started {
         Ok(None)
     } else {
         // Boxed: the delivery future is large, and the HTTP layers above this
@@ -109,7 +91,7 @@ pub(super) async fn mark_node_done(
         Box::pin(crate::application::complete_node::deliver_node_run(
             &state,
             &events,
-            rs_ref,
+            &run_state,
             &worktree_dir,
             &run_id,
             &node_id,
@@ -181,11 +163,11 @@ pub(super) async fn mark_node_done(
     // Inline, not detached: this command never runs inside the session it kills.
     reap_node_session(
         &state,
-        &crate::application::paths::run_dir(&state, rs_ref),
+        &crate::application::paths::run_dir(&state, &run_state),
         &run_id,
         &node_id,
         iter,
-        !rs_ref.sandbox.is_off(),
+        !run_state.sandbox.is_off(),
     );
 
     // Shared post-`NodeCompleted` tail, `SweepFirst`: advance the run +

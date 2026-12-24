@@ -25,11 +25,8 @@ pub(super) async fn restart_node(
     // ADR-0025 §2's "validate before writing" now extends to the KILL, not
     // just the append. The order below is the contract.
 
-    // PRE-KILL PROBE 1: the transition guard. NOT `load_projected`, same
-    // reason as `mark_node_done`:
-    // `validate_transition` takes an `Option<RunState>` and maps
-    // `None -> Allow` deliberately, so an unstarted run must reach the guard
-    // rather than be 404'd here.
+    // PRE-KILL PROBE 1: the transition guard. An unknown Run never gets here:
+    // `run_command` refuses it.
     let events = match load_events(&state, &run_id).await {
         Ok(e) => e,
         Err(e) => {

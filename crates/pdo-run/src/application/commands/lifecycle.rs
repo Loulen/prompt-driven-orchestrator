@@ -279,17 +279,11 @@ pub(super) async fn inject_artifact(
     // `path` is already proven relative and `..`-free by the parse.
     let requested = std::path::Path::new(&path);
 
-    // NOT `load_projected`, which would turn this arm's 200 into a 404: it is
-    // designed to write the artifact a Run has not produced yet, so a missing
-    // projection and a DB error both degrade to the daemon's own repo root and
-    // the write proceeds.
-    let worktree_dir = match load_events(&state, &run_id).await {
-        Ok(events) => match projection::project(&events) {
-            Some(run_state) => crate::application::paths::run_worktree(&state, &run_state),
-            None => worktree_dir_for_run(&state.repo_root, &run_id),
-        },
-        Err(_) => worktree_dir_for_run(&state.repo_root, &run_id),
+    let (_, run_state) = match load_projected(&state, &run_id).await {
+        Ok(v) => v,
+        Err(resp) => return *resp,
     };
+    let worktree_dir = crate::application::paths::run_worktree(&state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
     let full_path = artifacts_dir.join(requested);
 

@@ -57,7 +57,7 @@ impl Runs {
         }
         let state = self;
 
-        force_spawn_node(state, &run_id, &node_id, None).await
+        force_spawn_node(state, &run_id, &node_id, None, None).await
     }
 }
 
@@ -95,10 +95,15 @@ pub fn materialize_override_inputs(
     out
 }
 
+/// The `409` of a Start the Run refuses as it stands.
+fn conflict(reason: impl Into<String>) -> Response {
+    let error = Json(serde_json::json!({ "error": reason.into() }));
+    (StatusCode::CONFLICT, error).into_response()
+}
+
 /// The answer to a Start on a node whose session is up.
 fn already_running() -> Response {
-    let error = Json(serde_json::json!({ "error": "node is already running" }));
-    (StatusCode::CONFLICT, error).into_response()
+    conflict("node is already running")
 }
 
 /// Force-spawn a node now, without waiting for its upstream producers. The single
@@ -116,11 +121,15 @@ fn already_running() -> Response {
 ///  - `admission_lock` is held across the spawn + append so the cap check is an
 ///    atomic check-and-reserve, as `spawn_node` does. Force-spawn fails fast rather
 ///    than queueing to `waiting` — "start now" must not silently defer.
+///
+/// `issued`, the audit of the command that asked, is written right before the
+/// `NodeStarted`: a refused start leaves no trace (ADR-0037 §3).
 pub async fn force_spawn_node(
     state: &Arc<Runs>,
     run_id: &str,
     node_id: &str,
     overrides: Option<&HashMap<String, String>>,
+    issued: Option<event::Event>,
 ) -> Response {
     let events = match load_events(state, run_id).await {
         Ok(e) => e,
@@ -172,11 +181,7 @@ pub async fn force_spawn_node(
     // that does not exist yet would die the same way. 409 rather than a silent defer:
     // "start now" must not queue.
     if let Some(reason) = run_state.sandbox_spawn_block() {
-        return (
-            StatusCode::CONFLICT,
-            Json(serde_json::json!({ "error": reason })),
-        )
-            .into_response();
+        return conflict(reason);
     }
 
     // Pre-validate against the SAME transition guard that backstops `append_event`,
@@ -192,20 +197,8 @@ pub async fn force_spawn_node(
     };
     match transition_guard::validate_transition(Some(&run_state), &started_probe) {
         transition_guard::Verdict::Allow => {}
-        transition_guard::Verdict::NoOp { reason } => {
-            return (
-                StatusCode::CONFLICT,
-                Json(serde_json::json!({ "error": reason })),
-            )
-                .into_response();
-        }
-        transition_guard::Verdict::Reject { reason } => {
-            return (
-                StatusCode::CONFLICT,
-                Json(serde_json::json!({ "error": reason.to_string() })),
-            )
-                .into_response();
-        }
+        transition_guard::Verdict::NoOp { reason } => return conflict(reason),
+        transition_guard::Verdict::Reject { reason } => return conflict(reason.to_string()),
     }
 
     let repo_root = effective_repo_root(state, &run_state);
@@ -329,6 +322,10 @@ pub async fn force_spawn_node(
             .into_response();
     }
 
+    let issued = issued.map(|ev| event::Event {
+        ts: pdo_kernel::clock::now_iso(),
+        ..ev
+    });
     let result = node_primitives::start_node(&params);
 
     // CORE-506: en lancement from its reservation on.
@@ -337,7 +334,8 @@ pub async fn force_spawn_node(
             .runner()
             .expect_launch(spawn.key(), &spawn.session_name);
     }
-    for ev in &result.events {
+    let executed = result.outcome == node_primitives::PrimitiveOutcome::Executed;
+    for ev in issued.iter().filter(|_| executed).chain(&result.events) {
         if let Err(e) = append_event(state, ev).await {
             error!("failed to append event: {e}");
         }

@@ -5,15 +5,13 @@ use std::sync::Arc;
 use tracing::{info, warn};
 
 use super::transcripts::Stopping;
-use super::{ClonedRun, RunnerSide};
+use super::RunnerSide;
 use crate::application::sandboxes::Sandboxes;
 use crate::application::sessions::Sessions;
 use crate::application::workspaces::Workspaces;
 use crate::application::Runner;
 use crate::domain::contract::wire::{check_message, WireEnsured, WireSubWorktreeState};
-use crate::domain::contract::{
-    FromRunner, PrepareRun, Reply, RunPrepared, RunnerRequest, SessionOp, ToRunner,
-};
+use crate::domain::contract::{FromRunner, Reply, RunnerRequest, SessionOp, ToRunner};
 
 /// One message of the daemon: a request runs on a blocking thread and is
 /// answered; the rest is applied at once.
@@ -106,7 +104,9 @@ fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
     }
     match request {
         RunnerRequest::Hello(hello) => super::link::welcome(side, &hello),
-        RunnerRequest::PrepareRun(prepare) => Reply::from_result(prepare_run(side, prepare)),
+        RunnerRequest::PrepareRun(prepare) => {
+            Reply::from_result(super::prepare::prepare_run(side, prepare))
+        }
         RunnerRequest::CreateSecondarySnapshot {
             url,
             dest,
@@ -279,38 +279,6 @@ fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             Reply::ok(())
         }
     }
-}
-
-/// Clone the Run ([`clone_run`]) and hold it.
-fn prepare_run(side: &RunnerSide, prepare: PrepareRun) -> anyhow::Result<RunPrepared> {
-    let started = std::time::Instant::now();
-    let (workspace_root, served) =
-        super::clone::clone_run(&side.options.root, &side.references, &prepare)?;
-    let took = started.elapsed();
-    side.runs.lock().unwrap_or_else(|e| e.into_inner()).insert(
-        prepare.run_id.clone(),
-        ClonedRun {
-            workspace_root: workspace_root.clone(),
-            url: prepare.clone_url.clone(),
-            git_env: prepare.git_env.clone(),
-        },
-    );
-    info!(
-        "run {}: cloned from {} under {} in {:.2} s{}",
-        prepare.run_id,
-        super::reference::redact(&prepare.clone_url),
-        workspace_root.display(),
-        took.as_secs_f64(),
-        served.map_or(String::new(), |s| format!(
-            ", its reference repository {}",
-            s.as_str()
-        ))
-    );
-    Ok(RunPrepared {
-        workspace_root,
-        took_ms: Some(took.as_millis() as u64),
-        reference: served.map(|s| s.as_str().to_string()),
-    })
 }
 
 fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {

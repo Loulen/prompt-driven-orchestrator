@@ -79,7 +79,7 @@ struct Seeded {
     w: World,
     tmux: Arc<FakeTmux>,
     /// Where the harnesses are declared, there as long as the daemon is.
-    _home: tempfile::TempDir,
+    home: tempfile::TempDir,
 }
 
 async fn seeded(setup: &Setup) -> Seeded {
@@ -95,6 +95,7 @@ async fn seeded(setup: &Setup) -> Seeded {
             tmux_cmd_override: None,
             docker_cmd_override: setup.docker.map(Into::into),
             sandbox_home_override: Some(home.path().to_path_buf()),
+            private_dirs: None,
         },
     ));
 
@@ -161,11 +162,7 @@ async fn seeded(setup: &Setup) -> Seeded {
         std::fs::write(input.join(name), content).unwrap();
     }
 
-    Seeded {
-        w,
-        tmux,
-        _home: home,
-    }
+    Seeded { w, tmux, home }
 }
 
 fn git(w: &World, args: &[&str]) -> String {
@@ -192,7 +189,7 @@ async fn start_by_hand(w: &World) -> (u16, Value) {
 
 /// Launch `worker` in a fresh world, by the pipeline or by hand.
 async fn launch(setup: &Setup, by_hand: bool) -> Given {
-    let Seeded { w, tmux, _home } = seeded(setup).await;
+    let Seeded { w, tmux, home } = seeded(setup).await;
     if by_hand {
         let (status, answer) = start_by_hand(&w).await;
         assert_eq!(status, 200, "{answer}");
@@ -217,7 +214,9 @@ async fn launch(setup: &Setup, by_hand: bool) -> Given {
     let session_id = session_id.and_then(|id| id.as_str().map(String::from));
     let commit = setup.isolated.then(|| git(&w, &["rev-parse", "HEAD"]));
     let same = |text: &str| {
-        let text = text.replace(&root, "<repo>");
+        let text = text
+            .replace(&root, "<repo>")
+            .replace(&*home.path().to_string_lossy(), "<home>");
         let text = match &commit {
             Some(commit) => text.replace(commit, "<commit>"),
             None => text,
@@ -437,7 +436,11 @@ async fn a_start_by_hand_that_cannot_launch_says_why_and_records_nothing() {
         (on(probe, None), "skill delivery failed for worker"),
     ];
     for (setup, why) in cases {
-        let Seeded { w, tmux, _home } = seeded(&setup).await;
+        let Seeded {
+            w,
+            tmux,
+            home: _home,
+        } = seeded(&setup).await;
         *w.skills.broken.lock().unwrap() = true;
         let before = kinds(&w, "r1");
         let (status, answer) = start_by_hand(&w).await;
@@ -462,7 +465,11 @@ async fn a_node_started_by_hand_twice_launches_once() {
         docker: Some("true"),
         ..Default::default()
     };
-    let Seeded { w, tmux, _home } = seeded(&setup).await;
+    let Seeded {
+        w,
+        tmux,
+        home: _home,
+    } = seeded(&setup).await;
     let (one, other) = tokio::join!(start_by_hand(&w), start_by_hand(&w));
     let refused = (409, json!({ "error": "node is already running" }));
     let answers = [one, other];

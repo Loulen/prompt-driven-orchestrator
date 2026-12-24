@@ -1,9 +1,10 @@
 //! The **Démontage d'un Run** (CONTEXT.md), archived: what its agents left
 //! running stopped, its sandbox merged back
 //! and purged, its outputs and its Transcript gardé copied to the durable
-//! store (ADR-0020), THEN its worktrees, branches, secondary snapshots and run
-//! directory removed. Idempotent: what is already gone is skipped, so a
-//! teardown stopped halfway is resumed whole ([`super::queue`]).
+//! store (ADR-0020), THEN its Dossier privé, worktrees, branches, secondary
+//! snapshots and run directory removed. Idempotent: what is already gone is
+//! skipped, so a teardown stopped halfway is resumed whole
+//! ([`super::queue`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -46,7 +47,12 @@ pub(super) async fn tear_down(state: &Arc<Runs>, run_state: &RunState) {
         }
         Some((cause, mirror)) => {
             warn!("run {run_id}: archiving incomplete: {cause}");
-            let mut left = vec![run_dir.to_string_lossy().into_owned()];
+            let private = state.runner().private_dir_left(run_id);
+            let mut left = Vec::new();
+            if private.is_none() || run_dir.exists() {
+                left.push(run_dir.to_string_lossy().into_owned());
+            }
+            left.extend(private.map(|dir| dir.to_string_lossy().into_owned()));
             if let Some(mirror) = mirror.filter(|mirror| !mirror.starts_with(&run_dir)) {
                 left.push(mirror.to_string_lossy().into_owned());
             }
@@ -124,6 +130,9 @@ async fn take_down(state: &Arc<Runs>, run_state: &RunState) -> Result<Ended, Str
 
     let (removing, removed) = (state.clone(), run_state.clone());
     let left = blocking(move || {
+        // Whether or not the rest can go: nothing of it is ever kept, and its
+        // sessions and its sandbox, which read it, are gone.
+        let private = removing.runner().remove_private_dir(&removed.run_id).err();
         let refused = remove_folders(&removing, &removed, complete);
         if !complete {
             return None;
@@ -132,9 +141,10 @@ async fn take_down(state: &Arc<Runs>, run_state: &RunState) -> Result<Ended, Str
             drop_mirror(&removing, kept, &removed.run_id);
         }
         let run_dir = run_dir(&removing, &removed);
-        needs_teardown(&removing, &run_dir, &removed.run_id).then(|| {
+        let run_dir_left = needs_teardown(&removing, &run_dir, &removed.run_id).then(|| {
             refused.unwrap_or_else(|| format!("{} could not be removed", run_dir.display()))
-        })
+        });
+        private.map(|e| format!("{e:#}")).or(run_dir_left)
     })
     .await?;
     Ok(match not_kept {

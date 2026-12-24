@@ -126,4 +126,16 @@ pub trait Workspaces: Send + Sync {
     /// Racine des Runs put it) and branches (`pdo/run-<id>`, `pdo/sub-<id>*`)
     /// from its repository. Best-effort.
     fn remove_run_workspace(&self, repo_root: &Path, run_dir: &Path, run_id: &str);
+
+    /// Remove the Dossier privé of a Run the embedded Runner carried at some
+    /// point: done when there is none, `Err` when something of it is left. A
+    /// provided Runner removes its own, told it is entrusted the Run no more.
+    fn remove_private_dir(&self, _run_id: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    /// The Dossier privé of a Run still on the daemon's disk, if any.
+    fn private_dir_left(&self, _run_id: &str) -> Option<PathBuf> {
+        None
+    }
 }

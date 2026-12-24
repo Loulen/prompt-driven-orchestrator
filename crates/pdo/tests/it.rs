@@ -185,6 +185,10 @@ mod provided_runner_harness_versions;
 #[path = "provided_runner_end_of_run.rs"]
 mod provided_runner_end_of_run;
 
+// The Dossier privé of a Run, on the embedded Runner and on a provided one.
+#[path = "run_private_dir.rs"]
+mod run_private_dir;
+
 // The transcript of a node there, read while it runs (CORE-439).
 // Its Transcript gardé, kept at its archive (CORE-579).
 #[path = "provided_runner_kept_transcript.rs"]

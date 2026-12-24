@@ -10,7 +10,7 @@ use tracing::{info, warn};
 use crate::application::events::load_events;
 use crate::domain::attempt::superseded_in_log;
 use crate::domain::event::Event;
-use crate::domain::state::NodeStatus;
+use crate::domain::state::{NodeStatus, RunStatus};
 use crate::domain::{projection, state};
 use crate::Runs;
 
@@ -67,6 +67,12 @@ pub async fn stop_if_moved_on(runs: &Runs, key: &AttemptKey, session: &str) -> b
         "{key}: its launch answered once its node had moved on — session {session} {}",
         if stopped { "stopped" } else { "already gone" }
     );
+    // A launch that outlived its Run's teardown made its Dossier privé again.
+    if run.status == RunStatus::Archived {
+        if let Err(e) = runs.runner().remove_private_dir(&key.run_id) {
+            warn!("{key}: {e:#}");
+        }
+    }
     stopped
 }
 

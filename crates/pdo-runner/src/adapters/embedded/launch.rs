@@ -176,6 +176,7 @@ pub(super) fn spawn_session(
     command: &NodeCommand,
     attempt: Option<u32>,
 ) -> anyhow::Result<()> {
+    let session_env = runner.private_env(&command.key.run_id, &command.session_env)?;
     let tail = match &command.tail {
         NodeTail::Agent {
             harness,
@@ -215,7 +216,7 @@ pub(super) fn spawn_session(
         tail,
         sandbox.as_ref().map(SandboxExec::wrap).as_ref(),
         command.turn_end(),
-        &command.session_env,
+        &session_env,
         attempt,
     )
 }
@@ -233,6 +234,7 @@ pub(super) fn resume_node(runner: &EmbeddedRunner, command: &ResumeCommand) -> a
         command.sandbox.is_some(),
     )
     .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let session_env = runner.private_env(&command.key.run_id, &command.session_env)?;
     let sandbox = command.sandbox.as_ref().map(|spec| {
         SandboxExec::new(
             runner.options.docker_cmd_override.as_deref(),
@@ -256,7 +258,7 @@ pub(super) fn resume_node(runner: &EmbeddedRunner, command: &ResumeCommand) -> a
         runner.options.tmux_cmd_override.as_deref(),
         sandbox.as_ref().map(SandboxExec::wrap).as_ref(),
         command.turn_end(),
-        &command.session_env,
+        &session_env,
         Some(command.key.attempt),
         command.message.as_deref(),
     );

@@ -7,6 +7,7 @@
 mod in_launch;
 mod launch;
 mod mirror;
+mod private_dir;
 mod reads;
 mod sandbox;
 mod sessions;
@@ -18,6 +19,7 @@ pub use launch::SandboxExec;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use pdo_extension_api::RunnerPrivateDirs;
 use pdo_sandbox::application::ports::SandboxProfileRepository;
 use pdo_session::application::ports::Tmux;
 
@@ -44,6 +46,9 @@ pub struct EmbeddedOptions {
     pub docker_cmd_override: Option<String>,
     /// Replaces `$HOME` for the sandbox staging and the harness descriptors.
     pub sandbox_home_override: Option<PathBuf>,
+    /// Who makes the Dossiers privés of the Runs. `None`: this Runner, under
+    /// `~/.pdo/private`.
+    pub private_dirs: Option<Arc<dyn RunnerPrivateDirs>>,
 }
 
 /// The embedded Runner.

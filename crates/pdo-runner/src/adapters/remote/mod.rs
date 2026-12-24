@@ -20,6 +20,7 @@ mod opening;
 mod passthrough;
 mod port;
 mod ports;
+mod private_dir;
 mod provided;
 mod purge;
 mod resume_point;

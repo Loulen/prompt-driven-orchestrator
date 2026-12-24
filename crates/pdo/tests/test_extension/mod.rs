@@ -210,6 +210,7 @@ pub mod launch;
 pub mod messages;
 pub mod node_write;
 pub mod palette;
+pub mod private_dirs;
 pub mod projets;
 pub mod public_url;
 pub mod reaper;
@@ -741,6 +742,13 @@ impl Extension for TestExtension {
         inbound: Arc<dyn pdo::extension_api::FrameSink>,
     ) -> Option<Box<dyn pdo::extension_api::FrameLink>> {
         runners::transport(args, inbound)
+    }
+
+    fn runner_private_dirs(
+        &self,
+        args: &pdo::extension_api::RunnerModeArgs,
+    ) -> Option<Arc<dyn pdo::extension_api::RunnerPrivateDirs>> {
+        private_dirs::of(args)
     }
 
     fn node_env(&self, launch: &NodeLaunch) -> NodeEnv {

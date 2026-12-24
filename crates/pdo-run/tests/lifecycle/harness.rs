@@ -366,6 +366,7 @@ pub async fn build_with(
             tmux_cmd_override: Some("exec true".to_string()),
             docker_cmd_override: b.docker_cmd_override,
             sandbox_home_override: home.clone(),
+            private_dirs: None,
         },
     );
     let live_facts: Arc<dyn LiveFacts> = if b.on_disk {

@@ -173,6 +173,7 @@ impl EmbeddedRunner {
         request: SandboxRequest,
     ) -> anyhow::Result<pdo_sandbox::application::context::SandboxContext> {
         let (home_root, sandbox_root) = self.home_roots()?;
+        let private_dir = self.private_dir(&request.frozen.run_id)?;
         let run = RunSandbox {
             mode: request.mode,
             frozen: request.frozen,
@@ -185,6 +186,7 @@ impl EmbeddedRunner {
             gid: host_gid(),
             pdo_bin: pdo_bin_path()?,
             writable_secondary_gitdirs: request.writable_secondary_gitdirs,
+            private_dir,
             env_image_source: sandbox_env::env_image_source(),
             env_dockerfile: sandbox_env::env_dockerfile_path(),
         };

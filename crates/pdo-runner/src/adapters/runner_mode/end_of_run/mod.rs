@@ -104,7 +104,8 @@ impl RunnerSide {
     }
 
     /// Stop what `tidy` stops of `run_id`; for a Run gone, forget it and
-    /// remove its workspace.
+    /// remove its Dossier privé, then its workspace. One whose Dossier privé
+    /// is still there keeps its workspace, so the next list tidies it again.
     pub(super) fn tidy_run(&self, run_id: &str, tidy: RunTidy) {
         let workspace = self.clone_of(run_id);
         if tidy == RunTidy::Gone {
@@ -125,6 +126,10 @@ impl RunnerSide {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(run_id);
+        if let Err(e) = self.embedded.drop_private_dir(run_id) {
+            warn!("run {run_id}: {e:#}; its workspace stays until it goes");
+            return;
+        }
         if let Some(workspace) = workspace.filter(|w| w.exists()) {
             match std::fs::remove_dir_all(&workspace) {
                 Ok(()) => info!(
@@ -201,7 +206,7 @@ impl RunnerSide {
 /// workspace: a plain id, a clone (its `.git`) or a Run's layout in it.
 /// Never a hidden directory (the Dépôts de référence).
 fn is_workspace(dir: &std::path::Path, run_id: &str) -> bool {
-    super::disk::plain_id(run_id)
+    crate::domain::placement::plain_id(run_id)
         && !run_id.starts_with('.')
         && (dir.join(".git").exists()
             || pdo_workspace::domain::worktree_layout::default_run_dir(dir, run_id).exists())

@@ -261,7 +261,8 @@ fn run_daemon(
 
 /// `pdo runner`: the execution of the Runs a daemon assigns to this process,
 /// over the link the first of the binary's extensions that carries one opens.
-/// No extension is started: only `manifest` and `runner_transport` are asked.
+/// No extension is started: only `manifest`, `runner_private_dirs` and
+/// `runner_transport` are asked.
 fn run_runner(
     args: Vec<String>,
     extensions: impl FnOnce() -> Vec<Box<dyn Extension>>,
@@ -273,8 +274,9 @@ fn run_runner(
         .with_writer(std::io::stderr)
         .try_init();
     let args = pdo_extension_api::RunnerModeArgs::new(args);
-    let options = pdo_runner::adapters::runner_mode::RunnerModeOptions::from_args(&args)?;
+    let mut options = pdo_runner::adapters::runner_mode::RunnerModeOptions::from_args(&args)?;
     let extensions = extensions();
+    options.private_dirs = runner_private_dirs(&extensions, &args)?;
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -294,6 +296,25 @@ fn run_runner(
                 })
             },
         ))
+}
+
+/// Who makes the Dossiers privés of a `pdo runner`'s Runs: the first of
+/// `extensions` that does. One that panics is no answer: the core would make
+/// them as its own user, whom the sessions may not be.
+fn runner_private_dirs(
+    extensions: &[Box<dyn Extension>],
+    args: &pdo_extension_api::RunnerModeArgs,
+) -> Result<Option<std::sync::Arc<dyn pdo_extension_api::RunnerPrivateDirs>>> {
+    for extension in extensions {
+        let dirs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            extension.runner_private_dirs(args)
+        }))
+        .map_err(|_| anyhow::anyhow!("an extension panicked in `runner_private_dirs`"))?;
+        if dirs.is_some() {
+            return Ok(dirs);
+        }
+    }
+    Ok(None)
 }
 
 /// `pdo service`: the binary's extensions rule on the install and the

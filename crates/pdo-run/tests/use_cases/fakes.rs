@@ -897,6 +897,7 @@ fn world_built(
                         tmux_cmd_override: Some("exec true".into()),
                         docker_cmd_override: None,
                         sandbox_home_override: Some(repo.path().join("home")),
+                        private_dirs: None,
                     },
                 )
             }),

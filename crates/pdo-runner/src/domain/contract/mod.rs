@@ -13,6 +13,7 @@ mod codec;
 mod command;
 mod event;
 mod port_stream;
+pub mod private_dir;
 mod transcript_relay;
 pub mod wire;
 mod workspace;
@@ -94,7 +95,10 @@ pub fn carries_disk(protocol: u32) -> bool {
 ///   holds that its remote does not, read before an archive deletes it.
 /// - 10: the versions of the harnesses the Runner carries
 ///   ([`Welcome::harnesses`], [`RunnerEvent::HarnessVersions`]).
-pub const PROTOCOL_REVISION: u32 = 10;
+/// - 11: the Dossier privé of a Run: the Runner makes it before the Run's
+///   sessions, writes its path where a variable marks it
+///   ([`private_dir::RUN_PRIVATE_DIR`]), and removes it with the Run.
+pub const PROTOCOL_REVISION: u32 = 11;
 
 /// The revision from which a Runner opens port streams ([`PortOpen`]): a
 /// mount de port of a Run on an older Runner is a 502 that says so.
@@ -151,6 +155,10 @@ pub const CLONE_STATE_REVISION: u32 = 9;
 /// ([`Welcome::harnesses`], [`RunnerEvent::HarnessVersions`]): a peer below
 /// it declares none, and is never sent the event.
 pub const HARNESS_VERSIONS_REVISION: u32 = 10;
+
+/// The revision from which a Runner carries the Dossier privé of a Run
+/// ([`private_dir::RUN_PRIVATE_DIR`]): a launch that names it is refused before.
+pub const PRIVATE_DIR_REVISION: u32 = 11;
 
 /// The decision side opens the link with it: the versions it speaks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

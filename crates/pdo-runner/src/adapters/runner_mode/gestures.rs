@@ -140,6 +140,10 @@ impl RunnerSide {
         }
         self.untrack(session);
         self.tmux.kill(session);
+        // Its launch may have made it again after the Run's was removed.
+        if let Err(e) = self.embedded.drop_private_dir(run_id) {
+            tracing::warn!("run {run_id}: {e:#}");
+        }
         anyhow::bail!("run {run_id} was forgotten while {session} launched: stopped")
     }
 

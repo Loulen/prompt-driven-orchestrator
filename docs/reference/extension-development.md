@@ -170,8 +170,8 @@ from the code. Without it nothing is declared, every hook is sent (correct, slow
 says so on its standard error at startup. `extension.json`'s `hooks` repeats the list for the
 Marketplace.
 
-Every hook crosses the channel except `runner_provider` and `runner_transport` (see the last
-section). A hook is a `POST /_pdo/hook/<name>` with a JSON body and a JSON answer.
+Every hook crosses the channel except `runner_provider`, `runner_transport` and
+`runner_private_dirs` (see the last section). A hook is a `POST /_pdo/hook/<name>` with a JSON body and a JSON answer.
 
 ## The contract version
 
@@ -281,7 +281,8 @@ error of its Source: [extension-release.md](extension-release.md).
 
 ## What an installed extension cannot do
 
-- **Provide Runners.** `runner_provider` and `runner_transport` stay for compiled extensions: the
+- **Provide Runners.** `runner_provider`, `runner_transport` and `runner_private_dirs` stay for
+  compiled extensions: the
   transport of a provider also runs in the `pdo runner` process on another machine, where no
   daemon installs or watches an extension. An installed extension keeps its hooks on the Runs
   whichever Runner executes them.

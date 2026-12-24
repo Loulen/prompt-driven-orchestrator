@@ -1,7 +1,7 @@
 //! CORE-681: a Retry on a node placed before a bounded loop that went past lap 1
-//! (the relance de boucle). The loop goes on at lap `N + 1`, its cap goes up by
-//! `N`, the files of the laps already played stay on disk, and a lap still at
-//! work at the Retry is stopped and never counts.
+//! (the relance de boucle). The loop goes on at lap `N + 1`, its cap becomes `N`
+//! plus the declared number of laps, the files of the laps already played stay
+//! on disk, and a lap still at work at the Retry is stopped and never counts.
 //!
 //! Before the fix, the loop's counter stayed at `N` while its members started
 //! again on lap 1: the first FAIL of the new pass was dropped as an old lap and
@@ -269,6 +269,30 @@ async fn a_retry_during_lap_2_goes_on_at_lap_3() {
         b.files(&id, &[("build", 1), ("build", 2), ("check", 1)]),
         before
     );
+}
+
+/// The cap counts from the lap of the last Retry: 6, not 5 + 3.
+#[tokio::test]
+async fn a_second_retry_during_lap_3_goes_on_up_to_lap_6() {
+    let b = Bench::new().await;
+    let id = create_run(&b.daemon, "relap").await;
+    b.open(&id, "1");
+    b.check_running(&id, 2).await;
+    b.retry_gen(&id).await;
+    assert_eq!(loop_at(&b.run(&id).await), (3, 5));
+    b.open(&id, "gen-2");
+    b.check_running(&id, 3).await;
+
+    b.retry_gen(&id).await;
+    assert_eq!(loop_at(&b.run(&id).await), (4, 6));
+
+    b.open(&id, "all");
+    let run = b.rests_at(&id, "awaiting_user", 6).await;
+    assert_eq!(run["awaiting_reason_code"], "region_exhausted", "{run}");
+    assert_eq!(loop_at(&run), (6, 6));
+    let log = b.events(&id).await;
+    assert!(started(&log, "check", 6));
+    assert!(!started(&log, "build", 7));
 }
 
 #[tokio::test]

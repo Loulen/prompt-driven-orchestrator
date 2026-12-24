@@ -1,9 +1,9 @@
 //! The **relance de boucle** (CONTEXT.md › Loops): what a Retry of a node placed
 //! before a bounded loop does to that loop.
 //!
-//! The loop goes on at lap `N + 1` and its cap goes up by `N`: the new span gets
-//! the declared number of laps again, numbered after the laps already played,
-//! whose files stay on disk (ADR-0011 addendum). A lap still at work at the
+//! The loop goes on at lap `N + 1` and its cap becomes `N` plus the declared
+//! number of laps: the new span gets that number again, numbered after the laps
+//! already played, whose files stay on disk (ADR-0011 addendum). A lap still at work at the
 //! Retry is stopped: it never counts in the new laps.
 //!
 //! Pure: the pipeline, the projection before the Retry and the Retry's
@@ -227,6 +227,15 @@ loops:
         assert_eq!(plan.relaps[0].iter, 4);
         assert_eq!(plan.relaps[0].max_iter, 6);
         assert!(plan.to_stop.is_empty());
+    }
+
+    #[test]
+    fn a_second_retry_during_lap_3_opens_lap_4_of_6() {
+        // The first Retry, during lap 2, had raised the cap to 5.
+        let mut s = at_lap(3, false);
+        s.region_max_iter_overrides.insert("build_loop".into(), 5);
+        let plan = plan(&pipeline(), &s, "gen", &downstream(), &HashMap::new());
+        assert_eq!((plan.relaps[0].iter, plan.relaps[0].max_iter), (4, 6));
     }
 
     #[test]

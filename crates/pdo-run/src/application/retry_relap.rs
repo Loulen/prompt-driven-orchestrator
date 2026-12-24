@@ -30,8 +30,8 @@ pub(super) async fn stop_live_members(state: &Arc<Runs>, run_id: &str, plan: &Re
     }
 }
 
-/// Open the next lap of every relapped loop: its cap goes up by the lap it was
-/// on (`set_region_max_iter`, `cause: retry_upstream`), then the lap starts
+/// Open the next lap of every relapped loop: its new cap, the lap it was on plus
+/// the declared one (`set_region_max_iter`, `cause: retry_upstream`), then the lap
 /// (`loop_iter_started` with `relap_from`, which reopens a loop ended by hand).
 /// Appended once the reset is on the log, before the retried node spawns.
 pub(super) async fn open_next_laps(state: &Arc<Runs>, run_id: &str, plan: &RelapPlan) {

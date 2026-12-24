@@ -460,7 +460,8 @@ it("holds a corridor out of the card it lands on, until the hand is past it", as
 it("moves a wire's labels where the hand drops them", async () => {
   await openEditor({ p: { ...pair({ when: { ok: { eq: true } }, show_output_labels: true }, "one.x+y>two.in"), nodes: [node("one", { ...put(0, 0), outputs: outputs("x", "y") }), node("two", put(400, 300))] } });
   const seen: unknown[] = [wires()];
-  const label = (kind: string) => document.querySelector(`[data-testid^="edge-${kind}"]:not(button)`)!;
+  // The layer they are on lets the pointer through: a label the hand can take asks for it.
+  const label = (kind: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid^="edge-${kind}"]:not(button)`)].find((el) => el.style.pointerEvents === "all")!;
   for (const [what, kind, keys] of [["an output", "output-label-e-0-y", {}], ["the condition", "condition-label-e-0", {}], ["by its right button", "condition-label-e-0", { button: 2 }]] as const) {
     const el = label(kind);
     const from = spot(el);

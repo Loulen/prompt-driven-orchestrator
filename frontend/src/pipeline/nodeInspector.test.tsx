@@ -910,7 +910,11 @@ it("declares, renames, types and removes what a node gives", async () => {
   const name = (port: string) => control("textbox", "Port name", card(port));
   await step("a new name, not left", type(name("spec"), "plan"));
   await step("left with Escape", write(name("spec"), "plan", "Escape"));
+  // The refusal is under the field, perhaps below the edge of the panel.
+  const shownAt = vi.fn(function (this: Element, how) { seen.push(["brought into view", this.textContent, how]); });
+  Element.prototype.scrollIntoView = shownAt;
   await step("the name of its neighbour", write(name("spec"), "log", "Enter"));
+  delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   await step("no name", write(name("spec"), " "));
   await step("a new name", write(name("spec"), " plan "));
   await step("added", click(control("button", "Add output")));
@@ -939,6 +943,7 @@ it("declares, renames, types and removes what a node gives", async () => {
       "- spec → plan · 2 edges follow, the input spec of B and C is renamed‹2 edges follow, the input spec of B and C is renamed · ↵ applies, Esc cancels›",
       "+ {Port name: spec}‹spec› {Output type: (Markdown) | Image | Image List | HTML | Files} [<trash2> Delete port]",
     ],
+    ["brought into view", '"log" is taken on this node', { block: "nearest" }],
     [
       "the name of its neighbour",
       "in the pane",

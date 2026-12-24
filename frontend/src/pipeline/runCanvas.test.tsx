@@ -288,6 +288,9 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
   const nodes = () => ({ a: lap(2), b: lap(1), c: lap(2), d: lap(1), e: lap(2) });
   const page = await live(rounds(), runOf(nodes(), { loop_costs: { review: cost(3.9, 5), solo: cost(0.85, 1), each: cost(2) } as never, collection_states: { each: { region_id: "each", total_items: 4, done: false, entry: "d", members: ["d", "e"] } } }));
   const loops = () => short(/^(region-chrome-.*|c)$/);
+  // What a budget turns amber and spent laps turn red: a loop's frame, its corner, the badge of a loop of one node.
+  const tints = () => [...document.querySelectorAll<HTMLElement>(".cv-region, .cv-region__corner, .cv-n__loop")]
+    .filter((el) => el.matches("[data-budget], [data-exhausted]")).map((el) => `${el.matches("[data-budget]") ? "amber" : "red"} ${/(corner|loop|region)$/.exec(el.className)![0]}`);
   const seen: unknown[] = [["under way", ...loops()]];
   await page.run(runOf(nodes(), { loop_costs: { review: cost(4, 5) } as never }));
   seen.push(["four fifths spent, the list not read yet", ...loops()]);
@@ -303,6 +306,9 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
   seen.push(["out of laps, unnamed", ...short(/^region-chrome-review$/)]);
   await page.run(runOf(nodes(), { status: "awaiting_user", awaiting_reason_code: "region_exhausted" }));
   seen.push(["unnamed, laps left", ...short(/^region-chrome-review$/)]);
+  // The last lap allowed is under way: the loop is not stuck yet.
+  await page.run(runOf({ ...nodes(), a: lap(3) }));
+  seen.push(["last lap", ...short(/^region-chrome-review$/), ...tints()]);
   // A Retry upstream of the loop opened its next lap with more of them allowed, its nodes not run again yet.
   const raised = { region_max_iter_overrides: { review: 5 }, loop_states: { review: { loop_node_id: "review", current_iter: 3, max_iter: 5, break_received: false, done: false } } };
   for (const over of [{}, { status: "awaiting_user", awaiting_reason_code: "region_exhausted" }] as const) {
@@ -317,18 +323,18 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
   }
   await page.run(runOf({ ...nodes(), a: lap(3) }, { status: "awaiting_user", awaiting_reason_code: "region_exhausted", awaiting_region_id: "review" }));
   // Red on the loop that is stuck, and on it alone.
-  seen.push(["out of laps", ...loops(), [...document.querySelectorAll<HTMLElement>("[data-testid=loop-region-header]")].map((el) => el.dataset.exhausted ?? "-").join(" ")]);
+  seen.push(["out of laps", ...loops(), tints()]);
   await click("loop-region-route-from-manager");
   seen.push([daemon.sent(), picked()]);
   await page.run(runOf(nodes(), { status: "awaiting_user", awaiting_reason_code: "region_budget_exhausted", awaiting_region_id: "review", loop_costs: { review: cost(5.2, 5) } as never }));
-  seen.push(["out of money", ...loops()]);
+  seen.push(["out of money", ...loops(), tints()]);
   await click("loop-region-end");
   seen.push([daemon.sent(), picked()]);
   await click("loop-region-raise-cap");
   await settle(300);
   seen.push([picked(), tab().runEditing, toolbar(), look("pane")]);
   await page.run(runOf(nodes(), { status: "awaiting_user", awaiting_reason_code: "region_budget_exhausted", awaiting_region_id: "solo", loop_costs: { solo: cost(1.2, 1) } as never }));
-  seen.push(["a loop of one node", ...loops()]);
+  seen.push(["a loop of one node", ...loops(), tints()]);
   expect(seen).toEqual([
     [
       "under way",
@@ -347,6 +353,7 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
     ["a list with a cap", "region-chrome-each @580,-26 248x279 | [<split> 2 items · $4.00]"],
     ["out of laps, unnamed", "region-chrome-review @-20,-26 248x307 | [<repeat> 3/3 · ≤ $5] / exhausted · unrouted[Route from manager]"],
     ["unnamed, laps left", "region-chrome-review @-20,-26 248x279 | [<repeat> 2/3 · ≤ $5]"],
+    ["last lap", "region-chrome-review @-20,-26 248x279 | [<repeat> 3/3 · ≤ $5]"],
     ["more laps allowed on the Run", "region-chrome-review @-20,-26 248x279 | [<repeat> 3/5 · ≤ $5]"],
     ["more laps allowed on the Run", "region-chrome-review @-20,-26 248x279 | [<repeat> 3/5 · ≤ $5]"],
     ["interrupted completed", "open", "interrupted"],
@@ -358,7 +365,7 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
       "region-chrome-review @-20,-26 248x307 | [<repeat> 3/3 · ≤ $5] / exhausted · unrouted[Route from manager]",
       "region-chrome-each @580,-26 248x279 | [<split> 2 items]",
       "c @300,0 208x49 status=running st=running | <bot: Agent> C ↻ 2/2 · ≤ $1 <loader-circle: Running> / <timer> 10m 0s <coins> ·",
-      "true -",
+      ["red region", "red corner"],
     ],
     [[`POST /runs/r1/commands {"kind":"end_region","region_id":"review"}`], "none"],
     [
@@ -366,6 +373,7 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
       "region-chrome-review @-20,-26 248x307 warn | [<wallet> 2/3 · $5.20 / $5] / budget reached[raise cap] [end region]",
       "region-chrome-each @580,-26 248x279 | [<split> 2 items]",
       "c @300,0 208x49 status=running st=running | <bot: Agent> C ↻ 2/2 · ≤ $1 <loader-circle: Running> / <timer> 10m 0s <coins> ·",
+      ["amber region", "amber corner"],
     ],
     [[`POST /runs/r1/commands {"kind":"end_region","region_id":"review"}`], "none"],
     [
@@ -396,6 +404,7 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
       "region-chrome-review @-20,-26 248x312 | [<repeat> 2/3 · ≤ $5]",
       "region-chrome-each @580,-26 248x312 | [<split> 2 items]",
       "c @300,0 208x83 status=running st=running warn | <bot: Agent> C ↻ 2/2 · $1.20 / $1 <loader-circle: Running> / <bot> inherit <repeat> ×2 <timer> 10m 0s <coins> · / budget reached · awaiting you",
+      ["amber loop"],
     ],
   ]);
 });

@@ -9,8 +9,17 @@ use crate::application::secrets::Secrets;
 use crate::application::workspaces::Workspaces;
 use crate::application::{Runner, RunnerRegistry};
 use crate::domain::contract::{
-    NodeCommand, RunnerRequest, SecretOp, SecretValue, PRIVATE_DIR_REVISION,
+    NodeCommand, Reply, RunnerRequest, SecretOp, SecretValue, PRIVATE_DIR_REVISION,
 };
+
+/// What the fake Runner answers a gesture on the secrets of a Run.
+pub(super) fn answer(end: &FakeEnd, op: &SecretOp) -> Reply {
+    match op {
+        _ if *end.refuse_secrets.lock().unwrap() => Reply::err("disk full"),
+        SecretOp::Names => Reply::ok(vec!["DEMO"]),
+        SecretOp::Put { .. } => Reply::ok(()),
+    }
+}
 
 /// The registry, off the loop: a request blocks.
 async fn off<T: Send + 'static>(

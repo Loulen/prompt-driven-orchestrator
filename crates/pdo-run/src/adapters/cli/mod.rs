@@ -50,7 +50,7 @@ pub use run_gesture::{run_run_gesture, RunGesture};
 pub use run_list::run_run_list;
 pub use run_read::{run_run_read, RunRead};
 pub use run_status::{run_run_status, RunStatusLine, EXIT_RUN_NOT_FOUND};
-pub use secret::{run_secret, SecretAction};
+pub use secret::{run_secret, SecretAction, WithSecret};
 pub use starter_pipelines::{run_starter_pipelines, StarterPipelinesAction};
 pub use wait::{
     hook_banner_from_stdin, run_run_wait, run_wait_user, run_wait_user_lift,

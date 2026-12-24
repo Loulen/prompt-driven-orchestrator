@@ -31,7 +31,7 @@ use pdo_stats::adapters::cli::run_stats;
 use pdo_trigger::adapters::cli::run_trigger;
 use pdo_workspace::adapters::cli::run_project;
 
-use crate::cli::{run_docs, run_ext, run_migrate, run_whoami, Cli, Commands};
+use crate::cli::{exec_with_secret, run_docs, run_ext, run_migrate, run_whoami, Cli, Commands};
 
 /// The whole `pdo` binary: parse the command line, run the subcommand, return
 /// its exit code.
@@ -198,7 +198,7 @@ where
             create @ RunAction::Create { .. } => run_create_exit(run_run_create(create)),
         },
         // `secret exec` owns its exit code: the command's, 125 without it.
-        Commands::Secret { action } => run_secret(action),
+        Commands::Secret { action } => run_secret(action, exec_with_secret),
         // `page unmount` shares the `4` of `run status`: no such page.
         Commands::Page { action } => exit_code(run_page(action)),
         Commands::Review { action } => exit_code(run_review(action)),

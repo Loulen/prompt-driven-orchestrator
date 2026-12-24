@@ -5,8 +5,6 @@
 
 use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
-use std::os::unix::ffi::OsStringExt;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -22,10 +20,6 @@ use serde_json::{json, Value};
 /// `pdo secret exec` could not run the command: no such secret, no Run. As
 /// `env` and `docker run`, so that the command's own codes stay its own.
 const EXIT_NOT_STARTED: u8 = 125;
-/// The command is there and cannot be run.
-const EXIT_NOT_RUNNABLE: u8 = 126;
-/// There is no such command.
-const EXIT_NO_COMMAND: u8 = 127;
 
 /// What a terminal hands over of one typed line at most: a longer one is cut
 /// without a word.
@@ -65,11 +59,32 @@ pub enum SecretAction {
     },
 }
 
-pub fn run_secret(action: SecretAction) -> ExitCode {
+/// A command to run with a secret in its environment, for `pdo secret exec`.
+pub struct WithSecret {
+    /// The variable that holds it.
+    pub name: String,
+    pub value: Vec<u8>,
+    /// The program, then its arguments; never empty.
+    pub command: Vec<OsString>,
+}
+
+/// `start` runs the command of `pdo secret exec` and answers its exit code:
+/// the binary's, the run context starts no process.
+pub fn run_secret(action: SecretAction, start: fn(WithSecret) -> ExitCode) -> ExitCode {
     match action {
         SecretAction::Set { name, run } => exit_code(set(&name, run)),
         SecretAction::List { run, json } => exit_code(list(run, json)),
-        SecretAction::Exec { name, command } => exec(&name, &command),
+        SecretAction::Exec { name, command } => match read_secret(&name) {
+            Ok(value) => start(WithSecret {
+                name,
+                value,
+                command,
+            }),
+            Err(e) => {
+                eprintln!("Error: {e:#}");
+                ExitCode::from(EXIT_NOT_STARTED)
+            }
+        },
     }
 }
 
@@ -204,28 +219,6 @@ fn secrets_of(run_id: &str) -> Result<Value> {
 fn erased(answer: &Value) -> Vec<&str> {
     let names = answer["erased"].as_array().into_iter().flatten();
     names.filter_map(Value::as_str).collect()
-}
-
-/// The command takes this process's place: its signals, its terminal and its
-/// exit code are its own.
-fn exec(name: &str, command: &[OsString]) -> ExitCode {
-    let value = match read_secret(name) {
-        Ok(value) => value,
-        Err(e) => {
-            eprintln!("Error: {e:#}");
-            return ExitCode::from(EXIT_NOT_STARTED);
-        }
-    };
-    let (program, args) = (&command[0], &command[1..]);
-    let refused = std::process::Command::new(program)
-        .args(args)
-        .env(name, OsString::from_vec(value))
-        .exec();
-    eprintln!("Error: cannot run {}: {refused}", program.to_string_lossy());
-    ExitCode::from(match refused.kind() {
-        std::io::ErrorKind::NotFound => EXIT_NO_COMMAND,
-        _ => EXIT_NOT_RUNNABLE,
-    })
 }
 
 fn read_secret(name: &str) -> Result<Vec<u8>> {

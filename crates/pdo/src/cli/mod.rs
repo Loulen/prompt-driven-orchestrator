@@ -12,6 +12,7 @@ mod docs;
 mod ext;
 mod migrate;
 mod whoami;
+mod with_secret;
 
 use std::net::IpAddr;
 
@@ -34,6 +35,7 @@ pub use docs::run_docs;
 pub use ext::run_ext;
 pub use migrate::run_migrate;
 pub use whoami::run_whoami;
+pub use with_secret::exec_with_secret;
 
 const DEFAULT_PORT: u16 = pdo_platform::domain::service_unit::DEFAULT_PORT;
 

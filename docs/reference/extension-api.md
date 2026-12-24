@@ -565,10 +565,10 @@ core's mechanisms (amendment #34):
   await it from a route, a task, or a runtime of the extension's own (a thread that polls it).
   `None` by default, with the `NeutralHost`, and from a daemon that has not wired its settings yet.
   The core's test extension answers it at `GET /ext/test/session-cap`.
-- `impose_sandbox(Option<SandboxFloor>)` (unversioned yet): pose the **floor** under the Sandbox
+- `impose_sandbox(Option<SandboxFloor>)` (contract 1.8): pose the **floor** under the Sandbox
   of the Runs the embedded Runner executes, or lift yours (`None`). For an extension that keeps
   data on the daemon's machine and needs its Runs' agents away from it:
-  [Imposing the Sandbox](#imposing-the-sandbox-unversioned-yet).
+  [Imposing the Sandbox](#imposing-the-sandbox-contract-18).
 - `harness_versions()` (unversioned yet): the versions of the harnesses, `HarnessVersions { host,
   runners }`, each a map harness name -> the first line its binary printed for `--version`
   (`"claude": "2.1.355 (Claude Code)"`), a harness not installed (or that never answered) absent.
@@ -794,7 +794,7 @@ the Run and its last editor then), `repository` (the Run's primary repository) a
   resolution commit in the Node's favour. A daemon with no git identity of its own then
   delivers, provided all four are given (a missing or empty one falls back to the daemon's).
   Without them, the delivery keeps the daemon's identity.
-- **The Run's private folder** (*Dossier privé du Run*, contract 1.7): each Run, a child Run
+- **The Run's private folder** (*Dossier privé du Run*, contract 1.8): each Run, a child Run
   included, has a folder of its own, outside its worktree, that only the user its sessions run as
   can read (`0700`), made before its first Node and removed with the Run. Name it in a **value**
   with the constant `RUN_PRIVATE_DIR`, the text `{run_private_dir}`, alone or inside a path:
@@ -1401,8 +1401,8 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     after its target and sandbox are frozen and before anything of it exists, and once per
     relaunch after its Runner was lost. A sandboxed Run, or a Run whose repository has no
     `origin` to push its branch to, stays embedded whatever the answer; a panic is `Embedded`.
-    `embedded_excluded` (unversioned yet) says that the embedded Runner does not take this Run
-    ([Imposing the Sandbox](#imposing-the-sandbox-unversioned-yet)): name one of your Runners or
+    `embedded_excluded` (contract 1.8) says that the embedded Runner does not take this Run
+    ([Imposing the Sandbox](#imposing-the-sandbox-contract-18)): name one of your Runners or
     answer `Wait`; an `Embedded` answer has it wait too.
   - `runner_name(&RunnerId) -> String` (default: the id): how people read that Runner. Asked
     with each Affectation to it and recorded with it (`run_assigned`, `runner_name`); the core
@@ -1689,7 +1689,7 @@ of them can carry a Run. A provider that never gives them behaves as before; one
   after a loss (`relaunch_of` set), `Wait` and `Refused` refuse the relaunch with why; the node
   stays interrupted and can be relaunched again later.
 
-### Imposing the Sandbox (unversioned yet)
+### Imposing the Sandbox (contract 1.8)
 
 `Host::impose_sandbox(Some(SandboxFloor::Sandboxed))` says that the daemon's machine only takes
 Runs in a Sandbox. `SandboxFloor` has one rung, `Sandboxed` (`"sandboxed"` on the wire): any staging

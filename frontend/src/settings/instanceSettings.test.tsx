@@ -266,6 +266,8 @@ describe("saving", () => {
       "<bot> 3/25 {: 25} Above 20: tmux may collapse",
       "[ Auto-name]",
     ]);
+    // Another shortcut stays the browser's, and saves nothing.
+    expect([await press("c", { ctrlKey: true }), writes()]).toEqual([true, []]);
     await go("sandbox");
     await type("setting-runs-root", "/mnt/runs/");
     await type("setting-default-sandbox", "minimal");

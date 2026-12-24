@@ -53,7 +53,7 @@ const TRIGGERS = [
 ] as unknown as TriggerListEntry[];
 const PIPELINES = [
   { id: "p1", name: "implement", scope: "instance", path: "", node_count: 3, modified: "2026-01-01T09:00:00Z", variables: {}, prompt_required: false, validation: { kind: "all" }, draft: null, version: { number: 4, title: "" } },
-  { id: "p2", name: "review", scope: "instance", path: "", node_count: 3, modified: "2025-12-31T09:00:00Z", variables: {}, prompt_required: false, validation: { kind: "none" }, draft: { changes: 1, nodes: 3, participants: [] }, version: { number: 1, title: "" } },
+  { id: "p2", name: "review", scope: "instance", path: "", node_count: 3, modified: "2025-12-31T09:00:00Z", variables: {}, prompt_required: false, validation: { kind: "none" }, draft: { changes: 1, nodes: 3, participants: [] } },
 ] as unknown as PipelineListEntry[];
 
 /** The Run behind the canvas and Info previews: a fork, then an orchestrator with children. */
@@ -379,7 +379,7 @@ describe("the page", () => {
       ],
       [
         "<workflow> ‹Select implement⏎Shift+click for a range› implement‹implement› <globe> All v4‹Version 4› mark 1 Jan‹Edited 1/1/2026, 9:00:00 AM›",
-        "<workflow> ‹Select review⏎Shift+click for a range› review‹review› <flask-conical> 0 v1‹Version 1› draft: 1 change mark 31 Dec‹Edited 12/31/2025, 9:00:00 AM›",
+        "<workflow> ‹Select review⏎Shift+click for a range› review‹review› <flask-conical> 0 draft: 1 change mark 31 Dec‹Edited 12/31/2025, 9:00:00 AM›",
         "Your pipelines",
       ],
     ]);
@@ -487,7 +487,7 @@ describe("the switches of an element", () => {
       ["Shown by default", "[ Guard]", "1 -> 0", "triggers.list.guard", false],
       ["Hidden by default", "[on Overlap]", "0 -> 2", "triggers.list.overlap", true],
       ["Shown by default", "[ Demo · Mark trigger]", "2 -> 0", "triggers.list.ext.demo:trigger", false],
-      ["Shown by default", "[ Version]", "2 -> 0", "pipelines.list.version", false],
+      ["Shown by default", "[ Version]", "1 -> 0", "pipelines.list.version", false],
       ["Shown by default", "[ Draft marker]", "1 -> 0", "pipelines.list.draft", false],
       ["Shown by default", "[ Modified]", "2 -> 0", "pipelines.list.modified", false],
       ["Shown by default", "[ Validation]", "2 -> 0", "pipelines.list.validation", false],
@@ -565,7 +565,7 @@ describe("the switches of an element", () => {
       ["triggers.list.guard x1", "triggers.list.guard ghost x1"],
       ["triggers.list.overlap ghost x2", "triggers.list.overlap x2"],
       ["triggers.list.ext.demo:trigger x2", "triggers.list.ext.demo:trigger ghost x2"],
-      ["pipelines.list.version x2", "pipelines.list.version ghost x2"],
+      ["pipelines.list.version x1", "pipelines.list.version ghost x1"],
       ["pipelines.list.draft x1", "pipelines.list.draft ghost x1"],
       ["pipelines.list.modified x2", "pipelines.list.modified ghost x2"],
       ["pipelines.list.validation x2", "pipelines.list.validation ghost x2"],
@@ -602,7 +602,7 @@ describe("the switches of an element", () => {
         ["triggers.list.pipeline", "1/1 1/1 1 ghost/2 1 ghost/2 1/1 1/1"],
         ["triggers.list.last", "1/1 1/1 1 ghost/2 1/1 1/1 1/1"],
         ["triggers.list.next", "1/1 1/1 1 ghost/2 1 ghost/2 1/1 1/1"],
-        ["pipelines.list.version", "1/1 1/1 1/1 1/1 1 ghost/2 1 ghost/2"],
+        ["pipelines.list.version", "1/1 1/1 1/1 1/1 1 ghost/2 1/1"],
         ["pipelines.list.draft", "1/1 1/1 1/1 1/1 1/1 1 ghost/2"],
         ["pipelines.list.modified", "1/1 1/1 1/1 1/1 1 ghost/2 1 ghost/2"],
         ["pipelines.list.ext.demo:pipeline", "1/1 1/1 1/1 1/1 1 ghost/2 1 ghost/2"],
@@ -733,6 +733,9 @@ describe("the choices of the person and of the device", () => {
     await flip("colour-blind-status");
     steps.push([copies(), root()]);
     await flip("colour-blind-status");
+    await flip("dark-mode");
+    steps.push([row("dark-mode"), kept().dark_mode, root()]);
+    await flip("dark-mode");
     await click(at("setting-row-node-panel").querySelectorAll("button")[1]);
     steps.push([row("node-panel"), kept().elements, preview("node-panel")]);
     await flip("chat-brief");
@@ -747,6 +750,7 @@ describe("the choices of the person and of the device", () => {
       ],
       ["classic", "light", "true", "true"],
       [["classic", "light", null, "false"], "classic light"],
+      ["[on Dark mode]", undefined, "classic dark colour-blind"],
       [
         "changed [<square-terminal> Terminal] [on <messages-square> Conversation]",
         { "run.node.conversation": true },

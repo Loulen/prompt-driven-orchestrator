@@ -78,6 +78,7 @@ describe("the rail and the sections", () => {
       ["General", "[on Public URL] [Runtime limits] [Runs] [Environment variables] [Version & update] [Tutorials] [Stats absorptions]", "general"],
     ]);
     // One tab stop for the whole rail; other keys stay the browser's.
+    expect(new Set(rail.getAllByRole("tab").map((tab) => tab.tabIndex))).toEqual(new Set([0, -1]));
     await press("ArrowUp");
     await press("ArrowUp");
     expect([category(), await press("ArrowLeft"), rail.getAllByRole("tab").filter((tab) => tab.tabIndex === 0).map((tab) => tab.textContent)]).toEqual(["Extensions", true, ["Extensions"]]);
@@ -224,6 +225,9 @@ describe("the search", () => {
       // A section without a row is found by its name.
       ["absorptions", ["0", "General › Stats absorptions:"]],
     ]);
+    // A panel shows with its section when the name was found.
+    await type("settings-search", "projects");
+    expect(at("settings-page-projects").querySelector<HTMLElement>(".set-extra")!.hidden).toBe(false);
     // No category is current under a search, and the column of sections steps aside.
     await type("settings-search", "nothing like it");
     const stops = () => screen.getAllByRole("tab").filter((tab) => tab.tabIndex === 0).map((tab) => tab.textContent);

@@ -258,6 +258,8 @@ describe("the installed extensions", () => {
         "[Cancel] [Install]",
       ],
     ]);
+    // It has no screen to open.
+    expect(look(at("toast-success"))).toEqual(["<circle-check> Clock 0.1.0 is installed.‹Clock 0.1.0 is installed.› [<x> Dismiss]‹Dismiss›"]);
     expect([daemon.sent(), shown("install-extension-modal"), line("clock"), toasts()]).toEqual([
       ["POST /installed-extensions {\"path\":\"/opt/clock\"}", "POST /installed-extensions {\"path\":\"/opt/clock\"}"],
       false,
@@ -269,6 +271,7 @@ describe("the installed extensions", () => {
   it("open their page of Settings, from the row, and once updated", async () => {
     setBundleLoader(async () => ({ Page: () => <p>page of the extension</p> }));
     daemon.on("GET /ext", [
+      { id: "board", name: "Board", version: "1.0.0", ui: { bundle_url: "/ext/board/ui.js", react_major: hostReactMajor(), ui_module_major: null, commands: [], locations: [], contributions: [{ location: "topbar/start", id: "screen", label: "Board", type: "page", component: "Page" }] } },
       { id: "demo", name: "Demo", version: "0.1.0", ui: { bundle_url: "/ext/demo/ui.js", react_major: hostReactMajor(), ui_module_major: null, commands: [], locations: [], contributions: [{ location: "settings/page", id: "main", label: "Demo page", type: "page", component: "Page" }, { location: "topbar/start", id: "screen", label: "Demo screen", type: "page", component: "Page" }] } },
     ]);
     // Another Source has an extension of the same name: its versions are not for this one.

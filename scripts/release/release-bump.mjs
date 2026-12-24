@@ -71,14 +71,15 @@ function citingFiles(renames) {
     });
 }
 
+const readVersionFiles = () => Object.fromEntries(VERSION_FILES.map((f) => [f, fs.readFileSync(at(f), "utf8")]));
+
 function main() {
   const fragments = readFragments();
   if (fragments.length === 0) {
     console.log(`No fragment in ${FRAGMENT_DIR}/: nothing to release.`);
     return;
   }
-  const files = Object.fromEntries(VERSION_FILES.map((f) => [f, fs.readFileSync(at(f), "utf8")]));
-  const current = readVersions(files);
+  const current = readVersions(readVersionFiles());
   const levels = releaseLevels(fragments, current.api);
   const next = { workspace: bump(current.workspace, levels.level), api: bump(current.api, levels.api) };
   const renames = numberDrafts(fs.readdirSync(at(ADR_DIR)));
@@ -99,12 +100,13 @@ function main() {
     return;
   }
 
-  for (const [file, text] of Object.entries(writeVersions(files, next))) fs.writeFileSync(at(file), text);
+  for (const r of renames) fs.renameSync(at(path.join(ADR_DIR, r.from)), at(path.join(ADR_DIR, r.to)));
+  for (const { file, text } of citing) fs.writeFileSync(at(file), text);
+  // After the citations, and from their text: a version file may cite a draft too.
+  for (const [file, text] of Object.entries(writeVersions(readVersionFiles(), next))) fs.writeFileSync(at(file), text);
   fs.writeFileSync(at(CHANGELOG), changelog);
   for (const f of fragments) fs.rmSync(at(path.join(FRAGMENT_DIR, f.name)));
   updateLock();
-  for (const r of renames) fs.renameSync(at(path.join(ADR_DIR, r.from)), at(path.join(ADR_DIR, r.to)));
-  for (const { file, text } of citing) fs.writeFileSync(at(file), text);
 
   // Only what the release wrote: whatever else the tree holds stays out of the commit.
   const paths = [...VERSION_FILES, CHANGELOG, FRAGMENT_DIR, ADR_DIR, ...citing.map((c) => c.file)];

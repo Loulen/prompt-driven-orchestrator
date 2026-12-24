@@ -17,7 +17,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::common::TestDaemon;
-use crate::port_mounts::{big_byte, client_for, enter, free_port, origin, start_app, BIG_BYTES};
+use crate::port_mounts::{big_byte, client_for, enter, origin, silent_port, start_app, BIG_BYTES};
 use crate::provided_runner::{create_run, fixture, script, wait_for, Fixture};
 use crate::test_extension::runners::{RunnerSetup, RUNNER, RUNNER_NAME};
 
@@ -96,10 +96,10 @@ async fn finish(f: &Fixture, run_id: &str, go: &Path) {
 #[tokio::test]
 async fn provided_runner_port_mount_carries_http_several_mib_and_a_websocket() {
     let (port, _app) = start_app().await;
-    let down = free_port().await;
+    let down = silent_port();
     let signals = tempfile::tempdir().unwrap();
     let go = signals.path().join("go");
-    let (f, run_id) = mounted(&[("app", port), ("down", down)], &go, |_| {}).await;
+    let (f, run_id) = mounted(&[("app", port), ("down", down.port)], &go, |_| {}).await;
     assert_eq!(
         f.daemon.get_json(&format!("/runs/{run_id}")).await["runner"],
         RUNNER
@@ -164,7 +164,8 @@ async fn provided_runner_port_mount_carries_http_several_mib_and_a_websocket() {
     let page = refused.text().await.unwrap();
     assert!(
         page.contains(&format!(
-            "Nothing listens on port <code>{down}</code> of Runner <code>{RUNNER_NAME}</code>"
+            "Nothing listens on port <code>{}</code> of Runner <code>{RUNNER_NAME}</code>",
+            down.port
         )),
         "{page}"
     );

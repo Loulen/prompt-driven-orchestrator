@@ -276,8 +276,8 @@ pub async fn reevaluate_end(state: &Runs, run_id: &str) {
 
 /// Thin shim over the single-pass advancement tick owned by
 /// [`run_advance::advance_run`].
-pub async fn spawn_ready_after_event(state: &Runs, run_id: &str) {
-    run_advance::advance_run(state, run_id).await;
+pub async fn spawn_ready_after_event(state: &Runs, run_id: &str) -> Vec<run_advance::Launch> {
+    run_advance::advance_run(state, run_id).await
 }
 
 /// Re-drive nodes throttled into `waiting` by the session cap, across *all* runs.

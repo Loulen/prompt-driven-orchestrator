@@ -1306,3 +1306,42 @@ async fn spawn_skips_the_live_dir_of_an_agent_without_live_artifacts() {
         "live/ must not be created"
     );
 }
+
+/// A Retry resets its node before it starts it: a tick that falls in between
+/// (the pipeline watcher's) must not take that node for one never started.
+#[tokio::test]
+async fn a_tick_waits_for_the_end_of_a_reset() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_test_pipeline(tmp.path(), "test-pipe");
+    let state = test_state_with_dir(tmp.path()).await;
+    let run_id = "tick-in-a-reset";
+    seed_run_for_node_control(&state, run_id, "test-pipe").await;
+    seed_node_started(&state, run_id, "worker", 1).await;
+    let of_worker = |kind| seed_event(run_id, kind, Some("worker"), Some(1), None);
+    append_event(&state, &of_worker(event_log::EventKind::NodeCompleted))
+        .await
+        .unwrap();
+
+    let reset = state.run.begin_reset(run_id).await;
+    append_event(&state, &of_worker(event_log::EventKind::NodeInvalidated))
+        .await
+        .unwrap();
+    let tick = tokio::spawn({
+        let state = state.clone();
+        async move {
+            spawn_ready_after_event(&state.run, run_id).await;
+        }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    seed_node_started(&state, run_id, "worker", 2).await;
+    drop(reset);
+    tick.await.unwrap();
+
+    let events = load_events(&state.db, run_id).await.unwrap();
+    let laps: Vec<_> = events
+        .iter()
+        .filter(|e| e.kind == event_log::EventKind::NodeStarted)
+        .map(|e| e.iter.unwrap())
+        .collect();
+    assert_eq!(laps, [1, 2], "the tick started nothing");
+}

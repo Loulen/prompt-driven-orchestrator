@@ -35,7 +35,8 @@ const WORKS_THEN_ASKS: &str =
      pdo complete; sleep 600; \
      else echo 'work in progress' > untracked.txt; \
      while [ ! -f ASK ]; do sleep 0.05; done; \
-     pdo wait-user --message 'which colour?'; sleep 600; fi";
+     pdo wait-user --message 'which colour?' --option blue --option green --multi; \
+     sleep 600; fi";
 
 pub(crate) fn on_two_runners(setup: &mut crate::test_extension::runners::RunnerSetup) {
     setup.tmux_cmd = Some(WORKS_THEN_ASKS.to_string());

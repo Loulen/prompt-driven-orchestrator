@@ -5,12 +5,12 @@
 use std::path::PathBuf;
 
 use pdo_extension_api::RunnerId;
-use pdo_session::domain::secret_request::request_payload;
 use tracing::warn;
 
 use crate::application::affectation::{record_assignment_with, Assigned};
 use crate::application::events::{append_event, load_events};
 use crate::application::paths::effective_repo_root;
+use crate::domain::declared_wait::declared_again;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::projection;
 use crate::domain::set_aside::{cut_message, resumed_message};
@@ -164,10 +164,7 @@ impl Runs {
     async fn waits_again(&self, before: &RunState, node_id: &str, iter: i64) {
         let awaiting = before.nodes.get(node_id).and_then(|n| n.awaiting.as_ref());
         let payload = match awaiting {
-            Some(wait) if wait.secret.is_some() => {
-                request_payload(wait.secret.as_deref().unwrap_or_default())
-            }
-            Some(wait) => serde_json::json!({ "cause": wait.cause, "message": wait.message }),
+            Some(wait) => declared_again(wait),
             None => serde_json::json!({ "cause": "declared" }),
         };
         let event = Event {

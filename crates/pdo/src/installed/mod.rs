@@ -20,6 +20,8 @@
 //!   when the process gives none.
 //! - the restarts (`restart.rs`): a process that crashes is started again,
 //!   with a growing delay.
+//! - the Sandbox an extension imposes (`sandbox_floors.rs`), which holds
+//!   before its process answers.
 //! - the gestures over HTTP (`http.rs`) and the state they persist
 //!   (`store.rs`).
 
@@ -38,6 +40,7 @@ mod refusal;
 pub(crate) mod relay;
 mod release;
 mod restart;
+mod sandbox_floors;
 mod skill_bank;
 mod store;
 mod supervisor;

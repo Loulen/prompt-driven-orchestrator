@@ -157,6 +157,11 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
             }
             state.affectation.preparation = None;
             if let Some(ref payload) = event.payload {
+                // It was raised to a Plancher imposé as it left the queue for
+                // the embedded Runner; otherwise its `RunStarted` holds.
+                if payload.get("sandbox").is_some() {
+                    super::sandbox::freeze(state, payload);
+                }
                 state.affectation.runner = payload
                     .get("runner")
                     .and_then(|v| v.as_str())

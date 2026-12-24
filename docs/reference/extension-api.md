@@ -565,6 +565,10 @@ core's mechanisms (amendment #34):
   await it from a route, a task, or a runtime of the extension's own (a thread that polls it).
   `None` by default, with the `NeutralHost`, and from a daemon that has not wired its settings yet.
   The core's test extension answers it at `GET /ext/test/session-cap`.
+- `impose_sandbox(Option<SandboxFloor>)` (unversioned yet): pose the **floor** under the Sandbox
+  of the Runs the embedded Runner executes, or lift yours (`None`). For an extension that keeps
+  data on the daemon's machine and needs its Runs' agents away from it:
+  [Imposing the Sandbox](#imposing-the-sandbox-unversioned-yet).
 - `harness_versions()` (unversioned yet): the versions of the harnesses, `HarnessVersions { host,
   runners }`, each a map harness name -> the first line its binary printed for `--version`
   (`"claude": "2.1.355 (Claude Code)"`), a harness not installed (or that never answered) absent.
@@ -1365,6 +1369,9 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     after its target and sandbox are frozen and before anything of it exists, and once per
     relaunch after its Runner was lost. A sandboxed Run, or a Run whose repository has no
     `origin` to push its branch to, stays embedded whatever the answer; a panic is `Embedded`.
+    `embedded_excluded` (unversioned yet) says that the embedded Runner does not take this Run
+    ([Imposing the Sandbox](#imposing-the-sandbox-unversioned-yet)): name one of your Runners or
+    answer `Wait`; an `Embedded` answer has it wait too.
   - `runner_name(&RunnerId) -> String` (default: the id): how people read that Runner. Asked
     with each Affectation to it and recorded with it (`run_assigned`, `runner_name`); the core
     shows it wherever it names the Runner: the Run's Info tab, a refused creation, a node's cause.
@@ -1625,6 +1632,46 @@ of them can carry a Run. A provider that never gives them behaves as before; one
 - A sandboxed Run stays on the embedded Runner whatever the answer, as before. On a relaunch
   after a loss (`relaunch_of` set), `Wait` and `Refused` refuse the relaunch with why; the node
   stays interrupted and can be relaunched again later.
+
+### Imposing the Sandbox (unversioned yet)
+
+`Host::impose_sandbox(Some(SandboxFloor::Sandboxed))` says that the daemon's machine only takes
+Runs in a Sandbox. `SandboxFloor` has one rung, `Sandboxed` (`"sandboxed"` on the wire): any staging
+profile meets it, since a profile says what a Sandbox contains and none isolates more than
+another. The enum is `non_exhaustive` and ordered: when several extensions pose one, the highest
+holds, and every extension that poses that one is named.
+
+- **State it in each `start`, `None` included.** It holds until you lift it (`impose_sandbox(None)`)
+  or your extension is removed; the core reads it again at each placement, so posing or lifting it
+  needs no restart. A daemon that restarts forgets a compiled extension's, whose `start` runs before
+  any Run is placed. It puts back an installed one's before placing any Run, since its process
+  answers later: the floor holds meanwhile, and while the process is down. A `start` that says
+  nothing lifts nothing, so a version that no longer imposes the Sandbox has to lift it.
+- **It applies where the Run is placed**, not when it is created, whichever way it was created
+  (JSON, multipart, a Trigger's fire). On a provided Runner nothing changes. On the embedded
+  Runner:
+
+  | The Run's mode | On the embedded Runner |
+  | --- | --- |
+  | a staging profile, chosen or by default | runs in it, as before |
+  | `off` by default, nobody chose | runs in the profile `full`, `sandbox_imposed_by` naming who imposes it |
+  | `off` chosen, on the Run or its Trigger | is not taken: the Run is created and waits for a provided Runner |
+
+  A Run without repository only runs on the embedded Runner: with `off` chosen it waits until the
+  floor is lifted. A Run already placed keeps its mode. One that started `off` on a provided Runner
+  that is lost cannot be relaunched on the embedded one: the relaunch is refused with why.
+- **A Run it makes wait** is a waiting Run ([above](#a-run-that-waits-a-run-refused-046)), except
+  that the Runs behind it do not wait for it. `POST /runs` gives why in `waiting`, unless the
+  provider's `wait_reason` says something. Lifting the floor asks the waiting Runs again.
+- **Without Docker** a Run raised so fails with the cause, as any sandboxed Run does; it never
+  falls back to the host.
+- **Reading it**: `GET /settings` gives `sandbox_floor`, `null` or `{"profile": "full",
+  "imposed_by": [{"id", "name"}]}`. New Run shows « Imposed by <name> » with the `name` of your
+  manifest, words « Default » and « Off » by what they lead to, and warns when Docker is missing.
+
+It bears on Runs only: a session outside a Run (a Session hébergée, the support agent) runs on the
+daemon's machine without a Sandbox. It does nothing by default and with the `NeutralHost`. The
+core's test extension poses it at `PUT /ext/test/sandbox-floor {"floor": "sandboxed" | null}`.
 
 ### A Run set aside (ADR-0133)
 

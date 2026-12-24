@@ -51,6 +51,7 @@ pub(super) fn settings(
         profiles.clone(),
         local_runtime(r.docker_cmd_override.as_deref()).docker,
         home.clone(),
+        host.clone(),
     );
     Settings::new(SettingsPorts {
         config: stored.config,

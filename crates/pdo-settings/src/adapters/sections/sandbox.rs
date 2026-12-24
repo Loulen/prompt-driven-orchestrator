@@ -4,11 +4,13 @@
 
 use std::sync::Arc;
 
+use pdo_kernel::extension_host::ExtensionHost;
 use pdo_sandbox::adapters::instance_defaults::{
     default_sandbox, docker_availability, profile_names,
 };
 use pdo_sandbox::application::docker_probe::DockerProbeCache;
 use pdo_sandbox::application::ports::{DockerCli, SandboxProfileRepository};
+use pdo_sandbox::domain::mode::SandboxMode;
 use serde_json::{Map, Value};
 
 use super::{json, section, HostHome};
@@ -23,6 +25,24 @@ pub struct SandboxSection {
     /// `PUT` of an unrelated knob would pay a docker round-trip).
     pub docker_probe: DockerProbeCache,
     pub home: HostHome,
+    /// Who may impose the Sandbox on the embedded Runner (the Plancher
+    /// imposé).
+    pub extensions: Arc<dyn ExtensionHost>,
+}
+
+/// The Plancher imposé as the page discloses it, `null` without one: the
+/// staging profile a Run without explicit choice is raised to on the embedded
+/// Runner, and the extensions that impose it. An observed fact, not a tier.
+fn floor(extensions: &dyn ExtensionHost) -> Value {
+    let Some(imposed) = extensions.imposed_sandbox() else {
+        return Value::Null;
+    };
+    let by: Vec<Value> = imposed
+        .by
+        .iter()
+        .map(|e| serde_json::json!({ "id": e.id, "name": e.name }))
+        .collect();
+    serde_json::json!({ "profile": SandboxMode::raised(), "imposed_by": by })
 }
 
 impl SandboxSection {
@@ -30,12 +50,14 @@ impl SandboxSection {
         profiles: Arc<dyn SandboxProfileRepository>,
         docker: Arc<dyn DockerCli>,
         home: HostHome,
+        extensions: Arc<dyn ExtensionHost>,
     ) -> Self {
         Self {
             profiles,
             docker,
             docker_probe: tokio::sync::Mutex::new(None),
             home,
+            extensions,
         }
     }
 }
@@ -60,6 +82,7 @@ impl SettingsSection for SandboxSection {
                 ("sandbox_profiles", json(names)),
                 ("home", json(home)),
                 ("sandbox_docker", json(docker)),
+                ("sandbox_floor", floor(self.extensions.as_ref())),
             ]))
         })
     }

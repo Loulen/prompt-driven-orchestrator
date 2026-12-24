@@ -18,7 +18,7 @@ use super::release::Declared;
 use super::store::{Origin, Record};
 use super::supervisor::{ExtensionSupervisor, Launched};
 use super::view::{ExtensionState, ExtensionView, KeptData};
-use super::wire::{start, stop_process};
+use super::wire::stop_process;
 
 /// Where the version to run sits.
 pub enum Candidate {
@@ -107,6 +107,7 @@ impl ExtensionSupervisor {
             },
             handshake: Some(launched.handshake.clone()),
         };
+        let floor = self.extensions.sandbox_floor_of(id);
         match self.settle(&mut launched, &record, &candidate).await {
             Ok(()) => {
                 if self.view(id).is_none() {
@@ -122,6 +123,8 @@ impl ExtensionSupervisor {
             }
             Err(why) => {
                 self.discard(&mut launched).await;
+                // What the refused version said of the Sandbox does not hold.
+                self.host.floors.set(id, floor);
                 self.bring_back(&old, generation).await;
                 Err(refused(&why))
             }
@@ -163,10 +166,7 @@ impl ExtensionSupervisor {
         candidate: &Candidate,
     ) -> Result<(), Refusal> {
         let paths = self.paths()?;
-        let data_dir = paths.data_root.join(&record.id);
-        std::fs::create_dir_all(&data_dir)
-            .map_err(|e| Refusal::Disk(format!("cannot create the data folder: {e}")))?;
-        start(&launched.target, &mut launched.process, &data_dir).await?;
+        self.start_as(&record.id, launched).await?;
         if let Candidate::Staged(staging) = candidate {
             let _ = std::fs::remove_dir_all(&record.dir);
             std::fs::rename(staging, &record.dir).map_err(|e| {

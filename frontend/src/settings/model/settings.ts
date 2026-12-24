@@ -82,6 +82,12 @@ export interface BoolSettingField {
   default: boolean;
 }
 
+/** The *Plancher imposé* as `GET /settings` discloses it. */
+export interface SandboxFloor {
+  profile: string;
+  imposed_by: { id: string; name: string }[];
+}
+
 /**
  * The full `GET /settings` view (#129, ADR-0015; default_model #347).
  *
@@ -151,6 +157,13 @@ export interface InstanceSettings {
     reason: string | null;
     checked_at: string;
   };
+  /**
+   * The Sandbox an extension imposes on the Runs of the daemon's machine (the *Plancher
+   * imposé*), `null` when none does (absent from an older daemon): the `profile` a Run
+   * without a choice is raised to there, and the extensions that impose it, as their
+   * manifests name them. An observed fact: no tier stores it.
+   */
+  sandbox_floor?: SandboxFloor | null;
   /**
    * Every staging profile the instance can serve (#432) — the two virtual defaults ∪ the
    * materialised rows, sorted. **Names only**, by contract: this payload is on the launch

@@ -81,6 +81,10 @@ fn run_sync(host: &dyn Host, call: HostCall) -> Result<Value, String> {
             host.triggers_changed();
             Ok(Value::Null)
         }
+        HostCall::ImposeSandbox { floor } => {
+            host.impose_sandbox(floor);
+            Ok(Value::Null)
+        }
         HostCall::Presences { run_id } => json(host.presences(&run_id)),
         HostCall::RunNames { run_id } => json(host.run_names(&run_id)),
         HostCall::RunWorktree { run_id } => json(host.run_worktree(&run_id)),
@@ -146,6 +150,7 @@ mod tests {
                 run_id: run_id.clone(),
             },
             HostCall::TriggersChanged,
+            HostCall::ImposeSandbox { floor: None },
             HostCall::Presences {
                 run_id: run_id.clone(),
             },

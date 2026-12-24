@@ -151,6 +151,15 @@
     margin-left: auto;
     font-size: var(--fs-xs);
   }
+  /* Who imposes the Sandbox: long names yield to the select. */
+  .ln-imposed {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: var(--g-1);
+    max-width: 50%;
+    min-width: 0;
+  }
   .ln-link {
     flex: none;
     padding: 0;

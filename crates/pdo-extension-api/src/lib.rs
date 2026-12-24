@@ -51,6 +51,7 @@
 
 mod actor;
 mod admission;
+mod assignment_refusal;
 mod authorization;
 mod bug_report;
 mod call;
@@ -87,6 +88,7 @@ mod run_view;
 mod runner;
 mod runner_capacity;
 mod runner_mode_args;
+mod sandbox_floor;
 mod session;
 mod session_cap;
 mod set_aside;
@@ -96,6 +98,7 @@ mod wait_reason;
 
 pub use actor::Actor;
 pub use admission::{Admission, RequestParts, UNAUTHENTICATED};
+pub use assignment_refusal::AssignmentRefusal;
 pub use authorization::{Authorization, Denied, GENERIC_REFUSAL, OPERATION_REFUSED};
 pub use bug_report::{BugReport, BugReportDestination, BugReportFields, BugReportSent, Screenshot};
 pub use call::{
@@ -159,11 +162,12 @@ pub use run_view::{
     PRESENCE_ARRIVED, PRESENCE_LEFT,
 };
 pub use runner::{
-    Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame,
-    RunnerId, RunnerProvider,
+    Assignment, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame, RunnerId,
+    RunnerProvider,
 };
 pub use runner_capacity::{RunnerCapacity, RunnerCapacityLine, RunnerCapacityTone};
 pub use runner_mode_args::RunnerModeArgs;
+pub use sandbox_floor::SandboxFloor;
 pub use session::{
     SessionChange, SessionEvent, SessionKind, SessionLaunch, SessionRef, SESSION_ENDED,
     SESSION_STARTED, SESSION_TAKEN_OVER,
@@ -250,5 +254,7 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// the Garde de pilotage of a Session hébergée only added
 /// `OpenSession::pilot_guard`, `OpenSession::guarded_by` and
 /// `HostedSession::pilot_guard`; the versions of the harnesses only added
-/// `Host::harness_versions`, `HarnessVersions` and `HarnessVersionsRead`).
+/// `Host::harness_versions`, `HarnessVersions` and `HarnessVersionsRead`; the
+/// Plancher imposé of the Sandbox only added `Host::impose_sandbox`,
+/// `SandboxFloor` and `AssignmentRequest::embedded_excluded`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

@@ -28,9 +28,13 @@ impl Runs {
         match self.start_run(req, attachments, session).await {
             Ok(run_id) => {
                 let (queue_rank, preparation) = self.created_standing(&run_id).await;
-                let waiting = match queue_rank
-                    .and_then(|_| self.runners().wait_reason(&run_id, reader.as_ref()))
-                {
+                let said =
+                    queue_rank.and_then(|_| self.runners().wait_reason(&run_id, reader.as_ref()));
+                let waiting = match said {
+                    None if queue_rank.is_some() => self.floor_wait_reason(&run_id).await,
+                    said => said,
+                };
+                let waiting = match waiting {
                     Some(why) => Some(self.with_absolute_link(why).await),
                     None => None,
                 };

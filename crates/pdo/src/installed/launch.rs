@@ -135,6 +135,17 @@ impl ExtensionSupervisor {
         Ok(())
     }
 
+    /// Tell the process `launched`, accepted as extension `id`, to start on its
+    /// data folder. From here it speaks for `id`: its `start` may already call
+    /// the Host.
+    pub(super) async fn start_as(&self, id: &str, launched: &mut Launched) -> Result<(), Refusal> {
+        let data_dir = self.paths()?.data_root.join(id);
+        std::fs::create_dir_all(&data_dir)
+            .map_err(|e| Refusal::Disk(format!("cannot create the data folder of `{id}`: {e}")))?;
+        self.host.name(&launched.target.secret, id);
+        wire::start(&launched.target, &mut launched.process, &data_dir).await
+    }
+
     /// Stop a process that was refused, and forget its channel.
     pub(super) async fn discard(&self, launched: &mut Launched) {
         launched.process.stop().await;

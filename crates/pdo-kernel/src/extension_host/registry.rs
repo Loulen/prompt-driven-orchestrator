@@ -1,10 +1,11 @@
 //! The registered extensions and the services the daemon plugs into them,
 //! shared by the extension host and each extension's `Host`.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
-use pdo_extension_api::{Extension, Manifest};
+use pdo_extension_api::{Extension, Manifest, SandboxFloor};
 
 use super::{
     HostedSessions, NodeWrites, PublicUrls, RunCreator, RunHistory, RunViews, RunnerSignals,
@@ -66,6 +67,8 @@ pub(super) struct Registry {
     /// What learns that a provided Runner is lost, for `Host::runner_lost`
     /// (API 0.41), once the daemon wired its contexts.
     pub(super) runner_signals: OnceLock<Arc<dyn RunnerSignals>>,
+    /// The Plancher imposé each extension poses (`Host::impose_sandbox`).
+    pub(super) sandbox_floors: Mutex<BTreeMap<String, SandboxFloor>>,
 }
 
 impl Registry {

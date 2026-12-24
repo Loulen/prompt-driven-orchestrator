@@ -105,6 +105,10 @@
 //!   starts (`wait`, `refuse`, `runner` by default), so a restart keeps every
 //!   Runner full; `PDO_TEST_RUNNER_REASON` / `PDO_TEST_RUNNER_REMEDY` word a
 //!   refusal. `PUT /ext/test/runners` changes it afterwards.
+//! - `PDO_TEST_SANDBOX_FLOOR`: `sandboxed` has the test extension impose the
+//!   Sandbox on the embedded Runner from its start (`Host::impose_sandbox`);
+//!   `PUT /ext/test/sandbox-floor {"floor": "sandboxed"|null}` poses and lifts
+//!   it while the daemon runs. `GET /settings` › `sandbox_floor` reads it.
 //! - The Capacité of its Runners (`RunnerProvider::capacity`): none at start
 //!   (the status bar shows the sessions); `PUT /ext/test/runners/capacity`
 //!   with `{"busy", "places", "waiting", "lost", "link"?, "waiting_note"?,

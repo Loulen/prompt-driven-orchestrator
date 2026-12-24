@@ -1399,6 +1399,7 @@ pub(super) fn routes(runners: Runners) -> Router {
                             "node_models": r.node_models,
                             "waiting": r.waiting,
                             "sandboxed": r.sandboxed,
+                            "embedded_excluded": r.embedded_excluded,
                             "relaunch_of": r.relaunch_of.map(|id| id.0),
                             "previous_runner": r.previous_runner.map(|id| id.0),
                             "actor": r.actor,

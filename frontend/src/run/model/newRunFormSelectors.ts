@@ -17,6 +17,20 @@ export interface SandboxState {
   effectiveSandbox: string | null;
   sandboxDoomed: boolean;
   inheritedDefaultReason: string | null;
+  /** The Sandbox imposed on the daemon's machine, as the row words it; `null` without one. */
+  sandboxFloor: SandboxFloorText | null;
+}
+
+/** What the Sandbox row says while an extension imposes the Sandbox (*Plancher imposé*). */
+export interface SandboxFloorText {
+  /** « Default », with what it becomes on the daemon's machine. */
+  defaultLabel: string;
+  offLabel: string;
+  /** « Imposed by A, B », and the sentence of its tooltip. */
+  imposedBy: string;
+  explained: string;
+  /** What the choice made leads to, when the person should know before launching. */
+  note: { kind: "waits" | "needs-docker"; text: string } | null;
 }
 
 /**
@@ -27,10 +41,13 @@ export function sandboxState({
   settings,
   sandbox,
   mode,
+  noRepo = false,
 }: {
   settings: InstanceSettings | null;
   sandbox: string;
   mode: "run" | "trigger";
+  /** A Run without repository, which only the daemon's machine runs. */
+  noRepo?: boolean;
 }): SandboxState {
   // #410: advisory Docker greying. Only gate the sandboxed options once we KNOW Docker is
   // unavailable (settings loaded && probe false); while settings load, stay
@@ -100,7 +117,66 @@ export function sandboxState({
     effectiveSandbox,
     sandboxDoomed,
     inheritedDefaultReason,
+    sandboxFloor: sandboxFloorText({ settings, sandbox, mode, noRepo, instanceDefaultSandbox, dockerUnavailable }),
   };
+}
+
+/**
+ * The Sandbox imposed on the daemon's machine applies where the Run lands, which the form
+ * does not know: it says what happens there, and blocks nothing. An instance default that
+ * is already a profile meets it: only an `off` one is raised.
+ */
+function sandboxFloorText({
+  settings,
+  sandbox,
+  mode,
+  noRepo,
+  instanceDefaultSandbox,
+  dockerUnavailable,
+}: {
+  settings: InstanceSettings | null;
+  sandbox: string;
+  mode: "run" | "trigger";
+  noRepo: boolean;
+  instanceDefaultSandbox: string | null;
+  dockerUnavailable: boolean;
+}): SandboxFloorText | null {
+  const floor = settings?.sandbox_floor;
+  if (!floor) return null;
+  const names = floor.imposed_by.map((extension) => extension.name).join(", ");
+  const raised = instanceDefaultSandbox === "off";
+  const inherited = raised ? `off · Sandbox ${floor.profile} on the daemon's machine` : instanceDefaultSandbox;
+  let note: SandboxFloorText["note"] = null;
+  if (sandbox === "off") {
+    note = { kind: "waits", text: waitsText(mode, noRepo) };
+  } else if (sandbox === "" && raised && mode === "run" && dockerUnavailable) {
+    note = { kind: "needs-docker", text: needsDockerText(noRepo) };
+  }
+  return {
+    // A Trigger resolves its default when it fires (#452): its label names no value.
+    defaultLabel: mode === "run" ? `Default (${inherited})` : "Default",
+    offLabel: "Off · remote Runners only",
+    imposedBy: `Imposed by ${names}`,
+    explained:
+      `On the daemon's machine, ${names} only lets Runs work in a Sandbox. ` +
+      `A Run without a choice gets the ${floor.profile} profile there. Remote Runners are not concerned.`,
+    note,
+  };
+}
+
+function waitsText(mode: "run" | "trigger", noRepo: boolean): string {
+  if (noRepo) {
+    return "This Run waits: without repository only the daemon's machine runs it, and that machine only takes Runs in a Sandbox.";
+  }
+  return mode === "run"
+    ? "This Run waits for a remote Runner: the daemon's machine only takes Runs in a Sandbox."
+    : "Its Runs wait for a remote Runner: the daemon's machine only takes Runs in a Sandbox.";
+}
+
+function needsDockerText(noRepo: boolean): string {
+  return noRepo
+    ? "This Run fails: without repository it runs on the daemon's machine, and there is no Docker there. Ask an administrator to install it."
+    : "If this Run lands on the daemon's machine, it fails: no Docker there. Ask an administrator to install it, or choose « Off · remote Runners only ».";
 }
 
 /** Everything the harness selector derives from `settings` + the selected value (#551, ADR-0046). */

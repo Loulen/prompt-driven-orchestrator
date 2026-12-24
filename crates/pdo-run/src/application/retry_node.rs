@@ -219,7 +219,8 @@ impl Runs {
         let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
 
         // FROM HERE ON THERE ARE SIDE EFFECTS: the Run is provably live, the sandbox is
-        // ready, and the target exists.
+        // ready, and the target exists. No tick reads the Run before the node starts.
+        let reset = state.begin_reset(&run_id).await;
 
         if run_state
             .nodes
@@ -329,6 +330,7 @@ impl Runs {
             next_iter,
         )
         .await;
+        drop(reset);
 
         let mut invalidated: Vec<String> = downstream;
         invalidated.sort();

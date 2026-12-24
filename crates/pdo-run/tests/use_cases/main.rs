@@ -22,6 +22,7 @@ mod pruning;
 mod read_access;
 mod read_run;
 mod retry_race;
+mod retry_stops;
 mod run_projects;
 mod run_summary;
 mod scheduler;

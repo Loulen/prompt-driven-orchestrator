@@ -83,6 +83,7 @@ pub mod retry_all;
 pub mod retry_node;
 pub mod retry_preview;
 mod retry_relap;
+mod retry_stops;
 pub mod run_id;
 pub mod run_pipeline;
 pub mod run_projects;

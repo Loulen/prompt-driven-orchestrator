@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use super::TestDaemon;
+use super::{ensure_pdo_on_path, TestDaemon};
 
 /// Every session creation of one daemon waits, for as long as this lives.
 #[must_use = "the creations are quick again as soon as it is dropped"]
@@ -41,6 +41,9 @@ pub fn slow_sessions(daemon: &TestDaemon, delay: Duration) -> SlowSessions {
 pub fn tmux_dir() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
+        // Before this change of the `PATH`, never during it; and the first daemon of a
+        // process sets the `PATH` of every session (`harness_probe_path`).
+        ensure_pdo_on_path();
         let path = std::env::var_os("PATH").unwrap_or_default();
         let real = std::env::split_paths(&path)
             .map(|dir| dir.join("tmux"))

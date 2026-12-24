@@ -148,17 +148,33 @@ pub(super) async fn settle_loops_collections_and_end(
         repo_root,
     };
 
+    // The barrier's exit may be a convergence: its other branches are read
+    // resolved off every completed producer's frontmatter (ADR-0082).
+    let fresh_frontmatter_by_node =
+        resolve_completed_frontmatter(pipeline, &fresh_run_state, artifacts_dir);
+    // A `reason:` the Run deferred while it waited for its started nodes is not
+    // lost to the loop or the barrier that completes last.
+    let keep_deferred_halt = |actions| {
+        scheduler::deferred_halt_wins(
+            pipeline,
+            &fresh_run_state,
+            actions,
+            &fresh_frontmatter_by_node,
+            &fresh_resolved_vars,
+        )
+    };
+
     for loop_node in pipeline
         .nodes
         .iter()
         .filter(|n| n.node_type == pipeline::NodeType::Loop)
     {
-        let loop_actions = scheduler::evaluate_loop_body_completion(
+        let loop_actions = keep_deferred_halt(scheduler::evaluate_loop_body_completion(
             pipeline,
             &fresh_run_state,
             &loop_node.id,
             &fresh_resolved_vars,
-        );
+        ));
         // Pass 2 runs on the reloaded `fresh_run_state`. `source_iter` is irrelevant
         // here (SwitchRouted is never produced) and is forwarded verbatim.
         for action in &loop_actions {
@@ -182,22 +198,18 @@ pub(super) async fn settle_loops_collections_and_end(
         }
     }
 
-    // The barrier's exit may be a convergence: its other branches are read
-    // resolved off every completed producer's frontmatter (ADR-0082).
-    let fresh_frontmatter_by_node =
-        resolve_completed_frontmatter(pipeline, &fresh_run_state, artifacts_dir);
     for region in pipeline
         .loops
         .iter()
         .filter(|r| r.kind == pipeline::LoopKind::Collection)
     {
-        let collection_actions = scheduler::evaluate_collection_barrier(
+        let collection_actions = keep_deferred_halt(scheduler::evaluate_collection_barrier(
             pipeline,
             &fresh_run_state,
             region,
             &fresh_frontmatter_by_node,
             &fresh_resolved_vars,
-        );
+        ));
         for action in &collection_actions {
             match scheduler_interpreter::interpret(
                 state,

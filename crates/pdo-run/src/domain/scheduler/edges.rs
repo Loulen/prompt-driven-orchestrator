@@ -50,7 +50,13 @@ pub fn evaluate_outgoing_edges_full(
     );
     // ADR-0086: a Run that waits for its started nodes does not end at `End`
     // while one of them is alive — the last completion ends it.
-    defer_end_for_started_nodes(pipeline, run_state, actions)
+    defer_end_for_started_nodes(
+        pipeline,
+        run_state,
+        actions,
+        frontmatter_by_node,
+        resolved_vars,
+    )
 }
 
 /// What `completed_node_id`'s outgoing edges ask for, before the « Attente

@@ -211,3 +211,50 @@ fn a_run_that_waits_for_its_started_nodes_halts_once_they_settled() {
         Some(halt("gave up"))
     );
 }
+
+/// The last started node leads to `End` too, without a reason: the end it
+/// reaches is the one the loop left on, not a completion.
+#[test]
+fn the_last_started_node_reaching_end_does_not_complete_over_a_deferred_reason() {
+    for (reason, end) in [
+        (Some("gave up"), halt("gave up")),
+        (None, SchedulerAction::Complete),
+    ] {
+        let exit = exit("check", "end", 2, reason);
+        let mut p = pipeline(&[START_TO_SIDE, SIDE_TO_END, BACK, &exit]);
+        p.wait_for_started_nodes = true;
+        let mut s = at_lap(2, 2, false);
+        s.nodes.insert("side".into(), node("side", &[(1, DONE)]));
+        let by_node = HashMap::from([("check".to_string(), fail())]);
+        let none = HashMap::new();
+        assert_eq!(
+            evaluate_outgoing_edges_full(&p, &s, "side", &none, &none, &by_node),
+            vec![end],
+            "reason {reason:?}"
+        );
+    }
+}
+
+/// Pruning `side`, the last thing `End` waited for, replays both of the other
+/// producers: the reason wins, whichever of the two sorts first.
+#[test]
+fn a_pruning_that_reaches_end_does_not_complete_over_a_deferred_reason() {
+    let without = "{ source: { node: build, port: code }, target: { node: end, port: result } }";
+    let with_reason = "{ source: { node: escalate, port: out }, target: { node: end, port: result }, reason: \"gave up\" }";
+    let mut p = pipeline(&[without, with_reason, SIDE_TO_END]);
+    p.loops.clear();
+    p.wait_for_started_nodes = true;
+    let mut s = RunState::new("run-1".into(), "loop-exit-reason".into());
+    for id in ["build", "check", "escalate"] {
+        s.nodes.insert(id.into(), node(id, &[(1, DONE)]));
+    }
+    let mut side = node("side", &[(1, NodeStatus::Skipped)]);
+    side.pruned = true;
+    s.nodes.insert("side".into(), side);
+
+    let none = HashMap::new();
+    assert_eq!(
+        released_by_pruning(&p, &s, &["side".into()], &HashMap::new(), &none),
+        vec![halt("gave up")]
+    );
+}

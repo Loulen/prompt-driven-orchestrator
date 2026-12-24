@@ -33,6 +33,8 @@ it("says which loop spent its budget, and leads to its cap or ends it", async ()
   await click("run-budget-end-region");
   await settle(50);
   seen.push([daemon.sent(), toasts()]);
+  // Opened by hand, the settings of the pipeline stay in front of what is picked: the name of the loop closes them.
+  await click("toolbar-info");
   await click("run-budget-region");
   seen.push([picked(), shown("run-budget-reached"), shown("region-inspector")]);
   await act(async () => store().setSelection({ kind: "none", id: null }));

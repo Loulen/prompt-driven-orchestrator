@@ -23,5 +23,6 @@ mod read_run;
 mod run_projects;
 mod run_summary;
 mod scheduler;
+mod skipping;
 mod start_to_end;
 mod surfaces;

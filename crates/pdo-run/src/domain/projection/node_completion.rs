@@ -3,6 +3,7 @@
 
 use crate::domain::event::Event;
 use crate::domain::state::*;
+use crate::domain::transition_guard::operator_skip;
 
 pub(super) fn node_completion_released(state: &mut RunState, event: &Event) {
     if let Some(ref node_id) = event.node_id {
@@ -20,6 +21,83 @@ pub(super) fn node_completion_released(state: &mut RunState, event: &Event) {
     }
 }
 
+/// Whether iteration `iter` of `node` is already settled: its own row says it,
+/// the node's status only when it has none (a fan-out's node reads its last
+/// lap to complete, not each of them).
+fn iteration_settled(node: &NodeState, iter: i64) -> bool {
+    match node.iterations.iter().find(|i| i.iter == iter) {
+        Some(it) => it.status.is_settled_complete(),
+        None => node.iter == iter && node.status.is_settled_complete(),
+    }
+}
+
+/// CORE-658: the operator's skip of an iteration that ended without its result
+/// (`Stopped` or `Interrupted`) reads `Skipped`, with its reason. Answers
+/// whether it was one: any other completion is [`node_completed`]'s.
+fn skip_ended_iteration(state: &mut RunState, node_id: &str, event: &Event) -> bool {
+    let fanned_out = state.collection_states.values().any(|c| c.governs(node_id));
+    let Some(node) = state.nodes.get_mut(node_id) else {
+        return false;
+    };
+    let iter = event.iter.unwrap_or(node.iter);
+    let ended =
+        |status: &NodeStatus| matches!(status, NodeStatus::Stopped | NodeStatus::Interrupted);
+    match node.iterations.iter_mut().find(|i| i.iter == iter) {
+        Some(it) if ended(&it.status) => {
+            it.status = NodeStatus::Skipped;
+            it.completed_at = Some(event.ts.clone());
+        }
+        // Interrupted before it started: no row yet.
+        None if node.iter == iter && ended(&node.status) => {
+            let row = settled_row(iter, NodeStatus::Skipped, event);
+            node.iterations.push(row);
+        }
+        _ => return false,
+    }
+
+    if fanned_out {
+        // Another lap still waits for its own gesture: the node keeps saying
+        // so, an interrupted one first, since it parks the Run on its user.
+        let left = [NodeStatus::Interrupted, NodeStatus::Stopped]
+            .into_iter()
+            .find(|status| node.iterations.iter().any(|i| i.status == *status));
+        if let Some(status) = left {
+            node.status = status;
+            return true;
+        }
+    } else if iter < node.iter {
+        // A newer iteration gives the node its status.
+        return true;
+    }
+    node.status = NodeStatus::Skipped;
+    node.completed_at = Some(event.ts.clone());
+    node.skip_reason = payload_reason(event);
+    node.pruned = false;
+    node.failure_reason = None;
+    node.frontmatter_violations = Vec::new();
+    node.missing_outputs = Vec::new();
+    true
+}
+
+/// The row of an iteration settled by `event` without having started.
+fn settled_row(iter: i64, status: NodeStatus, event: &Event) -> IterationInfo {
+    IterationInfo {
+        iter,
+        status,
+        started_at: None,
+        completed_at: Some(event.ts.clone()),
+        interactive: false,
+        completion_released: false,
+        waited_ms: 0,
+        open_wait_since: None,
+    }
+}
+
+fn payload_reason(event: &Event) -> Option<String> {
+    let reason = event.payload.as_ref()?.get("reason")?.as_str()?;
+    Some(reason.to_string())
+}
+
 pub(super) fn node_completed(state: &mut RunState, event: &Event) {
     if let Some(ref node_id) = event.node_id {
         // #600: a **skip** (`skip_node` / reachability auto-skip) can
@@ -34,20 +112,25 @@ pub(super) fn node_completed(state: &mut RunState, event: &Event) {
             .and_then(|p| p.get("skipped"))
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-        // #620: the discriminator is "never ran", NOT the skip source. A
-        // reachability auto-skip prunes a never-started node (→ `Skipped`,
-        // greyed with its reason); a graceful `skip_node` skips a node that
-        // DID start and reach a decision (→ stays `Completed`, and the run,
-        // not the node, carries the "nothing to do" signal).
+        // #620: a skip reads `Skipped` on a node that has no result of its
+        // own: one that never ran (the reachability auto-skip, the operator's
+        // skip), or one that ended without it, skipped by the operator
+        // ([`skip_ended_iteration`]). The skip of a node that started and
+        // reached a decision (`pdo skip`), or that runs or failed, stays
+        // `Completed`.
         // A skip of an iteration already settled is a duplicate — two sweeps
         // that pruned the same node from one snapshot, both appended: the
         // transition guard no-ops it, unless both appends raced its check. It
         // must not turn a pruned node `Completed`.
         if is_skip
-            && state.nodes.get(node_id).is_some_and(|n| {
-                n.iter == event.iter.unwrap_or(n.iter) && n.status.is_settled_complete()
-            })
+            && state
+                .nodes
+                .get(node_id)
+                .is_some_and(|n| iteration_settled(n, event.iter.unwrap_or(n.iter)))
         {
+            return;
+        }
+        if operator_skip(event) && skip_ended_iteration(state, node_id, event) {
             return;
         }
         let never_started_skip = is_skip && !state.nodes.contains_key(node_id);
@@ -66,16 +149,7 @@ pub(super) fn node_completed(state: &mut RunState, event: &Event) {
         } else {
             NodeStatus::Completed
         };
-        let skip_reason = if never_started_skip {
-            event
-                .payload
-                .as_ref()
-                .and_then(|p| p.get("reason"))
-                .and_then(|v| v.as_str())
-                .map(String::from)
-        } else {
-            None
-        };
+        let skip_reason = never_started_skip.then(|| payload_reason(event)).flatten();
         if never_started_skip {
             let iter = event.iter.unwrap_or(1);
             state.nodes.insert(
@@ -123,24 +197,16 @@ pub(super) fn node_completed(state: &mut RunState, event: &Event) {
             let was_waiting = node.status == NodeStatus::Waiting;
             node.status = done_status.clone();
             node.completed_at = Some(event.ts.clone());
-            if never_started_skip {
-                node.skip_reason = skip_reason.clone();
-            }
+            // None on a node that reads `Completed`: a lap of its fan-out may
+            // have been skipped before this one completed.
+            node.skip_reason = skip_reason;
             let iter = event.iter.unwrap_or(node.iter);
             if let Some(it) = node.iterations.iter_mut().find(|i| i.iter == iter) {
                 it.status = done_status.clone();
                 it.completed_at = Some(event.ts.clone());
             } else if was_waiting && iter == node.iter {
-                node.iterations.push(IterationInfo {
-                    iter,
-                    status: done_status.clone(),
-                    started_at: None,
-                    completed_at: Some(event.ts.clone()),
-                    interactive: false,
-                    completion_released: false,
-                    waited_ms: 0,
-                    open_wait_since: None,
-                });
+                let row = settled_row(iter, done_status.clone(), event);
+                node.iterations.push(row);
             }
         }
     }

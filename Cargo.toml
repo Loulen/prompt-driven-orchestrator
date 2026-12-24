@@ -29,7 +29,7 @@ members = [
 
 [workspace.package]
 edition = "2021"
-version = "2.141.1"
+version = "2.141.2"
 license = "Apache-2.0"
 description = "Prompt-Driven Orchestrator — a local daemon that runs and supervises agentic coding pipelines"
 repository = "https://github.com/Loulen/prompt-driven-orchestrator"
@@ -91,9 +91,9 @@ reqwest = { version = "0.12", default-features = false, features = ["charset", "
 # CORE-516: the daemon compresses its answers (gzip) for the clients that accept
 # it. gzip only: brotli would pull a C dependency for a small extra gain.
 tower-http = { version = "0.6", features = ["compression-gzip"] }
-pdo-extension-api = { path = "crates/pdo-extension-api", version = "0.62.4" }
-pdo-extension-kit = { path = "crates/pdo-extension-kit", version = "0.62.4" }
-pdo-extension-macros = { path = "crates/pdo-extension-macros", version = "0.62.4" }
+pdo-extension-api = { path = "crates/pdo-extension-api", version = "0.62.5" }
+pdo-extension-kit = { path = "crates/pdo-extension-kit", version = "0.62.5" }
+pdo-extension-macros = { path = "crates/pdo-extension-macros", version = "0.62.5" }
 pdo-kernel = { path = "crates/pdo-kernel" }
 pdo-workspace = { path = "crates/pdo-workspace" }
 pdo-skill = { path = "crates/pdo-skill" }
@@ -121,9 +121,9 @@ cargo-dist-version = "0.32.0"
 ci = "github"
 # release.yml is edited by hand, and dist generates none of it: the `concurrency`
 # (publications in the order of their tags, ADR-0095), the targets passed to dist and the
-# two steps that call scripts/release/platforms.mjs (Linux first, ADR
-# draft-publication-linux-d-abord). To upgrade dist: drop this line, `dist generate`, put
-# those edits back from the diff, restore the line.
+# two steps that call scripts/release/platforms.mjs (Linux first, see
+# docs/agents/git-flow.md). To upgrade dist: drop this line, `dist generate`, put those edits
+# back from the diff, restore the line.
 allow-dirty = ["ci"]
 # Pas de Windows (couplage systemd/launchd) : shell + Homebrew suffisent pour un
 # public dev Linux+macOS. Le curl|sh de dist remplace l'ancien install.sh fait main.

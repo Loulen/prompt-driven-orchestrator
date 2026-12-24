@@ -188,6 +188,22 @@ describe("a Run's canvas whose cards are shorter", () => {
     ]);
     // One line by default.
     expect(compactCanvas(stored, { withRuns: new Set(["d"]) })).toEqual(compactCanvas(stored, { card: SIZES[2][1], withRuns: new Set(["d"]) }));
+    // A hand-drawn way into the left of a card follows its folded port.
+    const bent = flow([node("a"), node("b", at(0, 100)), node("c", at(300, 300))], [wire("b.out>c.in", { mode: "manual", waypoints: [{ x: 250, y: 133 }, { x: 250, y: 333 }] })]);
+    expect(compactCanvas(bent).pipeline.edges[0].waypoints).toEqual([{ x: 250, y: 80 }, { x: 250, y: 245 }]);
+    // A label pinned between two rows rises with what is around it.
+    const below = flow([node("a"), node("b", at(0, 200))], [wire("a.out>b.in", { source_anchor: { side: "bottom" }, target_side: "top", output_label_pos: { out: { x: 104, y: 150 } } })]);
+    expect(changes(below, compactCanvas(below).pipeline)).toEqual([
+      "- b agent B @0,200 out out",
+      `- a.out>b.in {"output_label_pos":{"out":{"x":104,"y":150}},"source_anchor":{"side":"bottom"},"target_side":"top"}`,
+      "+ b agent B @0,165 out out",
+      `+ a.out>b.in {"output_label_pos":{"out":{"x":104,"y":115}},"source_anchor":{"side":"bottom"},"target_side":"top"}`,
+    ]);
+  });
+
+  it("places what has no place yet, there too", () => {
+    const { pipeline } = compactCanvas(flow([node("a"), node("b", { view: undefined }), node("c", { view: undefined })]));
+    expect(pipeline.nodes.map((n) => [n.id, n.view!.x, n.view!.y])).toEqual([["a", 0, 0], ["b", 200, 185], ["c", 200, 290]]);
   });
 
   it("changes nothing where there is nothing to shorten", () => {

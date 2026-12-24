@@ -424,6 +424,9 @@ it("adds conditions one under the other, never two on the same field and operato
       ],
     ],
   ]);
+  // Moved onto the field of a row further up, a row stays under the hand.
+  await choose(label.Field, /^verdict/, rows()[2]);
+  expect(shown().map((row) => /\[([$\w]+) <chevron-down>\] \[[=≠]/.exec(row)![1])).toEqual(["verdict", "level", "verdict", "$max"]);
 });
 
 it("says why no condition can be added once every pair is held", async () => {

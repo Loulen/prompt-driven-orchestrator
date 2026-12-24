@@ -46,8 +46,10 @@ async function open(entries: Record<string, object> = {}, { props = {}, before }
   daemon.sent();
   return view;
 }
+/** An extension that draws a mark on each row. */
+const marking = (d: PipelineDaemon) => d.on("GET /ext", [{ id: "demo", name: "Demo", version: "1.0.0", ui: { bundle_url: "/ext/demo/ui.js", react_major: hostReactMajor(), ui_module_major: null, commands: [], locations: [], contributions: [{ location: "pipeline/item", id: "m", label: "Mark", type: "decoration", component: "Mark" }] } }]);
 const row = (id: string) => at(`library-row-${id}`);
-const list = () => [...document.querySelectorAll<HTMLElement>("[data-testid^=library-row-][role=button]")].map((r) => [r.dataset.open && "open", r.dataset.checked && r.querySelector("[data-testid=select-check]") && "ticked", r.matches("[data-invalid]") && "in red", look(r, { roles: true })!.join(" / ").replace(/ ?\[<pencil>.*$/, "")].filter(Boolean).join(" "));
+const list = () => [...document.querySelectorAll<HTMLElement>("[data-testid^=library-row-][role=button]")].map((r) => [r.dataset.open && "open", r.matches("[data-checked]") && (r.querySelector("[data-testid=select-check]") ? "ticked" : "drawn as ticked"), r.matches("[data-invalid]") && "in red", look(r, { roles: true })!.join(" / ").replace(/ ?\[<pencil>.*$/, "")].filter(Boolean).join(" "));
 const names = () => screen.queryAllByTestId("library-row-name").map((n) => n.textContent);
 const inRow = (id: string, name: RegExp | string) => control("button", name, row(id));
 const front = () => store().activeTabId;
@@ -63,7 +65,7 @@ it("lists the pipelines with their version, their draft, who is on it, and where
     shared: { validation: { kind: "projects", project_ids: ["s"] }, draft: { changes: 2, nodes: 3, participants: [] } },
     same: { draft: { changes: 0, nodes: 1, participants: [] }, version: undefined },
   }, {
-    before: (d) => d.on("GET /ext", [{ id: "demo", name: "Demo", version: "1.0.0", ui: { bundle_url: "/ext/demo/ui.js", react_major: hostReactMajor(), ui_module_major: null, commands: [], locations: [], contributions: [{ location: "pipeline/item", id: "m", label: "Mark", type: "decoration", component: "Mark" }] } }]),
+    before: marking,
   });
   seen.push(look(document.querySelector(".lp-pane")!)![0], list());
   expect(seen).toEqual([
@@ -79,10 +81,12 @@ it("lists the pipelines with their version, their draft, who is on it, and where
 });
 
 it("draws a pipeline on one line once all of the second is hidden", async () => {
-  for (const names of [[], ["version", "modified"], ["version", "modified", "draft"]]) {
+  const most = ["version", "modified", "draft"];
+  for (const names of [[], ["version", "modified"], most, [...most, "validation"], [...most, "marked"], [...most, "marked", "ext.demo:m"]]) {
+    setBundleLoader(async () => ({ Mark: () => <i>mark</i> }));
     localStorage.setItem(ELEMENTS_STORAGE_KEY, JSON.stringify(Object.fromEntries(names.map((name) => [`pipelines.list.${name}`, false]))));
     resetAppearance();
-    await open({ ship: { version: { number: 3, title: "" }, modified: "2026-12-20T10:00:00Z", draft: { changes: 2, nodes: 1, participants: [] } } });
+    await open({ ship: { version: { number: 3, title: "" }, modified: "2026-12-20T10:00:00Z", draft: { changes: 2, nodes: 1, participants: [] } } }, names.includes("marked") ? { before: marking } : {});
     seen.push([names.join(" "), row("ship").dataset.lines, shown("library-row-meta"), look(row("ship"))]);
     await stopEditor();
     startEditor();
@@ -108,6 +112,30 @@ it("draws a pipeline on one line once all of the second is hidden", async () => 
     ],
     [
       "version modified draft",
+      "1",
+      false,
+      [
+        "<workflow> ‹Select ship⏎Shift+click for a range› ship‹ship› <globe> All [<pencil> Rename pipeline] [<copy> Duplicate pipeline] [<trash2> Delete pipeline] [<ellipsis> More actions for ship]‹More actions›",
+      ],
+    ],
+    [
+      "version modified draft validation",
+      "1",
+      false,
+      [
+        "<workflow> ‹Select ship⏎Shift+click for a range› ship‹ship› [<pencil> Rename pipeline] [<copy> Duplicate pipeline] [<trash2> Delete pipeline] [<ellipsis> More actions for ship]‹More actions›",
+      ],
+    ],
+    [
+      "version modified draft marked",
+      "2",
+      true,
+      [
+        "<workflow> ‹Select ship⏎Shift+click for a range› ship‹ship› <globe> All mark [<pencil> Rename pipeline] [<copy> Duplicate pipeline] [<trash2> Delete pipeline] [<ellipsis> More actions for ship]‹More actions›",
+      ],
+    ],
+    [
+      "version modified draft marked ext.demo:m",
       "1",
       false,
       [
@@ -164,6 +192,7 @@ it("renames a pipeline in its row", async () => {
   await click(inRow("a", "Rename pipeline"));
   seen.push([field()!.value, document.activeElement === field(), front(), row("a").querySelector("[data-testid=library-row-actions]")]);
   await click(field()!);
+  await press("s", {}, field()!);
   await type(field()!, " ship ");
   await press("Enter", {}, field()!);
   await settle(200);
@@ -296,6 +325,7 @@ it("deletes or duplicates the ones ticked, and keeps ticked those that failed", 
   await click("bulk-action-delete");
   seen.push(window_());
   expectModalFrame(at("bulk-action-modal"), "s");
+  expect(at("bulk-action-modal")).toHaveAccessibleName("Delete 2 pipelines?");
   await click("bulk-cancel");
   seen.push([shown("bulk-action-modal"), daemon.sent(), bar()]);
   let go = () => {};

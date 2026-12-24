@@ -167,11 +167,14 @@ describe("a gesture in a shared draft", () => {
 describe("two people in one draft", () => {
   it("both keep what they change at once, and each takes back only their own", async () => {
     await open();
+    // Of two writes of one field, the page's would win: it must write only what it changed.
+    daemon.draft("flow").doc.clientID = 1;
     daemon.down(true);
     store().updateNode("a", { name: "Drafter" });
     store().updateNode("b", { interactive: true });
-    // Meanwhile someone moves the same node, and adds one in front.
+    // Meanwhile someone moves the same node, names the other, and adds one in front.
     daemon.draft("flow").node("a", "view", { x: 400, y: 100 });
+    daemon.draft("flow").node("b", "name", "Critic");
     daemon.draft("flow").change((pipeline) => {
       (pipeline.get("nodes") as Y.Array<unknown>).insert(0, [new Y.Map(Object.entries({ id: "z", name: "Z", type: "agent", interactive: false, inputs: new Y.Array(), outputs: new Y.Array() }))]);
     });
@@ -182,7 +185,7 @@ describe("two people in one draft", () => {
       "z agent Z",
       "start start Start @0,0 out prompt",
       "a agent Drafter @400,100 out out",
-      "b agent B @0,0 out out interactive",
+      "b agent Critic @0,0 out out interactive",
       "c agent C @300,300 out out",
       "end end End @0,0 in result",
       "start.prompt>a.prompt",
@@ -200,7 +203,7 @@ describe("two people in one draft", () => {
       "z agent Z",
       "start start Start @0,0 out prompt",
       "a agent A @400,100 out out",
-      "b agent B @0,0 out out",
+      "b agent Critic @0,0 out out",
       "c agent C @300,300 out out",
       "end end End @0,0 in result",
       "start.prompt>a.prompt",
@@ -210,6 +213,16 @@ describe("two people in one draft", () => {
       `loop review bounded a,b {"max_iter":3}`,
       `note n1 @1,2 "hi"`,
     ]);
+  });
+
+  it("keep a name given to one node while the node before it is deleted", async () => {
+    await open();
+    daemon.down(true);
+    store().deleteNode("b");
+    daemon.draft("flow").node("c", "name", "Critic");
+    daemon.down(false);
+    await wait(2000);
+    expect([names(tab().pipeline), names(daemon.draft("flow").pipeline())]).toEqual(["start:Start a:A c:Critic end:End", "start:Start a:A c:Critic end:End"]);
   });
 
   it("both keep what they change inside one thing the page has just put there", async () => {
@@ -227,6 +240,23 @@ describe("two people in one draft", () => {
     await wait(2000);
     const kept = { mode: "custom", harness: "claude", model: "haiku", effort: "high" };
     expect([store().openTabs[0], { pipeline: daemon.draft("flow").pipeline() }].map((d) => d.pipeline.nodes.find((n) => n.id === "a")!.agent_choice)).toEqual([kept, kept]);
+  });
+
+  it("both keep what they add to a list the page has just put there", async () => {
+    await open();
+    const skill = (id: string) => ({ id, name: id });
+    store().updateNode("a", { skills: [skill("tdd")] });
+    await wait();
+    daemon.down(true);
+    store().updateNode("a", { skills: [skill("tdd"), skill("mine")] });
+    daemon.draft("flow").change((pipeline) => {
+      const a = (pipeline.get("nodes") as Y.Array<Y.Map<unknown>>).toArray().find((n) => n.get("id") === "a")!;
+      (a.get("skills") as Y.Array<unknown>).push([new Y.Map(Object.entries(skill("theirs")))]);
+    });
+    daemon.down(false);
+    await wait(2000);
+    const skills = [tab().pipeline, daemon.draft("flow").pipeline()].map((p) => p.nodes.find((n) => n.id === "a")!.skills!.map((s) => s.id).sort());
+    expect(skills).toEqual([["mine", "tdd", "theirs"], ["mine", "tdd", "theirs"]]);
   });
 
   it("end on the same words when they change the same field", async () => {
@@ -302,6 +332,41 @@ describe("two people in one draft", () => {
     daemon.draft("flow").change((pipeline) => edges(pipeline).delete(0));
     expect(store().selection).toEqual({ kind: "node", id: "a" });
   });
+});
+
+it("a version restored is a step of its own, however close to the change before", async () => {
+  daemon = pipelineDaemon({ flow: { pipeline: review(), prompts: {}, versions: [{ number: 1, title: "First", pipeline: flow([node("z")]), prompts: {}, saved_at: "2026-12-01T10:00:00Z" }] } });
+  await store().openPipeline("flow");
+  await wait();
+  const before = names(tab().pipeline);
+  store().updateNode("a", { name: "Drafter" });
+  const restored = store().restoreVersion("flow", 1);
+  await wait();
+  await restored;
+  expect(names(tab().pipeline)).toBe("z:Z");
+  store().undo();
+  expect(names(tab().pipeline)).toBe(before.replace("a:A", "a:Drafter"));
+});
+
+it("a version restored reaches the daemon whole, its nodes in another order, new ones among them", async () => {
+  const now = review();
+  const [first, ...others] = now.nodes;
+  const old = { ...now, nodes: [node("x"), first, node("y"), ...others.reverse(), node("z")] };
+  daemon = pipelineDaemon({ flow: { pipeline: now, prompts: {}, versions: [{ number: 1, title: "First", pipeline: old, prompts: {}, saved_at: "2026-12-01T10:00:00Z" }] } });
+  await store().openPipeline("flow");
+  await wait();
+  const restored = store().restoreVersion("flow", 1);
+  await wait();
+  await restored;
+  await wait(2000);
+  expect(names(daemon.draft("flow").pipeline())).toBe(names(old));
+});
+
+it("a wire keeps its name in Undo, its ends set right after", async () => {
+  await open(flow([node("a"), node("b")]));
+  store().addEdge(wire("a.out>b.in"));
+  store().updateEdge(0, { target_side: "top" }, { track: false });
+  expect(tab().draft!.undoLabel).toBe("add edge");
 });
 
 describe("the draft of a tab", () => {
@@ -452,12 +517,17 @@ describe("a draft saved", () => {
     daemon.on("PUT /pipelines/flow", refuse("disk full", 500));
     await store().save("flow", { new_version: true, keep_old: false });
     expect([notices(), tab().saveError]).toEqual([[4, 5], { message: "disk full", line: undefined }]);
+    // The version asked for was not made: its tab asks before it closes.
+    expect(hasUnsavedWork(tab())).toBe(true);
     daemon.on("PUT /pipelines/flow", () => {
       tell.call(daemon.draft("flow"), { type: "notice", notice: external(6) });
       return { ok: true, id: "flow", version: { number: 7, title: "v7" } };
     });
     await store().save("flow", { new_version: true, keep_old: false });
     expect([notices(), tab().saveError]).toEqual([[6], undefined]);
+    daemon.on("PUT /pipelines/flow", undefined);
+    await store().save("flow", { new_version: true, keep_old: false });
+    expect(notices()).toEqual([]);
   });
 
   it("puts the writes of one hand on one line", async () => {

@@ -1,4 +1,4 @@
-import { act } from "@testing-library/react";
+import { act, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { DraftParticipant } from "../shared/generated/DraftParticipant";
 import { useWiringStore } from "../stores/wiringStore";
@@ -56,6 +56,17 @@ it("draws each card of a template with what runs it, where it works and what it 
     "n1 @0,464 200x40 | <sticky-note: Note> / # Why / Because **so**.",
     "n2 @240,264 200x40 | <sticky-note: Note> / Empty note",
   ]);
+  const own = document.querySelector<HTMLElement>("[data-id=own]")!;
+  // Read aloud: what kind of node, then the type of each output.
+  expect(within(own).getAllByRole("img").map((i) => i.getAttribute("aria-label"))).toEqual(["Interactive agent", "markdown"]);
+  // The kind of a node stands out in the accent, a marker's stays quiet.
+  expect(["own", "start"].map((id) => document.querySelector(`[data-id=${id}] svg`)!.getAttribute("class"))).toEqual([expect.stringContaining("cv-n__type"), expect.stringContaining("cv-mk__ic")]);
+  // Start is told from End by its colour too.
+  expect([...document.querySelectorAll<HTMLElement>(".cv-mk")].map((marker) => marker.dataset.kind)).toEqual(["start", "end"]);
+  // A wire leaves from the whole border: its strips are above what a wire lands on, which covers the card.
+  const layer = (el: HTMLElement) => Number(el.style.zIndex || 0);
+  const landing = layer(own.querySelector<HTMLElement>(".emergent-body-target")!);
+  expect(within(own).getAllByTestId(/^rim-source-/).map((strip) => layer(strip) > landing)).toEqual([true, true, true, true]);
 });
 
 it("draws each wire along its bends, with what it carries and when it goes", async () => {
@@ -115,6 +126,9 @@ it("draws each wire along its bends, with what it carries and when it goes", asy
     ["e-7 far>end 1008,549 1038,549 1050,549 1050,628 510,628 480,628 dashed", "e-8 far>two 800,549 770,549 638,549 638,233 608,233"],
     false,
   ]);
+  // A condition is a framed chip, the name of an output a bare label.
+  const looks = (kind: string) => [...new Set([...document.querySelectorAll(`[data-testid^="edge-${kind}"]:not(button)`)].flatMap((el) => [...el.classList].filter((name) => name.startsWith("cv-"))))];
+  expect([looks("condition-label"), looks("output-label")]).toEqual([["cv-pill"], ["cv-port-label"]]);
 });
 
 it("writes a condition clear of the ones the author placed", async () => {

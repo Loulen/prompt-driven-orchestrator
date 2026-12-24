@@ -132,7 +132,7 @@ export function wires(only = /./): string[] {
     const id = el.dataset.id!;
     const line = el.querySelector<SVGPathElement>(".cv-edge__line")!;
     const points = el.querySelector(`[data-testid="orthogonal-edge-hit-${id}"]`)!.getAttribute("d")!.replace(/[ML]\s*/g, "").replace(/\s*,\s*/g, ",");
-    const colour = line.style.stroke.replace(/var\(--(color-)?([\w-]+)\)/, "$2").replace("cv-edge", "");
+    const colour = (line.style.stroke || "not drawn").replace(/var\(--(color-)?([\w-]+)\)/, "$2").replace("cv-edge", "");
     const under = el.closest("svg")!.style.zIndex === "0" ? "under the cards" : "";
     const labels = [...document.querySelectorAll<HTMLElement>(`[data-testid^="edge-"][data-testid*="-${id}"]`)].filter((l) => !(l instanceof SVGElement) && !l.closest("button") && !/seg-handle/.test(l.dataset.testid!) && !(l.tagName === "BUTTON"));
     const handles = document.querySelectorAll(`[data-testid^="edge-seg-handle-${id}-"]`).length;

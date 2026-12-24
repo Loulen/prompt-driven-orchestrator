@@ -41,8 +41,8 @@ const menu = async (id: string) => {
 };
 
 it("shows a tab per document, with its state, and brings one to the front", async () => {
-  const runs = [{ run_id: "r1", name: "Add a search", status: "running", stalled: true }] as RunListEntry[];
-  await three({ runs: { r1: doc("source") }, bar: { runs } });
+  const runs = [{ run_id: "r1", name: "Add a search", status: "running", stalled: true }, { run_id: "r2", name: "Fix it", status: "completed", stalled: true }] as RunListEntry[];
+  await three({ runs: { r1: doc("source"), r2: doc("source") }, bar: { runs } });
   // A tab opens with nothing picked, whatever was on the one before.
   await change(() => store().setSelection({ kind: "node", id: "a" }));
   await change(() => store().openRunPipeline("r1"), 100);
@@ -53,6 +53,12 @@ it("shows a tab per document, with its state, and brings one to the front", asyn
   const bar = () => look("tab-list", { roles: true });
   // A tab with a dot keeps it where the others have their cross.
   seen.push(bar(), [...document.querySelectorAll<HTMLElement>(".sh-tab__end[data-dirty] > .sh-tab__dot")].map((dot) => (dot.dataset.external ? "changed on disk" : "unsaved")));
+  // The extension is quieter than the name.
+  expect([...document.querySelectorAll(".sh-tab__ext")].map((quiet) => quiet.textContent)).toEqual([".yaml", ".yaml", ".yaml", ".yaml @ v1"]);
+  // A Run that stalled, then ended, is over.
+  await change(() => store().openRunPipeline("r2"), 100);
+  expect(look(button("__run__r2"))).toEqual(["[on <circle-check: Completed> Fix it <x>‹Close›]‹Fix it›"]);
+  await change(() => store().closeTab("__run__r2"));
   await click(button("b"));
   seen.push(store().activeTabId, bar());
   expect(seen).toEqual([
@@ -267,6 +273,7 @@ it("saves a draft as a new version, the old one kept apart or replaced", async (
   const body = () => look("save-version-modal")!.slice(2);
   const title = () => at("save-version-title-input") as HTMLInputElement;
   seen.push(look("save-version-modal"), [title().selectionStart, title().selectionEnd]);
+  expect(document.activeElement).toBe(title());
   expectModalFrame(at("save-version-modal"), "s");
   await press("ArrowRight", {}, control("radio", /New version/));
   seen.push(body());
@@ -373,6 +380,10 @@ it("names the version the daemon gave, and says nothing of a save that failed", 
     ["<circle-alert> Saving pipeline failed: bad‹Saving pipeline failed: bad› [<x> Dismiss]‹Dismiss›"],
     ["<circle-x>", "Save failed‹Save failed›", "[100%] [<maximize2> Expand] [<x> Close]", "bad", "[Close] [View YAML]"],
   ]);
+  // Without a shared draft there is no version to name: it saves at once.
+  await act(async () => daemon.draft("p").tell({ type: "unavailable", message: "the file no longer reads" }));
+  await settle(200);
+  expect(at("save-button").textContent).toBe("Save");
 });
 
 const projects = [{ id: "a", name: "Alpha", members: ["/x"] }, { id: "b", name: "Bravo", members: ["/y", "/z"] }];
@@ -432,6 +443,12 @@ it("offers a pipeline to the Projects ticked, and keeps those the reader cannot 
   seen.push(["all, none first", ...verdict()]);
   await stopEditor();
   startEditor();
+  await openEditor(seed({ kind: "none" }), { bar: { projects: projects.slice(0, 1) } });
+  await change(() => store().loadPipelines());
+  await click("validate-button");
+  seen.push(["one Project", shown("validate-project-a"), shown("validate-no-project")]);
+  await stopEditor();
+  startEditor();
   // Nobody left to offer it to, seen or not: a test pipeline, its mark in another colour.
   await openEditor(seed({ kind: "projects", project_ids: ["a"] }), { bar: { projects } });
   await change(() => store().loadPipelines());
@@ -477,6 +494,7 @@ it("offers a pipeline to the Projects ticked, and keeps those the reader cannot 
     false,
     false,
     ["all, none first", "Listed first for · already offered to every project", "Offered to every project, including the ones created later."],
+    ["one Project", true, false],
     "projects",
     ["Only offered to", "Nothing ticked: a test pipeline, offered only behind « Show test pipelines »."],
     [["<flask-conical> 0"], "Test pipeline: not validated for any project"],
@@ -589,14 +607,16 @@ it("saves a Run for itself, or makes its version everyone's after a warning", as
 });
 
 it("switches the Run shown to its chat, and offers it on no other tab", async () => {
-  await openEditor({ p: doc() }, { runs: { r1: doc("source") }, run: runOf() });
+  await openEditor({ p: doc() }, { runs: { r1: doc("source"), r2: doc("other") }, run: runOf() });
   await click("run-chat-mode");
   seen.push(localStorage.getItem(PAGE_MODE_STORAGE_KEY));
+  await change(() => store().openRunPipeline("r2"), 100);
+  seen.push(shown("run-chat-mode"));
   await change(() => store().openPipeline("p"), 100);
   seen.push(shown("run-chat-mode"));
   await change(() => useEditStore.setState({ activeTabId: null }));
   seen.push(look("tabs"));
-  expect(seen).toEqual(["chat", false, ["[<file-code-corner> source <x>‹Close›]‹source› [<file-code-corner> p.yaml <x>‹Close›]‹p.yaml›"]]);
+  expect(seen).toEqual(["chat", false, false, ["[<file-code-corner> source <x>‹Close›]‹source› [<file-code-corner> other <x>‹Close›]‹other› [<file-code-corner> p.yaml <x>‹Close›]‹p.yaml›"]]);
 });
 
 it("lists them all in a menu once they do not fit", async () => {

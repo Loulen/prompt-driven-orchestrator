@@ -24,7 +24,7 @@ const doc = () => flow([
   node("a", { name: "Reviewer", interactive: true, orchestrator: true, on_demand: true, skills: [skill("tdd")] }),
   node("sh", { type: "script", name: undefined, outputs: [] }),
   node("bare"),
-  node("plain"),
+  node("plain", { interactive: true }),
 ]);
 type Before = NonNullable<NonNullable<Parameters<typeof openEditor>[1]>["before"]>;
 const open = (nodes: Record<string, Partial<NodeState>>, over: object = {}, before?: Before) => {
@@ -62,7 +62,7 @@ it("shows what ran on one tab, and what it runs with on the other", async () => 
   await select("bare");
   seen.push(["an agent that did not run", pane()]);
   await select("plain");
-  seen.push(["given no variable", pane()!.filter((line) => /nvironment|variable/.test(line))]);
+  seen.push(["given no variable, talked with", pane()!.filter((line) => /nvironment|variable|at spawn/.test(line))]);
   expect(seen).toEqual([
     ["(Inspector) [on <play> Run]‹Run› [<lock> Config]‹Config›", "[<panel-right-close> Collapse the node panel]", "the panel of a"],
     [
@@ -119,7 +119,7 @@ it("shows what ran on one tab, and what it runs with on the other", async () => 
         "No prompt",
       ],
     ],
-    ["given no variable", ["[open <chevron-down> Environment 0]", "No declared variable"]],
+    ["given no variable, talked with", ["[open <chevron-down> Environment 0]", "No declared variable", "<lock> /pdo-interactive‹Added at spawn›"]],
   ]);
 
 });
@@ -213,6 +213,9 @@ it("keeps what a node started with, while the Run is edited for itself", async (
   await select("a");
   await click("inspector-tab-edit");
   expect(pane()!.filter((l) => /missing/.test(l))).toEqual(["house · missing: Drawing, s10‹Frozen at spawn: house›"]);
+  // What goes with its page is shown, not written.
+  await click(control("button", "Show template usage prompt"));
+  expect((control("textbox", "Template usage prompt") as HTMLTextAreaElement).readOnly).toBe(true);
   // Nothing is attached to a node of a Run.
   await select("blank");
   await click("inspector-tab-edit");

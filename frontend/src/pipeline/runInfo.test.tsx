@@ -10,6 +10,7 @@ import { setBundleLoader } from "../shared/extensions/store";
 import { daemon, effect, openEditor, pane, startEditor, stopEditor, store } from "../test/editor";
 import { flow, node } from "../test/pipelineDoc";
 import { clock, runOf, step as ran } from "../test/runs";
+import { fakeObservers } from "../test/observers";
 import { at, click, control, look, moved, press, settle, shown, why } from "../test/steps";
 import { refuse } from "../test/workspaceDaemon";
 
@@ -274,6 +275,10 @@ it("shows the version a Run launched, and leads to the newer one", async () => {
   await click(control("button", "Open pipeline"));
   await settle(300);
   seen.push(store().activeTabId);
+  await act(() => store().openRunPipeline("r1"));
+  await page.run({ ...run, pipeline_version: { number: 3, title: "v3" } } as never);
+  await settle(100);
+  seen.push(["the last one", ...only(/v3/)]);
   expect(seen).toEqual([
     [
       "<history> launched v2 · Add a loop‹launched v2 · Add a loop› [<history>v3 is out]‹Launched v2; the pipeline is at v3 now›",
@@ -283,6 +288,7 @@ it("shows the version a Run launched, and leads to the newer one", async () => {
     "flow",
     ["<history> launched v2 · Add a loop‹launched v2 · Add a loop› [<history>v3 is out]‹Launched v2; the pipeline is at v3 now›"],
     "flow",
+    ["the last one", "<history> launched v3‹launched v3›", "Version‹Version› v3‹v3›"],
   ]);
 });
 
@@ -290,7 +296,12 @@ it("says what a Run cost, as far as it is known", async () => {
   const slice = (harness: string, amount: number, over = {}) => ({ harness, usd: amount, form: "derived", reported_in_usd: false, partial: false, unpriced_models: [], ...over });
   const mixed = [slice("claude", 0.342386), slice("copilot", 0.1005058, { form: "reported" }), slice("pi", 0.25, { form: "reported", reported_in_usd: true })];
   const tree = { total: usd(4.2), parent: usd(1.2345), children: usd(2.9655), descendants: 4, by_depth: [{ depth: 1, runs: 3, cost: usd(2.1) }, { depth: 2, runs: 1, cost: usd(0.8655) }], unavailable_runs: 0 };
+  /** What is a lower bound says so in amber. */
+  const daggers: unknown[] = [];
+  const dagger = () => [...at("stat-cost").querySelectorAll("span")].filter((el) => el.textContent === "†").map((el) => el.className);
   const page = await open(runOf({}, { cost: usd(0.0525) } as never));
+  // Too long for its line, the amount is cut, its tooltip whole.
+  expect(at("stat-cost-value")).toHaveClass("pi-stats__value");
   for (const [what, over] of [
     ["under a dollar", { cost: usd(0.0525) }],
     ["a model without a price", { cost: usd(2.5, { partial: true, unpriced_models: ["mystery"] }) }],
@@ -304,7 +315,9 @@ it("says what a Run cost, as far as it is known", async () => {
   ] as [string, object][]) {
     await page.run(runOf({}, over));
     seen.push([what, look("stat-cost", { sr: true })]);
+    daggers.push(...dagger());
   }
+  expect(daggers).toEqual(["ei-warn", "ei-warn"]);
   expect(seen).toEqual([
     [
       "under a dollar",
@@ -679,11 +692,22 @@ it("calls to its tabs: a delivery, an answer in the review, a Run that waits wit
 });
 
 it("hides the tabs that do not fit behind a menu, and gives the keyboard to a terminal opened by the mouse", async () => {
+  const { resized } = fakeObservers();
+  let width = 360;
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    return DOMRect.fromRect({ width: this.matches("[data-testid=pipeline-info-tabs]") ? 250 : 80, height: 30 });
+    return DOMRect.fromRect({ width: this.matches("[data-testid=pipeline-info-tabs]") ? width : 80, height: 30 });
   });
   await open(runOf());
   const strip = () => screen.getAllByRole("tab").filter((t) => t.dataset.infoTab !== undefined && !t.hidden).sort((a, b) => Number(a.style.order) - Number(b.style.order)).map((t) => t.textContent);
+  seen.push(["one too many", ...strip(), look("info-tabs-more")]);
+  await click("info-tab-manager", { detail: 1 });
+  seen.push(["the Manager's own tab", consumeTerminalFocus()]);
+  await click("info-tab-info");
+  width = 60;
+  resized(at("pipeline-info-tabs"));
+  seen.push(["no room", ...strip()]);
+  width = 250;
+  resized(at("pipeline-info-tabs"));
   seen.push(strip(), look("info-tabs-more"));
   await click("info-tabs-more");
   seen.push(look(screen.getByRole("menu")));
@@ -702,6 +726,9 @@ it("hides the tabs that do not fit behind a menu, and gives the keyboard to a te
   await click("manager-start", { detail: 1 });
   seen.push(consumeTerminalFocus());
   expect(seen).toEqual([
+    ["one too many", "Info", "Diff", "Repos", "Manager", ["[<chevron-down> YAML]"]],
+    ["the Manager's own tab", true],
+    ["no room", "Info"],
     ["Info", "Diff"],
     ["[<chevron-down> Repos, Manager, YAML]"],
     ["[<folder-git2> Repositories]", "[<bot> Manager]", "[<file-code> YAML]"],

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { forgetSessionProfileNames, rememberProfileNames } from "../settings/model/profileNames";
@@ -131,6 +133,12 @@ it("names a node and says how it behaves", async () => {
   const seen: unknown[] = [];
   const name = () => control("textbox", "Name");
   const step = async (what: string, gesture: Promise<unknown>) => (await gesture, seen.push([what, ...effect()]));
+  // Entered and left: nothing to undo, nothing to save.
+  const work = () => [tab().dirty, store().history.p?.past.length ?? 0];
+  const untouched = work();
+  fireEvent.focus(name());
+  fireEvent.blur(name());
+  expect(work()).toEqual(untouched);
   await step("typed, not left", type(name(), "Draw"));
   await step("left with Escape", write(name(), "Drew", "Escape"));
   await step("left with Enter", write(name(), "Drawer", "Enter"));
@@ -154,7 +162,32 @@ it("names a node and says how it behaves", async () => {
   await select("b");
   await click("node-interactive-toggle");
   await click("node-orchestrator-toggle");
-  expect(tab().pipeline.nodes[1].skills!.map((held) => held.id)).toEqual(["s", "pdo-interactive", "pdo-orchestrate"]);
+  const skills = () => tab().pipeline.nodes[1].skills!.map((held) => held.id);
+  expect(skills()).toEqual(["s", "pdo-interactive", "pdo-orchestrate"]);
+  // Taken out of the file, each one comes back alone.
+  for (const id of ["pdo-interactive", "pdo-orchestrate"]) {
+    await act(async () => store().updateNode("b", { skills: undefined }));
+    await click(screen.getAllByRole("button", { name: "Re-add it" })[id === "pdo-interactive" ? 0 : 1]);
+    expect(skills()).toEqual([id]);
+  }
+  await act(async () => store().updateNode("b", { skills: undefined, interactive: false, orchestrator: false }));
+  await click("node-orchestrator-toggle");
+  expect(skills()).toEqual(["pdo-orchestrate"]);
+  await click("node-interactive-toggle");
+  await act(async () => store().updateNode("b", { skills: [{ id: "s", name: "S" }, { id: "pdo-interactive", name: "pdo-interactive" }, { id: "pdo-orchestrate", name: "pdo-orchestrate" }] }));
+  // A click elsewhere is enough to keep the first name typed in a field.
+  await write(name(), "Second");
+  expect(tab().pipeline.nodes[1].name).toBe("Second");
+  // Named elsewhere while it is typed: what is typed stays.
+  await type(name(), "Third");
+  await act(async () => store().updateNode("b", { name: "Theirs" }));
+  expect((name() as HTMLInputElement).value).toBe("Third");
+  await click("node-interactive-toggle");
+  await click("node-orchestrator-toggle");
+  expect(skills()).toEqual(["s"]);
+  await click("node-interactive-toggle");
+  await click("node-interactive-toggle");
+  expect(skills()).toEqual(["s"]);
   expect([seen, copied]).toEqual([
     [
       ["typed, not left", "in the pane", "- {Name: A}‹A›", "+ {Name: Draw}‹Draw›"],
@@ -464,6 +497,10 @@ it("runs a node on what it inherits, on a profile or on a combination of its own
   await step("custom", mode("Custom"));
   await step("model", choose("Model", /opus/));
   await step("effort", choose("Effort", /high/));
+  // Away and back: the combination comes back whole.
+  await mode("Profile");
+  await mode("Custom");
+  expect(tab().pipeline.nodes[0].agent_choice).toMatchObject({ mode: "custom", effort: "high" });
   await step("a model without that effort", choose("Model", /tiny/));
   await step("its efforts", choose("Effort", /off/));
   await step("no effort", choose("Effort", /default/));
@@ -487,7 +524,7 @@ it("runs a node on what it inherits, on a profile or on a combination of its own
   rememberProfileNames([{ id: "zed", name: "Reviewer fast" }]);
   await select("a");
   await select("gone");
-  seen.push(["gone, once known", within(/missing/)]);
+  seen.push(["gone, once known", within(/missing/), control("button", /^Profile/).textContent]);
   expect(seen).toEqual([
     [
       "profile",
@@ -690,7 +727,7 @@ it("runs a node on what it inherits, on a profile or on a combination of its own
       ],
       false,
     ],
-    ["gone, once known", ["<triangle-alert> missing · claude · sonnet · high‹Profile Reviewer fast is missing: the next tier resolves›"]],
+    ["gone, once known", ["<triangle-alert> missing · claude · sonnet · high‹Profile Reviewer fast is missing: the next tier resolves›"], "Reviewer fast"],
   ]);
 });
 
@@ -930,7 +967,7 @@ it("declares, renames, types and removes what a node gives", async () => {
   await step("an image", type(control("combobox", "Output type", card("plan")), "image"));
   await step("a Markdown page again", type(control("combobox", "Output type", card("plan")), "markdown"));
   // The types say on hover what their name does not.
-  seen.push([...at(control("combobox", "Output type", card("plan"))).querySelectorAll("option")].filter((o) => o.title).map((o) => `${o.text}: ${o.title}`));
+  seen.push([...at(control("combobox", "Output type", card("plan"))).querySelectorAll("option")].map((o) => [o.value, o.text, o.title].filter(Boolean).join(" · ")));
   await step("folded", click(control("button", "Toggle output body", card("plan"))));
   await step("unfolded", click(control("button", "Toggle output body", card("plan"))));
   await step("removed", click(control("button", "Delete port", card("log"))));
@@ -1033,7 +1070,7 @@ it("declares, renames, types and removes what a node gives", async () => {
       "+ {Field name: ripe}‹ripe› {bad Field type: (banana (unknown)) | enum | int | string | bool | list}‹Unknown type: banana› [<x> Delete field]",
       "+ [<plus>field]‹Add a frontmatter field›",
     ],
-    ["Files: one file or more, any format"],
+    ["markdown · Markdown", "image · Image", "image_list · Image List", "html · HTML", "files · Files · one file or more, any format"],
     [
       "folded",
       "in the pane",
@@ -1086,6 +1123,8 @@ it("declares, renames, types and removes what a node gives", async () => {
 it("declares the fields of an output, and keeps one it does not know", async () => {
   await open({ p: flow([node("a", { outputs: [{ name: "spec", port_type: "markdown", frontmatter: { ripe: { type: "banana" as "int", allowed: ["x"] } } }] })]) });
   await select("a");
+  // Its fields are there to read: the keyboard goes to none of them.
+  expect(screen.getAllByTestId("schema-field-name")).not.toContain(document.activeElement);
   const seen: unknown[] = [within(/banana/)];
   const step = async (what: string, gesture: Promise<unknown>) => (await gesture, seen.push([what, ...effect()]));
   const fields = (id: string) => screen.getAllByTestId(id);
@@ -1095,6 +1134,7 @@ it("declares the fields of an output, and keeps one it does not know", async () 
   await step("another", click("add-schema-field"));
   await step("named", type(fields("schema-field-name")[1], "verdict"));
   await step("an enum", type(fields("schema-field-type")[1], "enum"));
+  await step("half a value", type("allowed-input", "PA").then(() => press("S", {}, at("allowed-input"))));
   await step("a value, Enter", type("allowed-input", " PASS ").then(() => press("Enter", {}, at("allowed-input"))));
   await step("a value, Add", type("allowed-input", "FAIL").then(() => click("add-allowed-btn")));
   await step("the same again", type("allowed-input", "FAIL").then(() => click("add-allowed-btn")));
@@ -1138,11 +1178,17 @@ it("declares the fields of an output, and keeps one it does not know", async () 
       "+ {Allowed value: (value)} [<plus> Add value]‹Allowed values›",
     ],
     [
+      "half a value",
+      "in the pane",
+      "- {Allowed value: (value)} [<plus> Add value]‹Allowed values›",
+      "+ {Allowed value: PA} [<plus> Add value]‹Allowed values›",
+    ],
+    [
       "a value, Enter",
       `- a agent A @0,0 out spec {"frontmatter":{"field_2":{"type":"string"},"ripe":{"allowed":["x"],"type":"banana"},"verdict":{"type":"enum"}},"port_type":"markdown"}`,
       `+ a agent A @0,0 out spec {"frontmatter":{"field_2":{"type":"string"},"ripe":{"allowed":["x"],"type":"banana"},"verdict":{"allowed":["PASS"],"type":"enum"}},"port_type":"markdown"}`,
       "in the pane",
-      "- {Allowed value: (value)} [<plus> Add value]‹Allowed values›",
+      "- {Allowed value: PA} [<plus> Add value]‹Allowed values›",
       "+ PASS [<x> Remove PASS]‹Remove PASS› {Allowed value: (value)} [<plus> Add value]‹Allowed values›",
     ],
     [
@@ -1240,10 +1286,16 @@ it("tells the agent what to put in an output, in a field that folds without movi
   fireEvent.mouseDown(elsewhere);
   elsewhere.removeEventListener("mousedown", keeps);
   await step("a press that leaves the focus there", settle());
+  elsewhere.addEventListener("click", (e) => (e.stopPropagation(), e.preventDefault()), { once: true, capture: true });
+  await step("released there too", click(elsewhere));
   await step("emptied", type(field(), "   "));
   await select("sh");
   seen.push(within(/Expected/));
   await step("the script itself", type("script-body", "echo hi"));
+  // It scrolls past a few lines, and its row is ringed when the keyboard is on it.
+  const css = readFileSync(join(import.meta.dirname, "components/inspect.css"), "utf8");
+  const rule = (selector: string) => css.slice(css.indexOf(`\n  ${selector} {`)).split("}")[0];
+  expect([rule(".ei-exp .d-area"), rule(".ei-exp__trigger:focus-visible")]).toEqual([expect.stringContaining("max-height: 150px"), expect.stringContaining("var(--focus-ring)")]);
   expect(seen).toEqual([
     [
       "opened",
@@ -1287,6 +1339,7 @@ it("tells the agent what to put in an output, in a field that folds without movi
       "+ [open <file-text> Expected content First line Second line <chevron-right> =Edit expected content]‹Guides the agent, never checked› {Expected content: First line⏎Second line}‹Esc folds›",
     ],
     ["a press that leaves the focus there"],
+    ["released there too"],
     [
       "emptied",
       "- a agent A @0,0 out out {\"instructions\":\"First line\\nSecond line\"}",
@@ -1306,7 +1359,7 @@ it("announces the files a node shows while it works", async () => {
   const seen: unknown[] = [];
   const step = async (what: string, gesture: Promise<unknown>) => (await gesture, seen.push([what, ...effect()]));
   const card = (name: string) => `live-artifact-card-${name}`;
-  await step("free ones", click("free-live-artifacts-toggle"));
+  await step("free ones", click(control("switch", "Free live artifacts")));
   await step("a declared one", click("add-live-artifact"));
   const first = tab().pipeline.nodes[0].live_artifacts![0].name;
   await step("another", click("add-live-artifact"));
@@ -1520,6 +1573,13 @@ it("keeps a node in the library, says when they part, and brings one back to the
   await click("workspace-shared");
   await click(control("button", /library/));
   await step("the library brought to it", click(control("menuitem", "Update library entry")));
+  // Whatever was changed on the node, « Reset » brings all of it back.
+  await act(async () => store().updateNode("a", { isolated_worktree: true, interactive: false, on_demand: false, free_live_artifacts: true, live_artifacts: [{ name: "log", live_artifact_type: "html" }] as never, model: null, effort: null, outputs: [], inputs: [{ name: "brief" }] }));
+  await settle(300);
+  await click(control("button", /library/));
+  await click(control("menuitem", "Reset from library"));
+  await settle(300);
+  expect([effect(), daemon.sent()]).toEqual([[], ["POST /library/A/instantiate"]]);
   await click(control("button", /library/));
   seen.push(look(document.querySelector("[role=menu]")!));
   await step("removed", click(control("menuitem", "Remove from library")));
@@ -1618,6 +1678,10 @@ it("gives an interactive node a page to start from", async () => {
   const seen: unknown[] = [];
   const step = async (what: string, gesture: Promise<unknown>) => (await gesture, await settle(300), seen.push([what, daemon.sent(), ...effect()]));
   const answer = (file: string) => ({ file, sha256: "b".repeat(64), size: 51428 });
+  const chooser = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+  await click(control("button", "Template"));
+  expect(chooser).toHaveBeenCalledTimes(1);
+  chooser.mockRestore();
   await step("too heavy", give("node-template-file", page("big.html", 1024 * 1024 + 1)));
   daemon.on("POST /pipelines/p/templates", new Refusal(422, { error: "template_not_html", message: "notes.txt is not an HTML file." }));
   await step("refused", give("node-template-file", page("notes.txt")));

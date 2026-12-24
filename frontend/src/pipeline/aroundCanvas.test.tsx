@@ -29,7 +29,7 @@ it("says what is wrong with a pipeline on one line, and what could be better unt
     ],
     ["scout.found>work.in", "scout.found>sum.in"],
   );
-  await openEditor({ p: { pipeline: p, prompts: {}, diagnostics: ["`work` reads **nothing**"] }, nudged: flow(p.nodes.map((n) => ({ ...n, agent_choice: undefined, skills: [] })), ["scout.found>work.in"]), fanned: flow([node("scout", { outputs: list }), node("work")], ["scout.found>work.in"], { loops: [{ id: "l", kind: "collection", members: ["work"], over: "scout.found" }] }), clean: pair(), named: flow([node("work", { agent_choice: { mode: "profile", profile_id: "old" } })]) }, {
+  await openEditor({ p: { pipeline: p, prompts: {}, diagnostics: ["`work` reads **nothing**"] }, nudged: flow(p.nodes.map((n) => ({ ...n, agent_choice: undefined, skills: [] })), ["scout.found>work.in"]), fanned: flow([node("scout", { outputs: list }), node("work")], ["scout.found>work.in"], { loops: [{ id: "l", kind: "collection", members: ["work"], over: "scout.found" }] }), clean: pair(), named: flow([node("work", { agent_choice: { mode: "profile", profile_id: "old" } })]), two: flow(["work", "sum"].map((id) => node(id, { agent_choice: { mode: "profile", profile_id: "old" } }))) }, {
     runs: { r1: { pipeline: p, prompts: {}, run: {}, diagnostics: ["`work` reads **nothing**"] } },
     before: (d) => d.on("GET /settings/skills", { skills: [{ id: "known", name: "Known" }], folders: [], root_path: "" }),
   });
@@ -41,7 +41,7 @@ it("says what is wrong with a pipeline on one line, and what could be better unt
   await click("lint-banner-dismiss-fanout:work");
   await click("lint-banner-toggle");
   seen.push(look("lint-banner"));
-  for (const id of ["nudged", "fanned", "clean", "named", "p"]) {
+  for (const id of ["nudged", "fanned", "clean", "named", "two", "p"]) {
     await act(() => store().openPipeline(id));
     await settle(100);
     seen.push([id, look("lint-banner")]);
@@ -88,6 +88,7 @@ it("says what is wrong with a pipeline on one line, and what could be better unt
     ["named", [
       "<triangle-alert: Warning> 1 Agent profile Reviewer fast no longer exists. Node WORK falls back to the next tier. Pick a profile or set Custom.‹Agent profile Reviewer fast no longer exists. Node WORK falls back to the next tier. Pick a profile or set Custom.›",
     ]],
+    ["two", ["<triangle-alert: Warning> 2 Agent profile Reviewer fast no longer exists. Node WORK falls back to the next tier. Pick a profile or set Custom.‹Agent profile Reviewer fast no longer exists. Node WORK falls back to the next tier. Pick a profile or set Custom.› [Show<chevron-down>]"]],
     ["p", ["<triangle-alert: Warning> 4 work reads **nothing**‹`work` reads **nothing**› [Show<chevron-down>]"]],
     null,
     [
@@ -167,8 +168,11 @@ it("undoes, redoes and saves from the keyboard, but never while a text is typed"
   const now = (what: string) => seen.push([what, changed(), buttons()]);
   await dragCard("a", 100, 0);
   now("moved");
+  // Each says what it replays.
+  expect(look("toolbar-undo")).toEqual(["[<undo2> Undo move A]"]);
   await press("z", { ctrlKey: true });
   now("Ctrl+Z");
+  expect(look("toolbar-redo")).toEqual(["[<redo2> Redo move A]"]);
   await press("Z", { metaKey: true, shiftKey: true });
   now("Cmd+Shift+Z");
   await press("z", { metaKey: true });
@@ -210,6 +214,7 @@ it("opens on the whole drawing, never larger than drawn, and again as the pane o
     seen.push(`${what}: ${Math.round(x)},${Math.round(y)} × ${zoom.toFixed(3)} ${look(document.querySelector("[data-testid=canvas-zoom]")!)}`);
   };
   now("opened");
+  expect(document.querySelector("[data-testid=canvas-zoom]")!.parentElement).toHaveClass("bottom", "left");
   await settle(5000);
   await hit(middle("a"));
   await resize(900);
@@ -343,6 +348,7 @@ it("shows a version read only, and brings it back into the draft as one change",
 it("opens in the pane what a click picks, and Pipeline info gives way", async () => {
   await openEditor({ p: pair({ notes: [{ id: "n", content: "hi", ...put(0, 300) }], loops: [{ id: "l", kind: "bounded", members: ["a", "b"], max_iter: 2 }] }) });
   const seen: unknown[] = [];
+  const ringed: unknown[] = [];
   const line = document.querySelector("[data-testid=orthogonal-edge-hit-e-0]")!;
   const corner = document.querySelector("[data-testid=loop-region-header]")!;
   for (const [what, spot, on] of [["a card", middle("a")], ["the side of a card", rim("a", "right")], ["a note", middle("n")], ["a wire", { x: 300, y: 130 }, line], ["a loop's corner", { x: 600, y: -20 }, corner], ["the void", { x: 900, y: 500 }]] as [string, { x: number; y: number }, Element?][]) {
@@ -350,8 +356,11 @@ it("opens in the pane what a click picks, and Pipeline info gives way", async ()
     const info = look("pane")![0];
     await hit(spot, { on });
     seen.push([what, info, picked(), (look("pane") ?? [])[0], changed()]);
+    ringed.push([...document.querySelectorAll(".react-flow__node [data-selected]")].map((el) => el.closest<HTMLElement>(".react-flow__node")!.dataset.id));
     if (/pressed|\[on <info>/.test(look("edit-toolbar")![0])) await click("toolbar-info");
   }
+  // What is picked wears the ring.
+  expect(ringed).toEqual([["a"], ["a"], ["n"], [], ["region-l"], []]);
   expect(seen).toEqual([
     [
       "a card",

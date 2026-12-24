@@ -107,7 +107,7 @@ it("greys the cards while a Runner prepares the Run, and says what the Run waits
   const page = await live(wide(), runOf(all(), { status: "preparing", runner_name: "Big one", preparation: { runner: "k1", runner_name: "Big one", phase: "clone" as never } }));
   const pane = () => [document.querySelector("[data-preparing]") !== null, ...look("canvas")!.slice(0, 3)];
   const seen = [pane()];
-  for (const over of [{ status: "waiting_for_runner", queue_rank: 2 }, { waiting_for_started_nodes: 2, wait_for_started_nodes: true }, { status: "awaiting_user", set_aside: { since: clock("08:00"), runner_name: "Big one", phase: "set_aside" } }] as Partial<RunState>[]) {
+  for (const over of [{ status: "waiting_for_runner", queue_rank: 2 }, { waiting_for_started_nodes: 1, wait_for_started_nodes: true }, { status: "awaiting_user", set_aside: { since: clock("08:00"), runner_name: "Big one", phase: "set_aside" } }] as Partial<RunState>[]) {
     await page.run(runOf(all(), over));
     seen.push([...pane(), ...short(/^(asks|start|end)$/)]);
   }
@@ -148,7 +148,7 @@ it("greys the cards while a Runner prepares the Run, and says what the Run waits
     ],
     [
       false,
-      "<loader-circle> Reached End, waiting for 2 started nodes‹The run ends when they are done›",
+      "<loader-circle> Reached End, waiting for 1 started node‹The run ends when they are done›",
       "[<pencil> Edit] [<maximize> Fit view] [<zoom-in> Zoom in] [<zoom-out> Zoom out] <icon> [<search> Search the Run's transcripts] [<info> Pipeline info]",
       "<icon> <icon> <icon> <icon>",
       "start @0,0 80x24 reached | <play> Start / ",
@@ -191,6 +191,9 @@ it("draws the cards with what the reader wants on them, the rest of the drawing 
   seen.push(["everything", ...cards(), ...wires()]);
   await seeks(Object.fromEntries(CELLS.map((c) => [`run.canvas.${c}`, false])));
   seen.push(["nothing", ...cards(), ...wires()]);
+  expect(document.querySelector(".cv-n__grid")).toBeNull();
+  await seeks(Object.fromEntries(CELLS.map((c) => [`run.canvas.${c}`, c === "elapsed"])));
+  seen.push(["its time alone", ...cards(/^a$/)]);
   await seeks(everything, true);
   seen.push(["one line", ...cards(), ...wires()]);
   await click("toolbar-edit");
@@ -234,6 +237,10 @@ it("draws the cards with what the reader wants on them, the rest of the drawing 
         "n @300,315 200x40 | <sticky-note: Note> / hi",
         "e-0 a>b 208,13 238,13 240,13 240,150 -30,150 -30,174 0,174",
         "e-1 b>c 208,174 238,174 240,174 240,300 -30,300 -30,335 0,335",
+      ],
+      [
+        "its time alone",
+        "a @0,0 208x49 st=done status=completed | <bot: Agent> A‹A› <circle-check: Completed> / <timer> 8m 0s‹Elapsed: 8m 0s›",
       ],
       [
         "one line",
@@ -321,6 +328,13 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
     await page.run(runOf({ ...nodes(), d: step("completed", { iter: 2, iterations }) }, { collection_states: { each: { region_id: "each", total_items: 2, done, entry: "d", members: ["d", "e"] } } }));
     seen.push([laps, done ? "over" : "open", nodeEl("d").querySelector<HTMLElement>(".cv-n")!.dataset.status]);
   }
+  // A lap that still runs shows whatever the one before ended on; without a list, only the last one counts.
+  const two = (...ends: string[]) => ends.map((status, i) => ({ iter: i + 1, status, started_at: null, completed_at: null })) as never;
+  const shows = async (own: "running" | "completed", lists: object) => {
+    await page.run(runOf({ ...nodes(), d: step(own, { iter: 2, iterations: two("failed", own) }) }, { collection_states: lists as never }));
+    return nodeEl("d").querySelector<HTMLElement>(".cv-n")!.dataset.status;
+  };
+  expect([await shows("running", { each: { region_id: "each", total_items: 2, done: false, entry: "d", members: ["d", "e"] } }), await shows("completed", {})]).toEqual(["running", "completed"]);
   await page.run(runOf({ ...nodes(), a: lap(3) }, { status: "awaiting_user", awaiting_reason_code: "region_exhausted", awaiting_region_id: "review" }));
   // Red on the loop that is stuck, and on it alone.
   seen.push(["out of laps", ...loops(), tints()]);
@@ -471,6 +485,9 @@ async function handle() {
   const from = nodeEl("a").style.transform;
   await dragCard("a", 40, 40);
   const drag = [...changed(), nodeEl("a").style.transform === from ? "stays" : "moves"];
+  // A Run has no shared draft: its Undo and its Redo are those of the tab.
+  const lit = (id: string) => shown(id) && look(id)!.join().startsWith("[<");
+  const undo = lit("toolbar-undo");
   await dragCard("n", 40, 40);
   const note = changed();
   await pull([rim("b", "bottom"), within("end", 40, 4)]);
@@ -481,9 +498,8 @@ async function handle() {
   await settle(300);
   await press("z", { ctrlKey: true });
   await settle(100);
-  // A Run has no shared draft: its Undo and its Redo are those of the tab.
-  const redo = shown("toolbar-redo") && look("toolbar-redo")!.join().startsWith("[<");
-  return { drag, note, wired, menu, undone: changed(), redo };
+  const redo = lit("toolbar-redo");
+  return { drag, undo, note, wired, menu, undone: changed(), redo };
 }
 
 it("only lets a Run be looked at until it is edited for itself, then asks before it drops an edit", async () => {
@@ -537,7 +553,7 @@ it("only lets a Run be looked at until it is edited for itself, then asks before
       [
         "[<pencil> Edit] [<maximize> Fit view] [<zoom-in> Zoom in] [<zoom-out> Zoom out] <icon> [<search> Search the Run's transcripts] [<info> Pipeline info]",
       ],
-      { drag: ["stays"], note: [], wired: [], menu: null, undone: [], redo: false },
+      { drag: ["stays"], undo: false, note: [], wired: [], menu: null, undone: [], redo: false },
       1,
       "default",
     ],
@@ -547,7 +563,7 @@ it("only lets a Run be looked at until it is edited for itself, then asks before
       [
         "[on <pencil> Finish editing] [<plus> Add] [off <undo2> Undo] [off <redo2> Redo] [<maximize> Fit view] [<zoom-in> Zoom in] [<zoom-out> Zoom out] <icon> [<search> Search the Run's transcripts] [<info> Pipeline info]",
       ],
-      { drag: ["- a agent A @0,200 out out", "+ a agent A @40,240 out out", "moves"], note: [`- note n @700,0 "hi"`, `+ note n @740,40 "hi"`], wired: [
+      { drag: ["- a agent A @0,200 out out", "+ a agent A @40,240 out out", "moves"], undo: true, note: [`- note n @700,0 "hi"`, `+ note n @740,40 "hi"`], wired: [
         `+ b.out>end.result {"mode":"manual","source_anchor":{"offset":104,"side":"bottom"},"target_anchor":{"offset":40,"side":"top"},"target_side":"top","waypoints":[{"x":474,"y":295},{"x":474,"y":355},{"x":444,"y":355},{"x":444,"y":370}]}`,
       ], menu: ["[<copy>Duplicate]", "[<file-down>Export as YAML…]", "[<trash2>Delete]"], undone: [
         `- b.out>end.result {"mode":"manual","source_anchor":{"offset":104,"side":"bottom"},"target_anchor":{"offset":40,"side":"top"},"target_side":"top","waypoints":[{"x":474,"y":295},{"x":474,"y":355},{"x":444,"y":355},{"x":444,"y":370}]}`,
@@ -576,7 +592,7 @@ it("only lets a Run be looked at until it is edited for itself, then asks before
         `+ b agent B @400,200 out out {"isolated_worktree":false}`,
       ],
       ["[<maximize> Fit view] [<zoom-in> Zoom in] [<zoom-out> Zoom out] [<search> Search the Run's transcripts] [<info> Pipeline info]"],
-      { drag: ["stays"], note: [], wired: [], menu: null, undone: [], redo: false },
+      { drag: ["stays"], undo: false, note: [], wired: [], menu: null, undone: [], redo: false },
     ],
   ]);
 });
@@ -684,7 +700,7 @@ it("leads to the Review of a Run, with what waits there", async () => {
   for (const review_comments of runs) {
     await page.run(runOf({}, { review_comments }));
     const link = at("toolbar-review");
-    seen.push([link.getAttribute("href"), link.getAttribute("aria-label"), link.textContent, link.dataset.tone]);
+    seen.push([link.getAttribute("href"), link.getAttribute("aria-label"), link.textContent, link.querySelector<HTMLElement>(".cv-tb__badge")?.dataset.tone]);
   }
   for (const over of [{ no_repo: true }, { status: "archived" }] as Partial<RunState>[]) {
     await page.run(runOf({}, over));

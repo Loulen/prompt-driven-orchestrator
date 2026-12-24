@@ -41,6 +41,21 @@ it("adds a node, a script, a note or a node of the library, clear of what is the
   ]);
 });
 
+it("finds room beside a note nobody has placed yet", async () => {
+  await openEditor({ p: flow([node("a", put(0, 0))], [], { notes: [{ id: "n", content: "Why", view: null }] }) });
+  await pick("toolbar-add", "add-menu-note");
+  expect(changed()).toEqual([`+ note new1 @364,-100 ""`]);
+});
+
+it("draws a loop whose cards nobody has placed yet, and takes one more beside it", async () => {
+  const lost = (id: string) => ({ ...node(id), view: undefined });
+  await openEditor({ p: flow([lost("a"), lost("b")], ["a.out>b.in", "b.out>a.in"], { loops: [{ id: "review", kind: "bounded", members: ["a", "b"], max_iter: 3 }] as never }) });
+  expect(document.querySelector(".cv-region")).not.toBeNull();
+  await click("toolbar-add");
+  await click("add-menu-node");
+  expect(tab().pipeline.nodes).toHaveLength(3);
+});
+
 it("moves a card, several at once, or a note, one step of Undo each", async () => {
   const p = four();
   // This one is drawn 16 px lower than its place in the file, under a card with two outputs.
@@ -334,8 +349,13 @@ const spot = (el: Element) => {
 it("reshapes a picked wire by its corridors, round the card it lands on", async () => {
   await openEditor({ p: pair() });
   const seen: unknown[] = [["at rest", ...wires()]];
+  const thick = () => Number(document.querySelector<SVGElement>(".cv-edge__line")!.style.strokeWidth);
+  const thin = thick();
   await hit({ x: 300, y: 100 }, { on: line() });
+  expect(thick()).toBeGreaterThan(thin);
   seen.push(["picked", picked(), ...wires()]);
+  // What the hand takes is above the cards, a picked one (1001) too.
+  expect(Number((corridor(1) as HTMLElement).style.zIndex)).toBeGreaterThan(1001);
   const slide = async (what: string, i: number, dx: number, dy: number, init: object = {}) => {
     const { x, y } = spot(corridor(i));
     await pull([{ x, y }, { x: x + dx, y: y + dy }], { on: corridor(i), keys: init });
@@ -486,12 +506,17 @@ it("moves a wire's labels where the hand drops them", async () => {
     await pull([from, { x: from.x + 50, y: from.y - 30 }], { on: el, keys });
     seen.push([what, ...changed(), ...wires(), picked()]);
   }
+  // Under the first card, drawn taller for its two outputs: the file keeps the place of a card of one.
+  const x = label("output-label-e-0-x");
+  await pull([spot(x), { x: spot(x).x + 50, y: spot(x).y + 200 }], { on: x });
+  seen.push(["an output, lower", ...changed()]);
   await hit({ x: 600, y: 900 });
   await hit(spot(label("condition-label-e-0")), { on: label("condition-label-e-0") });
   seen.push(["clicked", picked(), ...changed()]);
   await hit({ x: 600, y: 900 });
   await hit(spot(label("output-label-e-0-x")), { on: label("output-label-e-0-x") });
   seen.push(["an output clicked", picked(), ...changed()]);
+  await click("toolbar-undo");
   await click("toolbar-undo");
   await click("toolbar-undo");
   seen.push(["undone", ...changed()]);
@@ -528,11 +553,16 @@ it("moves a wire's labels where the hand drops them", async () => {
       "  condition @335,165 selected ok = true‹ok = true›",
       "edge 0",
     ],
+    [
+      "an output, lower",
+      `- one.x+y>two.in {"condition_label_pos":{"x":335,"y":149},"output_label_pos":{"y":{"x":267,"y":23}},"show_output_labels":true,"when":{"ok":{"eq":true}}}`,
+      `+ one.x+y>two.in {"condition_label_pos":{"x":335,"y":149},"output_label_pos":{"x":{"x":267,"y":197},"y":{"x":267,"y":23}},"show_output_labels":true,"when":{"ok":{"eq":true}}}`,
+    ],
     ["clicked", "edge 0"],
     ["an output clicked", "edge 0"],
     [
       "undone",
-      `- one.x+y>two.in {"condition_label_pos":{"x":335,"y":149},"output_label_pos":{"y":{"x":267,"y":23}},"show_output_labels":true,"when":{"ok":{"eq":true}}}`,
+      `- one.x+y>two.in {"condition_label_pos":{"x":335,"y":149},"output_label_pos":{"x":{"x":267,"y":197},"y":{"x":267,"y":23}},"show_output_labels":true,"when":{"ok":{"eq":true}}}`,
       `+ one.x+y>two.in {"show_output_labels":true,"when":{"ok":{"eq":true}}}`,
     ],
   ]);
@@ -674,5 +704,26 @@ it("duplicates and deletes from that menu, with what held to it", async () => {
       null,
     ],
     ["a note", `- note n @800,500 "hi"`, "none", null],
+  ]);
+});
+
+it("names every loop that goes with a wire", async () => {
+  const one = loop();
+  await openEditor({ p: { ...one, loops: [...one.loops!, { id: "m", kind: "bounded", members: ["a", "c", "d"], max_iter: 2 }] } });
+  await hit({ x: 900, y: 200 }, { on: line(3), button: 2 });
+  await click("ctx-delete-edge");
+  await settle(300);
+  const asked = look(screen.getByRole("dialog"));
+  await click("destroy-loop-confirm");
+  await settle(300);
+  expect([asked, changed()]).toEqual([
+    [
+      "Destroy these loops?‹Destroy these loops?›",
+      "[100%] [<maximize2> Expand] [<x> Close]",
+      "Their bounds and iteration state go",
+      "l m",
+      "[Cancel] [Delete edge & destroy loops]",
+    ],
+    ["- c.out>d.in", `- loop l bounded c,d {"max_iter":3}`, `- loop m bounded a,c,d {"max_iter":2}`],
   ]);
 });

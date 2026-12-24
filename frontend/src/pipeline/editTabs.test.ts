@@ -131,6 +131,11 @@ describe("one tab at a time (#342)", () => {
     rename("b", "Critic");
     store().setSingleTabMode(true);
     expect([tabs(), store().pendingSingleTab]).toEqual(["[y*] | node b", null]);
+    // One of several is enough to ask.
+    store().setSingleTabMode(false);
+    await openAll("x", "z");
+    store().setSingleTabMode(true);
+    expect([tabs(), store().pendingSingleTab?.victims.map((t) => t.id)]).toEqual(["y* x [z]", ["y", "x"]]);
   });
 });
 
@@ -164,14 +169,17 @@ describe("closing and moving", () => {
     for (const ids of [[], ["y"], ["x", "y"], ["z"], ["z", "y"], ["x", "y", "z"], ["nowhere"]]) {
       useEditStore.setState(CLEAN);
       await openAll("x", "y", "z");
+      for (const [id, picked] of [["x", "a"], ["y", "b"], ["z", "c"]]) {
+        store().setActiveTab(id);
+        store().setSelection({ kind: "node", id: picked });
+      }
       rename("c", "Closer");
-      store().setSelection({ kind: "node", id: "c" });
       const { selection } = store();
       store().closeTabs(ids);
       said[ids.join(" ")] = `${tabs()} ${JSON.stringify(past())}`;
       if (!ids.includes("z")) expect(store().selection).toBe(selection);
     }
-    expect(said).toEqual({ "": `x y [z*] | node c {"z":1}`, y: `x [z*] | node c {"z":1}`, "x y": `[z*] | node c {"z":1}`, z: "x [y] {}", "z y": "[x] {}", "x y z": " {}", nowhere: `x y [z*] | node c {"z":1}` });
+    expect(said).toEqual({ "": `x y [z*] | node c {"z":1}`, y: `x [z*] | node c {"z":1}`, "x y": `[z*] | node c {"z":1}`, z: "x [y] | node b {}", "z y": "[x] | node a {}", "x y z": " {}", nowhere: `x y [z*] | node c {"z":1}` });
   });
 
   it("moves a tab along the bar, the one in front stays in front", async () => {
@@ -183,12 +191,23 @@ describe("closing and moving", () => {
     expect(said).toEqual(["[z] x y", "x y [z]", "y x [z]", "y x [z]"]);
   });
 
+  it("takes back what was done in the tab in front, not in another", async () => {
+    await openAll("x", "y");
+    rename("b", "Critic");
+    store().undo();
+    expect([nodeNames(tab("x").pipeline), nodeNames(tab("y").pipeline), past()]).toEqual(["Start A End", "Start B End", { y: 0 }]);
+    // Redone, it can be undone again.
+    store().redo();
+    expect([nodeNames(tab("y").pipeline), past()]).toEqual(["Start Critic End", { y: 1 }]);
+  });
+
   it("keeps what is selected in each tab, while it is still there", async () => {
     const pipeline = flow([node("a"), node("b")], ["a.out>b.in", "b.out>a.in"], {
       name: "x", loops: [{ id: "review", kind: "bounded", members: ["a", "b"], max_iter: 3 }], notes: [{ id: "n1", content: "hi", view: { x: 0, y: 0 } }] as never,
     });
     daemon.pipelines.set("x", { pipeline, prompts: {} });
-    const gone = { nodes: [], edges: [], loops: [], notes: [] };
+    // What was picked is gone, others of its kind stay.
+    const gone = { nodes: [node("z")], edges: [wire("z.out>z.in")], loops: [{ id: "other", kind: "bounded", members: ["z"], max_iter: 1 }] as never, notes: [{ id: "n2", content: "", view: null }] as never };
     const said: Record<string, string[]> = {};
     const picks: Selection[] = [{ kind: "node", id: "a" }, { kind: "edge", id: null, edgeIndex: 1 }, { kind: "region", id: null, regionId: "review" }, { kind: "note", id: null, noteId: "n1" }, { kind: "run", id: null }];
     for (const pick of picks) {
@@ -275,6 +294,12 @@ describe("saving", () => {
     daemon.on("PUT /pipelines/x", new Refusal(422, { message: "bad indentation", line: 7 }));
     expect(await store().save("x")).toBeUndefined();
     expect([tabs(), tab("x").saveError, store().lastSavedAt]).toEqual(["[x*]", { message: "bad indentation", line: 7 }, {}]);
+    // Its work is only here: another pipeline does not take its place without a question.
+    store().setSingleTabMode(true);
+    await openAll("y");
+    expect([tabs(), store().pendingSingleTab?.tab?.id]).toEqual(["[x*]", "y"]);
+    store().cancelPendingSingleTab();
+    store().setSingleTabMode(false);
     store().clearSaveError("x");
     expect(tab("x").saveError).toBeUndefined();
     await store().save("x");
@@ -295,15 +320,15 @@ describe("saving", () => {
       store().setActiveTab(id);
       store().deleteEdge(0);
       await store().save(id);
+      seen.push(said());
     }
-    seen.push(said());
     // What it said stays when it cannot be read again: the save stands.
     store().setActiveTab("x");
     store().addEdge(wire("start.prompt>a.prompt"));
     daemon.on("GET /pipelines/x", refuse("busy", 500));
     await store().save("x");
     seen.push(said());
-    expect(seen).toEqual([[[], []], [["Start leads nowhere"], ["Start leads nowhere"]], [["Start leads nowhere"], ["Start leads nowhere"]]]);
+    expect(seen).toEqual([[[], []], [["Start leads nowhere"], []], [["Start leads nowhere"], ["Start leads nowhere"]], [["Start leads nowhere"], ["Start leads nowhere"]]]);
     expect(tabs()).toBe("[x] __run__r1");
   });
 
@@ -361,6 +386,11 @@ describe("a pipeline changed or removed elsewhere", () => {
     await store().reloadPipeline("x");
     await store().reloadPipeline("y");
     expect([seen(), daemon.sent(/./)]).toEqual([["Start Mine End", "[x*]", false, { x: 1 }], []]);
+    // Each tab for itself: the file of the second one comes in beside the work of the first.
+    await openAll("y");
+    daemon.pipelines.get("y")!.pipeline = one("k", { name: "y" });
+    await store().reloadPipeline("y");
+    expect(["x", "y"].map((id) => nodeNames(tab(id).pipeline))).toEqual(["Start Mine End", "Start K End"]);
   });
 
   it("leaves the list and the bar once deleted", async () => {
@@ -446,6 +476,15 @@ describe("a Run's own pipeline (ADR-0085)", () => {
     await store().finishRunEditing("nowhere");
   });
 
+  it("follows the reader's grid again without a word left in the file", async () => {
+    await follow();
+    store().startRunEditing(RUN);
+    store().updatePipelineMeta({ grid_size: "L" });
+    expect(tab(RUN).pipeline.grid_size).toBe("L");
+    store().updatePipelineMeta({ grid_size: null });
+    expect("grid_size" in tab(RUN).pipeline).toBe(false);
+  });
+
   it("closes its tab when the Run was archived under it, and says any other refusal", async () => {
     await openAll("x");
     await follow();
@@ -464,6 +503,12 @@ describe("a Run's own pipeline (ADR-0085)", () => {
     daemon.on("PUT /runs/r2/pipeline", refuse("no such run", 404));
     await store().save("__run__r2");
     expect(tabs()).toBe("[x]");
+    // The last tab of all: the page is left with none.
+    await store().openRunPipeline("r2");
+    store().startRunEditing("__run__r2");
+    store().closeTab("x");
+    await store().save("__run__r2");
+    expect(tabs()).toBe("");
   });
 
   it("becomes the pipeline everyone starts from, saved for the Run first", async () => {
@@ -549,6 +594,17 @@ describe("a Run's own pipeline (ADR-0085)", () => {
       expect(caps()).toBe("l1 9");
     });
 
+    it("leaves alone a loop drawn here whose cap was refused, when that cap is given elsewhere", async () => {
+      await edit([]);
+      store().addEdge(wire("a.out>a.prompt"));
+      const drawn = tab(RUN).pipeline.loops![0].id;
+      cap(drawn, 3);
+      daemon.on("POST /runs/r1/commands", refuse("no such loop", 404));
+      await store().save(RUN);
+      store().followRunCostCaps(RUN, { [drawn]: 4 });
+      expect(caps()).toBe(`${drawn} 3`);
+    });
+
     it("saves the file and says so when the Run's caps cannot be read", async () => {
       await edit([loop("l1", 5)]);
       cap("l1", 8);
@@ -584,6 +640,7 @@ describe("a Run's own pipeline (ADR-0085)", () => {
       store().redo();
       store().redo();
       seen.push(caps());
+      expect(store().history[RUN].future).toEqual([]);
       expect(seen).toEqual(["l1 8, l2 6", "l1 8, l2 9", "l1 8, l2 9", "l1 8, l2 6"]);
       daemon.runs.get("r1")!.run.region_max_cost_overrides = { l1: 8, l2: 9 };
       await store().save(RUN);

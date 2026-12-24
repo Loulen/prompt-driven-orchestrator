@@ -12,7 +12,7 @@ import type { CanvasMenu } from "./components/CanvasContextMenu";
 import { formatWhenPill } from "./components/editEdgeDerivation";
 import { canvasMenuExtensions } from "./model/canvasMenuExtensions";
 import { describeChange } from "./model/draftChange";
-import { diffText, shiftCaret, type Json } from "./model/draftDelta";
+import { diffText, elementKey, shiftCaret, type Json } from "./model/draftDelta";
 import { orderedLike } from "./model/draftForm";
 import { fieldsLabel, myActor, writerName } from "./model/draftNotice";
 import { libraryPortToPortDef, type LibraryPort } from "./model/library";
@@ -137,6 +137,8 @@ describe("the words of a change", () => {
       ["move 2 nodes", p([node("a"), node("b")]), p([node("a", { view: { x: 1, y: 2 } }), node("b", { view: { x: 1, y: 2 } })])],
       ["rename A to Designer", p([node("a")]), p([node("a", { name: "Designer" })])],
       ["edit interactive of A", p([node("a")]), p([node("a", { interactive: true })])],
+      ["edit on_demand of A", p([node("a")]), p([node("a", { on_demand: true })])],
+      ["edit on_demand of A", p([node("a", { on_demand: true })]), p([node("a")])],
       ["add output notes", p([node("a")]), p([node("a", { outputs: outputs("out", "notes") })])],
       ["delete output notes", p([node("a", { outputs: outputs("notes", "out") })]), p([node("a")])],
       ["rename output spec", p([node("a")]), p([node("a", { outputs: outputs("spec") })])],
@@ -165,6 +167,11 @@ describe("the words of a change", () => {
 
   it("names a few fields and counts the others", () => {
     table(fieldsLabel, [[[], ""], [["prompt of a"], "prompt of a"], [["a", "b"], "a and b"], [["a", "b", "c", "d"], "a, b, c and d"], [["a", "b", "c", "d", "e", "f"], "a, b, c, d and 2 more"]]);
+  });
+
+  it("knows a node by its id whatever else changes, and what has none by all it says", () => {
+    const [a, renamed, b, edge, other] = ([{ id: "a", name: "A" }, { name: "B", id: "a" }, { id: "b", name: "A" }, { source: "a", target: "b" }, { source: "a", target: "c" }] as Json[]).map((element) => elementKey(element));
+    expect([a === renamed, a === b, edge === other, elementKey({ target: "b", source: "a" }) === edge]).toEqual([true, false, false, true]);
   });
 
   it("replaces only what changed in a text, a whole character at a time, and leaves the caret in its place", () => {

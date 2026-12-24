@@ -33,8 +33,11 @@ const amber = () => [...at("pane").querySelectorAll("[data-warn]")].map((el) => 
 it("bounds the laps and the cost of a loop, and keeps a refused cap out of the pipeline", async () => {
   await open(doc([loop(), loop({ id: "other", members: ["impl"], max_iter: "$laps", max_cost_usd: 3 })]));
   await select("review");
+  // Opened to be read: the keyboard goes to no field.
+  expect(document.activeElement).not.toBe(cap());
   const seen: unknown[] = [pane()];
   const step = async (what: string, gesture: Promise<unknown>) => (await gesture, seen.push([what, ...effect()]));
+  expect([at("region-max-iter").getAttribute("type"), at("region-max-iter").getAttribute("min")]).toEqual(["number", "1"]);
   await step("eight laps", type("region-max-iter", "8"));
   await step("no bound", type("region-max-iter", ""));
   await step("five dollars", type(cap(), "5"));

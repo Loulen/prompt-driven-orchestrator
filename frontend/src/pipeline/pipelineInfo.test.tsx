@@ -294,13 +294,15 @@ it("declares variables, and never loses one to a name already taken", async () =
 });
 
 const saved = (number: number, title: string, over: object = {}) => ({ number, title, saved_at: `2026-12-${10 + number}T10:00:00Z`, pipeline: doc({ name: `flow of v${number}`, prompt_required: false, wait_for_started_nodes: true, grid_size: "L", variables: { n: { type: "int", default: 1 }, l: { type: "list", default: ["a", "b"] } } }), prompts: {}, ...over });
-const versions = () => [saved(3, "external edit", { external: true }), saved(2, "Add a loop", { runs: 4 }), saved(1, "v1", { runs: 1 })];
+const versions = () => [saved(3, "external edit", { external: true, pipeline: doc({ variables: { only: { type: "string", default: "x" } } }) }), saved(2, "Add a loop", { runs: 4 }), saved(1, "v1", { runs: 1 })];
 
 it("lists the draft and the versions, shows one read only and restores one", async () => {
   /** The daemon answers when the scenario says so. */
   let answer: () => void = () => {};
   const late = (value: unknown) => daemon.on("GET /pipelines/flow/versions", () => new Promise((done) => (answer = () => done(value))));
-  await open({ flow: { pipeline: doc(), prompts: {}, versions: versions() as never } });
+  // Another pipeline, first in the list: its people and its changes are not this one's.
+  const elsewhere = { connection: "9", display: { name: "Theo", avatar_url: null }, can_write: true };
+  await open({ flow: { pipeline: doc(), prompts: {}, versions: versions() as never }, first: { pipeline: { ...doc(), name: "a first one" }, prompts: {}, entry: { draft: { changes: 7, nodes: 1, participants: [elsewhere] } } as never } });
   late(refuse("the disk is full", 500));
   await step("being read", click("info-tab-versions"));
   await step("refused", change(() => answer(), 50));
@@ -321,6 +323,19 @@ it("lists the draft and the versions, shows one read only and restores one", asy
   effect();
   await step("restored", click(control("button", "Restore v1 into the draft")).then(() => settle(500)));
   seen.push([tab().id, toasts()]);
+  // The daemon gives the shared draft up: the list stays, with what the list of the pipelines says.
+  await act(async () => daemon.draft("flow").tell({ type: "unavailable", message: "the file no longer reads" }));
+  await step("no shared draft any more", settle(200));
+  seen.push([tab().draft, shown("versions-tab")]);
+  await act(() => store().openPipelineVersion("flow", 3));
+  await settle(300);
+  await click("info-tab-info");
+  seen.push(pane()!.filter((l) => /only‹|ariables|Wiring/.test(l)));
+  // The version's tab outlives the pipeline's.
+  await act(async () => store().closeTab("flow"));
+  await click("info-tab-versions");
+  await settle(200);
+  seen.push([store().openTabs.map((t) => t.id), pane()!.length]);
   expect(seen).toEqual([
     [
       "being read",
@@ -412,7 +427,30 @@ it("lists the draft and the versions, shows one read only and restores one", asy
       "+ <circle-dashed> Draft 4 changes since v3 (Local operator) LO‹Local operator›‹New Run and Triggers launch the last version›",
     ],
     ["flow", ["<circle-check> v1 restored into the draft‹v1 restored into the draft› [<x> Dismiss]‹Dismiss›"]],
+    [
+      "no shared draft any more",
+      "in the pane",
+      "- <circle-dashed> Draft 4 changes since v3 (Local operator) LO‹Local operator›‹New Run and Triggers launch the last version›",
+      "+ <circle-dashed> Draft same as v3 ‹New Run and Triggers launch the last version›",
+    ],
+    [undefined, true],
+    ["<history> v3 · external edit · read only‹v3 · external edit · read only›", "Wiring grid‹Wiring grid› Global (M)", "[open <chevron-down> Variables 1]", "only‹only› string = \"x\"‹string = \"x\"›"],
+    [["__version__flow@2", "__version__flow@3"], 6],
   ]);
+});
+
+it("reads the history again after a Replace, which keeps the number and the title", async () => {
+  await open({ flow: { pipeline: doc(), prompts: {}, versions: versions() as never } });
+  await click("info-tab-versions");
+  await settle(200);
+  const read = () => daemon.sent(/GET .*versions$/).length;
+  read();
+  await change(() => store().save("flow", { title: "external edit", new_version: false, keep_old: false }), 500);
+  expect(read()).toBeGreaterThan(0);
+  // Somebody else's: only the time of the file moves in the list.
+  daemon.pipelines.get("flow")!.entry = { modified: "2026-12-23T11:00:00Z" };
+  await change(() => store().loadPipelines(), 200);
+  expect(read()).toBe(1);
 });
 
 /** What the page hands to the clipboard and to the browser as files. */
@@ -599,6 +637,8 @@ it("gives the skills of its nodes beside the document", async () => {
   await step("none of them in the bank", click("download-skills-sidecar"));
   daemon.on("GET /pipelines/flow/document/skills", refuse("the bank is closed", 503));
   await step("refused", click("download-skills-sidecar"));
+  await act(() => store().updateNode("a", { skills: [skill("tdd")] }));
+  seen.push(pane()!.filter((l) => /Skills \(/.test(l)));
   expect([seen, taken()]).toEqual([
     [
       [
@@ -620,6 +660,7 @@ it("gives the skills of its nodes beside the document", async () => {
         "- alert! <circle-x> Skills No skill of this pipeline is in the bank: nothing to export.‹No skill of this pipeline is in the bank: nothing to export.›",
         "+ alert! <circle-x> Skills the bank is closed‹the bank is closed›",
       ],
+      ["Portable document · v1‹The document as Save writes it, portable to another instance› [off <copy> Copy] [off <download> Download] [<download>Skills (1)]‹The 1 skill this pipeline selects, as flow.skills/<id>/… to unpack next to the YAML› [<eye-off> Not included]"],
     ],
     [],
   ]);

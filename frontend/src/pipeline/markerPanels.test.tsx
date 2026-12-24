@@ -1,6 +1,6 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { effect, openEditor, pane, select, startEditor, stopEditor, tab } from "../test/editor";
+import { daemon, effect, openEditor, pane, select, startEditor, stopEditor, store, tab } from "../test/editor";
 import { end, flow, node, outputs, start } from "../test/pipelineDoc";
 import { clock, runOf, step } from "../test/runs";
 import { at, click, control, look, press, settle, shown, type } from "../test/steps";
@@ -85,9 +85,13 @@ it("shows what a Run was given: its text, its pictures and its files", async () 
 
 it("says nothing of pictures or files a Run was not given, nor of a text it cannot read", async () => {
   const run = runOf({}, { start_node: { ...begun(), input_files: undefined } as never });
-  await openEditor({}, { runs: { r1: { pipeline: doc(), prompts: {}, run } }, run, before: (d) => d.on("GET /runs/r1/artifact", refuse("gone", 404)) });
+  const one = await openEditor({}, { runs: { r1: { pipeline: doc(), prompts: {}, run } }, run, before: (d) => d.on("GET /runs/r1/artifact", refuse("gone", 404)) });
   await select("start");
-  expect(pane()!.filter((l) => l.startsWith("["))).toEqual(["[open <chevron-down> Input]"]);
+  const sections = () => pane()!.filter((l) => l.startsWith("[open"));
+  expect(sections()).toEqual(["[open <chevron-down> Input]"]);
+  await one.run(runOf({}, { start_node: begun({ input_images: ["bug.png"], input_files: ["data.json"] }) as never }));
+  await settle(50);
+  expect(sections()).toEqual(["[open <chevron-down> Input]", "[open <chevron-down> Images 1]", "[open <chevron-down> Files 1]"]);
 });
 
 it("says what End received, and why the Run ended", async () => {
@@ -130,6 +134,15 @@ it("writes a note, and only reads it on a Run that is followed", async () => {
   seen.push(effect());
   await select("gone");
   seen.push(pane());
+  await select("n1");
+  seen.push(pane()!.length);
+  // Someone else deletes it while its panel is open.
+  await act(async () => daemon.draft("p").change((pipeline) => (pipeline.get("notes") as { delete: (at: number) => void }).delete(0)));
+  await settle();
+  seen.push(["deleted elsewhere", tab().pipeline.notes, pane()]);
+  // Another one does not take its place.
+  await act(async () => (store().addNote({ id: "n2", content: "Mine.", view: { x: 0, y: 0 } }), store().setSelection({ kind: "note", id: null, noteId: "n1" })));
+  expect(pane()).toEqual([]);
   expect(seen).toEqual([
     ["<sticky-note> Note n1‹Canvas note: never runs, no port, not in the diff›", "{Note: Ask first.⏎Then write.}"],
     [
@@ -141,6 +154,8 @@ it("writes a note, and only reads it on a Run that is followed", async () => {
     ],
     [`- note n1 @0,200 "Ask first."`, `+ note n1 @0,200 ""`, "in the pane", "- {Note: Ask first.}", "+ {Note: (Note)}"],
     [],
+    2,
+    ["deleted elsewhere", [], []],
   ]);
 });
 

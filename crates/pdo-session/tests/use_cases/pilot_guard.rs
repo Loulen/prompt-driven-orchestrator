@@ -251,7 +251,7 @@ async fn the_registry_gives_the_guard_a_session_was_opened_with() {
 }
 
 #[tokio::test]
-async fn a_refused_guard_types_configures_and_relaunches_nothing() {
+async fn a_refused_guard_types_configures_relaunches_and_terminates_nothing() {
     let host = Host::refusing_verbs(&[pilot()]);
     let tmux = Arc::new(FakeTmux::default());
     let (hosted, _home) = hosted(host.clone(), tmux.clone());
@@ -282,9 +282,19 @@ async fn a_refused_guard_types_configures_and_relaunches_nothing() {
         HostedConfig::default()
     );
 
-    // Terminating, zooming and reading drive nothing: the guard is not asked.
+    // Terminating stops what its starter runs: the guard is asked.
+    assert_eq!(
+        hosted.terminate(EXT, &me, "g").await.unwrap_err().status,
+        403
+    );
+    assert!(matches!(
+        hosted.terminate_by_id(&me, &session.id),
+        Err(HostedByIdError::Refused(_))
+    ));
+    assert!(hosted.registry().by_id(&session.id).unwrap().is_live());
+
+    // Zooming and reading drive nothing: the guard is not asked.
     let before = host.asked().len();
-    hosted.terminate(EXT, &me, "g").await.unwrap();
     hosted.zoom(EXT, &me, "g", 150).await.unwrap();
     hosted.read_by_id(&me, &session.id).unwrap();
     assert!(!host.asked()[before..].iter().any(|op| op.verb == pilot()));
@@ -302,7 +312,7 @@ async fn a_refused_guard_types_configures_and_relaunches_nothing() {
 }
 
 #[tokio::test]
-async fn a_concealed_guard_refusal_configures_and_relaunches_nothing_as_for_no_session() {
+async fn a_concealed_guard_refusal_changes_nothing_as_for_no_session() {
     let host = Host::concealing_verbs(&[pilot()]);
     let (hosted, _home) = hosted(host, Arc::new(FakeTmux::default()));
     let open = OpenSession::agent("g").in_project("p1").guarded_by(guard());
@@ -314,7 +324,12 @@ async fn a_concealed_guard_refusal_configures_and_relaunches_nothing_as_for_no_s
         matches!(&configured, Err(HostedByIdError::Refusal(r)) if r.status == 404 && r.denied.is_none()),
         "{configured:?}"
     );
-    hosted.terminate(EXT, &me, "g").await.unwrap();
+    let terminated = hosted.terminate_by_id(&me, &session.id);
+    assert!(
+        matches!(&terminated, Err(HostedByIdError::Refusal(r)) if r.status == 404 && r.denied.is_none()),
+        "{terminated:?}"
+    );
+    assert!(hosted.registry().by_id(&session.id).unwrap().is_live());
     let relaunched = hosted.relaunch_by_id(&me, &session.id).await;
     assert!(
         matches!(&relaunched, Err(HostedByIdError::Refusal(r)) if r.status == 404 && r.denied.is_none()),

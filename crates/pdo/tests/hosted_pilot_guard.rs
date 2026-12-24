@@ -2,8 +2,9 @@
 //! test extension and a real tmux: the Operation the extension names when it
 //! opens a session is asked before every gesture that drives its terminal. A
 //! person it refuses gets no terminal, not even read-only, pops out no
-//! window, types, configures and relaunches nothing; whom it allows drives
-//! as before; a session without one is unchanged; it survives a restart.
+//! window, types, configures, relaunches and terminates nothing; whom it
+//! allows drives as before; a session without one is unchanged; it survives a
+//! restart.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -130,6 +131,19 @@ async fn whom_the_guard_refuses_gets_nothing_of_the_terminal_and_whom_it_allows_
     assert_eq!(status, 403, "configure is guarded");
     let (status, _) = post_as(&url, &format!("/sessions/{id}/relaunch"), "bob", None).await;
     assert_eq!(status, 403, "relaunch is guarded");
+    let (status, refused) = post_as(&url, &format!("/sessions/{id}/terminate"), "bob", None).await;
+    assert_eq!(status, 403, "terminate is guarded: {refused}");
+    assert_eq!(refused["sentence"], test_extension::sentence(&guard()));
+    let (status, refused) = call_as(
+        &url,
+        reqwest::Method::DELETE,
+        "/ext/test/sessions/g1",
+        "bob",
+        None,
+    )
+    .await;
+    assert_eq!(status, 403, "through the Host too: {refused}");
+    assert_eq!(refused["sentence"], test_extension::sentence(&guard()));
 
     // Dave's refusal is concealed: the session reads as one nobody has.
     let (status, hidden) = pty_as(&addr, &id, "dave").await.unwrap_err();
@@ -155,6 +169,9 @@ async fn whom_the_guard_refuses_gets_nothing_of_the_terminal_and_whom_it_allows_
     let (status, hidden) = post_as(&url, &format!("/sessions/{id}/relaunch"), "dave", None).await;
     assert_eq!(status, 404, "{hidden}");
     assert!(hidden.get("sentence").is_none(), "{hidden}");
+    let (status, hidden) = post_as(&url, &format!("/sessions/{id}/terminate"), "dave", None).await;
+    assert_eq!(status, 404, "{hidden}");
+    assert!(hidden.get("sentence").is_none(), "{hidden}");
 
     // Alice holds the guard and the attach: she drives it.
     assert_eq!(
@@ -174,6 +191,11 @@ async fn whom_the_guard_refuses_gets_nothing_of_the_terminal_and_whom_it_allows_
     let mut carol = pty_as(&addr, &id, "carol").await.expect("carol watches");
     let role = first_role(&mut carol).await;
     assert!(role["read_only"].is_string(), "{role}");
+
+    // Neither bob nor dave ended it: alice, who holds the guard, does.
+    let (status, ended) = post_as(&url, &format!("/sessions/{id}/terminate"), "alice", None).await;
+    assert_eq!(status, 200, "{ended}");
+    assert_eq!(ended["end_reason"], "terminated");
 
     // A session without a guard: bob drives it as before.
     let (status, free) = open_as(&url, "alice", in_path("g2", "shell", home.path())).await;

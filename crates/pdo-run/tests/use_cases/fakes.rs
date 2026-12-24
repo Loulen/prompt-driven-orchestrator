@@ -40,11 +40,22 @@ pub struct Store {
     pub summaries: Mutex<BTreeMap<String, RunSummary>>,
     pub summaries_current: Mutex<bool>,
     pub failing_summary: Mutex<bool>,
+    /// The events of this kind (for a node's: of this `node_id` and `iter`)
+    /// wait, on their way into the log, each for a notification.
+    pub held: Mutex<Option<Held>>,
 }
+
+pub type Held = (EventKind, Option<(String, i64)>, Arc<tokio::sync::Notify>);
 
 impl EventStore for Store {
     fn append<'a>(&'a self, event: &'a Event) -> BoxFuture<'a, anyhow::Result<()>> {
         Box::pin(async move {
+            let held = self.held.lock().unwrap().clone();
+            if let Some((kind, lap, released)) = held {
+                if event.kind == kind && event.node_id.clone().zip(event.iter) == lap {
+                    released.notified().await;
+                }
+            }
             if self.forgotten.lock().unwrap().contains(&event.run_id) {
                 anyhow::bail!("run {} has been forgotten", event.run_id);
             }

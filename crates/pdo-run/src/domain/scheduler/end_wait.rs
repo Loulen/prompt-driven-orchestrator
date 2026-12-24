@@ -120,10 +120,10 @@ pub fn end_reached_action(
         .cloned()
 }
 
-/// How the routing of each settled producer of `End`, and the barrier of each
-/// closed collection, replayed as they ran, end the Run: one `Halt` or
-/// `Complete` per edge that reaches it, none while the Run has not reached
-/// `End`.
+/// How the routing of each settled producer of `End`, the barrier of each
+/// closed collection and the `done` port of each legacy loop, replayed as they
+/// ran, end the Run: one `Halt` or `Complete` per edge that reaches it, none
+/// while the Run has not reached `End`.
 fn ends_of_settled_producers(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -202,6 +202,7 @@ fn ends_of_settled_producers(
     ends.extend(
         replay_fired_barriers(pipeline, run_state, frontmatter_by_node, vars)
             .into_iter()
+            .chain(replay_done_loops(pipeline, run_state, vars))
             .filter(ends_the_run),
     );
     ends

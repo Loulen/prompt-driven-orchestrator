@@ -40,6 +40,16 @@ pub(super) async fn cancel_run(state: Arc<Runs>, run_id: String) -> Response {
         }
     }
 
+    // A launch under way when the pause came holds the admission lock until its
+    // start is in the log: read the Run again once it is, or its node would be
+    // left at work. The pause refuses every later one.
+    let launches_held = state.admission_lock.lock().await;
+    let (_, run_state) = match load_projected(&state, &run_id).await {
+        Ok(v) => v,
+        Err(resp) => return *resp,
+    };
+    drop(launches_held);
+
     // A stop the log does not hold would leave the node `running` in a halted
     // Run: answer the error, the Run stays paused, and a second cancel stops
     // what is left.

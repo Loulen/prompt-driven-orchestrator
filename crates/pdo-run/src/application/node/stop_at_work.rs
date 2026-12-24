@@ -10,7 +10,7 @@ use crate::domain::state::{NodeStatus, RunState};
 use crate::Runs;
 
 /// Stop every iteration of `run` that holds a session, `reason` on each stop:
-/// recorded first, then its session is reaped, pane frozen (CORE-526). Never
+/// recorded first, then the sessions are reaped, panes frozen (CORE-526). Never
 /// failed (ADR-0009). Answers the nodes stopped, sorted.
 ///
 /// An error is a stop the log does not hold: what comes after it is still at
@@ -20,9 +20,23 @@ pub async fn stop_nodes_at_work(
     run: &RunState,
     reason: &str,
 ) -> anyhow::Result<Vec<String>> {
-    let run_dir = crate::application::paths::run_dir(state, run);
-    let sandboxed = !run.sandbox.is_off();
     let mut stopped = Vec::new();
+    let recorded = record_stops(state, run, reason, &mut stopped).await;
+    reap_stopped(state, run, &stopped);
+    recorded?;
+    let mut nodes: Vec<String> = stopped.into_iter().map(|(node_id, _)| node_id).collect();
+    nodes.dedup();
+    Ok(nodes)
+}
+
+/// The first half of [`stop_nodes_at_work`]: record the stops, `stopped`
+/// holding those the log took, an error included. Their sessions are still up.
+pub async fn record_stops(
+    state: &Runs,
+    run: &RunState,
+    reason: &str,
+    stopped: &mut Vec<(String, i64)>,
+) -> anyhow::Result<()> {
     for (node_id, iter) in iterations_at_work(run) {
         let stop = primitives::stop_node(&StopNodeParams {
             run_id: &run.run_id,
@@ -35,11 +49,18 @@ pub async fn stop_nodes_at_work(
                 .await
                 .with_context(|| format!("cannot record the stop of {node_id}"))?;
         }
-        reap_node_session(state, &run_dir, &run.run_id, &node_id, iter, sandboxed);
-        stopped.push(node_id);
+        stopped.push((node_id, iter));
     }
-    stopped.dedup();
-    Ok(stopped)
+    Ok(())
+}
+
+/// The second half: reap the sessions of the iterations `stopped`.
+pub fn reap_stopped(state: &Runs, run: &RunState, stopped: &[(String, i64)]) {
+    let run_dir = crate::application::paths::run_dir(state, run);
+    let sandboxed = !run.sandbox.is_off();
+    for (node_id, iter) in stopped {
+        reap_node_session(state, &run_dir, &run.run_id, node_id, *iter, sandboxed);
+    }
 }
 
 /// The iterations of `run` that hold a session, sorted: the latest of each

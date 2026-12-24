@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "e2e:journeys": "playwright test -c playwright.journeys.config.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",

@@ -26,6 +26,8 @@ export default defineConfig({
   testDir: "./e2e",
   // Only the specs: `e2e/*.test.ts` are vitest unit tests of the harness.
   testMatch: "**/*.spec.ts",
+  // These have a daemon each: playwright.journeys.config.ts.
+  testIgnore: ["journeys/**", "browser-only/**"],
   // CORE-341: reaps the Runs the suite created and fails on any branch or
   // worktree they leave in the repo it runs from (e2e/run-ledger.ts). Runs
   // after the webServer starts; its teardown runs before the webServer stops.

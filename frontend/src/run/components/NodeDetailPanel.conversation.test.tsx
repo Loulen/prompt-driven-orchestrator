@@ -330,6 +330,73 @@ describe("the Mode Conversation of a node's panel (CORE-363)", () => {
   });
 });
 
+describe("a tool call its iteration ended without answering (CORE-662)", () => {
+  const ended = (status: NodeState["status"]) => node({ status, completed_at: "2026-01-01T01:00:00Z" });
+
+  it("reads « no result », not done, once the node is interrupted under the reader's eyes", async () => {
+    const { rerender } = render(<NodeDetailPanel node={node()} runId="r1" />);
+    await screen.findByTestId("conversation-brief");
+    rerender(<NodeDetailPanel node={ended("interrupted")} runId="r1" />);
+    const [answered, unanswered] = screen.getAllByTestId("conversation-activity");
+    expect(unanswered).toHaveAttribute("data-state", "unanswered");
+    expect(unanswered).toHaveTextContent("no result");
+    expect(unanswered.querySelector(".d-spin")).toBeNull();
+    expect(answered).toHaveAttribute("data-state", "done");
+    expect(answered).not.toHaveTextContent("no result");
+  });
+
+  it("keeps the cross of a failed call, and says « no result » of the one the row names", async () => {
+    serve([
+      THREAD[0],
+      { kind: "tool", index: 1, name: "Bash", summary: "make", status: "error" },
+      { kind: "tool", index: 2, name: "Read", summary: "spec.md", status: "pending" },
+    ]);
+    render(<NodeDetailPanel node={ended("failed")} runId="r1" />);
+    const row = await screen.findByTestId("conversation-activity");
+    expect(row).toHaveAttribute("data-state", "error");
+    expect(row).toHaveTextContent("Read· spec.mdno result+1");
+  });
+
+  describe("read again once the node ended", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const beat = () => act(() => vi.advanceTimersByTimeAsync(TRANSCRIPT_POLL_MS));
+
+    /** The panel open on a running node whose last call is pending, then that node ended and its last read done. */
+    async function endUnderTheReader(status: NodeState["status"]) {
+      const { rerender } = render(<NodeDetailPanel node={node()} runId="r1" />);
+      await screen.findByTestId("conversation-brief");
+      fetchTranscriptPage.mockClear();
+      rerender(<NodeDetailPanel node={ended(status)} runId="r1" />);
+      await act(async () => {});
+      expect(fetchTranscriptPage).toHaveBeenCalledTimes(1);
+      expect(screen.getAllByTestId("conversation-activity")[1]).toHaveTextContent("no result");
+    }
+
+    it("shows the answer that lands after the node completed, then stops reading", async () => {
+      await endUnderTheReader("completed");
+      serve([...THREAD.slice(0, 6), { kind: "tool", index: 6, name: "Bash", summary: "vite build", status: "ok" }]);
+      await beat();
+      const last = screen.getAllByTestId("conversation-activity")[1];
+      expect(last).toHaveAttribute("data-state", "done");
+      expect(last).not.toHaveTextContent("no result");
+      for (let i = 0; i < 3; i += 1) await beat();
+      expect(fetchTranscriptPage).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives up after five more reads when the answer never lands", async () => {
+      await endUnderTheReader("interrupted");
+      for (let i = 0; i < 8; i += 1) await beat();
+      expect(fetchTranscriptPage).toHaveBeenCalledTimes(1 + 5);
+      expect(screen.getAllByTestId("conversation-activity")[1]).toHaveAttribute("data-state", "unanswered");
+    });
+  });
+});
+
 // A session that dies in a tool call, then is resumed, leaves that call without an answer.
 describe("a live Conversation behind a tool call without an answer (CORE-649)", () => {
   type Status = "pending" | "ok";

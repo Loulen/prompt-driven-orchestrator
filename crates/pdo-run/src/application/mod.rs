@@ -38,6 +38,7 @@
 //!   pipeline on disk ([`pipeline_modified`]).
 
 pub mod admission_count;
+pub mod advance_gate;
 pub mod affectation;
 pub mod agent_chain;
 pub mod append_event;

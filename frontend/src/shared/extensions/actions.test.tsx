@@ -270,7 +270,7 @@ it("a command opens the Settings on a category it knows, closing the panel it wa
   const stop = registerSettingsOpener(opened);
   useTopbarPanels.setState({ open: "demo:inbox" });
   const ask = (target: unknown, open = openSettings) => (opened.mockClear(), [open(target as OpenSettingsTarget), ...opened.mock.calls.flat(), useTopbarPanels.getState().open]);
-  expect([ask({ category: "foo" }), ask(null), ask("general"), ask({ category: "agents", section: "" }), ask({ category: "extensions", section: "demo:settings" }), ask({ category: "system", section: 3 }, host.openSettings)]).toEqual([
+  expect([ask({ category: "foo" }), ask(null), ask("general"), ask({ category: "agents", section: "" }), ask({ category: "extensions", section: "demo:settings" }), ask({ category: "system", section: 3 }, (target) => host.openSettings(target))]).toEqual([
     [false, "demo:inbox"],
     [false, "demo:inbox"],
     [false, "demo:inbox"],

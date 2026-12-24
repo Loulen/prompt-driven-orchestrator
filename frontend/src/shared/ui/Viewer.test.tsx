@@ -132,6 +132,7 @@ it("walks a series of images and diagrams without going round, each one fitted a
     ["one that cannot be loaded still shows", () => fireEvent.error(id("image")), ["4 of 4", "/c.png", "next", "468, 368 at 1"]],
     ["back, by its button", () => fireEvent.click(id("prev")), ["3 of 4", "/c.png", "", "hidden 0, 0 at 1"]],
     ["the page opens another one", () => rerender(<Viewer visuals={series} index={1} onClose={() => {}} />), ["2 of 4", "diagram", "", "175, 175 at 1"]],
+    ["back, by the key", () => key("ArrowLeft"), ["1 of 4", "/a.png", "prev", "hidden 0, 0 at 1"]],
   ];
   const got = [];
   for (const [name, gesture] of steps) {

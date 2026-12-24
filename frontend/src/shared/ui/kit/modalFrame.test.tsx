@@ -225,6 +225,7 @@ it("expands by its button, its title bar or the shortcut, one state for the thre
       ["a double-click on a button of the bar is the button's", () => fireEvent.doubleClick(screen.getByRole("button", { name: "Close" })), true],
       ["a double-click on the title bar", () => fireEvent.doubleClick(title), false],
       ["the shortcut, from a field", () => expect(pressAgrandir(screen.getByLabelText("Title"))).toBe(true), true],
+      ["a zoom leaves it so", () => (fireEvent.click(screen.getByTestId("modal-zoom-in")), fireEvent.click(screen.getByTestId("modal-zoom-out"))), true],
       ["its button again", () => fireEvent.click(expand), false],
     ];
     const got = steps.map(([name, gesture]) => {

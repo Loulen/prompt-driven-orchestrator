@@ -98,6 +98,14 @@ it("what closes a window and what sends it: Escape, its cross, a whole click on 
   render(<OverlayDialog title="New Run" {...on}>{inside}</OverlayDialog>);
   expect(document.activeElement).toBe(field("Name"));
   expect(run()).toEqual(lines(gestures));
+  // The Escape that closes it stops there: the page that holds it stays.
+  const heard: string[] = [];
+  const listen = (event: KeyboardEvent) => void heard.push(event.key);
+  window.addEventListener("keydown", listen);
+  key(field("Name"), "a");
+  key(field("Name"), "Escape");
+  window.removeEventListener("keydown", listen);
+  expect(heard).toEqual(["a"]);
   cleanup();
 
   // At work, its cross says why; a window that must be answered has no cross. Both still send.

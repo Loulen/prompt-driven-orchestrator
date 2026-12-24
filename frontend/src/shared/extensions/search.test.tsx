@@ -84,7 +84,9 @@ it("keeps the results it can draw: fifty at most, one per id, an avatar with a n
   const { results, total } = readResults([...Array.from({ length: 200 }, (_, i) => hit(`${i}`)), hit("0", "twice"), { id: "no title" }, { id: 3, title: "t", link: "l" }, { id: "x", title: "no link" }, null, "a word"]);
   expect([total, results.length, results[0], results[49].id, readResults("a word"), readResults(null)]).toEqual([200, 50, hit("0"), "49", { results: [], total: 0 }, { results: [], total: 0 }]);
   const avatars = [undefined, null, { name: "Alice", actor: alice, avatar_url: "/a.svg" }, { name: "Bob", actor: "bob", avatar_url: 3 }, { name: "Al", actor: { id: "no kind" } }, { actor: alice }, "a word"];
-  expect(readResults(avatars.map((avatar, i) => ({ ...hit(`${i}`), avatar }))).results.map((r) => r.avatar)).toEqual([
+  const drawn = readResults(avatars.map((avatar, i) => ({ ...hit(`${i}`), avatar }))).results;
+  expect(drawn.map(({ id, title, link }) => ({ id, title, link }))).toEqual(avatars.map((_, i) => hit(`${i}`)).map(({ id, title, link }) => ({ id, title, link })));
+  expect(drawn.map((r) => r.avatar)).toEqual([
     undefined,
     null,
     { name: "Alice", actor: { kind: "identified", namespace: "test", id: "alice" }, avatar_url: "/a.svg" },

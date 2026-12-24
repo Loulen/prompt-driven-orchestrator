@@ -66,8 +66,10 @@ const sync = (more: object = {}) => at("topbar/end", "action", "sync", { label: 
 const Stream = () => (useDaemonSocket(), null);
 async function open(contributions: ReturnType<typeof at>[], run: object | null = null) {
   serveExtensions(daemon, [anExtension("demo", contributions), anExtension("other", [at("topbar/end", "page", "theirs")])], { demo: bundle, other: { theirs: () => null } });
+  // The same lists from one drawing to the next: only the Run selected moves.
+  const none: never[] = [];
   const app = (selected: object | null) => (
-    <ExtensionContextProvider selectedRun={selected as never} runs={[]} projects={[]}>
+    <ExtensionContextProvider selectedRun={selected as never} runs={none} projects={none}>
       <Stream />
       <button>Elsewhere</button>
       <ExtensionTopbarEnd />

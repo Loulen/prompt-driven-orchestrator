@@ -180,6 +180,10 @@ it("a split button's chevron opens its variants, tells their state, and says wha
     expect([screen.queryByRole("menu"), document.activeElement]).toEqual([null, chevron]);
   }
   expect(chosen).toEqual(["note", "note"]);
+  fireEvent.click(chevron);
+  expect(screen.queryByRole("menu")).not.toBeNull();
+  fireEvent.click(chevron);
+  expect(screen.queryByRole("menu")).toBeNull();
 });
 
 it("the keys of a group of choices and of a strip of tabs: they turn round, and step over what is off or refused", async () => {

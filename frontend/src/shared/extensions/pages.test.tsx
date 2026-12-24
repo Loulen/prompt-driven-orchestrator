@@ -203,7 +203,9 @@ it("a page that takes its time to answer keeps one way out waiting, and « Back 
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
   let settleGuard: { yes: (v: boolean) => void; no: (e: Error) => void };
   let throws = false;
+  let mute = false;
   const asked = asks(() => {
+    if (mute) return undefined as never;
     if (throws) throw new Error("boom");
     return new Promise<boolean>((yes, no) => (settleGuard = { yes, no }));
   });
@@ -239,6 +241,10 @@ it("a page that takes its time to answer keeps one way out waiting, and « Back 
   await reopen();
   click("Close Board");
   await tell("a guard that throws lets it close");
+  mute = true;
+  await reopen();
+  click("Close Board");
+  await tell("a guard that says nothing lets it close");
   expect(story).toEqual([
     ["asked once for two clicks, still there", 1, "at its first screen"],
     ["no: it stays", 1, "at its first screen"],
@@ -248,6 +254,7 @@ it("a page that takes its time to answer keeps one way out waiting, and « Back 
     ["a link takes it away meanwhile", 1, "at a"],
     ["the late answer closes nothing", 1, "at a"],
     ["a guard that throws lets it close", 1, "closed"],
+    ["a guard that says nothing lets it close", 1, "closed"],
   ]);
   expect(error.mock.calls.filter(([said]) => /close guard/.test(said))).toHaveLength(2);
 });

@@ -1,5 +1,5 @@
 import type { StatsHarnessPerformance } from "../../../../shared/generated/StatsHarnessPerformance";
-import { harnessColor } from "../../../../harness/model/color";
+import { useHarnessColor } from "../../../../harness/store/useHarnessColor";
 import type { DurationMode, StatsZoom } from "../../../model/statsFilters";
 import { metricField, type PerformanceMetric } from "../../../model/performance";
 import { DistributionPlot } from "./DistributionPlot";
@@ -25,6 +25,7 @@ export function MetricCell({
   zoom: StatsZoom;
   independentAxis: boolean;
 }) {
+  const harnessColor = useHarnessColor();
   const field = metricField(metric, mode);
   return (
     <td>

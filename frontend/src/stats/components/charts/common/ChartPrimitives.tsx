@@ -2,10 +2,10 @@ import { Bar, BarChart, ResponsiveContainer, Tooltip as RTooltip } from "rechart
 import type { StatsCostPeriod } from "../../../../shared/generated/StatsCostPeriod";
 import type { StatsSessionPeriod } from "../../../../shared/generated/StatsSessionPeriod";
 import { formatCostAmount } from "../../../../run/model/costLabel";
-import { harnessColor } from "../../../../harness/model/color";
+import { useHarnessColor } from "../../../../harness/store/useHarnessColor";
 import { flattenPeriods, isHarnessCost } from "../../../model/chartData";
 import { chartAxes } from "./chartAxes";
-import { CHART, bucketLabel } from "./chartTheme";
+import { bucketLabel, useChartColors } from "./chartTheme";
 
 /** The box recharts measures: its height comes from the sheet (`.sx-chart`). */
 export function ChartFrame({ children }: { children: React.ReactElement }) {
@@ -136,6 +136,7 @@ export function HarnessLegend({
   harnesses: string[];
   totals?: Record<string, string>;
 }) {
+  const harnessColor = useHarnessColor();
   return (
     <ChartLegend
       items={harnesses.map((harness) => ({
@@ -199,6 +200,8 @@ export function HarnessBars({
   value: "executions" | "usd";
   title: string;
 }) {
+  const colors = useChartColors();
+  const harnessColor = useHarnessColor();
   const totals = Object.fromEntries(
     harnesses.map((harness) => {
       const metrics = periods.flatMap((period) =>
@@ -223,9 +226,9 @@ export function HarnessBars({
       ) : (
         <ChartFrame>
           <BarChart data={flattenPeriods(periods, value)} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            {chartAxes(value === "usd")}
+            {chartAxes(colors, value === "usd")}
             <RTooltip
-              cursor={{ fill: CHART.cursor }}
+              cursor={{ fill: colors.cursor }}
               content={
                 <ChartTooltip
                   format={(raw, name) => {

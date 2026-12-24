@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useTheme } from "../../hooks/useTheme";
 import type { StatsCost } from "../../shared/generated/StatsCost";
 import type { StatsOverview } from "../../shared/generated/StatsOverview";
 import type { StatsPerformance } from "../../shared/generated/StatsPerformance";
@@ -94,10 +93,6 @@ export default function StatsCharts({
   const [ownCostView, setOwnCostView] = useState<CostView>(DEFAULT_COST_VIEW);
   const costView = heldCostView ?? ownCostView;
   const onCostViewChange = onHeldCostViewChange ?? setOwnCostView;
-  // #759, ADR-0093: subscribing here re-renders the whole chart subtree on a switch of Theme or mode,
-  // so every `CHART.*` / `harnessColor()` read below resolves against the new
-  // palette. Recharts bakes colours into props; nothing re-themes on its own.
-  useTheme();
 
   if (tab === "performance") {
     // Performance places its band and its cohort line itself — the band above

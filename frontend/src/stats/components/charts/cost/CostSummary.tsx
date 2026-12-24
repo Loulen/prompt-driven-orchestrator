@@ -1,7 +1,7 @@
 import type { StatsCostAggregate } from "../../../../shared/generated/StatsCostAggregate";
 import type { StatsCostPeriod } from "../../../../shared/generated/StatsCostPeriod";
 import { formatCostAmount } from "../../../../run/model/costLabel";
-import { harnessColor } from "../../../../harness/model/color";
+import { useHarnessColor } from "../../../../harness/store/useHarnessColor";
 import { HarnessBars, Kpis } from "../common/ChartPrimitives";
 
 /** What the drill level on screen cost: on one line the total and its median
@@ -18,6 +18,7 @@ export function CostSummary({
   harnesses: string[];
   unit: "Run" | "execution";
 }) {
+  const harnessColor = useHarnessColor();
   return (
     <>
       <Kpis

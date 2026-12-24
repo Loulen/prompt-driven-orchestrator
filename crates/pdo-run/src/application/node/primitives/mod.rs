@@ -28,10 +28,15 @@ pub enum PrimitiveOutcome {
     Rejected { reason: String },
 }
 
+/// The reason of a stop a user's gesture asked for.
+pub const STOPPED_BY_USER: &str = "stopped_by_user";
+
 pub struct StopNodeParams<'a> {
     pub run_id: &'a str,
     pub node_id: &'a str,
     pub iter: i64,
+    /// Why, as the node's banner shows it.
+    pub reason: &'a str,
 }
 
 #[allow(dead_code)]
@@ -55,7 +60,7 @@ pub fn stop_node(params: &StopNodeParams<'_>) -> StopNodeResult {
         node_id: Some(params.node_id.to_string()),
         iter: Some(params.iter),
         payload: Some(serde_json::json!({
-            "reason": "stopped_by_user",
+            "reason": params.reason,
         })),
     };
 
@@ -1612,6 +1617,7 @@ mod tests {
             run_id: "run-1",
             node_id: "worker",
             iter: 1,
+            reason: STOPPED_BY_USER,
         };
 
         let result = stop_node(&params);
@@ -1633,6 +1639,7 @@ mod tests {
             run_id: "run-1",
             node_id: "worker",
             iter: 1,
+            reason: STOPPED_BY_USER,
         };
 
         let result = stop_node(&params);

@@ -4,7 +4,8 @@
 //! be retried whole (`retry_all`) or reopened (`reopen_run`).
 
 use super::*;
-use crate::application::node::primitives as node_primitives;
+use crate::application::node::primitives::STOPPED_BY_USER;
+use crate::application::node::stop_at_work::stop_nodes_at_work;
 
 /// The reason a cancelled Run carries, on its banner and in `pdo run status`.
 pub(super) const CANCELLED: &str = "cancelled";
@@ -39,40 +40,20 @@ pub(super) async fn cancel_run(state: Arc<Runs>, run_id: String) -> Response {
         }
     }
 
-    let run_dir = crate::application::paths::run_dir(&state, &run_state);
-    let sandboxed = !run_state.sandbox.is_off();
-    let mut stopped = Vec::new();
-    for (node_id, node) in &run_state.nodes {
-        if !node.status.holds_session() {
-            continue;
+    // A stop the log does not hold would leave the node `running` in a halted
+    // Run: answer the error, the Run stays paused, and a second cancel stops
+    // what is left.
+    let stopped = match stop_nodes_at_work(&state, &run_state, STOPPED_BY_USER).await {
+        Ok(stopped) => stopped,
+        Err(e) => {
+            error!("cancel_run: run {run_id}: {e:#}");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": format!("{e:#}") })),
+            )
+                .into_response();
         }
-        // Recorded before its session is stopped, as the Stop button does
-        // (CORE-526).
-        let result = node_primitives::stop_node(&node_primitives::StopNodeParams {
-            run_id: &run_id,
-            node_id,
-            iter: node.iter,
-        });
-        // A stop the log does not hold would leave the node `running` in a
-        // halted Run: answer the error, the Run stays paused, and a second
-        // cancel stops what is left.
-        for ev in &result.events {
-            if let Err(e) = append_event(&state, ev).await {
-                error!("cancel_run: cannot record the stop of {node_id}: {e}");
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({
-                        "error": format!("cannot record the stop of {node_id}: {e}")
-                    })),
-                )
-                    .into_response();
-            }
-        }
-        // The pane is captured before the session dies: the reap kills it.
-        reap_node_session(&state, &run_dir, &run_id, node_id, node.iter, sandboxed);
-        stopped.push(node_id.clone());
-    }
-    stopped.sort();
+    };
 
     let halted = run_event(
         &run_id,

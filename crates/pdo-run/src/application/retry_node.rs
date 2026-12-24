@@ -231,6 +231,7 @@ impl Runs {
                 run_id: &run_id,
                 node_id: &node_id,
                 iter: current_iter,
+                reason: node_primitives::STOPPED_BY_USER,
             };
             // Recorded before its session is stopped (CORE-526).
             let stop_result = node_primitives::stop_node(&stop_params);

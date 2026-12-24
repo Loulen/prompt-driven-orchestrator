@@ -24,13 +24,16 @@ use crate::domain::{event, projection};
 use crate::application::events::emit_collection_action;
 use crate::application::events::emit_loop_action;
 use crate::application::events::emit_run_event;
+use crate::application::events::reload_run_state;
 use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps, SpawnOutcome};
+use crate::application::node::stop_at_work::stop_nodes_at_work;
 use crate::application::scheduler::frontmatter::deposit_collection_items;
 use crate::application::scheduler::frontmatter::passthrough_switch_artifact;
 use crate::domain::scheduler::SchedulerAction;
 use crate::domain::state::RunState;
 use crate::domain::transition_guard;
 use crate::Runs;
+use tracing::error;
 
 /// Whether to re-apply the scheduler-side spawn dedup
 /// ([`transition_guard::spawn_superfluous`]) before executing a `Spawn`. This is
@@ -151,6 +154,9 @@ pub async fn interpret(
             {
                 return ActionOutcome::Progressed;
             }
+            // Boxed: this future is inlined into large command futures, and a
+            // debug build's stack is small.
+            Box::pin(stop_what_the_halt_leaves(state, run_id)).await;
             emit_run_event(
                 state,
                 run_id,
@@ -274,6 +280,21 @@ pub async fn interpret(
             emit_collection_action(state, run_id, action).await;
             ActionOutcome::Progressed
         }
+    }
+}
+
+/// The halt at `End` waits for no sibling (ADR-0006): stop the nodes still at
+/// work first, or the halted Run would show them `running` for ever, their
+/// session gone. Read off the log, not off the pass's snapshot: the pass may
+/// have launched a node since. A stop that cannot be recorded never holds the
+/// halt back.
+async fn stop_what_the_halt_leaves(state: &Runs, run_id: &str) {
+    let Some((_, run)) = reload_run_state(state, run_id).await else {
+        return;
+    };
+    let reason = "the Run halted while this node was at work";
+    if let Err(e) = stop_nodes_at_work(state, &run, reason).await {
+        error!("run {run_id}: halted with a node left at work: {e:#}");
     }
 }
 

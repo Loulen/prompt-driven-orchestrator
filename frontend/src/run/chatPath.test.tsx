@@ -299,13 +299,15 @@ it("on a Run, a condition and a loop's bound read the value of the variable they
   const run = looping(undefined, { loop_states: {} });
   const read = (on: RunState, known?: typeof variables) => {
     const around = chatPathOf(on, "reviewer", back, loops, known);
-    return [...around.exits.map((x) => [x.label, x.loop]), nodeCounter(on, "reviewer", around, { loops, variables: known })?.label];
+    // Analyst has no way back: its loop alone tells its lap.
+    const ahead = chatPathOf(on, "analyst", LOOP, loops, known);
+    return [...around.exits.map((x) => [x.label, x.loop]), nodeCounter(on, "reviewer", around, { loops, variables: known })?.label, nodeCounter(on, "analyst", ahead, { loops, variables: known })?.label];
   };
   expect([read(run, variables), read({ ...run, variables: { max_iter: 3 } }, variables), read(run)]).toEqual([
-    [["Iter ≥ 5", null], ["else", "2/5"], "2/5"],
-    [["Iter ≥ 3", null], ["else", "2/3"], "2/3"],
+    [["Iter ≥ 5", null], ["else", "2/5"], "2/5", "2/5"],
+    [["Iter ≥ 3", null], ["else", "2/3"], "2/3", "2/3"],
     // The tab is not read yet: only the values the Run was launched with are known.
-    [["Iter ≥ $max_iter", null], ["else", "2/$max_iter"], "2/$max_iter"],
+    [["Iter ≥ $max_iter", null], ["else", "2/$max_iter"], "2/$max_iter", "2/$max_iter"],
   ]);
   const over = looping([analyst(), reviewer({ status: "completed", completed_at: at("09:50") }), ran("writer", [])], { loop_states: {} });
   await openChat(over, {}, { edges: back, loops, variables });

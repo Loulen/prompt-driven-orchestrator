@@ -835,14 +835,17 @@ it("a node that runs again on the same lap leaves its kept pane for the new sess
   expect([look(), rowsOf(terms.last), daemon.sockets.length]).toEqual([UP, [], 1]);
   slow.unmount();
   daemon.sockets.length = 0;
-  // Its connection fell before it was stopped: one socket more, without the veil of that fall.
+  // Its connection fell before it was stopped: one socket more, and never the veil of that fall, not
+  // even before the new one opens.
   daemon.on(PANE, pane("snapshot", "the old conversation"));
-  const { change } = await open({ paneSource });
+  const { change, rerender } = await open({ paneSource });
   act(() => pty().end(1000));
   await settle(2000);
   await change({ status: "stopped", paneSource });
   expect(look()).toEqual(kept);
-  await change({ paneSource });
+  rerender(ui({ paneSource }));
+  expect(look()).toEqual(DOWN);
+  await settled();
   expect([look(), daemon.sockets.length]).toEqual([UP, 2]);
 });
 

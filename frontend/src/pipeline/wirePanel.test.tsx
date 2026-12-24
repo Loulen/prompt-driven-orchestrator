@@ -453,24 +453,26 @@ it("keeps the type of a value nobody touched", async () => {
   for (const clause of [{ iter: { eq: "42" } }, { flag: { eq: true } }, { verdict: { eq: "42" }, blocking: { eq: false }, iter: { gte: 2 } }, { blocking: { gte: true } }]) {
     await openEditor({ p: doc(when(clause)) });
     await select(0);
+    const held = control("button", label.Op, rows()[0]).textContent;
     const offered = await choose(label.Op, undefined, rows()[0]);
     await choose(label.Op, "≠", rows()[0]);
     const turned = first().when;
     await click("add-condition");
-    seen.push([clause, offered!.length, turned, first().when]);
+    seen.push([clause, held, offered!.length, turned, first().when]);
     await stopEditor();
     startEditor();
   }
   expect(seen).toEqual([
-    [{ iter: { eq: "42" } }, 8, { iter: { neq: "42" } }, { iter: { neq: "42" }, verdict: { eq: "" } }],
-    [{ flag: { eq: true } }, 8, { flag: { neq: true } }, { flag: { neq: true }, verdict: { eq: "" } }],
+    [{ iter: { eq: "42" } }, "=", 8, { iter: { neq: "42" } }, { iter: { neq: "42" }, verdict: { eq: "" } }],
+    [{ flag: { eq: true } }, "=", 8, { flag: { neq: true } }, { flag: { neq: true }, verdict: { eq: "" } }],
     [
       { verdict: { eq: "42" }, blocking: { eq: false }, iter: { gte: 2 } },
+      "=",
       8,
       { verdict: { neq: "42" }, blocking: { eq: false }, iter: { gte: 2 } },
       { verdict: { neq: "42", eq: "" }, blocking: { eq: false }, iter: { gte: 2 } },
     ],
-    [{ blocking: { gte: true } }, 3, { blocking: { neq: true } }, { blocking: { neq: true }, verdict: { eq: "" } }],
+    [{ blocking: { gte: true } }, "≥", 3, { blocking: { neq: true } }, { blocking: { neq: true }, verdict: { eq: "" } }],
   ]);
 });
 

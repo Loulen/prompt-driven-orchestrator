@@ -354,9 +354,9 @@ it("reshapes a picked wire by its corridors, round the card it lands on", async 
   await settle(100);
   seen.push(["undone", ...changed(), ...wires()]);
   await hit({ x: 300, y: 100 }, { on: line() });
-  fireEvent.contextMenu(corridor(1));
+  const browsers = fireEvent.contextMenu(corridor(1));
   await settle(300);
-  seen.push(["a right click on a corridor", menu(), ...changed()]);
+  seen.push(["a right click on a corridor", menu(), browsers && "the browser's own menu", ...changed()]);
   expect(seen).toEqual([
     ["at rest", "e-0 one>two 208,33 238,33 300,33 300,333 370,333 400,333"],
     ["picked", "edge 0", "e-0 one>two 208,33 238,33 300,33 300,333 370,333 400,333 selected-edge 3 handles"],
@@ -416,7 +416,7 @@ it("reshapes a picked wire by its corridors, round the card it lands on", async 
       "+ one.out>two.in",
       "e-0 one>two 208,33 238,33 300,33 300,333 370,333 400,333",
     ],
-    ["a right click on a corridor", null],
+    ["a right click on a corridor", null, false],
   ]);
 });
 

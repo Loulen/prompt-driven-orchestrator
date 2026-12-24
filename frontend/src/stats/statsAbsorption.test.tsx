@@ -2,10 +2,12 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { clickBackdrop } from "../test/clickBackdrop";
 import { later, settle, Status } from "../test/daemon";
+import { expectRememberedAs, forgetModalFrames } from "../test/modalFrame";
 import { absorbed, aroundEachStats, at, choose, COST, crumbs, hint, key, look, onClose, openRow, openStats, OVERVIEW, part, PERFORMANCE, press, rank, ranked, ranking, reads, sent, settled, stats, table, tab} from "../test/statsWindow";
 
 /** Combining the rows of Stats that are one thing under several names, and taking them apart again (ADR-0077, ADR-0078). */
 aroundEachStats();
+forgetModalFrames();
 
 const windowOpen = () => document.querySelector<HTMLElement>(".sx-dlg-backdrop [role=dialog]");
 /** The window of the combined rows, but what every window has: its zoom, its size. */
@@ -230,6 +232,7 @@ it("a row that combines others shows how many, and lists them; each may be taken
   fireEvent.click(beside);
   await settled();
   steps.push(dialog()?.length);
+  expectRememberedAs(screen.getByTestId("stats-members-modal"), "stats-members-modal");
   clickBackdrop(beside);
   await settled();
   steps.push([dialog(), onClose.mock.calls.length]);

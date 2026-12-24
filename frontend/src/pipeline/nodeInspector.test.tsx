@@ -1237,6 +1237,7 @@ it("tells the agent what to put in an output, in a field that folds without movi
   await step("emptied", type(field(), "   "));
   await select("sh");
   seen.push(within(/Expected/));
+  await step("the script itself", type("script-body", "echo hi"));
   expect(seen).toEqual([
     [
       "opened",
@@ -1289,6 +1290,7 @@ it("tells the agent what to put in an output, in a field that folds without movi
       "+ [open <file-text> Expected content <chevron-right> =Add expected content]‹Guides the agent, never checked› {Expected content: ()}‹Esc folds›",
     ],
     [],
+    ["the script itself", "prompt of sh: echo hi", "in the pane", "- {Script: (#!/usr/bin/env bash)}", "+ {Script: echo hi}"],
   ]);
 });
 

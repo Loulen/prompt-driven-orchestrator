@@ -655,6 +655,8 @@ it("calls to its tabs: a delivery, an answer in the review, a Run that waits wit
   seen.push(["waits", tabs()]);
   await page.run(runOf({}, { status: "awaiting_user", has_manager: true }));
   seen.push(["with its manager", tabs()]);
+  // Its Diff left open: the next Run has none to show.
+  await click("info-tab-diff");
   await page.run(runOf({}, { no_repo: true }));
   seen.push(["without repository", tabs()]);
   expect(seen).toEqual([

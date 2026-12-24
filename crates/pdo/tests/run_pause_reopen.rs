@@ -6,7 +6,9 @@
 //!   it would launch waits for the resume (the Run ends then if it was the
 //!   last);
 //! - reopening a cancelled Run runs again the nodes the cancel stopped, instead
-//!   of parking it « run_stalled » behind them.
+//!   of parking it « run_stalled » behind them;
+//! - reopening a Run parked by a dead session starts that node again, and the
+//!   answer names it.
 
 use crate::common::flow::{self, wait_node_status, wait_run_status};
 use crate::common::TestDaemon;
@@ -132,6 +134,74 @@ async fn reopening_a_cancelled_run_runs_the_stopped_node_again() {
         serde_json::json!({ "iter": iter }),
     )
     .await;
+    assert_eq!(status, 200, "worker completes: {body}");
+    wait_run_status(&daemon, &run_id, "completed").await;
+}
+
+/// Kill the session of `worker` (iteration 1) under the daemon, and sweep until
+/// the Run is parked.
+async fn kill_the_worker(daemon: &TestDaemon, run_id: &str) {
+    wait_live(daemon, run_id, "worker").await;
+    let session = flow::session_name(run_id, "worker", 1);
+    let killed = std::process::Command::new("tmux")
+        .args(["-L", &daemon.tmux_socket(), "kill-session", "-t", &session])
+        .status()
+        .unwrap();
+    assert!(killed.success(), "kill-session {session}");
+    daemon.run_stale_detection_tick().await;
+    let run = wait_run_status(daemon, run_id, "awaiting_user").await;
+    assert_eq!(run["nodes"]["worker"]["status"], "interrupted", "{run}");
+    assert_eq!(run["awaiting_reason_code"], "session_died", "{run}");
+}
+
+/// Wait until `node_id` runs with its session up.
+async fn wait_live(daemon: &TestDaemon, run_id: &str, node_id: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !flow::node_is_live(daemon, run_id, node_id).await {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{node_id} of {run_id} never got its session"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test]
+async fn reopening_a_run_parked_by_a_dead_session_starts_the_node_again() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = flow::create_run(&daemon, "solo").await;
+    kill_the_worker(&daemon, &run_id).await;
+
+    let (status, body) = command(&daemon, &run_id, "reopen_run").await;
+    assert_eq!(status, 200, "reopen_run: {body}");
+    assert_eq!(
+        body,
+        serde_json::json!({ "ok": true, "spawned": [{ "node_id": "worker", "iter": 1 }] }),
+        "the answer names what started"
+    );
+    wait_live(&daemon, &run_id, "worker").await;
+    let run = daemon.get_json(&format!("/runs/{run_id}")).await;
+    assert_eq!(run["status"], "running", "{run}");
+    assert!(
+        run["awaiting_reason"].is_null(),
+        "the incident is over: {run}"
+    );
+
+    // A second reopen meets a live Run: refused, and nothing starts twice.
+    let (status, body) = command(&daemon, &run_id, "reopen_run").await;
+    assert_eq!(status, 409, "a live Run is not reopened: {body}");
+    assert_eq!(body["error"], "not_reopenable");
+    let events = daemon.get_json(&format!("/runs/{run_id}/events")).await;
+    let starts = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "node_started" && e["node_id"] == "worker")
+        .count();
+    assert_eq!(starts, 2, "the launch, then one relaunch: {events}");
+
+    // And the Run goes to its end from there.
+    let (status, body) = flow::complete_node(&daemon, &run_id, "worker").await;
     assert_eq!(status, 200, "worker completes: {body}");
     wait_run_status(&daemon, &run_id, "completed").await;
 }

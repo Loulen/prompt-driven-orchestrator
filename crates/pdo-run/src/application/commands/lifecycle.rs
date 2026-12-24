@@ -1,6 +1,7 @@
 //! The commands on the Run itself: pause, resume, reopen, rename, and the
 //! artifact the Manager injects into its blackboard.
 
+use super::relaunch_dead::relaunch_dead_nodes;
 use super::*;
 
 pub(super) async fn pause_run(state: Arc<Runs>, run_id: String) -> Response {
@@ -208,9 +209,10 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
             .into_response();
     }
 
-    // The projection lifts the Run to `Running`, freezes satisfied
-    // `(node, iter)` and drops interrupted nodes so they re-drive. The
-    // terminal label stays in the log.
+    // On a finished Run the projection lifts it to `Running`, freezes the
+    // satisfied `(node, iter)` and drops interrupted nodes so they re-drive; the
+    // terminal label stays in the log. On a Run parked by a dead session it
+    // changes nothing: `relaunch_dead_nodes` starts those nodes, below.
     let cmd_event = event::Event {
         id: None,
         run_id: run_id.clone(),
@@ -251,7 +253,8 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
         }
     }
 
-    let summary = re_evaluate_after_command(&state, &run_id).await;
+    let relaunched = Box::pin(relaunch_dead_nodes(&state, &run_id)).await;
+    let summary = relaunched.then(re_evaluate_after_command(&state, &run_id).await);
     drive_after_reopen(&state, &run_id, &summary).await;
 
     info!("reopen_run: run {run_id}");

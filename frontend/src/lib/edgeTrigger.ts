@@ -12,10 +12,11 @@ import { emergentInputs, primaryPort } from "./edgePorts";
  * The daemon does not yet emit per-edge evaluation events, so this is a
  * best-effort projection: an edge is considered to have **fired** once its
  * source node has been evaluated (`completed`) and its target node has been
- * spawned (left `pending`) — or, for End, once End received the port. The `last_value` summarises the edge's `when:`
- * clause; `iter` and `evaluated_at` come from the source node. Returns null
- * before the source has been evaluated, or when there is no active run — the
- * panel then shows its empty state.
+ * spawned (left `pending`, and not pruned) — or, for End, once End received the
+ * port. `condition` is the edge's own `when:` clause: the run state does not say
+ * which value the source gave. `iter` and `evaluated_at` come from the source
+ * node. Returns null before the source has been evaluated, or when there is no
+ * active run — the panel then shows its empty state.
  *
  * This status is read ONLY by the edge detail panel; it is never rendered on
  * the canvas.
@@ -34,7 +35,7 @@ export function deriveEdgeTrigger(
 
   const runEdge = findRunEdge(runState.edges, edge);
   const whenClause = runEdge?.when_clause ?? edge.when ?? null;
-  const lastValue =
+  const condition =
     whenClause && typeof whenClause === "object"
       ? formatWhenPill(whenClause, value)
       : edge.else
@@ -43,17 +44,17 @@ export function deriveEdgeTrigger(
 
   return {
     fired,
-    last_value: lastValue,
+    condition,
     evaluated_at: source.completed_at,
     iter: source.iter,
   };
 }
 
 /**
- * Whether the edge's target took what it carries: a node left `pending`; End, a
- * marker with no node state, received a port the edge lands on (its target port
- * for one output, each port's own name for several: CONTEXT.md, emergent
- * inputs). A port the Run does not list reads fired once the Run completed
+ * Whether the edge's target took what it carries: a node left `pending`, unless
+ * the Run pruned it because no edge into it fired (ADR-0082); End, a marker with
+ * no node state, received a port the edge lands on (its target port for one
+ * output, each port's own name for several: CONTEXT.md, emergent inputs). A port the Run does not list reads fired once the Run completed
  * (CORE-232: an edge into End always read « not fired »).
  */
 function targetReached(runState: RunState, edge: EdgeDef): boolean {
@@ -65,7 +66,7 @@ function targetReached(runState: RunState, edge: EdgeDef): boolean {
     return ports.some((p) => p.status === "received" || p.fired_at != null);
   }
   const target = runState.nodes[edge.target.node];
-  return target != null && target.status !== "pending";
+  return target != null && target.status !== "pending" && !target.pruned;
 }
 
 function findRunEdge(edges: EdgeInfo[], edge: EdgeDef): EdgeInfo | undefined {

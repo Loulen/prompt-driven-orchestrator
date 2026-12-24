@@ -491,6 +491,7 @@ it("saves a Run for itself, or makes its version everyone's after a warning", as
   await change(() => store().updateNode("a", { name: "Dirty" }), 200);
   seen.push(shown("overwrite-default-modal"), await openModal());
   expectModalFrame(at("overwrite-default-modal"), "m");
+  expectRememberedAs(at("overwrite-default-modal"), "overwrite-default-pipeline");
   daemon.sent();
   daemon.on("POST /runs/r1/pipeline/overwrite-default", refuse("the default pipeline no longer exists"));
   await click("overwrite-default-confirm");

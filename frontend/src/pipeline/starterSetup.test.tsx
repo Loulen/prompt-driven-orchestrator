@@ -136,7 +136,7 @@ it("creates a Project first when there is none, then hands the keyboard to the b
     await press("Enter", { ctrlKey: true }, screen.getAllByRole("dialog").at(-1)!);
   }
   await settle(300);
-  seen.push([screen.getAllByRole("dialog").length, look("project-combobox"), document.activeElement === screen.queryByTestId("starter-setup-add-local-folder"), await held()]);
+  seen.push([screen.getAllByRole("dialog").length, look("project-combobox"), document.activeElement === screen.queryByTestId("starter-setup-add-local-folder"), await held(), modal()!.filter((line) => /repository yet/.test(line))]);
   // The repository comes from elsewhere while the window waits.
   daemon.state.projects = [{ ...BARE, members: ["/code/new"] }];
   await act(async () => void window.dispatchEvent(new Event("focus")));
@@ -147,7 +147,7 @@ it("creates a Project first when there is none, then hands the keyboard to the b
     true,
     "Create a project first: the agent reads its repository",
     ["Ctrl+Enter goes to the window in front", []],
-    [1, ["[<briefcase> Bare 0 repos <chevron-down>]‹Bare · ›"], true, "This project has no repository: add a local folder"],
+    [1, ["[<briefcase> Bare 0 repos <chevron-down>]‹Bare · ›"], true, "This project has no repository: add a local folder", ["<folder-git2>No repository yet [<hard-drive>Add a local folder…]"]],
     ["/code /new‹/code/new›"],
     null,
   ]);

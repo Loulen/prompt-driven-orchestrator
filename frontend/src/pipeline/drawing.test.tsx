@@ -4,7 +4,7 @@ import type { DraftParticipant } from "../shared/generated/DraftParticipant";
 import { useWiringStore } from "../stores/wiringStore";
 import { cards, daemon, openEditor, startEditor, stopEditor, store, tab, wires } from "../test/editor";
 import { end, flow, node, outputs, start, wire } from "../test/pipelineDoc";
-import { look, settle, shown } from "../test/steps";
+import { click, look, settle, shown } from "../test/steps";
 
 beforeEach(startEditor);
 afterEach(stopEditor);
@@ -104,6 +104,13 @@ it("draws each wire along its bends, with what it carries and when it goes", asy
     "e-8 far>two 800,549 770,549 504,549 504,310 504,280 st-failed dashed",
     "  broken @518,549 <unlink> gone · port absent [<trash2> Delete broken edge]‹Delete edge›‹gone · port absent›",
     "e-9 far>two 800,549 770,549 638,549 638,233 608,233",
+  ]);
+  // The broken one goes in one click, from its label.
+  await click("edge-broken-delete-e-8");
+  await settle(100);
+  expect([wires().filter((line) => !/^ /.test(line)).slice(-2), shown("edge-broken-label-e-8")]).toEqual([
+    ["e-7 far>end 1008,549 1038,549 1050,549 1050,628 510,628 480,628 dashed", "e-8 far>two 800,549 770,549 638,549 638,233 608,233"],
+    false,
   ]);
 });
 

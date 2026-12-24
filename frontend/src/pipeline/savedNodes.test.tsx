@@ -2,11 +2,13 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { hit, middle } from "../test/canvasPage";
 import { changed, daemon, openEditor, picked, startEditor, stopEditor, tab, toasts } from "../test/editor";
+import { expectRememberedAs, forgetModalFrames } from "../test/modalFrame";
 import { flow, node, outputs } from "../test/pipelineDoc";
 import { at, click, look, pick, press, settle, type } from "../test/steps";
 import { forbid, refuse } from "../test/workspaceDaemon";
 import type { LibraryEntry } from "./model/library";
 
+forgetModalFrames();
 beforeEach(startEditor);
 afterEach(stopEditor);
 
@@ -185,6 +187,7 @@ it("adds a node from its YAML, pasted or from a file", async () => {
   await click("add-node-yaml-submit");
   await settle(300);
   seen.push(["with a warning", daemon.sent(), ...changed(), look("add-node-yaml-modal")]);
+  expectRememberedAs(at("add-node-yaml-modal"), "add-node-yaml");
   expect(seen).toEqual([
     [
       "Add node from YAML‹Add node from YAML›",
@@ -303,6 +306,7 @@ it("gives a node as YAML, to copy or to keep", async () => {
   await settle(3000);
   const later = look("export-node-modal")!.at(-1);
   await click("export-node-download");
+  expectRememberedAs(at("export-node-modal"), "export-node-yaml");
   await click("export-node-close");
   const closed = look("export-node-modal");
   await export_();

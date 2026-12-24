@@ -463,7 +463,9 @@ async function handle() {
   await settle(300);
   await press("z", { ctrlKey: true });
   await settle(100);
-  return { drag, note, wired, menu, undone: changed() };
+  // A Run has no shared draft: its Undo and its Redo are those of the tab.
+  const redo = shown("toolbar-redo") && look("toolbar-redo")!.join().startsWith("[<");
+  return { drag, note, wired, menu, undone: changed(), redo };
 }
 
 it("only lets a Run be looked at until it is edited for itself, then asks before it drops an edit", async () => {
@@ -517,7 +519,7 @@ it("only lets a Run be looked at until it is edited for itself, then asks before
       [
         "[<pencil> Edit] [<maximize> Fit view] [<zoom-in> Zoom in] [<zoom-out> Zoom out] <icon> [<search> Search the Run's transcripts] [<info> Pipeline info]",
       ],
-      { drag: ["stays"], note: [], wired: [], menu: null, undone: [] },
+      { drag: ["stays"], note: [], wired: [], menu: null, undone: [], redo: false },
       1,
       "default",
     ],
@@ -531,7 +533,7 @@ it("only lets a Run be looked at until it is edited for itself, then asks before
         `+ b.out>end.result {"mode":"manual","source_anchor":{"offset":104,"side":"bottom"},"target_anchor":{"offset":40,"side":"top"},"target_side":"top","waypoints":[{"x":474,"y":295},{"x":474,"y":355},{"x":444,"y":355},{"x":444,"y":370}]}`,
       ], menu: ["[<copy>Duplicate]", "[<file-down>Export as YAML…]", "[<trash2>Delete]"], undone: [
         `- b.out>end.result {"mode":"manual","source_anchor":{"offset":104,"side":"bottom"},"target_anchor":{"offset":40,"side":"top"},"target_side":"top","waypoints":[{"x":474,"y":295},{"x":474,"y":355},{"x":444,"y":355},{"x":444,"y":370}]}`,
-      ] },
+      ], redo: true },
       true,
       "crosshair, takes a wire",
     ],
@@ -556,7 +558,7 @@ it("only lets a Run be looked at until it is edited for itself, then asks before
         `+ b agent B @400,200 out out {"isolated_worktree":false}`,
       ],
       ["[<maximize> Fit view] [<zoom-in> Zoom in] [<zoom-out> Zoom out] [<search> Search the Run's transcripts] [<info> Pipeline info]"],
-      { drag: ["stays"], note: [], wired: [], menu: null, undone: [] },
+      { drag: ["stays"], note: [], wired: [], menu: null, undone: [], redo: false },
     ],
   ]);
 });

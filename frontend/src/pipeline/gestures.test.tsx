@@ -477,6 +477,7 @@ it("moves a wire's labels where the hand drops them", async () => {
     await pull([from, { x: from.x + 50, y: from.y - 30 }], { on: el, keys });
     seen.push([what, ...changed(), ...wires(), picked()]);
   }
+  await hit({ x: 600, y: 900 });
   await hit(spot(label("condition-label-e-0")), { on: label("condition-label-e-0") });
   seen.push(["clicked", picked(), ...changed()]);
   await hit({ x: 600, y: 900 });

@@ -371,7 +371,10 @@ fn the_convergence_preamble_names_only_the_branch_not_taken() {
         "reviewer".to_string(),
         HashMap::from([("verdict".to_string(), serde_yaml::Value::from("PASS"))]),
     )]);
+    let source_iters =
+        crate::domain::input_resolution::resolved_source_iters(&pipeline(), &s, "summarizer", 1);
     let routing = crate::domain::input_resolution::Routing {
+        source_iters: &source_iters,
         frontmatter_by_node: &fm,
         vars: &HashMap::new(),
     };

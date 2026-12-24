@@ -2,7 +2,9 @@
 //! a convergence consumes only the branches that fired).
 //!
 //! A source **delivers** to its consumer only when one of its edges into it
-//! fired at the iteration the consumer reads ([`input_resolution::source_iter`]),
+//! fired at the iteration the consumer reads ([`Routing::source_iters`]: the
+//! latest completed one at spawn, [`input_resolution::source_iter`]; the one
+//! completed by the read for an iteration that already ended),
 //! judged by [`edge_router::fired_edges`], the predicate the scheduler routes
 //! and prunes with (`scheduler::edges`, `scheduler::liveness`). A source that
 //! completed but whose edge into the consumer did not fire is
@@ -38,9 +40,17 @@ pub enum Absence {
 }
 
 /// What deciding « did this edge fire » needs beyond the graph and the state:
-/// each source's frontmatter at the iteration the consumer reads, and the Run's
-/// resolved variables.
+/// the iteration of each source the consumer reads, that source's frontmatter
+/// at that iteration, and the Run's resolved variables.
 pub struct Routing<'a> {
+    /// Source node id -> the iteration the consumer reads
+    /// ([`input_resolution::resolved_source_iters`] at spawn,
+    /// [`input_resolution::resolved_iters_as_of`] for an ended iteration). A
+    /// source missing from it is read at its latest completed iteration.
+    ///
+    /// [`input_resolution::resolved_source_iters`]: crate::domain::input_resolution::resolved_source_iters
+    /// [`input_resolution::resolved_iters_as_of`]: crate::domain::input_resolution::resolved_iters_as_of
+    pub source_iters: &'a HashMap<String, i64>,
     pub frontmatter_by_node: &'a HashMap<String, Fields>,
     pub vars: &'a HashMap<String, serde_yaml::Value>,
 }
@@ -92,9 +102,10 @@ fn absence_of(
     if run_state.is_pruned(src) {
         return Some(Absence::NotTaken);
     }
-    let Some(src_iter) = run_state.latest_completed_iter(src) else {
+    let Some(latest) = run_state.latest_completed_iter(src) else {
         return Some(Absence::NotYet);
     };
+    let src_iter = routing.source_iters.get(src).copied().unwrap_or(latest);
     // Conservative, as `liveness`: a Switch (or a structural Loop) routes by
     // port, not by `when:`; a pooled edge (`repeated`, a collection's exit) is
     // not judged per lap here.
@@ -283,7 +294,10 @@ loops:
         frontmatter: &HashMap<String, Fields>,
     ) -> HashMap<String, Absence> {
         let vars = HashMap::new();
+        let source_iters =
+            crate::domain::input_resolution::resolved_source_iters(pipeline, s, consumer, iter);
         let routing = Routing {
+            source_iters: &source_iters,
             frontmatter_by_node: frontmatter,
             vars: &vars,
         };

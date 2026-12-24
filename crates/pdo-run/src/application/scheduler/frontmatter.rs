@@ -129,36 +129,33 @@ pub fn resolve_source_frontmatter(
     fields
 }
 
-/// Output frontmatter of every source feeding `node_id`, read at the iteration
-/// the consumer reads it from ([`input_resolution::source_iter`]: the latest
-/// completed one, never a running or failed later attempt). Feeds
+/// Output frontmatter of every source in `source_iters` (source node id -> the
+/// iteration the consumer reads, e.g.
+/// [`input_resolution::resolved_source_iters`]: the latest completed one, never
+/// a running or failed later attempt), read at that iteration. Feeds
 /// [`input_resolution::absent_sources`], which judges whether each source's
-/// edge into `node_id` fired (ADR-0082). `Start` is left out.
+/// edge into the consumer fired (ADR-0082). `Start` is left out.
 ///
-/// [`input_resolution::source_iter`]: crate::domain::input_resolution::source_iter
+/// [`input_resolution::resolved_source_iters`]: crate::domain::input_resolution::resolved_source_iters
 /// [`input_resolution::absent_sources`]: crate::domain::input_resolution::absent_sources
 pub fn incoming_frontmatter(
     pipeline: &pipeline::PipelineDef,
-    run_state: &state::RunState,
-    node_id: &str,
-    consumer_iter: i64,
+    source_iters: &HashMap<String, i64>,
     artifacts_dir: &std::path::Path,
 ) -> HashMap<String, HashMap<String, serde_yaml::Value>> {
-    let mut by_node = HashMap::new();
-    for edge in pipeline.edges.iter().filter(|e| e.target.node == node_id) {
-        let src = edge.source.node.as_str();
-        let is_start = pipeline
-            .nodes
-            .iter()
-            .any(|n| n.id == src && n.node_type == pipeline::NodeType::Start);
-        if is_start || by_node.contains_key(src) {
-            continue;
-        }
-        let iter = crate::domain::input_resolution::source_iter(run_state, src, consumer_iter);
-        let fm = resolve_source_frontmatter(pipeline, src, iter, artifacts_dir);
-        by_node.insert(src.to_string(), fm);
-    }
-    by_node
+    source_iters
+        .iter()
+        .filter(|(src, _)| {
+            !pipeline
+                .nodes
+                .iter()
+                .any(|n| &n.id == *src && n.node_type == pipeline::NodeType::Start)
+        })
+        .map(|(src, iter)| {
+            let fm = resolve_source_frontmatter(pipeline, src, *iter, artifacts_dir);
+            (src.clone(), fm)
+        })
+        .collect()
 }
 
 /// Output frontmatter of every settled node in `run_state`, keyed by node id.
@@ -281,7 +278,10 @@ mod tests {
         ];
         run_state.nodes.insert("gen".into(), gen);
 
-        let by_node = incoming_frontmatter(&pipeline, &run_state, "both", 3, artifacts);
+        let source_iters = crate::domain::input_resolution::resolved_source_iters(
+            &pipeline, &run_state, "both", 3,
+        );
+        let by_node = incoming_frontmatter(&pipeline, &source_iters, artifacts);
 
         assert_eq!(by_node.keys().collect::<Vec<_>>(), vec!["gen"]);
         assert_eq!(

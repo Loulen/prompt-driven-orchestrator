@@ -583,6 +583,10 @@ async fn node_retry_refused_does_not_reopen_an_ended_run() {
             .unwrap();
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["error"], error, "{run_id}: {json}");
+        if run_id == sandbox {
+            let message = json["message"].as_str().unwrap();
+            assert!(message.contains("Resume or reopen"), "{message}");
+        }
 
         let after = load_events(&state.db, run_id).await.unwrap();
         assert_eq!(after.len(), before.len(), "{run_id}: {after:?}");

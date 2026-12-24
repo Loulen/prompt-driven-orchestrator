@@ -113,6 +113,7 @@ impl Runs {
                     Some(message),
                     crate::application::node::reattach::Reentry::SameTentative,
                     None,
+                    None,
                 )
                 .await;
                 match outcome {

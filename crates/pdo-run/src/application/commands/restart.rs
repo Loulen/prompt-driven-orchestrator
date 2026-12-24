@@ -2,11 +2,14 @@
 
 use super::*;
 
+/// `recover`: the audit of the `recover_node` that fell back to this restart,
+/// written before the restart's own once no probe refused it.
 pub(super) async fn restart_node(
     state: Arc<Runs>,
     run_id: String,
     node_id: String,
     iter: i64,
+    recover: Option<event::Event>,
 ) -> Response {
     // #489 / ADR-0037 — EVERY KNOWABLE CAUSE IS TESTED BEFORE THE KILL, AND
     // THE `SpawnOutcome` IS READ.
@@ -238,8 +241,10 @@ pub(super) async fn restart_node(
             "iter": iter,
         })),
     };
-    if let Err(e) = append_event(&state, &cmd_event).await {
-        error!("failed to append restart_node command event: {e}");
+    for issued in recover.iter().chain([&cmd_event]) {
+        if let Err(e) = append_event(&state, issued).await {
+            error!("failed to append restart_node command event: {e}");
+        }
     }
 
     let worktree_dir = crate::application::paths::run_worktree(&state, &run_state);

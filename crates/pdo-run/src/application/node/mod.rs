@@ -14,6 +14,7 @@ pub mod project_tiers;
 pub mod prompt;
 pub mod reap;
 pub mod reattach;
+pub mod resumed_launch;
 pub mod spawn;
 pub mod transcript;
 pub mod transcript_mirror;

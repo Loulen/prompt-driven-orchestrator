@@ -23,6 +23,7 @@ mod loops;
 mod nodes;
 mod parse;
 mod parse_cost_cap;
+mod rearm_sandbox;
 mod recover;
 mod reeval;
 mod reeval_pass;
@@ -36,6 +37,7 @@ mod skip;
 pub(crate) use conversation::conversation_on_disk;
 pub use parse::RunCommandRequest;
 use parse::*;
+pub(crate) use rearm_sandbox::Rearming;
 use reeval::*;
 use reeval_pass::*;
 
@@ -203,7 +205,7 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
         // Boxed: their futures are the largest of the dispatch, which a debug
         // build polls on a small stack.
         RunCommand::RestartNode { node_id, iter } => {
-            Box::pin(restart::restart_node(state, run_id, node_id, iter)).await
+            Box::pin(restart::restart_node(state, run_id, node_id, iter, None)).await
         }
         RunCommand::RecoverNode { node_id, iter } => {
             Box::pin(recover::recover_node(state, run_id, node_id, iter)).await

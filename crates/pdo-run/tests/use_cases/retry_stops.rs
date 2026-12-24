@@ -1,9 +1,11 @@
 //! A Retry stops the session of every node it resets before it starts its own
 //! node: they would work on, seen by nobody, in the tree it starts again in.
+//! Its preview names those sessions, for the confirmation to ask first.
 
 use pdo_kernel::Actor;
 use pdo_run::application::ports::InstanceDefaults;
 use pdo_run::application::retry_node::RetryNode;
+use pdo_run::application::retry_preview::retry_preview;
 use pdo_run::application::scheduler::advance::advance_run;
 use pdo_run::domain::event::EventKind;
 
@@ -34,13 +36,40 @@ async fn worker_done() -> World {
     w
 }
 
+/// Retry `node`, and check its preview announced the very sessions it stopped.
 async fn retry(w: &World, node: &str) {
+    let announced = announced(w, node).await;
     let command = RetryNode {
         run_id: "r1".into(),
         node_id: node.into(),
     };
     let answer = w.runs.retry_node(&Actor::LocalOperator, command).await;
     assert_eq!(answer.status().as_u16(), 200);
+    let events = w.store.events.lock().unwrap();
+    let stopped: Vec<(String, i64)> = events
+        .iter()
+        .filter(|e| e.run_id == "r1" && e.kind == EventKind::NodeStopped)
+        .map(|e| (e.node_id.clone().unwrap(), e.iter.unwrap()))
+        .collect();
+    assert_eq!(announced, stopped);
+}
+
+/// The sessions the preview of the Retry of `node` says it ends, as
+/// `(node, iter)`.
+async fn announced(w: &World, node: &str) -> Vec<(String, i64)> {
+    let answer = retry_preview(&w.runs, "r1".into(), node.into()).await;
+    assert_eq!(answer.status().as_u16(), 200);
+    let body = axum::body::to_bytes(answer.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let preview: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let ended = preview["sessions_ended"].as_array().unwrap().iter();
+    ended
+        .map(|s| {
+            let node = s["node_id"].as_str().unwrap().to_string();
+            (node, s["iter"].as_i64().unwrap())
+        })
+        .collect()
 }
 
 /// The sessions of `r1` still alive, sorted.
@@ -146,6 +175,18 @@ async fn a_node_already_done_after_the_retried_one_is_not_stopped() {
     retry(&w, "worker").await;
 
     assert_eq!(stop_and_reset(&w, "second", 1).0, None);
+}
+
+/// The node after the retried one has written nothing yet: the preview counts
+/// no artifact, and still names the session the Retry ends.
+#[tokio::test]
+async fn the_preview_names_a_session_at_work_downstream_that_wrote_nothing() {
+    let w = worker_done().await;
+    assert_eq!(announced(&w, "worker").await, []);
+
+    record(&w, EventKind::NodeStarted, "second", 1).await;
+
+    assert_eq!(announced(&w, "worker").await, [("second".to_string(), 1)]);
 }
 
 /// Two sessions stopped, one started: the slot left goes to the node of

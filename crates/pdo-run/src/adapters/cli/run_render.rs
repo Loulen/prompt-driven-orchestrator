@@ -255,20 +255,33 @@ pub(super) fn transcript_lines(page: &Value) -> String {
         .collect()
 }
 
-/// What retrying a node would invalidate.
+/// What retrying a node would invalidate, then the live sessions it would end,
+/// if any.
 pub(super) fn retry_preview_line(node_id: &str, preview: &Value) -> String {
     let downstream: Vec<String> = items(&preview["downstream"])
         .iter()
         .filter_map(|n| n.as_str().map(str::to_string))
         .collect();
-    if downstream.is_empty() {
-        return format!("retrying {node_id} invalidates nothing downstream\n");
+    let mut said = if downstream.is_empty() {
+        format!("retrying {node_id} invalidates nothing downstream\n")
+    } else {
+        format!(
+            "retrying {node_id} invalidates {} ({} with artifacts)\n",
+            downstream.join(", "),
+            text(preview, "affected_count")
+        )
+    };
+    let ended: Vec<String> = items(&preview["sessions_ended"])
+        .iter()
+        .map(|s| format!("{} iter {}", text(s, "node_id"), text(s, "iter")))
+        .collect();
+    if !ended.is_empty() {
+        said.push_str(&format!(
+            "it ends the live session of {}\n",
+            ended.join(", ")
+        ));
     }
-    format!(
-        "retrying {node_id} invalidates {} ({} with artifacts)\n",
-        downstream.join(", "),
-        text(preview, "affected_count")
-    )
+    said
 }
 
 /// What a `purge_caches` freed, then one line per directory it could not
@@ -585,6 +598,20 @@ mod tests {
                 &json!({ "downstream": ["b", "c"], "affected_count": 1 })
             ),
             "retrying a invalidates b, c (1 with artifacts)\n"
+        );
+    }
+
+    #[test]
+    fn a_retry_preview_names_the_live_sessions_it_ends() {
+        assert_eq!(
+            retry_preview_line(
+                "a",
+                &json!({ "downstream": ["b"], "affected_count": 0, "sessions_ended": [
+                    { "node_id": "b", "iter": 1 }, { "node_id": "b", "iter": 3 }
+                ]})
+            ),
+            "retrying a invalidates b (0 with artifacts)\n\
+             it ends the live session of b iter 1, b iter 3\n"
         );
     }
 

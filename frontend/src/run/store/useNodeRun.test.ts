@@ -78,7 +78,7 @@ beforeEach(() => {
   vi.mocked(api.releaseNodeCompletion).mockReset().mockResolvedValue({ kind: "released" });
   vi.mocked(api.retryNodePreview)
     .mockReset()
-    .mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [] });
+    .mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [], sessions_ended: [] });
   vi.mocked(api.retryNode).mockReset().mockResolvedValue({ ok: true, iter: 2, invalidated: [] });
   vi.mocked(api.stopNode).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.startNode).mockReset().mockResolvedValue({ ok: true, iter: 1 });
@@ -447,6 +447,7 @@ describe("useNodeRun — retry", () => {
       downstream: ["b", "c"],
       affected_count: 2,
       with_artifacts: ["b"],
+      sessions_ended: [],
     });
     const onRetryStarted = vi.fn();
     const { result } = renderHook(() =>
@@ -470,11 +471,33 @@ describe("useNodeRun — retry", () => {
     expect(onRetryStarted).toHaveBeenCalledTimes(1);
   });
 
+  it("tells the node's own sessions from the downstream ones the preview names", async () => {
+    vi.mocked(api.retryNodePreview).mockResolvedValue({
+      downstream: ["b"],
+      affected_count: 0,
+      with_artifacts: [],
+      sessions_ended: [
+        { node_id: "b", iter: 1 },
+        { node_id: "n1", iter: 2 },
+        { node_id: "b", iter: 3 },
+      ],
+    });
+    const { result } = renderHook(() => useNodeRun("run-1", makeNode({ status: "completed" }), 1, {}));
+    await flush();
+
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(result.current.retryConfirm?.consequences).toEqual(["Ends its live session", "Ends 2 downstream sessions"]);
+    expect(api.retryNode).not.toHaveBeenCalled();
+  });
+
   it("drops the confirmation without retrying on cancel", async () => {
     vi.mocked(api.retryNodePreview).mockResolvedValue({
       downstream: ["b"],
       affected_count: 1,
       with_artifacts: [],
+      sessions_ended: [],
     });
     const { result } = renderHook(() =>
       useNodeRun("run-1", makeNode({ status: "running" }), 1, {}),
@@ -538,6 +561,7 @@ describe("useNodeRun — retry", () => {
       downstream: ["b"],
       affected_count: 1,
       with_artifacts: ["b"],
+      sessions_ended: [],
     });
     vi.mocked(api.retryNode).mockRejectedValue(new Error("resume the run first"));
     const { result } = renderHook(() =>

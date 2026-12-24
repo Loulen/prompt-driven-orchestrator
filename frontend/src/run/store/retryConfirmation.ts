@@ -17,9 +17,10 @@ export interface RetryTarget {
 /**
  * The confirmation a Retry of this node asks (CORE-206), or `null` when it
  * goes at once: the daemon's retry preview says how many downstream nodes
- * with artifacts it resets, `nodeGestureConfirmation` rules on it with the
- * node's status. The one Retry decision of every surface (node panel and
- * banners, canvas ▶, Ctrl+K palette). A preview that fails rejects.
+ * with artifacts it resets and which sessions it ends,
+ * `nodeGestureConfirmation` rules on it with the node's status. The one Retry
+ * decision of every surface (node panel and banners, canvas ▶, Ctrl+K
+ * palette). A preview that fails rejects.
  */
 export async function retryConfirmation({
   runId,
@@ -29,11 +30,14 @@ export async function retryConfirmation({
   failureReason,
 }: RetryTarget): Promise<GestureConfirmation | null> {
   const preview = await retryNodePreview(runId, nodeId);
+  const ownSessions = preview.sessions_ended.filter((s) => s.node_id === nodeId).length;
   return nodeGestureConfirmation({
     gesture: "retry",
     status,
     nodeName,
     downstreamWithArtifacts: preview.affected_count,
+    ownSessions,
+    downstreamSessions: preview.sessions_ended.length - ownSessions,
     failureReason,
   });
 }

@@ -30,7 +30,7 @@ vi.mock("../api/nodes", () => ({
   fetchNodeIO: vi.fn().mockResolvedValue({ inputs: [], outputs: [] }),
   stopNode: vi.fn(),
   retryNode: vi.fn(),
-  retryNodePreview: vi.fn().mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [] }),
+  retryNodePreview: vi.fn().mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [], sessions_ended: [] }),
   startNode: vi.fn(),
 }));
 vi.mock("../../workspace/api/provisioning", async (importOriginal) => ({

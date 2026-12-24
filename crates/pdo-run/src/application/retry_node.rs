@@ -16,9 +16,10 @@ use crate::application::node::{primitives as node_primitives, spawn as node_spaw
 use crate::application::node_known::unknown_node;
 use crate::application::operations::on_node;
 use crate::application::reopen::embed_reopen_for_targeted_command;
+use crate::application::retry_reset::RetryReset;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
-use crate::domain::{graph_resolver, loop_region, loop_relap, retry_verdict, transition_guard};
+use crate::domain::{loop_region, retry_verdict, transition_guard};
 use crate::domain::{projection, state};
 use crate::Runs;
 use pdo_kernel::Actor;
@@ -228,9 +229,9 @@ impl Runs {
         // index:
         //  ① a region member re-runs the SAME lap, never `current_iter + 1` — bumping it
         //     would forge a phantom lap and drag the region toward its `max_iter`;
-        //  ② the downstream walk skips the region's re-entry edges, so it resets only the
-        //     lap's forward slice, never an earlier member of the same lap whose output is
-        //     already validated.
+        //  ② the downstream walk skips the region's re-entry edges (`RetryReset`), so it
+        //     resets only the lap's forward slice, never an earlier member of the same lap
+        //     whose output is already validated.
         let next_iter = if loop_region::bounded_region_for_member(&pipeline_def, &node_id).is_some()
         {
             current_iter
@@ -238,29 +239,13 @@ impl Runs {
             current_iter + 1
         };
 
-        let excluded_edges = loop_region::bounded_reentry_edges(&pipeline_def);
-        let downstream: Vec<String> =
-            graph_resolver::downstream_subgraph_excluding(&pipeline_def, &node_id, &excluded_edges)
-                .into_iter()
-                .collect();
-
-        // A bounded loop of the downstream goes on at its next lap, its files kept
-        // (CORE-681, `loop_relap`).
-        let relap = loop_relap::plan(
-            &pipeline_def,
-            &run_state,
-            &events,
-            &node_id,
-            &downstream,
-            &resolve_run_variables(&pipeline_def, &events),
-        );
+        let RetryReset {
+            downstream,
+            relap,
+            sessions,
+        } = RetryReset::of(&pipeline_def, &run_state, &events, &node_id);
         // Everything the Retry resets stops before it is reset.
-        let reset_nodes = std::iter::once(&node_id)
-            .chain(&downstream)
-            .chain(&relap.keep_artifacts)
-            .collect();
-        let slots_freed =
-            super::retry_stops::stop_sessions(state, &run_id, &run_state, &reset_nodes).await;
+        super::retry_stops::stop_sessions(state, &run_id, &sessions).await;
 
         let inv_params = node_primitives::InvalidateNodesParams {
             run_id: &run_id,
@@ -319,9 +304,6 @@ impl Runs {
         )
         .await;
 
-        let mut invalidated: Vec<String> = downstream;
-        invalidated.sort();
-
         let verdict = match outcome {
             node_spawn::SpawnOutcome::Spawned {
                 reused_sub_worktree,
@@ -330,7 +312,7 @@ impl Runs {
             } => retry_verdict::RetryVerdict::Spawned {
                 node_id: node_id.clone(),
                 iter: next_iter,
-                invalidated,
+                invalidated: downstream,
                 reused_sub_worktree,
                 base_sha,
                 interrupted_git_ops,
@@ -342,7 +324,7 @@ impl Runs {
                     "node {node_id} iter {next_iter} is queued behind the session cap: it will \
                  spawn when a slot frees — do not re-issue"
                 ),
-                invalidated,
+                invalidated: downstream,
             },
             // Both are races: the head probes passed, then `spawn_node` re-evaluated
             // against a fresher projection. A running node was stopped + invalidated
@@ -376,7 +358,7 @@ impl Runs {
         info!("node_retry: {node_id} iter {next_iter} in run {run_id} -> {verdict:?}");
         drop(reset);
         // The Retry took back one slot at most.
-        if slots_freed {
+        if !sessions.is_empty() {
             retry_waiting_nodes(state).await;
         }
         crate::adapters::http::verdicts::retry_response(&verdict)

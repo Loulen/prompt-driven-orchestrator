@@ -78,7 +78,7 @@ impl Runs {
     pub(crate) async fn retry_node_authorized(self: &Arc<Self>, command: RetryNode) -> Response {
         let RetryNode { run_id, node_id } = command;
         let state = self;
-        // Until the launch: no completion's tail advances the Run meanwhile.
+        // Until the launch: nothing else advances the Run meanwhile.
         let _resetting = state.advance_gate.resetting(&run_id).await;
 
         let events = match load_events(state, &run_id).await {

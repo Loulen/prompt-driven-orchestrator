@@ -1,8 +1,9 @@
 //! A Retry resets a Run in several writes (its downstream, the node itself,
-//! the next lap of a loop, the launch). A completion's tail that read the log
+//! the next lap of a loop, the launch). Whatever advances the Run (a
+//! completion's tail, an edit of its pipeline, a command) and read the log
 //! between two of them launched what the Retry was resetting: a node on the
 //! lap just stopped, or the retried node before the Retry did. The gate keeps
-//! them apart, Run by Run: tails go together, a Retry goes alone.
+//! them apart, Run by Run: advances go together, a Retry goes alone.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
@@ -11,12 +12,12 @@ use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
 
 use crate::domain::event::{Event, EventKind};
 
-/// Never taken twice by one task: a Retry that waits holds back the next tail.
+/// Never taken twice by one task: a Retry that waits holds back the next advance.
 #[derive(Default)]
 pub struct AdvanceGate(Mutex<HashMap<String, Weak<RwLock<()>>>>);
 
 impl AdvanceGate {
-    /// Held by a completion's tail while it advances `run_id`.
+    /// Held while something other than a Retry advances `run_id`.
     pub async fn advancing(&self, run_id: &str) -> OwnedRwLockReadGuard<()> {
         self.of(run_id).read_owned().await
     }

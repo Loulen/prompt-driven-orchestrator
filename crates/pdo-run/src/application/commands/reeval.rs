@@ -80,7 +80,10 @@ impl ReEvalSummary {
 /// re-drive the queue, because `retry_waiting_nodes` has no timer of its own and a
 /// throttled node in another run would starve. The sweep is global and idempotent.
 pub(super) async fn re_evaluate_after_command(state: &Runs, run_id: &str) -> ReEvalSummary {
-    let summary = re_evaluate_after_command_inner(state, run_id).await;
+    let summary = {
+        let _advancing = state.advance_gate.advancing(run_id).await;
+        re_evaluate_after_command_inner(state, run_id).await
+    };
     if summary.terminal.is_some() {
         retry_waiting_nodes(state).await;
     }

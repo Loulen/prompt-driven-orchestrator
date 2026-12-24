@@ -668,6 +668,22 @@ describe("deriveLoopRegions — bounded region rendering (ADR-0011 / #148)", () 
     expect(regions[0].counterText).toBe("max $max_review");
   });
 
+  it("reads a $var max_iter as the value the Run applies, and falls back to the counter on a historical park (CORE-624)", () => {
+    const p = regionPipeline("$max_review");
+    p.variables = { max_review: { type: "int", default: 3 } } as EditorPipelineDef["variables"];
+    const run = makeRunState({ impl: "completed", rev: "completed" });
+    run.nodes.impl.iter = 3;
+    run.nodes.rev.iter = 3;
+    run.status = "awaiting_user";
+    run.awaiting_reason_code = "region_exhausted";
+    const [r] = deriveLoopRegions(p, run);
+    expect(r.counterText).toBe("3/3");
+    expect(r.exhausted).toBe(true);
+    run.variables = { max_review: 4 };
+    expect(deriveLoopRegions(p, run)[0].counterText).toBe("3/4");
+    expect(deriveLoopRegions(p, run)[0].exhausted).toBe(false);
+  });
+
   it("drops a region whose members are all missing", () => {
     const p = regionPipeline(3);
     p.loops = [{ id: "ghost", kind: "bounded", members: ["nope1", "nope2"], max_iter: 3 }];

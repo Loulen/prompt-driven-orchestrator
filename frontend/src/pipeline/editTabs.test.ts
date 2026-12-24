@@ -532,6 +532,9 @@ describe("a Run's own pipeline (ADR-0085)", () => {
       daemon.on("POST /runs/r1/commands", undefined);
       await store().save(RUN);
       expect([sent(), tab(RUN).saveError]).toEqual([[`{"kind":"set_region_max_cost","region_id":"l1","max_cost_usd":1}`], undefined]);
+      // Both are the Run's now: put back from elsewhere to what they were, they follow.
+      store().followRunCostCaps(RUN, { l1: 8, l2: 5 });
+      expect(caps()).toBe("l1 8, l2 5");
     });
 
     it("follows the Run again once a refused cap is taken back", async () => {

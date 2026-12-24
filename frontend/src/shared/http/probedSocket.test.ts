@@ -1,508 +1,238 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { backoffDelay, BACKOFF_MAX_MS, openProbedSocket, PROBE_PATH, type ProbedSocket } from "./probedSocket";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { fakeDaemon, settle, Status, type FakeDaemon } from "../../test/daemon";
+import { backoffDelay, openProbedSocket, type ProbedSocket, type ProbedSocketOptions } from "./probedSocket";
 import { resetSignInForTests } from "./signIn";
 
-/** A socket the test drives: every instance is recorded, its events fired on demand. */
-class FakeSocket {
-  static OPEN = 1;
-  static instances: FakeSocket[] = [];
-  url: string;
-  readyState = 0;
-  binaryType = "blob";
-  sent: unknown[] = [];
-  closedWith: number | undefined;
-  closed = false;
-  listeners = new Map<string, ((event: object) => void)[]>();
-  constructor(url: string) {
-    this.url = url;
-    FakeSocket.instances.push(this);
-  }
-  addEventListener(type: string, listener: (event: object) => void) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
-  }
-  send(data: unknown) {
-    this.sent.push(data);
-  }
-  /** Like a browser: the "close" event comes later, not inside `close()`. */
-  close(code?: number) {
-    this.closed = true;
-    this.closedWith = code;
-  }
-  fire(type: string, event: object = {}) {
-    if (type === "open") this.readyState = 1;
-    if (type === "close") this.readyState = 3;
-    for (const listener of this.listeners.get(type) ?? []) listener(event);
-  }
-}
+const SILENCE = 30_000;
+const SIGN_IN = new Status(401, { error: "unauthenticated", redirect: "/ext/test/sign-in" });
 
-let visibility: DocumentVisibilityState = "visible";
-let socket: ProbedSocket | null = null;
-
-function setVisibility(next: DocumentVisibilityState) {
-  visibility = next;
-  document.dispatchEvent(new Event("visibilitychange"));
-}
-
-/** The daemon answers the probe with `status` (`null`: unreachable). */
-function daemon(status: number | null, body: unknown = {}) {
-  const fetchMock = vi.fn(async () => {
-    if (status === null) throw new TypeError("NetworkError when attempting to fetch resource.");
-    return new Response(JSON.stringify(body), { status });
-  });
-  vi.stubGlobal("fetch", fetchMock);
-  return fetchMock;
-}
-
-const open = (path = "/ws", reconnect?: boolean | "after-drop", silenceMs?: number) => {
-  socket = openProbedSocket(path, {
-    ...(reconnect === undefined ? {} : { reconnect }),
-    ...(silenceMs === undefined ? {} : { silenceMs }),
-  });
-  return socket;
-};
+let daemon: FakeDaemon;
+let probe: unknown;
+let log: string[];
+let started: number;
+let opened: ProbedSocket[];
+const note = (what: string) => log.push(`${Math.round((Date.now() - started) / 10) / 100} ${what}`);
+/** What happened since the last look, each line with its second. */
+const since = () => log.splice(0);
 
 beforeEach(() => {
-  vi.useFakeTimers();
-  FakeSocket.instances = [];
-  vi.stubGlobal("WebSocket", FakeSocket);
-  visibility = "visible";
-  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+  daemon = fakeDaemon();
+  probe = {};
+  log = [];
+  opened = [];
+  started = Date.now();
+  const answer = fetch;
+  vi.stubGlobal("fetch", (path: string, init: RequestInit) => {
+    note(`probe ${path}${init.cache === "no-store" ? "" : ", from the browser's own copy"}`);
+    if (probe === "nothing") return Promise.reject(new TypeError("NetworkError"));
+    if (probe === "hangs") return new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(new DOMException("aborted"))));
+    daemon.on("GET /actors/me", probe);
+    return answer(path, init);
+  });
   resetSignInForTests();
+  show("visible");
 });
-
 afterEach(() => {
-  socket?.close();
-  socket = null;
-  vi.unstubAllGlobals();
+  opened.forEach((s) => s.close());
+  Reflect.deleteProperty(document, "visibilityState");
   vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
-describe("the backoff of the probe", () => {
-  it("grows from about a second up to about thirty, with a random half taken off", () => {
-    expect(backoffDelay(0, () => 1)).toBe(1_000);
-    expect(backoffDelay(0, () => 0)).toBe(500);
-    expect(backoffDelay(1, () => 1)).toBe(2_000);
-    expect(backoffDelay(3, () => 0.5)).toBe(6_000);
-    expect(backoffDelay(20, () => 1)).toBe(BACKOFF_MAX_MS);
-    expect(backoffDelay(20, () => 0)).toBe(BACKOFF_MAX_MS / 2);
-  });
+function show(state: DocumentVisibilityState) {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+function open(options: ProbedSocketOptions = {}, path = "/ws") {
+  const socket = openProbedSocket(path, options);
+  opened.push(socket);
+  socket.onState(note);
+  return socket;
+}
+
+it("spaces the probes from a second to thirty, a random half taken off", () => {
+  expect([backoffDelay(0, () => 1), backoffDelay(0, () => 0), backoffDelay(1, () => 1), backoffDelay(3, () => 0.5), backoffDelay(20, () => 1), backoffDelay(20, () => 0)]).toEqual([
+    1_000, 500, 2_000, 6_000, 30_000, 15_000,
+  ]);
 });
 
-describe("openProbedSocket", () => {
-  it("opens no WebSocket while the daemon does not answer, and probes again ever later", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(1);
-    const fetchMock = daemon(null);
-    const s = open();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith(PROBE_PATH, expect.anything());
-    expect(s.state).toBe("hors_ligne");
+it("opens the event stream only once the daemon answers, and opens it again after each loss", async () => {
+  probe = "nothing";
+  const socket = open({ silenceMs: SILENCE });
+  const heard: unknown[] = [];
+  const stop = socket.onMessage((data) => typeof data === "string" && data.includes("heartbeat") ? null : heard.push(data));
+  expect([socket.state, socket.send("too early")]).toEqual(["connexion", false]);
+  await settle(50_000);
+  expect(since()).toEqual(["0 probe /actors/me", "0 hors_ligne", ...[0.75, 2.25, 5.25, 11.25, 23.25, 45.75].map((s) => `${s} probe /actors/me`)]);
 
-    // 1 s, then 2 s, then 4 s: the probe repeats, never the socket.
-    await vi.advanceTimersByTimeAsync(999);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(3_999);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(FakeSocket.instances).toHaveLength(0);
-  });
+  // Hidden, nothing is asked; back in sight, at once.
+  show("hidden");
+  await settle(120_000);
+  window.dispatchEvent(new Event("online"));
+  await settle();
+  expect(since()).toEqual([]);
+  probe = new Status(502); // a proxy in front of a stopped daemon
+  show("visible");
+  await settle();
+  expect([since(), daemon.sockets]).toEqual([["170 probe /actors/me"], []]);
+  probe = "hangs";
+  await settle(24_000);
+  expect(since()).toEqual(["192.5 probe /actors/me"]);
+  probe = {};
+  let early: boolean | undefined;
+  daemon.refuses = () => ((early = socket.send("while it opens")), false);
+  await settle(24_000);
+  expect([since(), early]).toEqual([["217 probe /actors/me", "217 ouvert"], false]); // 2 s of hanging, then 22.5 s
 
-  it("spaces the probes of two tabs apart (jitter)", async () => {
-    const random = vi.spyOn(Math, "random").mockReturnValue(0);
-    const fetchMock = daemon(null);
-    open();
-    await vi.advanceTimersByTimeAsync(0);
-    random.mockReturnValue(0.5);
-    // With nothing taken off, the second probe would come at 1 s; with half of
-    // the ceiling taken off at random, it comes at 500 ms.
-    await vi.advanceTimersByTimeAsync(500);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
+  const [first] = daemon.sockets;
+  expect([first.path, first.binaryType, socket.send("hello"), first.received]).toEqual(["/ws", "arraybuffer", true, ["hello"]]);
+  first.say("text");
+  first.print("é");
+  stop();
+  first.say("nobody listens");
+  expect(heard).toEqual(["text", new TextEncoder().encode("é").buffer]);
 
-  it("counts a daemon behind a proxy answering 5xx as unreachable", async () => {
-    daemon(502);
-    const s = open();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(FakeSocket.instances).toHaveLength(0);
-    expect(s.state).toBe("hors_ligne");
-  });
+  // Hidden, an open socket stays open. A beat now and then is enough.
+  show("hidden");
+  await settle(600_000);
+  show("visible");
+  expect(since()).toEqual([]);
 
-  it("opens the socket once the probe succeeded, and relays what it receives", async () => {
-    daemon(200);
-    const s = open("/ext/test/stream");
-    const states: string[] = [];
-    const received: unknown[] = [];
-    s.onState((state) => states.push(state));
-    s.onMessage((data) => received.push(data));
-    expect(s.state).toBe("connexion");
-    await vi.advanceTimersByTimeAsync(0);
-    expect(FakeSocket.instances).toHaveLength(1);
-    const ws = FakeSocket.instances[0];
-    expect(ws.url).toBe(`ws://${window.location.host}/ext/test/stream`);
-    expect(ws.binaryType).toBe("arraybuffer");
+  // Dropped: the first wait is short again.
+  first.end(1006);
+  await settle(1_000);
+  expect(since()).toEqual(["818 hors_ligne", "818.75 probe /actors/me", "818.75 ouvert"]);
+  expect([socket.state, daemon.sockets.length]).toEqual(["ouvert", 2]);
 
-    expect(s.send("too early")).toBe(false);
-    ws.fire("open");
-    expect(s.state).toBe("ouvert");
-    expect(s.send("hello")).toBe(true);
-    const bytes = new Uint8Array([1, 2]).buffer;
-    ws.fire("message", { data: "text" });
-    ws.fire("message", { data: bytes });
-    expect(ws.sent).toEqual(["hello"]);
-    expect(received).toEqual(["text", bytes]);
-    expect(states).toEqual(["ouvert"]);
-  });
+  // Silent for the delay, though the connection never said it closed.
+  daemon.mute = true;
+  await settle(SILENCE - 5_000);
+  expect(since()).toEqual([]);
+  await settle(6_000);
+  daemon.mute = false;
+  const [dead, probed, back] = since().map((line) => line.split(" "));
+  expect([dead[1], probed[1], back[1], Number(probed[0]) - Number(dead[0])]).toEqual(["hors_ligne", "probe", "ouvert", 0.75]);
+  expect(daemon.sockets.map((s) => s.readyState)).toEqual([3, 3, 1]);
+  daemon.sockets[1].end(1006); // its late close changes nothing
+  expect(socket.state).toBe("ouvert");
 
-  it("probes again after the socket dropped, and reopens once the daemon answers", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(1);
-    const fetchMock = daemon(200);
-    const s = open();
-    await vi.advanceTimersByTimeAsync(0);
-    FakeSocket.instances[0].fire("open");
+  // The browser goes offline, then comes back.
+  probe = "nothing";
+  window.dispatchEvent(new Event("offline"));
+  expect([socket.state, daemon.sockets[2].readyState]).toEqual(["hors_ligne", 3]);
+  await settle(3_000);
+  since();
+  probe = {};
+  window.dispatchEvent(new Event("online"));
+  await settle();
+  expect(since().map((line) => line.split(" ")[1])).toEqual(["probe", "ouvert"]);
 
-    daemon(null);
-    FakeSocket.instances[0].fire("close", { code: 1006 });
-    expect(s.state).toBe("hors_ligne");
-    await vi.advanceTimersByTimeAsync(1_000 + 2_000);
-    expect(FakeSocket.instances).toHaveLength(1);
+  // A hidden tab's timers are held back: the silence is judged when it shows.
+  show("hidden");
+  vi.setSystemTime(Date.now() + SILENCE + 1);
+  show("visible");
+  await settle();
+  expect(since().map((line) => line.split(" ")[1])).toEqual(["hors_ligne", "probe", "ouvert"]);
 
-    const back = daemon(200);
-    await vi.advanceTimersByTimeAsync(4_000);
-    expect(back).toHaveBeenCalledTimes(1);
-    expect(FakeSocket.instances).toHaveLength(2);
-    FakeSocket.instances[1].fire("open");
-    expect(s.state).toBe("ouvert");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
+  socket.close();
+  socket.close();
+  await settle(120_000);
+  window.dispatchEvent(new Event("online"));
+  expect([socket.state, socket.send("late"), daemon.sockets.at(-1)!.closedWith, daemon.sockets.length, since()]).toEqual(["hors_ligne", false, 1000, 5, []]);
+});
 
-  it("does not probe while the tab is hidden, and probes at once when it shows", async () => {
-    visibility = "hidden";
-    const fetchMock = daemon(200);
-    open();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(FakeSocket.instances).toHaveLength(0);
-
-    setVisibility("visible");
-    await vi.advanceTimersByTimeAsync(0);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(FakeSocket.instances).toHaveLength(1);
-  });
-
-  it("stops probing a stopped daemon while hidden, and resumes at once when shown", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(1);
-    const fetchMock = daemon(null);
-    open();
-    await vi.advanceTimersByTimeAsync(0);
-    setVisibility("hidden");
-    await vi.advanceTimersByTimeAsync(120_000);
-    // The probe due 1 s later found the tab hidden: none since.
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    daemon(200);
-    setVisibility("visible");
-    await vi.advanceTimersByTimeAsync(0);
-    expect(FakeSocket.instances).toHaveLength(1);
-  });
-
-  it("probes and reopens while hidden when the caller keeps it awake", async () => {
-    visibility = "hidden";
-    let awake = true;
-    const fetchMock = daemon(200);
-    socket = openProbedSocket("/ws", { whileHidden: () => awake });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(FakeSocket.instances).toHaveLength(1);
-    // Asleep again: a drop waits for the tab to show.
-    awake = false;
-    FakeSocket.instances[0].fire("open");
-    FakeSocket.instances[0].fire("close", { code: 1006 });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(FakeSocket.instances).toHaveLength(1);
-  });
-
-  it("keeps an open socket open when the tab hides", async () => {
-    daemon(200);
-    const s = open();
-    await vi.advanceTimersByTimeAsync(0);
-    FakeSocket.instances[0].fire("open");
-    setVisibility("hidden");
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(FakeSocket.instances[0].closedWith).toBeUndefined();
-    expect(s.state).toBe("ouvert");
-  });
-
-  it("goes to the sign-in page on a refused session, without any socket", async () => {
-    const assign = vi.fn();
-    vi.stubGlobal("location", { ...window.location, host: window.location.host, assign });
-    const fetchMock = daemon(401, { error: "unauthenticated", redirect: "/ext/test/sign-in" });
-    const s = open();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(assign).toHaveBeenCalledTimes(1);
-    expect(assign.mock.calls[0][0]).toMatch(/^\/ext\/test\/sign-in\?next=/);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(FakeSocket.instances).toHaveLength(0);
-    expect(s.state).toBe("hors_ligne");
-  });
-
-  it("closes with 1000 and does nothing more", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(1);
-    const fetchMock = daemon(200);
-    const s = open();
-    await vi.advanceTimersByTimeAsync(0);
-    const ws = FakeSocket.instances[0];
-    ws.fire("open");
-    s.close();
-    expect(ws.closedWith).toBe(1000);
-    ws.fire("close", { code: 1000 });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(FakeSocket.instances).toHaveLength(1);
-  });
-
-  it("closed while probing, it opens nothing", async () => {
-    daemon(200);
-    const s = open();
-    s.close();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(FakeSocket.instances).toHaveLength(0);
-  });
-
-  it("without reconnection, probes before its one opening and stays down once it ends", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(1);
-    daemon(null);
-    const s = open("/sessions/pdo-x/pty", false);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(FakeSocket.instances).toHaveLength(0);
-    const fetchMock = daemon(200);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(FakeSocket.instances).toHaveLength(1);
-    FakeSocket.instances[0].fire("open");
-    FakeSocket.instances[0].fire("close", { code: 1000 });
-    expect(s.state).toBe("hors_ligne");
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(FakeSocket.instances).toHaveLength(1);
-  });
-
-  it("without reconnection, a socket refused at its upgrade asks whether to sign in", async () => {
-    const assign = vi.fn();
-    vi.stubGlobal("location", { ...window.location, host: window.location.host, assign });
-    daemon(200);
-    open("/sessions/pdo-x/pty", false);
-    await vi.advanceTimersByTimeAsync(0);
-    daemon(401, { error: "unauthenticated", redirect: "/ext/test/sign-in" });
-    FakeSocket.instances[0].fire("close", { code: 1006 });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(assign).toHaveBeenCalledTimes(1);
-    expect(FakeSocket.instances).toHaveLength(1);
-  });
-
-  it("reconnecting after a drop, reopens once the daemon is back when the socket dropped without a Close", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(1);
-    daemon(200);
-    const s = open("/sessions/pdo-x/pty", "after-drop");
-    await vi.advanceTimersByTimeAsync(0);
-    FakeSocket.instances[0].fire("open");
-
-    // The daemon restarts: the socket drops, the probe repeats meanwhile.
-    daemon(null);
-    FakeSocket.instances[0].fire("close", { code: 1006 });
-    expect(s.state).toBe("hors_ligne");
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(FakeSocket.instances).toHaveLength(1);
-
-    daemon(200);
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(FakeSocket.instances).toHaveLength(2);
-    FakeSocket.instances[1].fire("open");
-    expect(s.state).toBe("ouvert");
-  });
-
-  it("reconnecting after a drop, stays down once the daemon closed it", async () => {
-    daemon(200);
-    const s = open("/sessions/pdo-x/pty", "after-drop");
-    await vi.advanceTimersByTimeAsync(0);
-    FakeSocket.instances[0].fire("open");
-    // The session ended: the daemon sends its Close (no status code).
-    const fetchMock = daemon(200);
-    FakeSocket.instances[0].fire("close", { code: 1005 });
-    expect(s.state).toBe("hors_ligne");
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(FakeSocket.instances).toHaveLength(1);
-  });
-
-  it("reconnecting after a drop, stays down when refused at its upgrade, and asks whether to sign in", async () => {
-    daemon(200);
-    const s = open("/sessions/pdo-x/pty", "after-drop");
-    await vi.advanceTimersByTimeAsync(0);
-    const fetchMock = daemon(200);
-    FakeSocket.instances[0].fire("close", { code: 1006 });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(s.state).toBe("hors_ligne");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(FakeSocket.instances).toHaveLength(1);
-  });
-
-  it("announces the end of a socket refused at its upgrade, even after a probe found the daemon down", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(1);
-    daemon(null);
-    const s = open("/sessions/pdo-x/pty", "after-drop");
-    const states: string[] = [];
-    s.onState((state) => states.push(state));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(states).toEqual(["hors_ligne"]);
-    daemon(200);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(FakeSocket.instances).toHaveLength(1);
-    FakeSocket.instances[0].fire("close", { code: 1006 });
-    expect(states).toEqual(["hors_ligne", "hors_ligne"]);
-  });
-
-  it("reconnecting after a drop, reopens after a daemon going away (1001), and stays down when the reopening is refused", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(1);
-    daemon(200);
-    const s = open("/sessions/pdo-x/pty", "after-drop");
-    await vi.advanceTimersByTimeAsync(0);
-    FakeSocket.instances[0].fire("open");
-    FakeSocket.instances[0].fire("close", { code: 1001 });
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(FakeSocket.instances).toHaveLength(2);
-
-    // The session ended meanwhile: the reopening is refused at its upgrade.
-    const fetchMock = daemon(200);
-    FakeSocket.instances[1].fire("close", { code: 1006 });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(s.state).toBe("hors_ligne");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(FakeSocket.instances).toHaveLength(2);
+it("opens again, or stays down, by how the socket ended and what the caller wants", async () => {
+  const ends: Record<string, () => void | Promise<void>> = {
+    "dropped (1006)": () => daemon.sockets[0].end(1006),
+    "the daemon goes away (1001)": () => daemon.sockets[0].end(1001),
+    "closed by the daemon (1005)": () => daemon.sockets[0].end(1005),
+    "ended (1000)": () => daemon.sockets[0].end(1000),
+    silent: async () => {
+      daemon.mute = true;
+      await settle(SILENCE + 5_000);
+    },
+    "refused at its upgrade": () => {},
+  };
+  const after = async (reconnect: ProbedSocketOptions["reconnect"], how: string) => {
+    daemon.sockets.length = 0;
+    daemon.mute = false;
+    daemon.refuses = () => how.startsWith("refused");
+    const socket = open({ reconnect, silenceMs: SILENCE }, "/sessions/s1/pty");
+    await settle();
+    await ends[how]();
+    daemon.refuses = () => false;
+    await settle(20_000);
+    const seen = [since().map((line) => line.split(" ")[1]).join(", "), socket.state, daemon.sockets.length];
+    socket.close();
+    return seen;
+  };
+  const seen: Record<string, unknown> = {};
+  for (const how of Object.keys(ends)) seen[how] = [await after(true, how), await after("after-drop", how), await after(false, how)];
+  const reopened = ["probe, ouvert, hors_ligne, probe, ouvert", "ouvert", 2];
+  const down = ["probe, ouvert, hors_ligne", "hors_ligne", 1];
+  const asksWhy = ["probe, hors_ligne, probe", "hors_ligne", 1];
+  expect(seen).toEqual({
+    "dropped (1006)": [reopened, reopened, down],
+    "the daemon goes away (1001)": [reopened, reopened, down],
+    "closed by the daemon (1005)": [reopened, down, down],
+    "ended (1000)": [reopened, down, down],
+    silent: [reopened, reopened, down],
+    "refused at its upgrade": [["probe, hors_ligne, probe, ouvert", "ouvert", 2], asksWhy, asksWhy],
   });
 });
 
-describe("the delay of silence", () => {
-  const SILENCE = 30_000;
+it("asks why once the upgrade is refused, and says the end even when it was down already", async () => {
+  probe = "nothing";
+  open({ reconnect: "after-drop" }, "/sessions/s1/pty");
+  await settle();
+  probe = {};
+  daemon.refuses = () => true;
+  await settle(1_000);
+  expect(since()).toEqual(["0 probe /actors/me", "0 hors_ligne", "0.75 probe /actors/me", "0.75 hors_ligne", "0.75 probe /actors/me"]);
+  await settle(60_000);
+  expect([since(), daemon.sockets.length]).toEqual([[], 1]);
+});
 
-  it("closes a socket that heard nothing for the delay, and probes again before reopening", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(1);
-    const fetchMock = daemon(200);
-    const s = open("/ws", true, SILENCE);
-    await vi.advanceTimersByTimeAsync(0);
-    const ws = FakeSocket.instances[0];
-    ws.fire("open");
+it("goes to the sign-in page when the session is refused, and opens nothing", async () => {
+  const assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, origin: "http://localhost", host: window.location.host, pathname: "/", search: "", hash: "", assign });
+  probe = SIGN_IN;
+  open();
+  await settle(60_000);
+  expect([since(), daemon.sockets, assign.mock.calls]).toEqual([["0 probe /actors/me", "0 hors_ligne"], [], [["/ext/test/sign-in?next=%2F"]]]);
 
-    await vi.advanceTimersByTimeAsync(SILENCE - 1);
-    expect(ws.closed).toBe(false);
-    expect(s.state).toBe("ouvert");
-    await vi.advanceTimersByTimeAsync(1);
-    expect(ws.closed).toBe(true);
-    expect(s.state).toBe("hors_ligne");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+  // Refused with no page to go to: it asks again.
+  resetSignInForTests();
+  probe = new Status(401, { error: "unauthenticated" });
+  open();
+  await settle(1_000);
+  expect([since().length, daemon.sockets, assign.mock.calls.length]).toEqual([3, [], 1]);
+});
 
-    // Its late `close` changes nothing; the probe comes after the backoff.
-    ws.fire("close", { code: 1006 });
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(FakeSocket.instances).toHaveLength(2);
-    FakeSocket.instances[1].fire("open");
-    expect(s.state).toBe("ouvert");
-  });
+it("keeps a hidden tab awake only while its caller says so", async () => {
+  show("hidden");
+  let awake = false;
+  open({ whileHidden: () => awake });
+  await settle(60_000);
+  expect(since()).toEqual([]);
+  awake = true;
+  open({ whileHidden: () => awake });
+  await settle();
+  expect(since()).toEqual(["60 probe /actors/me", "60 ouvert"]);
+  awake = false;
+  daemon.sockets[0].end(1006);
+  await settle(60_000);
+  expect(since()).toEqual(["60 hors_ligne"]);
+});
 
-  it("starts again on every message, the daemon's beat included", async () => {
-    daemon(200);
-    const s = open("/ws", true, SILENCE);
-    await vi.advanceTimersByTimeAsync(0);
-    const ws = FakeSocket.instances[0];
-    ws.fire("open");
-    for (let i = 0; i < 5; i++) {
-      await vi.advanceTimersByTimeAsync(SILENCE - 1_000);
-      ws.fire("message", { data: '{"type":"heartbeat"}' });
-    }
-    expect(s.state).toBe("ouvert");
-    expect(FakeSocket.instances).toHaveLength(1);
-  });
-
-  it("counts as a drop for a terminal that reopens only after a drop", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(1);
-    daemon(200);
-    const s = open("/sessions/pdo-x/pty", "after-drop", SILENCE);
-    await vi.advanceTimersByTimeAsync(0);
-    FakeSocket.instances[0].fire("open");
-    await vi.advanceTimersByTimeAsync(SILENCE);
-    expect(s.state).toBe("hors_ligne");
-    // A drop, not the daemon's Close: the terminal comes back on its own.
-    FakeSocket.instances[0].fire("close", { code: 1000 });
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(FakeSocket.instances).toHaveLength(2);
-    FakeSocket.instances[1].fire("open");
-    expect(s.state).toBe("ouvert");
-  });
-
-  it("without reconnection, stays down once silent", async () => {
-    const fetchMock = daemon(200);
-    const s = open("/sessions/pdo-x/pty", false, SILENCE);
-    await vi.advanceTimersByTimeAsync(0);
-    FakeSocket.instances[0].fire("open");
-    await vi.advanceTimersByTimeAsync(SILENCE);
-    expect(s.state).toBe("hors_ligne");
-    await vi.advanceTimersByTimeAsync(120_000);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(FakeSocket.instances).toHaveLength(1);
-  });
-
-  it("drops the socket at once when the browser goes offline, and probes at once when it is back", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(1);
-    daemon(200);
-    const s = open("/ws", true, SILENCE);
-    await vi.advanceTimersByTimeAsync(0);
-    FakeSocket.instances[0].fire("open");
-
-    const offline = daemon(null);
-    window.dispatchEvent(new Event("offline"));
-    expect(s.state).toBe("hors_ligne");
-    // Probes fail while offline, ever later (1 s, 2 s, 4 s, 8 s…).
-    await vi.advanceTimersByTimeAsync(10_000);
-    const probesOffline = offline.mock.calls.length;
-    expect(probesOffline).toBeGreaterThan(0);
-    expect(FakeSocket.instances).toHaveLength(1);
-
-    const back = daemon(200);
-    window.dispatchEvent(new Event("online"));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(back).toHaveBeenCalledTimes(1);
-    expect(FakeSocket.instances).toHaveLength(2);
-  });
-
-  it("judges the silence again when a hidden tab shows, its timers being throttled", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(1);
-    daemon(200);
-    const s = open("/ws", true, SILENCE);
-    await vi.advanceTimersByTimeAsync(0);
-    FakeSocket.instances[0].fire("open");
-    setVisibility("hidden");
-    // The browser held the timer back: the clock moved, the timer did not fire.
-    vi.setSystemTime(Date.now() + SILENCE + 5_000);
-    setVisibility("visible");
-    expect(s.state).toBe("hors_ligne");
-    await vi.advanceTimersByTimeAsync(0);
-    expect(FakeSocket.instances).toHaveLength(2);
-  });
-
-  it("without the option, a silent socket stays open, offline or not", async () => {
-    daemon(200);
-    const s = open("/ws");
-    await vi.advanceTimersByTimeAsync(0);
-    const ws = FakeSocket.instances[0];
-    ws.fire("open");
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
-    window.dispatchEvent(new Event("offline"));
-    expect(s.state).toBe("ouvert");
-    expect(ws.closed).toBe(false);
-    expect(FakeSocket.instances).toHaveLength(1);
-  });
+it("opens nothing once closed, and never drops a silent socket nobody asked to watch", async () => {
+  open().close();
+  await settle(5_000);
+  expect([since(), daemon.sockets]).toEqual([["0 probe /actors/me"], []]);
+  daemon.mute = true;
+  const socket = open();
+  await settle(600_000);
+  window.dispatchEvent(new Event("offline"));
+  expect([socket.state, daemon.sockets.length]).toEqual(["ouvert", 1]);
 });

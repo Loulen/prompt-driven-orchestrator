@@ -26,6 +26,8 @@ mod forward;
 mod lap_alignment_tests;
 mod liveness;
 #[cfg(test)]
+mod loop_exit_reason_tests;
+#[cfg(test)]
 mod loop_exit_tests;
 mod loops;
 mod regions;

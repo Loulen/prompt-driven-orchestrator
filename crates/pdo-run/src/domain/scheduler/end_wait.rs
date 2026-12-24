@@ -28,6 +28,28 @@ pub fn defer_end_for_started_nodes(
     actions
 }
 
+/// The `Halt` of an edge `source -> End` that carries a `reason:`, rendered
+/// with the lap, the variables and the frontmatter fields the routing read.
+pub(super) fn halt_at_end(
+    reason: &str,
+    source: &str,
+    iter: i64,
+    vars: &HashMap<String, serde_yaml::Value>,
+    fields: &HashMap<String, serde_yaml::Value>,
+) -> SchedulerAction {
+    SchedulerAction::Halt {
+        message: condition::render_halt_message(
+            reason,
+            &condition::HaltContext {
+                iter,
+                node_id: source.to_string(),
+                variables: vars.clone(),
+                fields: fields.clone(),
+            },
+        ),
+    }
+}
+
 fn ends_the_run(action: &SchedulerAction) -> bool {
     matches!(
         action,
@@ -100,17 +122,7 @@ pub fn end_reached_action(
                     vars,
                 ) {
                     ends.push(match &edge.reason {
-                        Some(reason) => SchedulerAction::Halt {
-                            message: condition::render_halt_message(
-                                reason,
-                                &condition::HaltContext {
-                                    iter: 1,
-                                    node_id: producer.clone(),
-                                    variables: vars.clone(),
-                                    fields: HashMap::new(),
-                                },
-                            ),
-                        },
+                        Some(reason) => halt_at_end(reason, &producer, 1, vars, &empty),
                         None => SchedulerAction::Complete,
                     });
                 }

@@ -50,6 +50,9 @@ tower = { version = "0.5", features = ["util"] }
 percent-encoding = "2"
 futures-util = "0.3"
 libc = "0.2"
+# `pdo secret set` turns the echo of the terminal off, safe; already in the
+# tree (the runner context, tempfile).
+rustix = { version = "1", features = ["termios"] }
 reqwest.workspace = true
 zip = { version = "2", default-features = false, features = ["deflate"] }
 

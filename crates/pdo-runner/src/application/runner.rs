@@ -8,6 +8,7 @@ use crate::domain::end_of_run::RunTidy;
 
 use super::reads::Reads;
 use super::sandboxes::Sandboxes;
+use super::secrets::Secrets;
 use super::sessions::Sessions;
 use super::workspaces::Workspaces;
 
@@ -37,7 +38,7 @@ impl std::fmt::Display for LaunchError {
 
 /// A Runner, as the decision side sees it. The embedded Runner implements it
 /// inside the daemon; every operation is blocking unless it returns a future.
-pub trait Runner: Sessions + Workspaces + Sandboxes + Reads + Send + Sync {
+pub trait Runner: Sessions + Workspaces + Secrets + Sandboxes + Reads + Send + Sync {
     /// Open the link: the version both sides speak, or why there is none.
     fn hello(&self, hello: &Hello) -> Result<Welcome, ProtocolMismatch>;
 

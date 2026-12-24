@@ -26,7 +26,21 @@ Nous décidons que :
 5. **Le Dossier privé du Run existe sur tout Runner**, embarqué ou fourni, et une extension peut
    le désigner dans l'environnement qu'elle ajoute à un node.
 
+6. **Le daemon garde une copie jusqu'à la fin du Run**, dans le Dossier privé du Run sur sa propre
+   machine, même quand le Run est sur un Runner fourni : une Reprise sur un autre Runner la reçoit
+   avant sa première session. La copie s'efface avec le Run, comme l'original.
+7. **Le masquage survit à l'effacement par une empreinte.** L'archivage masque des jours après la
+   fin du Run, quand la valeur n'existe plus : le daemon garde, en `0600` dans le stockage durable
+   du Run, de quoi la retrouver (longueur, hachage glissant, SHA-256 salé), jamais la valeur, et la
+   supprime une fois le Transcript gardé écrit. Empreinte absente ou illisible : l'archivage est
+   incomplet, aucun transcript non masqué n'est gardé. L'empreinte protège un jeton ; un mot de
+   passe devinable peut être essayé contre elle par qui lit les fichiers du daemon.
+
 ## Options écartées
+
+- **Garder la valeur jusqu'à l'archivage** pour masquer : elle resterait sur le disque des jours
+  après la fin du Run.
+- **Masquer dès la fin du Run** : un Run réouvert continue son transcript.
 
 - **Une variable d'environnement de la session** : on n'en ajoute pas à une session déjà lancée ;
   il faudrait relancer le node.

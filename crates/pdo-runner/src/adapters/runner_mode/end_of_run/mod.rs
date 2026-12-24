@@ -1,7 +1,7 @@
 //! The *Ménage de fin de Run* of `pdo runner` (ADR-0136): told the Runs the
 //! daemon entrusts to it, the Runner tidies every other Run it holds — its
 //! workspaces on disk, so what a previous process left goes too — and what a
-//! Run ended no longer needs.
+//! Run ended no longer needs, its Secrets confiés first.
 //!
 //! A list may cross a launch on the link (the daemon wrote it before it
 //! assigned a Run, the Runner reads it after that Run's clone began): a Run
@@ -17,8 +17,9 @@ use tracing::{info, warn};
 
 use super::RunnerSide;
 use crate::adapters::processes::{log_stopped, Tidier};
+use crate::application::secrets::Secrets;
 use crate::application::Runner;
-use crate::domain::contract::RunnerRequest;
+use crate::domain::contract::{RunnerRequest, SecretOp};
 use crate::domain::end_of_run::{tidy_plan, EntrustedRun, RunTidy};
 
 /// The lists of entrusted Runs the Runner got, and when each Run last
@@ -48,6 +49,11 @@ impl Entrusting {
                 &command.key.run_id
             }
             RunnerRequest::ResumeNode(command) => &command.key.run_id,
+            // Given to a Run that lives: a list written before never erases it.
+            RunnerRequest::Secrets {
+                run_id,
+                op: SecretOp::Put { .. },
+            } => run_id,
             _ => return,
         };
         let lists = self.lists.load(Ordering::SeqCst);
@@ -99,6 +105,13 @@ impl RunnerSide {
             self.entrusting.spares(run, list)
         });
         for (run_id, tidy) in plan {
+            // Before its processes are given time to end, and unless the Run
+            // was reopened and given one since.
+            if !self.entrusting.spares(&run_id, list) {
+                if let Err(e) = self.embedded.remove_secrets(&run_id) {
+                    warn!("run {run_id}: {e:#}");
+                }
+            }
             self.tidy_run(&run_id, tidy);
         }
     }

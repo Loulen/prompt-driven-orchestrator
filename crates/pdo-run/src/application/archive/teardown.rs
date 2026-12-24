@@ -16,7 +16,8 @@ use super::preserve::preserve_run_outputs_on_archive;
 use super::removal::{remove_tree, Refusal};
 use crate::application::create_run::repos::secondary_repos_dir;
 use crate::application::events::{append_event, load_projected};
-use crate::application::paths::{effective_repo_root, run_dir, run_worktree};
+use crate::application::paths::{effective_repo_root, mirror_dir, run_dir, run_worktree};
+use crate::application::run_secrets::fingerprints;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::state::RunState;
 use crate::Runs;
@@ -31,7 +32,10 @@ pub(super) async fn tear_down(state: &Arc<Runs>, run_state: &RunState) {
     let run_dir = run_dir(state, run_state);
     let failure = match Box::pin(take_down(state, run_state)).await {
         Err(cause) => Some((cause, None)),
-        Ok(Ended::Kept { left: None }) => None,
+        Ok(Ended::Kept { left: None }) => {
+            forget_fingerprints(state, run_state);
+            None
+        }
         Ok(Ended::Kept { left: Some(cause) }) => Some((cause, None)),
         Ok(Ended::NotKept { cause, mirror }) => Some((cause, Some(mirror))),
     };
@@ -76,6 +80,16 @@ pub(super) async fn tear_down(state: &Arc<Runs>, run_state: &RunState) {
     };
     if let Err(e) = append_event(state, &event).await {
         error!("run {run_id}: failed to append {:?}: {e}", event.kind);
+    }
+}
+
+/// Its transcripts are masked and its mirror is gone: what found its Secrets
+/// confiés in them goes too.
+fn forget_fingerprints(state: &Runs, run_state: &RunState) {
+    let run_id = &run_state.run_id;
+    let mirror = mirror_dir(&effective_repo_root(state, run_state), run_id);
+    if let Some(durable) = state.durable_run_dir(run_id).filter(|_| !mirror.exists()) {
+        fingerprints::forget(&durable);
     }
 }
 
@@ -330,9 +344,11 @@ fn remove_run_dir(state: &Runs, run_dir: &Path, run_id: &str) -> Option<String> 
 }
 
 /// What the durable store keeps of a Run (ADR-0020).
-const DURABLE_ENTRIES: [&str; 4] = [
+const DURABLE_ENTRIES: [&str; 5] = [
     "artifacts",
     "pipeline.yaml",
     "pipeline.prompts",
     crate::application::paths::KEPT_TRANSCRIPTS,
+    // Until the transcripts are masked and the mirror gone.
+    fingerprints::FINGERPRINTS,
 ];

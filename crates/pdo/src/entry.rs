@@ -19,7 +19,7 @@ use pdo_review::adapters::cli::run_review;
 use pdo_run::adapters::cli::{
     hook_banner_from_stdin, refused_in_hosted_session, run_complete, run_create_exit, run_disk,
     run_fail, run_node, run_reap, run_run_create, run_run_gesture, run_run_list, run_run_read,
-    run_run_status, run_run_wait, run_skip, run_starter_pipelines, run_wait_user,
+    run_run_status, run_run_wait, run_secret, run_skip, run_starter_pipelines, run_wait_user,
     run_wait_user_lift, run_wait_user_turn_ended, RunAction,
 };
 
@@ -56,6 +56,8 @@ use crate::cli::{run_docs, run_ext, run_migrate, run_whoami, Cli, Commands};
 /// - `pdo ext <id> <args…>`: the extension's own code, relayed as is; `1` the
 ///   daemon cannot be reached or the extension failed; `127` no extension
 ///   `<id>`, or one without a command line (#33);
+/// - `pdo secret exec`: the command's own code; `125` it was not run (no such
+///   secret), `126` or `127` it cannot be;
 /// - `pdo run status`, the gestures of `pdo run`, `pdo node`, `pdo pipeline`,
 ///   `pdo project`, `pdo trigger`, `pdo session`, the gestures of `pdo review`,
 ///   `pdo settings`, `pdo stats`, `pdo skill`, `pdo update`: `4` the daemon
@@ -195,6 +197,8 @@ where
             // `run create` owns the `5` (the Run is refused, API 0.46).
             create @ RunAction::Create { .. } => run_create_exit(run_run_create(create)),
         },
+        // `secret exec` owns its exit code: the command's, 125 without it.
+        Commands::Secret { action } => run_secret(action),
         // `page unmount` shares the `4` of `run status`: no such page.
         Commands::Page { action } => exit_code(run_page(action)),
         Commands::Review { action } => exit_code(run_review(action)),

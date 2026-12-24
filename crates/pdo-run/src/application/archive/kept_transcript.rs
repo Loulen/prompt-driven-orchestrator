@@ -8,11 +8,13 @@
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
+use pdo_harness::domain::secret_fingerprint::{KnownSecrets, SecretFingerprint};
 use pdo_harness::domain::secret_mask::mask_line;
 use pdo_workspace::domain::declared_env::EnvOwner;
 use tracing::{info, warn};
 
 use crate::application::paths::{effective_repo_root, mirror_dir};
+use crate::application::run_secrets::fingerprints;
 use crate::domain::state::RunState;
 use crate::Runs;
 
@@ -32,10 +34,17 @@ pub(super) async fn keep(state: &Runs, run_state: &RunState) -> Option<Kept> {
     if !mirror.is_dir() {
         return None;
     }
-    let failure = match state.kept_transcripts_dir(&run_state.run_id) {
+    let durable = state.durable_run_dir(&run_state.run_id);
+    let given = durable.map(|durable| given_secrets(&durable, run_state));
+    let kept = state.kept_transcripts_dir(&run_state.run_id);
+    let failure = match kept.zip(given) {
         None => Some("no home root: no durable store to keep the transcripts in".to_string()),
-        Some(kept) => {
-            let secrets = declared_secrets(state, run_state).await;
+        Some((_, Err(cause))) => Some(cause),
+        Some((kept, Ok(fingerprints))) => {
+            let secrets = KnownSecrets {
+                values: declared_secrets(state, run_state).await,
+                fingerprints,
+            };
             let (from, to) = (mirror.clone(), kept.clone());
             match tokio::task::spawn_blocking(move || copy_masked(&from, &to, &secrets)).await {
                 Ok(Ok(())) => None,
@@ -144,9 +153,27 @@ async fn declared_secrets(state: &Runs, run_state: &RunState) -> Vec<String> {
     secrets
 }
 
+/// What finds the Secrets confiés of the Run in its transcripts. `Err`: it
+/// was given some, and nothing can find them: its transcripts are not kept
+/// rather than kept with a secret in them.
+fn given_secrets(durable: &Path, run_state: &RunState) -> Result<Vec<SecretFingerprint>, String> {
+    match fingerprints::remembered(durable) {
+        Ok(Some(known)) => Ok(known),
+        Ok(None) if run_state.secrets.is_empty() => Ok(Vec::new()),
+        Ok(None) => Err(format!(
+            "the secrets given to the Run cannot be masked in its transcripts: {} is missing",
+            durable.join(fingerprints::FINGERPRINTS).display()
+        )),
+        Err(e) => Err(format!(
+            "the secrets given to the Run cannot be masked in its transcripts: {} is unreadable: {e}",
+            durable.join(fingerprints::FINGERPRINTS).display()
+        )),
+    }
+}
+
 /// Copy the tree `from` into `to`, every text line masked: written beside
 /// `to` first, then moved in place, so a reader never sees half a copy.
-pub(crate) fn copy_masked(from: &Path, to: &Path, secrets: &[String]) -> std::io::Result<()> {
+pub(crate) fn copy_masked(from: &Path, to: &Path, secrets: &KnownSecrets) -> std::io::Result<()> {
     let staging = to.with_extension("partial");
     if staging.exists() {
         std::fs::remove_dir_all(&staging)?;
@@ -160,7 +187,7 @@ pub(crate) fn copy_masked(from: &Path, to: &Path, secrets: &[String]) -> std::io
     })
 }
 
-fn copy_tree(from: &Path, to: &Path, secrets: &[String]) -> std::io::Result<()> {
+fn copy_tree(from: &Path, to: &Path, secrets: &KnownSecrets) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
@@ -178,7 +205,7 @@ fn copy_tree(from: &Path, to: &Path, secrets: &[String]) -> std::io::Result<()> 
 /// Copy one file line by line, each line that is text masked, any other
 /// line as it is. A private key spread over lines (a text file, not JSONL)
 /// loses every line up to its end: its first line holds the marker.
-fn copy_file_masked(from: &Path, to: &Path, secrets: &[String]) -> std::io::Result<()> {
+fn copy_file_masked(from: &Path, to: &Path, secrets: &KnownSecrets) -> std::io::Result<()> {
     let mut reader = std::io::BufReader::new(std::fs::File::open(from)?);
     let mut writer = std::io::BufWriter::new(std::fs::File::create(to)?);
     let mut line = Vec::new();
@@ -236,7 +263,11 @@ mod tests {
         let kept = root.path().join("durable/transcripts");
         std::fs::create_dir_all(kept.join("stale")).unwrap();
 
-        copy_masked(&mirror, &kept, &["Hidden-Value".to_string()]).unwrap();
+        let secrets = KnownSecrets {
+            values: vec!["Hidden-Value".to_string()],
+            ..Default::default()
+        };
+        copy_masked(&mirror, &kept, &secrets).unwrap();
 
         let text = std::fs::read_to_string(kept.join("-w/s.jsonl")).unwrap();
         assert!(!text.contains("xY12ab34"), "{text}");
@@ -265,8 +296,26 @@ mod tests {
         let kept = root.path().join("transcripts");
         std::fs::write(&kept, "a file where the copy goes").unwrap();
 
-        assert!(copy_masked(&mirror, &kept, &[]).is_err());
+        assert!(copy_masked(&mirror, &kept, &KnownSecrets::default()).is_err());
         assert!(!root.path().join("transcripts.partial").exists());
         assert!(mirror.join("s.jsonl").is_file());
+    }
+
+    #[test]
+    fn a_run_given_a_secret_nothing_finds_again_keeps_no_transcript() {
+        let durable = tempfile::tempdir().unwrap();
+        let mut run = RunState::new("r1".into(), "p".into());
+        assert_eq!(given_secrets(durable.path(), &run), Ok(Vec::new()));
+
+        run.secrets.erased.push("DEMO".into());
+        let missing = given_secrets(durable.path(), &run).unwrap_err();
+        assert!(missing.contains("missing"), "{missing}");
+
+        fingerprints::remember(durable.path(), "blue-horse").unwrap();
+        assert!(!given_secrets(durable.path(), &run).unwrap().is_empty());
+
+        std::fs::write(durable.path().join(fingerprints::FINGERPRINTS), "[{").unwrap();
+        let unreadable = given_secrets(durable.path(), &run).unwrap_err();
+        assert!(unreadable.contains("unreadable"), "{unreadable}");
     }
 }

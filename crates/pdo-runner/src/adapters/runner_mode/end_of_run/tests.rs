@@ -54,6 +54,24 @@ fn a_list_spares_a_run_launched_after_it_never_one_launched_before() {
     entrusting.touch(&RunnerRequest::ResendUnacknowledged);
 }
 
+#[test]
+fn a_secret_given_after_a_list_is_spared_by_it_and_asking_the_names_changes_nothing() {
+    let entrusting = Entrusting::default();
+    let asked = |run: &str, op| RunnerRequest::Secrets {
+        run_id: run.into(),
+        op,
+    };
+    let list = entrusting.arrived();
+    entrusting.touch(&asked("asked", SecretOp::Names));
+    let put = SecretOp::Put {
+        name: "DEMO".into(),
+        value: crate::domain::contract::SecretValue::new("a value"),
+    };
+    entrusting.touch(&asked("given", put));
+    assert!(entrusting.spares("given", list));
+    assert!(!entrusting.spares("asked", list));
+}
+
 struct Mute;
 
 impl pdo_extension_api::FrameLink for Mute {

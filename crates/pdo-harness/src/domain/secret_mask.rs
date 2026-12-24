@@ -5,9 +5,10 @@
 //! Recognised: the known prefixes (Anthropic, GitHub, GitLab, PDO and Runner
 //! tokens, AWS access keys), private keys, JWTs, the value of an
 //! authorization header, the value of an assignment whose name says it holds
-//! a secret (`*TOKEN*=`, `*SECRET*=`, `*PASSWORD*=`, `*API_KEY*=`), and the
-//! values of the Run's declared secret variables. A false positive masks a
-//! harmless text; e-mail addresses are left alone.
+//! a secret (`*TOKEN*=`, `*SECRET*=`, `*PASSWORD*=`, `*API_KEY*=`), the values
+//! of the Run's declared secret variables, and the secrets given to the Run,
+//! known by their fingerprint only. A false positive masks a harmless text;
+//! e-mail addresses are left alone.
 //!
 //! A JSONL line stays valid JSON: a line that parses is masked string by
 //! string (the value of a key that names a secret masked whole), its usage
@@ -16,6 +17,8 @@
 //! line is masked as text, never across a quote or a backslash.
 
 use std::borrow::Cow;
+
+use super::secret_fingerprint::KnownSecrets;
 
 /// What a masked secret reads as.
 pub const MARKER: &str = "[masked by PDO]";
@@ -57,13 +60,13 @@ const PREFIXES: [(&str, usize); 10] = [
 /// Names that say an assignment holds a secret (compared upper-cased).
 const SECRET_NAMES: [&str; 6] = ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "API_KEY", "APIKEY"];
 
-/// The shortest declared secret value masked: shorter ones would mask
+/// The shortest secret value masked, declared or given: shorter ones would mask
 /// ordinary words.
-const SHORTEST_DECLARED: usize = 4;
+pub const SHORTEST_DECLARED: usize = 4;
 
-/// Mask one line of a transcript file. `secrets`: the values of the Run's
-/// declared secret variables.
-pub fn mask_line<'a>(line: &'a str, secrets: &[String]) -> Cow<'a, str> {
+/// Mask one line of a transcript file. `secrets`: those the Run declares or
+/// was given.
+pub fn mask_line<'a>(line: &'a str, secrets: &KnownSecrets) -> Cow<'a, str> {
     let trimmed = line.trim_end_matches(['\n', '\r']);
     if let Ok(mut value) = serde_json::from_str::<serde_json::Value>(trimmed) {
         if !mask_value(&mut value, secrets) {
@@ -77,7 +80,7 @@ pub fn mask_line<'a>(line: &'a str, secrets: &[String]) -> Cow<'a, str> {
 }
 
 /// Mask the strings of `value`, its untouched keys aside; whether any changed.
-fn mask_value(value: &mut serde_json::Value, secrets: &[String]) -> bool {
+fn mask_value(value: &mut serde_json::Value, secrets: &KnownSecrets) -> bool {
     match value {
         serde_json::Value::String(text) => match mask_text(text, secrets) {
             Cow::Owned(masked) => {
@@ -125,9 +128,9 @@ fn mask_keyed(key: &str, item: &mut serde_json::Value) -> bool {
 }
 
 /// Mask the secrets of a free text.
-pub fn mask_text<'a>(text: &'a str, secrets: &[String]) -> Cow<'a, str> {
+pub fn mask_text<'a>(text: &'a str, secrets: &KnownSecrets) -> Cow<'a, str> {
     let mut spans = Vec::new();
-    declared_spans(text, secrets, &mut spans);
+    known_spans(text, secrets, &mut spans);
     private_key_spans(text, &mut spans);
     prefix_spans(text, &mut spans);
     jwt_spans(text, &mut spans);
@@ -185,8 +188,12 @@ fn word_start(bytes: &[u8], at: usize) -> bool {
     at == 0 || !token_char(bytes[at - 1])
 }
 
-fn declared_spans(text: &str, secrets: &[String], spans: &mut Vec<(usize, usize)>) {
-    for secret in secrets.iter().filter(|s| s.len() >= SHORTEST_DECLARED) {
+fn known_spans(text: &str, secrets: &KnownSecrets, spans: &mut Vec<(usize, usize)>) {
+    for secret in &secrets.fingerprints {
+        secret.spans(text, spans);
+    }
+    let values = secrets.values.iter();
+    for secret in values.filter(|s| s.len() >= SHORTEST_DECLARED) {
         spans.extend(
             text.match_indices(secret.as_str())
                 .map(|(at, found)| (at, at + found.len())),

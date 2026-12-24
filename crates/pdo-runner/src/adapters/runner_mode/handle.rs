@@ -265,6 +265,7 @@ fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
         RunnerRequest::CloneState { run_id, pushed } => {
             Reply::ok(side.clone_state(&run_id, &pushed))
         }
+        RunnerRequest::Secrets { run_id, op } => super::prepare::secret_op(side, &run_id, op),
         RunnerRequest::ResendUnacknowledged => {
             side.embedded.resend_unacknowledged();
             Reply::ok(())

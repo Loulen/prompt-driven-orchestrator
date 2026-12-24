@@ -19,8 +19,8 @@ use crate::domain::contract::wire::MAX_FRAME_BYTES;
 use crate::domain::contract::wire::{from_frame, to_frame};
 use crate::domain::contract::{
     AgentCall, AgentReply, AttemptKey, DeclaredSession, FromRunner, NodeCommand, NodeTail,
-    PurgeReport, Reply, RunPrepared, RunnerEvent, RunnerRequest, Sequenced, ToRunner, Welcome,
-    PROTOCOL_VERSION,
+    PurgeReport, Reply, RunPrepared, RunnerEvent, RunnerRequest, SecretOp, Sequenced, ToRunner,
+    Welcome, PROTOCOL_VERSION,
 };
 
 /// What the fake Runner received, and the sink it answers through.
@@ -72,6 +72,8 @@ pub(super) struct FakeEnd {
     /// Versions the fake Runner sends by event before its `Welcome`, as a
     /// probe that ended while the link opened.
     pub(super) declares_on_hello: Mutex<Option<crate::domain::contract::HarnessVersions>>,
+    /// The fake Runner answers every `Secrets` with an error.
+    pub(super) refuse_secrets: Mutex<bool>,
 }
 
 impl FakeEnd {
@@ -137,6 +139,13 @@ impl FakeEnd {
                     })
                     .collect::<Vec<_>>(),
             ),
+            RunnerRequest::Secrets { .. } if *self.refuse_secrets.lock().unwrap() => {
+                Reply::err("disk full")
+            }
+            RunnerRequest::Secrets {
+                op: SecretOp::Names,
+                ..
+            } => Reply::ok(vec!["DEMO"]),
             _ => Reply::ok(()),
         }
     }

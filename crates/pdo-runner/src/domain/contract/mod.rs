@@ -14,6 +14,8 @@ mod command;
 mod event;
 mod port_stream;
 pub mod private_dir;
+mod secrets;
+mod session_op;
 mod transcript_relay;
 pub mod wire;
 mod workspace;
@@ -31,7 +33,8 @@ pub use transcript_relay::{
 };
 pub use wire::{
     AgentCall, AgentReply, ConversationQuery, FileBlob, FromRunner, PrepareRun, PushedResumePoint,
-    Reply, RunPrepared, RunnerRequest, SessionOp, SessionProbe, ToRunner, WireDeliver,
+    Reply, RunPrepared, RunnerRequest, SecretOp, SecretValue, SessionOp, SessionProbe, ToRunner,
+    WireDeliver,
 };
 pub use workspace::SeededSkills;
 
@@ -97,7 +100,9 @@ pub fn carries_disk(protocol: u32) -> bool {
 ///   ([`Welcome::harnesses`], [`RunnerEvent::HarnessVersions`]).
 /// - 11: the Dossier privé of a Run: the Runner makes it before the Run's
 ///   sessions, writes its path where a variable marks it
-///   ([`private_dir::RUN_PRIVATE_DIR`]), and removes it with the Run.
+///   ([`private_dir::RUN_PRIVATE_DIR`]), and removes it with the Run. The
+///   Secrets confiés it holds ([`RunnerRequest::Secrets`]), erased once the
+///   Run ended.
 pub const PROTOCOL_REVISION: u32 = 11;
 
 /// The revision from which a Runner opens port streams ([`PortOpen`]): a

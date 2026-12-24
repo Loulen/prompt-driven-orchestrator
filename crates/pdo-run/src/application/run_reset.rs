@@ -15,12 +15,13 @@ use crate::application::events::load_events;
 use crate::domain::event::Event;
 use crate::Runs;
 
-/// One lock per Run being reset or read, forgotten once nobody holds it.
+/// One lock per Run (being reset or read, or its secrets changed), forgotten
+/// once nobody holds it.
 #[derive(Default)]
-pub(crate) struct RunResets(Mutex<HashMap<String, Weak<RwLock<()>>>>);
+pub(crate) struct RunLocks(Mutex<HashMap<String, Weak<RwLock<()>>>>);
 
-impl RunResets {
-    fn of(&self, run_id: &str) -> Arc<RwLock<()>> {
+impl RunLocks {
+    pub(crate) fn of(&self, run_id: &str) -> Arc<RwLock<()>> {
         let mut locks = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(lock) = locks.get(run_id).and_then(Weak::upgrade) {
             return lock;

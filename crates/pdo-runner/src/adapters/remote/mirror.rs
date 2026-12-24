@@ -43,6 +43,7 @@ impl RemoteRunner {
         );
         let skills = super::seeded_skills::collect(root, working_dir, &mut blobs);
         self.seed_files(run_id, blobs, skills)?;
+        self.send_secrets(run_id)?;
         // Shipped, or gone from the daemon's disk: nothing left to send.
         if let Err(e) = injected_ledger::forget(&run_worktree, &injected) {
             warn!("run {run_id}: injected artifacts not cleared from the ledger: {e:#}");

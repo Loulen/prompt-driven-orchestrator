@@ -1,6 +1,9 @@
 //! The Dossiers privés of the Runs (CONTEXT.md, *Dossier privé du Run*) a
 //! Runner makes itself, as the user its sessions run as: one folder by Run
-//! under a base of its own, both closed to every other user.
+//! under a base of its own, both closed to every other user; and the Secrets
+//! confiés in them ([`secrets`]).
+
+mod secrets;
 
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
@@ -8,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use pdo_extension_api::RunnerPrivateDirs;
 
+use crate::domain::contract::SecretValue;
 use crate::domain::placement::plain_id;
 
 /// `rwx------`: its owner's alone.
@@ -37,6 +41,11 @@ impl OwnPrivateDirs {
         let path = self.path(run_id).ok()?;
         path.symlink_metadata().is_ok().then_some(path)
     }
+
+    /// The secrets of `run_id`, with their values.
+    pub fn secrets(&self, run_id: &str) -> Result<Vec<(String, SecretValue)>, String> {
+        secrets::read_all(&self.path(run_id)?)
+    }
 }
 
 impl RunnerPrivateDirs for OwnPrivateDirs {
@@ -62,6 +71,18 @@ impl RunnerPrivateDirs for OwnPrivateDirs {
                 path.display()
             )
         })
+    }
+
+    fn put_secret(&self, run_id: &str, name: &str, value: &[u8]) -> Result<(), String> {
+        secrets::put(&self.create(run_id)?, name, value)
+    }
+
+    fn secret_names(&self, run_id: &str) -> Result<Vec<String>, String> {
+        secrets::names(&self.path(run_id)?)
+    }
+
+    fn remove_secrets(&self, run_id: &str) -> Result<(), String> {
+        secrets::remove_all(&self.path(run_id)?)
     }
 }
 

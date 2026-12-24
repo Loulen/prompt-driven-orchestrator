@@ -18,13 +18,13 @@ use crate::domain::contract::private_dir::{RUN_PRIVATE_DIR, RUN_PRIVATE_DIR_ENV}
 impl EmbeddedRunner {
     /// The folders this Runner makes itself, under its user's home: `None`
     /// without a home.
-    fn own_private_dirs(&self) -> Option<OwnPrivateDirs> {
+    pub(super) fn own_private_dirs(&self) -> Option<OwnPrivateDirs> {
         let home = self.host_home();
         (!home.as_os_str().is_empty())
             .then(|| OwnPrivateDirs::under(home.join(".pdo").join("private")))
     }
 
-    fn private_dirs(&self) -> Option<Arc<dyn RunnerPrivateDirs>> {
+    pub(super) fn private_dirs(&self) -> Option<Arc<dyn RunnerPrivateDirs>> {
         self.options.private_dirs.clone().or_else(|| {
             self.own_private_dirs()
                 .map(|own| Arc::new(own) as Arc<dyn RunnerPrivateDirs>)
@@ -96,7 +96,7 @@ impl EmbeddedRunner {
 }
 
 /// What `step`, an extension's code maybe, answers: its panic is a refusal.
-fn unpanicked<T>(step: impl FnOnce() -> Result<T, String>) -> anyhow::Result<T> {
+pub(super) fn unpanicked<T>(step: impl FnOnce() -> Result<T, String>) -> anyhow::Result<T> {
     catch_unwind(AssertUnwindSafe(step))
         .unwrap_or_else(|_| Err("the extension that keeps the private folders panicked".into()))
         .map_err(|reason| anyhow!(reason))

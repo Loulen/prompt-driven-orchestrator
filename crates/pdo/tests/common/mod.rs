@@ -7,6 +7,7 @@
 
 pub mod flow;
 pub mod host_env;
+pub mod slow_tmux;
 
 use std::net::SocketAddr;
 use std::path::Path;
@@ -38,7 +39,6 @@ impl TestDaemon {
                 panic_on_trigger_name: None,
                 panic_on_stale_sweep: false,
                 panic_on_spawn: false,
-                session_creation_delay: None,
                 service_health_override: None,
                 docker_cmd_override: None,
                 // Its home is its own: the extensions installed on the
@@ -143,7 +143,6 @@ impl TestDaemon {
                 panic_on_trigger_name: None,
                 panic_on_stale_sweep: false,
                 panic_on_spawn: false,
-                session_creation_delay: None,
                 service_health_override: None,
                 docker_cmd_override: None,
                 // Its home is its own: the extensions installed on the
@@ -381,7 +380,6 @@ impl TestDaemon {
                 panic_on_trigger_name: None,
                 panic_on_stale_sweep: false,
                 panic_on_spawn: false,
-                session_creation_delay: None,
                 service_health_override: None,
                 docker_cmd_override: Some(docker_cmd),
                 // #407: stage the sandbox home UNDER the tempdir so the test never
@@ -449,7 +447,6 @@ impl TestDaemon {
                 panic_on_trigger_name: None,
                 panic_on_stale_sweep: false,
                 panic_on_spawn: false,
-                session_creation_delay: None,
                 service_health_override: None,
                 docker_cmd_override: None,
                 sandbox_home_override: Some(tempdir.path().to_path_buf()),
@@ -518,7 +515,6 @@ impl TestDaemon {
                 panic_on_trigger_name: None,
                 panic_on_stale_sweep: false,
                 panic_on_spawn: false,
-                session_creation_delay: None,
                 service_health_override: None,
                 docker_cmd_override: Some(docker_cmd),
                 sandbox_home_override: Some(tempdir.path().to_path_buf()),
@@ -576,7 +572,6 @@ impl TestDaemon {
                 panic_on_trigger_name: Some(panic_name.to_string()),
                 panic_on_stale_sweep: false,
                 panic_on_spawn: false,
-                session_creation_delay: None,
                 service_health_override: None,
                 docker_cmd_override: None,
                 // Its home is its own: the extensions installed on the
@@ -645,7 +640,6 @@ impl TestDaemon {
                 panic_on_trigger_name: None,
                 panic_on_stale_sweep: false,
                 panic_on_spawn: false,
-                session_creation_delay: None,
                 service_health_override: None,
                 docker_cmd_override: None,
                 sandbox_home_override: Some(tempdir.path().to_path_buf()),
@@ -707,7 +701,6 @@ impl TestDaemon {
                 panic_on_trigger_name: None,
                 panic_on_stale_sweep: false,
                 panic_on_spawn: false,
-                session_creation_delay: None,
                 service_health_override: None,
                 docker_cmd_override: None,
                 sandbox_home_override: Some(tempdir.path().to_path_buf()),
@@ -765,7 +758,6 @@ impl TestDaemon {
                 panic_on_trigger_name: None,
                 panic_on_stale_sweep: false,
                 panic_on_spawn: false,
-                session_creation_delay: None,
                 service_health_override: None,
                 docker_cmd_override: None,
                 sandbox_home_override: Some(tempdir.path().to_path_buf()),
@@ -827,7 +819,6 @@ impl TestDaemon {
                 panic_on_trigger_name: None,
                 panic_on_stale_sweep: false,
                 panic_on_spawn: false,
-                session_creation_delay: None,
                 service_health_override: None,
                 docker_cmd_override: None,
                 // Its home is its own: the extensions installed on the

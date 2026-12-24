@@ -4,10 +4,9 @@
 //! right after its creation is still found; a node stopped meanwhile is not
 //! kept alive; boot recovery judges on tmux alone.
 //!
-//! The creation is made slow by the daemon's debug seam
-//! (`session_creation_delay`, `PDO_DEBUG_SESSION_CREATE_DELAY_MS` in
-//! production), so the sweep lands inside the window where the node's
-//! `node_started` is logged and its session does not exist yet.
+//! The creation is made slow by a `tmux` in front of the real one
+//! (`common/slow_tmux.rs`), so the sweep lands inside the window where the
+//! node's `node_started` is logged and its session does not exist yet.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -15,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use crate::common::slow_tmux::{slow_sessions, tmux_dir, SlowSessions};
 use crate::common::TestDaemon;
 
 const NODE: &str = "worker";
@@ -81,14 +81,13 @@ fn seed(repo: &Path) -> anyhow::Result<()> {
 
 /// A daemon whose every tmux session creation takes [`CREATION`], its node
 /// sessions running `tail`.
-async fn slow_daemon(tail: &str) -> TestDaemon {
-    let tail = tail.to_string();
-    TestDaemon::spawn_configured(seed, move |_, config| {
-        config.tmux_cmd_override = Some(tail);
-        config.session_creation_delay = Some(CREATION);
-    })
-    .await
-    .unwrap()
+async fn slow_daemon(tail: &str) -> (TestDaemon, SlowSessions) {
+    tmux_dir();
+    let daemon = TestDaemon::spawn_with_override(seed, Some(tail.to_string()))
+        .await
+        .unwrap();
+    let slow = slow_sessions(&daemon, CREATION);
+    (daemon, slow)
 }
 
 /// Start a Run: `POST /runs` answers once its first node is launched, so it
@@ -229,7 +228,7 @@ async fn a_node_whose_session_is_being_created_is_not_taken_for_dead() {
     if !tmux_available() {
         return;
     }
-    let daemon = slow_daemon("exec sleep 600").await;
+    let (daemon, _slow) = slow_daemon("exec sleep 600").await;
     let run_id = create_run(&daemon, None).await;
     let session = session_of(&run_id);
     wait_in_launch(&daemon, &run_id, &session, 1).await;
@@ -251,7 +250,7 @@ async fn a_session_that_dies_right_after_its_creation_is_still_found() {
     if !tmux_available() {
         return;
     }
-    let daemon = slow_daemon("exit 1").await;
+    let (daemon, _slow) = slow_daemon("exit 1").await;
     let run_id = create_run(&daemon, None).await;
     let session = session_of(&run_id);
     wait_in_launch(&daemon, &run_id, &session, 1).await;
@@ -274,7 +273,7 @@ async fn a_node_recovered_while_its_session_is_being_created_is_not_taken_for_de
     if !tmux_available() {
         return;
     }
-    let daemon = slow_daemon("exec sleep 600").await;
+    let (daemon, _slow) = slow_daemon("exec sleep 600").await;
     let run_id = create_run(&daemon, None).await;
     let session = session_of(&run_id);
     wait_until("the session", Duration::from_secs(20), || async {
@@ -359,15 +358,16 @@ async fn a_sandboxed_node_whose_session_is_being_created_is_not_taken_for_dead()
         return;
     }
     crate::common::ensure_pdo_on_path();
+    tmux_dir();
     let docker_dir = tempfile::tempdir().unwrap();
     let docker = fake_docker(docker_dir.path());
     let daemon = TestDaemon::spawn_configured(seed, move |_, config| {
         config.tmux_cmd_override = Some("exec true".into());
         config.docker_cmd_override = Some(docker);
-        config.session_creation_delay = Some(CREATION);
     })
     .await
     .unwrap();
+    let _slow = slow_sessions(&daemon, CREATION);
     let run_id = create_run(&daemon, Some("minimal")).await;
     let session = session_of(&run_id);
     wait_in_launch(&daemon, &run_id, &session, 1).await;
@@ -389,7 +389,7 @@ async fn a_node_stopped_while_its_session_is_being_created_is_not_kept_alive() {
     if !tmux_available() {
         return;
     }
-    let daemon = slow_daemon("exec sleep 600").await;
+    let (daemon, _slow) = slow_daemon("exec sleep 600").await;
     let run_id = create_run(&daemon, None).await;
     let session = session_of(&run_id);
     wait_in_launch(&daemon, &run_id, &session, 1).await;
@@ -421,7 +421,7 @@ async fn boot_recovery_judges_a_node_in_launch_on_tmux_alone() {
     if !tmux_available() {
         return;
     }
-    let daemon = slow_daemon("exec sleep 600").await;
+    let (daemon, _slow) = slow_daemon("exec sleep 600").await;
     let run_id = create_run(&daemon, None).await;
     let session = session_of(&run_id);
     wait_in_launch(&daemon, &run_id, &session, 1).await;

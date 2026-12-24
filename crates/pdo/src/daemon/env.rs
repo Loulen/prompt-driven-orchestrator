@@ -35,11 +35,6 @@ impl DaemonConfig {
             panic_on_spawn: std::env::var("PDO_DEBUG_PANIC_SPAWN")
                 .map(|v| !v.is_empty() && v != "0")
                 .unwrap_or(false),
-            session_creation_delay: std::env::var("PDO_DEBUG_SESSION_CREATE_DELAY_MS")
-                .ok()
-                .and_then(|v| v.trim().parse::<u64>().ok())
-                .filter(|ms| *ms > 0)
-                .map(std::time::Duration::from_millis),
             // Invalid values are ignored rather than fatal.
             service_health_override: std::env::var("PDO_SERVICE_HEALTH")
                 .ok()

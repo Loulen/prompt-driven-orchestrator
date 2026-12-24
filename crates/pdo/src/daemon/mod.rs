@@ -121,7 +121,6 @@ pub async fn serve_with_config(
         sandbox_home_override: config.sandbox_home_override.clone(),
         panic_on_stale_sweep: config.panic_on_stale_sweep,
         panic_on_spawn: config.panic_on_spawn,
-        session_creation_delay: config.session_creation_delay,
         panic_on_trigger_name: config.panic_on_trigger_name.clone(),
         price_source_url: config.price_source_url.clone(),
         price_refresh_at_boot: config.price_refresh_at_boot,

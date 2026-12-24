@@ -262,7 +262,6 @@ async fn a_wiped_bank_folder_is_reseeded_by_the_next_start() {
         panic_on_trigger_name: None,
         panic_on_stale_sweep: false,
         panic_on_spawn: false,
-        session_creation_delay: None,
         service_health_override: None,
         docker_cmd_override: None,
         sandbox_home_override: None,

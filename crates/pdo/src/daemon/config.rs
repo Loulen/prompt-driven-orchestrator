@@ -31,11 +31,6 @@ pub struct DaemonConfig {
     /// `catch_unwind` reaps the orphaned sub-worktree and fails the run loud.
     /// Armed in production only by `PDO_DEBUG_PANIC_SPAWN`.
     pub panic_on_spawn: bool,
-    /// Debug-only seam: every tmux session creation waits this long first, so
-    /// a test puts the liveness sweep inside the window where a node's
-    /// session is reserved and not created yet (CORE-679). Armed in
-    /// production only by `PDO_DEBUG_SESSION_CREATE_DELAY_MS`.
-    pub session_creation_delay: Option<std::time::Duration>,
     /// Forced service-health observation: `Some` overrides the boot-time
     /// detection so the status-bar `ephemeral`/`persistent` branches are
     /// demonstrable without real systemd. Armed by `PDO_SERVICE_HEALTH`.

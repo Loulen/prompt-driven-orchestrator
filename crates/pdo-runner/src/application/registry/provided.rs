@@ -123,6 +123,12 @@ pub trait ProvidedRunner: Runner {
     /// The last *Santé du disque* it reported with its heartbeat.
     fn disk(&self) -> ProvidedDisk;
 
+    /// The versions of its harnesses it last declared (revision 10), kept
+    /// once it is lost; `None` while it declares none.
+    fn harness_versions(&self) -> Option<crate::domain::contract::HarnessVersions> {
+        None
+    }
+
     /// Where the Runner keeps the conversation `query` names (its paths the
     /// daemon's, translated on the way): its path there, `None` when none is
     /// written there; `Err` when the Runner could not be asked.

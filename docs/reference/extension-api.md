@@ -565,6 +565,18 @@ core's mechanisms (amendment #34):
   await it from a route, a task, or a runtime of the extension's own (a thread that polls it).
   `None` by default, with the `NeutralHost`, and from a daemon that has not wired its settings yet.
   The core's test extension answers it at `GET /ext/test/session-cap`.
+- `harness_versions()` (unversioned yet): the versions of the harnesses, `HarnessVersions { host,
+  runners }`, each a map harness name -> the first line its binary printed for `--version`
+  (`"claude": "2.1.355 (Claude Code)"`), a harness not installed (or that never answered) absent.
+  `host` is the daemon's machine, probed as for the pickers (the embedded and the declared
+  harnesses, each version checked again at most once a minute, in the background of a read).
+  `runners` holds, by `RunnerId`, what each provided Runner last declared: see
+  [Runners](#runners-041), « Its harnesses are declared ». A Runner that declares none (a `pdo
+  runner` of an earlier build, or one whose first probe has not ended) is absent, never an error:
+  `HarnessVersions::runner(&id)` answers `None`. A lost Runner keeps its last declaration. Compare
+  the versions as text, or parse them yourself. Await it from a route or a task. Empty by default,
+  with the `NeutralHost`, and from a daemon that has not wired its contexts yet. The core's test
+  extension answers it at `GET /ext/test/harness-versions`.
 - `runs(actor, RunPeriod)`, `run_events(actor, run_id)`, `run_steering(actor, run_id)` (0.45):
   the history of the Runs, derived at each read from the event log and the transcripts, for an
   extension that builds a historical view without accumulating `on_event`
@@ -1385,9 +1397,10 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   the outbound link to the daemon. The binary of a distribution run as `pdo runner <args…>` asks
   its extensions; with none answering, it refuses to start. Only `manifest` is called there
   besides. The core reads `--root <dir>` (where Runs are cloned, `~/.pdo/runner` by default),
-  `--name <name>`, `--reconnect-ms <ms>` and `--transcript-ms <ms>` (how often the transcript of
-  each live node is relayed to the daemon, 2 seconds by default); every argument reaches the
-  extension. It reads the Runner's Dépôts de référence too: `--reference on|off` (on by default),
+  `--name <name>`, `--reconnect-ms <ms>`, `--transcript-ms <ms>` (how often the transcript of
+  each live node is relayed to the daemon, 2 seconds by default) and `--harness-probe-ms <ms>`
+  (how often it probes the versions of its harnesses, 10 minutes by default); every argument
+  reaches the extension. It reads the Runner's Dépôts de référence too: `--reference on|off` (on by default),
   `--reference-max-size <size>` (`10G` by default; `K`, `M`, `G`, `T` are powers of 1024) and
   `--reference-max-age <duration>` (`7d` by default; `s`, `m`, `h`, `d`).
   `RunnerModeArgs::reference_repos()` reads them as the core does, defaults included, into a
@@ -1558,6 +1571,16 @@ What a Run on a provided Runner does differently:
   acknowledged once written, at most 4 unacknowledged per connection. The extension carries those
   frames as any other, unread. The port mount of a Run on a Runner of an earlier revision answers a
   502 asking to update its `pdo`.
+- **Its harnesses are declared.** A Runner of protocol revision 10 probes the harnesses installed
+  on its machine (each one of the registry, embedded or declared in its `~/.pdo/harnesses/`, whose
+  binary is on its harness `PATH`: `<binary> --version`) at its start, every `--harness-probe-ms`
+  (10 minutes by default, `0` never) and before each launch of a node, in the background. Its
+  answer to the opening of a link declares what the last probe read (`harnesses`); a probe that
+  reads something else sends the whole new set (event `harness_versions`), which replaces the
+  previous one; an unchanged probe sends nothing. So a harness updated on the Runner's machine is
+  seen without restarting `pdo runner`, within the probe period or at the next node. A binary that
+  does not answer keeps the version it last answered; one no longer installed is dropped.
+  `Host::harness_versions` reads them. A Runner of an earlier revision declares none.
 - **`RUSTC_WRAPPER` follows the Runner.** A node's session exports `RUSTC_WRAPPER=sccache` when
   sccache is on the `PATH` of the Runner that launches it, whatever the daemon's.
 

@@ -116,6 +116,11 @@ pub trait Harnesses: Send + Sync {
     /// not, and answer its entry of the page's `harness_descriptors.harnesses`;
     /// `None` when no harness is called `name`.
     fn refresh<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Option<serde_json::Value>>;
+    /// The version of every installed harness that answered one, by name.
+    /// None by default.
+    fn versions(&self) -> BoxFuture<'_, std::collections::BTreeMap<String, String>> {
+        Box::pin(async { std::collections::BTreeMap::new() })
+    }
 }
 
 /// Who hears that what `GET /settings` serves changed: every open page reads

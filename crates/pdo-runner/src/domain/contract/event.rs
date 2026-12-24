@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::wire::{AgentCall, FileBlob, SessionProbe};
 use super::AttemptKey;
 use crate::domain::disk::DiskReport;
+use crate::domain::harness_versions::HarnessVersions;
 use crate::domain::host_diagnostics::HostDiagnostics;
 
 /// A Runner's own counter of the events it emits, from 1. The decision side
@@ -193,6 +194,12 @@ pub enum RunnerEvent {
     /// The *Santé du disque* of the Runner, sent with its heartbeat.
     /// Protocol 3: never sent on a link that settled on 2.
     DiskReport(DiskReport),
+    /// The versions of the Runner's harnesses changed since it last declared
+    /// them (its `Welcome`, or the previous event): the new ones, whole, to
+    /// replace them. Revision 10
+    /// ([`HARNESS_VERSIONS_REVISION`](super::HARNESS_VERSIONS_REVISION)):
+    /// never sent on a link that settled below it.
+    HarnessVersions { harnesses: HarnessVersions },
 }
 
 impl RunnerEvent {
@@ -213,7 +220,8 @@ impl RunnerEvent {
             | RunnerEvent::OutputsChanged { .. }
             | RunnerEvent::Heartbeat
             | RunnerEvent::SessionsProbe { .. }
-            | RunnerEvent::DiskReport(_) => DeliveryClass::BestEffort,
+            | RunnerEvent::DiskReport(_)
+            | RunnerEvent::HarnessVersions { .. } => DeliveryClass::BestEffort,
         }
     }
 
@@ -234,7 +242,8 @@ impl RunnerEvent {
             RunnerEvent::Inventory { .. }
             | RunnerEvent::Heartbeat
             | RunnerEvent::SessionsProbe { .. }
-            | RunnerEvent::DiskReport(_) => None,
+            | RunnerEvent::DiskReport(_)
+            | RunnerEvent::HarnessVersions { .. } => None,
         }
     }
 
@@ -256,6 +265,7 @@ impl RunnerEvent {
             RunnerEvent::Heartbeat => "heartbeat",
             RunnerEvent::SessionsProbe { .. } => "sessions_probe",
             RunnerEvent::DiskReport(_) => "disk_report",
+            RunnerEvent::HarnessVersions { .. } => "harness_versions",
         }
     }
 }
@@ -371,6 +381,9 @@ mod tests {
                 runs: vec![],
                 measured_at: None,
             }),
+            RunnerEvent::HarnessVersions {
+                harnesses: [("claude".to_string(), "2.1.355".to_string())].into(),
+            },
         ]
     }
 
@@ -413,6 +426,7 @@ mod tests {
                 ("heartbeat", BestEffort),
                 ("sessions_probe", BestEffort),
                 ("disk_report", BestEffort),
+                ("harness_versions", BestEffort),
             ]
         );
     }

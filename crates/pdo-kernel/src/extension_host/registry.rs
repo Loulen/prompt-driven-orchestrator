@@ -60,6 +60,9 @@ pub(super) struct Registry {
     /// What resolves the effective session cap for `Host::session_cap`,
     /// once the daemon wired its contexts.
     pub(super) session_cap: OnceLock<Arc<dyn SessionCaps>>,
+    /// What reads the versions of the harnesses for `Host::harness_versions`,
+    /// once the daemon wired its contexts.
+    pub(super) harness_versions: OnceLock<Arc<dyn super::HarnessVersionSource>>,
     /// What learns that a provided Runner is lost, for `Host::runner_lost`
     /// (API 0.41), once the daemon wired its contexts.
     pub(super) runner_signals: OnceLock<Arc<dyn RunnerSignals>>,

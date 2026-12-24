@@ -130,7 +130,7 @@ stress:
 # answer "already green" on a SHA green at that level or above (clean tree, same
 # toolchain). FRESH=1: a complete pass.
 # nextest ne lance pas les doctests : INTEGRATION et FULL ont leur étape `--doc`.
-# E2E_PORT: the port of FULL's E2E daemon (5273 by default).
+# E2E_PORT: the first port of FULL's browser tests (5273 by default).
 test:
 	@SCOPE='$(SCOPE)' BASE='$(BASE)' DRY_RUN='$(DRY_RUN)' FRESH='$(FRESH)' TEST_SOURCE_BRANCH='$(PDO_SOURCE_BRANCH)' \
 	  $(NO_PDO_ENV) $(if $(E2E_PORT),PDO_E2E_PORT=$(E2E_PORT)) node scripts/gates/test.mjs

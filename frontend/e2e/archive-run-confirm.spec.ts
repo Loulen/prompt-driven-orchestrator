@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Route } from "@playwright/test";
+import { test, expect, type Page, type Route } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { cleanupRuns, runMultipart, E2E_HOME } from "./helpers";

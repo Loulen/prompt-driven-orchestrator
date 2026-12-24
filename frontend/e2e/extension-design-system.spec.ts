@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -78,6 +78,7 @@ test("an extension page made of the primitives only looks native and follows the
     if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") external.push(request.url());
   });
   await playKitExtension(page);
+  await page.clock.install();
   await page.goto("/");
   await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
 
@@ -105,7 +106,7 @@ test("an extension page made of the primitives only looks native and follows the
   await expect(menu).toHaveCount(0);
   // The focus Escape gives back to the trigger opens no tooltip.
   await expect(more).toBeFocused();
-  await page.waitForTimeout(600);
+  await page.clock.runFor(1_000);
   await expect(page.getByRole("tooltip")).toHaveCount(0);
   await kit.getByRole("button", { name: "Deploy", exact: true }).click();
   const modal = page.getByRole("dialog", { name: "Deploy qa" });

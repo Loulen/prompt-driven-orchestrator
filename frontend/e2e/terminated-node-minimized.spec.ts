@@ -1,9 +1,8 @@
-import { test, expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import { test, expect } from "./instance";
+import type { Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
-import { cleanupRuns, runMultipart, showTerminalTab, E2E_HOME } from "./helpers";
+import { cleanupRuns, runMultipart, showTerminalTab, E2E_HOME, E2E_TARGET_REPO, openRun, openNode } from "./helpers";
 
 // Layer 3b — Terminated-node default layout (#346).
 //
@@ -19,8 +18,6 @@ import { cleanupRuns, runMultipart, showTerminalTab, E2E_HOME } from "./helpers"
 // the fail endpoint, as in failed-node.spec.ts); it exercises the exact same
 // `nodeSessionEnded` → minimized code path as `completed` / `stopped`.
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
 const PIPELINE_NAME = `e2e-terminated-minimized-${process.pid}-${Date.now()}`;
 // Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059), not in the
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
@@ -104,7 +101,7 @@ test("a terminated node opens minimized with the Outputs on screen, and the bar 
 
   // 2. Seed a `summary` output so the Outputs section has a clickable card.
   const summaryDir = path.join(
-    WORKSPACE_ROOT,
+    E2E_TARGET_REPO,
     ".pdo",
     "runs",
     runId,
@@ -128,13 +125,8 @@ test("a terminated node opens minimized with the Outputs on screen, and the bar 
 
   // 4. Select the run, then the worker node, then the Run tab — WITHOUT any
   //    terminal-reveal gesture (that is exactly what #346 removes the need for).
-  await page
-    .locator(`[data-run-row="${runId}"]`)
-    .click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  await page.waitForTimeout(500);
-  const node = page.getByText("worker", { exact: true }).first();
-  await expect(node).toBeVisible({ timeout: 5_000 });
-  await node.click();
+  await openRun(page, runId);
+  await openNode(page, "worker");
   await showTerminalTab(page);
 
   const runTab = page.getByTestId("inspector-tab-run");

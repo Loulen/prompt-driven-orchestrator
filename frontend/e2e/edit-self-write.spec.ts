@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { confirmSaveVersion, openPipelineForEdit, E2E_HOME } from "./helpers";
@@ -13,6 +13,9 @@ const PIPELINE_NAME = `e2e-edit-self-write-${process.pid}-${Date.now()}`;
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
 const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
+/** A file the test writes last, to know that the watcher is done with the ones before. */
+const AFTER = `e2e-written-after-${process.pid}-${Date.now()}`;
+const AFTER_PATH = path.join(PIPELINE_DIR, `${AFTER}.yaml`);
 const PROMPTS_DIR = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.prompts`);
 
 // `prompt_file` follows the convention save_pipeline writes to (`<id>.prompts/<node>.md`)
@@ -73,6 +76,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await fs.rm(PIPELINE_PATH, { force: true });
+  await fs.rm(AFTER_PATH, { force: true });
   await fs.rm(PROMPTS_DIR, { recursive: true, force: true });
 });
 
@@ -91,17 +95,15 @@ test("post-save keystrokes survive the broadcast cycle (#17)", async ({ page }) 
   await page.getByTestId("save-button").click();
   await confirmSaveVersion(page);
 
-  // Wait for the watcher broadcast cycle to settle.
-  await page.waitForTimeout(1900);
-
-  // Second edit, performed in the danger window between the daemon's write
-  // and the (would-be) broadcast.
+  // Second edit, in the danger window between the daemon's write and what its watcher would say.
   await promptArea.fill("MARKER_A_then_MARKER_B");
 
-  // Explicit save again, then cover the broadcast/reload window.
+  // Explicit save again. The watcher says what it saw in the order it saw it: once the page lists a
+  // file written after the save, whatever it had to say of the save has been said.
   await page.getByTestId("save-button").click();
   await confirmSaveVersion(page);
-  await page.waitForTimeout(3000);
+  await fs.writeFile(AFTER_PATH, SEED_YAML.replace(`name: ${PIPELINE_NAME}`, `name: ${AFTER}`));
+  await expect(page.getByText(AFTER)).toBeVisible();
 
   await expect(promptArea).toHaveValue("MARKER_A_then_MARKER_B");
 

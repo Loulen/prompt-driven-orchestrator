@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "e2e": "playwright test",
-    "e2e:journeys": "playwright test -c playwright.journeys.config.ts"
+    "e2e:journeys": "playwright test --project=journeys"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",

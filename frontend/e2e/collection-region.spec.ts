@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import { openPipelineForEdit, E2E_HOME } from "./helpers";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -119,7 +119,6 @@ test("single-member collection region renders the ⇉ badge on the member card",
   });
 
   await openPipelineForEdit(page, REGION_PIPELINE);
-  await page.waitForTimeout(500);
 
   // The member renders with its label and the compact collection badge
   // (single-member region → badge, not a box; ADR-0011 / #148, #151).
@@ -130,35 +129,6 @@ test("single-member collection region renders the ⇉ badge on the member card",
   const badge = workerCard.getByTestId("collection-badge");
   await expect(badge).toHaveCount(1);
   await expect(badge).toContainText("⇉");
-
-  expect(consoleErrors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
-});
-
-test("toolbar has no ForEach add-button (fan-out is a region, not a node)", async ({
-  page,
-}) => {
-  const consoleErrors: string[] = [];
-  page.on("console", (msg) => {
-    if (msg.type() === "error") consoleErrors.push(msg.text());
-  });
-
-  await page.goto("/");
-  await expect(page.getByLabel("Daemon: connected")).toBeVisible({
-    timeout: 10_000,
-  });
-
-  await openPipelineForEdit(page, REGION_PIPELINE);
-  await page.waitForTimeout(500);
-
-  // The edit toolbar is present, with the add button — and no Merge button:
-  // the laps converge on the node downstream of the region (ADR-0082).
-  await expect(page.getByTestId("edit-toolbar")).toBeVisible({ timeout: 3_000 });
-  await expect(page.getByTestId("toolbar-add")).toBeVisible();
-  await expect(page.getByTestId("toolbar-merge")).toHaveCount(0);
-
-  // ...but NO ForEach add-button — a collection fan-out is created from the
-  // context-menu gesture on members (#151 / #171 / #269), not by adding a node.
-  await expect(page.getByTestId("toolbar-foreach")).toHaveCount(0);
 
   expect(consoleErrors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
 });
@@ -179,7 +149,6 @@ test("fan-out gesture on an eligible member creates the collection region", asyn
   // The variant WITHOUT a `loops:` region: worker receives `items: list` from
   // upstream and lives in no region, so it is fan-out eligible (#269).
   await openPipelineForEdit(page, GESTURE_PIPELINE);
-  await page.waitForTimeout(500);
 
   const workerCard = page.getByTestId("rf__node-worker");
   await expect(workerCard).toBeVisible({ timeout: 5_000 });

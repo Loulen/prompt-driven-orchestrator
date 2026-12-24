@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 
 // Layer 3b smoke (testing pyramid per ADR 0004). Wires up the e2e harness:
 // proves that Playwright can boot the real daemon, the bundle serves, the

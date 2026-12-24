@@ -94,7 +94,7 @@ test("a front config outside frontend/src runs the whole vitest suite", () => {
 });
 
 test("an E2E spec is typechecked and linted, never handed to vitest", () => {
-  assert.deepEqual(names(unit(["frontend/e2e/run-ledger.ts"])), ["fmt", "tidy", "typecheck", "lint"]);
+  assert.deepEqual(names(unit(["frontend/e2e/helpers.ts"])), ["fmt", "tidy", "typecheck", "lint"]);
 });
 
 test("a fresh checkout installs the frontend dependencies before the typecheck", () => {

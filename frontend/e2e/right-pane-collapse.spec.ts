@@ -1,8 +1,8 @@
-import { test, expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import { test, expect } from "./instance";
+import type { Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { cleanupRuns, openPipelineForEdit, runMultipart, E2E_HOME } from "./helpers";
+import { cleanupRuns, openPipelineForEdit, runMultipart, E2E_HOME, openRun } from "./helpers";
 
 // Layer 3b — the right pane collapses when it has nothing to show (Notion #6 /
 // #949, CONTEXT.md « Panneau de droite replié »). Verifies:
@@ -282,9 +282,7 @@ test("a Run tab with an empty selection keeps its Run panel", async ({
       }, { timeout: 15_000 })
       .toBe("failed");
 
-    await page
-      .locator(`[data-run-row="${run_id}"]`)
-      .click({ timeout: 5_000, position: { x: 5, y: 5 } });
+    await openRun(page, run_id);
     await expect(page.getByTestId("tab-list")).toBeVisible({ timeout: 10_000 });
     await clickEmptyCanvas(page);
     await expect(page.getByTestId("pipeline-info-panel")).toBeVisible({ timeout: 5_000 });

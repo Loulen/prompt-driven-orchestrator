@@ -1,9 +1,9 @@
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "./instance";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanupRuns, runMultipart, E2E_TARGET_REPO, E2E_HOME } from "./helpers";
+import { cleanupRuns, runMultipart, E2E_TARGET_REPO, E2E_HOME, openRun } from "./helpers";
 import { UI_MODULE_MAJOR } from "../src/shared/extensions/uiModuleVersion";
 
 // Stage 5 (ADR-0080) — #931, #29: the UI locations (Emplacements d'UI) in a real
@@ -256,9 +256,10 @@ async function playTestExtension(page: Page, reactMajor = REACT_MAJOR) {
   return { bundleRequests: () => bundleRequests, commands: () => commands };
 }
 
-// The page may read the list of Runs again just as a test ends: a mock still
-// waiting for the daemon's answer would then throw, and fail the test.
-test.afterEach(({ page }) => page.unrouteAll({ behavior: "wait" }));
+// The page may read its Runs again just as a test ends: a mock still waiting for the daemon's answer
+// would then throw, and fail the test. Not `wait`: of two such mocks, Playwright takes the second
+// request from its handler once the first has answered (« Route is already handled »).
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 test.beforeEach(async ({ page, baseURL }) => {
   if (runId) return;
@@ -299,7 +300,7 @@ test("the four slots show the test extension's contributions", async ({ page }) 
   await page.keyboard.press("Escape");
 
   // Detail tab of the Run → its attributes.
-  await page.locator(`[data-run-row="${runId}"]`).click({ position: { x: 5, y: 5 } });
+  await openRun(page, runId);
   await page.getByTestId("toolbar-info").click();
   // A narrow strip puts the extension's tab behind the « More tabs » chevron.
   const runTab = page.getByTestId("info-tab-ext-test:run-tab");
@@ -327,7 +328,7 @@ test("marker/item and marker/detail: Start and End of a Run carry a row and a se
   await playTestExtension(page);
   await page.goto("/");
   await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
-  await page.locator(`[data-run-row="${runId}"]`).click({ position: { x: 5, y: 5 } });
+  await openRun(page, runId);
 
   const start = page.locator('[data-testid="node-card"][data-kind="start"]');
   const end = page.locator('[data-testid="node-card"][data-kind="end"]');
@@ -367,7 +368,7 @@ test("topbar/end: an icon before Stats, its page with the context, a command, a 
   await expect(page.getByTestId("extension-topbar-end-test:show-context")).toHaveCount(0);
 
   // Select the Run, open the page: it shows the Run.
-  await page.locator(`[data-run-row="${runId}"]`).click({ position: { x: 5, y: 5 } });
+  await openRun(page, runId);
   await icon.click();
   await expect(page.getByTestId("test-page-run")).toContainText(`Run ${runId}`);
   await expect(page).toHaveURL(/#\/ext\/test\/topbar\/end$/);

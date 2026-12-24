@@ -1,27 +1,26 @@
-import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { type Page, expect } from "@playwright/test";
 
-import { e2eHome, e2ePort } from "./e2e-home";
+import { e2eHome, e2ePort, e2eRoot } from "./e2e-home";
+
+/** The port of this worker's instance (instance.ts): workers side by side have one each. */
+export const E2E_PORT = e2ePort() + Number(process.env.TEST_PARALLEL_INDEX ?? 0);
+
+/** Where this worker's instance answers. */
+export const E2E_BASE_URL = `http://127.0.0.1:${E2E_PORT}`;
 
 /**
- * The repository a layer-3b Run or Trigger must name (#470, ADR-0033).
- *
- * `target_repo` is **required** at every write boundary: the daemon's own working
- * directory is no longer an implicit Run target. The e2e daemon runs with
- * `cwd: ".."` (playwright.config), so naming the workspace root here reproduces
- * exactly what these specs relied on before — now stated instead of defaulted.
- *
- * Use `runBody` / `runMultipart` below rather than pasting this into each spec: a
- * literal per call site is how the omission crept in in the first place.
+ * The home of this worker's instance (CORE-589): its pipelines are in `E2E_HOME/.pdo/pipelines`,
+ * its folder explorer opens there. Never the real home, which the suite must not write into.
  */
-export const E2E_TARGET_REPO = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+export const E2E_HOME = e2eHome(E2E_PORT);
+
+/**
+ * The repository a Run or a Trigger names (`target_repo` is required at every write boundary, #470,
+ * ADR-0033): this worker's own, with a README, a `.gitignore` and an `origin`.
+ */
+export const E2E_TARGET_REPO = path.join(e2eRoot(E2E_PORT), "workspace", "workspace");
 
 /**
  * A `POST /runs` JSON body with `target_repo` filled in (#470). Pass the fields
@@ -50,6 +49,29 @@ export function runMultipart(fields: Record<string, string>): Record<string, str
 export async function openPipelineForEdit(page: Page, name: string): Promise<void> {
   await page.getByRole("tab", { name: "Pipelines" }).click();
   await page.getByText(name).first().click({ timeout: 5_000 });
+  await expect(page).toHaveURL(new RegExp(`#/pipelines/.*${name}`));
+  await expect(page.locator(".react-flow__node").first()).toBeVisible();
+}
+
+/** Opens a Run from its row: its canvas is drawn and its panel shows what the app opened on by itself. */
+export async function openRun(page: Page, runId: string): Promise<void> {
+  // The label's top left: under the pointer, the rest of the row holds its buttons.
+  await page.locator(`[data-run-row="${runId}"]`).click({ position: { x: 5, y: 5 } });
+  await expect(page).toHaveURL(new RegExp(`#/runs/${runId}`));
+  await expect(page.locator(".react-flow__node").first()).toBeVisible();
+  await expect(page.getByTestId("inspector-tab-run").or(page.getByTestId("pipeline-info-panel")).first()).toBeVisible();
+}
+
+/**
+ * Opens a node of the Run on screen. PDO hides every card for an instant each time it reads the Run
+ * again (CORE-710): a click that fell on the background then is given again.
+ */
+export async function openNode(page: Page, name: string): Promise<void> {
+  const opened = page.getByTestId("node-detail-header").getByRole("heading", { name, exact: true });
+  await expect(async () => {
+    await page.locator(".react-flow").getByText(name, { exact: true }).click({ timeout: 2_000 });
+    await expect(opened).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
 }
 
 /**
@@ -77,9 +99,9 @@ export async function pickPipeline(page: Page, pipelineId: string): Promise<void
   // A pipeline created through the API is born a test pipeline, folded behind
   // « Show test pipelines » until somebody validates it.
   const showTests = page.getByTestId("pipeline-select-show-tests");
-  if (!(await option.isVisible()) && (await showTests.isVisible())) {
-    if ((await showTests.getAttribute("aria-expanded")) !== "true") await showTests.click();
-  }
+  // The list may still be loading: one or the other says it has come.
+  await expect(option.or(showTests).filter({ visible: true }).first()).toBeVisible();
+  if (!(await option.isVisible()) && (await showTests.getAttribute("aria-expanded")) !== "true") await showTests.click();
   await option.click();
 }
 
@@ -99,17 +121,8 @@ export async function openRunNodeDetails(
   runId: string,
   nodeName: string,
 ): Promise<void> {
-  // Click at the label's top-left, not its center: hovering the row reveals up
-  // to four action icons (rename/pause/retry-all/open-session/cleanup, #110 +
-  // #316) that shift layout mid-click — a center click can land on the rename
-  // pencil, opening the inline rename input instead of selecting the run.
-  await page
-    .locator(`[data-run-row="${runId}"]`)
-    .click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  await page.waitForTimeout(500);
-  const node = page.getByText(nodeName, { exact: true }).first();
-  await expect(node).toBeVisible({ timeout: 5_000 });
-  await node.click();
+  await openRun(page, runId);
+  await openNode(page, nodeName);
 
   const runPane = page.getByTestId("inspector-pane-run");
   const runTab = page.getByTestId("inspector-tab-run");
@@ -147,76 +160,37 @@ export async function showTerminalTab(page: Page): Promise<void> {
   if ((await tab.count()) && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
 }
 
-/** baseURL of the e2e daemon, mirroring playwright.config's PDO_E2E_PORT. */
-export const E2E_BASE_URL = `http://127.0.0.1:${e2ePort()}`;
+/** One call to the daemon, from a hook, where there is no page. */
+const call = (method: string, route: string, body?: unknown): Promise<Response> =>
+  fetch(E2E_BASE_URL + route, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 
 /**
- * The e2e daemon's home (CORE-589): its pipeline registry is
- * `E2E_HOME/.pdo/pipelines`, its folder explorer opens there. Never the real
- * home, which the suite must not write into.
+ * Archive then forget Runs. A node of theirs is still « running » (no agent ends it): its session and
+ * its place under the cap go with the Run.
  */
-export const E2E_HOME = e2eHome(e2ePort());
-
-/**
- * Archive one or more runs and reap their node + manager tmux sessions
- * (`cleanup_run`).
- *
- * A run whose stub node stays `running` (the e2e `sleep` stub) never reaches a
- * terminal state, so its sessions are not reaped on transition and its node
- * keeps consuming a global admission slot (admission::count_live_node_sessions).
- * Across a full suite that piles up live sessions — eventually throttling later
- * specs into `waiting` and stressing the shared tmux server. Calling this from
- * `afterAll` keeps each spec's footprint near zero.
- *
- * Uses `fetch` (not a Page fixture) so it works in `afterAll`, where no page is
- * available. Best-effort: never throws. The guarantee is the run ledger
- * (`run-ledger.ts`, CORE-341): after the suite it reaps every Run a spec left
- * behind and fails on any leftover branch or worktree. This helper still frees
- * the admission slots mid-suite, and records each id in the ledger so the
- * teardown checks its git leftovers too.
- */
-export async function cleanupRuns(
-  ...runIds: (string | undefined)[]
-): Promise<void> {
+export async function cleanupRuns(...runIds: (string | undefined)[]): Promise<void> {
   for (const runId of runIds) {
     if (!runId) continue;
-    try {
-      await recordInLedger(runId);
-      // Archive: marks the run terminal (frees its admission slot) + reaps its
-      // node/manager tmux sessions.
-      await fetch(`${E2E_BASE_URL}/runs/${runId}/commands`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "cleanup_run", force: true }),
-      });
-      // Forget: drop the archived run from the runs list entirely, so a spec's
-      // runs leave no residue that could perturb another spec's run-list
-      // selectors. Requires the run to be Archived first (the call above).
-      await fetch(`${E2E_BASE_URL}/runs/${runId}`, { method: "DELETE" });
-    } catch {
-      // best-effort teardown
-    }
+    await call("POST", `/runs/${runId}/commands`, { kind: "cleanup_run", force: true });
+    await call("DELETE", `/runs/${runId}`);
   }
 }
 
 /**
- * Tell the run ledger (`run-ledger.ts`) a spec reaped this Run itself, with its
- * pipeline: the Run is gone from `GET /runs` by the teardown, which still
- * checks its git leftovers and must name it.
+ * What a file that made Runs or Triggers ends on (`test.afterAll(leaveNoRun)`): the next file this
+ * worker plays finds an instance that has neither, whoever made them.
  */
-async function recordInLedger(runId: string): Promise<void> {
-  const ledger = process.env.PDO_E2E_RUN_LEDGER;
-  if (!ledger) return;
-  let pipeline = "";
-  try {
-    const resp = await fetch(`${E2E_BASE_URL}/runs/${runId}`);
-    if (resp.ok) pipeline = ((await resp.json()) as { pipeline_name?: string }).pipeline_name ?? "";
-  } catch {
-    // The id alone still widens the teardown's git check.
-  }
-  try {
-    fs.appendFileSync(ledger, `${runId}\t${pipeline}\n`);
-  } catch {
-    // The ledger only widens the teardown's git check; never fail a spec on it.
+export async function leaveNoRun(): Promise<void> {
+  const read = async (route: string) => (await (await call("GET", route)).json()) as { run_id: string; id: string }[];
+  for (const { id } of await read("/triggers")) await call("DELETE", `/triggers/${id}`);
+  // A Run launched by another goes first: each pass forgets those nothing holds any more.
+  for (let pass = 0; pass < 3; pass++) {
+    const runs = [...(await read("/runs")), ...(await read("/runs?archived=only&limit=200"))];
+    if (runs.length === 0) return;
+    await cleanupRuns(...runs.map((run) => run.run_id));
   }
 }

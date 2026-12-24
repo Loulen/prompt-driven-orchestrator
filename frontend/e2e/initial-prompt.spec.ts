@@ -1,8 +1,10 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { expectNonZeroBBox } from "./assertions";
-import { runMultipart, E2E_HOME } from "./helpers";
+import { runMultipart, E2E_HOME, leaveNoRun, openRun, openNode } from "./helpers";
+
+test.afterAll(leaveNoRun);
 
 // Layer 3b — Initial prompt section (#26).
 // Verifies: selecting a running node shows the initial prompt containing
@@ -50,7 +52,6 @@ edges:
 const ROLE_PROMPT = "You are a worker. Do the task.\n";
 
 test.beforeAll(async () => {
-  process.env.PDO_TMUX_CMD_OVERRIDE = "exec sleep 300";
   await fs.mkdir(PROMPTS_DIR, { recursive: true });
   await fs.writeFile(PIPELINE_PATH, SEED_YAML);
   await fs.writeFile(path.join(PROMPTS_DIR, "worker.md"), ROLE_PROMPT);
@@ -59,7 +60,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await fs.rm(PIPELINE_PATH, { force: true });
   await fs.rm(PROMPTS_DIR, { recursive: true, force: true });
-  delete process.env.PDO_TMUX_CMD_OVERRIDE;
 });
 
 test("selecting a running node shows initial prompt with ## Inputs", async ({
@@ -82,19 +82,16 @@ test("selecting a running node shows initial prompt with ## Inputs", async ({
   const { run_id } = await resp.json();
 
   // Wait for the run to appear in the list and click it
-  await page.locator(`[data-run-row="${run_id}"]`).click({ timeout: 5_000, position: { x: 5, y: 5 } });
+  await openRun(page, run_id);
 
   const reactFlow = page.locator(".react-flow");
   await expect(reactFlow).toBeVisible({ timeout: 5_000 });
   await expectNonZeroBBox(reactFlow);
 
-  // The worker node only spawns after the start node auto-completes; wait for
-  // it to enter a running state so its prompt becomes fetchable.
-  await page.waitForTimeout(1_500);
   const workerNode = page.getByText("worker", { exact: true }).first();
   await expect(workerNode).toBeVisible({ timeout: 5_000 });
   await expectNonZeroBBox(workerNode);
-  await workerNode.click();
+  await openNode(page, "worker");
 
   // Selecting a run auto-opens the run for edit, so the right pane is the
   // tabbed InspectorTabs. NodeDetailPanel (which owns the prompt block) lives
@@ -140,12 +137,4 @@ test("selecting a running node shows initial prompt with ## Inputs", async ({
   const text = await promptBlock.textContent();
   expect(text).toContain("## Outputs");
 
-  // Cleanup: kill the tmux session
-  const sessionName = `pdo-${run_id}-worker-iter-1`;
-  const { execSync } = await import("node:child_process");
-  try {
-    execSync(`tmux kill-session -t ${sessionName}`, { stdio: "ignore" });
-  } catch {
-    // session may already be dead
-  }
 });

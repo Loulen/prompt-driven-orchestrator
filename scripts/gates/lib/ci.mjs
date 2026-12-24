@@ -124,7 +124,7 @@ const EXTRA = [
 ];
 
 // The CI runs a long suite in shards, one runner each (`--partition hash:${{ matrix.shard }}/4`,
-// `--shard=${{ matrix.shard }}/5`): FULL drops the shard and runs the whole suite once.
+// `--shard=${{ matrix.shard }}/4`): FULL drops the shard and runs the whole suite once.
 const SHARD = / --(?:partition|shard)[= ]\S*\$\{\{ matrix\.\w+ \}\}\S*/g;
 // The Rust jobs of the CI compile without the UI, their runners having no `node_modules`.
 // FULL installs them, and its smoke step checks the UI of the binary these steps build.

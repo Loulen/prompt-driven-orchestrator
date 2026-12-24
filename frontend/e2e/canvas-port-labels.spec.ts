@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import { openPipelineForEdit, E2E_HOME } from "./helpers";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -136,7 +136,6 @@ test("no output dot and no input pill is rendered (#844, ADR-0082)", async ({
   });
 
   await openPipelineForEdit(page, PIPELINE_NAME);
-  await page.waitForTimeout(500);
 
   // The seed declares 10 output ports across the node types. NONE of them draws
   // anything on a card: an output is named on the edge that carries it (#845),
@@ -162,7 +161,6 @@ test("the whole card border is the drag-source (#844)", async ({ page }) => {
   });
 
   await openPipelineForEdit(page, PIPELINE_NAME);
-  await page.waitForTimeout(500);
 
   // Four source strips per card that declares an output, one per side, each
   // stretched along its whole border — not a 6px square in a corner.
@@ -188,7 +186,6 @@ test("dragging from the rim draws the grid-snapped preview, with no label (#844)
   });
 
   await openPipelineForEdit(page, PIPELINE_NAME);
-  await page.waitForTimeout(500);
 
   const rim = page.getByTestId("rim-source-bottom").first();
   await expect(rim).toBeVisible({ timeout: 5_000 });

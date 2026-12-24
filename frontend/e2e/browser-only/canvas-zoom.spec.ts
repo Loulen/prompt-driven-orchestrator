@@ -74,11 +74,13 @@ for (const [zoom, grid] of [
       await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
       await page.mouse.up();
       await expect(wires).toHaveCount(3);
+      // The draft's banner comes with its first change and pushes the canvas: measure after it.
+      await expect(page.getByTestId("draft-changes")).toBeVisible();
       const start = await wires.nth(2).locator(".react-flow__edge-path").evaluate((path: SVGPathElement) => {
         const { x, y } = path.getPointAtLength(0).matrixTransform(path.getScreenCTM()!);
         return { x, y };
       });
-      // Against the card, which a banner may have pushed since.
+      // Against the card, which that banner has pushed since the press.
       const card = await box("alpha");
       expect(Math.abs(start.x - card.x - (pressed.x - from.x))).toBeLessThanOrEqual(1 + zoom);
       expect(Math.abs(start.y - card.y)).toBeLessThanOrEqual(1 + zoom);

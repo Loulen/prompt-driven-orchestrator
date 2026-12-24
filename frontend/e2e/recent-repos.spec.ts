@@ -1,11 +1,8 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
-import { cleanupRuns, E2E_HOME } from "./helpers";
+import { cleanupRuns, E2E_HOME, E2E_TARGET_REPO } from "./helpers";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
 const PIPELINE_NAME = `e2e-recent-repos-${process.pid}-${Date.now()}`;
 // The instance pipelines the daemon watches.
 const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
@@ -44,8 +41,6 @@ edges:
 `;
 
 test.beforeAll(async () => {
-  process.env.PDO_TMUX_CMD_OVERRIDE =
-    'exec sh -c "sleep 300"';
   await fs.mkdir(PROMPTS_DIR, { recursive: true });
   await fs.writeFile(PIPELINE_PATH, SEED_YAML);
   await fs.writeFile(path.join(PROMPTS_DIR, "worker.md"), "You are a worker.\n");
@@ -55,7 +50,6 @@ test.afterAll(async () => {
   await cleanupRuns(...createdRunIds);
   await fs.rm(PIPELINE_PATH, { force: true });
   await fs.rm(PROMPTS_DIR, { recursive: true, force: true });
-  delete process.env.PDO_TMUX_CMD_OVERRIDE;
 });
 
 test("a recent repo is pre-filled when runs exist", async ({
@@ -70,14 +64,11 @@ test("a recent repo is pre-filled when runs exist", async ({
     data: {
       pipeline: PIPELINE_NAME,
       input: "seed for recent repos test",
-      target_repo: WORKSPACE_ROOT,
+      target_repo: E2E_TARGET_REPO,
     },
   });
   expect(resp.status()).toBe(201);
   createdRunIds.push(((await resp.json()) as { run_id: string }).run_id);
-
-  // Give the store a moment to refresh
-  await page.waitForTimeout(500);
 
   // Re-navigate so the app fetches recent repos on mount
   await page.goto("/");
@@ -109,7 +100,7 @@ test("clicking a dropdown item fills the input", async ({
     data: {
       pipeline: PIPELINE_NAME,
       input: "seed 1",
-      target_repo: WORKSPACE_ROOT,
+      target_repo: E2E_TARGET_REPO,
     },
   });
   expect(resp1.status()).toBe(201);
@@ -153,7 +144,7 @@ test("typing non-matching path closes the dropdown", async ({
     data: {
       pipeline: PIPELINE_NAME,
       input: "seed",
-      target_repo: WORKSPACE_ROOT,
+      target_repo: E2E_TARGET_REPO,
     },
   });
   expect(resp.status()).toBe(201);

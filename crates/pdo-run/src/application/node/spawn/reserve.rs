@@ -11,6 +11,7 @@ use super::interrupts::*;
 use super::*;
 use crate::application::events::{append_event_with, reload_run_state_with};
 use crate::application::node::prompt as prompt_augmenter;
+use crate::application::scheduler::frontmatter::incoming_frontmatter;
 use crate::application::supervision::panic_payload_message;
 use crate::domain::{event, input_resolution};
 use pdo_pipeline::domain::pipeline;
@@ -111,7 +112,24 @@ pub(super) async fn reserve(
                         &fresh_state,
                         &node.id,
                     ),
-                    input_resolution::absent_sources(spawn_ctx.pipeline, &fresh_state, &node.id),
+                    // ADR-0082: a source counts as delivered only if its edge
+                    // into this node fired at the iteration read (CORE-651).
+                    input_resolution::absent_sources(
+                        spawn_ctx.pipeline,
+                        &fresh_state,
+                        &node.id,
+                        iter,
+                        &input_resolution::Routing {
+                            frontmatter_by_node: &incoming_frontmatter(
+                                spawn_ctx.pipeline,
+                                &fresh_state,
+                                &node.id,
+                                iter,
+                                spawn_ctx.artifacts_dir,
+                            ),
+                            vars: spawn_ctx.resolved_vars,
+                        },
+                    ),
                     prompt_augmenter::secondary_repo_contexts(
                         spawn_ctx.run_dir(),
                         &fresh_state.target_repos,

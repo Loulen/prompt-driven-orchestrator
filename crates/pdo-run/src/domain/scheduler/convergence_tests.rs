@@ -367,7 +367,16 @@ fn the_convergence_preamble_names_only_the_branch_not_taken() {
     // `notes` from itemizer are there; only `fallback` is absent, not taken.
     let mut s = state(2, &[(1, DONE), (2, DONE)], &[(1, DONE), (2, DONE)]);
     s.collection_states.get_mut("topics_fanout").unwrap().done = true;
-    let absent = crate::domain::input_resolution::absent_sources(&pipeline(), &s, "summarizer");
+    let fm = HashMap::from([(
+        "reviewer".to_string(),
+        HashMap::from([("verdict".to_string(), serde_yaml::Value::from("PASS"))]),
+    )]);
+    let routing = crate::domain::input_resolution::Routing {
+        frontmatter_by_node: &fm,
+        vars: &HashMap::new(),
+    };
+    let absent =
+        crate::domain::input_resolution::absent_sources(&pipeline(), &s, "summarizer", 1, &routing);
     assert_eq!(
         absent,
         HashMap::from([(

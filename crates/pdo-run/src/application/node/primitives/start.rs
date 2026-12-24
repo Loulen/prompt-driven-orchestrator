@@ -145,6 +145,18 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
             params.pipeline,
             params.run_state,
             params.node_id,
+            params.iter,
+            &crate::domain::input_resolution::Routing {
+                frontmatter_by_node:
+                    &crate::application::scheduler::frontmatter::incoming_frontmatter(
+                        params.pipeline,
+                        params.run_state,
+                        params.node_id,
+                        params.iter,
+                        params.artifacts_dir,
+                    ),
+                vars: params.resolved_vars,
+            },
         ),
         // Absolute snapshot paths: the sub-worktree does not inherit the snapshot
         // files.

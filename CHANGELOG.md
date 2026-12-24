@@ -15,6 +15,10 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.1
+
+- A node that starts just as the previous one ends no longer stays "Interrupted" with "server exited unexpectedly": PDO asks tmux again.
+
 ## 2.143.0
 
 - **Behavior change**: the pilot guard of a hosted session is now asked for terminating it too,

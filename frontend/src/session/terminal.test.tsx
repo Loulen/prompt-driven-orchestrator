@@ -584,6 +584,49 @@ it("a fallen terminal reconnects when its node goes live again, and only then", 
   expect(daemon.sockets).toHaveLength(before);
 });
 
+it("a session restarted in place is attached again once its old socket fell, and nothing else is (CORE-653)", async () => {
+  const [T1, T2] = ["2026-12-24T11:49:22.204Z", "2026-12-24T11:49:28.334Z"];
+  /** From an open terminal, how many sockets were opened after each step, and whether the veil is there. */
+  const steps = async (...told: (Props | "falls" | "2 s")[]) => {
+    const { change, unmount } = await open({ sessionStart: T1 });
+    let on = S;
+    const seen: string[] = [];
+    for (const step of told) {
+      if (step === "falls") act(() => pty(on).end(1000));
+      else if (step === "2 s") {
+        await settle(2000);
+        await settled();
+      } else {
+        on = step.session ?? S;
+        await change(step);
+      }
+      seen.push(`${daemon.sockets.length}${look().includes(VEIL) ? " veiled" : ""}`);
+    }
+    unmount();
+    daemon.sockets.length = 0;
+    return seen;
+  };
+  expect({
+    // Not at once: the new session may not exist yet when its start is written.
+    "before the veil": await steps("falls", { sessionStart: T2 }, "2 s"),
+    "after the veil": await steps("falls", "2 s", { sessionStart: T2 }),
+    "the same start, asking then answered": await steps("falls", "2 s", { status: "awaiting_user", sessionStart: T1 }, { sessionStart: T1 }),
+    "its socket never fell": await steps({ sessionStart: T2 }, "2 s", "2 s"),
+    "another session shown meanwhile": await steps("falls", { sessionStart: T2 }, { session: "second", sessionStart: T2 }, "2 s"),
+    "the node is not live any more": await steps({ sessionStart: T2 }, { status: "interrupted", sessionStart: T2 }, "falls", "2 s"),
+    "another session with its own start, which falls": await steps({ session: "second", sessionStart: T2 }, "falls", "2 s"),
+  }).toEqual({
+    "before the veil": ["1", "1", "2"],
+    "after the veil": ["1", "1 veiled", "2"],
+    "the same start, asking then answered": ["1", "1 veiled", "1 veiled", "1 veiled"],
+    "its socket never fell": ["1", "1", "1"],
+    // The second socket is that session's own.
+    "another session shown meanwhile": ["1", "1", "2", "2"],
+    "the node is not live any more": ["1", "1", "1", "1 veiled"],
+    "another session with its own start, which falls": ["2", "2", "2 veiled"],
+  });
+});
+
 it("a terminal refused at its opening says why over the empty pane, and offers nothing that would fail", async () => {
   const ACCESS = "GET /sessions/*/pty/access";
   const bar = (session: string) => `<lock> ${session} disconnected [off <copy> Copy selection]`;
@@ -766,6 +809,43 @@ it("a node that settles under the user's eyes goes from its live terminal to its
   expect(daemon.asked()).toHaveLength(2);
 });
 
+it("a node that runs again on the same lap leaves its kept pane for the new session (CORE-655)", async () => {
+  const kept = [frozen("snapshot · session reaped")];
+  daemon.on(PANE, pane("snapshot", "the old conversation"));
+  for (const status of ["running", "awaiting_user"]) {
+    const { change, unmount } = await open({ status: "stopped", paneSource });
+    expect([look(), daemon.sockets.length]).toEqual([kept, 0]);
+    // The Run is open again, its node not launched yet.
+    await change({ status: "pending", paneSource });
+    expect([look(), daemon.sockets.length]).toEqual([kept, 0]);
+    // Straight to the session: to read the pane of a live node may launch its agent.
+    const reads = daemon.asked(/pane/).length;
+    await change({ status, paneSource });
+    expect([look(), daemon.sockets.length, daemon.asked(/pane/).length - reads]).toEqual([UP, 1, 0]);
+    unmount();
+    daemon.sockets.length = 0;
+  }
+  // The pane kept for it comes once it runs again.
+  const late = later(pane("snapshot", "late"));
+  daemon.on(PANE, late.answer);
+  const slow = await open({ status: "stopped", paneSource });
+  await slow.change({ paneSource });
+  late.release();
+  await settled();
+  expect([look(), rowsOf(terms.last), daemon.sockets.length]).toEqual([UP, [], 1]);
+  slow.unmount();
+  daemon.sockets.length = 0;
+  // Its connection fell before it was stopped: one socket more, without the veil of that fall.
+  daemon.on(PANE, pane("snapshot", "the old conversation"));
+  const { change } = await open({ paneSource });
+  act(() => pty().end(1000));
+  await settle(2000);
+  await change({ status: "stopped", paneSource });
+  expect(look()).toEqual(kept);
+  await change({ paneSource });
+  expect([look(), daemon.sockets.length]).toEqual([UP, 2]);
+});
+
 it("a node set aside shows its last screen, why, and what resumes it; resumed, it is live again (ADR-0133)", async () => {
   daemon.on(PANE, pane("snapshot", "waiting for you"));
   const held = { as: "set aside", footer: <p>Resume it</p> };
@@ -777,6 +857,9 @@ it("a node set aside shows its last screen, why, and what resumes it; resumed, i
   const [bar, ...under] = look();
   expect([bar.replace(/^<\w+>/, "<lock>"), under, rowsOf(terms.last)]).toEqual([frozen("snapshot · set aside"), ["Resume it"], ["waiting for you"]]);
   expect(pty().closedWith).toBe(1000);
+  // Held, it keeps that screen whatever its status becomes.
+  await change({ status: "running", paneSource, held });
+  expect([look()[0].replace(/^<\w+>/, "<lock>"), daemon.sockets.length]).toEqual([frozen("snapshot · set aside"), 1]);
   await change({ status: "awaiting_user", paneSource });
   expect(look()).toEqual(UP);
 });

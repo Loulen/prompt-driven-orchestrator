@@ -292,6 +292,33 @@ it("a lap is counted on the loop that holds the node, never on another one's; ou
   });
 });
 
+it("on a Run, a condition and a loop's bound read the value of the variable they name, launched with or by default (CORE-624)", async () => {
+  const back = [edge("reviewer", "writer", { when: { iter: { gte: "$max_iter" } } }), edge("reviewer", "reviewer", { else: true })];
+  const loops = [{ ...AGAIN[0], max_iter: "$max_iter" }] as LoopRegion[];
+  const variables = { max_iter: { type: "int", default: 5 } };
+  const run = looping(undefined, { loop_states: {} });
+  const read = (on: RunState, known?: typeof variables) => {
+    const around = chatPathOf(on, "reviewer", back, loops, known);
+    return [...around.exits.map((x) => [x.label, x.loop]), nodeCounter(on, "reviewer", around, { loops, variables: known })?.label];
+  };
+  expect([read(run, variables), read({ ...run, variables: { max_iter: 3 } }, variables), read(run)]).toEqual([
+    [["Iter ≥ 5", null], ["else", "2/5"], "2/5"],
+    [["Iter ≥ 3", null], ["else", "2/3"], "2/3"],
+    // The tab is not read yet: only the values the Run was launched with are known.
+    [["Iter ≥ $max_iter", null], ["else", "2/$max_iter"], "2/$max_iter"],
+  ]);
+  const over = looping([analyst(), reviewer({ status: "completed", completed_at: at("09:50") }), ran("writer", [])], { loop_states: {} });
+  await openChat(over, {}, { edges: back, loops, variables });
+  expect([...path().filter((line) => /Reviewer|Iter/.test(line)), ...(await open(0))]).toEqual([
+    "<user-round: Interactive agent> Reviewer 2/5 <circle-check: Completed>",
+    "[Iter ≥ 5]",
+    "[<repeat> Reviewer 2/5]",
+    "iter gte 5",
+    "Last evaluated: iter ≥ 5",
+    "Iteration 2 · not taken",
+  ]);
+});
+
 it("a condition reads as a short line, and one row per comparison in the words of the pipeline (CORE-537)", () => {
   const conditions: Record<string, unknown> = {
     equal: { verdict: { eq: "Pass" } }, "not equal": { verdict: { neq: "Fail" } }, under: { iter: { lt: 3 } }, "at most": { iter: { lte: 3 } }, over: { score: { gt: 0.5 } }, "at least": { score: { gte: 0.5 } },
@@ -331,4 +358,9 @@ it("a condition reads as a short line, and one row per comparison in the words o
     "blank text": ["always"],
   });
   expect([conditionLabel(null, true), conditionLabel({ verdict: { eq: "Pass" } }, true)]).toEqual(["else", "else"]);
+  // On a Run, the value of the variable an operand names (CORE-624).
+  const five = (value: unknown) => (value === "$max_iter" ? 5 : value);
+  const [capped, either] = [{ iter: { gte: "$max_iter" } }, { any: [{ iter: { gte: "$max_iter" } }] }];
+  expect([capped, either].map((when) => [conditionLabel(when, false, five), ...conditionPredicates(when, five).map((p) => p.value)])).toEqual([["Iter ≥ 5", "5"], ["Iter ≥ 5", "Iter ≥ 5"]]);
+  expect([conditionLabel(capped, false), conditionPredicates(capped)]).toEqual(["Iter ≥ $max_iter", [{ field: "iter", op: "gte", value: "$max_iter" }]]);
 });

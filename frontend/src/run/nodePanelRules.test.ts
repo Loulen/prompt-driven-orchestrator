@@ -481,6 +481,16 @@ it("a node status the panel does not attach a terminal to says what it waits for
     },
     ([over, iter]) => status.iterationStatusOnShow(node(over), iter),
   );
+  // When it started, for the terminal to see it start again (CORE-653).
+  const first = { iter: 1, status: "completed", started_at: "11:40" };
+  table<[object, number], string | null>(
+    {
+      "an older one": [[{ started_at: "11:49", iterations: [first, { iter: 2, status: "running", started_at: "11:49" }] }, 1], "11:40"],
+      "the current one, whose row lacks it": [[{ started_at: "11:49", iterations: [first, { iter: 2, status: "running", started_at: null }] }, 2], "11:49"],
+      "no row": [[{ started_at: "11:49", iterations: [] }, 2], null],
+    },
+    ([over, iter]) => status.iterationStartOnShow(node(over), iter),
+  );
 });
 
 it("files go in the session of the iteration at work alone, and the panel says why not elsewhere", () => {

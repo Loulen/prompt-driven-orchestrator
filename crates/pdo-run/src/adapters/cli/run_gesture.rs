@@ -68,7 +68,8 @@ pub enum RunGesture {
         #[arg(long)]
         json: bool,
     },
-    /// Reopen a finished Run: what was done stays done, the rest runs again.
+    /// Reopen a finished Run, or one parked by an incident (a dead session):
+    /// what was done stays done, the rest runs again.
     Reopen {
         run_id: String,
         #[arg(long)]

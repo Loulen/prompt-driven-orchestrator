@@ -20,13 +20,14 @@ use std::collections::HashMap;
 use tracing::{error, info};
 
 use crate::application::events::append_event;
-use crate::application::events::load_events;
-use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps};
+use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps, SpawnOutcome};
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_run_pipeline_path;
 use crate::application::scheduler::frontmatter::resolve_completed_frontmatter;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
-use crate::application::scheduler::interpreter::{self as scheduler_interpreter, SpawnDedup};
+use crate::application::scheduler::interpreter::{
+    self as scheduler_interpreter, ActionOutcome, SpawnDedup,
+};
 use crate::domain::scheduler;
 use crate::domain::scheduler::dispatcher as scheduler_dispatcher;
 use crate::Runs;
@@ -36,40 +37,48 @@ pub use super::children_binding::*;
 pub use super::completion_head::*;
 use super::prune::sweep_auto_skips;
 
+/// One launch a tick tried, and what came of it.
+pub struct Launch {
+    pub node_id: String,
+    pub iter: i64,
+    pub outcome: SpawnOutcome,
+}
+
 /// Advance one Run by a single tick: spawn whatever the scheduler says is ready
 /// (plus any pending loop-iteration seeds), or — when there is nothing left to
 /// spawn — complete the Run if every expected node is done.
 ///
-/// A no-op unless the run is `Running` or `AwaitingUser`.
-pub async fn advance_run(state: &Runs, run_id: &str) {
+/// A no-op unless the run is `Running` or `AwaitingUser`. Returns what it tried
+/// to launch, for the commands that answer it; every other caller drops it.
+pub async fn advance_run(state: &Runs, run_id: &str) -> Vec<Launch> {
     // Must run before the readiness sweep: a structurally-unreachable node would
     // otherwise sit forever and the run would never reach "all expected nodes done".
     sweep_auto_skips(state, run_id).await;
 
-    let events = match load_events(state, run_id).await {
+    let events = match state.load_events_for_tick(run_id).await {
         Ok(e) => e,
         Err(e) => {
             error!("advance_run: failed to load events for {run_id}: {e}");
-            return;
+            return Vec::new();
         }
     };
     let Some(run_state) = projection::project(&events) else {
-        return;
+        return Vec::new();
     };
 
     if run_state.status != state::RunStatus::Running
         && run_state.status != state::RunStatus::AwaitingUser
     {
-        return;
+        return Vec::new();
     }
 
     let repo_root = effective_repo_root(state, &run_state);
     let pipeline_path = resolve_run_pipeline_path(state, &run_state);
     let Ok(yaml) = std::fs::read_to_string(&pipeline_path) else {
-        return;
+        return Vec::new();
     };
     let Ok(parse_result) = pipeline::parse_pipeline(&yaml) else {
-        return;
+        return Vec::new();
     };
     let pipeline = parse_result.pipeline;
 
@@ -126,7 +135,7 @@ pub async fn advance_run(state: &Runs, run_id: &str) {
                 &action,
             )
             .await;
-            return;
+            return Vec::new();
         }
         // Don't use [`expected_completion_node_ids`] here: this site must judge
         // against the *current* (post-YAML-edit) pipeline, not the run's frozen
@@ -141,7 +150,7 @@ pub async fn advance_run(state: &Runs, run_id: &str) {
             .map(|n| n.id.clone())
             .collect();
         maybe_complete_run(state, run_id, &pipeline_node_ids, &run_state, false).await;
-        return;
+        return Vec::new();
     }
 
     let spawn_ctx = SpawnContext {
@@ -154,11 +163,11 @@ pub async fn advance_run(state: &Runs, run_id: &str) {
         repo_root: &repo_root,
     };
 
-    spawn_each(state, &spawn_ctx, &ready).await;
+    let mut launches = spawn_each(state, &spawn_ctx, &ready).await;
 
     for action in &loop_seed_actions {
         // InternalOnly, not scheduler dedup: a loop seed is always a fresh iter-1.
-        let _ = scheduler_interpreter::interpret(
+        let done = scheduler_interpreter::interpret(
             state,
             &spawn_ctx,
             &run_state,
@@ -167,6 +176,18 @@ pub async fn advance_run(state: &Runs, run_id: &str) {
             action,
         )
         .await;
+        if let ActionOutcome::Spawned {
+            node_id,
+            iter,
+            outcome,
+        } = done
+        {
+            launches.push(Launch {
+                node_id,
+                iter,
+                outcome,
+            });
+        }
     }
 
     info!(
@@ -174,6 +195,7 @@ pub async fn advance_run(state: &Runs, run_id: &str) {
         ready.len(),
         loop_seed_actions.len()
     );
+    launches
 }
 
 /// Spawn each node in `ready_set` through [`spawn_node`].
@@ -184,12 +206,19 @@ pub async fn spawn_each(
     state: &Runs,
     spawn_ctx: &SpawnContext<'_>,
     ready_set: &[scheduler_dispatcher::ReadySpawn],
-) {
+) -> Vec<Launch> {
+    let mut launches = Vec::new();
     for rs in ready_set {
         if let Some(node) = spawn_ctx.pipeline.nodes.iter().find(|n| n.id == rs.node_id) {
-            spawn_node(SpawnDeps::from_state(state), spawn_ctx, node, rs.iter).await;
+            let outcome = spawn_node(SpawnDeps::from_state(state), spawn_ctx, node, rs.iter).await;
+            launches.push(Launch {
+                node_id: rs.node_id.clone(),
+                iter: rs.iter,
+                outcome,
+            });
         }
     }
+    launches
 }
 
 /// The set of node ids that must all be `Completed` for the Run to be done, as

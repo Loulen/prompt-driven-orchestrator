@@ -1643,7 +1643,9 @@ import {
 | `SessionEvents({ session })` | Its journal, newest first: opened, running, waiting for you (and the question), answered, terminated, exited, relaunched, configuration changed; who did it, when |
 
 The bricks reach the daemon through the routes of a Session hébergée by its id, each guarded by
-the Opération on the Ressource `session`, in its Projet:
+the Opération on the Ressource `session`, in its Projet; terminating, relaunching and configuring
+a session with a [Garde de pilotage](extension-api.md#a-garde-de-pilotage) ask it first (`403` with
+its sentence, `404` when its refusal is concealed):
 
 | Route | Opération | Answers |
 | --- | --- | --- |

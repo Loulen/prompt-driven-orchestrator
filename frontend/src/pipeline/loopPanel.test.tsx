@@ -543,6 +543,22 @@ it("shows the amount a variable gives the cap of a Run, the pipeline keeping its
   ]);
 });
 
+it("shows the laps a variable allows a Run, the field keeping its name (CORE-624)", async () => {
+  const p = doc([loop({ max_iter: "$laps" })], { variables: { laps: { type: "int", default: 5 } } });
+  const page = await onRun(p, run(null));
+  const laps = () => pane()!.filter((line) => /· (lap|max) |\$laps/.test(line));
+  const seen: unknown[] = [["by default", ...laps()]];
+  await page.run(run(null, { variables: { laps: 3 } }));
+  seen.push(["launched with 3", ...laps()]);
+  await page.run(run(null, { variables: { laps: 3 }, region_max_iter_overrides: { review: 8 } }));
+  seen.push(["then raised", ...laps()]);
+  expect(seen).toEqual([
+    ["by default", "<repeat> review‹review› loop · lap 4/5", "review · max 5", "{: $laps}"],
+    ["launched with 3", "<repeat> review‹review› loop · lap 4/3", "review · max 3", "{: $laps}"],
+    ["then raised", "<repeat> review‹review› loop · lap 4/8", "review · max 8 (declared $laps)", "{: $laps}"],
+  ]);
+});
+
 it("greys the end of a loop for who may not end it", async () => {
   await onRun(doc([loop({ max_cost_usd: 5 })]), run(cost(5.12, { cap_usd: 5 }), parked), { before: (d) => (d.state.denied["run end_region r1"] = "You may not end a loop.") });
   await edit();

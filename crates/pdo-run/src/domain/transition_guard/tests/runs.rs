@@ -4,6 +4,10 @@ use pretty_assertions::{assert_eq, assert_str_eq};
 
 use super::*;
 
+/// The operator gives up on the result of `cut`, a node that was stopped.
+const SKIPPED_AFTER_ITS_STOP: &str =
+    r#"node_completed cut#1 {"source": "skip_node", "skipped": true}"#;
+
 #[test]
 fn what_the_guard_answers_in_each_status_of_a_run() {
     let asked = [
@@ -16,6 +20,7 @@ fn what_the_guard_answers_in_each_status_of_a_run() {
         "node_interrupted a#1",
         "node_stale a#1",
         "node_stopped a#1",
+        SKIPPED_AFTER_ITS_STOP,
         "node_started",
         "node_completed",
         "node_failed",
@@ -36,7 +41,8 @@ fn what_the_guard_answers_in_each_status_of_a_run() {
         ("archived", "> run_archived"),
     ]
     .map(|(name, last)| {
-        let nodes = "> node_started done#1\n> node_completed done#1\n> node_started a#1";
+        let nodes = "> node_started done#1\n> node_completed done#1\n> node_started cut#1
+> node_stopped cut#1\n> node_started a#1";
         let journal = format!("{nodes}\n{last}");
         let state = run(&format!("> run_started\n{journal}"));
         let retry = retry_run_precondition(&state, "a", 1).map(|reason| reason.to_string());
@@ -55,6 +61,7 @@ fn what_the_guard_answers_in_each_status_of_a_run() {
     node_interrupted a#1
     node_stale a#1
     node_stopped a#1
+    node_completed cut#1 {"source": "skip_node", "skipped": true}
     run_completed
     run_resumed
     command_issued
@@ -82,6 +89,7 @@ awaiting_user
     node_interrupted a#1
     node_stale a#1
     node_stopped a#1
+    node_completed cut#1 {"source": "skip_node", "skipped": true}
     run_completed
     run_resumed
     command_issued
@@ -109,6 +117,7 @@ paused
     node_interrupted a#1
     node_stale a#1
     node_stopped a#1
+    node_completed cut#1 {"source": "skip_node", "skipped": true}
     run_resumed
     command_issued
   ignored, node done iter 1 is already completed: duplicate completion ignored:
@@ -138,6 +147,8 @@ completed
     node_stopped a#1
     run_resumed
     command_issued
+  refused, run run-1 is Completed: cannot complete node cut iter 1 — resume the run first:
+    node_completed cut#1 {"source": "skip_node", "skipped": true}
   refused, start event without node_id:
     node_started
   refused, completion event without node_id:
@@ -166,6 +177,8 @@ failed
     run_completed
     run_resumed
     command_issued
+  refused, run run-1 is Failed: cannot complete node cut iter 1 — resume the run first:
+    node_completed cut#1 {"source": "skip_node", "skipped": true}
   refused, start event without node_id:
     node_started
   refused, completion event without node_id:
@@ -191,6 +204,8 @@ skipped
     node_stopped a#1
     run_resumed
     command_issued
+  refused, run run-1 is Skipped: cannot complete node cut iter 1 — resume the run first:
+    node_completed cut#1 {"source": "skip_node", "skipped": true}
   refused, start event without node_id:
     node_started
   refused, completion event without node_id:
@@ -216,6 +231,8 @@ halted
     node_stopped a#1
     run_resumed
     command_issued
+  refused, run run-1 is Halted: cannot complete node cut iter 1 — resume the run first:
+    node_completed cut#1 {"source": "skip_node", "skipped": true}
   refused, start event without node_id:
     node_started
   refused, completion event without node_id:
@@ -241,6 +258,8 @@ archived
     node_stopped a#1
     run_resumed
     command_issued
+  refused, run run-1 is Archived: cannot complete node cut iter 1 — resume the run first:
+    node_completed cut#1 {"source": "skip_node", "skipped": true}
   refused, start event without node_id:
     node_started
   refused, completion event without node_id:

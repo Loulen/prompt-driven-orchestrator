@@ -26,6 +26,7 @@ mod parse_cost_cap;
 mod recover;
 mod reeval;
 mod reeval_pass;
+mod relaunch_dead;
 mod request;
 mod restart;
 mod resume_elsewhere;

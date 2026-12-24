@@ -16,7 +16,7 @@ import { diffText, shiftCaret, type Json } from "./model/draftDelta";
 import { orderedLike } from "./model/draftForm";
 import { fieldsLabel, myActor, writerName } from "./model/draftNotice";
 import { libraryPortToPortDef, type LibraryPort } from "./model/library";
-import { regionLapText } from "./model/loopRegionLap";
+import { regionLapText, regionMaxIter, regionMaxIterText } from "./model/loopRegionLap";
 import { newNodeName } from "./model/newNodeName";
 import { nodeAgentLabel } from "./model/nodeAgent";
 import { nodeTierSkills } from "./model/nodeTierSkills";
@@ -322,6 +322,28 @@ describe("the loops of a Run", () => {
     ]);
   });
 
+  it("read the bound a variable gives them on a Run, its name off a Run and when nothing gives it (CORE-624)", () => {
+    const pipeline = { variables: { laps: { default: 5 } } };
+    const run = (over: object = {}) => ({ nodes: { a: { iter: 1 } }, loop_states: {}, variables: {}, ...over }) as never as RunState;
+    const raised = run({ region_max_iter_overrides: { l: 8 } });
+    const served = run({ loop_states: { l: { current_iter: 1, max_iter: 4 } } });
+    const named = { ...loop("l"), max_iter: "$laps" } as LoopRegion;
+    table(([on, from]: [RunState, typeof pipeline | null]) => regionLapText(named, on, from), [
+      [[run(), pipeline], "1/5"],
+      [[run({ variables: { laps: 3 } }), pipeline], "1/3"],
+      [[raised, pipeline], "1/8"],
+      // The bound the daemon wrote on the last lap, when the variable is not known here.
+      [[served, null], "1/4"],
+      [[run(), null], "1/$laps"],
+      [[run({ variables: { laps: "lots" } }), null], "1/$laps"],
+    ]);
+    expect(regionLapText({ ...named, max_iter: 2 }, raised, pipeline)).toBe("1/8");
+    expect([regionMaxIterText(named), regionMaxIterText(named, { pipeline, run: null }), regionMaxIterText({ ...named, max_iter: null as never })]).toEqual(["$laps", "$laps", "∞"]);
+    // Edited for itself, the Run reads what its tab holds.
+    const edited = (max_iter: LoopRegion["max_iter"]) => regionMaxIter({ ...named, max_iter }, { pipeline, run: raised, editing: true });
+    expect([edited(7), edited("$laps")]).toEqual([7, 5]);
+  });
+
   it("apply the cap set on the Run, then the one the daemon says, then the file's", () => {
     const pipeline = {
       loops: [loop("over", 5), loop("served", "$budget"), loop("var", "$budget"), loop("unknown", "$nope"), loop("bad", "$text"), loop("lit", 3), loop("text", "2.5"), loop("zero", 0), loop("none", null), loop("c", 4, "collection")],
@@ -375,7 +397,7 @@ describe("what a card and a row show", () => {
       { any: [{ a: { eq: 1 } }, { b: { eq: 2 } }] }, { any: [{ a: { eq: 1 } }, { b: { eq: 2 } }], c: { eq: 3 } }, { any: [{ a: { eq: 1 }, b: { eq: 2 } }, { c: { eq: 3 } }] },
       "iter >= max", ["a", "b"], null,
     ];
-    expect(whens.map(formatWhenPill)).toEqual([
+    expect(whens.map((when) => formatWhenPill(when))).toEqual([
       "severity = high",
       "score ≥ 8",
       "score ≤ 8",

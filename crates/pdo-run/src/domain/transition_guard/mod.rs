@@ -75,7 +75,8 @@ pub enum RejectReason {
     /// Start refused: the iteration is already `Completed` (never redo it).
     IterationAlreadyCompleted { node_id: String, iter: i64 },
     /// Completion refused: the iteration exists but sits in a status one cannot
-    /// complete from (`Stopped`/`Stale`/…).
+    /// complete from (`Stopped`/`Interrupted`/`Stale`). The operator's skip
+    /// ([`operator_skip`]) is refused on `Stale` only.
     IterationNotCompletable {
         node_id: String,
         iter: i64,
@@ -215,12 +216,20 @@ pub const OPERATOR_COMPLETION_SOURCES: [&str; 3] = [
 /// Whether `event` is a completion a person or the Pipeline Manager makes
 /// ([`OPERATOR_COMPLETION_SOURCES`]).
 pub fn operator_completion(event: &Event) -> bool {
-    event
-        .payload
-        .as_ref()
-        .and_then(|p| p.get("source"))
-        .and_then(|v| v.as_str())
-        .is_some_and(|source| OPERATOR_COMPLETION_SOURCES.contains(&source))
+    completion_source(event).is_some_and(|source| OPERATOR_COMPLETION_SOURCES.contains(&source))
+}
+
+/// Whether `event` is the operator's local skip (`skip_node`), the one
+/// completion a `Stopped` or an `Interrupted` iteration accepts (CORE-658).
+/// Its `source` says so, never its `skipped: true`: the `pdo skip` of the
+/// node's agent and the reachability auto-skip carry that marker too.
+pub fn operator_skip(event: &Event) -> bool {
+    completion_source(event) == Some(crate::domain::state::SKIP_NODE_SOURCE)
+}
+
+/// Who completes, when the completion says so: its `source`.
+fn completion_source(event: &Event) -> Option<&str> {
+    event.payload.as_ref()?.get("source")?.as_str()
 }
 
 /// The iteration currently holding (or owed) a live agent session for this

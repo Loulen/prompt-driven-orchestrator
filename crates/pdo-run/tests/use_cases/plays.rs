@@ -49,7 +49,7 @@ set {"variables": {"BAR": 5}}
   node_started join#1
      - in: read security#1/out
      - in: read perf#1/out
-     - in: not taken — its upstream deeper was skipped because its branch was not taken in this Run. Work without it.
+     - in: not taken — the branch from its upstream deeper was not taken in this Run. Work without it.
      - in: read always#1/out
 > join
   node_completed join#1
@@ -60,7 +60,7 @@ set {"variables": {"BAR": 5}}
 "#,
     )
     .await;
-    // Left open: what a port reads when its edge did not fire.
+    // Left open: what a port reads when its edge did not fire and another one of the same node did.
     plays(
         GRAPH,
         r#"
@@ -84,8 +84,8 @@ set {"variables": {"BAR": 5}}
 > deeper
   node_completed deeper#1
   node_started join#1
-     - in: not taken — its upstream security was skipped because its branch was not taken in this Run. Work without it.
-     - in: not taken — its upstream perf was skipped because its branch was not taken in this Run. Work without it.
+     - in: not taken — the branch from its upstream security was not taken in this Run. Work without it.
+     - in: not taken — the branch from its upstream perf was not taken in this Run. Work without it.
      - in: read deeper#1/out
      - in: read always#1/out
 > join
@@ -349,7 +349,7 @@ join -> end
   node_completed p#1 {"reason":"structurally unreachable: every incoming edge to 'p' is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
   node_started join#1
      - in: read a#1/out
-     - in: not taken — its upstream p was skipped because its branch was not taken in this Run. Work without it.
+     - in: not taken — the branch from its upstream p was not taken in this Run. Work without it.
 > join
   node_completed join#1
   run_completed
@@ -455,7 +455,6 @@ fix -> end
     )
     .await;
     // Not parked while another branch runs.
-    // Left open: what a port reads when its edge did not fire.
     plays(
         r#"
 start -> gen
@@ -474,7 +473,7 @@ both -> end
 > slow
   node_completed slow#1
   node_started both#1
-     - in: ?
+     - in: not taken — the branch from its upstream gen was not taken in this Run. Work without it.
      - in: read slow#1/out
 "#,
     )
@@ -1023,7 +1022,7 @@ loop {"id": "fix", "kind": "bounded", "members": ["build"], "max_iter": 3}
 /// A member that runs on some laps only runs the lap of its region.
 #[tokio::test(start_paused = true)]
 async fn a_gate_reached_on_some_laps() {
-    // Left open: what a port reads when its edge did not fire.
+    // Left open: what a way back gives when its node did not run on the last lap.
     plays(
         r#"
 start -> a
@@ -1061,7 +1060,7 @@ loop {"id": "r", "kind": "bounded", "members": ["a", "b", "gate"], "max_iter": 5
   node_completed gate#2
   loop_iter_started {"iter":3,"loop_node_id":"r","max_iter":5}
   node_started a#3
-     - in: ?
+     - in: not taken — the branch from its upstream b was not taken in this Run. Work without it.
      - in: read gate#2/out
 > a
   node_completed a#3
@@ -1194,7 +1193,6 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "test", "lint"], "max
 /// A cycle nobody bounded gets a region of its own, and a node may loop on itself.
 #[tokio::test(start_paused = true)]
 async fn cycles_without_a_region() {
-    // Left open: what a port reads when its edge did not fire.
     plays(
         r#"
 start -> a
@@ -1222,7 +1220,7 @@ b -> end else
   node_completed b#2
   loop_iter_started {"iter":3,"loop_node_id":"loop-89c1707b5454bdc","max_iter":5}
   node_started a#3
-     - in: ?
+     - in: not taken — the branch from its upstream a was not taken in this Run. Work without it.
      - in: read b#2/out
 > a {"again": false}
   node_completed a#3
@@ -1452,7 +1450,7 @@ loop {"id": "topics", "kind": "collection", "members": ["itemizer"], "over": "to
      - notes (accumulated): read all of these files:
        - itemizer#1/out
        - itemizer#2/out
-     - notes: not taken — its upstream fallback was skipped because its branch was not taken in this Run. Work without it.
+     - notes: not taken — the branch from its upstream fallback was not taken in this Run. Work without it.
 > sum
   node_completed sum#1
   run_completed
@@ -1490,12 +1488,11 @@ loop {"id": "topics", "kind": "collection", "members": ["itemizer"], "over": "to
      - in: read reviewer#1/out
      - notes (accumulated): read all of these files:
        - itemizer#1/out
-     - notes: not taken — its upstream fallback was skipped because its branch was not taken in this Run. Work without it.
+     - notes: not taken — the branch from its upstream fallback was not taken in this Run. Work without it.
 "#,
     )
     .await;
     // Closed on a FAIL, or exhausted, the loop no longer holds the convergence back.
-    // Left open: what a port reads when its edge did not fire.
     // Left open: the end of the reason, which advises to raise the cap of a loop that is closed.
     plays(
         GRAPH,
@@ -1528,10 +1525,10 @@ loop {"id": "topics", "kind": "collection", "members": ["itemizer"], "over": "to
   node_completed itemizer#1
   collection_done {"region_id":"topics"}
   node_started sum#1
-     - in: ?
+     - in: not taken — the branch from its upstream reviewer was not taken in this Run. Work without it.
      - notes (accumulated): read all of these files:
        - itemizer#1/out
-     - notes: not taken — its upstream fallback was skipped because its branch was not taken in this Run. Work without it.
+     - notes: not taken — the branch from its upstream fallback was not taken in this Run. Work without it.
   (awaiting_user)
 "#,
     )
@@ -1605,7 +1602,7 @@ loop {"id": "topics", "kind": "collection", "members": ["itemizer"], "over": "to
      - in: read reviewer#2/out
      - notes (accumulated): read all of these files:
        - itemizer#1/out
-     - notes: not taken — its upstream fallback was skipped because its branch was not taken in this Run. Work without it.
+     - notes: not taken — the branch from its upstream fallback was not taken in this Run. Work without it.
 "#,
     )
     .await;
@@ -1643,7 +1640,7 @@ loop {"id": "topics", "kind": "collection", "members": ["itemizer"], "over": "to
      - in: read reviewer#1/out
      - notes (accumulated): read all of these files:
        - itemizer#1/out
-     - notes: not taken — its upstream fallback was skipped because its branch was not taken in this Run. Work without it.
+     - notes: not taken — the branch from its upstream fallback was not taken in this Run. Work without it.
 "#,
     )
     .await;
@@ -2755,7 +2752,7 @@ join -> end
   node_completed late#1 {"override_ports":["out"],"reason":"skipped locally by operator","skipped":true,"source":"skip_node"}
   command_issued late#1 {"command":"skip_node","iter":1,"node_id":"late"}
   node_started join#1
-     - in: not taken — its upstream ok was skipped because its branch was not taken in this Run. Work without it.
+     - in: not taken — the branch from its upstream ok was not taken in this Run. Work without it.
      - in: read late#1/out
   answered 200 {"ok":true,"skipped":true}
 > other
@@ -2782,7 +2779,6 @@ start -> gen
 gen -> ok when {"verdict": {"eq": "pass"}}
 ok -> end
 "#;
-    // Left open: what a port reads when its edge did not fire.
     plays(
         GUARDED,
         r#"
@@ -2799,7 +2795,7 @@ ok -> end
   command_issued ok {"command":"start_node","node_id":"ok","override_ports":null}
   command_issued {"command":"reopen_run"}
   node_started ok#2
-     - in: ?
+     - in: not taken — the branch from its upstream gen was not taken in this Run. Work without it.
   answered 200 {"iter":2,"ok":true}
 > ok
   node_completed ok#2
@@ -2827,7 +2823,6 @@ ok -> end
     )
     .await;
     // The branch not taken, run after all; then a node the operator declares done.
-    // Left open: what a port reads when its edge did not fire.
     plays(
         r#"
 start -> gen
@@ -2847,7 +2842,7 @@ ok -> end
   command_issued {"command":"reopen_run"}
   node_invalidated end, ok
   node_started ok#2
-     - in: ?
+     - in: not taken — the branch from its upstream gen was not taken in this Run. Work without it.
   answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["end"],"iter":2,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"ok"}]}
 > {"kind": "mark_node_done", "node_id": "ok", "iter": 2}
   answered 409 {"error":"missing_outputs","missing":["out"],"recoverable":true}

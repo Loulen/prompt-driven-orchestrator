@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { EditorPipelineDef } from "../pipeline/model/pipeline";
+import { resolveOperand } from "../pipeline/model/runVariables";
 import { table } from "../test/table";
 import { runBulk } from "./bulk";
 import { clauseText, disjunctionText } from "./conditionText";
@@ -103,8 +104,20 @@ it("reads a condition as a sentence", () => {
       "the same beside a predicate": [{ any: [], c: { eq: 3 } }, "never and c = 3"],
       "a field named any": [{ any: { eq: 3 } }, "any = 3"],
       "a field that holds a list, bare": [{ tags: ["x"] }, "tags"],
+      "a variable, off a Run": [{ iter: { gte: "$max_iter" } }, "iteration ≥ $max_iter"],
     },
     text,
+  );
+  // On a Run, an operand shows the value of its variable, a field never does (CORE-624).
+  const values: Record<string, unknown> = { max_iter: 5, modes: "fast" };
+  table(
+    {
+      "an operand": [{ iter: { gte: "$max_iter" } }, "iter ≥ 5"],
+      "each item of a list": [{ mode: { in: ["$modes", "slow"] } }, "mode in [fast, slow]"],
+      "the members of an `any`": [{ any: [{ iter: { gte: "$max_iter" } }, { a: { eq: 1 } }] }, "iter ≥ 5 or a = 1"],
+      "a field named like a variable": [{ $max_iter: { eq: "fast" } }, "$max_iter = fast"],
+    },
+    (when) => clauseText(when, (field) => field, (operand) => resolveOperand(operand, (name) => values[name])),
   );
   expect(disjunctionText([["x", "y"], { a: { eq: 1 } }], (field) => field)).toBe('["x","y"] or a = 1');
 });

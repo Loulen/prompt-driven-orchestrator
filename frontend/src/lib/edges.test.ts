@@ -320,6 +320,12 @@ it("the panel says whether an edge fired once its source is done, with the claus
     },
     ([run, of]) => deriveEdgeTrigger(run, of),
   );
+  // On a Run, the last value reads the variable an operand names (CORE-624).
+  const bounded = [state("completed", "running"), { ...edge, when: { iter: { gte: "$max_iter" } } }] as const;
+  expect([deriveEdgeTrigger(...bounded, (value) => (value === "$max_iter" ? 5 : value)), deriveEdgeTrigger(...bounded)]).toEqual([
+    fired(true, "iter ≥ 5"),
+    fired(true, "iter ≥ $max_iter"),
+  ]);
 });
 
 it("an edge's output names sit out of its card, on alternate sides, each edge after the others that leave from there", () => {

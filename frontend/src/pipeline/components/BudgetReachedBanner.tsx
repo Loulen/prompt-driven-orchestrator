@@ -46,7 +46,7 @@ export function BudgetReachedBanner({
   };
   const cost = run.loop_costs?.[regionId];
   const region = pipeline?.loops?.find((r) => r.id === regionId);
-  const lap = region ? regionLapText(region, run) : null;
+  const lap = region ? regionLapText(region, run, pipeline) : null;
   const spent = cost ? formatCostAmount(cost.usd, cost.partial, cost.estimated) : null;
   const cap = cost?.cap_usd != null ? formatCostCap(cost.cap_usd) : null;
   return (

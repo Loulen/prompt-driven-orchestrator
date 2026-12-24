@@ -10,7 +10,14 @@ import {
   TERMINAL_TYPOGRAPHY_RESET,
   type PaneSource,
 } from "../model/terminalPane";
-import { CONNECTION_CLOSED_LABEL, isVeiled, RECONNECT_LABEL, sessionCameBack } from "../model/terminalConnection";
+import {
+  CONNECTION_CLOSED_LABEL,
+  isLive,
+  isVeiled,
+  RECONNECT_LABEL,
+  sessionCameBack,
+  type SessionMark,
+} from "../model/terminalConnection";
 import { pastedFiles } from "../model/terminalClipboard";
 import { usePaneMode } from "../store/usePaneMode";
 import { useXtermSession } from "../store/useXtermSession";
@@ -32,6 +39,11 @@ interface Props {
    *  (CORE-425); absent: « Esc » on Collapse only. */
   expandKbd?: string;
   status?: string;
+  /** When the session it shows started (its iteration's `started_at`): a
+   *  change while the node stays live is a restart in place, the terminal
+   *  reconnects to the new session (CORE-653). Omit ⇒ only a status turning
+   *  live again counts. */
+  sessionStart?: string | null;
   /** #617: where to read the post-mortem pane once the node's iteration is
    *  terminal. Omit ⇒ live attach only (the Run shell has no node identity). */
   paneSource?: PaneSource;
@@ -76,6 +88,7 @@ export default function TmuxTerminal({
   onExpand,
   expandKbd,
   status,
+  sessionStart,
   paneSource,
   onLiveSocketChange,
   onSpectatingChange,
@@ -135,15 +148,26 @@ export default function TmuxTerminal({
     };
   }, [veiled, reconnect]);
 
-  // The node's session came back under the same name (a restart, a recovery):
-  // a socket that fell with the old one reconnects by itself.
-  const previousStatus = useRef(status);
+  // The node's session came back under the same name (a restart, a recovery,
+  // a Restart clean in place, CORE-653): a socket that fell with the old one
+  // reconnects by itself. The comeback waits for the veil's grace: a session
+  // restarted in place records its new start before its tmux session exists,
+  // and the old socket's close may only just have arrived. Another session, or
+  // a node no longer live, has no comeback pending.
+  const previousMark = useRef<SessionMark & { session: string }>({ session, status, startedAt: sessionStart });
+  const comebackPending = useRef(false);
   const dropped = mode === "live" && xterm.dropped;
   useEffect(() => {
-    const previous = previousStatus.current;
-    previousStatus.current = status;
-    if (dropped && sessionCameBack(previous, status)) reconnect();
-  }, [status, dropped, reconnect]);
+    const previous = previousMark.current;
+    const next = { session, status, startedAt: sessionStart };
+    previousMark.current = next;
+    if (previous.session !== session || !isLive(status)) comebackPending.current = false;
+    else if (sessionCameBack(previous, next)) comebackPending.current = true;
+    if (dropped && comebackPending.current) {
+      comebackPending.current = false;
+      reconnect();
+    }
+  }, [session, status, sessionStart, dropped, reconnect]);
 
   // #588: report the live-socket state to the parent (banner hint A1 vs A4).
   useEffect(() => {

@@ -7,6 +7,8 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::application::node::outputs::output_missing;
+use crate::application::scheduler::frontmatter::incoming_frontmatter;
+use crate::domain::input_resolution::{absent_sources, Absence, Routing};
 use crate::domain::state::RunState;
 use pdo_pipeline::domain::pipeline::{PipelineDef, PortType};
 
@@ -76,6 +78,10 @@ pub struct NodeIO {
 /// would surface artifacts of failed iterations. Works identically for live and
 /// archived runs (#315): the projection comes from the durable event log, never
 /// purged by archival; only *where files are read* differs.
+///
+/// `vars` are the Run's resolved variables: with them, a source whose edge into
+/// `node_id` did not fire at the iteration read is no input, as at spawn
+/// (ADR-0082, CORE-651).
 pub fn resolve(
     reads: &dyn pdo_runner::application::reads::Reads,
     pipeline: &PipelineDef,
@@ -83,6 +89,7 @@ pub fn resolve(
     node_id: &str,
     iter: i64,
     run_state: &RunState,
+    vars: &HashMap<String, serde_yaml::Value>,
 ) -> NodeIO {
     let node = pipeline.nodes.iter().find(|n| n.id == node_id);
     let node = match node {
@@ -114,14 +121,26 @@ pub fn resolve(
         &source_iters,
         &repeated_iters,
     );
+    // ADR-0082: a convergence consumes only the branches that fired. A source
+    // pruned, or whose edge into this node did not fire at the iteration read,
+    // is no input of this node: the same rule the spawn applies.
+    let absent = absent_sources(
+        pipeline,
+        run_state,
+        node_id,
+        iter,
+        &Routing {
+            source_iters: &source_iters,
+            frontmatter_by_node: &incoming_frontmatter(pipeline, &source_iters, artifacts_dir),
+            vars,
+        },
+    );
 
     let mut inputs: Vec<PortIO> = Vec::new();
     let mut input_index: HashMap<String, usize> = HashMap::new();
 
     for input in resolved {
-        // ADR-0082: a convergence consumes only the branches that fired. A
-        // pruned source's branch was not taken: it is no input of this node.
-        if run_state.is_pruned(&input.source_node) {
+        if absent.get(&input.source_node) == Some(&Absence::NotTaken) {
             continue;
         }
         // A `files` source hands over its folder: list the files in it.

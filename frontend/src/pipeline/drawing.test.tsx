@@ -63,7 +63,7 @@ it("draws each wire along its bends, with what it carries and when it goes", asy
     p: flow([start(at(0, 0)), node("one", at(0, 200)), node("two", { ...at(400, 200), outputs: outputs("x", "y") }), node("far", at(800, 500)), end(at(400, 600))], [
       "start.prompt>one.in",
       "one.out>two.in",
-      wire("two.x+y>far.in", { when: { ok: { eq: true }, score: { gte: 3 } } }),
+      wire("two.x+y>far.in", { when: { ok: { eq: true }, score: { gte: "$min" } } }),
       wire("two.x>far.in", { else: true, target_side: "top" }),
       wire("two.y>end.result", { source_anchor: { side: "bottom", offset: 40 }, target_anchor: { side: "top" }, target_side: "top" }),
       wire("one.out>far.in", { source_anchor: { side: "bottom" }, target_side: "bottom", mode: "manual", waypoints: [{ x: 200, y: 700 }], show_output_labels: true, below_nodes: true }),
@@ -71,7 +71,7 @@ it("draws each wire along its bends, with what it carries and when it goes", asy
       wire("far.out>end.result", { target_anchor: { side: "right" }, when: "iter >= max" as never, condition_label_pos: { x: 700, y: 640 }, show_output_labels: true, output_label_pos: { out: { x: 900, y: 660 } } }),
       wire("far.out+gone>two.in", { source_anchor: { side: "left" }, target_side: "bottom" }),
       wire("far.out>two.in", { source_anchor: { side: "left" }, target_side: "right", when: {} }),
-    ]),
+    ], { variables: { min: { type: "int", default: 3 } } as never }),
   });
   // An output is written away from its card, whatever its length; one that was moved sits where it was dropped.
   expect([...document.querySelectorAll<HTMLElement>("[data-testid^=edge-output-label]")].map((label) => `${label.textContent} ${label.style.transform.split(") ")[0]})`)).toEqual([
@@ -88,7 +88,7 @@ it("draws each wire along its bends, with what it carries and when it goes", asy
     "e-2 two>far 608,233 638,233 690,233 690,549 770,549 800,549",
     "  output @617,213 x",
     "  output @617,253 y",
-    "  condition @675,405 ok = true and score ≥ 3‹ok = true and score ≥ 3›",
+    "  condition @675,405 ok = true and score ≥ $min‹ok = true and score ≥ $min›",
     "e-3 two>far 608,233 638,233 904,233 904,486 904,516 dashed",
     "  output @617,198 x",
     "  condition @898,218 else else‹else›",

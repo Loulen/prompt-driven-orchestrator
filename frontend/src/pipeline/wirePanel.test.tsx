@@ -750,7 +750,8 @@ it("says how the wire goes and how it is drawn", async () => {
 });
 
 it("says on a Run whether the wire fired, and is only read while the Run is followed", async () => {
-  const p = doc(when({ verdict: { eq: "FAIL" } }));
+  // The value of the variable, not its name (CORE-624).
+  const p = doc(when({ verdict: { eq: "FAIL" }, iter: { lt: "$max" } }));
   const page = await openEditor({}, { runs: { r1: { pipeline: p, prompts: {}, run: {} } }, run: runOf({ rev: ran("running") }) });
   await select(0);
   const seen: unknown[] = [pane()!.slice(-6), at("inspector-locked").matches(":disabled")];
@@ -775,7 +776,7 @@ it("says on a Run whether the wire fired, and is only read while the Run is foll
       "- status! <activity> No run yet",
       "- ‹Shown here while a run evaluates this edge, never on the canvas›",
       "+ Fired‹Fired› fired‹fired›",
-      "+ Last value‹Last value› verdict = FAIL‹verdict = FAIL›",
+      "+ Last value‹Last value› verdict = FAIL and iter < 5‹verdict = FAIL and iter < 5›",
       "+ Evaluated‹Evaluated› <repeat> 1‹Iteration› · 09:58:00 AM",
     ],
     false,

@@ -15,6 +15,46 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.0
+
+- **Behavior change**: the pilot guard of a hosted session is now asked for terminating it too,
+  through the Host and by the session's id. Whoever it refuses does not end the session: `403`
+  with its sentence, or `404` without one when the refusal is concealed. An extension that ends
+  its guarded sessions on behalf of an Actor needs that Actor to pass the guard. Sessions without
+  a guard are unchanged. An extension that relies on it asks for contract 1.7.
+
+## 2.142.4
+
+- A stopped or an interrupted node can be skipped while other nodes of the Run still work: it reads "Skipped" and the Run goes on without it. The skip was refused until the Run was parked.
+
+## 2.142.3
+
+- Reopening a Run whose agent's session died starts the dead nodes again, each at its own lap and
+  over its partial files. It used to answer that all was well and start nothing.
+- `pdo run reopen --json`, and the resume of a stopped Run over HTTP, name the nodes they start, or
+  say why nothing started. On a finished Run, they answered `noop` while a node was starting.
+- After a Run is cancelled then reopened, the terminal already open on a node shows its new session
+  by itself instead of staying on the last screen of the old one.
+- `pdo run reopen --help` says that it also reopens a Run parked by an incident.
+- A Retry is no longer refused, nor its loop left stuck, when PDO moves the Run forward at the same
+  moment (its pipeline file was just written, for instance): the reset is now seen as one step.
+
+## 2.142.2
+
+- The Pipeline Assistant no longer wires an exhaustion edge on a bounded loop: a loop that reaches its max_iter parks the run awaiting you, to raise the cap or cancel the run.
+- On a Run, loop counters, the region inspector and edge conditions show the value of a pipeline variable instead of its name.
+- When a Run's folder is removed while a node works, its completion is now refused instead of committing the repository's pending changes on the branch you have checked out.
+- A node where several branches meet now reads only the branches whose edge fired. A node that ran
+  but whose conditional edge into it did not match is no longer handed as an input: its agent is
+  told "the branch from its upstream was not taken in this Run", and a script gets an empty
+  `PDO_INPUT_<PORT>` for it, so a port fed by several conditional edges carries the file of the
+  edge that fired. The node panel's inputs list the same branches, for a past lap too. Inside a
+  loop, a lap no longer reads a member that only ran at an earlier lap.
+  A loop exit that never fired (the loop ran out of laps) is now not taken for the node it feeds:
+  add an `else` edge to keep reading the last lap. A script that scanned every upstream folder to
+  find the fired branch can drop that workaround.
+- After Restart clean on a running node, its open terminal shows the new session by itself instead of staying on "Terminal connection closed".
+
 ## 2.142.1
 
 - A node that starts on the daemon's machine during the 30 second liveness check is no longer taken for dead and interrupted with a message about its harness login.

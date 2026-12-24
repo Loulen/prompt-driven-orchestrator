@@ -7,6 +7,17 @@ import type { RunState } from "../../shared/generated/RunState";
 import { deriveEdgeTrigger } from "../../lib/edgeTrigger";
 import { conditionLabel } from "./conditionLabel";
 import { regionLapText } from "../../pipeline/model/loopRegionLap";
+import type { OperandReader } from "../../lib/conditionText";
+import { resolveOperand, runVariableLookup, type WithVariables } from "../../pipeline/model/runVariables";
+
+/** The pipeline's declared variables (the open Run tab's), whose defaults a Run leaves out. */
+export type PipelineVariables = WithVariables["variables"];
+
+/** What a condition's operand shows on `run`: the value of its `$var` (CORE-624). */
+export function runOperandReader(run: RunState, variables: PipelineVariables | undefined): OperandReader {
+  const lookup = runVariableLookup({ variables }, run);
+  return (operand) => resolveOperand(operand, lookup);
+}
 
 /**
  * The Path of Mode Chat (CONTEXT.md « Chemin », CORE-463): around the current
@@ -73,7 +84,12 @@ function pathNode(run: RunState, id: string): PathNode {
  * the Run. Never another loop's counter. Before the daemon tracks the loop (its
  * first lap), the bounded region's own lap, as the canvas reads it (CORE-484).
  */
-function ownLap(run: RunState, current: string, loops: readonly LoopRegion[] | undefined): string | null {
+function ownLap(
+  run: RunState,
+  current: string,
+  loops: readonly LoopRegion[] | undefined,
+  variables?: PipelineVariables,
+): string | null {
   const states = Object.entries(run.loop_states ?? {});
   const lap = (l: LoopStateInfo) => `${l.current_iter}/${l.max_iter}`;
   const open = states.filter(([, l]) => !l.done);
@@ -85,7 +101,7 @@ function ownLap(run: RunState, current: string, loops: readonly LoopRegion[] | u
   const untracked = mine.find(
     (r) => r.kind === "bounded" && !states.some(([id, l]) => id === r.id || l.loop_node_id === r.id),
   );
-  return untracked ? regionLapText(untracked, run) : null;
+  return untracked ? regionLapText(untracked, run, { variables }) : null;
 }
 
 /** The loop counter a back-going exit shows, `current/max`, when the current node's loop is open. */
@@ -94,6 +110,7 @@ function loopCounter(
   current: string,
   target: PathNode,
   loops: readonly LoopRegion[] | undefined,
+  variables: PipelineVariables | undefined,
 ): string | null {
   // A back edge: onto the current node itself, or to a node that started before it did.
   if (target.id !== current) {
@@ -101,15 +118,20 @@ function loopCounter(
     const here = run.nodes[current]?.started_at;
     if (!ran || !here || Date.parse(ran) >= Date.parse(here)) return null;
   }
-  return ownLap(run, current, loops);
+  return ownLap(run, current, loops, variables);
 }
 
-/** `loops`: the pipeline's regions, which tell the current node's loop apart (the open Run tab's). */
+/**
+ * `loops`: the pipeline's regions, which tell the current node's loop apart;
+ * `variables`: its declared variables, whose defaults the conditions and the
+ * loop bounds read (both the open Run tab's).
+ */
 export function chatPathOf(
   run: RunState,
   nodeId: string,
   edges: EdgeDef[],
   loops?: readonly LoopRegion[],
+  variables?: PipelineVariables,
 ): ChatPath {
   const seen = new Set<string>();
   const previous: PathNode[] = [];
@@ -124,14 +146,15 @@ export function chatPathOf(
   const reached = !!run.nodes[nodeId] && run.nodes[nodeId].status !== "pending";
   const shown = reached ? previous.filter((p) => p.status !== "pending") : previous;
   const out = edges.filter((e) => e.source.node === nodeId);
+  const value = runOperandReader(run, variables);
   const exits: PathExit[] = out.map((edge) => {
     const target = pathNode(run, edge.target.node);
-    const loop = loopCounter(run, nodeId, target, loops);
+    const loop = loopCounter(run, nodeId, target, loops, variables);
     return {
       key: `${edge.source.node}.${edge.source.port ?? ""}->${edge.target.node}.${edge.target.port}`,
       edge,
       target,
-      label: conditionLabel(edge.when, edge.else === true),
+      label: conditionLabel(edge.when, edge.else === true, value),
       isElse: edge.else === true,
       taken: deriveEdgeTrigger(run, edge)?.fired === true,
       loop,
@@ -174,11 +197,11 @@ export function nodeCounter(
   run: RunState,
   nodeId: string,
   path: ChatPath,
-  { iter, loops }: { iter?: number; loops?: readonly LoopRegion[] } = {},
+  { iter, loops, variables }: { iter?: number; loops?: readonly LoopRegion[]; variables?: PipelineVariables } = {},
 ): NodeCounter | null {
   const state = run.nodes[nodeId];
   const past = iter !== undefined && state !== undefined && iter !== state.iter;
-  const loop = path.exits.find((x) => x.loop)?.loop ?? (loops ? (ownLap(run, nodeId, loops) ?? closedLap(run, nodeId, loops)) : null);
+  const loop = path.exits.find((x) => x.loop)?.loop ?? (loops ? (ownLap(run, nodeId, loops, variables) ?? closedLap(run, nodeId, loops)) : null);
   if (loop) {
     const [lap, max] = loop.split("/");
     const shown = past ? String(iter) : lap;

@@ -231,8 +231,14 @@ describe("who types, and whether the connection holds", () => {
   it("the daemon's beat, the veil, and a session that comes back", () => {
     expect(['{"type":"heartbeat"}', '{"type":"role"}', "null", "7", "heartbeat"].map(isHeartbeatFrame)).toEqual([true, false, false, false, false]);
     expect([isVeiled("live", true, false), isVeiled("live", false, false), isVeiled("live", true, true), isVeiled("frozen", true, false), isVeiled("probing", true, false)]).toEqual([true, false, false, false, false]);
-    const came = (was?: string, is?: string) => sessionCameBack(was, is);
+    const came = (was?: string, is?: string, from?: string | null, to?: string | null) => sessionCameBack({ status: was, startedAt: from }, { status: is, startedAt: to });
     expect([came("interrupted", "running"), came("failed", "awaiting_user"), came("running", "awaiting_user"), came("awaiting_user", "running"), came(undefined, "running"), came("running", "failed"), came("failed", undefined)]).toEqual([true, true, false, false, false, false, false]);
+    // Restarted in place, it stays live: its start tells (CORE-653). An unknown one proves nothing.
+    const [T1, T2] = ["11:49:22", "11:49:28"];
+    expect([came("running", "running", T1, T2), came("awaiting_user", "running", T1, T2)]).toEqual([true, true]);
+    expect([came("running", "running", T1, T1), came("running", "awaiting_user", T1, T1), came("awaiting_user", "running", T1, T1)]).toEqual([false, false, false]);
+    expect([came("running", "running", null, T2), came("running", "running", T1, null), came("running", "running", undefined, T2), came("running", "running", T1)]).toEqual([false, false, false, false]);
+    expect(came("running", "interrupted", T1, T2)).toBe(false);
   });
 
   it("why a terminal is refused", () => {

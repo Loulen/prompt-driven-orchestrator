@@ -90,10 +90,21 @@ pub(crate) async fn start_app() -> (u16, tokio::task::JoinHandle<()>) {
     (port, task)
 }
 
-/// A loopback port nothing listens on.
-pub(crate) async fn free_port() -> u16 {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    listener.local_addr().unwrap().port()
+/// A loopback port nothing listens on: bound without ever listening, so that a
+/// connection is refused and no other process of the machine takes the port
+/// while this lives.
+pub(crate) struct SilentPort {
+    pub(crate) port: u16,
+    _held: tokio::net::TcpSocket,
+}
+
+pub(crate) fn silent_port() -> SilentPort {
+    let held = tokio::net::TcpSocket::new_v4().unwrap();
+    held.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    SilentPort {
+        port: held.local_addr().unwrap().port(),
+        _held: held,
+    }
 }
 
 pub(crate) async fn mount_port(daemon: &TestDaemon, name: &str, port: u16) -> reqwest::Response {
@@ -262,7 +273,8 @@ async fn a_websocket_reaches_the_app_through_its_mount() {
 #[tokio::test]
 async fn nothing_listening_is_a_502_and_an_unknown_or_unmounted_name_a_404() {
     let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
-    let port = free_port().await;
+    let silent = silent_port();
+    let port = silent.port;
     assert_eq!(mount_port(&daemon, "down", port).await.status(), 201);
     let host = "down.pages.localhost";
     let client = client_for(&daemon, host);
@@ -498,8 +510,8 @@ async fn the_list_gives_a_port_mount_its_origin_and_its_app_says_whether_it_answ
     let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
     let (port, _app) = start_app().await;
     assert_eq!(mount_port(&daemon, "shop", port).await.status(), 201);
-    let down = free_port().await;
-    assert_eq!(mount_port(&daemon, "down", down).await.status(), 201);
+    let down = silent_port();
+    assert_eq!(mount_port(&daemon, "down", down.port).await.status(), 201);
 
     let listed: Value = reqwest::get(format!("{}/pages", daemon.url()))
         .await

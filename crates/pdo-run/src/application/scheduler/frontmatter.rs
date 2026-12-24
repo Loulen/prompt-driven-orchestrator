@@ -129,6 +129,35 @@ pub fn resolve_source_frontmatter(
     fields
 }
 
+/// Output frontmatter of every source in `source_iters` (source node id -> the
+/// iteration the consumer reads, e.g.
+/// [`input_resolution::resolved_source_iters`]: the latest completed one, never
+/// a running or failed later attempt), read at that iteration. Feeds
+/// [`input_resolution::absent_sources`], which judges whether each source's
+/// edge into the consumer fired (ADR-0082). `Start` is left out.
+///
+/// [`input_resolution::resolved_source_iters`]: crate::domain::input_resolution::resolved_source_iters
+/// [`input_resolution::absent_sources`]: crate::domain::input_resolution::absent_sources
+pub fn incoming_frontmatter(
+    pipeline: &pipeline::PipelineDef,
+    source_iters: &HashMap<String, i64>,
+    artifacts_dir: &std::path::Path,
+) -> HashMap<String, HashMap<String, serde_yaml::Value>> {
+    source_iters
+        .iter()
+        .filter(|(src, _)| {
+            !pipeline
+                .nodes
+                .iter()
+                .any(|n| &n.id == *src && n.node_type == pipeline::NodeType::Start)
+        })
+        .map(|(src, iter)| {
+            let fm = resolve_source_frontmatter(pipeline, src, *iter, artifacts_dir);
+            (src.clone(), fm)
+        })
+        .collect()
+}
+
 /// Output frontmatter of every settled node in `run_state`, keyed by node id.
 /// Feeds convergence suppression (ADR-0011) so a convergence node does not stall on a branch
 /// an upstream conditional/`else` edge permanently suppressed.

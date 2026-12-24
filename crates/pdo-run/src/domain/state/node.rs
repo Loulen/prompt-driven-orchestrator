@@ -100,9 +100,10 @@ pub struct NodeState {
     pub started_at: Option<String>,
     pub completed_at: Option<String>,
     pub failure_reason: Option<String>,
-    /// Why the node was **auto-skipped** as structurally unreachable (#620),
-    /// lifted from the skip event's `reason` payload so it reads at node level and
-    /// not only in the log. Present only when `status == Skipped`; a skip is NOT a
+    /// Why the node was **skipped**: structurally unreachable (#620), or by the
+    /// operator, before it started or once stopped or interrupted. Lifted from
+    /// the skip event's `reason` payload so it reads at node level and not only
+    /// in the log. Present only when `status == Skipped`; a skip is NOT a
     /// failure, so it stays out of `failure_reason` (which the UI paints red).
     /// Absent on every other status — `skip_serializing_if` keeps the wire shape
     /// byte-identical for a non-skipped node.

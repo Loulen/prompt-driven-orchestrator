@@ -3,8 +3,9 @@
 //! gesture in the play of the Run it acts on.
 
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_run::application::scheduler::advance::advance_run;
 use pdo_run::domain::event::EventKind;
-use pdo_run::domain::state::RunStatus;
+use pdo_run::domain::state::{NodeStatus, RunStatus};
 use serde_json::json;
 
 use crate::fakes::*;
@@ -654,8 +655,9 @@ loop {"id": "fix", "kind": "bounded", "members": ["work", "check"], "max_iter": 
     .await;
 }
 
-/// The operator gives a Run the file it waits for, or its loop the laps it lacks. Left open: what
-/// `resume_run` and `reopen_run` answer when the stopped node starts again.
+/// The operator gives a Run the file it waits for, or its loop the laps it lacks. `resume_run` and
+/// `reopen_run` name the node they start again (CORE-655). Left open: what `force_route` answers when
+/// it ends the Run.
 #[tokio::test(start_paused = true)]
 async fn a_run_that_waits_for_the_operator() {
     plays(
@@ -678,7 +680,7 @@ async fn a_run_that_waits_for_the_operator() {
 > {"kind": "resume_run"}
   command_issued {"command":"resume_run"}
   node_started a#1
-  answered 200 ?
+  answered 200 {"ok":true,"spawned":[{"iter":1,"node_id":"a"}]}
 > {"kind": "mark_node_done", "node_id": "a"}
   node_completed a#1 {"source":"mark_node_done"}
   command_issued a#1 {"command":"mark_node_done","iter":1,"node_id":"a"}
@@ -772,10 +774,479 @@ set {"variables": {"MAX": 1}}
 > {"kind": "reopen_run"}
   command_issued {"command":"reopen_run"}
   node_started a#1
-  answered 200 ?
+  answered 200 {"ok":true,"spawned":[{"iter":1,"node_id":"a"}]}
 "#,
     )
     .await;
+}
+
+/// The operator gives up on the result of a node that ended without one, stopped or interrupted: it
+/// is skipped at once, whatever the other nodes of the Run do (CORE-658). Given nothing in its place,
+/// it leaves an empty file, which a play tells like a missing one.
+#[tokio::test(start_paused = true)]
+async fn a_node_that_ended_is_skipped_by_hand() {
+    const JOIN: &str = r#"
+start -> a
+start -> b
+a -> c.from_a
+b -> c.from_b
+c -> end
+"#;
+    plays(
+        JOIN,
+        r#"
+> launch
+  node_started a#1
+  node_started b#1
+> stop a
+  node_stopped a#1 {"reason":"stopped_by_user"}
+  answered 200 {"ok":true}
+> {"kind": "mark_node_done", "node_id": "a"}
+  answered 409 {"error":"completion_rejected","message":"node a iter 1 is Stopped: cannot complete","recoverable":false}
+> {"kind": "skip_node", "node_id": "a", "iter": 1, "overrides": {"out": "by hand"}}
+  node_completed a#1 {"override_ports":["out"],"reason":"skipped locally by operator","skipped":true,"source":"skip_node"}
+  command_issued a#1 {"command":"skip_node","iter":1,"node_id":"a"}
+  answered 200 {"ok":true,"skipped":true}
+> b
+  node_completed b#1
+  node_started c#1
+     - from_a: read a#1/out
+     - from_b: read b#1/out
+> c
+  node_completed c#1
+  run_completed
+  (completed)
+"#,
+    )
+    .await;
+    // Once the Run is parked behind it, too.
+    plays(
+        JOIN,
+        r#"
+> launch
+  node_started a#1
+  node_started b#1
+> stop a
+  node_stopped a#1 {"reason":"stopped_by_user"}
+  answered 200 {"ok":true}
+> b
+  node_completed b#1
+> sweep
+  run_interrupted {"reason":"run_stalled: no live node and nothing schedulable; blocked behind: a","reason_code":"run_stalled"}
+  (awaiting_user)
+> {"kind": "skip_node", "node_id": "a"}
+  command_issued {"command":"reopen_run"}
+  node_completed a#1 {"override_ports":[],"reason":"skipped locally by operator","skipped":true,"source":"skip_node"}
+  command_issued a#1 {"command":"skip_node","iter":1,"node_id":"a"}
+  node_started c#1
+     - from_a: read a#1/out (NO SUCH FILE)
+     - from_b: read b#1/out
+  answered 200 {"ok":true,"skipped":true}
+"#,
+    )
+    .await;
+    // Two sessions died: the Run waits for its user until neither is left.
+    plays(
+        JOIN,
+        r#"
+> launch
+  node_started a#1
+  node_started b#1
+> node_interrupted a#1 {"reason": "session_died: gone"}
+  node_interrupted a#1 {"reason":"session_died: gone"}
+  (awaiting_user)
+> {"kind": "skip_node", "node_id": "a"}
+  command_issued {"command":"reopen_run"}
+  node_completed a#1 {"override_ports":[],"reason":"skipped locally by operator","skipped":true,"source":"skip_node"}
+  command_issued a#1 {"command":"skip_node","iter":1,"node_id":"a"}
+  answered 200 {"ok":true,"skipped":true}
+> node_interrupted b#1 {"reason": "session_died: gone"}
+  node_interrupted b#1 {"reason":"session_died: gone"}
+  (awaiting_user)
+> {"kind": "skip_node", "node_id": "b"}
+  command_issued {"command":"reopen_run"}
+  node_completed b#1 {"override_ports":[],"reason":"skipped locally by operator","skipped":true,"source":"skip_node"}
+  command_issued b#1 {"command":"skip_node","iter":1,"node_id":"b"}
+  node_started c#1
+     - from_a: read a#1/out (NO SUCH FILE)
+     - from_b: read b#1/out (NO SUCH FILE)
+  answered 200 {"ok":true,"skipped":true}
+"#,
+    )
+    .await;
+    plays(
+        JOIN,
+        r#"
+> launch
+  node_started a#1
+  node_started b#1
+> node_interrupted a#1 {"reason": "session_died: gone"}
+  node_interrupted a#1 {"reason":"session_died: gone"}
+  (awaiting_user)
+> node_interrupted b#1 {"reason": "session_died: gone"}
+  node_interrupted b#1 {"reason":"session_died: gone"}
+  (awaiting_user)
+> {"kind": "skip_node", "node_id": "a"}
+  command_issued {"command":"reopen_run"}
+  node_completed a#1 {"override_ports":[],"reason":"skipped locally by operator","skipped":true,"source":"skip_node"}
+  command_issued a#1 {"command":"skip_node","iter":1,"node_id":"a"}
+  (awaiting_user)
+  answered 200 {"ok":true,"skipped":true}
+> {"kind": "skip_node", "node_id": "b"}
+  command_issued {"command":"reopen_run"}
+  node_completed b#1 {"override_ports":[],"reason":"skipped locally by operator","skipped":true,"source":"skip_node"}
+  command_issued b#1 {"command":"skip_node","iter":1,"node_id":"b"}
+  node_started c#1
+     - from_a: read a#1/out (NO SUCH FILE)
+     - from_b: read b#1/out (NO SUCH FILE)
+  answered 200 {"ok":true,"skipped":true}
+"#,
+    )
+    .await;
+    // One lap of a collection: what follows it starts.
+    plays(
+        r#"
+start -> gen
+gen -> item
+item -> last
+last -> end
+loop {"id": "fan", "kind": "collection", "members": ["item"], "over": "topics"}
+"#,
+        r#"
+> launch
+  node_started gen#1
+> gen {"topics": ["x", "y"]}
+  node_completed gen#1
+  collection_started {"entry":"item","members":["item"],"region_id":"fan","total_items":2}
+  node_started item#1
+     item 1 of 2: x
+     - in: read gen#1/out
+  node_started item#2
+     item 2 of 2: y
+     - in: read gen#1/out
+> stop item
+  node_stopped item#2 {"reason":"stopped_by_user"}
+  answered 200 {"ok":true}
+> item#1
+  node_completed item#1
+> {"kind": "skip_node", "node_id": "item", "iter": 2}
+  node_completed item#2 {"override_ports":[],"reason":"skipped locally by operator","skipped":true,"source":"skip_node"}
+  command_issued item#2 {"command":"skip_node","iter":2,"node_id":"item"}
+  collection_done {"region_id":"fan"}
+  node_started last#1
+     - in (accumulated): read all of these files:
+       - item#1/out
+       - item#2/out (NO SUCH FILE)
+  answered 200 {"ok":true,"skipped":true}
+"#,
+    )
+    .await;
+    // What is given in its place is what the next node reads.
+    let play = Play::on(JOIN).await;
+    for gesture in [
+        "launch",
+        "stop a",
+        r#"{"kind": "skip_node", "node_id": "a", "overrides": {"out": "by hand"}}"#,
+    ] {
+        play.gesture(gesture).await;
+    }
+    assert_eq!(state(&play.w, "r1").nodes["a"].status, NodeStatus::Skipped);
+    let given = worktree(&play.w, "r1").join(".pdo/artifacts/a/iter-1/out/output.md");
+    assert_eq!(std::fs::read_to_string(given).unwrap(), "by hand");
+}
+
+/// A Run parked by dead sessions is reopened: each of them starts again on its own lap, nothing else
+/// does, and the answer names them (CORE-655).
+#[tokio::test(start_paused = true)]
+async fn a_run_reopened_after_its_sessions_died() {
+    const LOOP: &str = r#"
+start -> w
+w -> c
+c -> w when {"verdict": {"eq": "FAIL"}}
+c -> end when {"verdict": {"eq": "PASS"}}
+loop {"id": "turn", "kind": "bounded", "members": ["w", "c"], "max_iter": 5}
+"#;
+    plays(
+        LOOP,
+        r#"
+> launch
+  node_started w#1
+     - in: not available yet — its upstream c has produced nothing in this Run. Work without it.
+> w
+  node_completed w#1
+  node_started c#1
+     - in: read w#1/out
+> c {"verdict": "FAIL"}
+  node_completed c#1
+  loop_iter_started {"iter":2,"loop_node_id":"turn","max_iter":5}
+  node_started w#2
+     - in: read c#1/out
+> session w dies
+> sweep
+  node_interrupted w#2 {"diagnostics":{"correlated_deaths":0,"harness_error":null,"tmux_server_alive":true},"reason":"session_died: tmux session pdo-r1-w-iter-2 no longer exists · it ended within 2 s of its start: check that its harness is logged in and knows the node's model"}
+  (awaiting_user)
+> {"kind": "reopen_run"}
+  command_issued {"command":"reopen_run"}
+  node_started w#2
+     - in: read c#1/out
+  answered 200 {"ok":true,"spawned":[{"iter":2,"node_id":"w"}]}
+> w
+  node_completed w#2
+  node_started c#2
+     - in: read w#2/out
+> node_interrupted c#2 {"reason": "session_died: gone"}
+  node_interrupted c#2 {"reason":"session_died: gone"}
+  (awaiting_user)
+> {"kind": "reopen_run"}
+  command_issued {"command":"reopen_run"}
+  node_started c#2
+     - in: read w#2/out
+  answered 200 {"ok":true,"spawned":[{"iter":2,"node_id":"c"}]}
+"#,
+    )
+    .await;
+    // Its next lap could not be launched: it reads interrupted on the lap it has done, which is not
+    // run again. Left open: what the answer says of it.
+    plays(
+        LOOP,
+        r#"
+> launch
+  node_started w#1
+     - in: not available yet — its upstream c has produced nothing in this Run. Work without it.
+> w
+  node_completed w#1
+  node_started c#1
+     - in: read w#1/out
+> c answers {"verdict": "FAIL"}
+  node_completed c#1
+> loop_iter_started {"loop_node_id": "turn", "iter": 2, "max_iter": 5}
+  loop_iter_started {"iter":2,"loop_node_id":"turn","max_iter":5}
+> node_interrupted w#2 {"reason": "spawn_aborted: no binary"}
+  node_interrupted w#2 {"reason":"spawn_aborted: no binary"}
+  (awaiting_user)
+> {"kind": "reopen_run"}
+  command_issued {"command":"reopen_run"}
+  (awaiting_user)
+  answered 200 {"noop":true,"ok":true,"reason":?
+"#,
+    )
+    .await;
+    // The dead laps of a collection, and only them: the second time, lap 2 lives on.
+    plays(
+        r#"
+start -> plan
+plan -> fan
+fan -> end
+loop {"id": "items", "kind": "collection", "members": ["fan"], "over": "items"}
+"#,
+        r#"
+> launch
+  node_started plan#1
+> plan {"items": ["x", "y", "z"]}
+  node_completed plan#1
+  collection_started {"entry":"fan","members":["fan"],"region_id":"items","total_items":3}
+  node_started fan#1
+     item 1 of 3: x
+     - in: read plan#1/out
+  node_started fan#2
+     item 2 of 3: y
+     - in: read plan#1/out
+  node_started fan#3
+     item 3 of 3: z
+     - in: read plan#1/out
+> fan#1
+  node_completed fan#1
+> node_interrupted fan#3 {"reason": "session_died: gone"}
+  node_interrupted fan#3 {"reason":"session_died: gone"}
+  (awaiting_user)
+> node_interrupted fan#2 {"reason": "session_died: gone"}
+  node_interrupted fan#2 {"reason":"session_died: gone"}
+  (awaiting_user)
+> {"kind": "reopen_run"}
+  command_issued {"command":"reopen_run"}
+  node_started fan#2
+     item 2 of 3: y
+     - in: read plan#1/out
+  node_started fan#3
+     item 3 of 3: z
+     - in: read plan#1/out
+  answered 200 {"ok":true,"spawned":[{"iter":2,"node_id":"fan"},{"iter":3,"node_id":"fan"}]}
+> node_interrupted fan#3 {"reason": "session_died: gone"}
+  node_interrupted fan#3 {"reason":"session_died: gone"}
+  (awaiting_user)
+> {"kind": "reopen_run"}
+  command_issued {"command":"reopen_run"}
+  node_started fan#3
+     item 3 of 3: z
+     - in: read plan#1/out
+  answered 200 {"ok":true,"spawned":[{"iter":3,"node_id":"fan"}]}
+> sweep
+"#,
+    )
+    .await;
+    const PAIR: &str = "start -> a\nstart -> b\na -> end\nb -> end";
+    // Its neighbours are left alone, at work or waiting for their user: `sweep` finds their sessions.
+    plays(
+        PAIR,
+        r#"
+> launch
+  node_started a#1
+  node_started b#1
+> node_interrupted a#1 {"reason": "session_died: gone"}
+  node_interrupted a#1 {"reason":"session_died: gone"}
+  (awaiting_user)
+> {"kind": "reopen_run"}
+  command_issued {"command":"reopen_run"}
+  node_started a#1
+  answered 200 {"ok":true,"spawned":[{"iter":1,"node_id":"a"}]}
+> sweep
+> node_awaiting_user b#1 {"cause": "declared", "message": "Which one?"}
+  node_awaiting_user b#1 {"cause":"declared","message":"Which one?"}
+  (awaiting_user)
+> node_interrupted a#1 {"reason": "session_died: gone"}
+  node_interrupted a#1 {"reason":"session_died: gone"}
+  (awaiting_user)
+> {"kind": "reopen_run"}
+  command_issued {"command":"reopen_run"}
+  node_started a#1
+  (awaiting_user)
+  answered 200 {"ok":true,"spawned":[{"iter":1,"node_id":"a"}]}
+> sweep
+  (awaiting_user)
+"#,
+    )
+    .await;
+    // Taken up again alone, one of two leaves the other in sight; only the reopening starts it.
+    plays(
+        PAIR,
+        r#"
+> launch
+  node_started a#1
+  node_started b#1
+> node_interrupted a#1 {"reason": "session_died: gone"}
+  node_interrupted a#1 {"reason":"session_died: gone"}
+  (awaiting_user)
+> node_interrupted b#1 {"reason": "session_died: gone"}
+  node_interrupted b#1 {"reason":"session_died: gone"}
+  (awaiting_user)
+> {"kind": "restart_node", "node_id": "a"}
+  command_issued {"command":"reopen_run"}
+  command_issued a#1 {"command":"restart_node","iter":1,"node_id":"a"}
+  node_started a#1
+  (awaiting_user)
+  answered 200 {"base_sha":null,"interrupted_git_ops":[],"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":1,"node_id":"a"}]}
+> {"kind": "reopen_run"}
+  command_issued {"command":"reopen_run"}
+  node_started b#1
+  answered 200 {"ok":true,"spawned":[{"iter":1,"node_id":"b"}]}
+> node_interrupted a#1 {"reason": "session_died: gone"}
+  node_interrupted a#1 {"reason":"session_died: gone"}
+  (awaiting_user)
+> node_interrupted b#1 {"reason": "session_died: gone"}
+  node_interrupted b#1 {"reason":"session_died: gone"}
+  (awaiting_user)
+> {"kind": "recover_node", "node_id": "a"}
+  command_issued a#1 {"command":"recover_node","iter":1,"mechanism":"restart_with_artifacts","node_id":"a","reason":"no conversation to resume: the session died before its agent wrote one, so the node starts fresh with its partial artifacts"}
+  command_issued {"command":"reopen_run"}
+  command_issued a#1 {"command":"restart_node","iter":1,"node_id":"a"}
+  node_started a#1
+  (awaiting_user)
+  answered 200 {"base_sha":null,"interrupted_git_ops":[],"mechanism":"restart_with_artifacts","ok":true,"reason":"no conversation to resume: the session died before its agent wrote one, so the node starts fresh with its partial artifacts","reused_sub_worktree":false,"spawned":[{"iter":1,"node_id":"a"}]}
+> {"kind": "reopen_run"}
+  command_issued {"command":"reopen_run"}
+  node_started b#1
+  answered 200 {"ok":true,"spawned":[{"iter":1,"node_id":"b"}]}
+"#,
+    )
+    .await;
+    // No place for it: it waits, and the answer says so.
+    plays(
+        PAIR,
+        r#"
+> launch
+  node_started a#1
+  node_started b#1
+> node_interrupted a#1 {"reason": "session_died: gone"}
+  node_interrupted a#1 {"reason":"session_died: gone"}
+  (awaiting_user)
+> cap 1
+  (awaiting_user)
+> {"kind": "reopen_run"}
+  command_issued {"command":"reopen_run"}
+  node_waiting a#1 {"cap":1,"live_sessions":1}
+  answered 200 {"noop":true,"ok":true,"reason":"node 'a' iter 1 throttled into waiting (session cap)"}
+"#,
+    )
+    .await;
+    // An interruption may leave the session alive: it is replaced, its neighbour's is not.
+    let play = Play::on(PAIR).await;
+    for gesture in [
+        "launch",
+        r#"node_interrupted a#1 {"reason": "outputs refused"}"#,
+        r#"{"kind": "reopen_run"}"#,
+    ] {
+        play.gesture(gesture).await;
+    }
+    let mut killed = play.w.tmux.killed.lock().unwrap().clone();
+    killed.retain(|session| session.contains("-iter-"));
+    assert_eq!(killed, ["pdo-r1-a-iter-1"]);
+}
+
+/// On a finished Run it is the scheduler that starts the nodes: the answer names them all the same
+/// (CORE-655).
+#[tokio::test(start_paused = true)]
+async fn a_finished_run_reopened_names_what_it_starts() {
+    plays(
+        "start -> a\na -> end",
+        r#"
+> launch
+  node_started a#1
+> {"kind": "cancel_run"}
+  run_paused
+  node_stopped a#1 {"reason":"stopped_by_user"}
+  run_halted {"command":"cancel_run","message":"cancelled"}
+  (halted)
+  answered 200 {"reason":"cancelled","status":"halted","stopped":["a"]}
+> {"kind": "reopen_run"}
+  command_issued {"command":"reopen_run"}
+  node_started a#1
+  answered 200 {"ok":true,"spawned":[{"iter":1,"node_id":"a"}]}
+"#,
+    )
+    .await;
+    // The body of an old loop node, which no edge starts.
+    plays(
+        r#"
+start -> turn
+turn.body -> w
+w -> turn.break
+turn.done -> end
+node {"id": "turn", "type": "loop", "max_iter": 3, "inputs": [{"name": "in"}, {"name": "break"}], "outputs": [{"name": "body"}, {"name": "done"}]}
+"#,
+        r#"
+> run_halted {"message": "cancelled"}
+  run_halted {"message":"cancelled"}
+  (halted)
+> {"kind": "reopen_run"}
+  command_issued {"command":"reopen_run"}
+  loop_iter_started {"iter":1,"loop_node_id":"turn","max_iter":3}
+  node_started w#1
+     - in: not available yet — its upstream turn has produced nothing in this Run. Work without it.
+  answered 200 {"ok":true,"spawned":[{"iter":1,"node_id":"w"}]}
+"#,
+    )
+    .await;
+    // Another Run took the one place there is.
+    let play = Play::on("start -> a\na -> end").await;
+    for gesture in ["cap 1", "launch", r#"{"kind": "cancel_run"}"#] {
+        play.gesture(gesture).await;
+    }
+    seed_relay(&play.w, "blocker").await;
+    advance_run(&play.w.runs, "blocker").await;
+    assert_eq!(
+        play.gesture(r#"{"kind": "reopen_run"}"#).await,
+        "  answered 200 {\"noop\":true,\"ok\":true,\"reason\":\"node 'a' iter 1 throttled into waiting (session cap)\"}\n"
+    );
 }
 
 /// What is given to a Run that failed or was halted starts it again. Left open: what a command answers

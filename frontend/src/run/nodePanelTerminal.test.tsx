@@ -203,6 +203,20 @@ it("a session that ends keeps its enlarged terminal; choosing the node again ope
   expect([large(), app()]).toEqual([null, "free"]);
 });
 
+it("Restart clean, which leaves the node running, takes its terminal to the new session (CORE-653)", async () => {
+  const lap2 = (started_at: string) => ({ iter: 2, started_at, iterations: [iteration(1), iteration(2, { status: "running", started_at: null, completed_at: null })] });
+  const { node } = await open({ node: lap2(at("09:50")) });
+  const sockets = () => panel.sockets.map((socket) => socket.path.replace(/\?.*/, "")).filter((path) => /pty/.test(path));
+  const before = sockets();
+  act(() => panel.socket("/sessions/pdo-r1-impl-iter-2/pty").end(1000));
+  await settle(2000);
+  const fallen = sockets();
+  await node(lap2(at("09:55")));
+  // Still shown on the same lap, under the same name: only its start changed.
+  const again = "/sessions/pdo-r1-impl-iter-2/pty";
+  expect([before, fallen, sockets()]).toEqual([[again], [again], [again, again]]);
+});
+
 it("Approve in the enlarged bar goes the panel's way, and says its refusal under the bar", async () => {
   const out = { port: "out", repeated: false, port_type: "markdown" as const, files: [], missing: true };
   const { node } = await open({ node: interactive(), io: { outputs: [out] } });

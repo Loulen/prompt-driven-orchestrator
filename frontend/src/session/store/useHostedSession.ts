@@ -35,8 +35,9 @@ export interface HostedSessionSnapshot {
 
 /** The state of a Session hébergée and its gestures. */
 export interface HostedSessionHandle extends HostedSessionSnapshot {
-  /** Terminate it (the Opération `session` × `terminate`). Rejects with the
-   *  refusal, its message as the daemon gave it. */
+  /** Terminate it (its Garde de pilotage, if it has one, then the Opération
+   *  `session` × `terminate`). Rejects with the refusal, its message as the
+   *  daemon gave it. */
   terminate: () => Promise<HostedSession>;
   /** Relaunch it once ended (`session` × `relaunch`). */
   relaunch: () => Promise<HostedSession>;

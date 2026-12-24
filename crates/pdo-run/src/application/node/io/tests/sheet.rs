@@ -30,6 +30,7 @@ use serde_json::json;
 
 use super::super::*;
 use crate::application::node::outputs::{validate, ValidationError};
+use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::domain::{graph_text, journal};
 
 /// Fails with what the sheet should read when it does not.
@@ -136,6 +137,7 @@ impl Played {
     fn answer(&self, node: &str, iter: i64) -> String {
         let artifacts = self.artifacts();
         let run = journal::run(&self.journal);
+        let vars = resolve_run_variables(&self.pipeline, &journal::events(&self.journal));
         let io = resolve(
             reads().as_ref(),
             &self.pipeline,
@@ -143,6 +145,7 @@ impl Played {
             node,
             iter,
             &run,
+            &vars,
         );
         let mut out = String::new();
         for (side, ports) in [("in", &io.inputs), ("out", &io.outputs)] {

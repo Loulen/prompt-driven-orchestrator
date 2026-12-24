@@ -74,6 +74,16 @@ it("says which loop spent its budget, and leads to its cap or ends it", async ()
   ]);
 });
 
+it("counts the laps a variable allows, by its default then as the Run was launched (CORE-624)", async () => {
+  const pipeline = { ...looped(), variables: { laps: { type: "int", default: 5 } }, loops: [{ ...looped().loops![0], max_iter: "$laps" }] } as ReturnType<typeof looped>;
+  const page = await openEditor({}, { runs: { r1: { pipeline, prompts: {}, run: {} } }, run: parked() });
+  const spent = () => /after lap \S+/.exec(look("run-budget-reached")!.join(" "))?.[0];
+  seen.push(spent());
+  await page.run(parked({ variables: { laps: 3 } }));
+  seen.push(spent());
+  expect(seen).toEqual(["after lap 2/5.", "after lap 2/3."]);
+});
+
 it("greys the end of the loop for who may not end it", async () => {
   await openEditor({}, { runs: { r1: { pipeline: looped(), prompts: {}, run: {} } }, run: parked(), before: (d) => (d.state.denied["run end_region r1"] = "You may not end a loop.") });
   await settle(50);

@@ -135,6 +135,10 @@ fn what_each_event_does_to_a_node_in_each_status() {
         ("awaiting", "> node_awaiting_user a#2"),
         ("completed", "> node_completed a#2"),
         ("skipped", "> node_completed a#2 {\"skipped\": true}"),
+        (
+            "by hand",
+            "> node_completed a#2 {\"skipped\": true, \"source\": \"skip_node\"}",
+        ),
         ("failed", "> node_failed a#2"),
         ("failed #1", "> node_failed a#1"),
         ("interrupted", "> node_interrupted a#2"),
@@ -150,12 +154,10 @@ fn what_each_event_does_to_a_node_in_each_status() {
     let rows = rows
         .each_ref()
         .map(|(name, before)| (*name, before.as_str()));
-    // Left open: a completed node that is stopped, which no document allows, and a node cut short in
-    // a Run that reopens, which `CONTEXT.md` wants started again.
+    // Left open: a completed node that is stopped, which no document allows. A node cut short stays as
+    // it is when its Run, not finished, reopens: the command itself starts it again (CORE-655).
     let open = |before: &str, event: &str| {
-        let cut = ["node_stopped", "node_interrupted"].map(|kind| before.contains(kind));
         event.contains("node_stopped") && before.contains("node_completed")
-            || event.contains("reopen_run") && cut.contains(&true)
     };
     let seen = table(&rows, &columns, |before, event| {
         if open(before, event) {
@@ -165,17 +167,17 @@ fn what_each_event_does_to_a_node_in_each_status() {
     });
     assert_str_eq!(
         seen,
-        r#"                     waiting        started        released       resumed        awaiting       completed      skipped        failed         failed #1      interrupted    stopped        stale          run_resumed    reopen_run
-(absent)             waiting        running        -              -              -              -              skipped        -              -              interrupted    -              -              -              -
-waiting              waiting        running        running        waiting        awaiting_user  completed      completed      failed         waiting        interrupted    stopped        stale          waiting        waiting
-running              waiting        running        running        running        awaiting_user  completed      completed      failed         running        interrupted    stopped        stale          running        running
-awaiting_user        waiting        running        running        running        awaiting_user  completed      completed      failed         awaiting_user  interrupted    stopped        stale          awaiting_user  awaiting_user
-completed            waiting        running        running        completed      awaiting_user  completed      completed      failed         completed      interrupted    ?              stale          completed      completed
-skipped              waiting        running        running        skipped        awaiting_user  completed      skipped        failed         skipped        interrupted    ?              stale          skipped        skipped
-failed               waiting        running        running        failed         awaiting_user  completed      completed      failed         failed         interrupted    stopped        stale          failed         failed
-stopped              waiting        running        running        stopped        awaiting_user  completed      completed      failed         stopped        interrupted    stopped        stale          stopped        ?
-stale                waiting        running        running        stale          awaiting_user  completed      completed      failed         stale          interrupted    stopped        stale          stale          stale
-interrupted          waiting        running        running        interrupted    awaiting_user  completed      completed      failed         interrupted    interrupted    stopped        stale          interrupted    ?"#
+        r#"                     waiting        started        released       resumed        awaiting       completed      skipped        by hand        failed         failed #1      interrupted    stopped        stale          run_resumed    reopen_run
+(absent)             waiting        running        -              -              -              -              skipped        skipped        -              -              interrupted    -              -              -              -
+waiting              waiting        running        running        waiting        awaiting_user  completed      completed      completed      failed         waiting        interrupted    stopped        stale          waiting        waiting
+running              waiting        running        running        running        awaiting_user  completed      completed      completed      failed         running        interrupted    stopped        stale          running        running
+awaiting_user        waiting        running        running        running        awaiting_user  completed      completed      completed      failed         awaiting_user  interrupted    stopped        stale          awaiting_user  awaiting_user
+completed            waiting        running        running        completed      awaiting_user  completed      completed      completed      failed         completed      interrupted    ?              stale          completed      completed
+skipped              waiting        running        running        skipped        awaiting_user  completed      skipped        skipped        failed         skipped        interrupted    ?              stale          skipped        skipped
+failed               waiting        running        running        failed         awaiting_user  completed      completed      completed      failed         failed         interrupted    stopped        stale          failed         failed
+stopped              waiting        running        running        stopped        awaiting_user  completed      completed      skipped        failed         stopped        interrupted    stopped        stale          stopped        stopped
+stale                waiting        running        running        stale          awaiting_user  completed      completed      completed      failed         stale          interrupted    stopped        stale          stale          stale
+interrupted          waiting        running        running        interrupted    awaiting_user  completed      completed      skipped        failed         interrupted    interrupted    stopped        stale          interrupted    interrupted"#
     );
     let says = rows.map(|(name, before)| {
         let Some(NodeState { status, .. }) = node(&format!("> run_started\n{before}")) else {

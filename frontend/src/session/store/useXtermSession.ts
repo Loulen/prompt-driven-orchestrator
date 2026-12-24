@@ -370,6 +370,7 @@ export function useXtermSession(
       binaryDisposable.dispose();
       disposed = true;
       window.clearTimeout(veilTimer);
+      setDroppedSession(null); // the fall was this socket's: the next attach starts unveiled
       reattachRef.current = null;
       ws?.close();
       roleRef.current = SOLO;

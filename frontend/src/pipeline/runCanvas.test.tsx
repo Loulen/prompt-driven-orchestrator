@@ -409,6 +409,24 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
   ]);
 });
 
+it("draws the value a variable has on the Run, on a condition and on the laps of a loop (CORE-624)", async () => {
+  const p = flow([node("a", put(0, 0)), node("b", put(0, 200))], [wire("a.out>b.in", { when: { iter: { gte: "$rounds" } } })], {
+    loops: [{ id: "review", kind: "bounded", members: ["a", "b"], max_iter: "$rounds" }],
+    variables: { rounds: { type: "int", default: 3 } } as never,
+  });
+  // Parked by an older daemon, which does not name the loop: the one that is out of laps shows it.
+  const stuck = (over: Partial<RunState> = {}) => runOf({ a: lap(3), b: lap(3) }, { status: "awaiting_user", awaiting_reason_code: "region_exhausted", ...over });
+  const page = await live(p, stuck());
+  const drawn = () => [...short(/^region-chrome-review$/), ...wires().filter((line) => /condition/.test(line))];
+  const seen: unknown[] = [["by default", ...drawn()]];
+  await page.run(stuck({ variables: { rounds: 4 } }));
+  seen.push(["launched with 4", ...drawn()]);
+  expect(seen).toEqual([
+    ["by default", "region-chrome-review @-20,-26 248x307 | [<repeat> 3/3] / exhausted · unrouted[Route from manager]", "  condition @170,165 iter ≥ 3‹iter ≥ 3›"],
+    ["launched with 4", "region-chrome-review @-20,-26 248x279 | [<repeat> 3/4]", "  condition @170,165 iter ≥ 4‹iter ≥ 4›"],
+  ]);
+});
+
 it("names the cap that no variable gives, unless the Run took it off", async () => {
   const p = flow([node("a", put(0, 0)), node("b", put(0, 200))], ["a.out>b.in"], { loops: [{ id: "review", kind: "bounded", members: ["a", "b"], max_iter: 3, max_cost_usd: "$nobody" }] as never });
   const page = await live(p, runOf({ a: lap(1) }));

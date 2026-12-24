@@ -21,7 +21,7 @@ Your Run started from the branch `integration/x` (also in `PDO_SOURCE_BRANCH`): 
   - /run/artifacts/snaps/iter-2/shots/
 - `pool` (accumulated): no completed iterations yet — nothing to read.
 - `later`: not available yet — its upstream `later` has produced nothing in this Run. Work without it.
-- `refused`: not taken — its upstream `refused` was skipped because its branch was not taken in this Run. Work without it.
+- `refused`: not taken — the branch from its upstream `refused` was not taken in this Run. Work without it.
 
 ## Input Images
 

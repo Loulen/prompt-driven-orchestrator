@@ -10,31 +10,6 @@ use crate::domain::scaffold::{
     INITIAL_BRANCH,
 };
 
-/// Is this directory inside a git repository **of its own**? `rev-parse
-/// --git-dir` alone answers yes for any subdirectory of a repo, so a folder
-/// created under an existing checkout would read as "already a repository" and be
-/// handed back untouched. `--show-toplevel` is compared against the path itself.
-fn is_repo_root(dir: &Path) -> bool {
-    let output = Command::new("git")
-        .args(["rev-parse", "--show-toplevel"])
-        .current_dir(dir)
-        .output();
-    let Ok(o) = output else { return false };
-    if !o.status.success() {
-        return false;
-    }
-    let top = String::from_utf8_lossy(&o.stdout).trim().to_string();
-    if top.is_empty() {
-        return false;
-    }
-    // Both sides canonicalised: `/tmp` is a symlink to `/private/tmp` on macOS, and
-    // git answers with the resolved form.
-    match (std::fs::canonicalize(&top), std::fs::canonicalize(dir)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => top == dir.to_string_lossy(),
-    }
-}
-
 fn git(repo: &Path, args: &[&str]) -> Result<(), String> {
     let mut command = Command::new("git");
     // An inherited identity (a daemon started from an agent's shell) would sign
@@ -105,7 +80,7 @@ pub fn create_repo(
         if !target.is_dir() {
             return Err(format!("{shown} exists and is not a directory"));
         }
-        if is_repo_root(&target) {
+        if crate::adapters::git::worktrees::is_worktree_root(&target) {
             // Outcome 2: reuse. No write, no commit — the caller asked for a
             // repository at that path, and there is one.
             return Ok(ScaffoldOutcome {

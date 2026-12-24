@@ -50,6 +50,8 @@ struct Bench {
     tmux: Arc<TmuxCli>,
     runner: Arc<EmbeddedRunner>,
     dir: tempfile::TempDir,
+    /// The Runner's home: its Runs' private folders, never the user's.
+    _home: tempfile::TempDir,
 }
 
 impl Bench {
@@ -60,6 +62,7 @@ impl Bench {
     /// A bench whose agent sessions run `tail` instead of their harness (the
     /// per-daemon test seam): what a resumed session runs here.
     fn with_tail(tag: &str, tail: Option<String>) -> Self {
+        let home = tempfile::tempdir().unwrap();
         let tmux = Arc::new(TmuxCli::on_socket(format!(
             "pdo-runner-it-{tag}-{}",
             std::process::id()
@@ -71,6 +74,7 @@ impl Bench {
             EmbeddedOptions {
                 daemon_port: 1,
                 tmux_cmd_override: tail,
+                sandbox_home_override: Some(home.path().to_path_buf()),
                 ..EmbeddedOptions::default()
             },
         );
@@ -78,6 +82,7 @@ impl Bench {
             tmux,
             runner,
             dir: tempfile::tempdir().unwrap(),
+            _home: home,
         }
     }
 

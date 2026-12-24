@@ -135,6 +135,16 @@ impl Workspaces for RunnerRegistry {
         self.of_run(run_id)
             .remove_run_workspace(repo_root, run_dir, run_id);
     }
+
+    /// Always the embedded Runner's: a Run on a provided Runner may have
+    /// started there.
+    fn remove_private_dir(&self, run_id: &str) -> anyhow::Result<()> {
+        self.embedded.remove_private_dir(run_id)
+    }
+
+    fn private_dir_left(&self, run_id: &str) -> Option<PathBuf> {
+        self.embedded.private_dir_left(run_id)
+    }
 }
 
 impl Sandboxes for RunnerRegistry {

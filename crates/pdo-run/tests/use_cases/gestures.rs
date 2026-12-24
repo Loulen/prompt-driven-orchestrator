@@ -5,8 +5,10 @@
 use axum::body::to_bytes;
 use axum::response::Response;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_pipeline::adapters::watcher::RunPipelineModified;
 use pdo_run::application::complete_node::CompleteNode;
 use pdo_run::application::fail_node::FailNode;
+use pdo_run::application::pipeline_modified::relay_pipeline_modifications;
 use pdo_run::application::release_completion::ReleaseCompletion;
 use pdo_run::application::retry_node::RetryNode;
 use pdo_run::application::scheduler::advance::advance_run;
@@ -351,4 +353,88 @@ async fn a_gesture_on_an_unknown_run_is_refused_by_name() {
 
     assert_eq!(status, 404);
     assert_eq!(body["error"], "run not found");
+}
+
+/// The watcher announces the files of a Run one by one, seconds after they are
+/// written: an announcement may land in the middle of a Retry.
+#[tokio::test]
+async fn an_edit_announced_during_a_retry_launches_nothing_before_the_retry_does() {
+    let w = running_worker().await;
+    let (edits, announced) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(relay_pipeline_modifications(w.runs.clone(), announced));
+    *w.store.edits_on_reset.lock().unwrap() = Some(edits);
+
+    let (status, body) = body(
+        w.runs
+            .retry_node(
+                &Actor::LocalOperator,
+                RetryNode {
+                    run_id: "r1".into(),
+                    node_id: "worker".into(),
+                },
+            )
+            .await,
+    )
+    .await;
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(state(&w, "r1").nodes["worker"].iter, 2);
+    let launches = |w: &World| {
+        kinds(w, "r1")
+            .iter()
+            .filter(|k| **k == EventKind::NodeStarted)
+            .count()
+    };
+    assert_eq!(launches(&w), 2, "the first launch, then the Retry's");
+    settle().await;
+    assert_eq!(
+        launches(&w),
+        2,
+        "the announcement launched nothing after it"
+    );
+    assert!(kinds(&w, "r1").contains(&EventKind::PipelineModified));
+}
+
+/// The other way round: the Retry lands while the relay is advancing the Run.
+/// Neither waits for the other, and the relay, shared by every Run, goes on.
+#[tokio::test]
+async fn a_retry_during_the_relay_of_an_edit_blocks_neither() {
+    let w = running_worker().await;
+    let (edits, announced) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(relay_pipeline_modifications(w.runs.clone(), announced));
+    let edit = || RunPipelineModified {
+        run_id: "r1".into(),
+        kind: "prompt",
+        path: "worker.md".into(),
+    };
+    let (reading, relay_reads) = tokio::sync::oneshot::channel();
+    *w.store.read_by_relay.lock().unwrap() = Some(reading);
+    edits.send(edit()).unwrap();
+    relay_reads.await.unwrap();
+
+    let retry = w.runs.retry_node(
+        &Actor::LocalOperator,
+        RetryNode {
+            run_id: "r1".into(),
+            node_id: "worker".into(),
+        },
+    );
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(5), retry)
+        .await
+        .expect("the Retry and the relay wait for each other");
+
+    let (status, body) = body(answer).await;
+    assert_eq!(status, 200, "{body}");
+    edits.send(edit()).unwrap();
+    eventually(&w, "r1", "the relay takes the next edit", |kinds| {
+        let edits = kinds.iter().filter(|k| **k == EventKind::PipelineModified);
+        edits.count() == 2
+    })
+    .await;
+    settle().await;
+    let launches: Vec<_> = (w.store.events.lock().unwrap().iter())
+        .filter(|e| e.kind == EventKind::NodeStarted)
+        .map(|e| e.iter)
+        .collect();
+    assert_eq!(launches, [Some(1), Some(2)], "the Retry's launch alone");
 }

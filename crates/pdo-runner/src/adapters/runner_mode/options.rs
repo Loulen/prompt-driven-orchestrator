@@ -1,10 +1,13 @@
 //! What `pdo runner` reads from its command line, with its defaults.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{anyhow, Context};
-use pdo_extension_api::RunnerModeArgs;
+use pdo_extension_api::{RunnerModeArgs, RunnerPrivateDirs};
+
+use crate::adapters::private_dirs::OwnPrivateDirs;
 
 /// What `pdo runner` reads from its command line.
 #[derive(Debug, Clone)]
@@ -45,6 +48,10 @@ pub struct RunnerModeOptions {
     /// also before every launch of a node), declaring them when they changed;
     /// zero: never (its `Welcome` declares none).
     pub harness_probe: Duration,
+    /// Who makes the Dossiers privés of its Runs: an extension's
+    /// (`Extension::runner_private_dirs`), never from the command line.
+    /// `None`: the Runner, under `<root>/.private`.
+    pub private_dirs: Option<Arc<dyn RunnerPrivateDirs>>,
 }
 
 impl RunnerModeOptions {
@@ -90,6 +97,17 @@ impl RunnerModeOptions {
             )?,
             drain_grace: ms("drain-grace-ms", 30_000)?,
             harness_probe: ms("harness-probe-ms", 600_000)?,
+            private_dirs: None,
+        })
+    }
+
+    /// Who makes the Dossiers privés: hidden from its workspaces when the
+    /// Runner does, at an absolute path (a session's directory is not the
+    /// Runner's).
+    pub(super) fn private_dirs(&self) -> Arc<dyn RunnerPrivateDirs> {
+        self.private_dirs.clone().unwrap_or_else(|| {
+            let root = std::path::absolute(&self.root).unwrap_or_else(|_| self.root.clone());
+            Arc::new(OwnPrivateDirs::under(root.join(".private")))
         })
     }
 }

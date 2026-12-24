@@ -849,8 +849,9 @@ async fn an_entry_under_claude_adds_no_mount() {
     // PDO mount, not a profile `$HOME` exception.
     assert_eq!(
         specs.len(),
-        5,
-        "the 4 FIXED mounts + pi's home root; specs={specs:?}"
+        6,
+        "the 5 FIXED mounts (the Run's private folder among them) + pi's home root; \
+         specs={specs:?}"
     );
     assert!(
         specs.iter().any(|s| s.contains("/home/.pi/agent:")),
@@ -1601,6 +1602,8 @@ async fn a_profiles_env_is_posed_at_create_and_only_for_that_profile() {
                 // The Public URL, which every session receives (the machine's
                 // address by default).
                 || spec == "PDO_PUBLIC_URL"
+                // The Run's private folder, by name.
+                || spec == "PDO_RUN_PRIVATE_DIR"
                 // The branches the Run started from (CORE-616), by name.
                 || spec == "PDO_SOURCE_BRANCH"
                 || spec == "PDO_SECONDARY_BASE_BRANCHES",

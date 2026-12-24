@@ -889,6 +889,36 @@ async fn full_excludes_projects_and_bulky_host_state() {
 }
 
 #[tokio::test]
+async fn a_sandboxed_run_sees_its_private_folder_at_the_same_path() {
+    ensure_pdo_on_path();
+    let (_fake_dir, docker, log) = write_fake_docker();
+    let daemon =
+        TestDaemon::spawn_with_docker_override(seed("#!/usr/bin/env bash\ntrue\n"), docker)
+            .await
+            .unwrap();
+    let run_id = start_run(&daemon, Some("minimal")).await;
+    assert!(
+        wait_until(|| log_text(&log).contains("create")).await,
+        "prep must `docker create` the container; log:\n{}",
+        log_text(&log)
+    );
+    let private = daemon.repo_root().join(".pdo/private").join(&run_id);
+    let specs = mount_specs(&log);
+    assert!(
+        specs.contains(&format!("{p}:{p}:rw", p = private.display())),
+        "specs={specs:?}"
+    );
+    // There before the container: Docker would make a missing source, root's.
+    assert!(private.is_dir());
+    // Its sessions are handed the variable by name, its value never in an argv.
+    assert!(
+        wait_until(|| log_text(&log).lines().any(|l| l == "PDO_RUN_PRIVATE_DIR")).await,
+        "log:\n{}",
+        log_text(&log)
+    );
+}
+
+#[tokio::test]
 async fn full_never_mounts_the_real_host_claude() {
     ensure_pdo_on_path();
     let (_fake_dir, docker, log) = write_fake_docker();
@@ -936,11 +966,11 @@ async fn full_never_mounts_the_real_host_claude() {
         }
     }
     // The `full` default declares nothing outside `~/.claude`, so the profile extra-mount
-    // queue is empty: the 4 fixed mounts + pi's empty home root anchor (#708), whose
+    // queue is empty: the 5 fixed mounts + pi's empty home root anchor (#708), whose
     // source is a staged path, never the host.
     assert_eq!(
         specs.len(),
-        5,
+        6,
         "`full` adds no `$HOME`-exception mount, only pi's home root; specs={specs:?}"
     );
     assert!(

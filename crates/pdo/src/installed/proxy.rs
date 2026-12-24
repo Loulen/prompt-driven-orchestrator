@@ -6,8 +6,8 @@
 //! `cli` / `run_cli`, `skills` and `on_call` (the Appel entre Extensions) cross
 //! it too, with the bytes of a command line in base64.
 //!
-//! Every hook is forwarded except `runner_provider` and `runner_transport`
-//! (a Runner cannot be provided by an installed extension), and only if the
+//! Every hook is forwarded except `runner_provider`, `runner_transport` and
+//! `runner_private_dirs` (a Runner cannot be provided by an installed extension), and only if the
 //! extension declared it. When the process is down, past its deadline or
 //! answers nonsense, the hook answers the neutral answer: `authorize` refuses,
 //! `validate_create` refuses, every other hook takes the trait's default.

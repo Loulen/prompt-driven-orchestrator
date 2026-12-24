@@ -154,6 +154,7 @@ pub fn runner(tmux: Arc<FakeTmux>, sink: Arc<dyn EventSink>) -> Arc<EmbeddedRunn
             tmux_cmd_override: Some("exec true".into()),
             docker_cmd_override: None,
             sandbox_home_override: Some(home),
+            private_dirs: None,
         },
     )
 }

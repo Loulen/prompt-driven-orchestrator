@@ -1,3 +1,4 @@
+import { brandName } from "../shared/ui/brand/brand";
 import type { AgentProfile } from "../shared/generated/AgentProfile";
 import type { ExtensionView } from "../shared/generated/ExtensionView";
 import type { SandboxProfile, SandboxProfileDiff } from "../sandbox/model/sandbox";
@@ -73,7 +74,7 @@ export function stagingProfile(name: string, diff: Partial<SandboxProfileDiff> =
 }
 
 const UP_TO_DATE: UpdateStatus = {
-  channel_name: "PDO",
+  channel_name: brandName(),
   installed_version: "1.58.1",
   core_version: "1.58.1",
   latest_version: "1.58.1",

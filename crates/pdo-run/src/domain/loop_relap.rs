@@ -1,8 +1,10 @@
 //! The **relance de boucle** (CONTEXT.md › Loops): what a Retry of a node placed
 //! before a bounded loop does to that loop.
 //!
-//! The loop goes on at lap `N + 1` and its cap becomes `N` plus the declared
-//! number of laps: the new span gets that number again, numbered after the laps
+//! The loop goes on at lap `N + 1`, and the new pass may have as many laps as the
+//! pass under way: its cap becomes `N` plus the cap in force less the laps played
+//! before that pass. A cap changed by hand so counts (`set_region_max_iter`, the
+//! number edited in the Run's pipeline). The laps are numbered after the ones
 //! already played, whose files stay on disk (ADR-0011 addendum). A lap still at work at the
 //! Retry is stopped: it never counts in the new laps.
 //!
@@ -11,9 +13,12 @@
 
 use std::collections::HashMap;
 
-use pdo_pipeline::domain::pipeline::{LoopKind, PipelineDef};
+use pdo_pipeline::domain::pipeline::{LoopKind, LoopRegion, PipelineDef};
 
+use crate::domain::event::Event;
 use crate::domain::graph_resolver;
+use crate::domain::run_cost::loop_cost::loop_window_start;
+use crate::domain::scheduler::effective_region_max_iter;
 use crate::domain::state::{NodeStatus, RunState};
 
 /// One bounded region the Retry moves to its next lap.
@@ -24,7 +29,7 @@ pub struct Relap {
     pub from_iter: i64,
     /// The lap its entry runs next (`N + 1`).
     pub iter: i64,
-    /// Its new cap (`N` + the declared `max_iter`).
+    /// Its new cap: `N` + the laps the pass under way was allowed.
     pub max_iter: i64,
 }
 
@@ -40,6 +45,17 @@ pub struct RelapPlan {
     pub keep_artifacts: Vec<String>,
 }
 
+/// The laps `region` had played before the pass under way: the lap the last
+/// relance left (`relap_from`), `0` when the loop was never relaunched.
+pub fn laps_before_pass(events: &[Event], region: &LoopRegion) -> i64 {
+    events
+        .get(loop_window_start(events, region))
+        .and_then(|e| e.payload.as_ref())
+        .and_then(|p| p.get("relap_from"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0)
+}
+
 /// The plan of the Retry of `node_id`, whose invalidated downstream is
 /// `downstream`. A region is covered when it is bounded, `node_id` is not one of
 /// its members, its entry is in `downstream`, and it has started lap 1 (a
@@ -47,9 +63,13 @@ pub struct RelapPlan {
 /// the projection: absent, a previous Retry already opened the pending lap, and
 /// two Retries in a row open one lap, not two. A region never entered is left
 /// alone: it opens lap 1 as usual.
+///
+/// A Retry always gives one lap at least: a cap lowered to the laps played
+/// before the pass, or under, would leave none, and the Run would stall.
 pub fn plan(
     pipeline: &PipelineDef,
     run_state: &RunState,
+    events: &[Event],
     node_id: &str,
     downstream: &[String],
     resolved_vars: &HashMap<String, serde_yaml::Value>,
@@ -82,13 +102,13 @@ pub fn plan(
 
         if run_state.nodes.contains_key(entry.as_str()) {
             let from_iter = loop_state.current_iter;
-            let declared =
-                crate::domain::loop_region::resolve_region_max_iter(region, resolved_vars);
+            let allowed = effective_region_max_iter(run_state, region, resolved_vars)
+                - laps_before_pass(events, region);
             plan.relaps.push(Relap {
                 region_id: region.id.clone(),
                 from_iter,
                 iter: from_iter + 1,
-                max_iter: from_iter + declared,
+                max_iter: from_iter + allowed.max(1),
             });
         }
     }
@@ -166,9 +186,18 @@ loops:
         }
     }
 
-    /// The Run at lap `lap`: `gen` done, `build` done at every lap, `check`
-    /// done at every lap but the last, which ends only if `check_done`.
-    fn at_lap(lap: i64, check_done: bool) -> RunState {
+    fn lap_opened(events: &mut Vec<Event>, iter: i64, max_iter: i64, relap_from: Option<i64>) {
+        let mut payload =
+            serde_json::json!({ "loop_node_id": "build_loop", "iter": iter, "max_iter": max_iter });
+        if let Some(from) = relap_from {
+            payload["relap_from"] = serde_json::json!(from);
+        }
+        events.push(ev(EventKind::LoopIterStarted, None, None, payload));
+    }
+
+    /// The log of a Run at lap `lap`: `gen` done, `build` done at every lap,
+    /// `check` done at every lap but the last, which ends only if `check_done`.
+    fn at_lap(lap: i64, check_done: bool) -> Vec<Event> {
         let mut events = vec![ev(
             EventKind::RunStarted,
             None,
@@ -177,31 +206,34 @@ loops:
         )];
         ran(&mut events, "gen", 1, true);
         for i in 1..=lap {
-            events.push(ev(
-                EventKind::LoopIterStarted,
-                None,
-                None,
-                serde_json::json!({ "loop_node_id": "build_loop", "iter": i, "max_iter": 3 }),
-            ));
+            lap_opened(&mut events, i, 3, None);
             ran(&mut events, "build", i, true);
             ran(&mut events, "check", i, i < lap || check_done);
         }
-        crate::domain::projection::project(&events).unwrap()
+        events
     }
 
-    fn downstream() -> Vec<String> {
-        ["build", "check", "end"].map(String::from).to_vec()
+    fn state(events: &[Event]) -> RunState {
+        crate::domain::projection::project(events).unwrap()
+    }
+
+    /// The plan of a Retry of `gen` on the Run `events` tells.
+    fn retry_gen(events: &[Event]) -> RelapPlan {
+        plan_from(events, &state(events), &HashMap::new())
+    }
+
+    fn plan_from(
+        events: &[Event],
+        run_state: &RunState,
+        vars: &HashMap<String, serde_yaml::Value>,
+    ) -> RelapPlan {
+        let downstream = ["build", "check", "end"].map(String::from);
+        plan(&pipeline(), run_state, events, "gen", &downstream, vars)
     }
 
     #[test]
     fn a_retry_during_lap_2_opens_lap_3_of_5_and_stops_the_live_member() {
-        let plan = plan(
-            &pipeline(),
-            &at_lap(2, false),
-            "gen",
-            &downstream(),
-            &HashMap::new(),
-        );
+        let plan = retry_gen(&at_lap(2, false));
         assert_eq!(
             plan.relaps,
             vec![Relap {
@@ -217,60 +249,183 @@ loops:
 
     #[test]
     fn a_loop_that_ran_out_opens_lap_4_of_6() {
-        let plan = plan(
-            &pipeline(),
-            &at_lap(3, true),
-            "gen",
-            &downstream(),
-            &HashMap::new(),
-        );
+        let plan = retry_gen(&at_lap(3, true));
         assert_eq!(plan.relaps[0].iter, 4);
         assert_eq!(plan.relaps[0].max_iter, 6);
         assert!(plan.to_stop.is_empty());
     }
 
+    /// What happens to the loop, one after the other. The Run starts at lap 1.
+    enum Step {
+        /// The next lap starts.
+        Lap,
+        /// The cap in force becomes this one: `--max`, or an edit of the Run's
+        /// pipeline once a cap is in the log.
+        Max(i64),
+        /// `gen` is retried, and the loop's entry starts the lap this opens.
+        Retry,
+    }
+
+    /// The lap each Retry opens, and its cap, as the log tells it at that moment.
+    fn retries(steps: &[Step]) -> Vec<(i64, i64)> {
+        let mut events = at_lap(1, true);
+        let (mut lap, mut opened) = (1, Vec::new());
+        for step in steps {
+            match step {
+                Step::Lap => {
+                    lap += 1;
+                    lap_opened(&mut events, lap, 3, None);
+                    ran(&mut events, "build", lap, true);
+                }
+                Step::Max(cap) => events.push(max_iter_set(*cap)),
+                Step::Retry => {
+                    let relap = retry_gen(&events).relaps.remove(0);
+                    assert_eq!(relap.from_iter, lap);
+                    for node in ["build", "check", "end", "gen"] {
+                        events.push(ev(
+                            EventKind::NodeInvalidated,
+                            Some(node),
+                            None,
+                            serde_json::json!({}),
+                        ));
+                    }
+                    events.push(max_iter_set(relap.max_iter));
+                    lap_opened(&mut events, relap.iter, relap.max_iter, Some(lap));
+                    lap = relap.iter;
+                    ran(&mut events, "build", lap, true);
+                    opened.push((relap.iter, relap.max_iter));
+                }
+            }
+        }
+        opened
+    }
+
+    fn max_iter_set(cap: i64) -> Event {
+        ev(
+            EventKind::CommandIssued,
+            None,
+            None,
+            serde_json::json!({
+                "command": "set_region_max_iter", "region_id": "build_loop", "max_iter": cap,
+            }),
+        )
+    }
+
+    /// The new pass may have as many laps as the pass under way, whoever set its
+    /// cap: `N` + (cap in force - laps played before the pass), one at least.
     #[test]
-    fn a_second_retry_during_lap_3_opens_lap_4_of_6() {
-        // The first Retry, during lap 2, had raised the cap to 5.
-        let mut s = at_lap(3, false);
-        s.region_max_iter_overrides.insert("build_loop".into(), 5);
-        let plan = plan(&pipeline(), &s, "gen", &downstream(), &HashMap::new());
-        assert_eq!((plan.relaps[0].iter, plan.relaps[0].max_iter), (4, 6));
+    fn a_pass_gets_the_laps_the_one_before_was_allowed() {
+        use Step::{Lap, Max, Retry};
+        let table: [(&str, &[Step], &[(i64, i64)]); 9] = [
+            ("3 laps, lap 2", &[Lap, Retry], &[(3, 5)]),
+            (
+                "again at lap 3: 6, not 8",
+                &[Lap, Retry, Retry],
+                &[(3, 5), (4, 6)],
+            ),
+            (
+                "raised to 4 by hand, lap 2",
+                &[Lap, Max(4), Retry],
+                &[(3, 6)],
+            ),
+            (
+                "raised to 7 after a Retry",
+                &[Lap, Retry, Max(7), Retry],
+                &[(3, 5), (4, 8)],
+            ),
+            (
+                "two laps later",
+                &[Lap, Retry, Lap, Lap, Max(7), Retry],
+                &[(3, 5), (6, 10)],
+            ),
+            (
+                "lowered to 2 by hand, lap 2",
+                &[Lap, Max(2), Retry],
+                &[(3, 4)],
+            ),
+            (
+                "lowered after a Retry, to one lap",
+                &[Lap, Retry, Max(3), Retry],
+                &[(3, 5), (4, 4)],
+            ),
+            (
+                "lowered to none: one at least",
+                &[Lap, Retry, Max(2), Retry],
+                &[(3, 5), (4, 4)],
+            ),
+            (
+                "lowered under them: one at least",
+                &[Lap, Retry, Max(1), Retry],
+                &[(3, 5), (4, 4)],
+            ),
+        ];
+        for (case, steps, expected) in table {
+            assert_eq!(retries(steps), expected, "{case}");
+        }
     }
 
     #[test]
-    fn the_declared_cap_is_read_not_a_live_raise() {
-        let mut s = at_lap(2, true);
-        s.region_max_iter_overrides.insert("build_loop".into(), 9);
-        let plan = plan(&pipeline(), &s, "gen", &downstream(), &HashMap::new());
-        assert_eq!(plan.relaps[0].max_iter, 5);
+    fn a_cap_given_by_a_variable_counts_like_a_number() {
+        let vars = |n: i64| HashMap::from([("laps".to_string(), serde_yaml::Value::from(n))]);
+        let yaml = PIPELINE.replace("max_iter: 3", "max_iter: $laps");
+        let with_variable = pdo_pipeline::domain::pipeline::parse_pipeline(&yaml)
+            .unwrap()
+            .pipeline;
+        let downstream = ["build", "check", "end"].map(String::from);
+        let mut events = at_lap(2, true);
+        let cap = |events: &[Event]| {
+            let run_state = state(events);
+            plan(
+                &with_variable,
+                &run_state,
+                events,
+                "gen",
+                &downstream,
+                &vars(4),
+            )
+            .relaps[0]
+                .max_iter
+        };
+        assert_eq!(cap(&events), 6, "2 + 4");
+        events.push(max_iter_set(7));
+        assert_eq!(
+            cap(&events),
+            9,
+            "the cap set by hand wins over the variable"
+        );
     }
 
     /// A second Retry before the loop started again: the lap the first one
     /// opened stays the pending one.
     #[test]
     fn an_entry_already_reset_opens_no_lap() {
-        let mut s = at_lap(2, true);
+        let events = at_lap(2, true);
+        let mut s = state(&events);
         s.nodes.remove("build");
         s.nodes.remove("check");
-        let plan = plan(&pipeline(), &s, "gen", &downstream(), &HashMap::new());
+        let plan = plan_from(&events, &s, &HashMap::new());
         assert!(plan.relaps.is_empty());
         assert_eq!(plan.keep_artifacts, vec!["build", "check"]);
     }
 
     #[test]
     fn a_loop_never_entered_is_left_alone() {
-        let mut s = at_lap(1, true);
+        let events = at_lap(1, true);
+        let mut s = state(&events);
         s.loop_states.clear();
-        let plan = plan(&pipeline(), &s, "gen", &downstream(), &HashMap::new());
-        assert_eq!(plan, RelapPlan::default());
+        assert_eq!(
+            plan_from(&events, &s, &HashMap::new()),
+            RelapPlan::default()
+        );
     }
 
     #[test]
     fn a_retry_of_a_member_is_not_a_relap() {
+        let events = at_lap(2, false);
         let plan = plan(
             &pipeline(),
-            &at_lap(2, false),
+            &state(&events),
+            &events,
             "build",
             &["check".to_string(), "end".to_string()],
             &HashMap::new(),

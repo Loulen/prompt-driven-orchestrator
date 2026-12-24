@@ -266,6 +266,7 @@ impl Runs {
         let relap = loop_relap::plan(
             &pipeline_def,
             &run_state,
+            &events,
             &node_id,
             &downstream,
             &resolve_run_variables(&pipeline_def, &events),

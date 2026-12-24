@@ -20,7 +20,7 @@ use crate::domain::state::{LoopCost, LoopMemberCost};
 /// entry whose counter went *back* (a re-entry of the loop), or a relance de
 /// boucle (`relap_from`), opens a fresh window. A repeated `iter` (a
 /// re-emitted lap) is not a re-entry.
-fn loop_window_start(events: &[Event], region: &LoopRegion) -> usize {
+pub(crate) fn loop_window_start(events: &[Event], region: &LoopRegion) -> usize {
     let mut start = 0;
     let mut previous: Option<i64> = None;
     for (index, event) in events.iter().enumerate() {

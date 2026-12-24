@@ -1,7 +1,8 @@
 //! CORE-681: a Retry on a node placed before a bounded loop that went past lap 1
-//! (the relance de boucle). The loop goes on at lap `N + 1`, its cap becomes `N`
-//! plus the declared number of laps, the files of the laps already played stay
-//! on disk, and a lap still at work at the Retry is stopped and never counts.
+//! (the relance de boucle). The loop goes on at lap `N + 1`, the new pass may
+//! have as many laps as the pass under way (a cap changed by hand counts), the
+//! files of the laps already played stay on disk, and a lap still at work at the
+//! Retry is stopped and never counts.
 //!
 //! Before the fix, the loop's counter stayed at `N` while its members started
 //! again on lap 1: the first FAIL of the new pass was dropped as an old lap and
@@ -44,6 +45,44 @@ loops:
   - { id: build_loop, kind: bounded, members: [build, check], max_iter: 3 }
 "#;
 
+/// The same loop, with `lint`, a member `build` calls on a FAIL only, whose notes
+/// `report` reads once the loop is over.
+const SOMETIMES_YAML: &str = r#"name: sometimes
+version: "1.0"
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: gen, name: gen, type: script, outputs: [{ name: spec }] }
+  - { id: build, name: build, type: script, outputs: [{ name: code }] }
+  - { id: lint, name: lint, type: script, outputs: [{ name: notes }] }
+  - { id: check, name: check, type: script, outputs: [{ name: review }] }
+  - { id: report, name: report, type: script, outputs: [{ name: text }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - source: { node: start, port: user_prompt }
+    target: { node: gen, port: task }
+  - source: { node: gen, port: spec }
+    target: { node: build, port: spec }
+  - source: { node: build, port: code }
+    target: { node: check, port: code }
+  - source: { node: build, port: code }
+    target: { node: lint, port: code }
+    when: { verdict: { eq: FAIL } }
+  - source: { node: lint, port: notes }
+    target: { node: check, port: notes }
+  - source: { node: lint, port: notes }
+    target: { node: report, port: notes }
+  - source: { node: check, port: review }
+    target: { node: build, port: review }
+    when: { verdict: { eq: FAIL } }
+  - source: { node: check, port: review }
+    target: { node: report, port: review }
+    when: { verdict: { eq: PASS } }
+  - source: { node: report, port: text }
+    target: { node: end, port: result }
+loops:
+  - { id: build_loop, kind: bounded, members: [build, lint, check], max_iter: 3 }
+"#;
+
 /// Block until `<gates>/<run>/<name>` or `<gates>/<run>/all` exists.
 fn wait_gate(gates: &Path, name: &str) -> String {
     format!(
@@ -70,12 +109,36 @@ fn seed(repo: &Path, dir: &Path) -> anyhow::Result<()> {
         wait_gate(&gates, "$PDO_NODE_ITER"),
         verdicts.display()
     );
+    // `build` of `sometimes` calls `lint` at lap 1 only.
+    let picky = format!(
+        "{head}v=PASS\nif [ \"$PDO_NODE_ITER\" = 1 ]; then v=FAIL; fi\n\
+         printf -- '---\\nverdict: %s\\n---\\n' \"$v\" > \"$PDO_OUTPUT_CODE\"\n"
+    );
+    let lint =
+        format!("{head}printf 'notes of lap %s\\n' \"$PDO_NODE_ITER\" > \"$PDO_OUTPUT_NOTES\"\n");
+    let report = format!(
+        "{head}notes=none\nif [ -n \"${{PDO_INPUT_NOTES:-}}\" ]; then notes=$(cat \"$PDO_INPUT_NOTES\"); fi\n\
+         printf 'read: %s\\n' \"$notes\" > \"$PDO_OUTPUT_TEXT\"\n"
+    );
     let pipelines = repo.join(".pdo").join("pipelines");
-    let prompts = pipelines.join("relap.prompts");
-    std::fs::create_dir_all(&prompts)?;
-    std::fs::write(pipelines.join("relap.yaml"), YAML)?;
-    for (node, body) in [("gen", gen), ("build", build), ("check", check)] {
-        std::fs::write(prompts.join(format!("{node}.md")), body)?;
+    let relap = vec![("gen", &gen), ("build", &build), ("check", &check)];
+    let sometimes = vec![
+        ("gen", &gen),
+        ("build", &picky),
+        ("lint", &lint),
+        ("check", &check),
+        ("report", &report),
+    ];
+    for (name, yaml, scripts) in [
+        ("relap", YAML, relap),
+        ("sometimes", SOMETIMES_YAML, sometimes),
+    ] {
+        let prompts = pipelines.join(format!("{name}.prompts"));
+        std::fs::create_dir_all(&prompts)?;
+        std::fs::write(pipelines.join(format!("{name}.yaml")), yaml)?;
+        for (node, body) in scripts {
+            std::fs::write(prompts.join(format!("{node}.md")), body)?;
+        }
     }
     git_init(repo)
 }
@@ -169,6 +232,47 @@ impl Bench {
         )
         .await;
         assert_eq!(status, 200, "Retry gen: {body}");
+    }
+
+    /// `pdo run region <run> build_loop --max <cap>`.
+    async fn set_max(&self, id: &str, cap: i64) {
+        let (status, body) = post_json(
+            &self.daemon,
+            &format!("/runs/{id}/commands"),
+            serde_json::json!({
+                "kind": "set_region_max_iter", "region_id": "build_loop", "max_iter": cap,
+            }),
+        )
+        .await;
+        assert_eq!(status, 200, "--max {cap}: {body}");
+    }
+
+    /// « Edit for this run », saved: `edit` changes the YAML, `prompts` the scripts.
+    async fn save(
+        &self,
+        id: &str,
+        edit: impl Fn(&str) -> String,
+        prompts: serde_json::Value,
+    ) -> (u16, serde_json::Value) {
+        let url = format!("{}/runs/{id}/pipeline", self.daemon.url());
+        let client = reqwest::Client::new();
+        let now: serde_json::Value = client.get(&url).send().await.unwrap().json().await.unwrap();
+        let yaml = edit(now["yaml"].as_str().unwrap());
+        let resp = client
+            .put(&url)
+            .json(&serde_json::json!({ "yaml": yaml, "prompts": prompts }))
+            .send()
+            .await
+            .unwrap();
+        let status = resp.status().as_u16();
+        (status, resp.json().await.unwrap_or_default())
+    }
+
+    /// The cap the Run applies to its loop, as the loop's corner and panel read it.
+    async fn cap(&self, id: &str) -> i64 {
+        self.run(id).await["region_max_iter_overrides"]["build_loop"]
+            .as_i64()
+            .unwrap_or(3)
     }
 
     fn artifacts(&self, id: &str) -> PathBuf {
@@ -293,6 +397,118 @@ async fn a_second_retry_during_lap_3_goes_on_up_to_lap_6() {
     let log = b.events(&id).await;
     assert!(started(&log, "check", 6));
     assert!(!started(&log, "build", 7));
+}
+
+/// The new pass may have as many laps as the pass under way, whoever set its cap.
+#[tokio::test]
+async fn a_maximum_changed_by_hand_counts_after_a_retry() {
+    let b = Bench::new().await;
+    let id = create_run(&b.daemon, "relap").await;
+    b.open(&id, "1");
+    b.check_running(&id, 2).await;
+    b.set_max(&id, 4).await;
+    b.retry_gen(&id).await;
+    assert_eq!(loop_at(&b.run(&id).await), (3, 6), "2 + 4");
+
+    b.open(&id, "gen-2");
+    b.check_running(&id, 3).await;
+    b.set_max(&id, 9).await;
+    b.retry_gen(&id).await;
+    assert_eq!(loop_at(&b.run(&id).await), (4, 10), "3 + (9 - 2)");
+
+    // Lowered to the laps played before the pass: one lap all the same.
+    b.open(&id, "gen-3");
+    b.check_running(&id, 4).await;
+    b.set_max(&id, 3).await;
+    b.retry_gen(&id).await;
+    assert_eq!(loop_at(&b.run(&id).await), (5, 5), "one lap at least");
+
+    b.open(&id, "all");
+    let run = b.rests_at(&id, "awaiting_user", 5).await;
+    assert_eq!(run["awaiting_reason_code"], "region_exhausted", "{run}");
+    let log = b.events(&id).await;
+    assert!(started(&log, "check", 5) && !started(&log, "build", 6));
+}
+
+/// « Edit for this run » on a loop a Retry took past its declared number of laps.
+#[tokio::test]
+async fn the_pipeline_of_the_run_is_edited_after_a_retry() {
+    let b = Bench::new().await;
+    let id = create_run(&b.daemon, "relap").await;
+    let laps = |from: i64, to: i64| {
+        move |yaml: &str| {
+            let from = format!("max_iter: {from}");
+            assert!(yaml.contains(&from), "{from} in {yaml}");
+            yaml.replace(&from, &format!("max_iter: {to}"))
+        }
+    };
+    let same = |yaml: &str| yaml.to_string();
+    let none = serde_json::json!({});
+    b.open(&id, "1");
+    b.check_running(&id, 2).await;
+    b.retry_gen(&id).await;
+    b.open(&id, "gen-2");
+    b.open(&id, "3");
+    b.check_running(&id, 4).await;
+
+    // Lap 4 of a loop of 3: a script is changed, and the cap stays the Retry's.
+    let script = "#!/usr/bin/env bash\nprintf 'edited, lap %s\\n' \"$PDO_NODE_ITER\" > \"$PDO_OUTPUT_CODE\"\n";
+    let saved = b
+        .save(&id, same, serde_json::json!({ "build": script }))
+        .await;
+    assert_eq!(saved.0, 200, "{}", saved.1);
+    assert_eq!(b.cap(&id).await, 5);
+
+    // The number of laps is changed: it counts for the pass under way.
+    let saved = b.save(&id, laps(3, 4), none.clone()).await;
+    assert_eq!(saved.0, 200, "{}", saved.1);
+    assert_eq!(b.cap(&id).await, 6, "2 + 4");
+    let refused = b.save(&id, laps(4, 1), none.clone()).await;
+    assert_eq!(refused.0, 409, "lap 3 would be the last: {}", refused.1);
+    assert_eq!(b.cap(&id).await, 6);
+
+    // `--max`, then a save that leaves the number alone, then one that changes it.
+    b.set_max(&id, 9).await;
+    assert_eq!(b.save(&id, same, none.clone()).await.0, 200);
+    assert_eq!(b.cap(&id).await, 9);
+    assert_eq!(b.save(&id, laps(4, 3), none).await.0, 200);
+    assert_eq!(b.cap(&id).await, 5, "2 + 3");
+
+    b.open(&id, "all");
+    let run = b.rests_at(&id, "awaiting_user", 5).await;
+    assert_eq!(run["awaiting_reason_code"], "region_exhausted", "{run}");
+    let built = |lap: i64| {
+        let file = b
+            .artifacts(&id)
+            .join(format!("build/iter-{lap}/code/output.md"));
+        std::fs::read_to_string(file).unwrap()
+    };
+    assert_eq!(built(4), "code 4\n");
+    assert_eq!(built(5), "edited, lap 5\n");
+}
+
+/// A member that ran in lap 1 and that the whole new pass skips keeps its file,
+/// and what comes after the loop does not read it.
+#[tokio::test]
+async fn a_member_the_new_pass_skips_keeps_its_earlier_file() {
+    let b = Bench::new().await;
+    let id = create_run(&b.daemon, "sometimes").await;
+    b.verdict(&id, 2, "PASS");
+    b.verdict(&id, 3, "PASS");
+    b.open(&id, "all");
+    b.rests_at(&id, "completed", 2).await;
+    let laps = [("lint", 1), ("build", 1), ("build", 2), ("check", 2)];
+    let before = b.files(&id, &laps);
+    let report = b.artifacts(&id).join("report/iter-1/text/output.md");
+    let read = || std::fs::read_to_string(&report).unwrap();
+    assert_eq!(read(), "read: notes of lap 1\n");
+
+    b.retry_gen(&id).await;
+    let run = b.rests_at(&id, "completed", 3).await;
+
+    assert_eq!(run["nodes"]["lint"]["status"], "skipped", "{run}");
+    assert_eq!(b.files(&id, &laps), before);
+    assert_eq!(read(), "read: none\n", "lap 1's notes are not this pass's");
 }
 
 #[tokio::test]

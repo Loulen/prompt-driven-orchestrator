@@ -200,6 +200,31 @@ pub fn write_skip_outputs(
     overrides: &HashMap<String, String>,
     artifacts_dir: &Path,
 ) -> Result<Vec<String>, String> {
+    let ports = skip_output_ports(pipeline, node_id);
+    deposit_skip_outputs(node_id, iter, &ports, overrides, artifacts_dir)?;
+    Ok(ports)
+}
+
+/// [`write_skip_outputs`] for a skip nobody asked for: a port whose folder
+/// already holds a file keeps it as it is, and gets no empty output beside it.
+pub fn write_missing_skip_outputs(
+    pipeline: &PipelineDef,
+    node_id: &str,
+    iter: i64,
+    artifacts_dir: &Path,
+) -> Result<(), String> {
+    let ports: Vec<String> = skip_output_ports(pipeline, node_id)
+        .into_iter()
+        .filter(|port| {
+            let folder = blackboard::port_dir(artifacts_dir, node_id, iter, port);
+            !std::fs::read_dir(folder).is_ok_and(|mut files| files.next().is_some())
+        })
+        .collect();
+    deposit_skip_outputs(node_id, iter, &ports, &HashMap::new(), artifacts_dir)
+}
+
+/// The ports a skipped node leaves an output for.
+fn skip_output_ports(pipeline: &PipelineDef, node_id: &str) -> Vec<String> {
     let mut ports: Vec<String> = Vec::new();
     if let Some(node) = pipeline.nodes.iter().find(|n| n.id == node_id) {
         for out in &node.outputs {
@@ -221,7 +246,16 @@ pub fn write_skip_outputs(
     if ports.is_empty() {
         ports.push("output".to_string());
     }
+    ports
+}
 
+fn deposit_skip_outputs(
+    node_id: &str,
+    iter: i64,
+    ports: &[String],
+    overrides: &HashMap<String, String>,
+    artifacts_dir: &Path,
+) -> Result<(), String> {
     let artifacts: HashMap<String, String> = ports
         .iter()
         .map(|port| {
@@ -239,7 +273,7 @@ pub fn write_skip_outputs(
     });
     match inject.outcome {
         PrimitiveOutcome::Rejected { reason } => Err(reason),
-        _ => Ok(ports),
+        _ => Ok(()),
     }
 }
 
@@ -1095,6 +1129,37 @@ mod tests {
             assert!(p.exists(), "empty artifact written for port {port}");
             assert_eq!(std::fs::read_to_string(&p).unwrap(), "");
         }
+    }
+
+    /// CORE-681: a skip nobody asked for never writes over a file, nor beside one.
+    #[test]
+    fn write_missing_skip_outputs_leaves_every_file_that_is_there() {
+        let tmp = tempfile::tempdir().unwrap();
+        let yaml = "name: p\nnodes:\n  - id: start\n    name: Start\n    type: start\n    outputs:\n      - name: user_prompt\n  - id: lint\n    name: lint\n    type: agent\n    isolated_worktree: false\n    outputs:\n      - name: notes\n      - name: shots\n        type: files\n      - name: spare\n  - id: end\n    name: End\n    type: end\n    inputs:\n      - name: result\nedges:\n  - source: {node: start, port: user_prompt}\n    target: {node: lint, port: brief}\n  - source: {node: lint, port: notes}\n    target: {node: end, port: result}\n";
+        let pipeline = pdo_pipeline::domain::pipeline::parse_pipeline(yaml)
+            .unwrap()
+            .pipeline;
+        let lap = tmp.path().join("lint/iter-1");
+        std::fs::create_dir_all(lap.join("notes")).unwrap();
+        std::fs::create_dir_all(lap.join("shots")).unwrap();
+        std::fs::write(lap.join("notes/output.md"), "lap 1").unwrap();
+        std::fs::write(lap.join("shots/a.png"), "png").unwrap();
+
+        write_missing_skip_outputs(&pipeline, "lint", 1, tmp.path()).unwrap();
+
+        let read = |f: &str| std::fs::read_to_string(lap.join(f)).ok();
+        assert_eq!(read("notes/output.md").as_deref(), Some("lap 1"));
+        assert_eq!(read("shots/a.png").as_deref(), Some("png"));
+        assert_eq!(
+            read("shots/output.md"),
+            None,
+            "nothing beside the lap's own files"
+        );
+        assert_eq!(
+            read("spare/output.md").as_deref(),
+            Some(""),
+            "no file: the empty one"
+        );
     }
 
     #[test]

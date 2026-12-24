@@ -100,6 +100,13 @@ it("asks for a Project among several, and reads its own repository", async () =>
   fireEvent.mouseDown(screen.getAllByTestId("project-option").find((o) => o.dataset.projectId === "bill")!);
   await settle(200);
   seen.push(look("starter-setup-repo"), await held(), daemon.sent(/GET \/repos\/branches/));
+  // With another window in front, Ctrl+Enter is not for this one.
+  await click("starter-setup-new-project");
+  await press("Enter", { ctrlKey: true }, screen.getAllByRole("dialog").at(-1)!);
+  await settle(100);
+  seen.push(["New project in front", screen.getAllByRole("dialog").length, daemon.sent()]);
+  await press("Escape", {}, screen.getAllByRole("dialog").at(-1)!);
+  await settle(300);
   daemon.on("POST /starter-pipelines/setup", new Refusal(403, { message: "You may not create a pipeline in Billing" }));
   await press("Enter", { ctrlKey: true }, at("starter-setup"));
   await settle(100);
@@ -110,6 +117,7 @@ it("asks for a Project among several, and reads its own repository", async () =>
     ["/code /web‹/code/web›"],
     null,
     [`GET /repos/branches {"path":"/code/web"}`],
+    ["New project in front", 2, []],
     [
       "refused",
       [`POST /starter-pipelines/setup {"project_id":"bill","source_branch":"origin/main"}`],

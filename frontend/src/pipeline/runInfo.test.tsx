@@ -134,6 +134,7 @@ it("names the Runner it was given, and dates apart what waited for one", async (
     { status: "halted", never_had_a_runner: true, completed_at: clock("09:50") },
     { status: "preparing" },
     { sandbox_prep: "pending" },
+    { sandbox_prep: "ready" },
   ];
   for (const over of runs) {
     await open(runOf({}, over));
@@ -142,7 +143,7 @@ it("names the Runner it was given, and dates apart what waited for one", async (
     await stopEditor();
     startEditor();
   }
-  expect(ticking).toEqual([true, true, false, false, false, true, true]);
+  expect(ticking).toEqual([true, true, false, false, false, true, true, true]);
   expect(seen).toEqual([
     [
       "runner",
@@ -202,6 +203,10 @@ it("names the Runner it was given, and dates apart what waited for one", async (
         "Last activity‹Last activity› 15 min ago",
         "<clock> 15m 0s‹Duration› <git-compare> —‹Changes› <coins> —‹Est. cost›",
       ],
+    ],
+    [
+      "sandbox_prep",
+      ["Started‹Started› 15 min ago", "Last activity‹Last activity› 15 min ago", "<clock> 15m 0s‹Duration› <git-compare> —‹Changes› <coins> —‹Est. cost›"],
     ],
   ]);
 });
@@ -415,7 +420,7 @@ it("leads back to what created it, when the page can follow the link", async () 
 });
 
 it("shows or hides each of its elements as the reader chose, and a section with nothing left goes", async () => {
-  const run = runOf({ a: ran("completed") }, { harness: "claude", target_repo: "/code/shop", runner: "gpu-1", sandbox: "full", triggered_by: "nightly", status: "failed", failure_reason: "It broke.", completed_at: clock("09:59"), provenance: { label: "Demo", link: "#/runs/r9", extension: "test" } } as Partial<RunState>);
+  const run = runOf({ a: ran("completed") }, { sessions_spawned: 1234, harness: "claude", target_repo: "/code/shop", runner: "gpu-1", sandbox: "full", triggered_by: "nightly", status: "failed", failure_reason: "It broke.", completed_at: clock("09:59"), provenance: { label: "Demo", link: "#/runs/r9", extension: "test" } } as Partial<RunState>);
   const ids = Object.values(RUN_INFO);
   choose(Object.fromEntries(ids.map((id) => [id, true])));
   const page = await open(run);
@@ -452,7 +457,7 @@ it("shows or hides each of its elements as the reader chose, and a section with 
       "Source‹Source› main 1↑ 3↓‹1↑ commit on pdo/run-r1 since the fork⏎3↓ arrived on the source: main +3⏎Fork a1b2c3d · local refs, remote as of fetch 2 h ago⏎Merging back will need a merge or rebase.›‹main›",
       "Fork‹Fork› a1b2c3d fetched 2 h ago [<refresh-cw> Fetch all remotes]‹a1b2c3d›",
       "[open <chevron-down> Stats]",
-      "<clock> 14m 0s‹Duration› <layers> 1‹Node sessions started› <git-compare> —‹Changes› <coins> —‹Est. cost›",
+      "<clock> 14m 0s‹Duration› <layers> 1,234‹Node sessions started› <git-compare> —‹Changes› <coins> —‹Est. cost›",
       "[open <chevron-down> Pipeline]",
       "Name‹Name› flow‹flow›",
       "Prompt‹Prompt› Yes‹Prompt required›",
@@ -487,23 +492,23 @@ it("shows or hides each of its elements as the reader chose, and a section with 
     ],
     [
       "run.info.duration",
-      "- <clock> 14m 0s‹Duration› <layers> 1‹Node sessions started› <git-compare> —‹Changes› <coins> —‹Est. cost›",
-      "+ <layers> 1‹Node sessions started› <git-compare> —‹Changes› <coins> —‹Est. cost›",
+      "- <clock> 14m 0s‹Duration› <layers> 1,234‹Node sessions started› <git-compare> —‹Changes› <coins> —‹Est. cost›",
+      "+ <layers> 1,234‹Node sessions started› <git-compare> —‹Changes› <coins> —‹Est. cost›",
     ],
     [
       "run.info.sessions",
-      "- <clock> 14m 0s‹Duration› <layers> 1‹Node sessions started› <git-compare> —‹Changes› <coins> —‹Est. cost›",
+      "- <clock> 14m 0s‹Duration› <layers> 1,234‹Node sessions started› <git-compare> —‹Changes› <coins> —‹Est. cost›",
       "+ <clock> 14m 0s‹Duration› <git-compare> —‹Changes› <coins> —‹Est. cost›",
     ],
     [
       "run.info.changes",
-      "- <clock> 14m 0s‹Duration› <layers> 1‹Node sessions started› <git-compare> —‹Changes› <coins> —‹Est. cost›",
-      "+ <clock> 14m 0s‹Duration› <layers> 1‹Node sessions started› <coins> —‹Est. cost›",
+      "- <clock> 14m 0s‹Duration› <layers> 1,234‹Node sessions started› <git-compare> —‹Changes› <coins> —‹Est. cost›",
+      "+ <clock> 14m 0s‹Duration› <layers> 1,234‹Node sessions started› <coins> —‹Est. cost›",
     ],
     [
       "run.info.cost",
-      "- <clock> 14m 0s‹Duration› <layers> 1‹Node sessions started› <git-compare> —‹Changes› <coins> —‹Est. cost›",
-      "+ <clock> 14m 0s‹Duration› <layers> 1‹Node sessions started› <git-compare> —‹Changes›",
+      "- <clock> 14m 0s‹Duration› <layers> 1,234‹Node sessions started› <git-compare> —‹Changes› <coins> —‹Est. cost›",
+      "+ <clock> 14m 0s‹Duration› <layers> 1,234‹Node sessions started› <git-compare> —‹Changes›",
     ],
     ["run.info.graph", "- Nodes‹Nodes› 2", "- Edges‹Edges› 1"],
     [

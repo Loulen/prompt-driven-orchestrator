@@ -48,13 +48,15 @@ it("shows a tab per document, with its state, and brings one to the front", asyn
   await unsaved("b");
   await change(() => patch("c", { externalDirty: true }));
   const bar = () => look("tab-list", { roles: true });
-  seen.push(bar());
+  // A tab with a dot keeps it where the others have their cross.
+  seen.push(bar(), [...document.querySelectorAll<HTMLElement>(".sh-tab__end[data-dirty] > .sh-tab__dot")].map((dot) => (dot.dataset.external ? "changed on disk" : "unsaved")));
   await click(button("b"));
   seen.push(store().activeTabId, bar());
   expect(seen).toEqual([
     [
       "(Open documents) [<file-code-corner> a.yaml (Close a.yaml) <x>‹Close›]‹a.yaml› [<file-code-corner> b.yaml (Unsaved) (Close b.yaml) <x>‹Close›]‹b.yaml› [<file-code-corner> c.yaml (Changed on disk) (Close c.yaml) <x>‹Close›]‹c.yaml› [<hourglass: Stalled> Add a search (Close Add a search) <x>‹Close›]‹Add a search› [on <file-code-corner> a.yaml @ v1 (Close a.yaml @ v1) <x>‹Close›]‹a.yaml @ v1›",
     ],
+    ["unsaved", "changed on disk"],
     "b",
     [
       "(Open documents) [<file-code-corner> a.yaml (Close a.yaml) <x>‹Close›]‹a.yaml› [on <file-code-corner> b.yaml (Unsaved) (Close b.yaml) <x>‹Close›]‹b.yaml› [<file-code-corner> c.yaml (Changed on disk) (Close c.yaml) <x>‹Close›]‹c.yaml› [<hourglass: Stalled> Add a search (Close Add a search) <x>‹Close›]‹Add a search› [<file-code-corner> a.yaml @ v1 (Close a.yaml @ v1) <x>‹Close›]‹a.yaml @ v1›",

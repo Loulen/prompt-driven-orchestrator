@@ -1849,6 +1849,43 @@ describe("TmuxTerminal", () => {
       expect(ws.sent.length).toBe(before + 1);
     });
 
+    describe("an area too short for the agent's input box", () => {
+      it("gives the agent its fewest rows, and scrolls down to the last ones", async () => {
+        areaOf(400, 70); // 5 rows
+        const { rerender } = render(<TmuxTerminal session="pdo-run1-impl-iter-1" status="running" minRows={12} />);
+        const container = screen.getByTestId("xterm-container");
+        Object.defineProperty(container, "scrollHeight", { value: 160 });
+        await new Promise((r) => setTimeout(r, 10));
+        const ws = wsInstances[0];
+        const term = mockTerminalInstances[0];
+        // The size sent when the socket opens, and the one of each layout.
+        expect(sentResizes(ws).map((m) => m.rows)).toEqual([12]);
+        roleFrame(ws, { role: "solo" });
+        expect(term.resize).toHaveBeenLastCalledWith(60, 12);
+        expect(sentResizes(ws).at(-1)).toEqual({ type: "resize", cols: 60, rows: 12 });
+        expect(container.style.overflowY).toBe("auto");
+        expect(container.scrollTop).toBe(160);
+
+        // Room again: the plain fit.
+        areaOf(400, 264);
+        roleFrame(ws, { role: "solo" });
+        expect(sentResizes(ws).at(-1)).toEqual({ type: "resize", cols: 60, rows: 20 });
+        expect(container.style.overflowY).toBe("");
+
+        // A floor given later lays out again.
+        rerender(<TmuxTerminal session="pdo-run1-impl-iter-1" status="running" minRows={30} />);
+        expect(sentResizes(ws).at(-1)).toEqual({ type: "resize", cols: 60, rows: 30 });
+      });
+
+      it("a terminal with no floor takes what its area shows", async () => {
+        areaOf(400, 70);
+        const { ws } = await mountLive();
+        roleFrame(ws, { role: "solo" });
+        expect(sentResizes(ws).at(-1)).toEqual({ type: "resize", cols: 60, rows: 5 });
+        expect(screen.getByTestId("xterm-container").style.overflowY).toBe("");
+      });
+    });
+
     it("a closed socket drops the role", async () => {
       const { ws } = await mountLive();
       roleFrame(ws, { role: "pilot", spectators: 1 });

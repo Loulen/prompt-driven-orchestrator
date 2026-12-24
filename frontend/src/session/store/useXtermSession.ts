@@ -5,7 +5,6 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import { useCopySelection } from "./useCopySelection";
-import { resizeAvoidingAltBufferCorruption } from "../model/altBufferResize";
 import {
   isTakenOver,
   parseRoleFrame,
@@ -19,7 +18,7 @@ import {
 } from "../model/terminalRole";
 import { posteId } from "../model/poste";
 import { isHeartbeatFrame, TERMINAL_SILENCE_MS, VEIL_GRACE_MS } from "../model/terminalConnection";
-import { BASE_FONT_SIZE, MIN_SPECTATOR_FONT_SIZE, spectatorFontSize } from "../model/spectatorFit";
+import { BASE_FONT_SIZE } from "../model/spectatorFit";
 import { uiZoom, useUiScale } from "../../lib/uiScale";
 import { useTerminalTheme } from "./useTerminalTheme";
 import { terminalTheme } from "../model/terminalTheme";
@@ -32,6 +31,7 @@ import {
   type PaneMode,
 } from "../model/terminalPane";
 import { openProbedSocket, type ProbedSocket } from "../../shared/http/probedSocket";
+import { wireLayout } from "./xtermLayout";
 import { wirePointerAndKeys } from "./xtermPointer";
 import { usePtyRefusal } from "./usePtyRefusal";
 
@@ -83,6 +83,8 @@ export function useXtermSession(
   mode: PaneMode,
   frozen: FrozenPane | null,
   fontScale = 1,
+  /** The fewest rows the live session is given; see `wireLayout`. */
+  minRows = 0,
 ): XtermSession {
   const terminalRef = useRef<Terminal | null>(null);
   // The grid's layout (fit, or the spectator's font), run again on a new UI
@@ -92,11 +94,13 @@ export function useXtermSession(
   // CORE-124: the Zoom du terminal, times the host's: the font carries it too.
   // A ref, read by the layout the xterm callbacks hold.
   const fontScaleRef = useRef(fontScale);
-  const fontSize = () => baseFontSize() * fontScaleRef.current;
+  const normalFont = () => baseFontSize() * fontScaleRef.current;
+  const minRowsRef = useRef(minRows);
   useEffect(() => {
     fontScaleRef.current = fontScale;
+    minRowsRef.current = minRows;
     layoutRef.current?.();
-  }, [scale, fontScale]);
+  }, [scale, fontScale, minRows]);
   useTerminalTheme(terminalRef);
   const fitAddonRef = useRef<FitAddon | null>(null);
   const wsRef = useRef<ProbedSocket | null>(null);
@@ -159,7 +163,7 @@ export function useXtermSession(
     });
     // The grid's size: the type scale's, times the UI scale (`baseFontSize`) and
     // the zoom (`fontScale`).
-    term.options.fontSize = fontSize();
+    term.options.fontSize = normalFont();
 
     const fitAddon = new FitAddon();
     const webLinksAddon = new WebLinksAddon();
@@ -173,7 +177,20 @@ export function useXtermSession(
     // whose padding FitAddon subtracts — padding the container instead would be
     // counted as grid width and push the last column out.
     if (term.element) term.element.style.paddingLeft = `${TERMINAL_INSET_PX}px`;
-    fitAddon.fit();
+    // The live socket: replaced in place by a reattachment, so everything
+    // below reads it when called.
+    let ws: ProbedSocket | null = null;
+    const { layout, dimensions } = wireLayout({
+      term,
+      fitAddon,
+      container,
+      role: () => roleRef.current,
+      normalFont,
+      // A frozen pane has no agent to draw for: its grid is what the area shows.
+      minRows: () => (isFrozen ? 0 : minRowsRef.current),
+      socket: () => ws,
+    });
+    layout();
 
     terminalRef.current = term;
     fitAddonRef.current = fitAddon;
@@ -197,57 +214,9 @@ export function useXtermSession(
     // §5: a socket silent for 30 s (the daemon beats every 10 s), or whose
     // browser went offline, counts as dropped too, and reattaches the same way.
     const ptyPath = `/sessions/${encodeURIComponent(session)}/pty?poste=${encodeURIComponent(posteId())}`;
-    // The live socket: replaced in place by a reattachment, so everything
-    // below reads it when called.
-    let ws: ProbedSocket | null = null;
-
     if (isFrozen) {
       term.write(frozenPaneText(frozen?.content ?? ""));
     }
-
-    // #867: size the grid for the current role. Pilot and solo fit their own
-    // area at the normal font, as always. A spectator takes the pilot's exact
-    // grid — and tells its own PTY so, which is what removes tmux's cropping and
-    // dots — with the font shrunk to fit, down to the floor; below it the area
-    // scrolls.
-    //
-    // #771: a live pane in the alternate screen may be in the state xterm's
-    // resize corrupts (see `altBufferResize.ts`); the helper resets it first and
-    // runs the resize once xterm has processed the reset. A frozen pane has no
-    // alternate screen to reset, and nothing to redraw it — plain fit.
-    const layout = () => {
-      const current = roleRef.current;
-      if (current.role === "spectator") {
-        const pilot = current.pilot;
-        const size = spectatorFontSize(
-          pilot,
-          (candidate) => {
-            term.options.fontSize = candidate;
-            return fitAddon.proposeDimensions();
-          },
-          fontSize(),
-          MIN_SPECTATOR_FONT_SIZE * uiZoom(),
-        );
-        term.options.fontSize = size;
-        resizeAvoidingAltBufferCorruption(term, pilot, () => {
-          term.resize(pilot.cols, pilot.rows);
-          if (ws) sendResize(ws, pilot);
-        });
-        return;
-      }
-      if (term.options && term.options.fontSize !== fontSize()) {
-        term.options.fontSize = fontSize();
-      }
-      const apply = () => {
-        fitAddon.fit();
-        if (ws) sendResize(ws, fitAddon.proposeDimensions());
-      };
-      if (!ws) {
-        apply();
-        return;
-      }
-      resizeAvoidingAltBufferCorruption(term, fitAddon.proposeDimensions(), apply);
-    };
 
     const clearTakenOver = () => {
       if (takenOverTimer.current !== null) {
@@ -319,7 +288,7 @@ export function useXtermSession(
           setConnected(true);
           setDroppedSession(null);
           admitted();
-          sendResize(socket, fitAddon.proposeDimensions());
+          sendResize(socket, dimensions());
         } else {
           dropRole();
           if (everOpened) {

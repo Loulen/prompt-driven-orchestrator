@@ -8,6 +8,7 @@ import type { SetAside } from "../../../../shared/generated/SetAside";
 import { conversationRefusal, shownMode } from "../../../model/conversation";
 import { proposedAnswers, replyAwaited, replyOffered } from "../../../model/reply";
 import { awaitsSecret, openRequest } from "../../../model/secretRequest";
+import { AGENT_MIN_ROWS } from "../../../../session/model/minRows";
 import { knownUnreadable, rememberUnreadable } from "../../../store/unreadableTranscripts";
 import ReplyBox from "./ReplyBox";
 import SecretRequestCard, { SecretNotice } from "./SecretRequestCard";
@@ -66,7 +67,7 @@ export function useSessionView({
   secretRequests?: readonly SecretRequest[];
 }): {
   mode: NodePanelMode;
-  zone: { sessionTabs: ReactNode; conversation: ReactNode; reply: ReactNode; frozen: FrozenTerminal | null };
+  zone: { sessionTabs: ReactNode; conversation: ReactNode; reply: ReactNode; frozen: FrozenTerminal | null; minRows?: number };
 } {
   const { mode: preferred, setMode: setSaved } = useNodePanelMode();
   const aside = node.set_aside === true && setAside != null && iter === node.iter;
@@ -147,6 +148,8 @@ export function useSessionView({
             ),
           }
         : null,
+      // What is under the terminal (the secret's card) never squeezes the agent's window.
+      minRows: isScript ? undefined : AGENT_MIN_ROWS,
     },
   };
 }

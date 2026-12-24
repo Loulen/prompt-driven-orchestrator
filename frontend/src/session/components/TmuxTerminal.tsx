@@ -72,6 +72,9 @@ interface Props {
   /** CORE-124: what the font is multiplied by (the Zoom du terminal of a
    *  Session hébergée, times its host's zoom); `1` by default. */
   fontScale?: number;
+  /** The fewest rows its session is given (`AGENT_MIN_ROWS` for a node's
+   *  agent): a shorter area scrolls. */
+  minRows?: number;
   /** CORE-354: where the toolbar's tools go instead of its bar (the row of the
    *  node panel's tabs); see `TerminalToolbar`. */
   toolsTarget?: HTMLElement | null;
@@ -98,12 +101,13 @@ export default function TmuxTerminal({
   onImportFiles,
   importDisabledReason,
   fontScale = 1,
+  minRows,
   toolsTarget,
   held = null,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { mode, frozen, reprobe } = usePaneMode(session, status, paneSource, held !== null);
-  const xterm = useXtermSession(containerRef, session, mode, frozen, fontScale);
+  const xterm = useXtermSession(containerRef, session, mode, frozen, fontScale, minRows);
   const { connected, termRole, reconnect } = xterm;
 
   // ADR-0083 §5: a live terminal whose connection fell is veiled. A node that

@@ -291,7 +291,7 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
   // What a budget turns amber and spent laps turn red: a loop's frame, its corner, the badge of a loop of one node.
   const tints = () => [...document.querySelectorAll<HTMLElement>(".cv-region, .cv-region__corner, .cv-n__loop")]
     .filter((el) => el.matches("[data-budget], [data-exhausted]")).map((el) => `${el.matches("[data-budget]") ? "amber" : "red"} ${/(corner|loop|region)$/.exec(el.className)![0]}`);
-  const seen: unknown[] = [["under way", ...loops()]];
+  const seen: unknown[] = [["under way", ...loops()], ["on hover", ...cards(/^region-chrome-/).map((c) => /\[[^\]]*\]‹(.*?)›/s.exec(c)?.[1])]];
   await page.run(runOf(nodes(), { loop_costs: { review: cost(4, 5) } as never }));
   seen.push(["four fifths spent, the list not read yet", ...loops()]);
   for (const [what, max] of [["a cap raised on the Run", 8], ["a cap taken off it", null]] as const) {
@@ -341,6 +341,11 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
       "region-chrome-review @-20,-26 248x279 | [<repeat> 2/3 · $3.90 / $5]",
       "region-chrome-each @580,-26 248x279 | [<split> 2/4 items · $2.00]",
       "c @300,0 208x49 st=running status=running warn | <bot: Agent> C ↻ 2/2 · $0.8500 / $1 <loader-circle: Running> / <timer> 10m 0s <coins> ·",
+    ],
+    [
+      "on hover",
+      "Loop region review · 2/3⏎Loop cost, laps 1–2: Reported by the harness in dollars per message (conversion constant 1.0) — not an estimate, not re-derived from tokens.",
+      "Collection region each · 2/4 items⏎Loop cost, 2 items: Reported by the harness in dollars per message (conversion constant 1.0) — not an estimate, not re-derived from tokens.",
     ],
     [
       "four fifths spent, the list not read yet",

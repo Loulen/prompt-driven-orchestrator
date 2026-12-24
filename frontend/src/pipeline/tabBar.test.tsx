@@ -420,6 +420,19 @@ it("offers a pipeline to the Projects ticked, and keeps those the reader cannot 
   await change(() => store().loadPipelines());
   await click("validate-button");
   seen.push(["all, none first", ...verdict()]);
+  await stopEditor();
+  startEditor();
+  // Nobody left to offer it to, seen or not: a test pipeline, its mark in another colour.
+  await openEditor(seed({ kind: "projects", project_ids: ["a"] }), { bar: { projects } });
+  await change(() => store().loadPipelines());
+  const mark = () => at("toolbar-validation-indicator").dataset.validation;
+  seen.push(mark());
+  await click("validate-button");
+  await box("a");
+  seen.push(verdict());
+  await click("validate-save");
+  await settle(100);
+  seen.push(badge(), mark());
   expect(seen).toEqual([
     false,
     [["<folders> 1"], "Validated for: Alpha"],
@@ -454,6 +467,10 @@ it("offers a pipeline to the Projects ticked, and keeps those the reader cannot 
     false,
     false,
     ["all, none first", "Listed first for · already offered to every project", "Offered to every project, including the ones created later."],
+    "projects",
+    ["Only offered to", "Nothing ticked: a test pipeline, offered only behind « Show test pipelines »."],
+    [["<flask-conical> 0"], "Test pipeline: not validated for any project"],
+    "none",
   ]);
 });
 

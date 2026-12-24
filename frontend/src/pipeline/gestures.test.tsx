@@ -71,6 +71,11 @@ it("moves a card, several at once, or a note, one step of Undo each", async () =
     await settle(600);
     seen.push(["undo", ...changed()]);
   }
+  // A pipeline without a loop loses a card, and what held to it.
+  await hit(middle("a"), { button: 2 });
+  await click("ctx-delete-node");
+  await settle(300);
+  seen.push(["deleted", ...changed()]);
   expect(seen).toEqual([
     ["a card", "- a agent A @0,100 out out", "+ a agent A @40,160 out out", "none"],
     ["a note", `- note n @700,0 "hi"`, `+ note n @670,25 "hi"`, "none"],
@@ -102,6 +107,7 @@ it("moves a card, several at once, or a note, one step of Undo each", async () =
     ["undo", "- a agent A @50,360 out out", "- b agent B @410,300 out x+y", "+ a agent A @40,160 out out", "+ b agent B @400,100 out x+y"],
     ["undo", `- note n @670,25 "hi"`, `+ note n @700,0 "hi"`],
     ["undo", "- a agent A @40,160 out out", "+ a agent A @0,100 out out"],
+    ["deleted", "- a agent A @0,100 out out", "- start.prompt>a.in"],
   ]);
 });
 

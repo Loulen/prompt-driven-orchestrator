@@ -140,7 +140,7 @@ it("names the Runner it was given, and dates apart what waited for one", async (
   for (const over of runs) {
     await open(runOf({}, over));
     seen.push([Object.keys(over).join(" "), only(new RegExp(`${wants.source}|sandbox|Preparing|Waiting`))]);
-    ticking.push(document.querySelector(".pi-stats__cell[data-live]") !== null);
+    ticking.push(document.querySelector(".pi-stats__cell[data-live]") !== null && shown("stat-duration-live"));
     await stopEditor();
     startEditor();
   }

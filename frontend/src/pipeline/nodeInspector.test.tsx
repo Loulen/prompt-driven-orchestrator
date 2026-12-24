@@ -915,6 +915,7 @@ it("declares, renames, types and removes what a node gives", async () => {
   Element.prototype.scrollIntoView = shownAt;
   await step("the name of its neighbour", write(name("spec"), "log", "Enter"));
   delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  await step("left there", act(async () => name("spec").blur()));
   await step("no name", write(name("spec"), " "));
   await step("a new name", write(name("spec"), " plan "));
   await step("added", click(control("button", "Add output")));
@@ -952,13 +953,12 @@ it("declares, renames, types and removes what a node gives", async () => {
       `+ alert! <circle-x>"log" is taken on this node`,
     ],
     [
-      "no name",
+      "left there",
       "in the pane",
       "- {bad Port name: log}‹log› {Output type: (Markdown) | Image | Image List | HTML | Files} [<trash2> Delete port]",
-      `- alert! <circle-x>"log" is taken on this node`,
       "+ {bad Port name: spec}‹spec› {Output type: (Markdown) | Image | Image List | HTML | Files} [<trash2> Delete port]",
-      "+ alert! <circle-x>A name is required",
     ],
+    ["no name", "in the pane", `- alert! <circle-x>"log" is taken on this node`, "+ alert! <circle-x>A name is required"],
     [
       "a new name",
       `- a agent A @0,0 out spec {"frontmatter":{"ripe":{"type":"banana"},"verdict":{"allowed":["PASS","FAIL"],"type":"enum"}},"port_type":"markdown"}+log {"port_type":"html"}`,

@@ -43,7 +43,10 @@ const menu = async (id: string) => {
 it("shows a tab per document, with its state, and brings one to the front", async () => {
   const runs = [{ run_id: "r1", name: "Add a search", status: "running", stalled: true }] as RunListEntry[];
   await three({ runs: { r1: doc("source") }, bar: { runs } });
+  // A tab opens with nothing picked, whatever was on the one before.
+  await change(() => store().setSelection({ kind: "node", id: "a" }));
   await change(() => store().openRunPipeline("r1"), 100);
+  seen.push(store().selection.kind);
   await change(() => store().openPipelineVersion("a", 1), 100);
   await unsaved("b");
   await change(() => patch("c", { externalDirty: true }));
@@ -53,6 +56,7 @@ it("shows a tab per document, with its state, and brings one to the front", asyn
   await click(button("b"));
   seen.push(store().activeTabId, bar());
   expect(seen).toEqual([
+    "none",
     [
       "(Open documents) [<file-code-corner> a.yaml (Close a.yaml) <x>‹Close›]‹a.yaml› [<file-code-corner> b.yaml (Unsaved) (Close b.yaml) <x>‹Close›]‹b.yaml› [<file-code-corner> c.yaml (Changed on disk) (Close c.yaml) <x>‹Close›]‹c.yaml› [<hourglass: Stalled> Add a search (Close Add a search) <x>‹Close›]‹Add a search› [on <file-code-corner> a.yaml @ v1 (Close a.yaml @ v1) <x>‹Close›]‹a.yaml @ v1›",
     ],
@@ -86,6 +90,11 @@ it("closes a tab on its cross or with the middle button, and asks when its work 
   await click(control("button", "Close c.yaml"));
   await click("close-tabs-cancel");
   seen.push(["Cancel", ids(), dialog()]);
+  // Of all the tabs, only those with something to lose are named.
+  await menu("a");
+  await click("tab-ctx-close-all");
+  seen.push(["all of them", at("close-tabs-body").textContent]);
+  await click("close-tabs-cancel");
   await click(control("button", "Close c.yaml"));
   await click("close-tabs-confirm");
   seen.push(["yes", ids(), dialog()]);
@@ -106,6 +115,7 @@ it("closes a tab on its cross or with the middle button, and asks when its work 
     ["Escape", ["a", "c"], null],
     ["beside", ["a", "c"], null],
     ["Cancel", ["a", "c"], null],
+    ["all of them", "Loses its changesc.yaml"],
     ["yes", ["a"], null],
   ]);
 });

@@ -432,6 +432,14 @@ it("holds a corridor out of the card it lands on, until the hand is past it", as
   const seen: unknown[] = [["at rest", ...wires()]];
   await hit({ x: 100, y: 120 }, { on: line() });
   const flat = () => [...document.querySelectorAll("[data-testid^=edge-seg-handle-e-0-]")].find((el) => Math.abs(spot(el).y - 150) < 20)!;
+  const held = spot(flat());
+  const letGo = await pull([held, { x: held.x, y: held.y + 20 }], { on: flat(), hold: true });
+  await settle(100);
+  seen.push(["still in the hand", ...wires()]);
+  await letGo();
+  await click("toolbar-undo");
+  await settle(600);
+  changed();
   for (const [what, dy] of [["above it", 20], ["on it", 80], ["below it", 170]] as const) {
     const { x, y } = spot(flat());
     await pull([{ x, y }, { x, y: y + dy }], { on: flat() });
@@ -442,6 +450,7 @@ it("holds a corridor out of the card it lands on, until the hand is past it", as
   }
   expect(seen).toEqual([
     ["at rest", "e-0 one>two 100,65 100,95 100,150 -30,150 -30,233 -10,233 20,233"],
+    ["still in the hand", "e-0 one>two 100,65 100,95 100,180 -30,180 -30,233 -10,233 20,233 selected-edge 4 handles"],
     [
       "above it",
       `- one.out>two.in {"mode":"manual","source_anchor":{"offset":100,"side":"bottom"},"target_anchor":{"offset":33,"side":"left"},"waypoints":[{"x":100,"y":150},{"x":-30,"y":150}]}`,

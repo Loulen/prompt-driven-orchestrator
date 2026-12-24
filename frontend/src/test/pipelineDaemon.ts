@@ -1,3 +1,4 @@
+import type { Actor } from "../shared/generated/Actor";
 import "./yjsClock";
 import { load } from "js-yaml";
 import { vi } from "vitest";
@@ -16,7 +17,7 @@ import { Refusal, refuse, workspaceDaemon, type Sent } from "./workspaceDaemon";
  * and the shared drafts behind a real Yjs document. A saved file is read back from its YAML,
  * so what the editor writes and what it shows again are the same thing or the scenario fails.
  */
-interface Version { number: number; title: string; pipeline: EditorPipelineDef; prompts: Record<string, string>; saved_at: string; external?: boolean; runs?: number }
+interface Version { number: number; title: string; pipeline: EditorPipelineDef; prompts: Record<string, string>; saved_at: string; author?: Actor; external?: boolean; runs?: number }
 interface Held {
   pipeline: EditorPipelineDef;
   prompts: Record<string, string>;

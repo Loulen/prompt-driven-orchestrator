@@ -576,6 +576,106 @@ async fn a_git_failure_interrupts_the_node_and_keeps_the_work() {
     );
 }
 
+// ── a Run folder removed then recreated (CORE-642) ───────────────────────────
+
+/// The user's work in progress in the target repository: a modified tracked
+/// file and an untracked one, the two things a stray `git add -A` takes.
+fn dirty_the_user_repo(repo: &std::path::Path) {
+    std::fs::write(repo.join("tracked.txt"), "unfinished\n").unwrap();
+    std::fs::write(repo.join("untracked_secret.env"), "TOKEN=1\n").unwrap();
+}
+
+/// What must not move: the checked-out branch's tip and the full status.
+fn user_state(repo: &std::path::Path) -> (String, String) {
+    (
+        git_out(repo, &["rev-parse", "HEAD"]),
+        git_out(repo, &["status", "--porcelain", "--untracked-files=all"]),
+    )
+}
+
+/// Recreate a removed folder with a file, as an agent writing again with
+/// `mkdir -p` would.
+fn recreate_with_a_file(dir: &std::path::Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join("output.md"), "done\n").unwrap();
+}
+
+async fn assert_delivery_refused(daemon: &TestDaemon, run_id: &str) {
+    let repo = daemon.repo_root();
+    let before = user_state(repo);
+
+    assert_eq!(complete(daemon, run_id, "worker").await, 500);
+
+    let run = wait_for_node_status(daemon, run_id, "worker", "interrupted").await;
+    assert_eq!(
+        run["nodes"]["worker"]["status"], "interrupted",
+        "run: {run}"
+    );
+    assert_eq!(run["status"], "awaiting_user", "the run parks: {run}");
+    assert_eq!(run["awaiting_reason_code"], "delivery_failed", "run: {run}");
+    assert_eq!(
+        user_state(repo),
+        before,
+        "the user's branch, index and files are untouched"
+    );
+    assert_eq!(
+        git_out(repo, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        "main"
+    );
+}
+
+/// A non-isolated node whose Run worktree was removed, then recreated by the
+/// node writing into it: the folder is a plain subfolder of the user's repository,
+/// and the delivery refuses instead of committing the user's pending changes on
+/// their branch.
+#[tokio::test]
+async fn a_recreated_run_folder_refuses_delivery_and_leaves_the_user_branch_alone() {
+    let name = "deliver-recreated-shared";
+    let daemon = TestDaemon::spawn(seed(
+        one_worker_pipeline(name, "agent", false),
+        "deliver-recreated-shared",
+        vec![("worker", "You are a worker.\n".to_string())],
+    ))
+    .await
+    .unwrap();
+
+    let run_id = start_run(&daemon, name).await;
+    let run = wait_for_node_status(&daemon, &run_id, "worker", "running").await;
+    assert_eq!(run["nodes"]["worker"]["status"], "running", "run: {run}");
+
+    dirty_the_user_repo(daemon.repo_root());
+    let wt = run_worktree(&daemon, &run_id);
+    std::fs::remove_dir_all(&wt).unwrap();
+    recreate_with_a_file(&wt);
+
+    assert_delivery_refused(&daemon, &run_id).await;
+}
+
+/// The isolated variant: the whole Run folder is gone, then both the Run
+/// worktree and the node's sub-worktree are recreated as plain folders.
+#[tokio::test]
+async fn an_isolated_node_in_a_recreated_run_folder_refuses_delivery() {
+    let name = "deliver-recreated-isolated";
+    let daemon = TestDaemon::spawn(seed(
+        one_worker_pipeline(name, "agent", true),
+        "deliver-recreated-isolated",
+        vec![("worker", "You are a worker.\n".to_string())],
+    ))
+    .await
+    .unwrap();
+
+    let run_id = start_run(&daemon, name).await;
+    let run = wait_for_node_status(&daemon, &run_id, "worker", "running").await;
+    assert_eq!(run["nodes"]["worker"]["status"], "running", "run: {run}");
+
+    dirty_the_user_repo(daemon.repo_root());
+    std::fs::remove_dir_all(daemon.repo_root().join(".pdo/runs").join(&run_id)).unwrap();
+    recreate_with_a_file(&run_worktree(&daemon, &run_id));
+    recreate_with_a_file(&sub_worktree(&daemon, &run_id, "worker"));
+
+    assert_delivery_refused(&daemon, &run_id).await;
+}
+
 // ── two shared NodeRuns at once ──────────────────────────────────────────────
 
 /// Two non-isolated NodeRuns run side by side with no serialisation added by the

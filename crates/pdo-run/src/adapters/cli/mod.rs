@@ -32,6 +32,7 @@ mod run_render;
 mod run_repos;
 mod run_status;
 mod secret;
+mod secret_request;
 mod silent_terminal;
 mod starter_pipelines;
 mod upload;

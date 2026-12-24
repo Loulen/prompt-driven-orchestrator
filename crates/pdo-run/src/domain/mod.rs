@@ -20,6 +20,7 @@
 //!   says of it) and [`declared_session`] (what becomes of a session it
 //!   declares alive when its link opens again, CORE-502).
 //! - [`live_session`]: a node's facts for the gestures that speak to its agent.
+//! - [`secret_request`]: what an agent is told of the secret it requested.
 //! - [`merge_state`]: where the État de fusion of a Run is read;
 //!   [`retained_work`]: whether archiving a Run loses nothing.
 //! - [`presence`]: who has a Run open in a browser (API 0.12).
@@ -82,6 +83,7 @@ pub mod run_summary;
 pub mod run_worktrees;
 pub mod runner_loss;
 pub mod scheduler;
+pub mod secret_request;
 pub mod set_aside;
 pub mod state;
 pub mod stream_liveness;

@@ -56,6 +56,7 @@ use crate::cli::{exec_with_secret, run_docs, run_ext, run_migrate, run_whoami, C
 /// - `pdo ext <id> <args…>`: the extension's own code, relayed as is; `1` the
 ///   daemon cannot be reached or the extension failed; `127` no extension
 ///   `<id>`, or one without a command line (#33);
+/// - `pdo secret request`: `3` refused, still your turn;
 /// - `pdo secret exec`: the command's own code; `125` it was not run (no such
 ///   secret), `126` or `127` it cannot be;
 /// - `pdo run status`, the gestures of `pdo run`, `pdo node`, `pdo pipeline`,

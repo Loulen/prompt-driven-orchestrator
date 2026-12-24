@@ -61,7 +61,7 @@ async fn set_aside(daemon: &TestDaemon, run_id: &str, body: Value) -> (u16, Valu
 }
 
 /// The Run set aside, as its view says it.
-async fn is_set_aside(f: &Fixture, run_id: &str) -> Value {
+pub(crate) async fn is_set_aside(f: &Fixture, run_id: &str) -> Value {
     let (status, body) = set_aside(&f.daemon, run_id, json!({})).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["nodes"], json!(["w"]), "{body}");
@@ -82,13 +82,13 @@ async fn reply(daemon: &TestDaemon, run_id: &str, text: &str) -> Value {
 }
 
 /// What the resumed session of `w` read first, in its clone.
-async fn first_message(f: &Fixture, run_id: &str) -> String {
+pub(crate) async fn first_message(f: &Fixture, run_id: &str) -> String {
     let clone = runner_worktree(&f.daemon, run_id).await;
     std::fs::read_to_string(clone.join(".pdo/prompts/w-iter-1.resume.md")).unwrap()
 }
 
 /// Until the Reprise of `run_id` is done.
-async fn resumed(f: &Fixture, run_id: &str) -> Value {
+pub(crate) async fn resumed(f: &Fixture, run_id: &str) -> Value {
     wait_for(
         &f.daemon,
         run_id,

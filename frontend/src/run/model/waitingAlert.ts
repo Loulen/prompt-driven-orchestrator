@@ -36,7 +36,7 @@ export const SOUND_THROTTLE_MS = 10_000;
 export type AlertPermission = "default" | "granted" | "denied" | "insecure" | "unavailable";
 
 /** Why the node or the Run waits: one notification text and one chime each. */
-export type WaitingReason = "question" | "declared" | "turn" | "completion" | "incident";
+export type WaitingReason = "question" | "declared" | "secret" | "turn" | "completion" | "incident";
 
 /** A live transition to a human wait, read off one `/ws` event. */
 export interface WaitingTransition {
@@ -45,7 +45,7 @@ export interface WaitingTransition {
   /** Absent for a park of the whole Run (`run_interrupted` names no node). */
   nodeId: string | null;
   iter: number | null;
-  /** The agent's question (`question`) or the incident's reason (`incident`). */
+  /** The agent's question (`question`), the secret's name (`secret`) or the incident's reason (`incident`). */
   message: string | null;
 }
 
@@ -90,6 +90,7 @@ export function waitingTransitionOf(msg: WsMessage): WaitingTransition | null {
       const message = payloadString(payload, "message");
       return { ...base, reason: message ? "question" : "declared", message };
     }
+    if (cause === "secret_requested") return { ...base, reason: "secret", message: payloadString(payload, "secret") };
     if (cause === "turn_ended") return { ...base, reason: "turn", message: null };
     if (cause === "completion_not_released") return { ...base, reason: "completion", message: null };
     // `children_pending`, `child_awaiting`, any later cause: no human wait.
@@ -223,6 +224,10 @@ export function buildNotificationSpec(transition: WaitingTransition, labels: Wai
     case "declared":
       title = `${node} is waiting for you`;
       body = `${run} · Waiting for your answer`;
+      break;
+    case "secret":
+      title = `${node} is waiting for you`;
+      body = [run, "Secret requested", transition.message].filter(Boolean).join(" · ");
       break;
     case "turn":
       title = `${node} is waiting for you`;

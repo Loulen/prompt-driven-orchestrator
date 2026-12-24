@@ -191,6 +191,8 @@ mod run_private_dir;
 // The Secrets confiés it holds: given, used, erased, masked.
 #[path = "run_secrets.rs"]
 mod run_secrets;
+#[path = "secret_request.rs"]
+mod secret_request;
 
 // The transcript of a node there, read while it runs (CORE-439).
 // Its Transcript gardé, kept at its archive (CORE-579).

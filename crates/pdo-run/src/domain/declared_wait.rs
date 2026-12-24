@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::state::{
     AWAITING_CAUSE_COMPLETION_NOT_RELEASED, AWAITING_CAUSE_DECLARED, AWAITING_CAUSE_HARNESS_DIALOG,
-    AWAITING_CAUSE_TURN_ENDED,
+    AWAITING_CAUSE_SECRET_REQUESTED, AWAITING_CAUSE_TURN_ENDED,
 };
 
 /// The cause a `NodeAwaitingUser` carries. `declared_wait` writes `cause`; the
@@ -30,12 +30,13 @@ pub fn awaiting_cause(payload: Option<&Value>) -> Option<&str> {
 /// (CONTEXT.md § Durée active). Nor does `child_awaiting`, which is derived at
 /// read and never written to the log. A turn end (`turn_ended`, CORE-364) does:
 /// the agent gave the hand back to its human. A harness's dialog at start does
-/// (CORE-400): the node waits on a person's answer.
+/// (CORE-400): the node waits on a person's answer; the request of a secret too.
 pub fn opens_declared_wait(cause: &str) -> bool {
     cause == AWAITING_CAUSE_DECLARED
         || cause == AWAITING_CAUSE_TURN_ENDED
         || cause == AWAITING_CAUSE_COMPLETION_NOT_RELEASED
         || cause == AWAITING_CAUSE_HARNESS_DIALOG
+        || cause == AWAITING_CAUSE_SECRET_REQUESTED
 }
 
 pub use pdo_session::domain::declared_wait::SOURCE_AGENT_RESUMED;

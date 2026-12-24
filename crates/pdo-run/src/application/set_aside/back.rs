@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use pdo_extension_api::RunnerId;
+use pdo_session::domain::secret_request::request_payload;
 use tracing::warn;
 
 use crate::application::affectation::{record_assignment_with, Assigned};
@@ -92,12 +93,13 @@ impl Runs {
             .and_then(|aside| aside.answer_to(node_id).cloned())
             .filter(|kept| kept.iter == iter)
             .map(|kept| kept.text);
+        let news = crate::domain::secret_request::news(&fresh, node_id);
         let failure = match super::queue::bring_back(self, &events, &fresh, node_id, iter).await {
             Err(why) => Some(why),
             Ok(()) => {
                 let message = match cut {
                     true => cut_message(from, to),
-                    false => resumed_message(from, to, answer.as_deref()),
+                    false => resumed_message(from, to, news.as_deref(), answer.as_deref()),
                 };
                 let repo = effective_repo_root(self, &fresh);
                 let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);
@@ -119,7 +121,7 @@ impl Runs {
                     pdo_session::domain::pane::ReattachOutcome::Resumed => {
                         // A node cut at work carries on; one that waited
                         // still waits without an answer.
-                        if answer.is_none() && !cut {
+                        if answer.is_none() && news.is_none() && !cut {
                             self.waits_again(&fresh, node_id, iter).await;
                         }
                         None
@@ -162,6 +164,9 @@ impl Runs {
     async fn waits_again(&self, before: &RunState, node_id: &str, iter: i64) {
         let awaiting = before.nodes.get(node_id).and_then(|n| n.awaiting.as_ref());
         let payload = match awaiting {
+            Some(wait) if wait.secret.is_some() => {
+                request_payload(wait.secret.as_deref().unwrap_or_default())
+            }
             Some(wait) => serde_json::json!({ "cause": wait.cause, "message": wait.message }),
             None => serde_json::json!({ "cause": "declared" }),
         };

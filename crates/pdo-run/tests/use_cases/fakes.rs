@@ -473,6 +473,16 @@ impl DeclaredWaits for Waits {
     ) -> BoxFuture<'a, ()> {
         Box::pin(async {})
     }
+
+    fn on_secret_requested<'a>(
+        &'a self,
+        _run_id: &'a str,
+        _node_id: &'a str,
+        _iter: i64,
+        _name: &'a str,
+    ) -> BoxFuture<'a, Result<(), pdo_session::domain::declared_wait::WaitRefusal>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// The Projets, as a list; `broken` makes every read fail. The Projet each

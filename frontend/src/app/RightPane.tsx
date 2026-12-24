@@ -181,6 +181,7 @@ export default function RightPane({
           noRepo={selectedRun.no_repo === true}
           setAside={selectedRun.set_aside ?? null}
           lastResume={selectedRun.last_resume ?? null}
+          secretRequests={selectedRun.secrets?.requests}
           initialDetailTab={landOnOrchestration === runNode.node_id ? "orchestration" : "io"}
         />
       );
@@ -367,6 +368,7 @@ export default function RightPane({
                 noRepo={selectedRun.no_repo === true}
                 setAside={selectedRun.set_aside ?? null}
                 lastResume={selectedRun.last_resume ?? null}
+                secretRequests={selectedRun.secrets?.requests}
                 initialDetailTab={landOnOrchestration === selectedNode.node_id ? "orchestration" : "io"}
               />
             )}

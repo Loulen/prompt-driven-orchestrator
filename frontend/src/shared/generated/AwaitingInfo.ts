@@ -10,8 +10,9 @@ export type AwaitingInfo = {
  * `pdo complete` on an unreleased interactive node), `turn_ended` (the
  * harness signalled the turn end of an interactive node), `children_pending`
  * (the orchestrator binding marker, ADR-0064), `child_awaiting` (derived
- * on read from an awaiting child run, never written to this run's log) or
- * `harness_dialog` (the harness blocks on a dialog at start, CORE-400).
+ * on read from an awaiting child run, never written to this run's log),
+ * `harness_dialog` (the harness blocks on a dialog at start, CORE-400) or
+ * `secret_requested` (`pdo secret request`).
  */
 cause: string, 
 /**
@@ -43,4 +44,9 @@ multi?: boolean,
  * cause only (CORE-400): its banner's title and tooltip; `message` is its
  * text.
  */
-dialog?: AwaitingDialog, };
+dialog?: AwaitingDialog, 
+/**
+ * The name of the secret its agent requested, for the
+ * `secret_requested` cause only.
+ */
+secret?: string, };

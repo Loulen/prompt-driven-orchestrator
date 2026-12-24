@@ -1,7 +1,8 @@
 //! `/runs/{run_id}/secrets`: the Secrets confiés of a Run (CONTEXT.md).
 //! `PUT /runs/{run_id}/secrets/{name}` gives one, its value in the body and
-//! nowhere else; `GET /runs/{run_id}/secrets` lists their names. No route
-//! answers a value.
+//! nowhere else; `GET /runs/{run_id}/secrets` lists their names. A node asks for
+//! one with `POST /runs/{run_id}/nodes/{node_id}/secret-requests`, refused with
+//! `POST …/secret-requests/{name}/refuse`. No route answers a value.
 
 use std::sync::Arc;
 
@@ -13,6 +14,7 @@ use axum::Extension;
 use pdo_kernel::Actor;
 use serde::Deserialize;
 
+use crate::application::run_secrets::request::{RequestRefusal, Requested};
 use crate::application::run_secrets::SecretRefusal;
 use crate::Runs;
 
@@ -64,6 +66,72 @@ pub(super) async fn list(State(runs): State<Arc<Runs>>, Path(run_id): Path<Strin
     match runs.list_secrets(&run_id).await {
         Ok(list) => Json(list).into_response(),
         Err(answer) => *answer,
+    }
+}
+
+/// The body of `POST …/secret-requests`.
+#[derive(Deserialize)]
+pub(super) struct RequestBody {
+    name: String,
+    /// The node's current iteration when absent.
+    #[serde(default)]
+    iter: Option<i64>,
+}
+
+/// `given`: the Run has the secret, the node does not wait.
+pub(super) async fn request(
+    State(runs): State<Arc<Runs>>,
+    Extension(actor): Extension<Actor>,
+    Path((run_id, node_id)): Path<(String, String)>,
+    Json(body): Json<RequestBody>,
+) -> Response {
+    let asked = runs
+        .request_secret(&actor, &run_id, &node_id, body.iter, &body.name)
+        .await;
+    match asked {
+        Ok(requested) => Json(serde_json::json!({
+            "ok": true,
+            "name": body.name,
+            "given": requested == Requested::Given,
+        }))
+        .into_response(),
+        Err(refusal) => request_refused(refusal, &run_id, &node_id, &body.name),
+    }
+}
+
+pub(super) async fn refuse(
+    State(runs): State<Arc<Runs>>,
+    Extension(actor): Extension<Actor>,
+    Path((run_id, node_id, name)): Path<(String, String, String)>,
+) -> Response {
+    match runs.refuse_secret(&actor, &run_id, &node_id, &name).await {
+        Ok(()) => Json(serde_json::json!({ "ok": true, "name": name })).into_response(),
+        Err(refusal) => request_refused(refusal, &run_id, &node_id, &name),
+    }
+}
+
+fn request_refused(refusal: RequestRefusal, run_id: &str, node_id: &str, name: &str) -> Response {
+    match refusal {
+        RequestRefusal::Denied(denied) => denied.into_response(),
+        RequestRefusal::Unread(answer) => *answer,
+        RequestRefusal::Invalid(why) => refused(StatusCode::BAD_REQUEST, "invalid_secret", &why),
+        RequestRefusal::Wait(wait, iter) => {
+            let status = match wait.is_not_found() {
+                true => StatusCode::NOT_FOUND,
+                false => StatusCode::CONFLICT,
+            };
+            refused(status, wait.slug(), &wait.message(run_id, node_id, iter))
+        }
+        RequestRefusal::WaitsForAnother(other) => refused(
+            StatusCode::CONFLICT,
+            "secret_already_requested",
+            &format!("node {node_id} already waits for the secret {other}: one at a time"),
+        ),
+        RequestRefusal::NotRequested => refused(
+            StatusCode::CONFLICT,
+            "secret_not_requested",
+            &format!("node {node_id} does not wait for the secret {name}"),
+        ),
     }
 }
 

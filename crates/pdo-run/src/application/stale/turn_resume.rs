@@ -156,6 +156,7 @@ mod tests {
             options: vec![],
             multi: false,
             dialog: None,
+            secret: None,
         }
     }
 

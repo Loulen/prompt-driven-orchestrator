@@ -191,9 +191,9 @@ pub enum Commands {
         action: Box<RunAction>,
     },
     /// The secrets given to a Run while it runs: a token or a password its
-    /// nodes need. `set` gives one, typed without echo; `exec` runs one
-    /// command with it in its environment; `list` names them. No command
-    /// prints a value. They are erased when the Run ends.
+    /// nodes need. `set` gives one, typed without echo; `request` asks a person
+    /// for one from a node, `refuse` answers no; `exec` runs one command with
+    /// it in its environment; `list` names them. No command prints a value. They are erased when the Run ends.
     Secret {
         #[command(subcommand)]
         action: SecretAction,

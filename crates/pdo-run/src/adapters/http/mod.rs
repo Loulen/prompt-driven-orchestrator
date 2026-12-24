@@ -91,6 +91,14 @@ pub fn router(runs: Arc<Runs>) -> Router {
         // The Secrets confiés of the Run: names out, a value only in.
         .route("/runs/{run_id}/secrets", get(secrets::list))
         .route("/runs/{run_id}/secrets/{name}", put(secrets::give))
+        .route(
+            "/runs/{run_id}/nodes/{node_id}/secret-requests",
+            post(secrets::request),
+        )
+        .route(
+            "/runs/{run_id}/nodes/{node_id}/secret-requests/{name}/refuse",
+            post(secrets::refuse),
+        )
         .route("/ws", get(ws::upgrade))
         .route("/runs/{run_id}", get(run_detail::detail))
         .route("/runs/{run_id}/events", get(run_detail::events))

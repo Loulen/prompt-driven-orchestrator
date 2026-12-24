@@ -204,6 +204,7 @@ impl Runs {
                     );
                     self.sessions()
                         .started_named(&session.session, state.created_by.clone());
+                    self.waits_for_its_secret_again(&run_id, &node, iter).await;
                 }
                 Err(ReattachOutcome::CapReached { live, cap }) => {
                     info!(

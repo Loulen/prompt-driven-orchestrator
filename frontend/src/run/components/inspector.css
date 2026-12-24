@@ -899,6 +899,15 @@ button.ri-port__name:hover { text-decoration: underline; }
 .ri-qc__hint { font-size: var(--fs-xs); color: var(--text-3); }
 .ri-qc__error { font-size: var(--fs-xs); color: var(--color-st-failed); }
 
+/* A secret its agent requested: the masked field, then who gave or refused it. */
+.ri-secret__ask { display: flex; align-items: center; gap: var(--g-2); }
+.ri-secret__ask > svg { flex: none; color: var(--text-2); }
+.ri-secret__name { font-family: var(--font-code); overflow-wrap: anywhere; }
+.ri-secret__field { width: 100%; }
+.ri-secret__settled > svg:not(.text-st-done) { color: var(--text-3); }
+.ri-secret__notice { display: flex; align-items: center; gap: var(--g-2); margin: 0 0 var(--g-1); font-size: var(--fs-xs); color: var(--text-2); }
+.ri-secret__notice > svg { flex: none; }
+
 /* CORE-365: the Réponse, at the foot of the session zone, under both tabs.
    Orange while the agent waits for the answer. */
 .ri-reply {

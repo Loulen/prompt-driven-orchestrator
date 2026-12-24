@@ -36,7 +36,7 @@ use crate::provided_runner_resume_point::{
 };
 
 /// The dummy secret; shown nowhere but where a node asks for it.
-const VALUE: &str = "blue-horse \"42\"";
+pub(crate) const VALUE: &str = "blue-horse \"42\"";
 
 /// The tail of a node: on `GO`, what the secret and the list say goes to
 /// files of its worktree (the value itself in `seen`), then it waits.
@@ -46,7 +46,7 @@ const USES_IT: &str = "while [ ! -f GO ]; do sleep 0.05; done; \
      pdo secret list > names; touch DONE; sleep 600";
 
 /// `pdo secret set DEMO --run <run_id>`, `value` on its standard input.
-async fn give(daemon: &TestDaemon, run_id: &str, value: &str) -> Out {
+pub(crate) async fn give(daemon: &TestDaemon, run_id: &str, value: &str) -> Out {
     let (url, cwd) = (daemon.url(), daemon.repo_root().to_path_buf());
     let (run_id, value) = (run_id.to_string(), value.to_string());
     let output = tokio::task::spawn_blocking(move || {
@@ -82,7 +82,7 @@ async fn give(daemon: &TestDaemon, run_id: &str, value: &str) -> Out {
     out
 }
 
-async fn until(done: impl Fn() -> bool, what: &str) {
+pub(crate) async fn until(done: impl Fn() -> bool, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(60);
     while !done() {
         assert!(Instant::now() < deadline, "never: {what}");
@@ -91,11 +91,16 @@ async fn until(done: impl Fn() -> bool, what: &str) {
 }
 
 async fn embedded() -> TestDaemon {
+    embedded_with(USES_IT).await
+}
+
+/// A daemon whose nodes run `tail` in place of an agent.
+pub(crate) async fn embedded_with(tail: &'static str) -> TestDaemon {
     ensure_pdo_on_path();
     TestDaemon::spawn_configured(
         |repo| seed_solo(repo, &[("solo", false)]),
         |root, config| {
-            config.tmux_cmd_override = Some(USES_IT.to_string());
+            config.tmux_cmd_override = Some(tail.to_string());
             config.sandbox_home_override = Some(root.join("home"));
         },
     )

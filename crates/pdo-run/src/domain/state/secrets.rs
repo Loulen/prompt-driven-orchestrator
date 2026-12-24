@@ -1,5 +1,5 @@
 //! The Secrets confiés of a Run (CONTEXT.md), as its log says them: their
-//! names, never a value.
+//! names, never a value; and what became of those its nodes requested.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -17,6 +17,10 @@ pub struct RunSecrets {
     /// since: a Run reopened has them no more.
     #[serde(default)]
     pub erased: Vec<String>,
+    /// Those its nodes requested, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<SecretRequest>>", optional)]
+    pub requests: Vec<SecretRequest>,
 }
 
 /// One secret its nodes can use.
@@ -31,10 +35,102 @@ pub struct GivenSecret {
     pub given_by: Option<pdo_kernel::Actor>,
 }
 
+/// A secret the agent of a node requested (`pdo secret request`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SecretRequest {
+    pub name: String,
+    pub node_id: String,
+    pub iter: i64,
+    pub requested_at: String,
+    pub state: SecretRequestState,
+    /// When it left `open`, and by whom when a person closed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub settled_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub settled_by: Option<pdo_kernel::Actor>,
+}
+
+/// What became of a requested secret.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "snake_case")]
+pub enum SecretRequestState {
+    /// Its node waits for it.
+    Open,
+    /// The Run was given it, by the card or on the command line.
+    Given,
+    /// A person refused it.
+    Refused,
+    /// Its node went on, or ended, without either.
+    Unanswered,
+}
+
 impl RunSecrets {
-    /// Whether the Run was never given any.
+    /// Whether there is nothing to say of them.
     pub fn is_empty(&self) -> bool {
+        self.never_given() && self.requests.is_empty()
+    }
+
+    /// Whether the Run was never given any.
+    pub fn never_given(&self) -> bool {
         self.given.is_empty() && self.erased.is_empty()
+    }
+
+    /// Whether its nodes can use the secret `name`.
+    pub fn has(&self, name: &str) -> bool {
+        self.given.iter().any(|secret| secret.name == name)
+    }
+
+    /// What iteration `iter` of `node_id` still waits for.
+    pub fn open_request(&self, node_id: &str, iter: i64) -> Option<&SecretRequest> {
+        self.requests.iter().find(|request| {
+            request.state == SecretRequestState::Open
+                && request.node_id == node_id
+                && request.iter == iter
+        })
+    }
+
+    /// What `(node_id, iter)` requested last.
+    pub fn last_request(&self, node_id: &str, iter: i64) -> Option<&SecretRequest> {
+        let mut requests = self.requests.iter().rev();
+        requests.find(|request| request.node_id == node_id && request.iter == iter)
+    }
+
+    /// The node of `event` requested the secret `name`; said again while it
+    /// waits for it (a Reprise), it is the same request.
+    pub fn request(&mut self, name: &str, node_id: &str, iter: i64, event: &Event) {
+        let open = self.open_request(node_id, iter);
+        if open.is_some_and(|request| request.name == name) {
+            return;
+        }
+        self.requests.push(SecretRequest {
+            name: name.to_string(),
+            node_id: node_id.to_string(),
+            iter,
+            requested_at: event.ts.clone(),
+            state: SecretRequestState::Open,
+            settled_at: None,
+            settled_by: None,
+        });
+    }
+
+    /// `event` closed as `state` the open requests `which` picks.
+    pub fn settle(
+        &mut self,
+        event: &Event,
+        state: SecretRequestState,
+        which: impl Fn(&SecretRequest) -> bool,
+    ) {
+        for request in &mut self.requests {
+            if request.state == SecretRequestState::Open && which(request) {
+                request.state = state;
+                request.settled_at = Some(event.ts.clone());
+                request.settled_by = event.actor();
+            }
+        }
     }
 
     /// The secret a `RunSecretGiven` names; one without a name says nothing.
@@ -48,10 +144,12 @@ impl RunSecrets {
             given_at: event.ts.clone(),
             given_by: event.actor(),
         });
+        self.settle(event, SecretRequestState::Given, |asked| asked.name == name);
     }
 
-    /// The Run ended: its secrets are erased.
-    pub fn erase(&mut self) {
+    /// The Run ended by `event`: its secrets are erased, no request waits.
+    pub fn erase(&mut self, event: &Event) {
+        self.settle(event, SecretRequestState::Unanswered, |_| true);
         self.erased
             .extend(self.given.drain(..).map(|secret| secret.name));
     }

@@ -29,6 +29,10 @@ Both methods install a checksum-verified `pdo` binary on your `PATH`.
 | Update with the script | Run the install script again |
 | Install a specific release | Replace `latest` with a tag such as `v1.31.2` |
 
+A release is out for Linux first, and its Mac archive joins it once it is built. Until then a Mac
+keeps its version: Homebrew answers that PDO is already installed, and the install script says
+that the archive is not there yet and changes nothing.
+
 ## Runtime requirements
 
 | Requirement | Purpose |

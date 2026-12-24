@@ -41,11 +41,17 @@ permissions:
 # Edited by hand (allow-dirty = ["ci"] in Cargo.toml): dist emits no concurrency for a
 # tag trigger. Two tags pushed a few minutes apart publish one after the other, in
 # their order, so the older release never takes "Latest" nor the Homebrew tap. A PR
-# only plans: its own group, per PR. GitHub keeps one pending run per group: a third
-# tag during a publication replaces the second, whose tag then has no release (rerun it).
+# only plans: its own group, per PR. `queue: max`: a third tag during a publication waits
+# behind the second; by default GitHub would drop the second, whose tag has no release.
+#
+# Linux only (`linux` below): a Mac machine can take hours to come, and GitHub drops a job
+# that waited 15 minutes for one. release-mac.yml builds the Mac archive and adds it to
+# the release. dist is told the targets, or its installer and its formula would name an
+# archive that is not there; scripts/release/platforms.mjs does the rest and checks it.
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('release-plan-{0}', github.ref) || 'release-publish' }}
   cancel-in-progress: false
+  queue: max
 
 on:
   pull_request:
@@ -62,6 +68,7 @@ jobs:
       tag: ${{ !github.event.pull_request && github.ref_name || '' }}
       tag-flag: ${{ !github.event.pull_request && format('--tag={0}', github.ref_name) || '' }}
       publishing: ${{ !github.event.pull_request }}
+      linux: ${{ steps.targets.outputs.linux }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -84,9 +91,11 @@ jobs:
       # functionality based on whether this is a pull_request, and whether it's from a fork.
       # (PRs run on the *source* but secrets are usually on the *target* -- that's *good*
       # but also really annoying to build CI around when it needs secrets to work right.)
+      - id: targets
+        run: echo "linux=--target=x86_64-unknown-linux-gnu --target=aarch64-unknown-linux-gnu" >> "$GITHUB_OUTPUT"
       - id: plan
         run: |
-          dist ${{ (!github.event.pull_request && format('host --steps=create --tag={0}', github.ref_name)) || 'plan' }} --output-format=json > plan-dist-manifest.json
+          dist ${{ (!github.event.pull_request && format('host --steps=create --tag={0}', github.ref_name)) || 'plan' }} ${{ steps.targets.outputs.linux }} --output-format=json > plan-dist-manifest.json
           echo "dist ran successfully"
           cat plan-dist-manifest.json
           echo "manifest=$(jq -c "." plan-dist-manifest.json)" >> "$GITHUB_OUTPUT"
@@ -216,7 +225,7 @@ jobs:
       - id: cargo-dist
         shell: bash
         run: |
-          dist build ${{ needs.plan.outputs.tag-flag }} --output-format=json "--artifacts=global" > dist-manifest.json
+          dist build ${{ needs.plan.outputs.tag-flag }} ${{ needs.plan.outputs.linux }} --output-format=json "--artifacts=global" > dist-manifest.json
           echo "dist ran successfully"
 
           # Parse out what we just built and upload it to scratch storage
@@ -266,7 +275,7 @@ jobs:
       - id: host
         shell: bash
         run: |
-          dist host ${{ needs.plan.outputs.tag-flag }} --steps=upload --steps=release --output-format=json > dist-manifest.json
+          dist host ${{ needs.plan.outputs.tag-flag }} ${{ needs.plan.outputs.linux }} --steps=upload --steps=release --output-format=json > dist-manifest.json
           echo "artifacts uploaded and released successfully"
           cat dist-manifest.json
           echo "manifest=$(jq -c "." dist-manifest.json)" >> "$GITHUB_OUTPUT"
@@ -297,6 +306,12 @@ jobs:
           # Write and read notes from a file to avoid quoting breaking things
           echo "$ANNOUNCEMENT_BODY" > $RUNNER_TEMP/notes.txt
 
+          # The newest release a Mac can install meanwhile.
+          previous=$(gh release list --limit 30 --json tagName --jq '.[].tagName' | while read -r tag; do
+            if gh release view "$tag" --json assets --jq '.assets[].name' | grep -qx pdo-daemon-aarch64-apple-darwin.tar.xz; then echo "$tag"; break; fi
+          done)
+          node scripts/release/platforms.mjs without-mac artifacts "$RUNNER_TEMP/notes.txt" "${{ needs.plan.outputs.tag }}" "$previous"
+
           gh release create "${{ needs.plan.outputs.tag }}" --target "$RELEASE_COMMIT" $PRERELEASE_FLAG --title "$ANNOUNCEMENT_TITLE" --notes-file "$RUNNER_TEMP/notes.txt" artifacts/*
 
   publish-homebrew-formula:
@@ -305,45 +320,31 @@ jobs:
       - host
     runs-on: "ubuntu-22.04"
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PLAN: ${{ needs.plan.outputs.val }}
       GITHUB_USER: "axo bot"
       GITHUB_EMAIL: "admin+bot@axo.dev"
     if: ${{ !fromJson(needs.plan.outputs.val).announcement_is_prerelease || fromJson(needs.plan.outputs.val).publish_prereleases }}
     steps:
       - uses: actions/checkout@v6
         with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
           persist-credentials: true
           repository: "Loulen/homebrew-tap"
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-      # So we have access to the formula
-      - name: Fetch homebrew formulae
+          path: tap
+      - name: Fetch the formula and the checksums
         uses: actions/download-artifact@v8
         with:
-          pattern: artifacts-*
-          path: Formula/
-          merge-multiple: true
-      # This is extra complex because you can make your Formula name not match your app name
-      # so we need to find releases with a *.rb file, and publish with that filename.
-      - name: Commit formula files
+          name: artifacts-build-global
+          path: files
+      # Not dist's own commit step: the Mac keeps its previous version in the formula
+      # until its archive is there.
+      - name: Commit the formula
         run: |
           git config --global user.name "${GITHUB_USER}"
           git config --global user.email "${GITHUB_EMAIL}"
-
-          for release in $(echo "$PLAN" | jq --compact-output '.releases[] | select([.artifacts[] | endswith(".rb")] | any)'); do
-            filename=$(echo "$release" | jq '.artifacts[] | select(endswith(".rb"))' --raw-output)
-            name=$(echo "$filename" | sed "s/\.rb$//")
-            version=$(echo "$release" | jq .app_version --raw-output)
-
-            export PATH="/home/linuxbrew/.linuxbrew/bin:$PATH"
-            brew update
-            # We avoid reformatting user-provided data such as the app description and homepage.
-            brew style --except-cops FormulaAudit/Homepage,FormulaAudit/Desc,FormulaAuditStrict --fix "Formula/${filename}" || true
-
-            git add "Formula/${filename}"
-            git commit -m "${name} ${version}"
-          done
-          git push
+          scripts/release/publish-formula.sh files "${{ needs.plan.outputs.tag }}" tap
 
   announce:
     needs:

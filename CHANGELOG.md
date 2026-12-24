@@ -15,6 +15,13 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.141.2
+
+- A release is out for Linux as soon as its Linux builds are done. Its Mac archive joins it once a
+  Mac machine has built it, and no longer delays the release nor the next one. Until then a Mac
+  keeps its version: Homebrew answers that PDO is already installed, and the install script says
+  that the archive is not there yet and changes nothing.
+
 ## 2.141.1
 
 - PDO no longer misses what you edit in a pipeline file outside PDO right after a save. It said nothing, and the next save erased that edit for good. PDO now needs about a second to notice the edit, then says that the file changed and keeps the edit as a version. A save made in PDO within that second still erases it, as before. A save that PDO reads again several times no longer passes for an outside edit.

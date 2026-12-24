@@ -16,7 +16,7 @@ use pdo_harness::domain::secret_mask::SHORTEST_DECLARED;
 use pdo_kernel::authorization::Denied;
 use pdo_kernel::Actor;
 use pdo_runner::domain::contract::SecretValue;
-use pdo_workspace::domain::declared_env::name_refusal;
+use pdo_workspace::domain::declared_env::secret_name_refusal;
 use serde::Serialize;
 use tracing::warn;
 
@@ -112,7 +112,7 @@ impl Runs {
             .await
             .map_err(SecretRefusal::Denied)?;
         loaded.map_err(SecretRefusal::Unread)?;
-        if let Some(refusal) = name_refusal(name).or_else(|| value_refusal(value)) {
+        if let Some(refusal) = secret_name_refusal(name).or_else(|| value_refusal(value)) {
             return Err(SecretRefusal::Invalid(refusal));
         }
 

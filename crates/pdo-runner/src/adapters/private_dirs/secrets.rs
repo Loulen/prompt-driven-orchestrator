@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use pdo_extension_api::RUN_SECRETS_DIR;
-use pdo_workspace::domain::declared_env::name_refusal;
+use pdo_workspace::domain::declared_env::secret_name_refusal;
 
 use super::{closed_dir, remove};
 use crate::domain::contract::SecretValue;
@@ -56,7 +56,7 @@ pub(super) fn names(run_dir: &Path) -> Result<Vec<String>, String> {
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
-        let secret = name_refusal(&name).is_none();
+        let secret = secret_name_refusal(&name).is_none();
         if secret && entry.file_type().map_err(unreadable)?.is_file() {
             names.push(name);
         }

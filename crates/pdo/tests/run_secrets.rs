@@ -269,12 +269,24 @@ async fn a_secret_that_cannot_be_one_is_refused_without_a_word_of_it() {
     assert_eq!(secrets["secrets"], json!([]), "{secrets}");
 }
 
-/// `pdo secret set` in a terminal of its own: the value typed at the prompt,
-/// what the terminal showed answered once the command ended.
-fn typed_in_a_terminal(url: String, run_id: &str) -> String {
-    use std::io::Read;
+/// `pdo secret set DEMO --run <run_id>` in a terminal of its own, at its prompt.
+struct AtThePrompt {
+    terminal: portable_pty::PtyPair,
+    /// The terminal's modes before the command, as text.
+    modes: String,
+    command: Box<dyn portable_pty::Child + Send + Sync>,
+    screen: Box<dyn std::io::Read + Send>,
+    shown: Vec<u8>,
+}
+
+fn modes(terminal: &portable_pty::PtyPair) -> String {
+    format!("{:?}", terminal.master.get_termios().unwrap())
+}
+
+fn at_the_prompt(url: &str, run_id: &str) -> AtThePrompt {
     let size = portable_pty::PtySize::default();
-    let pty = portable_pty::native_pty_system().openpty(size).unwrap();
+    let terminal = portable_pty::native_pty_system().openpty(size).unwrap();
+    let modes = modes(&terminal);
     let mut cmd = portable_pty::CommandBuilder::new(env!("CARGO_BIN_EXE_pdo"));
     cmd.args(["secret", "set", "DEMO", "--run", run_id]);
     for (key, _) in std::env::vars_os() {
@@ -283,22 +295,56 @@ fn typed_in_a_terminal(url: String, run_id: &str) -> String {
         }
     }
     cmd.env("PDO_DAEMON_URL", url);
-    let mut child = pty.slave.spawn_command(cmd).unwrap();
-    drop(pty.slave);
-    let mut screen = pty.master.try_clone_reader().unwrap();
-    let mut keys = pty.master.take_writer().unwrap();
+    let command = terminal.slave.spawn_command(cmd).unwrap();
+    let mut screen = terminal.master.try_clone_reader().unwrap();
     let (mut shown, mut byte) = (Vec::new(), [0]);
     while !shown.ends_with(b"(not shown): ") {
         assert_eq!(screen.read(&mut byte).unwrap(), 1);
         shown.push(byte[0]);
     }
-    // At the prompt the echo is off already.
-    keys.write_all(format!("{VALUE}\n").as_bytes()).unwrap();
+    AtThePrompt {
+        terminal,
+        modes,
+        command,
+        screen,
+        shown,
+    }
+}
+
+/// The value typed at the prompt; what the terminal showed, once the command
+/// ended.
+fn typed_in_a_terminal(url: String, run_id: &str) -> String {
+    let mut at = at_the_prompt(&url, run_id);
+    let mut keys = at.terminal.master.take_writer().unwrap();
+    // At the prompt the echo is off already. Ctrl-Z does nothing there.
+    keys.write_all(format!("\x1a{VALUE}\n").as_bytes()).unwrap();
+    drop(at.terminal.slave);
     // The end of a terminal is an error on Linux.
-    let _ = screen.read_to_end(&mut shown);
-    let shown = String::from_utf8_lossy(&shown).into_owned();
-    assert!(child.wait().unwrap().success(), "{shown}");
+    let _ = at.screen.read_to_end(&mut at.shown);
+    let shown = String::from_utf8_lossy(&at.shown).into_owned();
+    assert!(at.command.wait().unwrap().success(), "{shown}");
     shown
+}
+
+#[test]
+fn a_prompt_interrupted_gives_the_terminal_back_as_it_was() {
+    type Interrupt = fn(&AtThePrompt);
+    let ctrl_c: Interrupt = |at| {
+        let mut keys = at.terminal.master.take_writer().unwrap();
+        keys.write_all(b"blue-ho\x03").unwrap();
+    };
+    let killed: Interrupt = |at| {
+        let pid = at.command.process_id().unwrap() as i32;
+        // SAFETY: a signal to the child this test holds, not waited for yet.
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGTERM) }, 0);
+    };
+    for interrupt in [ctrl_c, killed] {
+        let mut at = at_the_prompt("http://127.0.0.1:9", "r1");
+        assert_ne!(modes(&at.terminal), at.modes, "the echo is off");
+        interrupt(&at);
+        assert!(!at.command.wait().unwrap().success());
+        assert_eq!(modes(&at.terminal), at.modes);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -13,9 +13,10 @@ use clap::Subcommand;
 use pdo_extension_api::RUN_SECRETS_DIR;
 use pdo_platform::adapters::cli::daemon::{exit_code, print_json, segment, Daemon};
 use pdo_runner::domain::contract::private_dir::RUN_PRIVATE_DIR_ENV;
-use pdo_workspace::domain::declared_env::name_refusal;
-use rustix::termios::{tcgetattr, tcsetattr, LocalModes, OptionalActions, Termios};
+use pdo_workspace::domain::declared_env::secret_name_refusal;
 use serde_json::{json, Value};
+
+use super::silent_terminal::Silent;
 
 /// `pdo secret exec` could not run the command: no such secret, no Run. As
 /// `env` and `docker run`, so that the command's own codes stay its own.
@@ -97,7 +98,7 @@ fn run_of(run: Option<String>) -> Result<String> {
 fn set(name: &str, run: Option<String>) -> Result<()> {
     let run_id = run_of(run)?;
     // Before anything is typed.
-    if let Some(refusal) = name_refusal(name) {
+    if let Some(refusal) = secret_name_refusal(name) {
         bail!(refusal);
     }
     let value = if std::io::stdin().is_terminal() {
@@ -155,28 +156,6 @@ fn typed(name: &str) -> Result<String> {
         );
     }
     piped(line.as_slice())
-}
-
-/// The terminal without echo, given back as it was.
-struct Silent(Termios);
-
-impl Silent {
-    fn stdin() -> Result<Self> {
-        let shown = tcgetattr(std::io::stdin()).context("cannot read the terminal's modes")?;
-        let mut silent = shown.clone();
-        silent.local_modes.remove(LocalModes::ECHO);
-        // The newline alone, so that what follows starts its own line.
-        silent.local_modes.insert(LocalModes::ECHONL);
-        tcsetattr(std::io::stdin(), OptionalActions::Flush, &silent)
-            .context("cannot turn the terminal's echo off")?;
-        Ok(Self(shown))
-    }
-}
-
-impl Drop for Silent {
-    fn drop(&mut self) {
-        let _ = tcsetattr(std::io::stdin(), OptionalActions::Flush, &self.0);
-    }
 }
 
 fn list(run: Option<String>, json: bool) -> Result<()> {
@@ -237,7 +216,7 @@ fn read_secret(name: &str) -> Result<Vec<u8>> {
 /// The secret `name` of the Dossier privé `dir`.
 fn secret_in(dir: &Path, name: &str) -> Result<Option<Vec<u8>>> {
     // It names a file: nothing but a variable's name is looked up.
-    if let Some(refusal) = name_refusal(name) {
+    if let Some(refusal) = secret_name_refusal(name) {
         bail!(refusal);
     }
     match std::fs::read(dir.join(RUN_SECRETS_DIR).join(name)) {

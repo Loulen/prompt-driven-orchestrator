@@ -2,7 +2,7 @@
 //! its own files, or an extension's when it keeps the folders.
 
 use anyhow::{anyhow, bail};
-use pdo_workspace::domain::declared_env::name_refusal;
+use pdo_workspace::domain::declared_env::secret_name_refusal;
 
 use super::private_dir::unpanicked;
 use super::EmbeddedRunner;
@@ -12,7 +12,7 @@ use crate::domain::contract::SecretValue;
 impl Secrets for EmbeddedRunner {
     fn put_secret(&self, run_id: &str, name: &str, value: &SecretValue) -> anyhow::Result<()> {
         // It names a file: nothing but a variable's name reaches the disk.
-        if let Some(refusal) = name_refusal(name) {
+        if let Some(refusal) = secret_name_refusal(name) {
             bail!(refusal);
         }
         let dirs = self

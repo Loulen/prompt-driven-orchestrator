@@ -1630,6 +1630,10 @@ What a Run on a provided Runner does differently:
     none. On `Err`, the Runner logs the reason, keeps the Run's workspace, and calls it again the
     next time the daemon tells it the Runs it is entrusted (its link opens, a Run ends or is
     archived).
+  - Both may be called by a process started since on the same root: find the folder from `run_id`
+    alone. Both run on a blocking thread, and a panic counts as an `Err`.
+  - The archive of a Run does not wait for its Runner: a Runner that is down removes the folder, as
+    the workspace, when it links again on the same root.
 - **It keeps the secrets given to each Run** (*Secrets confiés*, protocol revision 11). A person
   gives a Run a secret while it runs (`pdo secret set <NAME>`, `PUT /runs/{run_id}/secrets/{name}`);
   a Node uses it with `pdo secret exec <NAME> -- <command>`, which reads the file
@@ -1654,10 +1658,8 @@ What a Run on a provided Runner does differently:
     folder of the Run on its own machine until the Run ends, and calls `put_secret` for each on the
     new Runner before the first session. A secret the Runner cannot keep then refuses the launch.
   - A Runner of an earlier revision is sent none: the gift is refused, asking to update its `pdo`.
-  - Both may be called by a process started since on the same root: find the folder from `run_id`
-    alone. Both run on a blocking thread, and a panic counts as an `Err`.
-  - The archive of a Run does not wait for its Runner: a Runner that is down removes the folder, as
-    the workspace, when it links again on the same root.
+  - The three are called as `create` and `remove` are: on a blocking thread, a panic counting as an
+    `Err`, from a process that may have started since.
 - **Its harnesses are declared.** A Runner of protocol revision 10 probes the harnesses installed
   on its machine (each one of the registry, embedded or declared in its `~/.pdo/harnesses/`, whose
   binary is on its harness `PATH`: `<binary> --version`) at its start, every `--harness-probe-ms`

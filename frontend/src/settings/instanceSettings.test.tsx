@@ -33,9 +33,13 @@ describe("what the form shows", () => {
       await go(category);
       const labels = [...document.querySelectorAll<HTMLLabelElement>("label[for]")].filter((label) => !document.getElementById(label.htmlFor));
       const nameless = [...document.querySelectorAll<HTMLInputElement>(".set-row :is(input, textarea)")].filter((field) => !field.labels?.length && !field.getAttribute("aria-label") && !field.getAttribute("aria-labelledby"));
-      const said = (el: Element) => document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent;
-      const twice = [...document.querySelectorAll(".set-row")].filter((row) => (said(row) ?? "") === row.querySelector(".set-row__name")!.textContent || (row.hasAttribute("aria-describedby") && !said(row)) || row.querySelector('[id$="-tip"]')?.textContent === row.querySelector(".set-row__name")!.textContent);
-      expect([category, labels.map((label) => label.textContent), nameless.map((field) => field.outerHTML), twice.map((row) => row.getAttribute("data-testid"))]).toEqual([category, [], [], []]);
+      const misread = [...document.querySelectorAll(".set-row")].filter((row) => {
+        const name = row.querySelector<HTMLElement>(".set-row__name")!;
+        const more = name.title === name.textContent ? undefined : name.title;
+        const by = row.getAttribute("aria-describedby");
+        return (by === null ? undefined : (document.getElementById(by)?.textContent ?? "nothing")) !== more || row.querySelector('[id$="-tip"]')?.textContent !== more;
+      });
+      expect([category, labels.map((label) => label.textContent), nameless.map((field) => field.outerHTML), misread.map((row) => row.getAttribute("data-testid"))]).toEqual([category, [], [], []]);
     }
   });
 
@@ -141,7 +145,7 @@ describe("what the form shows", () => {
     knobs.default_auto_name.env = false;
     knobs.default_sandbox.env = "team";
     daemon.state.harnessModels = { claude: "sonnet" };
-    const projects = [{ id: "p1", name: "Shop", members: ["/code/shop"], primary_repo: "/code/shop" }];
+    const projects = [{ id: "p1", name: "Shop", members: ["/home/me/code/shop"], primary_repo: "/home/me/code/shop" }];
     await openSettings({ projects: { projects, runs: [], onChanged: () => {} } as never });
     expect([section("public-url"), ...["session-cap", "guard-timeout", "default-auto-name", "autocomplete-turn-end"].map((id) => [row(id), help(id)])]).toEqual([
       [
@@ -198,6 +202,8 @@ describe("what the form shows", () => {
       "Clones folder‹Each clone goes in <folder>/<repository name>; a URL already cloned reuses its clone⏎Source: stored setting.›",
       "{~/pdo/repos: /srv/clones}",
     ]);
+    // The home folder is the daemon's.
+    expect(page("projects")!.find((line) => line.includes("<folder-git2>"))!.split(" [")[0]).toBe("<folder-git2> ~/code /shop");
   });
 
   it("waits for the daemon, then says a refusal in place of the values", async () => {
@@ -286,6 +292,10 @@ describe("saving", () => {
     await type("setting-default-model-opencode", "gpt-5");
     await flip("manager-enabled");
     await type("setting-manager-profile", "default");
+    // Every row changed is edged, whatever its category.
+    expect(edged()).toEqual(["Public URL", "Pages domain", "Concurrent sessions", "Auto-name", "Model · opencode", "Start with each run", "Manager profile", "Runs root", "Default sandbox", "Clones folder"]);
+    // An « s » typed in a field is a letter.
+    expect([await press("s"), writes()]).toEqual([true, []]);
     expect([await press("s", { ctrlKey: true }), writes()]).toEqual([
       false,
       ["PUT /settings {\"session_cap\":25,\"default_harness_model\":{\"opencode\":\"gpt-5\"},\"default_sandbox\":\"minimal\",\"default_auto_name\":false,\"manager_enabled\":true,\"manager_profile\":\"default\",\"public_url\":\"https://pdo.example.net/\",\"pages_domain\":\"Pages.example.net.\",\"clones_folder\":\"/srv/clones\",\"runs_root\":\"/mnt/runs\"}"],

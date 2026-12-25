@@ -248,6 +248,8 @@ describe("the provisioning rules", () => {
     daemon.on(PREVIEW, CONFLICT);
     await fill("setting-provisioning-symlink", ".env");
     await settle(1000);
+    // On hover, which path and which modes.
+    expect([...document.querySelectorAll<HTMLElement>(".set-prov__end [title]")].map((el) => el.title).filter((title) => title.includes("keep"))).toEqual([".env: copy and symlink; keep one", ".env: copy and symlink; keep one"]);
     steps.push([asked(), rows(), status()]);
     daemon.on(PREVIEW, refuse("/code/shop is not a repository", 400));
     await fill("setting-provisioning-symlink", "node_modules\ndist");
@@ -274,6 +276,13 @@ describe("the provisioning rules", () => {
     steps.push(daemon.sent(/preview/).length);
     await fill("setting-provisioning-repository", "");
     steps.push([rows(), shown("provisioning-resolved")]);
+    // Back to the rules there were on opening: a change like another. A blank line more is none.
+    await fill("setting-provisioning-symlink", "node_modules");
+    await settle(1000);
+    steps.push([daemon.sent(/PUT/), status()]);
+    await fill("setting-provisioning-symlink", "node_modules\n\n");
+    await settle(1000);
+    steps.push(daemon.sent(/PUT/));
     expect(steps).toEqual([
       [
         [
@@ -307,6 +316,8 @@ describe("the provisioning rules", () => {
       [["PUT /settings/provisioning {\"copy\":[\".env\"],\"hardlink\":[],\"symlink\":[\"dist\",\"build\"]}"], ["Saved"]],
       1,
       [["{Copy patterns: .env}", "{Hardlink patterns: ()}", "{Symlink patterns: dist⏎build}"], false],
+      [["PUT /settings/provisioning {\"copy\":[\".env\"],\"hardlink\":[],\"symlink\":[\"node_modules\"]}"], ["Saved"]],
+      [],
     ]);
   });
 
@@ -326,7 +337,10 @@ describe("the provisioning rules", () => {
       daemon.sent(/./);
       await app.set({ open: false });
       await settle(10);
-      left.push([name, daemon.sent(/PUT/), toasts()]);
+      const sent = daemon.sent(/./);
+      // Checked again on the way out, on the repository the page showed.
+      const [checks, writes] = [/^POST .*preview/, /^PUT/].map((what) => sent.filter((line) => what.test(line)));
+      left.push([name, writes, toasts(), ...checks.map((line) => JSON.parse(line.slice(line.indexOf("{"))).repository)]);
       act(resetToasts);
     };
     await leave("no-preview", "", 100, plan());
@@ -338,9 +352,9 @@ describe("the provisioning rules", () => {
     await leave("checked-before", "/code/shop", 500, plan());
     expect(left).toEqual([
       ["no-preview", ["PUT /settings/provisioning {\"copy\":[\".env\",\"no-preview\"],\"hardlink\":[],\"symlink\":[\"node_modules\"]}"], []],
-      ["checked-after", ["PUT /settings/provisioning {\"copy\":[\".env\",\"checked-after\"],\"hardlink\":[],\"symlink\":[\"node_modules\"]}"], []],
-      ["conflict-after", [], ["warning: Provisioning not saved: fix the conflict first"]],
-      ["unreadable-after", [], ["warning: Provisioning not saved: no such folder"]],
+      ["checked-after", ["PUT /settings/provisioning {\"copy\":[\".env\",\"checked-after\"],\"hardlink\":[],\"symlink\":[\"node_modules\"]}"], [], "/code/shop"],
+      ["conflict-after", [], ["warning: Provisioning not saved: fix the conflict first"], "/code/shop"],
+      ["unreadable-after", [], ["warning: Provisioning not saved: no such folder"], "/code/shop"],
       ["conflict-known", [], ["warning: Provisioning not saved: fix the conflict first"]],
       ["unreadable-known", [], ["warning: Provisioning not saved: no such folder"]],
       ["checked-before", ["PUT /settings/provisioning {\"copy\":[\".env\",\"checked-before\"],\"hardlink\":[],\"symlink\":[\"node_modules\"]}"], []],

@@ -94,6 +94,7 @@ describe("the telemetry", () => {
     steps.push(["no value", await save()]);
     await type("telemetry-header-value-2", "s3cret");
     await click("telemetry-header-remove-1");
+    expect([...document.querySelectorAll(".set-row[data-dirty=true] .set-row__name")].map((name) => name.textContent)).toEqual(["Export over OTLP", "Collector endpoint", "Headers"]);
     steps.push(marks(), await save(), headers());
     await type("telemetry-header-value-0", "again");
     steps.push(await save());
@@ -606,6 +607,8 @@ describe("the disk", () => {
     } as never;
     await settle(120_000);
     const gauges = [...document.querySelectorAll<HTMLElement>("[data-testid*=gauge]")].map((g) => `${g.dataset.testid} ${g.style.width} ${g.style.background} ${["aria-valuenow", "aria-label"].map((a) => g.closest("[role=meter]")!.getAttribute(a)).join(" ")}`);
+    // `section` parts two elements by a space of its own: this one is the page's.
+    expect(at("setting-disk-run-20261201-155306-small").textContent).toContain("6-small · implement");
     expect([reading, alone, section("disk"), gauges]).toEqual([
       ["Disk", "read-only", "Level Reading…"],
       ["Disk", "read-only", "Level <circle-check: Healthy> Healthy", "Figures Shown to administrators only"],
@@ -651,7 +654,8 @@ describe("the diagnostics", () => {
     const asked = app.asked();
     app.unmount();
     daemon.state.prices = { ...daemon.state.prices, manual_path: null, manual_keys: ["opus", "glm-5"], fetched_rows: 1, fetched_at: "2026-01-01T00:00:00Z", source: "litellm", reason: "models.yaml: line 3 is not a price" };
-    await open("diagnostics", { onOpenStats: undefined });
+    const without = await open("diagnostics", { onOpenStats: undefined });
+    expect(at("setting-price-table-manual-path").querySelector<HTMLElement>(".set-kv__v")!.title).toBe("opus, glm-5");
     expect([empty, asked, section("price-table")]).toEqual([
       [
         ["Bug report", "Report a bug‹Opens a prefilled issue on the public tracker, with the selected run and pipeline›", "[<bug>Report a bug…]"],
@@ -673,6 +677,11 @@ describe("the diagnostics", () => {
         "Refused models.yaml: line 3 is not a price‹models.yaml: line 3 is not a price›",
       ],
     ]);
+    // One price set by hand is said like two.
+    without.unmount();
+    daemon.state.prices = { ...daemon.state.prices, manual_keys: ["opus"] };
+    await open("diagnostics");
+    expect(section("price-table")!.find((l) => l.startsWith("Manual"))).toBe("Manual overrides — (HOME unset) 1 model‹opus›");
   });
 
   it("list the harnesses, installed or not, refused or silent, and probe one again", async () => {
@@ -690,6 +699,7 @@ describe("the diagnostics", () => {
     /** The row, and the tone of its probe. */
     const line = () => [look("setting-harness-row-claude"), (document.querySelector("[data-testid=setting-harness-probed-claude], [data-testid=setting-harness-failed-claude]") as HTMLElement | null)?.className];
     const steps: unknown[] = [section("harness-descriptors")];
+    expect([at("setting-harness-failed-opencode").className, at("setting-harness-descriptor-rejected-bad").querySelectorAll(".set-bad").length]).toEqual(["set-bad", 2]);
     const probe = held(null);
     daemon.on("POST /settings/harnesses/claude/refresh", probe.answer);
     await click("setting-harness-refresh-claude");

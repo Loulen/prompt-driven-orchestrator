@@ -10,6 +10,7 @@ import type { SettingsDaemon } from "../test/settingsDaemon";
 import { close, flip, footer, go, marks, openSettings, page, row, section, startSettings, stopSettings } from "../test/settingsScreen";
 import { at, click, look, press, settle, shown, type } from "../test/steps";
 import { forbid, held } from "../test/workspaceDaemon";
+import { SKILLS_CHANGED } from "../skill/store/useSkillBank";
 import type { Project } from "../workspace/model/project";
 
 /** Finding one's way in Settings: the rail, the sections, the search, the links that land on a place, the panels that open over it. */
@@ -42,7 +43,7 @@ const scrolled = () => scrolls.splice(0);
 const category = () => look("settings-header-category")?.[0].replace(/‹.*/, "");
 const sections = () => look("settings-subcolumn")?.[0].replace(/‹[^›]*›/g, "");
 /** The section lit for a moment, to show where a link landed. */
-const lit = () => document.querySelector<HTMLElement>("[data-landed]")?.dataset.sectionId ?? null;
+const lit = () => document.querySelector<HTMLElement>('.set-sec[data-landed="true"]')?.dataset.sectionId ?? null;
 const focused = () => (document.activeElement as HTMLElement).dataset.testid;
 
 describe("the rail and the sections", () => {
@@ -54,7 +55,8 @@ describe("the rail and the sections", () => {
       "set-page",
     ]);
     const rail = within(screen.getByRole("tablist", { name: "Settings categories" }));
-    expect([rail.getAllByRole("tab").map((tab) => tab.textContent), category()]).toEqual([
+    expect([...at("settings-page-general").querySelectorAll(".set-sec__head > .set-sec__title")].map((title) => title.textContent)).toEqual(["Public URL", "Runtime limits", "Runs", "Environment variables", "Version & update", "Tutorials", "Stats absorptions"]);
+    expect([rail.getAllByRole("tab").map((tab) => tab.querySelector(".set-nav__label")?.textContent), category()]).toEqual([
       ["General", "Appearance", "Notifications", "Agents", "Sandbox & worktrees", "Projects", "Telemetry", "System", "Diagnostics", "Extensions"],
       "General",
     ]);
@@ -101,6 +103,13 @@ describe("the rail and the sections", () => {
     scrolled();
     await settings.set({ open: true });
     expect([category(), sections(), scrolled()]).toEqual(["Agents", "[My default] [Harness & models] [Agent profiles] [Pipeline Manager] [on Skills]", ["skills auto", "skills smooth"]]);
+    // A link to one category leaves the place kept in the others.
+    await settings.set({ navigateRequest: { nonce: 1, position: { category: "agents", section: "skills" } } });
+    await settings.set({ open: false });
+    await settings.set({ open: true });
+    scrolled();
+    await go("general");
+    expect([sections(), scrolled()]).toEqual(["[Public URL] [Runtime limits] [Runs] [Environment variables] [Version & update] [on Tutorials] [Stats absorptions]", ["tutorials auto", "tutorials smooth"]]);
     settings.unmount();
     await openSettings();
     expect([category(), scrolled()]).toEqual(["General", []]);
@@ -155,7 +164,8 @@ describe("a link that lands on a place", () => {
     settings.unmount();
     // Shop, and not the first of the list.
     const projects: Project[] = [{ id: "p1", name: "Shop", members: ["/code/shop"] }, { id: "p2", name: "Other", members: [] }];
-    await openSettings({ projects: { projects, runs: [], onChanged: () => {} }, initialPosition: { category: "projects", project: { projectId: "p1" } } });
+    const told = vi.fn();
+    await openSettings({ projects: { projects, runs: [], onChanged: told }, initialPosition: { category: "projects", project: { projectId: "p1" } } });
     expect(page("projects")!.slice(0, 12)).toEqual([
       "Projects",
       "<zap: Saved at once>‹Saved at once›",
@@ -174,6 +184,11 @@ describe("a link that lands on a place", () => {
     await go("projects");
     shows.push(read());
     expect(shows).toEqual([["POST /authorize", "GET /repos/recent"], ["POST /authorize", "GET /repos/recent"]]);
+    // The app under Settings hears of a project changed here.
+    daemon.on("DELETE /projects/p1/members", projects[0]);
+    expect(told).not.toHaveBeenCalled();
+    await click(screen.getByRole("button", { name: "Remove /code/shop from the project" }));
+    expect(told).toHaveBeenCalledOnce();
   });
 
   it("opens Stats on the prices from Diagnostics, and General on a category that no longer exists", async () => {
@@ -271,12 +286,17 @@ describe("the search", () => {
   });
 
   it("keeps what is typed in a panel it hides", async () => {
-    await openSettings();
+    const settings = await openSettings();
     await go("sandbox");
     await type("staging-env-new-key", "TOKEN");
     await type("settings-search", "reaper");
     await press("Escape");
-    expect((at("staging-env-new-key") as HTMLInputElement).value).toBe("TOKEN");
+    // The first Escape only clears the search.
+    expect([(at("staging-env-new-key") as HTMLInputElement).value, (at("settings-search") as HTMLInputElement).value, settings.asked()]).toEqual(["TOKEN", "", []]);
+    // Settings can close under a search.
+    await type("settings-search", "reaper");
+    await settings.set({ open: false });
+    expect(shown("settings-surface")).toBe(false);
   });
 });
 
@@ -307,6 +327,18 @@ describe("the skill bank over Settings (CORE-372)", () => {
     await press("Escape");
     expect([shown("settings-drawer"), settings.asked(), focused()]).toEqual([false, [], "setting-open-skill-bank"]);
     await open();
+    // A folder made in the panel is counted there, and in Settings behind it; the rest of the app reads the bank again.
+    const heard = vi.fn();
+    window.addEventListener(SKILLS_CHANGED, heard);
+    daemon.on("POST /settings/skill-folders", () => {
+      const folder = { id: "f1", name: "New folder", parent_id: null, created_at: "", updated_at: "" };
+      daemon.state.skills = { ...daemon.state.skills, folders: [folder] };
+      return folder;
+    });
+    await click("skill-new-folder");
+    window.removeEventListener(SKILLS_CHANGED, heard);
+    expect(heard).toHaveBeenCalledOnce();
+    expect([look("settings-drawer")!.find((line) => line.includes("0 skills")), section("skills")![1]]).toEqual(["0 skills · 1 folder ~/.pdo/skills/<id>/‹/home/me/.pdo/skills›", "0 skills · 1 folder [<library>Skill bank]"]);
     await go("agents");
     expect(shown("settings-drawer")).toBe(true);
     await click(within(at("settings-drawer")).getByRole("button", { name: "Close panel" }));
@@ -412,6 +444,7 @@ describe("what the extensions add", () => {
     await serve(lifted, own("prefs", "Demo settings", "Prefs"), own("broken", "Broken", "Broken"));
     await openSettings();
     await go("extensions");
+    expect(screen.getByRole("navigation", { name: "Extensions sections" })).toBe(at("settings-subcolumn"));
     expect([sections(), section("demo:panel"), window.location.hash]).toEqual([
       "[Installed] [Sources] [Demo panel]",
       ["Demo panel", "<zap: Saved at once>‹Saved at once› D Demo‹Added by the extension Demo 1.0.0›", "panel of the extension"],
@@ -434,6 +467,8 @@ describe("what the extensions add", () => {
     expect([bars, footer()]).toEqual([[unsaved, null, unsaved], null]);
     await go("demo:prefs");
     expect([main(), window.location.hash]).toEqual([["<icon>Settings", "Demo settings‹Demo settings›", "[<x> Close settings]", "demo settings/page path=", "[] []"], "#/ext/demo/settings/page"]);
+    // Ctrl+S is the page's, not the form's.
+    expect(await press("s", { ctrlKey: true })).toBe(true);
     await click("deeper");
     await click("crumbs");
     expect([main(), window.location.hash]).toEqual([
@@ -541,5 +576,11 @@ describe("what the extensions add", () => {
     });
     await press("Escape");
     expect([here(), error.mock.calls.length > 0, footer()]).toEqual([[["closed"], true, 6], true, null]);
+    // A change not saved is asked about when the page closes itself too.
+    await go("general");
+    await type("setting-session-cap", "7");
+    await go("demo:guarded");
+    await click("close-myself");
+    expect([settings.asked(), shown("settings-confirm-close")]).toEqual([[], true]);
   });
 });

@@ -400,7 +400,8 @@ describe("the page", () => {
       ["Extensions"],
       ["Extensions"],
     ]);
-    // From a card to the next, one to two, two to one.
+    // From a card to the next, one to two, two to one: a fork has its two cards side by side.
+    expect([...document.querySelectorAll<HTMLElement>(".set-preview__row")].map((row) => `${row.children.length}${"fork" in row.dataset ? " fork" : ""}`)).toEqual(["1", "2 fork", "1", "1"]);
     expect([...document.querySelectorAll(".set-preview__wires path")].map((wire) => wire.getAttribute("d"))).toEqual(["M222,0 V10 M111,10 H333 M111,10 V24 M333,10 V24", "M111,0 V10 M333,0 V10 M111,10 H333 M222,10 V24", "M222,0 V24"]);
     // The previews are pictures: nothing in them answers.
     expect([...document.querySelectorAll(".set-preview")].every((figure) => figure.querySelector("[inert]") !== null)).toBe(true);

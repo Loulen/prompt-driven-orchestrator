@@ -182,7 +182,10 @@ describe("the agent profiles", () => {
     await open();
     await edit("Deep work");
     expect(named("Deep work")).toBe(true);
+    expect(at("agent-profile-modal")).toHaveAccessibleName("Edit Deep work");
     const name = () => at("agent-profile-modal").querySelector("input")!;
+    // A letter is for the field: the window stays, and only Escape is its own.
+    expect([await press("D", {}, name()), shown("agent-profile-modal")]).toEqual([true, true]);
     // Its own name in another case is still its own.
     await type(name(), "DEEP work");
     await click("agent-profile-effort-option-default");

@@ -58,6 +58,8 @@ describe("the installed extensions", () => {
     const wait = held(null);
     daemon.on("GET /installed-extensions", () => wait.answer().then(() => daemon.state.extensions));
     daemon.state.extensions.push(
+      // Compiled, with nothing to say of what it may do: no menu.
+      extension("bare", { kind: "compiled", source: "PDO" }),
       extension("booting", { state: "starting" }),
       extension("flaky", { state: "restarting", detail: "exit status: 7", restart: { attempt: 2, max: 5, next_try_in_ms: 2000 } }),
       extension("eager", { state: "restarting", restart: { attempt: 1, max: 5, next_try_in_ms: 200 } }),
@@ -65,7 +67,8 @@ describe("the installed extensions", () => {
       extension("broken", { state: "failed", detail: "It exited with 1." }),
       extension("dead", { state: "failed", restart: { attempt: 5, max: 5 }, source: "No Source" }),
     );
-    await open();
+    // Straight there, as a link does: nothing waits for another category to have been open.
+    await openSettings({ initialPosition: { category: "extensions" } });
     const waiting = look("installed-extensions");
     wait.release();
     await settle();
@@ -76,6 +79,7 @@ describe("the installed extensions", () => {
         "CCore <lock> Compiled 2.0.0 PDO‹PDO› <circle-check: Running>Running [<ellipsis> Core actions]",
         "NNotes <download> Installed 0.1.0 From a file‹From a file› <circle-check: Running>Running [<ellipsis> Notes actions]",
         "DDemo <download> Installed 0.1.0 acme/tools‹acme/tools› <circle-check: Running>Running [<ellipsis> Demo actions]",
+        "BBare <lock> Compiled 0.1.0 PDO‹PDO› <circle-check: Running>Running",
         "BBooting <download> Installed 0.1.0 From a file‹From a file› <loader-circle: Starting…>Starting… [<ellipsis> Booting actions]",
         "FFlaky <download> Installed 0.1.0 From a file‹From a file› <circle-question-mark: Restarting (2 of 5)>Restarting (2 of 5) [<ellipsis> Flaky actions]",
         "EEager <download> Installed 0.1.0 From a file‹From a file› <circle-question-mark: Restarting (1 of 5)>Restarting (1 of 5) [<ellipsis> Eager actions]",
@@ -122,7 +126,8 @@ describe("the installed extensions", () => {
     entries.push(await menu("Notes"));
     await choose("Notes", "Capabilities…");
     const read = look("extension-capabilities-modal");
-    await inWindow("Close");
+    // By its button this time, not by the ✕, which has the same name.
+    await click(screen.getByText("Close", { selector: "button" }));
     expect([read, shown("extension-capabilities-modal")]).toEqual([
       [
         "N",
@@ -274,17 +279,22 @@ describe("the installed extensions", () => {
       { id: "board", name: "Board", version: "1.0.0", ui: { bundle_url: "/ext/board/ui.js", react_major: hostReactMajor(), ui_module_major: null, commands: [], locations: [], contributions: [{ location: "topbar/start", id: "screen", label: "Board", type: "page", component: "Page" }] } },
       { id: "demo", name: "Demo", version: "0.1.0", ui: { bundle_url: "/ext/demo/ui.js", react_major: hostReactMajor(), ui_module_major: null, commands: [], locations: [], contributions: [{ location: "settings/page", id: "main", label: "Demo page", type: "page", component: "Page" }, { location: "topbar/start", id: "screen", label: "Demo screen", type: "page", component: "Page" }] } },
     ]);
-    // Another Source has an extension of the same name: its versions are not for this one.
-    const elsewhere = listing({ id: "demo", source: "other/tools", installed: { version: "0.1.0", update_available: "9.0.0" } as never });
-    daemon.on("GET /marketplace", { extensions: [elsewhere, listing({ id: "demo", installed: { version: "0.1.0", update_available: "0.2.0", powers: version({ version: "0.1.0" }).powers } as never })] });
+    // Another Source has an extension of the same name, and this Source has another one: their versions are not for it.
+    const others = [
+      listing({ id: "demo", source: "other/tools", installed: { version: "0.1.0", update_available: "9.0.0" } as never }),
+      listing({ id: "abacus", installed: { version: "0.1.0", update_available: "8.0.0" } as never }),
+    ];
+    daemon.on("GET /marketplace", { extensions: [...others, listing({ id: "demo", installed: { version: "0.1.0", update_available: "0.2.0", powers: version({ version: "0.1.0" }).powers } as never })] });
     const app = await open();
     expect(line("demo")).toEqual([
       "DDemo <download> Installed 0.1.0<circle-arrow-up> 0.2.0‹Version 0.2.0 is available› acme/tools‹acme/tools› <circle-check: Running>Running [<circle-arrow-up>Update] [<icon> Demo settings] [<ellipsis> Demo actions]",
     ]);
+    // The row of an extension without such a page does not lead to another's.
+    expect(line("notes")!.join()).not.toContain("settings]");
     const swap = held(null);
     daemon.on("POST /marketplace/update", () =>
       swap.answer().then(() => {
-        daemon.on("GET /marketplace", { extensions: [elsewhere, listing({ id: "demo", installed: { version: "0.2.0" } as never })] });
+        daemon.on("GET /marketplace", { extensions: [...others, listing({ id: "demo", installed: { version: "0.2.0" } as never })] });
         return (daemon.state.extensions[2] = extension("demo", { version: "0.2.0", source: "acme/tools" }));
       }),
     );
@@ -406,6 +416,7 @@ describe("the Sources", () => {
 
   it("are listed with their access, their count and when they were read; one that cannot be says why", async () => {
     await open();
+    expect(look(document.querySelector(".set-src.set-src--head")!)).toEqual(["Source Access Extensions Read"]);
     expect(look("extension-sources")).toEqual([
       "Source Access Extensions Read",
       "<folder-git2> acme/tools‹acme/tools› Public 3 1 h ago [<ellipsis> acme/tools actions]",

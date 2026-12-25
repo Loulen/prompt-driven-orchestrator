@@ -496,12 +496,14 @@ describe("the names of the agent profiles this browser has seen", () => {
     localStorage.setItem(KEY, JSON.stringify({ planner: "Planner", broken: 3 }));
     names.rememberProfileNames([{ id: "p1", name: "Reviewer" }]);
     names.rememberProfileNames([{ id: "p1", name: "Reviewer fast" }]);
+    // One more beside a known one.
+    names.rememberProfileNames([{ id: "p1", name: "Reviewer fast" }, { id: "p2", name: "Tester" }]);
     names.rememberProfileNames([]);
-    expect(label("p1", "planner", "broken", "never")).toEqual(["Reviewer fast", "Planner", "broken", "never"]);
+    expect(label("p1", "p2", "planner", "broken", "never")).toEqual(["Reviewer fast", "Tester", "Planner", "broken", "never"]);
     names.forgetSessionProfileNames();
     expect(label("p1", "planner")).toEqual(["Reviewer fast", "Planner"]);
     names.rememberProfileNames(undefined as never);
-    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({ planner: "Planner", p1: "Reviewer fast" });
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({ planner: "Planner", p1: "Reviewer fast", p2: "Tester" });
   });
 
   it("hold for the session when the storage is full, and read a corrupt one as nothing seen", () => {
@@ -559,6 +561,7 @@ describe("what the previews of Appearance show", () => {
     expect(runsListPreview(family, NOW).nodes[0].counts).toEqual({ running: 0, failed: 0, stale: 0, finished: 2 });
     expect([mostRecentRun([]), recentRootRun([])]).toEqual([null, null]);
     expect(recentRootRun([run("a", "09:00"), run("b", "10:00", { parent_run_id: "a" })])?.run_id).toBe("a");
+    expect(recentRootRun([run("gone", "12:00", { status: "archived" }), run("live", "10:00")])?.run_id).toBe("live");
     expect(recentRootRun([run("a", "09:00", { parent_run_id: "x" }), run("b", "10:00", { parent_run_id: "x" })])?.run_id).toBe("b");
   });
 

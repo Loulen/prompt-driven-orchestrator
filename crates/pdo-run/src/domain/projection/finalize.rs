@@ -9,10 +9,10 @@ use crate::domain::state::*;
 /// Three passes that cannot be done per-event because they depend on the whole
 /// fold being complete: (1) sort each node's iterations by `iter` and reconcile
 /// the node's top-level `iter` to the latest (handles out-of-order events; a
-/// `waiting` node keeps the lap it waits to start), (2) let an interrupted lap
-/// of an open collection give its node its status, and (3) derive run-level
-/// `AwaitingUser` from node states — a `Running` run with any awaiting node is
-/// itself awaiting the user.
+/// `waiting` node keeps the lap it waits to start, an `interrupted` one the lap
+/// that died), (2) let an interrupted lap of an open collection give its node
+/// its status, and (3) derive run-level `AwaitingUser` from node states — a
+/// `Running` run with any awaiting node is itself awaiting the user.
 pub(super) fn finalize(state: &mut RunState, events: &[Event]) {
     // CORE-441: a Run that ended while it was prepared is prepared nowhere.
     if state.status.is_terminal() {
@@ -24,7 +24,10 @@ pub(super) fn finalize(state: &mut RunState, events: &[Event]) {
         // waits to start, whatever its rows say: a new lap has none yet
         // (`node_waiting` opens none), and the item of a collection started
         // again may be behind completed ones.
-        if node.status == NodeStatus::Waiting {
+        // CORE-684: so does a node `interrupted`: a launch that failed before
+        // `node_started` opened no row (`node_interrupted`), and every gesture
+        // starts the lap the node reads.
+        if matches!(node.status, NodeStatus::Waiting | NodeStatus::Interrupted) {
             continue;
         }
         if let Some(last) = node.iterations.last() {
@@ -351,6 +354,54 @@ mod tests {
         );
         assert_eq!(run.nodes["item"].status, NodeStatus::Completed);
         assert_eq!(run.status, RunStatus::Running);
+    }
+
+    /// Lap `iter` of a bounded loop of three opens, then its node goes through `laps`.
+    fn in_a_bounded_loop(iter: i64, laps: &[Event]) -> RunState {
+        let region = json!({ "loop_node_id": "l", "iter": iter, "max_iter": 3 });
+        after(ev(LoopIterStarted, None, region), laps)
+    }
+
+    /// The launch failed before `node_started`: the lap has no row, and the node
+    /// stays at it.
+    #[test]
+    fn a_node_whose_launch_failed_stays_at_the_lap_it_was_launched_for() {
+        let run = in_a_bounded_loop(
+            2,
+            &[
+                lap(NodeStarted, 1),
+                lap(NodeCompleted, 1),
+                lap(NodeInterrupted, 2),
+            ],
+        );
+        let node = &run.nodes["item"];
+        assert_eq!((&node.status, node.iter), (&NodeStatus::Interrupted, 2));
+        let rows: Vec<_> = node
+            .iterations
+            .iter()
+            .map(|i| (i.iter, &i.status))
+            .collect();
+        assert_eq!(rows, [(1, &NodeStatus::Completed)]);
+        assert_eq!(run.status, RunStatus::AwaitingUser);
+        let reason = run.awaiting_reason.as_deref();
+        assert_eq!(reason, Some("session_died: lap 2"));
+    }
+
+    #[test]
+    fn a_node_that_died_behind_a_completed_lap_stays_at_the_lap_that_died() {
+        let run = in_a_bounded_loop(
+            2,
+            &[
+                lap(NodeStarted, 1),
+                lap(NodeCompleted, 1),
+                lap(NodeStarted, 2),
+                lap(NodeCompleted, 2),
+                lap(NodeStarted, 1),
+                lap(NodeInterrupted, 1),
+            ],
+        );
+        let node = &run.nodes["item"];
+        assert_eq!((&node.status, node.iter), (&NodeStatus::Interrupted, 1));
     }
 
     #[test]

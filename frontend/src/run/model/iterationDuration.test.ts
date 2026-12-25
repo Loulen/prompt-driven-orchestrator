@@ -168,4 +168,27 @@ describe("nodeIterationTimings", () => {
     } as never);
     expect(it0.status).toBe("running");
   });
+
+  // CORE-684: a launch that failed, or that waits for a slot, opens no row.
+  describe("on a lap that never started", () => {
+    const done = { iter: 1, status: "completed", started_at: START, completed_at: "2026-01-01T00:01:00Z" };
+    const at = (status: string, iterations: unknown[]) =>
+      nodeIterationTimings({
+        status,
+        iter: 2,
+        started_at: START,
+        completed_at: "2026-01-01T00:01:00Z",
+        iterations,
+      } as never);
+
+    it.each(["interrupted", "waiting"])("adds the current lap of an %s node, without dates", (status) => {
+      expect(at(status, [done])).toEqual([done, { iter: 2, status, started_at: null, completed_at: null }]);
+    });
+
+    it("adds nothing for a pending node, nor when the lap has its row", () => {
+      expect(at("pending", [done])).toEqual([done]);
+      const died = { iter: 2, status: "interrupted", started_at: START, completed_at: null };
+      expect(at("interrupted", [done, died])).toEqual([done, died]);
+    });
+  });
 });

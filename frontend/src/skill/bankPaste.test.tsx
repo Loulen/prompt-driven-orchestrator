@@ -147,6 +147,7 @@ it("the text is checked as it is typed, five checks and the first reason that st
     "one quote only": "---\nname: grill\ndescription: \"Asks\n---\nB",
     "folded": "---\nname: grill\ndescription: >\n  Asks\n  a lot.\n\n  Really.\nother: 1\n---\nB",
     "kept lines": "---\ndescription: |-\n  Asks\n  a lot.\nname: grill\n---\nB",
+    "kept lines, as « | » has it": "---\ndescription: |\n  Asks\n  a lot.\nname: grill\n---\nB",
     "under its key": "---\nname: grill\ndescription:\n  Asks\n  a lot.\n---\nB",
     "comments, nesting, noise": "---\n# a comment\nname: grill\nmeta:\n  description: not this one\n  name: nor this\nnoise\ndescription: This one.\n\n---\nB",
   };
@@ -160,6 +161,7 @@ it("the text is checked as it is typed, five checks and the first reason that st
     "one quote only": ["grill", "\"Asks"],
     folded: ["grill", "Asks a lot. Really."],
     "kept lines": ["grill", "Asks", "a lot."],
+    "kept lines, as « | » has it": ["grill", "Asks", "a lot."],
     "under its key": ["grill", "Asks a lot."],
     "comments, nesting, noise": ["grill", "This one."],
   });
@@ -358,9 +360,11 @@ it("a file that does not go up leaves the skill created: tried again, or left fo
 it("a skill whose only file was left out opens on its text", async () => {
   const { bank, page } = await onPaste();
   await type(text(), skillMd("grill"));
-  await drop(file("a.md"));
+  await drop(file("a.md", "a".repeat(1100)));
+  expect(part("paste-skill-files")).toEqual(["<file-text> a.md to upload 1.1 KB [<x> Remove a.md]"]);
   bank.on("POST /settings/skills/*/files", new Status(507, { error: "no room" }));
   await page.press("paste-skill-create");
+  expect(part("paste-skill-upload-failed")).toEqual(["Skill created. 1 of 1 file did not upload. Retry, or skip it and add it later from the skill’s Files tab."]);
   await page.press(button("Skip"));
   await page.press("paste-skill-done");
   expect([shown("paste-skill-modal"), page.detail()[0], page.detail().find((line) => line.includes("SKILL.md]"))]).toEqual([false, "grill", "[on SKILL.md] [Files · 0]"]);

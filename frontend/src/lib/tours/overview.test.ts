@@ -202,7 +202,12 @@ describe("Overview", () => {
     ];
     expect(explore).toEqual({ "open-implementer": navigation, outputs: navigation, terminal: navigation });
     const icon = TOUR.steps.find((s) => s.id === "status-icon")!;
-    expect(icon.advanceHint).toBe("Hover the status icon of your Run");
+    // What a step without a button waits for.
+    expect(TOUR.steps.flatMap((step) => (step.advanceHint ? [`${step.id} ${step.advanceHint}`] : []))).toEqual([
+      "open-run advances when the Run opens", "open-implementer advances when the inspector shows the node", "outputs advances when the output opens", "output-viewer advances when the viewer closes",
+      "terminal advances when the terminal opens", "open-end-edge advances when the edge is selected", "open-start advances when Start is selected", "runs-tab advances when the tab opens",
+      "status-icon Hover the status icon of your Run", "archive-run advances once the Run is archived", "triggers-tab advances when the tab opens", "pipelines-tab advances when the tab opens",
+    ]);
     expect(icon.illustration!.rows.map((row) => `${row.status}, ${row.label}`)).toEqual([
       "completed, a check: finished", "running, a turning circle: running", "awaiting_user, a question mark: waits for you", "failed, a cross: failed",
     ]);

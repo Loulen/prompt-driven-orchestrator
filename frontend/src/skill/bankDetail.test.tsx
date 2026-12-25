@@ -159,6 +159,10 @@ it("unsaved changes are asked about before another file, another skill or anothe
   }
   expect(got).toEqual(steps.map(([name, , is]) => [name, is]));
   expect(writes(bank)).toEqual(["PUT /settings/skills/s1/files/scripts/run.sh {}"]);
+  await page.press(button("Edit scripts/run.sh"));
+  await change("c")();
+  await page.press(button("Edit logo.png"));
+  expect(seen(screen.getByTestId("skill-file-leave-prompt"))).toEqual(["Unsaved changes. [Save] [Discard] [Stay]"]);
 });
 
 it("SKILL.md goes through the five checks before it is saved, by hand or from a drop, and the tree follows its name", async () => {
@@ -328,6 +332,9 @@ it("what may not be changed is read all the same: a skill that came with the pro
   })();
   await second.page.press(button("Edit scripts/run.sh"));
   await drop(file("notes.md"));
+  const picker = vi.spyOn(HTMLInputElement.prototype, "click");
+  await second.page.press(button("Add reference files"));
+  expect(picker).not.toHaveBeenCalled();
   await second.page.press(button("Browse…"));
   await second.page.press(button("Delete logo.png"));
   await press("s", { ctrlKey: true }, text());
@@ -415,7 +422,7 @@ it("the way in for files is a button too: Enter or Space opens the browser's pic
   const { page } = await onFiles();
   const zone = button("Add reference files");
   expect(zone.tabIndex).toBe(0);
-  const opened = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+  const opened = vi.spyOn(HTMLInputElement.prototype, "click");
   const taken = [];
   for (const key of ["Enter", " ", "a"]) taken.push([await press(key, {}, zone), opened.mock.calls.length]);
   await page.press(zone);

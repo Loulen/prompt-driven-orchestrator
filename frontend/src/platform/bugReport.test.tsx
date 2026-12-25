@@ -17,7 +17,7 @@ import { openBugReport, useBugReport } from "./store/bugReport";
 const RUN = {
   run_id: "r1", name: "nightly", pipeline_name: "ship", status: "failed", started_at: "2026-11-20T10:00:00Z", left_queue_at: null, never_had_a_runner: false, completed_at: "2026-11-20T10:30:00Z", failure_reason: "node build failed", awaiting_reason: null,
   nodes: { build: { node_id: "build", status: "failed", iter: 1, started_at: "2026-11-20T10:00:00Z", completed_at: "2026-11-20T10:04:00Z", failure_reason: "exit | code 2\nsee the log", iterations: [], frontmatter_retries: 0 } },
-  node_defs: [{ id: "start", name: "Start", node_type: "start" }, { id: "build", name: "Build", node_type: "agent" }, { id: "check", name: null, node_type: "agent" }],
+  node_defs: [{ id: "start", name: "Start", node_type: "start" }, { id: "build", name: "Build", node_type: "agent" }, { id: "check", name: null, node_type: "agent" }, { id: "end", name: "End", node_type: "end" }],
 };
 const PIPELINE = {
   id: "ship", scope: "instance", path: "", yaml: "", diagnostics: [], prompts: { build: " SECRET PROMPT ", check: "  " },
@@ -138,6 +138,7 @@ it("nothing leaves while a ticked box has no choice, the Run cannot be read, or 
   await open();
   const steps: [string, () => unknown, unknown][] = [
     ["nothing described", () => {}, ["true", null, null]],
+    ["spaces alone", () => describeIt(" \n"), ["true", null, null]],
     ["described", () => describeIt("It broke"), [null, null, null]],
     ["without the Run", () => click(box("Include run details")), [null, null, null]],
     ["ticked again: none is chosen", () => click(box("Include run details")), ["true", "Pick a run, or uncheck Include run details", null]],
@@ -317,6 +318,7 @@ it("toward an extension it goes with its prompts and its screenshot, locked whil
   await tab("Preview");
   const without = preview().includes("SECRET PROMPT");
   await tab("Report");
+  expect([box("Include prompts").disabled, screen.getByTestId("bug-report-prompts").nextElementSibling!.textContent]).toEqual([false, "Node prompts of the run and pipeline"]);
   await click(box("Include prompts"));
   await tab("Preview");
   expect([without, preview().includes("SECRET PROMPT")]).toEqual([false, true]);
@@ -332,6 +334,7 @@ it("toward an extension it goes with its prompts and its screenshot, locked whil
   daemon.on("POST /bug-report", slow.answer);
   await click(send());
   await settle(50);
+  expect(send()).toHaveAttribute("data-pending"); // it looks at work, not refused
   const locked = [seen(send()), screen.queryByRole("button", { name: "Close" }), (screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled];
   await press("Enter", { ctrlKey: true }, screen.getByTestId("bug-report-description"));
   slow.release();
@@ -413,6 +416,7 @@ it("what is joined of a Run and of a pipeline: states, times, reasons and shape,
     {
       "failed": [{}, "Run r1 · nightly · failed · 30m 0s\nFailure: node build failed\n\n| Node | Type | Status | Duration | Failure |\n| --- | --- | --- | --- | --- |\n| Build | agent | failed | 4m 0s | exit \\| code 2 see the log |\n| check | agent | pending |  |  |"],
       "live, up to now": [{ status: "running", completed_at: null, failure_reason: null, awaiting_reason: "a question", nodes: {} }, "Run r1 · nightly · running · 2h 0m\nWaiting: a question\n\n| Node | Type | Status | Duration | Failure |\n| --- | --- | --- | --- | --- |\n| Build | agent | pending |  |  |\n| check | agent | pending |  |  |"],
+      "of one node": [{ node_defs: RUN.node_defs.slice(1, 2) }, "Run r1 · nightly · failed · 30m 0s\nFailure: node build failed\n\n| Node | Type | Status | Duration | Failure |\n| --- | --- | --- | --- | --- |\n| Build | agent | failed | 4m 0s | exit \\| code 2 see the log |"],
       "it waited for a Runner": [{ left_queue_at: "2026-11-20T10:20:00Z", nodes: {}, node_defs: [] }, "Run r1 · nightly · failed · 10m 0s\nFailure: node build failed"],
       "it never had one": [{ never_had_a_runner: true, nodes: {}, node_defs: [], failure_reason: "x".repeat(400) }, "Run r1 · nightly · failed\nFailure: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"],
     },
@@ -431,6 +435,8 @@ it("what is joined of a Run and of a pipeline: states, times, reasons and shape,
   const accepts = { ...GITHUB_DESTINATION, id: "test/inbox", acceptsPrompts: true };
   expect(report({ pipeline }).pipeline).toEqual("Pipeline ship · 6 nodes · 3 edges\n\n| Node | Type | Harness | Isolation |\n| --- | --- | --- | --- |\n| Build \\| test | agent | codex | isolated |\n| b | agent | claude opus | shared |\n| C | agent | profile p1 | default |\n| D | agent | claude | default |\n| E | agent | default | default |\n| End | end |  |  |\n\nEdges:\n- Build | test.out -> b.in\n- b.x,y -> C.in (conditional)\n- b -> End.in (else)");
   expect([report({ pipeline: { name: "one", nodes: [], edges: [], prompts: {} } }).pipeline, report({ pipeline, includePrompts: true, destination: accepts }).prompts, "prompts" in report({ pipeline, includePrompts: true }), "prompts" in report({ pipeline, destination: accepts }), "prompts" in report({ pipeline: { ...pipeline, prompts: {} }, includePrompts: true, destination: accepts })]).toEqual(["Pipeline one · 0 nodes · 0 edges", "#### Build | test\ndo it\n\n#### gone\norphan", false, false, false]);
+  expect(report({ facts: { ...facts, harnesses: facts.harnesses.slice(0, 1) } }).harnesses).toBe("claude 2.1");
+  expect(report({ pipeline: { ...pipeline, nodes: pipeline.nodes.slice(0, 1), edges: pipeline.edges.slice(0, 1) } }).pipeline).toBe("Pipeline ship · 1 node · 1 edge\n\n| Node | Type | Harness | Isolation |\n| --- | --- | --- | --- |\n| Build \\| test | agent | codex | isolated |\n\nEdges:\n- Build | test.out -> b.in");
   expect([report(), report({ facts: null }), report({ facts: { version: null, os: null, harnesses: [] } }).harnesses]).toEqual([{ description: "It broke", version: "PDO 2.81.0", os: "Linux", harnesses: "claude 2.1 · codex" }, { description: "It broke", version: "unknown", os: "unknown", harnesses: "unknown" }, "unknown"]);
 });
 

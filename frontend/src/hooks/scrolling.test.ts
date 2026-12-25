@@ -58,6 +58,7 @@ it("a live thread follows its last line, lets go of a reader who scrolls up, and
     ["they scroll up, and press « back to the bottom »", () => (reads(1000)(), hook.follow()), "2400 follows"],
     ["the page puts them somewhere", () => (hook.scrollTo(500), hook.handleScroll()), "500 follows"],
     ["they scroll up from there", reads(498), "498 reads"],
+    ["they come back to the last line by themselves, and go up again", () => (reads(2400)(), reads(2000)()), "2000 reads"],
   ];
   const got = steps.map(([what, gesture]) => (act(() => void gesture()), [what, `${el.scrollTop} ${hook.followingRef.current ? "follows" : "reads"}`]));
   expect(got).toEqual(steps.map(([what, , state]) => [what, state]));

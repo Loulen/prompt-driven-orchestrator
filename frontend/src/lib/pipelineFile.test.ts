@@ -198,6 +198,12 @@ edges:
     target: { node: end, port: result }
     source_anchor: { side: bottom }
     show_output_labels: true`);
+  // One of a thing is already something to keep.
+  const one = plain("a", "agent", { inputs: [{ name: "in" }], env: { TARGET: "x" } });
+  expect(pipelineToYamlObject({ name: "p", variables: {}, nodes: [one], edges: [{ ...wire, when: { "out.done": { eq: true } } }] })).toMatchObject({
+    nodes: [{ inputs: [{ name: "in" }], env: { TARGET: "x" } }], edges: [{ when: { "out.done": { eq: true } } }],
+  });
+  expect(exportNodeAsYaml(one, "")).toMatch(/^env: \{ TARGET: x \}$/m);
   const loops = [null, undefined, "", 2.5, 0].map((max_cost_usd) => ({ id: "l", kind: "bounded" as const, members: ["a"], max_iter: null, max_cost_usd }));
   expect(pipelineToYamlObject({ name: "p", variables: {}, nodes: [], edges: [], loops: [...loops, { id: "c", kind: "collection", members: ["a"], over: "items" }], notes: [{ id: "n", content: "" }] })).toStrictEqual({
     name: "p", nodes: [], edges: [],

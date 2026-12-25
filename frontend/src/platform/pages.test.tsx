@@ -1,7 +1,7 @@
 /** The pages agents mount: their tabs, a directory or an app in the center, the reading guide, their place on a node. */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useDaemonSocket } from "../run/store/useDaemonSocket";
+import { subscribe, useDaemonSocket } from "../run/store/useDaemonSocket";
 import { usePages } from "../shared/extensions/deepLink";
 import { resetToasts, useToasts } from "../shared/ui/toast";
 import { useTabDrag } from "../shared/ui/useTabDrag";
@@ -131,7 +131,7 @@ it("pages open in tabs beside each other, each kept loaded behind the one shown"
   await press("page-tab-close-local-app");
   expect(view("shop").hidden).toBe(false);
   await press("page-tab-close-shop");
-  expect([strip(), tools(), view("report").hidden]).toEqual([["[<book-open> report <x>‹Close›]‹/pages/report/›"], [], true]);
+  expect([strip(), tools(), view("report").hidden, useMountedPages.getState().active]).toEqual([["[<book-open> report <x>‹Close›]‹/pages/report/›"], [], true, null]);
 });
 
 it("an app runs in a sandbox, tells where it runs and whether it answers, and is asked again only while it shows", async () => {
@@ -175,6 +175,10 @@ it("an app runs in a sandbox, tells where it runs and whether it answers, and is
     ["<loader-circle> daemon · :3000‹Port 3000 on the daemon's machine› [<rotate-cw> Reload] [<link2> Copy a link] <external-link>"],
     ["<circle-x> daemon · :3000‹The app on port 3000 of the daemon's machine does not answer: › [<rotate-cw> Reload] [<link2> Copy a link] <external-link>"],
   ]);
+  // Reloaded, though no guide ever moved it.
+  const old = frame("local-app");
+  await press(button("Reload"));
+  expect(frame("local-app")).not.toBe(old);
 });
 
 it("the reading guide moves the page, or leads into the product; Reload comes back where it led", async () => {
@@ -436,12 +440,16 @@ it("a node lists the pages its agent mounted, the newest first, read again when 
   ]);
   const read = () => daemon.asked(/^GET .pages$/).length;
   const reads = [read()];
+  const heard: string[] = [];
+  const hush = subscribe((message) => heard.push(message.type));
   const event = (run_id: string, kind: string, command?: string) => ({ type: "event", event: { run_id, kind, payload: command === undefined ? null : { command } } });
   for (const message of [event("r1", "command_issued", "page_mount.create"), event("r1", "run_archived"), { type: "resync" }, event("r2", "command_issued", "page_mount.create"), event("r1", "command_issued", "artifact.write"), event("r1", "node_done"), { type: "event" }, { type: "heartbeat" }]) {
     await daemon.emit(message);
     await settle(2_000);
     reads.push(read());
   }
+  hush();
+  expect(heard).toEqual(["event", "event", "resync", "event", "event", "event", "event"]); // it keeps none of them from the rest of the page
   mounts = mounts.filter((page) => page !== shop);
   await daemon.emit(event("r1", "command_issued", "page_mount.delete"));
   await settle(2_000);
@@ -460,6 +468,7 @@ it("a node lists the pages its agent mounted, the newest first, read again when 
   unregister();
   await press(screen.getAllByRole("button", { name: /^Open twin in / })[1]); // the arrow at the end of its row
   expect(strip()[0]).toContain("[on <book-open> twin");
+  expect(screen.getByTestId("awaiting-open-page")).toHaveClass("ri-banner__page"); // its name is cut in a narrow panel, not the banner
   await press("awaiting-open-page");
   mounts = mounts.filter((page) => page !== report);
   await press("awaiting-open-page");

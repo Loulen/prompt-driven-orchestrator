@@ -153,6 +153,9 @@ describe("First pipeline", () => {
     ["Enter in the field creates the pipeline", "name-pipeline", all("+new-pipeline-button +new-pipeline-dialog>new-pipeline-name="), [["", "name-pipeline: Paste the name below into the field. | new-pipeline-name | (Next) · Previous · Copy"],
       [all("-new-pipeline-dialog", created), "create-pipeline: Already created: the file is written and open in the editor, with a Start and an End marker already in place. | nothing | Next"],
       ["20s", "same"]]],
+    ["the dialog is closed before the name", "name-pipeline", all("+new-pipeline-button +new-pipeline-dialog>new-pipeline-name="), [["", "name-pipeline: Paste the name below into the field. | new-pipeline-name | (Next) · Previous · Copy"],
+      ["-new-pipeline-dialog", "= | nothing | Previous · Copy"],
+      ["6s", "stopped on name-pipeline: waited for the Name field of the New Pipeline dialog | The dialog was closed before the name was entered."]]],
     ["the name is taken", "create-pipeline", all("+new-pipeline-dialog>new-pipeline-name=taken +new-pipeline-dialog>new-pipeline-create"), [["", "create-pipeline: Click Create. | new-pipeline-create | Previous"],
       ["+new-pipeline-error:already_exists", "stopped on create-pipeline: The pipeline could not be created, already exists | You may already have a tutorial-implement-test-k3x9 from a previous run of this tour — open it from the Pipelines list, or delete it and start the tour again."]]],
     ["the pane is closed on the new output", "name-image-port", all(agents, set("n2", { outputs: [VERDICT, { name: "out-2" }] })), [["", "name-image-port: Type image_list as the new port's name and press Enter, then pick Image List as its Type. The name applies on Enter. | nothing | Previous, off screen · Copy"],
@@ -198,6 +201,9 @@ describe("First pipeline", () => {
   });
 
   it("gives what to paste, with the name of this browser's pipeline", () => {
+    expect(TOUR.steps.flatMap((step) => (step.advanceHint ? [`${step.id} ${step.advanceHint}`] : []))).toEqual(["validate advances once validated"]);
+    // A field that leaves with its node says so.
+    expect(TOUR.steps.filter((step) => step.failureHint === "This usually means the node was deselected or the pane was closed.").map((step) => step.id)).toEqual(["name-implementer", "implementer-prompt", "name-tester", "tester-prompt", "name-image-port"]);
     const paste = Object.fromEntries(TOUR.steps.flatMap((step) => (copyBlockOf(step) ? [[step.id, copyBlockOf(step)]] : [])));
     expect({ ...paste, recap: recapIntroOf(TOUR, page.see(null).app) }).toEqual({
       "name-pipeline": MINE,

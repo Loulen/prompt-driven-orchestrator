@@ -143,6 +143,14 @@ it("a wire being drawn grows one bend per cell, comes back on itself, and follow
           "80,80 80,357 413,357 413,517",
         ],
       ],
+      "Shift at once goes on straight out of its side": [
+        { seen: ANCHOR_SIDES.map((side) => drag("80,80", side, "^200,150").seen[1]) },
+        ["80,80 200,80 200,150", "80,80 200,80 200,150", "80,80 80,150 200,150", "80,80 80,150 200,150"],
+      ],
+      "Shift after a turn goes on the way the wire was going": [
+        drag("80,80", "bottom", "80,280 200,280 ^300,350"),
+        ["80,80 80,120", "80,80 80,280", "80,80 80,280 200,280", "80,80 80,280 300,280 300,350"],
+      ],
       "over a target nothing is added, and it comes back": [
         drag("80,80", "bottom", "80,280 !470,420 200,280"),
         ["80,80 80,120", "80,80 80,280", "80,80 80,280", "80,80 80,280 200,280"],
@@ -620,6 +628,7 @@ it("a wire on the canvas: its line, its rounded corners, its arrow, its middle a
     {
       line: [pathToSvg(poly("0,0 100,0 100,50")), "M 0,0 L 100,0 L 100,50"],
       "no line": [pathToSvg(poly("0,0")), ""],
+      "a straight wire has no corner": [roundedPathToSvg(poly("10,20 110,20"), 8), "M 10,20 L 110,20"],
       "a rounded corner": [roundedPathToSvg(poly("10,20 110,20 110,70"), 8), "M 10,20 L 102,20 Q 110,20 110,28 L 110,70"],
       "a rounded corner after an upright run": [roundedPathToSvg(poly("0,0 0,100 50,100"), 8), "M 0,0 L 0,92 Q 0,100 8,100 L 50,100"],
       "a corner tighter than its radius": [roundedPathToSvg(poly("0,0 6,0 6,50"), 8), "M 0,0 L 3,0 Q 6,0 6,3 L 6,50"],

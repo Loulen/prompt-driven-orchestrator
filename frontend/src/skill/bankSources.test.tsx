@@ -7,7 +7,7 @@ import { resetToasts } from "../shared/ui/toast";
 import { type Asked, later, settle, Status } from "../test/daemon";
 import { seen } from "../test/seen";
 import { aFolder, aSkill, openBank, skillBank } from "../test/skillBank";
-import { give, press, shown, type, write } from "../test/steps";
+import { give, press, shown, type, write, why } from "../test/steps";
 import type { SkillScanResult } from "./model/skill";
 import { parseSkillSource } from "./model/skillSource";
 
@@ -262,7 +262,7 @@ it("the skills found: the new ones ticked, those the bank has to be settled one 
   const pick = (name: string, how: string) => () => page.press(screen.getAllByRole("radio", { name: how }).find((el) => el.closest("li")!.dataset.testid === `import-candidate-${name}`)!);
   const steps: [string, () => unknown, unknown][] = [
     ["tdd takes the place of the bank's", pick("tdd", "replace"), ["2 skills grill · tdd", "1 replaced tdd", "files SKILL.md + 3 reference files copied verbatim", "0 unchecked · 1 invalid · 1 already present at the same commit.", "unresolved", "[off Import 2 skills]"]],
-    ["unslop gets another name", pick("unslop", "rename"), [
+    ["unslop gets another name", async () => (await pick("unslop", "rename")(), expect(page.test("import-rename-unslop")).toHaveValue("unslop-acme")), [
       "3 skills grill · tdd · unslop-acme",
       "1 renamed unslop → unslop-acme",
       "1 replaced tdd",
@@ -340,6 +340,7 @@ it("the box at the head ticks every valid skill or none, and says when some are"
     ["the box, from none", () => page.press(head), "all, Deselect all: grill,adr,plan [off Import 2 skills]"],
     ["one by hand", () => page.press(box("Import plan")), "some, Select all valid: grill,adr [off Import 1 skill]"],
     ["Deselect all", () => page.press("import-deselect-all"), "none, Select all valid: - [off Import 0 skills]"],
+    ["one alone", () => page.press(box("Import plan")), "some, Select all valid: plan [Import 1 skill]"],
     ["Select all valid", () => page.press("import-select-all"), "all, Deselect all: grill,adr,plan [off Import 2 skills]"],
     ["Deselect all", () => page.press("import-deselect-all"), "none, Select all valid: - [off Import 0 skills]"],
     ["Cmd+A", () => press("a", { metaKey: true }, document.body), "all, Deselect all: grill,adr,plan [off Import 2 skills]"],
@@ -408,6 +409,7 @@ it("where they land: a name and a parent of one's choice, or the folder that alr
   expect(screen.getByTestId<HTMLSelectElement>("import-parent-folder").value).toBe("f1");
   await scanFrom();
   await page.press("import-use-existing");
+  expect(part("import-into-existing")).toEqual(["<folder-open> Coding / acme/skills · skills existing [New folder instead]"]);
   await page.press("import-submit");
   expect(writes(bank).at(-1)).toContain('"folder":{"id":"f2"}');
 });
@@ -460,6 +462,7 @@ it("an import that fails for some says which and why, keeps those that landed, a
   const during = [seen(page.test("import-submit")), box("Select all valid skills").disabled, box("Import grill").disabled, (page.test("import-change-source") as HTMLButtonElement).disabled];
   wait.release();
   await settle();
+  expect(toast()).toBeNull(); // nothing is said to be done
   expect([during, part("import-candidates"), part("import-partial"), part("import-summary"), box("Select all valid skills").indeterminate, page.tree()]).toEqual([
     [["[off Importing…]"], true, true, true],
     [
@@ -483,6 +486,9 @@ it("an import that fails for some says which and why, keeps those that landed, a
     false,
     ["> v acme/skills · skills 1", "  grill", "+ Coding 1"],
   ]);
+  bank.on("POST /settings/skills/import", { folder: bank.folders.at(-1), commit: null, imported: [], failed: [{ path: "skills/plan", error: "disk full", code: "io" }] });
+  await page.press("import-submit");
+  expect(part("import-partial")).toEqual(["1 skill could not be imported; the reasons are on the rows. The others landed in “acme/skills · skills”."]);
   // Something was written: leaving asks nothing.
   await press("Escape");
   expect(shown("import-skills-modal")).toBe(false);
@@ -507,7 +513,7 @@ it("leaving with a choice made asks first, by Escape, the cross or the backdrop"
   expect([asked, again, beside, shown("import-skills-modal")]).toEqual([["Leave without importing?"], true, true, false]);
 });
 
-const SRC = { found: 5, invalid: 2, url: "https://github.com/acme/skills", ref: "main", commit: "0123456789", path: "skills", imported_at: "2026-11-08T12:00:00Z" };
+const SRC = { found: 5, invalid: 1, url: "https://github.com/acme/skills", ref: "main", commit: "0123456789", path: "skills", imported_at: "2026-11-08T12:00:00Z" };
 /** A folder that follows a source, with two skills of it and one put there by hand; and a local one. */
 const followed = () => skillBank({
   folders: [aFolder("f1", "Coding"), aFolder("src", "acme", "f1", { source: SRC } as Partial<SkillFolder>), aFolder("home", "mine", null, { source: { found: 1, invalid: 0, url: "/home/me/skills", ref: null, commit: null, path: "", imported_at: null } } as unknown as Partial<SkillFolder>)],
@@ -547,7 +553,7 @@ it("a folder that follows a source shows where it comes from, and its skills lea
       "ref main",
       "commit 0123456 · imported 2 d ago",
       "path skills/",
-      "imported 1 of 5 skills found at the source · 2 invalid",
+      "imported 1 of 5 skills found at the source · 1 invalid",
       "Renaming or moving this folder keeps its provenance. Deleting it moves its skills to the parent and drops the link to the source; the skills keep their own provenance.",
     ],
     ["Provenance [<refresh-cw>Update from source…]", "source ~/skills", "ref default branch", "commit —", "path .", "imported 1 of 1 skill found at the source"],
@@ -565,6 +571,17 @@ it("a folder that follows a source shows where it comes from, and its skills lea
   expect(part("folder-delete")).toEqual(["Delete folder acme?", "Its 2 skills and sub-folders move to “Coding”. No skill is deleted. The link to github.com/acme/skills is lost with the folder; the skills keep their own provenance.", "[Cancel] [Delete folder]"]);
   await page.press(button("Cancel"));
   expect(page.detail()[0]).toBe("<folder>");
+  // It takes two rights to update it.
+  for (const verb of ["rescan", "update_from_source"]) {
+    cleanup();
+    const ruled = followed();
+    ruled.deny(`${verb} skill_folder src`, "Ask Ana.");
+    const mine = await openBank();
+    await mine.type("skill-filter", "tdd");
+    await mine.press(mine.row("acme"));
+    await mine.press("folder-update-from-source");
+    expect([verb, mine.test("folder-update-from-source").getAttribute("aria-disabled"), await why("folder-update-from-source"), writes(ruled)]).toEqual([verb, "true", "Update from sourceAsk Ana.", []]);
+  }
 });
 
 it("« Update from source… » scans again, shows what would change, and writes what stays ticked", async () => {
@@ -634,12 +651,13 @@ it("« Update from source… » scans again, shows what would change, and writes
   await page.press(box("Update tdd"));
   await page.press(box("Import fresh"));
   const wait = later(null);
-  bank.on("POST /settings/skill-folders/src/update", async () => (await wait.answer(), { folder: bank.folders[1], commit: "abcdef0123", imported: [{}, {}], failed: [] }));
+  bank.on("POST /settings/skill-folders/src/update", async () => (await wait.answer(), bank.skills.push(aSkill("s9", "fresh", "src")), { folder: bank.folders[1], commit: "abcdef0123", imported: [{}, {}], failed: [] }));
   const consequence = page.detail().at(-2);
   await page.press("folder-update-confirm");
   const during = seen(page.test("folder-update-confirm"));
   wait.release();
   await settle();
+  expect(page.detail().find((line) => line.includes("in this folder"))).toMatch(/^3 skills in this folder and below\./);
   expect([before, consequence, during, toast(), page.detail()[0], writes(bank).at(-1)]).toEqual([
     ["x Update tdd", "x Update ship", "off x Update same", "Import fresh", "off Import clash", "off Update moved", "off Update held", "off Update grill", "off Update odd", "off Update bad"],
     "Runs already started keep their frozen copy. Nodes that select ship will pick up the new content at their next spawn. Skills that vanished from the source are kept in the bank and flagged.",
@@ -757,12 +775,19 @@ it("skills are exported as one zip: those ticked, one by one, by the folder or a
       "POST /settings/skills/export {\"skill_ids\":[],\"folder_ids\":[\"f1\"]}",
     ],
   ]);
+  // As many as a folder holds, but not the same ones.
+  await page.press("skill-export-clear");
+  await page.press(screen.getByRole("button", { name: "Expand Coding" }));
+  await tick("tdd")();
+  await tick("adr")();
+  await page.press("skill-export-selection");
+  expect(writes(bank).at(-1)).toBe('POST /settings/skills/export {"skill_ids":["s5","s2"],"folder_ids":[]}');
   await page.press(page.row("Empty"));
   expect([(page.test("folder-detail-export") as HTMLButtonElement).disabled, page.test("folder-detail-export").title]).toEqual([true, "No skill in this folder"]);
   bank.on("POST /settings/skills/export", new Status(500, { error: "zip: disk full" }));
   await page.press(page.row("Coding"));
   await page.press("folder-detail-export");
-  expect([part("skill-bank-error"), saved.length]).toEqual([["zip: disk full"], 5]);
+  expect([part("skill-bank-error"), saved.length]).toEqual([["zip: disk full"], 6]);
 });
 
 it("a zip is read back from « + Add »: the skills it adds, those the bank had, those it could not read", async () => {

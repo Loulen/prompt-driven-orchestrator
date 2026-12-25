@@ -103,7 +103,7 @@ it("the badge names what is installed, and what is newer only when it is known",
   });
   const services = [undefined, { persistent: true }, { persistent: null }, { persistent: false }].map((service) => {
     const { container, unmount } = render(<ServiceHealthIndicator service={service as never} />);
-    const said = [seen(container), container.querySelector("[aria-label]")?.getAttribute("aria-label")];
+    const said = [seen(container), container.querySelector(".text-st-await")?.getAttribute("aria-label")];
     unmount();
     return said;
   });
@@ -301,6 +301,8 @@ it("the last update is told in the Settings: how it ended, in a few words, and i
   const slow = later("line 1\nline 2");
   daemon.on("GET /update/attempts/a1/log", slow.answer);
   const log = () => screen.queryByTestId("setting-version-attempt-log")?.textContent ?? null;
+  expect(daemon.asked(/attempts/)).toEqual([]);
+  expect(document.querySelector(".set-sec__by")?.textContent).toMatch(/^by /); // in the small letters of a signature
   await press("setting-version-attempt-log-toggle");
   const logs = [log()];
   slow.release();
@@ -720,6 +722,11 @@ it("an update that goes wrong says how: refused, failed, back on the old version
     await settle(3000);
   });
   cleanup();
+  await go("the same version came back at once, with no word of the attempt", async () => {
+    daemon.socket("/ws").end(1006);
+    await settle(3000);
+  });
+  cleanup();
   await go("the new version is silent", async () => {
     status = { ...behind, last_attempt: attempt({ verify_timeout_secs: 60 }) };
     await settle(1500);
@@ -755,6 +762,13 @@ it("an update that goes wrong says how: refused, failed, back on the old version
         "Update did not take effect",
         "The daemon came back on v2.140.0 — the binary did not change.",
         "attempt a1 · brew upgrade pdo‹brew upgrade pdo›",
+        "[Open the log]‹Settings › General › Version & update› [Close]",
+      ],
+      "the same version came back at once, with no word of the attempt": [
+        "same-version",
+        "<triangle-alert>",
+        "Update did not take effect",
+        "The daemon came back on v2.140.0 — the binary did not change.",
         "[Open the log]‹Settings › General › Version & update› [Close]",
       ],
       "the new version is silent": [

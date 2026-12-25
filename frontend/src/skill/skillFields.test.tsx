@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { SkillRef } from "../shared/generated/SkillRef";
 import type { SkillTier } from "../shared/generated/SkillTier";
-import { dismissTransientOverlays } from "../lib/overlays";
+import { dismissOverlaysAside, dismissTransientOverlays } from "../lib/overlays";
 import { later, refused, settle, Status } from "../test/daemon";
 import { seen } from "../test/seen";
 import { aFolder, aSkill, skillBank } from "../test/skillBank";
@@ -435,6 +435,8 @@ it("the list of skills closes on Escape, a press outside or what opens over the 
     ["its button again", () => tap("skill-selector"), false],
     ["open, Escape", async () => (await tap("skill-selector"), await press("Escape")), false],
     ["open, a press elsewhere", async () => (await tap("skill-selector"), await tap(screen.getByRole("button", { name: "Elsewhere" }))), false],
+    ["open, a tour points at a line of it", async () => (await tap("skill-selector"), act(() => dismissOverlaysAside([screen.getByTestId("skill-selector-check-tdd")])), settle()), true],
+    ["then at something else", () => (act(() => dismissOverlaysAside([screen.getByRole("button", { name: "Elsewhere" })])), settle()), false],
     ["open, a page opens", async () => (await tap("skill-selector"), act(() => dismissTransientOverlays()), settle()), false],
   ];
   const got: [string, boolean][] = [];

@@ -259,6 +259,12 @@ describe("First run", () => {
       ]);
     });
 
+    it("then says of a step without a button what it waits for", () => {
+      expect(TOUR.steps.flatMap((step) => (step.advanceHint ? [`${step.id} ${step.advanceHint}`] : []))).toEqual([
+        "find-run advances when the Run opens", "open-node advances when the inspector shows the node", "release-completion advances once released", "wait-for-node advances on its own", "open-output advances when the file opens",
+      ]);
+    });
+
     it("a pipeline another tab just created, and says why when the daemon refuses", async () => {
       const [repo, pipeline] = TOUR.intro!.prepare;
       const daemon = instance();

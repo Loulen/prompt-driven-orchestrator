@@ -221,13 +221,14 @@ it("deletes a skill once its reader saw who uses it, and a folder without its sk
   ]);
   await page.press(screen.getByRole("button", { name: "Cancel" }));
   expect(page.tree()).toContain("> unslop");
+  const counted = async () => (await page.press(page.row("adr")), await page.press(page.row("unslop")), page.detail().find((line) => line.includes("referenced by"))?.split(" referenced ")[1]);
+  bank.on("GET /settings/skills/*/referents", { skill_id: "s3", instance: true, projects: [], triggers: [], pipelines: [], runs: [] });
+  expect(await counted()).toBe("by 1 tier");
   bank.on("GET /settings/skills/*/referents", {
     skill_id: "s3", instance: true, projects: [{ id: "p", name: "Shop" }], triggers: [{ id: "t", name: "Nightly", pipeline_id: "x" }],
     pipelines: [{ id: "x", name: "implement", node_id: "coder" }, { id: "y", name: "review" }], runs: [{ run_id: "r1", name: "Fix it" }, { run_id: "r2" }],
   });
-  await page.press(page.row("adr"));
-  await page.press(page.row("unslop"));
-  expect(page.detail().find((line) => line.includes("referenced by"))).toMatch(/ referenced by 7 tiers$/);
+  expect(await counted()).toBe("by 7 tiers");
   await page.press("skill-detail-delete");
   expect(page.detail()).toEqual([
     "Delete unslop?",
@@ -257,6 +258,8 @@ it("deletes a skill once its reader saw who uses it, and a folder without its sk
   expect(page.detail()).toEqual(["Delete folder Coding?", "Its 2 skills and sub-folders move to the root of the bank. No skill is deleted.", "[Cancel] [Delete folder]"]);
   await page.press("folder-delete-confirm");
   expect([page.tree(), writes(bank).at(-1)]).toEqual([["+ Review 1", "+ writing 0", "adr", "tdd"], "DELETE /settings/skill-folders/f1"]);
+  await page.menu("Review", "Delete folder");
+  expect(page.detail()[1]).toBe("Its 1 skill and sub-folders move to the root of the bank. No skill is deleted.");
   await page.menu("writing", "Delete folder");
   expect(page.detail()).toEqual(["Delete folder writing?", "The folder is empty.", "[Cancel] [Delete folder]"]);
 });

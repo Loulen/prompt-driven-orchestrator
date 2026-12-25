@@ -15,6 +15,13 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.7
+
+- With "wait for started nodes" on, a Run no longer forgets how it reached End while another node
+  works: a route forced to End completes it, and a loop that leaves through another member than the
+  one closing the lap ends it as it left, halted with its reason or completed. Some Runs that ended
+  completed over a loop that gave up now end halted.
+
 ## 2.143.6
 
 - A Run halted by an edge into `End` with a `reason:` now marks the branches it did not take as

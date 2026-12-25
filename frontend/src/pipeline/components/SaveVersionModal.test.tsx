@@ -63,11 +63,8 @@ describe("SaveVersionModal (ADR-0088)", () => {
     expect(confirm()).toHaveTextContent("Save v9, keep v8");
     expect(titleInput()).toBeEnabled();
     fireEvent.click(confirm());
-    expect(onSave).toHaveBeenCalledWith({
-      new_version: true,
-      title: "v9",
-      keep_old: true,
-    });
+    // The default title is the daemon's to give: it knows the number.
+    expect(onSave.mock.calls[0]).toStrictEqual([{ new_version: true, keep_old: true }]);
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith("Saved v9 · kept feature-with-review (v8)", "success"),
     );
@@ -125,6 +122,38 @@ describe("SaveVersionModal (ADR-0088)", () => {
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith("Saved v10 · kept feature-with-review (v9)", "success"),
     );
+  });
+
+  it("sends no title when nobody typed one", () => {
+    const { onSave } = renderModal();
+    fireEvent.click(confirm());
+    expect(onSave.mock.calls[0]).toStrictEqual([{ new_version: true, keep_old: false }]);
+  });
+
+  it("follows the last version with its default title, never with a typed one", () => {
+    const modal = (number: number) => (
+      <SaveVersionModal
+        pipelineName="feature-with-review"
+        last={{ number, title: `v${number}` }}
+        onSave={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    const { rerender } = render(modal(8));
+    rerender(modal(9));
+    expect(titleInput().value).toBe("v10");
+    // Still selected whole: typing replaces it.
+    expect([titleInput().selectionStart, titleInput().selectionEnd]).toEqual([0, 3]);
+    fireEvent.change(titleInput(), { target: { value: "Split prompt" } });
+    rerender(modal(10));
+    expect(titleInput().value).toBe("Split prompt");
+  });
+
+  it("says a replacement the daemon saved as a new version was saved, not replaced", async () => {
+    renderModal("external edit", { ok: true, version: { number: 10, title: "v10" } });
+    fireEvent.click(choice("Replace v8"));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("Saved feature-with-review v10", "success"));
   });
 
   it("saves once on Enter pressed twice", async () => {

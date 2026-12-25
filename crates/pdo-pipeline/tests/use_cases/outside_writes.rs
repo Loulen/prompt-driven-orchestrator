@@ -8,8 +8,10 @@ use std::collections::HashMap;
 use pdo_pipeline::adapters::draft_doc::YDraftDocuments;
 use pdo_pipeline::application::drafts::{DraftJoin, DraftMessage};
 use pdo_pipeline::application::ports::DraftDocuments;
+use pdo_pipeline::application::{PipelineError, SaveOutcome};
 use pdo_pipeline::domain::draft::notice::DraftNotice;
 use pdo_pipeline::domain::draft::DraftContent;
+use pdo_pipeline::domain::version::SaveAs;
 use serde_json::json;
 
 use crate::fakes::*;
@@ -328,4 +330,325 @@ async fn a_draft_only_a_command_line_wrote_into_closes_with_nobody_listed() {
     let announced = world.events.last_draft("flow").unwrap();
     assert!(announced.participants.is_empty(), "{announced:?}");
     assert_eq!(announced.changes, 1);
+}
+
+/// The YAML another tool wrote: the worker renamed.
+fn renamed_outside() -> String {
+    pipeline_with_worker("flow").replace("name: Worker", "name: Reviewer")
+}
+
+/// v1 kept, and Alice in the draft, the worker moved there, unsaved.
+async fn drafted() -> (World, DraftJoin) {
+    let world = world_with_worker();
+    world.pipelines.versions("flow").await.unwrap();
+    let alice = join(&world).await;
+    edit(&world, &alice, |c| {
+        c.pipeline["nodes"][1]["view"] = json!({"x": 10, "y": 20});
+    })
+    .await;
+    (world, alice)
+}
+
+/// What Alice's editor serializes: the draft, without the outside change.
+fn alices_yaml(name: &str) -> String {
+    pipeline_with_worker(name).replace(
+        "    type: agent\n",
+        "    type: agent\n    view: { x: 10, y: 20 }\n",
+    )
+}
+
+/// The save of Alice's editor, which has not heard of the outside write.
+async fn save_as(
+    world: &World,
+    draft: DraftContent,
+    yaml: &str,
+    save_as: SaveAs,
+) -> Result<SaveOutcome, PipelineError> {
+    let prompts = HashMap::from([("worker".to_string(), "Do the work.".to_string())]);
+    world
+        .pipelines
+        .save_draft(&operator(), "flow", yaml, &prompts, &draft, &save_as)
+        .await
+}
+
+fn write_outside(world: &World) {
+    world.registry.put("flow", &renamed_outside());
+    world.registry.put_prompt("flow", "worker", "Do the work.");
+}
+
+fn numbers_and_externals(world: &World, id: &str) -> Vec<(u32, bool)> {
+    world
+        .versions
+        .titles(id)
+        .iter()
+        .map(|(n, _)| (*n, world.versions.of(id, *n).unwrap().meta.external))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_save_right_after_an_outside_write_keeps_it_first() {
+    let (world, mut alice) = drafted().await;
+    let draft = content(&alice);
+    write_outside(&world);
+
+    let saved = save_as(&world, draft, &alices_yaml("flow"), SaveAs::new_version())
+        .await
+        .unwrap();
+
+    assert_eq!(saved.version.number, 3);
+    assert_eq!(
+        world.versions.titles("flow"),
+        vec![
+            (1, "1.0".into()),
+            (2, "external edit".into()),
+            (3, "v3".into())
+        ]
+    );
+    let outside = world.versions.of("flow", 2).unwrap();
+    assert!(outside.meta.external);
+    assert_eq!(outside.meta.author, None);
+    assert_eq!(outside.yaml, renamed_outside());
+    assert_eq!(
+        world.versions.of("flow", 3).unwrap().meta.author,
+        Some(operator())
+    );
+    assert_eq!(
+        world.registry.get("flow").unwrap().yaml,
+        alices_yaml("flow")
+    );
+
+    // The draft holds both changes; the outside one is left to save.
+    let merged = content(&alice);
+    assert_eq!(worker(&merged)["name"], "Reviewer");
+    assert_eq!(worker(&merged)["view"], json!({"x": 10, "y": 20}));
+    assert_eq!(alice.room.changes(), 1);
+    assert_eq!(
+        notices(&mut alice),
+        vec![DraftNotice::ExternalEdit {
+            file: "flow.yaml".into(),
+            version: outside.meta.reference(),
+            fields: vec!["name of worker".into()],
+        }]
+    );
+
+    // The watcher, late, finds nothing more.
+    world
+        .pipelines
+        .file_written_outside("flow", "/r/flow.yaml")
+        .await;
+    assert_eq!(world.versions.titles("flow").len(), 3);
+    assert!(notices(&mut alice).is_empty());
+    assert_eq!(alice.room.changes(), 1);
+}
+
+#[tokio::test]
+async fn a_prompt_written_outside_before_a_save_is_kept_and_named() {
+    let (world, mut alice) = drafted().await;
+    let draft = content(&alice);
+    world.registry.put_prompt("flow", "worker", "Review it.");
+
+    save_as(&world, draft, &alices_yaml("flow"), SaveAs::new_version())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        world.versions.of("flow", 2).unwrap().prompts["worker"],
+        "Review it."
+    );
+    assert_eq!(
+        world.versions.of("flow", 3).unwrap().prompts["worker"],
+        "Do the work."
+    );
+    assert_eq!(content(&alice).prompts["worker"], "Review it.");
+    let heard = notices(&mut alice);
+    assert!(
+        matches!(&heard[..], [DraftNotice::ExternalEdit { file, .. }] if file == "worker.md"),
+        "{heard:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_plain_save_keeps_an_outside_write_first() {
+    let world = world_with_worker();
+    world.pipelines.versions("flow").await.unwrap();
+    write_outside(&world);
+    let saved = world
+        .pipelines
+        .save(
+            &operator(),
+            "flow",
+            &alices_yaml("flow"),
+            &HashMap::from([("worker".to_string(), "Do the work.".to_string())]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(saved.version.number, 3);
+    assert_eq!(
+        numbers_and_externals(&world, "flow"),
+        [(1, false), (2, true), (3, false)]
+    );
+}
+
+#[tokio::test]
+async fn a_replacement_never_replaces_the_outside_write_it_just_kept() {
+    let (world, alice) = drafted().await;
+    let draft = content(&alice);
+    write_outside(&world);
+    let replacing = SaveAs {
+        new_version: false,
+        ..SaveAs::new_version()
+    };
+    let saved = save_as(&world, draft, &alices_yaml("flow"), replacing)
+        .await
+        .unwrap();
+    assert_eq!(
+        (saved.version.number, saved.version.title.as_str()),
+        (3, "v3")
+    );
+    assert_eq!(
+        world.versions.of("flow", 2).unwrap().yaml,
+        renamed_outside()
+    );
+}
+
+#[tokio::test]
+async fn keep_old_keeps_the_outside_write_apart_and_in_the_history() {
+    let (world, alice) = drafted().await;
+    let draft = content(&alice);
+    write_outside(&world);
+    let keeping = SaveAs {
+        keep_old: true,
+        ..SaveAs::new_version()
+    };
+    let saved = save_as(&world, draft, &alices_yaml("flow"), keeping)
+        .await
+        .unwrap();
+    let kept = world.registry.get(&saved.kept.unwrap().id).unwrap();
+    assert!(kept.yaml.contains("name: flow (v2)"), "{}", kept.yaml);
+    assert!(kept.yaml.contains("name: Reviewer"), "{}", kept.yaml);
+    assert_eq!(
+        numbers_and_externals(&world, "flow"),
+        [(1, false), (2, true), (3, false)]
+    );
+}
+
+#[tokio::test]
+async fn a_save_that_renames_carries_the_outside_write_along() {
+    let (world, alice) = drafted().await;
+    let draft = content(&alice);
+    write_outside(&world);
+    let saved = save_as(&world, draft, &alices_yaml("stream"), SaveAs::new_version())
+        .await
+        .unwrap();
+    assert_eq!(saved.id, "stream");
+    assert_eq!(
+        numbers_and_externals(&world, "stream"),
+        [(1, false), (2, true), (3, false)]
+    );
+    assert!(world.versions.titles("flow").is_empty());
+}
+
+#[tokio::test]
+async fn an_overwrite_keeps_an_outside_write_first() {
+    let (world, mut alice) = drafted().await;
+    world.registry.put_prompt("flow", "worker", "Review it.");
+    world
+        .pipelines
+        .overwrite(
+            &operator(),
+            "flow",
+            &alices_yaml("flow"),
+            &HashMap::from([("worker".to_string(), "Run it.".to_string())]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        numbers_and_externals(&world, "flow"),
+        [(1, false), (2, true), (3, false)]
+    );
+    assert_eq!(
+        world.versions.of("flow", 2).unwrap().prompts["worker"],
+        "Review it."
+    );
+    assert_eq!(
+        world.versions.of("flow", 3).unwrap().prompts["worker"],
+        "Run it."
+    );
+    let heard = notices(&mut alice);
+    assert!(
+        matches!(&heard[..], [DraftNotice::ExternalEdit { file, .. }] if file == "worker.md"),
+        "{heard:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_save_over_an_outside_write_that_does_not_read_keeps_no_version_of_it() {
+    let (world, mut alice) = drafted().await;
+    let draft = content(&alice);
+    world.registry.put("flow", "name: flow\nnodes: [unclosed");
+    let saved = save_as(&world, draft, &alices_yaml("flow"), SaveAs::new_version())
+        .await
+        .unwrap();
+    assert_eq!(saved.version.number, 2);
+    assert_eq!(
+        numbers_and_externals(&world, "flow"),
+        [(1, false), (2, false)]
+    );
+    assert!(notices(&mut alice).is_empty());
+}
+
+#[tokio::test]
+async fn a_refused_save_keeps_no_version_of_an_outside_write() {
+    let world = world_with_worker();
+    world.pipelines.versions("flow").await.unwrap();
+    write_outside(&world);
+    let refused = save_as(
+        &world.refusing_over("read only"),
+        DraftContent::default(),
+        &alices_yaml("flow"),
+        SaveAs::new_version(),
+    )
+    .await;
+    assert!(matches!(refused, Err(PipelineError::Denied(_))));
+    assert_eq!(world.versions.titles("flow").len(), 1);
+    assert_eq!(world.registry.get("flow").unwrap().yaml, renamed_outside());
+}
+
+#[tokio::test]
+async fn an_outside_write_that_cannot_be_kept_fails_the_save_with_nothing_written() {
+    let (world, alice) = drafted().await;
+    let draft = content(&alice);
+    write_outside(&world);
+    world.versions.refuse_puts();
+    let failed = save_as(&world, draft, &alices_yaml("flow"), SaveAs::new_version()).await;
+    assert!(matches!(failed, Err(PipelineError::Storage(_))));
+    assert_eq!(world.versions.titles("flow").len(), 1);
+    assert_eq!(world.registry.get("flow").unwrap().yaml, renamed_outside());
+}
+
+#[tokio::test]
+async fn a_save_with_no_outside_write_keeps_no_external_edit() {
+    let (world, mut alice) = drafted().await;
+    let draft = content(&alice);
+    for save_as_ in [
+        SaveAs::new_version(),
+        SaveAs {
+            new_version: false,
+            ..SaveAs::new_version()
+        },
+        SaveAs {
+            keep_old: true,
+            ..SaveAs::new_version()
+        },
+    ] {
+        save_as(&world, draft.clone(), &alices_yaml("flow"), save_as_)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        numbers_and_externals(&world, "flow"),
+        [(1, false), (2, false), (3, false)]
+    );
+    assert!(notices(&mut alice).is_empty());
+    assert_eq!(alice.room.changes(), 0);
 }

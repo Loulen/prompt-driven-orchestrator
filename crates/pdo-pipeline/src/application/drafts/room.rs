@@ -250,7 +250,7 @@ impl Room {
     }
 
     /// Tell every participant.
-    pub(super) fn notify(&self, notice: DraftNotice) {
+    pub(in crate::application) fn notify(&self, notice: DraftNotice) {
         self.send(DraftMessage::Notice(notice));
     }
 

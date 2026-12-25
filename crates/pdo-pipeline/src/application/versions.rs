@@ -20,7 +20,6 @@ use crate::domain::naming::{available_identity, copy_name};
 use crate::domain::pipeline::parse_pipeline;
 use crate::domain::version::{
     default_title, first_title, kept_name, PipelineVersion, PipelineVersionRef, VersionMeta,
-    EXTERNAL_EDIT,
 };
 
 /// A version as the history lists it.
@@ -200,57 +199,6 @@ impl Pipelines {
         reference
     }
 
-    /// The file of `id` was written outside PDO: what it holds now is a
-    /// version « external edit », with no author, unless the last version
-    /// already holds it (the same write heard twice) or it does not read (a
-    /// write caught half-way, a conflicted merge: the next write that reads
-    /// is kept). The version the file is; `None` when there is none to tell.
-    pub(crate) async fn record_external_version(&self, id: &str) -> Option<PipelineVersionRef> {
-        let _one_at_a_time = self.version_writes.lock().await;
-        let listed = match self.versions.list(id).await {
-            Ok(listed) => listed,
-            Err(e) => {
-                warn!("versions of pipeline {id}: unreadable: {e}");
-                return None;
-            }
-        };
-        // No version yet: the file, as written, becomes v1.
-        let Some(last) = listed.last() else {
-            return self
-                .ensure_versions(id)
-                .await
-                .ok()?
-                .last()
-                .map(VersionMeta::reference);
-        };
-        let yaml = self.registry.read(id)?;
-        parse_pipeline(&yaml).ok()?;
-        let prompts = live_prompts(&yaml, &self.registry.prompts(id));
-        if self.holds(id, last.number).await {
-            return Some(last.reference());
-        }
-        let version = PipelineVersion {
-            meta: VersionMeta {
-                number: last.number + 1,
-                title: EXTERNAL_EDIT.to_string(),
-                author: None,
-                saved_at: pdo_kernel::clock::now_iso(),
-                external: true,
-            },
-            prompts,
-            yaml,
-        };
-        if let Err(e) = self.versions.put(id, &version).await {
-            warn!(
-                "version {} of pipeline {id}: not kept: {e}",
-                version.meta.number
-            );
-            return None;
-        }
-        self.events.version_changed(id);
-        Some(version.meta.reference())
-    }
-
     /// Whether the version `number` of `id` holds the file and its prompts
     /// as they are now.
     pub(crate) async fn holds(&self, id: &str, number: u32) -> bool {
@@ -366,7 +314,10 @@ impl Pipelines {
 
 /// The prompts of the nodes `yaml` defines (all of them when it does not
 /// parse): the ones a version holds.
-fn live_prompts(yaml: &str, prompts: &HashMap<String, String>) -> BTreeMap<String, String> {
+pub(super) fn live_prompts(
+    yaml: &str,
+    prompts: &HashMap<String, String>,
+) -> BTreeMap<String, String> {
     match parse_pipeline(yaml) {
         Ok(parsed) => parsed
             .pipeline

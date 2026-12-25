@@ -20,7 +20,6 @@ use std::sync::{Arc, Mutex};
 
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 
-use crate::domain::draft::notice::DraftNotice;
 use tokio::sync::broadcast;
 use tracing::warn;
 
@@ -184,26 +183,6 @@ impl Pipelines {
         self.drafts.persist(&room).await;
         self.announce(&room);
         Some((room, fields))
-    }
-
-    /// The file of `id` was written outside PDO (`path`, the file or one of
-    /// its prompts): it is kept as a version « external edit », then lands in
-    /// the draft field by field, and the participants are told what changed.
-    pub async fn file_written_outside(&self, id: &str, path: &str) {
-        let version = self.record_external_version(id).await;
-        let (Some(version), Some((room, fields))) = (version, self.draft_file_changed(id).await)
-        else {
-            return;
-        };
-        let file = std::path::Path::new(path).file_name().map_or_else(
-            || path.to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        );
-        room.notify(DraftNotice::ExternalEdit {
-            file,
-            version,
-            fields,
-        });
     }
 
     /// The draft of `id` was saved as the pipeline `saved_as`, holding

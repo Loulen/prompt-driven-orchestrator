@@ -9,6 +9,12 @@ vi.mock("../api/pipelines", () => ({
   fetchPipeline: vi.fn(),
   fetchPipelines: vi.fn().mockResolvedValue([]),
 }));
+// The tabs' shared drafts are on, or off (undefined).
+const sessions = vi.hoisted(() => ({ content: undefined as undefined | (() => unknown) }));
+vi.mock("./draftSessions", async (original) => ({
+  ...(await original<typeof import("./draftSessions")>()),
+  draftSessionOf: () => (sessions.content ? { content: sessions.content } : undefined),
+}));
 vi.mock("../api/versions", () => ({ fetchPipelineVersion: vi.fn(), fetchPipelineVersions: vi.fn() }));
 const { savePipeline } = await import("../api/pipelines");
 const { fetchPipelineVersion } = await import("../api/versions");
@@ -45,6 +51,7 @@ beforeEach(() => {
 afterEach(() => {
   useEditStore.setState({ openTabs: [], activeTabId: null, saveVersionFor: null });
   takeDraftGesture("flow");
+  sessions.content = undefined;
 });
 
 describe("versions in the editor's store (ADR-0088)", () => {
@@ -61,6 +68,29 @@ describe("versions in the editor's store (ADR-0088)", () => {
     useEditStore.getState().requestSave("flow");
     expect(useEditStore.getState().saveVersionFor).toBeNull();
     expect(savePipeline).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["left in the draft (an outside change merged in)", "live" as const, 1, "flow", true],
+    ["left by nobody", "live" as const, 0, "flow", false],
+    ["counted before the draft lost its socket", "offline" as const, 1, "flow", false],
+    ["left in the draft of a pipeline the save renamed", "live" as const, 1, "stream", true],
+  ])("after a save, a change %s: the tab is marked unsaved or not", async (_, status, left, savedAs, dirty) => {
+    sessions.content = () => ({ pipeline: {}, prompts: {} });
+    const draft = { ...INITIAL_DRAFT_STATE, synced: true, canWrite: true, status, changes: 1 };
+    useEditStore.setState({ openTabs: [tab({ draft })] });
+    vi.mocked(savePipeline).mockImplementationOnce(async () => {
+      // The draft's status arrives before the save's answer.
+      useEditStore.setState((s) => ({
+        openTabs: s.openTabs.map((t) => ({ ...t, draft: { ...t.draft!, changes: left } })),
+      }));
+      return { ok: true, id: savedAs, version: { number: 3, title: "v3" } };
+    });
+    await useEditStore.getState().save("flow", { new_version: true, keep_old: false });
+    const saved = useEditStore.getState().openTabs[0];
+    expect(saved.id).toBe(savedAs);
+    expect(saved.dirty).toBe(dirty);
+    expect(useEditStore.getState().lastSavedAt[savedAs]).toBeGreaterThan(0);
   });
 
   it("opens a version in a read-only tab of its own", async () => {

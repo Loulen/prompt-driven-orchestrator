@@ -17,7 +17,9 @@ use crate::Runs;
 /// Whether the session Tentative `key` launched no longer has a node to run
 /// for: a later Tentative runs its iteration, or its iteration was stopped,
 /// interrupted or failed meanwhile, even if the operator skipped it since
-/// (`Skipped`: on an iteration that was launched, only that skip gives it). A
+/// (`Skipped`: on an iteration that was launched, only that skip gives it), or
+/// is out of the state: its `NodeStarted`, written before its launch, put it
+/// there, so a Retry or a reopen took it out since (CORE-690). A
 /// Tentative its node completed is not one (the reap of its completion freezes
 /// its pane, then stops it), nor one whose node runs or waits for its user. Its
 /// own lap says it: the node may read `interrupted` for another item of its
@@ -26,18 +28,19 @@ pub(crate) fn moved_on(events: &[Event], run: &state::RunState, key: &AttemptKey
     if superseded_in_log(events, key) {
         return true;
     }
-    matches!(
-        run.nodes
-            .get(&key.node_id)
-            .and_then(|node| node.lap_status(key.iter)),
-        Some(
-            NodeStatus::Failed
-                | NodeStatus::Stopped
-                | NodeStatus::Stale
-                | NodeStatus::Interrupted
-                | NodeStatus::Skipped
-        )
-    )
+    run.nodes
+        .get(&key.node_id)
+        .and_then(|node| node.lap_status(key.iter))
+        .is_none_or(|status| {
+            matches!(
+                status,
+                NodeStatus::Failed
+                    | NodeStatus::Stopped
+                    | NodeStatus::Stale
+                    | NodeStatus::Interrupted
+                    | NodeStatus::Skipped
+            )
+        })
 }
 
 /// The launch of Tentative `key` answered (`session` created): stop the
@@ -180,5 +183,72 @@ mod tests {
         assert_eq!(run.nodes["n"].status, NodeStatus::Interrupted);
         assert!(!moved_on(&log, &run, &AttemptKey::new("r", "n", 2, 1)));
         assert!(moved_on(&log, &run, &AttemptKey::new("r", "n", 1, 1)));
+    }
+
+    /// What a Retry writes before its own start: the node stopped, then out
+    /// of the state.
+    fn retried() -> Vec<Event> {
+        log(&[
+            event(EventKind::NodeStopped, None),
+            event(EventKind::NodeInvalidated, None),
+        ])
+    }
+
+    /// CORE-690: a Retry opens the next iteration.
+    #[test]
+    fn a_launch_whose_node_was_retried_since_has_moved_on() {
+        let mut log = retried();
+        log.push(Event {
+            iter: Some(2),
+            ..event(
+                EventKind::NodeStarted,
+                Some(serde_json::json!({ "attempt": 1 })),
+            )
+        });
+        let run = project(&log).unwrap();
+        assert!(moved_on(&log, &run, &AttemptKey::new("r", "n", 1, 1)));
+        assert!(!moved_on(&log, &run, &AttemptKey::new("r", "n", 2, 1)));
+    }
+
+    /// A node after the retried one: invalidated, not started again yet.
+    #[test]
+    fn a_launch_whose_node_was_invalidated_has_moved_on() {
+        assert!(moved(&retried(), 1));
+    }
+
+    /// A Retry in a bounded loop starts the same iteration again.
+    #[test]
+    fn a_launch_whose_loop_lap_was_retried_since_has_moved_on() {
+        let mut log = retried();
+        log.push(event(
+            EventKind::NodeStarted,
+            Some(serde_json::json!({ "attempt": 2 })),
+        ));
+        assert!(moved(&log, 1));
+        assert!(!moved(&log, 2));
+    }
+
+    /// The reopen takes an interrupted node out of the state, with no event
+    /// of its own.
+    #[test]
+    fn a_launch_whose_run_was_reopened_since_has_moved_on() {
+        let mut reopen = event(
+            EventKind::CommandIssued,
+            Some(serde_json::json!({ "command": "reopen_run" })),
+        );
+        (reopen.node_id, reopen.iter) = (None, None);
+        let reopened = log(&[
+            event(
+                EventKind::NodeInterrupted,
+                Some(serde_json::json!({ "reason": "session_died" })),
+            ),
+            event(
+                EventKind::RunInterrupted,
+                Some(serde_json::json!({ "reason": "node_interrupted" })),
+            ),
+            reopen,
+        ]);
+        assert!(!project(&reopened).unwrap().nodes.contains_key("n"));
+        assert!(moved(&reopened, 1));
     }
 }

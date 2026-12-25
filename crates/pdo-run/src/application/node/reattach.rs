@@ -4,6 +4,7 @@ use tracing::warn;
 
 use crate::application::admission_count::count_global_live_sessions_excluding;
 use crate::application::events::{append_event, reload_run_state};
+use crate::application::node::late_launch::stop_if_moved_on;
 use crate::application::node::launch::find_launch_effort;
 use crate::application::node::launch::find_launch_harness;
 use crate::application::node::launch::find_launch_node_started_payload;
@@ -207,6 +208,11 @@ pub async fn reattach_node_session(
         return ReattachOutcome::ResumeFailed {
             error: e.to_string(),
         };
+    }
+    // CORE-690: answered once its node moved on (a Retry, a Stop), it is
+    // stopped, as a launch's.
+    if stop_if_moved_on(state, &command.key, session_name).await {
+        return ReattachOutcome::Resumed;
     }
     // CORE-61: the resumed session is a session started again, by the Run's
     // creator.

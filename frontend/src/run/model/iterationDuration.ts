@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import type { IterationInfo } from "../../shared/generated/IterationInfo";
 import type { NodeState } from "../../shared/generated/NodeState";
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
-import { formatDuration } from "./runDuration";
 
 /** The timing of one iteration of a node: what its durations are read from. */
 export interface IterationTiming {
@@ -95,18 +94,6 @@ export function iterationDurations(
   return { total, active: total - waiting, waiting };
 }
 
-/** Rounded to the second, as every place that prints a node's duration does. */
-const wholeSeconds = (ms: number) => Math.round(ms / 1000) * 1000;
-
-/**
- * A node's Total outside its panel (its card, the Mode Chat, a bug report),
- * rounded as the panel and Stats › Performance round it: `formatDuration`
- * alone truncates, and would read a second less. `null` as `formatDuration`.
- */
-export function formatNodeDuration(ms: number | null): string | null {
-  return ms == null || ms < 0 ? null : formatDuration(wholeSeconds(ms));
-}
-
 /**
  * The durations as the panel prints them: whole seconds, so that
  * Total = Active + Waiting holds on screen too, not only in ms. Each figure
@@ -123,12 +110,13 @@ export function displayedDurations(
   durations: IterationDurations,
   waitOpen: boolean,
 ): IterationDurations {
-  const total = wholeSeconds(durations.total);
+  const seconds = (ms: number) => Math.round(ms / 1000) * 1000;
+  const total = seconds(durations.total);
   if (waitOpen) {
-    const active = Math.min(wholeSeconds(durations.active), total);
+    const active = Math.min(seconds(durations.active), total);
     return { total, active, waiting: total - active };
   }
-  const waiting = Math.min(wholeSeconds(durations.waiting), total);
+  const waiting = Math.min(seconds(durations.waiting), total);
   return { total, active: total - waiting, waiting };
 }
 

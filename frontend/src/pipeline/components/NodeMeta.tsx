@@ -7,8 +7,9 @@
 import { Coins, FileCode, FileImage, Files, FileText, GitFork, Images, Repeat, Timer, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PortType } from "../../shared/generated/PortType";
+import { formatDuration } from "../../run/model/runDuration";
 import { nodeCostAmount } from "../../run/model/costLabel";
-import { formatNodeDuration, useNow } from "../../run/model/iterationDuration";
+import { useNow } from "../../run/model/iterationDuration";
 import type { ElementMarks } from "../../hooks/useElementMarks";
 import { RUN_CARD } from "../model/runCardElements";
 import type { EditNodeData } from "./EditNode";
@@ -91,7 +92,7 @@ export function NodeMeta({
   }
   const elapsed =
     run?.startedAt != null
-      ? formatNodeDuration(
+      ? formatDuration(
           (run.completedAt ? Date.parse(run.completedAt) : live ? now : Number.NaN) - Date.parse(run.startedAt),
         )
       : null;

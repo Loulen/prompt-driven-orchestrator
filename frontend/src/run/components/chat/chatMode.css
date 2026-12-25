@@ -878,22 +878,38 @@
     color: var(--text-2);
     font-size: var(--fs-xs);
   }
-  .chat-node__icon {
+  .chat-node__sep > svg {
     flex: none;
+  }
+  .chat-node__icon {
     color: var(--primary);
   }
+  /* Too narrow a band: the clock gives way first, then the name; the iteration and the duration stay whole. */
   .chat-node__name {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--text);
     font-size: var(--fs-sm);
     font-weight: 600;
   }
   .chat-node__meta {
     display: flex;
-    min-width: 0;
-    overflow: hidden;
+    flex: 1 0 auto;
     font-family: var(--font-code);
     white-space: nowrap;
+  }
+  .chat-node__meta > span {
+    flex: none;
+  }
+  /* No width of its own, it grows into what the band has left: so it is the first to be cut. */
+  .chat-node__meta > .chat-node__clock {
+    flex: 1 1 0;
+    width: 0;
+    max-width: max-content;
+    overflow: hidden;
     text-overflow: ellipsis;
   }
   .chat-node__meta > span + span::before {

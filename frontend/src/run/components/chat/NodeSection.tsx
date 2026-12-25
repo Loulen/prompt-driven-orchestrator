@@ -12,8 +12,7 @@ import { placeLiveArtifacts } from "../../model/liveAnchor";
 import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import { useSectionLive } from "../../store/useSectionLive";
 import { formatClock } from "../../model/nodeDetailFormat";
-import { formatNodeDuration } from "../../model/iterationDuration";
-import { useRunDuration } from "../../model/runDuration";
+import { formatDuration, useRunDuration } from "../../model/runDuration";
 import type { ThreadSection } from "../../model/threadSections";
 import { olderRemaining } from "../../model/transcript";
 import { useTranscript } from "../../store/useTranscript";
@@ -48,19 +47,21 @@ export interface SectionExtras {
  * iteration, its start → end and its duration.
  */
 export function SectionSeparator({ section, runStatus }: { section: ThreadSection; runStatus: RunStatus }) {
-  const duration = formatNodeDuration(useRunDuration(section.startedAt, section.completedAt, runStatus));
+  const duration = formatDuration(useRunDuration(section.startedAt, section.completedAt, runStatus));
   const start = formatClock(section.startedAt);
   const end = formatClock(section.completedAt);
   const tone = nodeStatusTone(section.status);
   return (
     <header className="chat-node__sep" data-st={tone} data-testid="chat-node-separator">
       <NodeTypeIcon type={section.nodeType} interactive={section.interactive} size={13} className="chat-node__icon" />
-      <span className="chat-node__name">{section.name}</span>
+      <span className="chat-node__name" title={section.name}>
+        {section.name}
+      </span>
       <StatusIcon kind="node" status={section.status} title={STATUS_LABELS[section.status]} />
       <span className="chat-node__meta" data-testid="chat-node-meta">
         <span>iteration {section.iter}</span>
         {start && (
-          <span className="chat-node__clock">
+          <span className="chat-node__clock" title={`${start} → ${end ?? ""}`}>
             {start} → {end ?? ""}
           </span>
         )}

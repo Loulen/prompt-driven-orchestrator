@@ -72,6 +72,18 @@ describe("OrchestrationTab with a stalled child (#783)", () => {
   });
 });
 
+describe("OrchestrationTab with a finished child", () => {
+  it("rounds its duration to the second, as Stats › Performance does", () => {
+    const done = child("a", {
+      status: "completed",
+      started_at: "2026-01-01T00:00:00.000Z",
+      completed_at: "2026-01-01T00:02:50.599Z",
+    });
+    render(<OrchestrationTab childRuns={[done]} nodeLive={false} onOpenChild={() => {}} />);
+    expect(screen.getByTestId("orchestration-child-duration")).toHaveTextContent("2m 51s");
+  });
+});
+
 describe("OrchestrationTab with an awaiting child (#588)", () => {
   it("tints the awaiting child's row amber and signposts it", () => {
     const children = [child("a", { status: "awaiting_user" }), child("b")];

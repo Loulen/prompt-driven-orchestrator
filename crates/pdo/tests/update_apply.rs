@@ -23,7 +23,8 @@
 //!      apply; the fixture finishes on its own and its late line lands in the log;
 //!   7. **Retour automatique**: a REAL `pdo daemon` whose update command puts a
 //!      binary that does not start (and garbles the database) comes back on its
-//!      own binary and data, the attempt `failed` + rolled back with its reason.
+//!      own binary and data, the attempt `failed` + rolled back with its reason;
+//!      behind Homebrew's link, the link stays and its file is restored.
 //!
 //! The REAL daemons live in a [`Home`] that stops them, the relaunched one
 //! included, before its folder goes: once a test ends, passed or panicked,
@@ -668,8 +669,13 @@ impl RealDaemon {
             first_pid,
         };
         let deadline = Instant::now() + Duration::from_secs(90);
-        while daemon.status().await.is_none() {
-            assert!(Instant::now() < deadline, "the real daemon never answered");
+        // Its marker is written just after it starts to answer: both, or an
+        // apply could restart it before it announced itself.
+        while daemon.status().await.is_none() || !daemon.marker.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "the real daemon never answered, or never wrote its marker"
+            );
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         daemon
@@ -756,7 +762,6 @@ async fn a_binary_that_does_not_start_is_rolled_back_with_its_data() {
     .await;
     let before = daemon.status().await.unwrap();
     assert_eq!(before["install_method"], "declared", "the upgrade seam");
-    assert!(daemon.marker.exists(), "the daemon announced it serves");
 
     let id = daemon.apply().await;
     // The daemon goes, the broken binary never answers, the executor rolls
@@ -798,6 +803,53 @@ async fn a_binary_that_does_not_start_is_rolled_back_with_its_data() {
         .unwrap();
     assert!(log.contains("rollback"), "{log}");
     assert!(log.contains("result   failed (rolled back)"), "{log}");
+    // The relaunched daemon, detached, stops with its home.
+    daemon.home.assert_nothing_survives();
+}
+
+/// The same Retour automatique in Homebrew's layout: `bin/pdo` is a link to a
+/// read-only file of the version's folder, and the update command installs a
+/// second folder, whose binary does not start, moves the link there and drops
+/// the first. The link must stay one, or Homebrew can no longer update PDO.
+#[tokio::test]
+async fn a_rollback_behind_homebrews_link_keeps_the_link() {
+    const TARGET: &str = "../Cellar/pdo/2/bin/pdo";
+    let daemon = RealDaemon::start(
+        |home, bin| {
+            let cellar = home.join("Cellar/pdo");
+            let first = cellar.join("1/bin/pdo");
+            std::fs::create_dir_all(first.parent().unwrap()).unwrap();
+            std::fs::rename(bin, &first).unwrap();
+            std::fs::set_permissions(&first, std::os::unix::fs::PermissionsExt::from_mode(0o555))
+                .unwrap();
+            std::os::unix::fs::symlink("../Cellar/pdo/1/bin/pdo", bin).unwrap();
+            format!(
+                "mkdir -p {cellar}/2/bin && printf '#!/bin/sh\\nexit 1\\n' > {cellar}/2/bin/pdo \
+                 && chmod 555 {cellar}/2/bin/pdo && ln -sfn {TARGET} {bin} && rm -rf {cellar}/1",
+                cellar = cellar.display(),
+                bin = bin.display()
+            )
+        },
+        10,
+    )
+    .await;
+    let before = daemon.status().await.unwrap();
+
+    let id = daemon.apply().await;
+    let after = daemon.wait_attempt(&id, "failed").await;
+    let attempt = &after["last_attempt"];
+    assert_eq!(attempt["rolled_back"], true, "{attempt}");
+    assert_eq!(after["installed_version"], before["installed_version"]);
+    assert_eq!(
+        std::fs::read_link(&daemon.bin).expect("bin/pdo is still a link"),
+        Path::new(TARGET)
+    );
+    let restored = std::fs::metadata(daemon.home.path().join("Cellar/pdo/2/bin/pdo")).unwrap();
+    assert!(restored.len() > 1_000_000, "the real binary is back");
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&restored.permissions()) & 0o777,
+        0o555
+    );
     // The relaunched daemon, detached, stops with its home.
     daemon.home.assert_nothing_survives();
 }

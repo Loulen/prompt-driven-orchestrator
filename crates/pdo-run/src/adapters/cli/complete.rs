@@ -54,18 +54,9 @@ pub fn run_complete(auto: bool) -> std::process::ExitCode {
     let body: serde_json::Value = serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
 
     if status.is_success() {
-        if body.get("noop").and_then(|v| v.as_bool()) == Some(true) {
-            let reason = body
-                .get("reason")
-                .and_then(|v| v.as_str())
-                .unwrap_or("the node iteration was already terminal");
-            eprintln!(
-                "Node {nid} was already complete — nothing to do ({reason}).\n\
-                 This is a legal duplicate, not a failure. Do NOT run `pdo fail`."
-            );
-        } else {
-            eprintln!("Node {nid} marked complete.");
-        }
+        let text = already_complete_text(&nid, &body)
+            .unwrap_or_else(|| format!("Node {nid} marked complete."));
+        eprintln!("{text}");
         return std::process::ExitCode::SUCCESS;
     }
 
@@ -93,6 +84,23 @@ pub fn run_complete(auto: bool) -> std::process::ExitCode {
         // appending a second failure, not skipping a retry.
         Some(false) | None => std::process::ExitCode::from(EXIT_REFUSED_TERMINAL),
     }
+}
+
+/// What `pdo complete`, `pdo skip` and `pdo fail` print on a success that
+/// changed nothing (`noop: true`): `node` was already complete. `None` for any
+/// other success body.
+pub(super) fn already_complete_text(node: &str, body: &serde_json::Value) -> Option<String> {
+    if body.get("noop").and_then(|v| v.as_bool()) != Some(true) {
+        return None;
+    }
+    let reason = body
+        .get("reason")
+        .and_then(|v| v.as_str())
+        .unwrap_or("the node iteration was already terminal");
+    Some(format!(
+        "Node {node} was already complete — nothing to do ({reason}).\n\
+         This is a legal duplicate, not a failure. Do NOT run `pdo fail`."
+    ))
 }
 
 /// The slug of a delivery the daemon gave up on, after recording it.
@@ -372,6 +380,34 @@ pub fn refusal_detail_lines(slug: &str, body: &serde_json::Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CORE-666: a success that changed nothing says so, and claims neither a
+    /// fresh skip nor a failure.
+    #[test]
+    fn a_noop_success_says_the_node_was_already_complete() {
+        let body = serde_json::json!({
+            "ok": true,
+            "noop": true,
+            "reason": "node a iter 1 is already completed: duplicate completion ignored",
+        });
+        let text = already_complete_text("a", &body).expect("a no-op is read");
+        assert!(text.contains("Node a was already complete"), "{text}");
+        assert!(text.contains("nothing to do"), "{text}");
+        assert!(text.contains("duplicate completion ignored"), "{text}");
+        assert!(!text.contains("marked skipped"), "{text}");
+        assert!(!text.contains("FAILED"), "{text}");
+    }
+
+    /// A success that did something keeps the command's own sentence.
+    #[test]
+    fn a_granted_success_is_not_read_as_a_noop() {
+        for body in [
+            serde_json::json!({ "ok": true, "skipped": true, "reason": "empty pool" }),
+            serde_json::Value::Null,
+        ] {
+            assert_eq!(already_complete_text("a", &body), None);
+        }
+    }
 
     /// The first frontmatter refusal leaves the agent its one retry: the
     /// headline says so, instead of claiming the retry was already spent

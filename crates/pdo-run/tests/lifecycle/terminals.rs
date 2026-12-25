@@ -316,10 +316,10 @@ async fn node_skip_on_an_already_completed_node_is_an_honest_noop() {
 
 #[tokio::test]
 async fn duplicate_node_skip_cannot_corrupt_a_terminal_run() {
-    // The first skip terminalizes the run (Skipped). A second skip is then
-    // rejected by the transition guard (409 — "run is Skipped, resume
-    // first"), exactly like a duplicate `pdo complete` on a terminal run
-    //. Crucially, it must NEVER double-append RunSkipped/NodeCompleted.
+    // The first skip terminalizes the run (Skipped). A second skip is then a
+    // no-op (`200`, `noop: true`), exactly like a duplicate `pdo complete` on a
+    // terminal run (ADR-0035). Crucially, it must NEVER double-append
+    // RunSkipped/NodeCompleted.
     let state = test_state().await;
 
     let run_id = "test-skip-idem";
@@ -368,8 +368,16 @@ async fn duplicate_node_skip_cannot_corrupt_a_terminal_run() {
     // The RunSkipped append lives in the detached tail: wait for the
     // run to actually turn terminal before probing the duplicate.
     wait_run_status(&state, run_id, event_log::RunStatus::Skipped).await;
-    // Second skip: rejected because the run is already terminal (Skipped).
-    assert_eq!(skip().await.unwrap().status(), StatusCode::CONFLICT);
+    // Second skip: the node is already completed, so nothing is left to do.
+    let second = skip().await.unwrap();
+    assert_eq!(second.status(), StatusCode::OK);
+    let body: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(second.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(body["noop"], true, "a duplicate skip is a no-op: {body}");
 
     let events = load_events(&state.db, run_id).await.unwrap();
     let skips = events

@@ -90,9 +90,9 @@ pub const EXIT_REFUSED_TERMINAL: u8 = 4;
 
 /// `pdo fail` — the node's agent gives up on this iteration.
 ///
-/// Exit codes: `0` recorded · `4` refused because the node is `waiting` for a
-/// session slot (CORE-527: nothing recorded, this session no longer holds
-/// it) · `1` any other refusal or breakdown.
+/// Exit codes: `0` recorded, or nothing to change · `4` refused because the
+/// node is `waiting` for a session slot (CORE-527: nothing recorded, this
+/// session no longer holds it) · `1` any other refusal or breakdown.
 pub fn run_fail(reason: String) -> std::process::ExitCode {
     post_agent_verdict(
         "fail",
@@ -152,12 +152,13 @@ fn post_agent_verdict(
         Err(e) => return breakdown(format!("failed to reach daemon: {e}")),
     };
     let status = resp.status();
-    if status.is_success() {
-        eprintln!("{}", granted(&nid));
-        return std::process::ExitCode::SUCCESS;
-    }
     let raw = resp.text().unwrap_or_default();
     let body: serde_json::Value = serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
+    if status.is_success() {
+        let text = complete::already_complete_text(&nid, &body).unwrap_or_else(|| granted(&nid));
+        eprintln!("{text}");
+        return std::process::ExitCode::SUCCESS;
+    }
     if let Some(text) = complete::agent_verdict_refusal_text(command, &body) {
         eprintln!("{text}");
         return std::process::ExitCode::from(EXIT_REFUSED_TERMINAL);

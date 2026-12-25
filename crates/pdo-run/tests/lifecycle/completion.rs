@@ -1132,10 +1132,28 @@ async fn mark_node_done_on_completed_iter_is_noop_without_downstream_spawn() {
 /// as it was: the embedded re-open (ADR-0049) is for a completion that changes
 /// something, so it must not fire before the duplicate is recognised. It used
 /// to: the Run was re-opened, then the completion was ignored, and the Run sat
-/// `running` with every node done.
+/// `running` with every node done. The agent's own `POST …/done`, typed or from
+/// its `Stop` hook, answers the same no-op (ADR-0035).
 #[tokio::test]
 async fn a_duplicate_completion_on_a_completed_run_does_not_reopen_it() {
-    for kind in ["mark_node_done", "skip_node"] {
+    let command = |kind: &str| {
+        (
+            "commands",
+            serde_json::json!({ "kind": kind, "node_id": "worker", "iter": 1 }),
+        )
+    };
+    let done = |auto: bool| {
+        (
+            "nodes/worker/done",
+            serde_json::json!({ "iter": 1, "auto": auto }),
+        )
+    };
+    for (kind, (route, request)) in [
+        ("mark_node_done", command("mark_node_done")),
+        ("skip_node", command("skip_node")),
+        ("done", done(false)),
+        ("done --auto", done(true)),
+    ] {
         let tmp = tempfile::tempdir().unwrap();
         let pipe_name = "dup-on-completed";
         write_pipeline_with_consumer(tmp.path(), pipe_name);
@@ -1167,15 +1185,14 @@ async fn a_duplicate_completion_on_a_completed_run_does_not_reopen_it() {
             .unwrap();
         }
 
+        let before = load_events(&state.db, run_id).await.unwrap().len();
         let resp = build_router(state.clone())
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri(format!("/runs/{run_id}/commands"))
+                    .uri(format!("/runs/{run_id}/{route}"))
                     .header("content-type", "application/json")
-                    .body(Body::from(format!(
-                        r#"{{"kind": "{kind}", "node_id": "worker", "iter": 1}}"#
-                    )))
+                    .body(Body::from(request.to_string()))
                     .unwrap(),
             )
             .await
@@ -1190,6 +1207,7 @@ async fn a_duplicate_completion_on_a_completed_run_does_not_reopen_it() {
         assert_eq!(body["noop"], true, "{kind}: a duplicate is a no-op");
 
         let events = load_events(&state.db, run_id).await.unwrap();
+        assert_eq!(events.len(), before, "{kind}: a no-op appends nothing");
         assert!(
             !events
                 .iter()

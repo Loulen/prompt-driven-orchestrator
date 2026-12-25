@@ -632,19 +632,50 @@ mod tests {
         assert_reject(verdict, "non-running run");
     }
 
+    /// ADR-0035: a legal duplicate is a no-op whatever became of the Run. A
+    /// refusal would tell the agent of a completed node that it failed.
     #[test]
-    fn completion_on_completed_run_is_rejected() {
-        let state = state_from(&[
-            ev(EventKind::RunStarted, None, None),
-            ev(EventKind::NodeStarted, Some("worker"), Some(1)),
-            ev(EventKind::NodeCompleted, Some("worker"), Some(1)),
-            ev(EventKind::RunCompleted, None, None),
-        ]);
-        let verdict = validate_transition(
-            Some(&state),
-            &ev(EventKind::NodeCompleted, Some("worker"), Some(1)),
-        );
-        assert_reject(verdict, "resume the run");
+    fn duplicate_completion_on_a_finished_run_is_noop() {
+        let skipped = Event {
+            payload: Some(serde_json::json!({ "skipped": true })),
+            ..ev(EventKind::NodeCompleted, Some("worker"), Some(1))
+        };
+        let settled = [
+            (
+                vec![
+                    ev(EventKind::NodeStarted, Some("worker"), Some(1)),
+                    ev(EventKind::NodeCompleted, Some("worker"), Some(1)),
+                ],
+                NodeStatus::Completed,
+            ),
+            // Only a node that never started reads `Skipped` (#620).
+            (vec![skipped], NodeStatus::Skipped),
+        ];
+        for (node_events, node_status) in settled {
+            for (end, run_status) in [
+                (EventKind::RunCompleted, RunStatus::Completed),
+                (EventKind::RunFailed, RunStatus::Failed),
+                (EventKind::RunHalted, RunStatus::Halted),
+                (EventKind::RunSkipped, RunStatus::Skipped),
+                (EventKind::RunArchived, RunStatus::Archived),
+            ] {
+                let mut events = vec![ev(EventKind::RunStarted, None, None)];
+                events.extend(node_events.clone());
+                events.push(ev(end, None, None));
+                let state = state_from(&events);
+                assert_eq!(state.status, run_status);
+                assert_eq!(
+                    iteration_status(&state, "worker", 1),
+                    Some(node_status.clone())
+                );
+                for kind in [EventKind::NodeCompleted, EventKind::NodeAutoCompleted] {
+                    assert_noop(validate_transition(
+                        Some(&state),
+                        &ev(kind, Some("worker"), Some(1)),
+                    ));
+                }
+            }
+        }
     }
 
     #[test]

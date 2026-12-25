@@ -11,6 +11,12 @@ pub(super) fn validate_completion(state: &RunState, event: &Event) -> Verdict {
     };
     let iter = event.iter.unwrap_or(1);
 
+    // Before the status of the Run: the completion that ends a Run makes its
+    // own duplicate land on a finished one, and refusing it would tell the
+    // agent that its completed node failed (ADR-0035 §4).
+    if let Some(reason) = duplicate_completion(state, node_id, iter) {
+        return Verdict::noop(reason);
+    }
     if !run_accepts_completion(&state.status) {
         return Verdict::reject(RejectReason::RunNotLive {
             run_id: state.run_id.clone(),
@@ -21,9 +27,6 @@ pub(super) fn validate_completion(state: &RunState, event: &Event) -> Verdict {
         });
     }
 
-    if let Some(reason) = duplicate_completion(state, node_id, iter) {
-        return Verdict::noop(reason);
-    }
     // CORE-527: a `waiting` node holds no session. Only a person or the
     // Manager completes it — with or without the iteration row a throttled
     // Restart left `running`.

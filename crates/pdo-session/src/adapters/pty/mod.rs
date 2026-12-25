@@ -45,6 +45,7 @@ use crate::domain::shared_terminal::{TermSize, INITIAL_SIZE};
 use crate::Session;
 
 mod endpoint;
+mod in_launch;
 use endpoint::Endpoint;
 
 /// Keystrokes to the PTY through the shared writer (#946). A poisoned lock
@@ -119,11 +120,18 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
     // CORE-388: a session running elsewhere (a node of a Run on a Runner in
     // another process) is piped through its Runner; any other is attached here,
     // pinned to the daemon's private socket so we don't accidentally reach into
-    // another pdo daemon's tmux state on the same host.
+    // another pdo daemon's tmux state on the same host, once its session
+    // exists when it is still in launch.
     let remote = terminals.open_remote(&session_id, INITIAL_SIZE.cols, INITIAL_SIZE.rows);
-    let is_remote = remote.is_some();
+    let in_launch = remote.is_none() && terminals.in_launch(&session_id);
+    let attaches_later = remote.is_some() || in_launch;
     let endpoint = match remote {
         Some(remote) => Some(Endpoint::remote(remote)),
+        None if in_launch => Some(Endpoint::once_launched(
+            session.clone(),
+            session_id.clone(),
+            membership.ignore_size.clone(),
+        )),
         None => Endpoint::local(
             &terminals.attach_argv(&session_id, attach_ignoring_size),
             &session_id,
@@ -149,14 +157,14 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
     let spectator = membership.spectator.clone();
 
     // CORE-61: the first to drive the terminal took control of it, once its
-    // attach runs. A local `tmux attach` runs now. A remote one runs on the
-    // Runner, once its session exists (CORE-526: a terminal opened while its
-    // session launches attaches then, or never): announced at its first
-    // output, if the connection still drives then.
-    if membership.took_the_hand && !is_remote {
+    // attach runs. A local `tmux attach` runs now. A remote one, or one whose
+    // session is in launch, runs once its session exists (CORE-526: it
+    // attaches then, or never): announced at its first output, if the
+    // connection still drives then.
+    if membership.took_the_hand && !attaches_later {
         terminals.joined_as_driver(&actor, &session_id).await;
     }
-    let mut announce = (membership.took_the_hand && is_remote).then(|| {
+    let mut announce = (membership.took_the_hand && attaches_later).then(|| {
         let (session, actor, session_id, spectator) = (
             session.clone(),
             actor.clone(),

@@ -69,6 +69,12 @@ impl Terminals {
         self.remote.get()?.open(session, cols, rows)
     }
 
+    /// Whether `session` is *en lancement*: a terminal opened now attaches
+    /// once its launch answered.
+    pub fn in_launch(&self, session: &str) -> bool {
+        self.remote.get().is_some_and(|r| r.in_launch(session))
+    }
+
     /// The same use case, announcing who takes control of a terminal in
     /// `ledger` (CORE-61).
     pub fn with_ledger(mut self, ledger: Arc<SessionLedger>) -> Self {

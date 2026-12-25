@@ -58,7 +58,7 @@ async fn command(daemon: &TestDaemon, run_id: &str, kind: &str) -> serde_json::V
 /// `work` waits for the only slot, its Run is stopped by `stop`, the slot frees:
 /// `back` starts it, says so, and the Run ends with no other gesture.
 async fn starts_once_brought_back(stop: &str, stopped: &str, back: &str) {
-    let (daemon, gates) = spawn_daemon().await;
+    let (daemon, _gates) = spawn_daemon().await;
     set_session_cap(&daemon, 1).await;
     let hold = create_run(&daemon, "hold").await;
     wait_node_status(&daemon, &hold, "holder", "running").await;
@@ -67,8 +67,10 @@ async fn starts_once_brought_back(stop: &str, stopped: &str, back: &str) {
 
     command(&daemon, &run_id, stop).await;
     wait_run_status(&daemon, &run_id, stopped).await;
-    open(&gates, "holder");
-    wait_run_status(&daemon, &hold, "completed").await;
+    // Cancelled rather than let go: the cancel answers once its sweep passed
+    // over `run_id`, while a Run reads `completed` before its own sweep ran, and
+    // that one could start `work` just ahead of the command.
+    command(&daemon, &hold, "cancel_run").await;
 
     let answer = command(&daemon, &run_id, back).await;
     assert_eq!(
@@ -109,9 +111,11 @@ async fn a_node_waiting_at_lap_2_of_a_cancelled_run_starts_at_lap_2_on_reopen() 
     assert_eq!(position(&before, "node_started", "work", 2), None);
 
     let answer = command(&daemon, &run_id, "reopen_run").await;
+    // First, not alone: should lap 2 end at once, its slot goes to `slow`.
     assert_eq!(
-        answer,
-        serde_json::json!({ "ok": true, "spawned": [{ "node_id": "work", "iter": 2 }] })
+        answer["spawned"][0],
+        serde_json::json!({ "node_id": "work", "iter": 2 }),
+        "{answer}"
     );
     let run = wait_run_ended(&daemon, &run_id).await;
     assert_eq!(run["status"], "completed", "{run}");

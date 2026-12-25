@@ -117,6 +117,13 @@ pub trait Workspaces: Send + Sync {
         git_ref: &str,
     ) -> anyhow::Result<ProvisioningPlan>;
 
+    /// Have `files` (relative to the Run's worktree, where the daemon just
+    /// wrote them) in the worktree the Run's sessions work in: `Ok` once every
+    /// one is there. Nothing to do for a Runner that shares the daemon's disk.
+    /// A file over [`MAX_SHIPPED_BYTES`](crate::domain::seed_batches::MAX_SHIPPED_BYTES)
+    /// does not reach a provided Runner: the caller refuses it first.
+    fn send_files(&self, run_id: &str, files: &[PathBuf]) -> anyhow::Result<()>;
+
     /// Deliver a Tentative's work onto the Run's branch, under the Runner's
     /// merge lock, and emit its Fin de nœud (outcome `completed`): reliable,
     /// kept until the decision side acknowledges it.

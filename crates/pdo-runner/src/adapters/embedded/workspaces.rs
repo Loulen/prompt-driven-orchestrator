@@ -133,6 +133,11 @@ impl Workspaces for EmbeddedRunner {
         provisioner::provision_node_worktree(repository, worktree, inherited, node_rules, git_ref)
     }
 
+    /// The Run's sessions work in the worktree the daemon wrote them in.
+    fn send_files(&self, _run_id: &str, _files: &[PathBuf]) -> anyhow::Result<()> {
+        Ok(())
+    }
+
     /// The lock guards the *git operation*, not the nodes' work: two
     /// non-isolated Tentatives still run side by side in the shared worktree
     /// (ADR-0060). It only stops two deliveries from racing on the same index.

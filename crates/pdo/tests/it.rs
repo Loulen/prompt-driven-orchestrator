@@ -228,6 +228,11 @@ mod provided_runner_launch;
 #[path = "provided_runner_files.rs"]
 mod provided_runner_files;
 
+// A file imported into a node running there reaches its Runner, or the import
+// is refused whole (CORE-715).
+#[path = "provided_runner_import.rs"]
+mod provided_runner_import;
+
 // The Modèle d'interface of an interactive node reaches its agent, on the
 // embedded Runner and on a provided one, never committed (CORE-627).
 #[path = "interface_template_launch.rs"]

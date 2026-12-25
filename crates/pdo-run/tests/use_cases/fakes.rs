@@ -47,6 +47,14 @@ pub struct Store {
     pub failing_summary: Mutex<bool>,
     pub edits_on_reset: Mutex<Option<UnboundedSender<RunPipelineModified>>>,
     pub read_by_relay: Mutex<Option<oneshot::Sender<()>>>,
+    pub pause: Mutex<Option<Arc<Pause>>>,
+}
+
+/// Stops the writer once, right after the first event of `kind` is written.
+pub struct Pause {
+    pub kind: EventKind,
+    pub reached: tokio::sync::Notify,
+    pub go: tokio::sync::Notify,
 }
 
 impl Store {
@@ -88,6 +96,15 @@ impl EventStore for Store {
                     path: PathBuf::from("worker.md"),
                 });
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            let pause = self
+                .pause
+                .lock()
+                .unwrap()
+                .take_if(|pause| pause.kind == event.kind);
+            if let Some(pause) = pause {
+                pause.reached.notify_one();
+                pause.go.notified().await;
             }
             Ok(())
         })

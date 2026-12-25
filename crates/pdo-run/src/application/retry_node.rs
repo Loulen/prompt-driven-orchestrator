@@ -16,8 +16,10 @@ use crate::application::node::{primitives as node_primitives, spawn as node_spaw
 use crate::application::node_known::unknown_node;
 use crate::application::operations::on_node;
 use crate::application::reopen::embed_reopen_for_targeted_command;
+use crate::application::retry_reset::RetryReset;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
-use crate::domain::{graph_resolver, loop_region, loop_relap, retry_verdict, transition_guard};
+use crate::application::scheduler::node_completion::retry_waiting_nodes;
+use crate::domain::{loop_region, retry_verdict, transition_guard};
 use crate::domain::{projection, state};
 use crate::Runs;
 use pdo_kernel::Actor;
@@ -78,6 +80,8 @@ impl Runs {
     pub(crate) async fn retry_node_authorized(self: &Arc<Self>, command: RetryNode) -> Response {
         let RetryNode { run_id, node_id } = command;
         let state = self;
+        // To the end: nothing else advances the Run meanwhile.
+        let reset = state.begin_reset(&run_id).await;
 
         let events = match load_events(state, &run_id).await {
             Ok(e) => e,
@@ -219,40 +223,15 @@ impl Runs {
         let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
 
         // FROM HERE ON THERE ARE SIDE EFFECTS: the Run is provably live, the sandbox is
-        // ready, and the target exists. No tick reads the Run before the node starts.
-        let reset = state.begin_reset(&run_id).await;
-        // A tick may have launched a node since the first read: read the Run again.
-        let (events, run_state) = reload_run_state(state, &run_id)
-            .await
-            .unwrap_or((events, run_state));
-
-        if run_state
-            .nodes
-            .get(&node_id)
-            .is_some_and(|ns| ns.status == state::NodeStatus::Running)
-        {
-            let stop_params = node_primitives::StopNodeParams {
-                run_id: &run_id,
-                node_id: &node_id,
-                iter: current_iter,
-            };
-            // Recorded before its session is stopped (CORE-526).
-            let stop_result = node_primitives::stop_node(&stop_params);
-            for ev in &stop_result.events {
-                if let Err(e) = append_event(state, ev).await {
-                    error!("failed to append stop event: {e}");
-                }
-            }
-            node_primitives::kill_stopped_session(state.runner(), &run_id, &node_id, current_iter);
-        }
+        // ready, and the target exists.
 
         // Retry is loop-aware, because a node's `iter` inside a bounded region IS the lap
         // index:
         //  ① a region member re-runs the SAME lap, never `current_iter + 1` — bumping it
         //     would forge a phantom lap and drag the region toward its `max_iter`;
-        //  ② the downstream walk skips the region's re-entry edges, so it resets only the
-        //     lap's forward slice, never an earlier member of the same lap whose output is
-        //     already validated.
+        //  ② the downstream walk skips the region's re-entry edges (`RetryReset`), so it
+        //     resets only the lap's forward slice, never an earlier member of the same lap
+        //     whose output is already validated.
         let next_iter = if loop_region::bounded_region_for_member(&pipeline_def, &node_id).is_some()
         {
             current_iter
@@ -260,23 +239,13 @@ impl Runs {
             current_iter + 1
         };
 
-        let excluded_edges = loop_region::bounded_reentry_edges(&pipeline_def);
-        let downstream: Vec<String> =
-            graph_resolver::downstream_subgraph_excluding(&pipeline_def, &node_id, &excluded_edges)
-                .into_iter()
-                .collect();
-
-        // A bounded loop of the downstream goes on at its next lap, its files kept
-        // (CORE-681, `loop_relap`): its lap still at work stops first.
-        let relap = loop_relap::plan(
-            &pipeline_def,
-            &run_state,
-            &events,
-            &node_id,
-            &downstream,
-            &resolve_run_variables(&pipeline_def, &events),
-        );
-        super::retry_relap::stop_live_members(state, &run_id, &relap).await;
+        let RetryReset {
+            downstream,
+            relap,
+            sessions,
+        } = RetryReset::of(&pipeline_def, &run_state, &events, &node_id);
+        // Everything the Retry resets stops before it is reset.
+        super::retry_stops::stop_sessions(state, &run_id, &sessions).await;
 
         let inv_params = node_primitives::InvalidateNodesParams {
             run_id: &run_id,
@@ -334,10 +303,6 @@ impl Runs {
             next_iter,
         )
         .await;
-        drop(reset);
-
-        let mut invalidated: Vec<String> = downstream;
-        invalidated.sort();
 
         let verdict = match outcome {
             node_spawn::SpawnOutcome::Spawned {
@@ -347,7 +312,7 @@ impl Runs {
             } => retry_verdict::RetryVerdict::Spawned {
                 node_id: node_id.clone(),
                 iter: next_iter,
-                invalidated,
+                invalidated: downstream,
                 reused_sub_worktree,
                 base_sha,
                 interrupted_git_ops,
@@ -359,7 +324,7 @@ impl Runs {
                     "node {node_id} iter {next_iter} is queued behind the session cap: it will \
                  spawn when a slot frees — do not re-issue"
                 ),
-                invalidated,
+                invalidated: downstream,
             },
             // Both are races: the head probes passed, then `spawn_node` re-evaluated
             // against a fresher projection. A running node was stopped + invalidated
@@ -391,6 +356,11 @@ impl Runs {
         };
 
         info!("node_retry: {node_id} iter {next_iter} in run {run_id} -> {verdict:?}");
+        drop(reset);
+        // The Retry took back one slot at most.
+        if !sessions.is_empty() {
+            retry_waiting_nodes(state).await;
+        }
         crate::adapters::http::verdicts::retry_response(&verdict)
     }
 }

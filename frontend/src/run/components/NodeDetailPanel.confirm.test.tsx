@@ -79,7 +79,7 @@ const dialog = (name: string) => screen.getByRole("dialog", { name });
 const noDialog = () => expect(screen.queryByRole("dialog")).toBeNull();
 const click = (el: Element) => act(async () => void fireEvent.click(el));
 const preview = (affected: number) =>
-  vi.mocked(retryNodePreview).mockReset().mockResolvedValue({ downstream: [], affected_count: affected, with_artifacts: [] });
+  vi.mocked(retryNodePreview).mockReset().mockResolvedValue({ downstream: [], affected_count: affected, with_artifacts: [], sessions_ended: [] });
 const lines = (d: HTMLElement) => within(d).getAllByTestId("gesture-confirm-line").map((l) => l.textContent);
 
 beforeEach(() => {

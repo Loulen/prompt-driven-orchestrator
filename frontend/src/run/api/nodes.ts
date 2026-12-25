@@ -117,6 +117,8 @@ export interface RetryPreviewResult {
   downstream: string[];
   affected_count: number;
   with_artifacts: string[];
+  /** Every session the retry ends, the retried node's own included: one per lap. */
+  sessions_ended: { node_id: string; iter: number }[];
 }
 
 export function retryNodePreview(

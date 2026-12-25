@@ -343,7 +343,7 @@ impl Runs {
         // Its nodes held back while it was set aside (between two nodes, or
         // waiting for a session slot) launch now, here, out of its turn.
         drop(_turn);
-        crate::application::scheduler::advance::advance_run(self, run_id).await;
+        crate::application::scheduler::node_completion::spawn_ready_after_event(self, run_id).await;
     }
 
     async fn still_live(&self, run_id: &str) -> bool {

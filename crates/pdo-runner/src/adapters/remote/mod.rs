@@ -27,6 +27,7 @@ mod resume_point;
 mod runs;
 mod secrets;
 mod seeded_skills;
+mod sent_files;
 mod terminal;
 mod workspaces;
 pub(crate) use port::{ALREADY_LAUNCHED, HARNESS_MISSING};

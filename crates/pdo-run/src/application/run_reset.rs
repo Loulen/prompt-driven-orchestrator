@@ -1,22 +1,23 @@
-//! The reset of a Run by a Retry, seen by the ticks as one step.
+//! The reset of a Run by a Retry, seen by what advances the Run as one step.
 //!
 //! A Retry resets its node and what follows it, opens the next laps, then
-//! starts the node: several events. A tick that read the log between two of
-//! them (the pipeline watcher's, a completion's) took the reset node for one
-//! never started, and started it at lap 1, or a loop member at its old lap: the
-//! Retry was refused, or the loop stayed stuck.
+//! starts the node: several events. Whatever advances the Run (a completion's
+//! tail, an edit of its pipeline, a command) and read the log between two of
+//! them launched what the Retry was resetting: a node on the lap just stopped,
+//! or the retried node at its old lap. The Retry was refused, or the loop
+//! stayed stuck. One lock per Run keeps them apart: advances go together, a
+//! Retry goes alone.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 
-use tokio::sync::{OwnedRwLockWriteGuard, RwLock};
+use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
 
-use crate::application::events::load_events;
-use crate::domain::event::Event;
+use crate::domain::event::{Event, EventKind};
 use crate::Runs;
 
-/// One lock per Run (being reset or read, or its secrets changed), forgotten
-/// once nobody holds it.
+/// One lock per Run (being reset or advanced, or its secrets changed),
+/// forgotten once nobody holds it.
 #[derive(Default)]
 pub(crate) struct RunLocks(Mutex<HashMap<String, Weak<RwLock<()>>>>);
 
@@ -33,18 +34,29 @@ impl RunLocks {
     }
 }
 
+/// Neither guard is ever taken twice by one task: a reset that waits holds
+/// back the next advance.
 impl Runs {
-    /// Open the reset of `run_id`: until the guard drops, no tick reads its log.
-    /// Never run a tick of this Run while holding it.
+    /// Open the reset of `run_id`: until the guard drops, nothing else
+    /// advances it. Taken before the Retry reads the log, held to its launch.
     pub async fn begin_reset(&self, run_id: &str) -> OwnedRwLockWriteGuard<()> {
         self.resets.of(run_id).write_owned().await
     }
 
-    /// The log of `run_id` for a tick, outside any reset. The lock is held for
-    /// the read alone, never while the tick launches a node.
-    pub(crate) async fn load_events_for_tick(&self, run_id: &str) -> anyhow::Result<Vec<Event>> {
-        let lock = self.resets.of(run_id);
-        let _no_reset = lock.read().await;
-        load_events(self, run_id).await
+    /// Advance `run_id` outside any reset: held from the read of its log to
+    /// the last launch decided on that read.
+    pub(crate) async fn begin_advance(&self, run_id: &str) -> OwnedRwLockReadGuard<()> {
+        self.resets.of(run_id).read_owned().await
     }
+}
+
+/// Whether a reset came after the last completion of `node_id`: its edges are
+/// then the next run's to fire.
+pub(crate) fn reset_since_completion(events: &[Event], node_id: &str) -> bool {
+    let last = |kind: EventKind| {
+        events
+            .iter()
+            .rposition(|e| e.kind == kind && e.node_id.as_deref() == Some(node_id))
+    };
+    last(EventKind::NodeInvalidated) > last(EventKind::NodeCompleted)
 }

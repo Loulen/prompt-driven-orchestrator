@@ -16,6 +16,7 @@ mod private_dir;
 mod reconciled;
 mod secrets;
 mod seed;
+mod sent_files;
 mod transcript_relay;
 
 use fake::*;

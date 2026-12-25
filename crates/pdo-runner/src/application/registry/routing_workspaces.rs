@@ -127,6 +127,10 @@ impl Workspaces for RunnerRegistry {
             .provision_node_worktree(repository, worktree, inherited, node_rules, git_ref)
     }
 
+    fn send_files(&self, run_id: &str, files: &[PathBuf]) -> anyhow::Result<()> {
+        self.of_run(run_id).send_files(run_id, files)
+    }
+
     fn deliver_node(&self, request: DeliverRequest) -> BoxFuture<'_, anyhow::Result<Sequenced>> {
         let runner = self.of_run(&request.key.run_id);
         Box::pin(async move { runner.deliver_node(request).await })

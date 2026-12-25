@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use tracing::{error, info};
 
 use crate::application::events::append_event;
+use crate::application::events::load_events;
 use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps, SpawnOutcome};
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_run_pipeline_path;
@@ -55,7 +56,7 @@ pub async fn advance_run(state: &Runs, run_id: &str) -> Vec<Launch> {
     // otherwise sit forever and the run would never reach "all expected nodes done".
     sweep_auto_skips(state, run_id).await;
 
-    let events = match state.load_events_for_tick(run_id).await {
+    let events = match load_events(state, run_id).await {
         Ok(e) => e,
         Err(e) => {
             error!("advance_run: failed to load events for {run_id}: {e}");

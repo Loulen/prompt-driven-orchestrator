@@ -62,9 +62,9 @@ Commands:
 
 /// Write an executable fake `copilot` that answers `--version` and each catalogue
 /// source. `printf` is a `/bin/sh` builtin, so it runs even though the probe restricts
-/// `PATH` to this dir. Replaces the one there, which is how the test simulates the
-/// package manager auto-updating the binary under a running daemon: by a rename, since
-/// a file a probe is running cannot be written (`ETXTBSY`).
+/// `PATH` to this dir. Written aside then renamed over the previous one, as a package
+/// manager auto-updates a binary under a running daemon: a probe may be running it,
+/// and a file being executed cannot be written (`ETXTBSY`).
 #[cfg(unix)]
 fn write_fake_copilot(dir: &std::path::Path, version: &str, models: &str) {
     use std::os::unix::fs::PermissionsExt;
@@ -77,10 +77,10 @@ fn write_fake_copilot(dir: &std::path::Path, version: &str, models: &str) {
         arm("help config", HELP_CONFIG),
         arm("--help", HELP),
     );
-    let written = dir.join(format!(".copilot-{}", std::process::id()));
-    std::fs::write(&written, script).unwrap();
-    std::fs::set_permissions(&written, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::rename(&written, dir.join("copilot")).unwrap();
+    let aside = dir.join("copilot.new");
+    std::fs::write(&aside, script).unwrap();
+    std::fs::set_permissions(&aside, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::rename(&aside, dir.join("copilot")).unwrap();
 }
 
 /// Single-quote `s` for `/bin/sh`, closing and reopening around embedded quotes.

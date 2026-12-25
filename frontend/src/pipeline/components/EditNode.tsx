@@ -21,8 +21,8 @@ import { WorkNodeCard } from "./WorkNodeCard";
 import { useElementMarks } from "../../hooks/useElementMarks";
 import { useIsDropTarget } from "./DragHighlightContext";
 import { anchorHandleId, landsByDrop } from "../../lib/anchorSide";
-import { CircleCheck, Play } from "lucide-react";
-import { Tooltip } from "../../shared/ui/kit";
+import { CircleCheck } from "lucide-react";
+import NodePlayButton from "./NodePlayButton";
 import type { NodeCost } from "../../shared/generated/NodeCost";
 import type { NodeAgentLabel } from "../model/nodeAgent";
 import type { ChildCounts } from "../../run/model/orchestration";
@@ -256,24 +256,6 @@ export function EditNode({ data, id, selected, isConnectable = true }: NodeProps
   }
 
   const inRun = data.inRun === true;
-  const play = data.play && data.onPlay && (
-    <Tooltip label={data.play === "start" ? "Start" : "Run as if taken"} description={data.playRefused}>
-      <button
-        type="button"
-        data-testid="node-play-btn"
-        data-play={data.play}
-        aria-label={data.play === "start" ? `Start ${data.label}` : `Run ${data.label} again`}
-        aria-disabled={data.playRefused ? true : undefined}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (!data.playRefused) data.onPlay?.();
-        }}
-        className="nodrag nopan cv-n__play"
-      >
-        <Play size={10} strokeWidth={1.75} aria-hidden />
-      </button>
-    </Tooltip>
-  );
   return (
     <>
       <WorkNodeCard
@@ -297,10 +279,9 @@ export function EditNode({ data, id, selected, isConnectable = true }: NodeProps
         {/* While the Run's transcripts are searched: the node's count of hits. */}
         {inRun && <SearchMatchBadge nodeId={data.nodeId} />}
       </WorkNodeCard>
-      {/* ADR-0086: the ▶ — start an on-demand node, or run a skipped branch as
-          if it had been taken. Outside the card so the greyed card does not dim
-          it; `nodrag` keeps the click from moving the node. */}
-      {play}
+      {data.play && data.onPlay && (
+        <NodePlayButton nodeId={id} label={data.label} kind={data.play} refused={data.playRefused} onPlay={data.onPlay} />
+      )}
     </>
   );
 }

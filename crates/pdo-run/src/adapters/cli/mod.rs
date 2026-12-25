@@ -83,8 +83,8 @@ pub const EXIT_REFUSED_RECOVERABLE: u8 = 3;
 
 /// Exit code of `pdo complete` when the completion was **refused and the runtime
 /// has already ruled** (ADR-0035 §4). The daemon appended the terminal event
-/// itself; `pdo fail` would double it — and `RunFailed` is not guarded, so the
-/// second one lands with a false reason. Read by a `||` in a `script` node's bash
+/// itself; `pdo fail` would double it: on a Run parked rather than ended,
+/// `RunFailed` would land with a false reason. Read by a `||` in a `script` node's bash
 /// tail (`pdo_session::domain::launch::build_script_tail`).
 pub const EXIT_REFUSED_TERMINAL: u8 = 4;
 

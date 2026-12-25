@@ -19,7 +19,7 @@
 //! incident) is deliberately *frozen* behind [`SpawnDedup::InternalOnly`], and
 //! fixing it is a behaviour change tracked as a separate follow-up.
 
-use crate::domain::{event, projection};
+use crate::domain::event;
 
 use crate::application::events::emit_collection_action;
 use crate::application::events::emit_loop_action;
@@ -100,7 +100,8 @@ pub enum ActionOutcome {
     /// `GuardSuperfluous` skipped the spawn before any effect. Never produced
     /// under [`SpawnDedup::InternalOnly`].
     SpawnSkipped { reason: String },
-    /// `RunCompleted` was emitted — the driver must stop dispatching and return.
+    /// The Run is over: `RunCompleted` was emitted, or another pass ended it
+    /// first — the driver must stop dispatching and return.
     Completed,
     /// `RunHalted` was emitted — the driver must stop dispatching and return.
     Halted { message: String },
@@ -114,7 +115,7 @@ pub enum ActionOutcome {
 /// Interpret ONE [`SchedulerAction`], never re-entering the scheduler (ADR-0009).
 ///
 /// `run_state` is the driver's per-pass snapshot (INV-2) and is *never* reloaded
-/// or re-projected here, but for the end of the Run ([`run_end`]).
+/// or re-projected here, but for the end or the park of the Run ([`run_end`]).
 /// `source_iter` is consulted only by `SwitchRouted` (INV-3). `emit_collection_action` runs *before* `deposit_collection_items`
 /// (INV-7).
 pub async fn interpret(
@@ -161,37 +162,14 @@ pub async fn interpret(
             message,
             region_id,
         } => {
-            // Already parked for this very reason (the sweep's pruning and the
-            // producer's routing can both find `End` dead): park once.
-            if run_state.is_parked_by_routing()
-                && run_state.awaiting_reason_code.as_deref() == Some(reason_code.as_str())
-                && run_state.awaiting_region_id == *region_id
-            {
-                return ActionOutcome::Interrupted {
-                    message: message.clone(),
-                };
-            }
-            // ADR-0049: `unrouted` parks the run `AwaitingUser`, never terminal.
-            // The payload carries both a machine `reason_code` and a human
-            // `reason` (#601), the shape `run_event_reason{,_code}` reads into
-            // `awaiting_reason{,_code}`.
-            emit_run_event(
+            Box::pin(run_end::park(
                 state,
                 run_id,
-                event::EventKind::RunInterrupted,
-                Some({
-                    let mut payload = projection::interrupt_payload(reason_code, message);
-                    // The region a region park is about (`awaiting_region_id`).
-                    if let Some(region_id) = region_id {
-                        payload["region_id"] = serde_json::json!(region_id);
-                    }
-                    payload
-                }),
-            )
-            .await;
-            ActionOutcome::Interrupted {
-                message: message.clone(),
-            }
+                reason_code,
+                message,
+                region_id.as_deref(),
+            ))
+            .await
         }
         SchedulerAction::Complete => {
             // A Run its routing parked (`unrouted`, an exhausted region) has no

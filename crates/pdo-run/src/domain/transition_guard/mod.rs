@@ -12,7 +12,8 @@ use crate::domain::state::{NodeStatus, RunState, RunStatus};
 mod lifecycle;
 
 use lifecycle::{
-    validate_completion, validate_fail, validate_interrupt, validate_stale, validate_start,
+    validate_completion, validate_fail, validate_interrupt, validate_run_completed, validate_stale,
+    validate_start,
 };
 
 /// Outcome of validating a lifecycle event against the projected state.
@@ -54,8 +55,9 @@ pub enum RejectReason {
     MissingNodeId { kind: EventKind },
     /// The Run does not accept lifecycle events (not `Running`/`AwaitingUser`;
     /// a completion is also accepted on a `Paused` Run).
-    /// Covers both completion and start; `node_id`/`iter` feed the completion
-    /// template only, and `kind` picks the template.
+    /// Covers the completion and the start of a node, and the completion of the
+    /// Run; `node_id`/`iter` feed the node completion's template only, and
+    /// `kind` picks the template.
     RunNotLive {
         run_id: String,
         status: RunStatus,
@@ -63,6 +65,9 @@ pub enum RejectReason {
         iter: i64,
         kind: EventKind,
     },
+    /// Completion of the Run refused: its routing parked it, no branch reaches
+    /// `End` ([`RunState::is_parked_by_routing`]).
+    RunParkedByRouting { run_id: String, reason_code: String },
     /// Start refused: a **different** iteration holds the live slot, outside an
     /// open collection lap. Don't rename this `newer_iteration_live` (the
     /// ADR-0037 trap): the guard tests `live_iter != iter`, so `live_iter` may
@@ -118,11 +123,21 @@ impl std::fmt::Display for RejectReason {
                     f,
                     "run {run_id} is {status:?}: cannot complete node {node_id} iter {iter} — resume the run first"
                 ),
+                EventKind::RunCompleted => {
+                    write!(f, "run {run_id} is {status:?}: cannot complete it")
+                }
                 _ => write!(
                     f,
                     "run {run_id} is {status:?}: no scheduling on a non-running run — resume the run first"
                 ),
             },
+            RejectReason::RunParkedByRouting {
+                run_id,
+                reason_code,
+            } => write!(
+                f,
+                "run {run_id} is parked by its routing ({reason_code}): cannot complete it"
+            ),
             RejectReason::ConcurrentIterationLive {
                 node_id,
                 live_iter,
@@ -262,7 +277,8 @@ pub fn started_iteration(state: &RunState, node_id: &str, iter: i64) -> bool {
 ///
 /// Non-lifecycle kinds are always allowed: the guard governs node lifecycle
 /// transitions (`NodeStarted`, `NodeWaiting`, `NodeCompleted`,
-/// `NodeAutoCompleted`, `NodeStale`), not control-flow bookkeeping.
+/// `NodeAutoCompleted`, `NodeStale`) and the completion of the Run
+/// (`RunCompleted`), not control-flow bookkeeping.
 pub fn validate_transition(state: Option<&RunState>, event: &Event) -> Verdict {
     let Some(state) = state else {
         return Verdict::Allow;
@@ -276,11 +292,7 @@ pub fn validate_transition(state: Option<&RunState>, event: &Event) -> Verdict {
         EventKind::NodeStale => validate_stale(state, event),
         EventKind::NodeFailed => validate_fail(state, event),
         EventKind::NodeInterrupted => validate_interrupt(state, event),
-        // Two completions racing to end the same Run (ADR-0086: the last two
-        // started nodes completing at once) write one `RunCompleted`, not two.
-        EventKind::RunCompleted if state.status == RunStatus::Completed => Verdict::NoOp {
-            reason: "the run is already completed".into(),
-        },
+        EventKind::RunCompleted => validate_run_completed(state, event),
         _ => Verdict::Allow,
     }
 }
@@ -1185,7 +1197,7 @@ mod tests {
             EventKind::CommandIssued,
             EventKind::RunResumed,
             EventKind::NodeStopped,
-            EventKind::RunCompleted,
+            EventKind::RunHalted,
         ] {
             let verdict = validate_transition(Some(&state), &ev(kind, Some("worker"), Some(1)));
             assert_eq!(verdict, Verdict::Allow);
@@ -1206,6 +1218,62 @@ mod tests {
             validate_transition(Some(&running), &ev(EventKind::RunCompleted, None, None)),
             Verdict::Allow
         );
+    }
+
+    #[test]
+    fn a_run_that_is_paused_or_over_is_not_completed() {
+        for (kind, status) in [
+            (EventKind::RunHalted, "Halted"),
+            (EventKind::RunFailed, "Failed"),
+            (EventKind::RunSkipped, "Skipped"),
+            (EventKind::RunArchived, "Archived"),
+            (EventKind::RunPaused, "Paused"),
+        ] {
+            let state = state_from(&[ev(EventKind::RunStarted, None, None), ev(kind, None, None)]);
+            let verdict =
+                validate_transition(Some(&state), &ev(EventKind::RunCompleted, None, None));
+            assert_reject(
+                verdict,
+                &format!("run run-1 is {status}: cannot complete it"),
+            );
+        }
+    }
+
+    /// The Run awaiting its user, on this machine reason if any.
+    fn awaiting(reason_code: Option<&str>) -> RunState {
+        let mut park = ev(EventKind::RunInterrupted, None, None);
+        park.payload = reason_code.map(|code| serde_json::json!({ "reason_code": code }));
+        state_from(&[ev(EventKind::RunStarted, None, None), park])
+    }
+
+    #[test]
+    fn a_run_its_routing_parked_is_not_completed() {
+        for code in [
+            "unrouted",
+            "region_exhausted",
+            "region_ended_unrouted",
+            "region_budget_exhausted",
+        ] {
+            let verdict = validate_transition(
+                Some(&awaiting(Some(code))),
+                &ev(EventKind::RunCompleted, None, None),
+            );
+            assert_reject(verdict, code);
+        }
+    }
+
+    #[test]
+    fn a_run_awaiting_its_user_for_another_reason_may_be_completed() {
+        for code in [None, Some("session_died")] {
+            let state = awaiting(code);
+            assert_eq!(state.status, RunStatus::AwaitingUser);
+            let completed = ev(EventKind::RunCompleted, None, None);
+            assert_eq!(
+                validate_transition(Some(&state), &completed),
+                Verdict::Allow,
+                "{code:?}"
+            );
+        }
     }
 
     #[test]
@@ -1364,6 +1432,10 @@ mod tests {
                 node_id: "worker".into(),
                 iter: 1,
             },
+            RejectReason::RunParkedByRouting {
+                run_id: "run-1".into(),
+                reason_code: "unrouted".into(),
+            },
         ];
 
         let mut seen = std::collections::BTreeSet::new();
@@ -1376,6 +1448,7 @@ mod tests {
                 RejectReason::IterationNotCompletable { .. } => "IterationNotCompletable",
                 RejectReason::IterationNeverStarted { .. } => "IterationNeverStarted",
                 RejectReason::NodeWaiting { .. } => "NodeWaiting",
+                RejectReason::RunParkedByRouting { .. } => "RunParkedByRouting",
             };
             seen.insert(key);
         }
@@ -1478,6 +1551,6 @@ mod tests {
         for (reason, want) in cases {
             assert_eq!(reason.to_string(), want);
         }
-        assert_eq!(every_reject_reason().len(), 7);
+        assert_eq!(every_reject_reason().len(), 8);
     }
 }

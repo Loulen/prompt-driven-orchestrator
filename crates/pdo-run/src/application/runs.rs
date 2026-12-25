@@ -137,6 +137,8 @@ pub struct Runs {
     /// appended the reservation event (`NodeStarted` / `NodeWaiting`). Without
     /// it, concurrent spawns all observe the same free slot and overshoot the cap.
     pub(crate) admission_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Orders the pause of a Run and its end (`hold_pause`, `hold_end`).
+    pub(crate) pause_lock: tokio::sync::Mutex<()>,
     pub(crate) resets: crate::application::run_reset::RunResets,
     pub(crate) rearming: crate::application::commands::Rearming,
     /// One walk of the waiting Runs at a time (`walk_waiting_runs`).
@@ -262,6 +264,7 @@ impl Runs {
             repo_root: options.repo_root.clone(),
             port: options.daemon_port,
             admission_lock: Arc::new(tokio::sync::Mutex::new(())),
+            pause_lock: tokio::sync::Mutex::new(()),
             resets: Default::default(),
             rearming: Default::default(),
             queue_walk: tokio::sync::Mutex::new(()),
@@ -347,17 +350,6 @@ impl Runs {
     /// a Run starts is announced there (CORE-61).
     pub fn sessions(&self) -> &SessionLedger {
         &self.sessions
-    }
-
-    /// Serializes admission (see the field): the create path holds it too.
-    pub fn admission_lock(&self) -> &tokio::sync::Mutex<()> {
-        &self.admission_lock
-    }
-
-    /// The admission lock, owned: what a Session hébergée holds from its
-    /// count until it is recorded (ADR-0092).
-    pub fn admission_lock_owned(&self) -> Arc<tokio::sync::Mutex<()>> {
-        self.admission_lock.clone()
     }
 
     /// Epoch-millis of the start of the last stale sweep, `0` before the first.

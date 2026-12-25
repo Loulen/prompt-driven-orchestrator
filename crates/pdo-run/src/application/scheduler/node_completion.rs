@@ -344,8 +344,7 @@ pub async fn retry_waiting_nodes(state: &Runs) {
             repo_root: &repo_root,
         };
         // Shares the spawn loop with `advance_run` but must stay out of
-        // `maybe_complete_run`: `RunCompleted` is not de-duped, and only the per-run
-        // single-pass path may emit it.
+        // `maybe_complete_run`: only the per-run single-pass path ends a Run.
         run_advance::spawn_each(state, &spawn_ctx, &waiting).await;
     }
 }

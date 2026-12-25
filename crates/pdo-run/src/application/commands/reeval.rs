@@ -3,6 +3,8 @@
 //! unconditional `{ok: true}`.
 
 use super::*;
+use crate::application::scheduler::run_end::end_if_asked;
+use crate::domain::asked_end::AskedEnd;
 
 /// The run reached a terminal state during a post-command re-evaluation.
 #[derive(Debug, Clone)]
@@ -12,6 +14,8 @@ pub(super) enum ReEvalTerminal {
     /// An `unrouted` convergence parked the run `AwaitingUser` — not terminal, but
     /// the re-evaluation had nothing left to dispatch this pass.
     Interrupted(String),
+    /// A node had asked for the end of the Run during its pause.
+    Asked(AskedEnd),
 }
 
 /// The real effect of a post-command re-evaluation: which nodes were spawned,
@@ -68,6 +72,7 @@ impl ReEvalSummary {
             Some(ReEvalTerminal::Interrupted(msg)) => {
                 format!("run interrupted (awaiting user): {msg}")
             }
+            Some(ReEvalTerminal::Asked(end)) => end.to_string(),
             None => {
                 if self.skipped.is_empty() {
                     "no eligible spawn".to_string()
@@ -96,6 +101,19 @@ pub(super) async fn re_evaluate_after_command(state: &Runs, run_id: &str) -> ReE
         retry_waiting_nodes(state).await;
     }
     summary
+}
+
+/// [`re_evaluate_after_command`] for a Run just resumed: the end a node asked
+/// for during the pause comes first, and leaves nothing to re-evaluate.
+pub(super) async fn re_evaluate_after_resume(state: &Runs, run_id: &str) -> ReEvalSummary {
+    let Some(end) = end_if_asked(state, run_id).await else {
+        return re_evaluate_after_command(state, run_id).await;
+    };
+    retry_waiting_nodes(state).await;
+    ReEvalSummary {
+        terminal: Some(ReEvalTerminal::Asked(end)),
+        ..Default::default()
+    }
 }
 
 /// Extract variable references ($name) from when clauses on Switch output ports

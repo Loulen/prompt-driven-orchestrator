@@ -6,43 +6,61 @@ use super::relaunch_dead::relaunch_dead_nodes;
 use super::*;
 
 pub(super) async fn pause_run(state: Arc<Runs>, run_id: String) -> Response {
-    let (_, run_state) = match load_projected(&state, &run_id).await {
-        Ok(v) => v,
+    let found = match pause_if_running(&state, &run_id).await {
+        Ok(found) => found,
         Err(resp) => return *resp,
     };
-
-    if !matches!(
-        run_state.status,
-        state::RunStatus::Running | state::RunStatus::AwaitingUser
-    ) {
+    if !may_pause(&found.status) {
         return (
             StatusCode::CONFLICT,
             Json(serde_json::json!({
-                "error": format!("cannot pause run in {:?} state", run_state.status)
+                "error": format!("cannot pause run in {:?} state", found.status)
             })),
-        )
-            .into_response();
-    }
-
-    let pause_event = event::Event {
-        id: None,
-        run_id: run_id.clone(),
-        ts: pdo_kernel::clock::now_iso(),
-        kind: event::EventKind::RunPaused,
-        node_id: None,
-        iter: None,
-        payload: None,
-    };
-    if let Err(e) = append_event(&state, &pause_event).await {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": format!("error: {e}") })),
         )
             .into_response();
     }
 
     info!("pause_run: run {run_id}");
     (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()
+}
+
+fn may_pause(status: &state::RunStatus) -> bool {
+    matches!(
+        status,
+        state::RunStatus::Running | state::RunStatus::AwaitingUser
+    )
+}
+
+/// Pause the Run if it runs or awaits its user, and return it as it was found.
+/// Read and written with its end held back: the scheduler either ended the Run
+/// before, and nothing is written, or ends it after the resume (CORE-678).
+pub(super) async fn pause_if_running(
+    state: &Runs,
+    run_id: &str,
+) -> Result<state::RunState, Box<Response>> {
+    let _end_held_back = state.hold_pause().await;
+    let (_, run_state) = load_projected(state, run_id).await?;
+    if may_pause(&run_state.status) {
+        let pause_event = event::Event {
+            id: None,
+            run_id: run_id.to_string(),
+            ts: pdo_kernel::clock::now_iso(),
+            kind: event::EventKind::RunPaused,
+            node_id: None,
+            iter: None,
+            payload: None,
+        };
+        append_event(state, &pause_event).await.map_err(|e| {
+            Box::new(
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": format!("error: {e}") })),
+                )
+                    .into_response(),
+            )
+        })?;
+    }
+    Ok(run_state)
 }
 
 /// API 0.46: a Run stopped while it waited for a Runner never had one; driven
@@ -127,7 +145,7 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
 
     rearmed.mark_ready(&state).await;
 
-    let summary = re_evaluate_after_command(&state, &run_id).await;
+    let summary = re_evaluate_after_resume(&state, &run_id).await;
     let summary = drive_after_reopen(&state, &run_id, summary).await;
 
     info!("resume_run: run {run_id}");

@@ -918,7 +918,7 @@ button.ri-port__name:hover { text-decoration: underline; }
 .ri-session__under .ri-qc > .ri-secret__ask { grid-column: 2 / -1; }
 .ri-session__under .ri-qc > .ri-secret__field { grid-column: 1 / 3; }
 .ri-session__under .ri-qc > .ri-qc__foot { grid-column: 3; }
-.ri-session__under .ri-qc > .ri-qc__hint { order: 1; }
+.ri-session__under .ri-qc > .ri-qc__hint:not(.ri-secret__reader) { order: 1; }
 
 /* CORE-365: the Réponse, at the foot of the session zone, under both tabs.
    Orange while the agent waits for the answer. */

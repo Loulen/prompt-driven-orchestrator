@@ -32,7 +32,8 @@ describe("the secret's card under the terminal", () => {
     expect(rule(".ri-session__under .ri-qc")).toMatch(/grid-template-columns:\s*auto 1fr auto/);
     expect(rule(".ri-session__under .ri-qc > .ri-secret__field")).toMatch(/grid-column:\s*1 \/ 3/);
     expect(rule(".ri-session__under .ri-qc > .ri-qc__foot")).toMatch(/grid-column:\s*3/);
-    // The scroll cuts the explanation first, never the field.
-    expect(rule(".ri-session__under .ri-qc > .ri-qc__hint")).toMatch(/order:\s*1/);
+    // The scroll cuts the explanation first, never the field, nor what tells
+    // someone who cannot answer why they have none.
+    expect(rule(".ri-session__under .ri-qc > .ri-qc__hint:not(.ri-secret__reader)")).toMatch(/order:\s*1/);
   });
 });

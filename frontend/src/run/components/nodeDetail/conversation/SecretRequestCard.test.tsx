@@ -66,6 +66,32 @@ describe("SecretRequestCard", () => {
     expect(screen.getByTestId("secret-value")).toHaveValue("abc");
   });
 
+  // Under the Terminal, in a short window, the card scrolls: said below its fold, the reason went unread.
+  it("brings why it was not kept to the screen, each time", async () => {
+    const shown: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element, options) {
+      expect(options).toEqual({ block: "nearest", inline: "nearest" });
+      shown.push(this);
+    };
+    try {
+      giveSecret.mockRejectedValue(new Error("the secret is too short"));
+      refuseSecret.mockRejectedValue(new Error("the secret is too short"));
+      card();
+      await userEvent.type(screen.getByTestId("secret-value"), "abc");
+      expect(shown).toEqual([]);
+      await userEvent.click(screen.getByTestId("secret-give"));
+      expect(shown).toEqual([await screen.findByTestId("secret-error")]);
+      await userEvent.click(screen.getByTestId("secret-refuse"));
+      await waitFor(() => expect(shown).toHaveLength(2));
+      expect(shown[1]).toBe(screen.getByTestId("secret-error"));
+    } finally {
+      // jsdom ships no `scrollIntoView`: putting `undefined` back would leave an own property.
+      if (original) Element.prototype.scrollIntoView = original;
+      else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
   it("keeps a pasted key of several lines whole", async () => {
     card();
     const field = screen.getByTestId("secret-value");
@@ -86,7 +112,8 @@ describe("SecretRequestCard", () => {
     useGestureRightsStore.setState({ rights: { refused: new Map([["run-1/tests send_text", "Not yours"]]) } });
     card();
     expect(screen.getByText("DEMO")).toBeInTheDocument();
-    expect(screen.getByTestId("secret-reader")).toBeInTheDocument();
+    // Its own class: under the Terminal it comes before the explanation, which scrolls.
+    expect(screen.getByTestId("secret-reader")).toHaveClass("ri-secret__reader");
     for (const gesture of ["secret-value", "secret-give", "secret-refuse"]) expect(screen.queryByTestId(gesture)).toBeNull();
   });
 

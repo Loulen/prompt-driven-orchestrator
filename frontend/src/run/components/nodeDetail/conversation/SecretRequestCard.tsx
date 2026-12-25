@@ -87,13 +87,17 @@ function OpenCard({ runId, request }: { runId: string; request: SecretRequest })
       {refusal === undefined ? (
         <SecretField runId={runId} nodeId={nodeId} name={name} />
       ) : (
-        <span className="ri-qc__hint" title={refusal} data-testid="secret-reader">
+        <span className="ri-qc__hint ri-secret__reader" title={refusal} data-testid="secret-reader">
           Someone who can answer this node gives it. You see the request only.
         </span>
       )}
     </div>
   );
 }
+
+/** Under the Terminal, in a short window, the card scrolls: what appears below its fold is brought up. */
+const bringIntoView = (element: HTMLElement | null) =>
+  element?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 
 function SecretField({ runId, nodeId, name }: { runId: string; nodeId: string; name: string }) {
   const [value, setValue] = useState("");
@@ -174,7 +178,7 @@ function SecretField({ runId, nodeId, name }: { runId: string; nodeId: string; n
         </Button>
       </div>
       {error && (
-        <span className="ri-qc__error" role="alert" data-testid="secret-error">
+        <span ref={bringIntoView} className="ri-qc__error" role="alert" data-testid="secret-error">
           {error}
         </span>
       )}

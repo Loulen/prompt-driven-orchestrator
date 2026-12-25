@@ -246,7 +246,7 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
     rearmed.mark_ready(&state).await;
 
     let relaunched = Box::pin(relaunch_dead_nodes(&state, &run_id)).await;
-    let summary = relaunched.then(re_evaluate_after_command(&state, &run_id).await);
+    let summary = re_evaluate_after(&state, &run_id, relaunched).await;
     let summary = drive_after_reopen(&state, &run_id, summary).await;
 
     info!("reopen_run: run {run_id}");

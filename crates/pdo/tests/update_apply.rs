@@ -672,6 +672,14 @@ impl RealDaemon {
             assert!(Instant::now() < deadline, "the real daemon never answered");
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
+        // The daemon answers a moment before it writes its readiness marker.
+        while !daemon.marker.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "the real daemon answers but never announced it serves"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         daemon
     }
 
@@ -756,7 +764,6 @@ async fn a_binary_that_does_not_start_is_rolled_back_with_its_data() {
     .await;
     let before = daemon.status().await.unwrap();
     assert_eq!(before["install_method"], "declared", "the upgrade seam");
-    assert!(daemon.marker.exists(), "the daemon announced it serves");
 
     let id = daemon.apply().await;
     // The daemon goes, the broken binary never answers, the executor rolls

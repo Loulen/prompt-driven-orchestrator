@@ -333,7 +333,7 @@ fn waiting(yaml: &str) -> String {
 }
 
 /// `gate → end` with a reason, beside `slow → end` without one.
-const GATE_BESIDE_A_NODE: &str = r#"name: gate-beside-a-node
+pub const GATE_BESIDE_A_NODE: &str = r#"name: gate-beside-a-node
 version: "1.0"
 nodes:
   - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }

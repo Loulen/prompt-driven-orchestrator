@@ -309,42 +309,57 @@ pub async fn retry_waiting_nodes(state: &Runs) {
         }
     };
     for run_id in run_ids {
-        let Some((events, run_state)) = reload_run_state(state, &run_id).await else {
-            continue;
-        };
-        if run_state.status != state::RunStatus::Running
-            && run_state.status != state::RunStatus::AwaitingUser
-        {
-            continue;
-        }
-        let waiting = scheduler_dispatcher::waiting_nodes(&run_state);
-        if waiting.is_empty() {
-            continue;
-        }
-
-        let repo_root = effective_repo_root(state, &run_state);
-        let pipeline_path = resolve_run_pipeline_path(state, &run_state);
-        let Ok(yaml) = std::fs::read_to_string(&pipeline_path) else {
-            continue;
-        };
-        let Ok(parse_result) = pipeline::parse_pipeline(&yaml) else {
-            continue;
-        };
-        let pipeline = parse_result.pipeline;
-        let resolved_vars = resolve_run_variables(&pipeline, &events);
-        let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
-        let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
-        let spawn_ctx = SpawnContext {
-            pipeline: &pipeline,
-            run_id: &run_id,
-            pipeline_path: &pipeline_path,
-            worktree_dir: &worktree_dir,
-            artifacts_dir: &artifacts_dir,
-            resolved_vars: &resolved_vars,
-            repo_root: &repo_root,
-        };
-        // Shares the spawn loop with `advance_run` but must stay out of
-        // `maybe_complete_run`: only the per-run single-pass path ends a Run.
-        run_advance::spawn_each(state, &spawn_ctx, &waiting).await;
+        retry_waiting_nodes_of(state, &run_id, &[]).await;
     }
+}
+
+/// Ask a session slot again for the `waiting` nodes of `run_id` alone, but for
+/// the `(node, lap)` pairs of `except`, and return what it tried to launch.
+///
+/// For a command that brings a Run back, the sweep of [`retry_waiting_nodes`]
+/// having passed over it while it was stopped. Don't take the Run's advance
+/// here: that command holds it already.
+pub(crate) async fn retry_waiting_nodes_of(
+    state: &Runs,
+    run_id: &str,
+    except: &[(String, i64)],
+) -> Vec<run_advance::Launch> {
+    let Some((events, run_state)) = reload_run_state(state, run_id).await else {
+        return Vec::new();
+    };
+    if run_state.status != state::RunStatus::Running
+        && run_state.status != state::RunStatus::AwaitingUser
+    {
+        return Vec::new();
+    }
+    let mut waiting = scheduler_dispatcher::waiting_nodes(&run_state);
+    waiting.retain(|w| !except.iter().any(|(n, i)| *n == w.node_id && *i == w.iter));
+    if waiting.is_empty() {
+        return Vec::new();
+    }
+
+    let repo_root = effective_repo_root(state, &run_state);
+    let pipeline_path = resolve_run_pipeline_path(state, &run_state);
+    let Ok(yaml) = std::fs::read_to_string(&pipeline_path) else {
+        return Vec::new();
+    };
+    let Ok(parse_result) = pipeline::parse_pipeline(&yaml) else {
+        return Vec::new();
+    };
+    let pipeline = parse_result.pipeline;
+    let resolved_vars = resolve_run_variables(&pipeline, &events);
+    let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
+    let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
+    let spawn_ctx = SpawnContext {
+        pipeline: &pipeline,
+        run_id,
+        pipeline_path: &pipeline_path,
+        worktree_dir: &worktree_dir,
+        artifacts_dir: &artifacts_dir,
+        resolved_vars: &resolved_vars,
+        repo_root: &repo_root,
+    };
+    // Shares the spawn loop with `advance_run` but must stay out of
+    // `maybe_complete_run`: only the per-run single-pass path ends a Run.
+    run_advance::spawn_each(state, &spawn_ctx, &waiting).await
 }

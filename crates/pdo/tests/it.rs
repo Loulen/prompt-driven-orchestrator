@@ -862,6 +862,10 @@ mod waiting_node_starvation;
 #[path = "waiting_loop_lap.rs"]
 mod waiting_loop_lap;
 
+// A node waiting for a slot in a stopped Run starts on Resume or Reopen (CORE-685).
+#[path = "waiting_node_resume.rs"]
+mod waiting_node_resume;
+
 // A loop node whose launch failed at lap 2 or later starts at that lap (CORE-684).
 #[path = "launch_failed_loop_lap.rs"]
 mod launch_failed_loop_lap;

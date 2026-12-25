@@ -84,12 +84,16 @@ fn prompt_of(w: &World, run_id: &str, node_id: &str, iter: i64) -> String {
 /// Complete `node_id` at `iter` the way its agent would, and wait for the
 /// detached tail to have run.
 async fn complete(w: &World, run_id: &str, node_id: &str, iter: i64) {
+    complete_with(w, run_id, node_id, iter, &format!("{node_id} {iter}\n")).await;
+}
+
+async fn complete_with(w: &World, run_id: &str, node_id: &str, iter: i64, output: &str) {
     let dir = worktree(w, run_id)
         .join(".pdo/artifacts")
         .join(node_id)
         .join(format!("iter-{iter}/out"));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("output.md"), format!("{node_id} {iter}\n")).unwrap();
+    std::fs::write(dir.join("output.md"), output).unwrap();
     let answer = w
         .runs
         .complete_node(
@@ -557,4 +561,66 @@ async fn stopping_the_last_started_node_ends_a_waiting_run() {
         "{:?}",
         kinds(&w, "r1")
     );
+}
+
+/// `a -> b` on a PASS, `b -> end`, beside `slow`, which leads nowhere.
+const GUARDED_WAY_TO_END: &str = r#"name: guarded-way-to-end
+version: "1.0"
+wait_for_started_nodes: true
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: a, name: A, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
+  - { id: slow, name: Slow, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
+  - { id: b, name: B, type: agent, isolated_worktree: false, inputs: [{ name: in }], outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: a, port: task } }
+  - { source: { node: start, port: user_prompt }, target: { node: slow, port: task } }
+  - { source: { node: a, port: out }, target: { node: b, port: in }, when: { verdict: { eq: pass } } }
+  - { source: { node: b, port: out }, target: { node: end, port: result } }
+"#;
+
+/// The route from `a` to `End` is forced while `slow` works, `a` saying no
+/// before the force or after it: the Run waits for `slow`, then completes,
+/// once, and never asks for the route again (CORE-669).
+#[tokio::test]
+async fn a_route_forced_to_end_is_not_forgotten_while_another_node_works() {
+    const SAYS_NO: &str = "---\nverdict: fail\n---\n";
+    for forced_first in [false, true] {
+        let w = world();
+        seed_frozen(&w, "r1", GUARDED_WAY_TO_END).await;
+        advance_run(&w.runs, "r1").await;
+        if !forced_first {
+            complete_with(&w, "r1", "a", 1, SAYS_NO).await;
+            assert_eq!(state(&w, "r1").status, RunStatus::AwaitingUser);
+        }
+        let before = kinds(&w, "r1").len();
+        let force = serde_json::json!({ "kind": "force_route", "from": "a", "target": "end" });
+        let answer = w
+            .runs
+            .run_command(
+                &Actor::LocalOperator,
+                "r1".into(),
+                serde_json::from_value(force).unwrap(),
+            )
+            .await;
+        assert_eq!(answer.status(), 200);
+        settle().await;
+        if forced_first {
+            complete_with(&w, "r1", "a", 1, SAYS_NO).await;
+        }
+        let log = kinds(&w, "r1");
+        assert_eq!(state(&w, "r1").status, RunStatus::Running, "{log:?}");
+        assert_eq!(status_of(&w, "r1", "b"), Some(NodeStatus::Skipped));
+
+        complete(&w, "r1", "slow", 1).await;
+        let log = kinds(&w, "r1");
+        let case = format!("forced first: {forced_first}, {log:?}");
+        assert_eq!(state(&w, "r1").status, RunStatus::Completed, "{case}");
+        assert_eq!(completions(&w, "r1"), 1, "{case}");
+        assert!(
+            !log[before..].contains(&EventKind::RunInterrupted),
+            "{case}"
+        );
+    }
 }

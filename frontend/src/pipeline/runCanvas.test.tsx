@@ -344,6 +344,9 @@ it("counts the laps and the money of a loop, and offers a way out when it is stu
   seen.push(["out of money", ...loops(), tints()]);
   await click("loop-region-end");
   seen.push([daemon.sent(), picked()]);
+  // Pipeline info, open over the canvas, gives way to the cap to raise.
+  await click("toolbar-info");
+  expect([shown("info-tab"), shown("region-inspector")]).toEqual([true, false]);
   await click("loop-region-raise-cap");
   await settle(300);
   seen.push([picked(), tab().runEditing, toolbar(), look("pane")]);

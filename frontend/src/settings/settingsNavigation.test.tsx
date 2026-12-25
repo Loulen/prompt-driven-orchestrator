@@ -9,7 +9,7 @@ import { setBundleLoader } from "../shared/extensions/store";
 import type { SettingsDaemon } from "../test/settingsDaemon";
 import { close, flip, footer, go, marks, openSettings, page, row, section, startSettings, stopSettings } from "../test/settingsScreen";
 import { at, click, look, press, settle, shown, type } from "../test/steps";
-import { forbid } from "../test/workspaceDaemon";
+import { forbid, held } from "../test/workspaceDaemon";
 import type { Project } from "../workspace/model/project";
 
 /** Finding one's way in Settings: the rail, the sections, the search, the links that land on a place, the panels that open over it. */
@@ -144,8 +144,13 @@ describe("a link that lands on a place", () => {
   });
 
   it("lands even when the settings are refused, and on Projects with the project asked", async () => {
-    daemon.on("GET /settings", forbid("Only an admin reads these settings."));
+    const no = held(forbid("Only an admin reads these settings."));
+    daemon.on("GET /settings", () => no.answer());
     const settings = await openSettings({ initialPosition: { category: "general", section: "version-update" } });
+    // The section is there before the answer, the ones above it are not: a scroll now would end too high.
+    expect([shown("settings-section-body-version-update"), scrolled(), lit()]).toEqual([true, [], null]);
+    no.release();
+    await settle();
     expect([scrolled(), lit()]).toEqual([["version-update auto", "version-update smooth"], "version-update"]);
     settings.unmount();
     // Shop, and not the first of the list.

@@ -214,10 +214,13 @@ it("names the Runner it was given, and dates apart what waited for one", async (
 });
 
 it("says first why a Run stopped or waits", async () => {
+  // Longer than a line of the panel.
+  const FAILED = "node `a` exited 1: its session ended within 18 s of its start; check that its harness is logged in and knows the model of the node";
+  const PARKED = "no space left on the disk of the daemon: free some, or delete the worktrees of the Runs that are over, then start the node again";
   const runs: Partial<RunState>[] = [
-    { status: "failed", failure_reason: "node `a` exited 1", completed_at: clock("09:59") },
+    { status: "failed", failure_reason: FAILED, completed_at: clock("09:59") },
     { status: "awaiting_user", awaiting_reason: "Which colour?" },
-    { status: "awaiting_user", awaiting_reason: "no space left", awaiting_reason_code: "node_incident" as never },
+    { status: "awaiting_user", awaiting_reason: PARKED, awaiting_reason_code: "node_incident" as never },
     { waiting_for_started_nodes: 2 },
     { source_fetch_error: { kind: "network", message: "fatal: could not resolve host" } as never, source_branch: "main" },
     { source_fetch_error: { kind: "no_remote", message: "no remote" } as never },
@@ -225,18 +228,22 @@ it("says first why a Run stopped or waits", async () => {
     { source_fetch_error: { kind: "no_remote", message: "none" } as never, status: "halted", never_had_a_runner: true },
   ];
   choose(Object.fromEntries(Object.values(RUN_INFO).map((id) => [id, false])));
+  /** What is written whole under a banner, over as many lines as it takes: the rest is cut at the end of its line. */
+  const whole: string[] = [];
   for (const over of runs) {
     await open(runOf({}, over));
     const all = pane()!;
+    whole.push(...[...document.querySelectorAll(".d-banner[data-detail] > .d-banner__detail")].map((el) => el.textContent!));
     seen.push(all.slice(2, all.findIndex((l) => l.includes("Pipeline]"))));
     await stopEditor();
     startEditor();
     choose(Object.fromEntries(Object.values(RUN_INFO).map((id) => [id, false])));
   }
+  expect(whole).toEqual([FAILED, "Which colour?", PARKED]);
   expect(seen).toEqual([
-    ["<circle-x: Failed> flow‹flow› r1‹r1›", "alert! <circle-x> Failed node `a` exited 1‹node `a` exited 1›"],
+    ["<circle-x: Failed> flow‹flow› r1‹r1›", `alert! <circle-x> Failed ${FAILED}‹${FAILED}›`],
     ["<circle-question-mark: Awaiting you> flow‹flow› r1‹r1›", "status! <circle-question-mark> Awaiting you Which colour?‹Which colour?›"],
-    ["<circle-question-mark: Awaiting you> flow‹flow› r1‹r1›", "status! <circle-question-mark> Interrupted · awaiting you no space left‹no space left›"],
+    ["<circle-question-mark: Awaiting you> flow‹flow› r1‹r1›", `status! <circle-question-mark> Interrupted · awaiting you ${PARKED}‹${PARKED}›`],
     ["<loader-circle: Running> flow‹flow› r1‹r1›", "status! <circle-question-mark> Reached End waiting for 2 started nodes‹waiting for 2 started nodes›"],
     [
       "<loader-circle: Running> flow‹flow› r1‹r1›",

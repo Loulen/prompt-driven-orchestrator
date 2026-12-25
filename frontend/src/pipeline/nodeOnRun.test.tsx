@@ -3,10 +3,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { hostReactMajor } from "../shared/extensions/shared";
 import { setBundleLoader } from "../shared/extensions/store";
 import type { NodeState } from "../shared/generated/NodeState";
-import { openEditor, pane, select, startEditor, stopEditor, store } from "../test/editor";
+import { daemon, openEditor, pane, select, startEditor, stopEditor, store } from "../test/editor";
 import { flow, node } from "../test/pipelineDoc";
 import { runOf, step as ran } from "../test/runs";
 import { at, click, control, look, settle, shown } from "../test/steps";
+import { held } from "../test/workspaceDaemon";
 
 /** A node of a Run in the pane on the right: its « Run » and « Config » tabs, read only until the Run is edited for itself. */
 
@@ -186,12 +187,12 @@ it("changes the node once the Run is edited for itself, and never once it is arc
 
 it("keeps what a node started with, while the Run is edited for itself", async () => {
   const own = { interactive: true, isolated_worktree: true, provisioning: { copy: ["now"], hardlink: [], symlink: [] }, interface_template: { file: "page.html", sha256: "b".repeat(64), size: 2048, prompt: "Start from it." } };
-  const p = flow([node("a", { ...own, name: "Reviewer", skills: [skill("tdd")] } as never), node("alone", own as never), node("later", own as never), node("blank", { interactive: true })], ["a.out>later.in"]);
+  const p = flow([node("a", { ...own, name: "Reviewer", skills: [skill("tdd")] } as never), node("alone", own as never), node("later", own as never), node("blank", { interactive: true }), node("own", { agent_choice: { mode: "custom", harness: "claude", model: "opus", effort: "high" } } as never), node("led", { agent_choice: { mode: "profile", profile_id: "cheap" } } as never)], ["a.out>later.in"]);
   const recipe = { provisioning: { copy: ["then"], hardlink: [], symlink: [] }, provisioning_frozen_at: "2026-12-23T09:50:00Z" };
-  await openEditor({}, { runs: { r1: { pipeline: p, prompts: { a: "Review it." }, run: {} } }, run: runOf({
+  const page = await openEditor({}, { runs: { r1: { pipeline: p, prompts: { a: "Review it." }, run: {} } }, run: runOf({
     a: ran("running", { isolated_worktree: false, skills: [{ ...skill("house"), tiers: ["node"] }], missing_skills: [{ id: "s9", name: "Drawing" }, { id: "s10" }], ...recipe } as never),
     alone: ran("completed", { isolated_worktree: true, ...recipe } as never),
-  }) });
+  }), before: (d) => d.on("GET /settings/agent-profiles", { profiles: [profile("cheap", "Cheap")] }) });
   await click("toolbar-edit");
   await click("toolbar-edit-for-run");
   await settle(300);
@@ -220,6 +221,21 @@ it("keeps what a node started with, while the Run is edited for itself", async (
   await select("blank");
   await click("inspector-tab-edit");
   expect(pane()!.filter((l) => /Template/.test(l))).toEqual(["[on Interactive]‹Interactive› [off <upload>Template]‹Attach an HTML page: the agent starts from it to write its own page›"]);
+  // Archived with an edit not saved, until its own drawing is read again: an agent is named there, and nothing changes it.
+  await act(async () => store().updateNode("blank", { name: "Later" }));
+  daemon.on("GET /runs/r1/pipeline", held(null).answer);
+  await page.run(runOf({}, { status: "archived" }));
+  const agent = [];
+  for (const id of ["own", "led"]) {
+    await select(id);
+    await click("inspector-tab-edit");
+    const lines = pane()!;
+    agent.push(lines.slice(lines.findIndex((l) => l.startsWith("(Agent)")), lines.findIndex((l) => l.startsWith("Skills"))));
+  }
+  expect(agent).toEqual([
+    ["(Agent) [off Inherit] [off Profile] [off on Custom]", "claude · opus · high‹Resolved agent · claude · opus · high›"],
+    ["(Agent) [off Inherit] [off on Profile] [off Custom]", "[off Cheap <chevron-down> =Profile]‹Cheap›", "claude · — · —‹Resolved agent · claude · — · —›"],
+  ]);
   expect(seen).toEqual([
     [
       "a",

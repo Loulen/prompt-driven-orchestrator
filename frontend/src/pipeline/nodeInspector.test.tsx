@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { outputNotices, outputSlot } from "../lib/tours/firstPipelineReading";
 import { forgetSessionProfileNames, rememberProfileNames } from "../settings/model/profileNames";
+import { AGENT_PROFILES_CHANGED } from "../settings/store/useAgentProfiles";
 import { daemon, effect, openEditor, pane, picked, select, startEditor, stopEditor, store, tab, toasts } from "../test/editor";
 import { end, flow, node, outputs, start, wire } from "../test/pipelineDoc";
 import { at, choose, click, control, give, look, press, settle, type, write } from "../test/steps";
@@ -18,7 +20,7 @@ const HARNESSES = [
   harness("copilot", { efforts: ["low", "high"] }),
   harness("absent", { installed: false }),
 ];
-const profile = (id: string, name: string, model: string, effort: string) => ({ id, name, harness: "claude", model, effort, created_at: "", updated_at: "" });
+const profile = (id: string, name: string, model: string | null, effort: string | null) => ({ id, name, harness: "claude", model, effort, created_at: "", updated_at: "" });
 const skill = (id: string, name: string, over = {}) => ({ id, name, description: `What ${name} does`, folder_id: null, files: [], ...over });
 type Doc = Parameters<typeof openEditor>[0];
 /** The editor over a daemon that knows four harnesses, two profiles and two skills. */
@@ -487,7 +489,7 @@ it("offers no effort where the harness gives none, and keeps the one a node has"
 });
 
 it("runs a node on what it inherits, on a profile or on a combination of its own", async () => {
-  await open({ p: flow([node("a"), node("b"), node("old", { harnesses: { claude: { model: "tiny", effort: "off" } } }), node("gone", { agent_choice: { mode: "profile", profile_id: "zed" } }), node("odd", { agent_choice: { mode: "custom", harness: "mystery", model: "m1", effort: "turbo" } })]) });
+  await open({ p: flow([node("a"), node("b"), node("fresh"), node("old", { harnesses: { claude: { model: "tiny", effort: "off" } } }), node("gone", { agent_choice: { mode: "profile", profile_id: "zed" } }), node("odd", { agent_choice: { mode: "custom", harness: "mystery", model: "m1", effort: "turbo" } })]) });
   const seen: unknown[] = [];
   const mode = (name: string) => click(control("radio", name));
   const step = async (what: string, gesture: Promise<unknown>) => seen.push([what, (await gesture) ?? "", ...effect()]);
@@ -507,24 +509,38 @@ it("runs a node on what it inherits, on a profile or on a combination of its own
   await step("no model", choose("Model", /default/));
   await step("a model of one's own", choose("Model", /other/));
   await step("typed", write(control("textbox", "Model"), " my model ", "Enter"));
-  await step("given up", choose("Model", /other/).then(() => write(control("textbox", "Model"), "x", "Escape")));
+  // The field opens under the keyboard, on the model there is.
+  const model = () => control("textbox", "Model") as HTMLInputElement;
+  await choose("Model", /other/);
+  seen.push(["to change", model().value, document.activeElement === model()]);
+  await step("given up", write(model(), "x", "Escape"));
   await step("inherit", mode("Inherit"));
   await step("the profile it had", mode("Profile"));
   await step("the combination it had", mode("Custom"));
+  await step("an effort", choose("Effort", /high/));
   await step("a harness without effort", choose("Harness", /opencode/));
   await step("a harness that lists no model", choose("Harness", /copilot/));
   await step("typed on it", write(control("textbox", "Model"), "gpt-x"));
+  await step("emptied", write(model(), " "));
+  await step("a harness with a first model and a medium effort", choose("Harness", /claude/));
   await select("b");
   await step("another node knows nothing of it", mode("Custom"));
   for (const id of ["old", "gone", "odd"]) {
     await select(id);
     seen.push([id, within(/Custom\]|claude|mystery|missing/), document.querySelector(".ei-agent[data-broken]") !== null]);
   }
+  // Opening a node leaves the keyboard where it is; its harness, gone from the list, is still in it.
+  seen.push([document.activeElement === model(), await choose("Harness")]);
   // Deleted since this browser listed it: its name, not its id.
   rememberProfileNames([{ id: "zed", name: "Reviewer fast" }]);
   await select("a");
   await select("gone");
   seen.push(["gone, once known", within(/missing/), control("button", /^Profile/).textContent]);
+  // The Default profile names a harness and nothing more: a combination starts from what that harness offers.
+  daemon.on("GET /settings/agent-profiles", { profiles: [profile("default", "Default", null, null)] });
+  await act(async () => void window.dispatchEvent(new Event(AGENT_PROFILES_CHANGED)));
+  await select("fresh");
+  await step("a combination from a harness alone", mode("Custom"));
   expect(seen).toEqual([
     [
       "profile",
@@ -623,6 +639,7 @@ it("runs a node on what it inherits, on a profile or on a combination of its own
       "- [claude <chevron-down> =Harness]‹claude› {Model: (model)}‹Model› [default <chevron-down> =Effort]‹default›",
       "+ [claude <chevron-down> =Harness]‹claude› [my model <chevron-down> =Model]‹my model› [default <chevron-down> =Effort]‹default›",
     ],
+    ["to change", "my model", true],
     ["given up", ""],
     [
       "inherit",
@@ -660,12 +677,21 @@ it("runs a node on what it inherits, on a profile or on a combination of its own
       "+ [claude <chevron-down> =Harness]‹claude› [my model <chevron-down> =Model]‹my model› [default <chevron-down> =Effort]‹default›",
     ],
     [
-      "a harness without effort",
-      ["[on <check> claude]", "[opencode]", "[copilot]", "[off absent not installed]"],
+      "an effort",
+      ["[on <check> default]", "[low]", "[medium]", "[high]"],
       `- a agent A @0,0 out out {"agent_choice":{"effort":null,"harness":"claude","mode":"custom","model":"my model"}}`,
-      `+ a agent A @0,0 out out {"agent_choice":{"effort":null,"harness":"opencode","mode":"custom","model":"gpt"}}`,
+      `+ a agent A @0,0 out out {"agent_choice":{"effort":"high","harness":"claude","mode":"custom","model":"my model"}}`,
       "in the pane",
       "- [claude <chevron-down> =Harness]‹claude› [my model <chevron-down> =Model]‹my model› [default <chevron-down> =Effort]‹default›",
+      "+ [claude <chevron-down> =Harness]‹claude› [my model <chevron-down> =Model]‹my model› [high <chevron-down> =Effort]‹high›",
+    ],
+    [
+      "a harness without effort",
+      ["[on <check> claude]", "[opencode]", "[copilot]", "[off absent not installed]"],
+      `- a agent A @0,0 out out {"agent_choice":{"effort":"high","harness":"claude","mode":"custom","model":"my model"}}`,
+      `+ a agent A @0,0 out out {"agent_choice":{"effort":null,"harness":"opencode","mode":"custom","model":"gpt"}}`,
+      "in the pane",
+      "- [claude <chevron-down> =Harness]‹claude› [my model <chevron-down> =Model]‹my model› [high <chevron-down> =Effort]‹high›",
       "+ [opencode <chevron-down> =Harness]‹opencode› [gpt <chevron-down> =Model]‹gpt›",
     ],
     [
@@ -685,6 +711,24 @@ it("runs a node on what it inherits, on a profile or on a combination of its own
       "in the pane",
       "- [copilot <chevron-down> =Harness]‹copilot› {Model: (model)}‹Model› [default <chevron-down> =Effort]‹default›",
       "+ [copilot <chevron-down> =Harness]‹copilot› {Model: gpt-x}‹Model · gpt-x› [default <chevron-down> =Effort]‹default›",
+    ],
+    [
+      "emptied",
+      "",
+      `- a agent A @0,0 out out {"agent_choice":{"effort":null,"harness":"copilot","mode":"custom","model":"gpt-x"}}`,
+      `+ a agent A @0,0 out out {"agent_choice":{"effort":null,"harness":"copilot","mode":"custom","model":null}}`,
+      "in the pane",
+      "- [copilot <chevron-down> =Harness]‹copilot› {Model: gpt-x}‹Model · gpt-x› [default <chevron-down> =Effort]‹default›",
+      "+ [copilot <chevron-down> =Harness]‹copilot› {Model: (model)}‹Model› [default <chevron-down> =Effort]‹default›",
+    ],
+    [
+      "a harness with a first model and a medium effort",
+      ["[claude]", "[opencode]", "[on <check> copilot]", "[off absent not installed]"],
+      `- a agent A @0,0 out out {"agent_choice":{"effort":null,"harness":"copilot","mode":"custom","model":null}}`,
+      `+ a agent A @0,0 out out {"agent_choice":{"effort":"medium","harness":"claude","mode":"custom","model":"sonnet"}}`,
+      "in the pane",
+      "- [copilot <chevron-down> =Harness]‹copilot› {Model: (model)}‹Model› [default <chevron-down> =Effort]‹default›",
+      "+ [claude <chevron-down> =Harness]‹claude› [sonnet <chevron-down> =Model]‹sonnet› [medium <chevron-down> =Effort]‹medium›",
     ],
     [
       "another node knows nothing of it",
@@ -727,7 +771,19 @@ it("runs a node on what it inherits, on a profile or on a combination of its own
       ],
       false,
     ],
+    [false, ["[on <check> mystery unknown]", "[claude]", "[opencode]", "[copilot]", "[off absent not installed]"]],
     ["gone, once known", ["<triangle-alert> missing · claude · sonnet · high‹Profile Reviewer fast is missing: the next tier resolves›"], "Reviewer fast"],
+    [
+      "a combination from a harness alone",
+      "",
+      "- fresh agent FRESH @0,0 out out",
+      `+ fresh agent FRESH @0,0 out out {"agent_choice":{"effort":"medium","harness":"claude","mode":"custom","model":"sonnet"}}`,
+      "in the pane",
+      "- (Agent) [on Inherit] [Profile] [Custom]",
+      "- claude · — · —‹Resolved agent · claude · — · —›",
+      "+ (Agent) [Inherit] [Profile] [on Custom]",
+      "+ [claude <chevron-down> =Harness]‹claude› [sonnet <chevron-down> =Model]‹sonnet› [medium <chevron-down> =Effort]‹medium›",
+    ],
   ]);
 });
 
@@ -952,6 +1008,8 @@ it("declares, renames, types and removes what a node gives", async () => {
   const card = (name: string) => `output-port-card-${name}`;
   const name = (port: string) => control("textbox", "Port name", card(port));
   await step("a new name, not left", type(name("spec"), "plan"));
+  // The tour that asks for a new name lights the card by its place in the list, and what is said under it with it.
+  seen.push([0, 1].map((i) => [document.querySelector<HTMLInputElement>(`${outputSlot(i)} input`)!.value, look(document.querySelector(outputNotices(i))!)]));
   await step("left with Escape", write(name("spec"), "plan", "Escape"));
   // The refusal is under the field, perhaps below the edge of the panel.
   const shownAt = vi.fn(function (this: Element, how) { seen.push(["brought into view", this.textContent, how]); });
@@ -979,6 +1037,10 @@ it("declares, renames, types and removes what a node gives", async () => {
       "- {Port name: spec}‹spec› {Output type: (Markdown) | Image | Image List | HTML | Files} [<trash2> Delete port]",
       "+ {Port name: plan}‹plan› {Output type: (Markdown) | Image | Image List | HTML | Files} [<trash2> Delete port]",
       "+ spec → plan · 2 edges follow, the input spec of B and C is renamed‹2 edges follow, the input spec of B and C is renamed · ↵ applies, Esc cancels›",
+    ],
+    [
+      ["plan", ["spec → plan · 2 edges follow, the input spec of B and C is renamed‹2 edges follow, the input spec of B and C is renamed · ↵ applies, Esc cancels›"]],
+      ["log", []],
     ],
     [
       "left with Escape",

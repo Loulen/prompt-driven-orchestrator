@@ -109,6 +109,11 @@ it("says that a link leads nowhere, and stays where it was", async () => {
     await settle(500);
     await follow("#/runs/r1/nodes/a");
   }
+  // Followed from the node's own address, that one comes back, not the Run's.
+  await follow("#/pipelines/gone");
+  expect(here()).toMatch(/^#\/runs\/r1\/nodes\/a \| __run__r1 \| node a \| r1 \| <triangle-alert> Pipeline not found/);
+  for (const close of document.querySelectorAll('[aria-label="Dismiss"]')) fireEvent.click(close);
+  await settle(500);
   // What was asked for is not there, or the daemon could not say.
   const said: unknown[] = [];
   for (const [hash, read] of [["#/pages/gone", null], ["#/pages/gone", "GET /pages"], ["#/pipelines/gone", "GET /pipelines"]] as const) {
@@ -284,14 +289,15 @@ it("forgets the tab of Stats it left once something else was chosen", async () =
   for (const how of ["followed", "by the browser"] as const) {
     await leaveStats("#/runs/r1/nodes/a", how);
     await click("topbar-home");
-    await say(`${how}, home then the run`, follow("#/runs/r1"));
+    // Back where Stats was left from: only what was chosen in between made it forget.
+    await say(`${how}, home then the same node`, follow("#/runs/r1/nodes/a"));
     await leaveStats("#/runs/r1/nodes/a", how);
     await say(`${how}, another link`, follow("#/runs/r2"));
   }
   expect(seen).toEqual([
-    ["followed, home then the run", "#/runs/r1 | __run__r1 | node a | r1", null],
+    ["followed, home then the same node", "#/runs/r1/nodes/a | __run__r1 | node a | r1", null],
     ["followed, another link", "#/runs/r2 | __run__r2 | - | Yesterday", null],
-    ["by the browser, home then the run", "#/runs/r1 | __run__r1 | node a | r1", null],
+    ["by the browser, home then the same node", "#/runs/r1/nodes/a | __run__r1 | node a | r1", null],
     ["by the browser, another link", "#/runs/r2 | __run__r2 | - | Yesterday", null],
   ]);
 });

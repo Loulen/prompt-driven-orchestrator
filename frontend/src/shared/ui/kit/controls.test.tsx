@@ -414,6 +414,9 @@ it("what a cut text and a waiting button look like, as the stylesheet draws them
     // A banner: one line by default; with `wrap`, its text under its title, neither cut, its actions on the right.
     ".d-banner__title": { "white-space": "nowrap" },
     ".d-banner__text": { "text-overflow": "ellipsis" },
+    // Its reason, whole on lines of its own.
+    ".d-banner[data-detail]": { "flex-wrap": "wrap" },
+    ".d-banner__detail": { "flex-basis": "100%", "white-space": "pre-wrap", "overflow-wrap": "anywhere" },
     ".d-banner[data-wrap]": { display: "grid" },
     ".d-banner[data-wrap] .d-banner__title": { "grid-row": "1", "white-space": "normal", "font-weight": "var(--w-regular)", "min-width": "0" },
     ".d-banner[data-wrap] .d-banner__text": { "grid-row": "2", "grid-column": "2", "white-space": "normal", "text-overflow": "clip", "font-weight": "var(--w-regular)" },

@@ -15,6 +15,10 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.8
+
+- The browser tests no longer fail on a stacked pull request, or when main moves during the job: Playwright no longer makes the clone shallow, and the Diff tab test compares a Run with the commit it was cut from.
+
 ## 2.143.7
 
 - With "wait for started nodes" on, a Run no longer forgets how it reached End while another node

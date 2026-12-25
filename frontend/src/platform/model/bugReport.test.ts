@@ -139,6 +139,12 @@ describe("runDetails", () => {
     );
   });
 
+  it("rounds a node's duration to the second, as its panel does", () => {
+    const facts = run();
+    const build = { ...facts.nodes.build, started_at: "2026-11-20T10:00:00.000Z", completed_at: "2026-11-20T10:00:30.673Z" };
+    expect(runDetails({ ...facts, nodes: { ...facts.nodes, build } } as RunFacts, NOW)).toContain("| Build | agent | failed | 31s |");
+  });
+
   it("counts a Run that waited for a Runner from its start, and a Run that never started for nothing", () => {
     expect(runDetails(run({ left_queue_at: "2026-11-20T11:00:00Z" }), NOW)).toMatch(
       /^Run 20261120-100000-abcd · nightly · failed · 30m 0s$/m,

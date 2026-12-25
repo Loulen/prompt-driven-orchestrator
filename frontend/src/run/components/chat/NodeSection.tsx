@@ -12,7 +12,8 @@ import { placeLiveArtifacts } from "../../model/liveAnchor";
 import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import { useSectionLive } from "../../store/useSectionLive";
 import { formatClock } from "../../model/nodeDetailFormat";
-import { formatDuration, useRunDuration } from "../../model/runDuration";
+import { formatNodeDuration } from "../../model/iterationDuration";
+import { useRunDuration } from "../../model/runDuration";
 import type { ThreadSection } from "../../model/threadSections";
 import { olderRemaining } from "../../model/transcript";
 import { useTranscript } from "../../store/useTranscript";
@@ -47,7 +48,7 @@ export interface SectionExtras {
  * iteration, its start → end and its duration.
  */
 export function SectionSeparator({ section, runStatus }: { section: ThreadSection; runStatus: RunStatus }) {
-  const duration = formatDuration(useRunDuration(section.startedAt, section.completedAt, runStatus));
+  const duration = formatNodeDuration(useRunDuration(section.startedAt, section.completedAt, runStatus));
   const start = formatClock(section.startedAt);
   const end = formatClock(section.completedAt);
   const tone = nodeStatusTone(section.status);

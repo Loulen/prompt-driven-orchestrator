@@ -11,6 +11,7 @@ import type { AgentChoice } from "../../shared/generated/AgentChoice";
 import type { EdgeDef } from "../../shared/generated/EdgeDef";
 import type { NodeType } from "../../shared/generated/NodeType";
 import type { RunState } from "../../shared/generated/RunState";
+import { formatNodeDuration } from "../../run/model/iterationDuration";
 import { formatDuration, runStart } from "../../run/model/runDuration";
 
 /** What the run details read of `GET /runs/{id}`. */
@@ -54,11 +55,10 @@ function table(head: string[], rows: string[][]): string[] {
   return [line(head), line(head.map(() => "---")), ...rows.map(line)];
 }
 
-function span(start: string | null | undefined, end: string | null | undefined, now: number): string {
-  if (!start) return "";
-  const from = Date.parse(start);
-  const to = end ? Date.parse(end) : now;
-  return formatDuration(to - from) ?? "";
+/** The milliseconds from `start` to `end`, or to `now` without an end; `null` without a start. */
+function spanMs(start: string | null | undefined, end: string | null | undefined, now: number): number | null {
+  if (!start) return null;
+  return (end ? Date.parse(end) : now) - Date.parse(start);
 }
 
 const STRUCTURAL = new Set<NodeType>(["start", "end"]);
@@ -70,7 +70,7 @@ const STRUCTURAL = new Set<NodeType>(["start", "end"]);
  * and End aside): name, type, status, duration, failure.
  */
 export function runDetails(run: RunFacts, now: number): string {
-  const head = [`Run ${run.run_id}`, run.name, run.status, span(runStart(run).ranFrom, run.completed_at, now)];
+  const head = [`Run ${run.run_id}`, run.name, run.status, formatDuration(spanMs(runStart(run).ranFrom, run.completed_at, now))];
   const lines = [head.filter(Boolean).join(" · ")];
   if (run.failure_reason) lines.push(`Failure: ${cell(run.failure_reason)}`);
   if (run.awaiting_reason) lines.push(`Waiting: ${cell(run.awaiting_reason)}`);
@@ -82,7 +82,7 @@ export function runDetails(run: RunFacts, now: number): string {
         cell(def.name || def.id),
         def.node_type,
         state?.status ?? "pending",
-        state ? span(state.started_at, state.completed_at, now) : "",
+        (state && formatNodeDuration(spanMs(state.started_at, state.completed_at, now))) ?? "",
         cell(state?.failure_reason ?? state?.skip_reason),
       ];
     });

@@ -24,7 +24,8 @@ import {
   type PipelineVariables,
 } from "../../model/chatPath";
 import { formatCostAmount } from "../../model/costLabel";
-import { formatDuration, useRunDuration } from "../../model/runDuration";
+import { formatNodeDuration } from "../../model/iterationDuration";
+import { useRunDuration } from "../../model/runDuration";
 import ChatFiles from "./ChatFiles";
 import "../../../pipeline/components/canvas.css";
 
@@ -54,7 +55,7 @@ function PathCard({
   const iteration = state?.iterations?.find((i) => i.iter === (iter ?? state.iter));
   // A past iteration reads its own times; the current one the node's.
   const past = !!state && iter !== undefined && iter !== state.iter;
-  const duration = formatDuration(
+  const duration = formatNodeDuration(
     useRunDuration(
       past ? iteration?.started_at : state?.started_at,
       past ? iteration?.completed_at : state?.completed_at,

@@ -1,11 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
   displayedDurations,
+  formatNodeDuration,
   iterationDurations,
   iterationIsLive,
   iterationTotalMs,
   nodeIterationTimings,
 } from "./iterationDuration";
+import { formatDuration } from "./runDuration";
 
 const START = "2026-01-01T00:00:00Z";
 const NOW = Date.parse("2026-01-01T00:05:00Z");
@@ -139,6 +141,22 @@ describe("displayedDurations", () => {
       const d = displayedDurations({ total, active: total - waiting, waiting }, false);
       expect(d.waiting).toBe(136_000);
     }
+  });
+});
+
+describe("formatNodeDuration", () => {
+  it.each([
+    [30_673, "31s"],
+    [30_400, "30s"],
+    [59_600, "1m 0s"],
+  ])("prints %d ms as the node panel's Total does: %s", (ms, text) => {
+    expect(formatNodeDuration(ms)).toBe(text);
+    const panel = displayedDurations({ total: ms, active: ms, waiting: 0 }, false);
+    expect(formatDuration(panel.total)).toBe(text);
+  });
+
+  it.each([null, Number.NaN, -300])("has nothing to print for %s", (ms) => {
+    expect(formatNodeDuration(ms)).toBeNull();
   });
 });
 

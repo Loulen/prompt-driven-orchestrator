@@ -5,6 +5,7 @@ import type { RunStatus } from "../../../shared/generated/RunStatus";
 import type { ScopedProvisioningRules } from "../../../shared/generated/ScopedProvisioningRules";
 import type { TreeCost } from "../../../shared/generated/TreeCost";
 import type { LastResume } from "../../../shared/generated/LastResume";
+import type { SecretRequest } from "../../../shared/generated/SecretRequest";
 import type { SetAside } from "../../../shared/generated/SetAside";
 
 // The terminal inset has three mutually exclusive display modes (#346):
@@ -83,4 +84,6 @@ export interface NodeDetailPanelProps {
   /** ADR-0133: the Run is set aside (`run.set_aside`), and its last Reprise (`run.last_resume`). */
   setAside?: SetAside | null;
   lastResume?: LastResume | null;
+  /** The secrets the Run's nodes requested. */
+  secretRequests?: readonly SecretRequest[];
 }

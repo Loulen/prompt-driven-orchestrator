@@ -30,6 +30,7 @@ import ChatPath from "./ChatPath";
 import ChatDrawer from "./ChatDrawer";
 import { ApproveSlotsContext } from "./approveSlots";
 import "./chatMode.css";
+import { AGENT_MIN_ROWS } from "../../../session/model/minRows";
 import { lazyView } from "../../../shared/lib/lazyView";
 
 const TmuxTerminal = lazyView(() => import("../../../session/components/TmuxTerminal"));
@@ -282,6 +283,7 @@ export default function ChatModePage({
                   session={`pdo-${run.run_id}-${nodeId}-iter-${node.iter}`}
                   status={node.status}
                   paneSource={{ runId: run.run_id, nodeId, iter: node.iter }}
+                  minRows={AGENT_MIN_ROWS}
                   toolbarEnd={
                     <Button size="sm" tone="ghost" onClick={terminal.closeTerminal} data-testid="chat-terminal-back">
                       Back to the conversation

@@ -144,3 +144,37 @@ describe("wirePointerAndKeys copy (#1046)", () => {
     expect(setData).not.toHaveBeenCalled();
   });
 });
+
+describe("wirePointerAndKeys wheel on a grid taller than its area", () => {
+  function area(scrollTop: number, overflowY = "auto") {
+    const { term, container } = fakeTerminal();
+    term.modes.mouseTrackingMode = "any";
+    container.style.overflowY = overflowY;
+    Object.defineProperties(container, { scrollHeight: { value: 200 }, clientHeight: { value: 80 } });
+    container.scrollTop = scrollTop;
+    const screen = container.appendChild(document.createElement("div"));
+    const reached = vi.fn();
+    screen.addEventListener("wheel", reached);
+    const wheel = (deltaY: number) => {
+      reached.mockClear();
+      const e = new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true });
+      screen.dispatchEvent(e);
+      return { reachedPane: reached.mock.calls.length > 0, prevented: e.defaultPrevented };
+    };
+    document.body.append(container);
+    return wheel;
+  }
+
+  it("scrolls the area first, then the pane once the area is at its end", () => {
+    const atBottom = area(120);
+    expect(atBottom(-50)).toEqual({ reachedPane: false, prevented: false });
+    expect(atBottom(50)).toEqual({ reachedPane: true, prevented: false });
+    const atTop = area(0);
+    expect(atTop(-50)).toEqual({ reachedPane: true, prevented: false });
+    expect(atTop(50)).toEqual({ reachedPane: false, prevented: false });
+  });
+
+  it("leaves the wheel to the pane when the area does not scroll", () => {
+    expect(area(0, "")(50)).toEqual({ reachedPane: true, prevented: false });
+  });
+});

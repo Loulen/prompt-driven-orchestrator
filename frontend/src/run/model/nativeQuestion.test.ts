@@ -35,6 +35,11 @@ describe("questionCardState (CORE-366)", () => {
     );
   });
 
+  it("stays open under the wait for a secret, which its hook leaves in place", () => {
+    const awaiting = { cause: "secret_requested", since: "", secret: "DEMO" };
+    expect(questionCardState(pending, { status: "awaiting_user", iter: 2, awaiting }, 2, true)).toBe("open");
+  });
+
   it("reads the answers, given here or at the terminal, and a dialog closed without one", () => {
     expect(questionCardState({ status: "ok", answered: true }, awaiting, 2, true)).toBe("answered");
     // ADR-0133: a session stopped with its Run set aside takes no keys.

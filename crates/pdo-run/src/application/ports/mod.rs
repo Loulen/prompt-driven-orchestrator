@@ -8,6 +8,7 @@ use std::pin::Pin;
 
 use pdo_harness::agent_choice::{AgentChoice, ResolvedCombo};
 use pdo_kernel::Actor;
+use pdo_session::domain::declared_wait::WaitRefusal;
 use pdo_skill::domain::delivery::SkippedSkill;
 use pdo_skill::domain::selection::{ActiveSkill, SkillRef};
 
@@ -338,6 +339,15 @@ pub trait DeclaredWaits: Send + Sync {
         node_id: &'a str,
         iter: i64,
     ) -> BoxFuture<'a, ()>;
+    /// The agent of `(node, iter)` requested the secret `name`: it waits on a
+    /// person, cause `secret_requested`; said again, nothing more.
+    fn on_secret_requested<'a>(
+        &'a self,
+        run_id: &'a str,
+        node_id: &'a str,
+        iter: i64,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<(), WaitRefusal>>;
 }
 
 /// A Trigger that fires a pipeline, as the overwrite warning names it.

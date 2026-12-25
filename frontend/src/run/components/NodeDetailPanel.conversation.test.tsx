@@ -6,10 +6,12 @@
  * terminal with the Conversation greyed and saying why. « Open the terminal »
  * switches this panel only.
  */
+import { AGENT_MIN_ROWS } from "../../session/model/minRows";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NodeState } from "../../shared/generated/NodeState";
+import type { SecretRequest } from "../../shared/generated/SecretRequest";
 import type { TranscriptEntry } from "../../shared/generated/TranscriptEntry";
 import type { TranscriptPage } from "../../shared/generated/TranscriptPage";
 
@@ -47,7 +49,7 @@ vi.mock("../../workspace/api/provisioning", async (importOriginal) => ({
   previewProvisioning: vi.fn().mockResolvedValue({ entries: [], rules: [], conflicts: [] }),
 }));
 vi.mock("../../session/components/TmuxTerminal", () => ({
-  default: () => <div data-testid="tmux-terminal" />,
+  default: ({ minRows }: { minRows?: number }) => <div data-testid="tmux-terminal" data-min-rows={minRows} />,
 }));
 vi.mock("../../shared/ui/resizable", () => ({
   ResizablePanelGroup: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -170,6 +172,42 @@ describe("the Mode Conversation of a node's panel (CORE-363)", () => {
     ]);
     await user.click(screen.getByText("Instructions PDO gave the agent"));
     expect(screen.getByTestId("conversation-brief-body")).toHaveTextContent("Do the thing.");
+  });
+
+  describe("a secret its agent requests", () => {
+    const awaiting = { cause: "secret_requested", message: "secret DEMO", secret: "DEMO", since: "2026-12-24T10:00:00Z" };
+    const waiting = () => node({ status: "awaiting_user", awaiting });
+    const requests: SecretRequest[] = [
+      { name: "DEMO", node_id: "worker", iter: 1, requested_at: "2026-12-24T10:00:00Z", state: "open" },
+    ];
+
+    it("closes the thread with its card, the reply box saying where the value goes", async () => {
+      render(<NodeDetailPanel node={waiting()} runId="r1" secretRequests={requests} />);
+      await screen.findByTestId("conversation-brief");
+      const rows = screen.getByTestId("conversation-view").querySelectorAll(".ri-cv__list > *");
+      expect(rows[rows.length - 1]).toHaveAttribute("data-testid", "secret-card");
+      expect(screen.getByTestId("awaiting-banner-title")).toHaveTextContent("Secret requested");
+      expect(screen.getByTestId("secret-notice")).toHaveTextContent("Don't paste the value here");
+      expect(screen.getByTestId("reply-box")).toHaveAttribute("data-awaiting");
+      expect(screen.getByTestId("reply-input")).toHaveAttribute("placeholder", "Message the agent…");
+    });
+
+    it("keeps its card under the Terminal, which shows no thread", () => {
+      pinTerminalPanel();
+      render(<NodeDetailPanel node={waiting()} runId="r1" secretRequests={requests} />);
+      // The card takes its height from the area, never from the agent's window.
+      expect(screen.getByTestId("tmux-terminal")).toHaveAttribute("data-min-rows", String(AGENT_MIN_ROWS));
+      // Right after the session's body: the layout that leaves the terminal its place.
+      const under = screen.getByTestId("under-terminal");
+      expect(within(under).getByTestId("secret-value")).toBeInTheDocument();
+      expect(under.previousElementSibling).toHaveClass("ri-session__body");
+    });
+
+    it("gives a script's terminal the rows its area shows", () => {
+      pinTerminalPanel();
+      render(<NodeDetailPanel node={node()} runId="r1" isScript />);
+      expect(screen.getByTestId("tmux-terminal")).not.toHaveAttribute("data-min-rows");
+    });
   });
 
   it("lays out its tabs Terminal first, then Conversation", () => {

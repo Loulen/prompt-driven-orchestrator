@@ -2079,7 +2079,7 @@ mod tests {
         for said in [
             "`pdo secret exec <NAME> -- <command>`",
             "`pdo secret list`",
-            "`pdo secret set <NAME> --run 20260101-120000-abc1234`",
+            "`pdo secret request <NAME>`",
             "Never print a secret",
         ] {
             assert!(preamble.contains(said), "{said}: {preamble}");

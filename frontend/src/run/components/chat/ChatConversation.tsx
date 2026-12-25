@@ -18,6 +18,7 @@ import ChatApprove from "./ChatApprove";
 import type { ThreadTail } from "../nodeDetail/conversation/ConversationView";
 import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import ReplyBox from "../nodeDetail/conversation/ReplyBox";
+import { SecretNotice } from "../nodeDetail/conversation/SecretRequestCard";
 import { InjectedActionsContext, type InjectedActions } from "./injected/InjectedActions";
 import MarkdownArtifactModal, { type ArtifactSource } from "../MarkdownArtifactModal";
 import type { InjectedReply } from "./injected/replyContext";
@@ -28,6 +29,7 @@ import ChatThread, { type ThreadFocus } from "./ChatThread";
 import type { SectionExtras } from "./NodeSection";
 import InputNeededLine from "./InputNeededLine";
 import { inputNeeded } from "../../model/inputNeeded";
+import { awaitsSecret } from "../../model/secretRequest";
 import type { TranscriptEntry } from "../../../shared/generated/TranscriptEntry";
 
 const NO_LIVE: LiveArtifactIO[] = [];
@@ -268,6 +270,7 @@ export default function ChatConversation({
           nodeId={recipientId}
           iter={recipient.iter}
           awaiting={replyAwaited(recipient)}
+          awaitsAbove={awaitsSecret(recipient)}
           proposed={proposedAnswers(recipient)}
           prefill={prefill}
           onSend={() => onSend(recipientId)}
@@ -275,12 +278,15 @@ export default function ChatConversation({
           onOpenTerminal={recipientId === nodeId ? openTerminal : undefined}
           notice={
             needed && (
-              <InputNeededLine
-                needed={needed}
-                name={recipients.find((r) => r.id === recipientId)?.name ?? recipientId}
-                onOpenTerminal={openTerminal}
-                onShowThread={recipientId === nodeId || !onSelectNode ? undefined : () => onSelectNode(recipientId)}
-              />
+              <>
+                <InputNeededLine
+                  needed={needed}
+                  name={recipients.find((r) => r.id === recipientId)?.name ?? recipientId}
+                  onOpenTerminal={openTerminal}
+                  onShowThread={recipientId === nodeId || !onSelectNode ? undefined : () => onSelectNode(recipientId)}
+                />
+                {needed.kind === "secret" && <SecretNotice />}
+              </>
             )
           }
           line={{

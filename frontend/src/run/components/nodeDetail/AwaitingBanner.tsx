@@ -36,6 +36,8 @@ const PAGELESS_CAUSES = new Set(["harness_dialog", "child_awaiting", "children_p
  * - `harness_dialog` (CORE-400): the harness asks a question at start (« Claude
  *   Code is asking you »), what to answer in the text, what follows each answer
  *   in the tooltip; no action, the answer goes in the terminal.
+ * - `secret_requested`: « Secret requested », its name; the card of the thread
+ *   takes the value.
  * `data-cause` is the assertion surface, the copy may move.
  *
  * CORE-628: a node that mounted a page offers its newest one (`pageAction`), except
@@ -124,6 +126,9 @@ export default function AwaitingBanner({
         Open Orchestration
       </Button>
     );
+  } else if (cause === "secret_requested") {
+    title = "Secret requested";
+    text = `${awaiting?.secret ?? "a secret"} · enter it in the card below`;
   } else if (cause === "harness_dialog") {
     // CORE-400: the harness blocks on a dialog at start; the words are its
     // table's, recorded with the wait. No action: the answer goes in the

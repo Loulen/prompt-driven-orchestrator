@@ -1,5 +1,6 @@
 //! `pdo secret`: the Secrets confiés of a Run (CONTEXT.md). `set` gives one,
-//! typed without echo or read from the standard input; `list` names them;
+//! typed without echo or read from the standard input; `request` asks a person
+//! for one, `refuse` answers it no; `list` names them;
 //! `exec` runs one command with one of them in its environment, read from the
 //! Dossier privé of the Run the session is in. None prints a value.
 
@@ -16,6 +17,7 @@ use pdo_runner::domain::contract::private_dir::RUN_PRIVATE_DIR_ENV;
 use pdo_workspace::domain::declared_env::secret_name_refusal;
 use serde_json::{json, Value};
 
+use super::secret_request::{missing, refuse, request};
 use super::silent_terminal::Silent;
 
 /// `pdo secret exec` could not run the command: no such secret, no Run. As
@@ -49,6 +51,25 @@ pub enum SecretAction {
         #[arg(last = true, required = true)]
         command: Vec<OsString>,
     },
+    /// Ask a person for a secret this Run lacks. From a node session. Does not
+    /// block: the node waits on its user, who gives or refuses it in the
+    /// node's panel, then PDO writes to the agent. Exits 0 when the node waits
+    /// for it or the Run has it already, 3 when refused (nothing changed).
+    Request {
+        /// Its name, the variable `pdo secret exec` will set.
+        name: String,
+    },
+    /// Refuse the secret a node asked for: its agent goes on without it.
+    Refuse {
+        /// The secret it waits for.
+        name: String,
+        /// The node that waits.
+        #[arg(long)]
+        node: String,
+        /// The Run. Default: `PDO_RUN_ID`, the Run of the node session.
+        #[arg(long)]
+        run: Option<String>,
+    },
     /// The names of the secrets of the Run, one by line. Never a value.
     List {
         /// The Run. Default: `PDO_RUN_ID`, the Run of the node session.
@@ -74,6 +95,8 @@ pub struct WithSecret {
 pub fn run_secret(action: SecretAction, start: fn(WithSecret) -> ExitCode) -> ExitCode {
     match action {
         SecretAction::Set { name, run } => exit_code(set(&name, run)),
+        SecretAction::Request { name } => request(&name),
+        SecretAction::Refuse { name, node, run } => exit_code(refuse(&name, &node, run)),
         SecretAction::List { run, json } => exit_code(list(run, json)),
         SecretAction::Exec { name, command } => match read_secret(&name) {
             Ok(value) => start(WithSecret {
@@ -89,7 +112,7 @@ pub fn run_secret(action: SecretAction, start: fn(WithSecret) -> ExitCode) -> Ex
     }
 }
 
-fn run_of(run: Option<String>) -> Result<String> {
+pub(super) fn run_of(run: Option<String>) -> Result<String> {
     run.or_else(|| std::env::var("PDO_RUN_ID").ok())
         .filter(|id| !id.trim().is_empty())
         .context("no Run: name it with --run <run-id>, or call this from a node session")
@@ -187,7 +210,7 @@ fn list(run: Option<String>, json: bool) -> Result<()> {
     Ok(())
 }
 
-fn secrets_of(run_id: &str) -> Result<Value> {
+pub(super) fn secrets_of(run_id: &str) -> Result<Value> {
     let r = segment(run_id);
     Daemon::from_env()
         .get(&format!("/runs/{r}/secrets"))?
@@ -195,7 +218,7 @@ fn secrets_of(run_id: &str) -> Result<Value> {
         .json()
 }
 
-fn erased(answer: &Value) -> Vec<&str> {
+pub(super) fn erased(answer: &Value) -> Vec<&str> {
     let names = answer["erased"].as_array().into_iter().flatten();
     names.filter_map(Value::as_str).collect()
 }
@@ -224,23 +247,6 @@ fn secret_in(dir: &Path, name: &str) -> Result<Option<Vec<u8>>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| format!("cannot read the secret {name}")),
     }
-}
-
-/// Why the Run has no secret `name`, and what gives it one. The daemon says
-/// whether it had one; unreachable, the answer stands without it.
-fn missing(name: &str) -> String {
-    let run_id = std::env::var("PDO_RUN_ID").unwrap_or_default();
-    let had = secrets_of(&run_id).is_ok_and(|answer| erased(&answer).contains(&name));
-    missing_sentence(name, &run_id, had)
-}
-
-fn missing_sentence(name: &str, run_id: &str, had: bool) -> String {
-    let why = if had {
-        format!("the secret {name} was erased when this Run ended, before it was reopened")
-    } else {
-        format!("no secret of this name in this Run: {name}")
-    };
-    format!("{why}. Ask the user to give it: pdo secret set {name} --run {run_id}")
 }
 
 #[cfg(test)]
@@ -272,16 +278,5 @@ mod tests {
         assert_eq!(secret_in(dir.path(), "DEMO").unwrap().unwrap(), b"a\n");
         assert!(secret_in(dir.path(), "OTHER").unwrap().is_none());
         assert!(secret_in(dir.path(), "../other").is_err());
-    }
-
-    #[test]
-    fn a_secret_missing_says_whether_the_run_had_it() {
-        let never = missing_sentence("DEMO", "r1", false);
-        assert!(never.starts_with("no secret of this name"), "{never}");
-        let erased = missing_sentence("DEMO", "r1", true);
-        assert!(erased.contains("erased when this Run ended"), "{erased}");
-        for sentence in [never, erased] {
-            assert!(sentence.ends_with("pdo secret set DEMO --run r1"));
-        }
     }
 }

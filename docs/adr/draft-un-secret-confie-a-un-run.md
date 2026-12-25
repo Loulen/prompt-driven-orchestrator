@@ -35,9 +35,24 @@ Nous décidons que :
    supprime une fois le Transcript gardé écrit. Empreinte absente ou illisible : l'archivage est
    incomplet, aucun transcript non masqué n'est gardé. L'empreinte protège un jeton ; un mot de
    passe devinable peut être essayé contre elle par qui lit les fichiers du daemon.
+8. **La demande est une attente déclarée** (ADR-0069), de cause `secret_requested`, et rend la main
+   aussitôt : `pdo secret request <nom>` ne bloque pas, l'agent termine son tour et PDO lui écrit
+   quand la demande est close. Un node n'en a qu'une ouverte à la fois. Une question posée
+   par-dessus ne la remplace pas.
+9. **Une demande se clôt de trois façons** : le secret donné, par la carte ou par `pdo secret set` ;
+   la demande refusée ; ou sans réponse, dès que l'attente finit autrement (une autre réponse de la
+   personne, la fin du node ou du Run). Dans les trois cas l'agent continue, et `pdo secret exec`
+   dit ce qu'il est advenu de la demande. Aucun délai ne la clôt : comme une question, elle attend
+   la personne.
+10. **La demande survit à la Mise de côté** (ADR-0133) et au retour d'un Runner perdu. Le secret
+    donné ou refusé demande la Reprise ; le premier message de la session reprise le dit à l'agent.
 
 ## Options écartées
 
+- **Une commande qui bloque jusqu'à la réponse** : elle dépasserait le délai de l'outil de l'agent,
+  et la Mise de côté, qui arrête la session, la couperait.
+- **Traiter le secret donné comme une Réponse gardée** (`KeptAnswer`) pour la Reprise : la
+  Conversation montrerait une phrase de PDO comme écrite par la personne.
 - **Garder la valeur jusqu'à l'archivage** pour masquer : elle resterait sur le disque des jours
   après la fin du Run.
 - **Masquer dès la fin du Run** : un Run réouvert continue son transcript.

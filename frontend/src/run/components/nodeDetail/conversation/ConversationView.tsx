@@ -9,13 +9,16 @@ import { brandName } from "../../../../shared/ui/brand/brand";
 import { needsTerminal, threadItems, type ThreadItem } from "../../../model/conversation";
 import { olderRemaining } from "../../../model/transcript";
 import type { CurrentAction } from "../../../model/chatWork";
+import { withSecretRows } from "../../../model/secretRequest";
 import { withSetAsideRows } from "../../../model/setAsideThread";
 import type { LastResume } from "../../../../shared/generated/LastResume";
+import type { SecretRequest } from "../../../../shared/generated/SecretRequest";
 import type { SetAside } from "../../../../shared/generated/SetAside";
 import { useTranscript } from "../../../store/useTranscript";
 import ActivityRow from "./ActivityRow";
 import BriefRow from "./BriefRow";
 import QuestionCard from "./QuestionCard";
+import SecretRequestCard from "./SecretRequestCard";
 import MessageBody from "../../chat/injected/MessageBody";
 
 /** How close to the top of the thread the older entries start loading, in px. */
@@ -35,6 +38,8 @@ interface ConversationViewProps {
   /** ADR-0133: the Run set aside, and its last Reprise: PDO's lines about them. */
   setAside?: SetAside | null;
   lastResume?: LastResume | null;
+  /** The secrets the Run's nodes requested. */
+  secretRequests?: readonly SecretRequest[];
 }
 
 /** What the thread tells its tail: the transcript read so far. */
@@ -58,7 +63,7 @@ export default function ConversationView(props: ConversationViewProps) {
   return <Thread key={`${props.runId}/${props.node.node_id}/${props.iter}`} {...props} />;
 }
 
-function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, setAside, lastResume }: ConversationViewProps) {
+function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, setAside, lastResume, secretRequests }: ConversationViewProps) {
   const nodeId = node.node_id;
   // Read from the newest end: the thread opens on its latest lines.
   const { view, loaded, error, loadOlder } = useTranscript(runId, nodeId, iter, live, "newest-first");
@@ -83,6 +88,18 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, setAsid
         lastResume,
       }),
     [view.entries, older, nodeId, iter, node.iter, nodeSetAside, setAside, lastResume],
+  );
+  const { status, iter: nodeIter } = node;
+  const rows = useMemo(
+    () =>
+      withSecretRows(items, {
+        node: { node_id: nodeId, status, iter: nodeIter },
+        nodeId,
+        iter,
+        requests: secretRequests,
+        fromStart: older === 0,
+      }),
+    [items, nodeId, status, nodeIter, iter, secretRequests, older],
   );
   const last = view.entries[view.entries.length - 1];
   // The last entry must be the transcript's last to tell what the agent is blocked on.
@@ -162,7 +179,7 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, setAsid
               </div>
             )
           )}
-          {items.map((item) => (
+          {rows.map((item) => (
             <ThreadRow key={item.key} item={item} runId={runId} nodeId={nodeId} iter={iter} live={live} node={node} onOpenTerminal={onOpenTerminal} />
           ))}
           {showTerminalCard && <OpenTerminalCard onOpen={onOpenTerminal} />}
@@ -208,6 +225,8 @@ export function ThreadRow({
           onOpenTerminal={onOpenTerminal}
         />
       );
+    case "secret":
+      return <SecretRequestCard runId={runId} node={node} request={item.request} />;
     case "brief":
       return <BriefRow text={item.text} />;
     case "activity":

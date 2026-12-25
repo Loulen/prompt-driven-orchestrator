@@ -3,11 +3,14 @@
 //! listed by name, erased when the Run ends. The log gets the name alone; the
 //! value is in no message, no log line and no error.
 //!
+//! A node asks for one in [`request`]; given, it resumes.
+//!
 //! What finds a value again in the Transcript gardé is kept apart, longer
 //! than the value ([`fingerprints`]): the archive masks it, days after the
 //! Run ended.
 
 pub(crate) mod fingerprints;
+pub mod request;
 
 use std::sync::Arc;
 
@@ -24,7 +27,7 @@ use crate::application::events::{append_event, load_projected, reload_run_state}
 use crate::application::gesture;
 use crate::application::operations::on_node;
 use crate::domain::event::{Event, EventKind};
-use crate::domain::state::{GivenSecret, RunState};
+use crate::domain::state::{GivenSecret, RunState, SecretRequest};
 use crate::Runs;
 
 /// The longest value taken: a key file, not a document.
@@ -49,6 +52,8 @@ pub struct SecretList {
     pub secrets: Vec<ListedSecret>,
     /// Those erased when the Run ended, not given again since.
     pub erased: Vec<String>,
+    /// Those its nodes requested, and what became of each request.
+    pub requests: Vec<SecretRequest>,
     /// Why the Runner could not be asked: `secrets` is then what the log
     /// says it was given.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -99,7 +104,7 @@ fn value_refusal(value: &str) -> Option<String> {
 
 impl Runs {
     /// Give `run_id` the secret `name`, over the one of that name: its nodes
-    /// can use it once this returned.
+    /// can use it once this returned, and those that wait for it resume.
     pub async fn give_secret(
         self: &Arc<Self>,
         actor: &Actor,
@@ -117,7 +122,7 @@ impl Runs {
         }
 
         // One at a time in a Run, and never while the end of the Run erases.
-        let _alone = self.secret_locks.of(run_id).write_owned().await;
+        let alone = self.secret_locks.of(run_id).write_owned().await;
         let (_, run) = load_projected(self, run_id)
             .await
             .map_err(SecretRefusal::Unread)?;
@@ -144,6 +149,8 @@ impl Runs {
             self.erase(run_id).await;
             return Err(SecretRefusal::Ended);
         }
+        drop(alone);
+        self.tell_all(actor, run_id, name).await;
         Ok(())
     }
 
@@ -208,6 +215,7 @@ impl Runs {
         let mut list = SecretList {
             secrets: run.secrets.given.into_iter().map(Into::into).collect(),
             erased: run.secrets.erased,
+            requests: run.secrets.requests,
             unchecked: None,
         };
         if run.status.is_terminal() {

@@ -10,6 +10,7 @@ use tracing::warn;
 use crate::application::affectation::{record_assignment_with, Assigned};
 use crate::application::events::{append_event, load_events};
 use crate::application::paths::effective_repo_root;
+use crate::domain::declared_wait::declared_again;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::projection;
 use crate::domain::set_aside::{cut_message, resumed_message};
@@ -92,12 +93,13 @@ impl Runs {
             .and_then(|aside| aside.answer_to(node_id).cloned())
             .filter(|kept| kept.iter == iter)
             .map(|kept| kept.text);
+        let news = crate::domain::secret_request::news(&fresh, node_id);
         let failure = match super::queue::bring_back(self, &events, &fresh, node_id, iter).await {
             Err(why) => Some(why),
             Ok(()) => {
                 let message = match cut {
                     true => cut_message(from, to),
-                    false => resumed_message(from, to, answer.as_deref()),
+                    false => resumed_message(from, to, news.as_deref(), answer.as_deref()),
                 };
                 let repo = effective_repo_root(self, &fresh);
                 let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);
@@ -119,7 +121,7 @@ impl Runs {
                     pdo_session::domain::pane::ReattachOutcome::Resumed => {
                         // A node cut at work carries on; one that waited
                         // still waits without an answer.
-                        if answer.is_none() && !cut {
+                        if answer.is_none() && news.is_none() && !cut {
                             self.waits_again(&fresh, node_id, iter).await;
                         }
                         None
@@ -162,7 +164,7 @@ impl Runs {
     async fn waits_again(&self, before: &RunState, node_id: &str, iter: i64) {
         let awaiting = before.nodes.get(node_id).and_then(|n| n.awaiting.as_ref());
         let payload = match awaiting {
-            Some(wait) => serde_json::json!({ "cause": wait.cause, "message": wait.message }),
+            Some(wait) => declared_again(wait),
             None => serde_json::json!({ "cause": "declared" }),
         };
         let event = Event {

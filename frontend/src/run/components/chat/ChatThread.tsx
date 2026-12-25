@@ -308,6 +308,7 @@ export default function ChatThread({
                 runStatus={run.status}
                 section={section}
                 node={run.nodes[section.nodeId]}
+                secretRequests={run.secrets?.requests}
                 loaded={loaded.has(section.key) || section.live || section.key === lastKey}
                 near={near.has(section.key)}
                 showBrief={showBrief}

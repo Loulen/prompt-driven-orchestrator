@@ -58,6 +58,7 @@ function NodeDetailPanelOfRun({
   noRepo = false,
   setAside = null,
   lastResume = null,
+  secretRequests,
 }: Props) {
   const [modal, setModal] = useState<ModalState | null>(null);
   // #588: whether the inline terminal has a live PTY socket (the banner's hint
@@ -175,7 +176,7 @@ function NodeDetailPanelOfRun({
   const iterLive = !isArchived && (selectedIterStatus === "running" || selectedIterStatus === "awaiting_user");
   // CORE-363: the Conversation or the Terminal; under the Conversation no terminal reports.
   // CORE-365: the Réponse under both, on the current iteration while it lives.
-  const session = useSessionView({ runId, node, isScript, iter: selectedIter, live: iterLive, setAside, lastResume });
+  const session = useSessionView({ runId, node, isScript, iter: selectedIter, live: iterLive, setAside, lastResume, secretRequests });
   const awaitsApproval =
     nodeAwaitsOnLatestIter && node.awaiting?.cause === "completion_not_released";
 

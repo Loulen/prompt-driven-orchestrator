@@ -159,7 +159,7 @@ async fn declared_secrets(state: &Runs, run_state: &RunState) -> Vec<String> {
 fn given_secrets(durable: &Path, run_state: &RunState) -> Result<Vec<SecretFingerprint>, String> {
     match fingerprints::remembered(durable) {
         Ok(Some(known)) => Ok(known),
-        Ok(None) if run_state.secrets.is_empty() => Ok(Vec::new()),
+        Ok(None) if run_state.secrets.never_given() => Ok(Vec::new()),
         Ok(None) => Err(format!(
             "the secrets given to the Run cannot be masked in its transcripts: {} is missing",
             durable.join(fingerprints::FINGERPRINTS).display()

@@ -6,12 +6,12 @@
 
 use std::collections::HashMap;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::domain::event::{Event, EventKind};
 use crate::domain::state::{
-    AWAITING_CAUSE_COMPLETION_NOT_RELEASED, AWAITING_CAUSE_DECLARED, AWAITING_CAUSE_HARNESS_DIALOG,
-    AWAITING_CAUSE_TURN_ENDED,
+    AwaitingInfo, AWAITING_CAUSE_COMPLETION_NOT_RELEASED, AWAITING_CAUSE_DECLARED,
+    AWAITING_CAUSE_HARNESS_DIALOG, AWAITING_CAUSE_SECRET_REQUESTED, AWAITING_CAUSE_TURN_ENDED,
 };
 
 /// The cause a `NodeAwaitingUser` carries. `declared_wait` writes `cause`; the
@@ -30,15 +30,50 @@ pub fn awaiting_cause(payload: Option<&Value>) -> Option<&str> {
 /// (CONTEXT.md § Durée active). Nor does `child_awaiting`, which is derived at
 /// read and never written to the log. A turn end (`turn_ended`, CORE-364) does:
 /// the agent gave the hand back to its human. A harness's dialog at start does
-/// (CORE-400): the node waits on a person's answer.
+/// (CORE-400): the node waits on a person's answer; the request of a secret too.
 pub fn opens_declared_wait(cause: &str) -> bool {
     cause == AWAITING_CAUSE_DECLARED
         || cause == AWAITING_CAUSE_TURN_ENDED
         || cause == AWAITING_CAUSE_COMPLETION_NOT_RELEASED
         || cause == AWAITING_CAUSE_HARNESS_DIALOG
+        || cause == AWAITING_CAUSE_SECRET_REQUESTED
 }
 
 pub use pdo_session::domain::declared_wait::SOURCE_AGENT_RESUMED;
+
+/// The `NodeAwaitingUser` payload that declares `wait` again as it was: every
+/// field its declaration carried (its question, the answers it proposes, the
+/// dialog, the secret). Its date is the new event's, and a child run's wait
+/// is derived at read, never written.
+pub fn declared_again(wait: &AwaitingInfo) -> Value {
+    let AwaitingInfo {
+        cause,
+        message,
+        since: _,
+        child_run_id: _,
+        options,
+        multi,
+        dialog,
+        secret,
+    } = wait;
+    let mut payload = json!({ "cause": cause });
+    if let Some(message) = message {
+        payload["message"] = json!(message);
+    }
+    if !options.is_empty() {
+        payload["options"] = json!(options);
+    }
+    if *multi {
+        payload["multi"] = json!(true);
+    }
+    if let Some(dialog) = dialog {
+        payload["dialog"] = json!(dialog);
+    }
+    if let Some(secret) = secret {
+        payload["secret"] = json!(secret);
+    }
+    payload
+}
 
 fn wait_millis(opened_at: &str, closed_at: &str) -> Option<f64> {
     let start = chrono::DateTime::parse_from_rfc3339(opened_at).ok()?;
@@ -132,4 +167,45 @@ pub fn declared_waits(events: &[Event]) -> HashMap<(String, i64), f64> {
         ledger.observe(event);
     }
     ledger.into_waits()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::projection::project;
+    use pdo_session::domain::secret_request::request_payload;
+
+    fn event(kind: EventKind, payload: Value) -> Event {
+        Event {
+            id: None,
+            run_id: "r".into(),
+            ts: "2026-01-01T00:00:00Z".into(),
+            node_id: (kind != EventKind::RunStarted).then(|| "a".into()),
+            kind,
+            iter: Some(1),
+            payload: Some(payload),
+        }
+    }
+
+    #[test]
+    fn a_wait_declared_again_keeps_all_it_carried() {
+        let dialog = json!({ "id": "trust", "title": "t", "hint": "h", "summary": "s" });
+        for declared in [
+            json!({ "cause": "turn_ended" }),
+            json!({ "cause": "declared", "message": "which one?" }),
+            json!({ "cause": "declared", "message": "which ones?",
+                    "options": ["blue", "green"], "multi": true }),
+            json!({ "cause": "harness_dialog", "message": "trust it?", "dialog": dialog }),
+            request_payload("DEMO"),
+        ] {
+            let run = project(&[
+                event(EventKind::RunStarted, json!({ "pipeline_name": "p" })),
+                event(EventKind::NodeStarted, json!({})),
+                event(EventKind::NodeAwaitingUser, declared.clone()),
+            ])
+            .unwrap();
+            let wait = run.nodes["a"].awaiting.as_ref().unwrap();
+            assert_eq!(declared_again(wait), declared);
+        }
+    }
 }

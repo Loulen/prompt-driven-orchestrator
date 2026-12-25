@@ -62,11 +62,13 @@ pub fn kept_or_mirrored_transcripts(
 
 /// Whether a Run's transcripts are read from its mirror, when it has one: a
 /// Run on a provided Runner always (nothing else of it is on the daemon's
-/// disk); a Run on the embedded Runner once it is no longer live. While it
-/// lives, its harness's own files are the live source: the mirror only gets
-/// a Tentative's conversation once it ended.
+/// disk), set aside included (it is on no Runner then, and only a Run of a
+/// provided one is); a Run on the embedded Runner once it is no longer live.
+/// While it lives, its harness's own files are the live source: the mirror
+/// only gets a Tentative's conversation once it ended.
 pub fn reads_its_mirror(run_state: &state::RunState) -> bool {
-    run_state.affectation.runner.is_some() || !run_state.status.is_live()
+    let affectation = &run_state.affectation;
+    affectation.runner.is_some() || affectation.set_aside.is_some() || !run_state.status.is_live()
 }
 
 pub use crate::application::durable_store::{

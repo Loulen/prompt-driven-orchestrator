@@ -254,6 +254,10 @@ pub(super) fn node_awaiting_user(state: &mut RunState, event: &Event) {
                     .and_then(|p| p.get("multi"))
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
+            let secret = payload
+                .and_then(|p| p.get("secret"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
             node.awaiting = Some(AwaitingInfo {
                 cause,
                 message,
@@ -262,6 +266,7 @@ pub(super) fn node_awaiting_user(state: &mut RunState, event: &Event) {
                 dialog,
                 options,
                 multi,
+                secret,
             });
         }
     }

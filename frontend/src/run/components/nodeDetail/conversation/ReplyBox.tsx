@@ -27,6 +27,8 @@ interface ReplyBoxProps {
   iter: number;
   /** The agent waits for the user (a declared wait, a turn end): the box says « Answer ». */
   awaiting: boolean;
+  /** The agent waits for something given above the box (a secret's card): tinted, never « Answer ». */
+  awaitsAbove?: boolean;
   /** The answers its wait proposes (CORE-367): chips above the box. */
   proposed?: ProposedAnswers | null;
   /**
@@ -87,6 +89,7 @@ export default function ReplyBox({
   nodeId,
   iter,
   awaiting,
+  awaitsAbove = false,
   proposed,
   prefill,
   line,
@@ -186,7 +189,7 @@ export default function ReplyBox({
   const status = replyStatus(outcome);
   const dialog = outcome.kind === "dialog" && <DialogRefusal onOpenTerminal={onOpenTerminal} />;
   return (
-    <div className="ri-reply" data-awaiting={awaiting ? "" : undefined} data-line={line ? "" : undefined} data-testid="reply-box">
+    <div className="ri-reply" data-awaiting={awaiting || awaitsAbove ? "" : undefined} data-line={line ? "" : undefined} data-testid="reply-box">
       {notice}
       {line && dialog}
       {status && line && !dialog && (

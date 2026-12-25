@@ -15,6 +15,15 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.5
+
+- In a pipeline that waits for its started nodes, a collection no longer ends the Run too early or too late. The Run used to halt, or complete, while other laps or a node launched by the collection were still at work, and to stay "running" for ever when the collection reached End before another node was done.
+- In a pipeline that waits for its started nodes, a Run that left on an edge to End with a reason keeps that reason when the last node to finish also leads to End. The Run used to end "completed" and the reason was lost.
+- A Run that halts, or is cancelled, while one of its nodes is being launched now stops that node too. It used to work on in the ended Run and read "Running" for ever. Two nodes that end a Run at the same moment no longer write its end twice.
+- A Run halted by an edge to End with a reason now stops the nodes still at work, and each says why. They used to read "Running" for ever, their timer going on. Cancelling a Run also stops every running lap of a collection, not only the latest.
+- A loop that is out of laps, or closed by hand, and leaves through an edge to End with a reason now ends its Run "halted" with that reason. Depending on the order of the edges in the pipeline, the Run could end "completed" and the reason was lost.
+- In a pipeline that waits for its started nodes, a legacy loop node whose done port leads to both End and another node no longer leaves the Run "running" for ever: the Run ends once that node is done.
+
 ## 2.143.4
 
 - A command sent to a Run that does not exist answers "run not found" and writes nothing. Killing, skipping, completing, renaming or injecting with a mistyped Run id used to answer "ok". A refused `start_node` no longer leaves a `command_issued` event.

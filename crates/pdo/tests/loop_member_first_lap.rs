@@ -49,7 +49,7 @@ fn seed(repo: &std::path::Path) -> anyhow::Result<()> {
 }
 
 /// Waits until `node_id` runs `iter`, its session up.
-async fn wait_for_lap(daemon: &TestDaemon, run_id: &str, node_id: &str, iter: i64) {
+pub async fn wait_for_lap(daemon: &TestDaemon, run_id: &str, node_id: &str, iter: i64) {
     wait_run(
         daemon,
         run_id,
@@ -72,7 +72,7 @@ async fn wait_for_lap(daemon: &TestDaemon, run_id: &str, node_id: &str, iter: i6
 
 /// Completes `node_id` on `iter` with `frontmatter` in its output, as
 /// `pdo complete` does.
-async fn complete_lap(
+pub async fn complete_lap(
     daemon: &TestDaemon,
     run_id: &str,
     node_id: &str,

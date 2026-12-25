@@ -244,6 +244,7 @@ fn upstream_resolved(
         })
         .map(|e| e.source.node.as_str())
         .collect();
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
 
     upstream.iter().all(|src| {
         // A collection-region member upstream is a BARRIER input: it counts as
@@ -258,7 +259,13 @@ fn upstream_resolved(
                     .get(region.id.as_str())
                     .is_some_and(|cs| cs.done);
         }
-        if just_completed == Some(*src) {
+        // Every lap has its own fan-in: a member settled on an earlier lap, still
+        // to come in this one, holds the target; one that cannot come does not.
+        let owes = laps.owes_this_lap(src, target_node_id, just_completed);
+        if owes == Some(true) {
+            return false;
+        }
+        if just_completed == Some(*src) || owes == Some(false) {
             return true;
         }
         if run_state

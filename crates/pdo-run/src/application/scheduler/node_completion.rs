@@ -14,6 +14,7 @@ use crate::application::scheduler::frontmatter::resolve_completed_frontmatter;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::application::scheduler::frontmatter::resolve_source_frontmatter;
 use crate::application::scheduler::interpreter::{ActionOutcome, SpawnDedup};
+use crate::application::scheduler::lap_release::release_the_lap;
 use crate::application::scheduler::{advance as run_advance, interpreter as scheduler_interpreter};
 use crate::domain::scheduler;
 use crate::domain::scheduler::dispatcher as scheduler_dispatcher;
@@ -112,6 +113,9 @@ pub async fn handle_node_completion(
         }
     }
 
+    if release_the_lap(state, &spawn_ctx, completed_node_id, source_iter).await {
+        return;
+    }
     settle_loops_collections_and_end(state, &spawn_ctx, source_iter).await;
 }
 

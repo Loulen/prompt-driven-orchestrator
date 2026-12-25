@@ -7,6 +7,9 @@
 //!   `loop` node, the collection fan-out and its barrier.
 //! - [`diagnostics`]: why a convergence went `unrouted`.
 //! - [`liveness`]: the nodes the Run can no longer reach.
+//! - [`lap_in_progress`]: what the lap in progress of a bounded loop still owes
+//!   to the nodes that wait in it, or after it; [`lap_release`]: what starts
+//!   when it no longer does.
 //! - [`end_wait`]: the end of a Run whose started nodes are still alive
 //!   (ADR-0086).
 //! - [`dispatcher`]: the nodes ready to spawn, and the ones the session cap
@@ -28,6 +31,16 @@ mod forced_end_tests;
 mod forward;
 #[cfg(test)]
 mod lap_alignment_tests;
+#[cfg(test)]
+mod lap_exit_tests;
+mod lap_in_progress;
+#[cfg(test)]
+mod lap_in_progress_fuzz_tests;
+#[cfg(test)]
+mod lap_in_progress_tests;
+#[cfg(test)]
+mod lap_play_tests;
+mod lap_release;
 mod liveness;
 #[cfg(test)]
 mod loop_exit_reason_tests;
@@ -41,6 +54,8 @@ use diagnostics::*;
 pub use edges::*;
 pub use end_wait::*;
 use forward::*;
+use lap_in_progress::*;
+pub use lap_release::*;
 pub use liveness::*;
 pub use loops::*;
 pub use regions::*;

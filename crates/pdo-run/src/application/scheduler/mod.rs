@@ -8,6 +8,7 @@ mod children_binding;
 mod completion_head;
 pub mod frontmatter;
 pub mod interpreter;
+mod lap_release;
 pub mod node_completion;
 pub mod prune;
 pub(crate) mod run_end;

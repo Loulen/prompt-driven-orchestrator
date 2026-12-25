@@ -1,0 +1,124 @@
+//! What the end of a node releases in the lap in progress of a bounded loop: the
+//! joins whose last feeder died, the members late by a lap.
+
+use super::*;
+use pdo_pipeline::domain::pipeline::{LoopKind, LoopRegion};
+
+/// What the end of `completed` released in the bounded loops it is a member of,
+/// or feeds: the nodes that waited for a feeder that can no longer run in the
+/// lap in progress, and the members that were still on an earlier lap when an
+/// edge of this one fired into them. The edges of their ended producers are
+/// replayed into them alone, as [`released_by_pruning`] does; one that must
+/// still wait is not started. Call it on the Run as the routing of `completed`
+/// left it.
+pub fn released_in_lap(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    completed: &str,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> Vec<SchedulerAction> {
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
+    let feeds = |region: &LoopRegion| {
+        let mut edges = pipeline.edges.iter();
+        edges.any(|e| e.source.node == completed && is_member(region, &e.target.node))
+    };
+    let mut actions = Vec::new();
+    for region in &pipeline.loops {
+        if region.kind == LoopKind::Bounded && (is_member(region, completed) || feeds(region)) {
+            for action in laps.released(region) {
+                if !actions.contains(&action) {
+                    actions.push(action);
+                }
+            }
+        }
+    }
+    actions
+}
+
+impl<'a> Laps<'a> {
+    /// What starts now in `region`, or right after it ([`released_in_lap`]).
+    fn released(&self, region: &LoopRegion) -> Vec<SchedulerAction> {
+        let (pipeline, run_state) = (self.pipeline, self.run_state);
+        let (fields, vars) = (self.frontmatter_by_node, self.vars);
+        let lap = lap_in_progress(pipeline, run_state, region);
+        let empty = HashMap::new();
+        let mut actions = Vec::new();
+        for target in self.waiting(region, lap) {
+            for producer in self.producers(region, lap, target) {
+                let own = fields.get(producer).unwrap_or(&empty);
+                let only = Some(target);
+                actions.extend(route_outgoing_edges(
+                    pipeline, run_state, producer, vars, own, fields, only,
+                ));
+            }
+            if !is_member(region, target) {
+                // The exits an exhausted loop or a collection takes on its own.
+                let into_target = |a: &SchedulerAction| matches!(a, SchedulerAction::Spawn { node_id, .. } if node_id == target);
+                let left = replay_left_loops(pipeline, run_state, fields, vars);
+                let fired = replay_fired_barriers(pipeline, run_state, fields, vars);
+                actions.extend(left.into_iter().chain(fired).filter(into_target));
+            }
+        }
+        for action in &mut actions {
+            // A producer outside the loop counts no lap: its member runs this one.
+            if let SchedulerAction::Spawn { node_id, iter } = action {
+                if is_member(region, node_id) {
+                    *iter = lap;
+                }
+            }
+        }
+        actions
+    }
+
+    /// The nodes that may have waited for a member of `region`: the members
+    /// behind `lap`, and the nodes it feeds that never ran. Not `End`, evaluated
+    /// again after each completion ([`end_reached_action`]), nor a `loop` or a
+    /// `switch`, which no session runs.
+    fn waiting(&self, region: &LoopRegion, lap: i64) -> Vec<&'a str> {
+        let entry = entry(self.pipeline, region);
+        self.pipeline
+            .nodes
+            .iter()
+            .filter(|n| {
+                !matches!(
+                    n.node_type,
+                    NodeType::Start | NodeType::End | NodeType::Loop | NodeType::Switch
+                )
+            })
+            .map(|n| n.id.as_str())
+            .filter(|id| {
+                let node = self.run_state.nodes.get(*id);
+                if is_member(region, id) {
+                    return entry != Some(id)
+                        && node.is_none_or(|n| n.status.is_settled_complete() && n.iter < lap);
+                }
+                let mut feeders = self.pipeline.edges.iter().filter(|e| e.target.node == *id);
+                node.is_none() && feeders.any(|e| is_member(region, &e.source.node))
+            })
+            .collect()
+    }
+
+    /// The nodes whose edge may start `target` now: ended, at `lap` when both
+    /// are members. A forced route already started its target, waiting for
+    /// nobody.
+    fn producers(&self, region: &LoopRegion, lap: i64, target: &str) -> Vec<&'a str> {
+        let mut producers: Vec<&str> = self
+            .pipeline
+            .edges
+            .iter()
+            .filter(|e| e.target.node == target && e.source.node != target)
+            .map(|e| e.source.node.as_str())
+            .filter(|id| {
+                self.has_ended(id)
+                    && !self.run_state.forced_routes.contains_key(*id)
+                    && (!is_member(region, target)
+                        || !is_member(region, id)
+                        || self.settled_at(id, lap))
+            })
+            .collect();
+        producers.sort_unstable();
+        producers.dedup();
+        producers
+    }
+}

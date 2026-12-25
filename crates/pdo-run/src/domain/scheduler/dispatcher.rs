@@ -51,6 +51,11 @@ fn reset_member_lap(pipeline: &PipelineDef, run_state: &RunState, node_id: &str)
 /// held, and the loop's routing starts it once the loop exits — PASS,
 /// exhaustion, `end_region` or a `force_route` release it
 /// ([`super::liveness::bounded_loop_still_iterating`]).
+///
+/// Hold too the nodes a member of a bounded loop still owes its output of the
+/// lap in progress: the projection counts a feeder that ran an earlier lap. A
+/// member that never ran starts at the lap of its feeders, not at lap 1, whose
+/// back-edge would be dropped as stale.
 pub fn hold_pending_loop_exits(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -58,10 +63,16 @@ pub fn hold_pending_loop_exits(
     frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     vars: &HashMap<String, serde_yaml::Value>,
 ) -> Vec<ReadySpawn> {
+    let laps = super::Laps::new(pipeline, run_state, frontmatter_by_node, vars);
     ready
         .into_iter()
         .filter(|r| {
             !loop_exit_pending_into(pipeline, run_state, &r.node_id, frontmatter_by_node, vars)
+                && !super::held_by_the_lap(laps, &r.node_id)
+        })
+        .map(|r| ReadySpawn {
+            iter: super::lap_of_the_feeders(laps, &r.node_id).map_or(r.iter, |lap| lap.max(r.iter)),
+            node_id: r.node_id,
         })
         .collect()
 }

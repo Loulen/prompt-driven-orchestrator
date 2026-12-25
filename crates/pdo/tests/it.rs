@@ -728,6 +728,10 @@ mod retry_before_loop;
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;
 
+// A join of a loop waits for its feeders at every lap (CORE-688).
+#[path = "loop_join_lap.rs"]
+mod loop_join_lap;
+
 // The exit of a loop keeps its `reason:` (CORE-665).
 #[path = "loop_exit_reason.rs"]
 mod loop_exit_reason;

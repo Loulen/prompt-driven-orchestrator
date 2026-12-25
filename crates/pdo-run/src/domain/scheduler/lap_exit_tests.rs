@@ -1,0 +1,205 @@
+//! A node after a bounded loop waits for the members that feed it to run the
+//! last lap, unless they no longer can.
+
+use super::convergence_tests::node;
+use super::lap_play_tests::{play, Play, NOTHING, TRIANGLE};
+use crate::domain::state::NodeStatus;
+
+/// `ship`, after the loop, is fed by the gate `c` on PASS and by `b`, behind `s`.
+fn ship_after_the_loop(into_b: &'static str) -> Play {
+    let edges = [
+        ("start", "a", ""),
+        ("a", "c", ""),
+        ("a", "s", ""),
+        ("s", "b", into_b),
+        ("b", "ship", ""),
+        ("b", "a", "AGAIN"),
+        ("c", "ship", "PASS"),
+        ("c", "a", "FAIL"),
+        ("ship", "end", ""),
+    ];
+    let mut p = play(&edges, &["a", "b", "c", "s"], 3, &[]);
+    p.done("a", "x");
+    p.done("s", "GO");
+    p.done("b", "x");
+    assert_eq!(p.done("c", "FAIL"), ["a2"]);
+    p.done("a", "x");
+    assert_eq!(p.done("c", "PASS"), NOTHING, "b may still run lap 2");
+    p
+}
+
+#[test]
+fn a_node_after_the_loop_waits_for_its_feeder_to_run_the_last_lap() {
+    let mut p = ship_after_the_loop("");
+    assert_eq!(p.done("s", "x"), ["b2"]);
+    assert_eq!(p.done("b", "x"), ["ship1"]);
+    assert_eq!(p.done("ship", "x"), ["END"]);
+}
+
+#[test]
+fn a_node_after_the_loop_starts_when_the_branch_it_waited_for_dies() {
+    assert_eq!(ship_after_the_loop("GO").done("s", "NO"), ["ship1"]);
+}
+
+/// The feeder ends lap 1 late, the gate said PASS at lap 2: it runs lap 2 first.
+#[test]
+fn a_node_after_the_loop_does_not_start_on_a_feeder_late_by_a_lap() {
+    let edges = [
+        ("start", "a", ""),
+        ("a", "c", ""),
+        ("a", "b", ""),
+        ("b", "ship", ""),
+        ("b", "a", "AGAIN"),
+        ("c", "ship", "PASS"),
+        ("c", "a", "FAIL"),
+        ("ship", "end", ""),
+    ];
+    let mut p = play(&edges, &["a", "b", "c"], 3, &[]);
+    p.done("a", "x");
+    p.done("c", "FAIL");
+    p.done("a", "x");
+    assert_eq!(p.done("c", "PASS"), NOTHING);
+    assert_eq!(p.done("b", "x"), ["b2"]);
+    assert_eq!(p.done("b", "x"), ["ship1"]);
+}
+
+/// `ship` also waits for `y`, outside the loop: `y` ended while `b` could still
+/// come, and it is `y`'s edge that starts `ship` once `b` cannot.
+#[test]
+fn a_branch_that_dies_releases_a_node_fed_from_outside_the_loop() {
+    let edges = [
+        ("start", "a", ""),
+        ("start", "y", ""),
+        ("a", "c", ""),
+        ("a", "s", ""),
+        ("s", "b", "GO"),
+        ("b", "ship", "OK"),
+        ("b", "a", "AGAIN"),
+        ("y", "ship", "OK"),
+        ("c", "a", "FAIL"),
+        ("c", "end", "PASS"),
+        ("ship", "end", ""),
+    ];
+    let mut p = play(&edges, &["a", "b", "c", "s"], 3, &[]);
+    p.done("a", "x");
+    p.done("s", "GO");
+    p.done("b", "OK");
+    p.done("c", "FAIL");
+    p.done("a", "x");
+    p.done("c", "PASS");
+    assert_eq!(p.done("y", "OK"), NOTHING, "b may still run lap 2");
+    assert_eq!(p.done("s", "NO"), ["ship1"]);
+}
+
+/// The last lap leaves by an exit read off the member that closes it: the node
+/// it leads to starts all the same when it had to wait.
+#[test]
+fn an_exhausted_loop_s_exit_starts_once_the_branch_it_waited_for_dies() {
+    let mut edges = vec![
+        ("start", "a", ""),
+        ("a", "c", ""),
+        ("a", "s", ""),
+        ("s", "b", "GO"),
+        ("b", "ship", ""),
+        ("b", "a", "AGAIN"),
+        ("a", "ship", "FAIL"),
+        ("c", "a", "FAIL"),
+    ];
+    edges.push(("ship", "end", ""));
+    let mut p = play(&edges, &["a", "b", "c", "s"], 2, &[]);
+    p.done("a", "x");
+    p.done("s", "GO");
+    p.done("b", "x");
+    p.done("c", "FAIL");
+    p.done("a", "x");
+    assert_eq!(p.done("c", "FAIL"), NOTHING, "exhausted, b may still run");
+    assert_eq!(p.done("s", "NO"), ["ship1"]);
+}
+
+/// Nothing leads from `s` or `b` back to the entry: they run at lap 1 only.
+#[test]
+fn a_member_with_no_way_back_to_the_entry_holds_nobody_at_a_later_lap() {
+    let edges = [
+        ("start", "a", ""),
+        ("a", "c", ""),
+        ("a", "s", ""),
+        ("s", "b", ""),
+        ("b", "ship", ""),
+        ("c", "ship", "PASS"),
+        ("c", "a", "FAIL"),
+        ("ship", "end", ""),
+    ];
+    let mut p = play(&edges, &["a", "b", "c", "s"], 3, &[]);
+    p.all_done(&["a", "s", "b"]);
+    p.done("c", "FAIL");
+    assert_eq!(p.done("a", "x"), ["c2"]);
+    assert_eq!(p.done("c", "PASS"), ["ship1"]);
+}
+
+/// The loop's branch was not taken: its entry, pruned, will never come, and
+/// neither will `b`. `ship` starts on the other branch.
+#[test]
+fn a_loop_never_entered_holds_nobody() {
+    let edges = [
+        ("start", "x", ""),
+        ("x", "a", "LOOP"),
+        ("x", "y", "SKIP"),
+        ("a", "b", ""),
+        ("b", "a", "FAIL"),
+        ("b", "ship", "PASS"),
+        ("y", "ship", ""),
+        ("ship", "end", ""),
+    ];
+    let mut p = play(&edges, &["a", "b"], 3, &[]);
+    for id in ["a", "b"] {
+        let mut skipped = node(id, &[(1, NodeStatus::Skipped)]);
+        skipped.pruned = true;
+        p.run.nodes.insert(id.into(), skipped);
+    }
+    p.done("x", "SKIP");
+    assert_eq!(p.done("y", "x"), ["ship1"]);
+}
+
+/// The bound lowered under the lap in progress: nobody starts in it any more, so
+/// nobody is waited for.
+#[test]
+fn a_lap_past_the_lowered_bound_holds_nobody() {
+    let mut edges = TRIANGLE.to_vec();
+    edges.extend([
+        ("start", "y", ""),
+        ("y", "ship", "OK"),
+        ("b", "ship", ""),
+        ("ship", "end", ""),
+    ]);
+    let mut p = play(&edges, &["a", "b", "c"], 3, &[]);
+    p.all_done(&["a", "b"]);
+    assert_eq!(p.done("c", "FAIL"), ["a2"]);
+    p.run.region_max_iter_overrides.insert("l".into(), 1);
+    assert_eq!(p.done("a", "x"), NOTHING);
+    assert_eq!(p.done("y", "OK"), ["ship1"]);
+}
+
+/// The readiness sweep alone, between a completion in the log and its routing.
+#[test]
+fn the_sweep_holds_a_node_after_the_loop_until_its_feeder_ran_the_lap() {
+    let edges = [
+        ("start", "a", ""),
+        ("start", "y", ""),
+        ("a", "b", ""),
+        ("b", "c", ""),
+        ("b", "ship", ""),
+        ("y", "ship", ""),
+        ("c", "a", "FAIL"),
+        ("c", "end", "PASS"),
+        ("ship", "end", ""),
+    ];
+    let mut p = play(&edges, &["a", "b", "c"], 3, &[]);
+    p.all_done(&["a", "b"]);
+    assert_eq!(p.done("c", "FAIL"), ["a2"]);
+    p.settle("y", "x");
+    p.log.clear();
+    p.sweep();
+    assert_eq!(p.log, NOTHING, "b ran lap 1 and is due at lap 2");
+    assert_eq!(p.done("a", "x"), ["b2"]);
+    assert_eq!(p.done("b", "x"), ["c2", "ship1"]);
+}

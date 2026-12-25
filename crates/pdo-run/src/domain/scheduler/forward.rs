@@ -13,6 +13,8 @@ use super::*;
 /// - a bounded-region member is never spawned past its effective `max_iter`;
 /// - a member fed by a member of its region runs its producer's lap (never run,
 ///   invalidated by a Retry, or lagging), never a lap behind or ahead of it;
+/// - a member several others feed runs the lap in progress, never one already
+///   over that a slow producer ends late ([`late_into_a_join`]);
 /// - a region entry a Retry upstream reset runs the region's current lap, the
 ///   one the relance de boucle opened;
 /// - a pure self-edge is inert outside a region.
@@ -85,6 +87,9 @@ pub(super) fn forward_spawn_iter(
         // source's output. The region entry is fed by the re-entry edge, whose
         // lap the loop's routing decides.
         if region.members.iter().any(|m| m == source_id) && Some(target_id) != entry.as_deref() {
+            if late_into_a_join(pipeline, run_state, source_id, target_id) {
+                return None;
+            }
             let source_iter = run_state.nodes.get(source_id).map(|n| n.iter).unwrap_or(1);
             return match run_state.nodes.get(target_id) {
                 Some(ts) if ts.iter >= source_iter => None,

@@ -8,5 +8,5 @@
  * (`crates/tidy/tests/shared_module.rs`, at every level of `make test`) fails when these lines
  * drift from those two sources.
  */
-export const UI_MODULE_VERSION = "0.64.3";
+export const UI_MODULE_VERSION = "0.64.4";
 export const UI_MODULE_MAJOR = 1;

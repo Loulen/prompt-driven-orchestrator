@@ -423,7 +423,8 @@ it("What's new: the versions missed and their notes, or why only the ones of thi
     ["no release source", { source_url: null, source: null, latest_version: null, newer_available: false }, { fallback_reason: "no source", latest_version: null, missed_versions: [] }],
     ["the daemon fails", {}, new Status(500, { error: "no changelog" })],
     ["a distribution", distribution, { latest_version: "0.4.0", missed_versions: ["0.4.0"] }],
-    ["installed nobody knows how", { install_method: "unknown", can_apply: false }, {}],
+    // What to type to update, before why the app does not: the reason alone helps nobody.
+    ["installed nobody knows how", { install_method: "unknown", manual_command: "Build from source, then restart the daemon.", can_apply: false, apply_blocked_reason: "The install method was not detected." }, {}],
     ["no command", { ...distribution, manual_command: null, can_apply: false, apply_blocked_reason: "Update it by hand." }, {}],
     ["an update already runs", { can_apply: false, apply_blocked_reason: "An update is already running." }, {}],
   ];
@@ -495,7 +496,7 @@ it("What's new: the versions missed and their notes, or why only the ones of thi
       "What's new v2.140.0 → v2.142.0 · 2 behind [100%] [<maximize2> Expand] [<x> Close]",
       "2.142.0",
       "Faster.",
-      "<triangle-alert> Install method not detected‹brew upgrade pdo›",
+      "<triangle-alert> Install method not detected‹Build from source, then restart the daemon.›",
       "[<sliders-horizontal>Version & update]‹Settings › General › Version & update›",
     ],
     "no command": [

@@ -36,9 +36,13 @@ impl Pipelines {
             return Err(PipelineError::NotFound);
         }
         let replacement = parse_pipeline(yaml)?.pipeline;
-        // The file as it was is a version before it is replaced.
-        if let Err(e) = self.ensure_versions(id).await {
-            tracing::warn!("versions of pipeline {id}: unreadable: {e:?}");
+        // The file as it was is a version before it is replaced, even one
+        // written outside PDO a moment ago.
+        {
+            let _one_at_a_time = self.version_writes.lock().await;
+            if let Err(e) = self.catch_up_with_file(id).await {
+                tracing::warn!("pipeline {id}: not kept as a version before its overwrite: {e:?}");
+            }
         }
         self.registry
             .write(id, yaml)

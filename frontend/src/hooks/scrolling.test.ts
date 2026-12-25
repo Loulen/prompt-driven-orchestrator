@@ -229,6 +229,13 @@ it("the index follows the scroll, holds a section jumped to, and gives the hand 
   [...short.content.children].forEach((section, i) => (section.getBoundingClientRect = () => new DOMRect(0, 50 + 100 * i, 100, 100)));
   expect(renderHook(() => useScrollSpy(["one", "two"], ref(short.el), true)).result.current.active).toBe("one");
 
+  // The app zoomed in: the browser counts the page a few pixels longer than it can scroll, the last section is there all the same.
+  const zoomed = longPage();
+  zoomed.size.height = 956;
+  const big = renderHook(() => useScrollSpy(["one", "two", "three"], ref(zoomed.el), true)).result;
+  const zoomedIn = [600, 650].map((to) => (act(() => void ((zoomed.el.scrollTop = to), fireEvent.scroll(zoomed.el))), big.current.active));
+  expect(zoomedIn).toEqual(["two", "three"]);
+
   // Without a page to look at, the first one; and a section that is not on the page is left out.
   expect(renderHook(() => useScrollSpy(["x", "y"], ref(null), true)).result.current.active).toBe("x");
   const other = renderHook(() => useScrollSpy(["gone", "two"], ref(el), true));

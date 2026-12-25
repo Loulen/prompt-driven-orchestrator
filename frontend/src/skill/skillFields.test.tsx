@@ -233,6 +233,18 @@ it("the list opens at the caret, under it or above it, follows the page, and kee
   await settle();
   places.push(placed());
   expect(places).toEqual([["below", "132px", "", "40px", "280px", "330px"], ["above", "", "20px", "40px", "280px", "330px"], ["below", "232px", "", "40px", "280px", "330px"]]);
+  // As tall as its rows and its foot: it opens above as soon as they do not all fit under the caret, 32 px below the top of the field.
+  const height = (el: HTMLElement, name: string, px: number) => Object.defineProperty(el, name, { configurable: true, value: px });
+  height(screen.getByTestId("skill-completion-rows"), "scrollHeight", 150);
+  height(screen.getByTestId("skill-completion-list").lastElementChild as HTMLElement, "offsetHeight", 20);
+  const room: unknown[] = [];
+  for (const left of [260, 220, 200, 180, 100]) {
+    top = window.innerHeight - left;
+    fireEvent(window, new Event("resize"));
+    await settle();
+    room.push([left, placed()[0]]);
+  }
+  expect(room).toEqual([[260, "below"], [220, "below"], [200, "above"], [180, "above"], [100, "above"]]);
 
   // The rows: 60 px of them are seen, each is 20 px high, a head 16.
   const rows = screen.getByTestId("skill-completion-rows");

@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { aroundEachStats, choose, crumbs, hint, key, openRow, openStats, page, PERFORMANCE, press, rank, ranking, reads, settled, spoken, spread, stats, table, tab, toggle, took } from "../test/statsWindow";
 
@@ -473,6 +473,13 @@ it("the plots zoom from the whole range to the box, on an axis of their own or a
   const chosen = [screen.getByRole("radio", { name: "Fenced" }).getAttribute("aria-checked"), document.activeElement?.getAttribute("aria-label")];
   await rank("ship");
   expect([chosen, screen.getByRole("radio", { name: "Fenced" }).getAttribute("aria-checked")]).toEqual([["true", "Fenced"], "true"]);
+  // Always the same figure, which is then the end of its axis: the thin box that is left stays in its frame.
+  cleanup();
+  const same = took("claude", [1, 1], { context: spread([320_000, 320_000, 320_000, 320_000, 320_000]) });
+  await open({ performance: { ...PERFORMANCE, infrastructure: [], infrastructure_total: { harnesses: [] }, by_pipeline: [{ ...PERFORMANCE.by_pipeline[2], harnesses: [same] }] } });
+  await radio("Full");
+  const drawn = [...document.querySelectorAll<HTMLElement>("[data-testid=performance-context-boxplot] > [style*=width]")].map((el) => [parseFloat(el.style.left), parseFloat(el.style.width)]);
+  expect(drawn).toEqual([[100, 0], [99.5, 0.5]]);
 });
 
 it("the kinds of nodes filter the rows; a total some of whose nodes are hidden says « filtered »", async () => {

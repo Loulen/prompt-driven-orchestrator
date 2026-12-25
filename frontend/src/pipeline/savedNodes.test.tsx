@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, createEvent, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { hit, middle } from "../test/canvasPage";
 import { changed, daemon, openEditor, picked, startEditor, stopEditor, tab, toasts } from "../test/editor";
@@ -84,8 +84,16 @@ it("finds a saved node from the keyboard alone", async () => {
   act(() => field().focus());
   await keys("ER");
   show("two letters");
-  fireEvent.mouseMove(at("library-entry-Linter"), { movementX: 0, movementY: 0 });
-  fireEvent.pointerLeave(at("library-entry-Linter"));
+  // At rest, the list moved under it: neither the row that comes nor the one that goes takes the keyboard.
+  const entry = at("library-entry-Linter");
+  const holds: boolean[] = [];
+  const pointer = async (event: () => unknown) => (event(), await settle(100), holds.push(document.activeElement === field()));
+  fireEvent.pointerMove(at("library-submenu"));
+  await pointer(() => fireEvent.mouseMove(entry));
+  await pointer(() => fireEvent.pointerLeave(entry));
+  // It moved for good: the row under it takes over.
+  await pointer(() => fireEvent(entry, Object.defineProperty(createEvent.mouseMove(entry), "movementX", { value: 4 })));
+  expect(holds).toEqual([true, true, false]);
   await keys("z");
   show("the list moved under a resting pointer, then a letter");
   await press("Escape", {}, field());

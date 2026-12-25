@@ -22,6 +22,7 @@ import {
   crispOffset, DEFAULT_GRID_SIZE, dragSegmentOnGrid, GRID_SIZES, gridStep, isGridSize, mergeAlignedSegments, resolveGridSize,
   snapBadgeText, snapPolyline, snapStepAtZoom, snapToGrid,
 } from "./wiringGrid";
+import { pendingSource, resetWiringSession, wiringGesture, wiringTrace } from "./wiringSession";
 
 const at = (text: string) => poly(text)[0];
 const O = { x: 0, y: 0 };
@@ -563,6 +564,14 @@ it("an automatic route: square, out of its source, into its target from outside,
     });
     expect(faults(route, { source, target, others: [between] }).filter((f) => f.startsWith("through"))).toEqual([]);
   }
+});
+
+it("a wire given up half way leaves nothing to the next one", () => {
+  wiringTrace.points = [{ x: 1, y: 2 }];
+  wiringGesture.current = startGesture({ x: 0, y: 0 }, "right", 30);
+  Object.assign(pendingSource, { point: { x: 0, y: 0 }, anchor: { side: "right", offset: 10 } });
+  resetWiringSession();
+  expect([wiringTrace, wiringGesture, pendingSource]).toEqual([{ points: [] }, { current: null }, { point: null, anchor: null }]);
 });
 
 it("an edge just drawn remembers its anchors, and its bends only when it has some", () => {

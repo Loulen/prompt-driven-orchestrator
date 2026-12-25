@@ -146,6 +146,8 @@ it("names a node and says how it behaves", async () => {
   await step("left with Enter", write(name(), "Drawer", "Enter"));
   await step("left as it was", write(name(), "Drawer"));
   await step("emptied", write(name(), ""));
+  // Both places are reached with Tab, the one not chosen too.
+  expect(["shared", "isolated"].map((place) => at(`workspace-${place}`).tabIndex)).toEqual([0, 0]);
   await step("isolated", click("workspace-isolated"));
   await step("on demand", click("node-on-demand-toggle"));
   await step("interactive", click("node-interactive-toggle"));
@@ -479,12 +481,15 @@ it("offers no effort where the harness gives none, and keeps the one a node has"
     await openEditor({ p: p(effort) }, { before: (d) => d.on("GET /settings", { harness_descriptors: { path: null, names: ["bare"], harnesses: [harness("bare", { models: ["one"] })], rejected: [], reason: null } }) });
     await select("a");
     seen.push([effort, look("node-agent-control-custom")]);
+    // Nobody knows what this model takes: its effort is not said unsupported.
+    if (effort) seen.push(await choose("Effort"));
     await stopEditor();
     startEditor();
   }
   expect(seen).toEqual([
     [null, ["[bare <chevron-down>]‹bare› [default <chevron-down>]‹default›"]],
     ["high", ["[bare <chevron-down>]‹bare› [default <chevron-down>]‹default› [high <chevron-down>]‹high›"]],
+    ["[default]", "[on <check> high]"],
   ]);
 });
 

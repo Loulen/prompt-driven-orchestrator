@@ -421,6 +421,17 @@ describe("what the extensions add", () => {
     await click(screen.getByRole("button", { name: "Installed" }));
     await click(screen.getByRole("button", { name: "Sources" }));
     expect(scrolled()).toEqual(["demo:panel smooth", "installed smooth", "sources smooth"]);
+    // Something left to save in General: the page of the extension offers no Save, which would not be its own.
+    await go("general");
+    await type(within(at("setting-row-session-cap")).getByRole("spinbutton"), "25");
+    const bars = [footer()];
+    for (const category of ["demo:prefs", "general"]) {
+      await go(category);
+      bars.push(footer());
+    }
+    await click(screen.getByRole("button", { name: "Discard" }));
+    const unsaved = ["1 unsaved [Discard] [SaveCtrl S]‹Save (Ctrl+S)›"];
+    expect([bars, footer()]).toEqual([[unsaved, null, unsaved], null]);
     await go("demo:prefs");
     expect([main(), window.location.hash]).toEqual([["<icon>Settings", "Demo settings‹Demo settings›", "[<x> Close settings]", "demo settings/page path=", "[] []"], "#/ext/demo/settings/page"]);
     await click("deeper");

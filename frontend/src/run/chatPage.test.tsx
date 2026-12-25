@@ -178,8 +178,11 @@ it("the terminal takes the thread's place in the same column: the draft goes in 
     ],
     [],
   ]);
-  // The same button brings the thread back: an empty input leaves the box as it is.
+  // The same button brings the thread back, the very one that was read, its rows not asked for again: an empty input leaves the box as it is.
+  const read = () => chat.asked(/transcript/).length;
+  const [section, reads] = [document.querySelector("[data-testid=chat-conversation] section"), read()];
   await press("Terminal");
+  expect([document.contains(section), read() - reads]).toEqual([true, 0]);
   expect([zones(), draft(), sent(), ptys(), toasts()]).toEqual([
     ["chat-conversation", "chat-path-zone", "chat-runs"],
     "",

@@ -4,9 +4,12 @@ import { useEditStore } from "../pipeline/store/editStore";
 import { flow, node } from "../test/pipelineDoc";
 import { hint } from "../test/hands";
 import { runOf, step } from "../test/runs";
-import { closeShell, daemon, follow, listed, openShell, trigger, typed, type World } from "../test/shell";
+import { back, closeShell, daemon, follow, listed, openShell, trigger, typed, type World } from "../test/shell";
 import { at, click, look, press, settle, shown } from "../test/steps";
 import { held } from "../test/workspaceDaemon";
+import { anExtension, at as place } from "../test/extension";
+import type { DecorationProps } from "../shared/extensions/contract";
+import { setBundleLoader } from "../shared/extensions/store";
 
 /** The terminal of a node has its own scenarios. */
 const Terminal = vi.hoisted(() => ({ default: ({ session }: { session: string }) => `the terminal of ${session}` }));
@@ -19,6 +22,8 @@ const ship = flow([node("a"), node("b")], ["a.out>b.in"], { name: "ship", loops:
 const defs = [{ id: "a", name: "Writer", node_type: "agent" }, { id: "b", name: "Reader", node_type: "agent" }] as never;
 const run = (id: string, over: object = {}) => ({ run: runOf({ a: step("completed"), b: step("running") }, { run_id: id, name: `Run ${id}`, pipeline_name: "ship", pipeline_id: "ship", node_defs: defs, ...over }), pipeline: ship });
 const page = (name: string, over: object = {}) => ({ name, title: name, root: `/pages/${name}/`, directory: "/srv", run_id: null, node_id: null, guide: null, owner: null, project_id: null, created_at: "2026-12-23T09:00:00Z", ...over });
+const talks = { iter: 1, status: "running", interactive: true, started_at: "2026-12-23T09:50:00Z", completed_at: null };
+const failed = { nodes: { a: { ...step("failed"), node_id: "a" }, b: { ...step("running", { iterations: [talks] as never }), node_id: "b" } } };
 const WORLD: World = { pipelines: { ship }, runs: { r1: run("r1"), r2: run("r2") }, triggers: [trigger("nightly", "ship"), trigger("weekly", "ship")] };
 const store = () => useEditStore.getState();
 /** What the centre shows: its tabs, then what is drawn under them. */
@@ -30,14 +35,22 @@ const centre = () => [
 ].join(" | ");
 
 it("shows in the centre the tab chosen, a page or a pipeline, and what to do when there is none", async () => {
-  await openShell("", { ...WORLD, before: (d) => d.on("GET /pages", [page("design"), page("notes", { guide: [{ title: "Start", text: "Read this first", link: "#top" }] })]) });
+  const Mark = ({ context }: DecorationProps) => <span data-testid="mark">{context.run?.id ?? "none"}</span>;
+  await openShell("", { ...WORLD, before: (d) => {
+    d.on("GET /pages", [page("design"), page("notes", { guide: [{ title: "Start", text: "Read this first", link: "#top" }] })]);
+    d.on("GET /ext", [anExtension("demo", [place("topbar/account", "decoration", "Mark")])]);
+    setBundleLoader(async () => ({ Mark }));
+  } });
   const seen: unknown[] = [["nothing open", centre(), look("center-empty")]];
   const folded: unknown[] = [];
+  /** The Run the extensions act on: the one on screen, or the one under a page. */
+  const acts = [at("mark").textContent];
   const go = async (what: string, gesture: Promise<unknown>) => {
     await gesture;
     await settle(300);
     seen.push([what, centre(), window.location.hash, shown("guide-panel")]);
     folded.push(document.getElementById("right")!.dataset.collapsed === "true");
+    acts.push(at("mark").textContent);
   };
   await go("a page", typed("#/pages/design"));
   await go("another, with a guide", typed("#/pages/notes"));
@@ -60,6 +73,8 @@ it("shows in the centre the tab chosen, a page or a pipeline, and what to do whe
   await go("Home", click("topbar-home"));
   // Nothing on the right: neither for a page without a guide, nor for the home.
   expect(folded).toEqual([true, false, true, false, false, false, false, false, true, false, false, true, true]);
+  // Not settled: what a page opened over a pipeline keeps of the Run left before it.
+  expect(acts).toEqual(["none", "none", "none", "none", "r1", "r1", "r2", "r1", "r1", "none", expect.any(String), "none", "none", "none"]);
   await click("center-new-run");
   await settle(300);
   seen.push(screen.getAllByRole("dialog").at(-1)!.getAttribute("aria-label"));
@@ -180,7 +195,7 @@ it("only shows a Run that was put away, its pipeline still to edit", async () =>
 });
 
 it("reads a Run as a conversation or as a canvas, whichever was chosen", async () => {
-  await openShell("#/runs/r1", { ...WORLD, before: (d) => d.on("GET /pages", [page("design")]) });
+  await openShell("#/runs/r1", { ...WORLD, runs: { ...WORLD.runs, r3: run("r3", failed) }, before: (d) => d.on("GET /pages", [page("design")]) });
   const seen: unknown[] = [centre()];
   const go = async (what: string, gesture: Promise<unknown>) => (await gesture, await settle(500), seen.push([what, centre(), window.location.hash, look("chat-breadcrumb")?.join(" ") ?? null]));
   await go("the chat view", click("run-chat-mode"));
@@ -199,6 +214,11 @@ it("reads a Run as a conversation or as a canvas, whichever was chosen", async (
   await settle(300);
   await go("the canvas", click("chat-open-canvas"));
   await go("the other run", follow("#/runs/r2"));
+  // The canvas opens on the node that failed, the chat view on the one that talks: picking the first is a choice, and has its address.
+  await click("run-chat-mode");
+  await go("a run with a failure", follow("#/runs/r3"));
+  await go("the node that failed", click(document.querySelector("[data-testid=chat-path-pick][data-node=a]")!));
+  await go("Back", back());
   expect(seen).toEqual([
     "[on <loader-circle: Running> Run r1 <x>‹Close›]‹Run r1› | canvas",
     ["the chat view", "no tab | chat", "#/runs/r1", "ship‹Pipeline: ship› <chevron-right> Reader‹Node: Reader› 1/3‹Lap 1 of 3 of the loop›"],
@@ -230,6 +250,9 @@ it("reads a Run as a conversation or as a canvas, whichever was chosen", async (
       "#/runs/r2",
       null,
     ],
+    ["a run with a failure", "no tab | chat", "#/runs/r3", "ship‹Pipeline: ship› <chevron-right> Reader‹Node: Reader› 1/3‹Lap 1 of 3 of the loop›"],
+    ["the node that failed", "no tab | chat", "#/runs/r3/nodes/a", "ship‹Pipeline: ship› <chevron-right> Writer‹Node: Writer› 1/3‹Lap 1 of 3 of the loop›"],
+    ["Back", "no tab | chat", "#/runs/r3/nodes/b", "ship‹Pipeline: ship› <chevron-right> Reader‹Node: Reader› 1/3‹Lap 1 of 3 of the loop›"],
   ]);
 });
 

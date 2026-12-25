@@ -131,7 +131,7 @@ it("draws each wire along its bends, with what it carries and when it goes", asy
   expect([looks("condition-label"), looks("output-label")]).toEqual([["cv-pill"], ["cv-port-label"]]);
 });
 
-it("writes a condition clear of the ones the author placed", async () => {
+it("writes a condition clear of the ones the author placed, of the cards and of what is broken", async () => {
   const p = (over: object = {}) => flow([node("one", at(0, 0)), node("two", at(400, 200)), node("three", at(400, 400))], [wire("one.out>two.in", { when: { verdict: { eq: "PASS" } }, ...over }), wire("one.out>three.in", { else: true })]);
   await openEditor({ free: p() });
   const labels = () => wires().filter((l) => l.startsWith("  condition"));
@@ -144,6 +144,28 @@ it("writes a condition clear of the ones the author placed", async () => {
   expect([free, labels()]).toEqual([
     ["  condition @285,137 verdict = PASS‹verdict = PASS›", "  condition @285,237 else else‹else›"],
     ["  condition @285,237 verdict = PASS‹verdict = PASS›", "  condition @285,178 else else‹else›"],
+  ]);
+  // A card above the middle of the wire, two cards close together, a wire whose output is gone: nothing is written over anything.
+  await stopEditor();
+  startEditor();
+  const passes = { when: { verdict: { eq: "PASS" } } };
+  await openEditor({ crowded: flow([node("one", at(0, 0)), node("above", at(300, -45)), node("two", at(700, 0)), node("near", at(0, 300)), node("by", at(308, 300)), node("last", at(0, 600)), node("end", at(500, 600))], [
+    wire("one.out>two.in", passes),
+    wire("near.out>by.in", { when: { verdict: { eq: "a verdict of many words, which no room between two cards can hold" } } }),
+    wire("last.gone>end.in", passes),
+  ]) });
+  const widest = [...document.querySelectorAll<HTMLElement>("[data-testid^=edge-condition-label]")].map((pill) => pill.style.maxWidth);
+  expect([wires().filter((l) => /condition|broken/.test(l)).map((l) => l.replace(/‹.*/, "")), widest]).toEqual([
+    [
+      // Under the wire, at y 33: the card above it goes down to 20.
+      "  condition @454,48 verdict = PASS",
+      // Between the two cards, from 208 to 308: cut there.
+      "  condition @258,318 verdict = a verdict of many words, which no room between two cards can hold",
+      // One on each side of the wire.
+      "  broken @354,663 <unlink> gone · port absent [<trash2> Delete broken edge]",
+      "  condition @354,618 verdict = PASS",
+    ],
+    ["220px", "92px", "220px"],
   ]);
 });
 
@@ -180,7 +202,8 @@ it("shows who else is on the draft, and what they hold", async () => {
     return settle(100);
   };
   const seen = () => [look("draft-presence"), ...cards(/^(one|region-chrome-l|n)$/)];
-  await here(person("p1", "Ada Lovelace", { selection: { kind: "node", id: "one" } }), person("p3", "Ada Lovelace"), person("p2", "Bo", { assistant: true, selection: { kind: "note", id: "n" } }));
+  // Open twice, once to read and once to write: she writes, whichever came first.
+  await here(person("p1", "Ada Lovelace", { can_write: false, selection: { kind: "node", id: "one" } }), person("p3", "Ada Lovelace"), person("p4", "Ada Lovelace", { can_write: false }), person("p2", "Bo", { assistant: true, selection: { kind: "note", id: "n" } }));
   const two = seen();
   await here(person("p1", "Ada Lovelace", { selection: { kind: "region", id: "l" } }), ...["C", "D", "E", "F", "G"].map((n) => person(n, n)));
   const many = seen();

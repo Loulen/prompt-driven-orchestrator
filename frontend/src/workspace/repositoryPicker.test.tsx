@@ -395,6 +395,12 @@ describe("the explorer", () => {
       expect(inside[0]).toHaveFocus();
       act(() => dismissOverlaysAside([inside[0]]));
       expect(dialog()).toBeInTheDocument();
+      // A path selected with the mouse, let go outside of the window: the browser tells a click there.
+      const backdrop = screen.getByTestId("fs-browse-backdrop");
+      fireEvent.pointerDown(inside[0]);
+      fireEvent.pointerUp(backdrop);
+      fireEvent.click(backdrop);
+      expect(dialog()).toBeInTheDocument();
       await close();
       expect(dialog()).toBeNull();
       expect(screen.getByText("open")).toHaveFocus();

@@ -1,10 +1,10 @@
-import { act } from "@testing-library/react";
+import { act, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useEditStore } from "../pipeline/store/editStore";
 import { flow, node, start, end } from "../test/pipelineDoc";
 import { clock, runOf, step } from "../test/runs";
 import { closeShell, daemon, follow, openShell, trigger, type World } from "../test/shell";
-import { click, control, look, settle } from "../test/steps";
+import { click, control, look, press, settle } from "../test/steps";
 import { held, refuse } from "../test/workspaceDaemon";
 
 /** The terminal of a node has its own scenarios. */
@@ -188,8 +188,9 @@ it("tells what a node is in this Run: a script, an orchestrator, one whose chang
   const live = () => step("running", { isolated_worktree: true });
   const seen: unknown[] = [];
   for (const no_repo of [false, true]) {
-    const r1 = { run: runOf({ a: live(), b: live() }, { pipeline_name: "ship", pipeline_id: "ship", node_defs: kinds as never, no_repo }), pipeline: ship };
-    await openShell("#/runs/r1", { ...WORLD, runs: { r1 } });
+    const r1 = { run: runOf({ a: live(), b: live() }, { pipeline_name: "ship", pipeline_id: "ship", node_defs: kinds as never, no_repo, ...(marks as object) }), pipeline: ship };
+    const wrote = { port: "out", repeated: false, port_type: "markdown", missing: false, files: [{ path: "a/iter-1/out/output.md", exists: true, size: 1200, frontmatter: null }] };
+    await openShell("#/runs/r1", { ...WORLD, runs: { r1 }, before: (d) => d.on("GET /runs/r1/nodes/a/io", { inputs: [], outputs: [wrote], live: [] }) });
     for (const id of ["a", "b"]) {
       await pick({ kind: "node", id });
       const box = document.querySelector<HTMLElement>("#right")!;
@@ -200,6 +201,15 @@ it("tells what a node is in this Run: a script, an orchestrator, one whose chang
     seen.push(views());
     await click(control("tab", "Config"));
     seen.push(views());
+    // What it wrote, and what began the Run, in a window: a Run without a name is told by its id, which two Runs of a pipeline do not share.
+    await click(control("tab", "Run"));
+    for (const [id, button] of [["a", "Open out"], ["start", "View as markdown"]]) {
+      await pick({ kind: "node", id });
+      await click(within(document.querySelector<HTMLElement>("#right")!).getAllByRole("button", { name: button })[0]);
+      await settle(300);
+      seen.push(look("artifact-meta"));
+      await press("Escape");
+    }
     seen.push(no_repo ? "with no repository" : "in a repository");
     await closeShell();
   }
@@ -218,6 +228,8 @@ it("tells what a node is in this Run: a script, an orchestrator, one whose chang
     ],
     ["run"],
     ["edit"],
+    ["r1 · markdown · 1.2 kB‹a/iter-1/out/output.md›"],
+    ["r1 · markdown‹_input/output.md›"],
     "in a repository",
     [
       "Writer‹Writer · a›",
@@ -233,6 +245,8 @@ it("tells what a node is in this Run: a script, an orchestrator, one whose chang
     ],
     ["run"],
     ["edit"],
+    ["r1 · markdown · 1.2 kB‹a/iter-1/out/output.md›"],
+    ["r1 · markdown‹_input/output.md›"],
     "with no repository",
   ]);
 });

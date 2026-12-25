@@ -54,6 +54,15 @@ it("draws a loop whose cards nobody has placed yet, and takes one more beside it
   await click("toolbar-add");
   await click("add-menu-node");
   expect(tab().pipeline.nodes).toHaveLength(3);
+  // Room enough in the middle of the frame, and still not there: a card inside would read as one of its own.
+  await stopEditor();
+  startEditor();
+  await openEditor({ p: flow([node("a", put(0, 0)), node("b", put(700, 500))], ["a.out>b.in", "b.out>a.in"], { loops: [{ id: "review", kind: "bounded", members: ["a", "b"], max_iter: 3 }] as never }) });
+  for (const entry of ["add-menu-node", "add-menu-note"]) await pick("toolbar-add", entry);
+  expect([cards(/region-review/), changed().map((line) => line.replace(/( @\S+).*/, "$1"))]).toEqual([
+    ["region-review @-20,-26 948x612 | "],
+    ["+ new1 agent implementer @350,600", "+ note new2 @350,-120"],
+  ]);
 });
 
 it("moves a card, several at once, or a note, one step of Undo each", async () => {

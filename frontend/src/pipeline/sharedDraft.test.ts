@@ -367,6 +367,23 @@ it("a wire keeps its name in Undo, its ends set right after", async () => {
   store().addEdge(wire("a.out>b.in"));
   store().updateEdge(0, { target_side: "top" }, { track: false });
   expect(tab().draft!.undoLabel).toBe("add edge");
+  // A gesture that changes nothing leaves the step before it its name, whatever others did since.
+  await wait(1000);
+  daemon.draft("flow").node("b", "name", "Critic");
+  await wait();
+  store().updateNode("a", { name: "A" });
+  await wait();
+  expect([tab().draft!.undoLabel, names(tab().pipeline)]).toEqual(["add edge", "a:A b:Critic"]);
+});
+
+it("tells apart two bends of a wire at the same place", async () => {
+  const bends = (...xs: number[]) => ({ mode: "manual" as const, waypoints: xs.map((x) => ({ x, y: 300 })) });
+  await open(flow([node("a"), node("b")], [wire("a.out>b.in", bends(200, 200, 500))]));
+  for (const xs of [[200, 260, 500], [200, 200, 500], [140, 200, 500], [200, 500], [200, 200, 500]]) {
+    store().updateEdge(0, bends(...xs));
+    await wait(1000);
+    expect([held(), xs]).toEqual([shown(), xs]);
+  }
 });
 
 describe("the draft of a tab", () => {

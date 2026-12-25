@@ -469,6 +469,15 @@ it("an Approve that does not go through says why, for its iteration, until the n
     await click("approve-btn");
     said[name] = verdict();
   }
+  // It goes with the wait: a node that is to start again, or over, says nothing of an approval.
+  const spoken: string[] = [];
+  panel.on("POST /runs/*/commands", refusal({}));
+  await click("approve-btn");
+  for (const status of ["pending", "running", "waiting", "completed", "running"] as const) {
+    await node({ status, iter: 2, iterations: [iteration(1), iteration(2, { status, completed_at: null })] });
+    spoken.push(`${status}: ${verdict().length > 0}`);
+  }
+  expect(spoken).toEqual(["pending: false", "running: true", "waiting: false", "completed: false", "running: true"]);
   expect(said).toEqual({
     "missing outputs": [
       "<circle-question-mark> Refused, still your turn — 2 outputs are missing‹Refused, still your turn · 2 outputs are missing · fix the above, then approve again›",

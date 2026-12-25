@@ -225,4 +225,7 @@ it("an arrow bends around the box in its way, its words above it, or where nothi
       "a>b call M112,63.1 C112,91.1 112,91.1 112,119.1 « asks again » 112,20",
     ],
   ]);
+  // Nowhere clear beside a box taller than where words may go: over the short one, where they hide the least of the tall one.
+  const tall = layoutArchitecture({ nodes: [n("a"), n("b", undefined, { description: "One sentence of thirty letters. ".repeat(8) })], edges: [e("a", "b", "a label much longer than the room between two boxes")] });
+  expect([tall.nodes.map(box), tall.edges.map((a) => a.label)]).toEqual([["8,73 208x38", "288,8 208x168"], [{ x: 221.1, y: 54 }]]);
 });

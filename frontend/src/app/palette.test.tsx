@@ -308,19 +308,22 @@ it("does it once asked, and says why the daemon refused", async () => {
 
 it("asks before what loses work, and does the rest at once", async () => {
   const seen: unknown[] = [];
-  const cases: [string, string, NodeStatus, string, number][] = [
+  const cases: [string, string, NodeStatus, string, number, object?][] = [
     ["a node at work", "retry", "running", "running", 0],
     ["a node done, others after it", "retry", "completed", "completed", 2],
     ["a node passed over, one after it", "retry", "skipped", "running", 1],
     ["a node that failed", "retry", "failed", "failed", 0],
+    ["a node whose machine was lost", "relaunch", "interrupted", "running", 2, { failure_reason: "runner_lost: the Runner r1 was declared lost" }],
     ["a node gone quiet", "stop", "stale", "running", 0],
     ["the whole run", "retry all", "failed", "failed", 0],
   ];
-  for (const [what, words, status, state, after] of cases) {
-    await openShell("#/runs/r1/nodes/a", { ...WORLD, runs: { ...WORLD.runs, r1: run("r1", { status: state }, [status]) }, before: (d) => {
+  for (const [what, words, status, state, after, over] of cases) {
+    await openShell("#/runs/r1/nodes/a", { ...WORLD, runs: { ...WORLD.runs, r1: run("r1", { status: state }, [status, over]) }, before: (d) => {
       d.on("GET /runs/r1/nodes/a/io", { inputs: [], outputs: [] });
       d.on("GET /runs/r1/nodes/a/retry/preview", { affected_count: after, affected: [] });
       for (const verb of ["retry", "stop", "kill", "relaunch"]) d.on(`POST /runs/r1/nodes/a/${verb}`, null);
+      // Its conversation cannot always be taken up again: it is said, never a silent new start.
+      if (over) d.on("POST /runs/r1/nodes/a/retry", { reason: "The transcript is gone: nothing at /srv/r1" });
       d.on("POST /runs/r1/commands", { run_id: "r2" });
     } });
     await open();
@@ -333,7 +336,7 @@ it("asks before what loses work, and does the rest at once", async () => {
     const before = daemon.sent();
     if (dialog) await click(within(dialog).getAllByRole("button").at(-1)!);
     await settle(500);
-    seen.push([what, asked, before, daemon.sent(), window.location.hash]);
+    seen.push([what, asked, before, daemon.sent(), window.location.hash, ...(over ? [look(document.querySelector(".d-toasts")!)] : [])]);
     await closeShell();
   }
   expect(seen).toEqual([
@@ -359,6 +362,14 @@ it("asks before what loses work, and does the rest at once", async () => {
       "#/runs/r1/nodes/a",
     ],
     ["a node that failed", null, ["POST /runs/r1/nodes/a/retry"], [], "#/runs/r1/nodes/a"],
+    [
+      "a node whose machine was lost",
+      ["Relaunch node Writer?‹Relaunch node Writer?›", "Resets 2 downstream nodes", "Writer", "[Cancel] [Relaunch]"],
+      [],
+      ["POST /runs/r1/nodes/a/retry"],
+      "#/runs/r1/nodes/a",
+      ["<info> Conversation not resumed: The transcript is gone‹Conversation not resumed: The transcript is gone: nothing at /srv/r1› [<x> Dismiss]‹Dismiss›"],
+    ],
     [
       "a node gone quiet",
       ["Stop stale node Writer?‹Stop stale node Writer?›", "Marks it failed", "Writer", "[Cancel] [Stop]"],

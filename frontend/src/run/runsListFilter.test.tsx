@@ -479,6 +479,17 @@ it("opens Archived when the search finds archived Runs alone, and folds it again
   ]);
   await search("");
   expect(rows()).toEqual(["<loader-circle: Running> Login | ship 10m", "<chevron-right> Archived 2"]);
+  // What was found before opens nothing for the words being typed.
+  const typing = [];
+  for (const ms of [0, 400]) {
+    await type(screen.getByTestId("run-search-input"), "nobody");
+    await settle(ms);
+    typing.push(rows());
+  }
+  expect(typing).toEqual([
+    ["<chevron-right> Archived 2"],
+    ["<funnel> No match [Clear filter and search]"],
+  ]);
   // Folded and opened again by hand, it stays.
   await search("retro");
   await press("Collapse Archived");

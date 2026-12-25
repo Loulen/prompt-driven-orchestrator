@@ -280,6 +280,16 @@ it("every way to copy gives the text without Claude Code's margin (#1046)", asyn
     await settle(500);
     expect(look()).toEqual([`<keyboard> ${S} attached · live ${TOOLS}`]);
   }
+  // Two copies in a row: the second is said for as long as the first, which does not cut it short.
+  for (const end of [9, 10]) {
+    hands.drag(terms.last, [2, 1], [end, 2]);
+    await settle(20);
+    fireEvent.click(tool(/Copy selection|Copied/));
+    await settle(1000);
+  }
+  expect(look()).toEqual([`<keyboard> ${S} attached · live [off <copy> Copied] [<external-link> Detach to OS terminal]`]);
+  await settle(500);
+  expect(look()).toEqual([`<keyboard> ${S} attached · live ${TOOLS}`]);
 });
 
 it("a copy the browser refuses says how to copy by hand", async () => {
@@ -536,6 +546,19 @@ it("a connection that falls is veiled after 2 s, and comes back by itself or at 
     expect(count()).toBe(before + 1);
   }
 
+  // Still trying after a drop when the button is pressed: the one that tried gives up, and says nothing of it later.
+  daemon.down = true;
+  pty().end(1006);
+  await settle(5_000);
+  expect(look()).toEqual([...DOWN, VEIL]);
+  daemon.down = false;
+  const tried = count();
+  fireEvent.click(tool(/Reconnect/));
+  await settle(20);
+  expect([look(), count()]).toEqual([UP, tried + 1]);
+  await settle(60_000);
+  expect([look(), count()]).toEqual([UP, tried + 1]);
+
   // Half-open: 30 s without a beat, and the socket counts as fallen; a beat keeps it.
   const quiet = pty();
   await settle(60_000);
@@ -550,7 +573,7 @@ it("a connection that falls is veiled after 2 s, and comes back by itself or at 
 
   // One xterm all along: what it showed is still there. The parent followed.
   expect([terms.all.length, rowsOf(terms.last)]).toEqual([1, ["before the fall"]]);
-  expect(onLiveSocketChange.mock.calls.flat()).toEqual([false, ...Array.from({ length: 7 }, () => [true, false]).flat(), true]);
+  expect(onLiveSocketChange.mock.calls.flat()).toEqual([false, ...Array.from({ length: 8 }, () => [true, false]).flat(), true]);
 });
 
 it("a fallen terminal reconnects when its node goes live again, and only then", async () => {

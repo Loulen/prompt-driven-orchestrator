@@ -42,6 +42,7 @@ it("an output is a card: its type, its size, its date, its verdict, and what is 
         port("old", "markdown", [file("old/output.md", { inherited: true, frontmatter: { verdict: "FAIL" } })]),
         port("folder", "markdown", [file("folder/output.md"), note("folder/big.csv"), file("folder/output.png")]),
         port("absent", "markdown", [], { missing: true }),
+        port("too big", "markdown", [note("big/output.md")]),
         port("gone", "markdown", [file("gone/output.md", { exists: false, size: null, modified_at: undefined })]),
         port("page", "html", [file("page/output.html", { size: 3 * 1024 * 1024, modified_at: undefined })]),
         port("shots", "image_list", [1, 2, 3, 4, 5].map((n) => file(`shots/${n}.png`, { inherited: n === 2, modified_at: at(`09:5${n}`) }))),
@@ -134,6 +135,12 @@ it("an output is a card: its type, its size, its date, its verdict, and what is 
       "save /runs/r1/artifact/zip?path=impl/iter-1/bundle",
       "save /runs/r1/artifact?path=impl/iter-1/bundle/a.csv&download=true",
       "save /runs/r1/artifact?path=impl/iter-1/bundle/README&download=true",
+    ],
+    // The file stayed on its machine: there is no copy of the note that says so.
+    "output too big": [
+      "{\"kind\":\"output\",\"open\":\"true\"}",
+      "<file-text: markdown> [too big]‹too big› impl/iter-1/big/output.md.not-shipped.md‹too big · markdown · impl/iter-1/big/output.md.not-shipped.md · 90 B› 90 B written 5 min ago <download> [<arrow-up-right> Open too big]",
+      "save /runs/r1/artifact?path=impl/iter-1/big/output.md.not-shipped.md&download=true",
     ],
     "output spread": [
       "{\"kind\":\"output\",\"open\":\"true\"}",

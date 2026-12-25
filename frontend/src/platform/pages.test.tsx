@@ -100,6 +100,15 @@ it("pages open in tabs beside each other, each kept loaded behind the one shown"
     true,
     ["[<link2> Copy link] <external-link>"],
   ]);
+  // Its app started again elsewhere since: its tab says where as soon as it is shown.
+  mounts = [report, { ...shop, port: 5151, runner: "aws-3" }, bare];
+  await press("page-tab-shop");
+  expect([strip()[0].match(/shop <x>‹Close›\]‹([^›]*)›/)![1], tools()[0]]).toEqual([
+    "https://shop.pages.example.net/ · port 5151 on Runner aws-3",
+    "<loader-circle> aws-3 · :5151‹Port 5151 on aws-3› [<rotate-cw> Reload] [<link2> Copy a link] <external-link>",
+  ]);
+  mounts = [report, shop, bare];
+  await press("page-tab-shop");
   // One opened again keeps its place, with what is new of it.
   useMountedPages.getState().openPage(shop);
   await settle();

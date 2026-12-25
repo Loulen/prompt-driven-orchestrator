@@ -327,6 +327,16 @@ it("keeps the archived Runs apart: their number, then their tree at its opening"
   ]);
   await inRow("late", "Go to parent run live");
   expect([said, rows()[0]]).toEqual([["open live"], "> <loader-circle: Running> live | ship 10m"]);
+  // From the keyboard too: Enter or the space bar on the link opens the parent, not the row it is in; any other key is the page's.
+  const link = within(row("late")).getByRole("button", { name: "Go to parent run live" });
+  for (const pressed of ["Enter", " ", "a"]) {
+    await choose(null);
+    said.length = 0;
+    link.focus();
+    const left = await key({ key: pressed }, link);
+    await settled();
+    expect([pressed, left, said]).toEqual([pressed, pressed === "a", pressed === "a" ? [] : ["open live"]]);
+  }
   await choose(null);
   await inRow("epic", "Collapse child runs");
   expect(names()).toEqual(["live", "Epic", "late", "old"]);

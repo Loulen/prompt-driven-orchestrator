@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { consumeTerminalFocus, resetTerminalFocusIntent } from "../session/model/terminalFocusIntent";
 import type { DecorationProps } from "../shared/extensions/contract";
 import type { RunPeopleContext } from "../shared/extensions/runPeople";
@@ -429,14 +429,26 @@ it("greys New run with why where nobody may launch one, and asks again until it 
   await settle(15_000);
   expect([asked() - before, header()]).toEqual([2, "[<search> Search runs] [<funnel> Filter] [off <plus> New run]"]);
   list.state.refuses = {};
+  // The page left for another one, then shown again: it asks at once, without the fifteen seconds.
+  const visible = vi.spyOn(document, "visibilityState", "get");
+  for (const [state, then] of [["hidden", 2], ["visible", 3]] as const) {
+    visible.mockReturnValue(state);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settled();
+    expect(asked() - before).toEqual(then);
+  }
+  visible.mockRestore();
   list.state.denied = {};
   window.dispatchEvent(new Event("focus"));
   await settled();
-  expect([asked() - before, header()]).toEqual([3, "[<search> Search runs] [<funnel> Filter] [<plus> New run]"]);
+  expect([asked() - before, header()]).toEqual([4, "[<search> Search runs] [<funnel> Filter] [<plus> New run]"]);
+  // Once it may, it asks no more by itself.
+  await settle(60_000);
+  const granted = asked();
   await settle(60_000);
   window.dispatchEvent(new Event("focus"));
   await settled();
-  expect([asked() - before, said]).toEqual([3, []]);
+  expect([asked() - granted, said]).toEqual([0, []]);
 });
 
 it("keeps the gestures of a row on its first line, so that the date's hover stays in reach", () => {

@@ -702,9 +702,9 @@ it("hides the tabs that do not fit behind a menu, and gives the keyboard to a te
   const { resized } = fakeObservers();
   let width = 360;
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    return DOMRect.fromRect({ width: this.matches("[data-testid=pipeline-info-tabs]") ? width : 80, height: 30 });
+    return DOMRect.fromRect({ width: this.matches("[data-testid=pipeline-info-tabs]") ? width : this.querySelector(".pi-tab__n") ? 110 : 80, height: 30 });
   });
-  await open(runOf());
+  const page = await open(runOf());
   const strip = () => screen.getAllByRole("tab").filter((t) => t.dataset.infoTab !== undefined && !t.hidden).sort((a, b) => Number(a.style.order) - Number(b.style.order)).map((t) => t.textContent);
   seen.push(["one too many", ...strip(), look("info-tabs-more")]);
   await click("info-tab-manager", { detail: 1 });
@@ -732,6 +732,12 @@ it("hides the tabs that do not fit behind a menu, and gives the keyboard to a te
   await click(control("menuitem", /Manager/), { detail: 0 });
   await click("manager-start", { detail: 1 });
   seen.push(consumeTerminalFocus());
+  // Room for the five, then a count beside one of them: they are measured again, nobody resized anything.
+  width = 400;
+  resized(at("pipeline-info-tabs"));
+  seen.push(strip());
+  await page.run(runOf({}, { review_comments: [{ id: "rc-1", path: "a.ts", side: "new", line: 1, from_ref: "fork", to_ref: "tip", text: "t", excerpt: "", author: "user", sent_at: clock("09:00"), status: "sent", replies: [{ author: "manager", text: "done", at: clock("09:05") }] }] } as never));
+  seen.push(["with a count", ...strip()]);
   expect(seen).toEqual([
     ["one too many", "Info", "Diff", "Repos", "Manager", ["[<chevron-down> YAML]"]],
     ["the Manager's own tab", true],
@@ -747,6 +753,8 @@ it("hides the tabs that do not fit behind a menu, and gives the keyboard to a te
     ["Info", "Diff"],
     false,
     true,
+    ["Info", "Diff", "Repos", "Manager", "YAML"],
+    ["with a count", "Info", "Diff1", "Repos", "Manager"],
   ]);
 });
 

@@ -190,7 +190,11 @@ describe("the Edit project window", () => {
     const toggle = (path: string) => fireEvent.click(within(memberRow(path)).getByTestId("project-member-checkbox"));
     toggle(BACK);
     toggle("/srv/old");
+    // What its rules put in place is previewed on the main repository, the one just chosen.
+    const resolved = [at("provisioning-project").textContent];
     fireEvent.click(within(memberRow(FRONT)).getByTestId("project-member-make-primary"));
+    resolved.push(at("provisioning-project").textContent);
+    expect(resolved).toEqual(["Provisioningnone~/back", "Provisioningnone~/front"]);
     expect([members(), at("project-edit-summary").textContent]).toEqual([[
       "{on /home/me/back} ~ /back",
       "also in Other +1‹Also in Other› [<star>Make default]‹Make it the default repository›‹/home/me/back›",
@@ -209,6 +213,20 @@ describe("the Edit project window", () => {
         `PATCH /projects/p1 {"primary_repo":"${FRONT}"}`,
       ],
       ["saved p1", "closed"],
+    ]);
+  });
+
+  it("inherits the agent the instance is set to", async () => {
+    const line = async (settings: object) => {
+      daemon.on("GET /settings", settings);
+      const { unmount } = await edit();
+      const said = seen(at("project-agent-control"));
+      unmount();
+      return said;
+    };
+    expect([await line({ default_harness: { effective: "opencode" }, default_harness_model: { effective: { opencode: "gpt-5" } } }), await line({ agent_choice: { mode: "custom", harness: "claude", model: "opus", effort: "high" } })]).toEqual([
+      ["[<icon> Inherit opencode · gpt-5 · — <chevron-down>]"],
+      ["[<icon> Inherit claude · opus · high <chevron-down>]"],
     ]);
   });
 

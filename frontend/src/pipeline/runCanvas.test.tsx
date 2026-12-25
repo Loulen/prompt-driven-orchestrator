@@ -11,6 +11,7 @@ import { cards, changed, daemon, openEditor, picked, startEditor, stopEditor, st
 import { end, flow, node, outputs, start, wire } from "../test/pipelineDoc";
 import { clock, runOf, spent, step } from "../test/runs";
 import { at, click, look, press, settle, shown, why } from "../test/steps";
+import { consumeTerminalFocus } from "../session/model/terminalFocusIntent";
 import { refuse } from "../test/workspaceDaemon";
 
 /** The panel of a Run's node has its own scenarios, with its terminal: here, which node it opens on. */
@@ -513,7 +514,10 @@ it("only lets a Run be looked at until it is edited for itself, then asks before
     return `${rim.style.cursor}${rim.matches(".connectable") ? ", takes a wire" : ""}`;
   };
   const locked = [toolbar(), await handle(), cards(/^b$/).length, border()];
+  consumeTerminalFocus();
   await hit(middle("b"));
+  // A card clicked open gives the keyboard to its terminal.
+  expect(consumeTerminalFocus()).toBe(true);
   const seen: unknown[] = [locked, picked()];
   await click("toolbar-edit");
   seen.push(look(document.querySelector("[role=menu]")!));

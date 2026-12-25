@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { ReviewRepos } from "../shared/generated/ReviewRepos";
-import { later, settle, Status } from "../test/daemon";
+import { type Asked, later, settle, Status } from "../test/daemon";
 import { aroundEachReview, at, card, changed, click, comment, diffOf, eyes, hint, hunk, key, look, openReview, part, plus, press, reads, REFS, review, reviewRun, sent, settled, sha, type } from "../test/reviewPage";
 
 /** The Review page (ADR-0067): which two refs it compares, the files between them, and how one goes through them. */
@@ -882,7 +882,7 @@ it("the chip of a draft leads to its line, in its repository once that diff is t
   localStorage.setItem("pdo.review.drafts.r1", JSON.stringify([draft, { ...draft, key: "d2", repo: "api", path: "api.rs", line: 1 }]));
   await openReview("", { repos, refs: { "": REFS, api: REFS }, diffs: { "*": diffOf([changed("src/main.tsx")]) } });
   const went: string[] = [];
-  Element.prototype.scrollIntoView = function (this: Element) { went.push(`${this.closest<HTMLElement>("[data-path]")!.dataset.path}:${this.getAttribute("data-line")}`); };
+  Element.prototype.scrollIntoView = function (this: Element) { if (this.closest("[data-path]")) went.push(`${this.closest<HTMLElement>("[data-path]")!.dataset.path}:${this.getAttribute("data-line")}`); };
   const chips = () => screen.getAllByTestId("review-send-chip").map((el) => el.textContent);
   const steps: unknown[] = [chips()];
   const slow = later(diffOf([changed("api.rs", [hunk(["+x"], [0, 1])])]));
@@ -902,4 +902,18 @@ it("the chip of a draft leads to its line, in its repository once that diff is t
     ["/runs/r1/review?repo=api&from=fork&to=tip", []],
     ["/runs/r1/review?repo=api&from=fork&to=tip", ["api.rs:1"], ["api.rs:R1", "shop · main.tsx:R3"]],
   ]);
+  // Left for elsewhere before its diff came: the page goes nowhere in the one that lands first, though it has that file too, nor later.
+  const api = () => changed("api.rs", [hunk(["+x"], [0, 1])]);
+  const late = later(diffOf([api()]));
+  review.on("GET /runs/*/diff/structured", ({ query }: Asked) => (query.repo ? late.answer() : diffOf([changed("src/main.tsx"), api()])));
+  const pick = async (name: RegExp) => (fireEvent.click(screen.getByRole("button", { name: "Repository" })), await settled(), fireEvent.click(screen.getByRole("option", { name })), await settled(), settled());
+  await pick(/shop/);
+  fireEvent.click(screen.getAllByTestId("review-send-chip")[1]);
+  await settled();
+  const left = address();
+  await pick(/shop/);
+  late.release();
+  await settled();
+  await pick(/api/);
+  expect([left, address(), chips(), went]).toEqual(["/runs/r1/review?repo=api&from=fork&to=tip", "/runs/r1/review?repo=api", ["api.rs:R1", "shop · main.tsx:R3"], []]);
 });

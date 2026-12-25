@@ -86,6 +86,8 @@ it("what closes a window and what sends it: Escape, its cross, a whole click on 
     // The browser never closes it by itself: what the event would do is refused.
     ["the back gesture of a phone", (dialog) => fireEvent(dialog, new Event("cancel", { cancelable: true })) && log.push("closed by the browser"), "closed"],
     ["a press on the backdrop released inside", (_, back) => pointer(back, field("Name"), back), ""],
+    // The browser aims the key at the page behind, and still tells the dialog.
+    ["Escape with the keyboard on the page behind", (dialog) => (key(document.body, "Escape"), fireEvent(dialog, new Event("cancel", { cancelable: true }))), "closed"],
   ];
   const lines = (all: typeof gestures, but: Record<string, string> = {}) => all.map(([name, , what]) => [name, but[name] ?? what]);
 

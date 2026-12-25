@@ -111,6 +111,8 @@ it("leads through a page gesture by gesture, and says at the end what was seen",
     step("last", { target: () => ["#save"], body: (o) => `The field says ${o.value("#field")}.`, confirm: true }),
   ], { teardown: [{ id: "t", failureTitle: "Not tidied", run: async () => void tidied.push("tidied") }] }));
   seen.push(card(), light(), bar());
+  // Read aloud as one block, by its name.
+  expect(screen.getByRole("group", { name: "First pipeline · step 1 of 4" })).toBe(at("tour-popover"));
   // The step waits for its gesture: the arrow key does not pass it.
   await press("ArrowRight");
   await settle(300);

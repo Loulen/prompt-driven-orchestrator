@@ -2,7 +2,7 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import type { NodeState } from "../shared/generated/NodeState";
 import type { TranscriptEntry } from "../shared/generated/TranscriptEntry";
-import { analyst, aroundEachChat, at, atWork, calls, chat, chatRun, click, hint, look, onSelectNode, openChat, press, ran, reviewer, says, sent, settled, thread, write, zone } from "../test/chatPage";
+import { analyst, aroundEachChat, at, atWork, block, calls, chat, chatRun, click, hint, look, onSelectNode, openChat, press, ran, reviewer, says, sent, settled, thread, write, zone } from "../test/chatPage";
 import { later, refused, settle, Status } from "../test/daemon";
 
 /** What a person does to the agent in the Mode Chat: answer it, choose who reads the answer, interrupt it, approve. */
@@ -226,7 +226,7 @@ it("the line above the box says what the agent waits for, in what PDO knows of i
 });
 
 it("with two agents at work, the person chooses who reads the message; a phone has no choice (CORE-464, CORE-484)", async () => {
-  const page = await openChat(abreast());
+  const page = await openChat(abreast(), { transcripts: { "reviewer/2": thread(says(block('Form([{name: "ok", label: "Back up", type: "check"}], "Deploy")'))) } });
   const to = async (name: string) => (fireEvent.click(within(screen.getByTestId("chat-recipient")).getByRole("button")), await settled(), fireEvent.click(screen.getByRole("option", { name })), settled());
   expect(box()).toEqual(["To [Reviewer <chevron-down>]", "{Reply to the agent: (Message Reviewer…)} [off <send-horizontal> Send]"]);
   await write("to the one at the bottom");
@@ -247,6 +247,9 @@ it("with two agents at work, the person chooses who reads the message; a phone h
     "POST /runs/r1/nodes/reviewer/reply {\"iter\":2,\"text\":\"to the one at the bottom\",\"poste\":\"poste-A\"}",
     "POST /runs/r1/nodes/scout/reply {\"iter\":1,\"text\":\"to the other\",\"poste\":\"poste-A\"}",
   ]);
+  // The form of the node on screen is still its own to answer, whoever reads the box.
+  await click("injected-form-submit");
+  expect(sent().slice(2)).toEqual([`POST /runs/r1/nodes/reviewer/reply {"iter":2,"text":"Form reply: ok: no","poste":"poste-A"}`]);
   // It waits: its line says no more than that, and leads to its thread.
   await page.show({ run: abreast(reviewer(), scout({ status: "awaiting_user", awaiting: { cause: "declared", since: at("09:59") } as never })) });
   expect(zone("chat-input-needed")).toEqual(["<hand>", "Scout is waiting for you · its thread shows what for", "[Show its thread]"]);

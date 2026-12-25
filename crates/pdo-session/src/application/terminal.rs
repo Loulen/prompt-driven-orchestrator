@@ -177,6 +177,13 @@ impl Terminals {
         self.lift.taken_over(actor, session).await;
     }
 
+    /// Take `session` out of tmux's copy mode, over once the pane is back to
+    /// its end: what is written next reaches the program (CORE-693).
+    pub async fn leave_copy_mode(&self, session: &str) {
+        let (tmux, session) = (self.tmux.clone(), session.to_string());
+        let _ = tokio::task::spawn_blocking(move || tmux.leave_copy_mode(&session)).await;
+    }
+
     /// A binary frame reached the pane: the Enter rule of the declared wait
     /// (#588 / ADR-0069 §1). Called after the write, so the bridge never delays
     /// input.

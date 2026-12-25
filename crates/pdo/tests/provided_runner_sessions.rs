@@ -158,6 +158,59 @@ async fn the_terminal_of_a_node_on_the_runner_is_typed_into_through_the_bridge()
     let _ = ws.close(None).await;
 }
 
+/// CORE-693: scrolled up on the Runner's tmux, the terminal goes back to its
+/// end and the agent reads the whole message.
+#[tokio::test]
+async fn text_typed_after_a_scroll_reaches_the_node_on_the_runner_whole() {
+    let f = agent_fixture(
+        "seq 1 220; IFS= read -r line; mkdir -p .pdo/artifacts/w/iter-1/out; \
+         printf '%s\\n' \"$line\" > .pdo/artifacts/w/iter-1/out/output.md; \
+         pdo complete; sleep 600",
+    )
+    .await;
+    let run_id = create_run(&f.daemon).await;
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+    let session = format!("pdo-{run_id}-w-iter-1");
+    let (mut ws, _) =
+        tokio_tungstenite::connect_async(format!("ws://{}/sessions/{session}/pty", f.daemon.addr))
+            .await
+            .expect("the terminal opens");
+    see(&mut ws, "220").await;
+    // Two notches of the wheel: the first enters copy mode, the second scrolls.
+    for _ in 0..2 {
+        ws.send(Message::Binary(b"\x1b[<64;10;10M".to_vec().into()))
+            .await
+            .unwrap();
+    }
+    // tmux's position marker, `[5/197]`: the pane is scrolled up.
+    see(&mut ws, "[5/").await;
+    for key in "Go on, please\r".bytes() {
+        ws.send(Message::Binary(vec![key].into())).await.unwrap();
+    }
+    wait_node(&f.daemon, &run_id, "w", "completed").await;
+    assert_eq!(output_of(&f.daemon, &run_id, "w"), "Go on, please\n");
+    let _ = ws.close(None).await;
+}
+
+/// Read the terminal until it shows `needle`.
+async fn see<S>(ws: &mut S, needle: &str)
+where
+    S: futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+{
+    let mut seen = Vec::new();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    while !String::from_utf8_lossy(&seen).contains(needle) {
+        match tokio::time::timeout_at(deadline, ws.next()).await {
+            Ok(Some(Ok(Message::Binary(bytes)))) => seen.extend_from_slice(&bytes),
+            Ok(Some(Ok(_))) => {}
+            other => panic!(
+                "never saw {needle:?}: {other:?}; seen {:?}",
+                String::from_utf8_lossy(&seen)
+            ),
+        }
+    }
+}
+
 #[tokio::test]
 async fn the_transcript_of_a_node_on_the_runner_is_mirrored_and_its_tokens_counted() {
     let f = agent_fixture(WAIT_THEN_COMPLETE).await;

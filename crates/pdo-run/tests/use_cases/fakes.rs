@@ -407,6 +407,7 @@ impl Tmux for FakeTmux {
     fn capture(&self, _name: &str) -> Option<String> {
         None
     }
+    fn leave_copy_mode(&self, _name: &str) {}
     fn send_keys(&self, name: &str, text: &str) {
         self.typed
             .lock()

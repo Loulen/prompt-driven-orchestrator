@@ -357,6 +357,104 @@ fn a_multi_line_text_is_typed_without_being_submitted() {
         .contains("^M")));
 }
 
+/// A program that prints more than a screen, then writes each line it reads in
+/// `got`; its pane scrolled up in copy mode, as the wheel leaves it.
+fn scrolled_reader(tmux: &TmuxCli, name: &str, dir: &Path) {
+    let script = "seq 1 220; while IFS= read -r line; do printf '%s\\n' \"$line\" >> got; done";
+    tmux.new_session(name, dir, script, None).unwrap();
+    assert!(wait_until(|| tmux
+        .capture(name)
+        .is_some_and(|pane| pane.contains("220"))));
+    scroll_up(tmux, name);
+}
+
+/// Scroll ten lines up, through the bindings the wheel runs (`copy-mode -e`:
+/// a page down to the end leaves the mode).
+fn scroll_up(tmux: &TmuxCli, name: &str) {
+    for args in [
+        &["copy-mode", "-e", "-t", name][..],
+        &["send-keys", "-t", name, "-X", "-N", "10", "scroll-up"],
+    ] {
+        let out = std::process::Command::new("tmux")
+            .args(["-L", tmux.socket()])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+    assert_eq!(pane_in_mode(tmux, name), "1", "scrolled up");
+}
+
+fn pane_in_mode(tmux: &TmuxCli, name: &str) -> String {
+    let out = std::process::Command::new("tmux")
+        .args(["-L", tmux.socket(), "display", "-p", "-t", name])
+        .arg("#{pane_in_mode}")
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+#[test]
+fn a_scrolled_session_leaves_copy_mode_and_any_other_is_left_alone() {
+    let server = Server::new("copy-mode");
+    let tmux = &server.0;
+    let dir = tempfile::tempdir().unwrap();
+    scrolled_reader(tmux, "pdo-it-scrolled", dir.path());
+
+    tmux.leave_copy_mode("pdo-it-scrolled");
+    assert_eq!(pane_in_mode(tmux, "pdo-it-scrolled"), "0");
+
+    // Out of the mode, and on a session that is not there: nothing.
+    tmux.leave_copy_mode("pdo-it-scrolled");
+    tmux.leave_copy_mode("pdo-it-absent");
+    tmux.send_keys("pdo-it-scrolled", "ok");
+    assert!(wait_until(|| dir.path().join("got").exists()));
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("got")).unwrap(),
+        "ok\n",
+        "no key of its own reached the program"
+    );
+}
+
+/// CORE-693: a session someone scrolled up reads what PDO writes in it whole,
+/// once: in copy mode the keys are tmux commands (Space is a page down) and a
+/// paste is dropped.
+#[test]
+fn text_written_in_a_scrolled_session_reaches_its_program_whole() {
+    use pdo_harness::probes::Keystroke;
+    const TEXT: &str = "Go on, please";
+    type Write = fn(&TmuxCli, &str);
+    let ways: [(&str, Write); 4] = [
+        ("keys", |tmux, name| tmux.send_keys(name, TEXT)),
+        ("paste", |tmux, name| tmux.paste(name, TEXT)),
+        ("paste-enter", |tmux, name| {
+            assert!(tmux.paste_without_enter(name, TEXT));
+            // Scrolled again before the submit.
+            scroll_up(tmux, name);
+            assert!(tmux.press_enter(name));
+        }),
+        ("keystroke", |tmux, name| {
+            assert!(tmux.send_keystroke(name, &Keystroke::Text(TEXT.into())));
+            assert!(tmux.press_enter(name));
+        }),
+    ];
+    let server = Server::new("scrolled");
+    let tmux = &server.0;
+    let mut wrong = Vec::new();
+    for (way, write) in ways {
+        let dir = tempfile::tempdir().unwrap();
+        let name = format!("pdo-it-{way}");
+        scrolled_reader(tmux, &name, dir.path());
+        write(tmux, &name);
+        let got = || std::fs::read_to_string(dir.path().join("got")).unwrap_or_default();
+        if !wait_until(|| got() == format!("{TEXT}\n")) {
+            wrong.push((way, got()));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
 /// CORE-488: what a harness's input box holds is read off the real pane.
 #[test]
 fn the_input_a_pane_shows_is_read_through_the_profile() {

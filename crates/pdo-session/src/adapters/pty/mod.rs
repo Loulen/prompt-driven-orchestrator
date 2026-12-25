@@ -8,7 +8,8 @@
 //!
 //! Protocol (WS → daemon):
 //! - Binary frames → stdin of the PTY (user keystrokes), dropped while the
-//!   connection is a spectator
+//!   connection is a spectator; text takes the session out of copy mode first
+//!   (see [`CopyModeExit`])
 //! - Text frames with JSON `{"type":"resize","cols":N,"rows":N}` → PTY resize
 //! - Text frames with JSON `{"type":"take_control"}` → a spectator takes the hand
 //!   (#870); ignored from the pilot or a solo terminal
@@ -40,6 +41,7 @@ use tracing::warn;
 use crate::adapters::http::ws_log::{self, Closing, NO_STATUS};
 
 use crate::application::terminal::Admission;
+use crate::domain::copy_mode::CopyModeExit;
 use crate::domain::pty_protocol::{decode_resize, is_take_control, HEARTBEAT_FRAME};
 use crate::domain::shared_terminal::{TermSize, INITIAL_SIZE};
 use crate::Session;
@@ -237,16 +239,22 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
     let ws_recv_handle = tokio::spawn(async move {
         let terminals = input_context.terminals();
         let mut closing = Closing::Dropped;
+        let mut copy_mode = CopyModeExit::default();
         while let Some(Ok(msg)) = ws_stream.next().await {
             match msg {
                 // ADR-0075 §3: a spectator is read-only. Its keystrokes (and the
                 // mouse reports that travel the same way) never reach the pane,
                 // and so never lift a declared wait either.
                 Message::Binary(_) if spectator.load(std::sync::atomic::Ordering::SeqCst) => {}
-                Message::Binary(data) if write_input(&input_writer, &data).is_err() => {
-                    break;
-                }
                 Message::Binary(data) => {
+                    // CORE-693: scrolled up, tmux reads text as commands. Awaited,
+                    // so the text comes after the pane is back to its end.
+                    if copy_mode.due_before(&data, Instant::now()) {
+                        terminals.leave_copy_mode(&input_session).await;
+                    }
+                    if write_input(&input_writer, &data).is_err() {
+                        break;
+                    }
                     // #588 / ADR-0069 §1: a human keystroke crossing the bridge is
                     // the observable that lifts a declared wait — an Enter after at
                     // least one typed byte since the declaration. Written to the

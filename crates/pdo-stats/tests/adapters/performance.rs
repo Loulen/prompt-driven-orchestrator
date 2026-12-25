@@ -2641,3 +2641,147 @@ async fn stats_performance_source_wide_unreadable_is_a_visible_error() {
         "the error must name the harness/source: {message}"
     );
 }
+
+/// One event of the node `w`, at a clock time of 10 March 2033.
+type Step = (&'static str, &'static str, serde_json::Value);
+
+fn started(attempt: i64, back: bool) -> serde_json::Value {
+    let mut payload = serde_json::json!({
+        "node_type": "agent", "isolated_worktree": true, "harness": "claude", "attempt": attempt,
+    });
+    if back {
+        payload["back"] = true.into();
+    }
+    payload
+}
+
+/// A declared wait of `w`, from its question to its answer.
+fn waits(asked: &'static str, answered: &'static str) -> [Step; 2] {
+    [
+        (
+            asked,
+            "node_awaiting_user",
+            serde_json::json!({ "cause": "declared" }),
+        ),
+        (answered, "node_resumed", serde_json::json!({})),
+    ]
+}
+
+/// The Runner of `w` lost, then `w` started again with `again`.
+fn lost_then(lost: &'static str, at: &'static str, again: serde_json::Value) -> [Step; 2] {
+    [
+        (
+            lost,
+            "node_interrupted",
+            serde_json::json!({ "reason_code": "runner_lost" }),
+        ),
+        (at, "node_started", again),
+    ]
+}
+
+/// Performance over one Run from 10:00 to `end`, whose only node `w` starts
+/// at 10:00, lives `steps`, then completes at `end`.
+async fn performance_of(steps: Vec<Step>, end: &'static str) -> serde_json::Value {
+    let state = Harness::new().await;
+    let run_started = serde_json::json!({
+        "pipeline_id": "p", "pipeline_name": "P", "harness": "claude",
+        "target_repo": state.repo_root.to_string_lossy(),
+        "node_defs": [{ "id": "w", "name": "w", "node_type": "agent", "isolated_worktree": true }],
+    });
+    let mut log = vec![
+        ("10:00", "run_started", run_started),
+        ("10:00", "node_started", started(1, false)),
+    ];
+    log.extend(steps);
+    log.push((end, "node_completed", serde_json::json!({})));
+    log.push((end, "run_completed", serde_json::json!({})));
+    for (clock, kind, payload) in log {
+        let of_node = kind.starts_with("node_");
+        sqlx::query(
+            "INSERT INTO events (run_id, ts, kind, node_id, iter, payload) \
+             VALUES ('back-r1', ?, ?, ?, ?, ?)",
+        )
+        .bind(format!("2033-03-10T{clock}:00Z"))
+        .bind(kind)
+        .bind(of_node.then_some("w"))
+        .bind(of_node.then_some(1))
+        .bind(payload.to_string())
+        .execute(&state.db)
+        .await
+        .unwrap();
+    }
+    let uri = "/stats/performance?from=2033-03-10T00:00:00Z&to=2033-03-11T00:00:00Z";
+    let response = state
+        .router()
+        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    serde_json::from_slice(&body).unwrap()
+}
+
+/// Total, Active and Waiting of a row that measured one execution, in minutes.
+fn minutes(row: &serde_json::Value) -> [f64; 3] {
+    ["duration", "active_duration", "wait_duration"].map(|metric| {
+        let reading = &row["harnesses"][0][metric];
+        assert_eq!(reading["measured"], 1, "{metric}: {row:#}");
+        reading["stats"]["median"].as_f64().unwrap() / 60_000.0
+    })
+}
+
+fn node_row(body: &serde_json::Value) -> &serde_json::Value {
+    &body["by_pipeline"][0]["nodes"][0]
+}
+
+/// The log of CORE-673: 20 min of wait, the Runner lost at 11:00, `again` at
+/// 11:05, 2 min of wait, the end at 11:20.
+async fn waited_lost_then(again: serde_json::Value) -> serde_json::Value {
+    let mut steps = waits("10:10", "10:30").to_vec();
+    steps.extend(lost_then("11:00", "11:05", again));
+    steps.extend(waits("11:10", "11:12"));
+    performance_of(steps, "11:20").await
+}
+
+#[tokio::test]
+async fn stats_performance_measures_a_session_back_with_its_runner_from_its_first_start() {
+    let body = waited_lost_then(started(1, true)).await;
+    assert_eq!(minutes(node_row(&body)), [80.0, 58.0, 22.0]);
+    let manager = &body["infrastructure"][0];
+    assert_eq!(manager["id"], "pipeline-manager");
+    assert_eq!(minutes(manager), [80.0, 58.0, 22.0]);
+    assert_eq!(body["executions"], 1);
+    assert_eq!(body["waited_executions"], 1);
+}
+
+#[tokio::test]
+async fn stats_performance_measures_a_node_relaunched_after_a_loss_from_its_relaunch() {
+    let body = waited_lost_then(started(2, false)).await;
+    assert_eq!(minutes(node_row(&body)), [15.0, 13.0, 2.0]);
+}
+
+#[tokio::test]
+async fn stats_performance_counts_a_session_back_twice_as_one_execution() {
+    let mut steps = waits("10:10", "10:30").to_vec();
+    steps.extend(lost_then("11:00", "11:05", started(1, true)));
+    steps.extend(waits("11:10", "11:12"));
+    steps.extend(lost_then("11:15", "11:18", started(1, true)));
+    steps.extend(waits("11:20", "11:25"));
+    let body = performance_of(steps, "11:40").await;
+    assert_eq!(minutes(node_row(&body)), [100.0, 73.0, 27.0]);
+    assert_eq!(body["executions"], 1);
+}
+
+#[tokio::test]
+async fn stats_performance_measures_a_relaunched_session_back_from_its_relaunch() {
+    let mut steps = waits("10:10", "10:30").to_vec();
+    steps.push(("10:35", "node_stopped", serde_json::json!({})));
+    steps.push(("10:40", "node_started", started(2, false)));
+    steps.extend(waits("10:45", "10:48"));
+    steps.extend(lost_then("11:00", "11:05", started(2, true)));
+    steps.extend(waits("11:10", "11:12"));
+    let body = performance_of(steps, "11:20").await;
+    assert_eq!(minutes(node_row(&body)), [40.0, 35.0, 5.0]);
+}

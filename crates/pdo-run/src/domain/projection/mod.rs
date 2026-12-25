@@ -5887,6 +5887,40 @@ mod tests {
         }
 
         #[test]
+        fn a_session_back_with_its_runner_keeps_its_start_and_its_waits() {
+            let clock = |kind, clock: &str| {
+                make_event_ts(
+                    kind,
+                    Some("n"),
+                    Some(1),
+                    &format!("2026-01-01T{clock}:00.000Z"),
+                )
+            };
+            let declared = |at: &str| {
+                let mut event = clock(EventKind::NodeAwaitingUser, at);
+                event.payload = Some(serde_json::json!({ "cause": AWAITING_CAUSE_DECLARED }));
+                event
+            };
+            let mut back = clock(EventKind::NodeStarted, "11:05");
+            back.payload = Some(serde_json::json!({ "attempt": 1, "back": true }));
+            let node = project_node(vec![
+                clock(EventKind::NodeStarted, "10:00"),
+                declared("10:10"),
+                clock(EventKind::NodeResumed, "10:30"),
+                clock(EventKind::NodeInterrupted, "11:00"),
+                back,
+                declared("11:10"),
+                clock(EventKind::NodeResumed, "11:12"),
+                clock(EventKind::NodeCompleted, "11:20"),
+            ]);
+            assert_eq!(
+                node.iterations[0].started_at.as_deref(),
+                Some("2026-01-01T10:00:00.000Z")
+            );
+            assert_eq!(waited(&node, 1), 22 * MINUTE);
+        }
+
+        #[test]
         fn an_open_wait_is_not_counted() {
             let node = project_node(vec![
                 at(EventKind::NodeStarted, 1, 0),

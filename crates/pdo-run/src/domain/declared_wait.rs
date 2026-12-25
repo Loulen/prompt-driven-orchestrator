@@ -70,7 +70,9 @@ fn wait_millis(opened_at: &str, closed_at: &str) -> Option<f64> {
 ///   adds the open wait itself);
 /// - a `NodeStarted` on a key **resets** it: a stopped-then-restarted attempt
 ///   runs at the same `(node, iter)`, and the wait of the attempt that was
-///   thrown away is not the wait of the one that succeeded.
+///   thrown away is not the wait of the one that succeeded. A session back
+///   with its Runner ([`Event::is_session_back`]) is the same attempt going
+///   on: it resets nothing.
 #[derive(Debug, Default)]
 pub struct DeclaredWaitLedger {
     open: HashMap<(String, i64), String>,
@@ -84,6 +86,7 @@ impl DeclaredWaitLedger {
         };
         let key = (node_id, event.iter.unwrap_or(1));
         match event.kind {
+            EventKind::NodeStarted if event.is_session_back() => {}
             EventKind::NodeStarted => {
                 self.open.remove(&key);
                 self.waited.remove(&key);
@@ -144,4 +147,70 @@ pub fn declared_waits(events: &[Event]) -> HashMap<(String, i64), f64> {
         ledger.observe(event);
     }
     ledger.into_waits()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+    use serde_json::json;
+
+    const MIN: f64 = 60_000.0;
+
+    fn at(clock: &str, kind: EventKind, payload: Value) -> Event {
+        Event {
+            id: None,
+            run_id: "r".into(),
+            ts: format!("2033-03-10T{clock}:00.000Z"),
+            kind,
+            node_id: Some("w".into()),
+            iter: Some(1),
+            payload: Some(payload),
+        }
+    }
+
+    fn awaiting(clock: &str) -> Event {
+        let payload = json!({ "cause": AWAITING_CAUSE_DECLARED });
+        at(clock, EventKind::NodeAwaitingUser, payload)
+    }
+
+    fn ledger(events: &[Event]) -> DeclaredWaitLedger {
+        let mut ledger = DeclaredWaitLedger::default();
+        events.iter().for_each(|event| ledger.observe(event));
+        ledger
+    }
+
+    #[test]
+    fn a_session_back_with_its_runner_keeps_the_waits_it_closed() {
+        let ledger = ledger(&[
+            at("10:00", EventKind::NodeStarted, json!({ "attempt": 1 })),
+            awaiting("10:10"),
+            at("10:30", EventKind::NodeResumed, json!({})),
+            at("11:00", EventKind::NodeInterrupted, json!({})),
+            at(
+                "11:05",
+                EventKind::NodeStarted,
+                json!({ "attempt": 1, "back": true }),
+            ),
+            awaiting("11:10"),
+            at("11:12", EventKind::NodeResumed, json!({})),
+        ]);
+        assert_eq!(ledger.waited_ms("w", 1), 22.0 * MIN);
+    }
+
+    #[test]
+    fn a_wait_open_when_the_runner_is_lost_counts_up_to_the_loss() {
+        let ledger = ledger(&[
+            at("10:00", EventKind::NodeStarted, json!({ "attempt": 1 })),
+            awaiting("10:10"),
+            at("10:20", EventKind::NodeInterrupted, json!({})),
+            at(
+                "10:25",
+                EventKind::NodeStarted,
+                json!({ "attempt": 1, "back": true }),
+            ),
+        ]);
+        assert_eq!(ledger.waited_ms("w", 1), 10.0 * MIN);
+        assert_eq!(ledger.open_since("w", 1), None);
+    }
 }

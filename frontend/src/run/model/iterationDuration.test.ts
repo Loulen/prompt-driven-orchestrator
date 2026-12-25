@@ -117,6 +117,11 @@ describe("displayedDurations", () => {
     expect(d).toEqual({ total: 253_000, active: 117_000, waiting: 136_000 });
   });
 
+  it("derives Active as Stats › Performance does (`active_millis`, same figures in its test)", () => {
+    const d = displayedDurations({ total: 174_783, active: 84_408, waiting: 90_375 }, false);
+    expect(d).toEqual({ total: 175_000, active: 85_000, waiting: 90_000 });
+  });
+
   it("keeps Active still while a wait is open, whatever the tick", () => {
     const active = 40_300;
     for (let x = 0; x < 2_000; x += 100) {

@@ -55,12 +55,7 @@ pub(super) fn node_started(state: &mut RunState, event: &Event) {
         state.sessions_spawned += 1;
         let iter = event.iter.unwrap_or(1);
         // CORE-502: the session of a Runner back lived on, its clock with it.
-        let back = event
-            .payload
-            .as_ref()
-            .and_then(|p| p.get("back"))
-            .and_then(|v| v.as_bool())
-            == Some(true);
+        let back = event.is_session_back();
         let kept_start = state
             .nodes
             .get(node_id)

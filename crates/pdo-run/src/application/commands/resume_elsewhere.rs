@@ -30,7 +30,7 @@ pub(super) fn must_move(events: &[event::Event], node_id: &str, iter: i64) -> bo
 pub(super) struct Resumed {
     pub conversation: Conversation,
     pub first_message: Option<String>,
-    pub launch: Option<crate::application::node::reattach::ResumedLaunch>,
+    pub launch: Option<crate::application::node::resumed_launch::ResumedLaunch>,
 }
 
 impl Resumed {
@@ -113,7 +113,7 @@ pub(super) async fn resume_elsewhere(
     let repo = crate::application::paths::effective_repo_root(state, run_state);
     // Where the resumed session reads it: under the `CLAUDE_CONFIG_DIR` its
     // launch is given now, if any — asked once, handed to the resume.
-    let launch = crate::application::node::reattach::resumed_launch(
+    let launch = crate::application::node::resumed_launch::resumed_launch(
         state,
         run_state,
         (node_id, iter),

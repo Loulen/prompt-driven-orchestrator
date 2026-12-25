@@ -1,4 +1,4 @@
-//! Every Pipeline Manager command on an unstarted and on a forgotten Run,
+//! Every Pipeline Manager command on an unknown and on a forgotten Run,
 //! archive included — moved from the legacy crate with the code they test
 //! (#925).
 
@@ -49,162 +49,120 @@ const JSON_CT: &str = "application/json";
 // remains, which is itself the invariant (a text body would need re-introducing
 // the constant, a visible diff).
 
+/// A mistyped Run id must never read as success: whatever the kind, the answer
+/// is the same 404 and nothing is left under that id, neither event nor file.
 #[tokio::test]
-async fn every_kind_status_and_content_type_on_an_unstarted_run() {
-    // Against a run with an empty event log this surface answers in two shapes:
-    //   * four kinds answer 200 and APPEND — they are designed to work before the
-    //     run exists (`inject_artifact` writes the file the run has not yet
-    //     produced; `rename_run` appends blind);
-    //   * the rest answer 404, all in JSON `{"error":"run not found"}`.
-    //
-    // Hoisting the `load_events -> project` preamble to the top of the handler —
-    // the single most tempting refactor here — flips the first group to 404, and
-    // no other test in the repo would notice.
-    //
-    // One run_id per row: the 200 rows APPEND, so a shared id would let row N
-    // poison row N+1's projection.
+async fn every_kind_is_404_on_an_unknown_run_and_writes_nothing() {
     let tmp = tempfile::tempdir().unwrap();
     let state = test_state_with_dir(tmp.path()).await;
 
-    // (body, status, content-type, body, does it leave events behind?)
-    let matrix: [(&str, StatusCode, &str, &str, bool); 16] = [
-        (
-            r#"{"kind":"mark_node_done","node_id":"n1"}"#,
-            StatusCode::OK,
-            JSON_CT,
-            r#"{"ok":true}"#,
-            true,
-        ),
-        (
-            r#"{"kind":"extend_cycle","node_id":"n1","additional_iter":1}"#,
-            StatusCode::NOT_FOUND,
-            JSON_CT,
-            r#"{"error":"run not found"}"#,
-            false,
-        ),
-        (
-            r#"{"kind":"bump_region","region_id":"r1","additional_iter":1}"#,
-            StatusCode::NOT_FOUND,
-            JSON_CT,
-            r#"{"error":"run not found"}"#,
-            false,
-        ),
-        (
-            r#"{"kind":"end_region","region_id":"r1"}"#,
-            StatusCode::NOT_FOUND,
-            JSON_CT,
-            r#"{"error":"run not found"}"#,
-            false,
-        ),
-        (
-            r#"{"kind":"set_region_max_cost","region_id":"r1","max_cost_usd":5}"#,
-            StatusCode::NOT_FOUND,
-            JSON_CT,
-            r#"{"error":"run not found"}"#,
-            false,
-        ),
-        (
-            r#"{"kind":"pause_run"}"#,
-            StatusCode::NOT_FOUND,
-            JSON_CT,
-            r#"{"error":"run not found"}"#,
-            false,
-        ),
-        (
-            r#"{"kind":"resume_run"}"#,
-            StatusCode::NOT_FOUND,
-            JSON_CT,
-            r#"{"error":"run not found"}"#,
-            false,
-        ),
-        (
-            r#"{"kind":"kill_node","node_id":"n1"}"#,
-            StatusCode::OK,
-            JSON_CT,
-            r#"{"ok":true}"#,
-            true,
-        ),
-        // 404, and since #489 WITHOUT A TRACE. Until then this arm killed
-        // the (absent) tmux session and appended its `CommandIssued` BEFORE
-        // re-projecting, so the "run not found" it answered arrived after two
-        // side effects. The `false` in the last column IS the fix: ADR-0037 §3
-        // extends ADR-0025's "validate before writing" to the KILL, so every
-        // knowable refusal — this one included — is raised ahead of both.
-        // (`project` still returns `None` here because the log carries no
-        // `RunStarted`, #328 / `event_log.rs`, not because it is empty.)
-        // Body is JSON since #491/#601.
-        (
-            r#"{"kind":"restart_node","node_id":"n1"}"#,
-            StatusCode::NOT_FOUND,
-            JSON_CT,
-            r#"{"error":"run not found"}"#,
-            false,
-        ),
-        (
-            r#"{"kind":"start_node","node_id":"n1"}"#,
-            StatusCode::NOT_FOUND,
-            JSON_CT,
-            r#"{"error":"run not found"}"#,
-            true,
-        ),
-        (
-            r#"{"kind":"inject_artifact","path":"a/b.md","content":"x"}"#,
-            StatusCode::OK,
-            JSON_CT,
-            r#"{"ok":true}"#,
-            true,
-        ),
-        (
-            r#"{"kind":"rename_run","name":"nn"}"#,
-            StatusCode::OK,
-            JSON_CT,
-            r#"{"ok":true}"#,
-            true,
-        ),
-        (
-            r#"{"kind":"cleanup_run"}"#,
-            StatusCode::NOT_FOUND,
-            JSON_CT,
-            r#"{"error":"run not found"}"#,
-            false,
-        ),
-        (
-            r#"{"kind":"purge_caches"}"#,
-            StatusCode::NOT_FOUND,
-            JSON_CT,
-            r#"{"error":"run not found"}"#,
-            false,
-        ),
-        (
-            r#"{"kind":"retry_all"}"#,
-            StatusCode::NOT_FOUND,
-            JSON_CT,
-            r#"{"error":"run not found"}"#,
-            false,
-        ),
-        (
-            r#"{"kind":"bogus_command"}"#,
-            StatusCode::BAD_REQUEST,
-            JSON_CT,
-            r#"{"error":"unknown command: bogus_command"}"#,
-            false,
-        ),
-    ];
-
-    for (i, (req_body, want_status, want_ct, want_body, want_events)) in matrix.iter().enumerate() {
-        let run_id = format!("unstarted-{i}");
-        let (status, ct, body) = command_triplet(&state, &run_id, req_body).await;
-        assert_eq!(
-            (status, ct.as_str(), body.as_str()),
-            (*want_status, *want_ct, *want_body),
-            "row {i} {req_body}"
-        );
-        let left_events = !load_events(&state.db, &run_id).await.unwrap().is_empty();
-        assert_eq!(
-            left_events, *want_events,
-            "row {i} {req_body}: side-effect trace changed"
-        );
+    // One Run id per row: a row that wrote would hide behind the next one.
+    for (i, req_body) in [
+        r#"{"kind":"mark_node_done","node_id":"n1"}"#,
+        r#"{"kind":"release_node_completion","node_id":"n1"}"#,
+        r#"{"kind":"extend_cycle","node_id":"n1","additional_iter":1}"#,
+        r#"{"kind":"bump_region","region_id":"r1","additional_iter":1}"#,
+        r#"{"kind":"end_region","region_id":"r1"}"#,
+        r#"{"kind":"set_region_max_iter","region_id":"r1","max_iter":2}"#,
+        r#"{"kind":"set_region_max_cost","region_id":"r1","max_cost_usd":5}"#,
+        r#"{"kind":"force_route","from":"n1","target":"n2"}"#,
+        r#"{"kind":"skip_node","node_id":"n1"}"#,
+        r#"{"kind":"pause_run"}"#,
+        r#"{"kind":"resume_run"}"#,
+        r#"{"kind":"cancel_run"}"#,
+        r#"{"kind":"reopen_run"}"#,
+        r#"{"kind":"kill_node","node_id":"n1"}"#,
+        r#"{"kind":"restart_node","node_id":"n1"}"#,
+        r#"{"kind":"recover_node","node_id":"n1"}"#,
+        r#"{"kind":"start_node","node_id":"n1"}"#,
+        r#"{"kind":"inject_artifact","path":"a/b.md","content":"x"}"#,
+        r#"{"kind":"rename_run","name":"nn"}"#,
+        r#"{"kind":"cleanup_run"}"#,
+        r#"{"kind":"retry_teardown"}"#,
+        r#"{"kind":"purge_caches"}"#,
+        r#"{"kind":"retry_all"}"#,
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_refused_without_a_trace(
+            &state,
+            tmp.path(),
+            &format!("unknown-{i}"),
+            req_body,
+            (StatusCode::NOT_FOUND, r#"{"error":"run not found"}"#),
+        )
+        .await;
     }
+}
+
+/// The parse still comes before the Run: a malformed command says what is
+/// wrong with it, on an unknown Run too.
+#[tokio::test]
+async fn a_malformed_command_is_400_on_an_unknown_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = test_state_with_dir(tmp.path()).await;
+
+    for (run_id, req_body, want_body) in [
+        (
+            "unknown-kind",
+            r#"{"kind":"bogus_command"}"#,
+            r#"{"error":"unknown command: bogus_command"}"#,
+        ),
+        (
+            "unknown-no-node",
+            r#"{"kind":"kill_node"}"#,
+            r#"{"error":"node_id required for kill_node"}"#,
+        ),
+    ] {
+        let want = (StatusCode::BAD_REQUEST, want_body);
+        assert_refused_without_a_trace(&state, tmp.path(), run_id, req_body, want).await;
+    }
+}
+
+/// The Run id of the path names a Run, never a place on the disk.
+#[tokio::test]
+async fn an_artifact_is_injected_into_a_known_run_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = test_state_with_dir(tmp.path()).await;
+
+    let (status, ct, body) = command_triplet(
+        &state,
+        "..%2Felsewhere",
+        r#"{"kind":"inject_artifact","path":"a/b.md","content":"x"}"#,
+    )
+    .await;
+
+    assert_eq!(
+        (status, ct.as_str(), body.as_str()),
+        (
+            StatusCode::NOT_FOUND,
+            JSON_CT,
+            r#"{"error":"run not found"}"#
+        )
+    );
+    assert!(!tmp.path().join(".pdo/elsewhere").exists());
+}
+
+async fn assert_refused_without_a_trace(
+    state: &Arc<TestState>,
+    repo: &Path,
+    run_id: &str,
+    req_body: &str,
+    (want_status, want_body): (StatusCode, &str),
+) {
+    let (status, ct, body) = command_triplet(state, run_id, req_body).await;
+    assert_eq!(
+        (status, ct.as_str(), body.as_str()),
+        (want_status, JSON_CT, want_body),
+        "{req_body}"
+    );
+    let events = load_events(&state.db, run_id).await.unwrap();
+    assert!(events.is_empty(), "{req_body} wrote {events:?}");
+    assert!(
+        !repo.join(".pdo/runs").join(run_id).exists(),
+        "{req_body} wrote under the unknown Run's directory"
+    );
 }
 
 #[tokio::test]

@@ -493,13 +493,21 @@ async fn node_retry_on_terminal_run_embeds_reopen() {
     // The re-open gesture is in the log, the Run is live again, and the node
     // re-spawned at iter 2. The terminal `RunFailed` label is preserved.
     let after = load_events(&state.db, run_id).await.unwrap();
-    assert!(
-        after
-            .iter()
-            .any(|e| e.kind == event_log::EventKind::CommandIssued
-                && e.payload.as_ref().and_then(|p| p.get("command"))
-                    == Some(&serde_json::json!("reopen_run"))),
-        "the retry must embed a reopen_run CommandIssued"
+    let reopened: Vec<usize> = (0..after.len())
+        .filter(|&i| {
+            after[i].kind == event_log::EventKind::CommandIssued
+                && after[i].payload.as_ref().and_then(|p| p.get("command"))
+                    == Some(&serde_json::json!("reopen_run"))
+        })
+        .collect();
+    let ended = after
+        .iter()
+        .position(|e| e.kind == event_log::EventKind::RunFailed)
+        .unwrap();
+    assert_eq!(
+        reopened,
+        [ended + 1],
+        "the retry embeds one reopen_run, before anything else it writes: {after:?}"
     );
     assert!(
         after
@@ -519,6 +527,75 @@ async fn node_retry_on_terminal_run_embeds_reopen() {
         "the Run is live again after the embedded re-open, got {:?}",
         projected.status
     );
+}
+
+/// A retry refused on an ended Run leaves it ended: its re-open (ADR-0049) is
+/// written with the retry, never ahead of a refusal.
+#[tokio::test]
+async fn node_retry_refused_does_not_reopen_an_ended_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo_root = tmp.path();
+    write_retry_pipeline(repo_root);
+    let state = test_state_with_dir(repo_root).await;
+
+    // Its sandbox preparation failed: its container never came up.
+    let sandbox = "retry-refused-sandbox";
+    seed_sandboxed_run_mid_prep(&state, sandbox, "test-pipe").await;
+    // Its pipeline cannot be read any more.
+    let unreadable = "retry-refused-unreadable";
+    seed_run_for_node_control(&state, unreadable, "no-such-pipe").await;
+    // The node left its pipeline since it ran.
+    let removed = "retry-refused-removed";
+    seed_run_for_node_control(&state, removed, "test-pipe").await;
+    seed_node_started(&state, removed, "ghost", 1).await;
+
+    for (run_id, node_id, status, error) in [
+        (
+            sandbox,
+            "worker",
+            StatusCode::CONFLICT,
+            "sandbox_prep_not_ready",
+        ),
+        (
+            unreadable,
+            "worker",
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "cannot read pipeline",
+        ),
+        (removed, "ghost", StatusCode::NOT_FOUND, "node_not_found"),
+    ] {
+        seed_run_terminal(&state, run_id, event_log::EventKind::RunFailed).await;
+        let before = load_events(&state.db, run_id).await.unwrap();
+
+        let resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/runs/{run_id}/nodes/{node_id}/retry"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), status, "{run_id}");
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["error"], error, "{run_id}: {json}");
+        if run_id == sandbox {
+            let message = json["message"].as_str().unwrap();
+            assert!(message.contains("Resume or reopen"), "{message}");
+        }
+
+        let after = load_events(&state.db, run_id).await.unwrap();
+        assert_eq!(after.len(), before.len(), "{run_id}: {after:?}");
+        assert_eq!(
+            event_log::project(&after).unwrap().status,
+            event_log::RunStatus::Failed,
+            "{run_id}"
+        );
+    }
 }
 
 #[tokio::test]

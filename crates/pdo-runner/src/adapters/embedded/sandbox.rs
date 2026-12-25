@@ -138,6 +138,22 @@ impl Sandboxes for EmbeddedRunner {
         });
     }
 
+    fn stop_container(&self, run_id: &str) -> BoxFuture<'_, ()> {
+        let docker_bin = self.docker_bin().to_string();
+        let rid = run_id.to_string();
+        Box::pin(async move {
+            let stopped = tokio::task::spawn_blocking({
+                let rid = rid.clone();
+                move || local_runtime(Some(&docker_bin)).stop_container(&rid)
+            })
+            .await
+            .unwrap_or_else(|je| Err(anyhow::anyhow!("docker stop panicked: {je}")));
+            if let Err(e) = stopped {
+                warn!("Run {rid}: its sandbox container was not stopped (best-effort): {e:#}");
+            }
+        })
+    }
+
     /// HOME absent degrades to the host root (logged), never a failure: a
     /// sweep or a read must not abort on it.
     fn transcript_locations(&self, run_id: &str, sandboxed: bool) -> TranscriptLocations {

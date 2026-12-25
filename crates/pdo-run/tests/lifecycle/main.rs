@@ -10,6 +10,8 @@ mod completion;
 mod harness;
 mod helpers;
 mod reads;
+mod rearm_sandbox;
+mod recover_ended;
 mod reopen_dead;
 mod spawn;
 mod surfaces;

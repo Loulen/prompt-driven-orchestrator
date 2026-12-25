@@ -233,34 +233,48 @@ pub(super) fn handle_region_reentry(
                 frontmatter_fields,
                 resolved_vars,
             ) {
-                crate::domain::loop_region::ExhaustionOutcome::Routed(targets) => {
+                crate::domain::loop_region::ExhaustionOutcome::Routed(exits) => {
                     let end_node_id = pipeline
                         .nodes
                         .iter()
                         .find(|n| n.node_type == NodeType::End)
                         .map(|n| n.id.as_str());
-                    // An exit into a convergence (ADR-0082) starts it only once
-                    // its other branches are resolved too: a collection still
-                    // fanning out, a sibling still running. Their routing spawns
-                    // it when they resolve; the exhausted loop reads resolved then.
-                    for target in targets.into_iter().filter(|t| {
-                        check_all_upstream_completed(
+                    for exit in exits {
+                        let into_end = end_node_id == Some(exit.target.as_str());
+                        // A `reason:` halts at once, without waiting for the other
+                        // branches into `End`: a blocked exit, not a completion.
+                        if let Some(reason) = exit.reason.as_deref().filter(|_| into_end) {
+                            actions.push(halt_at_end(
+                                reason,
+                                &exit.source,
+                                current_iter,
+                                resolved_vars,
+                                frontmatter_fields,
+                            ));
+                            continue;
+                        }
+                        // An exit into a convergence (ADR-0082) starts it only once
+                        // its other branches are resolved too: a collection still
+                        // fanning out, a sibling still running. Their routing spawns
+                        // it when they resolve; the exhausted loop reads resolved then.
+                        if !check_all_upstream_completed(
                             pipeline,
                             run_state,
-                            t,
+                            &exit.target,
                             completed_member,
                             frontmatter_by_node,
                             resolved_vars,
-                        )
-                    }) {
-                        if end_node_id == Some(target.as_str()) {
-                            actions.push(SchedulerAction::Complete);
-                        } else {
-                            actions.push(SchedulerAction::Spawn {
-                                node_id: target,
-                                iter: 1,
-                            });
+                        ) {
+                            continue;
                         }
+                        actions.push(if into_end {
+                            SchedulerAction::Complete
+                        } else {
+                            SchedulerAction::Spawn {
+                                node_id: exit.target,
+                                iter: 1,
+                            }
+                        });
                     }
                 }
                 crate::domain::loop_region::ExhaustionOutcome::Unrouted => {

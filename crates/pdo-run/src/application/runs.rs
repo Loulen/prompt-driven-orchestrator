@@ -139,6 +139,7 @@ pub struct Runs {
     pub(crate) admission_lock: Arc<tokio::sync::Mutex<()>>,
     pub(crate) resets: crate::application::run_reset::RunLocks,
     pub(crate) secret_locks: crate::application::run_reset::RunLocks,
+    pub(crate) rearming: crate::application::commands::Rearming,
     /// One walk of the waiting Runs at a time (`walk_waiting_runs`).
     pub(crate) queue_walk: tokio::sync::Mutex<()>,
     /// Epoch-millis of the **start** of the most recent stale-detection sweep, or
@@ -185,7 +186,7 @@ pub struct Runs {
     /// How the event stream pings its connections (a test shortens it).
     pub(crate) stream_liveness: std::sync::RwLock<StreamLiveness>,
     /// The Tentatives watched for their harness's dialog (CORE-400).
-    dialog_watch: crate::application::harness_dialog::DialogWatch,
+    pub(crate) dialog_watch: crate::application::harness_dialog::DialogWatch,
     /// The last measurement of the Runs' footprints on the disk, and the
     /// loop's early wake (the *Santé du disque*).
     pub(crate) disk: super::disk_health::measure::DiskMeasures,
@@ -264,6 +265,7 @@ impl Runs {
             admission_lock: Arc::new(tokio::sync::Mutex::new(())),
             resets: Default::default(),
             secret_locks: Default::default(),
+            rearming: Default::default(),
             queue_walk: tokio::sync::Mutex::new(()),
             last_stale_tick_ms: Arc::new(AtomicI64::new(0)),
             blocked_on_limit: Arc::new(AtomicI64::new(0)),
@@ -326,11 +328,6 @@ impl Runs {
     /// container of a Run goes through it (CORE-387).
     pub fn runner(&self) -> &dyn Runner {
         self.runner.runner().as_ref()
-    }
-
-    /// The Tentatives watched for their harness's dialog (CORE-400).
-    pub fn dialog_watch(&self) -> &crate::application::harness_dialog::DialogWatch {
-        &self.dialog_watch
     }
 
     /// The link with the Runner: the ruling on what it reports.

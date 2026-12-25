@@ -2124,6 +2124,15 @@ mod tests {
         }
     }
 
+    /// The status the daemon answers for a `restart_node` on an unknown node.
+    #[test]
+    fn manager_preamble_announces_an_unknown_node_as_a_404() {
+        let preamble =
+            build_manager_preamble("run-1", "http://localhost:5172", RunNameHint::UserProvided);
+        assert!(preamble.contains(r#"`404 {"error":"node_not_found"}`"#));
+        assert!(!preamble.contains(r#"`400 {"error":"node_not_found"}`"#));
+    }
+
     #[test]
     fn manager_preamble_contains_curl_examples() {
         let preamble =

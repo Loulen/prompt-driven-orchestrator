@@ -224,6 +224,7 @@ impl RunState {
     /// | `off` | (any) | `None` — the host path never grew a precondition |
     /// | profile | `Ready` | `None` — image + container + staging are guaranteed |
     /// | profile | `Pending` | blocked — the prep task is between its two events |
+    /// | profile | `Failed` | blocked — the Run ended before its container came up |
     /// | profile | `None` | blocked — the prep task has not reached its head event |
     ///
     /// The `None` arm blocks deliberately: `RunStarted` and `SandboxPrepStarted` are
@@ -242,6 +243,11 @@ impl RunState {
             Some(SandboxPrepState::Pending) => Some(format!(
                 "sandbox prep for run {} (profile `{profile}`) is still in progress: \
                  its container is not up, so no session can be launched yet",
+                self.run_id
+            )),
+            Some(SandboxPrepState::Failed) => Some(format!(
+                "sandbox prep for run {} (profile `{profile}`) did not finish: its container \
+                 never came up. Resume or reopen the run to prepare it again",
                 self.run_id
             )),
             None => Some(format!(

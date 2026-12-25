@@ -24,6 +24,7 @@ mod loops;
 mod nodes;
 mod parse;
 mod parse_cost_cap;
+mod rearm_sandbox;
 mod recover;
 mod reeval;
 mod reeval_pass;
@@ -37,6 +38,7 @@ mod skip;
 pub(crate) use conversation::conversation_on_disk;
 pub use parse::RunCommandRequest;
 use parse::*;
+pub(crate) use rearm_sandbox::Rearming;
 use reeval::*;
 use reeval_pass::*;
 
@@ -68,14 +70,14 @@ use crate::domain::scheduler;
 use crate::domain::transition_guard;
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
-use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 /// `RunCommand`: the Pipeline Manager (or the operator through the UI) sends
 /// one command on a Run.
 impl Runs {
     /// The forgotten-run gate first (ADR-0024), then the parse, then the
     /// Autorisation d'opération on what the command targets — a node for the
-    /// node commands, the Run for the others — and only then the command.
+    /// node commands, the Run for the others —, then whether that target exists,
+    /// and only then the command: none of them ever sees an unknown Run.
     pub async fn run_command(
         self: &Arc<Self>,
         actor: &Actor,
@@ -116,12 +118,8 @@ impl Runs {
             return denied.into_response();
         }
 
-        if let Some(node_id) = cmd.target_node() {
-            if let Ok((_, run_state)) = load_projected(self, &run_id).await {
-                if let Some(refusal) = unknown_node(self, &run_state, node_id) {
-                    return refusal;
-                }
-            }
+        if let Some(refusal) = unknown_target(self, &run_id, &cmd).await {
+            return refusal;
         }
 
         let gesture_run = run_id.clone();
@@ -130,6 +128,17 @@ impl Runs {
         let gesture = Box::pin(dispatch(self.clone(), run_id, cmd));
         crate::application::gesture::by(actor, &gesture_run, gesture).await
     }
+}
+
+/// The `404` of a command whose Run, or whose node in that Run, does not exist:
+/// a mistyped id is refused before anything is written (ADR-0025 §2). Asked once
+/// for every kind, so a new one is covered from the start.
+async fn unknown_target(state: &Runs, run_id: &str, cmd: &RunCommand) -> Option<Response> {
+    let run_state = match load_projected(state, run_id).await {
+        Ok((_, run_state)) => run_state,
+        Err(refusal) => return Some(*refusal),
+    };
+    unknown_node(state, &run_state, cmd.target_node()?)
 }
 
 /// Run one validated command and answer for it.
@@ -197,7 +206,7 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
         // Boxed: their futures are the largest of the dispatch, which a debug
         // build polls on a small stack.
         RunCommand::RestartNode { node_id, iter } => {
-            Box::pin(restart::restart_node(state, run_id, node_id, iter)).await
+            Box::pin(restart::restart_node(state, run_id, node_id, iter, None)).await
         }
         RunCommand::RecoverNode { node_id, iter } => {
             Box::pin(recover::recover_node(state, run_id, node_id, iter)).await

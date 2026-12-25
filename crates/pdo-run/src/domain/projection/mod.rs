@@ -634,6 +634,60 @@ mod tests {
     }
 
     #[test]
+    fn a_run_that_ends_before_its_sandbox_is_up_reads_failed_until_it_is() {
+        let started = |sandbox: &str| {
+            make_event_with_payload(
+                EventKind::RunStarted,
+                None,
+                serde_json::json!({ "pipeline_name": "p", "sandbox": sandbox }),
+            )
+        };
+        let bare = |kind| make_event(kind, None, None);
+        for end in [EventKind::RunFailed, EventKind::RunHalted] {
+            let mut events = vec![
+                started("minimal"),
+                bare(EventKind::SandboxPrepStarted),
+                bare(end),
+            ];
+            let state = project(&events).unwrap();
+            assert_eq!(state.sandbox_prep, Some(SandboxPrepState::Failed));
+
+            // A re-open brings no container up by itself.
+            events.push(make_event_with_payload(
+                EventKind::CommandIssued,
+                None,
+                serde_json::json!({ "command": "reopen_run" }),
+            ));
+            let state = project(&events).unwrap();
+            assert_eq!(state.status, RunStatus::Running);
+            assert_eq!(state.sandbox_prep, Some(SandboxPrepState::Failed));
+
+            events.push(bare(EventKind::SandboxPrepReady));
+            let state = project(&events).unwrap();
+            assert_eq!(state.sandbox_prep, Some(SandboxPrepState::Ready));
+        }
+
+        // Stopped before the preparation said it started.
+        let late = [
+            started("minimal"),
+            bare(EventKind::RunHalted),
+            bare(EventKind::SandboxPrepStarted),
+        ];
+        let state = project(&late).unwrap();
+        assert_eq!(state.sandbox_prep, Some(SandboxPrepState::Failed));
+
+        // A container that was up is not a failed preparation.
+        let done = [
+            started("minimal"),
+            bare(EventKind::SandboxPrepStarted),
+            bare(EventKind::SandboxPrepReady),
+            bare(EventKind::RunFailed),
+        ];
+        let state = project(&done).unwrap();
+        assert_eq!(state.sandbox_prep, Some(SandboxPrepState::Ready));
+    }
+
+    #[test]
     fn off_run_never_carries_sandbox_prep() {
         // Byte-identical `off` invariant: no prep events, field stays None (and is
         // skipped from serialization).
@@ -784,6 +838,16 @@ mod tests {
         assert!(
             pending.contains("full") && pending.contains("r1"),
             "the reason must name the profile and the run, got {pending:?}"
+        );
+
+        // The Run ended without its container: nothing is in progress, and the
+        // reason says what prepares it again.
+        let failed = sandboxed(Some(SandboxPrepState::Failed))
+            .sandbox_spawn_block()
+            .expect("a failed prep must block the spawn");
+        assert!(
+            failed.contains("Resume or reopen") && !failed.contains("in progress"),
+            "got {failed:?}"
         );
 
         // No prep event yet: RunStarted and SandboxPrepStarted are ~100 ms apart, and

@@ -237,4 +237,9 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
         }
         _ => {}
     }
+    // An ended Run prepares nothing. Kept through a re-open, which brings no
+    // container up by itself: only `SandboxPrepReady` lifts it.
+    if state.status.is_terminal() && state.sandbox_prep == Some(SandboxPrepState::Pending) {
+        state.sandbox_prep = Some(SandboxPrepState::Failed);
+    }
 }

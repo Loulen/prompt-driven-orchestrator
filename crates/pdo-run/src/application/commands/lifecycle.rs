@@ -1,6 +1,7 @@
 //! The commands on the Run itself: pause, resume, reopen, rename, and the
 //! artifact the Manager injects into its blackboard.
 
+use super::rearm_sandbox::rearm_sandbox;
 use super::relaunch_dead::relaunch_dead_nodes;
 use super::*;
 
@@ -78,7 +79,14 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
         return Box::pin(state.resume_gesture(&run_id, paused)).await;
     }
 
-    match run_state.status {
+    // Before anything is written: a resume its container refuses leaves the Run
+    // as it was.
+    let rearmed = match rearm_sandbox(&state, run_state).await {
+        Ok(rearmed) => rearmed,
+        Err(refused) => return *refused,
+    };
+
+    match rearmed.run_state.status {
         state::RunStatus::Paused => {
             let resume_event = event::Event {
                 id: None,
@@ -126,33 +134,7 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
         .runner()
         .kill_session(&pdo_session::domain::names::shell_session_name(&run_id));
 
-    // Re-arm a sandboxed Run's container before the scheduler `docker exec`s
-    // into it. Containers are created without `--restart` and `boot_recovery`
-    // skips terminal Runs, so after a host reboot the container is down and
-    // reviving the Run would spawn into a dead one. Resurrect it (via
-    // `spawn_blocking`, `ensure_ready` may `docker build`) or fail
-    // EXPLICITLY — never a silent host fallback.
-    if !run_state.sandbox.is_off() {
-        let prep = run_sandbox::prepare(&state, &run_state, true).await;
-        if let Err(e) = prep {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({
-                    "error": format!("sandbox container unavailable: {e:#}")
-                })),
-            )
-                .into_response();
-        }
-        // Record that the container is up again, or the spawn precondition
-        // refuses every node the re-evaluation below proposes. Load-bearing
-        // for a Run that failed *during* its own prep: its projection is
-        // still `pending` and resuming is the operator's only recovery path.
-        // Emitted only after `ensure_ready` returned `Ok`, and only when the
-        // Run is actually blocked, so a routine resume adds no no-op event.
-        if run_state.sandbox_spawn_block().is_some() {
-            mark_sandbox_prep_ready(&state, &run_id).await;
-        }
-    }
+    rearmed.mark_ready(&state).await;
 
     let summary = re_evaluate_after_command(&state, &run_id).await;
     let summary = drive_after_reopen(&state, &run_id, summary).await;
@@ -186,6 +168,33 @@ async fn drive_after_reopen(
     summary
 }
 
+/// The `409` of a Run `reopen_run` has nothing to re-open in.
+///
+/// Re-openable = any terminal Run, or an incident-parked `AwaitingUser`. An
+/// interactive `AwaitingUser` and a cleanly `Running`/`Paused` Run are refused
+/// loudly: reopen never overrides a node's user wait, and a live Run needs no
+/// re-projection.
+fn not_reopenable(run_state: &state::RunState) -> Option<Response> {
+    let reopenable = run_state.status.is_terminal()
+        && run_state.status != state::RunStatus::Archived
+        || (run_state.status == state::RunStatus::AwaitingUser
+            && run_state.awaiting_reason.is_some());
+    (!reopenable).then(|| {
+        (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "error": "not_reopenable",
+                "message": format!(
+                    "run {} is {:?}: reopen_run only re-opens a terminal \
+                     or incident-parked run",
+                    run_state.run_id, run_state.status
+                ),
+            })),
+        )
+            .into_response()
+    })
+}
+
 pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
     let (events, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
@@ -195,27 +204,17 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
         return refused;
     }
 
-    // Re-openable = any terminal Run, or an incident-parked `AwaitingUser`.
-    // An interactive `AwaitingUser` and a cleanly `Running`/`Paused` Run are
-    // refused loudly: reopen never overrides a node's user wait, and a live
-    // Run needs no re-projection.
-    let reopenable = run_state.status.is_terminal()
-        && run_state.status != state::RunStatus::Archived
-        || (run_state.status == state::RunStatus::AwaitingUser
-            && run_state.awaiting_reason.is_some());
-    if !reopenable {
-        return (
-            StatusCode::CONFLICT,
-            Json(serde_json::json!({
-                "error": "not_reopenable",
-                "message": format!(
-                    "run {run_id} is {:?}: reopen_run only re-opens a terminal \
-                     or incident-parked run",
-                    run_state.status
-                ),
-            })),
-        )
-            .into_response();
+    if let Some(refused) = not_reopenable(&run_state) {
+        return refused;
+    }
+    // Before anything is written, as in `resume_run`. The Run may have been
+    // driven again meanwhile: whether it re-opens is asked again.
+    let rearmed = match rearm_sandbox(&state, run_state).await {
+        Ok(rearmed) => rearmed,
+        Err(refused) => return *refused,
+    };
+    if let Some(refused) = not_reopenable(&rearmed.run_state) {
+        return refused;
     }
 
     // On a finished Run the projection lifts it to `Running`, freezes the
@@ -244,23 +243,7 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
         .runner()
         .kill_session(&pdo_session::domain::names::shell_session_name(&run_id));
 
-    // Re-arm a sandboxed Run's container before the scheduler `docker exec`s
-    // into it (same guard as `resume_run`).
-    if !run_state.sandbox.is_off() {
-        let prep = run_sandbox::prepare(&state, &run_state, true).await;
-        if let Err(e) = prep {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({
-                    "error": format!("sandbox container unavailable: {e:#}")
-                })),
-            )
-                .into_response();
-        }
-        if run_state.sandbox_spawn_block().is_some() {
-            mark_sandbox_prep_ready(&state, &run_id).await;
-        }
-    }
+    rearmed.mark_ready(&state).await;
 
     let relaunched = Box::pin(relaunch_dead_nodes(&state, &run_id)).await;
     let summary = relaunched.then(re_evaluate_after_command(&state, &run_id).await);
@@ -279,17 +262,11 @@ pub(super) async fn inject_artifact(
     // `path` is already proven relative and `..`-free by the parse.
     let requested = std::path::Path::new(&path);
 
-    // NOT `load_projected`, which would turn this arm's 200 into a 404: it is
-    // designed to write the artifact a Run has not produced yet, so a missing
-    // projection and a DB error both degrade to the daemon's own repo root and
-    // the write proceeds.
-    let worktree_dir = match load_events(&state, &run_id).await {
-        Ok(events) => match projection::project(&events) {
-            Some(run_state) => crate::application::paths::run_worktree(&state, &run_state),
-            None => worktree_dir_for_run(&state.repo_root, &run_id),
-        },
-        Err(_) => worktree_dir_for_run(&state.repo_root, &run_id),
+    let (_, run_state) = match load_projected(&state, &run_id).await {
+        Ok(v) => v,
+        Err(resp) => return *resp,
     };
+    let worktree_dir = crate::application::paths::run_worktree(&state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
     let full_path = artifacts_dir.join(requested);
 

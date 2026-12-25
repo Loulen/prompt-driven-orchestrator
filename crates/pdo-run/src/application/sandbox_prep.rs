@@ -44,6 +44,10 @@ pub async fn abandon_prep_if_run_is_terminal(state: &Runs, run_id: &str) -> bool
     if !run_state.status.is_terminal() {
         return false;
     }
+    // A resume or a reopen is preparing it again, and will find this container.
+    if state.rearming.holds(run_id) {
+        return true;
+    }
     warn!(
         "Run {run_id}: sandbox prep finished but the run is already {:?} — abandoning \
          (no prep-ready event, no spawn); removing its container",

@@ -20,6 +20,7 @@ pub(super) async fn stop_sessions(state: &Arc<Runs>, run_id: &str, sessions: &[H
             run_id,
             node_id,
             iter: *iter,
+            reason: node_primitives::STOPPED_BY_USER,
         });
         for ev in &stopped.events {
             if let Err(e) = append_event(state, ev).await {

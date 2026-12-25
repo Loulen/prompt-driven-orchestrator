@@ -744,6 +744,10 @@ mod retry_before_loop;
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;
 
+// The exit of a loop keeps its `reason:` (CORE-665).
+#[path = "loop_exit_reason.rs"]
+mod loop_exit_reason;
+
 #[path = "run_diff_range.rs"]
 mod run_diff_range;
 

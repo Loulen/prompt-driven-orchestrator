@@ -57,7 +57,7 @@ pub use collections::*;
 use diagnostics::*;
 pub use edges::*;
 pub use end_wait::*;
-use forced_route::*;
+pub use forced_route::*;
 use forward::*;
 use lap_in_progress::*;
 pub use lap_release::*;

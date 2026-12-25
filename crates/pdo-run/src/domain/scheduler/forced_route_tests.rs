@@ -103,9 +103,10 @@ fn a_route_forced_to_a_node_its_source_has_no_edge_into_keeps_it_reachable() {
     assert_eq!(reopened(Some(("gen", "last"))), ["okn"]);
 }
 
-/// `end` is still reached through `last`: pruning `okn` asks the user nothing.
+/// `end` is still reached through `last`: pruning `okn`, which fed it, launches
+/// it when nobody has yet, and asks the user nothing.
 #[test]
-fn pruning_beside_a_forced_route_does_not_park_the_run() {
+fn pruning_what_feeds_the_target_of_a_forced_route_launches_it() {
     let released = |route| {
         let mut s = run(route, &[("gen", &[(1, DONE)])]);
         let mut okn = node("okn", &[(1, NodeStatus::Skipped)]);
@@ -114,7 +115,11 @@ fn pruning_beside_a_forced_route_does_not_park_the_run() {
         let by_node = said(&[("gen", "pass")]);
         released_by_pruning(&pipeline(), &s, &["okn".into()], &by_node, &HashMap::new())
     };
-    assert_eq!(released(Some(("gen", "last"))), vec![]);
+    let last = SchedulerAction::Spawn {
+        node_id: "last".into(),
+        iter: 1,
+    };
+    assert_eq!(released(Some(("gen", "last"))), vec![last]);
     assert!(
         matches!(released(None)[..], [SchedulerAction::Interrupt { .. }]),
         "nothing forced: parked"
@@ -156,20 +161,21 @@ fn a_join_waits_for_the_branch_a_forced_route_is_about_to_launch() {
     assert_eq!(side_ends(Some(("gen", "okn"))), vec![]);
 }
 
+fn lap_two() -> LoopState {
+    LoopState {
+        loop_node_id: "work_loop".into(),
+        current_iter: 2,
+        max_iter: 2,
+        break_received: false,
+        done: false,
+    }
+}
+
 /// `check` ended lap 2, the last one, with this verdict.
 fn loop_left(route: Option<(&str, &str)>, verdict: &str) -> Vec<String> {
     let laps: &[(i64, NodeStatus)] = &[(1, DONE), (2, DONE)];
     let mut s = run(route, &[("build", laps), ("check", laps)]);
-    s.loop_states.insert(
-        "work_loop".into(),
-        LoopState {
-            loop_node_id: "work_loop".into(),
-            current_iter: 2,
-            max_iter: 2,
-            break_received: false,
-            done: false,
-        },
-    );
+    s.loop_states.insert("work_loop".into(), lap_two());
     unreachable(&s, &said(&[("check", verdict)]))
 }
 
@@ -191,4 +197,42 @@ fn a_route_forced_from_a_loop_at_work_keeps_its_target_reachable() {
     ];
     let s = run(Some(("work_loop", "last")), nodes);
     assert_eq!(unreachable(&s, &said(&[("gen", "no")])), ["okn"]);
+}
+
+/// `build` just ended lap 2: `check`, which closes it, is not launched yet.
+#[test]
+fn a_route_forced_from_a_loop_between_two_members_keeps_its_target_reachable() {
+    let mut s = run(
+        Some(("work_loop", "escalate")),
+        &[("build", &[(1, DONE), (2, DONE)]), ("check", &[(1, DONE)])],
+    );
+    s.loop_states.insert("work_loop".into(), lap_two());
+    let by_node = said(&[("check", "FAIL")]);
+    assert!(!unreachable(&s, &by_node).contains(&"escalate".to_string()));
+    s.nodes.remove("check");
+    assert!(!unreachable(&s, &HashMap::new()).contains(&"escalate".to_string()));
+}
+
+/// `join` waits for `side`, at work: its route to `last` will come.
+#[test]
+fn a_route_forced_from_a_node_that_may_still_run_keeps_its_target_reachable() {
+    let nodes: &[(&str, &[(i64, NodeStatus)])] = &[
+        ("gen", &[(1, DONE)]),
+        ("side", &[(1, NodeStatus::Running)]),
+        ("build", &[(1, NodeStatus::Running)]),
+    ];
+    let by_node = said(&[("gen", "no")]);
+    let s = run(Some(("join", "last")), nodes);
+    assert_eq!(unreachable(&s, &by_node), ["okn"]);
+}
+
+/// Each is the only way to the other, or to itself: no route will ever come.
+#[test]
+fn a_route_forced_from_a_node_only_its_target_leads_to_keeps_nothing_alive() {
+    let nodes: &[(&str, &[(i64, NodeStatus)])] = &[("gen", &[(1, DONE)])];
+    let by_node = said(&[("gen", "no")]);
+    let mut s = run(Some(("last", "okn")), nodes);
+    assert_eq!(unreachable(&s, &by_node), ["okn", "last"]);
+    s.forced_routes.insert("okn".into(), "last".into());
+    assert_eq!(unreachable(&s, &by_node), ["okn", "last"]);
 }

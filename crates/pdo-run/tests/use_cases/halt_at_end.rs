@@ -889,6 +889,48 @@ async fn a_pruning_while_the_forced_branch_is_launched_does_not_skip_it_again() 
     assert_eq!(state(&w, "r1").status, RunStatus::Completed);
 }
 
+/// `b` ran on a route forced from `a`, then a Retry of `k`, which feeds it too,
+/// reset it: it runs again whatever `k` says, the route still holds.
+#[tokio::test]
+async fn the_target_of_a_forced_route_reset_by_a_retry_runs_again() {
+    let yaml = REFUSED_BRANCH.replace(
+        "  - { id: end,",
+        "  - { id: k, name: K, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }\n  \
+         - { id: end,",
+    ) + "  - { source: { node: start, port: user_prompt }, target: { node: k, port: task } }\n  \
+         - { source: { node: k, port: out }, target: { node: b, port: more }, when: { verdict: { eq: pass } } }\n";
+    let yaml = yaml.replace(
+        "  - { source: { node: a, port: out }, target: { node: end, port: result }, else: true, reason: \"a said {verdict}\" }\n",
+        "",
+    );
+    let w = a_says_no(&yaml).await;
+    command(
+        &w,
+        serde_json::json!({ "kind": "force_route", "from": "a", "target": "b" }),
+    )
+    .await;
+    for (node_id, output) in [("k", SAYS_NO), ("b", "done\n"), ("c", "done\n")] {
+        complete(&w, node_id, output).await;
+        settle().await;
+    }
+    assert_eq!(state(&w, "r1").status, RunStatus::Completed);
+
+    let retry = RetryNode {
+        run_id: "r1".into(),
+        node_id: "k".into(),
+    };
+    let answer = w.runs.retry_node(&Actor::LocalOperator, retry).await;
+    assert_eq!(answer.status(), 200);
+    settle().await;
+    assert_eq!(status(&w, "b"), None, "reset with what follows `k`");
+    let lap = state(&w, "r1").nodes["k"].iter;
+    complete_lap(&w, "k", lap, SAYS_NO).await;
+    settle().await;
+
+    assert_eq!(status(&w, "b"), Some(NodeStatus::Running));
+    assert_eq!(launched(&w), vec!["a", "k", "b", "c", "k", "b"]);
+}
+
 /// The condition is edited so that `a → b` fires, then the Run is re-opened,
 /// by either command.
 #[tokio::test]

@@ -368,6 +368,11 @@ pub fn released_by_pruning(
             }
         }
     }
+    for owed in owed_by_forced_routes(pipeline, run_state, frontmatter_by_node, vars) {
+        if !actions.contains(&owed) {
+            actions.push(owed);
+        }
+    }
     // The producers are replayed in no meaningful order: one that halts wins.
     if actions.iter().any(is_halt) {
         actions.retain(|a| *a != SchedulerAction::Complete);

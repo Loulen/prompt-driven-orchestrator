@@ -270,5 +270,41 @@ async fn a_halted_run_skips_the_branch_not_taken_and_runs_it_once_forced() {
     .await;
     for forced in ["okn", "last"] {
         assert_eq!(run["nodes"][forced]["status"], "completed", "{run}");
+        assert_eq!(starts(&daemon, &run_id, forced).await, 1, "{run}");
     }
+}
+
+/// How many times `node` was launched.
+async fn starts(daemon: &TestDaemon, run_id: &str, node: &str) -> usize {
+    let events = daemon.get_json(&format!("/runs/{run_id}/events")).await;
+    let started = |e: &&serde_json::Value| e["kind"] == "node_started" && e["node_id"] == node;
+    events.as_array().unwrap().iter().filter(started).count()
+}
+
+/// The route goes past `okn`, to a node `gen` has no edge into: the pass that
+/// prunes `okn` and the command may both launch `last`, which starts once.
+#[tokio::test]
+async fn a_route_forced_past_the_branch_not_taken_launches_its_target_once() {
+    ensure_pdo_on_path();
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = launch(&daemon, "halt-lab", "other").await;
+    wait_run(&daemon, &run_id, "the Run halts", |run| {
+        run["status"] == "halted"
+    })
+    .await;
+
+    let (status, body) = post_json(
+        &daemon,
+        &format!("/runs/{run_id}/commands"),
+        serde_json::json!({ "kind": "force_route", "from": "gen", "target": "last" }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let run = wait_run(&daemon, &run_id, "the forced node ends the Run", |run| {
+        run["status"] == "completed"
+    })
+    .await;
+    assert_eq!(run["nodes"]["last"]["status"], "completed", "{run}");
+    assert_eq!(run["nodes"]["okn"]["status"], "skipped", "{run}");
+    assert_eq!(starts(&daemon, &run_id, "last").await, 1, "{run}");
 }

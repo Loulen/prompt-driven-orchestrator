@@ -1,4 +1,5 @@
-//! What a completion releases in the lap in progress of a bounded loop.
+//! What a completion releases beyond its own edges: in the lap in progress of a
+//! bounded loop, and through the forced routes.
 
 use crate::application::events::reload_run_state;
 use crate::application::node::spawn::SpawnContext;
@@ -8,8 +9,9 @@ use crate::domain::scheduler;
 use crate::Runs;
 
 /// Start the nodes that `completed` held back in the lap in progress
-/// ([`scheduler::released_in_lap`]), on the Run as its routing left it. Returns
-/// whether the Run left the driver's hands (completed, halted, parked).
+/// ([`scheduler::released_in_lap`]) and the targets the forced routes still owe
+/// ([`scheduler::owed_by_forced_routes`]), on the Run as its routing left it.
+/// Returns whether the Run left the driver's hands (completed, halted, parked).
 pub(super) async fn release_the_lap(
     state: &Runs,
     ctx: &SpawnContext<'_>,
@@ -21,13 +23,19 @@ pub(super) async fn release_the_lap(
     };
     let frontmatter_by_node =
         resolve_completed_frontmatter(ctx.pipeline, &run_state, ctx.artifacts_dir);
-    let actions = scheduler::released_in_lap(
+    let mut actions = scheduler::released_in_lap(
         ctx.pipeline,
         &run_state,
         completed,
         &frontmatter_by_node,
         ctx.resolved_vars,
     );
+    actions.extend(scheduler::owed_by_forced_routes(
+        ctx.pipeline,
+        &run_state,
+        &frontmatter_by_node,
+        ctx.resolved_vars,
+    ));
     for action in &actions {
         // `GuardSuperfluous`: only MISSING work, never a node the routing of
         // `completed` has just launched.

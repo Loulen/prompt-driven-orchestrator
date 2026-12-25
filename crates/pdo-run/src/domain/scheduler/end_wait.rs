@@ -3,10 +3,8 @@
 //! is evaluated again when a later completion leaves no started node alive.
 
 use super::*;
-use crate::domain::loop_region::bounded_region_reentered_by_edge;
-use crate::domain::on_demand::{edge_counts, is_unlaunched, started_nodes_alive};
+use crate::domain::on_demand::started_nodes_alive;
 use crate::domain::state::RunStatus;
-use pdo_pipeline::domain::pipeline::{EdgeDef, LoopKind};
 
 /// Hold the end of a Run that waits for its started nodes: drop the action
 /// that ends it (`Complete`, or the `Halt` of an edge into `End` with a
@@ -239,113 +237,4 @@ fn is_settled_producer(pipeline: &PipelineDef, run_state: &RunState, producer: &
         .nodes
         .get(producer)
         .is_some_and(|n| n.status.is_settled_complete())
-}
-
-/// Can a route forced to `End` still arrive, so `End` is not dead whatever the
-/// pipeline's edges say? Forced from a node: once the node has settled, or while
-/// it still can. Forced from a bounded region: while one of its members can
-/// still settle; once the loop left, [`replay_left_loops`] says whether it took
-/// the route. A route that can never arrive must not hide the `unrouted` park
-/// (ADR-0011), nor one forced from a legacy `loop` or `switch` node, which the
-/// end of the Run does not replay.
-pub(super) fn forced_end_is_live(
-    pipeline: &PipelineDef,
-    run_state: &RunState,
-    end_id: &str,
-    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
-    vars: &HashMap<String, serde_yaml::Value>,
-) -> bool {
-    let can_settle = |id: &str| {
-        let mut visiting = HashSet::new();
-        can_settle(
-            pipeline,
-            run_state,
-            id,
-            frontmatter_by_node,
-            vars,
-            &mut visiting,
-        )
-    };
-    run_state
-        .forced_routes
-        .iter()
-        .filter(|(_, target)| *target == end_id)
-        .any(|(source, _)| {
-            if let Some(node) = pipeline.nodes.iter().find(|n| n.id == *source) {
-                return !matches!(node.node_type, NodeType::Loop | NodeType::Switch)
-                    && can_settle(source);
-            }
-            pipeline
-                .loops
-                .iter()
-                .filter(|r| r.id == *source && r.kind == LoopKind::Bounded)
-                .flat_map(|r| &r.members)
-                .any(|m| {
-                    let settled = run_state
-                        .node_status(m)
-                        .is_some_and(|status| status.is_settled_complete());
-                    !settled && can_settle(m)
-                })
-        })
-}
-
-/// Has `node_id` settled, or can it still? A node the Run started can. One it
-/// never started must not be dead, nor wait for a node that will never run: an
-/// on-demand node not launched, or one fed by such nodes alone, which
-/// [`is_node_dead`] does not call dead.
-fn can_settle(
-    pipeline: &PipelineDef,
-    run_state: &RunState,
-    node_id: &str,
-    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
-    vars: &HashMap<String, serde_yaml::Value>,
-    visiting: &mut HashSet<String>,
-) -> bool {
-    if run_state.nodes.contains_key(node_id) {
-        return true;
-    }
-    let is_dead = |id: &str| {
-        let mut seen = HashSet::new();
-        is_node_dead(
-            pipeline,
-            run_state,
-            id,
-            frontmatter_by_node,
-            vars,
-            &mut seen,
-        )
-    };
-    if is_unlaunched(pipeline, run_state, node_id)
-        || is_dead(node_id)
-        || !visiting.insert(node_id.to_string())
-    {
-        return false;
-    }
-    // What holds its launch, as for any convergence: neither its own edge, nor
-    // the back-edge of its loop.
-    let feeders: Vec<&EdgeDef> = pipeline
-        .edges
-        .iter()
-        .filter(|e| e.target.node == node_id && e.source.node != node_id)
-        .filter(|e| bounded_region_reentered_by_edge(pipeline, &e.source.node, node_id).is_none())
-        .collect();
-    let counted: Vec<&str> = feeders
-        .iter()
-        .filter(|e| edge_counts(pipeline, run_state, e))
-        .map(|e| e.source.node.as_str())
-        .collect();
-    let can = (feeders.is_empty() || !counted.is_empty())
-        && counted.iter().all(|src| {
-            is_dead(src)
-                || can_settle(
-                    pipeline,
-                    run_state,
-                    src,
-                    frontmatter_by_node,
-                    vars,
-                    visiting,
-                )
-        });
-    visiting.remove(node_id);
-    can
 }

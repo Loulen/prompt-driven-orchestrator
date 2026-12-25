@@ -15,6 +15,14 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.14
+
+- A node that waited for a session slot when its Run was paused or cancelled starts on Resume or
+  Reopen as soon as a slot is free, instead of waiting for a node to end elsewhere. At a full cap,
+  the answer to Resume and Reopen says that the node still waits for the cap. The other commands
+  that bring a stopped Run back (an injected artifact, a forced route, a raised loop limit) start
+  its waiting nodes too.
+
 ## 2.143.13
 
 - In a loop, a node whose launch fails at lap 2 or later (a missing `claude`, a worktree git cannot make) now stays at that lap instead of going back to lap 1. Reopen, Retry, Restart, Recover and Start all start that lap and the loop goes on: before, some were refused, and others left the Run running for good or ended it with a lap missing. The node panel shows the lap that failed, and the earlier laps can still be picked.

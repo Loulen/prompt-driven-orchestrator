@@ -145,7 +145,7 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
 
     rearmed.mark_ready(&state).await;
 
-    let summary = re_evaluate_after_command(&state, &run_id).await;
+    let summary = re_evaluate_after_resume(&state, &run_id).await;
     let summary = drive_after_reopen(&state, &run_id, summary).await;
 
     info!("resume_run: run {run_id}");

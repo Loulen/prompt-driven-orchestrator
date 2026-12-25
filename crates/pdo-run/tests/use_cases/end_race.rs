@@ -19,7 +19,7 @@ use tokio::task::JoinHandle;
 use crate::fakes::*;
 use crate::halt_at_end::{complete, ends, hold};
 
-const A_THEN_B: &str = r#"name: a-then-b
+pub const A_THEN_B: &str = r#"name: a-then-b
 version: "1.0"
 nodes:
   - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
@@ -33,7 +33,7 @@ edges:
 "#;
 
 /// `A_THEN_B`, its edge into `End` carrying a `reason:`: the Run ends halted.
-fn a_then_b_with_a_reason() -> String {
+pub fn a_then_b_with_a_reason() -> String {
     A_THEN_B.replace(
         "target: { node: end, port: result } }",
         "target: { node: end, port: result }, reason: \"b says stop\" }",
@@ -67,7 +67,7 @@ async fn launched(yaml: &str) -> World {
 }
 
 /// The Run `r1` of `yaml`, `b` at work.
-async fn b_at_work(yaml: &str) -> World {
+pub async fn b_at_work(yaml: &str) -> World {
     let w = launched(yaml).await;
     complete(&w, "a", "done\n").await;
     settle().await;
@@ -76,7 +76,7 @@ async fn b_at_work(yaml: &str) -> World {
 }
 
 /// Send the command `kind`, and let it go as far as it can.
-async fn send(w: &World, json: serde_json::Value) -> JoinHandle<(u16, serde_json::Value)> {
+pub async fn send(w: &World, json: serde_json::Value) -> JoinHandle<(u16, serde_json::Value)> {
     let request: RunCommandRequest = serde_json::from_value(json).unwrap();
     let runs = w.runs.clone();
     let sent = tokio::spawn(async move {
@@ -87,7 +87,7 @@ async fn send(w: &World, json: serde_json::Value) -> JoinHandle<(u16, serde_json
     sent
 }
 
-async fn command(w: &World, json: serde_json::Value) -> serde_json::Value {
+pub async fn command(w: &World, json: serde_json::Value) -> serde_json::Value {
     let (status, body) = send(w, json).await.await.unwrap();
     assert_eq!(status, 200, "{body}");
     settle().await;
@@ -102,11 +102,11 @@ async fn read(answer: Response) -> (u16, serde_json::Value) {
     (status, serde_json::from_slice(&body).unwrap())
 }
 
-fn cancel_run() -> serde_json::Value {
+pub fn cancel_run() -> serde_json::Value {
     serde_json::json!({ "kind": "cancel_run" })
 }
 
-fn pause_run() -> serde_json::Value {
+pub fn pause_run() -> serde_json::Value {
     serde_json::json!({ "kind": "pause_run" })
 }
 
@@ -126,7 +126,7 @@ fn both_ends() -> [(String, EventKind, RunStatus); 2] {
     ]
 }
 
-fn assert_cancelled(w: &World) {
+pub fn assert_cancelled(w: &World) {
     let run = state(w, "r1");
     assert_eq!(run.status, RunStatus::Halted, "{:?}", kinds(w, "r1"));
     assert_eq!(run.failure_reason.as_deref(), Some("cancelled"));

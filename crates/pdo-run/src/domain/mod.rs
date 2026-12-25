@@ -7,7 +7,8 @@
 //!   [`input_resolution`], [`input_absence`], [`blackboard`], [`on_demand`] (ADR-0086).
 //! - What a Run allows: [`transition_guard`], [`admission`] (the session cap),
 //!   [`completion_refusal`], [`retry_verdict`], [`restart_verdict`],
-//!   [`reap_policy`], [`auto_fail`], [`child_awaiting`],
+//!   [`reap_policy`], [`auto_fail`], [`asked_end`] (the end a node asks for its
+//!   Run), [`child_awaiting`],
 //!   [`children_wait_retry`] (`pdo run wait` riding out a lost daemon).
 //! - [`build_cache`]: the Cache de build and what its purge reports.
 //! - [`review_comment`]: the review comments a Run folds.
@@ -33,6 +34,7 @@
 //!   thresholds) and [`build_cache`] (what a *Cache de build* is).
 
 pub mod admission;
+pub mod asked_end;
 pub mod attempt;
 pub mod auto_fail;
 pub mod blackboard;

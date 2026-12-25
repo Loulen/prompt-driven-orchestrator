@@ -9,6 +9,7 @@ mod agent_chain;
 mod append_event;
 mod commands;
 mod disk_health;
+mod end_by_node;
 mod end_race;
 mod fakes;
 mod gestures;

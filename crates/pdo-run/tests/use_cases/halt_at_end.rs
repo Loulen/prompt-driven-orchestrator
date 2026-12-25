@@ -276,7 +276,15 @@ async fn a_halt_during_a_retry_stops_the_lap_the_retry_started() {
 pub fn ends(w: &World) -> Vec<EventKind> {
     kinds(w, "r1")
         .into_iter()
-        .filter(|k| matches!(k, EventKind::RunHalted | EventKind::RunCompleted))
+        .filter(|k| {
+            matches!(
+                k,
+                EventKind::RunHalted
+                    | EventKind::RunCompleted
+                    | EventKind::RunFailed
+                    | EventKind::RunSkipped
+            )
+        })
         .collect()
 }
 

@@ -261,4 +261,6 @@ pub const ANSWER_MARK: &str = "[pdo-answer]";
 #[cfg(test)]
 mod background_work_tests;
 #[cfg(test)]
+mod collection_tests;
+#[cfg(test)]
 mod tests;

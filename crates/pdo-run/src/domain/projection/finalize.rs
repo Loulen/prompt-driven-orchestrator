@@ -10,8 +10,9 @@ use crate::domain::state::*;
 /// fold being complete: (1) sort each node's iterations by `iter` and reconcile
 /// the node's top-level `iter` to the latest (handles out-of-order events; a
 /// `waiting` node keeps the lap it waits to start), (2) let an interrupted lap
-/// of an open collection give its node its status, and (3) derive run-level `AwaitingUser` from node states — a `Running` run with
-/// any awaiting node is itself awaiting the user.
+/// of an open collection give its node its status, and (3) derive run-level
+/// `AwaitingUser` from node states — a `Running` run with any awaiting node is
+/// itself awaiting the user.
 pub(super) fn finalize(state: &mut RunState, events: &[Event]) {
     // CORE-441: a Run that ended while it was prepared is prepared nowhere.
     if state.status.is_terminal() {
@@ -19,15 +20,15 @@ pub(super) fn finalize(state: &mut RunState, events: &[Event]) {
     }
     for node in state.nodes.values_mut() {
         node.iterations.sort_by_key(|i| i.iter);
+        // CORE-661: a node `waiting` for a session slot carries the lap it
+        // waits to start, whatever its rows say: a new lap has none yet
+        // (`node_waiting` opens none), and the item of a collection started
+        // again may be behind completed ones.
+        if node.status == NodeStatus::Waiting {
+            continue;
+        }
         if let Some(last) = node.iterations.last() {
-            // CORE-661: a node `waiting` for a session slot carries the lap it
-            // waits to start, which has no row yet (`node_waiting` opens none).
-            // Never move it below that lap; a later row still wins.
-            node.iter = if node.status == NodeStatus::Waiting {
-                node.iter.max(last.iter)
-            } else {
-                last.iter
-            };
+            node.iter = last.iter;
         }
     }
 
@@ -111,7 +112,7 @@ pub(super) fn finalize(state: &mut RunState, events: &[Event]) {
 /// A member of an open collection reads `Interrupted` as long as one of its
 /// laps is: its siblings run on and end, but none of them brings that lap back,
 /// and the Run waits for its user (ADR-0049). Read off the laps once the fold is
-/// over, so the order of their events changes nothing.
+/// over, so it holds whether the siblings end before or after.
 ///
 /// A live question is answered first, and a lap that waits for a session slot
 /// still starts: `AwaitingUser` and `Waiting` win. A question whose own lap died
@@ -318,6 +319,21 @@ mod tests {
             lap(NodeWaiting, 2),
         ]);
         assert_eq!(run.nodes["item"].status, NodeStatus::Waiting);
+    }
+
+    /// The item started again waits for its slot at its own lap, never at the
+    /// completed one after it, and the sibling at work stays so.
+    #[test]
+    fn a_dead_lap_started_again_without_a_slot_waits_at_its_own_lap() {
+        let mut log = vec![lap(NodeStarted, 1), lap(NodeStarted, 2)];
+        log.extend([lap(NodeInterrupted, 1), lap(NodeWaiting, 1)]);
+        let run = in_a_collection(&log);
+        let node = &run.nodes["item"];
+        assert_eq!((&node.status, node.iter), (&NodeStatus::Waiting, 1));
+        assert!(node.lap_is_at_work(2) && !node.lap_is_at_work(1));
+
+        log.push(lap(NodeCompleted, 2));
+        assert_waits_for(&in_a_collection(&log), 1);
     }
 
     /// One lap at a time: a later one replaces the interrupted one.

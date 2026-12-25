@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use crate::common::flow::{self, wait_run, wait_run_status};
-use crate::common::{ensure_pdo_on_path, TestDaemon};
+use crate::common::{ensure_pdo_on_path, lock_session_cap, TestDaemon};
 
 /// `start → planner → item → end`, `item` an agent run once per topic.
 const FANOUT: &str = r#"name: fanout
@@ -44,6 +44,11 @@ fn seed(repo: &std::path::Path, topics: &str) -> anyhow::Result<()> {
 
 fn two(repo: &std::path::Path) -> anyhow::Result<()> {
     seed(repo, "alpha, beta")
+}
+
+fn two_and_solo(repo: &std::path::Path) -> anyhow::Result<()> {
+    flow::write_pipeline(repo, "solo", &flow::solo_pipeline_yaml("solo", false))?;
+    two(repo)
 }
 
 fn three(repo: &std::path::Path) -> anyhow::Result<()> {
@@ -406,4 +411,35 @@ async fn an_item_at_work_beside_a_dead_one_keeps_its_child_runs() {
     })
     .await;
     f.assert_waits_for(1, &["interrupted", "completed"]).await;
+}
+
+/// At the session cap, the dead item started again waits for its slot at its
+/// own lap, then starts there once a slot frees.
+#[tokio::test]
+async fn a_dead_item_reopened_at_the_session_cap_starts_once_a_slot_frees() {
+    let _cap = lock_session_cap("2");
+    ensure_pdo_on_path();
+    let f = Fanout::of(TestDaemon::spawn(two_and_solo).await.unwrap(), 2).await;
+    f.finish(2).await;
+    f.kill(1);
+    f.sweep().await;
+    let mut others = Vec::new();
+    for _ in 0..2 {
+        let other = flow::create_run(&f.daemon, "solo").await;
+        flow::wait_node_status(&f.daemon, &other, "worker", "running").await;
+        others.push(other);
+    }
+
+    f.command(serde_json::json!({ "kind": "reopen_run" })).await;
+    let run = f.run().await;
+    assert_eq!(run["nodes"]["item"]["status"], "waiting", "{run:#}");
+    assert_eq!(run["nodes"]["item"]["iter"], 1, "{run:#}");
+    f.sweep().await;
+    assert_eq!(f.count("node_interrupted", 1).await, 1);
+
+    let (status, body) = flow::complete_node(&f.daemon, &others[0], "worker").await;
+    assert_eq!(status, 200, "a slot frees: {body}");
+    f.wait_at_work(1, 2).await;
+    f.finish(1).await;
+    f.assert_completes().await;
 }

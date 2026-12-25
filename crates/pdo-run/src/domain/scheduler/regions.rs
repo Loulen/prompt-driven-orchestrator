@@ -326,3 +326,69 @@ pub(super) fn handle_region_reentry(
 
     actions
 }
+
+/// How the bounded loops that already left were left, replayed for the end of
+/// the Run ([`end_reached_action`]): the exit is decided by the member that
+/// closes the lap, with its frontmatter, and may start from another one, whose
+/// own routing knows nothing of it.
+///
+/// Only a member settled at the region's current lap closes it: one left behind
+/// (a fixer that runs on some laps only) has a back-edge that fired for a lap
+/// already taken. A member with a forced route of its own closes nothing: the
+/// route replaced its back-edge.
+pub(super) fn replay_left_loops(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> Vec<SchedulerAction> {
+    let empty = HashMap::new();
+    let mut actions = Vec::new();
+    for region in &pipeline.loops {
+        let lap = run_state
+            .loop_states
+            .get(region.id.as_str())
+            .map_or(1, |ls| ls.current_iter);
+        for member in &region.members {
+            let Some(settled) = run_state.nodes.get(member.as_str()).filter(|n| {
+                n.status.is_settled_complete()
+                    && !n.pruned
+                    && n.iter >= lap
+                    && !run_state.forced_routes.contains_key(member.as_str())
+            }) else {
+                continue;
+            };
+            let fields = frontmatter_by_node.get(member).unwrap_or(&empty);
+            let outgoing: Vec<_> = pipeline
+                .edges
+                .iter()
+                .filter(|e| e.source.node == *member)
+                .collect();
+            let back_edge = edge_router::fired_edges(&outgoing, fields, vars, settled.iter)
+                .into_iter()
+                .find(|e| {
+                    // `None` for a collection: its barrier is replayed apart.
+                    crate::domain::loop_region::bounded_region_reentered_by_edge(
+                        pipeline,
+                        member,
+                        &e.target.node,
+                    )
+                    .is_some_and(|r| r.id == region.id)
+                });
+            if let Some(edge) = back_edge {
+                actions.extend(handle_region_reentry(
+                    pipeline,
+                    run_state,
+                    region,
+                    &edge.target.node,
+                    member,
+                    settled.iter,
+                    fields,
+                    frontmatter_by_node,
+                    vars,
+                ));
+            }
+        }
+    }
+    actions
+}

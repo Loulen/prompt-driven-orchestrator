@@ -81,8 +81,12 @@ pub(super) fn unrouted_by_pruning(pruned: &[String]) -> SchedulerAction {
     }
 }
 
-/// Is `End` dead for this Run — every branch into it died (ADR-0082)? `false`
-/// for a pipeline without `End`.
+/// Is `End` dead for this Run — every branch into it died (ADR-0082), no route
+/// forced there can still arrive and no loop left to it (CORE-669)? `false` for
+/// a pipeline without `End`.
+///
+/// Reads the loops' exits directly, never the whole end of the Run
+/// ([`end_reached_action`]): that one replays the routing, which asks this.
 pub(super) fn end_is_dead(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -101,7 +105,10 @@ pub(super) fn end_is_dead(
                 frontmatter_by_node,
                 vars,
                 &mut HashSet::new(),
-            )
+            ) && !forced_end_is_live(pipeline, run_state, &end.id, frontmatter_by_node, vars)
+                && !replay_left_loops(pipeline, run_state, frontmatter_by_node, vars)
+                    .iter()
+                    .any(ends_the_run)
         })
 }
 

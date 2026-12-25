@@ -551,6 +551,129 @@ async fn a_legacy_loop_that_reached_end_first_completes_the_run_after_the_last_n
     }
 }
 
+/// `build -> check` in a loop of 2 laps that `check` closes, left by
+/// `build -> end`, beside `slow`, which leads nowhere.
+const LOOP_BESIDE_A_NODE: &str = r#"name: loop-beside-a-node
+version: "1.0"
+wait_for_started_nodes: true
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: build, name: Build, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
+  - { id: check, name: Check, type: agent, isolated_worktree: false, inputs: [{ name: in }], outputs: [{ name: out }] }
+  - { id: slow, name: Slow, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
+  - { id: publish, name: Publish, type: agent, isolated_worktree: false, inputs: [{ name: in }], outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+loops:
+  - { id: work_loop, kind: bounded, members: [build, check], max_iter: 2 }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: build, port: task } }
+  - { source: { node: start, port: user_prompt }, target: { node: slow, port: task } }
+  - { source: { node: build, port: out }, target: { node: check, port: in } }
+  - { source: { node: check, port: out }, target: { node: build, port: task }, when: { verdict: { eq: FAIL } } }
+"#;
+const LOOP_EXIT: &str = "  - { source: { node: build, port: out }, target: { node: end, port: result }, when: { verdict: { eq: FAIL }, iter: { gte: 2 } } }\n";
+const LOOP_EXIT_WITH_A_REASON: &str = "  - { source: { node: build, port: out }, target: { node: end, port: result }, when: { verdict: { eq: FAIL }, iter: { gte: 2 } }, reason: \"{node-id} gave up at lap {iter}: {verdict}\" }\n";
+const SLOW_TO_END: &str =
+    "  - { source: { node: slow, port: out }, target: { node: end, port: result } }\n";
+const PUBLISH_ON_PASS: &str = "  - { source: { node: check, port: out }, target: { node: publish, port: in }, when: { verdict: { eq: PASS } } }\n  - { source: { node: publish, port: out }, target: { node: end, port: result } }\n";
+
+/// Launch [`LOOP_BESIDE_A_NODE`] with these edges more, and play its two laps:
+/// the loop has left, `slow` still works.
+async fn left_loop(edges: &[&str]) -> World {
+    let w = world();
+    let mut yaml = format!("{LOOP_BESIDE_A_NODE}{}", edges.concat());
+    if !edges.contains(&PUBLISH_ON_PASS) {
+        yaml = yaml
+            .lines()
+            .filter(|l| !l.contains("id: publish"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+    }
+    seed_frozen(&w, "r1", &yaml).await;
+    advance_run(&w.runs, "r1").await;
+    for lap in [1, 2] {
+        complete_lap(&w, "build", lap, "done\n").await;
+        settle().await;
+        complete_lap(&w, "check", lap, "---\nverdict: FAIL\n---\n").await;
+        settle().await;
+    }
+    let log = kinds(&w, "r1");
+    assert_eq!(state(&w, "r1").status, RunStatus::Running, "{log:?}");
+    w
+}
+
+fn assert_gave_up(w: &World) {
+    let (run, log) = (state(w, "r1"), kinds(w, "r1"));
+    assert_eq!(run.status, RunStatus::Halted, "{log:?}");
+    assert_eq!(
+        run.failure_reason.as_deref(),
+        Some("build gave up at lap 2: FAIL")
+    );
+    assert_eq!(ends(w), vec![EventKind::RunHalted], "{log:?}");
+    assert!(!log.contains(&EventKind::RunInterrupted), "{log:?}");
+}
+
+/// The loop leaves by another member than the one that closes the lap while
+/// `slow` works: once `slow` is done, the Run ends as the loop left it,
+/// whether `slow` leads to `End` or nowhere (CORE-669).
+#[tokio::test]
+async fn the_exit_of_a_loop_is_not_forgotten_while_another_node_works() {
+    for more in ["", SLOW_TO_END] {
+        let w = left_loop(&[LOOP_EXIT_WITH_A_REASON, more]).await;
+        complete(&w, "slow", "done\n").await;
+        settle().await;
+        assert_gave_up(&w);
+
+        let w = left_loop(&[LOOP_EXIT, more]).await;
+        complete(&w, "slow", "done\n").await;
+        settle().await;
+        let log = kinds(&w, "r1");
+        assert_eq!(state(&w, "r1").status, RunStatus::Completed, "{log:?}");
+        assert_eq!(ends(&w), vec![EventKind::RunCompleted], "{log:?}");
+        assert!(!log.contains(&EventKind::RunInterrupted), "{log:?}");
+    }
+}
+
+/// `publish`, the way to `End` of a loop that passes, is pruned while `slow`
+/// works: the Run is not parked, the loop left by its other exit.
+#[tokio::test]
+async fn pruning_the_other_exit_of_a_loop_does_not_park_the_run() {
+    let w = left_loop(&[LOOP_EXIT_WITH_A_REASON, PUBLISH_ON_PASS]).await;
+    assert!(state(&w, "r1").is_pruned("publish"));
+    complete(&w, "slow", "done\n").await;
+    settle().await;
+    assert_gave_up(&w);
+}
+
+/// `slow` ends by a gesture of the user, stopped or marked done, rather than by
+/// its own completion: the Run halts on the reason of the loop all the same.
+#[tokio::test]
+async fn a_loop_exit_ends_the_run_once_the_last_node_is_stopped_or_marked_done() {
+    let w = left_loop(&[LOOP_EXIT_WITH_A_REASON]).await;
+    let stop = StopNode {
+        run_id: "r1".into(),
+        node_id: "slow".into(),
+    };
+    let answer = w.runs.stop_node(&Actor::LocalOperator, stop).await;
+    assert_eq!(answer.status(), 200);
+    settle().await;
+    assert_gave_up(&w);
+
+    let w = left_loop(&[LOOP_EXIT_WITH_A_REASON]).await;
+    let dir = worktree(&w, "r1").join(".pdo/artifacts/slow/iter-1/out");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("output.md"), "done\n").unwrap();
+    let mark = serde_json::json!({ "kind": "mark_node_done", "node_id": "slow", "iter": 1 });
+    let request: RunCommandRequest = serde_json::from_value(mark).unwrap();
+    let answer = w
+        .runs
+        .run_command(&Actor::LocalOperator, "r1".into(), request)
+        .await;
+    assert_eq!(answer.status(), 200);
+    settle().await;
+    assert_gave_up(&w);
+}
+
 /// `a → b → c → end` when `a` says pass, else `a → end` with a reason
 /// (CORE-667).
 const REFUSED_BRANCH: &str = r#"name: refused-branch

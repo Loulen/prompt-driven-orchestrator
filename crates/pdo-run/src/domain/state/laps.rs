@@ -172,7 +172,8 @@ mod tests {
     #[test]
     fn a_start_opens_the_lap_whose_launch_failed_else_the_next_one() {
         use EventKind::{NodeCompleted as Done, NodeInterrupted as Dead, NodeStarted as Start};
-        let cases: Vec<(&str, Vec<(EventKind, i64)>, i64)> = vec![
+        type Case = (&'static str, Vec<(EventKind, i64)>, i64);
+        let cases: Vec<Case> = vec![
             ("first launch failed", vec![(Dead, 1)], 1),
             (
                 "launch of lap 2 failed",

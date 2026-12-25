@@ -15,6 +15,10 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.10
+
+- A change made to a pipeline file outside PDO is no longer lost when a save follows within a second: it is kept as an "external edit" version, merged into the draft, and the open editors say so.
+
 ## 2.143.9
 
 - When the agent of one item of a collection dies, PDO now says so, whichever item it is: the item

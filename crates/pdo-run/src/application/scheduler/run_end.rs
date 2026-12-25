@@ -7,9 +7,10 @@
 //! (`node::spawn::reserve`): a launch is either there for the end to see, or
 //! refused because the Run is over. Two passes that end the Run at once write
 //! one end, the first (CORE-665). A Run paused or parked meanwhile does not
-//! end, and a Run that ended is not parked (CORE-678).
+//! end, and a Run that ended is not parked (CORE-678). An end also holds the
+//! pauses back (`Runs::hold_end`): a pause is there for it to see, or refused.
 //!
-//! The lock is not reentrant: never call these while holding it.
+//! The locks are not reentrant: never call these while holding one.
 
 use tracing::{error, warn};
 
@@ -52,7 +53,7 @@ pub(super) async fn halt(state: &Runs, ctx: &SpawnContext<'_>, message: &str) ->
         }
     }
 
-    let launches_held = state.admission_lock.lock().await;
+    let end_held = state.hold_end().await;
     let run = match still_to_end(state, ctx).await {
         Ok(run) => run,
         Err(outcome) => return outcome,
@@ -77,7 +78,7 @@ pub(super) async fn halt(state: &Runs, ctx: &SpawnContext<'_>, message: &str) ->
         Some(serde_json::json!({ "message": message })),
     )
     .await;
-    drop(launches_held);
+    drop(end_held);
     if let Some(run) = &run {
         reap_stopped(state, run, &late);
     }
@@ -95,7 +96,7 @@ pub(super) async fn complete(
     ctx: &SpawnContext<'_>,
     run_state: &RunState,
 ) -> ActionOutcome {
-    let _launches_held = state.admission_lock.lock().await;
+    let _end_held = state.hold_end().await;
     match still_to_end(state, ctx).await {
         // Parked since `run_state` was read: only the gesture that lifts the
         // park drives the Run on.
@@ -120,7 +121,7 @@ pub(super) async fn complete_if_done(
     expected_node_ids: &[String],
     complete_when_awaiting_user: bool,
 ) -> bool {
-    let _launches_held = state.admission_lock.lock().await;
+    let _end_held = state.hold_end().await;
     let Some((_, run)) = reload_run_state(state, run_id).await else {
         return false;
     };
@@ -163,9 +164,9 @@ pub(super) async fn park(
     }
 }
 
-/// Append the `RunCompleted` of a Run just read as not over yet. Returns
-/// whether the log holds it: a pause does not wait for the admission lock, and
-/// the transition guard refuses the end that comes after it.
+/// Append the `RunCompleted` of a Run just read, under `hold_end`, as not over
+/// yet. Returns whether the log holds it: the transition guard may still refuse
+/// it, and the end-of-Run work must not follow.
 async fn append_completed(state: &Runs, run_id: &str) -> bool {
     let completed = Event {
         id: None,

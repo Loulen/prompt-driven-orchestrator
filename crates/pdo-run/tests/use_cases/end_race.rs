@@ -106,6 +106,26 @@ fn cancel_run() -> serde_json::Value {
     serde_json::json!({ "kind": "cancel_run" })
 }
 
+fn pause_run() -> serde_json::Value {
+    serde_json::json!({ "kind": "pause_run" })
+}
+
+/// Each of the two ends `b` may lead to: its pipeline, the event, the status.
+fn both_ends() -> [(String, EventKind, RunStatus); 2] {
+    [
+        (
+            A_THEN_B.to_string(),
+            EventKind::RunCompleted,
+            RunStatus::Completed,
+        ),
+        (
+            a_then_b_with_a_reason(),
+            EventKind::RunHalted,
+            RunStatus::Halted,
+        ),
+    ]
+}
+
 fn assert_cancelled(w: &World) {
     let run = state(w, "r1");
     assert_eq!(run.status, RunStatus::Halted, "{:?}", kinds(w, "r1"));
@@ -146,6 +166,25 @@ async fn a_cancel_after_the_end_is_written_is_refused() {
     assert_eq!(body["error"], "cannot cancel run in Completed state");
     assert_eq!(state(&w, "r1").status, RunStatus::Completed);
     assert_eq!(ends(&w), vec![EventKind::RunCompleted]);
+    let log = kinds(&w, "r1");
+    assert!(!log.contains(&EventKind::RunPaused), "{log:?}");
+}
+
+/// The cancel's pause is on its way into the log when `b` ends: nothing
+/// completes the Run between the two.
+#[tokio::test]
+async fn an_end_waits_for_the_pause_of_a_cancel_being_written() {
+    let w = b_at_work(A_THEN_B).await;
+    let pause = hold(&w, EventKind::RunPaused, None);
+    let cancel = send(&w, cancel_run()).await;
+    complete(&w, "b", "done\n").await;
+    settle().await;
+    pause.notify_one();
+
+    let (status, body) = cancel.await.unwrap();
+    settle().await;
+    assert_eq!((status, &body["status"]), (200, &"halted".into()), "{body}");
+    assert_cancelled(&w);
 }
 
 /// The first of two cancels halts the Run; the other one finds it halted.
@@ -169,24 +208,63 @@ async fn two_cancels_at_once_halt_the_run_once() {
 
 #[tokio::test]
 async fn a_run_paused_as_it_ends_ends_once_on_resume() {
-    for (yaml, end, status) in [
-        (
-            A_THEN_B.to_string(),
-            EventKind::RunCompleted,
-            RunStatus::Completed,
-        ),
-        (
-            a_then_b_with_a_reason(),
-            EventKind::RunHalted,
-            RunStatus::Halted,
-        ),
-    ] {
+    for (yaml, end, status) in both_ends() {
         let w = b_at_work(&yaml).await;
         let lock = w.runs.admission_lock().lock().await;
         complete(&w, "b", "done\n").await;
         settle().await;
-        command(&w, serde_json::json!({ "kind": "pause_run" })).await;
+        command(&w, pause_run()).await;
         drop(lock);
+        settle().await;
+        let log = kinds(&w, "r1");
+        assert_eq!(state(&w, "r1").status, RunStatus::Paused, "{log:?}");
+        assert_eq!(ends(&w), vec![], "{log:?}");
+
+        command(&w, serde_json::json!({ "kind": "resume_run" })).await;
+        assert_eq!(state(&w, "r1").status, status);
+        assert_eq!(ends(&w), vec![end]);
+    }
+}
+
+/// The end has been decided and is on its way into the log: the pause comes
+/// second, and says so.
+#[tokio::test]
+async fn a_pause_during_the_write_of_the_end_is_refused() {
+    for (yaml, end, status) in both_ends() {
+        let w = b_at_work(&yaml).await;
+        let written = hold(&w, end.clone(), None);
+        complete(&w, "b", "done\n").await;
+        settle().await;
+        let pause = send(&w, pause_run()).await;
+        written.notify_one();
+
+        let (code, body) = pause.await.unwrap();
+        settle().await;
+        assert_eq!(code, 409, "{body}");
+        assert_eq!(
+            body["error"],
+            format!("cannot pause run in {status:?} state")
+        );
+        let log = kinds(&w, "r1");
+        assert_eq!(state(&w, "r1").status, status, "{log:?}");
+        assert_eq!(ends(&w), vec![end], "{log:?}");
+        assert!(!log.contains(&EventKind::RunPaused), "{log:?}");
+    }
+}
+
+/// The pause has read a live Run and is on its way into the log when `b` ends.
+#[tokio::test]
+async fn an_end_during_the_write_of_a_pause_waits_for_the_resume() {
+    for (yaml, end, status) in both_ends() {
+        let w = b_at_work(&yaml).await;
+        let written = hold(&w, EventKind::RunPaused, None);
+        let pause = send(&w, pause_run()).await;
+        complete(&w, "b", "done\n").await;
+        settle().await;
+        written.notify_one();
+
+        let (code, body) = pause.await.unwrap();
+        assert_eq!(code, 200, "{body}");
         settle().await;
         let log = kinds(&w, "r1");
         assert_eq!(state(&w, "r1").status, RunStatus::Paused, "{log:?}");
@@ -202,7 +280,7 @@ async fn a_run_paused_as_it_ends_ends_once_on_resume() {
 #[tokio::test]
 async fn a_route_to_end_forced_during_a_pause_ends_the_run_on_resume() {
     let w = launched(A_THEN_B).await;
-    command(&w, serde_json::json!({ "kind": "pause_run" })).await;
+    command(&w, pause_run()).await;
     complete(&w, "a", "done\n").await;
     settle().await;
     let route = serde_json::json!({ "kind": "force_route", "from": "a", "target": "end" });
@@ -300,7 +378,7 @@ async fn a_loop_out_of_laps_parks_the_run() {
 #[tokio::test]
 async fn an_end_refused_on_a_paused_run_leaves_its_caches() {
     let w = launched(A_THEN_B).await;
-    command(&w, serde_json::json!({ "kind": "pause_run" })).await;
+    command(&w, pause_run()).await;
 
     let refused = append_event(&w.runs, &event("r1", EventKind::RunCompleted, None)).await;
     settle().await;

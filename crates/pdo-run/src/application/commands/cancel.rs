@@ -5,6 +5,7 @@
 //! while it is being cancelled keeps its end, and the cancel is refused
 //! (CORE-678).
 
+use super::lifecycle::pause_if_running;
 use super::*;
 use crate::application::node::primitives::STOPPED_BY_USER;
 use crate::application::node::stop_at_work::stop_nodes_at_work;
@@ -13,33 +14,20 @@ use crate::application::node::stop_at_work::stop_nodes_at_work;
 pub(super) const CANCELLED: &str = "cancelled";
 
 pub(super) async fn cancel_run(state: Arc<Runs>, run_id: String) -> Response {
-    let (_, run_state) = match load_projected(&state, &run_id).await {
-        Ok(v) => v,
-        Err(resp) => return *resp,
-    };
-    if let Some(refused) = not_live(&run_state) {
-        return refused;
-    }
-
-    // Paused first: the scheduler launches nothing more while the sessions go.
-    if matches!(
-        run_state.status,
-        state::RunStatus::Running | state::RunStatus::AwaitingUser
-    ) {
-        if let Err(resp) = append(
-            &state,
-            run_event(&run_id, event::EventKind::RunPaused, None),
-        )
-        .await
-        {
-            return *resp;
+    // Paused first: the scheduler launches nothing more while the sessions go,
+    // and no longer ends the Run.
+    match pause_if_running(&state, &run_id).await {
+        Ok(found) => {
+            if let Some(refused) = not_live(&found) {
+                return refused;
+            }
         }
+        Err(resp) => return *resp,
     }
 
     // A launch under way when the pause came holds the admission lock until its
     // start is in the log: read the Run again once it is, or its node would be
-    // left at work. The pause refuses every later one. An end being written
-    // holds the lock too: the pause then came too late.
+    // left at work. The pause refuses every later one.
     let launches_held = state.admission_lock.lock().await;
     let (_, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
@@ -72,7 +60,7 @@ pub(super) async fn cancel_run(state: Arc<Runs>, run_id: String) -> Response {
     );
     // Asked once more as the end is written: another cancel may have halted the
     // Run while the sessions went.
-    let launches_held = state.admission_lock.lock().await;
+    let end_held = state.hold_end().await;
     let (_, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,
@@ -83,7 +71,7 @@ pub(super) async fn cancel_run(state: Arc<Runs>, run_id: String) -> Response {
     if let Err(resp) = append(&state, halted).await {
         return *resp;
     }
-    drop(launches_held);
+    drop(end_held);
     // The stopped sessions freed their admission slots.
     retry_waiting_nodes(&state).await;
 

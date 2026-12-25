@@ -86,6 +86,7 @@ mod retry_relap;
 mod retry_reset;
 mod retry_stops;
 pub mod run_id;
+mod run_locks;
 pub mod run_pipeline;
 pub mod run_projects;
 pub mod run_queue;

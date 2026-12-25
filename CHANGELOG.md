@@ -15,6 +15,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.6
+
+- A Run halted by an edge into `End` with a `reason:` now marks the branches it did not take as
+  Skipped, as a completed Run does: they say why they did not run and offer their run button.
+  Forcing a route or reopening the Run takes those skips back, so the branch can still run.
+
 ## 2.143.5
 
 - In a pipeline that waits for its started nodes, a collection no longer ends the Run too early or too late. The Run used to halt, or complete, while other laps or a node launched by the collection were still at work, and to stay "running" for ever when the collection reached End before another node was done.

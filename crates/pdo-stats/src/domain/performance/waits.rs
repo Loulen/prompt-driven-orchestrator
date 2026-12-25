@@ -22,10 +22,17 @@ pub fn duration_millis(started_at: &str, completed_at: &str) -> Option<f64> {
 /// per-execution waits, so a run's active duration agrees with its nodes.
 pub use pdo_run::domain::declared_wait::declared_waits;
 
-/// One execution's wall-clock minus its declared wait, floored at zero (a clock
-/// skew between two events must not produce a negative duration).
-pub fn active_millis(duration: Option<f64>, waited: f64) -> Option<f64> {
-    duration.map(|value| (value - waited).max(0.0))
+/// One execution's wall-clock minus its declared wait (`waiting`, at most
+/// `total`), both rounded to the second first, as the node panel derives it
+/// (`displayedDurations`, `iterationDuration.ts`). Rounded on its own, Active
+/// could read a second away from the panel, and from Total - Waiting. With no
+/// wait, it is the wall-clock itself.
+pub fn active_millis(total: f64, waiting: f64) -> f64 {
+    if waiting == 0.0 {
+        return total;
+    }
+    let seconds = |millis: f64| (millis / 1_000.0).round() * 1_000.0;
+    seconds(total) - seconds(waiting)
 }
 
 #[cfg(test)]
@@ -271,6 +278,22 @@ mod tests {
         let reading = DurationReading::new(Some(4.0 * MIN), 0.0, None);
         assert_eq!(reading.waiting, Some(0.0));
         assert_eq!(reading.active, reading.total);
+    }
+
+    #[test]
+    fn active_is_what_the_total_and_the_waiting_leave_once_rounded_to_the_second() {
+        // As the node panel derives it (`displayedDurations`): 175 s - 90 s,
+        // where 84.408 s rounded on its own would read 84 s.
+        let reading = DurationReading::new(Some(174_783.0), 90_375.0, None);
+        assert_eq!(reading.active, Some(85_000.0));
+        assert_eq!(reading.total, Some(174_783.0));
+        assert_eq!(reading.waiting, Some(90_375.0));
+        // The other way round: 198 s - 136 s, not 63 s.
+        let reading = DurationReading::new(Some(198_400.0), 135_500.0, None);
+        assert_eq!(reading.active, Some(62_000.0));
+        // Nobody waited on: Active is the Total, to the millisecond.
+        let reading = DurationReading::new(Some(174_783.0), 0.0, None);
+        assert_eq!(reading.active, Some(174_783.0));
     }
 
     #[test]

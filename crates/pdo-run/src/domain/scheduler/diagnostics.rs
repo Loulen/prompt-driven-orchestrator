@@ -111,7 +111,7 @@ pub(super) fn end_is_dead(
                 vars,
                 &mut HashSet::new(),
             ) && !forced_end_is_live(pipeline, run_state, &end.id, frontmatter_by_node, vars)
-                && !replay_left_loops(pipeline, run_state, frontmatter_by_node, vars)
+                && !replay_left_loops(pipeline, run_state, frontmatter_by_node, vars, None)
                     .iter()
                     .any(|a| ends_the_run(a) || starts_a_new_node(a))
         })

@@ -6,7 +6,8 @@
 //! - [`regions`], [`loops`], [`collections`]: the loop regions, the legacy
 //!   `loop` node, the collection fan-out and its barrier.
 //! - [`diagnostics`]: why a convergence went `unrouted`.
-//! - [`liveness`]: the nodes the Run can no longer reach.
+//! - [`liveness`]: the nodes the Run can no longer reach; [`forced_route`]: the
+//!   ones a `force_route` is about to launch.
 //! - [`lap_in_progress`]: what the lap in progress of a bounded loop still owes
 //!   to the nodes that wait in it, or after it; [`lap_release`]: what starts
 //!   when it no longer does.
@@ -28,6 +29,9 @@ mod edges;
 mod end_wait;
 #[cfg(test)]
 mod forced_end_tests;
+mod forced_route;
+#[cfg(test)]
+mod forced_route_tests;
 mod forward;
 #[cfg(test)]
 mod lap_alignment_tests;
@@ -53,6 +57,7 @@ pub use collections::*;
 use diagnostics::*;
 pub use edges::*;
 pub use end_wait::*;
+use forced_route::*;
 use forward::*;
 use lap_in_progress::*;
 pub use lap_release::*;

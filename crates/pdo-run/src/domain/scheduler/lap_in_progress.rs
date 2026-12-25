@@ -272,16 +272,15 @@ impl<'a> Laps<'a> {
 
     /// Did `edge` fire when its source last ended?
     fn fired(&self, edge: &EdgeDef) -> bool {
-        let source = edge.source.node.as_str();
-        if let Some(target) = self.run_state.forced_routes.get(source) {
-            return *target == edge.target.node;
-        }
-        let empty = HashMap::new();
-        let fields = self.frontmatter_by_node.get(source).unwrap_or(&empty);
-        let iter = self.iter(source).unwrap_or(1);
-        edge_router::fired_edges(&self.edges_from(source), fields, self.vars, iter)
-            .iter()
-            .any(|e| std::ptr::eq(*e, edge))
+        edges_fired_by(
+            self.pipeline,
+            self.run_state,
+            &edge.source.node,
+            self.frontmatter_by_node,
+            self.vars,
+        )
+        .iter()
+        .any(|e| std::ptr::eq(*e, edge))
     }
 }
 

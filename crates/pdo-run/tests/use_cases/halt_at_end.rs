@@ -856,6 +856,39 @@ async fn a_route_forced_on_a_halted_run_launches_the_branch_it_had_skipped() {
     assert!(!output_of(&w, "b").exists(), "the output of the skip");
 }
 
+/// Another pass prunes the Run, as the one that follows the completion of `a`
+/// does, while `b` is on its way: it takes no branch the route leads to.
+#[tokio::test]
+async fn a_pruning_while_the_forced_branch_is_launched_does_not_skip_it_again() {
+    let w = a_says_no(REFUSED_BRANCH).await;
+    let released = hold(&w, EventKind::NodeStarted, Some(("b", 1)));
+
+    let force = command(
+        &w,
+        serde_json::json!({ "kind": "force_route", "from": "a", "target": "b" }),
+    );
+    let pruning = async {
+        settle().await;
+        assert_eq!(status(&w, "b"), None, "on its way");
+        let (_, ()) = tokio::join!(advance_run(&w.runs, "r1"), async {
+            settle().await;
+            assert_eq!(status(&w, "b"), None, "not skipped");
+            assert_eq!(status(&w, "c"), None, "not skipped");
+            *w.store.held.lock().unwrap() = None;
+            released.notify_waiters();
+        });
+    };
+    tokio::join!(force, pruning);
+
+    complete(&w, "b", "done\n").await;
+    settle().await;
+    complete(&w, "c", "done\n").await;
+    settle().await;
+
+    assert_eq!(launched(&w), vec!["a", "b", "c"]);
+    assert_eq!(state(&w, "r1").status, RunStatus::Completed);
+}
+
 /// The condition is edited so that `a → b` fires, then the Run is re-opened,
 /// by either command.
 #[tokio::test]

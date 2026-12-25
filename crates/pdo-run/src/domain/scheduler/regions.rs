@@ -335,16 +335,18 @@ pub(super) fn handle_region_reentry(
 /// Only a member settled at the region's current lap closes it: one left behind
 /// (a fixer that runs on some laps only) has a back-edge that fired for a lap
 /// already taken. A member with a forced route of its own closes nothing: the
-/// route replaced its back-edge.
+/// route replaced its back-edge. `only` replays that region alone.
 pub(super) fn replay_left_loops(
     pipeline: &PipelineDef,
     run_state: &RunState,
     frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     vars: &HashMap<String, serde_yaml::Value>,
+    only: Option<&str>,
 ) -> Vec<SchedulerAction> {
     let empty = HashMap::new();
     let mut actions = Vec::new();
-    for region in &pipeline.loops {
+    let regions = pipeline.loops.iter();
+    for region in regions.filter(|r| only.is_none_or(|id| r.id == id)) {
         let lap = run_state
             .loop_states
             .get(region.id.as_str())

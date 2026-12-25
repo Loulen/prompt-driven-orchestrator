@@ -9,3 +9,5 @@ level: patch
   anyone.
 - A node still at work when its loop starts another lap now runs that lap too once it is done, when
   the lap leads to it. It used to miss it. This can add one execution per node and lap.
+- A route forced on a halted Run now always runs its target. The target was sometimes skipped again
+  before it started, and the Run stayed running with nothing at work.

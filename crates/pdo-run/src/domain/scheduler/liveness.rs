@@ -10,8 +10,8 @@ use super::*;
 /// detected instead of stalling silently).
 ///
 /// Conservative on purpose: any still-live incoming edge means NOT dead, so the
-/// convergence keeps waiting. A node present in `run_state`, or with no incoming
-/// edges, is never dead.
+/// convergence keeps waiting. A node present in `run_state`, with no incoming
+/// edges, or that a forced route leads to, is never dead.
 pub(super) fn is_node_dead(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -20,7 +20,9 @@ pub(super) fn is_node_dead(
     vars: &HashMap<String, serde_yaml::Value>,
     visiting: &mut HashSet<String>,
 ) -> bool {
-    if run_state.nodes.contains_key(node_id) {
+    if run_state.nodes.contains_key(node_id)
+        || a_forced_route_leads_to(pipeline, run_state, node_id, frontmatter_by_node, vars)
+    {
         return false;
     }
     // Cycle guard: a node re-encountered mid-walk must not prop up its own
@@ -128,15 +130,7 @@ pub(super) fn loop_exit_pending(
     if region.members.iter().any(|m| m == target) {
         return false;
     }
-    let source_iter = run_state.nodes.get(src).map(|n| n.iter).unwrap_or(1);
-    let empty = HashMap::new();
-    let fm = frontmatter_by_node.get(src).unwrap_or(&empty);
-    let outgoing: Vec<&pdo_pipeline::domain::pipeline::EdgeDef> = pipeline
-        .edges
-        .iter()
-        .filter(|e| e.source.node == src)
-        .collect();
-    let fired = edge_router::fired_edges(&outgoing, fm, vars, source_iter);
+    let fired = edges_fired_by(pipeline, run_state, src, frontmatter_by_node, vars);
     if fired.iter().any(|e| e.target.node == target) {
         return false;
     }
@@ -187,15 +181,7 @@ pub(super) fn edge_is_dead(
         if is_switch {
             return false; // live: keep waiting
         }
-        let source_iter = run_state.nodes.get(src).map(|n| n.iter).unwrap_or(1);
-        let empty = HashMap::new();
-        let fm = frontmatter_by_node.get(src).unwrap_or(&empty);
-        let outgoing: Vec<&pdo_pipeline::domain::pipeline::EdgeDef> = pipeline
-            .edges
-            .iter()
-            .filter(|e| e.source.node == src)
-            .collect();
-        let fired = edge_router::fired_edges(&outgoing, fm, vars, source_iter);
+        let fired = edges_fired_by(pipeline, run_state, src, frontmatter_by_node, vars);
         let this_edge_fired = fired.iter().any(|f| std::ptr::eq(*f, edge));
         if this_edge_fired {
             return false; // live: the edge fired
@@ -259,6 +245,11 @@ pub fn unreachable_nodes(
         let has_incoming = pipeline.edges.iter().any(|e| e.target.node == node.id);
         if !has_incoming {
             continue; // an entry point is never structurally dead
+        }
+
+        // Launched whatever its edges say: neither rule applies.
+        if a_forced_route_leads_to(pipeline, run_state, &node.id, frontmatter_by_node, vars) {
+            continue;
         }
 
         // Rule (a).

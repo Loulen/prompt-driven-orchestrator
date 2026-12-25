@@ -44,6 +44,9 @@ pub struct Store {
     /// wait, on their way into the log, each for a notification.
     pub held: Mutex<Option<Held>>,
     pub pause: Mutex<Option<Arc<Pause>>>,
+    /// What another writer appends right after the next read of the log: the
+    /// reader decides without it, its own append then meets it.
+    pub overtaken_by: Mutex<Vec<Event>>,
 }
 
 /// Stops the writer once, right after the first event of `kind` is written.
@@ -105,14 +108,14 @@ impl EventStore for Store {
             if self.broken {
                 anyhow::bail!("failed to load events");
             }
-            Ok(self
-                .events
-                .lock()
-                .unwrap()
+            let mut events = self.events.lock().unwrap();
+            let read = events
                 .iter()
                 .filter(|e| e.run_id == run_id)
                 .cloned()
-                .collect())
+                .collect();
+            events.append(&mut self.overtaken_by.lock().unwrap());
+            Ok(read)
         })
     }
 

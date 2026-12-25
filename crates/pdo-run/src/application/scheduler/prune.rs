@@ -187,7 +187,7 @@ pub(crate) async fn append_auto_skips(
             })),
         };
         match append_event(state, &event).await {
-            Ok(()) => {
+            Ok(_) => {
                 info!("auto-skip: node {node_id} in run {run_id} unreachable — {reason}");
                 skipped_ids.push(node_id.clone());
             }

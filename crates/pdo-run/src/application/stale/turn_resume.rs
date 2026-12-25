@@ -88,7 +88,7 @@ pub(crate) async fn lift_resumed_turn(
         return;
     }
     match append_event(state, &event).await {
-        Ok(()) => info!(
+        Ok(_) => info!(
             "Stale detector: node {node_id} in run {run_id} — its agent resumed on its own; \
              the wait of its turn end is lifted"
         ),

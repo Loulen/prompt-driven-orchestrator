@@ -36,7 +36,8 @@ défaut, for a journey on a fresh instance's Marketplace. The Happy Paths are pl
 (`docs/test-scenarios/README.md` § « The core alone »).
 
 Pick a free port between 6400 and 6999 (another agent may be testing at the same time); the
-user's ports (5172, 5272, 6160, 6172…) and the caller's own daemon are refused. The command:
+user's ports (5172, 5272, 6160, 6172…), the caller's own daemon and the ports `fetch` and browsers
+block (in this range: 6566, 6665 to 6669, 6679, 6697) are refused. The command:
 
 - builds the branch's `pdo` (`cargo build`, incremental: a few seconds when nothing changed), so
   the binary is never older than the branch;

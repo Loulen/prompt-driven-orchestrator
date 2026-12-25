@@ -16,6 +16,7 @@
 use std::process::Command;
 use std::time::Duration;
 
+use crate::common::flow::wait_run_status;
 use crate::common::TestDaemon;
 
 const PIPELINE_NAME: &str = "cli-cycle";
@@ -46,12 +47,24 @@ edges:
     target: { node: solo, port: in }
 "#;
 
+/// The same node, wired to `end`: its completion finishes the Run.
+const FINISHING_PIPELINE_NAME: &str = "cli-finishes";
+
+fn finishing_pipeline_yaml() -> String {
+    PIPELINE_YAML.replace(PIPELINE_NAME, FINISHING_PIPELINE_NAME)
+        + "  - source: { node: solo, port: out }\n    target: { node: end, port: result }\n"
+}
+
 fn seed(repo: &std::path::Path) -> anyhow::Result<()> {
     let pipelines_dir = repo.join(".pdo").join("pipelines");
     std::fs::create_dir_all(&pipelines_dir)?;
     std::fs::write(
         pipelines_dir.join(format!("{PIPELINE_NAME}.yaml")),
         PIPELINE_YAML,
+    )?;
+    std::fs::write(
+        pipelines_dir.join(format!("{FINISHING_PIPELINE_NAME}.yaml")),
+        finishing_pipeline_yaml(),
     )?;
     git_init_with_commit(repo)?;
     Ok(())
@@ -276,11 +289,16 @@ async fn pdo_complete_auto_exits_3_on_a_recoverable_refusal() {
 /// is `true`, so the node session exits instantly and neither claude nor a live tmux
 /// is required — the trick that makes the whole exit-code matrix testable in CI.
 async fn daemon_with_run() -> (TestDaemon, String) {
+    daemon_with_run_of(PIPELINE_NAME).await
+}
+
+/// [`daemon_with_run`], on the pipeline `pipeline`.
+async fn daemon_with_run_of(pipeline: &str) -> (TestDaemon, String) {
     let daemon = TestDaemon::spawn_with_override(seed, Some("true".to_string()))
         .await
         .unwrap();
     let body = serde_json::json!({
-        "pipeline": PIPELINE_NAME,
+        "pipeline": pipeline,
         "input": "hello",
         // #470 / ADR-0033: required at the create boundary.
         "target_repo": daemon.target_repo(),
@@ -474,6 +492,24 @@ async fn pdo_complete_exits_0_on_a_legal_duplicate() {
         "must say so truthfully rather than claim a fresh completion: {stderr}"
     );
     assert!(!stderr.contains("REFUSED"), "{stderr}");
+}
+
+/// The same duplicate once the completion has **finished the Run**: still exit `0`.
+/// It used to exit `4` and say that the completed node was FAILED.
+#[tokio::test]
+async fn pdo_complete_exits_0_on_a_duplicate_after_the_run_finished() {
+    let (daemon, run_id) = daemon_with_run_of(FINISHING_PIPELINE_NAME).await;
+    write_output_artifact(&daemon, &run_id, "# Output\nDone.");
+
+    let (first, stderr) = run_pdo_complete(&daemon.url(), &run_id).await;
+    assert_eq!(first, Some(0), "first call should be granted: {stderr}");
+    wait_run_status(&daemon, &run_id, "completed").await;
+
+    let (second, stderr) = run_pdo_complete(&daemon.url(), &run_id).await;
+    assert_eq!(second, Some(0), "a legal duplicate is a success: {stderr}");
+    assert!(stderr.contains("already complete"), "{stderr}");
+    assert!(!stderr.contains("REFUSED"), "{stderr}");
+    assert!(!stderr.contains("FAILED"), "{stderr}");
 }
 
 /// Exit `1` — no verdict at all. The **only** arm where `pdo fail` is the right

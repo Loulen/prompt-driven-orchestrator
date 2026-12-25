@@ -7,6 +7,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use tracing::{error, info};
 
+use crate::application::append_event::Appended;
+use crate::application::complete_node::CompletionHeadStop;
 use crate::application::events::append_event;
 use crate::application::events::load_events;
 use crate::application::events::reload_run_state;
@@ -81,7 +83,8 @@ pub async fn resolve_run_auto_fail(
 
 /// `FailNode`: the node's Agent (`pdo fail`) declares its iteration failed. The
 /// node fails; the Run fails too when `auto_fail` is opted in, and waits on its
-/// user otherwise (ADR-0049).
+/// user otherwise (ADR-0049). On an iteration already over, nothing is written
+/// and the answer says `noop`.
 #[derive(Debug, Clone)]
 pub struct FailNode {
     pub run_id: String,
@@ -124,7 +127,7 @@ impl Runs {
 
         // Resolve `auto_fail` BEFORE the terminal append, so the tail knows whether this
         // deliberate `pdo fail` terminalises the run or parks it `AwaitingUser`. The
-        // `NodeFailed` itself is unconditional — the agent's iteration genuinely failed.
+        // `NodeFailed` itself does not depend on it.
         let (auto_fail_run, run_dir) = match reload_run_state(state, &run_id).await {
             Some((_, rs)) => (
                 resolve_run_auto_fail(state, &rs, &node_id).await,
@@ -145,8 +148,16 @@ impl Runs {
             payload: Some(serde_json::json!({ "reason": reason })),
         };
 
-        if let Err(e) = append_event(state, &event).await {
-            return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
+        match append_event(state, &event).await {
+            Ok(Appended::Written) => {}
+            // The iteration is already over: failing its Run now would undo
+            // what ended it, a Run that completed included (CORE-666).
+            Ok(Appended::NoOp { reason }) => {
+                return CompletionHeadStop::NoOp { reason }.into_response();
+            }
+            Err(e) => {
+                return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
+            }
         }
 
         // The pane is frozen before the answer: a script's shell exits right after it.

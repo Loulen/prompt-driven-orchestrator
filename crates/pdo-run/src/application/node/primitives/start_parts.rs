@@ -98,7 +98,10 @@ pub(super) fn has_node_started_event(
     iter: i64,
 ) -> bool {
     if let Some(node) = run_state.nodes.get(node_id) {
-        if node.iter == iter && node.status != NodeStatus::Pending {
+        // `Interrupted` says nothing here: a launch that failed never started its
+        // lap (CORE-684). A lap that did start has its row, read below.
+        let never_started = matches!(node.status, NodeStatus::Pending | NodeStatus::Interrupted);
+        if node.iter == iter && !never_started {
             return true;
         }
         if node

@@ -15,6 +15,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.13
+
+- In a loop, a node whose launch fails at lap 2 or later (a missing `claude`, a worktree git cannot make) now stays at that lap instead of going back to lap 1. Reopen, Retry, Restart, Recover and Start all start that lap and the loop goes on: before, some were refused, and others left the Run running for good or ended it with a lap missing. The node panel shows the lap that failed, and the earlier laps can still be picked.
+- The node panel no longer shows the prompt of another iteration, nor "Loading" for ever: an iteration that never started says "No prompt", and its own prompt appears once it starts.
+- A node started again from a terminal or another browser while its panel is open unfolds its terminal, instead of keeping it folded and marked "ended".
+
 ## 2.143.12
 
 - A Run cancelled just as it ends no longer answers "halted" to then show "completed": it stays halted, or, if it had already ended, the cancel is refused and the Run stays completed.

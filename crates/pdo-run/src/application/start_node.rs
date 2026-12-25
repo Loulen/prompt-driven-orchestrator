@@ -155,7 +155,7 @@ pub async fn force_spawn_node(
     let iter = run_state
         .nodes
         .get(node_id)
-        .map(|ns| ns.iter + 1)
+        .map(state::NodeState::next_start_iter)
         .unwrap_or(1);
 
     // This path drives `node_primitives::start_node`, not `spawn_node`, so it needs

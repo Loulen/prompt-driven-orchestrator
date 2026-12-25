@@ -98,7 +98,7 @@ describe("useNodeRun — prompt fetch (#315 archive guard)", () => {
     await flush();
     expect(api.fetchPrompt).toHaveBeenCalledTimes(1);
     expect(api.fetchPrompt).toHaveBeenCalledWith("run-1", "n1", 1);
-    expect(result.current.promptText).toBe("PROMPT");
+    expect(result.current.prompt).toEqual({ text: "PROMPT", missing: false });
   });
 
   it("never fetches the prompt for an archived run", async () => {
@@ -107,7 +107,7 @@ describe("useNodeRun — prompt fetch (#315 archive guard)", () => {
     );
     await flush();
     expect(api.fetchPrompt).not.toHaveBeenCalled();
-    expect(result.current.promptText).toBeNull();
+    expect(result.current.prompt.text).toBeNull();
   });
 
   it("never fetches the prompt for a pending node, archived or not", async () => {
@@ -122,6 +122,71 @@ describe("useNodeRun — prompt fetch (#315 archive guard)", () => {
     renderHook(() => useNodeRun("run-1", makeNode({ status: "pending", iter: 3 }), 1, {}));
     await flush();
     expect(api.fetchPrompt).toHaveBeenCalledWith("run-1", "n1", 1);
+  });
+
+  // CORE-684: the panel now stands on a lap whose launch failed.
+  describe("on a lap that never started", () => {
+    const START = "2026-01-01T00:00:00Z";
+    const NOT_FOUND = new ApiError("prompt file not found", { status: 404 });
+    const row = (iter: number, status: NodeState["status"]) =>
+      ({ iter, status, started_at: `${START}#${iter}`, completed_at: null }) as NodeState["iterations"][number];
+    const failedAt2 = makeNode({ status: "interrupted", iter: 2, iterations: [row(1, "completed")] });
+    const runningAt2 = makeNode({ status: "running", iter: 2, iterations: [row(1, "completed"), row(2, "running")] });
+    const doneAt2 = makeNode({ status: "completed", iter: 2, iterations: [row(1, "completed"), row(2, "completed")] });
+    const render = (node: NodeState, iter: number) =>
+      renderHook((p: { node: NodeState; iter: number }) => useNodeRun("run-1", p.node, p.iter, {}), {
+        initialProps: { node, iter },
+      });
+
+    beforeEach(() => {
+      vi.mocked(api.fetchPrompt).mockImplementation(async (_run, _node, iter) => `PROMPT ${iter}`);
+    });
+
+    it("has no prompt, and asks for none", async () => {
+      const { result } = render(failedAt2, 2);
+      await flush();
+      expect(result.current.prompt).toEqual({ text: null, missing: true });
+      expect(api.fetchPrompt).not.toHaveBeenCalled();
+    });
+
+    it("does not keep the prompt of the lap picked before", async () => {
+      const { result, rerender } = render(failedAt2, 1);
+      await flush();
+      expect(result.current.prompt.text).toBe("PROMPT 1");
+      rerender({ node: failedAt2, iter: 2 });
+      expect(result.current.prompt.text).toBeNull();
+    });
+
+    it("shows its own prompt once it starts, even written after the start", async () => {
+      const { result, rerender } = render(failedAt2, 2);
+      await flush();
+      vi.mocked(api.fetchPrompt).mockRejectedValueOnce(NOT_FOUND);
+      rerender({ node: runningAt2, iter: 2 });
+      await flush();
+      expect(result.current.prompt).toEqual({ text: null, missing: false });
+      await advance(2000);
+      expect(result.current.prompt.text).toBe("PROMPT 2");
+    });
+
+    it("reads the prompt of a lap that ended before it could be read", async () => {
+      vi.mocked(api.fetchPrompt).mockRejectedValueOnce(NOT_FOUND);
+      const { result, rerender } = render(runningAt2, 2);
+      await flush();
+      rerender({ node: doneAt2, iter: 2 });
+      await flush();
+      expect(result.current.prompt.text).toBe("PROMPT 2");
+    });
+  });
+
+  it("says a settled lap without a prompt file has none, but not on another error", async () => {
+    vi.mocked(api.fetchPrompt).mockRejectedValue(new ApiError("prompt file not found", { status: 404 }));
+    const gone = renderHook(() => useNodeRun("run-1", makeNode({ status: "skipped" }), 1, {}));
+    await flush();
+    expect(gone.result.current.prompt.missing).toBe(true);
+    vi.mocked(api.fetchPrompt).mockRejectedValue(new TypeError("network down"));
+    const down = renderHook(() => useNodeRun("run-1", makeNode({ status: "completed" }), 1, {}));
+    await flush();
+    expect(down.result.current.prompt.missing).toBe(false);
   });
 });
 

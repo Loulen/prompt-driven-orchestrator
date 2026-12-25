@@ -197,7 +197,10 @@ describe("the Mode Conversation of a node's panel (CORE-363)", () => {
       render(<NodeDetailPanel node={waiting()} runId="r1" secretRequests={requests} />);
       // The card takes its height from the area, never from the agent's window.
       expect(screen.getByTestId("tmux-terminal")).toHaveAttribute("data-min-rows", String(AGENT_MIN_ROWS));
-      expect(screen.getByTestId("secret-value")).toBeInTheDocument();
+      // Right after the session's body: the layout that leaves the terminal its place.
+      const under = screen.getByTestId("under-terminal");
+      expect(within(under).getByTestId("secret-value")).toBeInTheDocument();
+      expect(under.previousElementSibling).toHaveClass("ri-session__body");
     });
 
     it("gives a script's terminal the rows its area shows", () => {

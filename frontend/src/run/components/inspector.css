@@ -907,6 +907,18 @@ button.ri-port__name:hover { text-decoration: underline; }
 .ri-secret__settled > svg:not(.text-st-done) { color: var(--text-3); }
 .ri-secret__notice { display: flex; align-items: center; gap: var(--g-2); margin: 0 0 var(--g-1); font-size: var(--fs-xs); color: var(--text-2); }
 .ri-secret__notice > svg { flex: none; }
+/* Under the Terminal, the card leaves it its place: laid out low (the field and
+   its buttons on one line, what explains them last), it shrinks before the
+   terminal's floor (its bar, then the agent's input box) and scrolls. */
+.ri-session__under { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.ri-session__body:has(+ .ri-session__under) { min-height: min(120px, 50%); }
+.ri-session__under .ri-qc { grid-template-columns: auto 1fr auto; align-items: center; gap: var(--g-2) var(--g-3); padding: var(--g-3) var(--g-4); }
+.ri-session__under .ri-qc > * { grid-column: 1 / -1; }
+.ri-session__under .ri-qc > .ri-qc__label { grid-column: 1; }
+.ri-session__under .ri-qc > .ri-secret__ask { grid-column: 2 / -1; }
+.ri-session__under .ri-qc > .ri-secret__field { grid-column: 1 / 3; }
+.ri-session__under .ri-qc > .ri-qc__foot { grid-column: 3; }
+.ri-session__under .ri-qc > .ri-qc__hint { order: 1; }
 
 /* CORE-365: the Réponse, at the foot of the session zone, under both tabs.
    Orange while the agent waits for the answer. */

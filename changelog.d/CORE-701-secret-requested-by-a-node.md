@@ -7,6 +7,7 @@ level: minor
   Conversation opens a card with a masked field: "Give it to the Run", or "Refuse". Whoever can
   answer the node can answer the card; the others see the request without the field. The agent
   resumes knowing only that the secret is available, or that it goes on without it.
+  Under the Terminal, the card is laid out low and leaves the agent's input box in sight.
   `pdo secret set` answers the same request, and it survives a Run set aside.
 - `pdo secret refuse <NAME> --node <id>` refuses a request from a terminal, and
   `pdo secret exec` says what became of a request when the secret is missing.

@@ -131,12 +131,13 @@ export function useSessionView({
         ) : null,
       // Under the Terminal too while set aside: nothing can be typed there.
       reply: request ? (
-        <>
+        // Scrolls as a whole in a short panel: the terminal above keeps a floor.
+        <div className="ri-session__under" data-testid="under-terminal">
           <div className="ri-reply">
             <SecretRequestCard runId={runId} node={node} request={request} />
           </div>
           {reply}
-        </>
+        </div>
       ) : (
         reply
       ),

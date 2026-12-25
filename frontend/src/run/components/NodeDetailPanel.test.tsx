@@ -158,8 +158,8 @@ vi.mock("../../shared/ui/resizable", () => ({
 }));
 
 vi.mock("./MarkdownArtifactModal", () => ({
-  default: ({ portName }: { portName: string }) => (
-    <div data-testid="artifact-modal" data-port={portName} />
+  default: ({ portName, source }: { portName: string; source: { iterations?: { iter: number }[] } }) => (
+    <div data-testid="artifact-modal" data-port={portName} data-laps={source.iterations?.map((it) => it.iter).join()} />
   ),
 }));
 
@@ -790,6 +790,25 @@ describe("NodeDetailPanel", () => {
         ],
       });
       expect(screen.getByRole("button", { name: /^Iteration 3 of 3$/ })).toBeInTheDocument();
+    });
+
+    describe("on a lap whose launch failed (CORE-684)", () => {
+      const done = (iter: number) => ({ iter, status: "completed", started_at: null, completed_at: null });
+      const failedAt = (iter: number, iterations: unknown[]) =>
+        renderPanel({ iter, status: "interrupted", iterations: iterations as NodeState["iterations"] });
+
+      it("shows that lap, and the one before can be picked", async () => {
+        failedAt(2, [done(1)]);
+        fireEvent.click(screen.getByRole("button", { name: /^Iteration 2 of 2$/ }));
+        fireEvent.click(await screen.findByTestId("iter-option-1"));
+        expect(await screen.findByRole("button", { name: /^Iteration 1 of 2$/ })).toBeInTheDocument();
+        await waitFor(() => expect(fetchNodeIOMock).toHaveBeenLastCalledWith("run-1", "test-node", 1));
+      });
+
+      it("counts it in the denominator", () => {
+        failedAt(3, [done(1), done(2)]);
+        expect(screen.getByRole("button", { name: /^Iteration 3 of 3$/ })).toBeInTheDocument();
+      });
     });
 
     it("follows the node's next iteration after a link that names none (CORE-400)", () => {
@@ -3522,6 +3541,14 @@ describe("NodeDetailPanel", () => {
       await act(async () => {});
       fireEvent.click(within(row("summary")).getByTestId("port-row-open"));
       expect(screen.getByTestId("artifact-modal")).toHaveAttribute("data-port", "summary");
+    });
+
+    it("the modal browses the lap whose launch failed too, the one it opens on (CORE-684)", async () => {
+      const done = (iter: number) => ({ iter, status: "completed", started_at: null, completed_at: null });
+      renderPanel({ iter: 3, status: "interrupted", iterations: [done(1), done(2)] as NodeState["iterations"] });
+      await act(async () => {});
+      fireEvent.click(within(row("summary")).getByTestId("port-row-open"));
+      expect(screen.getByTestId("artifact-modal")).toHaveAttribute("data-laps", "1,2,3");
     });
 
     it("copies the iter picked in the panel's selector", async () => {

@@ -42,15 +42,24 @@ export function iterationIsLive(status: NodeStatus): boolean {
  * node-level fields): the node carries them for it. The current iteration of
  * a node `waiting` for a session slot reads `waiting`: a Restart throttled at
  * the Cap leaves its row `running`, yet the node holds no session (CORE-527).
+ *
+ * A lap that never started has no row: its launch failed (`interrupted`) or
+ * waits for a slot (`waiting`). It is added, without dates, so that the panel
+ * can show it next to the ones before (CORE-684).
  */
 export function nodeIterationTimings(
   node: Pick<NodeState, "iterations" | "iter" | "started_at" | "completed_at" | "status">,
 ): IterationInfo[] {
-  return (node.iterations ?? []).map((it) => {
+  const rows = (node.iterations ?? []).map((it) => {
     if (it.iter !== node.iter) return it;
     const timed = it.started_at ? it : { ...it, started_at: node.started_at, completed_at: node.completed_at };
     return node.status === "waiting" ? { ...timed, status: node.status } : timed;
   });
+  const neverStarted =
+    (node.status === "interrupted" || node.status === "waiting") && !rows.some((it) => it.iter === node.iter);
+  return neverStarted
+    ? [...rows, { iter: node.iter, status: node.status, started_at: null, completed_at: null }]
+    : rows;
 }
 
 /**

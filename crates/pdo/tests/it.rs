@@ -862,6 +862,10 @@ mod waiting_node_starvation;
 #[path = "waiting_loop_lap.rs"]
 mod waiting_loop_lap;
 
+// A loop node whose launch failed at lap 2 or later starts at that lap (CORE-684).
+#[path = "launch_failed_loop_lap.rs"]
+mod launch_failed_loop_lap;
+
 // A `waiting` node refuses an agent's completion, is marked done (CORE-527).
 #[path = "waiting_node_completion.rs"]
 mod waiting_node_completion;

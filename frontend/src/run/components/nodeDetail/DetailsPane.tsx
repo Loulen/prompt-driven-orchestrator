@@ -235,7 +235,8 @@ function NodeProperties({ node, runId, selectedIter }: { node: NodeState; runId:
   const iteration = nodeIterationTimings(node).find((i) => i.iter === selectedIter);
   const status = iteration?.status ?? node.status;
   const current = selectedIter === node.iter;
-  const startedAt = iteration?.started_at ?? (current ? node.started_at : null);
+  // A lap that never started has no date: the node's own are the lap before's.
+  const startedAt = iteration ? iteration.started_at : current ? node.started_at : null;
   const endedAt = iteration ? iteration.completed_at : current ? node.completed_at : null;
   const rows: KeyValueRow[] = [
     {

@@ -20,6 +20,7 @@ import { approveShown } from "../model/approve";
 import { useShowApprove } from "./nodeDetail/useShowApprove";
 import { isMarkCompletable, iterationStatusOnShow, nodeSessionEnded, terminalShown } from "../model/nodeStatus";
 import { nodeShowsSetAside } from "../model/setAside";
+import { nodeIterationTimings } from "../model/iterationDuration";
 import { noteModal, type ModalState, type NodeDetailPanelProps as Props, type TerminalView } from "./nodeDetail/types";
 import { useNodeGestureRefusals } from "../store/useNodeGestureRefusals";
 import { useFocusTab } from "../store/runSearchStore";
@@ -157,7 +158,9 @@ function NodeDetailPanelOfRun({
   const markCompletable = isMarkCompletable(node.status, effectiveRunStatus);
 
   const sessionName = `pdo-${runId}-${node.node_id}-iter-${selectedIter}`;
-  const hasMultipleIters = (node.iterations?.length ?? 0) > 1;
+  // The laps on offer, one that never started included (CORE-684).
+  const iterations = useMemo(() => nodeIterationTimings(node), [node]);
+  const hasMultipleIters = iterations.length > 1;
   const showTerminal = terminalShown(node, selectedIter);
 
   // The status of the iteration **on screen**, not the node's rollup (#617). They
@@ -198,16 +201,16 @@ function NodeDetailPanelOfRun({
   // Memoize on the structural keys so the reference stays stable across ticks.
   const modalSource = useMemo<ArtifactSource | null>(() => {
     if (!modal) return null;
-    return !modal.single && node.iterations && node.iterations.length > 1
+    return !modal.single && hasMultipleIters
       ? {
           kind: "iter-nav",
           nodeId: node.node_id,
           portKind: modal.portKind,
-          iterations: node.iterations,
+          iterations,
           initialIter: selectedIter,
         }
       : { kind: "static", files: modal.files };
-  }, [modal, node.iterations, node.node_id, selectedIter]);
+  }, [modal, hasMultipleIters, iterations, node.node_id, selectedIter]);
 
   // #369: a stable `onClose` (setModal is a stable useState setter, so no deps).
   // The panel re-renders on every I/O poll tick; an inline `() => setModal(null)`

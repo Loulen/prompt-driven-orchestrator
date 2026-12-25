@@ -123,6 +123,14 @@ describe("DetailsPane properties (CORE-378)", () => {
     expect(screen.getByTestId("node-ended")).toHaveAttribute("datetime", "2026-01-01T01:20:00Z");
   });
 
+  // CORE-684: the node's own dates are then the lap before's.
+  it.each(["interrupted", "waiting"])("has no date for a lap that never started (%s)", (status) => {
+    const n = { ...done, status, iter: 3 } as unknown as NodeState;
+    render(<Props n={n} selectedIter={3} />);
+    expect(screen.queryByTestId("node-started")).toBeNull();
+    expect(screen.queryByTestId("node-ended")).toBeNull();
+  });
+
   it("has no end for an iteration still at work", () => {
     render(<Props n={node} selectedIter={2} />);
     expect(screen.getByTestId("node-started")).toHaveAttribute("datetime", "2026-01-01T00:00:00Z");

@@ -67,6 +67,17 @@ impl NodeState {
             .map(|row| &row.status)
             .or_else(|| (self.iter == iter).then_some(&self.status))
     }
+
+    /// The lap a Start opens: the one after the node's, or the node's own when
+    /// its launch failed before it started (`Interrupted`, no row: CORE-684).
+    pub fn next_start_iter(&self) -> i64 {
+        let has_row = self.iterations.iter().any(|row| row.iter == self.iter);
+        if self.status == NodeStatus::Interrupted && !has_row {
+            self.iter
+        } else {
+            self.iter + 1
+        }
+    }
 }
 
 #[cfg(test)]
@@ -155,6 +166,31 @@ mod tests {
         ];
         for (name, events, expected) in cases {
             assert_eq!(at_work(&events), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_start_opens_the_lap_whose_launch_failed_else_the_next_one() {
+        use EventKind::{NodeCompleted as Done, NodeInterrupted as Dead, NodeStarted as Start};
+        let cases: Vec<(&str, Vec<(EventKind, i64)>, i64)> = vec![
+            ("first launch failed", vec![(Dead, 1)], 1),
+            (
+                "launch of lap 2 failed",
+                vec![(Start, 1), (Done, 1), (Dead, 2)],
+                2,
+            ),
+            ("lap 1 died at work", vec![(Start, 1), (Dead, 1)], 2),
+            ("lap 1 done", vec![(Start, 1), (Done, 1)], 2),
+        ];
+        for (name, laps, expected) in cases {
+            let mut log = vec![ev(
+                EventKind::RunStarted,
+                None,
+                json!({ "pipeline_name": "p" }),
+            )];
+            log.extend(laps.into_iter().map(|(k, i)| ev(k, Some(i), json!({}))));
+            let run = project(&log).unwrap();
+            assert_eq!(run.nodes["item"].next_start_iter(), expected, "{name}");
         }
     }
 

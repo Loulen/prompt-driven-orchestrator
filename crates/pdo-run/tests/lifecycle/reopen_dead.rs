@@ -311,17 +311,48 @@ async fn at_the_session_cap_the_dead_node_waits_and_the_answer_says_so() {
     assert_eq!(parked.starts().await.len(), 1, "nothing started");
 }
 
-/// The launch of lap 2 failed before the lap opened: the node reads
-/// `interrupted` at lap 1, which is done and must not run again.
-#[tokio::test]
-async fn a_lap_already_done_is_not_played_again() {
-    let parked = loop_at_lap_2(&[(Died, "w", 2)]).await;
-    let answer = parked.reopen().await;
+/// The laps of `w` started so far, in order.
+async fn laps_started_of_w(parked: &Parked) -> Vec<i64> {
     let starts = parked.starts().await;
     let of_w = starts.iter().filter(|(node, _)| node == "w");
-    let laps: Vec<i64> = of_w.map(|(_, iter)| *iter).collect();
-    assert_eq!(laps, [1], "lap 1 ran once: {answer}");
-    assert_eq!(answer["noop"], true, "{answer}");
+    of_w.map(|(_, iter)| *iter).collect()
+}
+
+/// The launch of lap 2 failed before the lap opened (no `node_started`): the
+/// node stays at lap 2, which starts. Lap 1 is done and does not run again.
+#[tokio::test]
+async fn a_lap_whose_launch_failed_starts_and_the_one_before_is_not_played_again() {
+    let parked = loop_at_lap_2(&[(Died, "w", 2)]).await;
+    assert_eq!(parked.run().await.nodes["w"].iter, 2);
+    assert_eq!(parked.reopen().await, spawned(&[("w", 2)]));
+    assert_eq!(laps_started_of_w(&parked).await, [1, 2]);
+}
+
+/// Restart, Recover and Start on the lap the node shows, as the CLI and the page
+/// send it.
+#[tokio::test]
+async fn every_gesture_on_a_node_starts_the_lap_whose_launch_failed() {
+    for kind in ["restart_node", "recover_node", "start_node"] {
+        let parked = loop_at_lap_2(&[(Died, "w", 2)]).await;
+        let shown = parked.run().await.nodes["w"].iter;
+        let command = json!({ "kind": kind, "node_id": "w", "iter": shown });
+        let (status, answer) = parked.command(command).await;
+        assert_eq!(status, StatusCode::OK, "{kind}: {answer}");
+        assert_eq!(laps_started_of_w(&parked).await, [1, 2], "{kind}: {answer}");
+        let run = parked.run().await;
+        assert_eq!(run.nodes["w"].status, NodeStatus::Running, "{kind}");
+        assert_eq!(run.status, RunStatus::Running, "{kind}");
+    }
+}
+
+/// A first launch that failed: Start opens lap 1, not lap 2.
+#[tokio::test]
+async fn start_opens_lap_1_when_the_first_launch_failed() {
+    let parked = Parked::new(&yaml(&["a"], ONE), &[(Died, "a", 1)]).await;
+    let command = json!({ "kind": "start_node", "node_id": "a" });
+    let (status, answer) = parked.command(command).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(parked.starts().await, [("a".to_string(), 1)]);
 }
 
 /// `start → a → end`, `a` stopped by a cancel.

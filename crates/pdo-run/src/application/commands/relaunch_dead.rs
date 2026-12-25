@@ -105,8 +105,8 @@ pub(super) async fn relaunch_dead_nodes(state: &Runs, run_id: &str) -> ReEvalSum
         if !dead_iterations(&now).contains(&(node_id.clone(), iter)) {
             continue;
         }
-        // A launch that failed before its lap opened reads as the lap before
-        // it, which may be live or done: neither is killed nor run again.
+        // Never beside another live lap of this node, nor on a lap already
+        // done: neither is killed nor run again.
         if let Some(reason) = transition_guard::spawn_superfluous(&now, &node_id, iter) {
             summary.skipped.push(reason);
             continue;

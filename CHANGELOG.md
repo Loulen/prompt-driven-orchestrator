@@ -15,6 +15,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.12
+
+- A Run cancelled just as it ends no longer answers "halted" to then show "completed": it stays halted, or, if it had already ended, the cancel is refused and the Run stays completed.
+- A Run paused just as it ends, or parked because a loop ran out of laps, no longer shows as completed: it ends on resume, or waits for you. If it had already ended, the pause is refused.
+- The same holds when a node ends its Run with `pdo fail` (with `auto_fail`) or `pdo skip`: a cancel or a pause accepted at that moment is no longer lost. On a paused Run, the failure or the skip takes effect on resume.
+
 ## 2.143.11
 
 - The durations of a node whose Runner was lost and came back with its session are right again: the node panel and Stats, Performance both count from the node's first start and keep the time it waited for you before the loss. Past Runs are corrected too, so the medians of a past period can move.

@@ -19,13 +19,17 @@ use crate::Runs;
 /// interrupted or failed meanwhile, even if the operator skipped it since
 /// (`Skipped`: on an iteration that was launched, only that skip gives it). A
 /// Tentative its node completed is not one (the reap of its completion freezes
-/// its pane, then stops it), nor one whose node runs or waits for its user.
+/// its pane, then stops it), nor one whose node runs or waits for its user. Its
+/// own lap says it: the node may read `interrupted` for another item of its
+/// collection.
 pub(crate) fn moved_on(events: &[Event], run: &state::RunState, key: &AttemptKey) -> bool {
     if superseded_in_log(events, key) {
         return true;
     }
     matches!(
-        iteration_status(run, &key.node_id, key.iter),
+        run.nodes
+            .get(&key.node_id)
+            .and_then(|node| node.lap_status(key.iter)),
         Some(
             NodeStatus::Failed
                 | NodeStatus::Stopped
@@ -34,18 +38,6 @@ pub(crate) fn moved_on(events: &[Event], run: &state::RunState, key: &AttemptKey
                 | NodeStatus::Skipped
         )
     )
-}
-
-/// The status of iteration `iter` of `node_id`.
-fn iteration_status(run: &state::RunState, node_id: &str, iter: i64) -> Option<NodeStatus> {
-    let node = run.nodes.get(node_id)?;
-    if node.iter == iter {
-        return Some(node.status.clone());
-    }
-    node.iterations
-        .iter()
-        .find(|it| it.iter == iter)
-        .map(|it| it.status.clone())
 }
 
 /// The launch of Tentative `key` answered (`session` created): stop the
@@ -166,5 +158,27 @@ mod tests {
     fn a_launch_whose_node_completed_is_left_to_the_reap_of_its_completion() {
         let completed = log(&[event(EventKind::NodeCompleted, None)]);
         assert!(!moved(&completed, 1));
+    }
+
+    /// The node of a collection reads `interrupted` for its dead item: the
+    /// session another one just got is not stopped for it.
+    #[test]
+    fn a_launch_beside_a_dead_item_has_not_moved_on() {
+        let of_lap = |kind, iter| Event {
+            iter: Some(iter),
+            ..event(kind, Some(serde_json::json!({ "attempt": 1 })))
+        };
+        let region = serde_json::json!({ "region_id": "c", "total_items": 2, "entry": "n" });
+        let mut log = log(&[
+            of_lap(EventKind::NodeStarted, 2),
+            of_lap(EventKind::NodeInterrupted, 1),
+        ]);
+        let mut opened = event(EventKind::CollectionStarted, Some(region));
+        (opened.node_id, opened.iter) = (None, None);
+        log.insert(1, opened);
+        let run = project(&log).unwrap();
+        assert_eq!(run.nodes["n"].status, NodeStatus::Interrupted);
+        assert!(!moved_on(&log, &run, &AttemptKey::new("r", "n", 2, 1)));
+        assert!(moved_on(&log, &run, &AttemptKey::new("r", "n", 1, 1)));
     }
 }

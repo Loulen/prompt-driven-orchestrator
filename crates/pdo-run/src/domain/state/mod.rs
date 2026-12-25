@@ -4,6 +4,7 @@
 mod affectation;
 mod archive;
 mod cost;
+mod laps;
 mod node;
 mod place;
 mod queries;
@@ -18,6 +19,7 @@ mod views;
 pub use affectation::*;
 pub use archive::*;
 pub use cost::*;
+pub use laps::*;
 pub use node::*;
 pub use place::*;
 pub use regions::*;

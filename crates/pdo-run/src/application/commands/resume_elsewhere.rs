@@ -74,7 +74,7 @@ pub(super) async fn resume_elsewhere(
     let now = crate::application::events::load_events(state, run_id)
         .await
         .unwrap_or_default();
-    if crate::domain::runner_loss::came_back_meanwhile(moved.is_some(), &now, node_id) {
+    if crate::domain::runner_loss::came_back_meanwhile(moved.is_some(), &now, node_id, iter) {
         return Err(Box::new(relaunch_refused(
             "its Runner came back meanwhile and the node runs on again there: nothing relaunched",
         )));

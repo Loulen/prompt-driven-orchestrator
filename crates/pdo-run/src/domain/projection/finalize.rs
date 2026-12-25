@@ -1,34 +1,38 @@
 //! The reconciliation pass after the fold, and the stall verdict.
 
 use super::reasons::parse_reason_code;
+use crate::domain::event::{Event, EventKind};
 use crate::domain::state::*;
 
 /// Post-fold reconciliation, run once after every event has been applied.
 ///
-/// Two passes that cannot be done per-event because they depend on the whole
+/// Three passes that cannot be done per-event because they depend on the whole
 /// fold being complete: (1) sort each node's iterations by `iter` and reconcile
 /// the node's top-level `iter` to the latest (handles out-of-order events; a
-/// `waiting` node keeps the lap it waits to start), and
-/// (2) derive run-level `AwaitingUser` from node states — a `Running` run with
-/// any awaiting node is itself awaiting the user.
-pub(super) fn finalize(state: &mut RunState) {
+/// `waiting` node keeps the lap it waits to start), (2) let an interrupted lap
+/// of an open collection give its node its status, and (3) derive run-level
+/// `AwaitingUser` from node states — a `Running` run with any awaiting node is
+/// itself awaiting the user.
+pub(super) fn finalize(state: &mut RunState, events: &[Event]) {
     // CORE-441: a Run that ended while it was prepared is prepared nowhere.
     if state.status.is_terminal() {
         state.affectation.preparation = None;
     }
     for node in state.nodes.values_mut() {
         node.iterations.sort_by_key(|i| i.iter);
+        // CORE-661: a node `waiting` for a session slot carries the lap it
+        // waits to start, whatever its rows say: a new lap has none yet
+        // (`node_waiting` opens none), and the item of a collection started
+        // again may be behind completed ones.
+        if node.status == NodeStatus::Waiting {
+            continue;
+        }
         if let Some(last) = node.iterations.last() {
-            // CORE-661: a node `waiting` for a session slot carries the lap it
-            // waits to start, which has no row yet (`node_waiting` opens none).
-            // Never move it below that lap; a later row still wins.
-            node.iter = if node.status == NodeStatus::Waiting {
-                node.iter.max(last.iter)
-            } else {
-                last.iter
-            };
+            node.iter = last.iter;
         }
     }
+
+    surface_interrupted_laps(state, events);
 
     // Derive run-level awaiting_user from node states. Two causes, one status
     // (ADR-0049): an *interactive* node genuinely waiting on its user, OR an
@@ -105,6 +109,55 @@ pub(super) fn finalize(state: &mut RunState) {
     state.waiting_for_started_nodes = crate::domain::on_demand::started_nodes_waited(state);
 }
 
+/// A member of an open collection reads `Interrupted` as long as one of its
+/// laps is: its siblings run on and end, but none of them brings that lap back,
+/// and the Run waits for its user (ADR-0049). Read off the laps once the fold is
+/// over, so it holds whether the siblings end before or after.
+///
+/// A live question is answered first, and a lap that waits for a session slot
+/// still starts: `AwaitingUser` and `Waiting` win. A question whose own lap died
+/// is no longer live.
+fn surface_interrupted_laps(state: &mut RunState, events: &[Event]) {
+    let open = |id: &str| {
+        let mut collections = state.collection_states.values();
+        collections.any(|c| !c.done && c.governs(id))
+    };
+    for node in state.nodes.values_mut().filter(|n| open(&n.node_id)) {
+        let mut laps = node.iterations.iter();
+        let Some(dead) = laps.find(|l| l.status == NodeStatus::Interrupted) else {
+            continue;
+        };
+        let hides_it = match node.status {
+            NodeStatus::Running
+            | NodeStatus::Completed
+            | NodeStatus::Skipped
+            | NodeStatus::Stopped => true,
+            NodeStatus::AwaitingUser => {
+                let mut laps = node.iterations.iter();
+                !laps.any(|l| l.status == NodeStatus::AwaitingUser)
+            }
+            _ => false,
+        };
+        if hides_it {
+            node.failure_reason = interruption_reason(events, &node.node_id, dead.iter);
+            node.status = NodeStatus::Interrupted;
+            node.completed_at = None;
+            node.skip_reason = None;
+        }
+    }
+}
+
+/// Why lap `(node_id, iter)` was last interrupted.
+fn interruption_reason(events: &[Event], node_id: &str, iter: i64) -> Option<String> {
+    let interrupted = events.iter().rev().find(|e| {
+        e.kind == EventKind::NodeInterrupted
+            && e.node_id.as_deref() == Some(node_id)
+            && e.iter.unwrap_or(1) == iter
+    })?;
+    let reason = interrupted.payload.as_ref()?.get("reason")?.as_str()?;
+    Some(reason.to_string())
+}
+
 /// The Run's reason while `node_id` waits on its harness's dialog (CORE-400):
 /// which node, what it asks, where to answer.
 fn harness_dialog_reason(node_id: &str, summary: &str) -> String {
@@ -141,4 +194,171 @@ pub fn is_stalled(run: &RunState) -> bool {
     }
 
     run.nodes.values().any(|n| n.status == NodeStatus::Stale)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::domain::admission::count_live_node_sessions;
+    use crate::domain::event::{Event, EventKind, EventKind::*};
+    use crate::domain::projection::project;
+    use crate::domain::state::{NodeStatus, RunState, RunStatus};
+    use serde_json::json;
+
+    fn ev(kind: EventKind, iter: Option<i64>, payload: serde_json::Value) -> Event {
+        Event {
+            id: None,
+            run_id: "r".into(),
+            ts: "2026-12-25T00:00:00Z".into(),
+            kind,
+            node_id: iter.map(|_| "item".into()),
+            iter,
+            payload: Some(payload),
+        }
+    }
+
+    fn lap(kind: EventKind, iter: i64) -> Event {
+        let payload = match kind {
+            NodeInterrupted => json!({ "reason": format!("session_died: lap {iter}") }),
+            NodeAwaitingUser => json!({ "cause": "declared", "message": "Colour?" }),
+            _ => json!({}),
+        };
+        ev(kind, Some(iter), payload)
+    }
+
+    fn skip(iter: i64) -> Event {
+        let payload = json!({ "source": "skip_node", "skipped": true, "reason": "not needed" });
+        ev(NodeCompleted, Some(iter), payload)
+    }
+
+    /// The Run whose `item` went through `laps`, in a region opened by `region`.
+    fn after(region: Event, laps: &[Event]) -> RunState {
+        let mut log = vec![
+            ev(RunStarted, None, json!({ "pipeline_name": "p" })),
+            region,
+        ];
+        log.extend_from_slice(laps);
+        project(&log).unwrap()
+    }
+
+    fn in_a_collection(laps: &[Event]) -> RunState {
+        let region = json!({
+            "region_id": "c", "total_items": 3, "entry": "item", "members": ["item"],
+        });
+        after(ev(CollectionStarted, None, region), laps)
+    }
+
+    /// The Run waits for its user on the death of lap `dead`.
+    fn assert_waits_for(run: &RunState, dead: i64) {
+        let node = &run.nodes["item"];
+        assert_eq!(node.status, NodeStatus::Interrupted);
+        assert_eq!((&node.completed_at, &node.skip_reason), (&None, &None));
+        assert!(node.awaiting.is_none());
+        assert_eq!(run.status, RunStatus::AwaitingUser);
+        assert_eq!(run.awaiting_reason_code.as_deref(), Some("session_died"));
+        let reason = format!("session_died: lap {dead}");
+        assert_eq!(run.awaiting_reason.as_deref(), Some(reason.as_str()));
+    }
+
+    #[test]
+    fn a_dead_lap_shows_whatever_its_siblings_do_before_or_after() {
+        let (one, two) = (lap(NodeStarted, 1), lap(NodeStarted, 2));
+        let dead = lap(NodeInterrupted, 1);
+        for siblings in [
+            vec![dead.clone()],
+            vec![dead.clone(), lap(NodeCompleted, 2)],
+            vec![lap(NodeCompleted, 2), dead.clone()],
+            vec![dead.clone(), lap(NodeStopped, 2)],
+            vec![dead.clone(), lap(NodeStopped, 2), skip(2)],
+        ] {
+            let log = [vec![one.clone(), two.clone()], siblings].concat();
+            assert_waits_for(&in_a_collection(&log), 1);
+        }
+    }
+
+    #[test]
+    fn the_lowest_dead_lap_left_is_the_one_told() {
+        let mut log = vec![lap(NodeStarted, 1), lap(NodeStarted, 2)];
+        log.extend([lap(NodeInterrupted, 2), lap(NodeInterrupted, 1)]);
+        log.push(skip(2));
+        assert_waits_for(&in_a_collection(&log), 1);
+        log.push(lap(NodeStarted, 1));
+        let run = in_a_collection(&log);
+        assert_eq!(run.nodes["item"].status, NodeStatus::Running);
+        assert_eq!(run.status, RunStatus::Running);
+    }
+
+    #[test]
+    fn a_live_question_is_answered_before_the_dead_lap_shows() {
+        let mut log = vec![lap(NodeStarted, 1), lap(NodeStarted, 2)];
+        log.extend([lap(NodeInterrupted, 1), lap(NodeAwaitingUser, 2)]);
+        let run = in_a_collection(&log);
+        assert_eq!(run.nodes["item"].status, NodeStatus::AwaitingUser);
+        assert_eq!(run.awaiting_reason.as_deref(), Some("Colour?"));
+        assert_eq!(run.awaiting_reason_code, None);
+
+        log.push(lap(NodeResumed, 2));
+        assert_waits_for(&in_a_collection(&log), 1);
+    }
+
+    #[test]
+    fn a_question_whose_own_lap_died_is_no_longer_live() {
+        let run = in_a_collection(&[
+            lap(NodeStarted, 1),
+            lap(NodeStarted, 2),
+            lap(NodeAwaitingUser, 1),
+            lap(NodeInterrupted, 1),
+        ]);
+        assert_waits_for(&run, 1);
+    }
+
+    #[test]
+    fn a_lap_waiting_for_a_slot_still_starts() {
+        let run = in_a_collection(&[
+            lap(NodeStarted, 1),
+            lap(NodeInterrupted, 1),
+            lap(NodeWaiting, 2),
+        ]);
+        assert_eq!(run.nodes["item"].status, NodeStatus::Waiting);
+    }
+
+    /// The item started again waits for its slot at its own lap, never at the
+    /// completed one after it, and the sibling at work stays so.
+    #[test]
+    fn a_dead_lap_started_again_without_a_slot_waits_at_its_own_lap() {
+        let mut log = vec![lap(NodeStarted, 1), lap(NodeStarted, 2)];
+        log.extend([lap(NodeInterrupted, 1), lap(NodeWaiting, 1)]);
+        let run = in_a_collection(&log);
+        let node = &run.nodes["item"];
+        assert_eq!((&node.status, node.iter), (&NodeStatus::Waiting, 1));
+        assert!(node.lap_is_at_work(2) && !node.lap_is_at_work(1));
+
+        log.push(lap(NodeCompleted, 2));
+        assert_waits_for(&in_a_collection(&log), 1);
+    }
+
+    /// One lap at a time: a later one replaces the interrupted one.
+    #[test]
+    fn a_bounded_loop_reads_its_last_lap() {
+        let region = json!({ "loop_node_id": "l", "iter": 2, "max_iter": 3 });
+        let run = after(
+            ev(LoopIterStarted, None, region),
+            &[
+                lap(NodeStarted, 1),
+                lap(NodeInterrupted, 1),
+                lap(NodeStarted, 2),
+                lap(NodeCompleted, 2),
+            ],
+        );
+        assert_eq!(run.nodes["item"].status, NodeStatus::Completed);
+        assert_eq!(run.status, RunStatus::Running);
+    }
+
+    #[test]
+    fn a_node_interrupted_for_one_lap_keeps_the_slot_of_the_others() {
+        let mut log = vec![lap(NodeStarted, 1), lap(NodeStarted, 2)];
+        log.push(lap(NodeInterrupted, 1));
+        assert_eq!(count_live_node_sessions([&in_a_collection(&log)]), 1);
+        log.push(lap(NodeInterrupted, 2));
+        assert_eq!(count_live_node_sessions([&in_a_collection(&log)]), 0);
+    }
 }

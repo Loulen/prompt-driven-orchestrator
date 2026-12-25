@@ -25,6 +25,18 @@ pub fn awaiting_cause(payload: Option<&Value>) -> Option<&str> {
         .and_then(|v| v.as_str())
 }
 
+/// The cause of the wait lap `(node_id, iter)` is on when it reads
+/// `AwaitingUser`: its last marker's. The node's own `awaiting` is of
+/// whichever lap waited last.
+pub fn lap_awaiting_cause<'a>(events: &'a [Event], node_id: &str, iter: i64) -> Option<&'a str> {
+    let marker = events.iter().rev().find(|e| {
+        e.kind == EventKind::NodeAwaitingUser
+            && e.node_id.as_deref() == Some(node_id)
+            && e.iter.is_none_or(|i| i == iter)
+    })?;
+    Some(awaiting_cause(marker.payload.as_ref()).unwrap_or(AWAITING_CAUSE_DECLARED))
+}
+
 /// Does this cause open a declared wait? `children_pending` does not: an
 /// orchestrator parked on `pdo run wait` is working, not waiting on a human
 /// (CONTEXT.md § Durée active). Nor does `child_awaiting`, which is derived at

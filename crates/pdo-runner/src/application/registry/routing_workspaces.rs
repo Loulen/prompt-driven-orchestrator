@@ -184,6 +184,10 @@ impl Sandboxes for RunnerRegistry {
         self.embedded.remove_container(run_id);
     }
 
+    fn stop_container(&self, run_id: &str) -> BoxFuture<'_, ()> {
+        self.embedded.stop_container(run_id)
+    }
+
     fn transcript_locations(&self, run_id: &str, sandboxed: bool) -> TranscriptLocations {
         self.of_run(run_id).transcript_locations(run_id, sandboxed)
     }

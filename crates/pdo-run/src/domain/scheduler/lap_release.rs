@@ -45,27 +45,33 @@ impl<'a> Laps<'a> {
         let empty = HashMap::new();
         let mut actions = Vec::new();
         for target in self.waiting(region, lap) {
+            let mut routed = Vec::new();
             for producer in self.producers(region, lap, target) {
                 let own = fields.get(producer).unwrap_or(&empty);
                 let only = Some(target);
-                actions.extend(route_outgoing_edges(
-                    pipeline, run_state, producer, vars, own, fields, only,
-                ));
+                let from_outside = !is_member(region, producer);
+                for mut action in
+                    route_outgoing_edges(pipeline, run_state, producer, vars, own, fields, only)
+                {
+                    // A producer outside the loop counts no lap: this one runs.
+                    if let SchedulerAction::Spawn { node_id, iter } = &mut action {
+                        if from_outside && is_member(region, node_id) {
+                            *iter = lap;
+                        }
+                    }
+                    routed.push(action);
+                }
             }
+            // Feeders that ended on several laps: the target runs the latest.
+            let latest = routed.iter().filter_map(lap_started).max();
+            routed.retain(|a| lap_started(a).is_none() || lap_started(a) == latest);
+            actions.extend(routed);
             if !is_member(region, target) {
                 // The exits an exhausted loop or a collection takes on its own.
                 let into_target = |a: &SchedulerAction| matches!(a, SchedulerAction::Spawn { node_id, .. } if node_id == target);
                 let left = replay_left_loops(pipeline, run_state, fields, vars);
                 let fired = replay_fired_barriers(pipeline, run_state, fields, vars);
                 actions.extend(left.into_iter().chain(fired).filter(into_target));
-            }
-        }
-        for action in &mut actions {
-            // A producer outside the loop counts no lap: its member runs this one.
-            if let SchedulerAction::Spawn { node_id, iter } = action {
-                if is_member(region, node_id) {
-                    *iter = lap;
-                }
             }
         }
         actions
@@ -99,10 +105,14 @@ impl<'a> Laps<'a> {
             .collect()
     }
 
-    /// The nodes whose edge may start `target` now: ended, at `lap` when both
-    /// are members. A forced route already started its target, waiting for
-    /// nobody.
+    /// The ended nodes whose edge may start `target` now. Between two members,
+    /// those that ran `lap`; or, when `lap` can no longer lead to `target`, those
+    /// that ran one it has not. A forced route already started its target,
+    /// waiting for nobody.
     fn producers(&self, region: &LoopRegion, lap: i64, target: &str) -> Vec<&'a str> {
+        let to_come = self.still_to_come(region, lap, None).contains(target);
+        let ran = self.run_state.nodes.get(target).map_or(0, |n| n.iter);
+        let from = if to_come { lap } else { ran + 1 };
         let mut producers: Vec<&str> = self
             .pipeline
             .edges
@@ -114,11 +124,19 @@ impl<'a> Laps<'a> {
                     && !self.run_state.forced_routes.contains_key(*id)
                     && (!is_member(region, target)
                         || !is_member(region, id)
-                        || self.settled_at(id, lap))
+                        || self.settled_at(id, from))
             })
             .collect();
         producers.sort_unstable();
         producers.dedup();
         producers
+    }
+}
+
+/// The lap `action` starts a node at.
+fn lap_started(action: &SchedulerAction) -> Option<i64> {
+    match action {
+        SchedulerAction::Spawn { iter, .. } => Some(*iter),
+        _ => None,
     }
 }

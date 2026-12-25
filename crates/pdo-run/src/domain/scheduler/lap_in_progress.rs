@@ -54,15 +54,16 @@ impl<'a> Laps<'a> {
         let Some(region) = shared_region(self.pipeline, source, target) else {
             return self.owes_after_the_loop(source, target);
         };
-        // An edge back inside the lap is no precondition of its target.
-        if self.runs_after(region, source, target) {
+        if self.leads_back_to(region, source, target) {
             return Some(false);
         }
         let lap = just_completed
             .filter(|id| is_member(region, id))
             .and_then(|id| self.iter(id))
             .unwrap_or_else(|| lap_in_progress(self.pipeline, self.run_state, region));
-        Some(!self.settled_at(source, lap) && self.still_to_come(region, lap).contains(source))
+        // Not through `target` itself: it would wait for its own output.
+        let to_come = || self.still_to_come(region, lap, Some(target));
+        Some(!self.settled_at(source, lap) && to_come().contains(source))
     }
 
     /// The same for a `target` outside the loop: it waits for a `source` that
@@ -73,8 +74,28 @@ impl<'a> Laps<'a> {
         let lap = lap_in_progress(self.pipeline, self.run_state, region);
         (!self.run_state.nodes.contains_key(target)
             && self.iter(source).is_some_and(|iter| iter < lap)
-            && self.still_to_come(region, lap).contains(source))
+            && self.still_to_come(region, lap, None).contains(source))
         .then_some(true)
+    }
+
+    /// Does `source` fire, from a lap already over, into a node of its loop that
+    /// another member feeds too and that can still run the lap in progress? That
+    /// join runs this lap, not the old one. When this lap no longer leads to it,
+    /// it runs the one its feeders ran.
+    pub fn late_into_a_join(&self, source: &str, target: &str) -> bool {
+        let Some(region) = shared_region(self.pipeline, source, target) else {
+            return false;
+        };
+        let lap = lap_in_progress(self.pipeline, self.run_state, region);
+        self.iter(source).is_some_and(|iter| iter < lap)
+            && self.pipeline.edges.iter().any(|e| {
+                e.target.node == target
+                    && e.source.node != source
+                    && e.source.node != target
+                    && is_member(region, &e.source.node)
+                    && edge_counts(self.pipeline, self.run_state, e)
+            })
+            && self.still_to_come(region, lap, None).contains(target)
     }
 
     /// Has an edge of the lap in progress fired into a member that ran an earlier
@@ -90,8 +111,14 @@ impl<'a> Laps<'a> {
 
     /// The members of `region` at work, or that can still start, in `lap`: the
     /// ones at work, the ones a fired edge of the lap or a live edge from
-    /// outside leads to, and everything after them.
-    fn still_to_come(&self, region: &'a LoopRegion, lap: i64) -> HashSet<&'a str> {
+    /// outside leads to, and everything after them, but for what only `without`
+    /// leads to.
+    pub(super) fn still_to_come(
+        &self,
+        region: &'a LoopRegion,
+        lap: i64,
+        without: Option<&str>,
+    ) -> HashSet<&'a str> {
         let mut to_come = self.due(region, lap);
         to_come.extend(region.members.iter().map(String::as_str).filter(|id| {
             match self.run_state.nodes.get(*id) {
@@ -99,11 +126,15 @@ impl<'a> Laps<'a> {
                 None => self.fed_from_outside(region, id),
             }
         }));
+        to_come.retain(|id| Some(*id) != without);
         let mut queue: Vec<&str> = to_come.iter().copied().collect();
         while let Some(source) = queue.pop() {
             for edge in self.edges_from(source) {
                 let target = edge.target.node.as_str();
-                if self.can_start(region, lap, source, target) && to_come.insert(target) {
+                if Some(target) != without
+                    && self.can_start(region, lap, source, target)
+                    && to_come.insert(target)
+                {
                     queue.push(target);
                 }
             }
@@ -172,15 +203,26 @@ impl<'a> Laps<'a> {
         })
     }
 
-    /// Does `node` come after `other` in a lap of `region`, without going
-    /// through its entry again?
-    fn runs_after(&self, region: &LoopRegion, node: &str, other: &str) -> bool {
+    /// Is `source -> target` an edge back inside a lap of `region`, no
+    /// precondition of its target? A conditional one is as soon as `target` leads
+    /// to `source` without going through the entry; an unconditional one, only
+    /// when nothing decides on the way, or neither would ever start.
+    fn leads_back_to(&self, region: &LoopRegion, source: &str, target: &str) -> bool {
         let entry = entry(self.pipeline, region);
-        let next_lap: HashSet<usize> = (0..self.pipeline.edges.len())
-            .filter(|i| Some(self.pipeline.edges[*i].target.node.as_str()) == entry)
+        let guarded = |e: &EdgeDef| e.when.is_some() || e.is_else;
+        let edges = &self.pipeline.edges;
+        let conditional = edges
+            .iter()
+            .filter(|e| e.source.node == source && e.target.node == target)
+            .all(guarded);
+        let excluded: HashSet<usize> = (0..edges.len())
+            .filter(|i| {
+                let e = &edges[*i];
+                Some(e.target.node.as_str()) == entry || (!conditional && guarded(e))
+            })
             .collect();
-        graph_resolver::downstream_subgraph_excluding(self.pipeline, other, &next_lap)
-            .contains(node)
+        graph_resolver::downstream_subgraph_excluding(self.pipeline, target, &excluded)
+            .contains(source)
     }
 
     fn iter(&self, id: &str) -> Option<i64> {
@@ -253,28 +295,6 @@ pub(super) fn lap_in_progress(
             counter.map(|ls| ls.current_iter)
         })
         .unwrap_or(1)
-}
-
-/// Does `source` fire, from a lap already over, into a node of its loop that
-/// another member feeds too? That join runs the lap in progress, not the old one.
-pub(super) fn late_into_a_join(
-    pipeline: &PipelineDef,
-    run_state: &RunState,
-    source: &str,
-    target: &str,
-) -> bool {
-    let Some(region) = shared_region(pipeline, source, target) else {
-        return false;
-    };
-    let lap = lap_in_progress(pipeline, run_state, region);
-    run_state.nodes.get(source).is_some_and(|n| n.iter < lap)
-        && pipeline.edges.iter().any(|e| {
-            e.target.node == target
-                && e.source.node != source
-                && e.source.node != target
-                && is_member(region, &e.source.node)
-                && edge_counts(pipeline, run_state, e)
-        })
 }
 
 /// Is a feeder of `node_id`, a node the readiness sweep found ready, still to

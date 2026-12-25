@@ -59,6 +59,11 @@ fn random_loop(dice: &mut Dice) -> (Vec<Edge>, usize) {
             add(("y", "z", ""));
         }
     }
+    if dice.roll(4) == 0 && n > 3 {
+        // An edge back inside the lap.
+        let to = 1 + dice.roll(n - 2);
+        add((MEMBERS[to + 1 + dice.roll(n - 1 - to)], MEMBERS[to], "GO"));
+    }
     if dice.roll(4) == 0 {
         add(("start", "y", ""));
         add(("y", MEMBERS[1 + dice.roll(n - 1)], when(dice)));
@@ -70,8 +75,8 @@ fn iter_of(p: &Play, id: &str) -> i64 {
     p.run.nodes.get(id).map_or(0, |n| n.iter)
 }
 
-/// Something the quiet Run `p` still has to start: a member an edge of the lap
-/// in progress fired into, or the node after the loop. The latter only once an
+/// Something the quiet Run `p` still has to start: a member an edge of a
+/// lap it did not run fired into, or the node after the loop. The latter only once an
 /// edge of that lap left the loop or closed it, and unless a member that closed
 /// an earlier lap did not run this one: its old back-edge still says the loop
 /// goes on, so the Run stays undecided (CORE-646), whatever its joins do.
@@ -93,17 +98,39 @@ fn forgotten(p: &Play, edges: &[Edge], n: usize) -> Option<String> {
     let gate_behind = edges
         .iter()
         .any(|e| e.1 == "a" && member(e.0) && iter_of(p, e.0) < lap && fired(e));
+    // An untaken branch that holds a cycle never reads dead (`is_node_dead`).
+    let inner_cycle = edges
+        .iter()
+        .any(|e| member(e.0) && member(e.1) && e.1 != "a" && e.0 > e.1);
     let missing = edges.iter().find(|e| {
         let (from, to) = (e.0, e.1);
         if member(to) && to != "a" {
-            let behind = iter_of(p, to) < lap;
+            let behind = member(from) && iter_of(p, to) < iter_of(p, from);
             let can_run = iter_of(p, to) == 0 || graph_resolver::reaches(&p.pipeline, to, from);
-            of_the_lap(e) && behind && can_run
+            fired(e) && behind && can_run
         } else {
-            to == "z" && decided && !gate_behind && fired(e) && !p.run.nodes.contains_key("z")
+            to == "z"
+                && decided
+                && !gate_behind
+                && !inner_cycle
+                && fired(e)
+                && !p.run.nodes.contains_key("z")
         }
     });
     missing.map(|(from, to, _)| format!("{from} -> {to}"))
+}
+
+/// Is there a way `from -> to` that does not start another lap?
+fn leads_to(edges: &[Edge], from: &str, to: &str) -> bool {
+    let mut seen = vec![from];
+    let mut next = 0;
+    while next < seen.len() {
+        let after = edges.iter().filter(|e| e.0 == seen[next] && e.1 != "a");
+        let fresh: Vec<&str> = after.map(|e| e.1).filter(|t| !seen.contains(t)).collect();
+        seen.extend(fresh);
+        next += 1;
+    }
+    seen.contains(&to)
 }
 
 /// The feeder `start` (`c2`: `c` at lap 2) did not wait for, or the node that
@@ -131,9 +158,13 @@ fn not_waited_for(
             .any(|(id, iter)| id == from && *iter <= at_most)
             || (who == "z" && from != "a" && log.iter().any(|l| l.starts_with(from)))
     };
-    let early = edges.iter().find(|(from, to, _)| {
-        let not_waited = *to == who && member(from) && feeder(from);
-        let overtaken = *from == who && *to != "a" && member(to);
+    let early = edges.iter().find(|(from, to, when)| {
+        // Two nodes that lead to each other inside the lap: a conditional edge is
+        // no precondition, and either may send the other back to work.
+        let mutual = member(to) && leads_to(edges, to, from);
+        let guarded = !when.is_empty();
+        let not_waited = *to == who && member(from) && feeder(from) && !(mutual && guarded);
+        let overtaken = *from == who && *to != "a" && member(to) && !mutual;
         not_waited || (overtaken && started.contains(&format!("{to}{lap}")))
     });
     early.map(|edge| format!("{start} against {edge:?}"))

@@ -305,7 +305,8 @@ pub(super) fn route_outgoing_edges(
                     resolved_vars,
                 );
 
-                if all_upstream_done {
+                let laps = Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars);
+                if all_upstream_done && !laps.late_into_a_join(completed_node_id, target_id) {
                     if let Some(next_iter) = forward_spawn_iter(
                         pipeline,
                         run_state,

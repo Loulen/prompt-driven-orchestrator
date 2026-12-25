@@ -167,6 +167,38 @@ async fn a_feeder_that_ends_while_the_run_is_paused_starts_the_join_once_on_resu
     assert_eq!(starts(&w), ["a1", "b1", "c1", "a2", "b2", "c2"]);
 }
 
+/// Lap 2 leads to neither `b` nor `s`: the join runs the lap they ran, once,
+/// though `s` ended it late, while the Run was paused.
+#[tokio::test]
+async fn a_join_no_later_lap_leads_to_runs_the_lap_of_its_feeders_on_resume() {
+    let edges = [
+        ("start", "a", ""),
+        ("a", "c", ""),
+        ("a", "b", "GO"),
+        ("a", "s", "GO"),
+        ("b", "j", "OK"),
+        ("s", "j", "OK"),
+        ("j", "a", "AGAIN"),
+        ("j", "end", ""),
+        ("c", "a", "FAIL"),
+        ("c", "end", "PASS"),
+    ];
+    let w = launched(&edges, "a, b, s, j, c").await;
+    end(&w, false, "a", 1, "GO").await;
+    end(&w, false, "b", 1, "OK").await;
+    end(&w, false, "c", 1, "FAIL").await;
+    assert_eq!(end(&w, false, "a", 2, "NO").await, ["c2"]);
+    command(&w, pause_run()).await;
+    assert_eq!(end(&w, false, "s", 1, "OK").await, NOTHING);
+    command(&w, serde_json::json!({ "kind": "resume_run" })).await;
+    assert_eq!(starts(&w).last().unwrap(), "j1");
+
+    end(&w, false, "c", 2, "PASS").await;
+    end(&w, false, "j", 1, "x").await;
+    assert_eq!(state(&w, "r1").status, RunStatus::Completed);
+    assert_eq!(starts(&w).iter().filter(|s| *s == "j1").count(), 1);
+}
+
 #[tokio::test]
 async fn a_feeder_retried_at_lap_2_runs_that_lap_again_then_the_join_does() {
     let w = b_at_work_at_lap_2().await;

@@ -246,6 +246,62 @@ fn an_on_demand_member_at_work_holds_no_join_through_a_member_it_cannot_run_agai
     assert_eq!(p.done("b", "x"), ["c2"]);
 }
 
+/// `s` ends lap 1 late and lap 2 does not lead to `j`: nobody else will run it,
+/// so it runs the lap its feeders ran, whichever of `s` and `a` ends last.
+#[test]
+fn a_join_the_lap_in_progress_no_longer_leads_to_runs_the_one_its_feeders_ran() {
+    let edges = [
+        ("start", "a", ""),
+        ("a", "c", ""),
+        ("a", "b", "GO"),
+        ("a", "s", "GO"),
+        ("b", "j", "OK"),
+        ("s", "j", "OK"),
+        ("j", "a", "AGAIN"),
+        ("j", "end", ""),
+        ("c", "a", "FAIL"),
+        ("c", "end", "PASS"),
+    ];
+    for s_first in [true, false] {
+        let mut p = play(&edges, &["a", "b", "s", "j", "c"], 3, &[]);
+        p.done("a", "GO");
+        p.done("b", "OK");
+        assert_eq!(p.done("c", "FAIL"), ["a2"]);
+        if s_first {
+            assert_eq!(p.done("s", "OK"), NOTHING, "a may still take b and s");
+            assert_eq!(p.done("a", "NO"), ["c2", "j1"]);
+        } else {
+            assert_eq!(p.done("a", "NO"), ["c2"]);
+            assert_eq!(p.done("s", "OK"), ["j1"]);
+        }
+        assert_eq!(p.done("c", "PASS"), NOTHING);
+        assert_eq!(p.done("j", "x"), ["END"]);
+    }
+}
+
+/// `b -> c -> b` inside the loop, `a` feeding both: `c` waits for `b`, which
+/// only a conditional edge leads back to.
+#[test]
+fn a_join_waits_for_a_feeder_it_may_send_back_to_work() {
+    let mut edges = TRIANGLE.to_vec();
+    edges.push(("c", "b", "REDO"));
+    let mut p = play(&edges, &["a", "b", "c"], 3, &[]);
+    for lap in 1..=2 {
+        assert_eq!(p.done("a", "x"), [format!("b{lap}")]);
+        assert_eq!(p.done("b", "x"), [format!("c{lap}")]);
+        p.done("c", "FAIL");
+    }
+
+    // At a lap that does not take `b`, `c` would wait for itself.
+    let mut edges = edges.clone();
+    edges[1] = ("a", "b", "GO");
+    let mut p = play(&edges, &["a", "b", "c"], 3, &[]);
+    assert_eq!(p.done("a", "GO"), ["b1"]);
+    assert_eq!(p.done("b", "x"), ["c1"]);
+    p.done("c", "FAIL");
+    assert_eq!(p.done("a", "NO"), ["c2"]);
+}
+
 /// Who closes the lap is not the join: the Run is not parked `unrouted` while
 /// the join still has to run it.
 #[test]

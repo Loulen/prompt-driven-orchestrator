@@ -113,7 +113,7 @@ fn run_event(
 }
 
 async fn append(state: &Runs, ev: event::Event) -> Result<(), Box<Response>> {
-    append_event(state, &ev).await.map_err(|e| {
+    append_event(state, &ev).await.map(drop).map_err(|e| {
         Box::new(
             (
                 StatusCode::INTERNAL_SERVER_ERROR,

@@ -12,6 +12,7 @@ mod disk_health;
 mod fakes;
 mod gestures;
 mod import_files;
+mod late_verdicts;
 mod manual_start;
 mod on_demand;
 mod operation_projects;

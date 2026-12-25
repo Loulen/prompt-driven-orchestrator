@@ -12,7 +12,7 @@ import path from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { isAlive } from "../../readme-media/lib/demo-instance.mjs";
-import { claudeLoginWarning, resyncDemo, stageHarnessCredentials, startDemo, stopDemo } from "../lib/daemon.mjs";
+import { claudeLoginWarning, fetchRefuses, resyncDemo, stageHarnessCredentials, startDemo, stopDemo } from "../lib/daemon.mjs";
 import { demoPaths, TMUX_VARS } from "../lib/env.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -43,7 +43,7 @@ const killServer = (port) => {
   fs.rmSync(path.join(process.env.TMUX_TMPDIR || "/tmp", `tmux-${process.getuid()}`, `pdo-${port}`), { force: true });
 };
 
-/** A free port in the demo range, none of the user's. */
+/** A free port in the demo range, none of the user's, that `fetch` reaches. */
 async function freePort() {
   for (;;) {
     const port = 6400 + Math.floor(Math.random() * 600);
@@ -52,7 +52,7 @@ async function freePort() {
       server.once("error", () => resolve(false));
       server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
     });
-    if (free && !socketUp(port)) return port;
+    if (free && !socketUp(port) && !(await fetchRefuses(port))) return port;
   }
 }
 
@@ -105,6 +105,19 @@ function snapshot(dir) {
   }
   return out;
 }
+
+// CORE-666: the daemon starts on such a port, but the start's own probe, and the
+// browser of the journey, never reach it.
+describe("a port fetch refuses", () => {
+  test("is refused at once, before anything is built or written", async () => {
+    for (const port of [6566, 6665, 6666, 6669, 6679, 6697]) {
+      assert.equal(await fetchRefuses(port), true, `${port}`);
+      await assert.rejects(startDemo({ port, repoRoot, tmpRoot, env: {}, log: quiet, build: false }), /bad port.*pick another/);
+      assert.ok(!fs.existsSync(demoPaths(port, tmpRoot).root));
+    }
+    assert.equal(await fetchRefuses(await freePort()), false);
+  });
+});
 
 describe("credentials staging", () => {
   test("copies the harnesses' auth files as private regular files, and leaves the real ones as they were", () => {

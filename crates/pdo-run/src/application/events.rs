@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use tracing::error;
 
+use crate::application::append_event::Appended;
 use crate::application::sandbox as run_sandbox;
 use crate::domain::scheduler;
 use crate::domain::{event, projection, state};
@@ -17,7 +18,7 @@ use crate::Runs;
 /// Append an event through the run context's use case (guarded, stored, then
 /// published on the bus), without the terminal merge-back of [`append_event`]:
 /// what `spawn_node` appends is never terminal.
-pub async fn append_event_with(run: &Runs, event: &event::Event) -> Result<()> {
+pub async fn append_event_with(run: &Runs, event: &event::Event) -> Result<Appended> {
     run.append_event().execute(event).await
 }
 
@@ -31,8 +32,8 @@ pub async fn append_event_with(run: &Runs, event: &event::Event) -> Result<()> {
 /// them once the staging is purged. The walk runs detached, so it never adds latency
 /// or a failure mode to the terminal transition; it is idempotent, so a double-fire
 /// is safe.
-pub async fn append_event(state: &Runs, event: &event::Event) -> Result<()> {
-    append_event_with(state, event).await?;
+pub async fn append_event(state: &Runs, event: &event::Event) -> Result<Appended> {
+    let appended = append_event_with(state, event).await?;
     if matches!(
         event.kind,
         event::EventKind::RunCompleted
@@ -63,7 +64,7 @@ pub async fn append_event(state: &Runs, event: &event::Event) -> Result<()> {
         }
         _ => {}
     }
-    Ok(())
+    Ok(appended)
 }
 
 /// Whether a run_id has been tombstoned by forget (ADR-0024).

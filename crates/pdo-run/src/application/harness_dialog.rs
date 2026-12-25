@@ -244,7 +244,7 @@ async fn watch_one(runs: &Runs, session: &str, watched: &Watched) {
         DialogStep::Declare(dialog) => {
             let event = node_event(key, EventKind::NodeAwaitingUser, awaiting_payload(dialog));
             match append_event(runs, &event).await {
-                Ok(()) => {
+                Ok(_) => {
                     watch.declared(session);
                     info!(
                         "{key}: its harness asks « {} »: awaiting the user",
@@ -257,7 +257,7 @@ async fn watch_one(runs: &Runs, session: &str, watched: &Watched) {
         DialogStep::Lift => {
             let payload = serde_json::json!({ "source": SOURCE_DIALOG_ANSWERED });
             match append_event(runs, &node_event(key, EventKind::NodeResumed, payload)).await {
-                Ok(()) => {
+                Ok(_) => {
                     info!("{key}: its harness's dialog is answered: resumed");
                     watch.forget(session);
                 }

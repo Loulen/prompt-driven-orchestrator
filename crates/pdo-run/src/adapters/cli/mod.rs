@@ -155,7 +155,7 @@ fn post_agent_verdict(
     let raw = resp.text().unwrap_or_default();
     let body: serde_json::Value = serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
     if status.is_success() {
-        let text = complete::already_complete_text(&nid, &body).unwrap_or_else(|| granted(&nid));
+        let text = complete::noop_text(command, &nid, &body).unwrap_or_else(|| granted(&nid));
         eprintln!("{text}");
         return std::process::ExitCode::SUCCESS;
     }

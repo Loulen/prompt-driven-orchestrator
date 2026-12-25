@@ -54,7 +54,7 @@ pub fn run_complete(auto: bool) -> std::process::ExitCode {
     let body: serde_json::Value = serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
 
     if status.is_success() {
-        let text = already_complete_text(&nid, &body)
+        let text = noop_text("complete", &nid, &body)
             .unwrap_or_else(|| format!("Node {nid} marked complete."));
         eprintln!("{text}");
         return std::process::ExitCode::SUCCESS;
@@ -86,10 +86,13 @@ pub fn run_complete(auto: bool) -> std::process::ExitCode {
     }
 }
 
-/// What `pdo complete`, `pdo skip` and `pdo fail` print on a success that
-/// changed nothing (`noop: true`): `node` was already complete. `None` for any
-/// other success body.
-pub(super) fn already_complete_text(node: &str, body: &serde_json::Value) -> Option<String> {
+/// What `pdo <command>` (`complete`, `skip` or `fail`) prints on a success that
+/// changed nothing (`noop: true`). `None` for any other success body.
+///
+/// Only a settled completion makes `complete` and `skip` a no-op, so they say
+/// that `node` was already complete. `fail` is one on any iteration that is
+/// over (failed or stopped too) or never started: the reason says which.
+pub(super) fn noop_text(command: &str, node: &str, body: &serde_json::Value) -> Option<String> {
     if body.get("noop").and_then(|v| v.as_bool()) != Some(true) {
         return None;
     }
@@ -97,6 +100,12 @@ pub(super) fn already_complete_text(node: &str, body: &serde_json::Value) -> Opt
         .get("reason")
         .and_then(|v| v.as_str())
         .unwrap_or("the node iteration was already terminal");
+    if command == "fail" {
+        return Some(format!(
+            "Nothing recorded for node {node} ({reason}).\n\
+             `pdo fail` changed neither the node nor its run. Stop here."
+        ));
+    }
     Some(format!(
         "Node {node} was already complete — nothing to do ({reason}).\n\
          This is a legal duplicate, not a failure. Do NOT run `pdo fail`."
@@ -105,6 +114,10 @@ pub(super) fn already_complete_text(node: &str, body: &serde_json::Value) -> Opt
 
 /// The slug of a delivery the daemon gave up on, after recording it.
 const DELIVERY_FAILED: &str = "delivery_failed";
+
+/// The slug of a completion the transition guard refuses: the Run is not live,
+/// or the iteration cannot be completed. The refusal itself records nothing.
+const COMPLETION_REJECTED: &str = "completion_rejected";
 
 /// The slug of a completion asked for a node `waiting` for a session slot
 /// (CORE-527): nothing recorded, and the calling session is not the node's.
@@ -142,6 +155,9 @@ fn complete_refusal_text(
     }
     if slug == NODE_WAITING {
         return node_waiting_refusal_text(body);
+    }
+    if slug == COMPLETION_REJECTED && recoverable == Some(false) {
+        return completion_rejected_refusal_text(body);
     }
     let mut out = String::new();
     match recoverable {
@@ -200,6 +216,19 @@ fn delivery_failed_refusal_text(body: &serde_json::Value) -> String {
          Do NOT run `pdo fail` — the interruption is already recorded. Stop here and report it.",
         refusal_headline(DELIVERY_FAILED, body),
         refusal_detail_lines(DELIVERY_FAILED, body),
+    )
+}
+
+/// The `completion_rejected` arm of [`complete_refusal_text`]: the guard refused
+/// the completion and wrote nothing, so the text claims no new status. The node
+/// may be stopped, failed, or left unfinished by a Run that ended without it.
+fn completion_rejected_refusal_text(body: &serde_json::Value) -> String {
+    format!(
+        "pdo complete REFUSED ({COMPLETION_REJECTED}) — {}.\n\
+         This call changed nothing: the node keeps the status it had.\n\
+         Do NOT run `pdo fail` — whatever ended the node or its run is already recorded. \
+         Stop here and report it.",
+        refusal_headline(COMPLETION_REJECTED, body),
     )
 }
 
@@ -291,7 +320,7 @@ pub fn refusal_headline(slug: &str, body: &serde_json::Value) -> String {
                 .into()
         }
         "merge_conflict" => "merging your sub-worktree into the pipeline branch conflicted".into(),
-        "completion_rejected" => body
+        COMPLETION_REJECTED => body
             .get("message")
             .and_then(|v| v.as_str())
             .unwrap_or("the run does not accept this completion")
@@ -367,7 +396,7 @@ pub fn refusal_detail_lines(slug: &str, body: &serde_json::Value) -> String {
     }
     // The guard's prose is already the headline; anything else's `message` is extra
     // context worth printing once.
-    if slug != "completion_rejected" {
+    if slug != COMPLETION_REJECTED {
         if let Some(msg) = body.get("message").and_then(|v| v.as_str()) {
             if !msg.is_empty() && !slug.starts_with("run_") {
                 out.push_str(&format!("Detail: {msg}\n"));
@@ -390,12 +419,54 @@ mod tests {
             "noop": true,
             "reason": "node a iter 1 is already completed: duplicate completion ignored",
         });
-        let text = already_complete_text("a", &body).expect("a no-op is read");
-        assert!(text.contains("Node a was already complete"), "{text}");
-        assert!(text.contains("nothing to do"), "{text}");
-        assert!(text.contains("duplicate completion ignored"), "{text}");
-        assert!(!text.contains("marked skipped"), "{text}");
+        for command in ["complete", "skip"] {
+            let text = noop_text(command, "a", &body).expect("a no-op is read");
+            assert!(text.contains("Node a was already complete"), "{text}");
+            assert!(text.contains("nothing to do"), "{text}");
+            assert!(text.contains("duplicate completion ignored"), "{text}");
+            assert!(!text.contains("marked skipped"), "{text}");
+            assert!(!text.contains("FAILED"), "{text}");
+        }
+    }
+
+    /// CORE-666: a `pdo fail` on an iteration that is over (completed, but also
+    /// failed or stopped) says that it recorded nothing, and claims neither a
+    /// failure nor a completion.
+    #[test]
+    fn a_noop_failure_says_that_nothing_was_recorded() {
+        let body = serde_json::json!({
+            "ok": true,
+            "noop": true,
+            "reason": "node a iter 1 is already terminal: failure ignored",
+        });
+        let text = noop_text("fail", "a", &body).expect("a no-op is read");
+        assert!(text.contains("Nothing recorded for node a"), "{text}");
+        assert!(text.contains("failure ignored"), "{text}");
+        assert!(!text.contains("marked failed"), "{text}");
+        assert!(!text.contains("already complete"), "{text}");
+    }
+
+    /// CORE-666: the guard's refusal writes nothing, so the text never says
+    /// that the node is now FAILED: here it is stopped.
+    #[test]
+    fn a_rejected_completion_claims_no_new_status() {
+        let body = serde_json::json!({
+            "error": "completion_rejected",
+            "recoverable": false,
+            "message": "run r is Halted: cannot complete node b iter 1 — resume the run first",
+        });
+        let text = complete_refusal_text(
+            "completion_rejected",
+            Some(false),
+            reqwest::StatusCode::CONFLICT,
+            &body,
+        );
+        assert!(text.contains("REFUSED"), "{text}");
+        assert!(text.contains("run r is Halted"), "{text}");
+        assert!(text.contains("changed nothing"), "{text}");
+        assert!(text.contains("Do NOT run `pdo fail`"), "{text}");
         assert!(!text.contains("FAILED"), "{text}");
+        assert!(!text.contains("failure is already recorded"), "{text}");
     }
 
     /// A success that did something keeps the command's own sentence.
@@ -405,7 +476,9 @@ mod tests {
             serde_json::json!({ "ok": true, "skipped": true, "reason": "empty pool" }),
             serde_json::Value::Null,
         ] {
-            assert_eq!(already_complete_text("a", &body), None);
+            for command in ["complete", "skip", "fail"] {
+                assert_eq!(noop_text(command, "a", &body), None);
+            }
         }
     }
 

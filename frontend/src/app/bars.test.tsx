@@ -65,6 +65,7 @@ it("holds the mark, the search, the entries of the extensions and those of the a
       d.on("GET /ext", [
         extension("one", [page("topbar/start", "board"), page("topbar/end", "mail"), deco("app/banner", "Notice"), deco("topbar/account", "Mark"), deco("statusbar", "Mark")]),
         extension("two", [deco("app/banner", "Nothing"), deco("app/banner", "Boom"), deco("app/banner", "Notice")]),
+        { ...extension("old", []), ui: { ...extension("old", []).ui, react_major: 1 } },
       ]);
     },
   });
@@ -72,6 +73,7 @@ it("holds the mark, the search, the entries of the extensions and those of the a
   // The full windows start under the banners.
   const room = () => document.documentElement.style.getPropertyValue("--h-appbanner");
   seen.push(["with two extensions, an update and a full disk", above(), below(), room() !== ""]);
+  expect(look("extension-banner")!.join()).toContain("The interface of the extension Extension old was not loaded");
   await click(screen.getAllByRole("button", { name: "Act" })[1]);
   seen.push(acted);
   daemon.on("GET /disk/health", disk("ok"));

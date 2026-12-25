@@ -320,7 +320,7 @@ it("the pieces that only show something: texts, states, progress, and a head tha
   /** The part the stylesheet draws apart: its tone, its columns, its caps. */
   const drawn: Record<string, string[]> = {
     "banner with its own icon": [".lucide-lock.d-banner__icon"],
-    "banner on several lines, nothing to hover": [".d-banner[data-wrap] > .d-banner__text", ".d-banner[data-wrap] > .d-banner__actions"],
+    "banner on several lines, nothing to hover": ["title", "text", "actions", "detail"].map((part) => `.d-banner[data-wrap] > .d-banner__${part}`),
     facts: [".d-kv__row > dt"],
     section: [".d-caps.d-sec__title"],
   };

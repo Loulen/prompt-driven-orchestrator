@@ -17,8 +17,11 @@ export async function click(target: string | Element, init: object = {}) {
   fireEvent.click(at(target), init);
   await settle();
 }
+/** Types in a field, or takes a value of a native list: one it does not offer is refused, where jsdom would empty the list. */
 export async function type(target: string | Element, value: string) {
-  fireEvent.change(at(target), { target: { value } });
+  const field = at(target);
+  if (field instanceof HTMLSelectElement && ![...field.options].some((o) => o.value === value)) throw new Error(`no option « ${value} » in ${field.id || field.getAttribute("aria-label")}`);
+  fireEvent.change(field, { target: { value } });
   await settle();
 }
 /** A key where the focus is. `false` when the page kept the browser from acting on it. */

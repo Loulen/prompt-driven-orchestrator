@@ -183,7 +183,7 @@ it("a dialog holds shut the bubble of its opener alone, and none at all when not
   }
 });
 
-it("names a control that shows no text of its own, and only such a control", () => {
+it("names a control that shows no text of its own, and only such a control, and says its text on hover", async () => {
   const icon = <svg aria-hidden="true" />;
   const triggers: [string, React.ReactElement, string | null][] = [
     ["an icon button", <button type="button">{icon}</button>, "Undo · Ctrl+Z"],
@@ -204,4 +204,8 @@ it("names a control that shows no text of its own, and only such a control", () 
     return [name, label];
   });
   expect(named).toEqual(triggers.map(([name, , label]) => [name, label]));
+  render(<NamingTooltip content="Undo · Ctrl+Z"><button type="button" aria-label="Undo">{icon}</button></NamingTooltip>);
+  over(button("Undo"));
+  await settle(300);
+  expect(bubble()).toBe("Undo · Ctrl+Z");
 });

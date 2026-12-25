@@ -133,7 +133,9 @@ it("the icons sit before the app's own, in the order they were declared, and non
 
 it("a counter is read once and at each event of its own extension, a burst for one read, and is a dot past 99", async () => {
   const counter = "/ext/demo/count";
-  await open([inbox({ counter }), sync({ counter: "/ext/demo/broken" }), board()]);
+  daemon.on("GET /ext/demo/waiting", { count: 2, accent: false });
+  daemon.on("GET /ext/demo/late", { count: 1, accent: true });
+  await open([inbox({ counter }), sync({ counter: "/ext/demo/waiting" }), board({ counter: "/ext/demo/late" }), at("topbar/end", "panel", "empty", { label: "Empty", component: "Empty", counter: "/ext/demo/broken" })]);
   const reads = () => daemon.asked(/count/).length;
   const got: unknown[] = [];
   const step = async (answer: unknown, ...events: object[]) => {
@@ -171,7 +173,8 @@ it("a counter is read once and at each event of its own extension, a burst for o
     ["Inbox, 1 (1)", 0, 1, "Inbox"],
     ["Inbox", 0, 1, "Inbox"],
   ]);
-  expect(bar()).toEqual(["Inbox", "Sync", "Board", "theirs"]);
+  // An action and a page have theirs too; one that cannot be read shows nothing.
+  expect(bar()).toEqual(["Inbox", "Sync, 2 (2)", "Board, 1 (1!)", "Empty", "theirs"]);
 });
 
 it("a panel opens under its icon with the focus inside, and closes on the icon, Escape, a click outside or by itself", async () => {

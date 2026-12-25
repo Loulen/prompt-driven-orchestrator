@@ -1,4 +1,4 @@
-import { fireEvent, render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetAppearance } from "../hooks/useAppearance";
 import { resetRunCosts } from "../run/store/runCosts";
@@ -122,6 +122,8 @@ describe("the page", () => {
       "[100 %]‹100 %› [110 %]‹110 %› [on 120 %]‹120 %›",
       "<monitor: This device, saved at once>‹This device, saved at once›",
     ]);
+    // Each group of choices has its name for whoever does not see it.
+    expect(screen.getAllByRole("radiogroup").map((group) => group.getAttribute("aria-label"))).toEqual(["Theme", "UI scale", "Opens on", "Child runs", "Wiring grid", "Wiring grid size"]);
     // The section says for whom its choices are kept, not each of its rows.
     expect(section("appearance")!.slice(0, 3)).toEqual([
       "Appearance",
@@ -704,7 +706,7 @@ describe("the compact cards", () => {
     let width = 222;
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
     await open();
-    const stage = document.querySelector<HTMLElement>(".set-preview__stage")!;
+    const stage = document.querySelector<HTMLElement>(".set-preview__canvas > .set-preview__stage")!;
     const zoom = async (to: number) => {
       width = to;
       fit();

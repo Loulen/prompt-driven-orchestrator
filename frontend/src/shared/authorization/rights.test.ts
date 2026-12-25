@@ -36,7 +36,7 @@ const comesBack = (how: "focus" | "visibilitychange") => act(async () => void (h
 it("greys what would be refused, asks again when the person comes back, and never decides by itself", async () => {
   denied = { p1: SENTENCE, p2: undefined, p3: "  " };
   const operations = ["p1", "p2", "p3", "p4"].map(update);
-  const { result, rerender } = renderHook(({ ops, active }) => useRefusals(ops, active), { initialProps: { ops: operations, active: false } });
+  const { result, rerender } = renderHook(({ ops, active }) => useRefusals(ops, active ? undefined : false), { initialProps: { ops: operations, active: false } });
   await settle();
   await comesBack("focus");
   expect([result.current, daemon.asked()]).toEqual([[undefined, undefined, undefined, undefined], []]); // not on screen: nothing asked

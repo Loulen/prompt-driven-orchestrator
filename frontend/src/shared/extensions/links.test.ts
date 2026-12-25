@@ -55,6 +55,7 @@ it("reads what an address names, whatever is before its `#`, and nothing in anot
       "nodes, but none named": ["#/runs/r1/nodes", { inApp: "run" }],
       "an empty word": ["#/runs/r1//design", { inApp: "run" }],
       "artifacts, but none named": ["#/runs/r1/nodes/design/artifacts", { inApp: "run" }],
+      "a lap, but none named": ["#/runs/r1/nodes/design/iter", { inApp: "run" }],
       "lap 0": ["#/runs/r1/nodes/design/iter/0", { inApp: "run" }],
       "a lap that is no number": ["#/runs/r1/nodes/design/iter/two", { inApp: "run" }],
       "a broken escape in a Run": ["#/runs/%E0%A4%A", { inApp: "run" }],

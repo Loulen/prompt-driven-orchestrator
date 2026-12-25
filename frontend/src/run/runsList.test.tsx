@@ -363,7 +363,7 @@ it("shows nobody and nothing of its own beside a Run; the extensions add their m
     ["run r1 Add a cart", "run r2 r2"],
   ]);
   await press("Import");
-  await menu("r1");
+  expect(await menu("r1")).toEqual(["[<pencil> Rename]", "[<pause> Pause]", "[<copy> Copy run id]", "---", "Demo", "[LLabel]", "---", "[<trash2> Stop and archive]"]);
   fireEvent.click(screen.getByRole("menuitem", { name: /Label/ }));
   await settled();
   expect(called).toEqual([

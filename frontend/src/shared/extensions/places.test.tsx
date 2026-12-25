@@ -90,16 +90,16 @@ const nothing = () => {};
 const App = ({ children }: { children: ReactNode }) => (
   <ExtensionContextProvider selectedRun={RUN} runs={[LISTED]} projects={[PROJECT, OTHER]}>{children}</ExtensionContextProvider>
 );
-function Canvas({ on }: { on: Omit<CanvasMenu, "x" | "y"> }) {
+function Canvas({ on, run = null }: { on: Omit<CanvasMenu, "x" | "y">; run?: RunState | null }) {
   const [menu, setMenu] = useState<CanvasMenu | null>({ ...on, x: 1, y: 1 });
-  return <CanvasContextMenuHost contextMenu={menu} setContextMenu={setMenu} pipeline={SHIP} run={RUN} onExportNode={own} />;
+  return <CanvasContextMenuHost contextMenu={menu} setContextMenu={setMenu} pipeline={SHIP} run={run} onExportNode={own} />;
 }
 const click = (id: string) => () => fireEvent.click(screen.getByTestId(id));
 /** Where an extension adds an entry: the screen, how its menu opens, what holds the entries. */
 const PLACES: [string, ReactNode, (() => void) | null, string][] = [
   ["trigger/item/menu", <TriggerRow trigger={trigger("t1", { attributes: { "test/by": "alice" } })} isSelected={false} rowSelected={false} onSelect={own} onSelectControl={own} onDelete={own} onToggle={own} />, click("trigger-row-menu"), "trigger-row-menu-content"],
   ["pipeline/item/menu", <LibraryRow name="Ship" showDuplicate onOpen={own} onDuplicate={own} onDelete={own} deleteTitle="Delete pipeline" menuEntity={{ kind: "pipeline", id: "ship", name: "Ship", attributes: {} }} />, click("pipeline-row-menu"), "pipeline-row-menu-content"],
-  ["canvas/node/menu", <Canvas on={{ type: "node", id: "coder" }} />, null, "canvas-context-menu"],
+  ["canvas/node/menu", <Canvas on={{ type: "node", id: "coder" }} run={RUN} />, null, "canvas-context-menu"],
   ["canvas/edge/menu", <Canvas on={{ type: "edge", id: "e-0", edgeIndex: 0 }} />, null, "canvas-context-menu"],
   ["tab/menu", <TabBar />, () => fireEvent.contextMenu(screen.getByRole("tab", { name: "b.yaml" })), "tab-context-menu"],
   ["node/toolbar", <div data-testid="bar"><NodeDetailHeader node={CODER} nodeName="Coder" hasMultipleIters={false} selectedIter={1} onSelectIter={own} /></div>, null, "bar"],
@@ -152,7 +152,7 @@ it("an action stands in its place among the screen's own, before what deletes, a
     "canvas/edge/menu": {
       bare: ["[<trash2>Delete edge]"],
       added: ["Demo", "[DDo it]", "---", "[<trash2>Delete edge]"],
-      given: { entity: { kind: "edge", id: "start.prompt->coder.task", from: "start", to: "coder", attributes: {} }, pipeline: { id: "a", name: "ship", run: "r1" } },
+      given: { entity: { kind: "edge", id: "start.prompt->coder.task", from: "start", to: "coder", attributes: {} }, pipeline: { id: "a", name: "ship", run: null } },
     },
     "tab/menu": {
       bare: ["[Close]", "[Close others]", "[off Close to the right]", "[Close all]"],
@@ -216,7 +216,13 @@ function Cards({ over }: { over: Partial<OpenPipeline> }) {
     return <section key={card.id} data-testid="card" title={`${card.id} at ${Math.round(card.position.y)}`}><EditNode {...(props as unknown as Parameters<typeof EditNode>[0])} /></section>;
   });
 }
-const cards = () => screen.getAllByTestId("card").map((card) => `${card.title}: ${within(card).queryByTestId("marker-row") ? seen(within(card).getByTestId("marker-row")).join(" ") || "an empty row" : "bare"}`);
+const cards = () =>
+  screen.getAllByTestId("card").map((card) => {
+    const row = within(card).queryByTestId("marker-row");
+    // The stylesheet makes the card as tall as its row by this mark alone.
+    expect([card.title, within(card).getByTestId("node-card").hasAttribute("data-decorated")]).toEqual([card.title, row !== null]);
+    return `${card.title}: ${row ? seen(row).join(" ") || "an empty row" : "bare"}`;
+  });
 
 it("the Start and End cards of a Run make room for the extensions' marks, a work card and the editor never do", async () => {
   const told: unknown[] = [];
@@ -284,7 +290,8 @@ it("the Start and End panels, a Trigger's and a Run's detail take the extensions
   const added = async (ui: ReactNode, contributions: UiContribution[]) => {
     const bare = await show(ui, elsewhere);
     const now = await show(ui, contributions);
-    return { kept: bare.filter((line) => now.includes(line)).length === bare.length, added: now.filter((line) => !bare.includes(line)) };
+    // Its own lines first, all of them, then the extensions'.
+    return { kept: JSON.stringify(now.slice(0, bare.length)) === JSON.stringify(bare), added: now.slice(bare.length) };
   };
   expect({ start: await added(start, sections), end: await added(end, sections) }).toEqual({
     start: { kept: true, added: ["[<chevron-down> broken] <puzzle>Demo", "This element of the extension demo failed.", "[<chevron-down> both] <puzzle>Demo", "start start r1 true undefined"] },

@@ -134,15 +134,20 @@ it("a window drawn inside something clickable keeps its clicks to itself, those 
       </div>
     );
   }
+  // Without a word on it, it closes too.
+  const Plain = () => <div data-testid="plain" {...useBackdropDismiss(close)} />;
   render(
     <div onClick={row}>
       <Drawn />
+      <Plain />
     </div>,
   );
   fireEvent.click(screen.getByText("text"));
   expect([close.mock.calls.length, row.mock.calls.length]).toEqual([0, 0]);
   clickBackdrop(screen.getByTestId("backdrop"));
   expect([close.mock.calls.length, row.mock.calls.length]).toEqual([1, 0]);
+  clickBackdrop(screen.getByTestId("plain"));
+  expect(close).toHaveBeenCalledTimes(2);
 });
 
 it("a window puts the focus where there is something to do, and takes it back when that goes away, not when the user moved it", async () => {
@@ -209,21 +214,31 @@ it("Tab goes round inside a window, brings a lost focus back in, and is left alo
     const first = dialog.querySelector<HTMLElement>("button")!;
     expect({
       "the last one": from(button("Run")),
+      "the first one": from(first),
       "the first one, back": from(first, true),
       "the window itself, back": from(dialog, true),
       "one in the middle": from(field("Name")),
+      "one in the middle, back": from(field("Name"), true),
       "the page": from(button("Page")),
       "the page, back": from(button("Page"), true),
       "a list": from(button("In a list")),
     }).toEqual({
       "the last one": first.getAttribute("aria-label"),
+      "the first one": "the browser's own",
       "the first one, back": "Run",
       "the window itself, back": "Run",
       "one in the middle": "the browser's own",
+      "one in the middle, back": "the browser's own",
       "the page": first.getAttribute("aria-label"),
       "the page, back": "Run",
       "a list": "the browser's own",
     });
+    // Between two controls, it says so to its caller too.
+    act(() => field("Name").focus());
+    const said = [keepTabInside(new KeyboardEvent("keydown", { key: "Tab" }), dialog)];
+    act(() => button("Run").focus());
+    said.push(keepTabInside(new KeyboardEvent("keydown", { key: "Tab" }), dialog));
+    expect(said).toEqual([false, true]);
     // Any other key is not its business, wherever the focus is.
     act(() => button("Page").focus());
     expect([keepTabInside(new KeyboardEvent("keydown", { key: "a" }), dialog), at()]).toEqual([false, "Page"]);
@@ -271,6 +286,7 @@ it("a confirmation waits for its action, locked, keeps a refusal on screen, and 
   const dialog = screen.getByRole("dialog", { name: "Archive this run?" });
   expect(document.activeElement).toBe(button("Archive"));
   expect(says()).toEqual(["Removes its worktrees", "20261120-111128-abc1234 {Also the copy}", "[Cancel] [Archive]"]);
+  expect(dialog.querySelector("code")!.textContent).toBe("20261120-111128-abc1234");
   fireEvent.click(button("Archive"));
   expect([says(), working()]).toEqual([["Removes its worktrees", "20261120-111128-abc1234 {Also the copy}", "[off Cancel] [off <loader-circle>Archiving…]"], ["Archiving run"]]);
   expect(field("Also the copy")).toBeDisabled();

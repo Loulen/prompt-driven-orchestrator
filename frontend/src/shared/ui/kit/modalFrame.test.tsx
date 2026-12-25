@@ -365,6 +365,13 @@ it("reads back only what a window can wear: a broken memory, one too large or to
   );
   expect([readModalFrame(undefined, page), readModalFrame("other", page)]).toEqual([usual, usual]);
   localStorage.clear();
+  // A window opens inside its page, whatever screen it was left on.
+  localStorage.setItem("pdo.modal.bug-report", '{"width":3000,"height":2000}');
+  render(<Report />);
+  expect(stands(theDialog())).toEqual({ ...opened, width: "992px", height: "704px" });
+  cleanup();
+  localStorage.clear();
+  resetModalFrameMemory();
 
   // The browser refuses: the window still zooms, and remembers until the page goes.
   const refuse = () => {
@@ -394,7 +401,7 @@ it("a drawn dialog on the frame: its title, its foot, its cross only when it can
   expect(box.firstElementChild!.textContent).toBe("Drop it here");
   expect(boxRef.current).toBe(box);
   expect([...box.classList].filter((c) => c.startsWith("d-"))).toEqual(["d-dlg", "d-dlg--s", "d-framed", "d-framed--s"]);
-  expect([box.querySelector(".d-frame__title")!.getAttribute("title"), box.querySelector(":scope > .d-frame > .d-frame__foot")!.textContent]).toEqual(["Reading", "noteOK"]);
+  expect([box.querySelector(":scope > .d-frame > .d-frame__head > .d-frame__title")!.getAttribute("title"), box.querySelector(":scope > .d-frame > .d-frame__foot")!.textContent]).toEqual(["Reading", "noteOK"]);
   const cross = () => screen.queryByRole("button", { name: "Close import" });
   fireEvent.click(cross()!);
   rerender(dialog({ onClose: closed, closeLabel: "Close import", closeDisabledReason: "Wait" }));

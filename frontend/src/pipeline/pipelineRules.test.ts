@@ -393,6 +393,8 @@ describe("the loops of a Run", () => {
     expect([caps.followCostCaps(typed, took, { same: 8 }), caps.followCostCaps(typed, took, undefined)]).toEqual([null, null]);
     const saved = { loops: [loop("a", 8), loop("b", 9), loop("d", 7), loop("v", "$budget")] };
     expect(caps.savedCostCapBaseline(saved, { a: 5, b: 5, d: 5, v: 2 }, [{ regionId: "a", usd: 8 }], ["b", "d"], { d: { usd: 5, yaml: 5 } })).toEqual({ a: { usd: 8, yaml: 8 }, d: { usd: 5, yaml: 5 }, v: { usd: 2, yaml: "$budget" } });
+    // The Run's caps were not read before: the refused one is left to the user.
+    expect(caps.savedCostCapBaseline({ loops: [loop("a", 8), loop("b", 9)] }, { a: 8, b: 5 }, [], ["b"])).toEqual({ a: { usd: 8, yaml: 8 } });
   });
 });
 

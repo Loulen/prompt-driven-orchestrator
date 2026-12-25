@@ -8,6 +8,7 @@ import RunPresenceStack from "../../run/components/RunPresenceStack";
 import type { WsMessage } from "../../run/model/liveStream";
 import { applyPresenceMessage } from "../../run/store/presences";
 import { fakeDaemon, settle, Status, type FakeDaemon } from "../../test/daemon";
+import { seen } from "../../test/seen";
 import type { Actor } from "../generated/Actor";
 import { Avatar, AvatarStack } from "../ui/kit";
 import { AVATAR_HUES, avatarHue, personColor } from "../ui/kit/avatarHue";
@@ -124,19 +125,19 @@ it("draws an avatar by who it is, and a stack that names those it hides", () => 
       <AvatarStack people={twelve} />
     </>,
   );
-  // Eleven in all, each overlapping the one before in its stack.
-  expect([document.querySelectorAll(".d-av").length, document.querySelectorAll(".d-av[data-stacked]").length]).toEqual([11, 4]);
+  // Eleven in all, each overlapping the one before in its stack; nobody makes no stack.
+  expect([".d-av", ".d-av[data-stacked]", ".d-avstack"].map((part) => document.querySelectorAll(part).length)).toEqual([11, 4, 3]);
   const drawn = screen.getAllByRole("img").map((el) => {
     const { hue, ...data } = el.dataset;
-    const inside = el.querySelector("img") ? "photo" : el.querySelector("svg") ? "glyph" : el.textContent;
+    const inside = el.querySelector("img") ? "photo" : seen(el).join();
     return [`${el.getAttribute("aria-label")}:`, inside, hue ? "in a hue" : "neutral", ...Object.keys(data).filter((k) => !["size", "kind"].includes(k)), data.size].join(" ");
   });
   expect(screen.getAllByRole("img").filter((el) => el.title.split("\n").join(", ") !== el.getAttribute("aria-label")!.replace("9 more: ", ""))).toEqual([]);
   expect(drawn).toEqual([
     "Alice · Viewing now: A in a hue present 20",
     "Olivier Lambert: photo in a hue off hollow 24",
-    "implement: glyph neutral 20",
-    "nightly: glyph neutral 20",
+    "implement: <bot> neutral 20",
+    "nightly: <zap> neutral 20",
     "Person A: PA in a hue 16",
     ...["Person A: PA in a hue 16", "Person B: PB in a hue stacked 16", "Person C: PC in a hue stacked 16"],
     ...["Person A: PA in a hue 16", "Person B: PB in a hue stacked 16", "Person C: PC in a hue stacked 16"],

@@ -165,6 +165,10 @@ describe("the telemetry", () => {
 
   it("says how the last export went, and sends one on demand", async () => {
     await open("telemetry");
+    // An address given up leaves the field as it is stored.
+    await type("setting-telemetry-endpoint", "https://otel.example.org");
+    await click("settings-discard");
+    expect(at("setting-telemetry-endpoint")).toHaveValue("");
     const line = () => look("telemetry-export-status");
     const steps: unknown[] = [];
     daemon.state.telemetry = { ...daemon.state.telemetry, exporting: true };

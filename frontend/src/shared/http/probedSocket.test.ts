@@ -153,6 +153,11 @@ it("opens again, or stays down, by how the socket ended and what the caller want
       await settle(SILENCE + 5_000);
     },
     "refused at its upgrade": () => {},
+    "dropped, then refused": async () => {
+      daemon.sockets[0].end(1006);
+      daemon.refuses = () => true;
+      await settle(1_000);
+    },
   };
   const after = async (reconnect: ProbedSocketOptions["reconnect"], how: string) => {
     daemon.sockets.length = 0;
@@ -179,16 +184,20 @@ it("opens again, or stays down, by how the socket ended and what the caller want
     "ended (1000)": [reopened, down, down],
     silent: [reopened, reopened, down],
     "refused at its upgrade": [["probe, hors_ligne, probe, ouvert", "ouvert", 2], asksWhy, asksWhy],
+    "dropped, then refused": [["probe, ouvert, hors_ligne, probe, probe, ouvert", "ouvert", 3], ["probe, ouvert, hors_ligne, probe, hors_ligne, probe", "hors_ligne", 2], down],
   });
 });
 
-it("asks why once the upgrade is refused, and says the end even when it was down already", async () => {
+it("asks why once the upgrade is refused, says the end even when it was down already, and goes to sign in when that is why", async () => {
+  const assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, origin: "http://localhost", host: window.location.host, pathname: "/", search: "", hash: "", assign });
   probe = "nothing";
   open({ reconnect: "after-drop" }, "/sessions/s1/pty");
   await settle();
   probe = {};
-  daemon.refuses = () => true;
+  daemon.refuses = () => ((probe = SIGN_IN), true); // the session ended between the two
   await settle(1_000);
+  expect(assign.mock.calls).toEqual([["/ext/test/sign-in?next=%2F"]]);
   expect(since()).toEqual(["0 probe /actors/me", "0 hors_ligne", "0.75 probe /actors/me", "0.75 hors_ligne", "0.75 probe /actors/me"]);
   await settle(60_000);
   expect([since(), daemon.sockets.length]).toEqual([[], 1]);

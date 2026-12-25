@@ -226,11 +226,13 @@ it("a command opens New Run with what it gives, cleaned, under its own extension
     ["« Start again », of a pipeline that is gone", () => openNewRunAgain({}, null)],
   ];
   const got = asked.map(([what, ask]) => (opened.mockClear(), [what, ask(), ...opened.mock.calls]));
-  const other = registerNewRunOpener(() => false); // open already
+  const second = vi.fn(() => false); // open already
+  const other = registerNewRunOpener(second);
   stop(); // a former screen that goes does not take the new one's place away
   got.push(["while it is open", openNewRun(whole)]);
   other();
   got.push(["once the app is gone", openNewRun(whole)]);
+  expect(second).toHaveBeenCalledOnce();
   expect(got).toEqual([
     ["whole", true, [{ project: "p1", repositories: ["/r/a", "/r/b"], name: "A name", input: "A prompt", origin: "From Project · T-1", extension: "test", data: { key: 1 } }]],
     ["nothing", true, [undefined]],

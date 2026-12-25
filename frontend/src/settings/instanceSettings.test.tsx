@@ -346,6 +346,7 @@ describe("saving", () => {
     await openSettings();
     await flip("review-agent-can-resolve");
     await go("agents");
+    expect(at("setting-default-model-opencode")).toHaveValue("glm-5");
     const skill = async () => {
       await click("instance-skill-selector");
       await click("instance-skill-selector-check-sk-1");
@@ -389,6 +390,8 @@ describe("saving", () => {
   it("keeps an invalid value out of the daemon and says what is wrong", async () => {
     await openSettings();
     await press("s", { ctrlKey: true });
+    // A number, not a text that looks like one: a field of figures.
+    expect(at("setting-session-cap")).toHaveValue(20);
     await type("setting-session-cap", "0");
     await type("setting-reaper-ttl", "1.5");
     await type("setting-guard-timeout", "601");

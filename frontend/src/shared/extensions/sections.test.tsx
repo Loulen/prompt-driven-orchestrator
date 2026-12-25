@@ -122,14 +122,19 @@ it("without a section the form saves alone, reading nothing back; a panel withou
   expect(seen(panel.container)).toEqual(["noteF", "{first for Shop, its own value, no form: ()}"]);
 });
 
-it("in the Settings, a section stands under its own head, with the extension it comes from, and saves by itself", async () => {
-  await open({ first: [at("settings", "section", "keys", { component: "Draft", label: "Keys" }), at("settings", "section", "later", { component: "Draft", when: { has: "run" } })] }, <ExtensionPanels active onOpenPage={() => {}} onOpenScreen={() => {}} />);
+/** Another drawing at each run: the page keeps those it has loaded. */
+let drawing = 0;
+
+it("in the Settings, a section stands under its own head, with the extension it comes from and its icon, saves by itself, and fails alone", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const drawn: string[] = [];
+  vi.stubGlobal("Image", class { set src(url: string) { drawn.push(url); } });
+  const logo = `/ext/first/head-${++drawing}.svg`;
+  await open({ first: [at("settings", "section", "keys", { component: "Draft", label: "Keys" }), at("settings", "section", "later", { component: "Draft", when: { has: "run" } }), at("settings", "section", "broken", { component: "Boom" })] }, <ExtensionPanels active onOpenPage={() => {}} onOpenScreen={() => {}} />, logo);
+  expect([[...new Set(drawn)], seen(screen.getByTestId("extension-settings-first:broken")).at(-1)]).toEqual([[logo], "This element of the extension first failed."]);
   expect(seen(screen.getByTestId("extension-settings-first:keys"), { titles: true })).toEqual(["Keys", "<zap: Saved at once>‹Saved at once› F First‹Added by the extension First 1.0.0›", "{first for undefined, nothing more, no form: ()}"]);
   expect(screen.queryByTestId("extension-settings-first:later")).toBeNull();
 });
-
-/** Another drawing at each run: the page keeps those it has loaded. */
-let drawing = 0;
 
 it("draws the extension's icon beside the label once it is there, its first letter before and when it is not", async () => {
   const images: { src: string; onload?: () => void; onerror?: () => void }[] = [];

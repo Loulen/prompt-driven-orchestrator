@@ -694,6 +694,7 @@ describe("my default", () => {
     daemon.on("GET /actors/me/agent-default", wait.answer);
     await open();
     const steps: unknown[] = [row("my-default")];
+    expect(at("my-default").querySelector("button")).toHaveAccessibleName("My default agent profile");
     daemon.on("GET /actors/me/agent-default", () => ({ profile_id: daemon.state.agentDefault }));
     wait.release();
     await settle();

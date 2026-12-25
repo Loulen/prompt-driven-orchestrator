@@ -70,11 +70,11 @@ it("follows what is installed: a new version is imported again, the others stay 
     daemon.on("GET /ext", answer);
     imported.length = 0;
     const before = store().extensions;
-    void store().reload();
+    void (steps.length ? store().reload() : store().load());
     await settle();
     steps.push([shown(), [...imported], store().extensions.filter((e) => before.includes(e)).map((e) => e.entry.id)]);
   };
-  await reload([notes]); // the first one loads
+  await reload([notes]); // as the page starts
   await reload([notes, other]);
   await reload([version(notes, "2.0.0"), other]);
   await reload(new Status(500));

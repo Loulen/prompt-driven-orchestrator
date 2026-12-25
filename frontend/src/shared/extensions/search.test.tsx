@@ -53,6 +53,8 @@ it("offers the extensions' own actions, then those of the selection's menu, a re
     rerender({ selected: entity(kind) });
     await settle();
     got.push([kind, offered().contextual, offered().selected]);
+    // What acts on the selection does not join the general actions.
+    expect(offered().global).toEqual(["a:new | palette", "a:delete | palette | You can't delete notes.", "b:sync | palette"]);
   }
   expect(got).toEqual([
     ["before the rights are known", { global: ["a:new | palette", "b:sync | palette"], contextual: [], selected: null }],

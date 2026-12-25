@@ -1016,6 +1016,7 @@ it("declares, renames, types and removes what a node gives", async () => {
   const name = (port: string) => control("textbox", "Port name", card(port));
   // A card for each output: its line, then its settings.
   expect([...document.querySelectorAll(".ei-port")].map((el) => [...el.children].map((part) => part.className))).toEqual([["ei-port__head", "ei-port__body"], ["ei-port__head", "ei-port__body"]]);
+  expect(document.querySelectorAll(".ei-port__head .ei-port__row > .port-row.ei-line")).toHaveLength(2);
   await step("a new name, not left", type(name("spec"), "plan"));
   // The tour that asks for a new name lights the card by its place in the list, and what is said under it with it.
   seen.push([0, 1].map((i) => [document.querySelector<HTMLInputElement>(`${outputSlot(i)} input`)!.value, look(document.querySelector(outputNotices(i))!)]));

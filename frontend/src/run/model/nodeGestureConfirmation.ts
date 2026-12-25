@@ -7,8 +7,9 @@
  *
  * Stop, Restart clean and the stale node's Stop always ask: each ends an
  * agent session. A Retry asks only when it ends a live session (`running`,
- * `awaiting_user`) or resets downstream nodes that hold artifacts; the
- * recovery Retry of a settled node with nothing downstream goes at once.
+ * `awaiting_user`), its node's or a downstream one's, or resets downstream
+ * nodes that hold artifacts; the recovery Retry of a settled node with nothing
+ * downstream goes at once.
  */
 
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
@@ -56,6 +57,14 @@ export interface GestureOnNode {
    * daemon's retry preview, `affected_count`). Read by the Retry alone.
    */
   downstreamWithArtifacts?: number;
+  /**
+   * The node's own sessions a Retry ends (the daemon's retry preview): the laps
+   * of a collection hold one each, whatever the node's status. Read by the
+   * Retry alone.
+   */
+  ownSessions?: number;
+  /** The downstream sessions a Retry ends, one per lap (same preview). Read by the Retry alone. */
+  downstreamSessions?: number;
   /** The node's `failure_reason`: a lost Runner's retry is a Relaunch. Read by the Retry alone. */
   failureReason?: string | null;
 }
@@ -66,20 +75,27 @@ const LIVE_STATUSES: ReadonlySet<NodeStatus> = new Set(["running", "awaiting_use
 /**
  * The confirmation `gesture` asks on this node, or `null` when it goes at
  * once. Stop, Restart clean and the stale Stop always ask; a Retry asks
- * when it ends a live session or resets downstream nodes, with one line per
- * consequence.
+ * when it ends a live session, its own or downstream, or resets downstream
+ * nodes, with one line per consequence.
  */
 export function nodeGestureConfirmation({
   gesture,
   status,
   nodeName,
   downstreamWithArtifacts = 0,
+  ownSessions = 0,
+  downstreamSessions = 0,
   failureReason,
 }: GestureOnNode): GestureConfirmation | null {
   switch (gesture) {
     case "retry": {
       const consequences: string[] = [];
-      if (LIVE_STATUSES.has(status)) consequences.push("Ends its live session");
+      if (ownSessions > 1) consequences.push(`Ends its ${ownSessions} live sessions`);
+      else if (ownSessions === 1 || LIVE_STATUSES.has(status)) consequences.push("Ends its live session");
+      if (downstreamSessions > 0) {
+        const n = downstreamSessions;
+        consequences.push(`Ends ${n} downstream ${n === 1 ? "session" : "sessions"}`);
+      }
       if (downstreamWithArtifacts > 0) {
         const n = downstreamWithArtifacts;
         consequences.push(`Resets ${n} downstream ${n === 1 ? "node" : "nodes"}`);

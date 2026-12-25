@@ -3,10 +3,12 @@
 //! waited for the started nodes is not lost to a completion (CORE-665).
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use pdo_kernel::Actor;
 use pdo_run::application::commands::RunCommandRequest;
 use pdo_run::application::complete_node::CompleteNode;
+use pdo_run::application::retry_node::RetryNode;
 use pdo_run::application::scheduler::advance::advance_run;
 use pdo_run::application::scheduler::node_completion::reevaluate_end;
 use pdo_run::application::stop_node::StopNode;
@@ -221,6 +223,53 @@ async fn a_completion_and_a_halt_at_once_end_the_run_once() {
     settle().await;
 
     assert_eq!(ends(&w).len(), 1, "{:?}", kinds(&w, "r1"));
+}
+
+/// `gate` ends the Run while a Retry of `slow` is resetting it: the halt waits
+/// for the end of the Retry, then stops the lap the Retry started.
+#[tokio::test]
+async fn a_halt_during_a_retry_stops_the_lap_the_retry_started() {
+    let w = world();
+    seed_frozen(&w, "r1", GATE_BESIDE_A_NODE).await;
+    advance_run(&w.runs, "r1").await;
+    let resetting = Arc::new(Pause {
+        kind: EventKind::NodeStopped,
+        reached: Default::default(),
+        go: Default::default(),
+    });
+    *w.store.pause.lock().unwrap() = Some(resetting.clone());
+    let runs = w.runs.clone();
+    let retry = tokio::spawn(async move {
+        let command = RetryNode {
+            run_id: "r1".into(),
+            node_id: "slow".into(),
+        };
+        let answer = runs.retry_node(&Actor::LocalOperator, command).await;
+        answer.status().as_u16()
+    });
+    tokio::time::timeout(Duration::from_secs(10), resetting.reached.notified())
+        .await
+        .expect("the Retry stops `slow`");
+
+    complete(&w, "gate", "done\n").await;
+    settle().await;
+    assert!(ends(&w).is_empty(), "{:?}", kinds(&w, "r1"));
+    resetting.go.notify_one();
+    assert_eq!(retry.await.unwrap(), 200);
+    eventually(&w, "r1", "the Run halts", |k| {
+        k.contains(&EventKind::RunHalted)
+    })
+    .await;
+    settle().await;
+
+    assert_halted_with_nothing_live(&w);
+    assert_eq!(ends(&w), vec![EventKind::RunHalted]);
+    let slow = &state(&w, "r1").nodes["slow"];
+    assert_eq!((slow.iter, &slow.status), (2, &NodeStatus::Stopped));
+    assert_eq!(
+        slow.failure_reason.as_deref(),
+        Some("the Run halted while this node was at work")
+    );
 }
 
 /// The ends the log holds, in order.

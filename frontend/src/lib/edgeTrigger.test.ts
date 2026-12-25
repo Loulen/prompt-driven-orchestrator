@@ -68,7 +68,59 @@ describe("deriveEdgeTrigger", () => {
     expect(t.fired).toBe(false);
   });
 
-  it("carries the when_clause from the run edge as the last value summary", () => {
+  it("reports not fired when the Run pruned the target: its branch was not taken", () => {
+    const nodes = (pruned: boolean) => ({
+      reviewer: nodeState("reviewer", "completed", 1),
+      impl: { ...nodeState("impl", "skipped"), ...(pruned ? { pruned } : {}) },
+    });
+    expect(deriveEdgeTrigger(runState({ nodes: nodes(true) }), edge)!.fired).toBe(false);
+    // Skipped by the operator, it was reached.
+    expect(deriveEdgeTrigger(runState({ nodes: nodes(false) }), edge)!.fired).toBe(true);
+  });
+
+  describe("in a loop, the edge going back to a node that already ran", () => {
+    const at = (minute: number) => `2026-12-25T10:0${minute}:00.000Z`;
+    /** A node whose laps started and ended at these minutes; its state is its last lap's. */
+    const ran = (id: string, status: string, laps: [number | null, number | null][]) => {
+      const iterations = laps.map(([started, ended], i) => ({
+        iter: i + 1,
+        status: (i + 1 < laps.length ? "completed" : status) as never,
+        started_at: started === null ? null : at(started),
+        completed_at: ended === null ? null : at(ended),
+      }));
+      // As the daemon does: a lap that never started leaves the node's own start as it was.
+      const started = iterations.filter((it) => it.started_at).at(-1)?.started_at ?? null;
+      return { ...nodeState(id, status, laps.length), started_at: started, completed_at: iterations.at(-1)!.completed_at, iterations };
+    };
+    const fired = (reviewer: ReturnType<typeof ran>, impl: ReturnType<typeof ran>) =>
+      deriveEdgeTrigger(runState({ nodes: { reviewer, impl } }), edge)!.fired;
+
+    it("reports not fired when the reviewer passed: the target last started before it ended", () => {
+      expect(fired(ran("reviewer", "completed", [[2, 3]]), ran("impl", "completed", [[0, 1]]))).toBe(false);
+    });
+
+    it("reports not fired when the reviewer passed on the second lap, after a FAIL", () => {
+      const reviewer = ran("reviewer", "completed", [[2, 3], [6, 7]]);
+      expect(fired(reviewer, ran("impl", "completed", [[0, 1], [4, 5]]))).toBe(false);
+    });
+
+    it("reports fired when the target started again, even in the same millisecond", () => {
+      const reviewer = ran("reviewer", "completed", [[2, 3]]);
+      expect(fired(reviewer, ran("impl", "running", [[0, 1], [4, null]]))).toBe(true);
+      expect(fired(reviewer, ran("impl", "running", [[0, 1], [3, null]]))).toBe(true);
+    });
+
+    it("reports fired when the target waits for a place, its last start being the lap before", () => {
+      const waiting = { ...ran("impl", "waiting", [[0, 1]]), iter: 2 };
+      expect(fired(ran("reviewer", "completed", [[2, 3]]), waiting)).toBe(true);
+    });
+
+    it("reports fired when the lap it asked for was settled without starting", () => {
+      expect(fired(ran("reviewer", "completed", [[2, 3]]), ran("impl", "completed", [[0, 1], [null, 4]]))).toBe(true);
+    });
+  });
+
+  it("carries the when_clause of the run edge as its condition", () => {
     const runEdge: EdgeInfo = {
       source_node: "reviewer",
       source_port: "verdict",
@@ -84,17 +136,17 @@ describe("deriveEdgeTrigger", () => {
       edges: [runEdge],
     });
     const t = deriveEdgeTrigger(rs, edge)!;
-    expect(t.last_value).toContain("verdict");
+    expect(t.condition).toContain("verdict");
   });
 
-  it("on a Run, the last value reads a $var operand through the Run's reader (CORE-624)", () => {
+  it("on a Run, the condition reads a $var operand through the Run's reader (CORE-624)", () => {
     const exit: EdgeDef = { ...edge, when: { iter: { gte: "$max_iter" } } };
     const rs = runState({
       nodes: { reviewer: nodeState("reviewer", "completed", 1), impl: nodeState("impl", "running") },
     });
     const read = (v: unknown) => (v === "$max_iter" ? 5 : v);
-    expect(deriveEdgeTrigger(rs, exit, read)!.last_value).toBe("iter ≥ 5");
-    expect(deriveEdgeTrigger(rs, exit)!.last_value).toBe("iter ≥ $max_iter");
+    expect(deriveEdgeTrigger(rs, exit, read)!.condition).toBe("iter ≥ 5");
+    expect(deriveEdgeTrigger(rs, exit)!.condition).toBe("iter ≥ $max_iter");
   });
 
   it("an edge into End reads fired once its End port fired, not « not fired » (CORE-232)", () => {

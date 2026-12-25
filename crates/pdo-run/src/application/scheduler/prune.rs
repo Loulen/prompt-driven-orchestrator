@@ -36,7 +36,7 @@ use pdo_pipeline::domain::pipeline;
 pub(super) async fn sweep_auto_skips(state: &Runs, run_id: &str) {
     let mut passes = 0usize;
     loop {
-        let events = match state.load_events_for_tick(run_id).await {
+        let events = match load_events(state, run_id).await {
             Ok(e) => e,
             Err(_) => return,
         };

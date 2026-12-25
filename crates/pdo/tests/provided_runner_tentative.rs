@@ -455,3 +455,39 @@ async fn each_lap_of_a_collection_on_a_provided_runner_completes_its_own_iterati
         "both laps completed: {completed:?}"
     );
 }
+
+/// Each lap says its pid, then works for ever.
+const ENDLESS_ITEM: &str = "#!/usr/bin/env bash\nset -euo pipefail\n\
+    H=\"$HOME/tentatives\"; mkdir -p \"$H\"\n\
+    echo $$ > \"$H/$PDO_NODE_ITER.$PDO_ATTEMPT.pid\"\nsleep 600\n";
+
+/// The Retry of a node stops what works after it: no session it resets is
+/// left on the Runner, in the tree the node starts again in. `planner` never
+/// ends its second run: no new lap of `item` replaces the earlier ones.
+#[tokio::test]
+async fn a_retry_stops_the_sessions_of_the_nodes_after_it_on_the_runner() {
+    let planner = PLANNER.replace(
+        "pipefail\n",
+        "pipefail\nif [ \"$PDO_NODE_ITER\" -ge 2 ]; then sleep 600; fi\n",
+    );
+    let f = fixture_of(
+        COLLECTION_YAML,
+        vec![("planner", planner), ("item", ENDLESS_ITEM.to_string())],
+        |_| {},
+    )
+    .await;
+    let run_id = create_run(&f.daemon).await;
+    let laps = [pid_of(&f, "1.1").await, pid_of(&f, "2.1").await];
+    assert!(laps.iter().all(|pid| runs(*pid)), "both laps at work");
+
+    post(
+        &f,
+        &format!("/runs/{run_id}/nodes/planner/retry"),
+        json!({}),
+    )
+    .await;
+
+    for (lap, pid) in laps.into_iter().enumerate() {
+        until_stopped(pid, &format!("lap {} of item", lap + 1)).await;
+    }
+}

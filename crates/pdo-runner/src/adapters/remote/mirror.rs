@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::Context;
 use tracing::{debug, info, warn};
@@ -42,7 +43,7 @@ impl RemoteRunner {
             },
         );
         let skills = super::seeded_skills::collect(root, working_dir, &mut blobs);
-        self.seed_files(run_id, blobs, skills)?;
+        self.seed_files(run_id, blobs, skills, self.wiring.timeouts.long)?;
         // Shipped, or gone from the daemon's disk: nothing left to send.
         if let Err(e) = injected_ledger::forget(&run_worktree, &injected) {
             warn!("run {run_id}: injected artifacts not cleared from the ledger: {e:#}");
@@ -55,11 +56,13 @@ impl RemoteRunner {
     /// `Ok` once the Runner took every one, the first refusal otherwise.
     /// `skills`, the skills among `blobs` the Runner excludes from git
     /// (CORE-507), go with the last batch: every file is written by then.
+    /// `timeout` bounds the wait for each batch.
     pub(super) fn seed_files(
         &self,
         run_id: &str,
         blobs: Vec<FileBlob>,
         mut skills: Option<SeededSkills>,
+        timeout: Duration,
     ) -> anyhow::Result<()> {
         let batches = seed_batches::split(blobs, seed_batches::SEED_BATCH_BUDGET_BYTES);
         let count = batches.len();
@@ -73,7 +76,7 @@ impl RemoteRunner {
                     files,
                     skills: if i + 1 == count { skills.take() } else { None },
                 },
-                self.wiring.timeouts.long,
+                timeout,
             )
             .with_context(|| format!("seed batch {}/{count} of run {run_id}", i + 1))?;
         }

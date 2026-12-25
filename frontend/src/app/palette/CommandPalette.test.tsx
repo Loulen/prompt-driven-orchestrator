@@ -399,7 +399,7 @@ describe("CommandPalette", () => {
       await act(async () => void fireEvent.click(within(selection).getByText("Retry")));
     };
     const preview = (affected: number) =>
-      retryNodePreview.mockResolvedValue({ downstream: [], affected_count: affected, with_artifacts: [] });
+      retryNodePreview.mockResolvedValue({ downstream: [], affected_count: affected, with_artifacts: [], sessions_ended: [] });
 
     beforeEach(() => {
       retryNode.mockReset().mockResolvedValue({ ok: true, iter: 2, invalidated: [] });

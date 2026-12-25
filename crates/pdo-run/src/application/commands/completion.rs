@@ -173,35 +173,11 @@ pub(super) async fn mark_node_done(
         error!("failed to append mark_node_done command event: {e}");
     }
 
-    // A terminal transition reaps the node's session (snapshot, then kill),
-    // like every other completion: a node marked done never keeps a live pane.
-    // Before, only the agent's own completion reaped, so a node whose
-    // `pdo complete` could not reach the daemon — a sandboxed one — and that a
-    // human approved kept its session until the reaper's one-hour backstop.
-    // Inline, not detached: this command never runs inside the session it kills.
-    reap_node_session(
-        &state,
-        &crate::application::paths::run_dir(&state, rs_ref),
-        &run_id,
-        &node_id,
-        iter,
-        !rs_ref.sandbox.is_off(),
-    );
-
-    // Shared post-`NodeCompleted` tail, `SweepFirst`: advance the run +
-    // re-drive throttled waiters, THEN fire this node's edges, then the
-    // single completion gate. flag = true because the just-finished node was
-    // interactive, so the run can still project `AwaitingUser` at the gate
-    // and must still complete — unlike the other sites (flag = false).
-    // Boxed for the same reason as the delivery above.
-    Box::pin(run_advance::complete_node(
-        &state,
-        &run_id,
-        &node_id,
-        run_advance::CompletionOrder::SweepFirst,
-        true,
-    ))
-    .await;
+    // The session's reap, then the shared post-`NodeCompleted` tail. flag = true
+    // because the just-finished node was interactive, so the run can still
+    // project `AwaitingUser` at the gate and must still complete — unlike the
+    // other sites (flag = false).
+    super::hand_over::hand_over(&state, rs_ref, &node_id, iter, "mark_node_done", true).await;
 
     info!("mark_node_done: node {node_id} in run {run_id}");
     (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()

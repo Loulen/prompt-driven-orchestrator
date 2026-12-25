@@ -286,9 +286,11 @@ pub async fn reevaluate_end(state: &Runs, run_id: &str) {
     .await;
 }
 
-/// Thin shim over the single-pass advancement tick owned by
-/// [`run_advance::advance_run`].
+/// The single-pass advancement tick owned by [`run_advance::advance_run`],
+/// outside any reset of the Run. Never call it from a completion's tail, which
+/// holds the Run's advance already.
 pub async fn spawn_ready_after_event(state: &Runs, run_id: &str) -> Vec<run_advance::Launch> {
+    let _advance = state.begin_advance(run_id).await;
     run_advance::advance_run(state, run_id).await
 }
 

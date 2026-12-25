@@ -117,7 +117,7 @@ fn attachments_dir(daemon: &TestDaemon, run_id: &str, node: &str) -> PathBuf {
         .join(node)
 }
 
-async fn import(
+pub(crate) async fn import(
     daemon: &TestDaemon,
     run_id: &str,
     node: &str,

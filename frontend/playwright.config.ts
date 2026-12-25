@@ -43,6 +43,11 @@ export default defineConfig({
   // during development.
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? "github" : "list",
+  // CORE-671: on a pull request, Playwright would run `git fetch origin <base>
+  // --depth=1` to put the diff in its report. That makes the complete clone
+  // shallow, under the Runs the specs create. The `github` reporter does not
+  // show that diff.
+  captureGitInfo: { diff: false },
   use: {
     baseURL: `http://${HOST}:${PORT}`,
     trace: "retain-on-failure",

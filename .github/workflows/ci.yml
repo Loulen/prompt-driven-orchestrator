@@ -8,8 +8,8 @@ on:
 # One run per PR and one on `main`: a newer push cancels the older run. On `main`,
 # the release commit (release-on-main.yml) follows a merge by some thirty seconds and
 # holds its tree plus the bump: only its run goes to the end. The run of the merge
-# commit could not pass anyway: `origin/main` had already moved to the release commit,
-# which the E2E compare HEAD with (ADR-0117).
+# commit would test a tree that `main` has already left: the E2E cut their Runs from
+# `origin/main` (ADR-0117), which is the release commit by then.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -172,9 +172,9 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5]
     steps:
-      # Full history and the remote branches: the E2E cut their Runs from the
-      # repository's default branche source (`origin/main`, ADR-0117) and compare
-      # them with HEAD, as in a developer's clone.
+      # Full history and the remote branches, as in a developer's clone: the E2E
+      # cut their Runs from the repository's default branche source (`origin/main`,
+      # ADR-0117).
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

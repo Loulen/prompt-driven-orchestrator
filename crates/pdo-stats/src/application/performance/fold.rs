@@ -89,6 +89,9 @@ pub fn fold_performance(
         let run_waited: f64 = waits.values().sum();
 
         let mut pending: HashMap<(String, i64), PendingNode> = HashMap::new();
+        // When the clock of each execution started. An interruption leaves it:
+        // a session back with its Runner runs on from there.
+        let mut clock_starts: HashMap<(String, i64), String> = HashMap::new();
         let mut node_starts: HashMap<(String, i64), Vec<NodeStartRecord>> = HashMap::new();
         let mut pipeline_manager_started: Option<String> = None;
         let mut merge_resolver_started: Option<MergeResolverPending> = None;
@@ -144,10 +147,18 @@ pub fn fold_performance(
                     if node_type == "script" {
                         continue;
                     }
+                    let key = (node_id, iter);
+                    if !event.is_session_back() {
+                        clock_starts.remove(&key);
+                    }
+                    let started_at = clock_starts
+                        .entry(key.clone())
+                        .or_insert_with(|| event.ts.clone())
+                        .clone();
                     pending.insert(
-                        (node_id, iter),
+                        key,
                         PendingNode {
-                            started_at: event.ts.clone(),
+                            started_at,
                             harness,
                             session_id,
                             isolated,

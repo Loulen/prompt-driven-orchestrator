@@ -31,6 +31,10 @@ async fn fixture(tweak: impl FnOnce(&mut RunnerSetup)) -> Fixture {
     .await
 }
 
+/// Stats › Performance over every Run, computed afresh.
+const PERFORMANCE: &str =
+    "/stats/performance?from=1970-01-01T00:00:00Z&to=2100-01-01T00:00:00Z&refresh=true";
+
 /// The attempts `w`'s `NodeStarted` recorded, in order.
 async fn attempts_of_w(f: &Fixture, run_id: &str) -> Vec<Value> {
     events(&f.daemon, run_id)
@@ -57,7 +61,15 @@ async fn a_runner_presumed_lost_that_links_again_gets_its_node_back_on_the_same_
     let run_id = create_run(&f.daemon).await;
     wait_node(&f.daemon, &run_id, "w", "running").await;
     let first = pid_of(&f, "1.1").await;
-    let started_at = run_state(&f.daemon, &run_id).await["nodes"]["w"]["started_at"].clone();
+    // A wait declared, then lifted, before the loss.
+    let wait_user = format!("/runs/{run_id}/nodes/w/wait-user");
+    post(&f, &wait_user, json!({ "message": "which one?" })).await;
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    post(&f, &format!("{wait_user}/lift"), json!({})).await;
+    let before = run_state(&f.daemon, &run_id).await["nodes"]["w"].clone();
+    let started_at = before["started_at"].clone();
+    let waited_ms = before["iterations"][0]["waited_ms"].as_i64().unwrap();
+    assert!(waited_ms >= 1_000, "{before:#}");
 
     // Lost, then linked again at once: the provider signals it.
     assert!(f.control.runners.presume_lost(RUNNER));
@@ -96,8 +108,29 @@ async fn a_runner_presumed_lost_that_links_again_gets_its_node_back_on_the_same_
         run["nodes"]["w"]["iterations"][0]["started_at"], started_at,
         "{run:#}"
     );
+    assert_eq!(
+        run["nodes"]["w"]["iterations"][0]["waited_ms"], waited_ms,
+        "{run:#}"
+    );
     // It completes as if nothing happened.
     completes(&f, &run_id, "1.1", 1).await;
+
+    // Performance measures it as the state of the Run does.
+    let run = run_state(&f.daemon, &run_id).await;
+    let iteration = &run["nodes"]["w"]["iterations"][0];
+    assert_eq!(iteration["waited_ms"], waited_ms, "{run:#}");
+    let at = |key: &str| {
+        chrono::DateTime::parse_from_rfc3339(iteration[key].as_str().unwrap())
+            .unwrap()
+            .timestamp_millis()
+    };
+    let performance = f.daemon.get_json(PERFORMANCE).await;
+    let row = &performance["by_pipeline"][0]["nodes"][0];
+    assert_eq!(row["id"], "w", "{performance:#}");
+    let median = |metric: &str| row["harnesses"][0][metric]["stats"]["median"].as_f64();
+    let total = at("completed_at") - at("started_at");
+    assert_eq!(median("duration"), Some(total as f64), "{row:#}");
+    assert_eq!(median("wait_duration"), Some(waited_ms as f64), "{row:#}");
 }
 
 #[tokio::test]

@@ -78,13 +78,17 @@
 //! a `NodeCompleted`/`NodeAutoCompleted` for the *same* `(node_id, iter)` before
 //! any other terminal event for that key. This single rule, applied by walking
 //! the raw event log exactly like `pdo_run::adapters::run_cost::compute_run_cost_breakdown`
-//! does for cost, is what naturally satisfies three separate acceptance criteria
-//! with no extra bookkeeping:
+//! does for cost, is what naturally satisfies the acceptance criteria below
+//! with no extra bookkeeping (the session back alone needs its first start
+//! remembered):
 //!
 //! - a loop lap or a restart is a distinct `(node_id, iter)` key → two
 //!   observations, not one;
 //! - an attempt stopped before its restart (`NodeStopped`/`NodeFailed` on that
 //!   key) is simply never matched to a `NodeCompleted` → excluded;
+//! - an execution interrupted by the loss of its Runner, then back with its
+//!   session (`Event::is_session_back`), is one observation, from its first
+//!   start;
 //! - a script node (`node_type == "script"`) never opens a pending attempt at
 //!   all → never appears in Performance (out of scope, like a failed attempt).
 //!

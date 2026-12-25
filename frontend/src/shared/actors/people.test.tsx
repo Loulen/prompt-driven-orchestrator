@@ -108,7 +108,8 @@ it("draws an avatar by who it is, and a stack that names those it hides", () => 
   expect(["Alice Martin", "Ada Byron Lovelace", "bob", "  ", "élise durand"].map(initials)).toEqual(["AM", "AL", "B", "?", "ÉD"]);
   // The same hue at each visit, whatever the case, and all of them used.
   expect([avatarHue("  alice martin "), avatarHue("")]).toEqual([avatarHue("Alice Martin"), 5381 % AVATAR_HUES]);
-  expect(new Set(Array.from({ length: 64 }, (_, i) => avatarHue(`identified:test/user-${i}`))).size).toBe(AVATAR_HUES);
+  // Each is one the stylesheet has a colour for: a negative one would leave a person grey.
+  expect([...new Set(Array.from({ length: 64 }, (_, i) => avatarHue(`identified:test/user-${i}`)))].sort()).toEqual(Array.from({ length: AVATAR_HUES }, (_, i) => i));
 
   const twelve = Array.from({ length: 12 }, (_, i) => ({ name: `Person ${String.fromCharCode(65 + i)}` }));
   render(
@@ -118,10 +119,13 @@ it("draws an avatar by who it is, and a stack that names those it hides", () => 
       <Avatar name="implement" actor={{ kind: "agent", run_id: "r", node_id: "n" }} src="/ignored.png" />
       <Avatar name="nightly" kind="trigger" />
       <AvatarStack people={[]} />
+      <AvatarStack people={twelve.slice(0, 1)} />
       <AvatarStack people={twelve.slice(0, 3)} />
       <AvatarStack people={twelve} />
     </>,
   );
+  // Eleven in all, each overlapping the one before in its stack.
+  expect([document.querySelectorAll(".d-av").length, document.querySelectorAll(".d-av[data-stacked]").length]).toEqual([11, 4]);
   const drawn = screen.getAllByRole("img").map((el) => {
     const { hue, ...data } = el.dataset;
     const inside = el.querySelector("img") ? "photo" : el.querySelector("svg") ? "glyph" : el.textContent;
@@ -133,6 +137,7 @@ it("draws an avatar by who it is, and a stack that names those it hides", () => 
     "Olivier Lambert: photo in a hue off hollow 24",
     "implement: glyph neutral 20",
     "nightly: glyph neutral 20",
+    "Person A: PA in a hue 16",
     ...["Person A: PA in a hue 16", "Person B: PB in a hue stacked 16", "Person C: PC in a hue stacked 16"],
     ...["Person A: PA in a hue 16", "Person B: PB in a hue stacked 16", "Person C: PC in a hue stacked 16"],
     `9 more: ${twelve.slice(3).map((p) => p.name).join(", ")}: +9 neutral 16`,

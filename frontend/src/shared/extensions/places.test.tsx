@@ -201,6 +201,8 @@ it("a mark sits at the end of its row's first line, in order, a failing one show
     "[ Enable trigger] Nightly trigger/item of t1 ! trigger/item of t1 <circle: Never fired> ship <calendar-clock> off [<trash2> Delete trigger] [<ellipsis> More actions for Nightly]",
     "statusbar of nothing ! statusbar of nothing review/file of src/lib.rs",
   ]);
+  // On one line in a row of a list, over several where there is room.
+  expect(["trigger/item", "statusbar"].map((place) => [...screen.getByTestId(`extension-decorations-${place}`).classList].filter((c) => /flex/.test(c)).join(" "))).toEqual(["inline-flex flex-nowrap", "inline-flex flex-wrap"]);
   expect(screen.getAllByTitle("This element of the extension demo failed.").map((e) => e.textContent)).toEqual(["!", "!"]);
   expect(screen.getByTestId("none")).toBeEmptyDOMElement();
 });
@@ -236,6 +238,8 @@ it("the Start and End cards of a Run make room for the extensions' marks, a work
   await show("a mark that shows nothing", [mark("marker/item", "spy", "Spy")]);
   await show("a mark that fails", [mark("marker/item", "broken", "Boom")]);
   await show("a mark", both);
+  // Each keeps its name, on a line of its own over the marks.
+  expect([...document.querySelectorAll(".cv-mk__head")].map((head) => head.textContent)).toEqual(["Start", "Done"]);
   act(() => updateAppearance((a) => ({ ...a, compactNodes: true })));
   canvases["with Compact nodes"] = cards();
   act(() => updateAppearance((a) => ({ ...a, compactNodes: false, elements: { ...a.elements, "run.canvas.ext.demo:one": false } })));

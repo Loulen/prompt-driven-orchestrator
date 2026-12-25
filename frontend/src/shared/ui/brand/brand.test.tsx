@@ -40,7 +40,7 @@ it("the page wears the mark it is served under, PDO's when it names none or one 
     for (const drawn of [mark, lockup]) expect([drawn.innerHTML.includes("var(--brand-accent)"), drawn.innerHTML.includes("--primary")]).toEqual([true, false]);
     expect(mark).toHaveClass("acogni-brand");
     if (served === "acogni-driver") expect([lockup.textContent, lockup.querySelector("svg")!.getAttribute("viewBox")]).toEqual(["Driver", "-60 -1540 6970 2100"]);
-    else expect([lockup.textContent, lockup.querySelector("svg")!.getAttribute("viewBox")]).toEqual(["PDO", "0 0 64 64"]);
+    else expect([lockup.textContent, lockup.querySelector(".tr-lockup__mark.acogni-brand")!.getAttribute("viewBox")]).toEqual(["PDO", "0 0 64 64"]);
     const look = [served, currentBrand().id, brandName(), mark.getAttribute("viewBox"), lockup.dataset.testid];
     expect(mark.dataset.brand).toBe(currentBrand().id);
     unmount();

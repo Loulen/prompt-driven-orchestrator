@@ -32,8 +32,8 @@ it("shows what every extension adds there, handed the host's context and props, 
   serveExtensions(
     daemon,
     [
-      anExtension("board", [place("section", "own", { component: "Line" })], { locations: [{ id: "board/card", label: "A card", accepts: ["section", "action"] }] }),
-      anExtension("notes", [place("section", "note", { component: "Line", when: { eq: ["card.open", "true"] } }), place("section", "closed", { component: "Line", when: { eq: ["card.open", "false"] } }), place("section", "broken", { component: "Boom" }), place("section", "missing"), place("action", "pin", { label: "Pin it" }), at(nobody, "section", "lost", { component: "Line" })]),
+      anExtension("board", [place("section", "own", { component: "Line" })], { locations: [{ id: "board/card", label: "A card", accepts: ["section", "action"] }, { id: "board/foot", label: "Its foot", accepts: ["section"] }] }),
+      anExtension("notes", [at("board/foot", "section", "alone", { component: "Line" }), place("section", "note", { component: "Line", when: { eq: ["card.open", "true"] } }), place("section", "closed", { component: "Line", when: { eq: ["card.open", "false"] } }), place("section", "broken", { component: "Boom" }), place("section", "missing"), place("action", "pin", { label: "Pin it" }), at(nobody, "section", "lost", { component: "Line" })]),
     ],
     { board: { Line }, notes: { Line, Boom: () => { throw new Error("boom"); }, pin: (context: CommandContext) => void called.push(context) } },
   );
@@ -43,6 +43,7 @@ it("shows what every extension adds there, handed the host's context and props, 
   const page = (
     <>
       <HostedContributions location="board/card" context={context} props={props} />
+      <HostedContributions location="board/foot" context={{}} props={{ tone: "alone" }} />
       <HostedContributions location={nobody} context={context} wrap={() => "a lane"} />
       <HostedContributions location="board/card" context={{ card: { open: false } }} wrap={(element, rendered) => <div>{element.label} {rendered}</div>} />
       <Own />
@@ -55,6 +56,7 @@ it("shows what every extension adds there, handed the host's context and props, 
     "board loud: {\"run\":null,\"project\":null,\"card\":{\"id\":\"c1\",\"open\":true},\"location\":\"board/card\"}",
     "notes loud: {\"run\":null,\"project\":null,\"card\":{\"id\":\"c1\",\"open\":true},\"location\":\"board/card\"}",
     "This element of the extension notes failed. [PPin it]",
+    "notes alone: {\"run\":null,\"project\":null,\"location\":\"board/foot\"}",
     "own",
     "board undefined: {\"run\":null,\"project\":null,\"card\":{\"open\":false},\"location\":\"board/card\"}",
     "closed",

@@ -394,7 +394,7 @@ it("a drawn dialog on the frame: its title, its foot, its cross only when it can
   expect(box.firstElementChild!.textContent).toBe("Drop it here");
   expect(boxRef.current).toBe(box);
   expect([...box.classList].filter((c) => c.startsWith("d-"))).toEqual(["d-dlg", "d-dlg--s", "d-framed", "d-framed--s"]);
-  expect([box.querySelector(".d-frame__title")!.getAttribute("title"), box.querySelector("footer")!.textContent]).toEqual(["Reading", "noteOK"]);
+  expect([box.querySelector(".d-frame__title")!.getAttribute("title"), box.querySelector(":scope > .d-frame > .d-frame__foot")!.textContent]).toEqual(["Reading", "noteOK"]);
   const cross = () => screen.queryByRole("button", { name: "Close import" });
   fireEvent.click(cross()!);
   rerender(dialog({ onClose: closed, closeLabel: "Close import", closeDisabledReason: "Wait" }));

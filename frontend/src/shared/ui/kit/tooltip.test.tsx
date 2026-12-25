@@ -76,6 +76,9 @@ it("opens 300 ms after the pointer moves on a control, at once on the next one, 
   over(button("Delete"));
   await settle(300);
   expect(button("Delete")).toHaveAttribute("aria-describedby", screen.getByRole("tooltip").id);
+  expect(screen.getByRole("tooltip").querySelector(".d-tip__desc")!.textContent).toBe("Removes the file");
+  // Any other key is for the page, and leaves the bubble.
+  expect([fireEvent.keyDown(document.body, { key: "a" }), bubble()]).toEqual([true, "DeleteRemoves the file"]);
   cleanup();
 
   // Switched off while it shows, as when the menu under it opens.

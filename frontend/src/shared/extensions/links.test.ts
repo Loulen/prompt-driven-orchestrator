@@ -69,6 +69,8 @@ it("reads what an address names, whatever is before its `#`, and nothing in anot
     read,
   );
   expect([links.isDeepLink(null), links.isRunLink(undefined), links.isPipelineLink(null)]).toEqual([false, false, false]);
+  // No name at all, or the app would look for a Pipeline called « undefined ».
+  expect(links.parsePipelineNameLink("#/pipelines/%E0%A4%A")).toBeNull();
 });
 
 it("writes each link so that it reads back, and hands an extension the page's own writers", () => {

@@ -167,6 +167,7 @@ it("counts an operation once it lasted 300 ms, and says a success only past two 
   expect(bar()).toEqual(["Archiving run", "Approving node"]);
   archive(new Error("the worktree is locked"));
   archive(new Error("ended twice"));
+  expect(bar()).toEqual(["Approving node"]);
   approve();
   expect([bar(), toasts()]).toEqual([[], ["Archiving run failed: the worktree is locked"]]);
 
@@ -242,7 +243,7 @@ it("takes the answers the page asked for before its code, once and while they ar
 
 it("goes to the sign-in page a refusal names, once, to come back where it was", async () => {
   const page = { error: "unauthenticated", redirect: "/ext/test/sign-in" };
-  const signIn = async ({ hash = "", link = [], status = 401, body = page }: { hash?: string; link?: (string | null)[]; status?: number; body?: object }) => {
+  const signIn = async ({ hash = "", link = [], status = 401, body = page }: { hash?: string; link?: (string | null)[]; status?: number; body?: object | null }) => {
     resetSignInForTests();
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, origin: "http://localhost", pathname: "/", search: "?a=1", hash, assign });
@@ -262,6 +263,7 @@ it("goes to the sign-in page a refusal names, once, to come back where it was", 
     "no page named": [{ body: { error: "unauthenticated", reason: "a token is required" } }, []],
     "a page that is no address": [{ body: { ...page, redirect: 42 } }, []],
     "an empty page": [{ body: { ...page, redirect: "" } }, []],
+    "no word at all": [{ body: null }, []],
     "another refusal": [{ status: 403, body: { ...page, error: "operation_refused" } }, []],
     "not a 401": [{ status: 403 }, []],
   };

@@ -150,6 +150,11 @@ it("walks a series of images and diagrams without going round, each one fitted a
   expect([id("image").getAttribute("src"), screen.getByRole("dialog").getAttribute("aria-label"), screen.getByRole("dialog").getAttribute("aria-modal")]).toEqual(["/a.png", "The plan", "true"]);
   expect(seen(id("bar"))).toEqual(["[off <zoom-out> Zoom out] 100% [<zoom-in> Zoom in] [off <maximize> Fit]"]);
   expect(["prev", "next", "counter"].map((name) => screen.queryByTestId(`viewer-${name}`))).toEqual([null, null, null]);
+  cleanup();
+
+  // Two are a series already.
+  open(series.slice(0, 2));
+  expect(["prev", "next", "counter"].map((name) => id(name).textContent)).toEqual(["", "", "1 of 2"]);
 });
 
 it("zooms by its buttons or the wheel, from the fitted view to 8 times it, moves under a drag, and keeps the page still", async () => {
@@ -262,6 +267,7 @@ it("a diagram is drawn from its source on a card, at its own size, shrunk to the
     await settle(50);
     const box = screen.queryByTestId("viewer-mermaid-svg");
     if (box) expect(box.querySelector("svg g")).not.toBeNull();
+    expect(screen.getByTestId("viewer-mermaid")).toHaveClass("border", "bg-surface-1");
     expect([name, screen.queryByTestId("mermaid-error")?.textContent ?? null]).toEqual([name, answer === null ? "graph TD; A-->B" : null]);
     got.push([name, box ? [box.style.width, box.style.height] : [], lies()]);
     unmount();

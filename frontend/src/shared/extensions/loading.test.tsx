@@ -41,6 +41,7 @@ const version = (entry: ExtensionEntry, v: string) => ({ ...entry, version: v })
 
 it("imports the interface of each extension, but one built for another React or another module, and says which", async () => {
   const react = hostReactMajor();
+  expect(React.version.split(".")[0]).toBe(String(react));
   daemon.on("GET /ext", [
     anExtension("notes"),
     { id: "bare", name: "Bare", version: "0.1.0" },

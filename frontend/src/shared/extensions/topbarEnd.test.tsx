@@ -156,6 +156,7 @@ it("a counter is read once and at each event of its own extension, a burst for o
   await step({ count: 6 }, { ...mine, extension: "other" }, { type: "hosted_session_changed", session: { id: "s", extension: "other" } }, { type: "pipeline_changed" });
   await step({ count: 0 }, mine);
   await step({ count: 7 }, mine);
+  await step({ count: 1 }, mine);
   await step(new Status(500), mine);
   expect(got).toEqual([
     ["Inbox, 3 (3)", 0, 1, "Inbox | 3 notes for you"],
@@ -167,6 +168,7 @@ it("a counter is read once and at each event of its own extension, a burst for o
     ["Inbox, 5 (5)", 0, 0, "Inbox"],
     ["Inbox", 0, 1, "Inbox"],
     ["Inbox, 7 (7)", 0, 1, "Inbox"],
+    ["Inbox, 1 (1)", 0, 1, "Inbox"],
     ["Inbox", 0, 1, "Inbox"],
   ]);
   expect(bar()).toEqual(["Inbox", "Sync", "Board", "theirs"]);

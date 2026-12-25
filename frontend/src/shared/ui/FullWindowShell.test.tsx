@@ -160,6 +160,8 @@ it("a strip of tabs too long for its place fades on the side where some are hidd
       ["wide enough again", () => ((strip.shown = 500), resized(rail)), "none"],
       ["one tab more", () => ((strip.all = 600), rerender(<Surface railPlacement="top" rail={[{ id: "a", label: "Alpha" }, { id: "d", label: "Delta" }]} />)), "black fades"],
     ];
+    // A long name is cut in its tab, and whole on hover.
+    expect(within(rail).getByTitle("Alpha")).toHaveClass("max-w-48", "truncate");
     const got = steps.map(([name, gesture]) => (gesture(), [name, fades()]));
     expect(got).toEqual(steps.map(([name, , fade]) => [name, fade]));
   } finally {

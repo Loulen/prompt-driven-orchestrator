@@ -174,7 +174,7 @@ it("several values: the list stays open between choices, and the closed one sums
     [() => fireEvent.click(option("plan")), "grill,auto-triage", ["2 pipelines", "grill, auto-triage", true, "2 selected"]],
     [() => fireEvent.click(option("grill")), "auto-triage", ["auto-triage", "auto-triage", true, "1 selected"]],
     [() => fireEvent.click(option("review").querySelector("button")!), "review", ["review", "review", true, "1 selected"]],
-    [() => fireEvent.change(field, { target: { value: "TRI" } }), "review", ["review", "review", true, "1 selected"]],
+    [() => (fireEvent.keyDown(field, { key: "T" }), fireEvent.change(field, { target: { value: "TRI" } })), "review", ["review", "review", true, "1 selected"]],
     [() => (fireEvent.keyDown(field, { key: "ArrowUp" }), fireEvent.keyDown(field, { key: "Enter" })), "review,triage", ["2 pipelines", "review, triage", true, "2 selected"]],
     [() => (fireEvent.keyDown(field, { key: "ArrowDown" }), fireEvent.keyDown(field, { key: "Enter" })), "review,triage,auto-triage", ["3 pipelines", "review, triage, auto-triage", true, "3 selected"]],
     [() => fireEvent.click(screen.getByRole("button", { name: "All" })), "", ["All", "All", false, "0 selected"]],
@@ -203,4 +203,8 @@ it("several values: the list stays open between choices, and the closed one sums
   fireEvent.keyDown(box, { key: "ArrowUp" });
   fireEvent.keyDown(box, { key: " " });
   expect(says()).toEqual(["2 pipelines", "renamed, grill", true, "2 selected"]);
+  // « All » clears a single value too.
+  fireEvent.click(option("grill"));
+  fireEvent.click(screen.getByRole("button", { name: "All" }));
+  expect(says()).toEqual(["All", "All", false, "0 selected"]);
 });

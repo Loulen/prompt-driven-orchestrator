@@ -71,6 +71,7 @@ it("what closes a window and what sends it: Escape, its cross, a whole click on 
     ["Cmd+Enter", () => key(field("Name"), "Enter", { metaKey: true }), "sent"],
     ["Ctrl+Shift+Enter, which expands", () => key(field("Name"), "Enter", { ctrlKey: true, shiftKey: true }), ""],
     ["Enter alone", () => key(field("Name"), "Enter"), ""],
+    ["Ctrl+V, to paste", () => key(field("Name"), "v", { ctrlKey: true }), ""],
   ];
   const run = (more: typeof gestures = []) => {
     const dialog = screen.getByRole("dialog", { name: "New Run" });
@@ -98,6 +99,7 @@ it("what closes a window and what sends it: Escape, its cross, a whole click on 
 
   // The drawn window closes on the press itself.
   render(<OverlayDialog title="New Run" {...on}>{inside}</OverlayDialog>);
+  expect(screen.getByRole("dialog").querySelector(":scope > .d-frame > .d-frame__head")).not.toBeNull();
   expect(document.activeElement).toBe(field("Name"));
   expect(run()).toEqual(lines(gestures));
   // The Escape that closes it stops there: the page that holds it stays.
@@ -225,6 +227,9 @@ it("Tab goes round inside a window, brings a lost focus back in, and is left alo
     // Any other key is not its business, wherever the focus is.
     act(() => button("Page").focus());
     expect([keepTabInside(new KeyboardEvent("keydown", { key: "a" }), dialog), at()]).toEqual([false, "Page"]);
+    // Nor is a Tab from a list drawn over it: the list hears it, and closes.
+    act(() => button("In a list").focus());
+    expect(keepTabInside(new KeyboardEvent("keydown", { key: "Tab" }), dialog)).toBe(false);
   } finally {
     delete (HTMLElement.prototype as { offsetParent?: unknown }).offsetParent;
   }
@@ -252,7 +257,7 @@ const archive = () => request("POST", "/runs/r1/commands", { label: "Archiving r
 const working = () => useOperationsStore.getState().operations.map((o) => o.label);
 const toasts = () => useToasts.getState().toasts.map(({ kind, title, message }) => ({ kind, title, message }));
 /** The confirmation under its title bar. */
-const says = () => seen(screen.getByRole("dialog").querySelector(".d-frame__body")!).concat(seen(screen.getByRole("dialog").querySelector("footer")!));
+const says = () => ["body", "foot"].flatMap((part) => seen(screen.getByRole("dialog").querySelector(`:scope > .d-frame > .d-frame__${part}`)!));
 
 it("a confirmation waits for its action, locked, keeps a refusal on screen, and closes when it is done", async () => {
   const refusal = later(new Status(409, { error: "2 child runs are still live" }));

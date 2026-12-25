@@ -82,6 +82,8 @@ it("each state of a button: what it shows, what its hover says, and whether a cl
     press(main, " ");
     // Greyed, never `disabled`: the keyboard reaches it, and its hover says why.
     expect([name, (main as HTMLButtonElement).disabled]).toEqual([name, false]);
+    // And leaves it: Tab is never held back.
+    expect([name, fireEvent.keyDown(main, { key: "Tab" })]).toEqual([name, true]);
     const look: Look = { shows: seen(container).join(" "), done: go.mock.calls.length, says: await hover(main) };
     if (main.dataset.pending) look.is = main.dataset.pending;
     got[name] = look;
@@ -164,7 +166,7 @@ it("a split button's chevron opens its variants, tells their state, and says wha
     </SplitButton>,
   );
   const chevron = screen.getByRole("button", { name: "More approve options" });
-  expect([chevron.dataset.testid, chevron.dataset.indicator, chevron.getAttribute("aria-haspopup"), await hover(chevron)]).toEqual(["approve-menu", "true", "menu", "Auto-approve armed"]);
+  expect([chevron.dataset.testid, chevron.dataset.indicator, chevron.querySelectorAll(".d-split__dot").length, chevron.getAttribute("aria-haspopup"), await hover(chevron)]).toEqual(["approve-menu", "true", 1, "menu", "Auto-approve armed"]);
   for (const key of ["ArrowDown", "ArrowUp"]) {
     chevron.focus();
     fireEvent.keyDown(chevron, { key });
@@ -231,6 +233,7 @@ it("the keys of a group of choices and of a strip of tabs: they turn round, and 
     const all = () => screen.getAllByRole(role);
     const group = screen.getByRole(role === "tab" ? "tablist" : "radiogroup", { name: "Scope" });
     expect(seen(group)).toEqual(shows);
+    if (role === "tab") expect([...group.querySelectorAll(".d-tab__n")].map((el) => el.textContent)).toEqual(["50", "edited"]);
     const said = [];
     for (const it of all()) said.push(await hover(it));
     expect(said).toEqual(tips);
@@ -314,11 +317,19 @@ it("the pieces that only show something: texts, states, progress, and a head tha
     ["section", <Section title="Deploys" count={3} aside="2 live"><p>body</p></Section>, ["[<chevron-down> Deploys 3] 2 live", "body"]],
     ["section closed", <Section title="Deploys" count={0} closed><p>body</p></Section>, ["[<chevron-right> Deploys 0]"]],
   ];
+  /** The part the stylesheet draws apart: its tone, its columns, its caps. */
+  const drawn: Record<string, string[]> = {
+    "banner with its own icon": [".lucide-lock.d-banner__icon"],
+    "banner on several lines, nothing to hover": [".d-banner[data-wrap] > .d-banner__text", ".d-banner[data-wrap] > .d-banner__actions"],
+    facts: [".d-kv__row > dt"],
+    section: [".d-caps.d-sec__title"],
+  };
   const got = pieces.map(([name, ui]) => {
     const { container, unmount } = render(ui);
     const lines = seen(container, { titles: true });
     // Every colour written on an element is a token of the Theme, never a value of its own.
     expect(container.innerHTML).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|font-size:/i);
+    expect([name, (drawn[name] ?? []).filter((part) => container.querySelector(part) === null)]).toEqual([name, []]);
     if (name === "nothing yet") expect(screen.getByRole("status")).toHaveTextContent("No environment");
     if (name === "a text that names a field") expect([...container.querySelectorAll("code.d-code")].map((el) => el.textContent)).toEqual(["port", "8080"]);
     if (name === "chip") fireEvent.click(screen.getByRole("button", { name: "Remove production" }));
@@ -417,7 +428,7 @@ it("what a cut text and a waiting button look like, as the stylesheet draws them
     // Its reason, whole on lines of its own.
     ".d-banner[data-detail]": { "flex-wrap": "wrap" },
     ".d-banner__detail": { "flex-basis": "100%", "white-space": "pre-wrap", "overflow-wrap": "anywhere" },
-    ".d-banner[data-wrap]": { display: "grid" },
+    ".d-banner[data-wrap]": { display: "grid", "padding-block": "var(--g-2)" },
     ".d-banner[data-wrap] .d-banner__title": { "grid-row": "1", "white-space": "normal", "font-weight": "var(--w-regular)", "min-width": "0" },
     ".d-banner[data-wrap] .d-banner__text": { "grid-row": "2", "grid-column": "2", "white-space": "normal", "text-overflow": "clip", "font-weight": "var(--w-regular)" },
     ".d-banner[data-wrap] .d-banner__actions": { "grid-column": "3" },

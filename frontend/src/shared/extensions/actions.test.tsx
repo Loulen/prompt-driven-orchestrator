@@ -81,6 +81,8 @@ async function hint(name: string) {
 
 it("each place shows its own actions, by extension in a menu, and hands their command what it acts on", async () => {
   const { container } = render(<Screen />);
+  // Without an extension, not even the line that parts its actions from the page's.
+  expect(container.querySelector("hr")).toBeNull();
   serveExtensions(daemon, [], {});
   await settle();
   expect(seen(container)).toEqual(["[<ellipsis> More]"]);
@@ -244,6 +246,7 @@ it("a command opens New Run with what it gives, cleaned, under its own extension
   const cleaned = {
     "wrong types": clean({ project: 3, repositories: ["/r/a", "", 4, " /r/b "], name: "", input: "go", extra: true }),
     "blank texts": clean({ project: " ", name: "  ", input: "\n", origin: " " }),
+    "one thing": clean({ input: "go" }),
     "an origin": clean({ name: "n", origin: "  From Project · T-1 " }),
     "data nobody claims": clean({ data: { key: 1 } }),
     "an extension without data": clean({ extension: "test" }),
@@ -254,6 +257,7 @@ it("a command opens New Run with what it gives, cleaned, under its own extension
   expect(cleaned).toEqual({
     "wrong types": { repositories: ["/r/a", "/r/b"], input: "go" },
     "blank texts": "nothing",
+    "one thing": { input: "go" },
     "an origin": { name: "n", origin: "From Project · T-1" },
     "data nobody claims": "nothing",
     "an extension without data": "nothing",

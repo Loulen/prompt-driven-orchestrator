@@ -46,7 +46,7 @@ loops:
 
 const TWO_TOPICS: &str = "---\ntopics: [one, two]\n---\n";
 
-async fn complete(w: &World, node_id: &str, output: &str) {
+pub async fn complete(w: &World, node_id: &str, output: &str) {
     complete_lap(w, node_id, 1, output).await;
 }
 
@@ -71,7 +71,7 @@ async fn complete_lap(w: &World, node_id: &str, iter: i64, output: &str) {
 
 /// Hold the events of this `kind` (of this `node_id` and `iter`) on their way
 /// into the log: each waits for one `notify_one`.
-fn hold(w: &World, kind: EventKind, lap: Option<(&str, i64)>) -> Arc<Notify> {
+pub fn hold(w: &World, kind: EventKind, lap: Option<(&str, i64)>) -> Arc<Notify> {
     let released = Arc::new(Notify::new());
     let lap = lap.map(|(node_id, iter)| (node_id.to_string(), iter));
     *w.store.held.lock().unwrap() = Some((kind, lap, released.clone()));
@@ -273,7 +273,7 @@ async fn a_halt_during_a_retry_stops_the_lap_the_retry_started() {
 }
 
 /// The ends the log holds, in order.
-fn ends(w: &World) -> Vec<EventKind> {
+pub fn ends(w: &World) -> Vec<EventKind> {
     kinds(w, "r1")
         .into_iter()
         .filter(|k| matches!(k, EventKind::RunHalted | EventKind::RunCompleted))

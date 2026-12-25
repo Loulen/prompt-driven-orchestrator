@@ -1,5 +1,5 @@
 //! The check of each node lifecycle event: a completion, a start, a failure,
-//! an interrupt, a stale mark.
+//! an interrupt, a stale mark. And of the completion of the Run.
 
 use super::*;
 
@@ -216,4 +216,33 @@ pub(super) fn validate_stale(state: &RunState, event: &Event) -> Verdict {
         )),
         _ => Verdict::Allow,
     }
+}
+
+/// Validate a `RunCompleted`: the backstop of the end written under the
+/// admission lock (`scheduler::run_end`).
+///
+/// A second one is a no-op. On a Run that is over, paused or parked by its
+/// routing it is a **reject**, not a no-op: on a no-op `append_event` answers
+/// `Ok`, and what follows the end of a Run (its build caches purged, its
+/// sessions stopped, its resume point deleted) would hit a live one.
+pub(super) fn validate_run_completed(state: &RunState, event: &Event) -> Verdict {
+    if state.status == RunStatus::Completed {
+        return Verdict::noop("the run is already completed");
+    }
+    if !run_accepts_lifecycle(&state.status) {
+        return Verdict::reject(RejectReason::RunNotLive {
+            run_id: state.run_id.clone(),
+            status: state.status.clone(),
+            node_id: String::new(),
+            iter: 0,
+            kind: event.kind.clone(),
+        });
+    }
+    if state.is_parked_by_routing() {
+        return Verdict::reject(RejectReason::RunParkedByRouting {
+            run_id: state.run_id.clone(),
+            reason_code: state.awaiting_reason_code.clone().unwrap_or_default(),
+        });
+    }
+    Verdict::Allow
 }

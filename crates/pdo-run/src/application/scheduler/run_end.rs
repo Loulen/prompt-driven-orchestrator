@@ -1,22 +1,28 @@
-//! The end of a Run at `End`: `RunCompleted`, or `RunHalted` for an edge with a
-//! `reason:`.
+//! The normal end of a Run: `RunCompleted`, or `RunHalted` for an edge into
+//! `End` with a `reason:`. And its opposite, the park of a Run whose routing
+//! reaches no `End`.
 //!
-//! Both are decided on the log as it is now and written under the admission
+//! All are decided on the log as it is now and written under the admission
 //! lock, which every launch holds until its `NodeStarted` is in the log
 //! (`node::spawn::reserve`): a launch is either there for the end to see, or
 //! refused because the Run is over. Two passes that end the Run at once write
-//! one end, the first (CORE-665).
+//! one end, the first (CORE-665). A Run paused or parked meanwhile does not
+//! end, and a Run that ended is not parked (CORE-678).
+//!
+//! The lock is not reentrant: never call these while holding it.
 
-use tracing::error;
+use tracing::{error, warn};
 
-use crate::application::events::{emit_run_event, reload_run_state};
+use crate::application::events::{append_event, emit_run_event, reload_run_state};
 use crate::application::node::spawn::SpawnContext;
 use crate::application::node::stop_at_work::{reap_stopped, record_stops, stop_nodes_at_work};
+use crate::application::scheduler::advance::should_complete_run;
 use crate::application::scheduler::frontmatter::resolve_completed_frontmatter;
 use crate::application::scheduler::interpreter::ActionOutcome;
 use crate::application::scheduler::prune::append_auto_skips;
-use crate::domain::event::EventKind;
+use crate::domain::event::{Event, EventKind};
 use crate::domain::on_demand::started_nodes_alive;
+use crate::domain::projection::interrupt_payload;
 use crate::domain::scheduler::unreachable_nodes;
 use crate::domain::state::{RunState, RunStatus};
 use crate::Runs;
@@ -90,13 +96,93 @@ pub(super) async fn complete(
     run_state: &RunState,
 ) -> ActionOutcome {
     let _launches_held = state.admission_lock.lock().await;
-    if let Err(outcome) = still_to_end(state, ctx).await {
-        return outcome;
+    match still_to_end(state, ctx).await {
+        // Parked since `run_state` was read: only the gesture that lifts the
+        // park drives the Run on.
+        Ok(Some(run)) if run.is_parked_by_routing() => return ActionOutcome::Progressed,
+        Ok(_) => {}
+        Err(outcome) => return outcome,
     }
     let skips = untaken_branches(ctx, run_state);
     append_auto_skips(state, ctx.run_id, ctx.pipeline, ctx.artifacts_dir, &skips).await;
-    emit_run_event(state, ctx.run_id, EventKind::RunCompleted, None).await;
-    ActionOutcome::Completed
+    if append_completed(state, ctx.run_id).await {
+        ActionOutcome::Completed
+    } else {
+        ActionOutcome::Progressed
+    }
+}
+
+/// Complete the Run if every node of `expected_node_ids` is done
+/// ([`should_complete_run`]) on the log as it is now. Returns whether it did.
+pub(super) async fn complete_if_done(
+    state: &Runs,
+    run_id: &str,
+    expected_node_ids: &[String],
+    complete_when_awaiting_user: bool,
+) -> bool {
+    let _launches_held = state.admission_lock.lock().await;
+    let Some((_, run)) = reload_run_state(state, run_id).await else {
+        return false;
+    };
+    should_complete_run(&run, expected_node_ids, complete_when_awaiting_user)
+        && append_completed(state, run_id).await
+}
+
+/// Park the Run `AwaitingUser`, never terminal (ADR-0049): its routing reaches
+/// no `End`. Not if it ended meanwhile, and once for a same reason: the sweep's
+/// pruning and the producer's routing can both find `End` dead.
+///
+/// The payload carries both a machine `reason_code` and a human `reason`
+/// (#601), and the region a region park is about (`awaiting_region_id`).
+pub(super) async fn park(
+    state: &Runs,
+    run_id: &str,
+    reason_code: &str,
+    message: &str,
+    region_id: Option<&str>,
+) -> ActionOutcome {
+    let _launches_held = state.admission_lock.lock().await;
+    let run = reload_run_state(state, run_id).await.map(|(_, run)| run);
+    if let Some(ended) = run.as_ref().and_then(already_ended) {
+        return ended;
+    }
+    let parked = run.is_some_and(|run| {
+        run.is_parked_by_routing()
+            && run.awaiting_reason_code.as_deref() == Some(reason_code)
+            && run.awaiting_region_id.as_deref() == region_id
+    });
+    if !parked {
+        let mut payload = interrupt_payload(reason_code, message);
+        if let Some(region_id) = region_id {
+            payload["region_id"] = serde_json::json!(region_id);
+        }
+        emit_run_event(state, run_id, EventKind::RunInterrupted, Some(payload)).await;
+    }
+    ActionOutcome::Interrupted {
+        message: message.to_string(),
+    }
+}
+
+/// Append the `RunCompleted` of a Run just read as not over yet. Returns
+/// whether the log holds it: a pause does not wait for the admission lock, and
+/// the transition guard refuses the end that comes after it.
+async fn append_completed(state: &Runs, run_id: &str) -> bool {
+    let completed = Event {
+        id: None,
+        run_id: run_id.to_string(),
+        ts: pdo_kernel::clock::now_iso(),
+        kind: EventKind::RunCompleted,
+        node_id: None,
+        iter: None,
+        payload: None,
+    };
+    match append_event(state, &completed).await {
+        Ok(()) => true,
+        Err(e) => {
+            warn!("run {run_id} not completed: {e:#}");
+            false
+        }
+    }
 }
 
 /// The nodes of the branches `run` did not take, each with why.
@@ -106,8 +192,9 @@ fn untaken_branches(ctx: &SpawnContext<'_>, run: &RunState) -> Vec<(String, Stri
 }
 
 /// The Run as the log holds it now (`None`: unreadable, which holds no end
-/// back), or why this pass does not end it: another one did, or the Run waits
-/// for a node started since (ADR-0086), whose completion will end it.
+/// back), or why this pass does not end it: another one did, the Run is paused
+/// (its resume evaluates the end again, a cancel halts it), or it waits for a
+/// node started since (ADR-0086), whose completion will end it.
 async fn still_to_end(
     state: &Runs,
     ctx: &SpawnContext<'_>,
@@ -115,16 +202,24 @@ async fn still_to_end(
     let Some((_, run)) = reload_run_state(state, ctx.run_id).await else {
         return Ok(None);
     };
-    if run.status == RunStatus::Halted {
-        return Err(ActionOutcome::Halted {
-            message: run.failure_reason.unwrap_or_default(),
-        });
+    if let Some(ended) = already_ended(&run) {
+        return Err(ended);
     }
-    if run.status.is_terminal() {
-        return Err(ActionOutcome::Completed);
+    if run.status == RunStatus::Paused {
+        return Err(ActionOutcome::Progressed);
     }
     if ctx.pipeline.wait_for_started_nodes && started_nodes_alive(&run) > 0 {
         return Err(ActionOutcome::Progressed);
     }
     Ok(Some(run))
+}
+
+/// How a Run that is over ended, for the driver to stop on.
+fn already_ended(run: &RunState) -> Option<ActionOutcome> {
+    if run.status == RunStatus::Halted {
+        return Some(ActionOutcome::Halted {
+            message: run.failure_reason.clone().unwrap_or_default(),
+        });
+    }
+    run.status.is_terminal().then_some(ActionOutcome::Completed)
 }

@@ -1,0 +1,25 @@
+name: scratch
+on: { push: { branches: ["feature/CORE-641-scratch-fin8"] } }
+permissions: { contents: read }
+concurrency: { group: "scratch-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  job:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          set -o pipefail; mkdir -p out trees; base64 -d .scratch/tasks.b64 | gunzip > /tmp/tasks.json
+          for s in old=f5898d67c06df0de02476b78655895d9ceffb1a1 new=c59c3f7ab4df703639ab3ac06ece4bb06990efaf; do n=${s%%=*}; sha=${s#*=}
+            git init -q trees/$n; git -C trees/$n fetch -q --depth 1 https://github.com/Loulen/prompt-driven-orchestrator $sha; git -C trees/$n checkout -q FETCH_HEAD; [ "$(git -C trees/$n rev-parse HEAD)" = $sha ] || exit 5
+            (cd trees/$n/frontend && pnpm install --frozen-lockfile > /tmp/pnpm.log 2>&1) || { tail -20 /tmp/pnpm.log; exit 4; }
+          done
+          python3 .scratch/player.py /tmp/tasks.json trees out 18 2>&1 | tee out/log.txt
+          git -C trees/old status --short; git -C trees/new status --short
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out, path: out }

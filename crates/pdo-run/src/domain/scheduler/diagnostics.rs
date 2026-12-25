@@ -82,7 +82,8 @@ pub(super) fn unrouted_by_pruning(pruned: &[String]) -> SchedulerAction {
 }
 
 /// Is `End` dead for this Run — every branch into it died (ADR-0082), no route
-/// forced there can still arrive and no loop left to it (CORE-669)? `false` for
+/// forced there can still arrive and no loop left to it (CORE-669), nor to a
+/// node that has yet to start? `false` for
 /// a pipeline without `End`.
 ///
 /// Reads the loops' exits directly, never the whole end of the Run
@@ -93,6 +94,11 @@ pub(super) fn end_is_dead(
     frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     vars: &HashMap<String, serde_yaml::Value>,
 ) -> bool {
+    // An exit held until now by a member still to come ([`released_in_lap`]).
+    let starts_a_new_node = |action: &SchedulerAction| {
+        matches!(action, SchedulerAction::Spawn { node_id, .. }
+            if !run_state.nodes.contains_key(node_id))
+    };
     pipeline
         .nodes
         .iter()
@@ -108,7 +114,7 @@ pub(super) fn end_is_dead(
             ) && !forced_end_is_live(pipeline, run_state, &end.id, frontmatter_by_node, vars)
                 && !replay_left_loops(pipeline, run_state, frontmatter_by_node, vars)
                     .iter()
-                    .any(ends_the_run)
+                    .any(|a| ends_the_run(a) || starts_a_new_node(a))
         })
 }
 

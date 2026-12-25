@@ -63,6 +63,27 @@ fn a_node_after_the_loop_does_not_start_on_a_feeder_late_by_a_lap() {
     assert_eq!(p.done("b", "x"), ["ship1"]);
 }
 
+/// `b` ends lap 1 late, and lap 2 does not take it: its work of lap 1 is its
+/// last, `ship` starts on it.
+#[test]
+fn a_node_after_the_loop_starts_on_the_last_lap_its_feeder_ran() {
+    let edges = [
+        ("start", "a", ""),
+        ("a", "c", ""),
+        ("a", "b", "GO"),
+        ("b", "ship", "OK"),
+        ("b", "a", "AGAIN"),
+        ("c", "a", "FAIL"),
+        ("c", "end", "PASS"),
+        ("ship", "end", ""),
+    ];
+    let mut p = play(&edges, &["a", "b", "c"], 3, &[]);
+    p.done("a", "GO");
+    p.done("c", "FAIL");
+    assert_eq!(p.done("b", "OK"), NOTHING, "a may still take b at lap 2");
+    assert_eq!(p.done("a", "NO"), ["c2", "ship1"]);
+}
+
 /// `ship` also waits for `y`, outside the loop: `y` ended while `b` could still
 /// come, and it is `y`'s edge that starts `ship` once `b` cannot.
 #[test]
@@ -95,17 +116,17 @@ fn a_branch_that_dies_releases_a_node_fed_from_outside_the_loop() {
 /// it leads to starts all the same when it had to wait.
 #[test]
 fn an_exhausted_loop_s_exit_starts_once_the_branch_it_waited_for_dies() {
-    let mut edges = vec![
+    let edges = [
         ("start", "a", ""),
         ("a", "c", ""),
         ("a", "s", ""),
         ("s", "b", "GO"),
-        ("b", "ship", ""),
+        ("b", "ship", "OK"),
         ("b", "a", "AGAIN"),
         ("a", "ship", "FAIL"),
         ("c", "a", "FAIL"),
+        ("ship", "end", ""),
     ];
-    edges.push(("ship", "end", ""));
     let mut p = play(&edges, &["a", "b", "c", "s"], 2, &[]);
     p.done("a", "x");
     p.done("s", "GO");

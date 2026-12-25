@@ -180,6 +180,72 @@ fn a_node_outside_the_loop_that_does_not_feed_a_member_releases_its_join() {
     assert_eq!(p.done("y", "NO"), ["c1"]);
 }
 
+/// The same two nodes away: `w`, between `y` and `b`, is pruned, then `b`, and
+/// the join held for them does not keep them alive.
+#[test]
+fn a_branch_pruned_outside_the_loop_releases_the_join_it_led_to() {
+    let edges = [
+        ("start", "a", ""),
+        ("start", "y", ""),
+        ("y", "w", "GO"),
+        ("w", "b", ""),
+        ("a", "b", "GO"),
+        ("a", "c", ""),
+        ("b", "c", ""),
+        ("c", "a", "FAIL"),
+        ("c", "end", "PASS"),
+    ];
+    let mut p = play(&edges, &["a", "b", "c"], 3, &[]);
+    assert_eq!(p.done("a", "x"), NOTHING, "w may still start b");
+    assert_eq!(p.done("y", "NO"), ["c1"]);
+}
+
+/// `t` waited at lap 1 for `y`, outside the loop. `y` ends at lap 2 while `v`
+/// can still come: once it cannot, `t` first runs, at the lap in progress.
+#[test]
+fn a_member_released_by_a_node_outside_the_loop_runs_the_lap_in_progress() {
+    let edges = [
+        ("start", "a", ""),
+        ("start", "y", ""),
+        ("a", "c", ""),
+        ("a", "u", ""),
+        ("u", "v", "GO"),
+        ("v", "t", "OK"),
+        ("y", "t", "OK"),
+        ("t", "a", "AGAIN"),
+        ("c", "a", "FAIL"),
+        ("c", "end", "PASS"),
+    ];
+    let mut p = play(&edges, &["a", "c", "u", "v", "t"], 3, &[]);
+    p.done("a", "x");
+    p.done("u", "GO");
+    assert_eq!(p.done("v", "OK"), NOTHING, "y is at work");
+    p.done("c", "FAIL");
+    p.done("a", "x");
+    assert_eq!(p.done("y", "OK"), NOTHING, "u may still take v");
+    assert_eq!(p.done("u", "NO"), ["t2"]);
+}
+
+/// `d` never runs again a node already launched: `t`, which ran lap 1, will not
+/// run lap 2 on its behalf, and `c` does not wait for it.
+#[test]
+fn an_on_demand_member_at_work_holds_no_join_through_a_member_it_cannot_run_again() {
+    let mut edges = TRIANGLE.to_vec();
+    edges.extend([
+        ("a", "t", "GO"),
+        ("a", "d", ""),
+        ("d", "t", ""),
+        ("t", "c", ""),
+    ]);
+    let mut p = play(&edges, &["a", "b", "c", "t", "d"], 3, &["d"]);
+    assert_eq!(p.done("a", "GO"), ["b1", "t1"]);
+    p.all_done(&["b", "t"]);
+    p.done("c", "FAIL");
+    p.start("d", 1);
+    assert_eq!(p.done("a", "x"), ["b2"]);
+    assert_eq!(p.done("b", "x"), ["c2"]);
+}
+
 /// Who closes the lap is not the join: the Run is not parked `unrouted` while
 /// the join still has to run it.
 #[test]

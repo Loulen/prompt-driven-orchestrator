@@ -54,6 +54,7 @@ use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps, Spawn
 use crate::application::node_known::unknown_node;
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_run_pipeline_path;
+use crate::application::reopen::append_reopen;
 use crate::application::sandbox as run_sandbox;
 use crate::application::sandbox_prep::mark_sandbox_prep_ready;
 use crate::application::scheduler::advance as run_advance;

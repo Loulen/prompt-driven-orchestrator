@@ -27,7 +27,7 @@ const SESSION_DIED: &str = "session_died";
 /// Whether the death of Tentative `key` still has a node to interrupt in
 /// `events`: its iteration holds a session, and runs that very attempt.
 pub(crate) fn death_applies(events: &[Event], run: &state::RunState, key: &AttemptKey) -> bool {
-    session_holding_nodes(run)
+    session_holding_nodes(events, run)
         .iter()
         .any(|(node, iter, _)| node == &key.node_id && *iter == key.iter)
         && current_attempt(events, &key.node_id, key.iter) == key.attempt

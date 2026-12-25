@@ -744,6 +744,9 @@ mod review_comment_actor;
 #[path = "review_delivery.rs"]
 mod review_delivery;
 
+#[path = "collection_lap_death.rs"]
+mod collection_lap_death;
+
 #[path = "run_pause_reopen.rs"]
 mod run_pause_reopen;
 

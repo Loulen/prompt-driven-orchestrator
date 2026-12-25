@@ -224,17 +224,11 @@ pub fn spawn_children_settled_watcher(
             let Some(node) = parent_state.nodes.get(&node_id) else {
                 return;
             };
-            // Une itération plus récente possède désormais l’attente : ce
-            // watcher est périmé (restart du nœud → ré-adoption par la porte
-            // elle-même, qui relit les enfants vivants).
-            if node.iter != iter {
+            // Déjà terminal, stoppé ou incident : plus rien à piloter. Lu sur
+            // l’itération, jamais sur le nœud : dans une collection, il porte
+            // l’interruption ou l’itération d’un autre item.
+            if !node.lap_is_at_work(iter) {
                 return;
-            }
-            if !matches!(
-                node.status,
-                state::NodeStatus::Running | state::NodeStatus::AwaitingUser
-            ) {
-                return; // déjà terminal, stoppé ou incident : plus rien à piloter
             }
             // Sans le marqueur, l’agent n’a pas encore rendu la main : on ne
             // lui arrache jamais la complétion parce que ses enfants ont fini

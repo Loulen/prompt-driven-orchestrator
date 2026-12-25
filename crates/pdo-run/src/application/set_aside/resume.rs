@@ -17,7 +17,7 @@ use crate::application::events::{emit_run_event, load_events};
 use crate::application::paths::effective_repo_root;
 use crate::domain::event::EventKind;
 use crate::domain::projection;
-use crate::domain::state::{KeptAnswer, RunState, SetAside, SetAsidePhase};
+use crate::domain::state::{KeptAnswer, NodeStatus, RunState, SetAside, SetAsidePhase};
 use crate::Runs;
 
 /// Who asks for the Reprise, and the answer it brings.
@@ -281,22 +281,25 @@ impl Runs {
         crate::application::resume_point::restore_run_worktree(self, &state, None).await;
         let to = self.runners().name_of(&runner);
         let mut resumed = Vec::new();
-        for (node_id, node) in state.nodes.iter().filter(|(_, n)| n.set_aside) {
+        let aside_nodes = state.nodes.values().filter(|n| n.set_aside);
+        for lap in aside_nodes.flat_map(|n| n.laps_at_work()) {
+            let node_id = &lap.node_id;
             // Stopped meanwhile: nothing more comes back.
             if !self.still_live(run_id).await {
                 return;
             }
-            let cut = aside.cut.contains(node_id);
+            let cut = lap.status == NodeStatus::Running && aside.cut.contains(node_id);
             if self
                 .resume_node(
                     &state,
                     node_id,
-                    node.iter,
+                    lap.iter,
                     aside.runner_name.as_deref(),
                     &to,
                     cut,
                 )
                 .await
+                && !resumed.contains(node_id)
             {
                 resumed.push(node_id.clone());
             }

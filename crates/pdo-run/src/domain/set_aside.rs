@@ -32,25 +32,25 @@ pub struct SessionFacts {
     pub background_open: bool,
 }
 
-/// The nodes of `run` that hold a session, as [`LiveNode`]s once `facts`
-/// says what their session is (`node_id`, `iter`, its status).
+/// The laps of `run` that hold a session, as [`LiveNode`]s once `facts`
+/// says what their session is (`node_id`, `iter`, its status): one per item
+/// at work of a collection.
 pub fn live_nodes(
     run: &RunState,
     facts: impl Fn(&str, i64, &NodeStatus) -> SessionFacts,
 ) -> Vec<LiveNode> {
-    run.nodes
-        .values()
-        .filter(|node| node.status.holds_session())
-        .map(|node| {
+    run.laps_at_work()
+        .into_iter()
+        .map(|lap| {
             let SessionFacts {
                 script,
                 resumes,
                 background_open,
-            } = facts(&node.node_id, node.iter, &node.status);
+            } = facts(&lap.node_id, lap.iter, &lap.status);
             LiveNode {
-                node_id: node.node_id.clone(),
-                iter: node.iter,
-                status: node.status.clone(),
+                node_id: lap.node_id,
+                iter: lap.iter,
+                status: lap.status,
                 script,
                 resumes,
                 background_open,

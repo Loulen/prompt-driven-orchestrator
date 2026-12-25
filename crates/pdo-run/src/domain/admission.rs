@@ -112,13 +112,22 @@ pub fn count_live_node_sessions_excluding<'a>(
         }
         for node in run.nodes.values() {
             // ADR-0133: a node set aside gave its session back with its place.
-            if !node_holds_session(&node.status) || node.set_aside {
+            if node.set_aside {
                 continue;
             }
-            let is_self = exclude.as_ref().is_some_and(|x| {
-                x.run_id == run.run_id && x.node_id == node.node_id && x.iter == node.iter
-            });
-            if !is_self {
+            let is_self = |iter: i64| {
+                exclude.as_ref().is_some_and(|x| {
+                    x.run_id == run.run_id && x.node_id == node.node_id && x.iter == iter
+                })
+            };
+            // One item of a collection died, another works on: the node reads
+            // `interrupted` and still counts for one, as it did before.
+            let counts = if node.status == NodeStatus::Interrupted {
+                node.laps_at_work().iter().any(|lap| !is_self(lap.iter))
+            } else {
+                node_holds_session(&node.status) && !is_self(node.iter)
+            };
+            if counts {
                 live += 1;
             }
         }

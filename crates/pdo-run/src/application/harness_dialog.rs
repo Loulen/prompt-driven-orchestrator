@@ -144,6 +144,8 @@ impl DialogWatch {
 /// What the watch forgot in a restart of the daemon, seen by the liveness
 /// sweep on the Tentative `key` of `run`: a node still starting is watched
 /// again; one waiting on its harness's dialog is adopted, its lift is seen.
+/// The latest lap only, read on its own row: the node may read `interrupted`
+/// for another item of its collection.
 pub(crate) fn rewatch(
     watch: &DialogWatch,
     events: &[Event],
@@ -156,13 +158,16 @@ pub(crate) fn rewatch(
     let Some(node) = run.nodes.get(&key.node_id) else {
         return;
     };
-    match node.status {
-        NodeStatus::Running => {
+    if node.iter != key.iter {
+        return;
+    }
+    match node.lap_status(key.iter) {
+        Some(NodeStatus::Running) => {
             if let Some(age) = started_ago(events, &key.node_id, key.iter, now) {
                 watch.watch_starting(key, session, harness, age);
             }
         }
-        NodeStatus::AwaitingUser
+        Some(NodeStatus::AwaitingUser)
             if node
                 .awaiting
                 .as_ref()

@@ -105,9 +105,9 @@ impl<'a> Laps<'a> {
             .collect()
     }
 
-    /// The ended nodes whose edge may start `target` now. Between two members,
-    /// those that ran `lap`; or, when `lap` can no longer lead to `target`, those
-    /// that ran one it has not. A forced route already started its target,
+    /// The ended nodes whose edge may start `target` now. Of the members, those
+    /// that ran `lap`; or, when `lap` cannot lead to `target`, those that ran one
+    /// it has not: any lap for a node after the loop. A forced route already started its target,
     /// waiting for nobody.
     fn producers(&self, region: &LoopRegion, lap: i64, target: &str) -> Vec<&'a str> {
         let to_come = self.still_to_come(region, lap, None).contains(target);
@@ -122,9 +122,7 @@ impl<'a> Laps<'a> {
             .filter(|id| {
                 self.has_ended(id)
                     && !self.run_state.forced_routes.contains_key(*id)
-                    && (!is_member(region, target)
-                        || !is_member(region, id)
-                        || self.settled_at(id, from))
+                    && (!is_member(region, id) || self.settled_at(id, from))
             })
             .collect();
         producers.sort_unstable();

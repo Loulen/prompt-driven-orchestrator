@@ -279,6 +279,36 @@ fn a_join_the_lap_in_progress_no_longer_leads_to_runs_the_one_its_feeders_ran() 
     }
 }
 
+/// `b` ended at lap 1, `s` at lap 2, and lap 3 leads to neither: the join runs
+/// once, at the latest of the two.
+#[test]
+fn a_join_whose_feeders_ended_on_several_laps_runs_the_latest() {
+    let edges = [
+        ("start", "a", ""),
+        ("a", "b", "GO"),
+        ("a", "u", ""),
+        ("a", "c", ""),
+        ("u", "s", "GO"),
+        ("b", "j", "OK"),
+        ("s", "j", "OK"),
+        ("j", "a", "AGAIN"),
+        ("c", "a", "FAIL"),
+        ("c", "end", "PASS"),
+    ];
+    let mut p = play(&edges, &["a", "b", "u", "s", "j", "c"], 4, &[]);
+    p.done("a", "GO");
+    p.done("b", "OK");
+    p.done("c", "FAIL");
+    p.done("a", "x");
+    assert_eq!(p.done("u", "GO"), ["s1", "u2"]);
+    p.done("s", "OK");
+    assert_eq!(p.done("u", "GO"), ["s2"]);
+    p.done("c", "FAIL");
+    p.done("a", "x");
+    assert_eq!(p.done("s", "OK"), NOTHING, "u may still take s at lap 3");
+    assert_eq!(p.done("u", "NO"), ["j2"]);
+}
+
 /// `b -> c -> b` inside the loop, `a` feeding both: `c` waits for `b`, which
 /// only a conditional edge leads back to.
 #[test]

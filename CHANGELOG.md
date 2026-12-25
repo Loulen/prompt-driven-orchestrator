@@ -15,6 +15,44 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.3
+
+- An agent that runs `pdo node done` on its own node no longer leaves the Run stuck: its session
+  ends and the next nodes start.
+- The panel of an edge, and the path of the chat mode, no longer say "fired" or "taken" for the edge
+  going back in a loop when the review passed: they used to, because its target had already run.
+- A file imported into a running node (dropped on its terminal, or `pdo node attach`) now reaches
+  the Runner its session works on when an extension provides it, at the path the import window
+  gives. The window shows the text for the agent only once the file is there. If the Runner cannot
+  be reached or does not take the files, the import is refused with the cause and nothing is kept;
+  a file over 8 MB, which the link to such a Runner does not carry, is refused by name before
+  anything is written. Nothing changes for a node that runs on the daemon's machine.
+- A file chosen within a second of opening the import window of a node is no longer lost: the list
+  could stay empty, with "Import" off and nothing said.
+- A Retry could still launch a node twice, be refused with "still live", or leave the Run running
+  for good on a loop's old lap when a node of the same Run was finishing, or a command was moving
+  the Run forward, at the same moment. A Retry now waits for the launches under way in its Run, and
+  nothing else is launched there until it is done.
+- A Retry now stops the agents of the nodes after the retried one that are still at work or waiting
+  for someone, each lap of a collection included. They used to go on in the Run's worktree, shown
+  nowhere, beside the node that was starting again. The Retry asks first when it stops one, and
+  `pdo node retry --preview` names them.
+- `pdo node skip` on a node at work now ends its agent, as marking it done does. The agent used to
+  go on in the Run's worktree beside the next nodes.
+- The play button on a node of the canvas answers a click anywhere on it: an edge passing by the
+  corner of the card used to take the click and open its own panel.
+- The panel of an edge, and the path of the chat mode, no longer say "fired" or "taken" for a branch
+  the Run did not take. The condition of the edge is now named as such: it was shown as the last
+  value received, which it is not.
+
+## 2.143.2
+
+- A tool call its session never answered reads "no result" with a neutral icon in the Conversation and in Chat mode once its node has ended, as in the Transcript tab: it showed a green check. An answer written a few seconds after the node ended now shows without a reload.
+
+## 2.143.1
+
+- A node that starts just as the previous one ends no longer stays "Interrupted" with "server exited unexpectedly": PDO asks tmux again.
+
 ## 2.143.0
 
 - **Behavior change**: the pilot guard of a hosted session is now asked for terminating it too,

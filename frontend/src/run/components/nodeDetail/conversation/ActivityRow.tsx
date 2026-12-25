@@ -1,13 +1,15 @@
 import { useState } from "react";
-import { ChevronDown, ChevronRight, CircleCheck, CircleX, LoaderCircle } from "lucide-react";
-import { activityCount, activityDigest, activityLead, activityState, type ToolEntry } from "../../../model/conversation";
+import { ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleX, LoaderCircle } from "lucide-react";
+import { activityCount, activityDigest, activityLead, activityState, hasUnanswered, type ToolEntry } from "../../../model/conversation";
+import NoResult from "../transcript/NoResult";
 import ToolCallRow from "../transcript/ToolCallRow";
 
-const STATE_ICON = { running: LoaderCircle, error: CircleX, done: CircleCheck } as const;
+const STATE_ICON = { running: LoaderCircle, error: CircleX, unanswered: CircleDashed, done: CircleCheck } as const;
 
 /**
  * Consecutive tool calls of the thread on one line, « ✓ Tool · detail +N »:
- * the step in progress (spinning) or the latest; unfolded, each call as the
+ * the step in progress (spinning) or the first, « no result » when the iteration
+ * ended before one of them returned; unfolded, each call as the
  * Transcript tab shows it, its input and output read on demand.
  */
 export default function ActivityRow({
@@ -50,6 +52,7 @@ export default function ActivityRow({
             </span>
           </>
         )}
+        {hasUnanswered(tools, live) && <NoResult />}
         {!digest && tools.length > 1 && (
           <span className="ri-cv__actn" data-testid="conversation-activity-more">
             +{tools.length - 1}

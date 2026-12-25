@@ -1,6 +1,10 @@
 //! The operator's skip of a node that ended without its result (CORE-658):
 //! stopped or interrupted, it is skipped at once, whatever the other nodes of
-//! the Run do.
+//! the Run do. And the end of a node by the operator (a skip, a mark done) whose
+//! request is abandoned: the Run goes on all the same.
+
+use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::to_bytes;
 use pdo_kernel::Actor;
@@ -125,6 +129,12 @@ fn status(w: &World, node_id: &str) -> Option<NodeStatus> {
     state(w, "r1").nodes.get(node_id).map(|n| n.status.clone())
 }
 
+/// The session of lap `iter` of `node_id` is alive.
+fn alive(w: &World, node_id: &str, iter: i64) -> bool {
+    let session = format!("pdo-r1-{node_id}-iter-{iter}");
+    w.tmux.live.lock().unwrap().contains(&session)
+}
+
 /// Whether the log holds the command `name`.
 fn issued(w: &World, name: &str) -> bool {
     w.store.events.lock().unwrap().iter().any(|e| {
@@ -247,4 +257,92 @@ async fn a_stopped_lap_of_a_fan_out_is_skipped_and_its_barrier_fires() {
         [(1, NodeStatus::Completed), (2, NodeStatus::Skipped)]
     );
     assert_eq!(status(&w, "last"), Some(NodeStatus::Running));
+}
+
+#[tokio::test]
+async fn a_node_skipped_at_work_keeps_no_session_and_the_others_keep_theirs() {
+    let w = started(JOIN).await;
+    assert!(alive(&w, "a", 1) && alive(&w, "b", 1));
+
+    skip(&w, "a", 1).await;
+    assert_eq!(status(&w, "a"), Some(NodeStatus::Completed));
+    assert!(!alive(&w, "a", 1), "the skipped node's agent works on");
+    assert!(alive(&w, "b", 1), "b still works");
+}
+
+#[tokio::test]
+async fn a_node_skipped_while_it_waits_for_a_person_keeps_no_session() {
+    let w = started(JOIN).await;
+    let waits = event("r1", EventKind::NodeAwaitingUser, Some("a"));
+    w.runs.append_event().execute(&waits).await.unwrap();
+
+    skip(&w, "a", 1).await;
+    assert!(!alive(&w, "a", 1));
+}
+
+#[tokio::test]
+async fn a_skipped_lap_of_a_fan_out_ends_its_own_session_only() {
+    let w = started(FAN_OUT).await;
+    complete(&w, "gen", 1, "---\ntopics: [x, y]\n---\n").await;
+    assert!(alive(&w, "item", 1) && alive(&w, "item", 2));
+
+    skip(&w, "item", 1).await;
+    assert!(!alive(&w, "item", 1));
+    assert!(alive(&w, "item", 2), "the other lap still works");
+}
+
+/// `command` on `worker`, at work, its request abandoned while the Run goes
+/// on: `second` is being started, `worker`'s agent already ended. `second`
+/// gets its session all the same, in the name of who made the gesture.
+async fn abandoned_while_the_run_goes_on(command: &'static str) {
+    let w = world();
+    seed_relay(&w, "r1").await;
+    advance_run(&w.runs, "r1").await;
+    assert!(alive(&w, "worker", 1));
+    write_out(&w, "r1", "worker");
+
+    let started = Arc::new(Pause {
+        kind: EventKind::NodeStarted,
+        reached: Default::default(),
+        go: Default::default(),
+    });
+    *w.store.pause.lock().unwrap() = Some(started.clone());
+    let alice = Actor::Identified {
+        namespace: "test".into(),
+        id: "alice".into(),
+    };
+    let (runs, who) = (w.runs.clone(), alice.clone());
+    let request = tokio::spawn(async move {
+        let json = serde_json::json!({ "kind": command, "node_id": "worker", "iter": 1 });
+        let request: RunCommandRequest = serde_json::from_value(json).unwrap();
+        runs.run_command(&who, "r1".into(), request).await.status()
+    });
+    tokio::time::timeout(Duration::from_secs(10), started.reached.notified())
+        .await
+        .expect("second never started");
+    assert!(
+        !alive(&w, "worker", 1),
+        "worker's agent ends before second starts"
+    );
+
+    request.abort();
+    assert!(request.await.unwrap_err().is_cancelled());
+    started.go.notify_one();
+    settle().await;
+    assert!(alive(&w, "second", 1), "second started without a session");
+    let events = w.store.events.lock().unwrap();
+    let second = events
+        .iter()
+        .find(|e| e.kind == EventKind::NodeStarted && e.node_id.as_deref() == Some("second"));
+    assert_eq!(second.and_then(|e| e.actor()), Some(alice));
+}
+
+#[tokio::test]
+async fn a_skip_whose_request_is_abandoned_still_starts_the_next_node() {
+    abandoned_while_the_run_goes_on("skip_node").await;
+}
+
+#[tokio::test]
+async fn a_mark_done_whose_request_is_abandoned_still_starts_the_next_node() {
+    abandoned_while_the_run_goes_on("mark_node_done").await;
 }

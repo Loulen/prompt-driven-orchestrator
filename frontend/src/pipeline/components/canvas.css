@@ -133,10 +133,11 @@
 .cv-n__runs:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
 .cv-n__runs-n { flex: none; font-family: var(--font-code); font-size: var(--fs-xs); }
 .cv-n__runs .cv-kids { margin-left: auto; flex-wrap: nowrap; }
-/* The ▶ of an on-demand or skipped node, outside the card so its dimming leaves it. */
+/* The ▶ of an on-demand or skipped node: a point on the card's top right corner, in the viewport and not in the
+   card, over the edges that pass by (`NodePlayButton`). */
+.cv-n__playat { position: absolute; top: 0; left: 0; width: 0; height: 0; pointer-events: all; }
 .cv-n__play {
   position: absolute;
-  z-index: 4;
   top: -9px;
   right: -9px;
   display: grid;

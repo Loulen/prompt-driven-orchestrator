@@ -157,7 +157,7 @@ describe("the selection's gestures", () => {
       retryNodePreview.mockReset();
     });
     const pickRetry = async (status: string, affected: number) => {
-      retryNodePreview.mockResolvedValue({ downstream: [], affected_count: affected, with_artifacts: [] });
+      retryNodePreview.mockResolvedValue({ downstream: [], affected_count: affected, with_artifacts: [], sessions_ended: [] });
       const confirm = vi.fn();
       const retry = selectionItems(node(status), NOTHING_REFUSED, confirm, vi.fn()).find((i) => i.label === "Retry")!;
       retry.run();

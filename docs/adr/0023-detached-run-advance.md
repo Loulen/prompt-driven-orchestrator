@@ -25,9 +25,15 @@ every state-advancing step — runs on a **detached `tokio::spawn` task**, decou
 request future. The handler returns its response immediately. Applies to the three CLI-facing
 terminal handlers (`node_done`, `node_fail`, `node_skip`).
 
-`handle_merge_resolver_done` and the `mark_node_done` command are **not** detached: neither reaps
-its own caller, so they have no self-cancellation window, and detaching them would only trade
-response-visible errors for fire-and-forget ones.
+The operator's end of a node (`mark_node_done`, `skip_node`) runs the same remainder on the same
+detached task, but its answer **waits** for it: the operator who asked reads a Run that has
+advanced. An agent may run `pdo node skip` or `pdo node done` on its own node: the reap then ends the
+session the request came from, the answer is lost, the advance is not (amended by CORE-715; these
+commands were inline, on the belief that they never reap their own caller).
+
+`handle_merge_resolver_done` is **not** detached: it does not reap its own caller, so it has no
+self-cancellation window, and detaching it would only trade response-visible errors for
+fire-and-forget ones.
 
 The detached task is wrapped in panic isolation: a panic is logged **and** surfaced as a `RunFailed`
 event, because a panic landing after the successor's `NodeStarted` or inside the completion gate

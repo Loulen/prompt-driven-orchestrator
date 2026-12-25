@@ -52,6 +52,8 @@ export const EDGE_ABOVE_NODES = 1001;
 export const EDGE_UNDER_NODES = 0;
 /** Labels and handles of an edge drawn above the cards: one notch over it. */
 export const EDGE_LABELS_ABOVE_NODES = 1002;
+/** A card's ▶ (`NodePlayButton`): over every edge and label, which would take its click. */
+export const NODE_PLAY_Z = EDGE_LABELS_ABOVE_NODES + 1;
 /** Labels and handles of an edge drawn under the cards: level with it. */
 export const EDGE_LABELS_UNDER_NODES = 0;
 

@@ -343,6 +343,13 @@ describe("the roles of the thread (CORE-482)", () => {
     expect(screen.getByTestId("conversation-message-human")).toHaveAttribute("data-from", "human");
     expect(screen.getByTestId("conversation-activity")).toHaveTextContent("2 actions· Bash ls, Read README.md");
   });
+
+  it("says « no result » of a call the node ended without answering (CORE-662)", async () => {
+    renderPage(node({ status: "interrupted", completed_at: new Date().toISOString() }));
+    const row = await screen.findByTestId("conversation-activity");
+    expect(row).toHaveTextContent("1 action· Bash ls -lano result");
+    expect(row).toHaveAttribute("data-state", "unanswered");
+  });
 });
 
 describe("Approve", () => {

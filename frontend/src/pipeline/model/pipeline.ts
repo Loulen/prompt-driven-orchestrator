@@ -29,8 +29,8 @@ export type EditorPipelineDef = Omit<PipelineDef, "nodes"> & { nodes: EditorNode
  */
 export interface EdgeTriggerStatus {
   fired: boolean;
-  /** The clause's evaluated value rendered for display, e.g. `verdict = FAIL`. */
-  last_value: string | null;
+  /** What the edge asks for, e.g. `verdict = FAIL`: never the value received, which the run state does not carry. */
+  condition: string | null;
   evaluated_at: string | null;
   iter: number | null;
 }

@@ -83,7 +83,8 @@ async fn a_run_is_paused_resumed_renamed_and_its_node_killed_then_retried() {
     let preview = pdo(&daemon, &["node", "retry", &run_id, "worker", "--preview"]).await;
     assert_eq!(
         preview.ok(),
-        "retrying worker invalidates end (0 with artifacts)\n"
+        "retrying worker invalidates end (0 with artifacts)\n\
+         it ends the live session of worker iter 1\n"
     );
 
     // The node panel's Stop, then its Retry.

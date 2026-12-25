@@ -19,7 +19,7 @@ use crate::domain::event::Event;
 use crate::domain::graph_resolver;
 use crate::domain::run_cost::loop_cost::loop_window_start;
 use crate::domain::scheduler::effective_region_max_iter;
-use crate::domain::state::{NodeStatus, RunState};
+use crate::domain::state::RunState;
 
 /// One bounded region the Retry moves to its next lap.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,10 +38,8 @@ pub struct Relap {
 pub struct RelapPlan {
     /// The regions moved to their next lap.
     pub relaps: Vec<Relap>,
-    /// The members still at work, `(node, iter)`: stopped before the reset.
-    pub to_stop: Vec<(String, i64)>,
-    /// The members whose files the reset keeps: their next laps write the
-    /// next `iter-*` folders, nothing collides.
+    /// The members of the regions covered, whose files the reset keeps: their
+    /// next laps write the next `iter-*` folders, nothing collides.
     pub keep_artifacts: Vec<String>,
 }
 
@@ -92,11 +90,6 @@ pub fn plan(
         for member in &region.members {
             if !plan.keep_artifacts.contains(member) {
                 plan.keep_artifacts.push(member.clone());
-            }
-            if let Some(n) = run_state.nodes.get(member.as_str()) {
-                if matches!(n.status, NodeStatus::Running | NodeStatus::AwaitingUser) {
-                    plan.to_stop.push((member.clone(), n.iter));
-                }
             }
         }
 
@@ -232,7 +225,7 @@ loops:
     }
 
     #[test]
-    fn a_retry_during_lap_2_opens_lap_3_of_5_and_stops_the_live_member() {
+    fn a_retry_during_lap_2_opens_lap_3_of_5() {
         let plan = retry_gen(&at_lap(2, false));
         assert_eq!(
             plan.relaps,
@@ -243,7 +236,6 @@ loops:
                 max_iter: 5,
             }]
         );
-        assert_eq!(plan.to_stop, vec![("check".to_string(), 2)]);
         assert_eq!(plan.keep_artifacts, vec!["build", "check"]);
     }
 
@@ -252,7 +244,6 @@ loops:
         let plan = retry_gen(&at_lap(3, true));
         assert_eq!(plan.relaps[0].iter, 4);
         assert_eq!(plan.relaps[0].max_iter, 6);
-        assert!(plan.to_stop.is_empty());
     }
 
     /// What happens to the loop, one after the other. The Run starts at lap 1.

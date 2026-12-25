@@ -287,7 +287,11 @@ impl Workspaces for RemoteRunner {
                 files::collect_dereferenced(&p.daemon_root, &worktree.join(&e.relative_path))
             })
             .collect();
-        self.seed_files(&run_id, blobs, None)
+        self.seed_files(&run_id, blobs, None, self.wiring.timeouts.long)
+    }
+
+    fn send_files(&self, run_id: &str, files: &[PathBuf]) -> anyhow::Result<()> {
+        self.send_mirrored(run_id, files)
     }
 
     /// On the Runner, from its copy of the Run's worktree: the files the

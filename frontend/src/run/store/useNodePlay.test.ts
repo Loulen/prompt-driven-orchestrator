@@ -55,7 +55,7 @@ describe("useNodePlay (ADR-0086)", () => {
     await act(() => result.current.play(REVIEW));
     expect(startNode).toHaveBeenCalledWith("r1", "review");
 
-    vi.mocked(retryNodePreview).mockResolvedValueOnce({ downstream: [], affected_count: 0, with_artifacts: [] });
+    vi.mocked(retryNodePreview).mockResolvedValueOnce({ downstream: [], affected_count: 0, with_artifacts: [], sessions_ended: [] });
     await act(() => result.current.play(BRANCH));
     expect(retryNode).toHaveBeenCalledWith("r1", "branch");
     expect(result.current.retryConfirm).toBeNull();
@@ -64,7 +64,7 @@ describe("useNodePlay (ADR-0086)", () => {
   // CORE-206: the panel's rule, the panel's window.
   it("asks first when the retry resets downstream nodes; cancel sends nothing, confirm retries", async () => {
     vi.mocked(askAuthorization).mockResolvedValue([{ decision: "allow" }, { decision: "allow" }]);
-    vi.mocked(retryNodePreview).mockResolvedValue({ downstream: ["end"], affected_count: 1, with_artifacts: ["end"] });
+    vi.mocked(retryNodePreview).mockResolvedValue({ downstream: ["end"], affected_count: 1, with_artifacts: ["end"], sessions_ended: [] });
     const { result } = renderHook(() => useNodePlay("r1", CANDIDATES));
 
     await act(() => result.current.play(BRANCH));
@@ -91,7 +91,7 @@ describe("useNodePlay (ADR-0086)", () => {
 
   it("asks on a live node too: it ends its live session", async () => {
     vi.mocked(askAuthorization).mockResolvedValue([{ decision: "allow" }]);
-    vi.mocked(retryNodePreview).mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [] });
+    vi.mocked(retryNodePreview).mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [], sessions_ended: [] });
     const live: PlayCandidate = { ...BRANCH, status: "running" };
     const candidates = [live];
     const { result } = renderHook(() => useNodePlay("r1", candidates));
@@ -102,7 +102,7 @@ describe("useNodePlay (ADR-0086)", () => {
 
   it("says a refused retry in a toast", async () => {
     vi.mocked(askAuthorization).mockResolvedValue([{ decision: "allow" }, { decision: "allow" }]);
-    vi.mocked(retryNodePreview).mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [] });
+    vi.mocked(retryNodePreview).mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [], sessions_ended: [] });
     vi.mocked(retryNode).mockRejectedValueOnce(new Error("resume the run first"));
     const { result } = renderHook(() => useNodePlay("r1", CANDIDATES));
     await act(() => result.current.play(BRANCH));

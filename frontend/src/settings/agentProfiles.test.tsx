@@ -53,6 +53,8 @@ const named = (name: string) => at("agent-profile-modal").querySelector<HTMLInpu
 describe("the agent profiles", () => {
   it("are laid out with their combination and their last edit, the built-in one kept from deletion", async () => {
     await open();
+    // A table for a screen reader too: under each column, a cell.
+    expect(screen.getAllByRole("row").map((row) => row.querySelectorAll("[role=columnheader], [role=cell]").length)).toEqual([6, 6, 6, 6]);
     expect(section("agent-profiles")).toEqual([
       "Agent profiles",
       "<zap: Saved at once>‹Saved at once› [<plus> New profile]",

@@ -77,7 +77,10 @@ describe("the telemetry", () => {
     const headers = () => look("setting-row-telemetry-headers")!.slice(1);
     const steps: unknown[] = [headers()];
     expect(at("telemetry-header-value-0").getAttribute("type")).toBe("password");
+    const before = row("telemetry-otlp");
     await flip("telemetry-otlp");
+    // The switch follows the hand before the Save.
+    expect([before, row("telemetry-otlp")]).toEqual(["[ Export over OTLP]", "[on Export over OTLP]"]);
     for (const endpoint of ["otel.example.org:4318", "ftp://otel.example.org", "http://"]) {
       await type("setting-telemetry-endpoint", endpoint);
       steps.push([endpoint, await save()]);

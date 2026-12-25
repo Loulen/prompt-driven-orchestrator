@@ -111,8 +111,8 @@ impl<'a> Laps<'a> {
 
     /// The members of `region` at work, or that can still start, in `lap`: the
     /// ones at work, the ones a fired edge of the lap or a live edge from
-    /// outside leads to, and everything after them, but for what only `without`
-    /// leads to.
+    /// outside leads to, and everything after them, but for what comes only
+    /// after `without`.
     pub(super) fn still_to_come(
         &self,
         region: &'a LoopRegion,
@@ -126,12 +126,14 @@ impl<'a> Laps<'a> {
                 None => self.fed_from_outside(region, id),
             }
         }));
-        to_come.retain(|id| Some(*id) != without);
+        let after = without.map(|id| self.waiting_for(region, lap, id));
+        let after = after.unwrap_or_default();
+        to_come.retain(|id| !after.contains(id));
         let mut queue: Vec<&str> = to_come.iter().copied().collect();
         while let Some(source) = queue.pop() {
             for edge in self.edges_from(source) {
                 let target = edge.target.node.as_str();
-                if Some(target) != without
+                if !after.contains(target)
                     && self.can_start(region, lap, source, target)
                     && to_come.insert(target)
                 {
@@ -140,6 +142,28 @@ impl<'a> Laps<'a> {
             }
         }
         to_come
+    }
+
+    /// `id`, and the members of `region` not at work that wait for it to run
+    /// `lap`, one through the other: none of them comes before it.
+    fn waiting_for(&self, region: &LoopRegion, lap: i64, id: &str) -> HashSet<&'a str> {
+        let member = self.pipeline.nodes.iter().find(|n| n.id == id);
+        let mut waiting: HashSet<&str> = member.map(|n| n.id.as_str()).into_iter().collect();
+        let mut queue: Vec<&str> = waiting.iter().copied().collect();
+        while let Some(source) = queue.pop() {
+            for edge in self.edges_from(source) {
+                let target = edge.target.node.as_str();
+                let mut nodes = self.run_state.nodes.get(target).into_iter();
+                if self.can_start(region, lap, source, target)
+                    && nodes.all(|n| n.status.is_settled_complete())
+                    && !self.leads_back_to(region, source, target)
+                    && waiting.insert(target)
+                {
+                    queue.push(target);
+                }
+            }
+        }
+        waiting
     }
 
     /// The members the fired edges of `lap` lead to and that have not run it.

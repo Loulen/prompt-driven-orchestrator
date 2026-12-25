@@ -135,8 +135,10 @@ fn leads_to(edges: &[Edge], from: &str, to: &str) -> bool {
 
 /// The feeder `start` (`c2`: `c` at lap 2) did not wait for, or the node that
 /// did not wait for it: `before` were at work when it started, `log` started
-/// with it, `started` had started already.
+/// with it, `started` had started already. A node that ran waits only for one it
+/// leads to: another never runs it again.
 fn not_waited_for(
+    pipeline: &PipelineDef,
     start: &str,
     edges: &[Edge],
     n: usize,
@@ -152,6 +154,8 @@ fn not_waited_for(
     } else {
         lap.parse().unwrap()
     };
+    let first = !started.iter().any(|l| l.starts_with(who));
+    let runs_it = |from: &str| first || graph_resolver::reaches(pipeline, who, from);
     let feeder = |from: &str| {
         before
             .iter()
@@ -163,7 +167,8 @@ fn not_waited_for(
         // no precondition, and either may send the other back to work.
         let mutual = member(to) && leads_to(edges, to, from);
         let guarded = !when.is_empty();
-        let not_waited = *to == who && member(from) && feeder(from) && !(mutual && guarded);
+        let not_waited =
+            *to == who && member(from) && feeder(from) && runs_it(from) && !(mutual && guarded);
         let overtaken = *from == who && *to != "a" && member(to) && !mutual;
         not_waited || (overtaken && started.contains(&format!("{to}{lap}")))
     });
@@ -197,7 +202,7 @@ fn broken_rule(seed: u64) -> Option<String> {
         broken = log
             .iter()
             .filter(|l| l.len() == 2)
-            .find_map(|s| not_waited_for(s, &edges, n, (&at_work, &log, &started)));
+            .find_map(|s| not_waited_for(&p.pipeline, s, &edges, n, (&at_work, &log, &started)));
         started.extend(log);
         if broken.is_some() || p.over() {
             break;

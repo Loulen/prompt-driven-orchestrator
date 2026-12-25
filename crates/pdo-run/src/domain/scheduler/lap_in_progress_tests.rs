@@ -332,6 +332,28 @@ fn a_join_waits_for_a_feeder_it_may_send_back_to_work() {
     assert_eq!(p.done("a", "NO"), ["c2"]);
 }
 
+/// Only `d` can still send the Run to `b`, and `d` waits for `c`: `c` does not
+/// wait for `b`, or neither would start.
+#[test]
+fn a_join_never_waits_for_a_feeder_that_only_comes_after_it() {
+    let edges = [
+        ("start", "a", ""),
+        ("start", "y", ""),
+        ("y", "c", ""),
+        ("a", "b", "GO"),
+        ("b", "c", ""),
+        ("c", "d", ""),
+        ("a", "d", ""),
+        ("d", "b", "REDO"),
+        ("d", "a", "FAIL"),
+        ("d", "end", "PASS"),
+    ];
+    let mut p = play(&edges, &["a", "b", "c", "d"], 2, &[]);
+    assert_eq!(p.done("y", "x"), NOTHING, "a may still take b");
+    assert_eq!(p.done("a", "NO"), ["c1"]);
+    assert_eq!(p.done("c", "x"), ["d1"]);
+}
+
 /// Who closes the lap is not the join: the Run is not parked `unrouted` while
 /// the join still has to run it.
 #[test]

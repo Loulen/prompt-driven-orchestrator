@@ -214,7 +214,7 @@ pub struct RunState {
     #[serde(skip)]
     pub sandbox_raw_errors: SandboxRawErrors,
     /// The nodes a `NodeInvalidated` took out of `nodes` (a Retry's reset
-    /// slice): absent from `nodes` because reset, not because never run.
+    /// slice), or a command that took their skip back: absent from `nodes` because reset, not because never run.
     /// Internal to the projection, never on the wire.
     #[serde(skip)]
     pub invalidated: HashSet<String>,

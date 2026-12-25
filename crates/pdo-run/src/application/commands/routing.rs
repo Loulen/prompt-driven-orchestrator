@@ -2,6 +2,8 @@
 //! `when:` edges — the lever for a Run wedged `unrouted`.
 
 use super::*;
+use crate::application::reopen::{append_reopen_for_route, take_back_skips};
+use crate::domain::graph_resolver::downstream_subgraph_excluding;
 
 pub(super) async fn force_route(
     state: Arc<Runs>,
@@ -14,6 +16,7 @@ pub(super) async fn force_route(
         Err(resp) => return *resp,
     };
     let pipeline_path = resolve_run_pipeline_path(&state, &run_state);
+    let mut skips = Vec::new();
     if let Some(pipeline) = std::fs::read_to_string(&pipeline_path)
         .ok()
         .and_then(|yaml| pipeline::parse_pipeline(&yaml).ok())
@@ -39,11 +42,12 @@ pub(super) async fn force_route(
             )
                 .into_response();
         }
+        skips = skips_in_the_way(&pipeline, &run_state, &from, &target);
     } else {
         warn!("force_route: pipeline snapshot unreadable for run {run_id}; skipping endpoint validation");
     }
 
-    let cmd_event = event::Event {
+    let mut cmd_event = event::Event {
         id: None,
         run_id: run_id.clone(),
         ts: pdo_kernel::clock::now_iso(),
@@ -56,6 +60,7 @@ pub(super) async fn force_route(
             "target": target,
         })),
     };
+    take_back_skips(&state, &run_state, &skips, &mut cmd_event);
     if let Err(e) = append_event(&state, &cmd_event).await {
         return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
     }
@@ -66,7 +71,7 @@ pub(super) async fn force_route(
     ) || (run_state.status == state::RunStatus::AwaitingUser
         && run_state.awaiting_reason.is_some());
     if needs_reopen {
-        if let Err(e) = append_reopen(&state, &run_state, "resume_run").await {
+        if let Err(e) = append_reopen_for_route(&state, &run_id).await {
             error!("failed to append resume_run after force_route: {e}");
         }
     }
@@ -74,4 +79,26 @@ pub(super) async fn force_route(
     let summary = re_evaluate_after_command(&state, &run_id).await;
     info!("force_route: {from} -> {target} in run {run_id}");
     (StatusCode::OK, Json(summary.into_response_body())).into_response()
+}
+
+/// The skips a route forced from `from` to `target` takes back: `target`, when
+/// its branch was not taken, and the nodes skipped after it: a settled node is
+/// never launched. Whatever the state of the Run, at work included. A source that was skipped itself routes nothing: none then.
+fn skips_in_the_way(
+    pipeline: &pipeline::PipelineDef,
+    run_state: &state::RunState,
+    from: &str,
+    target: &str,
+) -> Vec<String> {
+    if !run_state.is_pruned(target) || run_state.is_pruned(from) {
+        return Vec::new();
+    }
+    let back_edges = loop_region::bounded_reentry_edges(pipeline);
+    let mut skips: Vec<String> = downstream_subgraph_excluding(pipeline, target, &back_edges)
+        .into_iter()
+        .filter(|id| run_state.is_pruned(id))
+        .collect();
+    skips.push(target.to_string());
+    skips.sort();
+    skips
 }

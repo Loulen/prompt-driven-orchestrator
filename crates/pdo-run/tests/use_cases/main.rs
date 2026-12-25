@@ -12,6 +12,7 @@ mod disk_health;
 mod end_by_node;
 mod end_race;
 mod fakes;
+mod forced_route;
 mod gestures;
 mod halt_at_end;
 mod import_files;

@@ -173,9 +173,14 @@ pub(super) fn node_stale(state: &mut RunState, event: &Event) {
 
 pub(super) fn node_invalidated(state: &mut RunState, event: &Event) {
     if let Some(ref node_id) = event.node_id {
-        if state.nodes.remove(node_id).is_some() {
-            state.invalidated.insert(node_id.clone());
-        }
+        reset_node(state, node_id);
+    }
+}
+
+/// Take `node_id` out of the nodes the Run started: it is launched afresh.
+pub(super) fn reset_node(state: &mut RunState, node_id: &str) {
+    if state.nodes.remove(node_id).is_some() {
+        state.invalidated.insert(node_id.to_string());
     }
 }
 

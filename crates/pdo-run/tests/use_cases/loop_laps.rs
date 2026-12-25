@@ -10,7 +10,8 @@ use pdo_run::domain::state::RunStatus;
 use crate::end_race::{command, pause_run};
 use crate::fakes::*;
 
-type Edge = (&'static str, &'static str, &'static str);
+/// From, to, the verdict that fires it (empty: always).
+pub type Edge = (&'static str, &'static str, &'static str);
 
 /// `b` runs between `a` and the join `c`, which `a` feeds too.
 const TRIANGLE: [Edge; 6] = [
@@ -47,13 +48,26 @@ const STRAGGLER: [Edge; 9] = [
     ("c", "end", "PASS"),
 ];
 
-/// The Run `r1` of the loop `members` over `edges` (from, to, the verdict that
-/// fires it), launched.
+/// The Run `r1` of the loop `members` over `edges`, launched.
 async fn launched(edges: &[Edge], members: &str) -> World {
+    let looped = format!("  - {{ id: l, kind: bounded, members: [{members}], max_iter: 3 }}\n");
+    launch(&yaml_of(edges, members, &looped)).await
+}
+
+/// The Run `r1` of `yaml`, launched.
+pub async fn launch(yaml: &str) -> World {
+    let w = world();
+    seed_frozen(&w, "r1", yaml).await;
+    advance_run(&w.runs, "r1").await;
+    w
+}
+
+/// The pipeline of `nodes` over `edges`, with the `loops` entries.
+pub fn yaml_of(edges: &[Edge], nodes: &str, loops: &str) -> String {
     let mut yaml = String::from(
         "name: laps\nversion: \"1.0\"\nnodes:\n  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }\n  - { id: end, name: End, type: end, inputs: [{ name: result }] }\n",
     );
-    for id in members.split(", ") {
+    for id in nodes.split(", ") {
         yaml += &format!(
             "  - {{ id: {id}, name: {id}, type: agent, isolated_worktree: false, outputs: [{{ name: out }}] }}\n"
         );
@@ -71,15 +85,14 @@ async fn launched(edges: &[Edge], members: &str) -> World {
             yaml += &format!("    when: {{ verdict: {{ eq: {when} }} }}\n");
         }
     }
-    yaml += &format!("loops:\n  - {{ id: l, kind: bounded, members: [{members}], max_iter: 3 }}\n");
-    let w = world();
-    seed_frozen(&w, "r1", &yaml).await;
-    advance_run(&w.runs, "r1").await;
-    w
+    if !loops.is_empty() {
+        yaml += &format!("loops:\n{loops}");
+    }
+    yaml
 }
 
 /// Every launch of the Run, in order: `b2`, `b` at lap 2.
-fn starts(w: &World) -> Vec<String> {
+pub fn starts(w: &World) -> Vec<String> {
     let events = w.store.events.lock().unwrap();
     events
         .iter()
@@ -90,7 +103,7 @@ fn starts(w: &World) -> Vec<String> {
 
 /// `node` ends `lap` with `verdict`, and the Run goes on in the order of a
 /// `pdo complete`, or of a « Mark done » (`sweep_first`). What that started.
-async fn end(w: &World, sweep_first: bool, node: &str, lap: i64, verdict: &str) -> Vec<String> {
+pub async fn end(w: &World, sweep_first: bool, node: &str, lap: i64, verdict: &str) -> Vec<String> {
     let before = starts(w).len();
     let dir = worktree(w, "r1").join(format!(".pdo/artifacts/{node}/iter-{lap}/out"));
     std::fs::create_dir_all(&dir).unwrap();

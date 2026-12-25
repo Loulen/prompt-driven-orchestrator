@@ -33,7 +33,7 @@ use pdo_pipeline::domain::pipeline;
 /// Must iterate: pruning one node can render a downstream either/or dead in
 /// turn. The pass count is capped at the node count so a pathological graph
 /// cannot spin.
-pub(super) async fn sweep_auto_skips(state: &Runs, run_id: &str) {
+pub(crate) async fn sweep_auto_skips(state: &Runs, run_id: &str) {
     let mut passes = 0usize;
     loop {
         let events = match load_events(state, run_id).await {

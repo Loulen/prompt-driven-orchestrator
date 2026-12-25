@@ -36,56 +36,63 @@ pub async fn embed_reopen_for_targeted_command(
     Ok(projection::project(&events).unwrap_or(run_state))
 }
 
-/// Write the re-open of `ended`, the Run as projected before it: the one writer
-/// of a `reopen_run` or `resume_run` `CommandIssued`.
+/// Write the re-open of `ended`, the Run as projected before it.
 ///
-/// Re-opening a `Halted` Run takes back its verdict on the branches not taken
-/// (CORE-667): a settled node is never launched again by the routing, so a skip
-/// left in place would block the `force_route` or the edited condition the Run
-/// is re-opened for. If nothing changed, its next end skips them again.
+/// Re-opening a Run that is `Halted`, or parked by its routing, takes back its
+/// verdict on the branches not taken (CORE-667): a settled node is never
+/// launched again by the routing, so a skip left in place would block the
+/// raised cap, the started node or the edited condition the Run is re-opened
+/// for. If nothing changed, its next end or park skips them again. A
+/// `force_route` takes back its own ([`append_reopen_for_route`]).
 pub async fn append_reopen(state: &Runs, ended: &state::RunState, command: &str) -> Result<()> {
-    append_event(state, &reopen_event(&ended.run_id, command)).await?;
-    if ended.status == state::RunStatus::Halted {
-        undo_skips(state, ended).await?;
+    let mut pruned: Vec<String> = Vec::new();
+    if ended.status == state::RunStatus::Halted || ended.is_parked_by_routing() {
+        pruned.extend(ended.nodes.keys().filter(|id| ended.is_pruned(id)).cloned());
+        pruned.sort();
     }
-    Ok(())
+    let mut event = reopen_event(&ended.run_id, command);
+    take_back_skips(state, ended, &pruned, &mut event);
+    append_event(state, &event).await
 }
 
-/// Reset the pruned nodes of `ended` to « not started », and remove the empty
-/// outputs their skip left. A member of a bounded loop keeps its files: they
-/// may be an earlier lap's (CORE-681).
-async fn undo_skips(state: &Runs, ended: &state::RunState) -> Result<()> {
-    let mut pruned: Vec<String> = ended
-        .nodes
-        .values()
-        .filter(|node| node.pruned)
-        .map(|node| node.node_id.clone())
-        .collect();
-    pruned.sort();
-    let artifacts_dir = run_worktree(state, ended).join(".pdo").join("artifacts");
-    // The folders stay: the command that re-opens the Run may have written the
-    // user's file there already (`inject_artifact`, the inputs of a Start).
-    let reset = primitives::invalidate_nodes(&primitives::InvalidateNodesParams {
-        run_id: &ended.run_id,
-        node_ids: &pruned,
-        artifacts_dir: &artifacts_dir,
-        keep_artifacts: &pruned,
-    });
-    for event in &reset.events {
-        append_event(state, event).await?;
-    }
+/// The re-open a `force_route` embeds: the route already took back the skips it
+/// reaches, and the other branches are still not taken.
+pub(super) async fn append_reopen_for_route(state: &Runs, run_id: &str) -> Result<()> {
+    append_event(state, &reopen_event(run_id, "resume_run")).await
+}
 
-    let yaml = std::fs::read_to_string(resolve_run_pipeline_path(state, ended));
+/// Have `command`, a `CommandIssued` about to be written, reset the `pruned`
+/// nodes of `run` to « not started », and remove the empty outputs their skip
+/// left. The event carries the whole reset ([`event::RESET_NODES`]): between
+/// two resets, a pruning pass would skip again a node already reset, for the
+/// sake of one that is not yet.
+///
+/// The folders and any other file stay: the command may have written the user's
+/// there already (`inject_artifact`, the inputs of a Start). A member of a
+/// bounded loop keeps its outputs: they may be an earlier lap's (CORE-681).
+pub(super) fn take_back_skips(
+    state: &Runs,
+    run: &state::RunState,
+    pruned: &[String],
+    command: &mut event::Event,
+) {
+    if pruned.is_empty() {
+        return;
+    }
+    if let Some(payload) = command.payload.as_mut() {
+        payload[event::RESET_NODES] = serde_json::json!(pruned);
+    }
+    let yaml = std::fs::read_to_string(resolve_run_pipeline_path(state, run));
     let Some(parsed) = yaml.ok().and_then(|y| pipeline::parse_pipeline(&y).ok()) else {
-        return Ok(());
+        return;
     };
-    for node_id in &pruned {
+    let artifacts_dir = run_worktree(state, run).join(".pdo").join("artifacts");
+    for node_id in pruned {
         if loop_region::bounded_region_for_member(&parsed.pipeline, node_id).is_none() {
-            let iter = ended.nodes[node_id].iter;
+            let iter = run.nodes[node_id].iter;
             primitives::remove_skip_outputs(&parsed.pipeline, node_id, iter, &artifacts_dir);
         }
     }
-    Ok(())
 }
 
 /// The state a targeted command's guard would see once its re-open is embedded,

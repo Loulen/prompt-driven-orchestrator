@@ -274,6 +274,32 @@ async fn a_halted_run_skips_the_branch_not_taken_and_runs_it_once_forced() {
     }
 }
 
+/// The park names `gen -> okn` as the way out: forcing it runs `okn`.
+#[tokio::test]
+async fn a_parked_run_runs_the_branch_not_taken_once_forced() {
+    ensure_pdo_on_path();
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = launch(&daemon, "unrouted-lab", "other").await;
+    wait_run(&daemon, &run_id, "the Run parks, okn skipped", |run| {
+        run["awaiting_reason_code"] == "unrouted" && run["nodes"]["okn"]["status"] == "skipped"
+    })
+    .await;
+
+    let (status, body) = post_json(
+        &daemon,
+        &format!("/runs/{run_id}/commands"),
+        serde_json::json!({ "kind": "force_route", "from": "gen", "target": "okn" }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let run = wait_run(&daemon, &run_id, "the forced branch ends the Run", |run| {
+        run["status"] == "completed"
+    })
+    .await;
+    assert_eq!(run["nodes"]["okn"]["status"], "completed", "{run}");
+    assert_eq!(starts(&daemon, &run_id, "okn").await, 1, "{run}");
+}
+
 /// How many times `node` was launched.
 async fn starts(daemon: &TestDaemon, run_id: &str, node: &str) -> usize {
     let events = daemon.get_json(&format!("/runs/{run_id}/events")).await;

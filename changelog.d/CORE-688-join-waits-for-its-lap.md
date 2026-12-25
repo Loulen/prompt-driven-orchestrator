@@ -9,5 +9,10 @@ level: patch
   anyone.
 - A node still at work when its loop starts another lap now runs that lap too once it is done, when
   the lap leads to it. It used to miss it. This can add one execution per node and lap.
-- A route forced on a halted Run now always runs its target. The target was sometimes skipped again
-  before it started, and the Run stayed running with nothing at work.
+- A route forced to a branch that was not taken now always runs its target, then what follows it. On
+  a halted Run, the target or the node after it was sometimes skipped again before the target
+  started. On a Run waiting for a route, on a failed one, or while another branch worked, nothing
+  was launched and the Run could stay running with nothing at work.
+- On a Run waiting for a route or stopped at the cap of a loop, a branch not taken no longer stays
+  skipped once you edit its condition and re-open the Run, start one of its nodes by hand, or raise
+  the cap: what follows it runs.

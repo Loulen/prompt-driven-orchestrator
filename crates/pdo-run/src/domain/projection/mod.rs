@@ -4103,6 +4103,40 @@ mod tests {
         assert!(wire.get("invalidated").is_none(), "never on the wire");
     }
 
+    /// `b` was launched between the read of the Run and the command.
+    #[test]
+    fn a_command_resets_the_skipped_nodes_it_names_and_no_other() {
+        let skipped = |node_id| {
+            let mut event = make_event_with_payload(
+                EventKind::NodeCompleted,
+                Some(node_id),
+                serde_json::json!({ "skipped": true, "source": AUTO_SKIP_UNREACHABLE_SOURCE }),
+            );
+            event.iter = Some(1);
+            event
+        };
+        let events = vec![
+            make_event_with_payload(
+                EventKind::RunStarted,
+                None,
+                serde_json::json!({ "pipeline_name": "reset-test" }),
+            ),
+            skipped("a"),
+            make_event(EventKind::NodeStarted, Some("b"), Some(1)),
+            skipped("c"),
+            make_event_with_payload(
+                EventKind::CommandIssued,
+                None,
+                serde_json::json!({ "command": "reopen_run", "reset_nodes": ["a", "b"] }),
+            ),
+        ];
+
+        let state = project(&events).unwrap();
+        assert!(!state.nodes.contains_key("a"));
+        assert_eq!(state.nodes["b"].status, NodeStatus::Running);
+        assert!(state.is_pruned("c"));
+    }
+
     #[test]
     fn node_invalidated_allows_re_start() {
         let events = vec![

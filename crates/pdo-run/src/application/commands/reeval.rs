@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::application::scheduler::node_completion::retry_waiting_nodes_of;
+use crate::application::scheduler::prune::sweep_auto_skips;
 use crate::application::scheduler::run_end::end_if_asked;
 use crate::domain::asked_end::AskedEnd;
 
@@ -125,6 +126,11 @@ pub(super) async fn re_evaluate_after(
             for launch in asked {
                 summary.record_spawn(&launch.node_id, launch.iter, launch.outcome);
             }
+        }
+        // Parked again: the branches still not taken, whose skip the re-open
+        // took back, are skipped again.
+        if matches!(summary.terminal, Some(ReEvalTerminal::Interrupted(_))) {
+            Box::pin(sweep_auto_skips(state, run_id)).await;
         }
         summary
     };

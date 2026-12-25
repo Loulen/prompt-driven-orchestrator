@@ -19,6 +19,7 @@ jobs:
         with: { version: 10 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - run: cd frontend && pnpm install --frozen-lockfile && pnpm exec playwright install chromium
       - run: set -o pipefail; make test SCOPE=FULL BASE=f5898d67c FRESH=1 2>&1 | tee full.log
         shell: bash
       - run: git rev-parse HEAD; git status --short | head

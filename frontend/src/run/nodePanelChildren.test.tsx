@@ -5,6 +5,7 @@ import type { TreeCost } from "../shared/generated/TreeCost";
 import { aroundEachPanel, at, click, event, hint, look, onOpenChildRun, open, panel, part, settled, tab } from "../test/nodePanel";
 import type { RunChildEntry } from "./model/orchestration";
 import { useOrchestrationFocus } from "./store/orchestrationFocus";
+import { subscribe } from "./store/useDaemonSocket";
 
 /** The Orchestration tab of a node: the runs its agent created, what they cost, which one waits for someone (#723). */
 aroundEachPanel();
@@ -60,9 +61,12 @@ it("the runs a node created are listed with their time and cost, the one waiting
     "<loader-circle: Running> / [Pay the bill <external-link>]‹Open Pay the bill› / pay · 09:58 · 2m 2s… ~$0.0200",
     "<circle-question-mark: Awaiting you> / [Refund <external-link>]‹Open Refund› [awaiting you<arrow-right>] / pay · 09:59 · 32s… — *",
   ]);
+  // Tinted when it failed, or waits for someone.
+  expect(screen.getAllByTestId("orchestration-child").map((el) => el.dataset.st)).toEqual(["completed", "running", "awaiting_user", "running", "paused", "failed", "halted", "archived", "completed", "skipped"]);
   expect(await hint(screen.getAllByTestId("orchestration-child-tree-badge")[1])).toEqual([
     "Parent run ~$1.30 · Child runs (1) —The cost of 1 run in this tree cannot be computed.Tree cost: this child run and its descendants.",
   ]);
+  expect(screen.getAllByTestId("orchestration-child-tree-badge")[1].getAttribute("aria-label")).toBe("Parent run ~$1.30 · Child runs (1) — The cost of 1 run in this tree cannot be computed. Tree cost: this child run and its descendants.");
   screen.getAllByTestId("orchestration-child-title")[0].click();
   await click("orchestration-child-awaiting");
   expect(onOpenChildRun.mock.calls).toEqual([["20261201-run-1"], ["r-waits"]]);
@@ -116,19 +120,31 @@ it("the children are read again on what concerns them, and on a clock while the 
   await on("a stranger's child starts", "run_started", { run_id: "x", payload: { parent_run_id: "r9" } });
   await on("a run starts under this one", "run_started", { run_id: "c1", payload: { parent_run_id: "r1" } });
   await on("the child ends", "run_completed", { run_id: "c1" });
+  await on("another stranger ends", "run_completed", { run_id: "x" });
   await on("someone waits, anywhere", "node_awaiting_user", { run_id: "x" });
   await on("the wait is over", "node_resumed", { run_id: "x" });
   await on("this run moves", "node_completed", {});
-  expect([start, heard]).toEqual([
+  // What the daemon says of something else than a Run is for the others who listen: they hear it.
+  const before = reads();
+  const others: string[] = [];
+  const leave = subscribe((msg) => void others.push(msg.type));
+  await panel.emit({ type: "trigger_fired" });
+  await settle(1000);
+  leave();
+  heard["a trigger fires"] = reads() - before;
+  expect([start, others, heard]).toEqual([
     1,
+    ["trigger_fired"],
     {
       "a stranger ends": 0,
       "a stranger's child starts": 0,
       "a run starts under this one": 1,
       "the child ends": 1,
+      "another stranger ends": 0,
       "someone waits, anywhere": 1,
       "the wait is over": 1,
       "this run moves": 1,
+      "a trigger fires": 0,
     },
   ]);
   // Nothing said: one read every 30 s all the same.
@@ -186,4 +202,17 @@ it("a node made to orchestrate has the tab before its first child", async () => 
   await node({ status: "completed", completed_at: at("10:00") });
   await tab(/^Orchestration/);
   expect(part("orchestration-empty", true)).toEqual(["<git-fork> No child run"]);
+  // Its cost is not known yet: a dash, not nothing.
+  panel.state.children = [child("c1", "running")];
+  await event("run_started", { run_id: "c1", payload: { parent_run_id: "r1" } });
+  await settle(1000);
+  expect(foot()).toEqual(["pay —", "1 child run Σ —‹Sum of the children's tree costs (grandchildren included)›"]);
+});
+
+it("a node that created nothing has no such tab, though another of its Run did", async () => {
+  await open();
+  panel.on("GET /runs/*/children", () => ({ run_id: "r1", nodes: [{ node_id: "test", children: [child("t", "running")] }] }));
+  await event("run_started", { run_id: "t", payload: { parent_run_id: "r1" } });
+  await settle(1000);
+  expect([reads(), head()]).toEqual([2, "[on <arrow-left-right> I/O]‹Inputs, outputs, prompt› [<message-square> Transcript]‹Transcript›"]);
 });

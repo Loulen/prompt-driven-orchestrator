@@ -103,7 +103,7 @@ it("each section shows the components of its own node and lap, a finished one's 
   await openChat(undefined, {
     transcripts: { "analyst/1": thread(says("Go", "prompt"), calls("Write", `/repo/${file("plan", "analyst/1")}`), says("Planned.")) },
     io: { "analyst/1": { live: [live("analyst/1", "plan", "09:05"), live("analyst/1", "notes", "09:06")] } },
-    files: { [file("plan", "analyst/1")]: `Some context.\n\n${TABLE}\n\nMore text.`, [file("notes", "analyst/1")]: "# Notes" },
+    files: { [file("plan", "analyst/1")]: `Some context.\n\n${TABLE}\n\nMore text.\n\n${block('Table(["Step"')}`, [file("notes", "analyst/1")]: "# Notes" },
   });
   expect([of("analyst/1"), of("analyst/2"), zone("chat-files-live")]).toEqual([
     [
@@ -114,11 +114,14 @@ it("each section shows the components of its own node and lap, a finished one's 
       "[Step] [Status]",
       "Cart done",
       "More text.",
+      "root = Table([\"Step\"",
       "Planned.",
     ],
     ["<message-square> No message"],
     ["(no chat-files-live)"],
   ]);
+  // The text around a component keeps off the edge of its frame.
+  expect(screen.getByText("Some context.").closest(".chat-art__body > * .chat-art__mixed, .chat-art__body > .chat-art__mixed")).not.toBeNull();
 });
 
 it("Expand opens it in the enlarged panel, whose header is the frame's; a phone's frame keeps its caption alone (CORE-482, CORE-484)", async () => {
@@ -171,7 +174,8 @@ it("a form is answered in the thread by a readable message, stays answered after
   const page = await openChat(undefined, held);
   const form = () => [...look(screen.getByTestId("injected-form")), screen.getByTestId("injected-form").dataset.state ?? "open"];
   const pick = async (value: string) => (fireEvent.change(within(screen.getByTestId("injected-form")).getByRole("combobox"), { target: { value } }), settled());
-  expect(form()).toEqual(["Environment *", "{Environment *: (Choose…) | staging | prod}", "[<chevron-right>Comment] [Submit]", "open"]);
+  const alerts = () => within(screen.getByTestId("injected-form")).queryAllByRole("alert").map((el) => el.textContent);
+  expect([form(), alerts()]).toEqual([["Environment *", "{Environment *: (Choose…) | staging | prod}", "[<chevron-right>Comment] [Submit]", "open"], []]);
   chat.on("POST /runs/*/nodes/*/reply", refused("The node no longer has a live session."));
   await pick("staging");
   await click("injected-form-submit");
@@ -182,6 +186,7 @@ it("a form is answered in the thread by a readable message, stays answered after
     "The node no longer has a live session.",
     "open",
   ]);
+  expect(alerts()).toEqual(["The node no longer has a live session."]);
   chat.on("POST /runs/*/nodes/*/reply", { ok: true, pilot_elsewhere: false });
   await pick("prod");
   await click("injected-form-submit");
@@ -214,6 +219,14 @@ it("a form is answered in the thread by a readable message, stays answered after
   chat.state.io[ME] = { live: [live(ME, "deploy", "09:55")] };
   await later_();
   expect(form()).toEqual(["Environment *", "{Environment *: (Choose…) | staging | prod}", "[<chevron-right>Comment] [Submit]", "open"]);
+  // Sent from here, then written again before the thread says so: posed again all the same.
+  chat.on("POST /runs/*/nodes/*/reply", { ok: true, pilot_elsewhere: false });
+  await pick("staging");
+  await click("injected-form-submit");
+  const before = form().at(-1);
+  chat.state.io[ME] = { live: [live(ME, "deploy", "09:58")] };
+  await later_();
+  expect([before, form()]).toEqual(["sent", ["Environment *", "{Environment *: (Choose…) | staging | prod}", "[<chevron-right>Comment] [Submit]", "open"]]);
   // Its node over, nobody reads an answer any more.
   await reloaded.nodes(ran("reviewer", [["completed", "09:11", "09:19"], ["completed", "09:31", "10:00"]]));
   expect(form()).toEqual(["Environment *", "{Environment *: (Choose…) | staging | prod}", "[<chevron-right>Comment] [off Submit]", "open"]);
@@ -250,6 +263,8 @@ it("a block written in a message, as in earlier Runs, is still a component; what
     "root = Table([\"Step\"",
     "<loader-circle> Reviewer is working… 29m 0s [<square> Interrupt]",
   ]);
+  // On the agent's side, as its other words.
+  expect(screen.getAllByTestId("conversation-message-agent").map((bubble) => bubble.dataset.from)).toEqual(["agent", "agent"]);
   // The words are in bubbles, the component is out of them.
   expect(screen.getAllByTestId("conversation-message-agent").map((bubble) => look(bubble).join(" "))).toEqual(["Look:", 'and this: root = Table(["Step"']);
   await press("Expand");

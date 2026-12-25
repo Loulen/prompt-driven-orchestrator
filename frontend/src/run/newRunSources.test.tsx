@@ -2,8 +2,9 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { expect, it } from "vitest";
 import { type Asked, later, settle, Status } from "../test/daemon";
 import { local, project } from "../test/launchDaemon";
-import { aroundEachForm, BLOG, button, choose, CLONE, cloneJob, daemon, DOCS, footer, list, onClose, onCreated, open, pick, pickProject, posted, press, prompt, refusal, repo, row, run, say, serveSections, settled, SHOP, start, TOOL, typeRepo } from "../test/newRunForm";
+import { API, aroundEachForm, BLOG, button, choose, CLONE, cloneJob, daemon, DOCS, footer, list, onClose, onCreated, open, pick, pickProject, posted, press, prompt, refusal, repo, row, run, say, serveSections, settled, SHOP, start, TOOL, typeRepo } from "../test/newRunForm";
 import { seen } from "../test/seen";
+import { NO_PROJECT } from "./model/launchProject";
 import { useRunCreationRightsStore } from "./store/runCreationRightsStore";
 
 /** New Run on a URL to clone, under restricted rights, without a Project, or opened by an extension. */
@@ -78,6 +79,7 @@ it("a clone refused, cancelled, already there or into another folder; a launch i
   daemon.on("POST /repos/clones", new Status(409, { error: "/srv/tool is not empty" }));
   await press("clone-launch-button");
   expect([cloneRow(), daemon.asked(/POST .repos.clones/)]).toEqual([["/srv/tool is not empty", "Clone and launch"], ["POST /repos/clones {\"url\":\"https://example.com/acme/tool.git\",\"path\":\"/srv/tool\"}"]]);
+  expect(screen.getByText("/srv/tool is not empty")).toHaveClass("ln-err");
   daemon.on("POST /repos/clones", cloneJob("running"));
   daemon.on("GET /repos/clones/c1", cloneJob("running"));
   daemon.on("DELETE /repos/clones/c1", cloneJob("cancelled"));
@@ -143,6 +145,8 @@ it("without the right to read the disk, only the repositories of the Projects wh
     ],
     "on",
   ]);
+  // One outside the Project is read from the disk: none is offered.
+  expect(screen.queryByTestId("add-secondary-repo")).toBeNull();
   await press("project-combobox");
   expect(seen(screen.getByTestId("project-combobox-menu"))).toEqual(["Your projects", "[on <check> <briefcase> Blog blog · docs]", "[<briefcase> Shop shop · docs]", "1 Project(s) hidden: you can't create Runs there."]);
   await press("project-combobox");
@@ -181,6 +185,13 @@ it("without the right to read the disk, only the repositories of the Projects wh
   await settled();
   expect([repo().value, screen.queryByRole("listbox"), run()]).toEqual(["", null, "off"]);
   await close();
+  // Opened again: the Project chosen is the one asked, not the first of the list.
+  await reopen();
+  const held = repo().value;
+  await pickProject("Shop");
+  expect([held, row("Project"), repo().value]).toEqual(["/home/me/blog", ["[<briefcase> Shop 2 repos <chevron-down>]"], ""]);
+  await pickProject("Blog");
+  await close();
 
   // The rights given back elsewhere: the next opening asks again.
   daemon.state.denied = {};
@@ -207,6 +218,46 @@ it("a repository refused after the form opened on it is taken back, never one th
   await askAsTheApp();
   await settled();
   expect([row("Project"), repo().value, run()]).toEqual([["[<briefcase> Shop 1 repo <chevron-down>]"], "/home/me/secret", "off: Not a git repository"]);
+});
+
+it("a recent repository refused once the rights are known gives way to the next one allowed, else to an empty field", async () => {
+  const limited = async (recent: string[], last?: string) => {
+    localStorage.clear();
+    if (last !== undefined) localStorage.setItem("pdo.newRun.lastProject", last);
+    useRunCreationRightsStore.setState(useRunCreationRightsStore.getInitialState());
+    start({ projects: [project("p1", "Shop", [SHOP]), project("p2", "Blog", [BLOG]), project("p3", "Attic", ["/home/me/secret"])], recent });
+    await open();
+    const first = repo().value;
+    Object.assign(daemon.state.denied, { "repository read": "No disk for you.", "run create": "Not outside a Project.", "run create p3": "Not a Developer there." });
+    await askAsTheApp();
+    await settled();
+    const then = [first, repo().value, row("Project")];
+    cleanup();
+    return then;
+  };
+  // The last one: opened in no Projet, on a repository that none of those left holds.
+  expect([await limited(["/home/me/secret", BLOG]), await limited(["/home/me/secret"]), await limited(["/home/me/secret"], NO_PROJECT)]).toEqual([
+    ["/home/me/secret", "/home/me/blog", ["[<briefcase> Blog set from the repo <chevron-down>]"]],
+    ["/home/me/secret", "", ["[<briefcase> Pick a project… <chevron-down>]"]],
+    ["/home/me/secret", "", ["[<briefcase> Pick a project… <chevron-down>]"]],
+  ]);
+});
+
+it("the repositories say how many Projets are hidden while none is chosen, to whom may still go outside them", async () => {
+  start({ projects: [project("p1", "Shop", [SHOP]), project("p3", "Secret", ["/home/me/secret"])], recent: [SHOP] });
+  Object.assign(daemon.state.denied, { "run create p3": "Not a Developer there." });
+  await askAsTheApp();
+  await open();
+  const shown = async () => {
+    await press("repo-groups-trigger");
+    const lines = list("Repositories");
+    await press("repo-groups-trigger");
+    return lines;
+  };
+  const inShop = await shown();
+  await pickProject("No project");
+  const offered = ["Shop‹Shop›", "[on <check> <history> ~ /shop]‹/home/me/shop›", "---", "[<square-dashed> No repository work/ folder, no git]‹No repository: work/ folder, no git›"];
+  expect([inShop, await shown()]).toEqual([offered, [...offered, "1 Project(s) hidden: you can't create Runs there."]]);
 });
 
 it("restricted to two Projets, the form leaves the repository they share for one that names its Projet", async () => {
@@ -251,6 +302,22 @@ it("without any Project, one is made over the form, on the repository typed, and
   ]);
   await press("launch-button");
   expect(posted()[0].project_id).toEqual("p9");
+});
+
+it("opened by an extension on a repository, a Projet brings neither its own nor those it includes; without a repository, the form keeps the last one", async () => {
+  start({ projects: [project("p2", "Blog", [BLOG, DOCS, API], { included: [{ path: API, read_only: true }] })], recent: [SHOP] });
+  const { close, reopen } = await open({ openIntent: { kind: "run", prefill: { project: "p2", repositories: [DOCS] } } });
+  const focused = () => (document.activeElement as HTMLElement).dataset.testid;
+  expect([row("Project"), repo().value, row("Also"), row("Pipeline"), focused()]).toEqual([
+    ["[<briefcase> Blog 3 repos <chevron-down>]"],
+    "/home/me/docs",
+    ["{Use /home/me/blog as a secondary repository} ~ /blog", "{Use /home/me/api as a secondary repository} ~ /api"],
+    ["[<workflow> Choose a pipeline <chevron-down>]"],
+    "pipeline-select",
+  ]);
+  await close();
+  await reopen({ openIntent: { kind: "run", prefill: { input: "Only words" } } });
+  expect([row("Project"), repo().value, row("Prompt"), focused()]).toEqual([["[<briefcase> Blog 3 repos <chevron-down>]"], "/home/me/docs", ["{Free-text prompt or issue URL: Only words}"], "pipeline-select"]);
 });
 
 it("opened by an extension: what it gives is filled and marked, the Pipeline is left to choose, its section alone gets its data", async () => {

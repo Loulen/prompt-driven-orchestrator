@@ -104,6 +104,7 @@ function stand(seed: Seed) {
           return parent && archived(parent) ? { ...r, parent_name: parent.name, parent_status: "archived" } : r;
         });
       }
+      if (state.refuses.archived) return state.refuses.archived;
       // Of the filters, it applies the Pipeline and the search alone: the scenarios read the others in the question.
       const all = state.runs.filter((r) => archived(r) && (!query.pipeline || query.pipeline.split(",").includes(r.pipeline_name)) && (!query.q || r.name!.includes(query.q)));
       const [offset, limit] = [Number(query.offset), Number(query.limit)];

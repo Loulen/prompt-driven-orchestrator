@@ -54,6 +54,8 @@ it("Expand lifts the same terminal over the app, with who it is and its Approve,
     "[<chevron-right> Prompt]",
   ]);
   expect([document.activeElement === terms.last.textarea, app()]).toEqual([true, "locked"]);
+  // A window over the page, all of it but a margin.
+  expect([large()!.getAttribute("role"), large()!.className, screen.getByTestId("terminal-overlay-backdrop").className]).toEqual(["dialog", expect.stringMatching(/^fixed inset-4 z-/), "fixed inset-0 z-40"]);
   const frame = () => [large()!.getAttribute("aria-label"), large()!.dataset.status, large()!.style.borderColor, large()!.style.boxShadow, ...part("term-identity")];
   const frames: Record<string, unknown> = {};
   for (const status of ["running", "awaiting_user", "failed", "stale", "completed"] as const) {

@@ -176,6 +176,9 @@ describe("the filters", () => {
       "date": { mode: "active", range: null },
     });
     expect(knownFilter(EMPTY_RUN_FILTER, options)).toBe(EMPTY_RUN_FILTER);
+    // One of them gone alone is dropped too: the list is never emptied by a choice nobody can undo.
+    const gone = { projects: "project:gone", pipelines: "gone", launchers: "gone" };
+    expect(Object.entries(gone).map(([axis, value]) => knownFilter({ ...EMPTY_RUN_FILTER, [axis]: [value] }, options))).toEqual([EMPTY_RUN_FILTER, EMPTY_RUN_FILTER, EMPTY_RUN_FILTER]);
   });
   it("read a day as this browser's, over a change of month, of year or of hour", () => {
     const day = (d: Date) => dates.dayString(d);
@@ -334,6 +337,7 @@ it("says what an incomplete archive left", () => {
     ],
     ["Folders left on disk", "Archive incomplete · folders left on disk", "locked · last attempt 41 min ago", "Archive completed"],
   ]);
+  expect(archive.whatIsLeft({ ...left, left_on_disk: ["/r/a"] })).toBe("1.4 GB left on disk · Run folder /r/a");
   expect([archive.incompleteDetail({ ...left, at: "" }, NOON), archive.incompleteCountLabel(2)]).toEqual([
     "locked",
     "2 archive incomplete: disk not reclaimed",

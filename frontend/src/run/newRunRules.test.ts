@@ -224,6 +224,8 @@ describe("the Projects of a launch (ADR-0087)", () => {
     expect(launch.repoCount({ ...shop, members: ["/r/a"] })).toBe("1 repo");
     const groups = { shop: { label: "shop", repos: ["/r/a", "/r/b/"], projectId: "p1" }, Blog: { label: "Blog", repos: ["/r/c", "/r/a"], projectId: "p2" } };
     expect([launch.projectRepoGroups(all, null), launch.projectRepoGroups(all, Blog), launch.projectRepoGroups(all, alpha)]).toEqual([[groups.shop, groups.Blog], [groups.Blog], []]);
+    const alone = { ...shop, id: "alone", name: "alone", members: ["/r/alone"] };
+    expect(launch.projectRepoGroups([alone], null).map((g) => g.repos)).toEqual([["/r/alone"]]);
   });
 
   it("the last one is remembered, unless the browser keeps nothing", () => {
@@ -296,6 +298,8 @@ describe("the Projects of a launch (ADR-0087)", () => {
       ["Other", ["/z"], "none"],
     ]);
     expect(rights.repoGroups(only({ outsideProjects: false, allowedProjects: [alpha, shop] }), ["/z"], all).map((g) => g.label)).toEqual(["shop"]);
+    // A Projet of a single repository offers it.
+    expect(rights.repoGroups(only({ outsideProjects: false, allowedProjects: [{ ...shop, members: ["/r/alone"] }] }), [], all).map((g) => g.repos)).toEqual([["/r/alone"]]);
   });
 });
 

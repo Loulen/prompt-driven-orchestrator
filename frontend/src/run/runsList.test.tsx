@@ -197,6 +197,8 @@ it("shows what this person chose to see, on one line when nothing of the second 
     "<chevron-down> Archived 1",
     "<circle-check: Completed> old",
   ]);
+  const lines = () => ["r1", "bare", "old"].map((id) => row(id).dataset.lines);
+  const alone = lines();
   expect(await see({ pipeline: false, duration: false, parent: true })).toEqual([
     "[<chevron-down> Collapse child runs] <loader-circle: Running> Add a cart [SHOP-12] [<zap> Trigger: Nightly] |",
     "· <circle-check: Completed> child |",
@@ -204,6 +206,8 @@ it("shows what this person chose to see, on one line when nothing of the second 
     "<chevron-down> Archived 1",
     "<circle-check: Completed> old | <corner-left-up> Add a cart",
   ]);
+  // The height of a row goes with it.
+  expect([alone, lines()]).toEqual([["1", "1", "1"], ["2", "2", "2"]]);
 });
 
 it("reads the costs of the rows in one question, those of the live Runs again while they last, and shows none it cannot tell", async () => {
@@ -390,6 +394,9 @@ it("empty, offers to launch a first Run, with what an extension says of it, unti
   fireEvent.click(screen.getByText("New run"));
   fireEvent.click(screen.getByTestId("new-run-button"));
   expect(said).toEqual(["new run", "new run"]);
+  // As long as the archived ones are not counted, none is announced.
+  await open({ refuses: { archived: new Status(500) } });
+  expect([rows(), part("run-archived-section")]).toEqual([["<play> No runs [<plus>New run]"], ["(no run-archived-section)"]]);
   await open({ ext: serve([["runs/empty", "decoration", "why", "Why"]], { Why: () => <p>No Project yet</p> }) });
   expect(rows()).toEqual(["<play> No runs [<plus>New run]", "No Project yet"]);
   list.state.runs = [run("r1")];

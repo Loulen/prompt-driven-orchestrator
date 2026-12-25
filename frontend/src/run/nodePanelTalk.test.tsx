@@ -4,6 +4,7 @@ import { later, refused, settle, Status } from "../test/daemon";
 import type { AwaitingInfo } from "../shared/generated/AwaitingInfo";
 import type { NativeQuestionItem } from "../shared/generated/NativeQuestionItem";
 import type { NodeState } from "../shared/generated/NodeState";
+import { consumeTerminalFocus } from "../session/model/terminalFocusIntent";
 import type { SetAside } from "../shared/generated/SetAside";
 import { MODAL_FRAME_STORAGE_PREFIX } from "../shared/ui/kit/modalFrameMemory";
 import { pinConversationPanel, pinTerminalPanel } from "../test/appearance";
@@ -309,7 +310,9 @@ it("the tabs keep the Actor's choice; « Open the terminal » is for this wait a
   await key({ key: "ArrowLeft" }, screen.getByTestId("session-tab-conversation"));
   await settled();
   expect([mode(), keyboard()]).toEqual(["terminal", false]);
+  act(() => screen.getByTestId("session-tab-conversation").focus());
   fireEvent.click(screen.getByTestId("session-tab-conversation"), { detail: 1 });
+  expect(consumeTerminalFocus()).toBe(false);
   await settled();
   await tab("Terminal");
   expect([mode(), keyboard()]).toEqual(["terminal", false]);
@@ -403,6 +406,8 @@ it("a native question is answered in its card: one option, several, or one's own
     "{\"state\":\"open\",\"testid\":\"question-card\"}",
   ]);
   expect(await hint(screen.getByTestId("question-submit"))).toEqual(["Answer every question, then submit."]);
+  // A click of these tests goes through a group that is off: a person's does not.
+  expect(screen.getByTestId("question-chip-0-0")).toBeEnabled();
   expect([screen.getAllByRole("radio").map((el) => el.textContent), screen.getAllByRole("checkbox").map((el) => el.textContent)]).toEqual([["GridTwo columns", "List"], ["Name", "Price", "Stock"]]);
   const other = async (q: number, text: string) => (fireEvent.change(screen.getByTestId(`question-other-${q}`), { target: { value: text } }), settled());
   const picks = () => part("question-card").filter((line) => /^\[|\{/.test(line));
@@ -513,6 +518,7 @@ it("a native question is answered in its card: one option, several, or one's own
     ],
     ["Sent: the agent receives your answers"],
   ]);
+  expect(screen.getByTestId("question-chip-0-0")).toBeDisabled();
   await settle(19_000);
   expect(part("question-stale")).toEqual(["(no question-stale)"]);
   await settle(1000);
@@ -949,6 +955,12 @@ it("a node set aside keeps its conversation, its last screen and an answer that 
       "refused": ["Kept · no Runner carries the project", "alert", "refused"],
     },
   ]);
+});
+
+it("on a Run set aside, a node that is not opens as its reader likes", async () => {
+  pinTerminalPanel();
+  await open({ node: { status: "completed", completed_at: at("09:58") }, run: { set_aside: { since: at("09:59"), runner_name: "aws-1", phase: "set_aside" } as SetAside } });
+  expect(screen.getByTestId("session-view-switch").dataset.mode).toBe("terminal");
 });
 
 it("the Conversation has the session's tools: import, copy what is selected, the whole app (CORE-354)", async () => {

@@ -101,6 +101,8 @@ it("Stop asks first, says what is lost, and is sent once confirmed", async () =>
     "[Cancel] [Stop]",
     "danger: Stop",
   ]);
+  // The node named stands out from the sentence.
+  expect(document.querySelector(".d-confirm__target")?.textContent).toBe("Implement");
   expect(document.activeElement).toHaveTextContent("Stop");
   expect(await hint(screen.getByRole("button", { name: "Ends this conversation" }))).toEqual([
     "Ends this conversationRetry starts a fresh agent. Depending on the harness, you can still resume this conversation by hand in the run's worktree (e.g. claude --resume) until the run is archived.",
@@ -339,6 +341,8 @@ it("the iterations: the last one first, each with its duration, in the mode the 
   expect((await hint(duration()))[0]).toContain("Endedrunning");
   expect(header()[2]).toEqual("<icon> [<repeat> Iteration 4/4 <chevron-down>] [6h 0m active] · ~$1.50 [<copy> Copy node id]");
   expect(localStorage.getItem("pdo.ui.nodeDurationMode")).toBe('"active"');
+  await click("iteration-duration");
+  expect(header()[2]).toContain(" total] ");
 });
 
 it("a link to an iteration shows it, a link to none follows the node, and so does a Retry (CORE-203, CORE-400)", async () => {
@@ -610,6 +614,7 @@ it("what the header says of a node: its harness, its on-demand wait, its cost, i
     "C‹codex · frozen at spawn› <repeat> Iteration 2‹Iteration› [1m 0s total] · —‹Cost projected from attributed harness contributions. Cost unavailable: missing reading.› [<copy> Copy node id]",
     "<icon> [<rotate-ccw> Retry] [off <square> Stop]",
   ]);
+  expect(screen.getByTestId("node-review-shortcut").getAttribute("aria-label")).toBe("Review this node's delivery");
   expect([screen.getByTestId("node-review-shortcut").getAttribute("href"), ...(await hint(screen.getByTestId("node-review-shortcut")))]).toEqual([
     "/runs/r1/review?from=node%3Aimpl%3A2%3Abefore&to=node%3Aimpl%3A2%3Aafter",
     "Review this node's delivery",

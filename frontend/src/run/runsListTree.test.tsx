@@ -295,6 +295,11 @@ it("folds a group, which keeps its count and says who waits for you, on this bro
   localStorage.setItem("pdo.ui.collapsedRunGroups", "[");
   await open({ runs });
   expect(rows().length).toEqual(6);
+  // Those at work are not among those who wait.
+  localStorage.clear();
+  await open({ runs: [run("ask", { status: "awaiting_user" }), run("busy"), run("api", { effective_repo: API })] });
+  await press("Collapse shop");
+  expect([rows().at(-1), screen.getByTestId("run-group-awaiting").getAttribute("aria-label")]).toEqual(["<chevron-right> shop 2", "1 awaiting you"]);
 });
 
 it("keeps the archived Runs apart: their number, then their tree at its opening", async () => {

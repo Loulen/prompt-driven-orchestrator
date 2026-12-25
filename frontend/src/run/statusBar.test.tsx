@@ -103,6 +103,8 @@ it("with Runners, says the Runs on their places instead: amber once full, the lo
     "a Runner lost, two Runs waiting": ["<server> 7/23 · 1 lost · 2 waiting", "Capacity: 7 of 23 places taken, 1 Runner lost, 2 Runs waiting", "false"],
     "two Runners lost, a Run waiting": ["<server> 7/23 · 2 lost · 1 waiting", "Capacity: 7 of 23 places taken, 2 Runners lost, 1 Run waiting", "false"],
   });
+  // Its figures move all day long: they are not said aloud each time.
+  expect(screen.getByTestId("capacity-gauge").getAttribute("aria-live")).toBeNull();
   // Red, then amber.
   expect(["capacity-lost", "capacity-waiting-count"].map((id) => screen.getByTestId(id).className)).toEqual(["sh-sb__cap-lost", "sh-sb__cap-wait"]);
   await update({ live: 1, cap: 3 });

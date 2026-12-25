@@ -12,7 +12,7 @@ import type { WsMessage } from "./model/liveStream";
 import { resetSoundAdapter } from "./store/soundAdapter";
 import { broadcastChannelTransport, disposeTabCoordinator, initTabCoordinator, TAB_BUS_STORAGE_KEY } from "./store/tabCoordinatorBrowser";
 import { resetWaitMemory, useWaitingAlerts } from "./store/useWaitingAlerts";
-import { disposeWaitingAlertSettings, initWaitingAlertSettings } from "./store/waitingAlertSettings";
+import { disposeWaitingAlertSettings, getWaitingAlertSettings, initWaitingAlertSettings } from "./store/waitingAlertSettings";
 
 /**
  * The Alerte d'attente (ADR-0100): a node or a Run starts to wait for a person while no tab of PDO is in view, and
@@ -251,6 +251,13 @@ it("alerts by the switches of this browser and what it allows; nothing at all by
   expect(kept()).toBe(true);
   resetWaitMemory();
   expect(await brings(question())).toHaveLength(1);
+  // One Projet checked in place of another, in another tab: this one follows.
+  const chosen = ["p1", "p2"].map((id) => {
+    localStorage.setItem("pdo.ui.waitingAlerts", JSON.stringify({ notification: true, scope: "projects", projects: [id] }));
+    window.dispatchEvent(new StorageEvent("storage", { key: "pdo.ui.waitingAlerts" }));
+    return getWaitingAlertSettings().prefs.projects;
+  });
+  expect(chosen).toEqual([["p1"], ["p2"]]);
 });
 
 it("a notification refused in the browser's own settings turns the switch off at once, where the browser says so", async () => {

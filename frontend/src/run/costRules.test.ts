@@ -174,6 +174,7 @@ it("the cost of a loop, what it covers and the share of each member", () => {
     "unknown": ["—", "Loop cost, laps 1–3: Cost projected from attributed harness contributions. Cost unavailable: no transcript.\nImplement ~$0.7000 · rev ~$0.5000"],
     "unknown, without a word": ["—", "Loop cost, laps 1–3: Cost projected from attributed harness contributions.\nImplement ~$0.7000 · rev ~$0.5000"],
   });
+  expect(loopCostLabel(loop({ partial: true, executions: 3, readable_executions: 2, unavailable_reasons: ["no price"] } as never), "lap 1").title).toContain("1 member execution has no readable cost (no price).");
   expect(loopCostLabel(loop(), "lap 1").title.split("\n")[1]).toEqual("impl ~$0.7000 · rev ~$0.5000");
   table<[boolean, number], string>(
     { "one lap": [[false, 1], "lap 1"], "laps": [[false, 3], "laps 1–3"], "one item": [[true, 1], "1 item"], "items": [[true, 2], "2 items"] },

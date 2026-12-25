@@ -79,6 +79,8 @@ it("offers behind the funnel a line per filter, whose choices come from the Runs
 
 it("keeps the Runs of any choice of a filter and of every filter, the archived ones asked of the daemon", async () => {
   await open(SEED);
+  const lit = () => screen.getByTestId("run-filter-funnel").dataset.on;
+  const before = lit();
   await funnel();
   await choices("Project");
   await pick(/^Mobile/);
@@ -87,6 +89,9 @@ it("keeps the Runs of any choice of a filter and of every filter, the archived o
     "project=project:P2",
     "[<search> Search runs] [<funnel> 1] [<x> Clear filters] [<plus> New run]",
   ]);
+  expect(screen.getByTestId("run-filter-funnel").getAttribute("aria-label")).toEqual("Filters · 1 active");
+  // The funnel is lit while something is filtered.
+  expect([before, lit()]).toEqual([undefined, "true"]);
   await pick(/^docs/);
   expect([names(), archived(), part("run-filter-project"), header()]).toEqual([
     ["app", "docs", "docs2"],

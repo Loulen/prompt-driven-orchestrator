@@ -489,6 +489,20 @@ it("opens the archive again on what it would lose, when the work changed since t
   ]);
 });
 
+it("asks for the end of the id again when the archive of a live Run comes back refused", async () => {
+  const id = "20261201-095000-abc1234";
+  await open({ runs: [run(id)], refuses: { [`${id} cleanup_run`]: notRetained(lost(id, NOT_MERGED)) } });
+  await choice(id, "Stop and archive");
+  await type(screen.getByTestId("cleanup-confirm-input"), "abc1234");
+  fireEvent.click(confirm());
+  await settled();
+  expect([dialog()![0], dialog()!.slice(-3), confirm().disabled]).toEqual([
+    "Archive this run and lose its work?",
+    ["Type abc1234 to confirm", "{abc1234: (abc1234)}", "[Cancel] [off Archive anyway]"],
+    true,
+  ]);
+});
+
 it("greys the gestures refused to this person, and says why", async () => {
   const denied = Object.fromEntries(["running", "paused", "completed"].flatMap((id) => ["pause_run", "resume_run", "retry_all", "cleanup_run", "rename_run"].map((verb) => [`${id} ${verb}`, verb === "rename_run" ? "Only its author names a run" : "Reserved to the owners"])));
   await open({ runs: EACH, denied: { ...denied, "archived delete": "Nobody forgets here" } });
@@ -665,6 +679,9 @@ it("tells apart the archives refused for a work not kept, and archives those any
     ["Bad one", "worse", "broken"],
   ]);
   expect(part("bulk-count")).toEqual(["3 selected"]);
+  // The next one unfolds on what it would lose.
+  fireEvent.click(screen.getAllByTestId("unretained-toggle")[1]);
+  expect(dialog().slice(9, -2)).toEqual(["[<chevron-down> worse worse]", "shop pdo/run-worse", "files not committed", "<file-diff> a.txt uncommitted"]);
   const slow = later(undefined);
   list.state.hold = slow.answer();
   await press("Archive anyway (2)");
@@ -696,6 +713,13 @@ it("tells apart the archives refused for a work not kept, and archives those any
     "<git-commit-horizontal> 1abcdef Commit 1",
     "[Close] [Archive anyway (1)]",
   ]);
+  // Gone from the list meanwhile, it keeps its name here.
+  const gone = list.state.runs;
+  list.state.runs = [];
+  await list.emit({ type: "event", event: { run_id: "bad", kind: "run_deleted", payload: {} } });
+  await refreshed();
+  expect([names(), dialog()[4]]).toEqual([[], "Bad one bad"]);
+  list.state.runs = gone;
   await press("Archive anyway (1)");
   await refreshed();
   expect([closed(), rows()]).toEqual([true, ["<chevron-right> Archived 1"]]);

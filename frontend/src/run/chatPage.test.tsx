@@ -354,8 +354,12 @@ it("the Runs and the Path collapse to a rail by their button or by [ and ], and 
     ["]", "rail: the rail of the Runs", "open"],
     ["[", "open", "open"],
   ]);
+  const kept = () => Object.entries({ ...localStorage }).filter(([key]) => /collaps/i.test(key)).sort();
+  await key({ key: "[" }, window);
+  expect(kept()).toEqual([["pdo.ui.collapsed.runs", "1"]]);
+  await key({ key: "[" }, window);
   await press("Collapse the Path");
-  expect(Object.entries({ ...localStorage }).filter(([key]) => /collaps/i.test(key))).toEqual([["pdo.ui.collapsed.path", "1"]]);
+  expect(kept()).toEqual([["pdo.ui.collapsed.path", "1"]]);
   await first.close();
   const again = await openChat(chatRun(), {}, { runsRail: "the rail of the Runs" });
   expect([columns(), zone("chat-path-zone", true)[0]]).toEqual([

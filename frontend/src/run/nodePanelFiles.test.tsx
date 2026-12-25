@@ -432,6 +432,9 @@ it("the live artifacts follow the agent: declared or free, produced or not, off 
     ],
   });
   expect(look(screen.getByTestId("live-section")).slice(0, 1)).toEqual(["[<chevron-down> Live artifacts 9] updated 2 min ago"]);
+  // Cards, as the outputs are, produced or not: their name on a line, their fields in a band under it.
+  const cards = screen.getAllByTestId("live-row");
+  expect([cards.every((el) => el.classList.contains("ri-port--card")), cards[0].querySelector(".ri-port__line [data-testid=live-row-open]") !== null, cards[0].querySelector(".ri-port__fm")?.textContent]).toEqual([true, true, "step2stateokownermissing"]);
   panel.state.pages = [{ name: "draft", run_id: "r1", node_id: "impl", created_at: at("09:51"), guide: null, owner: null, project_id: null, directory: "/tmp" }];
   await event("command_issued", { payload: { command: "page_mount.create" } });
   await settle(1000);
@@ -558,6 +561,22 @@ it("the panel reads the files again as the node works, once for what is over, an
   expect(await reads(3000)).toContain("2");
   await props({ selectedNodeId: null });
   expect(await reads(10_000)).toBe("");
+});
+
+it("one field alone is a frontmatter", async () => {
+  await open({ io: io({ outputs: [port("report", "markdown", [file("report/output.md", { frontmatter: { verdict: "PASS" } })])] }) });
+  expect(look(screen.getByTestId("port-row")).slice(1)).toEqual(["verdict [PASS]"]);
+});
+
+it("an earlier iteration shows what it read and wrote itself", async () => {
+  const brief = (iter: number) => port("brief", "markdown", [file("", { path: `plan/iter-${iter}/output.md` })]);
+  await open({ node: { iter: 2, iterations: [iteration(1), iteration(2, { status: "running", completed_at: null })] }, io: (iter) => ({ inputs: [brief(iter)], outputs: [port("report", "markdown", [])] }) });
+  const read = () => screen.getAllByTestId("port-row").filter((el) => el.dataset.kind === "input").map((el) => look(el).join().match(/plan\/iter-\d/)?.[0]);
+  const now = read();
+  fireEvent.click(screen.getByRole("button", { name: /^Iteration/ }));
+  await settled();
+  await click("iter-option-1");
+  expect([now, read()]).toEqual([["plan/iter-2"], ["plan/iter-1"]]);
 });
 
 it("the prompt is the iteration's, folded at first; it waits for the start and does not outlive the Run", async () => {
@@ -698,6 +717,7 @@ it("what the node's worktree was given is said under its header, frozen at its s
     "[<chevron-right>] 0 inherited · 1 at this level 🔒 frozen at 09:49:30 · reused on restart",
   ]);
   await press(/^Provisioning/);
+  expect(screen.getByRole("textbox", { name: "Copy patterns" })).toHaveAttribute("readonly");
   expect(part("provisioning-isolated_node")).toEqual([
     "[Provisioning]",
     "[<chevron-down>] 0 inherited · 1 at this level 🔒 frozen at 09:49:30 · reused on restart",
@@ -774,6 +794,12 @@ it("a screen reader hears what each part of the panel is", async () => {
     [...root.querySelectorAll("[role], [aria-label], [aria-expanded], img")]
       .filter((el) => !el.closest(".xterm"))
       .map((el) => [el.getAttribute("role") ?? el.tagName.toLowerCase(), el.getAttribute("aria-label") ?? el.getAttribute("alt"), el.getAttribute("aria-expanded") && `expanded ${el.getAttribute("aria-expanded")}`].filter(Boolean).join(" "));
+  // An output is drawn as a card, an input as a line; a dated one lets its path give way to the date.
+  expect(screen.getAllByTestId("port-row").map((el) => [el.dataset.kind, el.classList.contains("ri-port--card"), el.querySelector(".ri-port__where--yield") !== null])).toEqual([["output", true, true], ["output", true, true], ["output", true, true], ["input", false, false]]);
+  expect(document.querySelector(".ri-dur")!.textContent).toBe("10m 0s total");
+  expect(document.querySelector(".ri-dur__unit")?.textContent).toBe("total");
+  // Side by side in one line: the word, a space, the date.
+  expect(screen.getAllByTestId("port-written")[0].closest(".ri-port__date")!.textContent).toMatch(/^written \d/);
   expect(await hint(screen.getAllByTestId("port-written")[0])).toEqual(["WrittenTue 1 Dec 2026, 09:55:00"]);
   expect(parts()).toEqual([
     "img Running",

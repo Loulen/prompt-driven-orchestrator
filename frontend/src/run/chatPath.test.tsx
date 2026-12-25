@@ -40,7 +40,9 @@ const open = async (i: number) => {
 };
 
 it("around the node at work: the one before, its model, effort, time and cost, and each way out under its condition", async () => {
-  const page = await openChat(looping([analyst(), reviewer({ agent, cost: cost(1.5) })]), {}, { edges: LOOP, loops: AGAIN });
+  // An agent beside its person on this lap, not on the one before: the icon is this lap's.
+  const now = ran("reviewer", [["completed", "09:11", "09:19"], ["running", "09:31", undefined, { interactive: true }]], { agent, cost: cost(1.5) });
+  const page = await openChat(looping([analyst(), now]), {}, { edges: LOOP, loops: AGAIN });
   expect(path(true)).toEqual([
     "Path",
     "[<panel-right-close> Collapse the Path]",
@@ -58,6 +60,8 @@ it("around the node at work: the one before, its model, effort, time and cost, a
     "[else]‹else›",
     "[<square> End‹End›]‹Open End›",
   ]);
+  // As the canvas draws its cards: the icon of its type, its figures side by side.
+  expect([screen.getByTestId("chat-path-meta").className, document.querySelectorAll("[data-testid=chat-flow] .cv-n__type").length]).toEqual(["cv-n__grid", 4]);
   expect(screen.getAllByTestId("chat-exit").map((x) => [x.hasAttribute("data-else"), x.hasAttribute("data-taken"), x.hasAttribute("data-open")])).toEqual([
     [false, false, false],
     [false, false, false],
@@ -90,6 +94,8 @@ it("a condition opens on what it compares, one at a time, then on what it last r
     ["true", "false", "false"],
   ]);
   expect([await open(1), pills().map((p) => p.getAttribute("aria-expanded"))]).toEqual([["verdict in Pass, Warn"], ["false", "true", "false"]]);
+  // Drawn as the pill a wire carries on the canvas, the fallback apart.
+  expect(pills().map((p) => [p.classList.contains("cv-pill"), p.dataset.else !== undefined])).toEqual([[true, false], [true, false], [true, true]]);
   expect(await open(2)).toEqual(["Fallback: taken when no other exit of this output matched."]);
   expect(await open(2)).toEqual(["(no chat-exit-detail)"]);
   await page.close();
@@ -176,6 +182,15 @@ it("while the tab's pipeline is not read yet, the Path follows the edges of the 
     "[else]",
     "[<square> End]",
   ]);
+  await page.close();
+  // A node the Run says nothing of keeps its card, as an agent.
+  await openChat(looping(undefined, { edges: [info("analyst", "reviewer"), info("reviewer", "writer")], node_defs: [def("reviewer")], end_node: undefined }));
+  expect([path()[3], path().at(-1)]).toEqual(["[<bot: Agent> analyst <circle-check: Completed>]", "[<bot: Agent> writer]"]);
+});
+
+it("a single way out is a way out", async () => {
+  await openChat(looping([analyst(), reviewer()]), {}, { edges: [edge("analyst", "reviewer"), edge("reviewer", "writer")], loops: [] });
+  expect(path().slice(path().findIndex((line) => line.startsWith("Next")))).toEqual(["Next · when it completes", "[always]", "[<bot: Agent> Writer <circle: Pending>]"]);
 });
 
 it("what led to a node is what ran: Start once the Run is going, not the source of a way back on the first lap", async () => {

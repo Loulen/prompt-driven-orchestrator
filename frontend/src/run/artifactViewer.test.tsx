@@ -409,6 +409,14 @@ it("a live artifact of a component is drawn by the catalogue, its table sorted b
   ]);
 });
 
+it("a form read in the viewer stays blank and open, and cannot be sent from there: nobody would hear it", async () => {
+  await open({ io: { live: [{ name: "ask", port_type: "markdown", declared: true, path: "impl/iter-1/live/ask.md", files: [file("live/ask.md")], schema_warnings: [], updated_at: null }] } });
+  panel.on("GET /runs/*/artifact", '```openui\nroot = Form([{name: "env", label: "Environment", type: "choice", options: ["staging", "prod"]}], "Deploy")\n```\n');
+  await click("live-row-open");
+  expect([look(body()), screen.getByTestId("injected-form").dataset.state]).toEqual([["Deploy", "Environment", "{Environment: (Choose…) | staging | prod}", "[<chevron-right>Comment] [off Submit]"], undefined]);
+  expect(screen.getByRole("combobox")).toBeEnabled();
+});
+
 it("the viewer keeps its zoom and its size from an artifact to the next, « What's new » its own (CORE-418)", async () => {
   await open({
     node: { iter: 2, status: "completed", completed_at: at("02:02:05"), iterations: [iteration(1), iteration(2)] },

@@ -29,6 +29,9 @@ it("a first Run: its repository, its branch, its Pipeline and its prompt, then t
   // The verdict lands, with the branches, before a Pipeline is offered; the prompt is still missing.
   await typeRepo(`  ${SHOP} `);
   expect([row("Branch")[0], row("Pipeline"), footer(), run()]).toEqual(["[<laptop> main <chevron-down>]", ["[<workflow> Fix a bug 1n <chevron-down>]"], "1 node · claude · shop@main", "off"]);
+  // Nobody waits for the Pipeline: no ring on it, and the keyboard is elsewhere.
+  const field = screen.getByTestId("pipeline-select");
+  expect([field.dataset.awaiting, document.activeElement === field]).toEqual([undefined, false]);
   await pickBranch("origin/dev");
   say("   ");
   expect([footer(), run()]).toEqual(["1 node · claude · shop@origin/dev", "off"]);
@@ -115,6 +118,8 @@ it("closed without launching, the draft is there at the next opening, but its pr
   await reopen();
   expect([repo().value, prompt().value, footer()]).toEqual([API, "Half a sentence", "3 nodes · claude · api@main"]);
   expect(row("Provisioning")).toEqual(["[<chevron-right>] none ~ /api"]);
+  await press("provisioning-toggle");
+  expect(screen.getByRole("textbox", { name: "Copy patterns" })).toHaveValue("");
   // Auto is the instance's again; the name typed waits under it.
   expect(row("Name")).toEqual(["{off Auto-named: (Auto-named)}", "{on }Auto"]);
   await press("auto-name-checkbox");
@@ -232,7 +237,7 @@ it("in a Projet: its primary repository, those it includes, the others on demand
 });
 
 it("a repository of two Projets needs its Projet named", async () => {
-  start({ projects: [project("p1", "beta", [SHOP]), project("p2", "Alpha", [SHOP]), project("p3", "Gamma", [SHOP, API])] });
+  start({ projects: [project("p1", "beta", [SHOP, DOCS]), project("p2", "Alpha", [SHOP, DOCS]), project("p3", "Gamma", [SHOP, API])] });
   await open();
   say("x");
   await pickProject("No project");
@@ -252,6 +257,8 @@ it("a repository of two Projets needs its Projet named", async () => {
     ["<folder-git2>", "{Target repository: /home/me/api/}‹/home/me/api/› ~ /api", "<circle-check>‹Valid git repository› [<chevron-down> Show the repositories]", "[<folder-search> Browse folders]"],
     "on",
   ]);
+  await typeRepo(DOCS);
+  expect(run()).toEqual("off: This repository is in Alpha and beta: pick its Project.");
 });
 
 it("without repository, a Run stays in a Projet, and sends none of the repositories the form still holds", async () => {
@@ -432,7 +439,7 @@ it("repositories added by hand: each with its branch and its mode, all valid bef
 
 it("the Pipelines offered: the Projet's, the global ones, the test ones on demand; a default follows the Projet, a choice stays while offered", async () => {
   start({
-    projects: [project("p1", "Shop", [SHOP]), project("p2", "Blog", [BLOG])],
+    projects: [project("p1", "Shop", [SHOP]), project("p2", "Blog", [BLOG]), project("p3", "Empty", [DOCS])],
     pipelines: [
       pipeline("all", { name: "For all" }), pipeline("shop", { name: "Shop fix", validation: { kind: "projects", project_ids: ["p1"] } }),
       pipeline("both", { name: "First for Shop", validation: { kind: "all", project_ids: ["p1"] } }),
@@ -451,6 +458,9 @@ it("the Pipelines offered: the Projet's, the global ones, the test ones on deman
     ["[<workflow> Blog post 3n <chevron-down>]"],
     ["<search> {Filter pipelines: (Pipelines)}", "Project pipelines · Blog", "[on <check> Blog post 3n]", "Global pipelines", "[For all 3n]", "[First for Shop 3n]", "[<chevron-right> Show test pipelines 1]"],
   ]);
+  // A Projet without any of its own says so.
+  await pickProject("Empty");
+  expect((await menu()).slice(1, 5)).toEqual(["Project pipelines · Empty", "No pipeline", "Global pipelines", "[on <check> For all 3n]"]);
   await pickProject("Shop");
   expect([row("Pipeline"), await menu()]).toEqual([
     ["[<workflow> Shop fix 3n <chevron-down>]"],
@@ -516,6 +526,8 @@ it("a Pipeline is filtered by name, from the keyboard alone", async () => {
     await settled();
   };
   expect([at(), seen(menu()!)]).toEqual(["pipeline-select-filter", ["<search> {Filter pipelines: (Pipelines)}", "Global pipelines", "[on <check> Fix a bug 3n]", "[Write docs 3n]", "[Fix the build 3n]"]]);
+  await filter("  ");
+  expect(seen(menu()!).slice(1)).toEqual(["Global pipelines", "[on <check> Fix a bug 3n]", "[Write docs 3n]", "[Fix the build 3n]"]);
   await filter("fIX ");
   expect([seen(menu()!), [...menu()!.querySelectorAll(".ln-pp__hit")].map((el) => el.textContent)]).toEqual([
     ["<search> {Filter pipelines: fIX } Esc", "Global pipelines", "[on <check> Fix a bug 3n]", "[Fix the build 3n]"],

@@ -48,10 +48,21 @@ it("each end of a node says its cause, what was lost, and offers its way back", 
     "interrupted without a reason": { status: "interrupted" },
   };
   const said: Record<string, string[]> = {};
+  // Its colour, and whether its text is read whole rather than cut at the end of the line.
+  const drawn: Record<string, string[]> = {};
   for (const [name, over] of Object.entries(ends)) {
     await node({ failure_reason: null, frontmatter_violations: undefined, missing_outputs: undefined, skip_reason: undefined, ...over });
     said[name] = banners(true);
+    const banner = document.querySelector<HTMLElement>(".ri-banners .d-banner");
+    if (banner) (drawn[`${banner.closest<HTMLElement>("[style]")?.style.getPropertyValue("--st")}${banner.dataset.wrap ? " whole" : ""}`] ??= []).push(name);
   }
+  const those = (kind: RegExp) => Object.keys(ends).filter((name) => kind.test(name) && name !== "running" && !/dialog/.test(name));
+  expect(drawn).toEqual({
+    "var(--color-st-skipped)": those(/^(stopped|skipped)/),
+    "var(--color-st-failed)": those(/^(failed|a script failed)/),
+    "var(--color-st-failed) whole": ["failed on a harness's dialog"],
+    "var(--color-st-await)": those(/^(?!stopped|skipped|failed|a script failed)/),
+  });
   expect(said).toEqual({
     "running, its frontmatter sent back": [
       "<circle-question-mark> Frontmatter mismatch — corrective message sent, awaiting retry‹Frontmatter mismatch · corrective message sent, awaiting retry›",
@@ -206,6 +217,8 @@ it("each wait says who waits for whom, for how long, and where to answer", async
   const dialog = shape();
   await node(waits(causes["a question"]));
   expect([dialog, shape()]).toEqual([["status", true], ["status", false]]);
+  // Where to answer is in the hover for the eye, said aloud for the ear.
+  expect(screen.getByTestId("awaiting-banner-hint").className).toBe("sr-only");
   // This browser only watches the terminal, then its socket is gone: Enter reaches nobody.
   const hints = async () => Object.fromEntries(Object.entries(await all()).filter(([name]) => ["a question", "done", "a dialog"].includes(name)).map(([name, said]) => [name, said.slice(1)]));
   pty().say({ type: "role", role: "spectator", pilot: { cols: 80, rows: 24 } });
@@ -545,6 +558,9 @@ it("« Auto-approve when ready » lets the agent complete the node itself (#764)
   const step = async () => (steps.push([approve(), ...part("release-verdict", true), ...(await options())]), key({ key: "Escape" }));
   const arm = async () => (await options(), fireEvent.click(within(screen.getByRole("menu")).getByText(/Auto-approve/)), settled());
   const data = () => JSON.stringify(screen.getByTestId("release-verdict").dataset);
+  // The first thing to do here, in its colour; no dot on the chevron.
+  const chevron = () => screen.getByRole("button", { name: "Approve options" });
+  expect([screen.getByTestId("approve-btn").className.includes("d-btn--primary"), chevron().dataset.indicator]).toEqual([true, undefined]);
   panel.on("POST /runs/*/nodes/*/release", new Status(409, { error: "session_gone", message: "the session is gone", recoverable: false }));
   await arm();
   expect(data()).toEqual("{\"testid\":\"release-verdict\",\"verdict\":\"refused\",\"slug\":\"session_gone\",\"recoverable\":\"false\"}");
@@ -567,7 +583,7 @@ it("« Auto-approve when ready » lets the agent complete the node itself (#764)
   await node(interactive({ status: "awaiting_user", completion_released: true }));
   expect(banners()).toEqual([]);
   await step();
-  expect(await hint(screen.getByRole("button", { name: "Approve options" }))).toEqual(["Auto-approve armed"]);
+  expect([await hint(chevron()), chevron().dataset.indicator]).toEqual([["Auto-approve armed"], "true"]);
   expect(steps).toEqual([
     [
       "[<check>Approve] [<chevron-down> Approve options]",

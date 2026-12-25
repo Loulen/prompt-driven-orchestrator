@@ -165,11 +165,23 @@ it("newest first: the end is read first, what is older as one scrolls, what come
   ]);
 });
 
+it("a page short of one entry loads it too, as long as the pane has room", async () => {
+  await open({ transcript: lines(51) });
+  await tab("Transcript");
+  expect([reads().slice(1), entries().length]).toEqual([["iter=1 from 1 for 50", "iter=1 from 0 for 1"], 51]);
+  const before = reads().length;
+  await order();
+  expect([reads().slice(before), entries().length]).toEqual([["iter=1 from 0 for 50", "iter=1 from 50 for 50"], 51]);
+});
+
 it("oldest first: the choice is this device's, for every node; the next page loads near the bottom", async () => {
   const list = drawList();
   const { reopen } = await open({ transcript: lines(120) });
   await tab("Transcript");
+  // The browser holds the reader's line itself, but where rows land on top.
+  const drawnAs = [screen.getByTestId("transcript-tab").dataset.order];
   await order();
+  expect([...drawnAs, screen.getByTestId("transcript-tab").dataset.order]).toEqual(["newest-first", "oldest-first"]);
   expect([look(document.querySelector(".ri-tx__bar")!, true), localStorage.getItem("pdo.ui.transcriptOrder"), reads().slice(2), list.shows(), part("transcript-more")]).toEqual([
     [
       "<repeat> Iteration 1‹Iteration› <message-square> 120 <wrench> 0‹120 messages · 0 tool calls folded› live‹The iteration is live› [<arrow-up-narrow-wide> Oldest first] [<search>Search run]‹Search the transcripts of the whole Run (⌘⇧F)›",
@@ -290,6 +302,11 @@ it("a transcript with nothing to show says why; one that could not be read is as
   const states: Record<string, unknown> = { running: now() };
   await node({ status: "completed", completed_at: at("10:00") });
   states.completed = now();
+  // One of each is counted as one.
+  panel.on("GET /runs/*/nodes/*/transcript", { available: true, harness: "claude", entries: thread(says("Hi"), calls("Bash", "ls")), total: 2, messages: 1, tool_calls: 1 });
+  await reopen();
+  await tab("Transcript");
+  expect(screen.getByTestId("transcript-counts").getAttribute("aria-label")).toBe("1 message · 1 tool call");
   const none = { available: false, entries: [], total: 0, messages: 0, tool_calls: 0 };
   for (const [name, page] of Object.entries({ aider: { ...none, harness: "aider" }, "no agent": none })) {
     panel.on("GET /runs/*/nodes/*/transcript", page);
@@ -422,6 +439,13 @@ it("a hit of the Run's search opens the transcript on it: its pages loaded, unfo
     ["115 <bot> Agent / Add a Debounce 1300 x / [Show less] *"],
     ["ARTICLE 115 {\"block\":\"center\"}"],
   ]);
+  // The reader goes to the other iteration by hand: the hit stays behind, on its own.
+  await choose(1);
+  const onHit = focused();
+  fireEvent.click(screen.getAllByRole("button", { name: /^Iteration/ })[0]);
+  await settled();
+  await click("iter-option-2");
+  expect([onHit, look(document.querySelector(".ri-tx__bar")!)[0].slice(0, 25), focused()]).toEqual([["1 <bot> Agent / line 1 *"], "[<repeat> Iteration 2/2 <", []]);
   act(() => useRunSearchStore.getState().close());
   await settled();
   expect([focused(), marks()]).toEqual([[], []]);

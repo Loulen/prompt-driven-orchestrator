@@ -283,7 +283,11 @@ it("one attachment alone is counted as one, and its weight drawn", async () => {
   await press("new-run-cancel");
   const alone = [meter(), screen.getByTestId("attachments-counter").textContent, screen.getByTestId("attachments-close-warning").textContent];
   await drop([file("notes.txt", "text/plain", 1024)]);
-  expect([before, alone, screen.getByTestId("attachments-counter").textContent]).toEqual([[null, null], ["50%", "1 image · 512 KB / 1.0 MB", "1 attachment lost on close"], "1 image, 1 file · 513 KB / 1.0 MB"]);
+  const both = screen.getByTestId("attachments-counter").textContent;
+  // A file of a single byte, of a type nobody knows, is a file.
+  await drop([file("LICENSE", "", 1)]);
+  expect(screen.getByTestId("attachments-counter").textContent).toContain("2 files");
+  expect([before, alone, both]).toEqual([[null, null], ["50%", "1 image · 512 KB / 1.0 MB", "1 attachment lost on close"], "1 image, 1 file · 513 KB / 1.0 MB"]);
 });
 
 it("the repositories of a Projet may each be written or only read; one added by hand stays when the Projet changes", async () => {
@@ -418,8 +422,14 @@ it("while the Pipelines are read, none is offered", async () => {
   const slow = later([pipeline("fix", { name: "Fix a bug" })]);
   daemon.on("GET /pipelines", slow.answer);
   await open();
-  const waiting = [row("Pipeline"), footer()];
+  // Pale while nothing is chosen, then written as a choice.
+  const style = () => screen.getByTestId("pipeline-select").querySelector(".d-sel__val")?.className;
+  const waiting = [row("Pipeline"), footer(), style()];
   slow.release();
   await settled();
-  expect([waiting, row("Pipeline")]).toEqual([[["[off <workflow> No pipeline <chevron-down>]"], "claude · shop@main"], ["[<workflow> Fix a bug 3n <chevron-down>]"]]);
+  expect([waiting, row("Pipeline"), style()]).toEqual([
+    [["[off <workflow> No pipeline <chevron-down>]"], "claude · shop@main", "d-sel__val d-sel__val--ph"],
+    ["[<workflow> Fix a bug 3n <chevron-down>]"],
+    "d-sel__val ln-pp__val",
+  ]);
 });

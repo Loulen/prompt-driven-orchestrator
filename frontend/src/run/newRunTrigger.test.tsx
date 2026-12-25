@@ -28,6 +28,8 @@ it("a Trigger: its name, its schedule, its guard tried as typed, its overlap, th
   // The repository chosen for a Run stays when the form becomes a Trigger's.
   say("Draft");
   await press("mode-trigger");
+  // Two tabs to a screen reader, the one on screen said.
+  expect(screen.getAllByRole("tab").map((el) => `${el.textContent} ${el.getAttribute("aria-selected")}`)).toEqual(["Run false", "Trigger true"]);
   expect([seen(screen.getByTestId("new-run-modal")), footer()]).toEqual([
     [
       "New Trigger",
@@ -125,11 +127,14 @@ it("a Trigger: its name, its schedule, its guard tried as typed, its overlap, th
     ["<circle-arrow-right> Would skip exit 1", "stderr no ready issue"],
     ["no shell here"],
   ]);
+  // The daemon that could not try it is an alert, not one verdict more.
+  expect(screen.getByTestId("guard-test-error").getAttribute("role")).toBe("alert");
   await pickPipeline("nightly");
   expect(await verdict(guard({}))).toEqual(["<circle-check> Would fire exit 0"]);
 
   // The overlap: a cap only when fires may overlap.
   expect(shown("Overlap")).toEqual("[ Allow concurrent fires] max {off Max concurrent runs: (∞)}");
+  expect(screen.getByRole("switch", { name: "Allow concurrent fires" })).not.toBeChecked();
   await press("overlap-allow-checkbox");
   expect((screen.getByTestId("max-concurrent-input") as HTMLInputElement).type).toBe("number");
   await choose("max-concurrent-input", "3");
@@ -219,6 +224,14 @@ it("a Trigger: its name, its schedule, its guard tried as typed, its overlap, th
     "0 9 * * * UTC · nightly",
     "[Cancel] [off <calendar-clock>CreateCtrl ↵]",
   ]);
+});
+
+it("a Trigger with neither a prompt nor a guard is held as soon as the form makes one", async () => {
+  start({ recent: [SHOP], pipelines: [pipeline("fix")] });
+  await open();
+  await press("mode-trigger");
+  await choose("trigger-name-input", "Bad");
+  expect(create()).toEqual("CreateCtrl ↵ off: This pipeline requires a prompt. Add a guard command, an input template, or mark the pipeline prompt-not-required.");
 });
 
 it("the agent of a Trigger is the one its Runs name: kept, changed, or given back to « Inherit » (CORE-648)", async () => {

@@ -5,20 +5,22 @@ import type { RunState } from "../shared/generated/RunState";
 import type { SetAside } from "../shared/generated/SetAside";
 import type { SetAsidePhase } from "../shared/generated/SetAsidePhase";
 import type { TranscriptEntry } from "../shared/generated/TranscriptEntry";
+import { ApiError } from "../shared/http/client";
 import { calls, says, thread } from "../test/nodePanel";
 import { table } from "../test/table";
-import { activityCount, activityDigest, activityState, formAnswer, hasUnanswered, liveFormAnswer, promptMarkdown, threadItems, type ToolEntry } from "./model/conversation";
-import { displayedDurations, iterationDurations, type IterationTiming } from "./model/iterationDuration";
+import { activityCount, activityDigest, activityState, formAnswer, hasUnanswered, liveFormAnswer, needsTerminal, promptMarkdown, threadItems, type ToolEntry } from "./model/conversation";
+import { displayedDurations, iterationDurations, type IterationTiming, nodeIterationTimings } from "./model/iterationDuration";
 import { liveDisplayPath, newestUpdate } from "./model/liveArtifacts";
 import { answeredPreview, clickOption, NO_PICK, questionCardState, typeOther } from "./model/nativeQuestion";
-import { importBlockedReason, stageImportFiles } from "./model/nodeImport";
+import { importBlockedReason, notPilotRefusal, stageImportFiles } from "./model/nodeImport";
 import * as format from "./model/nodeDetailFormat";
+import { nodePlayKind } from "./model/nodePlay";
 import * as status from "./model/nodeStatus";
 import { childCostKnown, childCostText, countChildren, landingNode, totalChildren, type RunChildEntry } from "./model/orchestration";
-import { proposedAnswers } from "./model/reply";
+import { proposedAnswers, replyOffered } from "./model/reply";
 import * as aside from "./model/setAside";
 import { withSetAsideRows } from "./model/setAsideThread";
-import { formatBytes, mergeCounts, refreshFrom, type TranscriptView } from "./model/transcript";
+import { formatBytes, mergeCounts, olderPage, refreshFrom, type TranscriptView } from "./model/transcript";
 
 /** The rules of a node's panel that a scenario only reaches by their corners, or that the canvas, the Runs list and the chat read too. */
 
@@ -60,6 +62,7 @@ describe("the time of an iteration", () => {
       {
         "each fraction lost would lose a second": [[198_600, 135_700, false], [199, 136, 63]],
         "at work: Waiting stands": [[199_600, 136_700, false], [200, 137, 63]],
+        "at work, the same fractions as in a wait": [[199_400, 135_600, false], [199, 135, 64]],
         "in a wait: Active stands": [[198_600, 135_400, true], [199, 135, 64]],
         "in a wait, 400 ms later": [[199_000, 135_400, true], [199, 135, 64]],
         "all of it active": [[400, 400, true], [0, 0, 0]],
@@ -69,6 +72,15 @@ describe("the time of an iteration", () => {
       shown,
     );
   });
+});
+
+it("the lap of a node back in the queue waits, whatever its row says (CORE-527)", () => {
+  const node = { iter: 2, started_at: T("10:00:00"), completed_at: null, iterations: [{ iter: 1, status: "completed", started_at: T("09:00:00") }, { iter: 2, status: "running", started_at: null }] };
+  const read = (status: string) => nodeIterationTimings({ ...node, status } as never).map((it) => `${it.iter} ${it.status} ${it.started_at}`);
+  expect([read("running"), read("waiting")]).toEqual([
+    ["1 completed 2026-12-01T09:00:00Z", "2 running 2026-12-01T10:00:00Z"],
+    ["1 completed 2026-12-01T09:00:00Z", "2 waiting 2026-12-01T10:00:00Z"],
+  ]);
 });
 
 describe("the end of a session", () => {
@@ -173,6 +185,27 @@ describe("a call of the agent", () => {
   });
 });
 
+it("a transcript is read back to its start, and no further", () => {
+  const view = (first: number) => ({ entries: [{ index: first }], total: 60 }) as unknown as TranscriptView;
+  expect([olderPage(view(55), 50), olderPage(view(20), 50), olderPage(view(0), 50)]).toEqual([{ after: 5, limit: 50 }, { after: 0, limit: 20 }, null]);
+});
+
+it("each row of a thread has a key of its own, PDO's words and the answer beside them read without the lines between", () => {
+  const asked = (n: number) => calls("AskUserQuestion", `${n}`, { question: { questions: [] } } as never);
+  // An answer right under its mark is whole.
+  expect(threadItems(thread(says("[pdo-runtime] Back.\n[pdo-answer]\neuros", "prompt")), false).map((item) => "text" in item && item.text)).toEqual(["Back.", "euros"]);
+  const resumed = (n: number) => says(`[pdo-runtime]  Back at work. \n\n[pdo-answer]\n\n euros ${n} \n`, "prompt");
+  const items = threadItems(thread(asked(1), asked(2), resumed(1), resumed(2), says("[pdo-runtime] Go on. \n", "prompt")), false);
+  expect(new Set(items.map((item) => item.key)).size).toBe(7);
+  expect(items.map((item) => ("text" in item ? item.text : item.kind))).toEqual(["question", "question", "Back at work.", "euros 1", "Back at work.", "euros 2", "Go on."]);
+});
+
+it("only the terminal answers a dialog, on the lap at work", () => {
+  const blocked = calls("Bash", "ls", { status: "pending" } as never) as TranscriptEntry;
+  const leads = (iter: number, status = "awaiting_user") => needsTerminal({ status, iter: 2, awaiting: undefined } as never, iter, blocked);
+  expect([leads(2), leads(1), leads(2, "running")]).toEqual([true, false, false]);
+});
+
 it("a live read past what the reader loaded brings the counts alone", () => {
   const entries = thread(says("x"));
   const loaded = { available: true, harness: "claude", entries, total: 1, messages: 1, toolCalls: 0 } as TranscriptView;
@@ -211,6 +244,8 @@ describe("the Réponse of a form (CORE-468, CORE-482)", () => {
       },
       (written) => liveFormAnswer(items, written),
     );
+    // The answer may be the first row read.
+    expect(liveFormAnswer(items.slice(0, 1), T("09:00:00"))).toBe(form);
   });
 });
 
@@ -313,6 +348,13 @@ describe("a Run set aside, on each surface (ADR-0133)", () => {
     ]);
   });
 
+  it("keeps each answer for its own node; one may be given to a session that is stopped, on its lap alone", () => {
+    const kept = { since, phase: "set_aside", answers: [{ node_id: "impl", iter: 1, text: "euros" }] } as unknown as SetAside;
+    expect([aside.setAsideThread(kept, "impl", 1).answer, aside.setAsideThread(kept, "impl", 2).answer, aside.setAsideThread(kept, "test", 1).answer]).toEqual(["euros", null, null]);
+    const offered = (set_aside: boolean, iter: number, live = false) => replyOffered({ node: { iter: 2, set_aside } as never, iter, live, isScript: false });
+    expect([offered(true, 2), offered(true, 1), offered(false, 2), offered(false, 2, true)]).toEqual([true, false, false, true]);
+  });
+
   it("marks a node until its Run is on its way back", () => {
     table<[boolean | undefined, SetAsidePhase | null], boolean>(
       {
@@ -371,6 +413,9 @@ describe("a question asked by the harness", () => {
   it("is answered in its card while PDO holds the wait, a wait without its cause included", () => {
     const state = (awaiting: object | undefined) => questionCardState({ status: "pending" } as never, { status: "awaiting_user", iter: 1, awaiting } as never, 1, true);
     expect([state(undefined), state({}), state({ cause: "declared" }), state({ cause: "harness_dialog" })]).toEqual(["open", "open", "open", "terminal"]);
+    // Set aside, on the lap at work alone; a node gone from the Run holds no question.
+    const held = (iter: number) => questionCardState({ status: "pending" } as never, { status: "awaiting_user", iter: 2, set_aside: true } as never, iter, true);
+    expect([held(2), held(1), questionCardState({ status: "pending" } as never, undefined, 1, true)]).toEqual(["set_aside", "closed", "closed"]);
   });
 
   it("proposes no answer without an option", () => {
@@ -508,6 +553,23 @@ it("a node status the panel does not attach a terminal to says what it waits for
     },
     ([over, iter]) => status.iterationStartOnShow(node(over), iter),
   );
+});
+
+it("another browser at the terminal is told from any other refusal of the same number", () => {
+  const refused = (status: number, body: object | null) => notPilotRefusal(new ApiError("no", { status, body }));
+  expect([refused(409, { error: "not_pilot", pilot: { kind: "human", name: "alice" } }), refused(409, { error: "not_pilot" }), refused(409, { error: "no_session" }), refused(409, null), refused(500, { error: "not_pilot" }), notPilotRefusal(new Error("no"))]).toEqual([
+    { pilot: { kind: "human", name: "alice" } },
+    { pilot: null },
+    null,
+    null,
+    null,
+    null,
+  ]);
+});
+
+it("▶ is for a node one may launch: skipped, or on demand and not started, on a Run that is not put away (ADR-0086)", () => {
+  const kind = (runStatus: string | null, status: string, onDemand = false) => nodePlayKind({ runStatus, status, onDemand } as never);
+  expect([kind("running", "skipped"), kind("completed", "pending", true), kind("running", "pending"), kind("running", "completed", true), kind("archived", "skipped"), kind("archived", "pending", true), kind(null, "skipped")]).toEqual(["retry", "start", null, null, null, null, null]);
 });
 
 it("files go in the session of the iteration at work alone, and the panel says why not elsewhere", () => {

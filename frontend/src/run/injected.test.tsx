@@ -60,6 +60,7 @@ it("a chart draws bars, lines, slices or points; the hover reads a value, « Sho
     block('Chart("pie", ["Done", "Failed"], [{name: "Share", values: [6000, 2000]}, {name: "Not read", values: [1, 1]}])'),
     block('Chart("scatter", ["1", "2.5"], [{name: "Cost", values: [4, 6]}, {name: "Time", values: [2, 8]}])'),
   );
+  expect(screen.getAllByTestId("injected-chart").every((el) => el.hasAttribute("data-framed"))).toBe(true);
   await settled();
   const [bar, line, pie, scatter] = frames();
   expect([bar, line, pie, scatter].map((c) => look(c, true))).toEqual([
@@ -308,6 +309,14 @@ it("a form asks for text, one or several choices and a yes: what is required hol
   expect(sent().length).toEqual(1);
 });
 
+it("one required field left blank is enough to hold a form; one line is enough for the detail of a part", async () => {
+  await say(block('Form([{name: "why", label: "Why", type: "text", required: true}])'), block('Architecture([{id: "a", title: "A", bullets: ["alone"]}])'));
+  await click("injected-form-submit");
+  expect([sent(), screen.getByTestId("injected-form-invalid").textContent]).toEqual([[], "Fill the required fields to send."]);
+  await click("arch-node-a");
+  expect(look(screen.getByTestId("arch-detail"))).toEqual(["A", "alone", "[<message-square-quote>Ask about « A »]"]);
+});
+
 it("a form whose answer is in the thread shows what was sent, locked; the answer of another form locks it blank, any other message leaves it open", async () => {
   const form = block('Form([{name: "env", label: "Environment", type: "choice", options: ["staging", "prod"]}, {name: "ok", label: "Back up", type: "check"}], "Deploy")');
   const answered = [];
@@ -523,6 +532,18 @@ it("the diagram zooms by its buttons, between two ends, and by the wheel in full
   expect([arch.hasAttribute("data-full"), document.activeElement === screen.getByTestId("reply-input")]).toEqual([false, true]);
 });
 
+it("a diagram drawn at one scale in the thread and in full screen still zooms by the wheel there", async () => {
+  room(784, 60);
+  await say(block(CHAIN));
+  const before = stage();
+  await press("Full screen");
+  const same = stage();
+  const event = new WheelEvent("wheel", { deltaY: -100, bubbles: true, cancelable: true });
+  act(() => void screen.getByTestId("arch-viewport").dispatchEvent(event));
+  await settled();
+  expect([same, event.defaultPrevented, stage()]).toEqual([before, true, "784x54 at 1.25, holds 980x68"]);
+});
+
 it("the diagram runs left to right, or top to bottom where that reads larger, and never under a readable size", async () => {
   const seen: Record<string, string> = {};
   for (const [name, width, height, full, phone] of [
@@ -631,5 +652,6 @@ it("a frame is named by the component's caption, else by its kind", async () => 
     "Form",
     "Architecture",
   ]);
-  expect(frames().map((f) => f.getAttribute("data-kind"))).toEqual(["Table", "Form", "Architecture"]);
+  // The frame is its only border.
+  expect(frames().map((f) => [f.getAttribute("data-kind"), f.querySelector(".inj-table, .inj-form, .inj-arch")!.hasAttribute("data-framed")])).toEqual([["Table", true], ["Form", true], ["Architecture", true]]);
 });

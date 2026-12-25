@@ -522,4 +522,8 @@ it("every field of the form reaches the daemon, the same with an attachment as w
   const { images, ...rest } = posted()[1];
   expect(images).toEqual(["a.png (image/png, 3)"]);
   expect(rest).toEqual(posted()[0]);
+  // Gone with that Run: the next one starts without it.
+  await close();
+  await reopen();
+  expect([row("Files"), row("Prompt")]).toEqual([["{: ()}", "[<paperclip>Attach]"], ["{Free-text prompt or issue URL: (Free-text prompt or issue URL)}"]]);
 });

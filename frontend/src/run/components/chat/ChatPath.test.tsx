@@ -164,6 +164,25 @@ describe("ChatPath", () => {
     expect(screen.queryByTestId("chat-exit-taken")).toBeNull();
   });
 
+  it("does not call taken the exit going back when the node passed", () => {
+    const lap = (started: string, ended: string) => ({
+      started_at: started,
+      completed_at: ended,
+      iterations: [{ iter: 1, status: "completed", started_at: started, completed_at: ended }],
+    });
+    const passed = {
+      ...run,
+      nodes: {
+        ...run.nodes,
+        impl: { ...st("impl", "completed"), ...lap("2026-12-25T10:00:00Z", "2026-12-25T10:01:00Z") },
+        test: { ...st("test", "completed"), ...lap("2026-12-25T10:02:00Z", "2026-12-25T10:03:00Z") },
+      },
+    } as unknown as RunState;
+    render(<ChatPath run={passed} nodeId="test" edges={edges} live={false} />);
+    fireEvent.click(screen.getAllByTestId("chat-exit-condition")[1]);
+    expect(screen.getByTestId("chat-exit-iter")).toHaveTextContent("Iteration 1 · not taken");
+  });
+
   it("explains the fallback exit", () => {
     renderPath();
     fireEvent.click(screen.getAllByTestId("chat-exit-condition")[2]);

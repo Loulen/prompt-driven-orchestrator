@@ -159,28 +159,9 @@ pub(super) async fn skip_node(
         error!("failed to append skip_node command event: {e}");
     }
 
-    // Same reap as `mark_node_done`: a skipped node never keeps a live pane, and
-    // its agent is gone before the next nodes start in the same worktree.
-    // Inline, not detached: this command never runs inside the session it kills.
-    reap_node_session(
-        &state,
-        &crate::application::paths::run_dir(&state, rs_ref),
-        &run_id,
-        &node_id,
-        iter,
-        !rs_ref.sandbox.is_off(),
-    );
-
-    // Same post-completion tail as `mark_node_done`, flag=false (a skipped
-    // node is never interactive).
-    run_advance::complete_node(
-        &state,
-        &run_id,
-        &node_id,
-        run_advance::CompletionOrder::SweepFirst,
-        false,
-    )
-    .await;
+    // Same follow-up as `mark_node_done`, flag=false (a skipped node is never
+    // interactive).
+    super::hand_over::hand_over(&state, rs_ref, &node_id, iter, "skip_node", false).await;
 
     info!("skip_node: node {node_id} iter {iter} skipped locally in run {run_id}");
     (

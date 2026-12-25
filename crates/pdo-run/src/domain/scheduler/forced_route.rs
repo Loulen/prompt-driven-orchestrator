@@ -2,7 +2,7 @@
 //! route is what its source fires, in place of its `when:` edges.
 
 use super::*;
-use crate::domain::loop_region::bounded_region_reentered_by_edge;
+use crate::domain::loop_region::{bounded_region_for_member, bounded_region_reentered_by_edge};
 use crate::domain::on_demand::{edge_counts, is_unlaunched};
 use pdo_pipeline::domain::pipeline::{EdgeDef, LoopKind, LoopRegion};
 
@@ -129,9 +129,12 @@ pub fn owed_by_forced_routes(
         .collect();
     targets.sort_unstable();
     targets.dedup();
+    // A member of a loop runs its lap in progress: a Retry may have opened it,
+    // and the back-edge of an earlier lap is dropped as stale.
     let launch = |target: &String| SchedulerAction::Spawn {
         node_id: target.clone(),
-        iter: 1,
+        iter: bounded_region_for_member(pipeline, target)
+            .map_or(1, |region| lap_in_progress(pipeline, run_state, region)),
     };
     targets.into_iter().map(launch).collect()
 }

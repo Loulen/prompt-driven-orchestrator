@@ -236,3 +236,28 @@ fn a_route_forced_from_a_node_only_its_target_leads_to_keeps_nothing_alive() {
     s.forced_routes.insert("okn".into(), "last".into());
     assert_eq!(unreachable(&s, &by_node), ["okn", "last"]);
 }
+
+/// A Retry before the loop reset its entry and opened lap 3 (`loop_relap`): the
+/// target runs that lap, a back-edge of lap 1 would be dropped as stale.
+#[test]
+fn the_entry_of_a_loop_a_forced_route_launches_again_runs_the_lap_in_progress() {
+    let mut s = run(Some(("gen", "build")), &[("gen", &[(1, DONE)])]);
+    s.loop_states.insert(
+        "work_loop".into(),
+        LoopState {
+            current_iter: 3,
+            max_iter: 4,
+            ..lap_two()
+        },
+    );
+    // Fed by `Start`, it would be the readiness sweep's to launch.
+    let mut p = pipeline();
+    p.edges
+        .retain(|e| (e.source.node.as_str(), e.target.node.as_str()) != ("start", "build"));
+    let owed = owed_by_forced_routes(&p, &s, &said(&[("gen", "no")]), &HashMap::new());
+    let build = SchedulerAction::Spawn {
+        node_id: "build".into(),
+        iter: 3,
+    };
+    assert_eq!(owed, vec![build]);
+}

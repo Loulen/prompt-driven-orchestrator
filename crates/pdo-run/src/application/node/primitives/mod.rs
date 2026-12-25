@@ -228,6 +228,29 @@ pub fn write_missing_skip_outputs(
     deposit_skip_outputs(node_id, iter, &ports, &HashMap::new(), artifacts_dir)
 }
 
+/// Undo [`write_missing_skip_outputs`]: the empty outputs go, with the folders
+/// they leave empty. Any other file stays, such as the one a user injected or
+/// the inputs a Start overrides.
+pub fn remove_skip_outputs(pipeline: &PipelineDef, node_id: &str, iter: i64, artifacts_dir: &Path) {
+    for port in skip_output_ports(pipeline, node_id) {
+        let file = blackboard::artifact_path(artifacts_dir, node_id, iter, &port);
+        if !std::fs::metadata(&file).is_ok_and(|meta| meta.len() == 0) {
+            continue;
+        }
+        if let Err(e) = std::fs::remove_file(&file) {
+            tracing::warn!("failed to remove the skip output {}: {e}", file.display());
+            continue;
+        }
+        // The port's folder, its iteration's, then the node's: `remove_dir`
+        // refuses the first one that still holds something.
+        let _ = file
+            .ancestors()
+            .skip(1)
+            .take(3)
+            .try_for_each(std::fs::remove_dir);
+    }
+}
+
 /// The ports a skipped node leaves an output for.
 fn skip_output_ports(pipeline: &PipelineDef, node_id: &str) -> Vec<String> {
     let mut ports: Vec<String> = Vec::new();

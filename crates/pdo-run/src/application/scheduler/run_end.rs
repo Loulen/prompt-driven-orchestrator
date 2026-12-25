@@ -26,7 +26,9 @@ const RUN_HALTED: &str = "the Run halted while this node was at work";
 
 /// Halt the Run on `message`. The halt waits for no sibling (ADR-0006): what is
 /// at work is stopped first, or the halted Run would show it `running` for
-/// ever. A stop that cannot be recorded never holds the halt back.
+/// ever. A stop that cannot be recorded never holds the halt back. The branches
+/// not taken end `Skipped`, as in [`complete`]; what a stopped node fed does
+/// not: its branch was cut, not refused.
 pub(super) async fn halt(state: &Runs, ctx: &SpawnContext<'_>, message: &str) -> ActionOutcome {
     let run_id = ctx.run_id;
     // Off the lock: on a provided Runner, a kill waits for a launch in progress.
@@ -34,7 +36,11 @@ pub(super) async fn halt(state: &Runs, ctx: &SpawnContext<'_>, message: &str) ->
         Ok(run) => run,
         Err(outcome) => return outcome,
     };
+    // Judged before the stops: a loop cut mid-lap no longer reads as at work,
+    // and what it feeds would pass for a branch not taken.
+    let mut skips = Vec::new();
     if let Some(run) = &run {
+        skips = untaken_branches(ctx, run);
         if let Err(e) = stop_nodes_at_work(state, run, RUN_HALTED).await {
             error!("run {run_id}: halted with a node left at work: {e:#}");
         }
@@ -52,6 +58,11 @@ pub(super) async fn halt(state: &Runs, ctx: &SpawnContext<'_>, message: &str) ->
         if let Err(e) = record_stops(state, run, RUN_HALTED, &mut late).await {
             error!("run {run_id}: halted with a node left at work: {e:#}");
         }
+        // Judged again: a ▶ or a Retry may have launched one of them since, or
+        // what feeds it, and another pass may have skipped it.
+        let still_untaken = untaken_branches(ctx, run);
+        skips.retain(|(node_id, _)| still_untaken.iter().any(|(id, _)| id == node_id));
+        append_auto_skips(state, run_id, ctx.pipeline, ctx.artifacts_dir, &skips).await;
     }
     emit_run_event(
         state,
@@ -82,11 +93,16 @@ pub(super) async fn complete(
     if let Err(outcome) = still_to_end(state, ctx).await {
         return outcome;
     }
-    let frontmatter = resolve_completed_frontmatter(ctx.pipeline, run_state, ctx.artifacts_dir);
-    let skips = unreachable_nodes(ctx.pipeline, run_state, &frontmatter, ctx.resolved_vars);
+    let skips = untaken_branches(ctx, run_state);
     append_auto_skips(state, ctx.run_id, ctx.pipeline, ctx.artifacts_dir, &skips).await;
     emit_run_event(state, ctx.run_id, EventKind::RunCompleted, None).await;
     ActionOutcome::Completed
+}
+
+/// The nodes of the branches `run` did not take, each with why.
+fn untaken_branches(ctx: &SpawnContext<'_>, run: &RunState) -> Vec<(String, String)> {
+    let frontmatter = resolve_completed_frontmatter(ctx.pipeline, run, ctx.artifacts_dir);
+    unreachable_nodes(ctx.pipeline, run, &frontmatter, ctx.resolved_vars)
 }
 
 /// The Run as the log holds it now (`None`: unreadable, which holds no end

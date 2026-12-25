@@ -104,6 +104,23 @@ edges:
     target: { node: end, port: result }
 "#;
 
+/// `gen → okn → last → End` when `gen` says pass, else `gen → End` with a reason.
+const HALT_LAB: &str = r#"name: halt-lab
+version: "1.0"
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: gen, name: gen, type: script, outputs: [{ name: out }] }
+  - { id: okn, name: okn, type: script, outputs: [{ name: out }] }
+  - { id: last, name: last, type: script, outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: gen, port: task } }
+  - { source: { node: gen, port: out }, target: { node: okn, port: in }, when: { verdict: { eq: pass } } }
+  - { source: { node: okn, port: out }, target: { node: last, port: in } }
+  - { source: { node: last, port: out }, target: { node: end, port: result } }
+  - { source: { node: gen, port: out }, target: { node: end, port: result }, else: true, reason: "gen said {verdict}" }
+"#;
+
 /// `gen` turns the Run's prompt into its verdict.
 const GEN: &str = "#!/usr/bin/env bash\nset -euo pipefail\n\
     v=$(tr -d '[:space:]' < \"$PDO_INPUT_TASK\")\n\
@@ -123,6 +140,7 @@ fn seed(repo: &std::path::Path) -> anyhow::Result<()> {
             DEAD2_LAB,
             &["gen", "okn", "elsen", "e2", "join"][..],
         ),
+        ("halt-lab", HALT_LAB, &["gen", "okn", "last"][..]),
     ] {
         let prompts = pipelines.join(format!("{name}.prompts"));
         std::fs::create_dir_all(&prompts)?;
@@ -219,4 +237,38 @@ async fn a_convergence_receives_only_the_branch_that_fired() {
         .map(|p| p["port"].as_str().unwrap())
         .collect();
     assert_eq!(ports, vec!["a"], "{io}");
+}
+
+/// A Run halted by an edge with a `reason:` says which branches it did not
+/// take, and still runs one when its route is forced (CORE-667).
+#[tokio::test]
+async fn a_halted_run_skips_the_branch_not_taken_and_runs_it_once_forced() {
+    ensure_pdo_on_path();
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = launch(&daemon, "halt-lab", "other").await;
+
+    let run = wait_run(&daemon, &run_id, "the Run halts", |run| {
+        run["status"] == "halted"
+    })
+    .await;
+    assert_eq!(run["failure_reason"], "gen said other", "{run}");
+    for untaken in ["okn", "last"] {
+        assert_eq!(run["nodes"][untaken]["status"], "skipped", "{run}");
+        assert_eq!(run["nodes"][untaken]["pruned"], true, "{run}");
+    }
+
+    let (status, body) = post_json(
+        &daemon,
+        &format!("/runs/{run_id}/commands"),
+        serde_json::json!({ "kind": "force_route", "from": "gen", "target": "okn" }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let run = wait_run(&daemon, &run_id, "the forced branch ends the Run", |run| {
+        run["status"] == "completed"
+    })
+    .await;
+    for forced in ["okn", "last"] {
+        assert_eq!(run["nodes"][forced]["status"], "completed", "{run}");
+    }
 }

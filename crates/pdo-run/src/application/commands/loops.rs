@@ -71,16 +71,7 @@ pub(super) async fn extend_cycle(
         || run_state.status == state::RunStatus::Failed
         || run_state.is_parked_by_routing()
     {
-        let resume_event = event::Event {
-            id: None,
-            run_id: run_id.clone(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event::EventKind::CommandIssued,
-            node_id: None,
-            iter: None,
-            payload: Some(serde_json::json!({ "command": "resume_run" })),
-        };
-        if let Err(e) = append_event(&state, &resume_event).await {
+        if let Err(e) = append_reopen(&state, &run_state, "resume_run").await {
             error!("failed to append resume_run: {e}");
         }
     }
@@ -164,16 +155,7 @@ pub(super) async fn region(
     ) || (run_state.status == state::RunStatus::AwaitingUser
         && run_state.awaiting_reason.is_some());
     if needs_reopen {
-        let resume_event = event::Event {
-            id: None,
-            run_id: run_id.clone(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event::EventKind::CommandIssued,
-            node_id: None,
-            iter: None,
-            payload: Some(serde_json::json!({ "command": "resume_run" })),
-        };
-        if let Err(e) = append_event(&state, &resume_event).await {
+        if let Err(e) = append_reopen(&state, &run_state, "resume_run").await {
             error!("failed to append resume_run after region route: {e}");
         }
     }
@@ -320,16 +302,7 @@ async fn set_region_cap(
     ) || (run_state.status == state::RunStatus::AwaitingUser
         && run_state.awaiting_reason.is_some());
     if needs_reopen {
-        let resume_event = event::Event {
-            id: None,
-            run_id: run_id.to_string(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event::EventKind::CommandIssued,
-            node_id: None,
-            iter: None,
-            payload: Some(serde_json::json!({ "command": "resume_run" })),
-        };
-        if let Err(e) = append_event(state, &resume_event).await {
+        if let Err(e) = append_reopen(state, &run_state, "resume_run").await {
             error!("failed to append resume_run after {kind}: {e}");
         }
     }

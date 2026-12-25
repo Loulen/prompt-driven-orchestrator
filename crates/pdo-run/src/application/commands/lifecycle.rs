@@ -106,16 +106,7 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
             }
         }
         state::RunStatus::Halted | state::RunStatus::Failed => {
-            let cmd_event = event::Event {
-                id: None,
-                run_id: run_id.clone(),
-                ts: pdo_kernel::clock::now_iso(),
-                kind: event::EventKind::CommandIssued,
-                node_id: None,
-                iter: None,
-                payload: Some(serde_json::json!({ "command": "resume_run" })),
-            };
-            if let Err(e) = append_event(&state, &cmd_event).await {
+            if let Err(e) = append_reopen(&state, &rearmed.run_state, "resume_run").await {
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(serde_json::json!({ "error": format!("error: {e}") })),
@@ -221,16 +212,7 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
     // satisfied `(node, iter)` and drops interrupted nodes so they re-drive; the
     // terminal label stays in the log. On a Run parked by a dead session it
     // changes nothing: `relaunch_dead_nodes` starts those nodes, below.
-    let cmd_event = event::Event {
-        id: None,
-        run_id: run_id.clone(),
-        ts: pdo_kernel::clock::now_iso(),
-        kind: event::EventKind::CommandIssued,
-        node_id: None,
-        iter: None,
-        payload: Some(serde_json::json!({ "command": "reopen_run" })),
-    };
-    if let Err(e) = append_event(&state, &cmd_event).await {
+    if let Err(e) = append_reopen(&state, &rearmed.run_state, "reopen_run").await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": format!("error: {e}") })),

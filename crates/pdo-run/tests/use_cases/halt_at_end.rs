@@ -673,3 +673,334 @@ async fn a_loop_exit_ends_the_run_once_the_last_node_is_stopped_or_marked_done()
     settle().await;
     assert_gave_up(&w);
 }
+
+/// `a → b → c → end` when `a` says pass, else `a → end` with a reason
+/// (CORE-667).
+const REFUSED_BRANCH: &str = r#"name: refused-branch
+version: "1.0"
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: a, name: A, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
+  - { id: b, name: B, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
+  - { id: c, name: C, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: a, port: task } }
+  - { source: { node: a, port: out }, target: { node: b, port: task }, when: { verdict: { eq: pass } } }
+  - { source: { node: b, port: out }, target: { node: c, port: task } }
+  - { source: { node: c, port: out }, target: { node: end, port: result } }
+  - { source: { node: a, port: out }, target: { node: end, port: result }, else: true, reason: "a said {verdict}" }
+"#;
+
+const SAYS_NO: &str = "---\nverdict: no\n---\n";
+
+/// `REFUSED_BRANCH`, beside `start → slow → d → end`.
+fn refused_branch_beside_slow() -> String {
+    REFUSED_BRANCH.replace(
+        "  - { id: end,",
+        "  - { id: slow, name: Slow, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }\n  \
+         - { id: d, name: D, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }\n  \
+         - { id: end,",
+    ) + "  - { source: { node: start, port: user_prompt }, target: { node: slow, port: task } }\n  \
+         - { source: { node: slow, port: out }, target: { node: d, port: task } }\n  \
+         - { source: { node: d, port: out }, target: { node: end, port: result } }\n"
+}
+
+/// The Run `r1` of `yaml`, once `a` said no.
+async fn a_says_no(yaml: &str) -> World {
+    let w = world();
+    seed_frozen(&w, "r1", yaml).await;
+    advance_run(&w.runs, "r1").await;
+    complete(&w, "a", SAYS_NO).await;
+    settle().await;
+    w
+}
+
+/// Run the command `json` on `r1`: its body, once accepted.
+async fn command(w: &World, json: serde_json::Value) -> serde_json::Value {
+    let request: RunCommandRequest = serde_json::from_value(json).unwrap();
+    let answer = w
+        .runs
+        .run_command(&Actor::LocalOperator, "r1".into(), request)
+        .await;
+    let status = answer.status();
+    let body = axum::body::to_bytes(answer.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    settle().await;
+    serde_json::from_slice(&body).unwrap()
+}
+
+fn status(w: &World, node_id: &str) -> Option<NodeStatus> {
+    state(w, "r1").node_status(node_id).cloned()
+}
+
+fn assert_halted_with_b_and_c_skipped(w: &World) {
+    let run = state(w, "r1");
+    assert_eq!(run.status, RunStatus::Halted, "{:?}", kinds(w, "r1"));
+    assert_eq!(run.failure_reason.as_deref(), Some("a said no"));
+    for node_id in ["b", "c"] {
+        assert_eq!(status(w, node_id), Some(NodeStatus::Skipped), "{node_id}");
+        assert!(run.is_pruned(node_id), "{node_id}");
+    }
+    assert_eq!(kinds(w, "r1").last(), Some(&EventKind::RunHalted));
+}
+
+/// The nodes launched, in order.
+fn launched(w: &World) -> Vec<String> {
+    w.store
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|e| e.kind == EventKind::NodeStarted)
+        .filter_map(|e| e.node_id.clone())
+        .collect()
+}
+
+fn output_of(w: &World, node_id: &str) -> std::path::PathBuf {
+    worktree(w, "r1").join(format!(".pdo/artifacts/{node_id}/iter-1/out/output.md"))
+}
+
+#[tokio::test]
+async fn a_halt_skips_the_branches_not_taken() {
+    let w = a_says_no(REFUSED_BRANCH).await;
+
+    assert_halted_with_b_and_c_skipped(&w);
+    assert_eq!(launched(&w), vec!["a"]);
+}
+
+#[tokio::test]
+async fn a_completion_skips_the_same_branches() {
+    let w = a_says_no(&REFUSED_BRANCH.replace(", reason: \"a said {verdict}\"", "")).await;
+
+    assert_eq!(state(&w, "r1").status, RunStatus::Completed);
+    assert_eq!(status(&w, "b"), Some(NodeStatus::Skipped));
+    assert_eq!(status(&w, "c"), Some(NodeStatus::Skipped));
+}
+
+/// `slow` is cut by the halt: nobody refused `d`, which it feeds.
+#[tokio::test]
+async fn a_halt_does_not_skip_what_a_stopped_node_feeds() {
+    let w = a_says_no(&refused_branch_beside_slow()).await;
+
+    assert_halted_with_b_and_c_skipped(&w);
+    assert_eq!(status(&w, "slow"), Some(NodeStatus::Stopped));
+    assert_eq!(status(&w, "d"), None);
+}
+
+/// `gate → end` with a reason, beside the loop `impl ⇄ rev`, left for `doc` when
+/// `rev` says pass.
+const GATE_BESIDE_A_REVIEW_LOOP: &str = r#"name: gate-beside-a-review-loop
+version: "1.0"
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: gate, name: Gate, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
+  - { id: impl, name: Impl, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
+  - { id: rev, name: Rev, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
+  - { id: doc, name: Doc, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: gate, port: task } }
+  - { source: { node: start, port: user_prompt }, target: { node: impl, port: task } }
+  - { source: { node: impl, port: out }, target: { node: rev, port: task } }
+  - { source: { node: impl, port: out }, target: { node: doc, port: task }, when: { verdict: { eq: pass } } }
+  - { source: { node: rev, port: out }, target: { node: impl, port: task }, when: { verdict: { eq: fail } } }
+  - { source: { node: doc, port: out }, target: { node: end, port: result } }
+  - { source: { node: gate, port: out }, target: { node: end, port: result }, reason: "gate says stop" }
+loops:
+  - { id: review, kind: bounded, max_iter: 3, members: [impl, rev] }
+"#;
+
+/// A later lap could still have left the loop for `doc`: the halt cut it.
+#[tokio::test]
+async fn a_halt_does_not_skip_the_exit_of_a_loop_it_cuts() {
+    let w = world();
+    seed_frozen(&w, "r1", GATE_BESIDE_A_REVIEW_LOOP).await;
+    advance_run(&w.runs, "r1").await;
+    complete(&w, "impl", SAYS_NO).await;
+    settle().await;
+    assert_eq!(status(&w, "rev"), Some(NodeStatus::Running));
+
+    complete(&w, "gate", "done\n").await;
+    settle().await;
+
+    assert_halted_with_nothing_live(&w);
+    assert_eq!(status(&w, "rev"), Some(NodeStatus::Stopped));
+    assert_eq!(status(&w, "doc"), None);
+}
+
+#[tokio::test]
+async fn a_route_forced_on_a_halted_run_launches_the_branch_it_had_skipped() {
+    let w = a_says_no(REFUSED_BRANCH).await;
+    assert!(output_of(&w, "b").exists(), "the skip left an output");
+
+    let answer = command(
+        &w,
+        serde_json::json!({ "kind": "force_route", "from": "a", "target": "b" }),
+    )
+    .await;
+
+    assert_eq!(answer["spawned"][0]["node_id"], "b", "{answer}");
+    assert_eq!(answer["spawned"][0]["iter"], 1, "{answer}");
+    assert_eq!(status(&w, "b"), Some(NodeStatus::Running));
+    assert!(!output_of(&w, "b").exists(), "the output of the skip");
+}
+
+/// The condition is edited so that `a → b` fires, then the Run is re-opened,
+/// by either command.
+#[tokio::test]
+async fn a_halted_run_reopened_on_an_edited_condition_launches_the_branch() {
+    for kind in ["reopen_run", "resume_run"] {
+        let w = a_says_no(REFUSED_BRANCH).await;
+        let frozen = w.repo.path().join(".pdo/runs/r1/pipeline.yaml");
+        std::fs::write(frozen, REFUSED_BRANCH.replace("eq: pass", "eq: \"no\"")).unwrap();
+
+        command(&w, serde_json::json!({ "kind": kind })).await;
+
+        assert_eq!(status(&w, "b"), Some(NodeStatus::Running), "{kind}");
+        assert_eq!(state(&w, "r1").status, RunStatus::Running, "{kind}");
+    }
+}
+
+#[tokio::test]
+async fn a_halted_run_reopened_unchanged_halts_and_skips_again() {
+    let w = a_says_no(REFUSED_BRANCH).await;
+
+    command(&w, serde_json::json!({ "kind": "reopen_run" })).await;
+
+    assert_eq!(ends(&w), vec![EventKind::RunHalted, EventKind::RunHalted]);
+    assert_halted_with_b_and_c_skipped(&w);
+    assert_eq!(launched(&w), vec!["a"]);
+}
+
+#[tokio::test]
+async fn a_retry_of_a_node_skipped_by_the_halt_runs_its_branch_to_the_end() {
+    let w = a_says_no(REFUSED_BRANCH).await;
+
+    let retry = RetryNode {
+        run_id: "r1".into(),
+        node_id: "b".into(),
+    };
+    let answer = w.runs.retry_node(&Actor::LocalOperator, retry).await;
+    assert_eq!(answer.status(), 200);
+    settle().await;
+    assert_eq!(state(&w, "r1").nodes["b"].iter, 2);
+    complete_lap(&w, "b", 2, "done\n").await;
+    settle().await;
+    assert_eq!(status(&w, "c"), Some(NodeStatus::Running));
+    complete(&w, "c", "done\n").await;
+    settle().await;
+
+    assert_eq!(state(&w, "r1").status, RunStatus::Completed);
+}
+
+/// The user's artifact is written before the Run re-opens: taking the skip back
+/// must not take the artifact with it.
+#[tokio::test]
+async fn an_artifact_injected_into_a_skipped_node_survives_the_reopen() {
+    let w = a_says_no(REFUSED_BRANCH).await;
+
+    command(
+        &w,
+        serde_json::json!({
+            "kind": "inject_artifact",
+            "path": "b/iter-1/out/output.md",
+            "content": "by hand\n",
+        }),
+    )
+    .await;
+
+    let kept = std::fs::read_to_string(output_of(&w, "b")).unwrap();
+    assert_eq!(kept, "by hand\n");
+}
+
+/// Same for the inputs a Start overrides.
+#[tokio::test]
+async fn the_inputs_given_to_a_start_of_a_skipped_node_survive_the_reopen() {
+    let w = a_says_no(REFUSED_BRANCH).await;
+
+    command(
+        &w,
+        serde_json::json!({
+            "kind": "start_node",
+            "node_id": "b",
+            "overrides": { "task": "by hand\n" },
+        }),
+    )
+    .await;
+
+    let b = &state(&w, "r1").nodes["b"];
+    assert_eq!((b.iter, &b.status), (2, &NodeStatus::Running));
+    let given = worktree(&w, "r1").join(".pdo/artifacts/b/iter-2/__override__/task/output.md");
+    assert_eq!(std::fs::read_to_string(given).unwrap(), "by hand\n");
+}
+
+#[tokio::test]
+async fn two_halts_at_once_skip_each_node_once() {
+    let w = world();
+    let halt = hold(&w, EventKind::RunHalted, None);
+    seed_frozen(&w, "r1", REFUSED_BRANCH).await;
+    advance_run(&w.runs, "r1").await;
+
+    complete(&w, "a", SAYS_NO).await;
+    settle().await;
+    let runs = w.runs.clone();
+    let other_pass = tokio::spawn(async move { reevaluate_end(&runs, "r1").await });
+    for _ in 0..2 {
+        settle().await;
+        halt.notify_one();
+    }
+    other_pass.await.unwrap();
+    settle().await;
+
+    assert_halted_with_b_and_c_skipped(&w);
+    assert_eq!(ends(&w), vec![EventKind::RunHalted]);
+    let completions = kinds(&w, "r1")
+        .into_iter()
+        .filter(|k| *k == EventKind::NodeCompleted)
+        .count();
+    assert_eq!(completions, 3, "a, then one skip for b and one for c");
+}
+
+#[tokio::test]
+async fn a_deferred_halt_skips_the_branches_not_taken() {
+    let w = a_says_no(&waiting(&refused_branch_beside_slow())).await;
+    assert_eq!(state(&w, "r1").status, RunStatus::Running);
+
+    complete(&w, "slow", "done\n").await;
+    settle().await;
+    assert_eq!(status(&w, "d"), Some(NodeStatus::Running));
+    complete(&w, "d", "done\n").await;
+    settle().await;
+
+    assert_halted_with_b_and_c_skipped(&w);
+}
+
+/// `a` and `fix` make a loop `a` leaves on its first lap. An output of `fix` may
+/// be an earlier lap's, which the reopen cannot tell from the one its skip left
+/// (CORE-681): it stays, unlike the one of `c`, in no loop.
+#[tokio::test]
+async fn a_member_of_a_loop_keeps_its_output_through_the_reopen() {
+    let looped = REFUSED_BRANCH.replace(
+        "  - { id: end,",
+        "  - { id: fix, name: Fix, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }\n  \
+         - { id: end,",
+    ) + "  - { source: { node: a, port: out }, target: { node: fix, port: task }, when: { verdict: { eq: fail } } }\n  \
+         - { source: { node: fix, port: out }, target: { node: a, port: task }, when: { verdict: { eq: fixed } } }\n\
+         loops:\n  - { id: review, kind: bounded, max_iter: 3, members: [a, fix] }\n";
+    let w = a_says_no(&looped).await;
+    assert_halted_with_b_and_c_skipped(&w);
+    assert_eq!(status(&w, "fix"), Some(NodeStatus::Skipped));
+
+    command(
+        &w,
+        serde_json::json!({ "kind": "force_route", "from": "a", "target": "b" }),
+    )
+    .await;
+
+    assert_eq!(status(&w, "b"), Some(NodeStatus::Running));
+    assert!(output_of(&w, "fix").exists());
+    assert!(!output_of(&w, "c").exists());
+}

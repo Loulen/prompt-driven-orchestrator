@@ -50,7 +50,13 @@ pub fn evaluate_outgoing_edges_full(
     );
     // ADR-0086: a Run that waits for its started nodes does not end at `End`
     // while one of them is alive — the last completion ends it.
-    defer_end_for_started_nodes(pipeline, run_state, actions)
+    defer_end_for_started_nodes(
+        pipeline,
+        run_state,
+        actions,
+        frontmatter_by_node,
+        resolved_vars,
+    )
 }
 
 /// What `completed_node_id`'s outgoing edges ask for, before the « Attente
@@ -178,16 +184,13 @@ pub(super) fn route_outgoing_edges(
 
         if end_node_id == Some(target_id.as_str()) {
             if let Some(raw_msg) = edge.reason.as_deref() {
-                let rendered = condition::render_halt_message(
+                actions.push(halt_at_end(
                     raw_msg,
-                    &condition::HaltContext {
-                        iter: source_iter,
-                        node_id: completed_node_id.to_string(),
-                        variables: resolved_vars.clone(),
-                        fields: frontmatter_fields.clone(),
-                    },
-                );
-                actions.push(SchedulerAction::Halt { message: rendered });
+                    completed_node_id,
+                    source_iter,
+                    resolved_vars,
+                    frontmatter_fields,
+                ));
             } else if check_all_upstream_completed(
                 pipeline,
                 run_state,
@@ -218,7 +221,7 @@ pub(super) fn route_outgoing_edges(
             // Region back-edge (member -> entry): the region engine, not the
             // generic forward-spawn path, governs re-entry — otherwise the entry
             // would be spawned once per fired back-edge and past the bound.
-            actions.extend(handle_region_reentry(
+            let region_actions = handle_region_reentry(
                 pipeline,
                 run_state,
                 region,
@@ -228,7 +231,16 @@ pub(super) fn route_outgoing_edges(
                 frontmatter_fields,
                 frontmatter_by_node,
                 resolved_vars,
-            ));
+            );
+            // The loop leaves on a `reason:`: an exit without one, listed
+            // before this back-edge, must not complete the Run first.
+            if region_actions
+                .iter()
+                .any(|a| matches!(a, SchedulerAction::Halt { .. }))
+            {
+                actions.retain(|a| *a != SchedulerAction::Complete);
+            }
+            actions.extend(region_actions);
         } else if let Some(region) = crate::domain::loop_region::collection_region_entered_by_edge(
             pipeline,
             completed_node_id,

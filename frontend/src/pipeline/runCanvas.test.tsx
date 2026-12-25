@@ -274,6 +274,8 @@ it("draws the cards with what the reader wants on them, the rest of the drawing 
 it("opens an orchestrator's child runs from its card", async () => {
   await openEditor({}, { runs: { r1: { pipeline: flow([node("a", put(0, 0))]), prompts: {}, run: {} } }, run: runOf({ a: step("running") }), before: (d) => d.on("GET /runs/r1/children", { run_id: "r1", nodes: [{ node_id: "a", children: [{ run_id: "k1", pipeline_name: "child", status: "failed", stalled: false }] }] }) });
   const card = cards();
+  // Its name, cut when it is long, whole on hover.
+  expect(nodeEl("a").querySelector<HTMLElement>(".cv-n__name")!.title).toBe("A");
   await click(nodeEl("a").querySelector(".cv-n__runs")!);
   await settle(300);
   expect([card, picked(), look("pane"), useOrchestrationFocus.getState().request]).toEqual([

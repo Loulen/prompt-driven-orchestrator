@@ -311,6 +311,8 @@ it("lists the draft and the versions, shows one read only and restores one", asy
   late({ versions: list });
   await step("again", click(control("button", "Retry")));
   await step("read", change(() => answer(), 50));
+  // When each was saved, on the right of its line.
+  expect([...document.querySelectorAll(".pi-vrow__ago")].map((ago) => ago.textContent)).toEqual(["2m", "12 Dec", "11 Dec"]);
   // What came from outside PDO is set apart by its colour.
   seen.push([...document.querySelectorAll(".pi-vrow__title[data-ext]")].map((title) => title.textContent));
   daemon.on("GET /pipelines/flow/versions", { versions: list });
@@ -319,6 +321,7 @@ it("lists the draft and the versions, shows one read only and restores one", asy
   await step("shown", click(control("button", "View v2")).then(() => settle(300)));
   seen.push([tab().id, screen.getByTestId("version-row-2").getAttribute("aria-current"), screen.getByTestId("version-row-3").getAttribute("aria-current")]);
   await step("its settings", click("info-tab-info"));
+  expect(document.querySelector(".pi-head > .pi-head__name")!.textContent).toBe("flow of v2");
   await click("info-tab-versions");
   effect();
   await step("restored", click(control("button", "Restore v1 into the draft")).then(() => settle(500)));

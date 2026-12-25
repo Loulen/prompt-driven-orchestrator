@@ -6,7 +6,7 @@ import type { NodeState } from "../shared/generated/NodeState";
 import { daemon, openEditor, pane, select, startEditor, stopEditor, store } from "../test/editor";
 import { flow, node } from "../test/pipelineDoc";
 import { runOf, step as ran } from "../test/runs";
-import { at, click, control, look, settle, shown } from "../test/steps";
+import { at, click, control, look, settle, shown, write } from "../test/steps";
 import { held } from "../test/workspaceDaemon";
 
 /** A node of a Run in the pane on the right: its « Run » and « Config » tabs, read only until the Run is edited for itself. */
@@ -221,6 +221,11 @@ it("keeps what a node started with, while the Run is edited for itself", async (
   await select("blank");
   await click("inspector-tab-edit");
   expect(pane()!.filter((l) => /Template/.test(l))).toEqual(["[on Interactive]‹Interactive› [off <upload>Template]‹Attach an HTML page: the agent starts from it to write its own page›"]);
+  // The same model typed again is no change: Undo has nothing to take back.
+  await select("own");
+  await click("inspector-tab-edit");
+  await write(control("textbox", "Model"), "opus ");
+  expect(at("toolbar-undo")).toBeDisabled();
   // Archived with an edit not saved, until its own drawing is read again: an agent is named there, and nothing changes it.
   await act(async () => store().updateNode("blank", { name: "Later" }));
   daemon.on("GET /runs/r1/pipeline", held(null).answer);

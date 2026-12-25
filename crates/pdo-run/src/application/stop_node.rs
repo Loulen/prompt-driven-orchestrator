@@ -114,7 +114,9 @@ impl Runs {
         retry_waiting_nodes(state).await;
         // ADR-0086: it may have been the last started node a Run past `End`
         // waited for.
+        let advance = state.begin_advance(&run_id).await;
         crate::application::scheduler::node_completion::reevaluate_end(state, &run_id).await;
+        drop(advance);
 
         info!("node_stop: stopped {node_id} iter {iter} in run {run_id}");
         (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()

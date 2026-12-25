@@ -102,7 +102,10 @@ export default function ImportFilesModal({
   const addFiles = useCallback(
     (files: ArrayLike<File>) => {
       if (imported) return;
-      setStaged((prev) => stageImportFiles(prev, files));
+      // Copied now: React may run the updater later, and the picker's list is
+      // live, emptied as soon as its input is.
+      const picked = Array.from(files);
+      setStaged((prev) => stageImportFiles(prev, picked));
       setError(null);
     },
     [imported],

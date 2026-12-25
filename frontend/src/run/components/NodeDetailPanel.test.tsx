@@ -27,7 +27,7 @@ const restartNodeMock = vi.fn().mockResolvedValue(undefined);
 const stopNodeMock = vi.fn().mockResolvedValue(undefined);
 const startNodeMock = vi.fn().mockResolvedValue({ ok: true, iter: 1 });
 const retryNodeMock = vi.fn().mockResolvedValue({ ok: true, iter: 2, invalidated: [] });
-const retryNodePreviewMock = vi.fn().mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [] });
+const retryNodePreviewMock = vi.fn().mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [], sessions_ended: [] });
 const previewProvisioningMock = vi.fn().mockResolvedValue({
   entries: [],
   rules: [],
@@ -227,7 +227,7 @@ describe("NodeDetailPanel", () => {
     startNodeMock.mockClear();
     retryNodeMock.mockClear();
     retryNodePreviewMock.mockClear();
-    retryNodePreviewMock.mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [] });
+    retryNodePreviewMock.mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [], sessions_ended: [] });
     markNodeDoneMock.mockClear();
     markNodeDoneMock.mockResolvedValue({ kind: "completed" });
     releaseNodeCompletionMock.mockClear();
@@ -804,7 +804,7 @@ describe("NodeDetailPanel", () => {
     });
 
     it("shows the new iteration after a Retry, whichever was on screen (CORE-400)", async () => {
-      retryNodePreviewMock.mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [] });
+      retryNodePreviewMock.mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [], sessions_ended: [] });
       const ran = [
         { iter: 1, status: "completed", started_at: null, completed_at: null },
         { iter: 2, status: "failed", started_at: null, completed_at: null },
@@ -1933,6 +1933,7 @@ describe("NodeDetailPanel", () => {
         downstream: [],
         affected_count: 0,
         with_artifacts: [],
+        sessions_ended: [],
       });
 
       render(
@@ -1958,6 +1959,7 @@ describe("NodeDetailPanel", () => {
         downstream: ["reviewer"],
         affected_count: 1,
         with_artifacts: ["reviewer"],
+        sessions_ended: [],
       });
 
       render(
@@ -1986,6 +1988,7 @@ describe("NodeDetailPanel", () => {
         downstream: [],
         affected_count: 0,
         with_artifacts: [],
+        sessions_ended: [],
       });
       retryNodeMock.mockRejectedValueOnce(
         new Error(

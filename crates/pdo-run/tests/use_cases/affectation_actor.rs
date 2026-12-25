@@ -19,11 +19,11 @@ use pdo_runner::domain::contract::{AgentCall, AgentReply, DeclaredSession};
 
 use crate::fakes::*;
 
-const RUN: &str = "20261217-000001-abc0001";
+pub(crate) const RUN: &str = "20261217-000001-abc0001";
 
 /// A `NetworkGit` recording the actor of every credentials asked.
 #[derive(Default)]
-struct SeenActors(Mutex<Vec<Option<Actor>>>);
+pub(crate) struct SeenActors(Mutex<Vec<Option<Actor>>>);
 
 impl NetworkGit for SeenActors {
     fn credentials(&self, _url: &str, actor: Option<&Actor>, _clone: bool) -> GitCredentials {
@@ -89,7 +89,7 @@ fn wiring(git: Arc<SeenActors>) -> RemoteWiring {
 
 /// A world whose Runner `r1` is provided, its git credentials seen by
 /// `seen`; the world's repository has an `origin`.
-fn world_seeing(seen: &Arc<SeenActors>) -> (World, RemoteWiring) {
+pub(crate) fn world_seeing(seen: &Arc<SeenActors>) -> (World, RemoteWiring) {
     let wiring = wiring(seen.clone());
     let connector: Arc<dyn RunnerConnector> = Arc::new(wiring.clone());
     let registry = RunnerRegistry::new(
@@ -120,7 +120,7 @@ fn alice() -> Actor {
 }
 
 /// The relay Run `RUN`, created by `creator`, assigned to `r1`.
-async fn assigned_run(w: &World, creator: Option<Actor>) {
+pub(crate) async fn assigned_run(w: &World, creator: Option<Actor>) {
     seed_relay_with(w, RUN, serde_json::json!({ "created_by": creator })).await;
     let mut assigned = event(RUN, EventKind::RunAssigned, None);
     assigned.payload = Some(serde_json::json!({

@@ -53,6 +53,8 @@ pub(super) fn dead_iterations(run: &RunState) -> Vec<(String, i64)> {
 /// scheduler re-evaluates it: it then sees these nodes live.
 pub(super) async fn relaunch_dead_nodes(state: &Runs, run_id: &str) -> ReEvalSummary {
     let mut summary = ReEvalSummary::default();
+    // A Retry stops its node before it resets it: that node is not dead.
+    let _advance = state.begin_advance(run_id).await;
     let Some((_, run)) = reload_run_state(state, run_id).await else {
         return summary;
     };

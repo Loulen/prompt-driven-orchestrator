@@ -117,7 +117,7 @@ function PathCard({
 function ExitDetail({ run, exit, variables }: { run: RunState; exit: PathExit; variables?: PipelineVariables }) {
   const value = runOperandReader(run, variables);
   const predicates = conditionPredicates(exit.edge.when, value);
-  const trigger = deriveEdgeTrigger(run, exit.edge, value);
+  const trigger = deriveEdgeTrigger(run, exit.edge);
   return (
     <div className="chat-path__detail" data-testid="chat-exit-detail">
       {exit.isElse ? (
@@ -132,11 +132,6 @@ function ExitDetail({ run, exit, variables }: { run: RunState; exit: PathExit; v
             </li>
           ))}
         </ul>
-      )}
-      {trigger?.last_value && (
-        <p data-testid="chat-exit-last-value">
-          Last evaluated: <code>{trigger.last_value}</code>
-        </p>
       )}
       {trigger && (
         <p data-testid="chat-exit-iter">

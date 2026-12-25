@@ -1,11 +1,33 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
-import { ReactFlowProvider } from "@xyflow/react";
+import { ReactFlow, ReactFlowProvider, type Node } from "@xyflow/react";
+import { EDGE_ABOVE_NODES, EDGE_LABELS_ABOVE_NODES } from "./editEdgeDerivation";
 import { EditNode } from "./EditNode";
 import { deriveEditNodes } from "./editNodeDerivation";
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
 import type { RunState } from "../../shared/generated/RunState";
 import type { EditorPipelineDef } from "../model/pipeline";
+
+// jsdom has no ResizeObserver; ReactFlow's container measurement needs it.
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
+const nodeTypes = { edit: EditNode };
+
+/** The card on a canvas, at (40, 100) and measured: its ▶ is drawn in the canvas's viewport. */
+function renderOnCanvas(props: ReturnType<typeof card>, onNodeClick?: () => void) {
+  const node = {
+    id: props.id,
+    type: "edit",
+    position: { x: 40, y: 100 },
+    measured: { width: 160, height: 80 },
+    data: props.data,
+  } as Node;
+  return render(<ReactFlow nodes={[node]} edges={[]} nodeTypes={nodeTypes} onNodeClick={onNodeClick} />);
+}
 
 function Wrapper({ children }: { children: React.ReactNode }) {
   return (
@@ -54,9 +76,7 @@ function card(data: {
 describe("the card of an on-demand node (ADR-0086)", () => {
   it("is greyed with a ▶ in a Run that never launched it, and the ▶ starts it", () => {
     const onPlay = vi.fn();
-    render(<EditNode {...card({ onDemand: true, inRun: true, play: "start", onPlay })} />, {
-      wrapper: Wrapper,
-    });
+    renderOnCanvas(card({ onDemand: true, inRun: true, play: "start", onPlay }));
     const node = screen.getByTestId("node-card");
     // Greyed and dashed (canvas.css `.cv-n[data-idle]`).
     expect(node).toHaveAttribute("data-idle", "true");
@@ -88,13 +108,38 @@ describe("the card of an on-demand node (ADR-0086)", () => {
 
   it("a skipped node carries a ▶ that retries it", () => {
     const onPlay = vi.fn();
-    render(<EditNode {...card({ status: "skipped", inRun: true, play: "retry", onPlay })} />, {
-      wrapper: Wrapper,
-    });
+    renderOnCanvas(card({ status: "skipped", inRun: true, play: "retry", onPlay }));
     const play = screen.getByTestId("node-play-btn");
     expect(play.dataset.play).toBe("retry");
     fireEvent.click(play);
     expect(onPlay).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the ▶ and the edges that pass by its corner", () => {
+  const skipped = (onPlay: () => void) => card({ status: "skipped", inRun: true, play: "retry", onPlay });
+
+  it("is drawn over the edges and their labels, on the card's top right corner", () => {
+    renderOnCanvas(skipped(vi.fn()));
+    const play = screen.getByTestId("node-play-btn");
+    // A node's wrapper is a stacking context: inside it, no z-index passes an edge.
+    expect(play.closest(".react-flow__node")).toBeNull();
+    const at = play.closest<HTMLElement>(".cv-n__playat")!;
+    expect(Number(at.style.zIndex)).toBeGreaterThan(EDGE_ABOVE_NODES);
+    expect(Number(at.style.zIndex)).toBeGreaterThan(EDGE_LABELS_ABOVE_NODES);
+    expect(at.style.transform).toBe("translate(200px, 100px)");
+  });
+
+  it("does not select the node it sits on", () => {
+    const onPlay = vi.fn();
+    const onNodeClick = vi.fn();
+    renderOnCanvas(skipped(onPlay), onNodeClick);
+    fireEvent.click(screen.getByTestId("node-play-btn"));
+    expect(onPlay).toHaveBeenCalledOnce();
+    expect(onNodeClick).not.toHaveBeenCalled();
+    // The card itself still answers.
+    fireEvent.click(screen.getByTestId("node-card"));
+    expect(onNodeClick).toHaveBeenCalledOnce();
   });
 });
 

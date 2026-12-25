@@ -31,8 +31,8 @@ export interface PendingPlayRetry {
  * greyed until the answer arrives, as without extension (CORE-205) — and the
  * gesture itself.
  *
- * A Retry that ends a live session or resets downstream nodes with artifacts
- * asks first, in the window the node panel opens (CORE-206); a refusal of the
+ * A Retry that ends a live session, its node's or a downstream one's, or
+ * resets downstream nodes with artifacts asks first, in the window the node panel opens (CORE-206); a refusal of the
  * daemon is said in a toast.
  */
 export function useNodePlay(runId: string | null, candidates: PlayCandidate[]) {

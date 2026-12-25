@@ -14,6 +14,7 @@ mod outputs_relay;
 mod port_open;
 mod reconciled;
 mod seed;
+mod sent_files;
 mod transcript_relay;
 
 use fake::*;

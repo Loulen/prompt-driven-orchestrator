@@ -1,4 +1,5 @@
-//! What a retry of a node would invalidate: the Retry button's confirmation.
+//! What a retry of a node would invalidate, and the sessions it would end: the
+//! Retry button's confirmation.
 
 use axum::extract::Json;
 use axum::http::StatusCode;
@@ -9,13 +10,13 @@ use crate::application::node_known::unknown_node;
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_pipeline_path;
 use crate::application::paths::run_scoped_pipeline_path;
+use crate::application::retry_reset::RetryReset;
 use crate::domain::projection;
-use crate::domain::{graph_resolver, loop_region};
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
 
-/// What a retry of `node_id` would invalidate (a read: it asks no
-/// authorization).
+/// What a retry of `node_id` would invalidate, and the sessions it would end,
+/// the retried node's own included (a read: it asks no authorization).
 pub async fn retry_preview(state: &Runs, run_id: String, node_id: String) -> Response {
     let events = match load_events(state, &run_id).await {
         Ok(e) => e,
@@ -46,6 +47,7 @@ pub async fn retry_preview(state: &Runs, run_id: String, node_id: String) -> Res
                 "downstream": [],
                 "affected_count": 0,
                 "with_artifacts": [],
+                "sessions_ended": [],
             })),
         )
             .into_response();
@@ -80,16 +82,14 @@ pub async fn retry_preview(state: &Runs, run_id: String, node_id: String) -> Res
     let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
 
-    // Must mirror `node_retry`'s loop-aware invalidation exactly, or the preview
-    // promises something the retry will not do. The members of a bounded loop
-    // the Retry moves to its next lap (`loop_relap`) are reset too, so they stay
-    // listed; their files are kept, only their next laps write new ones.
-    let excluded_edges = loop_region::bounded_reentry_edges(&pipeline_def);
-    let mut downstream: Vec<String> =
-        graph_resolver::downstream_subgraph_excluding(&pipeline_def, &node_id, &excluded_edges)
-            .into_iter()
-            .collect();
-    downstream.sort();
+    // The members of a bounded loop the Retry moves to its next lap
+    // (`loop_relap`) are reset too, so they stay listed; their files are kept,
+    // only their next laps write new ones.
+    let RetryReset {
+        downstream,
+        sessions,
+        ..
+    } = RetryReset::of(&pipeline_def, &run_state, &events, &node_id);
 
     let with_artifacts: Vec<&String> = downstream
         .iter()
@@ -102,6 +102,7 @@ pub async fn retry_preview(state: &Runs, run_id: String, node_id: String) -> Res
             "downstream": downstream,
             "affected_count": with_artifacts.len(),
             "with_artifacts": with_artifacts,
+            "sessions_ended": sessions,
         })),
     )
         .into_response()

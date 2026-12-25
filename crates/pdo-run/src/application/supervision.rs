@@ -66,7 +66,8 @@ pub async fn wait_node_done_tail_gate(state: &Runs) {
 }
 
 /// Detach the post-terminal-event tail of a CLI terminal handler
-/// (`node_done` / `node_fail` / `node_skip`) onto its own task.
+/// (`node_done` / `node_fail` / `node_skip`), or of the operator's end of a node
+/// (`mark_node_done` / `skip_node`), onto its own task.
 ///
 /// The tail MUST NOT run inline in the request future: the `pdo` CLI runs inside the
 /// node's own tmux session, and the tail's first act is to reap that session —

@@ -120,6 +120,27 @@ describe("a Retry asks when it ends a live session or resets downstream nodes (C
     expect(c?.info).toBeUndefined();
   });
 
+  it("on a settled node with sessions at work downstream, says how many it ends, artifacts or not", () => {
+    const ends = (downstreamSessions: number, downstreamWithArtifacts = 0) =>
+      nodeGestureConfirmation({
+        gesture: "retry",
+        status: "completed",
+        nodeName: "implement",
+        downstreamSessions,
+        downstreamWithArtifacts,
+      })?.consequences;
+    expect(ends(1)).toEqual(["Ends 1 downstream session"]);
+    expect(ends(3, 1)).toEqual(["Ends 3 downstream sessions", "Resets 1 downstream node"]);
+  });
+
+  it("counts the node's own sessions, whatever its status: the laps of a collection work side by side", () => {
+    const own = (status: NodeStatus, ownSessions: number) =>
+      nodeGestureConfirmation({ gesture: "retry", status, nodeName: "implement", ownSessions })?.consequences;
+    expect(own("completed", 1)).toEqual(["Ends its live session"]);
+    expect(own("running", 1)).toEqual(["Ends its live session"]);
+    expect(own("running", 3)).toEqual(["Ends its 3 live sessions"]);
+  });
+
   it("names a lost Runner's retry Relaunch, as its banner (FP of CORE-492)", () => {
     const c = nodeGestureConfirmation({
       gesture: "retry",

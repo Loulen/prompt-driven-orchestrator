@@ -123,13 +123,12 @@ describe("ChatPath", () => {
     expect(screen.getByTestId("chat-path-current")).toContainElement(place);
   });
 
-  it("opens the detail of a condition on click: predicates, last value, iteration", () => {
+  it("opens the detail of a condition on click: predicates, iteration", () => {
     renderPath();
     expect(screen.queryByTestId("chat-exit-detail")).toBeNull();
     fireEvent.click(screen.getAllByTestId("chat-exit-condition")[0]);
     expect(screen.getByTestId("chat-exit-predicate")).toHaveTextContent("verdict eq Pass");
-    // Not evaluated yet: no last value, no iteration.
-    expect(screen.queryByTestId("chat-exit-last-value")).toBeNull();
+    // Not evaluated yet: no iteration.
     expect(screen.queryByTestId("chat-exit-iter")).toBeNull();
     fireEvent.click(screen.getAllByTestId("chat-exit-condition")[0]);
     expect(screen.queryByTestId("chat-exit-detail")).toBeNull();
@@ -143,27 +142,45 @@ describe("ChatPath", () => {
     expect(screen.getByTestId("chat-exit-predicate")).toHaveTextContent("iter gte 5");
   });
 
-  it("reads a $var operand as the Run's value in the last evaluated value too (CORE-624)", () => {
-    const done = {
-      ...run,
-      nodes: { ...run.nodes, test: st("test", "completed"), ship: st("ship", "running") },
-    } as unknown as RunState;
-    const capped = [{ ...edges[1], when: { iter: { gte: "$max_iter" } } } as EdgeDef];
-    render(<ChatPath run={done} nodeId="test" edges={capped} variables={{ max_iter: { default: 5 } }} live={false} />);
-    fireEvent.click(screen.getAllByTestId("chat-exit-condition")[0]);
-    expect(screen.getByTestId("chat-exit-last-value")).toHaveTextContent("iter ≥ 5");
-  });
-
-  it("shows the last evaluated value once the node has been evaluated", () => {
+  it("says which iteration took the exit once the node has been evaluated", () => {
     const done = {
       ...run,
       nodes: { ...run.nodes, test: st("test", "completed"), ship: st("ship", "running") },
     } as unknown as RunState;
     render(<ChatPath run={done} nodeId="test" edges={edges} live={false} />);
     fireEvent.click(screen.getAllByTestId("chat-exit-condition")[0]);
-    expect(screen.getByTestId("chat-exit-last-value")).toHaveTextContent("verdict = Pass");
     expect(screen.getByTestId("chat-exit-iter")).toHaveTextContent("Iteration 1 · taken");
     expect(screen.getByTestId("chat-exit-taken")).toBeInTheDocument();
+  });
+
+  it("does not call taken an exit whose target the Run pruned", () => {
+    const pruned = {
+      ...run,
+      nodes: { ...run.nodes, test: st("test", "completed"), ship: { ...st("ship", "skipped"), pruned: true } },
+    } as unknown as RunState;
+    render(<ChatPath run={pruned} nodeId="test" edges={edges} live={false} />);
+    fireEvent.click(screen.getAllByTestId("chat-exit-condition")[0]);
+    expect(screen.getByTestId("chat-exit-iter")).toHaveTextContent("Iteration 1 · not taken");
+    expect(screen.queryByTestId("chat-exit-taken")).toBeNull();
+  });
+
+  it("does not call taken the exit going back when the node passed", () => {
+    const lap = (started: string, ended: string) => ({
+      started_at: started,
+      completed_at: ended,
+      iterations: [{ iter: 1, status: "completed", started_at: started, completed_at: ended }],
+    });
+    const passed = {
+      ...run,
+      nodes: {
+        ...run.nodes,
+        impl: { ...st("impl", "completed"), ...lap("2026-12-25T10:00:00Z", "2026-12-25T10:01:00Z") },
+        test: { ...st("test", "completed"), ...lap("2026-12-25T10:02:00Z", "2026-12-25T10:03:00Z") },
+      },
+    } as unknown as RunState;
+    render(<ChatPath run={passed} nodeId="test" edges={edges} live={false} />);
+    fireEvent.click(screen.getAllByTestId("chat-exit-condition")[1]);
+    expect(screen.getByTestId("chat-exit-iter")).toHaveTextContent("Iteration 1 · not taken");
   });
 
   it("explains the fallback exit", () => {

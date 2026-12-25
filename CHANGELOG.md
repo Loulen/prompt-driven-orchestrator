@@ -15,6 +15,17 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.16
+
+- A Retry pressed while a node's session is still being created (a slow machine, after a wait for a
+  free session slot, a Restart or a recovery) leaves one agent at work: the late session is stopped
+  when it arrives. Two agents used to work in the same folder, the first one absent from the Run
+  view. A Stop pressed while `pdo node recover` creates the session leaves none either, and a node
+  stopped while its Run resumes after being set aside stays stopped.
+- A terminal open while the session of its node is still being created on the daemon's machine (a
+  Retry on a slow machine) attaches by itself once the session exists. It used to stay on "Terminal
+  connection closed" until Reconnect was pressed.
+
 ## 2.143.15
 
 - With a Homebrew install, an update that is undone no longer turns the `bin/pdo` link into a plain file: PDO can still update itself, and `brew upgrade` works again. Before, PDO said "Install method not detected" and `brew upgrade` failed while `pdo` stayed at the old version. An install already in that state is not repaired by itself: run `brew unlink pdo && brew link --overwrite pdo` once, then restart the daemon. The update that brings this fix still runs the previous rollback.

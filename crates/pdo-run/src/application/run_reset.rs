@@ -37,7 +37,8 @@ impl RunResets {
 /// back the next advance.
 impl Runs {
     /// Open the reset of `run_id`: until the guard drops, nothing else
-    /// advances it. Taken before the Retry reads the log, held to its launch.
+    /// advances it. Taken before the Retry reads the log, held to its launch;
+    /// a gesture that takes skips back holds it from its read to its re-open.
     pub async fn begin_reset(&self, run_id: &str) -> OwnedRwLockWriteGuard<()> {
         self.resets.of(run_id).write_owned().await
     }

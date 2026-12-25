@@ -33,7 +33,18 @@ use pdo_pipeline::domain::pipeline;
 /// Must iterate: pruning one node can render a downstream either/or dead in
 /// turn. The pass count is capped at the node count so a pathological graph
 /// cannot spin.
-pub(crate) async fn sweep_auto_skips(state: &Runs, run_id: &str) {
+pub(super) async fn sweep_auto_skips(state: &Runs, run_id: &str) {
+    prune(state, run_id, true).await;
+}
+
+/// [`sweep_auto_skips`] without driving on what the pruning released, for a
+/// command that fires every settled node's edges again right after: they must
+/// not launch a node whose required input is dead, its skip being taken back.
+pub(crate) async fn prune_before_routing(state: &Runs, run_id: &str) {
+    prune(state, run_id, false).await;
+}
+
+async fn prune(state: &Runs, run_id: &str, drive_on: bool) {
     let mut passes = 0usize;
     loop {
         let events = match load_events(state, run_id).await {
@@ -85,6 +96,9 @@ pub(crate) async fn sweep_auto_skips(state: &Runs, run_id: &str) {
 
         if skipped_ids.is_empty() {
             return;
+        }
+        if !drive_on {
+            continue;
         }
         let spawn_ctx = SpawnContext {
             pipeline: &pipeline,

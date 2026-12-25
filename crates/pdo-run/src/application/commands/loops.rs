@@ -12,6 +12,8 @@ pub(super) async fn extend_cycle(
     // Validate against the run's pipeline SNAPSHOT before any event is
     // appended: a rejected command must leave no trace in the log, and a
     // library edit after launch must not affect an in-flight run.
+    // The pass that parked the Run may still be writing its skips: read whole.
+    let reset = state.begin_reset(&run_id).await;
     let (_, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,
@@ -76,6 +78,7 @@ pub(super) async fn extend_cycle(
         }
     }
 
+    drop(reset);
     let summary = re_evaluate_after_command(&state, &run_id).await;
 
     info!("extend_cycle: node {node_id} +{additional_iter} in run {run_id}");
@@ -103,6 +106,8 @@ pub(super) async fn region(
 
     // Validate against the run's pipeline SNAPSHOT before any event is
     // appended: an unknown region_id must leave no trace in the log.
+    // The pass that parked the Run may still be writing its skips: read whole.
+    let reset = state.begin_reset(&run_id).await;
     let (_, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,
@@ -160,6 +165,7 @@ pub(super) async fn region(
         }
     }
 
+    drop(reset);
     let summary = re_evaluate_after_command(&state, &run_id).await;
 
     info!("{kind_str}: region {region_id} in run {run_id}");
@@ -250,6 +256,8 @@ async fn set_region_cap(
         CapKind::Laps => "set_region_max_iter",
         CapKind::Cost => "set_region_max_cost",
     };
+    // The pass that parked the Run may still be writing its skips: read whole.
+    let reset = state.begin_reset(run_id).await;
     let (_, run_state) = match load_projected(state, run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,
@@ -307,6 +315,7 @@ async fn set_region_cap(
         }
     }
 
+    drop(reset);
     let summary = re_evaluate_after_command(state, run_id).await;
     (StatusCode::OK, Json(summary.into_response_body())).into_response()
 }

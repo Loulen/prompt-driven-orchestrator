@@ -205,6 +205,8 @@ fn not_reopenable(run_state: &state::RunState) -> Option<Response> {
 }
 
 pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
+    // The pass that parked the Run may still be writing its skips: read whole.
+    drop(state.begin_reset(&run_id).await);
     let (events, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,

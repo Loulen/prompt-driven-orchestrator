@@ -1,6 +1,8 @@
 //! `force_route`: an explicit exit from a node or region, short-circuiting its
 //! `when:` edges — the lever for a Run wedged `unrouted`.
 
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::application::reopen::{append_reopen_for_route, take_back_skips};
 use crate::domain::graph_resolver::downstream_subgraph_excluding;
@@ -11,6 +13,9 @@ pub(super) async fn force_route(
     from: String,
     target: String,
 ) -> Response {
+    // Held to the re-open: a pass writing its skips meanwhile would be read
+    // halfway, and leave the target reset but what follows it skipped.
+    let reset = state.begin_reset(&run_id).await;
     let (_, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,
@@ -76,29 +81,43 @@ pub(super) async fn force_route(
         }
     }
 
+    drop(reset);
+
     let summary = re_evaluate_after_command(&state, &run_id).await;
     info!("force_route: {from} -> {target} in run {run_id}");
     (StatusCode::OK, Json(summary.into_response_body())).into_response()
 }
 
 /// The skips a route forced from `from` to `target` takes back: `target`, when
-/// its branch was not taken, and the nodes skipped after it: a settled node is
-/// never launched. Whatever the state of the Run, at work included. A source that was skipped itself routes nothing: none then.
+/// its branch was not taken, and the nodes skipped after it, along the edges or
+/// the routes forced earlier. A settled node is never launched. Whatever the
+/// state of the Run, at work included, unless it is over: nothing is launched
+/// in it then. A source that was skipped itself routes nothing: none then.
 fn skips_in_the_way(
     pipeline: &pipeline::PipelineDef,
     run_state: &state::RunState,
     from: &str,
     target: &str,
 ) -> Vec<String> {
-    if !run_state.is_pruned(target) || run_state.is_pruned(from) {
+    let over = matches!(
+        run_state.status,
+        state::RunStatus::Completed | state::RunStatus::Skipped | state::RunStatus::Archived
+    );
+    if over || !run_state.is_pruned(target) || run_state.is_pruned(from) {
         return Vec::new();
     }
     let back_edges = loop_region::bounded_reentry_edges(pipeline);
-    let mut skips: Vec<String> = downstream_subgraph_excluding(pipeline, target, &back_edges)
-        .into_iter()
-        .filter(|id| run_state.is_pruned(id))
-        .collect();
-    skips.push(target.to_string());
-    skips.sort();
-    skips
+    let mut reached: BTreeSet<String> = BTreeSet::new();
+    let mut to_walk = vec![target.to_string()];
+    while let Some(node_id) = to_walk.pop() {
+        let after = downstream_subgraph_excluding(pipeline, &node_id, &back_edges);
+        for id in std::iter::once(node_id).chain(after) {
+            if !reached.contains(&id) {
+                to_walk.extend(run_state.forced_routes.get(&id).cloned());
+                reached.insert(id);
+            }
+        }
+    }
+    reached.retain(|id| run_state.is_pruned(id));
+    reached.into_iter().collect()
 }

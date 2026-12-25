@@ -252,3 +252,82 @@ async fn an_exhausted_loop_given_no_more_lap_parks_and_skips_again() {
     assert!(run(&w).is_pruned("d") && run(&w).is_pruned("e"));
     assert_eq!(starts(&w), ["a1", "r1"]);
 }
+
+/// `n` needs what `a` did not send: `x`, which feeds it too, does not launch it
+/// when the Run is re-opened as it was.
+#[tokio::test]
+async fn a_parked_run_reopened_unchanged_launches_no_node_short_of_a_required_input() {
+    let edges = [
+        ("start", "a", ""),
+        ("start", "x", ""),
+        ("a", "n", "GO"),
+        ("x", "n", ""),
+        ("n", "end", ""),
+    ];
+    let yaml = yaml_of(&edges, "a, x, n", "").replace(
+        "id: n, name: n, type: agent, isolated_worktree: false,",
+        "id: n, name: n, type: agent, isolated_worktree: false, inputs: [{ name: a, required: true }, { name: x }],",
+    );
+    let w = launch(&yaml).await;
+    end(&w, false, "a", 1, "NO").await;
+    end(&w, false, "x", 1, "x").await;
+    assert!(run(&w).is_parked_by_routing() && run(&w).is_pruned("n"));
+
+    command(&w, serde_json::json!({ "kind": "reopen_run" })).await;
+
+    assert!(run(&w).is_parked_by_routing(), "{:?}", kinds(&w, "r1"));
+    assert!(run(&w).is_pruned("n"));
+    assert_eq!(starts(&w).len(), 2);
+}
+
+/// Nothing is launched in a Run that is over: its skips stay.
+#[tokio::test]
+async fn a_route_forced_on_a_completed_run_leaves_its_skips() {
+    let edges = [&ONE_WAY[..], &[("a", "end", "NO")]].concat();
+    let w = launch(&yaml_of(&edges, "a, z, c", "")).await;
+    end(&w, false, "a", 1, "NO").await;
+    assert_eq!(run(&w).status, RunStatus::Completed);
+
+    command(&w, force("a", "z")).await;
+
+    assert_eq!(run(&w).status, RunStatus::Completed);
+    assert!(run(&w).is_pruned("z") && run(&w).is_pruned("c"));
+}
+
+/// `q` follows `z` by an earlier route alone, no edge.
+#[tokio::test]
+async fn a_forced_route_reaches_what_an_earlier_one_leads_to() {
+    let edges = [&ONE_WAY[..], &[("a", "q", "GO"), ("q", "end", "")]].concat();
+    let w = launch(&yaml_of(&edges, "a, z, c, q", "")).await;
+    end(&w, false, "a", 1, "NO").await;
+    command(&w, force("z", "q")).await;
+
+    command(&w, force("a", "z")).await;
+
+    assert_eq!(end(&w, false, "z", 1, "x").await, ["q1"]);
+    end(&w, false, "q", 1, "x").await;
+    assert_eq!(run(&w).status, RunStatus::Completed);
+}
+
+/// The gestures that take skips back wait for the pass that is writing some:
+/// read halfway, `z` would be reset and `c` skipped after it.
+#[tokio::test]
+async fn a_gesture_waits_for_the_pruning_in_progress() {
+    for gesture in [
+        force("a", "z"),
+        serde_json::json!({ "kind": "start_node", "node_id": "z" }),
+        serde_json::json!({ "kind": "reopen_run" }),
+    ] {
+        let w = parked().await;
+        let pass = w.runs.begin_reset("r1").await;
+        let before = kinds(&w, "r1").len();
+
+        let (_, ()) = tokio::join!(command(&w, gesture.clone()), async {
+            settle().await;
+            assert_eq!(kinds(&w, "r1").len(), before, "{gesture}");
+            drop(pass);
+        });
+
+        assert!(kinds(&w, "r1").len() > before, "{gesture}");
+    }
+}

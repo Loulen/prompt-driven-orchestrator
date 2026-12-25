@@ -32,3 +32,4 @@ mod scheduler;
 mod skipping;
 mod start_to_end;
 mod surfaces;
+mod waiting_resume;

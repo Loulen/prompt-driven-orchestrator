@@ -862,6 +862,10 @@ mod waiting_node_starvation;
 #[path = "waiting_loop_lap.rs"]
 mod waiting_loop_lap;
 
+// A node waiting for a slot in a stopped Run starts on Resume or Reopen (CORE-685).
+#[path = "waiting_node_resume.rs"]
+mod waiting_node_resume;
+
 // A `waiting` node refuses an agent's completion, is marked done (CORE-527).
 #[path = "waiting_node_completion.rs"]
 mod waiting_node_completion;

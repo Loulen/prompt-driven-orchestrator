@@ -3,6 +3,7 @@
 //! unconditional `{ok: true}`.
 
 use super::*;
+use crate::application::scheduler::node_completion::retry_waiting_nodes_of;
 use crate::application::scheduler::run_end::end_if_asked;
 use crate::domain::asked_end::AskedEnd;
 
@@ -28,6 +29,9 @@ pub(super) struct ReEvalSummary {
     /// Human-readable reasons for candidate spawns that did NOT launch
     /// (guard skips, throttling, spawn failures).
     pub(super) skipped: Vec<String>,
+    /// `(node_id, iter)` pairs this command already asked a slot for, in vain:
+    /// it does not ask twice.
+    pub(super) throttled: Vec<(String, i64)>,
     pub(super) terminal: Option<ReEvalTerminal>,
 }
 
@@ -35,9 +39,12 @@ impl ReEvalSummary {
     pub(super) fn record_spawn(&mut self, node_id: &str, iter: i64, outcome: SpawnOutcome) {
         match outcome {
             SpawnOutcome::Spawned { .. } => self.spawned.push((node_id.to_string(), iter)),
-            SpawnOutcome::Throttled => self.skipped.push(format!(
-                "node '{node_id}' iter {iter} throttled into waiting (session cap)"
-            )),
+            SpawnOutcome::Throttled => {
+                self.skipped.push(format!(
+                    "node '{node_id}' iter {iter} throttled into waiting (session cap)"
+                ));
+                self.throttled.push((node_id.to_string(), iter));
+            }
             // `Deferred` joins the two rather than getting its own arm: its reason
             // already reads as the operator sentence, and every consumer of `skipped`
             // is a "why did nothing start" message.
@@ -51,6 +58,7 @@ impl ReEvalSummary {
     pub(super) fn then(mut self, later: ReEvalSummary) -> ReEvalSummary {
         self.spawned.extend(later.spawned);
         self.skipped.extend(later.skipped);
+        self.throttled.extend(later.throttled);
         self.terminal = later.terminal.or(self.terminal);
         self
     }
@@ -92,10 +100,33 @@ impl ReEvalSummary {
 /// global session cap, so a slot frees — and the site that frees a slot must
 /// re-drive the queue, because `retry_waiting_nodes` has no timer of its own and a
 /// throttled node in another run would starve. The sweep is global and idempotent.
+///
+/// A Run that goes on asks a slot again for its own `waiting` nodes: the sweep
+/// passed over them if a slot freed while the Run was stopped (CORE-685).
 pub(super) async fn re_evaluate_after_command(state: &Runs, run_id: &str) -> ReEvalSummary {
+    re_evaluate_after(state, run_id, ReEvalSummary::default()).await
+}
+
+/// [`re_evaluate_after_command`] for a command that already launched nodes
+/// itself: `before` is what came of them, and the answer covers both.
+pub(super) async fn re_evaluate_after(
+    state: &Runs,
+    run_id: &str,
+    before: ReEvalSummary,
+) -> ReEvalSummary {
     let summary = {
         let _advance = state.begin_advance(run_id).await;
-        re_evaluate_after_command_inner(state, run_id).await
+        let mut summary = before.then(re_evaluate_after_command_inner(state, run_id).await);
+        // After the edges, which may end the Run: nothing starts in a Run that
+        // ends. Boxed: a spawn is a large future, and a debug build's stack is
+        // small.
+        if summary.terminal.is_none() {
+            let asked = Box::pin(retry_waiting_nodes_of(state, run_id, &summary.throttled)).await;
+            for launch in asked {
+                summary.record_spawn(&launch.node_id, launch.iter, launch.outcome);
+            }
+        }
+        summary
     };
     if summary.terminal.is_some() {
         retry_waiting_nodes(state).await;

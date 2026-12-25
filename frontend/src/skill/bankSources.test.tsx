@@ -400,6 +400,16 @@ it("where they land: a name and a parent of one's choice, or the folder that alr
     ["+ Coding 2", "+ plain 0"],
     "POST /settings/skills/import {\"scan_id\":\"the-scan\",\"source\":\"https://github.com/acme/skills/tree/main/skills\",\"folder\":{\"name\":\"Team\",\"parent_id\":\"f1\"},\"items\":[{\"path\":\"skills/grill\",\"action\":\"import\"}]}",
   ]);
+  // Opened from a folder, they land in it; and in the one of that name when it is chosen.
+  bank.skills.splice(0);
+  await page.press(page.row("Coding"));
+  await page.press("skill-add");
+  await page.press(screen.getByRole("menuitem", { name: /Import from a source/ }));
+  expect(screen.getByTestId<HTMLSelectElement>("import-parent-folder").value).toBe("f1");
+  await scanFrom();
+  await page.press("import-use-existing");
+  await page.press("import-submit");
+  expect(writes(bank).at(-1)).toContain('"folder":{"id":"f2"}');
 });
 
 it("what goes wrong stays on screen: a source that cannot be read, a source with no skill, an import refused", async () => {

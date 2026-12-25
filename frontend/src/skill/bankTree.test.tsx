@@ -225,6 +225,9 @@ it("deletes a skill once its reader saw who uses it, and a folder without its sk
     skill_id: "s3", instance: true, projects: [{ id: "p", name: "Shop" }], triggers: [{ id: "t", name: "Nightly", pipeline_id: "x" }],
     pipelines: [{ id: "x", name: "implement", node_id: "coder" }, { id: "y", name: "review" }], runs: [{ run_id: "r1", name: "Fix it" }, { run_id: "r2" }],
   });
+  await page.press(page.row("adr"));
+  await page.press(page.row("unslop"));
+  expect(page.detail().find((line) => line.includes("referenced by"))).toMatch(/ referenced by 7 tiers$/);
   await page.press("skill-detail-delete");
   expect(page.detail()).toEqual([
     "Delete unslop?",

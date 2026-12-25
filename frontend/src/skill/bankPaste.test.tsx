@@ -258,6 +258,13 @@ it("files are dropped anywhere on the popup, picked, or taken from the daemon's 
   await page.press(button("Dismiss SKILL.md"));
   await page.press(button("Remove notes.md"));
   expect([part("paste-skill-files"), create(), seen(page.test("paste-skill-modal"), { sr: false }).filter((line) => /uploaded after|\+ 1 file/.test(line)), writes(bank)]).toEqual([["<file-text> run.sh replaces 10 B [<x> Remove run.sh]"], "[off Create skill + 1 file]", ["1 file · 10 B · uploaded after Create, in this order", "+ 1 file", "[Cancel] [off Create skill + 1 file]"], []]);
+  // Created, the skill gets a copy of what was picked on the daemon's machine, under its name.
+  await type(text(), skillMd("grill"));
+  await page.press(button("Browse…"));
+  await page.press(screen.getAllByTestId("skill-file-browse-entry").find((el) => el.title === "notes.md")!);
+  await page.press("skill-file-browse-select");
+  await page.press("paste-skill-create");
+  expect([shown("paste-skill-modal"), writes(bank).slice(1)]).toEqual([false, ["POST /settings/skills/made-1/files {}", 'POST /settings/skills/made-1/files {"from_path":"/home/me/notes.md","path":"notes.md"}']]);
 });
 
 it("a SKILL.md dropped takes the place of the text, never a row, and can be taken back", async () => {

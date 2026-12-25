@@ -210,6 +210,13 @@ it("the reading guide moves the page, or leads into the product; Reload comes ba
   await press("guide-link-2");
   expect([scrolled, hashes, current, followed, frame("report").getAttribute("src")]).toEqual([["Totals", "Old"], ["#%E0%A4%A", "#none"], ["guide-entry-1"], [{ kind: "run", runId: "r1" }], "/pages/report/details/one.html?x=1"]);
 
+  // A tab closed, then opened again: the page starts at its beginning, and its guide still moves it.
+  await press("page-tab-close-report");
+  useMountedPages.getState().openPage(report);
+  await settle();
+  const again = [frame("report").getAttribute("src")];
+  await press("guide-link-2");
+  expect([...again, frame("report").getAttribute("src")]).toEqual(["/pages/report/", "/pages/report/details/one.html?x=1"]);
   await press("page-tab-shop");
   fireEvent.load(frame("shop"));
   const went = [];
@@ -225,6 +232,14 @@ it("the reading guide moves the page, or leads into the product; Reload comes ba
     "https://shop.pages.example.net/login?as=manager#notifs",
     ["<app-window> Opening shop"],
   ]);
+  // Whatever a guide's link says, it leads into the app.
+  const inApp = [];
+  for (const link of ["orders?id=3", "//evil.example/x", "https://evil.example/y#z"]) {
+    useMountedPages.getState().goInPage("shop", link);
+    await settle();
+    inApp.push(frame("shop").getAttribute("src"));
+  }
+  expect(inApp).toEqual(["https://shop.pages.example.net/orders?id=3", "https://shop.pages.example.net/x", "https://shop.pages.example.net/y#z"]);
   // An app reached through the product's own address, folded guide, a page without one.
   useMountedPages.getState().openPage(bare);
   await settle();

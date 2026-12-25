@@ -379,6 +379,11 @@ it("its command is copied, « Copied » for a moment; what the rules refuse is g
   const now = names();
   await settle(500);
   const later1 = names();
+  // The version is read again under the window: its notes are not.
+  status = { ...behind, checked_at: NOW };
+  await daemon.emit({ type: "resync" });
+  await press("setting-version-check-now");
+  expect(daemon.asked(/changelog/)).toHaveLength(1);
   await settle(1000);
   expect([copied, now, later1, names()]).toEqual([["brew upgrade pdo", "brew upgrade pdo"], ["Copied", "Copied"], ["Copy command", "Copied"], ["Copy command", "Copy command"]]);
   cleanup();
@@ -391,6 +396,14 @@ it("its command is copied, « Copied » for a moment; what the rules refuse is g
     if (what === "update apply") {
       await press("statusbar-version");
       expect([screen.getByTestId("changelog-update").getAttribute("aria-disabled"), (await why("changelog-update"))?.includes(sentence)]).toEqual(["true", true]);
+      cleanup();
+      // Nothing to update either: it is the refusal that is told, in both places.
+      status = { ...behind, ...current };
+      render(<App section />);
+      await settle();
+      await press("statusbar-version");
+      for (const button of [id, "changelog-update"]) expect([button, (await why(button))?.includes(sentence)]).toEqual([button, true]);
+      status = behind;
     }
     cleanup();
   }

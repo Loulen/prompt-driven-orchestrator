@@ -244,6 +244,8 @@ describe("Overview prepares", () => {
       "Training repository /tmp/pdo-tutorial…", "Pipeline tutorial-overview in the Library…", `Example Trigger ${MY_TRIGGER}…`, `Run ${MY_RUN} running…`,
     ]);
 
+    expect(TOUR.intro!.prepare.map((item) => item.failureTitle)).toEqual(["The training repository could not be created", "The tour's pipeline could not be created", "The example Trigger could not be created", "The tour's Run did not complete"]);
+
     await prepare();
     expect([writes(daemon).slice(5), found()]).toEqual([[repo], ["new", "new", ["tutorial-overview"]]]);
     expect(daemon.unknown).toEqual([]);

@@ -374,6 +374,7 @@ it("a skill the bank lost is told on the button, and leads the list, to be taken
   const one = [trigger(), screen.getByTestId("skill-selector").getAttribute("aria-invalid")];
   await tap("skill-selector");
   const listed = seen(screen.getByTestId("skill-selector-missing"));
+  expect(screen.getByTestId("skill-selector-missing").querySelector(".ln-skills__name--gone")?.textContent).toBe("grill"); // struck through
   await tap("skill-selector-check-lost");
   expect([one, listed, picked(), trigger(), shown("skill-selector-missing")]).toEqual([
     ["[bad <sparkles> Skills 1 active skill <triangle-alert>‹Skill grill no longer exists in the bank. It is skipped; runs still start.› <chevron-down>]", "true"],

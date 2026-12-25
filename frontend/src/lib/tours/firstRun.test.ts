@@ -251,6 +251,14 @@ describe("First run", () => {
       expect(writes(daemon).map((line) => line.split(" {")[0])).toEqual(["POST /projects", "POST /pipelines", "PUT /pipelines/tutorial-interactive", "PUT /pipelines/tutorial-interactive/validation"]);
     });
 
+    it("each thing under its own words, while it is made, once it is there, and when it is not", () => {
+      expect(TOUR.intro!.prepare.map((item) => [item.pending, item.ready, item.failureTitle])).toEqual([
+        ["Training repository /tmp/pdo-tutorial…", "Training repository /tmp/pdo-tutorial ready", "The training repository could not be created"],
+        ["Pipeline tutorial-interactive in the Library…", "Pipeline tutorial-interactive in the Library", "The training pipeline could not be created"],
+        ["Project Tutorial, with the pipeline validated for it…", "Project Tutorial, with the pipeline validated for it", "The Tutorial project could not be prepared"],
+      ]);
+    });
+
     it("a pipeline another tab just created, and says why when the daemon refuses", async () => {
       const [repo, pipeline] = TOUR.intro!.prepare;
       const daemon = instance();

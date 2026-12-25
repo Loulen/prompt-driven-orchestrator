@@ -302,6 +302,10 @@ impl Sessions for RemoteRunner {
         self.remote_tmux().session_exists(session)
     }
 
+    fn session_in_launch(&self, session: &str) -> bool {
+        self.state().probes.in_launch(session, Instant::now())
+    }
+
     fn session_closed_at(&self, session: &str) -> Option<SystemTime> {
         self.state().probes.closed_at(session)
     }

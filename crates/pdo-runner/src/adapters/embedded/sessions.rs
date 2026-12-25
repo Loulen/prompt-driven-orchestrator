@@ -1,7 +1,7 @@
 //! The embedded Runner's sessions: tmux on the daemon's private socket.
 
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use tracing::info;
 
@@ -14,6 +14,10 @@ impl Sessions for EmbeddedRunner {
     /// still be creating it (CORE-679).
     fn session_alive(&self, session: &str) -> bool {
         self.session_in_launch(session) || self.tmux.session_exists(session)
+    }
+
+    fn session_in_launch(&self, session: &str) -> bool {
+        self.in_launch().in_launch(session, Instant::now())
     }
 
     fn session_closed_at(&self, session: &str) -> Option<SystemTime> {

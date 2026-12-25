@@ -5,7 +5,8 @@
 //! kept alive; boot recovery judges on tmux alone.
 //!
 //! CORE-690: a Retry (or a Stop) while the session of a launch, a Restart or
-//! a recovery is being created leaves no session of the replaced Tentative.
+//! a recovery is being created leaves no session of the replaced Tentative. A
+//! terminal opened while a session is being created attaches once it exists.
 //!
 //! The creation is made slow by a `tmux` in front of the real one
 //! (`common/slow_tmux.rs`), so the sweep lands inside the window where the
@@ -15,11 +16,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::task::JoinHandle;
+use tokio_tungstenite::tungstenite::protocol::Message;
 
 use crate::common::slow_tmux::{slow_sessions, tmux_dir, SlowSessions};
 use crate::common::TestDaemon;
+use crate::node_import::{open_terminal, wait_role, Terminal};
 
 const NODE: &str = "worker";
 const PIPELINE: &str = "slow-start";
@@ -585,4 +589,192 @@ async fn a_retry_while_the_first_launch_creates_its_session_leaves_one_agent() {
     let run_id = create_run(&daemon, None).await;
     wait_in_launch(&daemon, &run_id, &session_of(&run_id), 1).await;
     retry_leaves_only_the_second_iteration(&daemon, &slow, &run_id).await;
+}
+
+/// What `terminal` shows until it shows `awaited`; panics when it ends before.
+async fn drawn_until(terminal: &mut Terminal, awaited: &str) -> String {
+    let mut drawn = String::new();
+    let read = tokio::time::timeout(Duration::from_secs(20), async {
+        while !drawn.contains(awaited) {
+            match terminal.next().await {
+                Some(Ok(Message::Binary(bytes))) => {
+                    drawn.push_str(&String::from_utf8_lossy(&bytes));
+                }
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return false,
+                Some(Ok(_)) => {}
+            }
+        }
+        true
+    })
+    .await;
+    assert_eq!(read, Ok(true), "the terminal never showed it: {drawn:?}");
+    drawn
+}
+
+/// `terminal` ends by the daemon's Close.
+async fn wait_closed(terminal: &mut Terminal) {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while let Some(Ok(frame)) = terminal.next().await {
+            if matches!(frame, Message::Close(_)) {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("the terminal ends");
+}
+
+/// The size of each terminal attached to `session`.
+fn attached(daemon: &TestDaemon, session: &str) -> Vec<String> {
+    clients(daemon, session, "#{client_width}x#{client_height}")
+}
+
+/// `format` of each tmux client attached to `session`.
+fn clients(daemon: &TestDaemon, session: &str, format: &str) -> Vec<String> {
+    let out = std::process::Command::new("tmux")
+        .args(["-L", &daemon.tmux_socket(), "list-clients", "-t", session])
+        .args(["-F", format])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(String::from)
+        .collect()
+}
+
+/// The Retry of a running worker, its iteration 2 in launch.
+async fn retried_slowly(tail: &str) -> (TestDaemon, SlowSessions, String, String) {
+    tmux_dir();
+    let daemon = TestDaemon::spawn_with_override(seed, Some(tail.into()))
+        .await
+        .unwrap();
+    let run_id = create_run(&daemon, None).await;
+    wait_until("the session", Duration::from_secs(20), || async {
+        session_exists(&daemon, &session_of(&run_id))
+    })
+    .await;
+    let slow = slow_sessions(&daemon, CREATION);
+    posted(
+        &daemon,
+        format!("/runs/{run_id}/nodes/{NODE}/retry"),
+        json!({}),
+    );
+    let second = session_at(&run_id, 2);
+    wait_in_launch(&daemon, &run_id, &second, 2).await;
+    (daemon, slow, run_id, second)
+}
+
+/// The terminal of the new iteration, opened by the Run view as soon as the
+/// Retry is logged, stays open until its session exists, then attaches at the
+/// browser's last size and types into it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_terminal_opened_while_a_retry_creates_its_session_attaches_once_it_exists() {
+    if !tmux_available() {
+        return;
+    }
+    let (daemon, slow, run_id, session) = retried_slowly("echo at-work; exec cat").await;
+    let mut terminal = open_terminal(&daemon, &session, "posteA").await;
+    for (cols, rows) in [(90, 20), (101, 31)] {
+        let resize = json!({ "type": "resize", "cols": cols, "rows": rows });
+        terminal
+            .send(Message::Text(resize.to_string().into()))
+            .await
+            .unwrap();
+    }
+    assert_eq!(slow.created(&session), 0, "opened before its session");
+    assert_eq!(
+        count(&daemon, &run_id, "node_taken_over").await,
+        0,
+        "nobody drives a session that does not exist"
+    );
+
+    let drawn = drawn_until(&mut terminal, "at-work").await;
+    assert!(!drawn.contains("find session"), "{drawn:?}");
+    assert_eq!(attached(&daemon, &session), ["101x31"]);
+    terminal
+        .send(Message::Binary(b"typed-later\r".to_vec().into()))
+        .await
+        .unwrap();
+    drawn_until(&mut terminal, "typed-later").await;
+    wait_until("the hand taken", Duration::from_secs(10), || async {
+        count(&daemon, &run_id, "node_taken_over").await == 1
+    })
+    .await;
+    let _ = terminal.close(None).await;
+    wait_until("the detach", Duration::from_secs(10), || async {
+        attached(&daemon, &session).is_empty()
+    })
+    .await;
+    assert!(session_exists(&daemon, &session), "the agent goes on");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_terminal_closed_before_its_session_exists_never_attaches() {
+    if !tmux_available() {
+        return;
+    }
+    let (daemon, slow, run_id, session) = retried_slowly("exec cat").await;
+    let mut terminal = open_terminal(&daemon, &session, "posteA").await;
+    terminal.close(None).await.unwrap();
+    wait_closed(&mut terminal).await;
+    assert_eq!(slow.created(&session), 0, "closed before its session");
+
+    wait_until("the session", Duration::from_secs(20), || async {
+        slow.created(&session) == 1
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(attached(&daemon, &session), Vec::<String>::new());
+    assert_eq!(count(&daemon, &run_id, "node_taken_over").await, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_terminal_waiting_for_a_session_stopped_meanwhile_ends() {
+    if !tmux_available() {
+        return;
+    }
+    let (daemon, slow, run_id, session) = retried_slowly("exec cat").await;
+    let mut terminal = open_terminal(&daemon, &session, "posteA").await;
+    let ended = tokio::time::timeout(Duration::from_millis(500), wait_closed(&mut terminal)).await;
+    assert!(ended.is_err(), "it waits for its session");
+    let (status, body) = command(
+        &daemon,
+        &run_id,
+        json!({ "kind": "kill_node", "node_id": NODE, "iter": 2 }),
+    )
+    .await;
+    assert!((200..300).contains(&status), "{status}: {body}");
+    assert_eq!(slow.created(&session), 0, "stopped before its session");
+    wait_closed(&mut terminal).await;
+}
+
+/// Two postes wait for the same session: once attached, the spectator's client
+/// weighs nothing on the window, until the hand passes on to it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_spectator_waiting_for_the_session_attaches_as_a_spectator() {
+    if !tmux_available() {
+        return;
+    }
+    let (daemon, slow, _run_id, session) = retried_slowly("echo at-work; exec cat").await;
+    let mut pilot = open_terminal(&daemon, &session, "posteA").await;
+    wait_role(&mut pilot, "solo").await;
+    let mut spectator = open_terminal(&daemon, &session, "posteB").await;
+    wait_role(&mut spectator, "spectator").await;
+    assert_eq!(slow.created(&session), 0, "opened before its session");
+    drawn_until(&mut pilot, "at-work").await;
+    drawn_until(&mut spectator, "at-work").await;
+    let ignoring = || {
+        clients(&daemon, &session, "#{client_flags}")
+            .iter()
+            .filter(|flags| flags.contains("ignore-size"))
+            .count()
+    };
+    assert_eq!(attached(&daemon, &session).len(), 2);
+    assert_eq!(ignoring(), 1);
+
+    let _ = pilot.close(None).await;
+    wait_until("the hand passed on", Duration::from_secs(10), || async {
+        attached(&daemon, &session).len() == 1 && ignoring() == 0
+    })
+    .await;
 }

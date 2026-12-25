@@ -252,8 +252,13 @@ mod in_launch {
         let tmux = Arc::new(FakeTmux::default());
         let runner = runner(tmux.clone(), Arc::new(LossySink::default()));
         runner.expect_launch(&key(1), SESSION);
+        assert!(runner.session_in_launch(SESSION));
         runner.launch_node(&command(dir.path(), 1)).unwrap();
         assert!(runner.session_alive(SESSION));
+        assert!(
+            !runner.session_in_launch(SESSION),
+            "a terminal attaches now"
+        );
         // The session dies right after its creation: a death the sweep sees.
         tmux.kill(SESSION);
         assert!(!runner.session_alive(SESSION));

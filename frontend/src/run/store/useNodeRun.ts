@@ -3,13 +3,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { killNode, restartNode } from "../api/commands";
 import { markNodeDone, releaseNodeCompletion } from "../api/completion";
 import type { MarkNodeDoneOutcome, ReleaseNodeCompletionOutcome } from "../api/completion";
-import { fetchNodeIO, fetchPrompt, startNode, stopNode } from "../api/nodes";
+import { fetchNodeIO, startNode, stopNode } from "../api/nodes";
 import type { PortIO } from "../api/nodes";
 import type { NodeState } from "../../shared/generated/NodeState";
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
 import type { WsMessage } from "../model/liveStream";
 import type { GestureConfirmation } from "../model/nodeGestureConfirmation";
 import { relaunchNode } from "./relaunchNode";
+import { useNodePrompt } from "./useNodePrompt";
 import { retryConfirmation } from "./retryConfirmation";
 import { useLiveRefresh } from "./useLiveRefresh";
 import { useDaemonStreamStatus } from "./useDaemonSocket";
@@ -115,7 +116,7 @@ export function useNodeRun(
   selectedIter: number,
   { isArchived, nodeName, onRetryStarted }: UseNodeRunOptions,
 ) {
-  const [promptText, setPromptText] = useState<string | null>(null);
+  const prompt = useNodePrompt(runId, node, selectedIter, isArchived);
   const [inputs, setInputs] = useState<PortIO[]>([]);
   const [outputs, setOutputs] = useState<PortIO[]>([]);
   // The iteration `outputs` were read for: until it is the one on screen, the
@@ -146,30 +147,6 @@ export function useNodeRun(
   const interval = pollInterval(node.status);
   const reloadIORef = useRef<() => void>(() => {});
   const isStaleIter = selectedIter !== node.iter;
-
-  // #315: the per-iter *rendered* prompt lives in the node's working dir, which
-  // is destroyed on archive and is not among the preserved set (ADR-0020 keeps
-  // artifacts + pipeline.yaml + pipeline.prompts/). So the fetch would always
-  // 404 for an archived run — skip it and show an honest note instead of a
-  // stuck "Loading prompt..." spinner.
-  const shouldFetchPrompt =
-    !isArchived && (node.status !== "pending" || isStaleIter);
-
-  useEffect(() => {
-    if (!shouldFetchPrompt) return;
-
-    let cancelled = false;
-
-    fetchPrompt(runId, node.node_id, selectedIter)
-      .then((text) => {
-        if (!cancelled) setPromptText(text);
-      })
-      .catch(() => {});
-
-    return () => {
-      cancelled = true;
-    };
-  }, [runId, node.node_id, selectedIter, shouldFetchPrompt]);
 
   useEffect(() => {
     const oneShot = isStaleIter || (interval === null && (node.status === "pending" || node.status === "waiting"));
@@ -370,7 +347,7 @@ export function useNodeRun(
   }, [runId, node.node_id, selectedIter, onRetryStarted]);
 
   return {
-    promptText,
+    prompt,
     inputs,
     outputs,
     outputsIter,

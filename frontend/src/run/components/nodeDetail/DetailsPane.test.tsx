@@ -53,7 +53,7 @@ function Pane({ tab, onSelectTab }: { tab: string; onSelectTab: (t: string) => v
       nodeChildren={[]}
       inputs={[]}
       outputs={[]}
-      promptText={null}
+      prompt={{ text: null, missing: false }}
       onOpenFile={() => {}}
       selectedIter={2}
       onSelectIter={() => {}}
@@ -96,7 +96,7 @@ describe("DetailsPane properties (CORE-378)", () => {
         nodeChildren={[]}
         inputs={[]}
         outputs={[]}
-        promptText={null}
+        prompt={{ text: null, missing: false }}
         onOpenFile={() => {}}
         selectedIter={selectedIter}
         onSelectIter={() => {}}
@@ -189,7 +189,7 @@ describe("DetailsPane, the pages the node mounted (CORE-628)", () => {
         outputs={[]}
         live={live}
         pages={[page]}
-        promptText={null}
+        prompt={{ text: null, missing: false }}
         onOpenFile={() => {}}
         selectedIter={2}
         onSelectIter={() => {}}

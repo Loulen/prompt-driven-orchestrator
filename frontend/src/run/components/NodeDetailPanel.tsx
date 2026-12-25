@@ -18,10 +18,11 @@ import { useConfirmedGestures } from "../store/useConfirmedGestures";
 import ApproveButton from "./nodeDetail/ApproveButton";
 import { approveShown } from "../model/approve";
 import { useShowApprove } from "./nodeDetail/useShowApprove";
-import { isMarkCompletable, iterationStatusOnShow, nodeSessionEnded, terminalShown } from "../model/nodeStatus";
+import { useTerminalView } from "./nodeDetail/useTerminalView";
+import { isMarkCompletable, iterationStatusOnShow, terminalShown } from "../model/nodeStatus";
 import { nodeShowsSetAside } from "../model/setAside";
 import { nodeIterationTimings } from "../model/iterationDuration";
-import { noteModal, type ModalState, type NodeDetailPanelProps as Props, type TerminalView } from "./nodeDetail/types";
+import { noteModal, type ModalState, type NodeDetailPanelProps as Props } from "./nodeDetail/types";
 import { useNodeGestureRefusals } from "../store/useNodeGestureRefusals";
 import { useFocusTab } from "../store/runSearchStore";
 import { useOrchestrationFocusTab } from "../store/orchestrationFocus";
@@ -80,17 +81,18 @@ function NodeDetailPanelOfRun({
   // #749: what the Review shortcut opens, if anything.
   // CORE-383: none on a Run without repository (it has no diff).
   const reviewTarget = noRepo ? null : nodeReviewTarget(node);
-  // Seed at mount only (no reactive effect on status): the issue trigger is
-  // "clicking the node" (= selection / mount), not a live transition. A node
-  // is `key`-ed by node_id at both mount sites, so selecting another terminated
-  // node remounts → re-seeds → minimized; a node that settles under the user's
-  // eyes is NOT folded reactively (that would be jarring — cf. #270 "agrandir =
-  // explicit gesture"). Retry clears `minimized` explicitly (session revives).
-  const [terminalView, setTerminalView] = useState<TerminalView>(() => {
-    if (initialTerminalExpanded) return "expanded"; // seam #270/#129 (dead in prod)
-    return nodeSessionEnded(node.status, isArchived) ? "minimized" : "split";
-  });
   const { selectedIter, selectIter: setSelectedIter, followNode } = useSelectedIter(runId, node);
+  // The status of the iteration **on screen**, not the node's rollup (#617). They
+  // agree on the latest iteration; they part when the IterSelector sits on an older
+  // one, whose session was reaped long ago even though the node is running again.
+  // The terminal reads this to decide whether to attach or to read the frozen pane.
+  const selectedIterStatus = iterationStatusOnShow(node, selectedIter);
+  const [terminalView, setTerminalView] = useTerminalView(
+    node.status,
+    selectedIterStatus,
+    isArchived,
+    initialTerminalExpanded,
+  );
 
   // A hit chosen in the Run's search opens this node's Transcript at its
   // iteration.
@@ -120,7 +122,7 @@ function NodeDetailPanelOfRun({
   // `selectedIter` is an argument: the panel owns the IterSelector's state and the
   // hook owns the orchestration. One owner, no second copy to keep in sync.
   const {
-    promptText,
+    prompt,
     inputs,
     outputs,
     outputsIter,
@@ -163,11 +165,6 @@ function NodeDetailPanelOfRun({
   const hasMultipleIters = iterations.length > 1;
   const showTerminal = terminalShown(node, selectedIter);
 
-  // The status of the iteration **on screen**, not the node's rollup (#617). They
-  // agree on the latest iteration; they part when the IterSelector sits on an older
-  // one, whose session was reaped long ago even though the node is running again.
-  // The terminal reads this to decide whether to attach or to read the frozen pane.
-  const selectedIterStatus = iterationStatusOnShow(node, selectedIter);
   const selectedIteration = node.iterations?.find((i) => i.iter === selectedIter);
   const completionReleased = selectedIteration?.completion_released === true;
   // The latest iteration awaits whenever the node rollup says so and carries
@@ -346,7 +343,7 @@ function NodeDetailPanelOfRun({
             outputs={outputs}
             live={live}
             pages={pages}
-            promptText={promptText}
+            prompt={prompt}
             onOpenFile={(portKind, portName, files, portType) =>
               setModal({ portName, files, portKind, portType })
             }

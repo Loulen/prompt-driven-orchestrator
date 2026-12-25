@@ -1027,6 +1027,13 @@ describe("NodeDetailPanel", () => {
       expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
     });
 
+    it("says a lap whose launch failed has no prompt (CORE-684)", () => {
+      const done = [{ iter: 1, status: "completed", started_at: null, completed_at: null }] as NodeState["iterations"];
+      render(<NodeDetailPanel node={makeNode({ status: "interrupted", iter: 2, iterations: done })} runId="run-1" />);
+      fireEvent.click(within(screen.getByTestId("prompt-section")).getByRole("button", { name: /Prompt/ }));
+      expect(screen.getByText("No prompt")).toBeInTheDocument();
+    });
+
     // #315: the per-iter rendered prompt lives in the node's working dir, which
     // is destroyed on archive and is not preserved (ADR-0020). So for an
     // archived run the button must not fire an always-404 fetch nor show a
@@ -1529,6 +1536,35 @@ describe("NodeDetailPanel", () => {
       );
       expect(screen.queryByTestId("terminal-minimized")).not.toBeInTheDocument();
       expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
+    });
+
+    // CORE-684: a Restart sent from a terminal, or from another browser.
+    describe("a node started again from elsewhere, its panel open", () => {
+      const lap = (iter: number, status: string) => ({ iter, status, started_at: null, completed_at: null });
+      const at2 = (status: NodeState["status"], ...rows: unknown[]) => (
+        <NodeDetailPanel
+          node={makeNode({ status, iter: 2, iterations: [lap(1, "completed"), ...rows] as NodeState["iterations"] })}
+          runId="run-1"
+        />
+      );
+
+      it("unfolds the terminal, and leaves it unfolded when the node ends", () => {
+        const { rerender } = render(at2("interrupted"));
+        expect(screen.getByTestId("terminal-minimized")).toBeInTheDocument();
+        rerender(at2("running", lap(2, "running")));
+        expect(screen.queryByTestId("terminal-minimized")).not.toBeInTheDocument();
+        expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
+        rerender(at2("completed", lap(2, "completed")));
+        expect(screen.queryByTestId("terminal-minimized")).not.toBeInTheDocument();
+      });
+
+      it("keeps it folded on an earlier lap, whose session did end", async () => {
+        const { rerender } = render(at2("interrupted"));
+        fireEvent.click(screen.getByRole("button", { name: /^Iteration 2 of 2$/ }));
+        fireEvent.click(await screen.findByTestId("iter-option-1"));
+        rerender(at2("running", lap(2, "running")));
+        expect(screen.getByTestId("terminal-minimized")).toBeInTheDocument();
+      });
     });
 
     it("renders terminal for stale node", () => {

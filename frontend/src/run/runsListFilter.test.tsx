@@ -99,6 +99,7 @@ it("keeps the Runs of any choice of a filter and of every filter, the archived o
     ["<folder-git2> Project", "[2 projects <chevron-down>]"],
     "[<search> Search runs] [<funnel> 1] [<x> Clear filters] [<plus> New run]",
   ]);
+  expect(part("run-filter-count")).toEqual(["1 filter"]);
   await choices("Pipeline");
   await pick("(unnamed)");
   expect([names(), archived(), header(), part("run-filter-count")]).toEqual([

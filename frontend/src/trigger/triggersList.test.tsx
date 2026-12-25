@@ -72,6 +72,8 @@ it("says of each Trigger its Pipeline, when it fires next and how its last fire 
   ]);
   const hints = [];
   for (const [id, mark] of [["Nightly", "guard"], ["Every quarter", "overlap"], ["Weekly", "overlap"], ["Nightly", "overlap"], ["Suspended", "suspended"]]) hints.push(await hint(within(row(id)).getByTestId(`trigger-${mark}`)));
+  // Long, the name and the pill are both cut by an ellipsis.
+  expect(["name", "suspended"].map((part) => within(row("Suspended")).getByTestId(`trigger-${part}`).className)).toEqual(["lp-name", "lp-suspended"]);
   // Its last fire is dated in the reader's own time.
   hints.push((await hint(within(row("Nightly")).getByTestId("trigger-last-fired"))).map((l) => l.replace(/\d/g, "0")));
   expect([hints, within(row("Suspended")).getByRole("note").getAttribute("aria-label")]).toEqual([

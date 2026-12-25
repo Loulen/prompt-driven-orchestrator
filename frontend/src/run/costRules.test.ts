@@ -215,6 +215,7 @@ it("the cost of a Run and its child runs", () => {
     "two levels": { by_depth: [{ depth: 1, runs: 3, cost: usd(1.1, { partial: true }) }, { depth: 2, runs: 1, cost: null }] },
     "a run without a cost": { total: null, children: null, unavailable_runs: 1, descendants: 1 },
     "runs without a cost": { total: null, children: null, unavailable_runs: 2 },
+    "one child run": { descendants: 1 },
     "without a cost, by which unknown": { total: null, unavailable_runs: 0 },
     "a harness without a cost": { total: usd(0, { uncosted_harnesses: ["opencode"] }) },
     "harnesses without a cost": { total: usd(0, { partial: true, uncosted_harnesses: ["opencode", "codex"] }) },
@@ -227,6 +228,7 @@ it("the cost of a Run and its child runs", () => {
   const tree = (over: Partial<TreeCost>): TreeCost => ({ total: usd(4.2), parent: usd(1.8), children: usd(2.4), descendants: 4, by_depth: [{ depth: 1, runs: 4, cost: usd(2.4) }], unavailable_runs: 0, ...over });
   expect(all(cases, (over) => runTreeCostLines(treeCostLabel(tree(over))))).toEqual({
     "one level": ["Est. cost · tree ~$4.20", "Parent run ~$1.80", "Child runs (4) ~$2.40", "Includes this run and its 4 child runs."],
+    "one child run": ["Est. cost · tree ~$4.20", "Parent run ~$1.80", "Child runs (1) ~$2.40", "Includes this run and its 1 child run."],
     "two levels": ["Est. cost · tree ~$4.20", "Parent run ~$1.80", "Child runs (4) ~$2.40", "Depth 1 ~$1.10† · Depth 2 —", "Includes this run and its 4 child runs."],
     "a run without a cost": ["Cost unavailable", "The cost of 1 run in this tree cannot be computed.", "Parent run ~$1.80", "Child runs (1) —"],
     "runs without a cost": ["Cost unavailable", "The cost of 2 runs in this tree cannot be computed.", "Parent run ~$1.80", "Child runs (4) —"],
@@ -247,6 +249,7 @@ it("the cost of a Run and its child runs", () => {
   });
   expect(all(cases, (over) => childTreeCostLines(treeCostLabel(tree(over))))).toEqual({
     "one level": ["Parent run ~$1.80 · Child runs (4) ~$2.40", "Tree cost: this child run and its descendants."],
+    "one child run": ["Parent run ~$1.80 · Child runs (1) ~$2.40", "Tree cost: this child run and its descendants."],
     "two levels": ["Parent run ~$1.80 · Child runs (4) ~$2.40", "Tree cost: this child run and its descendants."],
     "a run without a cost": ["Parent run ~$1.80 · Child runs (1) —", "The cost of 1 run in this tree cannot be computed.", "Tree cost: this child run and its descendants."],
     "runs without a cost": ["Parent run ~$1.80 · Child runs (4) —", "The cost of 2 runs in this tree cannot be computed.", "Tree cost: this child run and its descendants."],

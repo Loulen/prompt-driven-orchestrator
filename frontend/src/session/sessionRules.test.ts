@@ -57,6 +57,7 @@ describe("what a copy puts on the clipboard (#1046)", () => {
         "its macOS bullet": [["⏺ git status"], "git status"],
         "a bullet the drag started on is text": [["● x\n  y", 2], "● x\ny"],
         "a bullet with no space is text": [["●foo\n  bar"], "●foo\n  bar"],
+        "a bullet further on is text": [["see ● x\n  bar"], "see ● x\n  bar"],
       },
       ([text, startColumn]) => cleanCopiedText(text, { startColumn }),
     );

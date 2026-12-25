@@ -174,6 +174,15 @@ it("a page short of one entry loads it too, as long as the pane has room", async
   expect([reads().slice(before), entries().length]).toEqual([["iter=1 from 0 for 50", "iter=1 from 50 for 50"], 51]);
 });
 
+it("one entry left is counted as one, on either side", async () => {
+  drawList();
+  await open({ transcript: lines(51) });
+  await tab("Transcript");
+  const newestFirst = part("transcript-more");
+  await order();
+  expect([newestFirst, part("transcript-more")]).toEqual([["[+1 older entry · loaded as you scroll]"], ["[+1 entry · loaded as you scroll]"]]);
+});
+
 it("oldest first: the choice is this device's, for every node; the next page loads near the bottom", async () => {
   const list = drawList();
   const { reopen } = await open({ transcript: lines(120) });

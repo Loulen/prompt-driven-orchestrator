@@ -50,6 +50,13 @@ it("the total, what each harness cost, over time; each figure says how much of i
     "~$0.2500 median: 2 readable costs of 2 Runs",
     "~$0.2500 median: 2 readable costs of 2 Runs",
   ]);
+  // The hover reads it too.
+  expect(await hint(screen.getByText("— median", { selector: "button" }))).toEqual(["0 readable costs of 1 Run. harness has no cost source"]);
+});
+
+it("several Runs without a cost are counted as several", async () => {
+  await open({ cost: { ...COST, total: { ...COST.total, unknown: 2 } } });
+  expect(page().filter((line) => line.includes("computable"))).toEqual(["2 Runs without computable cost"]);
 });
 
 it("a Pipeline opens on its nodes, a node on its models; the path leads back up", async () => {
@@ -316,6 +323,15 @@ it("« roll up child runs » counts each child Run under the Run it came from, a
   await open();
   const info = document.querySelector("[data-testid=stats-roll-up-info]")!;
   const before = [info.getAttribute("aria-label"), await hint(info), reads().at(-1)];
+  // The cohort is told in amber only when it is not the usual one.
+  const cohort = () => document.querySelector("[data-testid=stats-cohort-line]")!.className;
+  const tones = [cohort()];
+  // A thin line parts the two choices of the bar.
+  expect([...document.querySelectorAll(".sx-filt .sx-vsep")].map((el) => [el.previousElementSibling?.textContent, el.nextElementSibling?.textContent])).toEqual([["completed runs only", "roll up child runs"]]);
+  await toggle("completed runs only");
+  tones.push(cohort());
+  await toggle("completed runs only");
+  expect(tones).toEqual(["sx-note", "sx-note sx-note--warn"]);
   stats.state.cost = rolledUp();
   await toggle("roll up child runs");
   expect([before, reads().at(-1), page().slice(0, 2), document.querySelector("[data-testid=stats-cohort-line]")!.className, ranking(), table(), spoken(screen.getByRole("table")).filter((l) => l.includes("Orchestrated"))]).toEqual([
@@ -486,4 +502,28 @@ it("« roll up child runs » counts each child Run under the Run it came from, a
     ["[off <arrow-up> Up a level] <layers> Total [completed runs only] [on <check>roll up child runs] <info>", "cost?from=2026-11-02T00:00:00.000Z&to=2026-12-02T00:00:00.000Z&bucket=day&roll_up_children=true"],
   ]);
   expect(listed).toEqual(["[Name] | [Total <arrow-down>] | [claude] | [pi] | [opencode]", "[ship <git-fork>3] | ~$12.60 [~$0.9250 median] | ~$11.10 [~$0.9250 median] | ~$1.50 [~$0.5000 median] | —"]);
+});
+
+it("a Pipeline that launched one Run alone opens down to its node; one that launched none has no mark", async () => {
+  const { by_pipeline: [root, other], ...rest } = rolledUp();
+  const roll_up = root.roll_up!;
+  const [first] = roll_up.depths;
+  const alone = { ...roll_up, levels: 1, children: { ...roll_up.children, runs: 1 }, depths: [{ ...first, runs: 1, pipelines: first.pipelines.slice(0, 1) }] };
+  await open({ cost: { ...rest, by_pipeline: [{ ...root, roll_up: alone }, { ...other, roll_up: undefined }] } as never });
+  await toggle("roll up child runs");
+  const marks = ranking();
+  expect(within(screen.getByRole("listbox")).getByTestId("stats-roll-up-badge")).toHaveAccessibleName("Orchestrated 1 child run");
+  await rank("ship");
+  fireEvent.click(screen.getByRole("button", { name: "Expand triage" }));
+  await settled();
+  expect([marks, table().slice(1).map((l) => l.split(" | ")[0])]).toEqual([
+    ["on Total", "ship <git-fork>1 ~$12.60", "triage ~$2.00"],
+    [
+      "[<chevron-right> Expand Parent run] [Parent run this run's own nodes]",
+      "[<chevron-down> Collapse Child runs] [Child runs 1 run · 1 level]",
+      "[<chevron-down> Collapse Depth 1] [Depth 1 1 run]",
+      "[<chevron-down> Collapse triage] [triage]",
+      "sort",
+    ],
+  ]);
 });

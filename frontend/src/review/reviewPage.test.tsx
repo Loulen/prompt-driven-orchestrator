@@ -139,6 +139,18 @@ it("each kind of change has its card: added, deleted, renamed, copied, binary, e
     "file?path=src/m10/a.ts&ref=tip",
     "file?path=old.ts&ref=fork",
   ]);
+  // A folder among others folds alone, and comes back as it was.
+  const whole = list();
+  const m2 = () => fireEvent.click(screen.getAllByTestId("review-dir-row").find((el) => el.dataset.path === "src/m2")!);
+  m2();
+  await settled();
+  const folded = list();
+  m2();
+  await settled();
+  expect([folded, list()]).toEqual([[...whole.slice(0, 5), "  [<chevron-right> <folder> m2]", ...whole.slice(9)], whole]);
+  // All of them at once: those inside go with the one that holds them.
+  await click("review-dirs-toggle");
+  expect(list()).toEqual(["[<chevron-right> <folder> lib]", "[<chevron-right> <folder> src]", ...whole.slice(11)]);
 });
 
 it("the unchanged lines around a change unfold once the two versions of the file are read, on either side", async () => {
@@ -379,12 +391,17 @@ it("the remote source branch leads the refs when the Run has one, and is what th
   expect(reads()).toHaveLength(2);
   await openReview(pair("fork", "tip"), { refs });
   expect([address(), reads(), part("review-reset", true)]).toEqual(["/runs/r1/review?from=fork&to=tip", ["GET /runs/r1/diff/structured?from=fork&to=tip"], ["[<rotate-ccw>origin/main → Working tree]"]]);
-  // Back on the Run's own pair, by its two refs: the address says nothing of it.
+  // Back on the Run's own pair, by its two refs: the address says nothing of it, the way back goes with the second one only.
+  const back: Record<string, string[]> = {};
   for (const [side, ref] of [["from", "upstream"], ["to", "worktree"]]) {
     await click(`review-${side}`);
     await click(`review-ref-option-${ref}`);
+    back[side] = part("review-reset");
   }
-  expect(address()).toBe("/runs/r1/review");
+  expect([address(), back]).toEqual(["/runs/r1/review", { from: ["[<rotate-ccw>origin/main → Working tree]"], to: ["(no review-reset)"] }]);
+  // A ref the Run has not gives way to its own side, not to the tip.
+  await openReview(pair("upstream", "gone"), { refs });
+  expect(part("review-notice")).toEqual(["Unknown ref \"gone\" — showing upstream → worktree instead.[✕]"]);
 });
 
 it("an address that names a ref the Run has not falls back, and says so; Back and Forward change the pair", async () => {
@@ -445,6 +462,15 @@ it("the list follows the reader, folds, filters, and leads to a file; the keys d
     ["ArrowRight", "[M four.ts +2 −1] <-", ""],
     ["x", "[M four.ts +2 −1] <-", ""],
   ]);
+  // The files of a folder folded meanwhile are stepped over.
+  const folder = () => fireEvent.click(screen.getAllByTestId("review-dir-row").find((el) => el.dataset.path === "b/c")!);
+  folder();
+  await key({ key: "k" }, document.body);
+  const over = current();
+  folder();
+  for (const k of ["j", "j"]) await key({ key: k }, document.body);
+  went.length = 0;
+  expect([over, current()]).toEqual(["[M two.ts +2 −1] <-", "[M four.ts +2 −1] <-"]);
   // The folders around the current file fold one after the other; a filter opens what it finds.
   await key({ key: "k" }, document.body);
   await key({ key: "ArrowLeft" }, document.body);
@@ -453,10 +479,10 @@ it("the list follows the reader, folds, filters, and leads to a file; the keys d
   await click("review-dirs-toggle");
   const all = [list(), part("review-dirs-toggle", true)];
   await click("review-dirs-toggle");
-  expect([folded, all, list().length]).toEqual([
+  expect([folded, all, list()]).toEqual([
     ["[<chevron-down> <folder-open> a]", "  [M one.ts +2 −1]", "  [M two.ts +2 −1]", "[<chevron-right> <folder> b/c]", "[M four.ts +2 −1]"],
     [["[<chevron-right> <folder> a]", "[<chevron-right> <folder> b/c]", "[M four.ts +2 −1]"], ["[<chevrons-up-down> Expand all folders]"]],
-    6,
+    ["[<chevron-down> <folder-open> a]", "  [M one.ts +2 −1]", "  [M two.ts +2 −1]", "[<chevron-down> <folder-open> b/c]", "  [M three.ts +2 −1] <-", "[M four.ts +2 −1]"],
   ]);
   await type(screen.getByTestId("review-file-filter"), " THR");
   await key({ key: "ArrowLeft" }, document.body);
@@ -477,8 +503,24 @@ it("the list follows the reader, folds, filters, and leads to a file; the keys d
   await click("review-list-close");
   await openReview();
   expect(part("review-file-list")).toEqual(["(no review-file-list)"]);
+  // Hidden, it folds nothing: the arrows only scroll.
+  await key({ key: "ArrowLeft" }, document.body);
+  await click("review-list-open");
+  expect(list()[0]).toContain("<folder-open>");
+  await click("review-list-close");
   await click("review-list-open");
   expect(part("review-file-list")).not.toEqual(["(no review-file-list)"]);
+});
+
+it("the only folder of a diff is folded from the head of the list too, and still shown", async () => {
+  await openReview("", { diffs: { "*": diffOf([changed("src/main.tsx")]) } });
+  const steps = [list()];
+  await click("review-dirs-toggle");
+  steps.push(list());
+  expect(steps).toEqual([
+    ["[<chevron-down> <folder-open> src]", "  [M main.tsx +2 −1] <-"],
+    ["[<chevron-right> <folder> src]"],
+  ]);
 });
 
 it("a folder folds at a click, and counts what is still open in it as comments come and go", async () => {
@@ -581,8 +623,10 @@ it("n and p go from one change to the next, u changes the view, which this brows
 it("a narrow window reads unified, the choice kept", async () => {
   let heard = () => {};
   const query = { matches: true, addEventListener: (_: string, fn: () => void) => (heard = fn), removeEventListener: vi.fn() };
-  vi.stubGlobal("matchMedia", () => query);
+  const asked = vi.fn();
+  vi.stubGlobal("matchMedia", (width: string) => (asked(width), query));
   await openReview();
+  expect(new Set(asked.mock.calls.flat())).toEqual(new Set(["(max-width: 900px)"]));
   expect([part("review-view-toggle", true), localStorage.getItem("pdo.review.view")]).toEqual([["[<columns2> Split] [on <rows3> Unified]‹Unified on narrow windows; your preference is kept›"], null]);
   query.matches = false;
   act(() => heard());
@@ -732,6 +776,11 @@ it("the page hears the Run move: the tip, the node it watches, and what it misse
   await review.emit({ type: "event", event: { run_id: "r1", kind: "node_question", node_id: "critic", iter: 2 } });
   await settled();
   expect(banners()[1]).toEqual(["(no review-node-delivered)"]);
+  // What happens to another Run is not read again here.
+  const known = review.asked(/GET \/runs\/r1$/).length;
+  await review.emit({ type: "event", event: { run_id: "r2", kind: "node_delivered", node_id: "critic", iter: 2 } });
+  await settled();
+  expect([review.asked(/GET \/runs\/r1$/).length - known, banners()[1]]).toEqual([0, ["(no review-node-delivered)"]]);
   review.state.run = run("s1");
   await review.emit({ type: "event", event: { run_id: "r1", kind: "node_delivered", node_id: "critic", iter: 2 } });
   await settled();
@@ -751,10 +800,15 @@ it("the page hears the Run move: the tip, the node it watches, and what it misse
   expect(banners()).toEqual([["The Run tip moved since this diff was loaded ·[Reload] Your scroll position is kept."], ["Node delivered · its live branch is gone ·[Switch to its after ref]"]]);
   await press("Switch to its after ref");
   expect(address()).toEqual("/runs/r1/review?from=node%3Acritic%3A2%3Abefore&to=node%3Acritic%3A2%3Aafter");
+  // What it delivered on an earlier lap is no news.
+  await openReview(pair("tip", "live:critic"), { run: run("s0") });
+  await review.emit({ type: "resync" });
+  await settled();
+  expect(banners()[1]).toEqual(["(no review-node-delivered)"]);
 });
 
 it("a Run of several repositories is reviewed one at a time, each with its refs, its comments and its address (CORE-384)", async () => {
-  const repos: ReviewRepos = { repos: [{ id: null, name: "shop", role: "primary", path: "/repos/shop", files: 2, comments: 1 }, { id: "api", name: "api", role: "secondary", path: "/repos/api", files: null, comments: 0 }], read_only: ["docs"] } as never;
+  const repos: ReviewRepos = { repos: [{ id: null, name: "shop", role: "primary", path: "/repos/shop", files: 2, comments: 1 }, { id: "api", name: "api", role: "secondary", path: "/repos/api", files: 1, comments: 2 }], read_only: ["docs"] } as never;
   const apiRefs = { ...REFS, refs: REFS.refs.map((r) => ({ ...r, label: `${r.label} (api)` })), deliveries: [] };
   const draft = { key: "d1", repo: "api", path: "api.rs", side: "new", line: 1, from: "fork", to: "tip", text: "For api", created_at: at("09:00"), updated_at: at("09:30") };
   localStorage.setItem("pdo.review.drafts.r1", JSON.stringify([draft, { ...draft, key: "d2", repo: "gone" }]));
@@ -773,7 +827,7 @@ it("a Run of several repositories is reviewed one at a time, each with its refs,
   ]);
   fireEvent.click(screen.getByRole("button", { name: "Repository" }));
   await settled();
-  expect(look(screen.getByRole("listbox"), true)).toEqual(["[on <check> <folder-git2> shop primary · 2 files · 1 comment]‹/repos/shop›", "[<folder-git2> api secondary · rw]‹/repos/api›"]);
+  expect(look(screen.getByRole("listbox"), true)).toEqual(["[on <check> <folder-git2> shop primary · 2 files · 1 comment]‹/repos/shop›", "[<folder-git2> api secondary · rw · 1 file · 2 comments]‹/repos/api›"]);
   fireEvent.click(screen.getByRole("option", { name: /api/ }));
   await settled();
   await settled();
@@ -812,6 +866,14 @@ it("a Run of several repositories is reviewed one at a time, each with its refs,
   await type(screen.getByTestId("review-editor-text"), "Written in api");
   await click("review-editor-save");
   expect(JSON.parse(localStorage.getItem("pdo.review.drafts.r1")!).map((d: typeof draft) => [d.text, d.repo])).toEqual([["For api", "gone"], ["Written in api", "api"]]);
+  // And the way back to the Run's own repository.
+  Element.prototype.scrollIntoView = () => {};
+  fireEvent.click(screen.getByRole("button", { name: "Repository" }));
+  await settled();
+  fireEvent.click(screen.getByRole("option", { name: /shop/ }));
+  await settled();
+  await settled();
+  expect([address(), part("review-repo")]).toEqual(["/runs/r1/review", ["[<folder-git2> shop 1/2 <chevron-down>]"]]);
 });
 
 it("the chip of a draft leads to its line, in its repository once that diff is there (CORE-384)", async () => {

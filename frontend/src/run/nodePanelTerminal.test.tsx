@@ -315,6 +315,15 @@ it("files dropped on the terminal are imported, then named to the agent without 
     "92.0 MB is over the limit of 50.0 MB per import. Raise max_attachments_mb in Settings or import less.",
     "[Cancel] [off Import 3 files]",
   ]);
+  // Over the window, it says how many it would add.
+  const over = (files: File[]) => {
+    const dataTransfer = { files, types: ["Files"], items: files.map(() => ({ kind: "file" })) };
+    fireEvent.dragEnter(screen.getByTestId("import-files-modal"), { dataTransfer });
+    const said = look(document.body).filter((line) => line.startsWith("Drop to add"));
+    fireEvent.dragLeave(screen.getByTestId("import-files-modal"), { dataTransfer });
+    return said;
+  };
+  expect([over([pdf("a")]), over([pdf("a"), pdf("b")])]).toEqual([["Drop to add 1 file"], ["Drop to add 2 files"]]);
   expect(drop(screen.getByTestId("import-files-modal"), [pdf("big.bin", 20 * 1024 * 1024)]).slice(-3)).toEqual([
     "Session pdo-r1-impl-iter-2",
     "Started 8 h ago",

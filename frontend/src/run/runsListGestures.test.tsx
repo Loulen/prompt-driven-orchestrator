@@ -608,6 +608,26 @@ it("acts on the Runs selected that can take it, and says how far it is", async (
   ]);
 });
 
+it("counts one as one and several as several, in what a gesture on many Runs says", async () => {
+  await open({
+    runs: [
+      run("epic", { status: "completed" }), run("kid", { parent_run_id: "epic", status: "completed" }), run("live1", { parent_run_id: "epic" }), run("live2", { parent_run_id: "epic" }),
+      run("busy1"), run("busy2"), run("bad1", { status: "failed" }), run("bad2", { status: "failed" }),
+    ],
+  });
+  for (const id of ["epic", "busy1", "busy2"]) await check(id);
+  await press("Cleanup");
+  expect([dialog()![1], dialog()!.find((line) => line.startsWith("This removes"))]).toEqual([
+    "Cleanup 3 runs and 1 finished child run?",
+    expect.stringContaining("2 running runs will be stopped first. 2 child runs are still live: the daemon will refuse to archive their parent until they are stopped."),
+  ]);
+  await press("Cancel");
+  await press("Clear selection");
+  for (const id of ["bad1", "bad2"]) await check(id);
+  await press("Retry");
+  expect(dialog()![1]).toBe("Retry 2 runs?");
+});
+
 it("cleans up many Runs after a confirmation that counts what goes with them", async () => {
   const family = [run("epic", { status: "completed" }), run("kid", { parent_run_id: "epic", status: "completed" }), run("kid2", { parent_run_id: "epic", status: "failed" }), run("live", { parent_run_id: "kid" })];
   await open({ runs: [...family, run("solo", { status: "completed" }), run("busy")] });

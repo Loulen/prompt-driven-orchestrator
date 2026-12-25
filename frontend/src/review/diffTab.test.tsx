@@ -58,6 +58,18 @@ it("lists the files, then draws each change, the words that differ marked", asyn
     ],
     "ooooo-",
   ]);
+  // What became of each file has its colour, on its letter and on its icon.
+  expect([...document.querySelectorAll<HTMLElement>("[data-testid=diff-file-header]")].map((el) => [el.querySelector<HTMLElement>(".pi-dfile__st")?.textContent, el.querySelector<HTMLElement>(".pi-dfile__st")?.style.color])).toEqual([
+    ["M", "var(--color-st-await)"],
+    ["A", "var(--color-st-done)"],
+    ["D", "var(--color-st-failed)"],
+    ["R", "var(--color-st-running)"],
+    ["C", "var(--color-st-running)"],
+    ["M", "var(--color-st-await)"],
+  ]);
+  expect([...screen.getByTestId("diff-ledger").querySelectorAll("svg")].map((el) => /--color-st-(\w+)/.exec(el.getAttribute("stroke")!)?.[1])).toEqual(["await", "done", "failed", "running", "running", "await"]);
+  // The end of the long name is the part that is never cut.
+  expect([...document.querySelectorAll(".pi-dfile__tail")].map((el) => el.textContent)).toContain("-a-file.ts");
   expect([lines("src/main.tsx"), lines("old.ts"), [...document.querySelectorAll("a")].map((a) => a.getAttribute("href"))]).toEqual([
     [
       "hunk |@@ -4,4 +4,5 @@ function pay()↕ expand",

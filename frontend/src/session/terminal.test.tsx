@@ -260,7 +260,10 @@ it("every way to copy gives the text without Claude Code's margin (#1046)", asyn
 
     await select(12);
     expect(nativeCopy()).toBe(text);
+    pty().received.length = 0;
     expect(hands.press(terms.last, "c", { ctrlKey: true })).toBe(true);
+    // A copy is no interruption: the agent hears nothing of it.
+    expect(pty().received).toEqual([]);
     // The selection is gone: a late copy (macOS's Edit menu) still gets the text, for a second.
     expect([terms.last.hasSelection(), nativeCopy()]).toEqual([false, text]);
     await settle(1000);
@@ -367,13 +370,17 @@ it("a terminal shared between browsers: watched, taken over, watching the pilot'
   expect(shown()).toEqual([`<keyboard> ${S} You pilot <eye>2 watching ${tools}`, "80x24 at 13.2px pilot fits", sized(80, 24), sized(80, 24)]);
   expect(await hint(screen.getByTestId("term-watchers"))).toEqual(["Watched from 2 other browsers"]);
   expect(screen.getByTestId("term-watchers")).toHaveAccessibleName("Watched from 2 other browsers");
-  expect(screen.getByTestId("term-mode").firstElementChild).toHaveClass("ri-term-bar__role-dot");
+  expect([...screen.getByTestId("term-mode").children].map((el) => el.className)).toEqual(["ri-term-bar__role-dot", "", "ri-term-bar__role-sep", ""]);
+  // Who drives has the chip in colour, who watches has it plain.
+  const chip = () => [screen.getByTestId("term-mode").className, screen.getByTestId("term-mode").dataset.role];
+  const driving = chip();
 
   // Another browser takes control: its grid, in a font that fits this pane; the notice goes after 4 s.
   await role("spectator", { pilot: { cols: 120, rows: 30 } });
   const watching = `<keyboard> ${S} <eye>Watching [<hand>Take control]`.replace("keyboard", "eye");
   expect(shown()).toEqual([`${watching} Another browser took control ${tools}`, "120x30 at 8.5px spectator scrolls", sized(120, 30)]);
   expect(screen.getByRole("status")).toHaveTextContent("Another browser took control");
+  expect([driving, chip()]).toEqual([["ri-term-bar__role", "pilot"], ["ri-term-bar__role", "spectator"]]);
   await settle(3900);
   expect(look()).toEqual([`${watching} Another browser took control ${tools}`]);
   await settle(100);
@@ -656,6 +663,13 @@ it("a terminal refused at its opening says why over the empty pane, and offers n
   late.release();
   await settle(20);
   expect(look()).toEqual([bar("second"), "<lock> About the second."]);
+  // Even when the first one would be let in.
+  const granted = later({ access: "drives" });
+  await sees("third", granted.answer);
+  await sees("fourth", refused("About the fourth."));
+  granted.release();
+  await settle(20);
+  expect(look()).toEqual([bar("fourth"), "<lock> About the fourth."]);
 
   // Open first, then refused at its reopening: the refusal takes the place of the veil.
   const asks = daemon.asked(/access/).length;
@@ -928,7 +942,11 @@ it("the session's name is copied from its chip, which says so inside the bar (CO
   await settle(500);
   expect(look()[0]).toContain("click to copy");
   Object.assign(navigator.clipboard, { writeText: () => Promise.reject(new Error("denied")) });
+  const worked = screen.queryByTestId("term-session-notice")?.dataset.feedback;
   expect(await said()).toEqual([`[<terminal> Copy failed, tmux session: ${S}] Copy failed attached · live`]);
+  // In red, over the bar.
+  const notice = screen.getByTestId("term-session-notice");
+  expect([worked, notice.dataset.feedback, notice.className]).toEqual([undefined, "failed", "ri-term-bar__copy-notice"]);
 
   // Beside the chip when it fits, else moved left by its overflow, never past the bar's left edge.
   const box = { bar: [0, 500], notice: [300, 400] };

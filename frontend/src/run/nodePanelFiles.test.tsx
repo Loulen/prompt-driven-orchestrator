@@ -156,6 +156,11 @@ it("an output is a card: its type, its size, its date, its verdict, and what is 
   ]);
 });
 
+it("a port of files that holds one says one file", async () => {
+  await open({ io: io({ outputs: [port("bundle", "files", [file("bundle/a.csv")])] }) });
+  expect(JSON.stringify(rows())).toContain("1 file · a.csv‹bundle · files · 1 file · a.csv · 1.2 KB›");
+});
+
 it("an input is a line: what it pools, the files given at the Start", async () => {
   await open({
     io: io({

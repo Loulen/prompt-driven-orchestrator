@@ -108,6 +108,13 @@ it("reads the medians of the Runs that completed: context, active time, steering
   ]);
 });
 
+it("a harness whose steering nobody could read shows a dash, never a zero", async () => {
+  const unread = took("claude", [60_000, 6]);
+  unread.steered = { ...unread.steered, readable: 0, steered: 0 } as never;
+  await open({ performance: { ...PERFORMANCE, total: { harnesses: [unread, ...PERFORMANCE.total.harnesses.slice(1)] } } });
+  expect(page().find((line) => line.endsWith(" steered"))).toBe("— / 0 % steered");
+});
+
 it("a Pipeline opens on its nodes, a node on its models and on its subagents", async () => {
   await open();
   await rank("ship");
@@ -118,6 +125,9 @@ it("a Pipeline opens on its nodes, a node on its models and on its subagents", a
   const said = [];
   for (const el of screen.getAllByTestId(/^stats-(model|effort)-name$/)) said.push([el.textContent, await hint(el)]);
   said.push(await hint(screen.getByText("not set")));
+  // A figure tells how it was measured, at its hover too.
+  const [figure] = screen.getAllByRole("button", { name: /^build · claude · Context/ });
+  expect(await hint(figure)).toEqual([figure.getAttribute("aria-label")]);
   steps.push(said);
   await press("Collapse build models");
   await press("Collapse build subagents");
@@ -167,6 +177,33 @@ it("a Pipeline opens on its nodes, a node on its models and on its subagents", a
       ],
     ],
     ["[off <arrow-up> Up a level] Total", 5],
+  ]);
+});
+
+it("a model that was asked for, not observed, has its mark in the couples of a node", async () => {
+  const by_pipeline = PERFORMANCE.by_pipeline.map((p) => ({ ...p, nodes: p.nodes.map((n) => ({ ...n, models: n.models?.map((m) => ({ ...m, model_provenance: "requested" as const })) })) }));
+  await open({ performance: { ...PERFORMANCE, by_pipeline } });
+  await rank("ship");
+  await press("Expand build models");
+  expect(screen.getAllByTestId("stats-performance-model-effort-row").map((el) => el.querySelector(".sx-name")!.textContent)).toEqual(["claude-opus-5?·high?", "claude-opus-5?·not set"]);
+});
+
+it("one execution that waited is counted as one", async () => {
+  await open({ performance: { ...PERFORMANCE, waited_executions: 1 } });
+  expect(screen.getByTestId("stats-wait-coverage").getAttribute("aria-label")).toMatch(/^1 execution of 14 declared at least one wait — /);
+});
+
+it("a node with one model and one subagent opens on them just as well", async () => {
+  const by_pipeline = PERFORMANCE.by_pipeline.map((p) => ({ ...p, nodes: p.nodes.map((n) => ({ ...n, models: n.models?.slice(0, 1), subagents: n.subagents.slice(0, 1) })) }));
+  await open({ performance: { ...PERFORMANCE, by_pipeline } });
+  await rank("ship");
+  await press("Expand build models");
+  await press("Expand build subagents");
+  expect(table().slice(1).map((l) => l.split(" | ")[0])).toEqual([
+    "[<chevron-down> Collapse build models] [<chevron-down> Collapse build subagents] build interactive",
+    "claude-opus-5 · high ?",
+    "explore",
+    "review orchestrator",
   ]);
 });
 
@@ -314,6 +351,16 @@ it("the ranking and the table sort by the median of what is chosen, on either si
     ["Ranked by duration (median)", ["on Total", "Infrastructure 30m00s", "ship 12m00s", "ship 9m00s", "triage 2m00s"], ["Infrastructure", "ship", "ship", "triage"], 2],
     ["Ranked by steering (median)", ["on Total", "ship 1", "Infrastructure 0", "ship 0", "triage 0"], ["ship", "Infrastructure", "ship", "triage"], 3],
   ]);
+});
+
+it("one very long Run does not move its Pipeline up: the mean only parts two equal medians", async () => {
+  const context = (median: number, mean: number) => {
+    const read = spread([1, median / 2, median, median * 2, 900_000]);
+    return { harnesses: [took("claude", [median, 1], { context: { ...read, stats: { ...read.stats!, mean } } })] };
+  };
+  const rows: [string, number, number][] = [["even", 20_000, 21_000], ["one long", 10_000, 300_000], ["heavier", 20_000, 40_000], ["a small one", 5_000, 6_000]];
+  await open({ performance: { ...PERFORMANCE, infrastructure: [], infrastructure_total: { harnesses: [] }, by_pipeline: rows.map(([id, median, mean]) => ({ ...PERFORMANCE.by_pipeline[2], id, name: id, ...context(median, mean) })) } });
+  expect(ranking()).toEqual(["on Total", "heavier 20k", "even 20k", "one long 10k", "a small one 5k", "Infrastructure —"]);
 });
 
 it("the plots zoom from the whole range to the box, on an axis of their own or a shared one", async () => {

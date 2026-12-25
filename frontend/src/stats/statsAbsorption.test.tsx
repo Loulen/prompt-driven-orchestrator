@@ -35,6 +35,8 @@ it("rows are selected by their ring, Ctrl, Shift or Space; from two of them, the
   await step("Space on the total", () => keys("ArrowUp", "ArrowDown", " "));
   await step("Space two rows down", () => keys("ArrowDown", "ArrowDown", " "));
   await step("Space on the row that has the focus", async () => (act(() => ranked("ship").focus()), await keys(" ")));
+  await step("Space there again", () => keys(" "));
+  await step("and once more", () => keys(" "));
   await step("Clear selection", () => press("Clear selection"));
   await step("Space on the third again", () => keys("ArrowDown", " "));
   await step("Shift on the ring", () => ring("ship", 1, { shiftKey: true }));
@@ -53,6 +55,8 @@ it("rows are selected by their ring, Ctrl, Shift or Space; from two of them, the
     ["Space on the total", ["on Total", "ship 9", "triage 5", "ship 2"], null, "[off <arrow-up> Up a level] Total"],
     ["Space two rows down", ["on Total", "ship 9", "* <check> triage 5", "ship 2"], null, "[off <arrow-up> Up a level] Total"],
     ["Space on the row that has the focus", ["on Total", "* <check> ship 9", "* <check> triage 5", "ship 2"], "Combine (2)…", "[off <arrow-up> Up a level] Total"],
+    ["Space there again", ["on Total", "ship 9", "* <check> triage 5", "ship 2"], null, "[off <arrow-up> Up a level] Total"],
+    ["and once more", ["on Total", "* <check> ship 9", "* <check> triage 5", "ship 2"], "Combine (2)…", "[off <arrow-up> Up a level] Total"],
     ["Clear selection", ["on Total", "ship 9", "triage 5", "ship 2"], null, "[off <arrow-up> Up a level] Total"],
     ["Space on the third again", ["on Total", "ship 9", "* <check> triage 5", "ship 2"], null, "[off <arrow-up> Up a level] Total"],
     ["Shift on the ring", ["on Total", "ship 9", "* <check> triage 5", "* <check> ship 2"], "Combine (2)…", "[off <arrow-up> Up a level] Total"],
@@ -96,6 +100,9 @@ it("combining keeps one name, the one that ran last unless another is chosen; th
     ["ArrowDown", 0, "triage, ship will be counted under ship"],
     ["ArrowUp", 2, "ship, triage will be counted under ship"],
   ]);
+  // Any other key combines nothing.
+  await key({ key: "Tab" }, document.body);
+  expect(sent()).toEqual([]);
   // Refused by the daemon, it says why in the window.
   const read = reads().length;
   stats.on("POST /stats/absorptions", new Status(409, { error: "« ship » is already combined into itself" }));
@@ -173,6 +180,22 @@ it("the name proposed is that of a row which already combines others, then the l
   clickBackdrop(document.querySelector(".sx-dlg-backdrop")!);
   await settled();
   expect([dialog(), bar()]).toEqual([null, "Combine (2)…"]);
+  // Escape closes the window, and only then lets the rows go.
+  await press(/^Combine \(2\)/);
+  const escaped = [dialog() !== null];
+  for (const left of [null, null]) {
+    await key({ key: "Escape" }, document.body);
+    escaped.push(dialog() !== left, bar() !== null);
+  }
+  expect([escaped, onClose.mock.calls.length]).toEqual([[true, false, true, false, false], 0]);
+  // Several already combined, then three rows of one name.
+  await propose("one combines two others", [{}, {}, { absorbed: absorbed({ key: "old" }, { key: "older" }) }]);
+  expect((proposed["one combines two others"] as string[])[1]).toMatch(/^ship, ship will be counted under triage, together with the 2 pipelines already combined into it\./);
+  await openStats({ overview: { ...OVERVIEW, sessions_by_pipeline: rows.map((row) => ({ ...row, name: "ship" })) } });
+  await tab("Sessions");
+  for (const nth of [0, 1, 2]) await ring("ship", nth);
+  await press(/^Combine \(3\)/);
+  expect(screen.getByTestId("stats-combine-consequence").textContent).toMatch(/^The other versions will be counted under ship\./);
 });
 
 const MEMBERS = absorbed({ key: "ship1", name: "ship", runs: 1, executions: 2, last_run: at("07:00") }, { key: "old-ship", runs: 3, executions: 4 });
@@ -201,6 +224,11 @@ it("a row that combines others shows how many, and lists them; each may be taken
     ],
     "[off <arrow-up> Up a level] Total",
   ]);
+  // The same from the list, which stays where it is.
+  await key({ key: "Escape" }, document.body);
+  fireEvent.click(screen.getAllByRole("button", { name: /^Combined with/ })[0]);
+  await settled();
+  expect([dialog()!.slice(0, 2), crumbs()]).toEqual([["<combine>", "ship"], "[off <arrow-up> Up a level] Total"]);
   const read = reads().length;
   stats.on("DELETE /stats/absorptions/member", new Status(500, { error: "down" }));
   await press("Uncombine old-ship");
@@ -534,13 +562,24 @@ it("a couple combined through its model says so, and leads to the model, where i
   steps.push([sent(), dialog()!.length]);
   await press("Uncombine gpt-y · low");
   steps.push([sent().length, dialog()]);
-  const performance = { ...PERFORMANCE, by_pipeline: PERFORMANCE.by_pipeline.map((p) => ({ ...p, nodes: p.nodes.map((n) => ({ ...n, models: n.models?.map((m) => ({ ...m, global_absorbed: everywhere })) })) })) };
+  const performance = { ...PERFORMANCE, by_pipeline: PERFORMANCE.by_pipeline.map((p) => ({ ...p, nodes: p.nodes.map((n) => ({ ...n, models: n.models?.map((m, i) => ({ ...m, global_absorbed: i ? [...everywhere, ...local] : everywhere })) })) })) };
   await openStats({ performance });
   await tab("Performance");
   await rank("ship");
   await press("Expand build models");
-  fireEvent.click(screen.getAllByRole("button", { name: /^Global absorption/ })[0]);
-  await settled();
+  // Each couple opens its own.
+  const titles = [];
+  const marks = screen.getAllByRole("button", { name: /^Global absorption/ }).map((el) => el.getAttribute("aria-label"));
+  for (const nth of [1, 0]) {
+    fireEvent.click(screen.getAllByRole("button", { name: /^Global absorption/ })[nth]);
+    await settled();
+    titles.push(dialog()!.slice(1, 3).join(": ").split(",")[0]);
+    if (nth) await key({ key: "Escape" }, document.body);
+  }
+  expect([marks, titles]).toEqual([
+    ["Global absorption: counts 1 other couple", "Global absorption: counts 3 other couples"],
+    ["claude-opus-5 · not set: Counts the runs of 3 other couples too", "claude-opus-5 · high: Counts the runs of 1 other couple too"],
+  ]);
   await press(/By model/);
   steps.push(crumbs());
   expect(steps).toEqual([
@@ -581,6 +620,9 @@ it("the rows of a table that combine others open the same window, in Cost and in
   await tab("Cost");
   const marked = () => table().map((l) => l.split(" | ")[0]).filter((l) => l.includes("<combine>"));
   const openMembers = async () => (fireEvent.click(within(screen.getByRole("table")).getAllByRole("button", { name: /^Combined with/ })[0]), settled());
+  /** What each mark of the ranking says is combined. */
+  const named = () => [...screen.getByRole("listbox").querySelectorAll("[aria-label^=Combined]")].map((el) => el.getAttribute("aria-label"));
+  const names = [named()];
   const steps: unknown[] = [marked()];
   await openMembers();
   steps.push(dialog());
@@ -592,8 +634,10 @@ it("the rows of a table that combine others open the same window, in Cost and in
   expect(dialog()).toBeNull();
   await choose("Cost grouping", "By model");
   steps.push(marked());
+  names.push(named());
   await rank("claude-opus-5");
   steps.push(marked());
+  names.push(named());
   await openMembers();
   steps.push(dialog());
   await press("Uncombine not set");
@@ -611,6 +655,7 @@ it("the rows of a table that combine others open the same window, in Cost and in
   await tab("Sessions");
   await rank("ship");
   steps.push(marked());
+  expect(names).toEqual([["Combined with 2 other pipelines"], ["Combined with 1 other model"], ["Combined with 1 other model"]]);
   expect(steps).toEqual([
     ["ship <combine>2"],
     [

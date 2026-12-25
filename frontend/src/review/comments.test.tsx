@@ -2,7 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { later, settle, Status } from "../test/daemon";
 import { serve } from "../test/runsList";
-import { aroundEachReview, at, card, click, comment, eyes, hint, inThread, key, look, openReview, part, plus, press, reads, review, reviewRun, sent, settled, sha, tab, thread, threads, type } from "../test/reviewPage";
+import { aroundEachReview, at, card, changed, click, comment, diffOf, eyes, hint, inThread, key, look, openReview, part, plus, press, reads, review, REFS, reviewRun, sent, settled, sha, tab, thread, threads, type } from "../test/reviewPage";
 
 /** The comments of the Review page: written on a line, kept as drafts, sent to the manager, answered, decided (ADR-0067). */
 aroundEachReview();
@@ -263,8 +263,12 @@ it("each state of a sent comment: who acted last, when, and what one may decide"
     lost: { delivery: { state: "exited", reason: "The session ended." } as never },
   };
   const said: Record<string, unknown> = {};
+  /** The colour down the side of the card, and that of the dot on its line. */
+  const colours: Record<string, unknown> = {};
   for (const [name, over] of Object.entries(states)) {
     const page = await openReview("", holding(comment("rc-1", over)));
+    const dot = [...document.querySelectorAll("style")].flatMap((el) => /::before\{[^}]*background:var\(--color-st-(\w+)\)/.exec(el.textContent!)?.[1] ?? []);
+    colours[name] = `${/--color-st-(\w+)/.exec(within(thread("rc-1")).getByTestId("review-comment-header").style.boxShadow)?.[1]} ${dot.join()}`;
     if (thread("rc-1").dataset.collapsed) {
       said[`${name}, folded`] = look(thread("rc-1"), true);
       await click("review-comment-header");
@@ -272,6 +276,8 @@ it("each state of a sent comment: who acted last, when, and what one may decide"
     said[name] = [...look(thread("rc-1"), true), ...(over.reopened_by && name !== "answered since" ? rows() : rows(true))];
     page.unmount();
   }
+  const [sentOn, decide, closed] = ["running running", "await await", "done done"];
+  expect(colours).toEqual({ ...Object.fromEntries(Object.keys(states).map((name) => [name, sentOn])), proposed: decide, resolved: closed, "resolved, by whom is not known": closed });
   expect(said).toEqual({
     "waiting": [
       "<chevron-down> <message-square>‹Sent · open› <user>‹you› main.tsx :R2‹main.tsx:R2› · 30 min ago <lock>‹Sent comments are Run events: immutable, readable post-mortem. Replies and Resolve / Reopen are events too.›",
@@ -552,6 +558,46 @@ it("an answer is new until it was in view a moment, or pointed at; one that land
   expect([seenAt, fresh()]).toEqual([[["2", { behavior: "smooth", block: "center" }]], [["(no review-unread-pill)"], ["0", "0"], 0, "{\"rc-1\":3,\"rc-2\":1}"]]);
 });
 
+it("the first answer of all lights its thread too; what the agent resolved itself waits for nobody", async () => {
+  const said = [{ author: "agent", text: "Yes", at: at("09:41") }] as never;
+  await openReview("", holding(comment("rc-1", { line: 2 }), comment("rc-2", { line: 3, status: "resolved", resolved_by: "agent", resolved_at: at("09:50"), replies: said })));
+  expect(part("review-unread-pill")).toEqual(["(no review-unread-pill)"]);
+  review.state.run = { ...review.state.run, review_comments: [comment("rc-1", { line: 2, replies: said }), ...review.state.run.review_comments!.slice(1)] };
+  await review.emit({ type: "event", event: { run_id: "r1", kind: "review_replied" } });
+  await settled();
+  expect([part("review-unread-pill"), screen.getAllByTestId("review-comment").map((el) => el.classList.contains("pdo-review-flash"))]).toEqual([["[<bell> 1]"], [true, false]]);
+});
+
+it("several drafts and several proposals are counted as several, one file as one", async () => {
+  const lost = (key: string, line: number) => ({ key, path: "src/main.tsx", side: "new", line, from: "fork", to: "tip", text: key, created_at: at("09:00"), updated_at: at("09:00") });
+  localStorage.setItem("pdo.review.drafts.r1", JSON.stringify([lost("d1", 40), lost("d2", 41)]));
+  const asks = { proposal_pending: true, replies: [{ author: "agent", text: "Done?", at: at("09:41"), proposes_resolution: true }] as never };
+  await openReview("", { ...holding(comment("rc-1", asks), comment("rc-2", { ...asks, line: 3 })), diffs: { "*": diffOf([changed("src/main.tsx")]) } });
+  expect([part("review-stats"), part("review-orphan-drafts")[0], part("review-drafts-pill", true), part("review-needs-you", true)]).toEqual([
+    ["<file-diff> 1 file +2 −1"],
+    "✎ 2 drafts on a line that changed line changed",
+    ["<pencil-line> 2 drafts‹2 drafts not sent yet — the bar at the bottom sends them›"],
+    ["<hourglass>2‹2 need your decision›"],
+  ]);
+  // The states are counted once no draft is left.
+  localStorage.clear();
+  await openReview("", holding(comment("rc-1", asks), comment("rc-2", { ...asks, line: 3 })));
+  expect(screen.getByTestId("review-proposed-pill").title).toBe("2 resolutions proposed — your call");
+});
+
+it("a draft belongs to the two refs it was written on: another destination leaves it out", async () => {
+  localStorage.setItem("pdo.review.drafts.r1", JSON.stringify([{ key: "d1", path: "src/main.tsx", side: "new", line: 2, from: "fork", to: "tip", text: "Hm", created_at: at("09:00"), updated_at: at("09:00") }]));
+  const worktree = { id: "worktree", kind: "worktree" as const, label: "Working tree", git_ref: "pdo/run-r1", sha: null };
+  await openReview("", { refs: { "": { ...REFS, refs: [...REFS.refs, worktree] } } });
+  const drawn = () => [part("review-drafts-pill"), screen.queryAllByTestId("review-comment").length];
+  const here = drawn();
+  await click("review-to");
+  await click("review-ref-option-worktree");
+  await settled();
+  const elsewhere = drawn();
+  expect([here, elsewhere]).toEqual([[["<pencil-line> 1 draft"], 1], [["(no review-drafts-pill)"], 0]]);
+});
+
 it("resolved threads fold, and hide with the eye; a fold is the reader's until the comment changes", async () => {
   const resolved = (id: string, line: number) => comment(id, { line, status: "resolved", resolved_by: "agent", resolved_at: at("09:50"), text: "A long remark that says far more than the forty-four letters of a folded line\nand more", replies: [{ author: "agent", text: "ok", at: at("09:40") }, { author: "coder", text: "ok", at: at("09:41") }] as never });
   await openReview("", holding(resolved("rc-1", 2), comment("rc-2", { line: 3 })));
@@ -668,6 +714,18 @@ it("on another pair a comment follows its line, or is kept apart when the line c
     ["<history> 2 outdated comments what is this?"],
     2,
     "false",
+  ]);
+});
+
+it("one comment alone whose line changed is kept apart, and told on its file, just as well", async () => {
+  await openReview("", {
+    ...holding(comment("rc-1", { from_ref: "node:coder:1:before", to_ref: "node:coder:1:after", from_sha: sha("a"), to_sha: sha("b"), line: 9 })),
+    mapped: { "rc-1": { outdated: true } },
+  });
+  expect([part("review-outdated-group")[0], part("review-file-outdated", true), part("review-file-row-outdated", true)]).toEqual([
+    "<history> 1 outdated comment what is this?",
+    ["<history> 1‹1 outdated comment — the line changed on this destination›"],
+    ["<history>‹1 outdated — the line changed on this destination›"],
   ]);
 });
 
@@ -802,6 +860,12 @@ it("comments a manager left unanswered are handed to a new one, all at once (COR
   await settle(4_000);
   await inThread("rc-1", "Send again");
   expect([toast(), part("toast-error")]).toEqual([["(no review-toast)"], ["<circle-alert> Sending review comments again failed: no tmux [<x> Dismiss]"]]);
+  // Handed over, they wait for the new manager at once.
+  review.state.run = { ...review.state.run, has_manager: true, review_comments: [comment("rc-1"), comment("rc-2", { line: 3 })] };
+  review.on("POST /runs/*/review/comments/resend", { resent: ["rc-1"], manager_started: false });
+  await inThread("rc-1", "Send again");
+  expect(toast()).toEqual(["1 comment sent again. Replies show up inline."]);
+  expect(["rc-1", "rc-2"].map((id) => look(thread(id)).at(-1))).toEqual(["rc-1 · Fork point → Run tip Awaiting manager reply", "rc-2 · Fork point → Run tip Awaiting manager reply"]);
 });
 
 it("the people of a thread have the name an extension gives them (CORE-63)", async () => {

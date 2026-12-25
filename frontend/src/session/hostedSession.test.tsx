@@ -191,6 +191,11 @@ it("the detail of a hosted session follows it: running, waiting, answered, ended
   daemon.down = false;
   await settle(30_000);
   expect(look()).toEqual([...HEAD("<circle-arrow-right> Exited", "exited just now"), "[on Details] [Events 5]", ...INFO("Nobody"), RELAUNCH]);
+  fireEvent.click(screen.getByText("Events"));
+  await settled();
+  expect(look().filter((line) => line.startsWith("Exited"))).toEqual(["Exited just now"]);
+  fireEvent.click(screen.getByText("Details"));
+  await settled();
 
   const up = later(null);
   daemon.on(`POST /sessions/${ID}/relaunch`, async () => {

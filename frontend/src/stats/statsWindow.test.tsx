@@ -270,11 +270,28 @@ it("Refresh keeps the figures on screen, dimmed, and says when they were compute
   const during = state();
   slow.release();
   await settled();
+  // A scrollbar less does not move the charts (#890), and no caret blinks but in a field.
+  expect(document.querySelector(".sx-main")!.className).toContain("[scrollbar-gutter:stable] [caret-color:transparent] [&_input]:[caret-color:auto] [&_textarea]:[caret-color:auto]");
   expect([during, state(), reads().at(-1)]).toEqual([
     ["Computed 10:07", "[off <rotate-cw> Refresh]", true, true, 5],
     ["Computed 10:07", "[<rotate-cw> Refresh]", false, false, 5],
     "performance?from=2026-11-02T00:00:00.000Z&to=2026-12-02T00:00:00.000Z&refresh=true&completed_only=true",
   ]);
+});
+
+it("a tab says it loads until its figures arrive", async () => {
+  const slow = [later(OVERVIEW), later(COST), later(PERFORMANCE)];
+  await openStats({}, {}, { "GET /stats/overview": slow[0].answer, "GET /stats/cost": slow[1].answer, "GET /stats/performance": slow[2].answer });
+  const loading = () => look().filter((line) => line.startsWith("Loading"));
+  const said: Record<string, unknown> = {};
+  for (const name of ["Runs", "Sessions", "Triggers", "Cost", "Performance"]) {
+    await tab(name);
+    said[name] = loading();
+  }
+  for (const { release } of slow) release();
+  await settled();
+  const [plain, cost, performance] = [["Loading…"], ["Loading cost…"], ["Loading performance…"]];
+  expect([said, loading()]).toEqual([{ Runs: plain, Sessions: plain, Triggers: plain, Cost: cost, Performance: performance }, []]);
 });
 
 it("a request that fails says so in the page of its tab alone, until one succeeds", async () => {
@@ -377,6 +394,10 @@ it("the prices are beside the costs: what each model costs, what has none, and a
   const during = part("stats-pricing-details").slice(0, 3);
   slow.release();
   await settled();
+  // Only a refusal stands in a red box.
+  const red = () => part("stats-pricing-details").filter((line) => document.querySelector("[data-testid=stats-pricing-details] .sx-err")?.textContent === line);
+  const boxes = () => document.querySelectorAll("[data-testid=stats-pricing-details] .sx-err").length;
+  expect([boxes(), red()]).toEqual([0, []]);
   const said: Record<string, unknown> = { during, synced: [part("stats-pricing-details").slice(0, 8), reads().slice(read), sent()] };
   const outcomes: Record<string, unknown> = {
     "nothing new": report({ noop: true, reason: "The source has not changed since 09:59." }),
@@ -389,6 +410,7 @@ it("the prices are beside the costs: what each model costs, what has none, and a
     await press("Sync costs");
     said[name] = part("stats-pricing-details").slice(2, 5);
   }
+  expect([boxes(), red()]).toEqual([1, ["prices.example did not answer"]]);
   expect(said).toEqual({
     "during": ["Pricing details", "[off <loader-circle>Syncing…] Esc returns to Stats", "[<x> Close panel]"],
     "synced": [

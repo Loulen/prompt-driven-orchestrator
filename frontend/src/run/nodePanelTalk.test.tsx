@@ -175,6 +175,12 @@ it("the thread follows the agent, leaves a reader where they are, and loads what
   expect([screenOf.shows(), reads().length - before]).toEqual([["line 130", "line 132"], 0]);
 });
 
+it("one line left above the thread is counted as one", async () => {
+  drawThread();
+  await open({ transcript: thread(...Array.from({ length: 51 }, (_, i) => says(`line ${i}`))) });
+  expect(look(document.querySelector(".ri-cv__older")!)).toEqual(["[+1 earlier entry · loaded as you scroll]"]);
+});
+
 it("the thread follows the agent past a call left without an answer, and shows the answer when it lands (CORE-649)", async () => {
   const session = (n: number, read: "pending" | "ok", grep: "pending" | "ok") =>
     thread(says("Go", "prompt"), calls("Read", "a.ts", { status: read }), says("Meanwhile"), calls("Grep", "cart", { status: grep }), ...Array.from({ length: n - 4 }, (_, i) => says(`line ${i + 4}`)));

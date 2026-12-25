@@ -9,9 +9,11 @@ import { table } from "../test/table";
 import * as status from "./model/commentStatus";
 import { draftsForPair, newDraftKey, readDrafts, writeDrafts } from "./model/drafts";
 import { countsByPath, entryAt, mergeEntries, parseExcerpt, remapSummary } from "./model/entries";
+import { extendDataOf } from "./model/fileComments";
 import { allDirs, ancestorDirs, buildFileTree, byNumberRuns, treeOrder, visibleRows, type TreeNode } from "./model/fileTree";
 import { allSeen, markSeen, readSeen, unreadCommentCount, writeSeen } from "./model/seen";
-import { readViewed, writeViewed } from "./model/viewed";
+import { readViewed, viewedKey, writeViewed } from "./model/viewed";
+import { deliveredSince } from "./store/useReviewLive";
 
 /** The rules of the Review that a scenario only reaches by their corners, or that the canvas, the Runs list and the node panel read too. */
 afterEach(() => (localStorage.clear(), vi.unstubAllGlobals(), vi.restoreAllMocks()));
@@ -99,7 +101,7 @@ describe("the tree of the files", () => {
   it("puts folders first, reads the numbers in the names, and joins the folders that hold one another alone", () => {
     expect(draw(tree)).toEqual(["lib/x/y/ (lib/x/y)", " z.ts #4", "src/a/b/ (src/a/b)", " d/ (src/a/b/d)", "  e.ts #2", " c.ts #0", "a1.ts #3", "a2.ts #6", "a10.ts #5", "z.ts #1"]);
     expect(treeOrder(paths, (p) => p)).toEqual(["lib/x/y/z.ts", "src/a/b/d/e.ts", "src/a/b/c.ts", "a1.ts", "a2.ts", "a10.ts", "z.ts"]);
-    const pairs: [string, string][] = [["m2", "m10"], ["m02", "m2"], ["m2a", "m2b"], ["m2", "m2"], ["a", "a1"], ["1a", "a"], ["m10b2", "m10b10"], ["m010", "m9"], ["x", "x2y"], ["m0002", "m10"]];
+    const pairs: [string, string][] = [["m2", "m10"], ["m02", "m2"], ["m2a", "m2b"], ["m2", "m2"], ["a", "a1"], ["1a", "a"], ["m10b2", "m10b10"], ["m010", "m9"], ["x", "x2y"], ["m0002", "m10"], ["m12", "m13"], ["m2", "m02"]];
     expect(pairs.map(([x, y]) => `${x} ${Math.sign(byNumberRuns(x, y)) < 0 ? "<" : byNumberRuns(x, y) > 0 ? ">" : "="} ${y}`)).toEqual([
       "m2 < m10",
       "m02 < m2",
@@ -111,6 +113,8 @@ describe("the tree of the files", () => {
       "m010 > m9",
       "x < x2y",
       "m0002 < m10",
+      "m12 < m13",
+      "m2 > m02",
     ]);
   });
 
@@ -124,7 +128,7 @@ describe("the tree of the files", () => {
       [],
     ]);
     expect(allDirs(tree)).toEqual(["lib/x/y", "src/a/b", "src/a/b/d"]);
-    expect(["src/a/b/d/e.ts", "z.ts", "src/a/b", "nowhere/x.ts"].map((path) => ancestorDirs(tree, path))).toEqual([["src/a/b", "src/a/b/d"], [], [], []]);
+    expect(["src/a/b/d/e.ts", "src/a/b/c.ts", "z.ts", "src/a/b", "nowhere/x.ts"].map((path) => ancestorDirs(tree, path))).toEqual([["src/a/b", "src/a/b/d"], ["src/a/b"], [], [], []]);
   });
 });
 
@@ -161,6 +165,13 @@ it("the list puts the drafts first, then what waits for the reader, then what is
   const drafted = (line: number) => ({ kind: "draft" as const, anchor: { path: "a.ts", side: "new" as const, line }, draft: { key: `d${line}` } as never });
   const entries = [sentOn("resolved", 1, { status: "resolved" }), sentOn("open", 2), drafted(3), sentOn("proposed", 4, { proposal_pending: true }), sentOn("open too", 5), drafted(6)];
   expect(status.sortForSidebar(entries).map((e) => (e.kind === "draft" ? `draft ${e.anchor.line}` : e.comment.id))).toEqual(["draft 3", "draft 6", "proposed", "open", "open too", "resolved"]);
+  // Each beside the line it speaks of, on the side of that line: the one taken away, or the one written.
+  const beside = (side: "old" | "new", line: number, id: string) => ({ kind: "sent" as const, anchor: { path: "a.ts", side, line }, comment: comment(id, id === "done" ? { status: "resolved" } : {}) });
+  const drawn = (showResolved: boolean) => {
+    const { oldFile, newFile } = extendDataOf([beside("old", 1, "gone"), beside("new", 1, "written"), beside("old", 4, "done")] as never, showResolved);
+    return [oldFile, newFile].map((file) => Object.entries(file).map(([line, { data }]) => `${line} ${(data as { comment: { id: string } }).comment.id}`));
+  };
+  expect([drawn(true), drawn(false)]).toEqual([[["1 gone", "4 done"], ["1 written"]], [["1 gone"], ["1 written"]]]);
   expect([1, 2, 7].map((line) => entryAt(entries, { path: "a.ts", side: "new", line })?.kind ?? null).concat([entryAt(entries, { path: "a.ts", side: "old", line: 1 })?.kind ?? null, entryAt(entries, { path: "b.ts", side: "new", line: 1 })?.kind ?? null])).toEqual([
     "sent",
     "sent",
@@ -208,6 +219,32 @@ it("the lines kept with a comment are read back with their numbers, the one it w
   ]);
 });
 
+it("a delivery missed while away is told for the node on display alone, which the Run may no longer hold", () => {
+  const holds = (after?: string) => ({ nodes: { impl: { iter: 2, delivery: after ? { before: "a", after } : undefined } } }) as never;
+  table<Parameters<typeof deliveredSince>, ReturnType<typeof deliveredSince>>(
+    {
+      "it delivered": [[holds(), holds("b"), "live:impl"], { nodeId: "impl", iter: 2 }],
+      "it had already": [[holds("b"), holds("b"), "live:impl"], null],
+      "not a live side": [[holds(), holds("b"), "tip"], null],
+      "a node the Run does not hold": [[holds(), holds("b"), "live:gone"], null],
+    },
+    (args) => deliveredSince(...args),
+  );
+});
+
+it("the foot of a comment names who acted last on it", () => {
+  const alice = { kind: "human", name: "alice" } as never;
+  const reply = { author: "agent", text: "x", at: at("09:40"), actor: alice };
+  const acted: Record<string, object> = {
+    resolved: { status: "resolved", resolved_at: at("09:50"), resolved_by_actor: alice },
+    proposed: { proposal_pending: true, replies: [{ ...reply, proposes_resolution: true }] },
+    reopened: { reopened_at: at("09:50"), reopened_by_actor: alice, replies: [reply] },
+    declined: { reopened_at: at("09:50"), reopened_by_actor: alice, proposal_declined: true, replies: [reply] },
+    replied: { replies: [reply] },
+  };
+  expect(Object.entries(acted).map(([, over]) => status.footerStatus(comment("c", over))).map((foot) => [foot.kind, "actor" in foot && foot.actor])).toEqual(Object.keys(acted).map((kind) => [kind, alice]));
+});
+
 it("what a browser keeps of a Review is per Run and per pair, and leaves nothing behind once empty", () => {
   const [here, other, api] = [{ from: "fork", to: "tip" }, { from: "tip", to: "live:a" }, { from: "fork", to: "tip", repo: "api" }];
   writeViewed("r1", here, new Set(["a"]));
@@ -215,6 +252,11 @@ it("what a browser keeps of a Review is per Run and per pair, and leaves nothing
   writeViewed("r1", api, new Set(["d"]));
   expect([here, other, api, { from: "x", to: "y" }].map((pair) => [...readViewed("r1", pair)])).toEqual([["a"], ["b", "c"], ["d"], []]);
   expect([...readViewed("r2", here)]).toEqual([]);
+  // One pair written by something else is dropped, the others are kept.
+  const kept = JSON.parse(localStorage.getItem(viewedKey("r1"))!) as Record<string, unknown>;
+  const [first, second] = Object.keys(kept);
+  localStorage.setItem(viewedKey("r1"), JSON.stringify({ ...kept, [first]: "a", [second]: ["b", 3, null, "c"] }));
+  expect([here, other, api].map((pair) => [...readViewed("r1", pair)])).toEqual([[], ["b", "c"], ["d"]]);
   for (const pair of [here, other, api]) writeViewed("r1", pair, new Set());
   writeSeen("r1", { a: 1 });
   expect([readSeen("r1"), readSeen("r2")]).toEqual([{ a: 1 }, {}]);

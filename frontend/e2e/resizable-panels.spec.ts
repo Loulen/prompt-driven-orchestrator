@@ -6,7 +6,8 @@ import { E2E_HOME } from "./helpers";
 
 // Layer 3b — resizable panels (testing pyramid per ADR 0004).
 // Verifies that a dragged divider stays under the pointer at every UI scale
-// (CORE-697), persists to localStorage and survives reload.
+// (CORE-697), persists to localStorage and survives reload, and that a side panel
+// collapsed to its rail reopens at the width it had.
 //
 // Post canvas-refonte (#146/#57) there is a SINGLE unified layout: App always
 // mounts one `ResizablePanelGroup` keyed to `pdo.layout.run`, whether the centre
@@ -77,6 +78,27 @@ async function expectDividerFollowsPointer(page: Page, divider: string, dx: numb
   await expect
     .poll(async () => Math.abs((await dividerCentre(page, divider)) - start - dx), {
       message: `${divider} is off the pointer after a drag of ${dx} px`,
+    })
+    .toBeLessThanOrEqual(1);
+}
+
+/** Opens the seeded pipeline and selects its agent node: the inspector shows. */
+async function openAgentNode(page: Page): Promise<void> {
+  await page.getByRole("tab", { name: "Pipelines" }).click();
+  await page.getByText(PIPELINE_NAME).first().click();
+  await page.locator(".react-flow__node").filter({ hasText: "alpha" }).first().click();
+  await expect(page.locator("#right-pane-handle")).toBeVisible();
+}
+
+/** A side panel's width, in screen pixels. */
+function panelWidth(page: Page, id: "left" | "right"): Promise<number> {
+  return page.locator(`[data-panel]#${id}`).evaluate((el) => el.getBoundingClientRect().width);
+}
+
+async function expectPanelWidth(page: Page, id: "left" | "right", width: number, when: string): Promise<void> {
+  await expect
+    .poll(async () => Math.abs((await panelWidth(page, id)) - width), {
+      message: `the ${id} panel is not back at ${width} px ${when}`,
     })
     .toBeLessThanOrEqual(1);
 }
@@ -247,12 +269,13 @@ test("side panels dragged to their maximum come back as dragged after a reload",
   expect(Math.abs(after[2] - right)).toBeLessThan(3);
 });
 
-// The suite runs at 100 % (playwright.config.ts), where CSS and screen pixels
-// are the same: these run at the scales where they are not. Without a stored
-// scale, the interface opens at its default, 120 %.
+// The rest of the suite runs at 100 % (playwright.config.ts), where CSS and screen
+// pixels are the same: these also run at the scales where they are not. Without a
+// stored scale, the interface opens at its default, 120 %.
 for (const { name, stored } of [
   { name: "the default UI scale", stored: null },
   { name: "a UI scale of 110 %", stored: "110" },
+  { name: "a UI scale of 100 %", stored: "100" },
 ]) {
   test.describe(`at ${name}`, () => {
     test.use({
@@ -277,13 +300,39 @@ for (const { name, stored } of [
     });
 
     test("the right divider stays under the pointer", async ({ page }) => {
-      await page.getByRole("tab", { name: "Pipelines" }).click();
-      await page.getByText(PIPELINE_NAME).first().click();
-      // A selected node opens the inspector, and shows its divider.
-      await page.locator(".react-flow__node").filter({ hasText: "alpha" }).first().click();
-      await expect(page.locator("#right-pane-handle")).toBeVisible();
+      await openAgentNode(page);
       await expectDividerFollowsPointer(page, "#right-pane-handle", -80);
       await expectDividerFollowsPointer(page, "#right-pane-handle", 40);
+    });
+
+    test("the left panel keeps its width over collapses to its rail and a reload", async ({ page }) => {
+      const width = await panelWidth(page, "left");
+      for (let cycle = 1; cycle <= 4; cycle++) {
+        await page.getByTestId("left-panel-collapse").click();
+        await expect(page.getByTestId("runs-rail")).toBeVisible();
+        await page.getByTestId("runs-rail-expand").click();
+        await expect(page.getByTestId("runs-rail")).toHaveCount(0);
+        await expectPanelWidth(page, "left", width, `after collapse ${cycle}`);
+      }
+      await page.reload();
+      await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
+      await expectPanelWidth(page, "left", width, "after a reload");
+    });
+
+    test("the node panel keeps its width over collapses to its rail and a reload", async ({ page }) => {
+      await openAgentNode(page);
+      const width = await panelWidth(page, "right");
+      for (let cycle = 1; cycle <= 4; cycle++) {
+        await page.keyboard.press("]");
+        await expect(page.getByTestId("detail-rail")).toBeVisible();
+        await page.getByTestId("detail-rail-expand").click();
+        await expect(page.getByTestId("detail-rail")).toHaveCount(0);
+        await expectPanelWidth(page, "right", width, `after collapse ${cycle}`);
+      }
+      await page.reload();
+      await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
+      await openAgentNode(page);
+      await expectPanelWidth(page, "right", width, "after a reload");
     });
   });
 }

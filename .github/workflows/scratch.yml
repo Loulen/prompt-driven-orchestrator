@@ -2,14 +2,14 @@ name: scratch
 on: { push: { branches: ["feature/CORE-638-scratch-full"] } }
 jobs:
   full:
-    name: "make test SCOPE=FULL on da30d5833"
+    name: "make test SCOPE=FULL on c4812f413"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env: { GIT_AUTHOR_NAME: PDO CI, GIT_AUTHOR_EMAIL: ci@pdo.invalid, GIT_COMMITTER_NAME: PDO CI, GIT_COMMITTER_EMAIL: ci@pdo.invalid, CARGO_TERM_COLOR: never, NO_COLOR: "1" }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - run: git checkout -q da30d5833e4d0b83d5cd59295162d48c20dd13b0 && git status --short && git log --oneline -1
+      - run: git checkout -q c4812f413c5494d53981ee7901422218b177540f && git status --short && git log --oneline -1
       - uses: dtolnay/rust-toolchain@stable
         with: { components: "clippy, rustfmt" }
       - uses: Swatinem/rust-cache@v2

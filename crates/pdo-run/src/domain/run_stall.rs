@@ -49,9 +49,10 @@ pub fn run_stall_reason(
     }
 
     // A live node means the run can still advance organically — never reconcile
-    // under it.
+    // under it. An item of a collection may be at work while its node reads another
+    // one, already ended: the laps are read too (CORE-644).
     let has_live_node = run_state.nodes.values().any(|n| n.status.can_progress());
-    if has_live_node {
+    if has_live_node || !run_state.laps_at_work().is_empty() {
         return None;
     }
 
@@ -139,6 +140,26 @@ pub fn run_stall_reason(
         return None;
     }
 
+    // Every item ran, and one of them ended without a result: the barrier waits for
+    // it, and only a person starts it again. A Retry of another item had lifted the
+    // wait its failure had put the Run in (CORE-644).
+    //
+    // A `Stopped` item gets the same idle grace as above: a Retry stops the item at
+    // work before it resets it, and must not be parked in between.
+    let blocked = blocked_items(run_state);
+    if !blocked.is_empty() {
+        let being_stopped = blocked.iter().any(|item| item.stopped)
+            && idle_secs.is_none_or(|s| s < SPAWN_STALL_GRACE_SECS);
+        if being_stopped {
+            return None;
+        }
+        let names: Vec<String> = blocked
+            .iter()
+            .map(|item| format!("{} item {}", item.node_id, item.lap))
+            .collect();
+        return Some(blocked_behind(&names.join(", ")));
+    }
+
     // An open (not-`done`) region of ANY kind is the Pipeline Manager's domain: an
     // exhausted-unrouted region is surfaced as a Halt to be routed by id. Never
     // auto-fail under one — that would steal the manager's recovery path, and the
@@ -177,10 +198,44 @@ pub fn run_stall_reason(
     }
     blockers.sort_unstable();
 
-    Some(format!(
-        "run_stalled: no live node and nothing schedulable; blocked behind: {}",
-        blockers.join(", ")
-    ))
+    Some(blocked_behind(&blockers.join(", ")))
+}
+
+fn blocked_behind(blockers: &str) -> String {
+    format!("run_stalled: no live node and nothing schedulable; blocked behind: {blockers}")
+}
+
+/// An item of an open collection that ended without a result.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct BlockedItem<'a> {
+    node_id: &'a str,
+    lap: i64,
+    stopped: bool,
+}
+
+/// The items that keep the barrier of an open collection from firing, by node
+/// then item. An `Interrupted` one is not among them: the projection already
+/// makes its Run wait.
+fn blocked_items(run_state: &state::RunState) -> Vec<BlockedItem<'_>> {
+    use state::NodeStatus::{Failed, Stale, Stopped};
+    let governed = |id: &str| {
+        let mut collections = run_state.collection_states.values();
+        collections.any(|c| !c.done && c.governs(id))
+    };
+    let mut items: Vec<BlockedItem> = run_state
+        .nodes
+        .values()
+        .filter(|n| governed(&n.node_id))
+        .flat_map(|n| n.iterations.iter().map(move |lap| (n, lap)))
+        .filter(|(_, lap)| matches!(lap.status, Failed | Stale | Stopped))
+        .map(|(n, lap)| BlockedItem {
+            node_id: &n.node_id,
+            lap: lap.iter,
+            stopped: lap.status == Stopped,
+        })
+        .collect();
+    items.sort_unstable();
+    items
 }
 
 #[cfg(test)]
@@ -876,5 +931,61 @@ mod tests {
             run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, Some(100_000)).is_none(),
             "every lap accounted for is not a missing-lap stall"
         );
+    }
+
+    /// The stall of a Run whose collection `b` has one lap per status of `laps`,
+    /// read `idle` seconds after its last event. The node reads `node`.
+    fn stall_of_items(
+        node: event_log::NodeStatus,
+        laps: &[event_log::NodeStatus],
+        idle: i64,
+    ) -> Option<String> {
+        let pipeline = linear_two_node_pipeline();
+        let items = laps.len() as i64;
+        let mut run_state = run_state_collection_wedged("20261226-items", items, items);
+        let b = run_state.nodes.get_mut("b").unwrap();
+        b.status = node;
+        for (row, status) in b.iterations.iter_mut().zip(laps) {
+            row.status = status.clone();
+        }
+        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
+        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, Some(idle))
+    }
+
+    #[test]
+    fn a_failed_item_stalls_its_collection_once_the_others_have_ended() {
+        use event_log::NodeStatus::{Completed, Failed, Running};
+        let blocked = |items: &str| {
+            let why = "run_stalled: no live node and nothing schedulable; blocked behind: ";
+            Some(format!("{why}{items}"))
+        };
+        // The node reads its last ended item: completed, or failed.
+        for node in [Completed, Failed] {
+            let laps = [Completed, Failed, Completed];
+            assert_eq!(stall_of_items(node, &laps, 0), blocked("b item 2"));
+        }
+        let laps = [Failed, Completed, Failed];
+        assert_eq!(
+            stall_of_items(Completed, &laps, 0),
+            blocked("b item 1, b item 3")
+        );
+        // An item still at work, whatever its node reads.
+        for node in [Completed, Failed] {
+            assert_eq!(stall_of_items(node, &[Running, Failed], 100_000), None);
+        }
+    }
+
+    /// A Retry stops the item at work before it resets it: read in between, the
+    /// Run is not stalled.
+    #[test]
+    fn a_stopped_item_stalls_its_collection_past_the_grace_window() {
+        use event_log::NodeStatus::{Completed, Failed, Stopped};
+        for laps in [[Completed, Stopped], [Failed, Stopped]] {
+            let at = |idle| stall_of_items(Stopped, &laps, idle);
+            assert_eq!(at(SPAWN_STALL_GRACE_SECS - 1), None);
+            let reason = at(SPAWN_STALL_GRACE_SECS).expect("nothing moves any more");
+            assert!(reason.ends_with("b item 2"), "{reason}");
+        }
     }
 }

@@ -77,6 +77,7 @@ fn seed(repo: &Path, gates: &Path) -> anyhow::Result<()> {
         "{HEAD}d='{}'/\"$PDO_RUN_ID\"\nmkdir -p \"$d\"\nk=\"$PDO_NODE_ITER\"\n\
          echo x >> \"$d/starts-$k\"\nn=$(grep -c x \"$d/starts-$k\")\n\
          while [ ! -f \"$d/$k-$n\" ]; do sleep 0.1; done\n\
+         if [ -f \"$d/$k-$n-fails\" ]; then exit 1; fi\n\
          printf '%s, try %s\\n' \"${{PDO_ITEM:-no item}}\" \"$n\" | tee \"item-$k.txt\" \
          > \"$PDO_OUTPUT_OUT\"\n",
         gates.display()
@@ -167,6 +168,16 @@ impl Items {
 
     fn let_end(&self, item: i64, n: usize) {
         std::fs::write(self.gate(&format!("{item}-{n}")), "").unwrap();
+    }
+
+    /// The `n`th try of `item` fails, and the Run waits for its user.
+    async fn fail(&self, item: i64, n: usize) {
+        std::fs::write(self.gate(&format!("{item}-{n}-fails")), "").unwrap();
+        self.let_end(item, n);
+        wait_run(&self.daemon, &self.run_id, "the item failed", |run| {
+            lap(run, item) == "failed" && run["status"] == "awaiting_user"
+        })
+        .await;
     }
 
     async fn run(&self) -> Value {
@@ -366,6 +377,34 @@ async fn the_run_still_waits_for_the_other_dead_item() {
     assert_eq!(laps(&now), ["completed", "interrupted"], "{now:#}");
     let reason = now["awaiting_reason"].as_str().unwrap_or_default();
     assert!(reason.contains("-work-iter-2 "), "{reason}");
+
+    run.retry(2).await;
+    run.at_work(2, 2).await;
+    run.let_end(2, 2);
+    run.completes_with(1, "alpha, try 2\nbeta, try 2\n").await;
+}
+
+/// The Retry lifts the wait the failure had put the Run in: once its own item
+/// has ended, the Run waits for the user again, and says for which item.
+#[tokio::test]
+async fn the_run_still_waits_for_the_other_failed_item() {
+    let run = Items::of("two", 2).await;
+    run.fail(2, 1).await;
+    run.finish(1, 1).await;
+
+    run.retry(1).await;
+    run.at_work(1, 2).await;
+    run.daemon.run_stale_detection_tick().await;
+    let now = run.run().await;
+    assert_eq!(now["status"], "running", "item 1 is at work: {now:#}");
+
+    run.finish(1, 2).await;
+    run.daemon.run_stale_detection_tick().await;
+    let now = run.run().await;
+    assert_eq!(now["status"], "awaiting_user", "{now:#}");
+    assert_eq!(laps(&now), ["completed", "failed"], "{now:#}");
+    let reason = now["awaiting_reason"].as_str().unwrap_or_default();
+    assert!(reason.ends_with("blocked behind: work item 2"), "{reason}");
 
     run.retry(2).await;
     run.at_work(2, 2).await;

@@ -83,8 +83,9 @@ export interface CollapsiblePanel {
  * or a reload — restores the width the user chose. The other panels' sizes (a
  * drag on another handle while collapsed) still go through. Returns
  * `persisted` unchanged when the absorbing panel is too small to give it back.
- * `scale` (the old window's width over this one's) keeps the panel's pixels when
- * the window changed since `persisted` was taken (CORE-595).
+ * `scale` (the group's old width over its width now) keeps the panel's pixels when
+ * the group changed since `persisted` was taken: another window (CORE-595), or a
+ * rail beside it (CORE-697).
  */
 export function keepCollapsedWidth(
   next: Layout,
@@ -106,20 +107,21 @@ export function keepCollapsedWidth(
 export interface ResizableLayoutOptions {
   /** The panels the app collapses on its own. */
   collapsible?: CollapsiblePanel | CollapsiblePanel[];
-  /** Adapts a stored layout to this window before it is used. */
+  /** Adapts a stored layout to the group's width before it is used. */
   restore?: (stored: Layout) => Layout;
   /**
-   * The window's width now: a collapsed panel keeps its pixels, not its share, when the
-   * window changes before it reopens. Without it, a share stays a share.
+   * The panel group's width now, the one the layout's shares are of: a collapsed panel
+   * keeps its pixels, not its share, when the group changes before it reopens. Without it,
+   * a share stays a share.
    */
-  viewportWidth?: () => number;
+  groupWidth?: () => number;
 }
 
 export function useResizableLayout(
   mode: "run" | "edit",
   panelIds: string[],
   defaultSizes: Layout,
-  { collapsible, restore, viewportWidth }: ResizableLayoutOptions = {},
+  { collapsible, restore, groupWidth }: ResizableLayoutOptions = {},
 ) {
   const key = STORAGE_KEYS[mode];
 
@@ -129,14 +131,14 @@ export function useResizableLayout(
   );
 
   // The last persisted layout — the source of a collapsed panel's width — and the
-  // width of the window it was taken in.
+  // width of the group it is in shares of.
   const persistedRef = useRef(defaultLayout);
-  const widthRef = useRef(viewportWidth?.() ?? 0);
-  /** The old window's width over this one's: 1 when either is unknown. */
+  const widthRef = useRef(groupWidth?.() ?? 0);
+  /** The group's old width over its width now: 1 when either is unknown. */
   const scale = useCallback(() => {
-    const now = viewportWidth?.() ?? 0;
+    const now = groupWidth?.() ?? 0;
     return now > 0 && widthRef.current > 0 ? widthRef.current / now : 1;
-  }, [viewportWidth]);
+  }, [groupWidth]);
   // One key for the dependencies: the panels, in order.
   const collapsibleKey = JSON.stringify(
     collapsible == null ? [] : Array.isArray(collapsible) ? collapsible : [collapsible],
@@ -151,15 +153,15 @@ export function useResizableLayout(
         layout,
       );
       // A layout kept as it was (a collapsed width the canvas could not give back) is still
-      // in the shares of the window it was taken in.
-      if (toStore !== persistedRef.current) widthRef.current = viewportWidth?.() ?? 0;
+      // in the shares of the group it was taken in.
+      if (toStore !== persistedRef.current) widthRef.current = groupWidth?.() ?? 0;
       persistedRef.current = toStore;
       localStorage.setItem(key, JSON.stringify(toStore));
     },
-    [key, collapsibleKey, scale, viewportWidth],
+    [key, collapsibleKey, scale, groupWidth],
   );
 
-  /** The last persisted (expanded) size of a panel, in percent of the window now. */
+  /** The last persisted (expanded) size of a panel, in percent of the group now. */
   const persistedSize = useCallback(
     (panelId: string): number | undefined => {
       const size = persistedRef.current[panelId];
@@ -168,5 +170,8 @@ export function useResizableLayout(
     [scale],
   );
 
-  return { defaultLayout, onLayoutChanged, persistedSize, minSizePx: MIN_SIZE_PX };
+  /** The width of the group the last persisted layout is in shares of. */
+  const persistedWidth = useCallback(() => widthRef.current, []);
+
+  return { defaultLayout, onLayoutChanged, persistedSize, persistedWidth, minSizePx: MIN_SIZE_PX };
 }

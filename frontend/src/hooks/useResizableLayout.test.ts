@@ -233,7 +233,7 @@ describe("useResizableLayout — a collapsed panel in a window resized meanwhile
     const viewport = () => width;
     // The inspector opens at 400 px in a window 1000 px wide, then the window grows.
     const { result } = renderHook(() =>
-      useResizableLayout("run", PANEL_IDS, makeLayout(20, 40, 40), { collapsible: RIGHT, viewportWidth: viewport }),
+      useResizableLayout("run", PANEL_IDS, makeLayout(20, 40, 40), { collapsible: RIGHT, groupWidth: viewport }),
     );
     width = 1250;
     expect(result.current.persistedSize("right")).toBe(32);
@@ -249,12 +249,16 @@ describe("useResizableLayout — a collapsed width the canvas could not give bac
   it("stays in the shares of the window it was taken in", () => {
     let width = 1000;
     const { result } = renderHook(() =>
-      useResizableLayout("run", PANEL_IDS, makeLayout(20, 40, 40), { collapsible: RIGHT, viewportWidth: () => width }),
+      useResizableLayout("run", PANEL_IDS, makeLayout(20, 40, 40), { collapsible: RIGHT, groupWidth: () => width }),
     );
     width = 1250;
     // The canvas (3 %) cannot give the 32 % back: the layout stays, read at its old window.
     act(() => result.current.onLayoutChanged(makeLayout(97, 3, 0)));
     expect(result.current.persistedSize("right")).toBe(32);
+    expect(result.current.persistedWidth()).toBe(1000);
+    act(() => result.current.onLayoutChanged(makeLayout(16, 84, 0)));
+    expect(result.current.persistedSize("right")).toBe(32);
+    expect(result.current.persistedWidth()).toBe(1250);
   });
 });
 

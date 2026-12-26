@@ -55,6 +55,7 @@ function NodeDetailPanelOfRun({
   onOpenChildRun,
   initialDetailTab = "io",
   isOnDemand = false,
+  perItem,
   runTreeCost = null,
   isScript = false,
   noRepo = false,
@@ -81,7 +82,7 @@ function NodeDetailPanelOfRun({
   // #749: what the Review shortcut opens, if anything.
   // CORE-383: none on a Run without repository (it has no diff).
   const reviewTarget = noRepo ? null : nodeReviewTarget(node);
-  const { selectedIter, selectIter: setSelectedIter, followNode } = useSelectedIter(runId, node);
+  const { selectedIter, selectIter: setSelectedIter, showIter } = useSelectedIter(runId, node);
   // The status of the iteration **on screen**, not the node's rollup (#617). They
   // agree on the latest iteration; they part when the IterSelector sits on an older
   // one, whose session was reaped long ago even though the node is running again.
@@ -108,15 +109,14 @@ function NodeDetailPanelOfRun({
   const focusOrchestration = useCallback(() => setDetailTab("orchestration"), []);
   useOrchestrationFocusTab(runId, node.node_id, focusOrchestration);
 
-  // The retry handlers used to call `setTerminalView("split")` inline. The mode
-  // stays presentational state here; it travels into `useNodeRun` as a *stable*
-  // callback (`useCallback` on the setters, which never change), so the retry
-  // callbacks keep the identity they had. CORE-400: a Retry starts the next
-  // iteration, the one to show (its terminal, its wait), whichever was on screen.
-  const showRetriedIteration = useCallback(() => {
+  // The terminal's mode stays presentational state here; it travels into
+  // `useNodeRun` as a *stable* callback, so the retry callbacks keep their identity.
+  // CORE-400: a Retry starts the next iteration, the one to show (its terminal, its
+  // wait), whichever was on screen; that of an item stays on it (CORE-644).
+  const showRetriedIteration = useCallback((item?: number) => {
     setTerminalView("split");
-    followNode();
-  }, [setTerminalView, followNode]);
+    showIter(item);
+  }, [setTerminalView, showIter]);
 
   // Every read and command of this panel is iter-scoped, so the resolved
   // `selectedIter` is an argument: the panel owns the IterSelector's state and the
@@ -133,6 +133,7 @@ function NodeDetailPanelOfRun({
     retryConfirm,
     stop,
     retry,
+    reopen,
     confirmRetry,
     cancelRetry,
     start,
@@ -143,6 +144,7 @@ function NodeDetailPanelOfRun({
   } = useNodeRun(runId, node, selectedIter, {
     isArchived,
     nodeName,
+    perItem,
     onRetryStarted: showRetriedIteration,
   });
 
@@ -282,6 +284,7 @@ function NodeDetailPanelOfRun({
           killStale={askKillStale}
           restartIteration={askRestart}
           retry={retry}
+          reopen={reopen}
           refused={refused}
           runId={runId}
           setAside={setAside}

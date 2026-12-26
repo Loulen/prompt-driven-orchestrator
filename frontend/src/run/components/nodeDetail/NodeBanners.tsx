@@ -209,6 +209,7 @@ export default function NodeBanners({
   killStale,
   restartIteration,
   retry,
+  reopen,
   refused,
   runId,
   setAside = null,
@@ -233,6 +234,8 @@ export default function NodeBanners({
   killStale: () => void;
   restartIteration: () => void;
   retry: () => void;
+  /** The interrupted banner's Retry: of an item that is interrupted, on screen or not. */
+  reopen: () => void;
   /** CORE-205: the gestures on this node the caller may not make, and why; they stay, greyed. */
   refused: NodeGestureRefusals;
   runId: string;
@@ -331,7 +334,7 @@ export default function NodeBanners({
                 icon={RotateCcw}
                 data-testid="interrupted-reopen-btn"
                 disabledReason={refused.retry}
-                onClick={retry}
+                onClick={reopen}
               >
                 {retryVerb(node.status, node.failure_reason, "Reopen")}
               </Button>

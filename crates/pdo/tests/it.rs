@@ -729,6 +729,10 @@ mod retry_before_loop;
 #[path = "retry_loop_remarks.rs"]
 mod retry_loop_remarks;
 
+// A Retry in a collection replays one item and keeps the others (CORE-644).
+#[path = "retry_collection_item.rs"]
+mod retry_collection_item;
+
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;
 

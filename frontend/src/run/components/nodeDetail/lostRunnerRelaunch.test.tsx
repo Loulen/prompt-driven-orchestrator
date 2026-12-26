@@ -24,6 +24,7 @@ function renderBoth(node: NodeState) {
         killStale={vi.fn()}
         restartIteration={vi.fn()}
         retry={vi.fn()}
+        reopen={vi.fn()}
         refused={{}}
         runId="r1"
       />

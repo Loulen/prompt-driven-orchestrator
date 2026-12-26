@@ -173,16 +173,18 @@ pub(super) fn node_stale(state: &mut RunState, event: &Event) {
 
 /// A reset node leaves the state: the scheduler reads it as not run. With
 /// `from_lap` (a Retry inside a bounded loop, CORE-643), the laps it completed
-/// before that one stay readable; without it, none does.
+/// before that one stay readable; without it, none does. With `lap` (a Retry
+/// in a collection, CORE-644), that item alone leaves it.
 pub(super) fn node_invalidated(state: &mut RunState, event: &Event) {
     let Some(node_id) = event.node_id.as_deref() else {
         return;
     };
-    let from_lap = event
-        .payload
-        .as_ref()
-        .and_then(|p| p.get("from_lap"))
-        .and_then(|v| v.as_i64());
+    let lap_of = |key: &str| event.payload.as_ref()?.get(key)?.as_i64();
+    if let Some(item) = lap_of("lap") {
+        state.reset_item(node_id, item);
+        return;
+    }
+    let from_lap = lap_of("from_lap");
     let removed = state.nodes.remove(node_id);
     if removed.is_some() || state.invalidated.contains(node_id) {
         state.invalidated.insert(node_id.to_string());

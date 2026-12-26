@@ -1840,7 +1840,7 @@ describe("NodeDetailPanel", () => {
       await act(async () => {
         fireEvent.click(screen.getByTestId("play-retry-btn"));
       });
-      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node");
+      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
     });
 
     it("the banner Reopen button also re-drives the node", async () => {
@@ -1852,7 +1852,7 @@ describe("NodeDetailPanel", () => {
       await act(async () => {
         fireEvent.click(screen.getByTestId("interrupted-reopen-btn"));
       });
-      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node");
+      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
     });
 
     it("offers no Approve: the daemon refuses to complete an interrupted node, Reopen re-drives it", () => {
@@ -2002,7 +2002,7 @@ describe("NodeDetailPanel", () => {
         fireEvent.click(screen.getByTestId("play-retry-btn"));
       });
 
-      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node");
+      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
       expect(screen.queryByTestId("terminal-minimized")).not.toBeInTheDocument();
       expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
     });
@@ -2031,7 +2031,7 @@ describe("NodeDetailPanel", () => {
 
       await confirmGesture("Retry node test-node?", "Retry");
 
-      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node");
+      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
       expect(screen.queryByTestId("terminal-minimized")).not.toBeInTheDocument();
       expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
     });
@@ -2255,7 +2255,7 @@ describe("NodeDetailPanel", () => {
       const playBtn = screen.getByTestId("play-retry-btn");
       expect(playBtn).toHaveAccessibleName("Retry");
       fireEvent.click(playBtn);
-      await waitFor(() => expect(retryNodeMock).toHaveBeenCalledWith("run-1", expect.any(String)));
+      await waitFor(() => expect(retryNodeMock).toHaveBeenCalledWith("run-1", expect.any(String), undefined));
     });
 
     it("does not show controls for archived runs", () => {
@@ -2329,10 +2329,10 @@ describe("NodeDetailPanel", () => {
       await act(async () => {
         fireEvent.click(screen.getByTestId("retry-btn"));
       });
-      expect(retryNodePreviewMock).toHaveBeenCalledWith("run-1", "test-node");
+      expect(retryNodePreviewMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
       expect(retryNodeMock).not.toHaveBeenCalled();
       await confirmGesture("Retry node test-node?", "Retry");
-      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node");
+      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
     });
 
     it("Play button on failed node calls retryNode API", async () => {
@@ -2344,8 +2344,8 @@ describe("NodeDetailPanel", () => {
       await act(async () => {
         fireEvent.click(screen.getByTestId("play-retry-btn"));
       });
-      expect(retryNodePreviewMock).toHaveBeenCalledWith("run-1", "test-node");
-      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node");
+      expect(retryNodePreviewMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
+      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
     });
   });
 

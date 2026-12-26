@@ -6,6 +6,7 @@ import type { RunState } from "../../shared/generated/RunState";
 import type { Trigger } from "../../shared/generated/Trigger";
 import type { SettingsPosition } from "../../settings/components/settingsSurface/surfaceProps";
 import { approveReleasable } from "../../run/model/approve";
+import { runsPerItem, shownItem } from "../../run/model/retryItem";
 import { usePaletteHost, type PaletteHost, type PaletteSelection } from "./paletteHost";
 import { whyNoRunAnywhere } from "../../run/model/runCreationRights";
 import { useRunCreationRightsStore } from "../../run/store/runCreationRightsStore";
@@ -48,6 +49,7 @@ export function paletteSelection({ selectedTrigger, selectedRun, editTab, canvas
           releasable: approveReleasable(latest, node.status),
           released: latest?.completion_released === true,
           failureReason: node.failure_reason,
+          retryStatus: shownItem(node, runsPerItem(run, node.node_id), node.iter).status,
         },
       };
     }

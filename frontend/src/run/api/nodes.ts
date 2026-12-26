@@ -102,14 +102,16 @@ export interface RetryNodeResult {
   reason?: string | null;
 }
 
+/** `iter`: the item to replay, on a node that runs once per item of a list. */
 export function retryNode(
   runId: string,
   nodeId: string,
+  iter?: number,
 ): Promise<RetryNodeResult> {
   return request<RetryNodeResult>(
     "POST",
     `/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/retry`,
-    { label: "Retrying node" },
+    { body: iter === undefined ? undefined : { iter }, label: "Retrying node" },
   );
 }
 
@@ -124,11 +126,12 @@ export interface RetryPreviewResult {
 export function retryNodePreview(
   runId: string,
   nodeId: string,
+  iter?: number,
 ): Promise<RetryPreviewResult> {
   return request<RetryPreviewResult>(
     "GET",
     `/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/retry/preview`,
-    { label: "retry_preview" },
+    { query: { iter }, label: "retry_preview" },
   );
 }
 

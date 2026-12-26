@@ -6,20 +6,28 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
 use crate::application::events::load_events;
-use crate::application::node::primitives::reset_folders;
+use crate::application::node::primitives::reset_paths;
 use crate::application::node_known::unknown_node;
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_pipeline_path;
 use crate::application::paths::run_scoped_pipeline_path;
 use crate::application::retry_reset::RetryReset;
-use crate::domain::lap_reset::{retried_lap, LapReset};
+use crate::domain::lap_reset::LapReset;
 use crate::domain::projection;
+use crate::domain::retry_target::RetryTarget;
+use crate::domain::retry_verdict::RetryVerdict;
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
 
 /// What a retry of `node_id` would invalidate, and the sessions it would end,
-/// the retried node's own included (a read: it asks no authorization).
-pub async fn retry_preview(state: &Runs, run_id: String, node_id: String) -> Response {
+/// the retried node's own included (a read: it asks no authorization). `iter`
+/// is the Retry's: one it would refuse is refused here too, in its words.
+pub async fn retry_preview(
+    state: &Runs,
+    run_id: String,
+    node_id: String,
+    iter: Option<i64>,
+) -> Response {
     let events = match load_events(state, &run_id).await {
         Ok(e) => e,
         Err(e) => {
@@ -42,7 +50,7 @@ pub async fn retry_preview(state: &Runs, run_id: String, node_id: String) -> Res
 
     // The Relaunch of a node whose Runner was lost is its recover: it
     // invalidates nothing (CORE-528).
-    if crate::application::commands::retry_is_recover(state, &events, &run_state, &node_id) {
+    if crate::application::commands::retry_is_recover(state, &events, &run_state, &node_id, iter) {
         return (
             StatusCode::OK,
             Json(serde_json::json!({
@@ -81,6 +89,15 @@ pub async fn retry_preview(state: &Runs, run_id: String, node_id: String) -> Res
     };
     let pipeline_def = parse_result.pipeline;
 
+    let target = match RetryTarget::resolve(&pipeline_def, &run_state, &node_id, iter) {
+        Ok(target) => target,
+        Err(message) => {
+            return crate::adapters::http::verdicts::retry_response(
+                &RetryVerdict::rejected_untouched(message),
+            );
+        }
+    };
+
     let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
 
@@ -92,20 +109,14 @@ pub async fn retry_preview(state: &Runs, run_id: String, node_id: String) -> Res
         lap,
         sessions,
         ..
-    } = RetryReset::of(
-        &pipeline_def,
-        &run_state,
-        &events,
-        &node_id,
-        retried_lap(&pipeline_def, &run_state, &node_id),
-    );
+    } = RetryReset::of(&pipeline_def, &run_state, &events, &node_id, target.lap);
 
-    // A member reset from its lap on loses what it wrote there: its earlier laps
-    // are kept.
-    let from_lap = |id: &str| lap.as_ref().and_then(|l: &LapReset| l.from_lap_of(id));
+    // A member some laps of which are reset loses what it wrote there: its other
+    // laps are kept.
+    let scope = |id: &str| lap.as_ref().and_then(|l: &LapReset| l.scope_of(id));
     let with_artifacts: Vec<&String> = downstream
         .iter()
-        .filter(|id| !reset_folders(&artifacts_dir, id, from_lap(id)).is_empty())
+        .filter(|id| !reset_paths(&artifacts_dir, id, scope(id)).is_empty())
         .collect();
 
     (

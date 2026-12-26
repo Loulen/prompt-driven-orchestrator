@@ -434,7 +434,7 @@ describe("CommandPalette", () => {
       expect(within(dialog).getByTestId("gesture-confirm-line")).toHaveTextContent("Resets 2 downstream nodes");
       expect(within(dialog).getByRole("button", { name: "Retry" })).toHaveClass("d-btn--danger");
       fireEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
-      expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement");
+      expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement", undefined);
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
@@ -444,7 +444,7 @@ describe("CommandPalette", () => {
       selectNode("failed");
       renderPalette();
       await pickRetry();
-      await waitFor(() => expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement"));
+      await waitFor(() => expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement", undefined));
       expect(screen.queryByRole("dialog")).toBeNull();
     });
   });

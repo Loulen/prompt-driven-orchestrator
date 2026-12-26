@@ -155,14 +155,19 @@ fn absence_of(
         .iter()
         .filter(|e| e.source.node == src)
         .collect();
-    // The cap of its loop, which a guard may read, can have changed since the edge
-    // fired: under the declared one or the one in force, it was taken.
+    // The cap of its loop, which a guard may read, can have changed since a
+    // consumer that already ran was launched: its edge fired under the declared one
+    // or the one in force.
+    let nodes = &run_state.nodes;
+    let already_ran = nodes
+        .get(consumer)
+        .is_some_and(|n| n.iterations.iter().any(|i| i.iter == consumer_iter));
     let in_force = scheduler::vars_read_by(pipeline, run_state, src, routing.vars);
     let fired = |vars| {
         let edges = edge_router::fired_edges(&outgoing, fm, vars, src_iter);
         edges.iter().any(|e| e.target.node == consumer)
     };
-    not_taken(fired(routing.vars) || fired(&in_force))
+    not_taken(fired(&in_force) || (already_ran && fired(routing.vars)))
 }
 
 #[cfg(test)]
@@ -317,6 +322,32 @@ loops:
 
     fn converged() -> RunState {
         state(&[("gen", &[(1, DONE)]), ("slow", &[(1, DONE)])])
+    }
+
+    /// `c` leaves for `out` at the last lap, `$laps`: 2, raised to 4 since. At lap
+    /// 3 the edge does not fire. `out` that ran was fed under the former cap.
+    #[test]
+    fn a_guard_on_the_cap_is_read_under_the_one_in_force() {
+        let yaml = LOOP
+            .replace("max_iter: 3", "max_iter: $laps")
+            .replace("{ verdict: { eq: PASS } }", "{ iter: { gte: $laps } }");
+        let pipeline = parse(&yaml);
+        let laps = [(1, DONE), (2, DONE), (3, DONE)];
+        let vars = HashMap::from([("laps".to_string(), serde_yaml::Value::from(2))]);
+        let absent = |s: &RunState| {
+            let routing = Routing {
+                source_iters: &HashMap::from([("c".to_string(), 3)]),
+                frontmatter_by_node: &HashMap::new(),
+                vars: &vars,
+            };
+            absent_sources(&pipeline, s, "out", 1, &routing)
+        };
+        let mut s = state(&[("a", &laps), ("c", &laps)]);
+        s.region_max_iter_overrides.insert("lap_loop".into(), 4);
+
+        assert_eq!(absent(&s), not_taken("c"));
+        s.nodes.insert("out".into(), node("out", &[(1, DONE)]));
+        assert_eq!(absent(&s), HashMap::new());
     }
 
     #[test]

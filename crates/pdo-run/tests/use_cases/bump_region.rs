@@ -137,6 +137,45 @@ async fn the_exit_at_the_last_lap_follows_the_cap_lowered_during_a_lap() {
     assert_eq!(end(&w, false, "c", 1, "FAIL").await, ["d1"]);
 }
 
+/// Lowered under the lap in progress, the cap does not make the lap before it the
+/// last one: `d` never starts beside `a2`, on what lap 1 wrote.
+#[tokio::test]
+async fn a_cap_lowered_under_the_lap_in_progress_does_not_leave_from_the_lap_before() {
+    let w = left_at_the_last_lap(3).await;
+    assert_eq!(fail(&w, 1).await, ["a2"]);
+
+    command(&w, cap(1)).await;
+
+    assert_eq!(starts(&w), ["a1", "c1", "a2"]);
+}
+
+/// The reason of a halt names the cap in force too.
+#[tokio::test]
+async fn a_halt_at_the_last_lap_names_the_cap_in_force() {
+    let edges = [
+        ("start", "a", ""),
+        ("a", "c", ""),
+        ("c", "a", "FAIL"),
+        ("c", "end", "LAST"),
+    ];
+    let loops = "  - { id: l, kind: bounded, members: [a, c], max_iter: $laps }\n";
+    let yaml = yaml_of(&edges, "a, c", loops)
+        .replace(
+            "    when: { verdict: { eq: LAST } }",
+            "    when: { iter: { gte: $laps } }\n    reason: \"gave up after {$laps} laps\"",
+        )
+        .replace("nodes:\n", "variables:\n  laps: 1\nnodes:\n");
+    let w = launch(&yaml).await;
+    command(&w, bump(1)).await;
+    assert_eq!(fail(&w, 1).await, ["a2"]);
+    fail(&w, 2).await;
+
+    let run = state(&w, "r1");
+    assert_eq!(run.status, RunStatus::Halted);
+    let reason = run.failure_reason.unwrap_or_default();
+    assert!(reason.contains("gave up after 2 laps"), "{reason}");
+}
+
 /// The loops `l` and `m` read the same variable: a bump of `l` raises `l` alone.
 #[tokio::test]
 async fn a_bump_leaves_the_loop_that_reads_the_same_variable_as_it_was() {

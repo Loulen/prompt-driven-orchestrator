@@ -166,8 +166,7 @@ async fn an_open_lap_past_the_cap_set_meanwhile_does_not_start() {
     paused_as_lap_2_opens(&w, "c").await;
     let cap = serde_json::json!({ "kind": "set_region_max_iter", "region_id": "l", "max_iter": 1 });
     command(&w, cap).await;
-    let code = state(&w, "r1").awaiting_reason_code;
-    assert_eq!(code.as_deref(), Some("region_exhausted"));
+    assert!(state(&w, "r1").is_parked_by_routing());
 
     command(&w, resume()).await;
 

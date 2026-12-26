@@ -62,8 +62,8 @@ pub fn region_has_cost_cap(run_state: &RunState, region: &LoopRegion) -> bool {
         }
 }
 
-/// The variables the `when:` of `region`'s members read: `vars`, where the one
-/// its `max_iter` names is the cap in force. Its exhaustion exit
+/// The variables the edges of `region`'s members read, `when:` and `reason:`:
+/// `vars`, where the one its `max_iter` names is the cap in force. Its exhaustion exit
 /// (`iter: { gte: $max }`) then fires at the last lap, not at the one the pipeline
 /// declared. Only for these edges: another region may read the same variable.
 pub(super) fn vars_under_cap<'a>(
@@ -71,17 +71,25 @@ pub(super) fn vars_under_cap<'a>(
     region: &LoopRegion,
     vars: &'a HashMap<String, serde_yaml::Value>,
 ) -> Cow<'a, HashMap<String, serde_yaml::Value>> {
-    let cap = run_state.region_max_iter_overrides.get(region.id.as_str());
+    let changed = run_state.region_max_iter_overrides.contains_key(&region.id);
     let declared = region.max_iter.as_ref().and_then(|m| m.as_str());
-    let (Some(cap), Some(name)) = (cap, declared.and_then(|d| d.strip_prefix('$'))) else {
+    let Some(name) = declared
+        .and_then(|d| d.strip_prefix('$'))
+        .filter(|_| changed)
+    else {
         return Cow::Borrowed(vars);
     };
-    let mut raised = vars.clone();
-    raised.insert(name.to_string(), (*cap).into());
-    Cow::Owned(raised)
+    // A cap lowered under the lap in progress does not make a lap already over the
+    // last one: its exit would start what follows the loop beside this lap.
+    let members = region.members.iter().filter_map(|m| run_state.nodes.get(m));
+    let reached = members.map(|n| n.iter).max().unwrap_or(0);
+    let cap = effective_region_max_iter(run_state, region, vars).max(reached);
+    let mut in_force = vars.clone();
+    in_force.insert(name.to_string(), cap.into());
+    Cow::Owned(in_force)
 }
 
-/// The variables the `when:` of `source`'s edges read: [`vars_under_cap`] of its
+/// The variables `source`'s edges read: [`vars_under_cap`] of its
 /// bounded region, `vars` outside one.
 pub(crate) fn vars_read_by<'a>(
     pipeline: &PipelineDef,

@@ -194,7 +194,7 @@ pub(super) fn handle_region_reentry(
                                 reason,
                                 &exit.source,
                                 current_iter,
-                                resolved_vars,
+                                &guard_vars,
                                 frontmatter_fields,
                             ));
                             continue;

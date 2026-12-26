@@ -1353,7 +1353,7 @@ node {"id": "turn", "type": "loop", "max_iter": 3, "inputs": [{"name": "in"}, {"
 
 /// What is given to a Run that failed or was halted starts it again. Left open: what a command answers
 /// when it wakes the Run and starts no node, and whether a route forced to `End` waits for the nodes
-/// that still lead there.
+/// that still lead there when the Run is not told to wait for them (`plays.rs` says it does otherwise).
 #[tokio::test(start_paused = true)]
 async fn a_run_that_failed_is_given_something() {
     plays(
@@ -1868,16 +1868,16 @@ loop {"id": "fan", "kind": "collection", "members": ["item"], "over": "topics"}
 "#,
     )
     .await;
-    for gesture in [
-        "launch",
-        r#"gen {"topics": ["x", "y"]}"#,
-        r#"{"kind": "skip_node", "node_id": "item", "iter": 1}"#,
-    ] {
-        play.gesture(gesture).await;
-    }
-    let live = play.w.tmux.live.lock().unwrap();
-    let live = [1, 2].map(|item| live.contains(&format!("pdo-r1-item-iter-{item}")));
-    assert_eq!(live, [false, true]);
+    let live = || {
+        let live = play.w.tmux.live.lock().unwrap();
+        [1, 2].map(|item| live.contains(&format!("pdo-r1-item-iter-{item}")))
+    };
+    play.gesture("launch").await;
+    play.gesture(r#"gen {"topics": ["x", "y"]}"#).await;
+    assert_eq!(live(), [true, true]);
+    play.gesture(r#"{"kind": "skip_node", "node_id": "item", "iter": 1}"#)
+        .await;
+    assert_eq!(live(), [false, true]);
 }
 
 /// The request of a node settled by hand is abandoned while the Run goes on: the next node starts all

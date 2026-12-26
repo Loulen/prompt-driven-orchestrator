@@ -95,6 +95,16 @@ fn the_laps_a_retry_keeps() {
   no nodes.a.iterations[2]
 > node_invalidated a
   no (laps kept)
+> node_started a#1
+  nodes.a: iter 1, started_at @9, status running
+  nodes.a.iterations[0]: iter 1, started_at @9, status running
+  run: sessions_spawned 4
+> node_completed a#1
+  nodes.a: completed_at @10, completed_iters [1], latest_completed_iter 1, status completed
+  nodes.a.iterations[0]: completed_at @10, status completed
+> node_invalidated a
+  no nodes.a
+  no nodes.a.iterations[0]
 "#,
     );
     // On the lap that runs again its branch is not taken: the lap kept still delivers.
@@ -173,6 +183,21 @@ fn a_run_that_ends_before_its_sandbox_is_up() {
   run: sandbox_prep ready
 > run_failed
   run: completed_at @5, status failed
+"#,
+    );
+    // Cancelled while it was prepared.
+    follow(
+        r#"
+> run_started {"sandbox": "minimal"}
+  (derived): spawn_block "sandbox prep for run run-1 (profile `minimal`) has not started yet: its container does not exist, so no session can be launched yet"
+  run: pipeline_name "", run_id run-1, sandbox minimal, started_at @0, status running
+  start_node: input_path "_input/output.md", started_at @0
+> sandbox_prep_started
+  (derived): spawn_block "sandbox prep for run run-1 (profile `minimal`) is still in progress: its container is not up, so no session can be launched yet"
+  run: sandbox_prep pending
+> run_halted
+  (derived): spawn_block "sandbox prep for run run-1 (profile `minimal`) did not finish: its container never came up. Resume or reopen the run to prepare it again"
+  run: completed_at @2, sandbox_prep failed, status halted
 "#,
     );
     // Cancelled before the preparation said it had started.

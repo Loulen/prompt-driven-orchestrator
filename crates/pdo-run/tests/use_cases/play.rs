@@ -180,8 +180,13 @@ impl Play {
             return String::new();
         };
         let status = answer.status().as_u16();
+        let sent_as = answer.headers().get("content-type").cloned();
         let body = axum::body::to_bytes(answer.into_body(), usize::MAX);
         let body = body.await.unwrap();
+        // The pages and the command line read an answer by what it says it is.
+        if body.starts_with(b"{") {
+            assert_eq!(sent_as.unwrap(), "application/json", "{told}");
+        }
         format!("  answered {status} {}\n", String::from_utf8_lossy(&body))
     }
 

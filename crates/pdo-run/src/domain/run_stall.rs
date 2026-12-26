@@ -395,6 +395,11 @@ mod tests {
                 Some(0),
                 blocked("work item 1, work item 3"),
             ),
+            (
+                ["completed work#1", "stale work#2", "completed work#3"],
+                Some(0),
+                blocked("work item 2"),
+            ),
             // One still works, whatever its node reads.
             (["failed work#2", "completed work#1", ""], long, "-".into()),
             (["completed work#1", "failed work#2", ""], long, "-".into()),
@@ -413,6 +418,11 @@ mod tests {
                 ["completed work#1", "completed work#3", "stopped work#2"],
                 Some(SPAWN_STALL_GRACE_SECS),
                 blocked("work item 2"),
+            ),
+            (
+                ["completed work#1", "failed work#3", "stopped work#2"],
+                Some(SPAWN_STALL_GRACE_SECS),
+                blocked("work item 2, work item 3"),
             ),
         ] {
             let log = items(&ends);

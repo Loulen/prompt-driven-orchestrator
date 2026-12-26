@@ -1,10 +1,12 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { e2ePort } from "./e2e-home";
 import { E2E_HOME } from "./helpers";
 
 // Layer 3b — resizable panels (testing pyramid per ADR 0004).
-// Verifies that dragging a divider persists to localStorage and survives reload.
+// Verifies that a dragged divider stays under the pointer at every UI scale
+// (CORE-697), persists to localStorage and survives reload.
 //
 // Post canvas-refonte (#146/#57) there is a SINGLE unified layout: App always
 // mounts one `ResizablePanelGroup` keyed to `pdo.layout.run`, whether the centre
@@ -54,6 +56,31 @@ test.afterAll(async () => {
   await fs.rm(PIPELINE_PATH, { force: true });
 });
 
+/** The horizontal centre of a divider, in screen pixels. */
+function dividerCentre(page: Page, divider: string): Promise<number> {
+  return page.locator(divider).evaluate((el) => {
+    const { left, width } = el.getBoundingClientRect();
+    return left + width / 2;
+  });
+}
+
+/** Drag a divider by `dx` screen pixels: it moves as far as the pointer, within 1 px. */
+async function expectDividerFollowsPointer(page: Page, divider: string, dx: number): Promise<void> {
+  const box = (await page.locator(divider).boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const start = await dividerCentre(page, divider);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y, { steps: 5 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => Math.abs((await dividerCentre(page, divider)) - start - dx), {
+      message: `${divider} is off the pointer after a drag of ${dx} px`,
+    })
+    .toBeLessThanOrEqual(1);
+}
+
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("brand-mark")).toBeVisible();
@@ -65,30 +92,9 @@ test.beforeEach(async ({ page }) => {
 test("drag divider persists layout to localStorage across reload", async ({
   page,
 }) => {
-  const handles = page.locator('[data-slot="resizable-handle"]');
-  await expect(handles.first()).toBeVisible();
-
   const leftPanel = page.locator('[data-slot="resizable-panel"]').first();
-  const initialWidth = await leftPanel.evaluate(
-    (el) => el.getBoundingClientRect().width,
-  );
-
-  const handle = handles.first();
-  const handleBox = await handle.boundingBox();
-  expect(handleBox).toBeTruthy();
-
-  // Drag the first handle 80px to the right to widen the left panel
-  await page.mouse.move(
-    handleBox!.x + handleBox!.width / 2,
-    handleBox!.y + handleBox!.height / 2,
-  );
-  await page.mouse.down();
-  await page.mouse.move(
-    handleBox!.x + handleBox!.width / 2 + 80,
-    handleBox!.y + handleBox!.height / 2,
-    { steps: 5 },
-  );
-  await page.mouse.up();
+  await expect(page.locator("#left-pane-handle")).toBeVisible();
+  await expectDividerFollowsPointer(page, "#left-pane-handle", 80);
 
   // Wait for the layout change to propagate to localStorage
   await page.waitForFunction(() => {
@@ -99,7 +105,6 @@ test("drag divider persists layout to localStorage across reload", async ({
   const widthAfterDrag = await leftPanel.evaluate(
     (el) => el.getBoundingClientRect().width,
   );
-  expect(widthAfterDrag).toBeGreaterThan(initialWidth);
 
   // Reload and verify size is preserved
   await page.reload();
@@ -241,3 +246,44 @@ test("side panels dragged to their maximum come back as dragged after a reload",
   expect(Math.abs(after[1] - center)).toBeLessThan(3);
   expect(Math.abs(after[2] - right)).toBeLessThan(3);
 });
+
+// The suite runs at 100 % (playwright.config.ts), where CSS and screen pixels
+// are the same: these run at the scales where they are not. Without a stored
+// scale, the interface opens at its default, 120 %.
+for (const { name, stored } of [
+  { name: "the default UI scale", stored: null },
+  { name: "a UI scale of 110 %", stored: "110" },
+]) {
+  test.describe(`at ${name}`, () => {
+    test.use({
+      viewport: { width: 1600, height: 900 },
+      storageState: {
+        cookies: [],
+        origins: [
+          {
+            origin: `http://127.0.0.1:${e2ePort()}`,
+            localStorage: [
+              { name: "pdo.tour.offered", value: "1" },
+              ...(stored ? [{ name: "pdo.ui.scale", value: stored }] : []),
+            ],
+          },
+        ],
+      },
+    });
+
+    test("the left divider stays under the pointer", async ({ page }) => {
+      await expectDividerFollowsPointer(page, "#left-pane-handle", 80);
+      await expectDividerFollowsPointer(page, "#left-pane-handle", -40);
+    });
+
+    test("the right divider stays under the pointer", async ({ page }) => {
+      await page.getByRole("tab", { name: "Pipelines" }).click();
+      await page.getByText(PIPELINE_NAME).first().click();
+      // A selected node opens the inspector, and shows its divider.
+      await page.locator(".react-flow__node").filter({ hasText: "alpha" }).first().click();
+      await expect(page.locator("#right-pane-handle")).toBeVisible();
+      await expectDividerFollowsPointer(page, "#right-pane-handle", -80);
+      await expectDividerFollowsPointer(page, "#right-pane-handle", 40);
+    });
+  });
+}

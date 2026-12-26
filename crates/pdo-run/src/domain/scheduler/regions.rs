@@ -2,12 +2,11 @@
 
 use super::*;
 
-/// The bounded region's **effective** iteration cap: the live
-/// `set_region_max_iter` override if the operator raised it in flight, else the
+/// The bounded region's **effective** iteration cap: the live override if the
+/// operator changed it in flight (`set_region_max_iter`, `bump_region`), else the
 /// declared `max_iter` resolved from the pipeline. Read the override off
-/// `run_state` (folded from the append-only log), never the YAML: that is what
-/// makes the raise uniform across a literal and a `$var` cap, and durable across a
-/// reopen re-projection.
+/// `run_state` (folded from the append-only log), never the YAML: that makes the
+/// raise uniform across a literal and a `$var` cap, and durable across a reopen.
 pub fn effective_region_max_iter(
     run_state: &RunState,
     region: &pdo_pipeline::domain::pipeline::LoopRegion,
@@ -144,7 +143,7 @@ pub(super) fn handle_region_reentry(
 
     let max_iter = effective_region_max_iter(run_state, region, resolved_vars);
     let region_loop_state = run_state.loop_states.get(region.id.as_str());
-    let current_iter = region_loop_state.map(|ls| ls.current_iter).unwrap_or(1);
+    let counter = region_loop_state.map(|ls| ls.current_iter).unwrap_or(1);
     // An ended region (`end_region` projected as `done`) never starts another lap —
     // it routes its exit at the current iter, like exhaustion. A `force_route` on
     // the region is likewise an exit-now request: stop looping rather than run out
@@ -152,17 +151,20 @@ pub(super) fn handle_region_reentry(
     let forced_region_route = run_state.forced_routes.get(region.id.as_str()).cloned();
     let ended = region_loop_state.is_some_and(|ls| ls.done) || forced_region_route.is_some();
 
-    // Drop a back-edge from a member that lags the region counter
-    // (`current_iter > source_iter`): it represents a lap the region ALREADY took.
-    // `reopen_run` re-fires the outgoing edges of *every* settled-complete member
-    // in one pass, so a lagging member would spawn the entry a lap ahead of the
-    // frontier, forking the loop into two concurrent branches over the same
-    // worktree. The frontier member's forward edge drives the legitimate resume.
-    // It relies on every member running the region's lap (`forward_spawn_iter`):
-    // a member on an older lap would see its genuine back-edge dropped (#1072).
-    // An `ended`/force-routed region still routes its exit — terminal routing, not
-    // a lap advance — so the guard scopes to the plain NextLap path only.
-    if !ended && forced_region_route.is_none() && current_iter > source_iter {
+    // The lap asked for is open, but none of its nodes was launched (a Pause fell in
+    // between, a Retry plays the lap before it again): decided as if it were not.
+    let opened_only =
+        !ended && counter == source_iter + 1 && lap_never_started(run_state, region, counter);
+    let current_iter = if opened_only { source_iter } else { counter };
+
+    // Drop a back-edge from a member that lags the region counter: it represents a
+    // lap the region ALREADY took. `reopen_run` re-fires the outgoing edges of
+    // *every* settled-complete member in one pass, so a lagging member would spawn
+    // the entry a lap ahead of the frontier, forking the loop into two concurrent
+    // branches over the same worktree. It relies on every member running the
+    // region's lap (`forward_spawn_iter`), or a genuine back-edge would be dropped
+    // (#1072). An `ended` region still routes its exit: no lap advances.
+    if !ended && current_iter > source_iter {
         return actions;
     }
 
@@ -190,11 +192,13 @@ pub(super) fn handle_region_reentry(
                 actions.push(park);
                 return actions;
             }
-            actions.push(SchedulerAction::LoopIterStarted {
-                loop_node_id: region.id.clone(),
-                iter,
-                max_iter,
-            });
+            if !opened_only {
+                actions.push(SchedulerAction::LoopIterStarted {
+                    loop_node_id: region.id.clone(),
+                    iter,
+                    max_iter,
+                });
+            }
             let entry = if entry.is_empty() {
                 entry_id.to_string()
             } else {

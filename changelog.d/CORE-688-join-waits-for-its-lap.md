@@ -16,3 +16,8 @@ level: patch
 - On a Run waiting for a route or stopped at the cap of a loop, a branch not taken no longer stays
   skipped once you edit its condition and re-open the Run, start one of its nodes by hand, or raise
   the cap: what follows it runs.
+- A Run paused just as a loop starts another lap goes on after Resume. Nothing started any more, and
+  the Run stayed running with nothing at work, or waited for you on a launch reported as aborted. A
+  pause that falls during the launch of any node now leaves the Run paused, and Resume launches it.
+- `pdo run region <run> <loop> --bump N` gives N more laps to a loop whose cap is a number too, where
+  it did nothing. For a cap given by a variable, a bump of several laps gave one only.

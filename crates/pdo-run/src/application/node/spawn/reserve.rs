@@ -5,14 +5,17 @@
 use std::collections::HashMap;
 
 use anyhow::Context;
-use tracing::warn;
+use tracing::{info, warn};
 
 use super::interrupts::*;
 use super::*;
+use crate::application::append_event::TransitionRejected;
 use crate::application::events::{append_event_with, reload_run_state_with};
 use crate::application::node::prompt as prompt_augmenter;
 use crate::application::scheduler::frontmatter::incoming_frontmatter;
 use crate::application::supervision::panic_payload_message;
+use crate::domain::state::RunStatus;
+use crate::domain::transition_guard::RejectReason;
 use crate::domain::{event, input_resolution};
 use pdo_pipeline::domain::pipeline;
 
@@ -327,6 +330,25 @@ pub(super) async fn reserve(
     // session.
     drop(admission_guard);
 
+    // A Restart killed the session it replaces: its node is left without one, an
+    // interruption to show.
+    let paused = match &span_outcome {
+        Ok(Err(e)) if !deps.replaces_live_iteration => paused_meanwhile(e),
+        _ => None,
+    };
+    if let Some(reason) = paused {
+        info!(
+            "Run {run_id}: node {} iter {iter} not launched: {reason}",
+            node.id
+        );
+        if let Some((sub_worktree_dir, sub_branch)) = orphan_to_reap {
+            let root = spawn_ctx.repo_root;
+            deps.runner
+                .reap_orphan_sub_worktree(root, sub_worktree_dir, sub_branch);
+        }
+        return Err(SpawnOutcome::Refused { reason });
+    }
+
     let (full_prompt, script_env) = match span_outcome {
         Ok(Ok(pair)) => pair,
         failed => {
@@ -353,4 +375,17 @@ pub(super) async fn reserve(
         }
     };
     Ok((full_prompt, script_env))
+}
+
+/// Why `error` refused the `NodeStarted`, when a Pause of the Run did, between
+/// the checks of the spawn and its reservation: no incident, the same refusal as
+/// a Pause that came before them. The Resume launches the node.
+fn paused_meanwhile(error: &anyhow::Error) -> Option<String> {
+    match &error.downcast_ref::<TransitionRejected>()?.reason {
+        reason @ RejectReason::RunNotLive {
+            status: RunStatus::Paused,
+            ..
+        } => Some(reason.to_string()),
+        _ => None,
+    }
 }

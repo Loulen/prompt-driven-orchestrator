@@ -107,8 +107,8 @@ pub struct RunState {
     pub collection_states: HashMap<String, CollectionState>,
     #[serde(default)]
     pub switch_states: HashMap<String, SwitchState>,
-    /// Live loop-region cap overrides folded from `set_region_max_iter` commands
-    /// (ADR-0011 / #600), keyed by region id. An **absolute** cap (last-write-wins),
+    /// Live loop-region cap overrides folded from `set_region_max_iter` and
+    /// `bump_region` (ADR-0011 / #600), keyed by region id. An **absolute** cap (last-write-wins),
     /// consulted by the scheduler in place of the region's declared `max_iter` —
     /// **uniformly for a literal and a `$var` cap** (FP #1), so an operator can grant
     /// a stuck bounded region more laps in flight without editing the YAML or

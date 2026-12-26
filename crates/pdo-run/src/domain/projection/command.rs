@@ -101,14 +101,15 @@ pub(super) fn apply_command_event(state: &mut RunState, event: &Event) {
             }
         }
         // #600 / ADR-0011: `set_region_max_iter` raises a bounded region's cap in
-        // flight. Absolute and last-write-wins (unlike `bump_region`, which is
-        // additive) — the operator names the total number of laps they want, not a
-        // delta. The scheduler reads this override in place of the region's declared
+        // flight. Absolute and last-write-wins: the operator names the total number
+        // of laps they want. `bump_region` names a delta, and records the total it
+        // comes to beside it (a log older than that has none: nothing to fold). The
+        // scheduler reads this override in place of the region's declared
         // `max_iter`, so it lifts a literal cap and a `$var` cap the same way. A
         // non-positive cap is ignored (a region is never made zero-lap by a stray
         // command); the source of truth stays the append-only log, so the raise
         // holds across a reopen re-projection.
-        if cmd == Some("set_region_max_iter") {
+        if matches!(cmd, Some("set_region_max_iter" | "bump_region")) {
             if let (Some(region_id), Some(n)) = (
                 payload.get("region_id").and_then(|v| v.as_str()),
                 payload.get("max_iter").and_then(|v| v.as_i64()),

@@ -54,10 +54,9 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
         }
     }
 
-    // A `bump_region` raises the region's effective `max_iter`. When that cap is a
-    // `$var`, bumping the variable is what lifts the `iter >= max` exit guard so the
-    // region runs the extra laps; a literal cap is the region engine's own bound and
-    // reads the recorded route directly.
+    // A `bump_region` records the region's new cap, which `effective_region_max_iter`
+    // reads. When the declared cap is a `$var`, the variable is raised here too: that
+    // lifts an exit guard written `iter >= $var`.
     let region_routes = projection::collect_region_routes(&events);
     for (region_id, route) in &region_routes {
         if route.bumped_by <= 0 {

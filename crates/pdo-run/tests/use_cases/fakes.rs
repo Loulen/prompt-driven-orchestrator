@@ -532,9 +532,12 @@ impl Projects for FakeProjects {
 }
 
 /// The skill bank, and the deliveries asked of it; `broken` makes them fail.
+/// `on_delivery` runs once, at the next one: in the middle of a node's launch,
+/// after its checks and before its `NodeStarted`.
 #[derive(Default)]
 pub struct FakeSkills {
     pub broken: Mutex<bool>,
+    pub on_delivery: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pub bank: Mutex<BTreeMap<String, String>>,
     pub delivered: Mutex<Vec<(PathBuf, Vec<String>)>>,
     pub withdrawn: Mutex<Vec<(PathBuf, String)>>,
@@ -553,6 +556,9 @@ impl NodeSkills for FakeSkills {
     ) -> anyhow::Result<Vec<SkippedSkill>> {
         if *self.broken.lock().unwrap() {
             anyhow::bail!("the disk is full");
+        }
+        if let Some(meanwhile) = self.on_delivery.lock().unwrap().take() {
+            meanwhile();
         }
         self.delivered.lock().unwrap().push((
             worktree.to_path_buf(),

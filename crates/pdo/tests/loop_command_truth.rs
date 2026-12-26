@@ -120,6 +120,9 @@ loops:
     max_iter: $max_laps
 "#;
 
+/// The same, its cap written as a number.
+const EXHAUST_NUMBER_PIPELINE_NAME: &str = "exhaust-number-truth-test";
+
 /// A bounded two-member loop capped at $0.50 through a `$var` (ADR draft
 /// plafond-de-cout-de-boucle), with an exhaustion exit at `max_iter`. Its first
 /// lap costs $5 (a planted transcript), so the re-entry that would start lap 2
@@ -180,12 +183,16 @@ loops:
 "#;
 
 fn seed(repo: &std::path::Path) -> anyhow::Result<()> {
+    let exhaust_number_yaml = EXHAUST_PIPELINE_YAML
+        .replace(EXHAUST_PIPELINE_NAME, EXHAUST_NUMBER_PIPELINE_NAME)
+        .replace("max_iter: $max_laps", "max_iter: 1");
     let pipelines_dir = repo.join(".pdo").join("pipelines");
     std::fs::create_dir_all(&pipelines_dir)?;
     for (name, yaml, prompt_node) in [
         (LOOP_PIPELINE_NAME, LOOP_PIPELINE_YAML, "worker"),
         (LEGACY_PIPELINE_NAME, LEGACY_PIPELINE_YAML, "planner"),
         (EXHAUST_PIPELINE_NAME, EXHAUST_PIPELINE_YAML, "impl"),
+        (EXHAUST_NUMBER_PIPELINE_NAME, &exhaust_number_yaml, "impl"),
         (CAPPED_PIPELINE_NAME, CAPPED_PIPELINE_YAML, "impl"),
     ] {
         std::fs::write(pipelines_dir.join(format!("{name}.yaml")), yaml)?;
@@ -618,6 +625,14 @@ where
 
 #[tokio::test]
 async fn bump_region_that_actually_reschedules_reports_the_spawn() {
+    tokio::join!(
+        a_bump_reschedules(EXHAUST_PIPELINE_NAME),
+        a_bump_reschedules(EXHAUST_NUMBER_PIPELINE_NAME),
+    );
+}
+
+/// `pipeline`, exhausted after one lap, runs one more once bumped.
+async fn a_bump_reschedules(pipeline: &str) {
     // The `spawned:[{node_id,iter}]` branch of ADR-0025. Until this test it was
     // pinned NOWHERE: the three sibling assertions accept the disjunction
     // `spawned.is_array() || noop`, so a regression that answered `noop`
@@ -629,7 +644,7 @@ async fn bump_region_that_actually_reschedules_reports_the_spawn() {
     // iter 1 completes the run halts `exhausted — unrouted` — the operator
     // situation `bump_region` exists for.
     let daemon = TestDaemon::spawn(seed).await.unwrap();
-    let run_id = create_run(&daemon, EXHAUST_PIPELINE_NAME).await;
+    let run_id = create_run(&daemon, pipeline).await;
     let url = daemon.url();
 
     // Entry node `impl` is spawned by run creation, not by a command.

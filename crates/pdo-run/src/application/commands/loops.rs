@@ -92,7 +92,7 @@ pub(super) async fn region(
     action: RegionAction,
     kind_str: &'static str,
 ) -> Response {
-    let payload = match &action {
+    let mut payload = match &action {
         RegionAction::Bump { additional_iter } => serde_json::json!({
             "command": "bump_region",
             "region_id": region_id,
@@ -108,7 +108,7 @@ pub(super) async fn region(
     // appended: an unknown region_id must leave no trace in the log.
     // The pass that parked the Run may still be writing its skips: read whole.
     let reset = state.begin_reset(&run_id).await;
-    let (_, run_state) = match load_projected(&state, &run_id).await {
+    let (events, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,
     };
@@ -118,7 +118,7 @@ pub(super) async fn region(
         .and_then(|yaml| pipeline::parse_pipeline(&yaml).ok())
         .map(|p| p.pipeline)
     {
-        if !pipeline.loops.iter().any(|r| r.id == region_id) {
+        let Some(region) = pipeline.loops.iter().find(|r| r.id == region_id) else {
             return (
                 StatusCode::BAD_REQUEST,
                 Json(serde_json::json!({
@@ -126,6 +126,12 @@ pub(super) async fn region(
                 })),
             )
                 .into_response();
+        };
+        if let RegionAction::Bump { additional_iter } = &action {
+            if region.kind == pipeline::LoopKind::Bounded {
+                let cap = cap_in_force(&pipeline, &run_state, &events, region);
+                payload["max_iter"] = cap.saturating_add(*additional_iter).into();
+            }
         }
     } else {
         warn!(
@@ -170,6 +176,26 @@ pub(super) async fn region(
 
     info!("{kind_str}: region {region_id} in run {run_id}");
     (StatusCode::OK, Json(summary.into_response_body())).into_response()
+}
+
+/// The laps `region` may run now, which a `bump_region` adds to. The total goes
+/// on the log, so it holds for a number and a `$var` alike, and for every lap to
+/// come. A bump older than that total is counted here, until one records it.
+fn cap_in_force(
+    pipeline: &pipeline::PipelineDef,
+    run_state: &state::RunState,
+    events: &[event::Event],
+    region: &pipeline::LoopRegion,
+) -> i64 {
+    let vars = resolve_run_variables(pipeline, events);
+    let cap = scheduler::effective_region_max_iter(run_state, region, &vars);
+    if run_state.region_max_iter_overrides.contains_key(&region.id) {
+        return cap;
+    }
+    let bumped = projection::collect_region_routes(events)
+        .get(&region.id)
+        .map_or(0, |route| route.bumped_by);
+    cap.saturating_add(bumped)
 }
 
 pub(super) async fn set_region_max_iter(

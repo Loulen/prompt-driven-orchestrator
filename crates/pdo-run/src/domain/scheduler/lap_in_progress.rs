@@ -320,6 +320,12 @@ pub(super) fn lap_in_progress(
         .unwrap_or(1)
 }
 
+/// Has no member of `region` reached `lap`, at work, waiting for a slot or over?
+pub(super) fn lap_never_started(run_state: &RunState, region: &LoopRegion, lap: i64) -> bool {
+    let mut nodes = region.members.iter().filter_map(|m| run_state.nodes.get(m));
+    nodes.all(|n| n.iter < lap)
+}
+
 /// Is a feeder of `node_id`, a node the readiness sweep found ready, still to
 /// come in the lap in progress ([`Laps::owes_this_lap`])? An edge back from a
 /// loop the node leads to is no precondition of its first run.

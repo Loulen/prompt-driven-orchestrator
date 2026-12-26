@@ -312,3 +312,45 @@ async fn a_save_that_only_removes_reaches_the_open_canvas() {
     let notice = canvas.text_of("notice").await;
     assert_eq!(notice["notice"]["fields"], json!(["node extra removed"]));
 }
+
+/// An edge whose condition was edited on the canvas, which writes `else: false`
+/// beside it: what `show` prints, changed, lands on that edge.
+#[tokio::test]
+async fn a_save_lands_on_an_edge_whose_condition_the_canvas_edited() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let mut canvas = Client::join(&daemon, "solo", None).await;
+    canvas
+        .edit(|c| {
+            c.pipeline["edges"][1]["when"] = json!({"iter": {"not_in": [3, 4]}});
+            c.pipeline["edges"][1]["else"] = json!(false);
+        })
+        .await;
+    assert_eq!(canvas.text_of("status").await["changes"], 1);
+
+    let read = pdo(&daemon, &["pipeline", "draft", "show", "solo", "--json"])
+        .await
+        .json();
+    let shown = read["yaml"].as_str().unwrap();
+    assert!(shown.contains("not_in: [3, 4]"), "{shown}");
+    let file = write(
+        files.path(),
+        "solo.yaml",
+        &shown.replace("[3, 4]", "[1, 2]"),
+    );
+    let saved = pdo(&daemon, &["pipeline", "draft", "save", "solo", &file]).await;
+    assert_eq!(
+        saved.ok(),
+        "draft of solo saved: edge worker \u{2192} end\n"
+    );
+
+    canvas.hear_update().await;
+    assert_eq!(
+        canvas.doc.content().pipeline["edges"][1]["when"],
+        json!({"iter": {"not_in": [1, 2]}})
+    );
+    let after = pdo(&daemon, &["pipeline", "draft", "show", "solo", "--json"])
+        .await
+        .json();
+    assert!(after["yaml"].as_str().unwrap().contains("not_in: [1, 2]"));
+}

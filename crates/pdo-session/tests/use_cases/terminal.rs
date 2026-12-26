@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use pdo_harness::probes::Keystroke;
 use pdo_kernel::{Actor, Verb};
 use pdo_session::application::declared_wait::{LiftWait, TypedInput};
 use pdo_session::application::terminal::{Admission, Terminals};
@@ -140,4 +141,27 @@ fn the_bridge_attaches_through_the_tmux_port() {
         t.attach_argv("s", true),
         ["tmux", "attach", "-t", "s", "ignore-size"]
     );
+}
+
+/// CORE-693: the interrupt is the Escape key, pressed by the daemon.
+#[tokio::test]
+async fn an_interrupt_presses_escape_and_says_whether_it_went() {
+    let host = Host::allowing();
+    let tmux = Arc::new(FakeTmux::default());
+    let t = Terminals::new(
+        tmux.clone(),
+        LiftWait::new(
+            Arc::new(Waits::default()),
+            Arc::new(TypedInput::default()),
+            host.clone(),
+        ),
+        host,
+    );
+    assert!(t.interrupt("s").await);
+    assert_eq!(
+        *tmux.keystrokes.lock().unwrap(),
+        [("s".to_string(), Keystroke::Key("Escape"))]
+    );
+    *tmux.refuse_keys.lock().unwrap() = true;
+    assert!(!t.interrupt("s").await, "the session is gone");
 }

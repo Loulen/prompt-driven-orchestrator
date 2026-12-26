@@ -145,13 +145,8 @@ fn completed_iters_by(
     source: &str,
     read_at: chrono::DateTime<chrono::Utc>,
 ) -> Vec<i64> {
-    let Some(node) = run_state.nodes.get(source) else {
-        return Vec::new();
-    };
-    let mut iters: Vec<i64> = node
-        .iterations
-        .iter()
-        .filter(|it| it.status.is_settled_complete())
+    let mut iters: Vec<i64> = run_state
+        .completed_laps(source)
         .filter(|it| {
             it.completed_at
                 .as_deref()

@@ -24,10 +24,10 @@ use tracing::{error, info, warn};
 use crate::application::create_run::CreateRunRequest;
 use crate::application::events::{append_event, archived_run_ids, load_events};
 use crate::application::paths::effective_repo_root;
-use crate::domain::admission::node_holds_session;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::projection;
 use crate::domain::projection::interrupt_payload;
+use crate::domain::state::LapAtWork;
 use crate::Runs;
 
 mod declared_stop;
@@ -255,8 +255,8 @@ impl Runs {
         }
     }
 
-    /// A provider declared `runner` lost (`Host::runner_lost`): every live
-    /// node of every Run on it is interrupted, reason `runner_lost`, and the
+    /// A provider declared `runner` lost (`Host::runner_lost`): every lap at
+    /// work of every Run on it is interrupted, reason `runner_lost`, and the
     /// Runner takes no more commands. Runs on other Runners are untouched.
     /// Then the waiting Runs are asked again.
     pub async fn runner_lost(self: &Arc<Self>, runner: &RunnerId, detail: &str) {
@@ -284,13 +284,7 @@ impl Runs {
             if state.status == crate::domain::state::RunStatus::Preparing {
                 continue;
             }
-            let live: Vec<(String, i64)> = state
-                .nodes
-                .iter()
-                .filter(|(_, ns)| node_holds_session(&ns.status))
-                .map(|(id, ns)| (id.clone(), ns.iter))
-                .collect();
-            for (node_id, iter) in live {
+            for LapAtWork { node_id, iter, .. } in state.laps_at_work() {
                 let event = Event {
                     id: None,
                     run_id: run_id.clone(),

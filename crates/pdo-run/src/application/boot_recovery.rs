@@ -32,11 +32,12 @@ use crate::application::events::load_all_run_ids;
 use crate::application::events::load_events;
 use crate::application::paths::effective_repo_root;
 use crate::application::scheduler::advance::{
-    binding_marker_present, spawn_children_settled_watcher, BINDING_MARKER_REASON,
+    spawn_children_settled_watcher, BINDING_MARKER_REASON,
 };
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
 use crate::application::scheduler::stall::reconcile_run_level_stall;
 use crate::domain::admission;
+use crate::domain::declared_wait::lap_awaiting_cause;
 use crate::Runs;
 use pdo_workspace::domain::worktree_layout::sub_worktree_branch;
 
@@ -149,36 +150,30 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
         // binding parked waits on its child runs, whatever its session: the
         // watcher that completes it died with the previous daemon, so it is
         // armed again here (it re-reads the children itself).
+        // Every lap at work counts: a collection runs several at once.
         let (held, live): (Vec<_>, Vec<_>) = run_state
             .nodes
-            .iter()
+            .values()
             // ADR-0133: a node set aside holds no session until its Reprise.
-            .filter(|(_, ns)| {
-                matches!(
-                    ns.status,
-                    state::NodeStatus::Running | state::NodeStatus::AwaitingUser
-                ) && !ns.set_aside
-            })
-            .partition(|(id, ns)| {
-                ns.status == state::NodeStatus::AwaitingUser
-                    && ns
-                        .awaiting
-                        .as_ref()
-                        .is_some_and(|a| a.cause == BINDING_MARKER_REASON)
-                    && binding_marker_present(&events, id, ns.iter)
+            .filter(|ns| !ns.set_aside)
+            .flat_map(|ns| ns.laps_at_work())
+            .partition(|lap| {
+                lap.status == state::NodeStatus::AwaitingUser
+                    && lap_awaiting_cause(&events, &lap.node_id, lap.iter)
+                        == Some(BINDING_MARKER_REASON)
             });
         held_by_children.extend(
             held.into_iter()
-                .map(|(node_id, ns)| (run_id.clone(), node_id.clone(), ns.iter)),
+                .map(|lap| (run_id.clone(), lap.node_id, lap.iter)),
         );
         // The Runner's inventory of the live Tentatives (CORE-387): which of
         // them still hold a session.
         let candidates: Vec<(pdo_runner::AttemptKey, String)> = live
             .iter()
-            .map(|(id, ns)| {
+            .map(|lap| {
                 (
-                    crate::domain::attempt::current_key(&events, run_id, id, ns.iter),
-                    pdo_session::domain::names::node_session_name(run_id, id, ns.iter),
+                    crate::domain::attempt::current_key(&events, run_id, &lap.node_id, lap.iter),
+                    pdo_session::domain::names::node_session_name(run_id, &lap.node_id, lap.iter),
                 )
             })
             .collect();

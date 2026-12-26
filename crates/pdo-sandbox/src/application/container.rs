@@ -326,6 +326,30 @@ pub fn daemon_reachable_from_container(
     anyhow::bail!(daemon_unreachable_reason(port, &detail))
 }
 
+/// `docker stop <name>`: the container stays, stopped, and [`ensure_running`] starts it
+/// again with what was installed in it. Idempotent: already stopped (docker answers 0) or
+/// absent is `Ok`.
+pub fn stop(cli: &dyn DockerCli, run_id: &str) -> Result<()> {
+    let name = container_name(run_id);
+    let output = match docker(cli, &["stop", &name]) {
+        Ok(output) => output,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(anyhow::Error::new(e)).context(DOCKER_NOT_FOUND_MSG);
+        }
+        Err(e) => {
+            return Err(e).context("failed to run `docker stop` for the sandbox container");
+        }
+    };
+    let stderr = &output.stderr;
+    if output.success || is_absent_stderr(stderr) {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "failed to stop the sandbox container `{name}`: `docker stop` exited with {}: {stderr}",
+        output.status
+    )
+}
+
 /// `docker rm -f <name>` au `cleanup_run`. Idempotent : conteneur déjà absent (sentinelle) →
 /// `Ok`. C'est LE verbe « destroy / destruction » du conteneur (distinct de
 /// [`kill_session_in_container`], qui ne tue qu'un arbre de session).
@@ -1021,6 +1045,28 @@ mod tests {
         );
         assert!(msg.contains("Connection refused"), "{msg}");
         assert!(msg.contains("PDO_BIND"), "{msg}");
+    }
+
+    #[test]
+    fn a_container_is_stopped_and_kept_in_memory() {
+        let docker = ScriptedDocker::happy();
+        super::stop(&docker, "r1").unwrap();
+        assert_eq!(docker.calls(), vec![strings(&["stop", "pdo-sbx-r1"])]);
+
+        let gone = ScriptedDocker::answering(|_| {
+            ScriptedDocker::fail(
+                1,
+                "Error response from daemon: No such container: pdo-sbx-r1",
+            )
+        });
+        super::stop(&gone, "r1").unwrap();
+
+        let down = ScriptedDocker::answering(|_| {
+            ScriptedDocker::fail(1, "Cannot connect to the Docker daemon")
+        });
+        let err = super::stop(&down, "r1").unwrap_err();
+        assert!(format!("{err:#}").contains("Cannot connect to the Docker daemon"));
+        assert!(super::stop(&ScriptedDocker::absent(), "r1").is_err());
     }
 
     #[test]

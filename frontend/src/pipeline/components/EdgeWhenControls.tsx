@@ -1,10 +1,12 @@
 // The controls of the edge detail panel's Conditions and Display sections: the
 // `else` toggle, the panel's switch, and one condition row of a `when:` clause.
+import { useState } from "react";
 import { Plus, X } from "lucide-react";
 import { Button, IconButton, Segmented, Select, TextInput } from "../../shared/ui/kit";
 import { FormRow, Toggle } from "./InspectorPrimitives";
 import { type AnyMember, type ConditionRow, type Operator } from "../../lib/whenClause";
-import { isBoolField, operatorsForField, type EdgeConditionField } from "../../lib/edgeFields";
+import { encodesSame } from "../../lib/conditionValue";
+import { declaredValueType, isBoolField, operatorsForField, type EdgeConditionField } from "../../lib/edgeFields";
 
 const OP_SYMBOLS: Record<Operator, string> = {
   eq: "=",
@@ -94,6 +96,44 @@ export function ConditionGridHead() {
       <span>Value</span>
       <span />
     </div>
+  );
+}
+
+/**
+ * The free-text value of a condition. Each key is written to the clause at
+ * once, but the clause cannot give back a text on its way (`PASS,`, `1.`): the
+ * field shows the text being typed until it loses the focus (CORE-698). That
+ * draft shows only while it writes what the row holds, so an undo or another
+ * editor's change shows at once.
+ */
+function ConditionValueInput({
+  row,
+  declared,
+  placeholder,
+  onChange,
+}: {
+  row: ConditionRow;
+  /** The type the field's declaration writes: a list read from the clause carries none in `row.valueType`. */
+  declared: ConditionRow["valueType"];
+  placeholder: string;
+  onChange: (value: string) => void;
+}) {
+  // `null` while not editing.
+  const [draft, setDraft] = useState<string | null>(null);
+  const isCurrent = draft !== null && encodesSame({ op: row.op, value: draft, valueType: declared }, row);
+  return (
+    <TextInput
+      mono
+      value={isCurrent ? draft : row.value}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        onChange(e.target.value);
+      }}
+      onBlur={() => setDraft(null)}
+      placeholder={placeholder}
+      aria-label="Value"
+      data-testid="value-input"
+    />
   );
 }
 
@@ -204,13 +244,11 @@ export function ConditionRowEditor({
             />
           </span>
         ) : (
-          <TextInput
-            mono
-            value={row.value}
-            onChange={(e) => onUpdate({ value: e.target.value })}
+          <ConditionValueInput
+            row={row}
+            declared={declaredValueType(fields, row.field)}
             placeholder={isList ? "a, b, c" : "value"}
-            aria-label="Value"
-            data-testid="value-input"
+            onChange={(value) => onUpdate({ value })}
           />
         )}
       </span>

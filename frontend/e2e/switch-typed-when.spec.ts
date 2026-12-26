@@ -1,5 +1,5 @@
 import { test, expect } from "./instance";
-import { openPipelineForEdit, E2E_HOME } from "./helpers";
+import { confirmSaveVersion, openPipelineForEdit, E2E_HOME } from "./helpers";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
@@ -118,4 +118,32 @@ test("when-editor shows typed field and value dropdowns from upstream schema", a
   const valueList = page.getByRole("listbox", { name: "Value" });
   await expect(valueList.getByRole("option", { name: "PASS" })).toBeVisible();
   await expect(valueList.getByRole("option", { name: "FAIL" })).toBeVisible();
+});
+
+// CORE-698: `fill` sets the whole text at once and never showed the bug, so the
+// list is typed key by key.
+test("a list of numbers is typed by hand and saved as numbers", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
+  await openPipelineForEdit(page, PIPELINE_NAME);
+  await page.getByTestId("edge-condition-label-e-1").click({ timeout: 5_000 });
+
+  await page.getByTestId("field-dropdown").getByRole("button").click();
+  await page.getByRole("listbox", { name: "Field" }).getByRole("option", { name: /^score/ }).click();
+  await page.getByTestId("op-dropdown").getByRole("button").click();
+  await page.getByRole("listbox", { name: "Operator" }).getByRole("option", { name: "in", exact: true }).click();
+
+  const value = page.getByTestId("value-input");
+  await value.click();
+  await value.pressSequentially("3, 4");
+  await expect(value).toHaveValue("3, 4");
+  await value.blur();
+  await expect(value).toHaveValue("3, 4");
+
+  await page.getByTestId("save-button").click();
+  await confirmSaveVersion(page);
+  // Numbers, in flow or block style, never quoted.
+  await expect
+    .poll(() => fs.readFile(PIPELINE_PATH, "utf8"))
+    .toMatch(/score:\s*\{?\s*in:\s*(\[\s*3,\s*4\s*\]|- 3\s+- 4\s)/);
 });

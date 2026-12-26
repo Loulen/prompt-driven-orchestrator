@@ -12,7 +12,7 @@ use axum::response::{IntoResponse, Response};
 use crate::application::children_wait::{children_wait, ChildrenWaitQuery};
 use crate::application::session_claim::session_claim_from_headers;
 
-use crate::adapters::http::nodes::requests::{IterQuery, TranscriptQuery};
+use crate::adapters::http::nodes::requests::{IterQuery, NodeRetryRequest, TranscriptQuery};
 use crate::application::events::load_projected;
 use crate::application::node::io as node_io_resolver;
 use crate::application::node::launch::snapshot_isolation;
@@ -161,12 +161,13 @@ pub(in crate::adapters::http) async fn node_transcript_tool(
         .await
 }
 
-/// `GET /runs/{run_id}/nodes/{node_id}/retry/preview`.
+/// `GET /runs/{run_id}/nodes/{node_id}/retry/preview?iter=`.
 pub(in crate::adapters::http) async fn retry_preview(
     State(state): State<Arc<Runs>>,
     AxumPath((run_id, node_id)): AxumPath<(String, String)>,
+    Query(query): Query<NodeRetryRequest>,
 ) -> Response {
-    crate::application::retry_preview::retry_preview(&state, run_id, node_id).await
+    crate::application::retry_preview::retry_preview(&state, run_id, node_id, query.iter).await
 }
 
 /// `GET /runs/{run_id}/nodes/{node_id}/children/wait` — `pdo run wait`'s

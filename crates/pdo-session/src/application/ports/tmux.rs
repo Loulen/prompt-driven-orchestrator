@@ -115,6 +115,14 @@ pub trait Tmux: Send + Sync {
     /// The visible pane (ANSI escapes kept), `None` when the session is gone.
     fn capture(&self, name: &str) -> Option<String>;
 
+    /// Take the session out of copy mode, where the wheel puts it and where
+    /// keys are tmux commands instead of input: its screen goes back to the
+    /// end. Best-effort, and nothing for a session that is not scrolled. The
+    /// gestures below do it themselves; this one is for the keystrokes that
+    /// reach the session through an attached client. No default: an adapter
+    /// that drops it would lose what a person types after scrolling up.
+    fn leave_copy_mode(&self, name: &str);
+
     /// Type `text` then Enter, as keystrokes, for a shell. Best-effort. Never
     /// for a harness agent: see `application::messages::send_message`.
     fn send_keys(&self, name: &str, text: &str);

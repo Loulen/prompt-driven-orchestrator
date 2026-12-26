@@ -77,15 +77,19 @@ fn set_aside(state: &mut RunState, event: &Event) {
     for (node_id, iter, cut) in &nodes {
         if let Some(node) = state.nodes.get_mut(node_id) {
             use crate::domain::state::NodeStatus;
-            // Only a node still waiting, or cut at work by a Drain: one an
+            // Only a lap still waiting, or cut at work by a Drain: one an
             // answer resumed meanwhile is not set aside, whatever its
-            // session became.
-            let held = match cut {
-                true => node.status == NodeStatus::Running,
-                false => node.status == NodeStatus::AwaitingUser,
+            // session became. One of them sets its node aside.
+            let expected = match cut {
+                true => NodeStatus::Running,
+                false => NodeStatus::AwaitingUser,
             };
-            node.set_aside = node.iter == *iter && held;
-            if node.set_aside && *cut {
+            let held = node
+                .laps_at_work()
+                .iter()
+                .any(|lap| lap.iter == *iter && lap.status == expected);
+            node.set_aside |= held;
+            if held && *cut && !cut_nodes.contains(node_id) {
                 cut_nodes.push(node_id.clone());
             }
         }

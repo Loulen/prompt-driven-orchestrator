@@ -5,12 +5,13 @@ import type { RunState } from "../../shared/generated/RunState";
 
 /**
  * Format an elapsed-milliseconds duration as a compact ladder (`1h 23m` /
- * `4m 12s` / `45s`). Returns `null` for a missing/negative/non-finite input so
+ * `4m 12s` / `45s`), rounded to the second as Stats › Performance rounds it: a
+ * finished node or Run reads the same everywhere. Returns `null` for a missing/negative/non-finite input so
  * the caller can render "—". Zero-dep (no date library in the repo). (#100)
  */
 export function formatDuration(ms: number | null): string | null {
   if (ms == null || !Number.isFinite(ms) || ms < 0) return null;
-  const totalSecs = Math.floor(ms / 1000);
+  const totalSecs = Math.round(ms / 1000);
   const secs = totalSecs % 60;
   const mins = Math.floor(totalSecs / 60) % 60;
   const hrs = Math.floor(totalSecs / 3600);

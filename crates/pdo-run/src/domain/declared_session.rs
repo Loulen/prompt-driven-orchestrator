@@ -51,7 +51,8 @@ pub fn declared_verdict(
     if run.affectation.runner.as_deref() != Some(runner) {
         return DeclaredVerdict::Stop("the Run runs on another Runner");
     }
-    let Some(status) = iteration_status(run, &session.node_id, session.iter) else {
+    let node = run.nodes.get(&session.node_id);
+    let Some(status) = node.and_then(|node| node.lap_status(session.iter)) else {
         return DeclaredVerdict::Stop("the Run has no such iteration of the node");
     };
     let current = current_attempt(events, &session.node_id, session.iter);
@@ -91,18 +92,6 @@ pub fn declared_verdict(
             | NodeStatus::Stale => DeclaredVerdict::Stop("its node ended"),
         },
     }
-}
-
-/// The status of iteration `iter` of `node_id`: its own when the Run keeps
-/// one per iteration, else the node's when it is at that iteration.
-fn iteration_status(run: &RunState, node_id: &str, iter: i64) -> Option<NodeStatus> {
-    let node = run.nodes.get(node_id)?;
-    node.iterations
-        .iter()
-        .rev()
-        .find(|i| i.iter == iter)
-        .map(|i| i.status.clone())
-        .or_else(|| (node.iter == iter).then(|| node.status.clone()))
 }
 
 #[cfg(test)]

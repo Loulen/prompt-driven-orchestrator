@@ -219,6 +219,11 @@ mod provided_runner_launch;
 #[path = "provided_runner_files.rs"]
 mod provided_runner_files;
 
+// A file imported into a node running there reaches its Runner, or the import
+// is refused whole (CORE-715).
+#[path = "provided_runner_import.rs"]
+mod provided_runner_import;
+
 // The Modèle d'interface of an interactive node reaches its agent, on the
 // embedded Runner and on a provided one, never committed (CORE-627).
 #[path = "interface_template_launch.rs"]
@@ -720,8 +725,20 @@ mod retry_loop_member;
 #[path = "retry_before_loop.rs"]
 mod retry_before_loop;
 
+// A Retry inside a bounded loop reads the review of the lap before (CORE-643).
+#[path = "retry_loop_remarks.rs"]
+mod retry_loop_remarks;
+
+// A Retry in a collection replays one item and keeps the others (CORE-644).
+#[path = "retry_collection_item.rs"]
+mod retry_collection_item;
+
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;
+
+// The exit of a loop keeps its `reason:` (CORE-665).
+#[path = "loop_exit_reason.rs"]
+mod loop_exit_reason;
 
 #[path = "run_diff_range.rs"]
 mod run_diff_range;
@@ -734,6 +751,9 @@ mod review_comment_actor;
 
 #[path = "review_delivery.rs"]
 mod review_delivery;
+
+#[path = "collection_lap_death.rs"]
+mod collection_lap_death;
 
 #[path = "run_pause_reopen.rs"]
 mod run_pause_reopen;
@@ -849,6 +869,14 @@ mod waiting_node_starvation;
 // A loop node waiting for a slot at lap 2 or later starts once one frees (CORE-661).
 #[path = "waiting_loop_lap.rs"]
 mod waiting_loop_lap;
+
+// A node waiting for a slot in a stopped Run starts on Resume or Reopen (CORE-685).
+#[path = "waiting_node_resume.rs"]
+mod waiting_node_resume;
+
+// A loop node whose launch failed at lap 2 or later starts at that lap (CORE-684).
+#[path = "launch_failed_loop_lap.rs"]
+mod launch_failed_loop_lap;
 
 // A `waiting` node refuses an agent's completion, is marked done (CORE-527).
 #[path = "waiting_node_completion.rs"]

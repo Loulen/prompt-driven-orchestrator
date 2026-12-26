@@ -34,6 +34,14 @@ pub struct NodeSkipRequest {
     pub iter: Option<i64>,
 }
 
+/// The body of a Retry, and the query of its preview.
+#[derive(Default, Deserialize)]
+pub struct NodeRetryRequest {
+    /// The item to replay in a collection (default: the node's current one).
+    #[serde(default)]
+    pub iter: Option<i64>,
+}
+
 #[derive(Deserialize)]
 pub struct IterQuery {
     #[serde(default = "default_iter")]

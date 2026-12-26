@@ -185,7 +185,7 @@ pub(crate) fn over_budget_note(path: &str, len: u64, budget: u64) -> FileBlob {
 }
 
 /// `bytes` for a reader: `8 MB`, `4.5 MB`, `120 KB`.
-pub(crate) fn megabytes(bytes: u64) -> String {
+pub fn megabytes(bytes: u64) -> String {
     if bytes < 1024 * 1024 {
         return format!("{} KB", bytes.div_ceil(1024));
     }

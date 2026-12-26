@@ -8,17 +8,18 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use tracing::{error, info};
 
-use crate::application::events::append_event;
-use crate::application::events::load_events;
-use crate::application::events::reload_run_state;
+use crate::application::events::{append_event, load_events, load_projected, reload_run_state};
 use crate::application::gesture;
 use crate::application::node::{primitives as node_primitives, spawn as node_spawn};
 use crate::application::node_known::unknown_node;
 use crate::application::operations::on_node;
-use crate::application::reopen::embed_reopen_for_targeted_command;
+use crate::application::reopen::{embed_reopen_for_targeted_command, preview_reopen};
+use crate::application::retry_reset::RetryReset;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
-use crate::domain::{graph_resolver, loop_region, loop_relap, retry_verdict, transition_guard};
-use crate::domain::{projection, state};
+use crate::application::scheduler::node_completion::retry_waiting_nodes;
+use crate::domain::retry_target::RetryTarget;
+use crate::domain::state;
+use crate::domain::{retry_verdict, transition_guard};
 use crate::Runs;
 use pdo_kernel::Actor;
 use pdo_pipeline::domain::pipeline;
@@ -29,10 +30,8 @@ use pdo_pipeline::domain::pipeline;
 pub struct RetryNode {
     pub run_id: String,
     pub node_id: String,
-}
-
-fn command_of(run_id: String, node_id: String) -> RetryNode {
-    RetryNode { run_id, node_id }
+    /// The item to replay in a collection; without it, the node's current one.
+    pub iter: Option<i64>,
 }
 
 impl Runs {
@@ -60,15 +59,11 @@ impl Runs {
     }
 
     async fn retry_node_gesture(self: &Arc<Self>, actor: &Actor, command: RetryNode) -> Response {
-        let RetryNode { run_id, node_id } = command;
-        if let Err(denied) = self
-            .authorize(actor, &on_node("retry", &run_id, &node_id))
-            .await
-        {
+        let question = on_node("retry", &command.run_id, &command.node_id);
+        if let Err(denied) = self.authorize(actor, &question).await {
             return denied.into_response();
         }
-        self.retry_node_authorized(command_of(run_id, node_id))
-            .await
+        self.retry_node_authorized(command).await
     }
 
     /// The retry of a node, once its caller is authorized (a person, or a
@@ -76,28 +71,20 @@ impl Runs {
     /// Affectation it asks is asked as the Run's creator, whoever its caller
     /// (CORE-528).
     pub(crate) async fn retry_node_authorized(self: &Arc<Self>, command: RetryNode) -> Response {
-        let RetryNode { run_id, node_id } = command;
+        let RetryNode {
+            run_id,
+            node_id,
+            iter,
+        } = command;
         let state = self;
+        // To the end: nothing else advances the Run meanwhile.
+        let reset = state.begin_reset(&run_id).await;
 
-        let events = match load_events(state, &run_id).await {
-            Ok(e) => e,
-            Err(e) => {
-                return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
-            }
-        };
-        let run_state = match projection::project(&events) {
-            Some(s) => s,
-            None => {
-                return (
-                    StatusCode::NOT_FOUND,
-                    Json(serde_json::json!({ "error": "run not found" })),
-                )
-                    .into_response();
-            }
+        let (events, run_state) = match load_projected(state, &run_id).await {
+            Ok(loaded) => loaded,
+            Err(refusal) => return *refusal,
         };
 
-        // An unknown node is refused before the re-open below: a mistyped id must
-        // not reopen a finished Run.
         if let Some(refusal) = unknown_node(state, &run_state, &node_id) {
             return refusal;
         }
@@ -105,32 +92,31 @@ impl Runs {
         // ADR-0133: « Relaunch node » of a node whose provided Runner was lost
         // resumes its conversation on its new Runner when the daemon holds it.
         if let Some(resumed) =
-            crate::application::commands::retry_as_resume(state.clone(), &run_id, &node_id).await
+            crate::application::commands::retry_as_resume(state.clone(), &run_id, &node_id, iter)
+                .await
         {
             return resumed;
         }
 
-        // Captured BEFORE any invalidation OR re-open: both the self-invalidation below
+        // Kept from BEFORE any invalidation OR re-open: both the self-invalidation below
         // and the re-open's interrupted-node drop remove the node from the projection, so
-        // re-deriving the iter afterwards would read 1 and collide branch names.
-        let current_iter = run_state.nodes.get(&node_id).map(|ns| ns.iter).unwrap_or(1);
+        // re-deriving its lap afterwards would read 1 and collide branch names.
+        let ended = run_state.clone();
 
-        // A retry on a terminal (or incident-parked) Run re-opens it atomically here,
-        // BEFORE the liveness probe below sees it. The human's retry IS the re-open
-        // gesture (ADR-0009 amended).
-        let run_state = match embed_reopen_for_targeted_command(state, &run_id, run_state).await {
-            Ok(s) => s,
-            Err(e) => {
-                return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response()
-            }
-        };
+        // A retry on a terminal (or incident-parked) Run re-opens it: the human's retry
+        // IS the re-open gesture (ADR-0009 amended). The probes below read the Run as
+        // re-opened; the re-open itself is written once they all passed, so a refused
+        // retry leaves an ended Run ended.
+        let run_state = preview_reopen(&events, run_state);
 
         // HEAD PROBE 1 — run-liveness. The FIRST gesture: a refusal here leaves ZERO side
-        // effects. The iter feeds the refusal template only, so the pre-parse
-        // `current_iter + 1` is fine.
-        if let Some(reason) =
-            transition_guard::retry_run_precondition(&run_state, &node_id, current_iter + 1)
-        {
+        // effects. The iter feeds the refusal template only, so a pre-parse one is
+        // fine.
+        if let Some(reason) = transition_guard::retry_run_precondition(
+            &run_state,
+            &node_id,
+            ended.nodes.get(&node_id).map_or(1, |ns| ns.iter) + 1,
+        ) {
             let refusal = retry_verdict::RetryRefusal::RetryRejected {
                 message: reason.to_string(),
                 session_killed: false,
@@ -156,18 +142,6 @@ impl Runs {
                 "node_retry deferred for {node_id} in run {run_id}: {}",
                 refusal.reason()
             );
-            return crate::adapters::http::verdicts::retry_response(
-                &retry_verdict::RetryVerdict::Refused(refusal),
-            );
-        }
-
-        // CORE-388: a Run whose Runner was lost moves to the Runner of a new
-        // Affectation before its retry starts anything.
-        if let Err(message) = Box::pin(state.relaunch_elsewhere(&run_id)).await {
-            let refusal = retry_verdict::RetryRefusal::RetryRejected {
-                message,
-                session_killed: false,
-            };
             return crate::adapters::http::verdicts::retry_response(
                 &retry_verdict::RetryVerdict::Refused(refusal),
             );
@@ -215,88 +189,81 @@ impl Runs {
             );
         };
 
+        // HEAD PROBE 4: the lap it replays exists. An item is never made up, and a
+        // Retry on another one than asked is refused rather than done.
+        let target = match RetryTarget::resolve(&pipeline_def, &ended, &node_id, iter) {
+            Ok(target) => target,
+            Err(message) => {
+                info!("node_retry refused for {node_id} in run {run_id}: {message}");
+                return crate::adapters::http::verdicts::retry_response(
+                    &retry_verdict::RetryVerdict::rejected_untouched(message),
+                );
+            }
+        };
+
+        // CORE-388: a Run whose Runner was lost moves to the Runner of a new
+        // Affectation before its retry starts anything, once nothing else can refuse it.
+        if let Err(message) = Box::pin(state.relaunch_elsewhere(&run_id)).await {
+            return crate::adapters::http::verdicts::retry_response(
+                &retry_verdict::RetryVerdict::rejected_untouched(message),
+            );
+        }
+
         let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
         let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
 
         // FROM HERE ON THERE ARE SIDE EFFECTS: the Run is provably live, the sandbox is
-        // ready, and the target exists. No tick reads the Run before the node starts.
-        let reset = state.begin_reset(&run_id).await;
+        // ready, and the target exists.
 
-        if run_state
-            .nodes
-            .get(&node_id)
-            .is_some_and(|ns| ns.status == state::NodeStatus::Running)
-        {
-            let stop_params = node_primitives::StopNodeParams {
-                run_id: &run_id,
-                node_id: &node_id,
-                iter: current_iter,
-            };
-            // Recorded before its session is stopped (CORE-526).
-            let stop_result = node_primitives::stop_node(&stop_params);
-            for ev in &stop_result.events {
-                if let Err(e) = append_event(state, ev).await {
-                    error!("failed to append stop event: {e}");
-                }
-            }
-            node_primitives::kill_stopped_session(state.runner(), &run_id, &node_id, current_iter);
+        // The re-open the probes assumed, asked of the log as it reads now: the move to
+        // another Runner takes a while.
+        let as_projected = match load_projected(state, &run_id).await {
+            Ok((_, run)) => run,
+            Err(refusal) => return *refusal,
+        };
+        if let Err(e) = embed_reopen_for_targeted_command(state, &run_id, as_projected).await {
+            return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
         }
 
-        // Retry is loop-aware, because a node's `iter` inside a bounded region IS the lap
-        // index:
+        // Retry is loop-aware, because a node's `iter` inside a region IS the lap index
+        // (`RetryTarget`):
         //  ① a region member re-runs the SAME lap, never `current_iter + 1` — bumping it
         //     would forge a phantom lap and drag the region toward its `max_iter`;
-        //  ② the downstream walk skips the region's re-entry edges, so it resets only the
-        //     lap's forward slice, never an earlier member of the same lap whose output is
-        //     already validated.
-        let next_iter = if loop_region::bounded_region_for_member(&pipeline_def, &node_id).is_some()
-        {
-            current_iter
-        } else {
-            current_iter + 1
-        };
+        //  ② the downstream walk skips the region's re-entry edges (`RetryReset`), so it
+        //     resets only the lap's forward slice, never an earlier member of the same lap
+        //     whose output is already validated;
+        //  ③ from lap 2 on, only this lap and the later ones are reset (`LapReset`): the
+        //     laps before keep their files and are read again (CORE-643);
+        //  ④ in a collection a lap is an item: it alone is reset and replayed, with the
+        //     members after it on the same item (CORE-644).
+        let next_iter = target.start;
+        let RetryReset {
+            downstream,
+            relap,
+            lap,
+            sessions,
+        } = RetryReset::of(&pipeline_def, &run_state, &events, &node_id, target.lap);
+        // Everything the Retry resets stops before it is reset.
+        super::retry_stops::stop_sessions(state, &run_id, &sessions).await;
 
-        let excluded_edges = loop_region::bounded_reentry_edges(&pipeline_def);
-        let downstream: Vec<String> =
-            graph_resolver::downstream_subgraph_excluding(&pipeline_def, &node_id, &excluded_edges)
-                .into_iter()
-                .collect();
-
-        // A bounded loop of the downstream goes on at its next lap, its files kept
-        // (CORE-681, `loop_relap`): its lap still at work stops first.
-        let relap = loop_relap::plan(
-            &pipeline_def,
-            &run_state,
-            &events,
-            &node_id,
-            &downstream,
-            &resolve_run_variables(&pipeline_def, &events),
-        );
-        super::retry_relap::stop_live_members(state, &run_id, &relap).await;
-
-        let inv_params = node_primitives::InvalidateNodesParams {
-            run_id: &run_id,
-            node_ids: &downstream,
-            artifacts_dir: &artifacts_dir,
-            keep_artifacts: &relap.keep_artifacts,
-        };
-        let inv_result = node_primitives::invalidate_nodes(&inv_params);
-        for ev in &inv_result.events {
-            if let Err(e) = append_event(state, ev).await {
-                error!("failed to append invalidation event: {e}");
-            }
-        }
-
-        let self_inv = node_primitives::InvalidateNodesParams {
-            run_id: &run_id,
-            node_ids: std::slice::from_ref(&node_id),
-            artifacts_dir: &artifacts_dir,
-            keep_artifacts: &[],
-        };
-        let self_inv_result = node_primitives::invalidate_nodes(&self_inv);
-        for ev in &self_inv_result.events {
-            if let Err(e) = append_event(state, ev).await {
-                error!("failed to append self-invalidation event: {e}");
+        // The retried node first: its collection reads open again before what follows
+        // it reads as not run.
+        for (node_ids, keep_artifacts) in [
+            (std::slice::from_ref(&node_id), &[][..]),
+            (&downstream[..], &relap.keep_artifacts[..]),
+        ] {
+            let reset =
+                node_primitives::invalidate_nodes(&node_primitives::InvalidateNodesParams {
+                    run_id: &run_id,
+                    node_ids,
+                    artifacts_dir: &artifacts_dir,
+                    keep_artifacts,
+                    lap: lap.as_ref(),
+                });
+            for ev in &reset.events {
+                if let Err(e) = append_event(state, ev).await {
+                    error!("failed to append invalidation event: {e}");
+                }
             }
         }
 
@@ -330,10 +297,6 @@ impl Runs {
             next_iter,
         )
         .await;
-        drop(reset);
-
-        let mut invalidated: Vec<String> = downstream;
-        invalidated.sort();
 
         let verdict = match outcome {
             node_spawn::SpawnOutcome::Spawned {
@@ -343,7 +306,7 @@ impl Runs {
             } => retry_verdict::RetryVerdict::Spawned {
                 node_id: node_id.clone(),
                 iter: next_iter,
-                invalidated,
+                invalidated: downstream,
                 reused_sub_worktree,
                 base_sha,
                 interrupted_git_ops,
@@ -355,7 +318,7 @@ impl Runs {
                     "node {node_id} iter {next_iter} is queued behind the session cap: it will \
                  spawn when a slot frees — do not re-issue"
                 ),
-                invalidated,
+                invalidated: downstream,
             },
             // Both are races: the head probes passed, then `spawn_node` re-evaluated
             // against a fresher projection. A running node was stopped + invalidated
@@ -387,6 +350,11 @@ impl Runs {
         };
 
         info!("node_retry: {node_id} iter {next_iter} in run {run_id} -> {verdict:?}");
+        drop(reset);
+        // The Retry took back one slot at most.
+        if !sessions.is_empty() {
+            retry_waiting_nodes(state).await;
+        }
         crate::adapters::http::verdicts::retry_response(&verdict)
     }
 }

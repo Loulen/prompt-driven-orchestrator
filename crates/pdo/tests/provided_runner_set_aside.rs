@@ -286,6 +286,53 @@ async fn a_resume_without_an_answer_brings_it_back_on_another_runner() {
     );
 }
 
+/// CORE-690: the node stopped while its resumed session launches stays
+/// stopped: it does not wait again for an answer, with no session to give it to.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_node_stopped_while_its_reprise_launches_stays_stopped() {
+    let f = fixture_with(|_| {}).await;
+    let run_id = create_run(&f.daemon).await;
+    waiting(&f, &run_id).await;
+    is_set_aside(&f, &run_id).await;
+    let of_w = |events: Vec<Value>| -> Vec<String> {
+        events
+            .into_iter()
+            .filter(|e| e["node_id"] == "w")
+            .map(|e| e["kind"].as_str().unwrap_or_default().to_string())
+            .collect()
+    };
+    let starts = |kinds: &[String]| kinds.iter().filter(|k| *k == "node_started").count();
+    let logged = || async { of_w(crate::provided_runner::events(&f.daemon, &run_id).await) };
+    let before = starts(&logged().await);
+
+    // Its session is held on the Runner until the Stop is recorded.
+    f.control.runners.launch_as(120_000);
+    let url = f.daemon.url();
+    let post_later = |path: String, body: Value| {
+        let url = format!("{url}{path}");
+        tokio::spawn(async move { reqwest::Client::new().post(url).json(&body).send().await })
+    };
+    let resume = post_later(
+        format!("/runs/{run_id}/commands"),
+        json!({ "kind": "resume_run" }),
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while starts(&logged().await) == before {
+        assert!(std::time::Instant::now() < deadline, "never resumed");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let stop = post_later(format!("/runs/{run_id}/nodes/w/stop"), json!({}));
+    wait_node(&f.daemon, &run_id, "w", "stopped").await;
+    f.control.runners.launch_as(0);
+    assert!(stop.await.unwrap().unwrap().status().is_success());
+    assert!(resume.await.unwrap().unwrap().status().is_success());
+
+    let run = resumed(&f, &run_id).await;
+    assert_eq!(run["nodes"]["w"]["status"], "stopped", "{run:#}");
+    let kinds = logged().await;
+    assert_eq!(kinds.last().unwrap(), "node_stopped", "{kinds:?}");
+}
+
 #[tokio::test]
 async fn a_text_an_extension_writes_to_its_node_resumes_it_and_is_delivered() {
     let f = fixture_with(|_| {}).await;

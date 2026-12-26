@@ -26,6 +26,16 @@ function withoutNotices(tab: OpenPipeline, ids: ReadonlySet<number>): OpenPipeli
   return { ...tab, draft: { ...tab.draft, notices: tab.draft.notices.filter((n) => !ids.has(n.id)) } };
 }
 
+/**
+ * `tab` once a save of it landed, without the notices it `absorbed`. A live
+ * draft says what is left to save: a change made outside PDO that the save
+ * merged in, or one made meanwhile.
+ */
+function savedTab(tab: OpenPipeline, absorbed: ReadonlySet<number>): OpenPipeline {
+  const dirty = tab.draft?.status === "live" && tab.draft.changes > 0;
+  return withoutNotices({ ...tab, dirty, saveError: undefined }, absorbed);
+}
+
 export function saveSlice(set: Set, get: Get): Partial<EditState> {
   // The lint above the canvas is the daemon's parse of the file as it was
   // opened: once a save has written a change, re-read it. Otherwise the banner
@@ -210,27 +220,16 @@ export function saveSlice(set: Set, get: Get): Partial<EditState> {
         // #774 — the save may have RENAMED the pipeline (a `name:` edit moved
         // the file): rekey the tab to the daemon's final id in the same
         // gesture, so the store never keeps a tab pointing at a dead stem.
-        const newId = result?.id && result.id !== id ? result.id : null;
-        if (newId) {
-          set((s) => {
-            const patch = rekeyTab(s, id, newId);
-            return {
-              ...patch,
-              openTabs: (patch.openTabs ?? s.openTabs).map((t) =>
-                t.id === newId ? withoutNotices({ ...t, dirty: false, saveError: undefined }, absorbed) : t,
-              ),
-              lastSavedAt: { ...patch.lastSavedAt, [newId]: Date.now() },
-            };
-          });
-        } else {
-          set((s) => ({
-            openTabs: s.openTabs.map((t) =>
-              t.id === id ? withoutNotices({ ...t, dirty: false, saveError: undefined }, absorbed) : t,
-            ),
-            lastSavedAt: { ...s.lastSavedAt, [id]: Date.now() },
-          }));
-        }
-        await refreshStaleLint(newId ?? id);
+        const savedId = result?.id || id;
+        set((s) => {
+          const patch = savedId !== id ? rekeyTab(s, id, savedId) : {};
+          return {
+            ...patch,
+            openTabs: (patch.openTabs ?? s.openTabs).map((t) => (t.id === savedId ? savedTab(t, absorbed) : t)),
+            lastSavedAt: { ...(patch.lastSavedAt ?? s.lastSavedAt), [savedId]: Date.now() },
+          };
+        });
+        await refreshStaleLint(savedId);
         // The list shows the new version, and the pipeline it kept.
         if (result?.version || result?.kept) void get().loadPipelines();
         return result;

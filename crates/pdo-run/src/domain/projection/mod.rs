@@ -169,7 +169,7 @@ pub fn project(events: &[Event]) -> Option<RunState> {
         }
     }
 
-    finalize(&mut state);
+    finalize(&mut state, events);
 
     Some(state)
 }

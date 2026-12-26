@@ -126,6 +126,10 @@ impl Workspaces for RunnerRegistry {
             .provision_node_worktree(repository, worktree, inherited, node_rules, git_ref)
     }
 
+    fn send_files(&self, run_id: &str, files: &[PathBuf]) -> anyhow::Result<()> {
+        self.of_run(run_id).send_files(run_id, files)
+    }
+
     fn deliver_node(&self, request: DeliverRequest) -> BoxFuture<'_, anyhow::Result<Sequenced>> {
         let runner = self.of_run(&request.key.run_id);
         Box::pin(async move { runner.deliver_node(request).await })
@@ -178,6 +182,10 @@ impl Sandboxes for RunnerRegistry {
 
     fn remove_container(&self, run_id: &str) {
         self.embedded.remove_container(run_id);
+    }
+
+    fn stop_container(&self, run_id: &str) -> BoxFuture<'_, ()> {
+        self.embedded.stop_container(run_id)
     }
 
     fn transcript_locations(&self, run_id: &str, sandboxed: bool) -> TranscriptLocations {

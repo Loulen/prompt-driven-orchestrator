@@ -56,7 +56,13 @@ edges:
 `;
 
 function git(cwd: string, args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  try {
+    return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  } catch (cause) {
+    // Some git failures print nothing: only the exit code or the signal tells them apart.
+    const { message, status, signal } = cause as Error & { status: number | null; signal: string | null };
+    throw new Error(`${message.trimEnd()} (exit code ${status}, signal ${signal})`, { cause });
+  }
 }
 
 const createdRuns: string[] = [];
@@ -97,6 +103,10 @@ test("Diff tab lists the Run's changed files with correct counts, collapses and 
     .poll(async () => fs.stat(wt).then(() => true, () => false), { timeout: 10_000 })
     .toBe(true);
 
+  // The commit the Run was cut from: the tip of `origin/main` at that moment
+  // (ADR-0117), not the clone's `HEAD`, which `main` may be ahead of.
+  const fork = git(wt, ["rev-parse", "HEAD"]);
+
   // Step 1 — two TRACKED files modified on the Run's branch, so each carries
   // both additions and deletions (a new file would be a pure addition).
   const readme = path.join(wt, "README.md");
@@ -112,7 +122,6 @@ test("Diff tab lists the Run's changed files with correct counts, collapses and 
   git(wt, ["-c", "user.email=e2e@test", "-c", "user.name=e2e", "commit", "-q", "-m", "fp: edit"]);
 
   // Ground truth for the counters: git itself.
-  const fork = git(E2E_TARGET_REPO, ["merge-base", "HEAD", `pdo/run-${run_id}`]);
   const numstat = git(E2E_TARGET_REPO, [
     "diff",
     "--numstat",

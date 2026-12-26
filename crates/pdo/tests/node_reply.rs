@@ -91,6 +91,47 @@ async fn a_reply_during_the_agent_s_turn_is_submitted() {
     );
 }
 
+/// CORE-693: the pane was left scrolled up, where keys are tmux commands: the
+/// agent still reads the whole reply, submitted.
+#[tokio::test]
+async fn a_reply_to_a_scrolled_up_terminal_is_submitted_whole() {
+    let rule = "─".repeat(30);
+    let agent = format!(
+        "seq 1 220; printf '%s\\n' '{rule}' '❯ ' '{rule}'; \
+         while IFS= read -r line; do printf '%s\\n' \"$line\" >> got; done"
+    );
+    let daemon = TestDaemon::spawn_with_override(seed, Some(agent))
+        .await
+        .unwrap();
+    let run_id = running_import_run(&daemon).await;
+    let session = node_session_name(&run_id, NODE, 1);
+    pane_with(&daemon, &session, &["220", "❯"]).await;
+    tmux(&daemon, &["copy-mode", "-e", "-t", &session]);
+    tmux(
+        &daemon,
+        &["send-keys", "-t", &session, "-X", "-N", "10", "scroll-up"],
+    );
+    let mode = tmux(
+        &daemon,
+        &["display", "-p", "-t", &session, "#{pane_in_mode}"],
+    );
+    assert_eq!(mode.trim(), "1", "scrolled up");
+
+    let (status, body) = reply(&daemon, &run_id, NODE, "also check the logs", None).await;
+    assert_eq!(status, 200, "{body}");
+    let got = daemon
+        .repo_root()
+        .join(".pdo/runs")
+        .join(&run_id)
+        .join("worktree/got");
+    let read = || std::fs::read_to_string(&got).unwrap_or_default();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    while read().is_empty() && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(read(), "also check the logs\n");
+}
+
 #[tokio::test]
 async fn a_spectator_s_reply_lifts_the_wait_and_the_pilot_keeps_the_terminal() {
     let daemon = TestDaemon::spawn(seed).await.unwrap();

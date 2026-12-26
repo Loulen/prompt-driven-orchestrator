@@ -57,12 +57,13 @@ fn skip_ended_iteration(state: &mut RunState, node_id: &str, event: &Event) -> b
 
     if fanned_out {
         // Another lap still waits for its own gesture: the node keeps saying
-        // so, an interrupted one first, since it parks the Run on its user.
-        let left = [NodeStatus::Interrupted, NodeStatus::Stopped]
-            .into_iter()
-            .find(|status| node.iterations.iter().any(|i| i.status == *status));
-        if let Some(status) = left {
-            node.status = status;
+        // so. An interrupted one is told by `finalize`, over any other.
+        if node
+            .iterations
+            .iter()
+            .any(|i| i.status == NodeStatus::Stopped)
+        {
+            node.status = NodeStatus::Stopped;
             return true;
         }
     } else if iter < node.iter {
@@ -152,6 +153,10 @@ pub(super) fn node_completed(state: &mut RunState, event: &Event) {
         let skip_reason = never_started_skip.then(|| payload_reason(event)).flatten();
         if never_started_skip {
             let iter = event.iter.unwrap_or(1);
+            // The operator's skip settles this lap in place of the kept one.
+            if !pruned {
+                state.invalidated.forget_from(node_id, iter);
+            }
             state.nodes.insert(
                 node_id.clone(),
                 NodeState {

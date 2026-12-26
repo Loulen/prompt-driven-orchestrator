@@ -1,87 +1,77 @@
 //! `cancel_run`: the operator gives up on a live Run. It stops launching
 //! nodes, every node holding a session is stopped (never failed, ADR-0009),
 //! and the Run ends `halted` with the reason « cancelled »: terminal, so it can
-//! be retried whole (`retry_all`) or reopened (`reopen_run`).
+//! be retried whole (`retry_all`) or reopened (`reopen_run`). A Run that ends
+//! while it is being cancelled keeps its end, and the cancel is refused
+//! (CORE-678).
 
+use super::lifecycle::pause_if_running;
 use super::*;
-use crate::application::node::primitives as node_primitives;
+use crate::application::node::primitives::STOPPED_BY_USER;
+use crate::application::node::stop_at_work::stop_nodes_at_work;
 
 /// The reason a cancelled Run carries, on its banner and in `pdo run status`.
 pub(super) const CANCELLED: &str = "cancelled";
 
 pub(super) async fn cancel_run(state: Arc<Runs>, run_id: String) -> Response {
+    // Paused first: the scheduler launches nothing more while the sessions go,
+    // and no longer ends the Run.
+    match pause_if_running(&state, &run_id).await {
+        Ok(found) => {
+            if let Some(refused) = not_live(&found) {
+                return refused;
+            }
+        }
+        Err(resp) => return *resp,
+    }
+
+    // A launch under way when the pause came holds the admission lock until its
+    // start is in the log: read the Run again once it is, or its node would be
+    // left at work. The pause refuses every later one.
+    let launches_held = state.admission_lock.lock().await;
     let (_, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,
     };
-    if !run_state.status.is_live() {
-        return (
-            StatusCode::CONFLICT,
-            Json(serde_json::json!({
-                "error": format!("cannot cancel run in {:?} state", run_state.status)
-            })),
-        )
-            .into_response();
+    drop(launches_held);
+    if let Some(refused) = not_live(&run_state) {
+        return refused;
     }
 
-    // Paused first: the scheduler launches nothing more while the sessions go.
-    if matches!(
-        run_state.status,
-        state::RunStatus::Running | state::RunStatus::AwaitingUser
-    ) {
-        if let Err(resp) = append(
-            &state,
-            run_event(&run_id, event::EventKind::RunPaused, None),
-        )
-        .await
-        {
-            return *resp;
+    // A stop the log does not hold would leave the node `running` in a halted
+    // Run: answer the error, the Run stays paused, and a second cancel stops
+    // what is left.
+    let stopped = match stop_nodes_at_work(&state, &run_state, STOPPED_BY_USER).await {
+        Ok(stopped) => stopped,
+        Err(e) => {
+            error!("cancel_run: run {run_id}: {e:#}");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": format!("{e:#}") })),
+            )
+                .into_response();
         }
-    }
-
-    let run_dir = crate::application::paths::run_dir(&state, &run_state);
-    let sandboxed = !run_state.sandbox.is_off();
-    let mut stopped = Vec::new();
-    for (node_id, node) in &run_state.nodes {
-        if !node.status.holds_session() {
-            continue;
-        }
-        // Recorded before its session is stopped, as the Stop button does
-        // (CORE-526).
-        let result = node_primitives::stop_node(&node_primitives::StopNodeParams {
-            run_id: &run_id,
-            node_id,
-            iter: node.iter,
-        });
-        // A stop the log does not hold would leave the node `running` in a
-        // halted Run: answer the error, the Run stays paused, and a second
-        // cancel stops what is left.
-        for ev in &result.events {
-            if let Err(e) = append_event(&state, ev).await {
-                error!("cancel_run: cannot record the stop of {node_id}: {e}");
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({
-                        "error": format!("cannot record the stop of {node_id}: {e}")
-                    })),
-                )
-                    .into_response();
-            }
-        }
-        // The pane is captured before the session dies: the reap kills it.
-        reap_node_session(&state, &run_dir, &run_id, node_id, node.iter, sandboxed);
-        stopped.push(node_id.clone());
-    }
-    stopped.sort();
+    };
 
     let halted = run_event(
         &run_id,
         event::EventKind::RunHalted,
         Some(serde_json::json!({ "message": CANCELLED, "command": "cancel_run" })),
     );
+    // Asked once more as the end is written: another cancel may have halted the
+    // Run while the sessions went.
+    let end_held = state.hold_end().await;
+    let (_, run_state) = match load_projected(&state, &run_id).await {
+        Ok(v) => v,
+        Err(resp) => return *resp,
+    };
+    if let Some(refused) = not_live(&run_state) {
+        return refused;
+    }
     if let Err(resp) = append(&state, halted).await {
         return *resp;
     }
+    drop(end_held);
     // The stopped sessions freed their admission slots.
     retry_waiting_nodes(&state).await;
 
@@ -94,6 +84,19 @@ pub(super) async fn cancel_run(state: Arc<Runs>, run_id: String) -> Response {
         Json(serde_json::json!({ "status": "halted", "reason": CANCELLED, "stopped": stopped })),
     )
         .into_response()
+}
+
+/// The `409` of a Run that is over.
+fn not_live(run_state: &state::RunState) -> Option<Response> {
+    (!run_state.status.is_live()).then(|| {
+        (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "error": format!("cannot cancel run in {:?} state", run_state.status)
+            })),
+        )
+            .into_response()
+    })
 }
 
 fn run_event(

@@ -54,12 +54,14 @@ export function SectionSeparator({ section, runStatus }: { section: ThreadSectio
   return (
     <header className="chat-node__sep" data-st={tone} data-testid="chat-node-separator">
       <NodeTypeIcon type={section.nodeType} interactive={section.interactive} size={13} className="chat-node__icon" />
-      <span className="chat-node__name">{section.name}</span>
+      <span className="chat-node__name" title={section.name}>
+        {section.name}
+      </span>
       <StatusIcon kind="node" status={section.status} title={STATUS_LABELS[section.status]} />
       <span className="chat-node__meta" data-testid="chat-node-meta">
         <span>iteration {section.iter}</span>
         {start && (
-          <span className="chat-node__clock">
+          <span className="chat-node__clock" title={`${start} → ${end ?? ""}`}>
             {start} → {end ?? ""}
           </span>
         )}

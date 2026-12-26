@@ -83,7 +83,8 @@ async fn a_run_is_paused_resumed_renamed_and_its_node_killed_then_retried() {
     let preview = pdo(&daemon, &["node", "retry", &run_id, "worker", "--preview"]).await;
     assert_eq!(
         preview.ok(),
-        "retrying worker invalidates end (0 with artifacts)\n"
+        "retrying worker invalidates end (0 with artifacts)\n\
+         it ends the live session of worker iter 1\n"
     );
 
     // The node panel's Stop, then its Retry.
@@ -217,6 +218,11 @@ async fn a_failed_run_is_reopened_and_an_unknown_run_exits_4() {
         vec!["run", "show", "no-such-run"],
         vec!["run", "cancel", "no-such-run"],
         vec!["run", "pipeline", "show", "no-such-run"],
+        vec!["run", "rename", "no-such-run", "Renamed"],
+        vec!["run", "inject", "no-such-run", "a.md", "--content", "x"],
+        vec!["node", "kill", "no-such-run", "worker", "--iter", "1"],
+        vec!["node", "skip", "no-such-run", "worker", "--iter", "1"],
+        vec!["node", "done", "no-such-run", "worker", "--iter", "1"],
     ] {
         let out = pdo(&daemon, &args).await;
         assert_eq!(out.code, Some(4), "{args:?}: {}{}", out.stdout, out.stderr);

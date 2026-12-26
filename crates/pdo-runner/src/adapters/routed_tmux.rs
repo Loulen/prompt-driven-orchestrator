@@ -119,6 +119,10 @@ impl Tmux for RoutedTmux {
         self.of(name).capture(name)
     }
 
+    fn leave_copy_mode(&self, name: &str) {
+        self.of(name).leave_copy_mode(name);
+    }
+
     fn send_keys(&self, name: &str, text: &str) {
         self.of(name).send_keys(name, text);
     }

@@ -53,6 +53,8 @@ pub(super) fn dead_iterations(run: &RunState) -> Vec<(String, i64)> {
 /// scheduler re-evaluates it: it then sees these nodes live.
 pub(super) async fn relaunch_dead_nodes(state: &Runs, run_id: &str) -> ReEvalSummary {
     let mut summary = ReEvalSummary::default();
+    // A Retry stops its node before it resets it: that node is not dead.
+    let _advance = state.begin_advance(run_id).await;
     let Some((_, run)) = reload_run_state(state, run_id).await else {
         return summary;
     };
@@ -103,8 +105,8 @@ pub(super) async fn relaunch_dead_nodes(state: &Runs, run_id: &str) -> ReEvalSum
         if !dead_iterations(&now).contains(&(node_id.clone(), iter)) {
             continue;
         }
-        // A launch that failed before its lap opened reads as the lap before
-        // it, which may be live or done: neither is killed nor run again.
+        // Never beside another live lap of this node, nor on a lap already
+        // done: neither is killed nor run again.
         if let Some(reason) = transition_guard::spawn_superfluous(&now, &node_id, iter) {
             summary.skipped.push(reason);
             continue;

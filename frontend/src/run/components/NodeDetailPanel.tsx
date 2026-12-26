@@ -18,9 +18,11 @@ import { useConfirmedGestures } from "../store/useConfirmedGestures";
 import ApproveButton from "./nodeDetail/ApproveButton";
 import { approveShown } from "../model/approve";
 import { useShowApprove } from "./nodeDetail/useShowApprove";
-import { isMarkCompletable, iterationStatusOnShow, nodeSessionEnded, terminalShown } from "../model/nodeStatus";
+import { useTerminalView } from "./nodeDetail/useTerminalView";
+import { isMarkCompletable, iterationStatusOnShow, terminalShown } from "../model/nodeStatus";
 import { nodeShowsSetAside } from "../model/setAside";
-import { noteModal, type ModalState, type NodeDetailPanelProps as Props, type TerminalView } from "./nodeDetail/types";
+import { nodeIterationTimings } from "../model/iterationDuration";
+import { noteModal, type ModalState, type NodeDetailPanelProps as Props } from "./nodeDetail/types";
 import { useNodeGestureRefusals } from "../store/useNodeGestureRefusals";
 import { useFocusTab } from "../store/runSearchStore";
 import { useOrchestrationFocusTab } from "../store/orchestrationFocus";
@@ -53,6 +55,7 @@ function NodeDetailPanelOfRun({
   onOpenChildRun,
   initialDetailTab = "io",
   isOnDemand = false,
+  perItem,
   runTreeCost = null,
   isScript = false,
   noRepo = false,
@@ -79,17 +82,18 @@ function NodeDetailPanelOfRun({
   // #749: what the Review shortcut opens, if anything.
   // CORE-383: none on a Run without repository (it has no diff).
   const reviewTarget = noRepo ? null : nodeReviewTarget(node);
-  // Seed at mount only (no reactive effect on status): the issue trigger is
-  // "clicking the node" (= selection / mount), not a live transition. A node
-  // is `key`-ed by node_id at both mount sites, so selecting another terminated
-  // node remounts → re-seeds → minimized; a node that settles under the user's
-  // eyes is NOT folded reactively (that would be jarring — cf. #270 "agrandir =
-  // explicit gesture"). Retry clears `minimized` explicitly (session revives).
-  const [terminalView, setTerminalView] = useState<TerminalView>(() => {
-    if (initialTerminalExpanded) return "expanded"; // seam #270/#129 (dead in prod)
-    return nodeSessionEnded(node.status, isArchived) ? "minimized" : "split";
-  });
-  const { selectedIter, selectIter: setSelectedIter, followNode } = useSelectedIter(runId, node);
+  const { selectedIter, selectIter: setSelectedIter, showIter } = useSelectedIter(runId, node);
+  // The status of the iteration **on screen**, not the node's rollup (#617). They
+  // agree on the latest iteration; they part when the IterSelector sits on an older
+  // one, whose session was reaped long ago even though the node is running again.
+  // The terminal reads this to decide whether to attach or to read the frozen pane.
+  const selectedIterStatus = iterationStatusOnShow(node, selectedIter);
+  const [terminalView, setTerminalView] = useTerminalView(
+    node.status,
+    selectedIterStatus,
+    isArchived,
+    initialTerminalExpanded,
+  );
 
   // A hit chosen in the Run's search opens this node's Transcript at its
   // iteration.
@@ -105,21 +109,20 @@ function NodeDetailPanelOfRun({
   const focusOrchestration = useCallback(() => setDetailTab("orchestration"), []);
   useOrchestrationFocusTab(runId, node.node_id, focusOrchestration);
 
-  // The retry handlers used to call `setTerminalView("split")` inline. The mode
-  // stays presentational state here; it travels into `useNodeRun` as a *stable*
-  // callback (`useCallback` on the setters, which never change), so the retry
-  // callbacks keep the identity they had. CORE-400: a Retry starts the next
-  // iteration, the one to show (its terminal, its wait), whichever was on screen.
-  const showRetriedIteration = useCallback(() => {
+  // The terminal's mode stays presentational state here; it travels into
+  // `useNodeRun` as a *stable* callback, so the retry callbacks keep their identity.
+  // CORE-400: a Retry starts the next iteration, the one to show (its terminal, its
+  // wait), whichever was on screen; that of an item stays on it (CORE-644).
+  const showRetriedIteration = useCallback((item?: number) => {
     setTerminalView("split");
-    followNode();
-  }, [setTerminalView, followNode]);
+    showIter(item);
+  }, [setTerminalView, showIter]);
 
   // Every read and command of this panel is iter-scoped, so the resolved
   // `selectedIter` is an argument: the panel owns the IterSelector's state and the
   // hook owns the orchestration. One owner, no second copy to keep in sync.
   const {
-    promptText,
+    prompt,
     inputs,
     outputs,
     outputsIter,
@@ -130,6 +133,7 @@ function NodeDetailPanelOfRun({
     retryConfirm,
     stop,
     retry,
+    reopen,
     confirmRetry,
     cancelRetry,
     start,
@@ -140,6 +144,7 @@ function NodeDetailPanelOfRun({
   } = useNodeRun(runId, node, selectedIter, {
     isArchived,
     nodeName,
+    perItem,
     onRetryStarted: showRetriedIteration,
   });
 
@@ -157,14 +162,11 @@ function NodeDetailPanelOfRun({
   const markCompletable = isMarkCompletable(node.status, effectiveRunStatus);
 
   const sessionName = `pdo-${runId}-${node.node_id}-iter-${selectedIter}`;
-  const hasMultipleIters = (node.iterations?.length ?? 0) > 1;
+  // The laps on offer, one that never started included (CORE-684).
+  const iterations = useMemo(() => nodeIterationTimings(node), [node]);
+  const hasMultipleIters = iterations.length > 1;
   const showTerminal = terminalShown(node, selectedIter);
 
-  // The status of the iteration **on screen**, not the node's rollup (#617). They
-  // agree on the latest iteration; they part when the IterSelector sits on an older
-  // one, whose session was reaped long ago even though the node is running again.
-  // The terminal reads this to decide whether to attach or to read the frozen pane.
-  const selectedIterStatus = iterationStatusOnShow(node, selectedIter);
   const selectedIteration = node.iterations?.find((i) => i.iter === selectedIter);
   const completionReleased = selectedIteration?.completion_released === true;
   // The latest iteration awaits whenever the node rollup says so and carries
@@ -198,16 +200,16 @@ function NodeDetailPanelOfRun({
   // Memoize on the structural keys so the reference stays stable across ticks.
   const modalSource = useMemo<ArtifactSource | null>(() => {
     if (!modal) return null;
-    return !modal.single && node.iterations && node.iterations.length > 1
+    return !modal.single && hasMultipleIters
       ? {
           kind: "iter-nav",
           nodeId: node.node_id,
           portKind: modal.portKind,
-          iterations: node.iterations,
+          iterations,
           initialIter: selectedIter,
         }
       : { kind: "static", files: modal.files };
-  }, [modal, node.iterations, node.node_id, selectedIter]);
+  }, [modal, hasMultipleIters, iterations, node.node_id, selectedIter]);
 
   // #369: a stable `onClose` (setModal is a stable useState setter, so no deps).
   // The panel re-renders on every I/O poll tick; an inline `() => setModal(null)`
@@ -282,6 +284,7 @@ function NodeDetailPanelOfRun({
           killStale={askKillStale}
           restartIteration={askRestart}
           retry={retry}
+          reopen={reopen}
           refused={refused}
           runId={runId}
           setAside={setAside}
@@ -343,7 +346,7 @@ function NodeDetailPanelOfRun({
             outputs={outputs}
             live={live}
             pages={pages}
-            promptText={promptText}
+            prompt={prompt}
             onOpenFile={(portKind, portName, files, portType) =>
               setModal({ portName, files, portKind, portType })
             }

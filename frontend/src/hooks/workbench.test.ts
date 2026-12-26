@@ -170,12 +170,12 @@ it("the panes keep the widths they were given, each mode its own, and a folded o
   // In a window that grew meanwhile, it is its pixels that count: 400 px of 1000, then of 1250.
   localStorage.setItem("pdo.layout.run", '{"left":20,"center":40,"right":40}');
   let width = 1000;
-  const grown = open({ collapsible: RIGHT, viewportWidth: () => width });
+  const grown = open({ collapsible: RIGHT, groupWidth: () => width });
   width = 1250;
   expect([grown.width("right"), grown.drag("97 3 0"), grown.width("right"), grown.drag("16 84 0"), grown.width("right")]).toEqual([32, "20 40 40", 32, "16 52 32", 32]);
   localStorage.setItem("pdo.layout.run", '{"left":20,"center":40,"right":40}');
   width = 0;
-  const unknown = open({ collapsible: RIGHT, viewportWidth: () => width });
+  const unknown = open({ collapsible: RIGHT, groupWidth: () => width });
   width = 1000;
   expect([unknown.width("right"), unknown.drag("20 80 0")]).toEqual([40, "20 40 40"]);
 });

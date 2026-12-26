@@ -23,7 +23,9 @@ pub(super) struct Endpoint {
     pub(super) output: mpsc::Receiver<Vec<u8>>,
     /// Tear the far end down once the connection is over.
     pub(super) teardown: Box<dyn FnOnce() + Send>,
-    /// The `tmux attach` client's pid, whose `ignore-size` follows the role.
+    /// The `tmux attach` client's pid, whose `ignore-size` follows the role;
+    /// `None` when the bridge has none to follow (a session elsewhere, or in
+    /// launch: that one follows it itself once attached).
     pub(super) client_pid: Option<u32>,
 }
 

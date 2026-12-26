@@ -49,9 +49,10 @@ pub fn run_stall_reason(
     }
 
     // A live node means the run can still advance organically — never reconcile
-    // under it.
+    // under it. An item of a collection may be at work while its node reads another
+    // one, already ended: the laps are read too (CORE-644).
     let has_live_node = run_state.nodes.values().any(|n| n.status.can_progress());
-    if has_live_node {
+    if has_live_node || !run_state.laps_at_work().is_empty() {
         return None;
     }
 
@@ -139,6 +140,26 @@ pub fn run_stall_reason(
         return None;
     }
 
+    // Every item ran, and one of them ended without a result: the barrier waits for
+    // it, and only a person starts it again. A Retry of another item had lifted the
+    // wait its failure had put the Run in (CORE-644).
+    //
+    // A `Stopped` item gets the same idle grace as above: a Retry stops the item at
+    // work before it resets it, and must not be parked in between.
+    let blocked = blocked_items(run_state);
+    if !blocked.is_empty() {
+        let being_stopped = blocked.iter().any(|item| item.stopped)
+            && idle_secs.is_none_or(|s| s < SPAWN_STALL_GRACE_SECS);
+        if being_stopped {
+            return None;
+        }
+        let names: Vec<String> = blocked
+            .iter()
+            .map(|item| format!("{} item {}", item.node_id, item.lap))
+            .collect();
+        return Some(blocked_behind(&names.join(", ")));
+    }
+
     // An open (not-`done`) region of ANY kind is the Pipeline Manager's domain: an
     // exhausted-unrouted region is surfaced as a Halt to be routed by id. Never
     // auto-fail under one — that would steal the manager's recovery path, and the
@@ -177,10 +198,44 @@ pub fn run_stall_reason(
     }
     blockers.sort_unstable();
 
-    Some(format!(
-        "run_stalled: no live node and nothing schedulable; blocked behind: {}",
-        blockers.join(", ")
-    ))
+    Some(blocked_behind(&blockers.join(", ")))
+}
+
+fn blocked_behind(blockers: &str) -> String {
+    format!("run_stalled: no live node and nothing schedulable; blocked behind: {blockers}")
+}
+
+/// An item of an open collection that ended without a result.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct BlockedItem<'a> {
+    node_id: &'a str,
+    lap: i64,
+    stopped: bool,
+}
+
+/// The items that keep the barrier of an open collection from firing, by node
+/// then item. An `Interrupted` one is not among them: the projection already
+/// makes its Run wait.
+fn blocked_items(run_state: &state::RunState) -> Vec<BlockedItem<'_>> {
+    use state::NodeStatus::{Failed, Stale, Stopped};
+    let governed = |id: &str| {
+        let mut collections = run_state.collection_states.values();
+        collections.any(|c| !c.done && c.governs(id))
+    };
+    let mut items: Vec<BlockedItem> = run_state
+        .nodes
+        .values()
+        .filter(|n| governed(&n.node_id))
+        .flat_map(|n| n.iterations.iter().map(move |lap| (n, lap)))
+        .filter(|(_, lap)| matches!(lap.status, Failed | Stale | Stopped))
+        .map(|(n, lap)| BlockedItem {
+            node_id: &n.node_id,
+            lap: lap.iter,
+            stopped: lap.status == Stopped,
+        })
+        .collect();
+    items.sort_unstable();
+    items
 }
 
 #[cfg(test)]

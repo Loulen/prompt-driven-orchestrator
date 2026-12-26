@@ -42,32 +42,62 @@ pub struct Store {
     pub summaries: Mutex<BTreeMap<String, RunSummary>>,
     pub summaries_current: Mutex<bool>,
     pub failing_summary: Mutex<bool>,
+    /// The events of this kind (for a node's: of this `node_id` and `iter`)
+    /// wait, on their way into the log, each for a notification.
+    pub held: Mutex<Option<Held>>,
+    pub pause: Mutex<Option<Arc<Pause>>>,
 }
+
+/// Stops the writer once, right after the first event of `kind` is written.
+pub struct Pause {
+    pub kind: EventKind,
+    pub reached: tokio::sync::Notify,
+    pub go: tokio::sync::Notify,
+}
+
+pub type Held = (EventKind, Option<(String, i64)>, Arc<tokio::sync::Notify>);
 
 impl EventStore for Store {
     fn append<'a>(&'a self, event: &'a Event) -> BoxFuture<'a, anyhow::Result<()>> {
         Box::pin(async move {
+            let held = self.held.lock().unwrap().clone();
+            if let Some((kind, lap, released)) = held {
+                if event.kind == kind && event.node_id.clone().zip(event.iter) == lap {
+                    released.notified().await;
+                }
+            }
             if self.forgotten.lock().unwrap().contains(&event.run_id) {
                 anyhow::bail!("run {} has been forgotten", event.run_id);
             }
-            let mut events = self.events.lock().unwrap();
-            let mut stored = event.clone();
-            stored.id = Some(events.len() as i64 + 1);
-            let mut log: Vec<Event> = events
-                .iter()
-                .filter(|e| e.run_id == event.run_id)
-                .cloned()
-                .collect();
-            log.push(stored.clone());
-            if std::mem::take(&mut *self.failing_summary.lock().unwrap()) {
-                anyhow::bail!("failed to write the run summary");
+            {
+                let mut events = self.events.lock().unwrap();
+                let mut stored = event.clone();
+                stored.id = Some(events.len() as i64 + 1);
+                let mut log: Vec<Event> = events
+                    .iter()
+                    .filter(|e| e.run_id == event.run_id)
+                    .cloned()
+                    .collect();
+                log.push(stored.clone());
+                if std::mem::take(&mut *self.failing_summary.lock().unwrap()) {
+                    anyhow::bail!("failed to write the run summary");
+                }
+                let mut summaries = self.summaries.lock().unwrap();
+                match summarize(&log) {
+                    Some(summary) => summaries.insert(event.run_id.clone(), summary),
+                    None => summaries.remove(&event.run_id),
+                };
+                events.push(stored);
             }
-            let mut summaries = self.summaries.lock().unwrap();
-            match summarize(&log) {
-                Some(summary) => summaries.insert(event.run_id.clone(), summary),
-                None => summaries.remove(&event.run_id),
-            };
-            events.push(stored);
+            let pause = self
+                .pause
+                .lock()
+                .unwrap()
+                .take_if(|pause| pause.kind == event.kind);
+            if let Some(pause) = pause {
+                pause.reached.notify_one();
+                pause.go.notified().await;
+            }
             Ok(())
         })
     }
@@ -397,6 +427,7 @@ impl Tmux for FakeTmux {
     fn capture(&self, name: &str) -> Option<String> {
         self.panes.lock().unwrap().get(name).cloned()
     }
+    fn leave_copy_mode(&self, _name: &str) {}
     fn send_keys(&self, name: &str, text: &str) {
         self.typed
             .lock()
@@ -1194,4 +1225,9 @@ pub fn worktree(w: &World, run_id: &str) -> std::path::PathBuf {
         .join(".pdo/runs")
         .join(run_id)
         .join("worktree")
+}
+
+/// Let the detached completion tails run to the end.
+pub async fn settle() {
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
 }

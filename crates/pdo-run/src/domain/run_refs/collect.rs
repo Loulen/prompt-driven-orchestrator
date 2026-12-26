@@ -60,22 +60,22 @@ fn deliveries_in_log(events: &[Event]) -> Vec<DeliveredEvent> {
     out
 }
 
-/// A running node whose sub-worktree branch may still exist: isolated, and
-/// live. Its branch name is deterministic (`worktree_ops::sub_worktree_branch`).
+/// A node at work whose sub-worktree branch may still exist: isolated, and
+/// live, on its latest lap at work (a ref per node). Its branch name is
+/// deterministic (`worktree_ops::sub_worktree_branch`).
 fn live_nodes(run_id: &str, run_state: &RunState) -> Vec<(String, i64, String)> {
     let mut out: Vec<(String, i64, String)> = run_state
         .nodes
         .values()
-        .filter(|n| matches!(n.status, NodeStatus::Running | NodeStatus::AwaitingUser))
         .filter(|n| n.isolated_worktree == Some(true))
-        .map(|n| {
-            (
-                n.node_id.clone(),
-                n.iter,
-                pdo_workspace::domain::worktree_layout::sub_worktree_branch(
-                    run_id, &n.node_id, n.iter,
-                ),
-            )
+        .filter_map(|n| n.laps_at_work().pop())
+        .map(|lap| {
+            let branch = pdo_workspace::domain::worktree_layout::sub_worktree_branch(
+                run_id,
+                &lap.node_id,
+                lap.iter,
+            );
+            (lap.node_id, lap.iter, branch)
         })
         .collect();
     // HashMap order is arbitrary; the list must be stable for the UI.

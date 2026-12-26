@@ -1,34 +1,14 @@
 //! The relance de boucle of a Retry ([`crate::domain::loop_relap`]), as the
-//! Retry appends it: the lap still at work stops, then the next lap opens.
+//! Retry appends it: the next lap opens.
 
 use std::sync::Arc;
 
 use tracing::error;
 
 use crate::application::events::append_event;
-use crate::application::node::primitives as node_primitives;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::loop_relap::RelapPlan;
 use crate::Runs;
-
-/// Stop every member still at work in a loop the Retry covers: recorded
-/// first, then its session is killed (CORE-526), as the retried node. Its late
-/// `pdo complete` is then refused (never started, or an older lap).
-pub(super) async fn stop_live_members(state: &Arc<Runs>, run_id: &str, plan: &RelapPlan) {
-    for (node_id, iter) in &plan.to_stop {
-        let stopped = node_primitives::stop_node(&node_primitives::StopNodeParams {
-            run_id,
-            node_id,
-            iter: *iter,
-        });
-        for ev in &stopped.events {
-            if let Err(e) = append_event(state, ev).await {
-                error!("failed to append the stop of loop member {node_id}#{iter}: {e}");
-            }
-        }
-        node_primitives::kill_stopped_session(state.runner(), run_id, node_id, *iter);
-    }
-}
 
 /// Open the next lap of every relapped loop: its new cap
 /// (`set_region_max_iter`, `cause: retry_upstream`), then the lap

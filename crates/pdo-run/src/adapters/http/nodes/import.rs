@@ -6,7 +6,8 @@
 //! Every precondition is checked before anything is written: the use case's
 //! (authorization, live session, worktree) before the body is even read, then
 //! the budget and the names while it is read in memory. A refusal leaves the
-//! Blackboard untouched.
+//! Blackboard untouched. The `201` comes once the files are where the session
+//! reads them, on its provided Runner included.
 
 use std::sync::Arc;
 
@@ -16,6 +17,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Extension;
 use pdo_kernel::Actor;
+use pdo_runner::domain::seed_batches::{megabytes, MAX_SHIPPED_BYTES};
 use serde::{Deserialize, Serialize};
 use tracing::info;
 use ts_rs::TS;
@@ -78,6 +80,48 @@ fn refusal(status: StatusCode, slug: &str, message: impl std::fmt::Display) -> R
         .into_response()
 }
 
+/// The answer to an import the use case refused.
+fn refused(error: ImportError, run_id: &str, node_id: &str) -> Response {
+    match error {
+        ImportError::Refused(denied) => denied.into_response(),
+        ImportError::Session(wait, iter) => {
+            let status = if wait.is_not_found() {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::CONFLICT
+            };
+            refusal(
+                status,
+                wait.slug(),
+                wait.gesture_message(run_id, node_id, iter),
+            )
+        }
+        ImportError::WorktreeMissing => refusal(
+            StatusCode::CONFLICT,
+            "run_worktree_missing",
+            format!("run {run_id} has no worktree on disk"),
+        ),
+        ImportError::Storage(e) => refusal(StatusCode::INTERNAL_SERVER_ERROR, "storage", e),
+        ImportError::WriteFailed(e) => {
+            refusal(StatusCode::INTERNAL_SERVER_ERROR, "write_failed", e)
+        }
+        ImportError::FileTooLargeForRunner { file, runner } => refusal(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "file_too_large_for_runner",
+            format!(
+                "`{file}` is over the {} a file can weigh to reach the Runner `{runner}`",
+                megabytes(MAX_SHIPPED_BYTES)
+            ),
+        ),
+        // The daemon did not break: the Runner behind it did not answer.
+        ImportError::RunnerDidNotTake { runner, cause } => refusal(
+            StatusCode::BAD_GATEWAY,
+            "runner_unreachable",
+            format!("the Runner `{runner}` did not take the files ({cause})"),
+        ),
+    }
+}
+
 pub(in crate::adapters::http) async fn import(
     State(runs): State<Arc<Runs>>,
     Extension(actor): Extension<Actor>,
@@ -90,29 +134,7 @@ pub(in crate::adapters::http) async fn import(
         .await
     {
         Ok(target) => target,
-        Err(ImportError::Refused(denied)) => return denied.into_response(),
-        Err(ImportError::Session(wait, iter)) => {
-            let status = if wait.is_not_found() {
-                StatusCode::NOT_FOUND
-            } else {
-                StatusCode::CONFLICT
-            };
-            return refusal(
-                status,
-                wait.slug(),
-                wait.gesture_message(&run_id, &node_id, iter),
-            );
-        }
-        Err(ImportError::WorktreeMissing) => {
-            return refusal(
-                StatusCode::CONFLICT,
-                "run_worktree_missing",
-                format!("run {run_id} has no worktree on disk"),
-            )
-        }
-        Err(ImportError::Storage(e)) => {
-            return refusal(StatusCode::INTERNAL_SERVER_ERROR, "storage", e)
-        }
+        Err(e) => return refused(e, &run_id, &node_id),
     };
     let multipart = match multipart {
         Ok(multipart) => multipart,
@@ -129,18 +151,9 @@ pub(in crate::adapters::http) async fn import(
         Ok(files) => files,
         Err(response) => return *response,
     };
-    let written = match target.write(&files) {
+    let written = match runs.import_files(&target, files).await {
         Ok(written) => written,
-        Err(e) => {
-            return refusal(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "write_failed",
-                format!(
-                    "failed to write into {}: {e}",
-                    target.relative_dir().display()
-                ),
-            )
-        }
+        Err(e) => return refused(e, &run_id, &node_id),
     };
     info!(
         "Run {run_id}: imported {} file(s) for {node_id} iter-{} into {}",

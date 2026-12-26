@@ -136,15 +136,22 @@ impl RunState {
     /// producer resolves too, but its consumers name it absent
     /// ([`crate::domain::input_resolution::absent_sources`]): its branch was not
     /// taken.
+    ///
+    /// The laps a Retry kept count too ([`RunState::completed_laps`]).
     pub fn latest_completed_iter(&self, node_id: &str) -> Option<i64> {
+        let laps = self.completed_laps(node_id).map(|lap| lap.iter).max();
+        laps.max(self.settled_without_history(node_id))
+    }
+
+    /// The head `iter` of a node settled without any completed lap in its
+    /// history (a legacy state, or one interrupted before it started).
+    fn settled_without_history(&self, node_id: &str) -> Option<i64> {
         let node = self.nodes.get(node_id)?;
-        let from_history = node
+        let has_lap = node
             .iterations
             .iter()
-            .filter(|it| it.status.is_settled_complete())
-            .map(|it| it.iter)
-            .max();
-        from_history.or_else(|| node.status.is_settled_complete().then_some(node.iter))
+            .any(|lap| lap.status.is_settled_complete());
+        (!has_lap && node.status.is_settled_complete()).then_some(node.iter)
     }
 
     /// All `Completed` iterations of `node_id`, ascending (#353).
@@ -158,30 +165,18 @@ impl RunState {
     /// exist.
     ///
     /// `NodeState.iterations` is already sorted by `iter` and deduplicated by
-    /// `(node, iter)` in [`project`], so the history filter yields an ascending,
-    /// duplicate-free `Vec` — no `BTreeSet` needed.
+    /// `(node, iter)` in [`project`], and the laps a Retry kept all come before
+    /// the ones played since ([`Resets::forget_from`]), so the chain yields an
+    /// ascending, duplicate-free `Vec` — no `BTreeSet` needed.
     ///
     /// Invariant: `completed_iters(n).last().copied() == latest_completed_iter(n)`.
     /// `latest_completed_iter` is NOT reimplemented on top of this: the spawn
     /// path is hot and calls it per resolution, so it avoids the `Vec` alloc.
     pub fn completed_iters(&self, node_id: &str) -> Vec<i64> {
-        let Some(node) = self.nodes.get(node_id) else {
-            return Vec::new();
-        };
-        let from_history: Vec<i64> = node
-            .iterations
-            .iter()
-            .filter(|it| it.status.is_settled_complete())
-            .map(|it| it.iter)
-            .collect();
-        if !from_history.is_empty() {
-            return from_history;
-        }
-        if node.status.is_settled_complete() {
-            vec![node.iter]
-        } else {
-            Vec::new()
-        }
+        self.completed_laps(node_id)
+            .map(|lap| lap.iter)
+            .chain(self.settled_without_history(node_id))
+            .collect()
     }
 
     /// True iff `node_ids` is non-empty AND every id resolves to a node that is a
@@ -223,6 +218,7 @@ impl RunState {
     /// | `off` | (any) | `None` — the host path never grew a precondition |
     /// | profile | `Ready` | `None` — image + container + staging are guaranteed |
     /// | profile | `Pending` | blocked — the prep task is between its two events |
+    /// | profile | `Failed` | blocked — the Run ended before its container came up |
     /// | profile | `None` | blocked — the prep task has not reached its head event |
     ///
     /// The `None` arm blocks deliberately: `RunStarted` and `SandboxPrepStarted` are
@@ -241,6 +237,11 @@ impl RunState {
             Some(SandboxPrepState::Pending) => Some(format!(
                 "sandbox prep for run {} (profile `{profile}`) is still in progress: \
                  its container is not up, so no session can be launched yet",
+                self.run_id
+            )),
+            Some(SandboxPrepState::Failed) => Some(format!(
+                "sandbox prep for run {} (profile `{profile}`) did not finish: its container \
+                 never came up. Resume or reopen the run to prepare it again",
                 self.run_id
             )),
             None => Some(format!(

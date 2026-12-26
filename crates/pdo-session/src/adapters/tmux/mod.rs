@@ -156,6 +156,10 @@ impl Tmux for TmuxCli {
         lifecycle::capture(&self.socket, name)
     }
 
+    fn leave_copy_mode(&self, name: &str) {
+        text::leave_copy_mode(&self.socket, name)
+    }
+
     fn send_keys(&self, name: &str, text: &str) {
         text::send_keys(&self.socket, name, text)
     }

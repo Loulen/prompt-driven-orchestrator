@@ -61,6 +61,27 @@ pub(super) fn unrouted_interrupt(
     })
 }
 
+/// Order `parks`, each with the node whose routing asks for it, by what the Run
+/// waits for: a loop, before the nodes that only wait with it. A node after the
+/// loop keeps its place: the loop was left, and that node is the one with no way on.
+pub fn loops_first(pipeline: &PipelineDef, parks: &mut [(&str, SchedulerAction)]) {
+    let of_a_loop = |park: &SchedulerAction| matches!(park, SchedulerAction::Interrupt { region_id, .. } if region_id.is_some());
+    if !parks.iter().any(|(_, park)| of_a_loop(park)) {
+        return;
+    }
+    let mut ends = pipeline.nodes.iter();
+    let end = ends.find(|n| n.node_type == NodeType::End);
+    let leads = |from: &str, to: &str| graph_resolver::reaches(pipeline, from, to);
+    let after_a_loop = |id: &str| {
+        end.is_some_and(|end| leads(id, &end.id))
+            && pipeline.loops.iter().any(|region| {
+                let members = &region.members;
+                !members.iter().any(|m| m == id) && members.iter().any(|m| leads(m, id))
+            })
+    };
+    parks.sort_by_key(|(id, park)| !of_a_loop(park) && !after_a_loop(id));
+}
+
 /// The `unrouted` park when pruning the branches not taken leaves `End` with no
 /// live branch: a required input of a node died while its other inputs fired,
 /// and that node was the way to `End` (ADR-0011, ADR-0082).

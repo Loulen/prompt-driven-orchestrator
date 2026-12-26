@@ -118,7 +118,7 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
 
         for action in &actions {
             if matches!(action, scheduler::SchedulerAction::Interrupt { .. }) {
-                parks.push(action.clone());
+                parks.push((completed_node_id.as_str(), action.clone()));
                 continue;
             }
             // `GuardSuperfluous`: schedule only MISSING work — never a node with a
@@ -159,7 +159,8 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
         }
     }
 
-    for park in &parks {
+    scheduler::loops_first(&pipeline, &mut parks);
+    for (_, park) in &parks {
         let policy = SpawnDedup::GuardSuperfluous;
         let parked =
             scheduler_interpreter::interpret(state, &spawn_ctx, &run_state, policy, 1, park);

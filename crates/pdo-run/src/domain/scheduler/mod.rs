@@ -56,6 +56,7 @@ mod region_caps;
 mod regions;
 
 pub use collections::*;
+pub use diagnostics::loops_first;
 use diagnostics::*;
 pub use edges::*;
 pub use end_wait::*;

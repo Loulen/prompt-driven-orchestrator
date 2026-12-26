@@ -163,9 +163,13 @@ pub async fn interpret(
             region_id,
         } => {
             // Forced out of the loop by a person, the Run no longer waits for the
-            // laps or the budget of the other members.
+            // laps of the other members: `unrouted` parks it if that way ends
+            // nowhere. Not so under the cost cap, where laps are left: the loop
+            // still counts as a way to `End`, and nothing else would park the Run.
             let region_id = region_id.as_deref();
-            if region_id.is_some_and(|id| left_by_a_forced_route(ctx.pipeline, run_state, id)) {
+            if reason_code == crate::domain::state::PARK_REGION_EXHAUSTED
+                && region_id.is_some_and(|id| left_by_a_forced_route(ctx.pipeline, run_state, id))
+            {
                 return ActionOutcome::Progressed;
             }
             Box::pin(run_end::park(

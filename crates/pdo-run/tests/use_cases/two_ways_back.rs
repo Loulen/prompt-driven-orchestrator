@@ -118,3 +118,63 @@ async fn a_member_that_decides_two_laps_late_does_not_take_the_loop_back() {
     assert!(end(&w, false, "a", 3, "x").await.contains(&"c3".into()));
     assert_eq!(end(&w, false, "c", 3, "FAIL").await, ["a4"]);
 }
+
+/// The way out forced from `d` leads to no end: once `c` reaches the cost cap, the
+/// Run says so instead of staying at work with nobody in it.
+#[tokio::test]
+async fn a_forced_side_route_does_not_hide_the_cap_the_loop_reached() {
+    let edges = [&LEFT_FOR_Z[..], &[("d", "s", "NEVER")]].concat();
+    let loops = "  - { id: l, kind: bounded, members: [a, c, d], max_iter: 5, max_cost_usd: 3 }\n";
+    for s_ends_first in [true, false] {
+        let w = launch(&yaml_of(&edges, "a, c, d, z, s", loops)).await;
+        *w.disk.price.lock().unwrap() = Some(1.0);
+        end(&w, false, "a", 1, "x").await;
+        end(&w, false, "d", 1, "NONE").await;
+        let force = serde_json::json!({ "kind": "force_route", "from": "d", "target": "s" });
+        command(&w, force).await;
+        assert_eq!(starts(&w).last().unwrap(), "s1");
+
+        if s_ends_first {
+            end(&w, false, "s", 1, "x").await;
+        }
+        end(&w, false, "c", 1, "FAIL").await;
+        if !s_ends_first {
+            end(&w, false, "s", 1, "x").await;
+        }
+
+        assert_eq!(reason(&w), "region_budget_exhausted", "{s_ends_first}");
+    }
+}
+
+/// The loop ran out, then a node that is not after it ended: a member with no way
+/// back, or a node beside it. The loop is still what the Run waits for.
+#[tokio::test]
+async fn a_node_that_ends_after_the_loop_ran_out_does_not_take_the_blame() {
+    let member = [
+        ("start", "a", ""),
+        ("a", "c", ""),
+        ("a", "d", ""),
+        ("c", "a", "FAIL"),
+        ("c", "end", "PASS"),
+    ];
+    let beside = [&member[..], &[("start", "s", "")]].concat();
+    let cap = serde_json::json!({ "kind": "set_region_max_iter", "region_id": "l", "max_iter": 1 });
+    for (edges, nodes, last) in [
+        (member.to_vec(), "a, c, d", "d"),
+        (beside, "a, c, d, s", "s"),
+    ] {
+        for command_sent in [gesture("resume_run"), gesture("reopen_run"), cap.clone()] {
+            let w = launch(&one_lap(&edges, nodes)).await;
+            end(&w, false, "a", 1, "x").await;
+            if last == "s" {
+                end(&w, false, "d", 1, "x").await;
+            }
+            end(&w, false, "c", 1, "FAIL").await;
+            end(&w, false, last, 1, "x").await;
+
+            command(&w, command_sent.clone()).await;
+
+            assert_eq!(reason(&w), "region_exhausted", "{last} {command_sent}");
+        }
+    }
+}

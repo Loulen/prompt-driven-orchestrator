@@ -79,6 +79,7 @@ test("node CSS transform updates during drag, not only at drop (#24)", async ({ 
   );
 
   // Perform a slow drag via mouse events so intermediate frames fire
+  await node.hover(); // Once it holds still: the canvas may still be fitting its view.
   const box = await node.boundingBox();
   if (!box) throw new Error("Node bounding box not found");
 

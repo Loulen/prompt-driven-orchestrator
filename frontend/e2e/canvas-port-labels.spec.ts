@@ -189,6 +189,7 @@ test("dragging from the rim draws the grid-snapped preview, with no label (#844)
 
   const rim = page.getByTestId("rim-source-bottom").first();
   await expect(rim).toBeVisible({ timeout: 5_000 });
+  await rim.hover(); // Once it holds still: the canvas may still be fitting its view.
   const box = await rim.boundingBox();
   if (!box) throw new Error("rim not visible");
 

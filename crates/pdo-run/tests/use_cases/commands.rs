@@ -2,6 +2,9 @@
 //! it answers (`play.rs` says how to read a play). A new command is a line in `EVERY_COMMAND` and a
 //! gesture in the play of the Run it acts on.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use pdo_run::application::scheduler::advance::advance_run;
 use pdo_run::domain::event::EventKind;
@@ -291,7 +294,6 @@ loop {"id": "fix", "kind": "bounded", "members": ["work", "check"], "max_iter": 
 > {"kind": "extend_cycle", "node_id": "work", "additional_iter": 2}
   answered 409 {"error":"node 'work' is a member of loop region 'fix'; use bump_region with region_id 'fix'"}
 > {"kind": "start_node", "node_id": "work"}
-  command_issued work {"command":"start_node","node_id":"work","override_ports":null}
   answered 409 {"error":"node is already running"}
 > start work
   answered 409 {"error":"node is already running"}
@@ -486,8 +488,8 @@ async fn a_node_that_failed_or_died() {
   node_interrupted a#2 {"reason":"session died"}
   (awaiting_user)
 > {"kind": "recover_node", "node_id": "a", "iter": 2}
-  command_issued a#2 {"command":"recover_node","iter":2,"mechanism":"restart_with_artifacts","node_id":"a","reason":"no conversation to resume: the session died before its agent wrote one, so the node starts fresh with its partial artifacts"}
   command_issued {"command":"reopen_run"}
+  command_issued a#2 {"command":"recover_node","iter":2,"mechanism":"restart_with_artifacts","node_id":"a","reason":"no conversation to resume: the session died before its agent wrote one, so the node starts fresh with its partial artifacts"}
   command_issued a#2 {"command":"restart_node","iter":2,"node_id":"a"}
   node_started a#2
   answered 200 {"base_sha":null,"interrupted_git_ops":[],"mechanism":"restart_with_artifacts","ok":true,"reason":"no conversation to resume: the session died before its agent wrote one, so the node starts fresh with its partial artifacts","reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"a"}]}
@@ -532,7 +534,7 @@ async fn a_node_that_failed_or_died() {
   node_started b#1
      - in: read a#1/out
 > skip b {"reason": "nothing to do"}
-  node_completed b#1 {"reason":"nothing to do","skipped":true}
+  node_completed b#1 {"ends_run":true,"reason":"nothing to do","skipped":true}
   run_skipped {"reason":"nothing to do"}
   (skipped)
   answered 200 {"ok":true,"reason":"nothing to do","skipped":true}
@@ -560,7 +562,7 @@ async fn the_buttons_of_a_node() {
   node_started a#2
   answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["b","c","end"],"iter":2,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"a"}]}
 > preview a
-  answered 200 {"affected_count":0,"downstream":["b","c","end"],"with_artifacts":[]}
+  answered 200 {"affected_count":0,"downstream":["b","c","end"],"sessions_ended":[{"iter":2,"node_id":"a"}],"with_artifacts":[]}
 > a
   node_completed a#2
   node_started b#1
@@ -570,20 +572,21 @@ async fn the_buttons_of_a_node() {
   node_started c#1
      - in: read b#1/out
 > preview a
-  answered 200 {"affected_count":2,"downstream":["b","c","end"],"with_artifacts":["b","c"]}
+  answered 200 {"affected_count":2,"downstream":["b","c","end"],"sessions_ended":[{"iter":1,"node_id":"c"}],"with_artifacts":["b","c"]}
 > retry a
+  node_stopped c#1 {"reason":"stopped_by_user"}
   node_invalidated a, b, c, end
   node_started a#3
   answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["b","c","end"],"iter":3,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":3,"node_id":"a"}]}
 > preview a
-  answered 200 {"affected_count":0,"downstream":["b","c","end"],"with_artifacts":[]}
+  answered 200 {"affected_count":0,"downstream":["b","c","end"],"sessions_ended":[{"iter":3,"node_id":"a"}],"with_artifacts":[]}
 > retry c
   node_invalidated c, end
   node_started c#2
      - in: not available yet — its upstream b has produced nothing in this Run. Work without it.
   answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["end"],"iter":2,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"c"}]}
 > preview c
-  answered 200 {"affected_count":0,"downstream":["end"],"with_artifacts":[]}
+  answered 200 {"affected_count":0,"downstream":["end"],"sessions_ended":[{"iter":2,"node_id":"c"}],"with_artifacts":[]}
 > preview ghost
   answered 404 {"error":"node_not_found","message":"node 'ghost' not found in the run's pipeline","node_id":"ghost"}
 "#,
@@ -653,6 +656,52 @@ loop {"id": "fix", "kind": "bounded", "members": ["work", "check"], "max_iter": 
 "#,
     )
     .await;
+}
+
+/// A Retry refused leaves an ended Run ended: its reopening is written with it, never ahead of a refusal.
+#[tokio::test(start_paused = true)]
+async fn a_retry_refused_on_a_run_that_is_over() {
+    // Its sandbox never came up; its graph cannot be read any more; its node has left the graph.
+    let mut told = String::new();
+    for what in ["sandbox", "unreadable", "removed"] {
+        let play = Play::on("start -> a\na -> end").await;
+        let run_dir = play.w.repo.path().join(".pdo/runs/r1");
+        match what {
+            "sandbox" => {
+                let mut events = play.w.store.events.lock().unwrap();
+                events[0].payload.as_mut().unwrap()["sandbox"] = json!("full");
+                let mut preparing = event("r1", EventKind::SandboxPrepStarted, None);
+                preparing.id = Some(events.len() as i64 + 1);
+                events.push(preparing);
+            }
+            "unreadable" => {
+                play.gesture("launch").await;
+                std::fs::remove_file(run_dir.join("pipeline.yaml")).unwrap();
+            }
+            _ => {
+                play.gesture("launch").await;
+                let without = crate::graph_text::pipeline("start -> b\nb -> end").to_string();
+                std::fs::write(run_dir.join("pipeline.yaml"), without).unwrap();
+            }
+        }
+        play.gesture("run_failed").await;
+        let before = kinds(&play.w, "r1");
+        let here = play.w.repo.path().display().to_string();
+        let answer = play.gesture("retry a").await.replace(&here, "HERE");
+        told += &format!("{what}\n{answer}");
+        assert_eq!(kinds(&play.w, "r1"), before, "{what}");
+        assert_eq!(state(&play.w, "r1").status, RunStatus::Failed, "{what}");
+    }
+    pretty_assertions::assert_str_eq!(
+        told,
+        r#"sandbox
+  answered 409 {"error":"sandbox_prep_not_ready","message":"sandbox prep for run r1 (profile `full`) did not finish: its container never came up. Resume or reopen the run to prepare it again","recoverable":true,"session_killed":false}
+unreadable
+  answered 500 {"error":"cannot read pipeline","path":"HERE/.pdo/pipelines/played.yaml","reason":"No such file or directory (os error 2)"}
+removed
+  answered 404 {"error":"node_not_found","message":"node 'a' not found in the run's pipeline","node_id":"a","recoverable":true,"session_killed":false}
+"#
+    );
 }
 
 /// The operator gives a Run the file it waits for, or its loop the laps it lacks. `resume_run` and
@@ -1005,8 +1054,7 @@ loop {"id": "turn", "kind": "bounded", "members": ["w", "c"], "max_iter": 5}
 "#,
     )
     .await;
-    // Its next lap could not be launched: it reads interrupted on the lap it has done, which is not
-    // run again. Left open: what the answer says of it.
+    // Its next lap could not be launched: that lap starts, the one before is not run again (CORE-684).
     plays(
         LOOP,
         r#"
@@ -1026,8 +1074,24 @@ loop {"id": "turn", "kind": "bounded", "members": ["w", "c"], "max_iter": 5}
   (awaiting_user)
 > {"kind": "reopen_run"}
   command_issued {"command":"reopen_run"}
+  node_started w#2
+     - in: read c#1/out
+  answered 200 {"ok":true,"spawned":[{"iter":2,"node_id":"w"}]}
+"#,
+    )
+    .await;
+    // Its first launch failed: Start opens lap 1, not lap 2.
+    plays(
+        "start -> a\na -> end",
+        r#"
+> node_interrupted a#1 {"reason": "spawn_aborted: no binary"}
+  node_interrupted a#1 {"reason":"spawn_aborted: no binary"}
   (awaiting_user)
-  answered 200 {"noop":true,"ok":true,"reason":?
+> {"kind": "start_node", "node_id": "a"}
+  command_issued {"command":"reopen_run"}
+  command_issued a {"command":"start_node","node_id":"a","override_ports":null}
+  node_started a#1
+  answered 200 {"iter":1,"ok":true}
 "#,
     )
     .await;
@@ -1146,8 +1210,8 @@ loop {"id": "items", "kind": "collection", "members": ["fan"], "over": "items"}
   node_interrupted b#1 {"reason":"session_died: gone"}
   (awaiting_user)
 > {"kind": "recover_node", "node_id": "a"}
-  command_issued a#1 {"command":"recover_node","iter":1,"mechanism":"restart_with_artifacts","node_id":"a","reason":"no conversation to resume: the session died before its agent wrote one, so the node starts fresh with its partial artifacts"}
   command_issued {"command":"reopen_run"}
+  command_issued a#1 {"command":"recover_node","iter":1,"mechanism":"restart_with_artifacts","node_id":"a","reason":"no conversation to resume: the session died before its agent wrote one, so the node starts fresh with its partial artifacts"}
   command_issued a#1 {"command":"restart_node","iter":1,"node_id":"a"}
   node_started a#1
   (awaiting_user)
@@ -1181,12 +1245,32 @@ loop {"id": "items", "kind": "collection", "members": ["fan"], "over": "items"}
     // An interruption may leave the session alive: it is replaced, its neighbour's is not. Nor is that
     // of a lap already done.
     let died = r#"node_interrupted a#1 {"reason": "outputs refused"}"#;
-    let not_launched = r#"node_interrupted w#2 {"reason": "spawn_aborted: no binary"}"#;
-    let fail = r#"c answers {"verdict": "FAIL"}"#;
     let lap_2 = r#"loop_iter_started {"loop_node_id": "turn", "iter": 2, "max_iter": 5}"#;
+    let not_launched = r#"node_interrupted w#2 {"reason": "spawn_aborted: no binary"}"#;
+    // The same lap by the button or a command of its node, given the lap it reads.
+    for kind in ["restart_node", "recover_node", "start_node"] {
+        let play = Play::on(LOOP).await;
+        let before = ["launch", "w", r#"c answers {"verdict": "FAIL"}"#, lap_2];
+        for gesture in before.into_iter().chain([not_launched]) {
+            play.gesture(gesture).await;
+        }
+        let lap = state(&play.w, "r1").nodes["w"].iter;
+        let command = json!({ "kind": kind, "node_id": "w", "iter": lap }).to_string();
+        let answer = play.gesture(&command).await;
+        assert!(answer.starts_with("  answered 200"), "{kind}: {answer}");
+        assert_eq!(launched(&play.w, "w"), [1, 2], "{kind}: {answer}");
+        let run = state(&play.w, "r1");
+        assert_eq!(run.status, RunStatus::Running, "{kind}");
+        assert_eq!(run.nodes["w"].status, NodeStatus::Running, "{kind}");
+    }
+    let fail = r#"c answers {"verdict": "FAIL"}"#;
     for (graph, before, expected) in [
         (PAIR, &["launch", died][..], &["pdo-r1-a-iter-1"][..]),
-        (LOOP, &["launch", "w", fail, lap_2, not_launched], &[]),
+        (
+            LOOP,
+            &["launch", "w", fail, lap_2, not_launched],
+            &["pdo-r1-w-iter-2"],
+        ),
     ] {
         let play = Play::on(graph).await;
         for gesture in before {
@@ -1199,6 +1283,15 @@ loop {"id": "items", "kind": "collection", "members": ["fan"], "over": "items"}
         killed.retain(|session| session.contains("-iter-"));
         assert_eq!(killed, expected);
     }
+}
+
+/// The laps of `node` launched so far.
+fn launched(w: &World, node: &str) -> Vec<i64> {
+    let events = w.store.events.lock().unwrap();
+    let starts = events.iter().filter(|event| {
+        event.kind == EventKind::NodeStarted && event.node_id.as_deref() == Some(node)
+    });
+    starts.filter_map(|event| event.iter).collect()
 }
 
 /// On a finished Run it is the scheduler that starts the nodes: the answer names them all the same
@@ -1528,7 +1621,6 @@ async fn the_operator_and_the_cap() {
 > start c
   answered 409 {"cap":1,"error":"session cap reached","live_sessions":1}
 > {"kind": "start_node", "node_id": "c"}
-  command_issued c {"command":"start_node","node_id":"c","override_ports":null}
   answered 409 {"cap":1,"error":"session cap reached","live_sessions":1}
 > {"kind": "inject_artifact", "path": "b/iter-1/out/output.md", "content": "by hand"}
   command_issued {"command":"inject_artifact","path":"b/iter-1/out/output.md"}
@@ -1573,7 +1665,7 @@ node {"id": "b", "auto_fail": true}
   node_started a#2
   answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["end"],"iter":2,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":2,"node_id":"a"}]}
 > fail b {"reason": "broken"}
-  node_failed b#1 {"reason":"broken"}
+  node_failed b#1 {"ends_run":true,"reason":"broken"}
   run_failed {"reason":"broken"}
   (failed)
   answered 200 ok
@@ -1670,78 +1762,171 @@ loop {"id": "fan", "kind": "collection", "members": ["work"], "over": "items"}
     .await;
 }
 
-/// A Run that never started takes no command, and nothing is written about it. A Run erased says so
-/// before it reads what is asked.
+/// A mistyped Run never reads as a success: whatever is asked of it, the answer is the same and nothing
+/// is left under its name (CORE-664). A Run erased says so before it reads what is asked.
 #[tokio::test(start_paused = true)]
 async fn commands_on_a_run_that_is_not_there() {
-    // Left open: these write about a Run that is not there, instead of refusing like the others.
-    let write_first = [
-        "inject_artifact",
-        "kill_node",
-        "mark_node_done",
-        "rename_run",
-        "skip_node",
-        "start_node",
+    const NOT_FOUND: &str = "  answered 404 {\"error\":\"run not found\"}\n";
+    let unread = [
+        (
+            r#"{"kind": "kill_node"}"#,
+            "  answered 400 {\"error\":\"node_id required for kill_node\"}\n",
+        ),
+        (
+            r#"{"kind": "ghost"}"#,
+            "  answered 400 {\"error\":\"unknown command: ghost\"}\n",
+        ),
     ];
-    let unread = [r#"{"kind": "kill_node"}"#, r#"{"kind": "ghost"}"#];
     let commands = EVERY_COMMAND.iter().map(|(command, _)| *command);
-    for command in commands.filter(|c| c.starts_with('{')).chain(unread) {
+    let commands = commands.filter(|command| command.starts_with('{'));
+    let commands = commands.map(|command| (command, NOT_FOUND));
+    for (command, expected) in commands.chain(unread) {
         let play = Play::of(world());
-        let written = || kinds(&play.w, "r1").len();
-        let kind = command.split('"').nth(3).unwrap();
-        if !write_first.contains(&kind) && !unread.contains(&command) {
-            let answer = play.gesture(command).await;
-            let expected = match kind {
-                "release_node_completion" => "answered 404 {\"error\":\"run_not_found\"",
-                "recover_node" => "answered 404 run not found",
-                _ => "answered 404 {\"error\":\"run not found\"}",
-            };
-            assert!(answer.contains(expected), "{command}: {answer}");
-            assert_eq!(written(), 0, "{command}");
-        }
-        play.w.store.forgotten.lock().unwrap().insert("r1".into());
+        let nothing_written = |why: &str| {
+            assert!(kinds(&play.w, "r1").is_empty(), "{command}, {why}");
+            let folder = play.w.repo.path().join(".pdo/runs/r1");
+            assert!(!folder.exists(), "{command}, {why}");
+        };
+        assert_eq!(play.gesture(command).await, expected, "{command}");
+        nothing_written("asked");
+        // Who may not send it does not learn which Runs there are.
         *play.w.host.refuse.lock().unwrap() = true;
+        let refused = if expected == NOT_FOUND {
+            "answered 403"
+        } else {
+            expected
+        };
+        let answer = play.gesture(command).await;
+        assert!(answer.contains(refused), "{command}: {answer}");
+        nothing_written("refused");
+        play.w.store.forgotten.lock().unwrap().insert("r1".into());
         play.w.host.asked.lock().unwrap().clear();
-        let before = written();
         assert_eq!(
             play.gesture(command).await,
             "  answered 410 {\"error\":\"run r1 has been forgotten\"}\n",
             "{command}"
         );
-        assert_eq!(written(), before, "{command}");
+        nothing_written("forgotten");
         assert!(play.w.host.asked.lock().unwrap().is_empty(), "{command}");
     }
     for button in ["start a", "stop a", "retry a", "preview a"] {
         let play = Play::of(world());
-        let answer = play.gesture(button).await;
-        let expected = "  answered 404 {\"error\":\"run not found\"}\n";
-        assert_eq!(answer, expected, "{button}");
+        assert_eq!(play.gesture(button).await, NOT_FOUND, "{button}");
         assert!(kinds(&play.w, "r1").is_empty(), "{button}");
     }
+    // Its name is one of a Run, never of a place on the disk.
+    let w = world();
+    let inject = json!({ "kind": "inject_artifact", "path": "a/b.md", "content": "x" });
+    let inject = serde_json::from_value(inject).unwrap();
+    let elsewhere = "../elsewhere".to_string();
+    let answer = w
+        .runs
+        .run_command(&Actor::LocalOperator, elsewhere, inject)
+        .await;
+    assert_eq!(answer.status(), 404);
+    assert!(!w.repo.path().join(".pdo/elsewhere").exists());
 }
 
-/// The session of a node ends with it, whoever ends it.
+/// The session of a node ends with it, whoever ends it, and no other does but by the end of its Run.
 #[tokio::test(start_paused = true)]
 async fn a_node_that_ends_takes_its_session_with_it() {
-    for gesture in [
-        "a",
-        r#"{"kind": "mark_node_done", "node_id": "a"}"#,
-        r#"{"kind": "kill_node", "node_id": "a"}"#,
-        r#"{"kind": "restart_node", "node_id": "a"}"#,
-        r#"{"kind": "cancel_run"}"#,
-        "stop a",
-        "retry a",
-        r#"fail a {"reason": "broken"}"#,
+    const SKIP: &str = r#"{"kind": "skip_node", "node_id": "a"}"#;
+    const CANCEL: &str = r#"{"kind": "cancel_run"}"#;
+    let asks = r#"node_awaiting_user a#1 {"cause": "declared"}"#;
+    for (before, gesture) in [
+        ("tick", "a"),
+        ("tick", r#"{"kind": "mark_node_done", "node_id": "a"}"#),
+        ("tick", r#"{"kind": "kill_node", "node_id": "a"}"#),
+        ("tick", r#"{"kind": "restart_node", "node_id": "a"}"#),
+        ("tick", SKIP),
+        (asks, SKIP),
+        ("tick", CANCEL),
+        ("tick", "stop a"),
+        ("tick", "retry a"),
+        ("tick", r#"fail a {"reason": "broken"}"#),
     ] {
-        let play = Play::on("start -> a\na -> end").await;
+        let play = Play::on("start -> a\nstart -> b\na -> c\nb -> c\nc -> end").await;
         play.gesture("launch").await;
-        let session = "pdo-r1-a-iter-1".to_string();
-        assert!(play.w.tmux.live.lock().unwrap().contains(&session));
+        let sessions = ["pdo-r1-a-iter-1", "pdo-r1-b-iter-1"].map(String::from);
+        let live = play.w.tmux.live.lock().unwrap().clone();
+        assert!(sessions.iter().all(|session| live.contains(session)));
         write_out(&play.w, "r1", "a");
+        play.gesture(before).await;
         let answer = play.gesture(gesture).await;
         assert!(!answer.contains("error"), "{gesture}: {answer}");
-        let killed = play.w.tmux.killed.lock().unwrap().contains(&session);
-        assert!(killed, "{gesture}");
+        let killed = play.w.tmux.killed.lock().unwrap();
+        let killed = sessions.map(|session| killed.contains(&session));
+        assert_eq!(killed, [true, gesture == CANCEL], "{before}, {gesture}");
+    }
+    // An item of a collection: its session alone.
+    let play = Play::on(
+        r#"
+start -> gen
+gen -> item
+item -> end
+loop {"id": "fan", "kind": "collection", "members": ["item"], "over": "topics"}
+"#,
+    )
+    .await;
+    for gesture in [
+        "launch",
+        r#"gen {"topics": ["x", "y"]}"#,
+        r#"{"kind": "skip_node", "node_id": "item", "iter": 1}"#,
+    ] {
+        play.gesture(gesture).await;
+    }
+    let live = play.w.tmux.live.lock().unwrap();
+    let live = [1, 2].map(|item| live.contains(&format!("pdo-r1-item-iter-{item}")));
+    assert_eq!(live, [false, true]);
+}
+
+/// The request of a node settled by hand is abandoned while the Run goes on: the next node starts all
+/// the same, in the name of who asked (CORE-678).
+#[tokio::test]
+async fn a_node_settled_by_a_request_that_is_abandoned() {
+    for command in ["skip_node", "mark_node_done"] {
+        let w = world();
+        seed_relay(&w, "r1").await;
+        advance_run(&w.runs, "r1").await;
+        write_out(&w, "r1", "worker");
+        let alive = |node: &str| {
+            let live = w.tmux.live.lock().unwrap();
+            live.contains(&format!("pdo-r1-{node}-iter-1"))
+        };
+        assert!(alive("worker"), "{command}");
+        let starting = Arc::new(Pause {
+            kind: EventKind::NodeStarted,
+            reached: Default::default(),
+            go: Default::default(),
+        });
+        *w.store.pause.lock().unwrap() = Some(starting.clone());
+        let alice = Actor::Identified {
+            namespace: "test".into(),
+            id: "alice".into(),
+        };
+        let (runs, who) = (w.runs.clone(), alice.clone());
+        let json = json!({ "kind": command, "node_id": "worker", "iter": 1 });
+        let request = tokio::spawn(async move {
+            let request = serde_json::from_value(json).unwrap();
+            runs.run_command(&who, "r1".into(), request).await.status()
+        });
+        let reached = starting.reached.notified();
+        let reached = tokio::time::timeout(Duration::from_secs(10), reached).await;
+        reached.expect("`second` never started");
+        assert!(
+            !alive("worker"),
+            "{command}: its agent ends before the next"
+        );
+        request.abort();
+        assert!(request.await.unwrap_err().is_cancelled(), "{command}");
+        starting.go.notify_one();
+        settle().await;
+        assert!(alive("second"), "{command}: started without a session");
+        let events = w.store.events.lock().unwrap();
+        let second = events.iter().find(|event| {
+            event.kind == EventKind::NodeStarted && event.node_id.as_deref() == Some("second")
+        });
+        assert_eq!(second.unwrap().actor(), Some(alice), "{command}");
     }
 }
 

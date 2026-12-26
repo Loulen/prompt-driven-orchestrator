@@ -5,7 +5,6 @@ use pretty_assertions::assert_eq;
 use super::*;
 
 /// The nodes with a session to look at: those at work, and those whose agent waits in its session.
-/// Left open: the laps of a collection, where several run at once and only the latest is looked at.
 #[test]
 fn the_nodes_that_hold_a_session() {
     let waits = |cause| format!("> node_awaiting_user work#2 {{\"cause\": \"{cause}\"}}");
@@ -37,6 +36,31 @@ fn the_nodes_that_hold_a_session() {
             "{then}, set aside"
         );
     }
+}
+
+/// Every item of a collection at work is looked at, whatever its node reads, and each on its own wait
+/// (CORE-670).
+#[test]
+fn the_items_that_hold_a_session() {
+    let items = |then: &str| {
+        let journal = format!(
+            r#"> run_started
+> collection_started {{"region_id": "fan", "entry": "work", "members": ["work"], "total_items": 3}}
+> node_started work#1
+> node_started work#2
+> node_started work#3
+{then}"#
+        );
+        let held =
+            session_holding_nodes(&journal::events(&journal), &journal::run(&journal)).into_iter();
+        held.map(|(_, item, waits)| (item, waits))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(items(""), [(1, false), (2, false), (3, false)]);
+    assert_eq!(items("> node_completed work#3"), [(1, false), (2, false)]);
+    let asks = r#"> node_awaiting_user work#1 {"cause": "declared"}
+> node_awaiting_user work#2 {"cause": "children_pending"}"#;
+    assert_eq!(items(asks), [(1, true), (3, false)]);
 }
 
 /// `stored`, then the environment, then off. A word that means nothing is not a no.

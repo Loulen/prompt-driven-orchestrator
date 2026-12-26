@@ -422,6 +422,46 @@ dump <- gen (every lap) (folder): gen/iter-1/dump, gen/iter-2/dump"#
         );
     }
 
+    /// A lap a Retry plays again reads what was completed before it (CORE-643): the lap before, or every
+    /// lap before on a repeated edge. A node that feeds itself too.
+    #[test]
+    fn what_a_lap_played_again_reads() {
+        const GRAPH: &str = "
+start -> build
+check -> build
+build -> check
+build -> check.all repeated
+self -> self
+check -> end
+";
+        let laps = |node: &str, count: i64| {
+            let lap = |i| format!("> node_started {node}#{i}\n> node_completed {node}#{i}\n");
+            (1..=count).map(lap).collect::<String>()
+        };
+        let again =
+            |node: &str, lap: i64| format!("> node_invalidated {node} {{\"from_lap\": {lap}}}\n");
+        let retried = laps("build", 3) + &again("build", 3);
+        assert_str_eq!(
+            reads(GRAPH, &retried, "check", 3),
+            r#"in <- build: build/iter-2/out/output.md
+all <- build (every lap): build/iter-1/out/output.md, build/iter-2/out/output.md"#
+        );
+        let fed_by_itself = laps("self", 1) + "> node_started self#2\n> node_stopped self#2\n";
+        let fed_by_itself = fed_by_itself + &again("self", 2) + "> node_started self#2";
+        assert_str_eq!(
+            reads(GRAPH, &fed_by_itself, "self", 2),
+            r#"in <- self: self/iter-1/out/output.md"#
+        );
+        // Once `check` has ended lap 2 it still shows the lap it had read, not the one built since.
+        let built_since = laps("build", 1) + &again("build", 2) + &laps("check", 2);
+        let built_since = built_since + "> node_started build#2\n> node_completed build#2";
+        assert_str_eq!(
+            reads(GRAPH, &built_since, "check", 2),
+            r#"in <- build: build/iter-1/out/output.md
+all <- build (every lap): build/iter-1/out/output.md"#
+        );
+    }
+
     /// After a collection, every item, in the order of the items.
     #[test]
     fn what_a_node_after_a_collection_reads() {

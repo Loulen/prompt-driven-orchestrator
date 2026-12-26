@@ -329,7 +329,7 @@ mod tests {
     }
 
     /// The laps of a collection all start at once: one that did not never will. Once they have all
-    /// started, a region still open is left to the operator, never failed.
+    /// started, the one that ended without its result holds the Run.
     #[test]
     fn a_collection_with_laps_that_never_started_is_stalled() {
         let graph = "start -> list\nlist -> work\nwork -> end\n\
@@ -347,6 +347,76 @@ mod tests {
             "{one_of_three}\n> node_started work#2\n> node_completed work#2\n> node_started work#3\n\
              > node_failed work#3"
         );
-        assert_eq!(stalled(graph, &all, Some(120)), "-");
+        assert_eq!(
+            stalled(graph, &all, Some(120)),
+            "run_stalled: no live node and nothing schedulable; blocked behind: work item 3"
+        );
+    }
+
+    /// An item that ended without its result holds its collection, once the others have ended: the
+    /// barrier waits for it, and only a person starts it again (CORE-644).
+    #[test]
+    fn an_item_without_its_result_stalls_its_collection() {
+        let graph = "start -> list\nlist -> work\nwork -> end\n\
+                     loop {\"id\": \"fan\", \"kind\": \"collection\", \"members\": [\"work\"], \"over\": \"items\"}";
+        let items = |ends: &[&str]| {
+            let count = ends.len();
+            let mut log = format!(
+                "> run_started\n> node_started list#1\n> node_completed list#1\n\
+                 > collection_started {{\"region_id\": \"fan\", \"entry\": \"work\", \"members\": [\"work\"], \"total_items\": {count}}}"
+            );
+            for item in 1..=count {
+                log += &format!("\n> node_started work#{item}");
+            }
+            // `end work#item`, in the order the items end: the node reads the last one.
+            for end in ends.iter().filter(|end| !end.is_empty()) {
+                log += &format!("\n> node_{end}");
+            }
+            log
+        };
+        let blocked = |names: &str| {
+            format!("run_stalled: no live node and nothing schedulable; blocked behind: {names}")
+        };
+        let long = Some(100_000);
+        for (ends, idle, expected) in [
+            // The node reads completed, then failed.
+            (
+                ["failed work#2", "completed work#1", "completed work#3"],
+                Some(0),
+                blocked("work item 2"),
+            ),
+            (
+                ["completed work#1", "completed work#3", "failed work#2"],
+                Some(0),
+                blocked("work item 2"),
+            ),
+            (
+                ["failed work#1", "failed work#3", "completed work#2"],
+                Some(0),
+                blocked("work item 1, work item 3"),
+            ),
+            // One still works, whatever its node reads.
+            (["failed work#2", "completed work#1", ""], long, "-".into()),
+            (["completed work#1", "failed work#2", ""], long, "-".into()),
+            // A Retry stops the item at work before it takes it out: read in between, nothing is wrong.
+            (
+                ["completed work#1", "failed work#3", "stopped work#2"],
+                Some(SPAWN_STALL_GRACE_SECS - 1),
+                "-".into(),
+            ),
+            (
+                ["completed work#1", "completed work#3", "stopped work#2"],
+                None,
+                "-".into(),
+            ),
+            (
+                ["completed work#1", "completed work#3", "stopped work#2"],
+                Some(SPAWN_STALL_GRACE_SECS),
+                blocked("work item 2"),
+            ),
+        ] {
+            let log = items(&ends);
+            assert_eq!(stalled(graph, &log, idle), expected, "{log} {idle:?}");
+        }
     }
 }

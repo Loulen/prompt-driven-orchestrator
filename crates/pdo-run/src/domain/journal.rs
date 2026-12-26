@@ -139,7 +139,12 @@ fn lines(run: &RunState, named: &BTreeSet<&str>) -> Lines {
     for (id, node) in seen["nodes"].as_object_mut().unwrap() {
         node["completed_iters"] = json!(run.completed_iters(id));
         node["latest_completed_iter"] = json!(run.latest_completed_iter(id));
+        // Its branch was not taken, and a lap it completed before still delivers.
+        node["still_delivers"] = json!(run.is_pruned(id) && !run.delivers_nothing(id));
     }
+    let out_of_the_run = named.iter().filter(|id| !run.nodes.contains_key(**id));
+    let kept = out_of_the_run.map(|id| (id.to_string(), json!(run.completed_iters(id))));
+    seen["(laps kept)"] = kept.collect();
     let mut out = Lines::new();
     walk("run", &seen, &mut out);
     out

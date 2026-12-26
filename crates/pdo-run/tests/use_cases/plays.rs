@@ -770,7 +770,8 @@ loop {"id": "fix", "kind": "bounded", "members": ["build", "test", "check"], "ma
   node_started check#3
      - in: read test#3/out
 > retry test
-  node_invalidated check, end, test
+  node_stopped check#3 {"reason":"stopped_by_user"}
+  node_invalidated check from lap 3, end, test from lap 3
   node_started test#3
      - in: read build#3/out
   answered 200 {"base_sha":null,"interrupted_git_ops":[],"invalidated":["check","end"],"iter":3,"ok":true,"reused_sub_worktree":false,"spawned":[{"iter":3,"node_id":"test"}]}
@@ -2231,8 +2232,8 @@ node {"id": "lonely", "on_demand": true}
   run_completed
   (completed)
 > {"kind": "start_node", "node_id": "aside"}
-  command_issued aside {"command":"start_node","node_id":"aside","override_ports":null}
   command_issued {"command":"reopen_run"}
+  command_issued aside {"command":"start_node","node_id":"aside","override_ports":null}
   node_started aside#1
   answered 200 {"iter":1,"ok":true}
 > aside
@@ -2418,7 +2419,8 @@ set {"wait_for_started_nodes": true}
 "#,
     )
     .await;
-    // Sent to `End` by hand, it waits all the same.
+    // Sent to `End` by hand, before it says no or after, it waits all the same, and the way is not asked
+    // for again (CORE-669).
     plays(
         r#"
 start -> a
@@ -2440,6 +2442,41 @@ set {"wait_for_started_nodes": true}
   command_issued {"command":"force_route","from":"a","target":"end"}
   command_issued {"command":"resume_run"}
   answered 200 ?
+> tick
+> slow
+  node_completed slow#1
+  run_completed
+  (completed)
+> tick
+  (completed)
+"#,
+    )
+    .await;
+    plays(
+        r#"
+start -> a
+start -> slow
+a -> b when {"ok": {"eq": true}}
+b -> end
+set {"wait_for_started_nodes": true}
+"#,
+        r#"
+> launch
+  node_started a#1
+  node_started slow#1
+> {"kind": "force_route", "from": "a", "target": "end"}
+  command_issued {"command":"force_route","from":"a","target":"end"}
+  answered 200 {"noop":true,"ok":true,"reason":"no eligible spawn"}
+> a {"ok": false}
+  node_completed a#1
+  node_completed b#1 {"reason":"structurally unreachable: every incoming edge to 'b' is dead (its producing branch was not taken)","skipped":true,"source":"auto_skip_unreachable"}
+> tick
+> slow
+  node_completed slow#1
+  run_completed
+  (completed)
+> tick
+  (completed)
 "#,
     )
     .await;
@@ -2792,8 +2829,8 @@ ok -> end
 > tick
   (awaiting_user)
 > {"kind": "start_node", "node_id": "ok"}
-  command_issued ok {"command":"start_node","node_id":"ok","override_ports":null}
   command_issued {"command":"reopen_run"}
+  command_issued ok {"command":"start_node","node_id":"ok","override_ports":null}
   node_started ok#2
      - in: not taken — the branch from its upstream gen was not taken in this Run. Work without it.
   answered 200 {"iter":2,"ok":true}

@@ -2,7 +2,8 @@
 //!
 //! The pipeline is written as in `src/domain/graph_text.rs`. The play is one gesture per `> ` line,
 //! then the events it added to the Run's log. A node that starts is followed by what it reads,
-//! `in: gen#1/out` for the port `out` of the first lap of `gen`.
+//! `in: gen#1/out` for the port `out` of the first lap of `gen`. A node thrown away by a Retry goes
+//! whole, `work from lap 2` keeps its laps before, `work#2` its other items.
 //!
 //! The gestures:
 //!
@@ -12,7 +13,8 @@
 //!   routed from that answer;
 //! - `> {"kind": "end_region", …}` is a command of the operator, `> retry build` the button of a
 //!   node (`start`, `stop`, `retry` and its `preview`) or what its agent says (`done`, `release`,
-//!   `fail` and `skip` with a reason): each is followed by what it answers;
+//!   `fail` and `skip` with a reason): each is followed by what it answers. `> retry work {"iter": 2}`
+//!   names an item of a collection;
 //! - `> node_failed build#1 {…}`, `> run_failed` and `> loop_iter_started {…}` are events that came from
 //!   elsewhere;
 //! - `> boss launches c1` starts a child Run from a node, `> child c1 run_failed` is an event of that
@@ -372,7 +374,14 @@ impl Play {
         let mut thrown = Vec::new();
         for event in events[*seen..].iter().filter(|event| event.run_id == "r1") {
             if event.kind == EventKind::NodeInvalidated {
-                thrown.extend(event.node_id.clone());
+                let lap = |key| event.payload.as_ref()?.get(key)?.as_i64();
+                let laps = match (lap("lap"), lap("from_lap")) {
+                    (Some(item), _) => format!("#{item}"),
+                    (_, Some(first)) => format!(" from lap {first}"),
+                    _ => String::new(),
+                };
+                let node = event.node_id.as_deref().unwrap();
+                thrown.push(format!("{node}{laps}"));
                 continue;
             }
             tell_thrown(&mut out, &mut thrown);

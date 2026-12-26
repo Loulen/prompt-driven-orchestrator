@@ -142,4 +142,20 @@ mod tests {
             assert_eq!(started_nodes_alive(&run), holds, "{event}");
         }
     }
+
+    /// The node of a collection reads the last of its items to complete: it is alive as long as another
+    /// one is at work, and has not reached `End` meanwhile (CORE-669).
+    #[test]
+    fn a_node_with_an_item_at_work_holds_the_end_whatever_it_reads() {
+        let two = r#"> run_started
+> collection_started {"region_id": "fan", "entry": "n", "members": ["n"], "total_items": 2}
+> node_started n#1
+> node_started n#2
+> node_completed n#2"#;
+        let run = journal::run(two);
+        assert_eq!(run.nodes["n"].status, NodeStatus::Completed);
+        assert_eq!(started_nodes_alive(&run), 1);
+        let run = journal::run(&format!("{two}\n> node_completed n#1"));
+        assert_eq!(started_nodes_alive(&run), 0);
+    }
 }

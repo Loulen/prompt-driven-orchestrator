@@ -139,6 +139,48 @@ fn laps_waits_and_skips_of_a_node() {
 > node_stopped gone#1
 "#,
     );
+    // Back with its Runner, a session keeps its start and the waits it had.
+    follow(
+        r#"
+> run_started
+  run: pipeline_name "", run_id run-1, sandbox off, started_at @0, status running
+> node_started a#1
+  nodes.a: iter 1, started_at @1, status running
+  nodes.a.iterations[0]: iter 1, started_at @1, status running
+  run: sessions_spawned 1
+> node_awaiting_user a#1 {"cause": "declared"}
+  nodes.a: status awaiting_user
+  nodes.a.awaiting: cause declared, since @2
+  nodes.a.iterations[0]: open_wait_since @2, status awaiting_user
+  run: status awaiting_user
+> node_resumed a#1
+  nodes.a: status running
+  no nodes.a.awaiting
+  nodes.a.iterations[0]: no open_wait_since, status running, waited_ms 60000
+  run: status running
+> node_interrupted a#1
+  nodes.a: status interrupted
+  nodes.a.iterations[0]: status interrupted
+  run: status awaiting_user
+> node_started a#1 {"attempt": 1, "back": true}
+  nodes.a: status running
+  nodes.a.iterations[0]: status running
+  run: sessions_spawned 2, status running
+> node_awaiting_user a#1 {"cause": "declared"}
+  nodes.a: status awaiting_user
+  nodes.a.awaiting: cause declared, since @6
+  nodes.a.iterations[0]: open_wait_since @6, status awaiting_user
+  run: status awaiting_user
+> node_resumed a#1
+  nodes.a: status running
+  no nodes.a.awaiting
+  nodes.a.iterations[0]: no open_wait_since, status running, waited_ms 120000
+  run: status running
+> node_completed a#1
+  nodes.a: completed_at @8, completed_iters [1], latest_completed_iter 1, status completed
+  nodes.a.iterations[0]: completed_at @8, status completed
+"#,
+    );
     // Two nodes wait: the Run says what one of them asks.
     follow(
         r#"

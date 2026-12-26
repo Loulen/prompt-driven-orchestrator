@@ -27,6 +27,7 @@ fn what_the_guard_answers_in_each_status_of_a_run() {
         "node_interrupted",
         "node_stale",
         "run_completed",
+        "run_halted",
         "run_resumed",
         "command_issued",
     ];
@@ -63,6 +64,7 @@ fn what_the_guard_answers_in_each_status_of_a_run() {
     node_stopped a#1
     node_completed cut#1 {"source": "skip_node", "skipped": true}
     run_completed
+    run_halted
     run_resumed
     command_issued
   ignored, node done iter 1 is already completed: duplicate completion ignored:
@@ -91,6 +93,7 @@ awaiting_user
     node_stopped a#1
     node_completed cut#1 {"source": "skip_node", "skipped": true}
     run_completed
+    run_halted
     run_resumed
     command_issued
   ignored, node done iter 1 is already completed: duplicate completion ignored:
@@ -118,6 +121,7 @@ paused
     node_stale a#1
     node_stopped a#1
     node_completed cut#1 {"source": "skip_node", "skipped": true}
+    run_halted
     run_resumed
     command_issued
   ignored, node done iter 1 is already completed: duplicate completion ignored:
@@ -132,6 +136,8 @@ paused
     node_interrupted
   refused, stale event without node_id:
     node_stale
+  refused, run run-1 is Paused: cannot complete it:
+    run_completed
   retry: Some("run run-1 is Paused: no scheduling on a non-running run — resume the run first")
 completed
   refused, run run-1 is Completed: no scheduling on a non-running run — resume the run first:
@@ -145,6 +151,7 @@ completed
     node_interrupted a#1
     node_stale a#1
     node_stopped a#1
+    run_halted
     run_resumed
     command_issued
   refused, run run-1 is Completed: cannot complete node cut iter 1 — resume the run first:
@@ -174,7 +181,7 @@ failed
     node_interrupted a#1
     node_stale a#1
     node_stopped a#1
-    run_completed
+    run_halted
     run_resumed
     command_issued
   refused, run run-1 is Failed: cannot complete node cut iter 1 — resume the run first:
@@ -189,6 +196,8 @@ failed
     node_interrupted
   refused, stale event without node_id:
     node_stale
+  refused, run run-1 is Failed: cannot complete it:
+    run_completed
   retry: Some("run run-1 is Failed: no scheduling on a non-running run — resume the run first")
 skipped
   refused, run run-1 is Skipped: no scheduling on a non-running run — resume the run first:
@@ -202,6 +211,7 @@ skipped
     node_interrupted a#1
     node_stale a#1
     node_stopped a#1
+    run_halted
     run_resumed
     command_issued
   refused, run run-1 is Skipped: cannot complete node cut iter 1 — resume the run first:
@@ -216,6 +226,8 @@ skipped
     node_interrupted
   refused, stale event without node_id:
     node_stale
+  refused, run run-1 is Skipped: cannot complete it:
+    run_completed
   retry: Some("run run-1 is Skipped: no scheduling on a non-running run — resume the run first")
 halted
   refused, run run-1 is Halted: no scheduling on a non-running run — resume the run first:
@@ -229,6 +241,7 @@ halted
     node_interrupted a#1
     node_stale a#1
     node_stopped a#1
+    run_halted
     run_resumed
     command_issued
   refused, run run-1 is Halted: cannot complete node cut iter 1 — resume the run first:
@@ -243,6 +256,8 @@ halted
     node_interrupted
   refused, stale event without node_id:
     node_stale
+  refused, run run-1 is Halted: cannot complete it:
+    run_completed
   retry: Some("run run-1 is Halted: no scheduling on a non-running run — resume the run first")
 archived
   refused, run run-1 is Archived: no scheduling on a non-running run — resume the run first:
@@ -256,6 +271,7 @@ archived
     node_interrupted a#1
     node_stale a#1
     node_stopped a#1
+    run_halted
     run_resumed
     command_issued
   refused, run run-1 is Archived: cannot complete node cut iter 1 — resume the run first:
@@ -270,9 +286,28 @@ archived
     node_interrupted
   refused, stale event without node_id:
     node_stale
+  refused, run run-1 is Archived: cannot complete it:
+    run_completed
   retry: Some("run run-1 is Archived: no scheduling on a non-running run — resume the run first")
 "#
     );
+    // A Run its routing parked is not over; one that waits for its user for another reason may be.
+    let ends = |park: String| {
+        let run = run(&format!("> run_started\n> run_interrupted {park}"));
+        answer(Some(&run), "run_completed")
+    };
+    let parked = |code: &str| ends(format!(r#"{{"reason_code": "{code}"}}"#));
+    for code in [
+        "unrouted",
+        "region_exhausted",
+        "region_ended_unrouted",
+        "region_budget_exhausted",
+    ] {
+        let refused =
+            format!("refused, run run-1 is parked by its routing ({code}): cannot complete it");
+        assert_eq!(parked(code), refused);
+    }
+    assert_eq!(parked("session_died"), "allowed");
     // Nothing to compare with before the Run has a state.
     assert_eq!(answer(None, "node_started a#1"), "allowed");
 }

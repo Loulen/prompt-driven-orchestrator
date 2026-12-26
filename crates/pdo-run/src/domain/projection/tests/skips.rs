@@ -136,11 +136,11 @@ fn a_lap_of_a_collection_skipped_by_hand() {
   nodes.a.iterations[1]: iter 2, started_at @3, status running
   run: sessions_spawned 2
 > node_interrupted a#1 {"reason": "boot_recovery: its session is gone"}
-  nodes.a.iterations[0]: status interrupted
-> node_interrupted a#2 {"reason": "boot_recovery: its session is gone"}
   nodes.a: failure_reason "boot_recovery: its session is gone", status interrupted
-  nodes.a.iterations[1]: status interrupted
+  nodes.a.iterations[0]: status interrupted
   run: awaiting_reason "boot_recovery: its session is gone", awaiting_reason_code boot_recovery, status awaiting_user
+> node_interrupted a#2 {"reason": "boot_recovery: its session is gone"}
+  nodes.a.iterations[1]: status interrupted
 > node_completed a#1 {"source": "skip_node", "skipped": true, "reason": "skipped locally by operator"}
   nodes.a: completed_iters [1], latest_completed_iter 1
   nodes.a.iterations[0]: completed_at @6, status skipped
@@ -160,11 +160,11 @@ fn a_lap_of_a_collection_skipped_by_hand() {
   nodes.b.iterations[1]: iter 2, started_at @10, status running
   run: sessions_spawned 4
 > node_interrupted b#1 {"reason": "boot_recovery: its session is gone"}
-  nodes.b.iterations[0]: status interrupted
-> node_interrupted b#2 {"reason": "boot_recovery: its session is gone"}
   nodes.b: failure_reason "boot_recovery: its session is gone", status interrupted
-  nodes.b.iterations[1]: status interrupted
+  nodes.b.iterations[0]: status interrupted
   run: awaiting_reason "boot_recovery: its session is gone", awaiting_reason_code boot_recovery, status awaiting_user
+> node_interrupted b#2 {"reason": "boot_recovery: its session is gone"}
+  nodes.b.iterations[1]: status interrupted
 > node_completed b#2 {"source": "skip_node", "skipped": true, "reason": "skipped locally by operator"}
   nodes.b: completed_iters [2], latest_completed_iter 2
   nodes.b.iterations[1]: completed_at @13, status skipped

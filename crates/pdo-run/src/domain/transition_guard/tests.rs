@@ -18,12 +18,9 @@ fn answer(state: Option<&RunState>, asked: &str) -> String {
 
 /// What the tables do not ask, by status: the guard has an answer there that a document of PDO
 /// contradicts, or that none of them gives.
-const LEFT_OPEN: [(&str, &[&str]); 9] = [
+const LEFT_OPEN: [(&str, &[&str]); 8] = [
     ("completed", &["node_stopped a#2", DONE_AGAIN]),
-    (
-        "skipped",
-        &["node_stopped a#2", DONE_AGAIN, "run_completed"],
-    ),
+    ("skipped", &["node_stopped a#2", DONE_AGAIN]),
     ("running its next lap", &["node_stopped a#2"]),
     (
         "failed",
@@ -35,9 +32,8 @@ const LEFT_OPEN: [(&str, &[&str]); 9] = [
     ),
     ("stale", &[MARKED_DONE]),
     ("interrupted before it started", &[MARKED_DONE]),
-    ("paused", &["run_completed"]),
-    ("halted", &[DONE_AGAIN, "run_completed"]),
-    ("archived", &[DONE_AGAIN, "run_completed"]),
+    ("halted", &[DONE_AGAIN]),
+    ("archived", &[DONE_AGAIN]),
 ];
 /// `pdo skip`, said by the agent itself.
 const OWN_SKIP: &str = r#"node_completed a#2 {"skipped": true, "reason": "nothing to do"}"#;

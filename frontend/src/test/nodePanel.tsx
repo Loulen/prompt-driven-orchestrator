@@ -25,6 +25,7 @@ import { type Asked, fakeDaemon } from "./daemon";
 import NodePanelHost from "./NodePanelHost";
 import { at, setClock } from "./clock";
 import { settled } from "./hands";
+import { undoes } from "./runs";
 import { seen } from "./seen";
 import { layTerminalsOut } from "./terminals";
 
@@ -100,7 +101,7 @@ function stand(seed: Seed) {
     "GET /settings": { max_attachments_mb: { effective: 50 } },
     "GET /sessions/*/pty/access": null,
     "GET /runs/*/nodes/*/pane": { content: "", session_name: "", resumed: false, stale: false, source: "unavailable" },
-    "GET /runs/*/nodes/*/retry/preview": { downstream: [], affected_count: 0, with_artifacts: [] },
+    "GET /runs/*/nodes/*/retry/preview": undoes(),
     "POST /runs/*/nodes/*/retry": { ok: true, iter: 2, invalidated: [] },
     "POST /runs/*/nodes/*/start": { ok: true, iter: 1 },
     "POST /runs/*/nodes/*/stop": null,

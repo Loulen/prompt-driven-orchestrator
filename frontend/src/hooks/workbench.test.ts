@@ -134,6 +134,8 @@ it("the panes keep the widths they were given, each mode its own, and a folded o
       minSizePx: result.current.minSizePx,
       drag: (to: string) => (act(() => result.current.onLayoutChanged(sizes(to))), shares(JSON.parse(stored(mode)!))),
       width: (pane: string) => result.current.persistedSize(pane),
+      /** The width of the panes together, the kept shares being parts of it. */
+      of: () => result.current.persistedWidth(),
     };
   };
   expect([open().opens, open().minSizePx]).toEqual(["15 60 25", 100]);
@@ -167,12 +169,14 @@ it("the panes keep the widths they were given, each mode its own, and a folded o
   localStorage.clear();
   const both = open({ collapsible: [LEFT, RIGHT] });
   expect([both.drag("20 50 30"), both.drag("0 70 30"), both.drag("0 100 0"), both.width("left"), both.width("right")]).toEqual(["20 50 30", "20 50 30", "20 50 30", 20, 30]);
-  // In a window that grew meanwhile, it is its pixels that count: 400 px of 1000, then of 1250.
+  // Where the panes got more room meanwhile, it is its pixels that count: 400 px of 1000, then of 1250.
   localStorage.setItem("pdo.layout.run", '{"left":20,"center":40,"right":40}');
   let width = 1000;
   const grown = open({ collapsible: RIGHT, groupWidth: () => width });
   width = 1250;
-  expect([grown.width("right"), grown.drag("97 3 0"), grown.width("right"), grown.drag("16 84 0"), grown.width("right")]).toEqual([32, "20 40 40", 32, "16 52 32", 32]);
+  // The canvas has no room to give the pane back: what is kept stays, in shares of the width it was taken in.
+  expect([grown.width("right"), grown.drag("97 3 0"), grown.width("right"), grown.of()]).toEqual([32, "20 40 40", 32, 1000]);
+  expect([grown.drag("16 84 0"), grown.width("right"), grown.of()]).toEqual(["16 52 32", 32, 1250]);
   localStorage.setItem("pdo.layout.run", '{"left":20,"center":40,"right":40}');
   width = 0;
   const unknown = open({ collapsible: RIGHT, groupWidth: () => width });

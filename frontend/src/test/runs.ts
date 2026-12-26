@@ -1,3 +1,4 @@
+import type { RetryPreviewResult } from "../run/api/nodes";
 import type { NodeState } from "../shared/generated/NodeState";
 import type { NodeStatus } from "../shared/generated/NodeStatus";
 import type { RunState } from "../shared/generated/RunState";
@@ -16,6 +17,11 @@ export function step(status: NodeStatus, over: Partial<NodeState> = {}): NodeSta
 }
 /** What a node or a Run cost, all of it read. */
 export const spent = (usd: number | null, over: object = {}) => ({ usd, form: "reported", reported_in_usd: true, partial: false, executions: 1, readable_executions: 1, ...over }) as NonNullable<NodeState["cost"]>;
+
+/** What a Retry would undo, as the daemon says it: `affected` nodes reset, and the sessions it ends, `impl 1` for the lap 1 of `impl`. */
+export const undoes = (affected = 0, ...sessions: string[]): RetryPreviewResult => ({
+  downstream: [], affected_count: affected, with_artifacts: [], sessions_ended: sessions.map((s) => ({ node_id: s.split(" ")[0], iter: Number(s.split(" ")[1]) })),
+});
 
 /** A Run with nothing but its nodes: `runOf({ a: step("running") })`. */
 export const runOf = (nodes: Record<string, NodeState> = {}, over: Partial<RunState> = {}): RunState => ({

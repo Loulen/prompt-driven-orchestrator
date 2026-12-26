@@ -317,27 +317,27 @@ it("the agent's work is said under its last message: the call in progress, since
   });
 });
 
-it("Interrupt presses Escape in the agent's terminal, once, and says why when it could not", async () => {
+it("Interrupt has the daemon press Escape in the agent's terminal, once, and says why when it could not (CORE-693)", async () => {
   const page = await openChat();
   const pty = () => chat.socket("/sessions/pdo-r1-reviewer-iter-2/pty");
+  const answers = (sent: boolean) => (pty().say({ type: "interrupted", sent }), settled());
   await press("Interrupt");
   await press(/Interrupt/);
   expect(zone("chat-working")).toEqual(["<loader-circle> Reviewer is working… 29m 0s [off <square> Interrupt]"]);
-  await settle(600);
-  expect([chat.sockets.filter((s) => s.path.includes("/pty")).length, pty().received, pty().closedWith, zone("chat-working")]).toEqual([
-    1,
-    ["\"\\u001b\""],
-    1000,
-    ["<loader-circle> Reviewer is working… 29m 0s [<square> Interrupt]"],
-  ]);
-  // Someone else drives the terminal: the key is not sent.
+  // The answer of a Runner far away: the button waits for it, the socket open.
+  await settle(9_000);
+  const asked = () => [chat.sockets.filter((s) => s.path.includes("/pty")).length, pty().received, pty().closedWith, ...zone("chat-working")];
+  expect(asked()).toEqual([1, ['{"type":"interrupt"}'], null, "<loader-circle> Reviewer is working… 29m 9s [off <square> Interrupt]"]);
+  await answers(true);
+  expect(asked()).toEqual([1, ['{"type":"interrupt"}'], 1000, "<loader-circle> Reviewer is working… 29m 9s [<square> Interrupt]"]);
+  // Someone else drives the terminal: the daemon does not press the key.
   await press("Interrupt");
   pty().say({ type: "role", role: "spectator", pilot: { cols: 80, rows: 24 } });
-  await settle(600);
+  await answers(false);
   expect([pty().received, zone("chat-working")]).toEqual([
-    [],
+    ['{"type":"interrupt"}'],
     [
-      "<loader-circle> Reviewer is working… 29m 1s [<square> Interrupt]",
+      "<loader-circle> Reviewer is working… 29m 9s [<square> Interrupt]",
       "Read-only — another browser has control. Take control from the terminal bar.",
     ],
   ]);
@@ -346,15 +346,15 @@ it("Interrupt presses Escape in the agent's terminal, once, and says why when it
   await press("Interrupt");
   expect(zone("chat-interrupt-refusal")).toEqual(["(no chat-interrupt-refusal)"]);
   pty().say({ type: "role", role: "spectator", pilot: { cols: 80, rows: 24 } });
-  await settle(600);
+  await answers(false);
   expect(zone("chat-interrupt-refusal")).not.toEqual(["(no chat-interrupt-refusal)"]);
   await page.nodes(reviewer({ iter: 3, iterations: [...reviewer().iterations, { iter: 3, status: "running", started_at: at("09:59"), completed_at: null, interactive: true } as never] }));
-  expect(zone("chat-working")).toEqual(["<loader-circle> Reviewer is working… 29m 2s [<square> Interrupt]"]);
+  expect(zone("chat-working")).toEqual(["<loader-circle> Reviewer is working… 29m 9s [<square> Interrupt]"]);
   chat.refuses = (path) => path.includes("/pty");
   await press("Interrupt");
   await settle(600);
   expect(zone("chat-working")).toEqual([
-    "<loader-circle> Reviewer is working… 29m 2s [<square> Interrupt]",
+    "<loader-circle> Reviewer is working… 29m 9s [<square> Interrupt]",
     "The terminal is not reachable: the agent was not interrupted",
   ]);
   // Retry, Start, Restart and Stop are the Canvas's.

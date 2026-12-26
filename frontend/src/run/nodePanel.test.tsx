@@ -1,9 +1,11 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
+import type { NodeState } from "../shared/generated/NodeState";
 import type { NodeStatus } from "../shared/generated/NodeStatus";
 import { type Asked, later, settle, Status } from "../test/daemon";
 import { banners, aroundEachPanel, at, click, hint, iteration, key, look, open, panel, part, press, sent, settled, copied } from "../test/nodePanel";
 import { clickBackdrop } from "../test/clickBackdrop";
+import { undoes } from "../test/runs";
 import { useNodeLinkFocus } from "./store/nodeLinkFocus";
 
 /** The node panel of a Run: the life of a node, its iterations, and the gestures on it. */
@@ -175,7 +177,15 @@ it("Restart clean is there for an isolated node at work, asks first, and says it
 });
 
 it("Retry asks when it ends a session or resets nodes downstream, else it goes at once", async () => {
-  const resets = (affected_count: number) => panel.on("GET /runs/*/nodes/*/retry/preview", { downstream: [], affected_count, with_artifacts: [] });
+  const resets = (...undone: Parameters<typeof undoes>) => panel.on("GET /runs/*/nodes/*/retry/preview", undoes(...undone));
+  /** What the window says a Retry undoes, closed again. */
+  const lost = async (...undone: Parameters<typeof undoes>) => {
+    resets(...undone);
+    await press("Retry");
+    const lines = dialog().slice(2, -3);
+    await answer("Cancel");
+    return lines;
+  };
   const { node } = await open();
   await press("Retry");
   expect(dialog()).toEqual([
@@ -188,11 +198,18 @@ it("Retry asks when it ends a session or resets nodes downstream, else it goes a
   ]);
   expect(panel.asked(/preview/)).toEqual(["GET /runs/r1/nodes/impl/retry/preview"]);
   await answer("Cancel");
-  resets(1);
-  await press("Retry");
-  expect(dialog().slice(2, 5)).toEqual(["Ends its live session", "Resets 1 downstream node", "Implement"]);
-  await answer("Cancel");
+  // The daemon counts the sessions it ends: the node's own, then those after it, whether they wrote something or not (CORE-715).
+  expect([await lost(1), await lost(0, "impl 1"), await lost(0, "impl 1", "test 1")]).toEqual([
+    ["Ends its live session", "Resets 1 downstream node"],
+    ["Ends its live session"],
+    ["Ends its live session", "Ends 1 downstream session"],
+  ]);
   await node({ status: "completed", completed_at: at("10:00") });
+  expect([await lost(0, "test 1"), await lost(1, "test 1", "impl 2", "test 3"), await lost(0, "impl 1", "impl 2", "impl 3")]).toEqual([
+    ["Ends 1 downstream session"],
+    ["Ends its live session", "Ends 2 downstream sessions", "Resets 1 downstream node"],
+    ["Ends its 3 live sessions"],
+  ]);
   resets(3);
   await press("Retry");
   expect(dialog().slice(2, 4)).toEqual(["Resets 3 downstream nodes", "Implement"]);
@@ -220,7 +237,7 @@ it("a Retry refused says why at the gesture, until the next one goes through", a
   const retry = async () => (await answer("Retry"), verdicts.push(part("action-verdict")));
   panel.on("GET /runs/*/nodes/*/retry/preview", new Status(500, { error: "no preview" }));
   await retry();
-  panel.on("GET /runs/*/nodes/*/retry/preview", { downstream: [], affected_count: 0, with_artifacts: [] });
+  panel.on("GET /runs/*/nodes/*/retry/preview", undoes());
   panel.on("POST /runs/*/nodes/*/retry", new Status(409, { message: "Resume the run first" }));
   await retry();
   panel.on("POST /runs/*/nodes/*/retry", { ok: true, iter: 2, invalidated: [] });
@@ -234,13 +251,13 @@ it("a Retry refused says why at the gesture, until the next one goes through", a
 });
 
 it("the node of a lost Runner is relaunched, and the page says when its conversation was not resumed (CORE-528)", async () => {
-  await open({ node: { status: "interrupted", completed_at: at("09:55"), failure_reason: "runner_lost: Runner aws-1 stopped answering" } });
+  await open({ node: { status: "interrupted", completed_at: at("09:55"), failure_reason: "runner_lost: Runner aws-1 stopped answering", iterations: [iteration(1, { status: "interrupted", started_at: at("09:50"), completed_at: at("09:55") })] } });
   expect(controls()).toEqual("[<rotate-ccw> Relaunch] [off <square> Stop]");
   expect(part("interrupted-banner", true)).toEqual([
     "<circle-question-mark> Runner lost — work after the last turn end lost‹Runner lost · the work after the node's last turn end is lost · Relaunch resumes the node from there, on the Runner its provider gives the Run› [<rotate-ccw>Relaunch]",
     "Runner aws-1 stopped answering",
   ]);
-  panel.on("GET /runs/*/nodes/*/retry/preview", { downstream: [], affected_count: 2, with_artifacts: [] });
+  panel.on("GET /runs/*/nodes/*/retry/preview", undoes(2));
   panel.on("POST /runs/*/nodes/*/retry", { ok: true, iter: 2, invalidated: [], mechanism: "restart_with_artifacts", reason: "no session file: the harness wrote none: claude 2.1" });
   await answer("Relaunch");
   expect(dialog()).toEqual([
@@ -402,6 +419,92 @@ it("a link to an iteration shows it, a link to none follows the node, and so doe
   ]);
 });
 
+it("a node that runs once per item of a list has the Retry of the item on screen, and stays on it (CORE-644)", async () => {
+  const items = (status: NodeStatus, ...laps: NodeStatus[]) => ({ status, iter: laps.length, completed_at: null, iterations: laps.map((lap, i) => iteration(i + 1, { status: lap, ...(lap === "running" ? { completed_at: null } : {}) })) });
+  const fan = { collection_states: { fan: { region_id: "fan", total_items: 3, done: false, entry: "impl", members: ["impl"] } } } as never;
+  const { node } = await open({ run: fan, node: items("running", "completed", "running", "running") });
+  const now = () => header()[2].split("]")[0];
+  const asked = () => panel.asked(/\/retry/).splice(seen);
+  let seen = 0;
+  const pick = async (iter: number) => (await menu(), fireEvent.click(screen.getByTestId(`iter-option-${iter}`)), settled());
+  // The item on screen is over: nothing of it is lost, though others are at work.
+  await pick(1);
+  await press("Retry");
+  expect([screen.queryByRole("dialog"), asked(), now()]).toEqual([
+    null,
+    ["GET /runs/r1/nodes/impl/retry/preview?iter=1", 'POST /runs/r1/nodes/impl/retry {"iter":1}'],
+    "[<repeat> Iteration 1/3 <chevron-down>",
+  ]);
+  // It runs again behind the last one, the node's own status standing still: what it reads and writes is read again.
+  const reads = () => panel.asked(/io\?iter=1$/).length;
+  const before = reads();
+  await node(items("running", "running", "running", "running"));
+  expect(reads()).toBeGreaterThan(before);
+  // The item asked about is the one replayed, even when another one came on screen meanwhile.
+  seen = panel.asked(/\/retry/).length;
+  await press("Retry");
+  expect(dialog().slice(0, 4)).toEqual(["Retry node Implement?", "[100%] [<maximize2> Expand] [<x> Close]", "Ends its live session", "Implement"]);
+  await link(2);
+  await answer("Retry");
+  expect([asked().at(-1), now()]).toEqual(['POST /runs/r1/nodes/impl/retry {"iter":1}', "[<repeat> Iteration 1/3 <chevron-down>"]);
+  // The banner of a dead item stays when a live one is on screen: its Reopen is the dead one's.
+  await node(items("interrupted", "completed", "interrupted", "completed"));
+  await pick(3);
+  seen = panel.asked(/\/retry/).length;
+  await click("interrupted-reopen-btn");
+  expect([asked(), now()]).toEqual([
+    ["GET /runs/r1/nodes/impl/retry/preview?iter=2", 'POST /runs/r1/nodes/impl/retry {"iter":2}'],
+    "[<repeat> Iteration 2/3 <chevron-down>",
+  ]);
+});
+
+it("a lap whose launch failed is on screen with nothing of the lap before, and the panel follows it once it starts (CORE-684)", async () => {
+  const lost: Partial<NodeState> = { iter: 2, status: "interrupted", started_at: at("01:00"), completed_at: at("01:02:05"), failure_reason: "no Runner took it", iterations: [iteration(1)] };
+  const report = (iter: number) => ({ outputs: [{ port: "report", repeated: false, port_type: "markdown" as const, files: [{ path: `impl/iter-${iter}/report/output.md`, exists: true, size: 12, frontmatter: null }], missing: false }] });
+  const { node, reopen } = await open({ node: lost, io: report });
+  panel.on("GET /runs/*/artifact", ({ query }: Asked) => `Read ${query.path}`);
+  // Neither the dates nor the length of the lap before.
+  expect(look(document.body, true).filter((line) => !/report/.test(line))).toEqual([
+    "<circle-slash: Interrupted> Interrupted",
+    "Implement‹Implement · impl›",
+    "[<repeat> Iteration 2/2 <chevron-down>]‹Iteration› [<copy> Copy node id]",
+    "[<rotate-ccw> Retry] [off <square> Stop]",
+    "<circle-question-mark> Session died‹Session died› [<rotate-ccw>Reopen]",
+    "no Runner took it",
+    "[on <square-terminal> Terminal] [<messages-square> Conversation]",
+    "[<lock> Add a cart › Implement‹pdo-r1-impl-iter-2› ended <chevron-down>]‹Show the terminal›",
+    "[on <arrow-left-right> I/O]‹Inputs, outputs, prompt› [<message-square> Transcript]‹Transcript›",
+    "[<chevron-down> Outputs 1]",
+    "[<chevron-down> Properties]",
+    "Status‹Status› <circle-slash: Interrupted>Interrupted‹Interrupted›",
+    "Session‹Session› pdo-r1-impl-iter-2‹pdo-r1-impl-iter-2›",
+    "[<chevron-right> Prompt]",
+  ]);
+  expect(await menu()).toEqual(["[<circle-slash: Interrupted> <repeat> Iteration 2/2]", "[<circle-check: Completed> <repeat> Iteration 1/2 2m 5s total]"]);
+  await key({ key: "Escape" });
+  // The reader goes through its laps, this one included.
+  await click("port-row-open");
+  expect(look(screen.getByRole("dialog"))[0]).toContain("iter 2 of 2");
+  await press(/^Close/);
+  // Started again from a terminal or another browser: the folded bar no longer says « ended ».
+  const folded = () => part("term-restore")[0] !== "(no term-restore)";
+  const running: Partial<NodeState> = { status: "running", failure_reason: null, started_at: at("09:59"), completed_at: null, iterations: [iteration(1), iteration(2, { status: "running", started_at: at("09:59"), completed_at: null })] };
+  const states = [folded()];
+  await node(running);
+  states.push(folded());
+  expect(terminals()).toEqual(["pdo-r1-impl-iter-2"]);
+  await node({ status: "completed", completed_at: at("10:00"), iterations: [iteration(1), iteration(2, { started_at: at("09:59"), completed_at: at("10:00") })] });
+  states.push(folded());
+  // The reader stands on the lap before, whose session did end: its terminal stays folded.
+  await reopen(lost);
+  await menu();
+  fireEvent.click(screen.getByTestId("iter-option-1"));
+  await settled();
+  await node(running);
+  states.push(folded());
+  expect(states).toEqual([true, false, false, true]);
+});
+
 it("a gesture the caller may not make stays, greyed, with the sentence of the refusal (CORE-205)", async () => {
   const denied = Object.fromEntries(["stop", "retry", "start", "mark_node_done", "release_completion", "kill_node", "restart_node"].map((g) => [g, `No ${g} for you`]));
   const { node } = await open({ denied, io: { outputs: [{ port: "out", repeated: false, files: [], missing: true }] }, node: { isolated_worktree: true, iterations: [iteration(1, { status: "running", completed_at: null, interactive: true })] } });
@@ -550,7 +653,7 @@ it("an ended node opens on its outputs, its terminal folded; the bar and a Retry
   expect([...part("term-restore"), ...terminals()]).toEqual(["(no term-restore)"]);
 
   await reopen();
-  const { answer: preview, release } = later({ downstream: [], affected_count: 1, with_artifacts: [] });
+  const { answer: preview, release } = later(undoes(1));
   panel.on("GET /runs/*/nodes/*/retry/preview", preview);
   await press("Retry");
   release();
@@ -624,7 +727,7 @@ it("what the header says of a node: its harness, its on-demand wait, its cost, i
   expect(look(document.body).slice(-2)).toEqual(["[<chevron-right> Prompt]", "<circle-check> Copied [<x> Dismiss]"]);
   await press("Retry");
   expect(screen.queryByRole("dialog")).toBeNull();
-  panel.on("GET /runs/*/nodes/*/retry/preview", { downstream: [], affected_count: 1, with_artifacts: [] });
+  panel.on("GET /runs/*/nodes/*/retry/preview", undoes(1));
   await press("Retry");
   expect(dialog()).toEqual(["Retry node impl?", "[100%] [<maximize2> Expand] [<x> Close]", "Resets 1 downstream node", "impl", "[Cancel] [Retry]", "danger: Retry"]);
   await answer("Cancel");

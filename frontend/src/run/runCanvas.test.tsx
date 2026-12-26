@@ -13,6 +13,7 @@ import { at } from "../test/clock";
 import { type Asked, later, settle, Status } from "../test/daemon";
 import { hint, key, press, settled, type } from "../test/hands";
 import { aroundEachPart, daemon, sent, toasts } from "../test/parts";
+import { undoes } from "../test/runs";
 import { seen } from "../test/seen";
 import { useEditStore } from "../pipeline/store/editStore";
 import NodePlayRetryConfirm from "./components/NodePlayRetryConfirm";
@@ -36,7 +37,6 @@ aroundEachPart({
   "GET /runs/*/nodes/*/retry/preview": () => preview,
 });
 let preview: object;
-const downstream = (affected_count: number) => ({ downstream: [], affected_count, with_artifacts: [] });
 let infoClosed = 0;
 /** How often the inspector was sent back to the Run's side of the node. */
 let turned = 0;
@@ -321,7 +321,7 @@ it("shows who else has the Run open, three then a count, and never the person th
 });
 
 it("a node not launched starts, a skipped one retries: at once, or after a word when it undoes something (ADR-0086, CORE-206)", async () => {
-  preview = downstream(0);
+  preview = undoes();
   const nodes = (status: string) => ({ build: { status: "completed" }, review: { status } }) as unknown as RunState["nodes"];
   const offers: Record<string, unknown> = {};
   await show(null, PIPELINE);
@@ -358,7 +358,12 @@ it("a node not launched starts, a skipped one retries: at once, or after a word 
   await play("deploy");
   await play("review");
   expect([dialog(), sent()]).toEqual([null, ["POST /runs/r1/nodes/deploy/start", "POST /runs/r1/nodes/review/retry"]]);
-  preview = downstream(2);
+  // Asked too when it ends an agent at work after it, which has written nothing yet (CORE-715).
+  preview = undoes(0, "deploy 1");
+  await play("review");
+  expect(dialog()!.slice(2, 4)).toEqual(["Ends 1 downstream session", "review"]);
+  await press("Cancel");
+  preview = undoes(2);
   await play("review");
   expect(dialog()).toEqual(["Retry node review?", "[100%] [<maximize2> Expand] [<x> Close]", "Resets 2 downstream nodes", "review", "[Cancel] [Retry]", "Retry"]);
   await press("Cancel");
@@ -366,7 +371,7 @@ it("a node not launched starts, a skipped one retries: at once, or after a word 
   await play("review");
   await press("Retry");
   expect([dialog(), sent()]).toEqual([null, ["POST /runs/r1/nodes/deploy/start", "POST /runs/r1/nodes/review/retry", "POST /runs/r1/nodes/review/retry"]]);
-  preview = downstream(0);
+  preview = undoes();
   daemon.on("POST /runs/*/nodes/*/retry", new Status(409, { error: "resume the run first" }));
   daemon.on("POST /runs/*/nodes/*/start", new Status(409, { error: "the run is archived" }));
   await play("review");

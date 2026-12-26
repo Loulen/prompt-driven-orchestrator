@@ -97,9 +97,9 @@ it("the status bar's gauges keep their last answer when a read fails", async () 
   expect(result.current.sessions).toEqual({ live: 2, cap: 8 });
 });
 
-it("Interrupt presses Escape in the node's terminal, unless this browser only watches it", async () => {
-  /** Interrupt, with what the daemon does once the socket is up; the outcome, and what the terminal received. */
-  const interrupt = async (then: (terminal: Socket) => void = () => {}, wait = 500) => {
+it("Interrupt asks the daemon to press the key in the lap's terminal, and closes on its answer: pressed, refused to a browser that only watches, or failed", async () => {
+  /** Interrupt, with what the daemon does once the socket is up; the outcome `wait` ms later, what the daemon was asked, how the socket was closed. */
+  const interrupt = async (then: (terminal: Socket) => void = () => {}, wait = 0) => {
     let outcome: unknown = "waiting";
     void interruptNode("r1", "n1", 2).then((o) => (outcome = o));
     await settle(1);
@@ -108,27 +108,31 @@ it("Interrupt presses Escape in the node's terminal, unless this browser only wa
     await settle(wait);
     return [outcome, terminal.received, terminal.closedWith];
   };
-  const ESCAPE = ['"\\u001b"'];
-  const failed = (why: string) => ({ kind: "failed", message: `The terminal ${why}: the agent was not interrupted` });
+  const ASKED = ['{"type":"interrupt"}'];
+  const pressed = { type: "interrupted", sent: true };
+  const notPressed = { type: "interrupted", sent: false };
+  const failed = (why: string, sure = true) => ({ kind: "failed", message: `${why}: the agent ${sure ? "was not" : "may not have been"} interrupted` });
   const spectator = { type: "role", role: "spectator", pilot: { cols: 80, rows: 24 } };
 
-  expect(await interrupt()).toEqual([{ kind: "sent" }, ESCAPE, 1000]);
+  expect(await interrupt((t) => t.say(pressed))).toEqual([{ kind: "sent" }, ASKED, 1000]);
   expect(daemon.sockets[0].path).toBe("/sessions/pdo-r1-n1-iter-2/pty?poste=me");
-  // The key leaves before the socket closes.
-  expect(await interrupt(undefined, 450)).toEqual(["waiting", ESCAPE, null]);
-  expect(await interrupt((t) => (t.print("$ "), t.say("noise"), t.say({ type: "role", role: "pilot", spectators: 1 })))).toEqual([{ kind: "sent" }, ESCAPE, 1000]);
-  expect(await interrupt((t) => (t.say(spectator), t.say("noise")))).toEqual([
+  expect(await interrupt((t) => (t.print("$ "), t.say("noise"), t.say("null"), t.say({ type: "role", role: "pilot", spectators: 1 }), t.say(pressed)))).toEqual([{ kind: "sent" }, ASKED, 1000]);
+  expect(await interrupt((t) => (t.say(spectator), t.say("noise"), t.say(notPressed)))).toEqual([
     { kind: "refused", message: "Read-only — another browser has control. Take control from the terminal bar." },
-    [],
+    ASKED,
     1000,
   ]);
-  expect(await interrupt((t) => t.say({ type: "role", role: "solo", read_only: "Only its owner may type." }))).toEqual([{ kind: "refused", message: "Only its owner may type." }, [], 1000]);
-  expect(await interrupt((t) => t.end())).toEqual([failed("is not reachable"), [], null]);
+  expect(await interrupt((t) => (t.say({ type: "role", role: "solo", read_only: "Only its owner may type." }), t.say(notPressed)))).toEqual([{ kind: "refused", message: "Only its owner may type." }, ASKED, 1000]);
+  expect(await interrupt((t) => t.say(notPressed))).toEqual([failed("The agent's terminal refused the key"), ASKED, 1000]);
+  // A Runner far away takes its time: the socket stays open until the key is known pressed, 12 s at most.
+  expect(await interrupt(undefined, 11_990)).toEqual(["waiting", ASKED, null]);
+  expect(await interrupt(undefined, 12_000)).toEqual([failed("The terminal did not answer", false), ASKED, 1000]);
+  expect(await interrupt((t) => t.end())).toEqual([failed("The terminal closed before answering", false), ASKED, null]);
   daemon.refuses = () => true;
-  expect((await interrupt())[0]).toEqual(failed("is not reachable"));
-  // It never answers.
+  expect((await interrupt())[0]).toEqual(failed("The terminal is not reachable"));
+  // It never opens.
   daemon.refuses = () => false;
   vi.spyOn(Socket.prototype, "open").mockImplementation(() => {});
   expect((await interrupt(undefined, 4_990))[0]).toBe("waiting");
-  expect((await interrupt(undefined, 5_000))[0]).toEqual(failed("did not answer"));
+  expect((await interrupt(undefined, 5_000))[0]).toEqual(failed("The terminal did not answer"));
 });

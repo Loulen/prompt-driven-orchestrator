@@ -610,6 +610,12 @@ it("the prompt is the iteration's, folded at first; it waits for the start and d
   await reopen();
   await fold();
   said.unknown = part("prompt-section");
+  // PDO writes it just after the start: it is asked for again every two seconds.
+  panel.on("GET /runs/*/nodes/*/prompt", "Written since.");
+  await settle(1_900);
+  said["still unknown"] = part("prompt-section");
+  await settle(100);
+  said.written = part("prompt-section");
   await run({ status: "archived" });
   await reopen();
   await fold();
@@ -622,6 +628,8 @@ it("the prompt is the iteration's, folded at first; it waits for the start and d
     "loading": ["[<chevron-down> Prompt]", "Loading…"],
     "running": ["Add a cart to the shop.\n\n- small"],
     "unknown": ["[<chevron-down> Prompt]", "Loading…"],
+    "still unknown": ["[<chevron-down> Prompt]", "Loading…"],
+    "written": ["[<chevron-down> Prompt]", "Written since."],
     "archived": ["[<chevron-down> Prompt]", "Not preserved"],
     "folded again": ["[<chevron-right> Prompt]"],
   });
@@ -636,6 +644,74 @@ it("the prompt is the iteration's, folded at first; it waits for the start and d
   expect(part("prompt-section")).toEqual(["[<chevron-down> Prompt]", "Lap 1"]);
 });
 
+it("the prompt on screen is the one of its lap and of its start, or none: never the one read before (CORE-684)", async () => {
+  const [first, lost] = [iteration(1), { iter: 2, status: "interrupted" as const, started_at: iteration(1).started_at, completed_at: iteration(1).completed_at }];
+  const { node, reopen } = await open({ node: { ...lost, iterations: [first] } });
+  const absent = new Status(404, { error: "prompt file not found" });
+  const answers = (answer: unknown) => panel.on("GET /runs/*/nodes/*/prompt", answer);
+  const lap2 = (status: NodeStatus, started = "09:59") => ({ iter: 2, status, started_at: at(started), completed_at: null, iterations: [first, iteration(2, { status, started_at: at(started), completed_at: null })] });
+  const said: [string, string, string][] = [];
+  let read = 0;
+  const now = (what: string) => {
+    const asked = panel.asked(/prompt/).map((line) => line.split("?")[1]);
+    said.push([what, part("prompt-section").at(-1)!, asked.slice(read).join(" ")]);
+    read = asked.length;
+  };
+  const pick = async (iter: number) => (fireEvent.click(screen.getByRole("button", { name: /^Iteration/ })), await settled(), click(`iter-option-${iter}`));
+  await press("Prompt");
+  now("its launch failed");
+  await pick(1);
+  now("the lap before");
+  await pick(2);
+  now("back on the failed one");
+  answers(absent);
+  await node(lap2("running"));
+  await press("Prompt"); // the panel makes room for the terminal, its sections as at first
+  now("started from elsewhere, not written yet");
+  answers("Try again.");
+  await settle(2_000);
+  now("two seconds later");
+  answers(absent);
+  await node(lap2("completed"));
+  now("over, its file gone since");
+  const slow = later("From scratch.");
+  answers(slow.answer);
+  await node(lap2("running", "10:00"));
+  now("restarted on the same lap");
+  slow.release();
+  await settled();
+  now("read");
+  answers(absent);
+  await node({ ...lost, iterations: [first] });
+  await node(lap2("running", "10:01"));
+  now("started, not written yet");
+  answers("Just in time.");
+  await node(lap2("completed", "10:01"));
+  now("over before it could be read");
+  answers(absent);
+  await reopen(lap2("stopped", "10:02"));
+  await press("Prompt");
+  now("over, none was written");
+  answers(new Status(500, { error: "disk" }));
+  await reopen(lap2("stopped", "10:03"));
+  await press("Prompt");
+  now("over, it could not be read");
+  expect(said).toEqual([
+    ["its launch failed", "No prompt", ""],
+    ["the lap before", "Add the cart.", "iter=1"],
+    ["back on the failed one", "No prompt", ""],
+    ["started from elsewhere, not written yet", "Loading…", "iter=2"],
+    ["two seconds later", "Try again.", "iter=2"],
+    ["over, its file gone since", "Try again.", "iter=2"],
+    ["restarted on the same lap", "Loading…", "iter=2"],
+    ["read", "From scratch.", ""],
+    ["started, not written yet", "Loading…", "iter=2"],
+    ["over before it could be read", "Just in time.", "iter=2"],
+    ["over, none was written", "No prompt", "iter=2"],
+    ["over, it could not be read", "Loading…", "iter=2"],
+  ]);
+});
+
 it("the properties say what the iteration on screen ran on", async () => {
   const { node } = await open({ node: { harness: "claude", isolated_worktree: false, iter: 2, iterations: [iteration(1, { status: "failed" }), iteration(2, { status: "running", started_at: at("09:50"), completed_at: null })] } });
   const said: Record<string, string[]> = { "the last one": part("node-properties") };
@@ -648,6 +724,8 @@ it("the properties say what the iteration on screen ran on", async () => {
     await node({ status, iter: 1, iterations: [], completed_at: at("09:59") });
     said[status] = part("node-properties");
   }
+  await node({ iterations: [iteration(1, { status: "interrupted", started_at: at("09:50"), completed_at: at("09:59") })] });
+  said["interrupted at work"] = part("node-properties");
   expect(said).toEqual({
     "the last one": [
       "[<chevron-down> Properties]",
@@ -675,14 +753,8 @@ it("the properties say what the iteration on screen ran on", async () => {
       "Started 10 min ago",
       "Ended 1 min ago",
     ],
-    "waiting": [
-      "[<chevron-down> Properties]",
-      "Status <hourglass: Waiting>Waiting",
-      "Agent claude",
-      "Worktree run",
-      "Started 10 min ago",
-      "Ended 1 min ago",
-    ],
+    // A lap that never started, waiting for a place or its launch failed: the node's dates are the lap before's (CORE-684).
+    "waiting": ["[<chevron-down> Properties]", "Status <hourglass: Waiting>Waiting", "Agent claude", "Worktree run"],
     "stopped": [
       "[<chevron-down> Properties]",
       "Status <circle-stop: Stopped>Stopped",
@@ -710,7 +782,8 @@ it("the properties say what the iteration on screen ran on", async () => {
       "Started 10 min ago",
       "Ended 1 min ago",
     ],
-    "interrupted": [
+    "interrupted": ["[<chevron-down> Properties]", "Status <circle-slash: Interrupted>Interrupted", "Agent claude", "Worktree run", "Session pdo-r1-impl-iter-1"],
+    "interrupted at work": [
       "[<chevron-down> Properties]",
       "Status <circle-slash: Interrupted>Interrupted",
       "Agent claude",

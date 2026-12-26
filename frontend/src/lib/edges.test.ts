@@ -154,7 +154,7 @@ it("a condition clause opens as rows and goes back as it was written, whatever t
       "an empty one": [[{}, one], [[], null, {}]],
       "text, a flag, a list": [
         [{ verdict: { eq: "FAIL" }, blocking: { neq: false }, tag: { in: ["a", 2] } }, one],
-        [["out/verdict eq FAIL", "out/blocking neq false:bool", 'out/tag in ["a",2]'], null, {}],
+        [["out/verdict eq FAIL", "out/blocking neq false:bool", "out/tag in a, 2"], null, {}],
       ],
       "a text that reads as a number, an empty one": [[{ code: { eq: "42" }, blank: { eq: " " } }, one], [["out/code eq 42:string", "out/blank eq  "], null, {}]],
       "the output is in the key": [[{ "design.ready": { eq: true }, verdict: { eq: "A" } }, two], [["design/ready eq true:bool", "out/verdict eq A"], null, {}]],
@@ -192,6 +192,13 @@ it("a condition clause opens as rows and goes back as it was written, whatever t
   ];
   for (const when of clauses) {
     for (const ports of [one, two]) expect(JSON.stringify(encodeWhen(decodeWhen(when, ports), ports))).toBe(JSON.stringify(when));
+  }
+  // A list too, whatever the text it is shown with, in a row or in a group (CORE-698).
+  for (const list of [["PASS", "FAIL"], [3, 4], [], ["3", "4"], ["a, b"], [""], ["a", 2], ["$max", 3], ["[1]"], [" a"]]) {
+    for (const op of ["in", "not_in"]) {
+      const when = { b: { [op]: list, eq: "x" }, any: [{ iter: { [op]: list } }], a: { [op]: list } };
+      expect(JSON.stringify(encodeWhen(decodeWhen(when, one), one))).toBe(JSON.stringify(when));
+    }
   }
   expect([null, undefined, {}].map((when) => encodeWhen(decodeWhen(when, one), one))).toEqual([null, null, null]);
 
@@ -290,7 +297,7 @@ it("the panel says whether an edge fired once its source is done, with the claus
       nodes: Object.fromEntries(Object.entries({ reviewer, builder }).filter(([, s]) => s).map(([id, status]) => [id, { status, iter: 2, completed_at: `${id} done` }])),
       ...extra,
     }) as unknown as RunState;
-  const fired = (yes: boolean, last_value: string | null = "verdict = FAIL") => ({ fired: yes, last_value, evaluated_at: "reviewer done", iter: 2 });
+  const fired = (yes: boolean, condition: string | null = "verdict = FAIL") => ({ fired: yes, condition, evaluated_at: "reviewer done", iter: 2 });
   const ran = (over: object) => ({ edges: [{ source_node: "reviewer", source_port: "verdict", target_node: "builder", target_port: "review", when_clause: { verdict: { eq: "PASS" } }, ...over }] }) as never;
   const end = (ports: [string, string, string | null][], status = "running") =>
     state("completed", null, { status, end_node: { id: "end", ports: ports.map(([port_name, s, fired_at]) => ({ port_name, status: s, reason: null, fired_at })) } } as never);
@@ -308,7 +315,7 @@ it("the panel says whether an edge fired once its source is done, with the claus
       "nor one from another output": [[state("completed", "running", ran({ source_port: "spec" })), edge], fired(true)],
       "nor one from another node": [[state("completed", "running", ran({ source_node: "other" })), edge], fired(true)],
       "nor one to another node": [[state("completed", "running", ran({ target_node: "other" })), edge], fired(true)],
-      "a clause written by hand that is no map": [[state("completed", "running"), { ...edge, when: "iter >= max" as never }], { fired: true, last_value: null, evaluated_at: "reviewer done", iter: 2 }],
+      "a clause written by hand that is no map": [[state("completed", "running"), { ...edge, when: "iter >= max" as never }], fired(true, null)],
       "otherwise": [[state("completed", "running"), { ...edge, when: undefined, else: true }], fired(true, "else")],
       "no condition": [[state("completed", "running"), { ...edge, when: undefined }], fired(true, null)],
       "End received it": [[end([["result", "received", null]]), toEnd], fired(true, null)],
@@ -320,12 +327,40 @@ it("the panel says whether an edge fired once its source is done, with the claus
     },
     ([run, of]) => deriveEdgeTrigger(run, of),
   );
-  // On a Run, the last value reads the variable an operand names (CORE-624).
+  // On a Run, the condition reads the variable an operand names (CORE-624).
   const bounded = [state("completed", "running"), { ...edge, when: { iter: { gte: "$max_iter" } } }] as const;
   expect([deriveEdgeTrigger(...bounded, (value) => (value === "$max_iter" ? 5 : value)), deriveEdgeTrigger(...bounded)]).toEqual([
     fired(true, "iter ≥ 5"),
     fired(true, "iter ≥ $max_iter"),
   ]);
+});
+
+it("an edge fired when it asked its target for a lap: not on a branch the Run pruned, nor on one that goes back to a node that ran before", () => {
+  const edge = wire("reviewer.verdict", "builder.review");
+  const at = (minute: number | null) => (minute === null ? null : `2026-12-25T10:0${minute}:00.000Z`);
+  type Laps = [began: number | null, ended: number | null][];
+  /** A node as the daemon says it: a row per lap that began or ended, the node's own start and lap being the last one's. */
+  const ran = (status: string, laps: Laps, over: object = {}) => ({
+    status, iter: laps.length, started_at: at(laps.filter(([began]) => began !== null).at(-1)?.[0] ?? null), completed_at: at(laps.at(-1)?.[1] ?? null),
+    iterations: laps.map(([began, ended], i) => ({ iter: i + 1, status: i + 1 < laps.length ? "completed" : status, started_at: at(began), completed_at: at(ended) })), ...over,
+  });
+  const once = ran("completed", [[2, 3]]);
+  const twice = ran("completed", [[2, 3], [6, 7]]);
+  table<[reviewer: object, builder: object], boolean>(
+    {
+      "its branch was not taken": [[once, ran("skipped", [], { iter: 1, pruned: true })], false],
+      "skipped by the operator, it was reached": [[once, ran("skipped", [], { iter: 1 })], true],
+      "the reviewer passed: the target ran before it": [[once, ran("completed", [[0, 1]])], false],
+      "it passed on the second lap, after a refusal": [[twice, ran("completed", [[0, 1], [4, 5]])], false],
+      "it refused: the target began again": [[once, ran("running", [[0, 1], [4, null]])], true],
+      "in the same millisecond": [[once, ran("running", [[0, 1], [3, null]])], true],
+      "the target's next lap waits for a place": [[once, ran("waiting", [[0, 1]], { iter: 2 })], true],
+      "the target waits for a place on the lap it had, played again": [[once, ran("waiting", [[0, 1]])], true],
+      "its next lap was settled without beginning": [[once, ran("completed", [[0, 1], [null, 4]])], true],
+      "the launch of its next lap failed": [[once, ran("interrupted", [[0, 1]], { iter: 2 })], true],
+    },
+    ([reviewer, builder]) => deriveEdgeTrigger({ status: "running", edges: [], nodes: { reviewer, builder } } as unknown as RunState, edge)!.fired,
+  );
 });
 
 it("an edge's output names sit out of its card, on alternate sides, each edge after the others that leave from there", () => {

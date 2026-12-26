@@ -132,11 +132,12 @@ it("names the Runner it was given, and dates apart what waited for one", async (
     { runner: "gpu-1" },
     { runner: "gpu-1", runner_name: "The big one", runner_workspace: "/w/r1", runner_reference: "/ref/shop", runner_prepared_in_ms: 1234 },
     { status: "waiting_for_runner", queue_rank: 1 },
-    { left_queue_at: clock("09:47").replace("00Z", "53Z"), status: "completed", completed_at: clock("09:47").replace("00Z", "56Z") },
+    { left_queue_at: clock("09:47").replace("00Z", "53Z"), status: "completed", completed_at: clock("09:50").replace("00Z", "43.599Z") },
     { status: "halted", never_had_a_runner: true, completed_at: clock("09:50") },
     { status: "preparing" },
     { sandbox_prep: "pending" },
     { sandbox_prep: "ready" },
+    { sandbox_prep: "failed", status: "failed", completed_at: clock("09:59") },
   ];
   for (const over of runs) {
     await open(runOf({}, over));
@@ -145,7 +146,7 @@ it("names the Runner it was given, and dates apart what waited for one", async (
     await stopEditor();
     startEditor();
   }
-  expect(ticking).toEqual([true, true, false, false, false, true, true, true]);
+  expect(ticking).toEqual([true, true, false, false, false, true, true, true, false]);
   expect(seen).toEqual([
     [
       "runner",
@@ -179,8 +180,8 @@ it("names the Runner it was given, and dates apart what waited for one", async (
       "left_queue_at status completed_at",
       [
         "Started‹Started› 12 min ago waited 2m 53s for a Runner",
-        "Last activity‹Last activity› 12 min ago",
-        "<clock> 3s‹Duration› <git-compare> —‹Changes› <coins> —‹Est. cost›",
+        "Last activity‹Last activity› 9 min ago",
+        "<clock> 2m 51s‹Duration› <git-compare> —‹Changes› <coins> —‹Est. cost›",
       ],
     ],
     [
@@ -209,6 +210,11 @@ it("names the Runner it was given, and dates apart what waited for one", async (
     [
       "sandbox_prep",
       ["Started‹Started› 15 min ago", "Last activity‹Last activity› 15 min ago", "<clock> 15m 0s‹Duration› <git-compare> —‹Changes› <coins> —‹Est. cost›"],
+    ],
+    // Its preparation failed: nothing is being prepared any more.
+    [
+      "sandbox_prep status completed_at",
+      ["Started‹Started› 15 min ago", "Last activity‹Last activity› 1 min ago", "<clock> 14m 0s‹Duration› <git-compare> —‹Changes› <coins> —‹Est. cost›"],
     ],
   ]);
 });

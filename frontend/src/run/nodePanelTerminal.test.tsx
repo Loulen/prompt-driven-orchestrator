@@ -482,6 +482,29 @@ it("the Import button opens the file picker at once, and the window keeps the ke
   expect(document.activeElement).toBe(terms.last.textarea);
 });
 
+it("keeps the files picked while the page is busy, though the picker's list is emptied at once", async () => {
+  await open();
+  await click("term-import");
+  const input = screen.getByTestId("import-input") as HTMLInputElement;
+  // As a browser has it, the list is the input's own: emptying its value empties it.
+  let list: File[] = [];
+  Object.defineProperty(input, "files", { configurable: true, get: () => list });
+  Object.defineProperty(input, "value", { configurable: true, get: () => "", set: () => list.splice(0) });
+  // Both in one turn of the page, which draws neither before the end of it.
+  act(() => {
+    for (const name of ["first.pdf", "second.pdf"]) {
+      list = [pdf(name)];
+      fireEvent.change(input);
+    }
+  });
+  expect(part("import-files-modal").slice(-4)).toEqual([
+    "[Choose files…] or drop them here 6 B / 50.0 MB {: ()}",
+    "PDF first.pdf 3 B [<x> Remove first.pdf]",
+    "PDF second.pdf 3 B [<x> Remove second.pdf]",
+    "[Cancel] [Import 2 files]",
+  ]);
+});
+
 it("the limit of an import is the instance's; a browser that watches imports but does not send", async () => {
   await open();
   panel.on("GET /settings", { max_attachments_mb: { effective: 1, stored: 1, default: 100 } });

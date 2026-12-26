@@ -87,7 +87,7 @@ it("around the node at work: the one before, its model, effort, time and cost, a
   ]);
 });
 
-it("a condition opens on what it compares, one at a time, then on what it last read and whether its way was taken", async () => {
+it("a condition opens on what it compares, one at a time, then on whether its way was taken", async () => {
   const page = await openChat(looping(), {}, { edges: LOOP, loops: AGAIN });
   expect([await open(0), pills().map((p) => p.getAttribute("aria-expanded"))]).toEqual([
     ["verdict eq Fail", "score lt 3"],
@@ -101,8 +101,9 @@ it("a condition opens on what it compares, one at a time, then on what it last r
   await page.close();
   // Reviewer is over and Writer at work: the reader goes back up to Reviewer.
   let drawn!: ReturnType<typeof drawThread>;
-  const over = [analyst(), reviewer({ status: "completed", completed_at: at("09:50") }), ran("writer", [["running", "09:51"]])];
-  await openChat(looping(over), { transcripts: { "reviewer/2": thread(...Array.from({ length: 12 }, (_, i) => says(`Line ${i}`))) } }, { edges: LOOP, loops: AGAIN }, () => (drawn = drawThread()));
+  const passed = [analyst(), reviewer({ status: "completed", completed_at: at("09:31:30").replace("000Z", "673Z") })];
+  const over = [...passed, ran("writer", [["running", "09:51"]])];
+  const later = await openChat(looping(over), { transcripts: { "reviewer/2": thread(...Array.from({ length: 12 }, (_, i) => says(`Line ${i}`))) } }, { edges: LOOP, loops: AGAIN }, () => (drawn = drawThread()));
   await drawn.to(1_500);
   await drawn.to(900);
   expect(path().slice(2)).toEqual([
@@ -110,7 +111,7 @@ it("a condition opens on what it compares, one at a time, then on what it last r
     "[<bot: Agent> Analyst <circle-check: Completed>]",
     "On screencompleted",
     "<user-round: Interactive agent> Reviewer 2/5 <circle-check: Completed>",
-    "<cpu> · <gauge> · <timer> 19m 0s <coins> ·",
+    "<cpu> · <gauge> · <timer> 31s <coins> ·",
     "Next · when it completes",
     "[Verdict = Fail and Score < 3]",
     "[<repeat> Analyst 2/5]",
@@ -119,11 +120,15 @@ it("a condition opens on what it compares, one at a time, then on what it last r
     "[else]",
     "[<square> End]",
   ]);
-  // Not the way back: its target ran on an earlier lap, so its detail says « taken » on this one too.
-  expect([await open(1), await open(2)]).toEqual([
-    ["verdict in Pass, Warn", "Last evaluated: verdict in [Pass, Warn]", "Iteration 2 · taken"],
-    ["Fallback: taken when no other exit of this output matched.", "Last evaluated: else", "Iteration 2 · not taken"],
+  // The way back: its target ran before this lap, which did not send it back.
+  expect([await open(0), await open(1), await open(2)]).toEqual([
+    ["verdict eq Fail", "score lt 3", "Iteration 2 · not taken"],
+    ["verdict in Pass, Warn", "Iteration 2 · taken"],
+    ["Fallback: taken when no other exit of this output matched.", "Iteration 2 · not taken"],
   ]);
+  // The Run gave the branch of Writer up.
+  await later.nodes({ ...ran("writer", []), status: "skipped", pruned: true });
+  expect([path().find((line) => line.includes("Writer")), await open(1)]).toEqual(["[<bot: Agent> Writer <circle-arrow-right: Skipped>]", ["verdict in Pass, Warn", "Iteration 2 · not taken"]]);
 });
 
 it("a click on a card reads that node; the node read is not a way to itself", async () => {
@@ -331,7 +336,6 @@ it("on a Run, a condition and a loop's bound read the value of the variable they
     "[Iter ≥ 5]",
     "[<repeat> Reviewer 2/5]",
     "iter gte 5",
-    "Last evaluated: iter ≥ 5",
     "Iteration 2 · not taken",
   ]);
 });

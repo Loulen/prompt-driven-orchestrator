@@ -1,15 +1,16 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useEditStore } from "../pipeline/store/editStore";
+import type { NodeState } from "../shared/generated/NodeState";
 import type { NodeStatus } from "../shared/generated/NodeStatus";
 import { foreground } from "../shared/lib/foreground";
 import { hostReactMajor } from "../shared/extensions/shared";
 import { setBundleLoader } from "../shared/extensions/store";
 import { flow, node } from "../test/pipelineDoc";
-import { runOf, step } from "../test/runs";
+import { clock, runOf, step, undoes } from "../test/runs";
 import { settingsDaemon } from "../test/settingsDaemon";
 import { closeShell, daemon, follow, openShell, trigger, type World } from "../test/shell";
-import { at, click, look, press, settle, shown, type } from "../test/steps";
+import { at, click, control, look, press, settle, shown, type } from "../test/steps";
 import { held, refuse } from "../test/workspaceDaemon";
 import "../pipeline/components/starterSetup/StarterSetupModal";
 
@@ -308,22 +309,27 @@ it("does it once asked, and says why the daemon refused", async () => {
 
 it("asks before what loses work, and does the rest at once", async () => {
   const seen: unknown[] = [];
-  const cases: [string, string, NodeStatus, string, number, object?][] = [
+  // One lap per item of a list, all at work side by side: the node is not over while one is, though its last one is.
+  const items = { iter: 2, iterations: (["running", "completed"] as const).map((status, i) => ({ iter: i + 1, status, started_at: clock("09:50"), completed_at: status === "running" ? null : clock("09:58") })) };
+  const list = { collection_states: { fan: { region_id: "fan", total_items: 2, done: false, entry: "a", members: [] } } };
+  const cases: [string, string, NodeStatus, string, number, Partial<NodeState>?, object?][] = [
     ["a node at work", "retry", "running", "running", 0],
     ["a node done, others after it", "retry", "completed", "completed", 2],
     ["a node passed over, one after it", "retry", "skipped", "running", 1],
     ["a node that failed", "retry", "failed", "failed", 0],
     ["a node whose machine was lost", "relaunch", "interrupted", "running", 2, { failure_reason: "runner_lost: the Runner r1 was declared lost" }],
+    ["a node run once per item, the last one done", "retry", "running", "running", 0, items, list],
+    ["its laps one after the other", "retry", "running", "running", 0, items],
     ["a node gone quiet", "stop", "stale", "running", 0],
     ["the whole run", "retry all", "failed", "failed", 0],
   ];
-  for (const [what, words, status, state, after, over] of cases) {
-    await openShell("#/runs/r1/nodes/a", { ...WORLD, runs: { ...WORLD.runs, r1: run("r1", { status: state }, [status, over]) }, before: (d) => {
+  for (const [what, words, status, state, after, over, ofRun] of cases) {
+    await openShell("#/runs/r1/nodes/a", { ...WORLD, runs: { ...WORLD.runs, r1: run("r1", { status: state, ...ofRun }, [status, over]) }, before: (d) => {
       d.on("GET /runs/r1/nodes/a/io", { inputs: [], outputs: [] });
-      d.on("GET /runs/r1/nodes/a/retry/preview", { affected_count: after, affected: [] });
+      d.on("GET /runs/r1/nodes/a/retry/preview", undoes(after));
       for (const verb of ["retry", "stop", "kill", "relaunch"]) d.on(`POST /runs/r1/nodes/a/${verb}`, null);
       // Its conversation cannot always be taken up again: it is said, never a silent new start.
-      if (over) d.on("POST /runs/r1/nodes/a/retry", { reason: "The transcript is gone: nothing at /srv/r1" });
+      if (over?.failure_reason) d.on("POST /runs/r1/nodes/a/retry", { reason: "The transcript is gone: nothing at /srv/r1" });
       d.on("POST /runs/r1/commands", { run_id: "r2" });
     } });
     await open();
@@ -336,7 +342,13 @@ it("asks before what loses work, and does the rest at once", async () => {
     const before = daemon.sent();
     if (dialog) await click(within(dialog).getAllByRole("button").at(-1)!);
     await settle(500);
-    seen.push([what, asked, before, daemon.sent(), window.location.hash, ...(over ? [look(document.querySelector(".d-toasts")!)] : [])]);
+    seen.push([what, asked, before, daemon.sent(), window.location.hash, ...(over?.failure_reason ? [look(document.querySelector(".d-toasts")!)] : [])]);
+    // The Retry of its panel names the item on screen.
+    if (ofRun) {
+      await click(control("button", "Retry"));
+      await settle(300);
+      seen.push(daemon.sent(/retry/));
+    }
     await closeShell();
   }
   expect(seen).toEqual([
@@ -369,6 +381,15 @@ it("asks before what loses work, and does the rest at once", async () => {
       ["POST /runs/r1/nodes/a/retry"],
       "#/runs/r1/nodes/a",
       ["<info> Conversation not resumed: The transcript is gone‹Conversation not resumed: The transcript is gone: nothing at /srv/r1› [<x> Dismiss]‹Dismiss›"],
+    ],
+    ["a node run once per item, the last one done", null, ["POST /runs/r1/nodes/a/retry"], [], "#/runs/r1/nodes/a"],
+    [`GET /runs/r1/nodes/a/retry/preview {"iter":"2"}`, `POST /runs/r1/nodes/a/retry {"iter":2}`],
+    [
+      "its laps one after the other",
+      ["Retry node Writer?‹Retry node Writer?›", "Ends its live session", "Writer", "[Cancel] [Retry]"],
+      [],
+      ["POST /runs/r1/nodes/a/retry"],
+      "#/runs/r1/nodes/a",
     ],
     [
       "a node gone quiet",

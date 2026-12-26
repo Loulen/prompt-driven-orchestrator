@@ -7,7 +7,7 @@ import { ELEMENTS_STORAGE_KEY } from "../lib/appearance";
 import type { ReviewComment } from "../shared/generated/ReviewComment";
 import type { RunState } from "../shared/generated/RunState";
 import { dragCard, hit, middle, nodeEl, pull, rim, within } from "../test/canvasPage";
-import { cards, changed, daemon, openEditor, picked, startEditor, stopEditor, store, tab, toasts, wires } from "../test/editor";
+import { cards, changed, daemon, openEditor, picked, playOf, startEditor, stopEditor, store, tab, toasts, wires } from "../test/editor";
 import { end, flow, node, outputs, start, wire } from "../test/pipelineDoc";
 import { clock, runOf, spent, step } from "../test/runs";
 import { at, click, look, press, settle, shown, why } from "../test/steps";
@@ -54,7 +54,7 @@ const all = () => ({
   asks: step("awaiting_user", { isolated_worktree: false, cost: spent(null, { unavailable_reasons: ["no transcript"] }) }),
   queued: step("waiting"),
   later: step("pending"),
-  broke: step("failed", { completed_at: clock("09:50").replace("00Z", "07Z") }),
+  broke: step("failed", { completed_at: clock("09:50").replace("00Z", "30.673Z") }),
   skipped: step("skipped"),
   again: step("completed"),
   cut: step("interrupted"),
@@ -67,9 +67,13 @@ it("draws every state of a node, its time and its cost, and follows the Run", as
   const first = short();
   await settle(61000);
   const minute = short(/^(busy|asks|done)$/);
-  for (const id of ["demand", "skipped", "busy"]) nodeEl(id).querySelector<HTMLElement>("[data-testid=node-play-btn]")?.click();
+  for (const id of ["demand", "skipped", "busy"]) playOf(nodeEl(id))?.querySelector("button")!.click();
   await settle(300);
   const played = daemon.sent();
+  // Its ▶ does not pick the card, a click on the card does.
+  expect(picked()).toBe("none");
+  await click(nodeEl("skipped"));
+  expect(picked()).toBe("node skipped");
   await page.run(runOf({ ...all(), busy: step("completed"), asks: step("completed") }, { status: "completed" }));
   expect([first, minute, played, short(/^(start|busy|asks|end)$/), daemon.sent()]).toEqual([
     [
@@ -79,7 +83,7 @@ it("draws every state of a node, its time and its cost, and follows the Run", as
       "asks @600,100 208x49 st=awaiting status=awaiting_user | <user-round: Interactive agent> ASKS <circle-question-mark: Awaiting you> / <timer> 10m 0s <coins> ·",
       "queued @900,100 208x49 status=waiting | <bot: Agent> QUEUED <hourglass: Waiting> / <timer> · <coins> ·",
       "later @1200,100 208x49 status=pending | <bot: Agent> LATER <circle: Pending> / <timer> · <coins> ·",
-      "broke @0,284 208x49 st=failed status=failed | <square-terminal: Script> BROKE <circle-x: Failed> / <timer> 7s <coins> ·",
+      "broke @0,284 208x49 st=failed status=failed | <square-terminal: Script> BROKE <circle-x: Failed> / <timer> 31s <coins> ·",
       "skipped @300,284 208x49 st=skipped status=skipped | <bot: Agent> SKIPPED <circle-arrow-right: Skipped> / <timer> · <coins> · / [<play> Run SKIPPED again]",
       "demand @600,284 208x49 status=pending idle | <bot: Agent> DEMAND <circle: Pending> / <timer> · <coins> · / [<play> Start DEMAND]",
       "again @900,284 208x49 st=done status=completed | <bot: Agent> AGAIN <circle-check: Completed> / <timer> 8m 0s <coins> ·",
@@ -257,7 +261,7 @@ it("draws the cards with what the reader wants on them, the rest of the drawing 
       [
         "edited for itself",
         "a @0,0 208x65 st=done status=completed | <bot: Agent> <sliders-horizontal: Custom agent> A‹A› <git-fork: Isolated worktree>‹Isolated worktree› ↻ 1/3‹Loop region› <circle-check: Completed> / <icon> opus‹claude · opus: opus› <repeat> ×1‹Iteration: ×1› <timer> 8m 0s‹Elapsed: 8m 0s› <coins> $1.00‹Cost: $1.00›",
-        "b @0,200 208x87 orch st=running status=running | <network: Orchestrator> <triangle-alert: Missing agent profile> B‹B› <loader-circle: Running> / N profile‹Missing profile zed: profile› <repeat> 1‹Iteration: 1› <timer> 10m 0s‹Elapsed: 10m 0s› <coins> $2.00‹Cost: $2.00› / [3 runs 1‹1 finished child run› 2‹2 running child runs›]",
+        "b @0,200 208x87 orch st=running status=running | <network: Orchestrator> <triangle-alert: Missing agent profile> B‹B› <loader-circle: Running> / N profile‹Missing profile zed: profile› <repeat> 1‹Iteration: 1› <timer> 10m 1s‹Elapsed: 10m 1s› <coins> $2.00‹Cost: $2.00› / [3 runs 1‹1 finished child run› 2‹2 running child runs›]",
         "c @0,400 208x65 status=pending | <bot: Agent> C‹C› <git-fork: Isolated worktree>‹Isolated worktree› <circle: Pending> / <bot> inherit‹Inherits the run agent: inherit› <repeat> ·‹Iteration› <timer> ·‹Elapsed› <coins> ·‹Cost›",
       ],
       [

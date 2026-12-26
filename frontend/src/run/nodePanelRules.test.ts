@@ -61,6 +61,7 @@ describe("the time of an iteration", () => {
     table<[number, number, boolean], number[]>(
       {
         "each fraction lost would lose a second": [[198_600, 135_700, false], [199, 136, 63]],
+        "at work, as Stats › Performance rounds it": [[174_783, 84_408, false], [175, 85, 90]],
         "at work: Waiting stands": [[199_600, 136_700, false], [200, 137, 63]],
         "at work, the same fractions as in a wait": [[199_400, 135_600, false], [199, 135, 64]],
         "in a wait: Active stands": [[198_600, 135_400, true], [199, 135, 64]],
@@ -81,6 +82,19 @@ it("the lap of a node back in the queue waits, whatever its row says (CORE-527)"
     ["1 completed 2026-12-01T09:00:00Z", "2 running 2026-12-01T10:00:00Z"],
     ["1 completed 2026-12-01T09:00:00Z", "2 waiting 2026-12-01T10:00:00Z"],
   ]);
+});
+
+it("the lap in progress is read even when it has no row: its launch failed, or it waits for its first start (CORE-684)", () => {
+  const done = { iter: 1, status: "completed", started_at: T("09:00:00"), completed_at: T("09:01:00") };
+  const died = { iter: 2, status: "interrupted", started_at: T("09:02:00"), completed_at: null };
+  /** On its second lap, the node keeps the dates of the first. */
+  const read = (status: string, ...iterations: object[]) => nodeIterationTimings({ ...done, status, iter: 2, iterations } as never);
+  expect({ interrupted: read("interrupted", done), waiting: read("waiting", done), pending: read("pending", done), "died at work": read("interrupted", done, died) }).toEqual({
+    interrupted: [done, { iter: 2, status: "interrupted", started_at: null, completed_at: null }],
+    waiting: [done, { iter: 2, status: "waiting", started_at: null, completed_at: null }],
+    pending: [done],
+    "died at work": [done, died],
+  });
 });
 
 describe("the end of a session", () => {

@@ -22,7 +22,7 @@ it("the runs a node created are listed with their time and cost, the one waiting
   const { run } = await open();
   expect(head()).not.toContain("Orchestration");
   panel.state.children = [
-    child("20261201-run-1", "completed", { started_at: at("09:51"), completed_at: at("09:53:10"), cost: usd(1.1) }),
+    child("20261201-run-1", "completed", { started_at: at("09:51"), completed_at: at("09:53:50").replace("000Z", "599Z"), cost: usd(1.1) }),
     child("r-running", "running", { name: "Pay the bill", started_at: at("09:58"), cost: usd(0.02) }),
     child("r-waits", "awaiting_user", { name: "Refund", started_at: at("09:59:30") }),
     child("r-stale", "running", { stalled: true }),
@@ -42,7 +42,7 @@ it("the runs a node created are listed with their time and cost, the one waiting
   await tab(/^Orchestration/);
   expect([rows(), foot()]).toEqual([
     [
-      "<circle-check: Completed> / [20261201-run-1 <external-link>]‹Open 20261201-run-1› / pay · 09:51 · 2m 10s ~$1.10",
+      "<circle-check: Completed> / [20261201-run-1 <external-link>]‹Open 20261201-run-1› / pay · 09:51 · 2m 51s ~$1.10",
       "<loader-circle: Running> / [Pay the bill <external-link>]‹Open Pay the bill› / pay · 09:58 ~$0.0200",
       "<circle-question-mark: Awaiting you> / [Refund <external-link>]‹Open Refund› [awaiting you<arrow-right>] / pay · 09:59 — *",
       "<loader-circle: Running> / [r-stale <external-link>]‹Open r-stale› / pay —",
@@ -57,7 +57,7 @@ it("the runs a node created are listed with their time and cost, the one waiting
   ]);
   await settle(1000);
   expect(rows().slice(0, 3)).toEqual([
-    "<circle-check: Completed> / [20261201-run-1 <external-link>]‹Open 20261201-run-1› / pay · 09:51 · 2m 10s ~$1.10",
+    "<circle-check: Completed> / [20261201-run-1 <external-link>]‹Open 20261201-run-1› / pay · 09:51 · 2m 51s ~$1.10",
     "<loader-circle: Running> / [Pay the bill <external-link>]‹Open Pay the bill› / pay · 09:58 · 2m 2s… ~$0.0200",
     "<circle-question-mark: Awaiting you> / [Refund <external-link>]‹Open Refund› [awaiting you<arrow-right>] / pay · 09:59 · 32s… — *",
   ]);

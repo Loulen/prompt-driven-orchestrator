@@ -117,12 +117,22 @@ const place = (el: HTMLElement) => {
   const [, x, y] = el.style.transform.match(/translate\((-?[\d.]+)px, (-?[\d.]+)px\)$/) ?? [];
   return `@${Math.round(Number(x))},${Math.round(Number(y))}`;
 };
-/** Each card with its box, its marks and what it says. */
+/** The ▶ on the top right corner of a card. It is drawn in the canvas: inside the card, no wire would leave it its click. */
+export function playOf(el: HTMLElement): HTMLElement | undefined {
+  const { x, y, width } = box(el);
+  return [...document.querySelectorAll<HTMLElement>(".cv-n__playat")].find((at) => !at.closest(".react-flow__node") && place(at) === `@${Math.round(x + width)},${Math.round(y)}`);
+}
+const highest = (selector: string) => Math.max(0, ...[...document.querySelectorAll<HTMLElement>(selector)].map((el) => Number(el.style.zIndex)));
+/** Each card with its box, its marks and what it says, then its ▶. */
 export function cards(only = /./): string[] {
+  const wires = highest(".react-flow__edges svg, .react-flow__edgelabel-renderer *");
   return [...document.querySelectorAll<HTMLElement>(".react-flow__node")].filter((el) => only.test(el.dataset.id!)).map((el) => {
     const { x, y, width, height } = box(el);
     const card = el.querySelector<HTMLElement>(".cv-n, .cv-mk, .cv-note, .cv-region, .cv-region-chrome")!;
-    return named([`${el.dataset.id} @${Math.round(x)},${Math.round(y)} ${width}x${height}`, marks(card), card.querySelector("[data-warn]") && "warn", `| ${said(el)}`].filter(Boolean).join(" "));
+    const play = playOf(el);
+    const inCard = el.querySelector(".cv-n__play") && " / its ▶ is in the card";
+    const onIt = play && ` / ${said(play)}${Number(play.style.zIndex) > wires ? "" : " under the wires"}`;
+    return named([`${el.dataset.id} @${Math.round(x)},${Math.round(y)} ${width}x${height}`, marks(card), card.querySelector("[data-warn]") && "warn", `| ${said(el)}${inCard ?? ""}${onIt ?? ""}`].filter(Boolean).join(" "));
   });
 }
 /** Each wire: the points it goes through, how it is drawn, then its labels and where they are. */

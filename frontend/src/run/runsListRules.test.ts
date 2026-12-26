@@ -208,7 +208,7 @@ describe("the filters", () => {
 
 describe("the time of a Run", () => {
   it("reads as a short length", () => {
-    table<number | null, string | null>({ nothing: [null, null], "less than none": [-1, null], "no number": [Infinity, null], none: [0, "0s"], "under a second": [999, "0s"], seconds: [59_999, "59s"], minutes: [252_000, "4m 12s"], "an hour": [3_600_000, "1h 0m"], days: [98_580_000, "27h 23m"] }, formatDuration);
+    table<number | null, string | null>({ nothing: [null, null], "less than none": [-1, null], "no number": [Infinity, null], "not a number": [NaN, null], none: [0, "0s"], "nearly a second": [999, "1s"], seconds: [30_400, "30s"], "rounded up": [30_673, "31s"], "nearly a minute": [59_600, "1m 0s"], "at a millisecond of it": [59_999, "1m 0s"], minutes: [252_000, "4m 12s"], "minutes, rounded up": [170_599, "2m 51s"], "nearly an hour": [3_599_700, "1h 0m"], "an hour": [3_600_000, "1h 0m"], days: [98_580_000, "27h 23m"] }, formatDuration);
   });
   it("starts as it leaves the queue, and not before anything of it did", () => {
     const [created, left] = [on(1, "09:00"), on(1, "09:20")];

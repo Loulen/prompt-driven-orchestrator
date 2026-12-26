@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { RAIL_PX } from "../lib/paneSizes";
 import { useEditStore } from "../pipeline/store/editStore";
 import type { PageProps } from "../shared/extensions/contract";
 import { openSettings } from "../shared/extensions/settingsOpener";
@@ -310,10 +311,17 @@ it("folds nothing on a phone, and remembers it for a wide screen", async () => {
 
 it("folds the list and the panel of a node into rails, and brings them back", async () => {
   seen.length = 0;
+  // Wide enough for the canvas to keep its third with both panels open.
+  const was = window.innerWidth;
+  onTestFinished(() => void (window.innerWidth = was));
+  window.innerWidth = 1600;
   await open("#/runs/r1/nodes/a");
   const panels = () => [look("runs-rail"), look("detail-rail"), ["left", "right"].map((id) => document.getElementById(id)!.dataset.collapsed ?? "false").join(" ")];
-  /** The share of the page a panel takes: what a folded one leaves goes to the centre. */
-  const width = (id: string) => document.getElementById(id)!.style.flexGrow;
+  /** The width of a panel: its share of the window, less the rails beside the panels. What a folded one leaves goes to the centre. */
+  const width = (id: string) => {
+    const share = (panel: string) => Number(document.getElementById(panel)!.style.flexGrow);
+    return Math.round((share(id) / (share("left") + share("center") + share("right"))) * (window.innerWidth - RAIL_PX * document.querySelectorAll(".sh-rail").length));
+  };
   /** The bar that widens a panel: none beside a folded one. */
   const divider = (id: string) => {
     const bar = document.getElementById(`${id}-pane-handle`)!;
@@ -351,15 +359,15 @@ it("folds the list and the panel of a node into rails, and brings them back", as
   await open("#/runs/r1/nodes/a");
   widths.push(["in a narrower window", width("left"), width("right")]);
   expect(widths).toEqual([
-    "25.39",
-    "39.06",
-    ["the list", "0", "no bar, held"],
-    ["the panel", "0", "no bar, held"],
-    ["[", "25.39", "a bar"],
-    ["]", "39.06", "a bar"],
-    ["kept", "20", "30"],
-    ["the list back", "20"],
-    ["in a narrower window", "25", "31.25"],
+    260,
+    400,
+    ["the list", 0, "no bar, held"],
+    ["the panel", 0, "no bar, held"],
+    ["[", 260, "a bar"],
+    ["]", 400, "a bar"],
+    ["kept", 320, 480],
+    ["the list back", 320],
+    ["in a narrower window", 400, 500],
   ]);
   expect(seen).toEqual([
     ["both open", null, null, "false false"],

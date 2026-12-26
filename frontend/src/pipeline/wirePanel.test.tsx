@@ -781,7 +781,7 @@ it("says on a Run whether the wire fired, and is only read while the Run is foll
       "- status! <activity> No run yet",
       "- ‹Shown here while a run evaluates this edge, never on the canvas›",
       "+ Fired‹Fired› fired‹fired›",
-      "+ Last value‹Last value› verdict = FAIL and iter < 5‹verdict = FAIL and iter < 5›",
+      "+ Condition‹Condition› verdict = FAIL and iter < 5‹verdict = FAIL and iter < 5›",
       "+ Evaluated‹Evaluated› <repeat> 1‹Iteration› · 09:58:00 AM",
     ],
     false,

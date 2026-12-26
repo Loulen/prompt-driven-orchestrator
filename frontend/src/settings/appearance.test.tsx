@@ -280,7 +280,7 @@ describe("the page", () => {
         "Chat mode Always shown: one section per node, its separator, the components‹Always shown: one section per node, its separator, the components›",
         "Show the brief in the thread‹The instructions PDO gave each node, folded on a line under its separator›",
         "[ Show the brief in the thread]‹Show the brief in the thread›",
-        "<user-round: Interactive agent> Reviewer <circle-check: Completed> iteration 1 12:08 PM → 12:12 PM 4m 0s",
+        "<user-round: Interactive agent> Reviewer‹Reviewer› <circle-check: Completed> iteration 1 12:08 PM → 12:12 PM‹12:08 PM → 12:12 PM› 4m 0s",
         "I am the Reviewer. I read the Analyst's comparison.",
         "A section of the thread",
       ],
@@ -770,7 +770,7 @@ describe("the choices of the person and of the device", () => {
         "changed [on Show the brief in the thread]",
         { "run.node.conversation": true, "run.chat.brief": true },
         [
-          "<user-round: Interactive agent> Reviewer <circle-check: Completed> iteration 1 12:08 PM → 12:12 PM 4m 0s",
+          "<user-round: Interactive agent> Reviewer‹Reviewer› <circle-check: Completed> iteration 1 12:08 PM → 12:12 PM‹12:08 PM → 12:12 PM› 4m 0s",
           "[<chevron-right> Instructions PDO gave the agent]",
           "I am the Reviewer. I read the Analyst's comparison.",
           "A section of the thread",

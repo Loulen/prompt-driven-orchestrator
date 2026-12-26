@@ -60,8 +60,22 @@ pub fn decode_resize(text: &str) -> Option<ResizeMsg> {
 
 /// Whether a text WS frame is the take-control message (#870).
 pub fn is_take_control(text: &str) -> bool {
+    is_of_type(text, "take_control")
+}
+
+/// Whether a text WS frame asks to interrupt the agent (CORE-693).
+pub fn is_interrupt(text: &str) -> bool {
+    is_of_type(text, "interrupt")
+}
+
+fn is_of_type(text: &str, wanted: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(text)
-        .is_ok_and(|v| v.get("type").and_then(|t| t.as_str()) == Some("take_control"))
+        .is_ok_and(|v| v.get("type").and_then(|t| t.as_str()) == Some(wanted))
+}
+
+/// The answer to an interrupt: whether the key was pressed.
+pub fn interrupted_frame(sent: bool) -> String {
+    serde_json::json!({ "type": "interrupted", "sent": sent }).to_string()
 }
 
 #[cfg(test)]
@@ -147,6 +161,18 @@ mod tests {
         assert!(!is_take_control(r#"{"type":"resize","cols":80,"rows":24}"#));
         assert!(!is_take_control("take_control"));
         assert!(!is_take_control(r#"{"kind":"take_control"}"#));
+    }
+
+    #[test]
+    fn interrupt_frame_is_recognised_and_answered() {
+        assert!(is_interrupt(r#"{"type":"interrupt"}"#));
+        assert!(!is_interrupt(r#"{"type":"take_control"}"#));
+        assert!(!is_interrupt("interrupt"));
+        let answer: serde_json::Value = serde_json::from_str(&interrupted_frame(true)).unwrap();
+        assert_eq!(
+            answer,
+            serde_json::json!({ "type": "interrupted", "sent": true })
+        );
     }
 
     #[test]

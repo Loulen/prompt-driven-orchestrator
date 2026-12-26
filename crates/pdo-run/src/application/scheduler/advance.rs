@@ -15,11 +15,11 @@
 //!
 //! Don't collapse the per-caller tail divergence ratified by ADR-0023.
 
-use crate::domain::{event, projection, state};
+use crate::domain::{projection, state};
 use std::collections::HashMap;
 use tracing::{error, info};
 
-use crate::application::events::append_event;
+use crate::application::events::load_events;
 use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps, SpawnOutcome};
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_run_pipeline_path;
@@ -36,6 +36,7 @@ use pdo_pipeline::domain::pipeline;
 pub use super::children_binding::*;
 pub use super::completion_head::*;
 use super::prune::sweep_auto_skips;
+use super::run_end;
 
 /// One launch a tick tried, and what came of it.
 pub struct Launch {
@@ -55,7 +56,7 @@ pub async fn advance_run(state: &Runs, run_id: &str) -> Vec<Launch> {
     // otherwise sit forever and the run would never reach "all expected nodes done".
     sweep_auto_skips(state, run_id).await;
 
-    let events = match state.load_events_for_tick(run_id).await {
+    let events = match load_events(state, run_id).await {
         Ok(e) => e,
         Err(e) => {
             error!("advance_run: failed to load events for {run_id}: {e}");
@@ -267,12 +268,14 @@ pub fn should_complete_run(
     status_permits && collections_done && run_state.all_nodes_completed(expected_node_ids)
 }
 
-/// Emit exactly one `RunCompleted` if [`should_complete_run`] says so; returns
-/// whether it emitted.
+/// Emit one `RunCompleted` if [`should_complete_run`] says so; returns whether
+/// it emitted.
 ///
-/// `append_event` does **not** de-dup `RunCompleted`, so this must stay the only
-/// completion emitter on the single-pass paths — never call it from an
-/// all-runs/waiting sweep, or a run emits several.
+/// `run_state`, the caller's snapshot, only spares the lock to a Run that is not
+/// done. The end is decided again on the log as it is now, under the admission
+/// lock ([`run_end::complete_if_done`]): a cancel, a pause or another pass may
+/// have come since (CORE-678). Never call it while holding that lock, nor from
+/// an all-runs/waiting sweep: only a Run's own pass ends it.
 pub async fn maybe_complete_run(
     state: &Runs,
     run_id: &str,
@@ -280,23 +283,16 @@ pub async fn maybe_complete_run(
     run_state: &state::RunState,
     complete_when_awaiting_user: bool,
 ) -> bool {
-    if !should_complete_run(run_state, expected_node_ids, complete_when_awaiting_user) {
-        return false;
-    }
-    let run_completed = event::Event {
-        id: None,
-        run_id: run_id.to_string(),
-        ts: pdo_kernel::clock::now_iso(),
-        kind: event::EventKind::RunCompleted,
-        node_id: None,
-        iter: None,
-        payload: None,
-    };
-    if let Err(e) = append_event(state, &run_completed).await {
-        error!("failed to append run_completed: {e}");
-        return false;
-    }
-    true
+    // Boxed: this future is inlined into large command futures, and a debug
+    // build's stack is small.
+    should_complete_run(run_state, expected_node_ids, complete_when_awaiting_user)
+        && Box::pin(run_end::complete_if_done(
+            state,
+            run_id,
+            expected_node_ids,
+            complete_when_awaiting_user,
+        ))
+        .await
 }
 
 // ─ Liaison forte nœud parent ↔ enfants (#724, ADR-0064) ─────────────────────
@@ -329,6 +325,7 @@ pub async fn maybe_complete_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::event;
     use crate::domain::journal::run;
     use pretty_assertions::assert_eq;
 

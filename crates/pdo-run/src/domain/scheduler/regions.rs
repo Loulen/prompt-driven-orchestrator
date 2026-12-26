@@ -233,34 +233,48 @@ pub(super) fn handle_region_reentry(
                 frontmatter_fields,
                 resolved_vars,
             ) {
-                crate::domain::loop_region::ExhaustionOutcome::Routed(targets) => {
+                crate::domain::loop_region::ExhaustionOutcome::Routed(exits) => {
                     let end_node_id = pipeline
                         .nodes
                         .iter()
                         .find(|n| n.node_type == NodeType::End)
                         .map(|n| n.id.as_str());
-                    // An exit into a convergence (ADR-0082) starts it only once
-                    // its other branches are resolved too: a collection still
-                    // fanning out, a sibling still running. Their routing spawns
-                    // it when they resolve; the exhausted loop reads resolved then.
-                    for target in targets.into_iter().filter(|t| {
-                        check_all_upstream_completed(
+                    for exit in exits {
+                        let into_end = end_node_id == Some(exit.target.as_str());
+                        // A `reason:` halts at once, without waiting for the other
+                        // branches into `End`: a blocked exit, not a completion.
+                        if let Some(reason) = exit.reason.as_deref().filter(|_| into_end) {
+                            actions.push(halt_at_end(
+                                reason,
+                                &exit.source,
+                                current_iter,
+                                resolved_vars,
+                                frontmatter_fields,
+                            ));
+                            continue;
+                        }
+                        // An exit into a convergence (ADR-0082) starts it only once
+                        // its other branches are resolved too: a collection still
+                        // fanning out, a sibling still running. Their routing spawns
+                        // it when they resolve; the exhausted loop reads resolved then.
+                        if !check_all_upstream_completed(
                             pipeline,
                             run_state,
-                            t,
+                            &exit.target,
                             completed_member,
                             frontmatter_by_node,
                             resolved_vars,
-                        )
-                    }) {
-                        if end_node_id == Some(target.as_str()) {
-                            actions.push(SchedulerAction::Complete);
-                        } else {
-                            actions.push(SchedulerAction::Spawn {
-                                node_id: target,
-                                iter: 1,
-                            });
+                        ) {
+                            continue;
                         }
+                        actions.push(if into_end {
+                            SchedulerAction::Complete
+                        } else {
+                            SchedulerAction::Spawn {
+                                node_id: exit.target,
+                                iter: 1,
+                            }
+                        });
                     }
                 }
                 crate::domain::loop_region::ExhaustionOutcome::Unrouted => {
@@ -310,5 +324,71 @@ pub(super) fn handle_region_reentry(
         crate::domain::loop_region::LapDecision::NoReentry => {}
     }
 
+    actions
+}
+
+/// How the bounded loops that already left were left, replayed for the end of
+/// the Run ([`end_reached_action`]): the exit is decided by the member that
+/// closes the lap, with its frontmatter, and may start from another one, whose
+/// own routing knows nothing of it.
+///
+/// Only a member settled at the region's current lap closes it: one left behind
+/// (a fixer that runs on some laps only) has a back-edge that fired for a lap
+/// already taken. A member with a forced route of its own closes nothing: the
+/// route replaced its back-edge.
+pub(super) fn replay_left_loops(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> Vec<SchedulerAction> {
+    let empty = HashMap::new();
+    let mut actions = Vec::new();
+    for region in &pipeline.loops {
+        let lap = run_state
+            .loop_states
+            .get(region.id.as_str())
+            .map_or(1, |ls| ls.current_iter);
+        for member in &region.members {
+            let Some(settled) = run_state.nodes.get(member.as_str()).filter(|n| {
+                n.status.is_settled_complete()
+                    && !n.pruned
+                    && n.iter >= lap
+                    && !run_state.forced_routes.contains_key(member.as_str())
+            }) else {
+                continue;
+            };
+            let fields = frontmatter_by_node.get(member).unwrap_or(&empty);
+            let outgoing: Vec<_> = pipeline
+                .edges
+                .iter()
+                .filter(|e| e.source.node == *member)
+                .collect();
+            let back_edge = edge_router::fired_edges(&outgoing, fields, vars, settled.iter)
+                .into_iter()
+                .find(|e| {
+                    // `None` for a collection: its barrier is replayed apart.
+                    crate::domain::loop_region::bounded_region_reentered_by_edge(
+                        pipeline,
+                        member,
+                        &e.target.node,
+                    )
+                    .is_some_and(|r| r.id == region.id)
+                });
+            if let Some(edge) = back_edge {
+                actions.extend(handle_region_reentry(
+                    pipeline,
+                    run_state,
+                    region,
+                    &edge.target.node,
+                    member,
+                    settled.iter,
+                    fields,
+                    frontmatter_by_node,
+                    vars,
+                ));
+            }
+        }
+    }
     actions
 }

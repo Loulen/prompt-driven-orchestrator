@@ -117,7 +117,7 @@ export function TriggerStatusView({ trigger }: { trigger: EdgeTriggerStatus | nu
       <KeyValue
         rows={[
           { k: "Fired", v: trigger.fired ? "fired" : "not fired" },
-          ...(trigger.last_value != null ? [{ k: "Last value", v: trigger.last_value, mono: true }] : []),
+          ...(trigger.condition != null ? [{ k: "Condition", v: trigger.condition, mono: true }] : []),
           ...(trigger.iter != null || trigger.evaluated_at != null
             ? [
                 {

@@ -4,8 +4,11 @@ use anyhow::Result;
 
 use crate::application::events::append_event;
 use crate::application::events::load_events;
-use crate::domain::{event, projection, state};
+use crate::application::node::primitives;
+use crate::application::paths::{resolve_run_pipeline_path, run_worktree};
+use crate::domain::{event, loop_region, projection, state};
 use crate::Runs;
+use pdo_pipeline::domain::pipeline;
 
 /// Embed a re-open in a **targeted** human command (ADR-0049): retry / restart /
 /// start / complete / inject on a terminal (or incident-parked) Run re-open it
@@ -28,9 +31,62 @@ pub async fn embed_reopen_for_targeted_command(
     if !needs_reopen(&run_state) {
         return Ok(run_state);
     }
-    append_event(state, &reopen_event(run_id)).await?;
+    append_reopen(state, &run_state, "reopen_run").await?;
     let events = load_events(state, run_id).await?;
     Ok(projection::project(&events).unwrap_or(run_state))
+}
+
+/// Write the re-open of `ended`, the Run as projected before it: the one writer
+/// of a `reopen_run` or `resume_run` `CommandIssued`.
+///
+/// Re-opening a `Halted` Run takes back its verdict on the branches not taken
+/// (CORE-667): a settled node is never launched again by the routing, so a skip
+/// left in place would block the `force_route` or the edited condition the Run
+/// is re-opened for. If nothing changed, its next end skips them again.
+pub async fn append_reopen(state: &Runs, ended: &state::RunState, command: &str) -> Result<()> {
+    append_event(state, &reopen_event(&ended.run_id, command)).await?;
+    if ended.status == state::RunStatus::Halted {
+        undo_skips(state, ended).await?;
+    }
+    Ok(())
+}
+
+/// Reset the pruned nodes of `ended` to « not started », and remove the empty
+/// outputs their skip left. A member of a bounded loop keeps its files: they
+/// may be an earlier lap's (CORE-681).
+async fn undo_skips(state: &Runs, ended: &state::RunState) -> Result<()> {
+    let mut pruned: Vec<String> = ended
+        .nodes
+        .values()
+        .filter(|node| node.pruned)
+        .map(|node| node.node_id.clone())
+        .collect();
+    pruned.sort();
+    let artifacts_dir = run_worktree(state, ended).join(".pdo").join("artifacts");
+    // The folders stay: the command that re-opens the Run may have written the
+    // user's file there already (`inject_artifact`, the inputs of a Start).
+    let reset = primitives::invalidate_nodes(&primitives::InvalidateNodesParams {
+        run_id: &ended.run_id,
+        node_ids: &pruned,
+        artifacts_dir: &artifacts_dir,
+        keep_artifacts: &pruned,
+        lap: None,
+    });
+    for event in &reset.events {
+        append_event(state, event).await?;
+    }
+
+    let yaml = std::fs::read_to_string(resolve_run_pipeline_path(state, ended));
+    let Some(parsed) = yaml.ok().and_then(|y| pipeline::parse_pipeline(&y).ok()) else {
+        return Ok(());
+    };
+    for node_id in &pruned {
+        if loop_region::bounded_region_for_member(&parsed.pipeline, node_id).is_none() {
+            let iter = ended.nodes[node_id].iter;
+            primitives::remove_skip_outputs(&parsed.pipeline, node_id, iter, &artifacts_dir);
+        }
+    }
+    Ok(())
 }
 
 /// The state a targeted command's guard would see once its re-open is embedded,
@@ -42,7 +98,7 @@ pub fn preview_reopen(events: &[event::Event], run_state: state::RunState) -> st
         return run_state;
     }
     let mut with_reopen = events.to_vec();
-    with_reopen.push(reopen_event(&run_state.run_id));
+    with_reopen.push(reopen_event(&run_state.run_id, "reopen_run"));
     projection::project(&with_reopen).unwrap_or(run_state)
 }
 
@@ -56,7 +112,7 @@ pub fn needs_reopen(run_state: &state::RunState) -> bool {
             && !run_state.is_declared_wait())
 }
 
-fn reopen_event(run_id: &str) -> event::Event {
+fn reopen_event(run_id: &str, command: &str) -> event::Event {
     event::Event {
         id: None,
         run_id: run_id.to_string(),
@@ -64,6 +120,6 @@ fn reopen_event(run_id: &str) -> event::Event {
         kind: event::EventKind::CommandIssued,
         node_id: None,
         iter: None,
-        payload: Some(serde_json::json!({ "command": "reopen_run" })),
+        payload: Some(serde_json::json!({ "command": command })),
     }
 }

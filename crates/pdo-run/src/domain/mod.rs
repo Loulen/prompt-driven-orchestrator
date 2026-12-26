@@ -5,9 +5,13 @@
 //! - The graph a Run walks: [`graph_resolver`], [`loop_region`],
 //!   [`edge_router`], [`switch_router`], [`condition`], [`variable_resolver`],
 //!   [`input_resolution`], [`input_absence`], [`blackboard`], [`on_demand`] (ADR-0086).
+//! - What a Retry replays, [`retry_target`], and resets in a loop: [`lap_reset`]
+//!   (its lap and the later ones, or its item alone), [`loop_relap`] (the next
+//!   lap of a loop after the retried node).
 //! - What a Run allows: [`transition_guard`], [`admission`] (the session cap),
 //!   [`completion_refusal`], [`retry_verdict`], [`restart_verdict`],
-//!   [`reap_policy`], [`auto_fail`], [`child_awaiting`],
+//!   [`reap_policy`], [`auto_fail`], [`asked_end`] (the end a node asks for its
+//!   Run), [`child_awaiting`],
 //!   [`children_wait_retry`] (`pdo run wait` riding out a lost daemon).
 //! - [`build_cache`]: the Cache de build and what its purge reports.
 //! - [`review_comment`]: the review comments a Run folds.
@@ -33,6 +37,7 @@
 //!   thresholds) and [`build_cache`] (what a *Cache de build* is).
 
 pub mod admission;
+pub mod asked_end;
 pub mod attempt;
 pub mod auto_fail;
 pub mod blackboard;
@@ -55,6 +60,7 @@ pub mod input_absence;
 pub mod input_resolution;
 #[cfg(test)]
 pub(crate) mod journal;
+pub mod lap_reset;
 pub mod live_session;
 pub mod loop_region;
 pub mod loop_relap;
@@ -70,6 +76,7 @@ pub mod reap_policy;
 pub mod recovery;
 pub mod restart_verdict;
 pub mod retained_work;
+pub mod retry_target;
 pub mod retry_verdict;
 pub mod review_comment;
 pub mod run_activity;

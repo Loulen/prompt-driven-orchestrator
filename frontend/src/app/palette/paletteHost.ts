@@ -26,6 +26,8 @@ export type PaletteSelection =
         released?: boolean;
         /** Why it settled: a lost Runner's node is relaunched, not retried. */
         failureReason?: string | null;
+        /** What its Retry replays reads: the last item of a node run once per item, whose status tells the node's others too. */
+        retryStatus?: NodeStatus;
       };
     }
   | { kind: "trigger"; trigger: Trigger }

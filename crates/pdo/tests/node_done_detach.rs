@@ -3,7 +3,8 @@
 //! `RunFailed` / `RunSkipped`) is DETACHED from the HTTP request future, so a
 //! client disconnect mid-window — including the self-inflicted one where the
 //! reap kills the `pdo complete` client's own tmux session — can no longer
-//! cancel the advance.
+//! cancel the advance. Same for the operator's commands (`skip_node`,
+//! `mark_node_done`) when an agent runs them on its own node.
 //!
 //! Determinism: hyper only cancels the in-flight future at its next `.await`
 //! after the FIN, so a bare "drop the socket fast" race is probabilistic. The
@@ -361,4 +362,53 @@ async fn node_skip_emits_run_skipped_over_dropped_connection() {
         e["kind"] == "run_skipped"
     })
     .await;
+}
+
+/// The Run of a daemon whose agent of `a` runs `command` (the arguments of
+/// `pdo`) in its own session, `b`'s doing nothing. It waits 3 s first, past
+/// the `pipeline_modified` debounce that would launch `b` anyway.
+async fn run_whose_agent_of_a_runs(command: &str) -> (TestDaemon, String) {
+    let agent = format!(
+        "if [ \"$PDO_NODE_ID\" = a ]; then sleep 3; '{}' {command} \"$PDO_RUN_ID\" a; fi; \
+         exec sleep 600",
+        env!("CARGO_BIN_EXE_pdo")
+    );
+    let daemon = TestDaemon::spawn_with_override(seed, Some(agent))
+        .await
+        .unwrap();
+    let run_id = create_run(&daemon).await;
+    wait_for_event(&daemon, &run_id, "node_started for a", |e| {
+        e["kind"] == "node_started" && e["node_id"] == "a"
+    })
+    .await;
+    (daemon, run_id)
+}
+
+/// The session of `a` that ended its own node is gone, `b` works.
+async fn b_took_over(daemon: &TestDaemon, run_id: &str) {
+    crate::common::flow::wait_node_status(daemon, run_id, "b", "running").await;
+    let session = |node: &str| crate::common::flow::session_name(run_id, node, 1);
+    let alive = |node: &str| crate::common::flow::tmux_session_exists(daemon, &session(node));
+    assert!(!alive("a"), "a's agent works on beside b");
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !alive("b") {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "b has no session in run {run_id}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test]
+async fn an_agent_that_skips_its_own_node_hands_over_to_the_next() {
+    let (daemon, run_id) = run_whose_agent_of_a_runs("node skip").await;
+    b_took_over(&daemon, &run_id).await;
+}
+
+#[tokio::test]
+async fn an_agent_that_marks_its_own_node_done_hands_over_to_the_next() {
+    let (daemon, run_id) = run_whose_agent_of_a_runs("node done").await;
+    write_out_artifact(&daemon, &run_id, "a");
+    b_took_over(&daemon, &run_id).await;
 }

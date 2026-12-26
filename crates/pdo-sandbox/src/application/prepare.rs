@@ -13,7 +13,7 @@ use tracing::{info, warn};
 
 use super::container::{
     binary_present_in_container, daemon_reachable_from_container, ensure_running,
-    kill_session_in_container, remove,
+    kill_session_in_container, remove, stop,
 };
 use super::context::SandboxContext;
 use super::image::ensure_image;
@@ -199,6 +199,11 @@ impl SandboxRuntime {
     /// Destroy the Run's container (`docker rm -f`). Idempotent.
     pub fn remove_container(&self, run_id: &str) -> Result<()> {
         remove(self.docker.as_ref(), run_id)
+    }
+
+    /// Stop the Run's container, kept for the next [`Self::ensure_ready`]. Idempotent.
+    pub fn stop_container(&self, run_id: &str) -> Result<()> {
+        stop(self.docker.as_ref(), run_id)
     }
 
     /// Whether `binary` resolves inside the Run's container (#708, ADR-0063 §5).

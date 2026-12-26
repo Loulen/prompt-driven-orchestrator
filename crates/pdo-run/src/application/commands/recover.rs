@@ -48,21 +48,16 @@ pub(super) fn recover_response(
             )
                 .into_response()
         }
-        // A re-attach IS a (re)spawn, so the cap can queue it. A `2xx` and not a
-        // no-op: the caller must not re-issue.
-        ReattachOutcome::CapReached { live, cap } => (
-            StatusCode::OK,
-            Json(serde_json::json!({
-                "ok": true,
-                "waiting": true,
-                "mechanism": mechanism.as_str(),
-                "reason": format!(
-                    "session cap reached ({live}/{cap}): the re-attach of {node_id} iter {iter} \
-                     is queued — do not re-issue"
-                ),
-            })),
-        )
-            .into_response(),
+        // Nothing queues a re-attach (no `NodeWaiting` is written), so the cap is
+        // a refusal, never a `2xx` (ADR-0037 §2).
+        ReattachOutcome::CapReached { live, cap } => recover_conflict(
+            mechanism,
+            "session_cap_reached",
+            &format!(
+                "session cap reached ({live}/{cap}): {node_id} iter {iter} was not re-attached — \
+                 recover it again once a session ends"
+            ),
+        ),
         // Honest `409`s, never a silent success. `CannotResume` is unreachable here
         // (this branch was chosen because the harness CAN resume) but is mapped for
         // exhaustiveness.
@@ -258,7 +253,9 @@ pub(super) async fn recover_node(
     let reason = crate::domain::recovery::fallback_reason(descriptor.can_resume(), conversation);
 
     // Audit the intent, naming the mechanism so the automatic fallback is
-    // legible in the log (parity with the other arms' `CommandIssued`).
+    // legible in the log (parity with the other arms' `CommandIssued`). Written
+    // by the mechanism once it is admitted, with the re-open of an ended Run: a
+    // refused recovery leaves the Run as it was (ADR-0037 §3).
     let cmd_event = event::Event {
         id: None,
         run_id: run_id.clone(),
@@ -274,10 +271,6 @@ pub(super) async fn recover_node(
             "reason": reason,
         })),
     };
-    if let Err(e) = append_event(&state, &cmd_event).await {
-        error!("failed to append recover_node command event: {e}");
-    }
-
     match mechanism {
         crate::domain::recovery::RecoveryMechanism::RestartWithArtifacts => {
             // The automatic fallback: a fresh agent handed the partial
@@ -292,7 +285,7 @@ pub(super) async fn recover_node(
             // of a debug build — the fallback had never been exercised.
             // Still this gesture's own: its events name its Actor.
             let restarted = match tokio::spawn(crate::application::gesture::carried(
-                super::restart::restart_node(state, run_id, node_id, iter),
+                super::restart::restart_node(state, run_id, node_id, iter, Some(cmd_event)),
             ))
             .await
             {
@@ -306,21 +299,8 @@ pub(super) async fn recover_node(
         }
         crate::domain::recovery::RecoveryMechanism::Reattach => {
             // The optimal path: re-attach the session in place, without
-            // re-driving the run (as a new Tentative after a Runner loss). Re-open
-            // a parked/terminal Run first, or the `NodeStarted` append is refused.
-            let run_state = match crate::application::reopen::embed_reopen_for_targeted_command(
-                &state, &run_id, run_state,
-            )
-            .await
-            {
-                Ok(s) => s,
-                Err(e) => {
-                    return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}"))
-                        .into_response();
-                }
-            };
-            // Re-read the log after the possible reopen so the resurrection
-            // trace is faithful to the freshest state.
+            // re-driving the run (as a new Tentative after a Runner loss). The
+            // log is read again: the move to another Runner writes in it.
             let events = match load_events(&state, &run_id).await {
                 Ok(e) => e,
                 Err(e) => {
@@ -328,6 +308,7 @@ pub(super) async fn recover_node(
                         .into_response();
                 }
             };
+            let run_state = projection::project(&events).unwrap_or(run_state);
             let repo_root = effective_repo_root(&state, &run_state);
             let outcome = crate::application::node::reattach::reattach_node_session(
                 &state,
@@ -341,6 +322,7 @@ pub(super) async fn recover_node(
                 first_message,
                 crate::application::node::reattach::Reentry::after_runner_loss(moving),
                 launch,
+                Some(cmd_event),
             )
             .await;
             recover_response(mechanism, &run_id, &node_id, iter, outcome)

@@ -3,13 +3,16 @@
 use tracing::warn;
 
 use crate::application::admission_count::count_global_live_sessions_excluding;
-use crate::application::events::append_event;
+use crate::application::events::{append_event, reload_run_state};
+use crate::application::node::late_launch::stop_if_moved_on;
 use crate::application::node::launch::find_launch_effort;
 use crate::application::node::launch::find_launch_harness;
 use crate::application::node::launch::find_launch_node_started_payload;
 use crate::application::node::launch::find_launch_session_id;
 use crate::application::node::launch::find_node_type;
 use crate::application::node::launch::node_run_isolation;
+use crate::application::node::resumed_launch::{resumed_launch, ResumedLaunch};
+use crate::application::reopen::embed_reopen_for_targeted_command;
 use crate::application::sandbox as run_sandbox;
 use crate::application::settings::stored_autocomplete_turn_end;
 use crate::application::settings::stored_session_cap;
@@ -51,7 +54,10 @@ impl Reentry {
 /// Re-attach a node's dead-but-non-terminal session in place (ADR-0049 §3(a)).
 /// `first_message` is what the resumed agent reads first, `None` for a plain
 /// resume (ADR-0133: why it resumes on another Runner). `reentry` says
-/// whether it re-enters its Tentative or opens the next one.
+/// whether it re-enters its Tentative or opens the next one. `issued` is the
+/// audit of the command that asked: written with the re-open of an ended Run
+/// (ADR-0049) once the re-attach is admitted, so a refusal writes nothing.
+/// `None`: an ended Run is not re-opened.
 ///
 /// Pure of the *response* shape: it performs the resume mechanics and returns a
 /// [`ReattachOutcome`] the caller renders. The caller must have already ruled out a
@@ -70,6 +76,7 @@ pub async fn reattach_node_session(
     first_message: Option<String>,
     reentry: Reentry,
     launch: Option<ResumedLaunch>,
+    issued: Option<event::Event>,
 ) -> ReattachOutcome {
     let node_type = find_node_type(run_state, node_id).unwrap_or("agent");
     // #248 / ADR-0017: never resume a `script` node via `claude --continue`.
@@ -168,6 +175,7 @@ pub async fn reattach_node_session(
         (node_id, iter),
         reentry,
         Some(&launch),
+        issued,
     )
     .await
     {
@@ -201,6 +209,11 @@ pub async fn reattach_node_session(
             error: e.to_string(),
         };
     }
+    // CORE-690: answered once its node moved on (a Retry, a Stop), it is
+    // stopped, as a launch's.
+    if stop_if_moved_on(state, &command.key, session_name).await {
+        return ReattachOutcome::Resumed;
+    }
     // CORE-61: the resumed session is a session started again, by the Run's
     // creator.
     state
@@ -231,6 +244,7 @@ pub(crate) async fn enter_same_tentative(
         (node_id, iter),
         Reentry::SessionBack,
         None,
+        None,
     )
     .await
     .map(|_| ())
@@ -242,7 +256,9 @@ pub(crate) async fn enter_same_tentative(
 /// `spawn_node` orders it. The same Tentative keeps its attempt; a new one
 /// records the next attempt in that payload (ADR-0050 §2), and the
 /// `CLAUDE_CONFIG_DIR` of `launch`, what its session is given now (CORE-528:
-/// on another Runner, it reads and writes its conversation there). `Ok`: the
+/// on another Runner, it reads and writes its conversation there). `issued`,
+/// the audit of a command, goes in just before, after the re-open it embeds in
+/// an ended Run. `Ok`: the
 /// key of the Tentative entered. `Err`: the cap is reached
 /// ([`ReattachOutcome::CapReached`]) or the journal refuses the trace
 /// ([`ReattachOutcome::TraceRefused`]); nothing recorded.
@@ -253,6 +269,7 @@ pub(crate) async fn enter_tentative(
     (node_id, iter): (&str, i64),
     reentry: Reentry,
     launch: Option<&ResumedLaunch>,
+    issued: Option<event::Event>,
 ) -> Result<pdo_runner::AttemptKey, ReattachOutcome> {
     let _admission = state.admission_lock.lock().await;
     // CORE-527: the cap bounds the daemon's machine only.
@@ -273,34 +290,17 @@ pub(crate) async fn enter_tentative(
             return Err(ReattachOutcome::CapReached { live, cap });
         }
     }
-    let mut payload = find_launch_node_started_payload(events, node_id, iter);
     let key = match reentry {
-        Reentry::SameTentative => {
-            crate::domain::attempt::current_key(events, run_id, node_id, iter)
-        }
-        Reentry::SessionBack => {
-            let mut fields = match payload.take() {
-                Some(serde_json::Value::Object(map)) => map,
-                _ => serde_json::Map::new(),
-            };
-            fields.insert("back".into(), true.into());
-            payload = Some(serde_json::Value::Object(fields));
+        Reentry::SameTentative | Reentry::SessionBack => {
             crate::domain::attempt::current_key(events, run_id, node_id, iter)
         }
         Reentry::NewTentative => {
             let attempt = crate::domain::attempt::next_attempt(events, node_id, iter);
-            let mut fields = match payload.take() {
-                Some(serde_json::Value::Object(map)) => map,
-                _ => serde_json::Map::new(),
-            };
-            fields.insert("attempt".into(), attempt.into());
-            if let Some(launch) = launch {
-                launch.freeze_config_dir(&mut fields);
-            }
-            payload = Some(serde_json::Value::Object(fields));
             pdo_runner::AttemptKey::new(run_id, node_id, iter, attempt)
         }
     };
+    let carried = find_launch_node_started_payload(events, node_id, iter);
+    let payload = reentered_payload(carried, reentry, key.attempt, launch);
     let started = event::Event {
         id: None,
         run_id: run_id.to_string(),
@@ -310,6 +310,13 @@ pub(crate) async fn enter_tentative(
         iter: Some(iter),
         payload,
     };
+    if let Some(issued) = issued {
+        write_command(state, run_id, issued)
+            .await
+            .map_err(|e| ReattachOutcome::TraceRefused {
+                error: e.to_string(),
+            })?;
+    }
     // CORE-679: a launch follows, its session en lancement from now on, as a
     // spawn's (`reserve.rs`); a session back is not launched again.
     if !matches!(reentry, Reentry::SessionBack) {
@@ -326,113 +333,73 @@ pub(crate) async fn enter_tentative(
         })
 }
 
-/// What a resumed session is launched with (API 0.8, CORE-382): what the
-/// extensions give its launch, then the declared variables it receives.
-pub struct ResumedLaunch {
-    pub env: pdo_kernel::extension_host::NodeContribution,
-    /// The declared variables the session receives (to freeze).
-    pub declared: Vec<pdo_workspace::domain::declared_env::ResolvedVar>,
-}
-
-impl ResumedLaunch {
-    /// The `projects/` root of the `CLAUDE_CONFIG_DIR` the session is given,
-    /// `None` for the store's own: where it reads its conversation.
-    pub fn claude_root(&self) -> Option<std::path::PathBuf> {
-        self.env
-            .env
-            .get(crate::application::node::extension_launch::CLAUDE_CONFIG_DIR)
-            .filter(|dir| !dir.trim().is_empty())
-            .map(|dir| std::path::PathBuf::from(dir).join("projects"))
-    }
-
-    /// The `claude_config_dir` of a new Tentative's `NodeStarted`, frozen as a
-    /// launch freezes it: the one its session is given now, none when it is
-    /// given none or when it is a declared secret (never the one of the Runner
-    /// it left).
-    fn freeze_config_dir(&self, fields: &mut serde_json::Map<String, serde_json::Value>) {
-        use crate::application::node::extension_launch::CLAUDE_CONFIG_DIR;
-        let secret = self
-            .declared
-            .iter()
-            .any(|var| var.secret && var.name == CLAUDE_CONFIG_DIR);
-        match self.env.env.get(CLAUDE_CONFIG_DIR) {
-            Some(dir) if !secret => {
-                fields.insert("claude_config_dir".into(), dir.clone().into());
-            }
-            _ => {
-                fields.remove("claude_config_dir");
+/// The payload of the `NodeStarted` that enters a Tentative again, from the
+/// one it carries over. `back` says how that one was entered: only a session
+/// back is marked with it, whatever the start it carries over says.
+fn reentered_payload(
+    carried: Option<serde_json::Value>,
+    reentry: Reentry,
+    attempt: u32,
+    launch: Option<&ResumedLaunch>,
+) -> Option<serde_json::Value> {
+    let mut fields = match carried {
+        Some(serde_json::Value::Object(map)) => map,
+        other if reentry == Reentry::SameTentative => return other,
+        _ => serde_json::Map::new(),
+    };
+    fields.remove(event::BACK);
+    match reentry {
+        Reentry::SameTentative => {}
+        Reentry::SessionBack => {
+            fields.insert(event::BACK.into(), true.into());
+        }
+        Reentry::NewTentative => {
+            fields.insert("attempt".into(), attempt.into());
+            if let Some(launch) = launch {
+                launch.freeze_config_dir(&mut fields);
             }
         }
     }
+    Some(serde_json::Value::Object(fields))
 }
 
-/// Variables of a session's launch, as `(name, value)`.
-type Vars<'a> = &'a [(String, String)];
-
-/// What the resumed session of `(node_id, iter)`, working in `working_dir`,
-/// is launched with: the extensions' contribution, then the declared
-/// variables as they stand now, but those its harness (`harness_env`) or its
-/// sandbox (`set_env`) set.
-pub(crate) async fn resumed_launch(
-    state: &Runs,
-    run_state: &state::RunState,
-    (node_id, iter): (&str, i64),
-    (working_dir, repo_root): (&std::path::Path, &std::path::Path),
-    (harness_env, set_env): (Vars<'_>, Vars<'_>),
-) -> ResumedLaunch {
-    use crate::application::node::declared_env::{apply, session_names, DeclaredLayers};
-    let mut env = crate::application::node::extension_launch::contribution(
-        state,
-        run_state,
-        node_id,
-        iter,
-        pdo_extension_api::NodeKind::Agent,
-    )
-    .await;
-    let pipeline_path = crate::application::paths::resolve_run_pipeline_path(state, run_state);
-    let layers = DeclaredLayers::read(state, run_state, node_id, &pipeline_path).await;
-    let resolved = layers.resolve(&run_state.run_id, node_id, iter, working_dir, repo_root);
-    let taken = session_names(Some(harness_env), false, set_env);
-    let declared = apply(&mut env, &resolved, run_state, &taken);
-    ResumedLaunch { env, declared }
+/// The re-open an ended Run needs, asked of its log as it reads now, then the
+/// audit of the command that starts one of its nodes again.
+async fn write_command(state: &Runs, run_id: &str, issued: event::Event) -> anyhow::Result<()> {
+    if let Some((_, run)) = reload_run_state(state, run_id).await {
+        embed_reopen_for_targeted_command(state, run_id, run).await?;
+    }
+    append_event(state, &issued).await
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Reentry;
-
-    #[test]
-    fn a_new_tentative_records_the_config_dir_its_session_is_given_now() {
-        use super::ResumedLaunch;
-        use pdo_kernel::extension_host::NodeContribution;
-        let dir = crate::application::node::extension_launch::CLAUDE_CONFIG_DIR;
-        let mut fields = serde_json::Map::new();
-        fields.insert("claude_config_dir".into(), "/runner-a/profile".into());
-        let mut env = NodeContribution::default();
-        env.env
-            .insert(dir.to_string(), "/daemon/profile".to_string());
-        let launch = ResumedLaunch {
-            env,
-            declared: Vec::new(),
-        };
-        assert_eq!(
-            launch.claude_root(),
-            Some(std::path::PathBuf::from("/daemon/profile/projects"))
-        );
-        launch.freeze_config_dir(&mut fields);
-        assert_eq!(fields["claude_config_dir"], "/daemon/profile");
-        let none = ResumedLaunch {
-            env: NodeContribution::default(),
-            declared: Vec::new(),
-        };
-        assert_eq!(none.claude_root(), None);
-        none.freeze_config_dir(&mut fields);
-        assert!(!fields.contains_key("claude_config_dir"));
-    }
+    use super::{reentered_payload, Reentry};
+    use serde_json::json;
 
     #[test]
     fn only_a_resume_after_a_runner_loss_opens_a_new_tentative() {
         assert_eq!(Reentry::after_runner_loss(true), Reentry::NewTentative);
         assert_eq!(Reentry::after_runner_loss(false), Reentry::SameTentative);
+    }
+
+    #[test]
+    fn only_a_session_back_is_marked_back() {
+        let entered = |reentry, attempt| {
+            let carried = json!({ "session_id": "s", "attempt": 1, "back": true });
+            reentered_payload(Some(carried), reentry, attempt, None).unwrap()
+        };
+        assert_eq!(
+            entered(Reentry::SameTentative, 1),
+            json!({ "session_id": "s", "attempt": 1 })
+        );
+        assert_eq!(
+            entered(Reentry::NewTentative, 2),
+            json!({ "session_id": "s", "attempt": 2 })
+        );
+        assert_eq!(
+            entered(Reentry::SessionBack, 1),
+            json!({ "session_id": "s", "attempt": 1, "back": true })
+        );
     }
 }

@@ -87,27 +87,29 @@ pub fn count_correlated_deaths(
         .count()
 }
 
-/// The nodes whose session the sweep probes: each `Running` one, and each
+/// The laps whose session the sweep probes: each `Running` one, and each
 /// `AwaitingUser` one whose agent waits in its session for its user (a declared
 /// wait, a refused unreleased completion) — `true` for those, probed for the
 /// death of their session only: their turn ended on a question, it never
-/// completes them. A node parked on its children has no session to probe, nor
-/// a node set aside (ADR-0133): its session was stopped with its Run's place.
-pub fn session_holding_nodes(run_state: &state::RunState) -> Vec<(String, i64, bool)> {
+/// completes them. Every item of a collection counts, not the last one alone.
+/// A lap parked on its children has no session to probe, nor a node set aside
+/// (ADR-0133): its session was stopped with its Run's place.
+pub fn session_holding_nodes(
+    events: &[event::Event],
+    run_state: &state::RunState,
+) -> Vec<(String, i64, bool)> {
+    use crate::domain::declared_wait::{lap_awaiting_cause, opens_declared_wait};
     run_state
         .nodes
-        .iter()
-        .filter(|(_, ns)| !ns.set_aside)
-        .filter_map(|(id, ns)| match ns.status {
-            NodeStatus::Running => Some((id.clone(), ns.iter, false)),
-            NodeStatus::AwaitingUser
-                if ns.awaiting.as_ref().is_some_and(|a| {
-                    crate::domain::declared_wait::opens_declared_wait(&a.cause)
-                }) =>
-            {
-                Some((id.clone(), ns.iter, true))
-            }
-            _ => None,
+        .values()
+        .filter(|node| !node.set_aside)
+        .flat_map(|node| node.laps_at_work())
+        .filter_map(|lap| {
+            let awaiting = lap.status == NodeStatus::AwaitingUser;
+            let in_session = !awaiting
+                || lap_awaiting_cause(events, &lap.node_id, lap.iter)
+                    .is_some_and(opens_declared_wait);
+            in_session.then_some((lap.node_id, lap.iter, awaiting))
         })
         .collect()
 }

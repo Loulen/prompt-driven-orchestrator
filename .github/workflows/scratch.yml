@@ -1,0 +1,35 @@
+name: scratch
+on: { push: { branches: ["feature/CORE-638-scratch-merge-4"] } }
+concurrency: { group: "scratch-${{ github.ref }}", cancel-in-progress: true }
+env: { GIT_AUTHOR_NAME: CI, GIT_AUTHOR_EMAIL: ci@pdo.invalid, GIT_COMMITTER_NAME: CI, GIT_COMMITTER_EMAIL: ci@pdo.invalid, FORCE_COLOR: "0", NO_COLOR: "1" }
+jobs:
+  job:
+    name: "${{ matrix.job }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { job: ["v1","v2","v3","front","browser"] } }
+    steps:
+      - uses: actions/checkout@v4
+      - if: startsWith(matrix.job, 'browser')
+        uses: dtolnay/rust-toolchain@stable
+      - if: startsWith(matrix.job, 'browser')
+        uses: Swatinem/rust-cache@v2
+        with: { shared-key: e2e, save-if: false }
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd frontend && pnpm install --frozen-lockfile
+      - if: startsWith(matrix.job, 'v')
+        run: cd frontend && j=${{ matrix.job }} && DEBUG_PRINT_LIMIT=0 pnpm test --shard=${j#v}/3
+      - if: matrix.job == 'front'
+        run: cd frontend && pnpm run typecheck && pnpm run lint && cd .. && node --test scripts/gates/test/*.test.mjs
+      - if: startsWith(matrix.job, 'browser')
+        run: |
+          (cd frontend && pnpm exec playwright install chromium)
+          cargo build -p pdo-daemon
+          cd frontend; e="${{ matrix.job }}"; e="${e#browser}"
+          PDO_SKIP_FRONTEND_BUILD=1 pnpm run e2e $e
+      - if: failure() && startsWith(matrix.job, 'browser')
+        uses: actions/upload-artifact@v4
+        with: { name: browser-tests, path: frontend/test-results }

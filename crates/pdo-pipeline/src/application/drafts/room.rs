@@ -227,30 +227,46 @@ impl Room {
 
     /// `connection` changes the draft from `from` to `to`, field by field:
     /// what someone else changed meanwhile, elsewhere, stays. Passed on to
-    /// the others. Whether the document changed.
+    /// the others. The fields of the draft that changed, empty when it held
+    /// all of it, or no longer holds the element changed.
+    ///
+    /// `as_read` gives the draft in the form `from` and `to` are in (`None`
+    /// when it does not read). The draft takes that form first: an edge or a
+    /// port is found by its whole value, and the canvas states what a reader
+    /// leaves out (`else: false`) or leaves out what it states.
     pub(super) fn change_as(
         &self,
         connection: u64,
         from: &DraftContent,
         to: &DraftContent,
-    ) -> bool {
-        let (update, moved) = {
+        as_read: impl FnOnce(&DraftContent) -> Option<DraftContent>,
+    ) -> Vec<String> {
+        let (update, moved, fields) = {
             let mut state = self.lock();
-            let (vector, content) = (state.doc.state_vector(), state.doc.content());
-            let update = state.doc.change(from, to);
+            let (vector, held) = (state.doc.state_vector(), state.doc.content());
+            let before = as_read(&held).unwrap_or_else(|| held.clone());
+            state.doc.change(&held, &before);
+            state.doc.change(from, to);
+            let after = state.doc.content();
             // A removal alone leaves the state vector where it was: it only
             // grows the delete set. The content tells it.
-            if state.doc.state_vector() == vector && state.doc.content() == content {
-                return false;
+            if state.doc.state_vector() == vector && after == held {
+                return Vec::new();
             }
-            (update, recount(&mut state))
+            // Both changes as one update; the whole document holds them too.
+            let update = state
+                .doc
+                .missing_for(&vector)
+                .unwrap_or_else(|_| state.doc.encode());
+            let fields = changed_fields(&before, &after);
+            (update, recount(&mut state), fields)
         };
         self.pass_on(connection, &update, moved);
-        true
+        fields
     }
 
     /// Tell every participant.
-    pub(super) fn notify(&self, notice: DraftNotice) {
+    pub(in crate::application) fn notify(&self, notice: DraftNotice) {
         self.send(DraftMessage::Notice(notice));
     }
 

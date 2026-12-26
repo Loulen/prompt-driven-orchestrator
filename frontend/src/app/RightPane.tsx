@@ -26,6 +26,7 @@ import { resolveNodeInspector } from "../lib/structuralMarkers";
 import { markerReached } from "../pipeline/components/editNodeDerivation";
 import { deriveEdgeTrigger } from "../lib/edgeTrigger";
 import { runOperandReader } from "../run/model/chatPath";
+import { runsPerItem } from "../run/model/retryItem";
 import { useInspectorTab } from "../hooks/useInspectorTab";
 import { useOnHitChosen } from "../run/store/runSearchStore";
 import { useEditStore } from "../pipeline/store/editStore";
@@ -175,6 +176,7 @@ export default function RightPane({
           provisioningGitRef={`pdo/run-${selectedRun.run_id}`}
           isOrchestratorNode={selectedRun.node_defs?.find((d) => d.id === selection.id)?.orchestrator ?? false}
           isOnDemand={editNode?.on_demand ?? false}
+          perItem={runsPerItem(selectedRun, runNode.node_id)}
           isScript={selectedRun.node_defs?.find((d) => d.id === selection.id)?.node_type === "script"}
           onOpenChildRun={handleOpenChildRun}
           runTreeCost={selectedRun.tree_cost ?? null}
@@ -361,6 +363,7 @@ export default function RightPane({
                 nodeName={selectedRun.node_defs?.find((d) => d.id === selectedNodeId)?.name}
                 isOrchestratorNode={selectedRun.node_defs?.find((d) => d.id === selectedNodeId)?.orchestrator ?? false}
                 isOnDemand={selectedRun.node_defs?.find((d) => d.id === selectedNodeId)?.on_demand ?? false}
+                perItem={runsPerItem(selectedRun, selectedNode.node_id)}
                 isScript={selectedRun.node_defs?.find((d) => d.id === selectedNodeId)?.node_type === "script"}
                 onOpenChildRun={handleOpenChildRun}
                 runTreeCost={selectedRun.tree_cost ?? null}

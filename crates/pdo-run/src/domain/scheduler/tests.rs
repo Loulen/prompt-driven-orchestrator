@@ -24,6 +24,7 @@ use crate::domain::{graph_text, journal};
 mod loops;
 mod required;
 mod retried;
+pub(super) mod rows;
 
 type Fields = HashMap<String, serde_yaml::Value>;
 

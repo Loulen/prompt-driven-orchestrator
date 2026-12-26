@@ -76,20 +76,23 @@ pub(crate) fn told(journal: &str) -> String {
         };
         if !event.starts_with("  ") {
             if seen > 0 {
-                out += &changes(&mut before, project(&events[..seen]));
+                out += &changes(&mut before, &events[..seen]);
             }
             seen += 1;
         }
         out += &format!("{line}\n");
     }
-    out + &changes(&mut before, project(&events[..seen]))
+    out + &changes(&mut before, &events[..seen])
 }
 
 /// Each object of the projected Run by its path, with its keys and their values.
 type Lines = BTreeMap<String, BTreeMap<String, String>>;
 
-fn changes(before: &mut Lines, run: Option<RunState>) -> String {
-    let after = run.map(|run| lines(&run)).unwrap_or_default();
+fn changes(before: &mut Lines, events: &[Event]) -> String {
+    let named = events.iter().filter_map(|event| event.node_id.as_deref());
+    let named: BTreeSet<&str> = named.collect();
+    let after = project(events).map(|run| lines(&run, &named));
+    let after = after.unwrap_or_default();
     let none = BTreeMap::new();
     let mut out = String::new();
     for path in before.keys().chain(after.keys()).collect::<BTreeSet<_>>() {
@@ -114,13 +117,14 @@ fn changes(before: &mut Lines, run: Option<RunState>) -> String {
     out
 }
 
-/// What is on the wire, and what the scheduler and the guards read beside it.
-fn lines(run: &RunState) -> Lines {
+/// What is on the wire, and what the scheduler and the guards read beside it. `named` are the nodes
+/// the journal names: a node taken out to run again is no longer in the Run.
+fn lines(run: &RunState, named: &BTreeSet<&str>) -> Lines {
     let mut seen = serde_json::to_value(run).unwrap();
     let mut open = run.open_region_ids();
     open.sort();
-    let mut reset: Vec<_> = run.invalidated.iter().collect();
-    reset.sort();
+    let reset = named.iter().filter(|id| run.invalidated.contains(id));
+    let reset: Vec<_> = reset.collect();
     seen["(derived)"] = json!({
         "stalled": is_stalled(run),
         "declared_wait": run.is_declared_wait(),

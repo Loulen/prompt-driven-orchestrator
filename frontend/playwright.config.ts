@@ -16,6 +16,9 @@ export default defineConfig({
   // No second try: a test that fails now and then is a bug, its own or PDO's.
   retries: 0,
   reporter: process.env.CI ? [["list"], ["github"]] : "list",
+  // CORE-671: on a pull request, Playwright would run `git fetch origin <base> --depth=1` in the
+  // clone, to put the diff in its report. Neither reporter shows it.
+  captureGitInfo: { diff: false },
   use: {
     ...devices["Desktop Chrome"],
     // The daemon compresses the interface anew for each browser, over 1 s of processor in a debug

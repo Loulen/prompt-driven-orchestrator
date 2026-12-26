@@ -194,9 +194,9 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
             ignores_config_dirs,
         } = runner.transcript_locations(run_id, !run_state.sandbox.is_off());
 
-        // The nodes holding a session: the running ones, and the ones whose
+        // The laps holding a session: the running ones, and the ones whose
         // agent waits in its session for its user, probed for death only.
-        let holding = stale_detector::session_holding_nodes(&run_state);
+        let holding = stale_detector::session_holding_nodes(&events, &run_state);
         let running: Vec<(String, i64)> = holding
             .iter()
             .map(|(node_id, iter, _)| (node_id.clone(), *iter))

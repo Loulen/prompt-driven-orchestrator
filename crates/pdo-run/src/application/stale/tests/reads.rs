@@ -23,10 +23,19 @@ fn the_nodes_that_hold_a_session() {
             None,
         ),
     ] {
-        let mut run = journal::run(&format!("> run_started\n> node_started work#2\n{then}"));
-        assert_eq!(session_holding_nodes(&run).pop(), expected, "{then}");
+        let journal = format!("> run_started\n> node_started work#2\n{then}");
+        let (events, mut run) = (journal::events(&journal), journal::run(&journal));
+        assert_eq!(
+            session_holding_nodes(&events, &run).pop(),
+            expected,
+            "{then}"
+        );
         run.nodes.get_mut("work").unwrap().set_aside = true;
-        assert_eq!(session_holding_nodes(&run), [], "{then}, set aside");
+        assert_eq!(
+            session_holding_nodes(&events, &run),
+            [],
+            "{then}, set aside"
+        );
     }
 }
 

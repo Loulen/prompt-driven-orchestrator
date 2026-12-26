@@ -12,13 +12,19 @@
 //! - [`dispatcher`]: the nodes ready to spawn, and the ones the session cap
 //!   holds `waiting`.
 
+#[cfg(test)]
+mod collection_end_tests;
 mod collections;
 mod diagnostics;
 pub mod dispatcher;
 mod edges;
 mod end_wait;
+#[cfg(test)]
+mod forced_end_tests;
 mod forward;
 mod liveness;
+#[cfg(test)]
+mod loop_exit_reason_tests;
 mod loops;
 mod regions;
 #[cfg(test)]

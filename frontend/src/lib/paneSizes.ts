@@ -1,11 +1,15 @@
 /**
  * The widths of the Workbench's panes: the left panel (Runs, Triggers,
  * Pipelines) opens at 260 CSS px, the inspector at 400, the canvas takes the
- * rest; the panel library takes them as shares of the window. A drag stays
+ * rest; the panel library takes them as shares of its group: the window, less
+ * a `RAIL_PX` rail per side panel collapsed to one. A drag stays
  * within `PANE_BOUNDS` and leaves the canvas `CANVAS_MIN_PCT`. A saved layout keeps the side panels' pixels in
  * another window or at another UI scale, and a canvas dragged under a third
  * of the window keeps its pixels too.
  */
+
+/** The rail a collapsed side panel leaves beside the group (`.sh-rail`, `app/shell.css`). */
+export const RAIL_PX = 36;
 
 const LEFT_PX = 260;
 const RIGHT_PX = 400;

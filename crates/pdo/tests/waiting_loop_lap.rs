@@ -92,13 +92,13 @@ edges:
 "#;
 
 /// A script that writes `port`, after `wait` (a shell line, may be empty).
-fn script(wait: &str, port: &str, body: &str) -> String {
+pub fn script(wait: &str, port: &str, body: &str) -> String {
     let env = format!("PDO_OUTPUT_{}", port.to_uppercase());
     format!("#!/usr/bin/env bash\nset -euo pipefail\n{wait}\n{body} > \"${env}\"\n")
 }
 
 /// Block until `<gates>/<name>` exists.
-fn gate(gates: &Path, name: &str) -> String {
+pub fn gate(gates: &Path, name: &str) -> String {
     let file = gates.join(name);
     format!("while [ ! -f '{}' ]; do sleep 0.1; done", file.display())
 }
@@ -106,9 +106,9 @@ fn gate(gates: &Path, name: &str) -> String {
 /// FAIL on lap 1, PASS from lap 2 on.
 const VERDICT: &str = "if [ \"$PDO_NODE_ITER\" -ge 2 ]; then v=PASS; else v=FAIL; fi\n\
     printf -- '---\\nverdict: %s\\n---\\nreview %s\\n' \"$v\" \"$PDO_NODE_ITER\"";
-const PLAIN: &str = "printf 'lap %s\\n' \"$PDO_NODE_ITER\"";
+pub const PLAIN: &str = "printf 'lap %s\\n' \"$PDO_NODE_ITER\"";
 
-fn write_pipeline(repo: &Path, name: &str, yaml: &str, scripts: &[(&str, String)]) {
+pub fn write_pipeline(repo: &Path, name: &str, yaml: &str, scripts: &[(&str, String)]) {
     let pipelines = repo.join(".pdo").join("pipelines");
     let prompts = pipelines.join(format!("{name}.prompts"));
     std::fs::create_dir_all(&prompts).unwrap();
@@ -118,7 +118,7 @@ fn write_pipeline(repo: &Path, name: &str, yaml: &str, scripts: &[(&str, String)
     }
 }
 
-fn seed(repo: &Path, gates: &Path) -> anyhow::Result<()> {
+pub fn seed(repo: &Path, gates: &Path) -> anyhow::Result<()> {
     // `judge` waits for its gate on lap 1 only: the test sets the cap meanwhile.
     let judge_wait = format!(
         "if [ \"$PDO_NODE_ITER\" = 1 ]; then {}; fi",
@@ -156,7 +156,7 @@ fn seed(repo: &Path, gates: &Path) -> anyhow::Result<()> {
     git_init(repo)
 }
 
-async fn set_session_cap(daemon: &TestDaemon, cap: u32) {
+pub async fn set_session_cap(daemon: &TestDaemon, cap: u32) {
     let resp = reqwest::Client::new()
         .put(format!("{}/settings", daemon.url()))
         .json(&serde_json::json!({ "session_cap": cap }))
@@ -176,11 +176,11 @@ async fn spawn_daemon() -> (TestDaemon, tempfile::TempDir) {
     (daemon, gates)
 }
 
-fn open(gates: &tempfile::TempDir, name: &str) {
+pub fn open(gates: &tempfile::TempDir, name: &str) {
     std::fs::write(gates.path().join(name), "").unwrap();
 }
 
-async fn events(daemon: &TestDaemon, run_id: &str) -> Vec<serde_json::Value> {
+pub async fn events(daemon: &TestDaemon, run_id: &str) -> Vec<serde_json::Value> {
     daemon
         .get_json(&format!("/runs/{run_id}/events"))
         .await
@@ -190,13 +190,13 @@ async fn events(daemon: &TestDaemon, run_id: &str) -> Vec<serde_json::Value> {
 }
 
 /// The position of the first event `kind` of `node` at lap `iter`, if any.
-fn position(events: &[serde_json::Value], kind: &str, node: &str, iter: i64) -> Option<usize> {
+pub fn position(events: &[serde_json::Value], kind: &str, node: &str, iter: i64) -> Option<usize> {
     events
         .iter()
         .position(|e| e["kind"] == kind && e["node_id"] == node && e["iter"] == iter)
 }
 
-async fn wait_run_ended(daemon: &TestDaemon, run_id: &str) -> serde_json::Value {
+pub async fn wait_run_ended(daemon: &TestDaemon, run_id: &str) -> serde_json::Value {
     wait_run(daemon, run_id, "the Run ends", |run| {
         ["completed", "failed", "awaiting_user", "halted"]
             .contains(&run["status"].as_str().unwrap_or(""))

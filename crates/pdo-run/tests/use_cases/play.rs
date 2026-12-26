@@ -197,10 +197,22 @@ impl Play {
         let run = project(&self.w.store.events.lock().unwrap());
         let iter = run.and_then(|run| run.nodes.get(node).map(|n| n.iter));
         match name {
-            "retry" => Box::pin(runs.retry_node(actor, RetryNode { run_id, node_id })).await,
+            // The item of a collection to play again, when the gesture names one.
+            "retry" => {
+                let iter = fields["iter"].as_i64();
+                let retry = RetryNode {
+                    run_id,
+                    node_id,
+                    iter,
+                };
+                Box::pin(runs.retry_node(actor, retry)).await
+            }
             "stop" => Box::pin(runs.stop_node(actor, StopNode { run_id, node_id })).await,
             "start" => Box::pin(runs.start_node(actor, StartNode { run_id, node_id })).await,
-            "preview" => Box::pin(retry_preview(runs, run_id, node_id)).await,
+            "preview" => {
+                let iter = fields["iter"].as_i64();
+                Box::pin(retry_preview(runs, run_id, node_id, iter)).await
+            }
             "done" => {
                 let done = CompleteNode {
                     run_id,

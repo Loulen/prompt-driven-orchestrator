@@ -154,7 +154,7 @@ pub(super) fn find_collection_context(
         .artifacts_dir
         .join(node_id)
         .join(format!("iter-{iter}"))
-        .join("_item.md");
+        .join(crate::domain::blackboard::ITEM_FILE);
     let item_content = std::fs::read_to_string(&item_path).ok()?;
     let total = std::fs::read_dir(spawn_ctx.artifacts_dir.join(node_id))
         .map(|entries| {

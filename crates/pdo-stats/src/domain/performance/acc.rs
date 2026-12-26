@@ -130,13 +130,14 @@ pub struct DurationReading<'a> {
 impl<'a> DurationReading<'a> {
     /// The three readings of one execution: `waited` milliseconds of declared
     /// wait taken off `total`. The wait is clamped into `[0, total]` so the
-    /// identity `Total = Active + Waiting` holds exactly, even when a clock
-    /// skew reports more wait than wall-clock.
+    /// identity `Total = Active + Waiting` holds, in whole seconds
+    /// ([`active_millis`]), even when a clock skew reports more wait than
+    /// wall-clock.
     pub fn new(total: Option<f64>, waited: f64, reason: Option<&'a str>) -> Self {
         let waiting = total.map(|value| waited.clamp(0.0, value));
         Self {
             total,
-            active: active_millis(total, waited),
+            active: total.zip(waiting).map(|(t, w)| active_millis(t, w)),
             waiting,
             reason,
         }

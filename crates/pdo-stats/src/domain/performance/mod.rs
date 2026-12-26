@@ -55,9 +55,10 @@ pub struct StatsHarnessPerformance {
     /// **Attente déclarée** (#819): the third reading of the very same
     /// executions — the declared wait ALONE, the human brain time an execution
     /// cost. `duration = active_duration + wait_duration` execution by
-    /// execution (both derived from one wall-clock, so the identity holds up to
-    /// the zero clamp). Zero is data, not an absence: a node nobody ever waited
-    /// on measures `0`, and a subagent measures `0` by construction.
+    /// execution, in whole seconds (Active is derived from the other two once
+    /// rounded, as the node panel does). Zero is data, not an absence: a node
+    /// nobody ever waited on measures `0`, and a subagent measures `0` by
+    /// construction.
     pub wait_duration: StatsDistribution,
     /// Steering messages per execution (#792) — additive, unit « messages ».
     pub steering: StatsDistribution,

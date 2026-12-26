@@ -10,7 +10,9 @@ use pdo_extension_api::{
     Actor, Assignment, AssignmentRequest, FrameLink, FrameSink, RunnerId, RunnerProvider,
 };
 use pdo_kernel::extension_host::GitCredentials;
+use pdo_run::application::retry_node::RetryNode;
 use pdo_run::domain::event::EventKind;
+use pdo_run::domain::state::RunStatus;
 use pdo_runner::adapters::remote::{RemoteTimeouts, RemoteWiring};
 use pdo_runner::application::registry::Declaration;
 use pdo_runner::application::relay::{AgentApi, NetworkGit};
@@ -19,11 +21,11 @@ use pdo_runner::domain::contract::{AgentCall, AgentReply, DeclaredSession};
 
 use crate::fakes::*;
 
-const RUN: &str = "20261217-000001-abc0001";
+pub(crate) const RUN: &str = "20261217-000001-abc0001";
 
 /// A `NetworkGit` recording the actor of every credentials asked.
 #[derive(Default)]
-struct SeenActors(Mutex<Vec<Option<Actor>>>);
+pub(crate) struct SeenActors(Mutex<Vec<Option<Actor>>>);
 
 impl NetworkGit for SeenActors {
     fn credentials(&self, _url: &str, actor: Option<&Actor>, _clone: bool) -> GitCredentials {
@@ -89,7 +91,7 @@ fn wiring(git: Arc<SeenActors>) -> RemoteWiring {
 
 /// A world whose Runner `r1` is provided, its git credentials seen by
 /// `seen`; the world's repository has an `origin`.
-fn world_seeing(seen: &Arc<SeenActors>) -> (World, RemoteWiring) {
+pub(crate) fn world_seeing(seen: &Arc<SeenActors>) -> (World, RemoteWiring) {
     let wiring = wiring(seen.clone());
     let connector: Arc<dyn RunnerConnector> = Arc::new(wiring.clone());
     let registry = RunnerRegistry::new(
@@ -120,7 +122,7 @@ fn alice() -> Actor {
 }
 
 /// The relay Run `RUN`, created by `creator`, assigned to `r1`.
-async fn assigned_run(w: &World, creator: Option<Actor>) {
+pub(crate) async fn assigned_run(w: &World, creator: Option<Actor>) {
     seed_relay_with(w, RUN, serde_json::json!({ "created_by": creator })).await;
     let mut assigned = event(RUN, EventKind::RunAssigned, None);
     assigned.payload = Some(serde_json::json!({
@@ -200,4 +202,36 @@ async fn a_runner_back_reattaching_a_run_restores_it_with_its_creator() {
         let _ = on.reset_mirror(RUN, w.repo.path());
     });
     assert_eq!(actor, Some(Some(alice())));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_retry_that_cannot_move_an_ended_run_off_its_lost_runner_leaves_it_ended() {
+    let (w, _) = world_seeing(&Arc::new(SeenActors::default()));
+    assigned_run(&w, Some(alice())).await;
+    let r1 = RunnerId::new("r1");
+    w.runs.runners().record(RUN, Some(r1.clone()));
+    w.runs.runner_lost(&r1, "gone").await;
+    w.runs
+        .append_event()
+        .execute(&event(RUN, EventKind::RunHalted, None))
+        .await
+        .unwrap();
+    let before = kinds(&w, RUN);
+
+    // Its mirror cannot be reset: its `origin` does not exist.
+    let retry = RetryNode {
+        run_id: RUN.into(),
+        node_id: "worker".into(),
+        iter: None,
+    };
+    let response = w.runs.retry_node(&Actor::LocalOperator, retry).await;
+
+    assert_eq!(response.status(), 409);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body = String::from_utf8_lossy(&body);
+    assert!(body.contains("the mirror could not be reset"), "{body}");
+    assert_eq!(kinds(&w, RUN), before, "a refused retry wrote nothing");
+    assert_eq!(state(&w, RUN).status, RunStatus::Halted);
 }

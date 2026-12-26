@@ -8,6 +8,7 @@ use crate::domain::{event, projection, state};
 use tracing::{error, info};
 
 use crate::application::events::load_events;
+use crate::application::run_reset::reset_since_completion;
 use crate::application::scheduler::node_completion::handle_node_completion;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
 use crate::domain::transition_guard;
@@ -139,6 +140,12 @@ async fn run_is_paused(state: &Runs, run_id: &str) -> bool {
         .is_some_and(|run| run.status == state::RunStatus::Paused)
 }
 
+async fn was_reset(state: &Runs, run_id: &str, node_id: &str) -> bool {
+    load_events(state, run_id)
+        .await
+        .is_ok_and(|events| reset_since_completion(&events, node_id))
+}
+
 /// Reload + re-project, then fire the just-completed producer's outgoing edges.
 ///
 /// Don't pass the caller's projection through: `handle_node_completion` does not
@@ -183,6 +190,13 @@ pub async fn complete_node(
         info!("complete_node: run {run_id} is paused — {completed_node_id}'s edges fire on resume");
         // The node's session is gone: its slot goes to a throttled node of
         // another Run, as after any completion (nothing else re-drives them).
+        Box::pin(retry_waiting_nodes(state)).await;
+        return CompletionOutcome::StillRunning;
+    }
+    let _advance = state.begin_advance(run_id).await;
+    // A Retry went first and reset this node: what follows it is its next run's.
+    if Box::pin(was_reset(state, run_id, completed_node_id)).await {
+        info!("complete_node: {completed_node_id} of run {run_id} was reset since it completed");
         Box::pin(retry_waiting_nodes(state)).await;
         return CompletionOutcome::StillRunning;
     }

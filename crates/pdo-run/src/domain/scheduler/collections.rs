@@ -84,20 +84,7 @@ pub fn evaluate_collection_barrier(
         _ => return actions,
     };
 
-    let total = collection_state.total_items;
-    let completed_iters: HashSet<i64> = (1..=total)
-        .filter(|i| {
-            region.members.iter().all(|member| {
-                run_state.nodes.get(member.as_str()).is_some_and(|n| {
-                    n.iterations
-                        .iter()
-                        .any(|it| it.iter == *i && it.status.is_settled_complete())
-                })
-            })
-        })
-        .collect();
-
-    if !crate::domain::loop_region::collection_barrier_reached(total, &completed_iters) {
+    if !every_lap_settled(run_state, region, collection_state.total_items) {
         return actions;
     }
 
@@ -115,12 +102,58 @@ pub fn evaluate_collection_barrier(
     actions
 }
 
+/// Has every member of `region` completed every lap `1..=total`?
+fn every_lap_settled(
+    run_state: &RunState,
+    region: &pdo_pipeline::domain::pipeline::LoopRegion,
+    total: i64,
+) -> bool {
+    let completed_iters: HashSet<i64> = (1..=total)
+        .filter(|i| {
+            region.members.iter().all(|member| {
+                run_state.nodes.get(member.as_str()).is_some_and(|n| {
+                    n.iterations
+                        .iter()
+                        .any(|it| it.iter == *i && it.status.is_settled_complete())
+                })
+            })
+        })
+        .collect();
+    crate::domain::loop_region::collection_barrier_reached(total, &completed_iters)
+}
+
+/// What the barriers already fired ask for, replayed for the end of the Run
+/// ([`end_reached_action`]): the generic routing skips the exits of a
+/// collection, and its barrier fires once. A region with a lap run again since
+/// and not settled (stopped, failed) asks for nothing.
+pub(super) fn replay_fired_barriers(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> Vec<SchedulerAction> {
+    pipeline
+        .loops
+        .iter()
+        .filter(|region| {
+            run_state
+                .collection_states
+                .get(region.id.as_str())
+                .is_some_and(|cs| cs.done && every_lap_settled(run_state, region, cs.total_items))
+        })
+        .flat_map(|region| {
+            collection_barrier_spawns(pipeline, run_state, region, frontmatter_by_node, vars)
+        })
+        .collect()
+}
+
 /// What the barrier of `region` fires: its exit targets whose every other
 /// incoming edge is resolved, with the region's own edges resolved by the
 /// barrier itself ([`upstream_resolved`]). A target still waiting on another
 /// branch — a bounded loop that has not exited, a producer still running — is
 /// left to that branch: its routing spawns the target once the region reads
-/// `done`.
+/// `done`. A target in a bounded loop already entered, reset by a Retry, starts
+/// at that loop's current lap ([`dispatcher::reset_member_lap`]).
 pub(super) fn collection_barrier_spawns(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -150,9 +183,10 @@ pub(super) fn collection_barrier_spawns(
             if end_node_id == Some(target.as_str()) {
                 SchedulerAction::Complete
             } else {
+                let lap = dispatcher::reset_member_lap(pipeline, run_state, &target);
                 SchedulerAction::Spawn {
                     node_id: target,
-                    iter: 1,
+                    iter: lap.unwrap_or(1),
                 }
             }
         })

@@ -13,11 +13,15 @@
 //! - Text frames with JSON `{"type":"resize","cols":N,"rows":N}` → PTY resize
 //! - Text frames with JSON `{"type":"take_control"}` → a spectator takes the hand
 //!   (#870); ignored from the pilot or a solo terminal
+//! - Text frames with JSON `{"type":"interrupt"}` → the daemon presses the
+//!   agent's interrupt key itself (CORE-693); refused to a spectator
 //!
 //! Protocol (daemon → WS):
 //! - Binary frames ← stdout of the PTY (terminal output)
 //! - Text frames with JSON `{"type":"role","role":"solo"|"pilot"|"spectator",…}`
 //!   on every role change (see [`RoleMsg`](crate::domain::shared_terminal::RoleMsg))
+//! - Text frame with JSON `{"type":"interrupted","sent":bool}`: the answer to
+//!   an `interrupt`, to the connection that asked, after its role
 //! - Every [`terminal_beat_interval`](crate::Session::terminal_beat_interval)
 //!   (ADR-0083 §5): a Ping frame, so no reverse proxy drops a terminal whose
 //!   agent is silent, then the Text frame [`HEARTBEAT_FRAME`]: the browser
@@ -42,7 +46,9 @@ use crate::adapters::http::ws_log::{self, Closing, NO_STATUS};
 
 use crate::application::terminal::Admission;
 use crate::domain::copy_mode::CopyModeExit;
-use crate::domain::pty_protocol::{decode_resize, is_take_control, HEARTBEAT_FRAME};
+use crate::domain::pty_protocol::{
+    decode_resize, interrupted_frame, is_interrupt, is_take_control, HEARTBEAT_FRAME,
+};
 use crate::domain::shared_terminal::{TermSize, INITIAL_SIZE};
 use crate::Session;
 
@@ -105,6 +111,7 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
     // spectator's client is born with `ignore-size` and never weighs on the
     // window, not even for the instant before a `refresh-client` would land.
     let (role_tx, mut role_rx) = mpsc::unbounded_channel::<String>();
+    let answer_tx = role_tx.clone();
     let read_only = matches!(admission, Admission::ReadOnly(_));
     let mut membership = match admission {
         Admission::Drives => terminals
@@ -286,6 +293,11 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
                         terminals
                             .take_control(&actor, &input_session, conn_id)
                             .await;
+                    } else if is_interrupt(&text) {
+                        // A spectator's never reaches the pane, as its keys.
+                        let sent = !spectator.load(std::sync::atomic::Ordering::SeqCst)
+                            && terminals.interrupt(&input_session).await;
+                        let _ = answer_tx.send(interrupted_frame(sent));
                     } else {
                         // Unknown / malformed control frames must NEVER be
                         // written to the PTY as user input — that would inject

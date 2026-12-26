@@ -869,3 +869,73 @@ async fn a_spectators_keys_leave_the_pilots_view_scrolled() {
     let _ = a.close(None).await;
     let _ = b.close(None).await;
 }
+
+/// Ask the daemon to interrupt the agent, as the Chat view's button does;
+/// returns whether the key was pressed.
+async fn interrupt(ws: &mut Ws) -> bool {
+    ws.send(Message::Text(r#"{"type":"interrupt"}"#.into()))
+        .await
+        .unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match tokio::time::timeout_at(deadline, ws.next()).await {
+            Ok(Some(Ok(Message::Text(text)))) => {
+                let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+                if v["type"] == "interrupted" {
+                    return v["sent"].as_bool().unwrap();
+                }
+            }
+            Ok(Some(Ok(_))) => {}
+            other => panic!("the interrupt got no answer: {other:?}"),
+        }
+    }
+}
+
+/// CORE-693: unlike a person's Escape, which only leaves the scroll, an
+/// interrupt is for the agent, and the socket may close right after its answer.
+#[tokio::test]
+async fn an_interrupt_reaches_the_program_even_scrolled_up() {
+    if !tmux_available() {
+        eprintln!("tmux not on PATH — skipping");
+        return;
+    }
+    let daemon = TestDaemon::spawn_nested(|_repo| Ok(())).await.unwrap();
+    let reader = Reader::start(&daemon, "pdo-interrupt").await;
+
+    let mut ws = reader.open(&daemon).await;
+    assert!(interrupt(&mut ws).await, "at the end");
+    reader.wheel_up(&mut ws).await;
+    assert!(interrupt(&mut ws).await, "scrolled up");
+    let _ = ws.close(None).await;
+    drop(ws);
+
+    // Enter submits what the program was sent: one Escape per interrupt.
+    tmux(
+        &reader.socket,
+        &["send-keys", "-t", reader.session, "Enter"],
+    );
+    reader.reads("\u{1b}\u{1b}\n").await;
+}
+
+#[tokio::test]
+async fn a_spectators_interrupt_is_refused_and_touches_nothing() {
+    if !tmux_available() {
+        eprintln!("tmux not on PATH — skipping");
+        return;
+    }
+    let daemon = TestDaemon::spawn_nested(|_repo| Ok(())).await.unwrap();
+    let reader = Reader::start(&daemon, "pdo-interrupt-spectator").await;
+    let mut a = reader.open(&daemon).await;
+    let mut b = connect(&daemon, reader.session, Some("posteB")).await;
+    role_until(&mut b, is("spectator")).await;
+    role_until(&mut a, is("pilot")).await;
+    let wheel = reader.wheel_up(&mut a).await;
+
+    assert!(!interrupt(&mut b).await, "a spectator only watches");
+    assert_eq!(reader.scrolled(), Some(wheel), "the pilot's view");
+    type_keys(&mut a, "ok\r").await;
+    reader.reads("ok\n").await;
+
+    let _ = a.close(None).await;
+    let _ = b.close(None).await;
+}

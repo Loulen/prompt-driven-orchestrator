@@ -192,6 +192,53 @@ async fn text_typed_after_a_scroll_reaches_the_node_on_the_runner_whole() {
     let _ = ws.close(None).await;
 }
 
+/// CORE-693: the Interrupt button's request crosses to the Runner, which
+/// presses Escape in its own tmux, scrolled up or not.
+#[tokio::test]
+async fn an_interrupt_reaches_the_node_on_the_runner() {
+    let f = agent_fixture(
+        "seq 1 220; IFS= read -r line; mkdir -p .pdo/artifacts/w/iter-1/out; \
+         printf '%s\\n' \"$line\" > .pdo/artifacts/w/iter-1/out/output.md; \
+         pdo complete; sleep 600",
+    )
+    .await;
+    let run_id = create_run(&f.daemon).await;
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+    let session = format!("pdo-{run_id}-w-iter-1");
+    let (mut ws, _) =
+        tokio_tungstenite::connect_async(format!("ws://{}/sessions/{session}/pty", f.daemon.addr))
+            .await
+            .expect("the terminal opens");
+    see(&mut ws, "220").await;
+    for _ in 0..2 {
+        ws.send(Message::Binary(b"\x1b[<64;10;10M".to_vec().into()))
+            .await
+            .unwrap();
+    }
+    see(&mut ws, "[5/").await;
+    ws.send(Message::Text(r#"{"type":"interrupt"}"#.into()))
+        .await
+        .unwrap();
+    let answer = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            match ws.next().await {
+                Some(Ok(Message::Text(text))) if text.contains("interrupted") => return text,
+                Some(Ok(_)) => {}
+                other => panic!("the interrupt got no answer: {other:?}"),
+            }
+        }
+    })
+    .await
+    .expect("an answer");
+    assert_eq!(answer.as_str(), r#"{"sent":true,"type":"interrupted"}"#);
+    ws.send(Message::Binary(b"\r".to_vec().into()))
+        .await
+        .unwrap();
+    wait_node(&f.daemon, &run_id, "w", "completed").await;
+    assert_eq!(output_of(&f.daemon, &run_id, "w"), "\u{1b}\n");
+    let _ = ws.close(None).await;
+}
+
 /// Read the terminal until it shows `needle`.
 async fn see<S>(ws: &mut S, needle: &str)
 where

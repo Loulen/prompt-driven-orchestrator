@@ -14,7 +14,7 @@ Selection happens in the browser, so copy and paste work over plain `http://<hos
 | Paste | Ctrl+Shift+V, Ctrl+V, or right-click |
 | Scroll tmux scrollback | Mouse wheel (forwarded to tmux) |
 
-Typing or pasting while the terminal is scrolled up takes it back to the end, and the program gets the whole text. The arrows, PageUp, PageDown, Home and End scroll; the first Escape or Ctrl+C only goes back to the end, the next one reaches the program. What PDO writes itself (a reply from the Conversation, a message to the agent) also takes the terminal back to the end.
+Typing or pasting while the terminal is scrolled up takes it back to the end, and the program gets the whole text. The arrows, PageUp, PageDown, Home and End scroll; the first Escape or Ctrl+C only goes back to the end, the next one reaches the program (with tmux's vi keys, which tmux picks when `EDITOR` or `VISUAL` names vi, Escape stays scrolled up: use Ctrl+C). The Chat view's **Interrupt** always reaches the agent, scrolled up or not. What PDO writes itself (a reply from the Conversation, a message to the agent) also takes the terminal back to the end.
 
 Ctrl+C without a selection still interrupts the program in the pane. On macOS use Cmd instead of Ctrl.
 

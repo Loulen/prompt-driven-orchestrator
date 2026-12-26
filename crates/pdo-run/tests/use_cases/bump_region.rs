@@ -149,6 +149,21 @@ async fn a_cap_lowered_under_the_lap_in_progress_does_not_leave_from_the_lap_bef
     assert_eq!(starts(&w), ["a1", "c1", "a2"]);
 }
 
+/// A node of the loop run once more by hand opens no lap: the last one stays the
+/// last.
+#[tokio::test]
+async fn a_node_started_by_hand_in_the_last_lap_does_not_hold_its_exit() {
+    let w = left_at_the_last_lap(3).await;
+    command(&w, cap(2)).await;
+    assert_eq!(fail(&w, 1).await, ["a2"]);
+    assert_eq!(end(&w, false, "a", 2, "x").await, ["c2"]);
+    let by_hand = serde_json::json!({ "kind": "start_node", "node_id": "a" });
+    command(&w, by_hand).await;
+    assert_eq!(starts(&w).last().unwrap(), "a3");
+
+    assert_eq!(end(&w, false, "c", 2, "FAIL").await, ["d1"]);
+}
+
 /// The reason of a halt names the cap in force too.
 #[tokio::test]
 async fn a_halt_at_the_last_lap_names_the_cap_in_force() {

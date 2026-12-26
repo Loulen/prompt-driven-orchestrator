@@ -80,9 +80,12 @@ pub(super) fn vars_under_cap<'a>(
         return Cow::Borrowed(vars);
     };
     // A cap lowered under the lap in progress does not make a lap already over the
-    // last one: its exit would start what follows the loop beside this lap.
+    // last one: its exit would start what follows the loop beside this lap. That lap
+    // is open and a member runs it: one started by hand past it opens none.
     let members = region.members.iter().filter_map(|m| run_state.nodes.get(m));
-    let reached = members.map(|n| n.iter).max().unwrap_or(0);
+    let run = members.map(|n| n.iter).max().unwrap_or(0);
+    let open = run_state.loop_states.get(&region.id);
+    let reached = run.min(open.map_or(1, |ls| ls.current_iter));
     let cap = effective_region_max_iter(run_state, region, vars).max(reached);
     let mut in_force = vars.clone();
     in_force.insert(name.to_string(), cap.into());

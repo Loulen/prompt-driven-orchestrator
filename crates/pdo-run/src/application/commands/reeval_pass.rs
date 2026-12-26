@@ -56,8 +56,8 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
 
     // Settled-complete nodes whose edges might now fire with updated vars. A
     // `Skipped` node counts too: its edges re-evaluate exactly like a `Completed`
-    // node's. The last one to end comes first: it is the one that parked the Run,
-    // if it was, and the order never changes from one pass to the next.
+    // node's. The last one to end comes first: if the Run was parked, it is by that
+    // one, and the order never changes from one pass to the next.
     let mut completed_node_ids: Vec<String> = run_state
         .nodes
         .values()
@@ -66,7 +66,8 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
         .collect();
     completed_node_ids.sort_by_cached_key(|id| {
         let ended = |e: &event::Event| {
-            e.kind == event::EventKind::NodeCompleted && e.node_id.as_ref() == Some(id)
+            use event::EventKind::{NodeAutoCompleted, NodeCompleted};
+            matches!(e.kind, NodeCompleted | NodeAutoCompleted) && e.node_id.as_ref() == Some(id)
         };
         (
             std::cmp::Reverse(events.iter().rposition(ended)),
@@ -93,9 +94,9 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
     )
     .await;
 
-    // `End` is out of reach for every node at once: `unrouted` waits until none of
-    // them has a better reason, a loop out of laps or of budget.
-    let mut unrouted = None;
+    // A park comes after what every node asks for: it stops the pass, and must not
+    // hold back a route forced from another node.
+    let mut parks = Vec::new();
     for completed_node_id in &completed_node_ids {
         let source_iter = run_state
             .nodes
@@ -116,8 +117,8 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
         );
 
         for action in &actions {
-            if is_unrouted(action) {
-                unrouted.get_or_insert_with(|| action.clone());
+            if matches!(action, scheduler::SchedulerAction::Interrupt { .. }) {
+                parks.push(action.clone());
                 continue;
             }
             // `GuardSuperfluous`: schedule only MISSING work — never a node with a
@@ -158,20 +159,16 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
         }
     }
 
-    if let Some(action) = &unrouted {
+    for park in &parks {
         let policy = SpawnDedup::GuardSuperfluous;
         let parked =
-            scheduler_interpreter::interpret(state, &spawn_ctx, &run_state, policy, 1, action);
-        match parked.await {
-            ActionOutcome::Completed => summary.terminal = Some(ReEvalTerminal::Completed),
-            ActionOutcome::Halted { message } => {
-                summary.terminal = Some(ReEvalTerminal::Halted(message));
-            }
-            ActionOutcome::Interrupted { message } => {
-                summary.terminal = Some(ReEvalTerminal::Interrupted(message));
-            }
-            _ => {}
-        }
+            scheduler_interpreter::interpret(state, &spawn_ctx, &run_state, policy, 1, park);
+        summary.terminal = match parked.await {
+            ActionOutcome::Completed => Some(ReEvalTerminal::Completed),
+            ActionOutcome::Halted { message } => Some(ReEvalTerminal::Halted(message)),
+            ActionOutcome::Interrupted { message } => Some(ReEvalTerminal::Interrupted(message)),
+            _ => continue,
+        };
         return summary;
     }
 
@@ -304,9 +301,4 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
     }
 
     summary
-}
-
-fn is_unrouted(action: &scheduler::SchedulerAction) -> bool {
-    matches!(action, scheduler::SchedulerAction::Interrupt { reason_code, .. }
-        if reason_code == state::PARK_UNROUTED)
 }

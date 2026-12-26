@@ -227,22 +227,30 @@ pub(super) async fn park(
 /// Open the lap `action` starts in the loop `region_id`, unless another member of
 /// that loop parked the Run since: the cost it read had reached the cap, and the
 /// gesture that lifts the park opens the lap. Under the lock of [`park`]: one of
-/// the two sees the other.
+/// the two sees the other. A lap already open is not opened again: a member that
+/// decides late would take the loop back.
 pub(super) async fn open_lap(
     state: &Runs,
-    run_id: &str,
+    ctx: &SpawnContext<'_>,
     region_id: &str,
     action: &SchedulerAction,
 ) -> ActionOutcome {
+    let run_id = ctx.run_id;
     let _parks_held = state.admission_lock.lock().await;
     let run = reload_run_state(state, run_id).await.map(|(_, run)| run);
-    let parked = run.filter(|run| {
-        run.is_parked_by_routing() && run.awaiting_region_id.as_deref() == Some(region_id)
-    });
-    if let Some(run) = parked {
-        return ActionOutcome::Interrupted {
-            message: run.awaiting_reason.unwrap_or_default(),
-        };
+    if let Some(run) = run {
+        if run.is_parked_by_routing() && run.awaiting_region_id.as_deref() == Some(region_id) {
+            return ActionOutcome::Interrupted {
+                message: run.awaiting_reason.unwrap_or_default(),
+            };
+        }
+        let is_region = ctx.pipeline.loops.iter().any(|r| r.id == region_id);
+        let current = run.loop_states.get(region_id).map(|ls| ls.current_iter);
+        let already_open = matches!(action, SchedulerAction::LoopIterStarted { iter, .. }
+            if current >= Some(*iter));
+        if is_region && already_open {
+            return ActionOutcome::Progressed;
+        }
     }
     emit_loop_action(state, run_id, action).await;
     ActionOutcome::Progressed

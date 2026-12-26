@@ -28,7 +28,7 @@ use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps, Spawn
 use crate::application::scheduler::frontmatter::deposit_collection_items;
 use crate::application::scheduler::frontmatter::passthrough_switch_artifact;
 use crate::application::scheduler::run_end;
-use crate::domain::scheduler::SchedulerAction;
+use crate::domain::scheduler::{left_by_a_forced_route, SchedulerAction};
 use crate::domain::state::RunState;
 use crate::domain::transition_guard;
 use crate::Runs;
@@ -162,13 +162,19 @@ pub async fn interpret(
             message,
             region_id,
         } => {
+            // Forced out of the loop by a person, the Run no longer waits for the
+            // laps or the budget of the other members.
+            let region_id = region_id.as_deref();
+            if region_id.is_some_and(|id| left_by_a_forced_route(ctx.pipeline, run_state, id)) {
+                return ActionOutcome::Progressed;
+            }
             Box::pin(run_end::park(
                 state,
                 run_id,
                 run_state,
                 reason_code,
                 message,
-                region_id.as_deref(),
+                region_id,
             ))
             .await
         }
@@ -207,7 +213,7 @@ pub async fn interpret(
             ActionOutcome::Progressed
         }
         SchedulerAction::LoopIterStarted { loop_node_id, .. } => {
-            Box::pin(run_end::open_lap(state, run_id, loop_node_id, action)).await
+            Box::pin(run_end::open_lap(state, ctx, loop_node_id, action)).await
         }
         SchedulerAction::LoopBreakReceived { .. }
         | SchedulerAction::LoopMaxReached { .. }

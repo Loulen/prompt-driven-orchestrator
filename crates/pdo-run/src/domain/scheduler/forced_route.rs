@@ -220,3 +220,20 @@ fn can_settle(
     visiting.remove(node_id);
     can
 }
+
+/// Did a person force a route out of the loop `region_id`, from one of its members
+/// that ran or is at work? One that never runs leaves nothing: the loop still parks
+/// the Run. (A route forced from the loop itself ends it, which parks nothing.)
+pub fn left_by_a_forced_route(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    region_id: &str,
+) -> bool {
+    let region = pipeline.loops.iter().find(|r| r.id == region_id);
+    region.is_some_and(|region| {
+        let inside = |id: &String| region.members.contains(id);
+        let mut routes = run_state.forced_routes.iter();
+        let runs = |id: &String| run_state.nodes.contains_key(id) && !run_state.is_pruned(id);
+        routes.any(|(from, target)| inside(from) && runs(from) && !inside(target))
+    })
+}

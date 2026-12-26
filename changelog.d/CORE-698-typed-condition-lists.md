@@ -7,3 +7,7 @@ level: patch
   such as `1.5` is no longer saved as `15`. The numbers of a list are now saved as numbers, so
   `iter in 3, 4` matches laps 3 and 4. A list of numbers saved before this version keeps its quotes
   (`["3","4"]` in the Value field) and still never matches a number: type it again to repair it.
+- `pdo pipeline draft save` changes an edge whose condition was edited in the editor, or an output
+  added there, again: it answered "saved" and the draft kept the old value. Its answer now names
+  only what changed in the draft: "unchanged" when the same edge was edited again since the last
+  `draft show`.

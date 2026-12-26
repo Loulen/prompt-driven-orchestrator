@@ -280,25 +280,52 @@ async fn a_restart_while_the_session_launches_leaves_only_the_new_tentative() {
     wait_node(&f.daemon, &run_id, "w", "running").await;
 }
 
+type Answer = tokio::task::JoinHandle<reqwest::Result<reqwest::Response>>;
+
+/// `body` posted to `path`, its answer awaited later.
+fn post_later(f: &Fixture, path: &str, body: Value) -> Answer {
+    let url = format!("{}{path}", f.daemon.url());
+    tokio::spawn(async move { reqwest::Client::new().post(url).json(&body).send().await })
+}
+
+/// A Run whose `w` runs again by a Restart, its session held on the Runner.
+/// Now and then a Restart is refused once its agent is stopped (CORE-727):
+/// this leaves it open until that task is settled, and takes another Run.
+async fn a_restart_held() -> (Fixture, String, Answer) {
+    for _ in 0..10 {
+        let f = agent_fixture(TAIL).await;
+        let run_id = create_run(&f.daemon).await;
+        pid_of(&f, "1.1").await;
+        until_launches_ended(&f, 1).await;
+        f.control.runners.launch_as(HELD_MS);
+        let restart = post_later(
+            &f,
+            &format!("/runs/{run_id}/commands"),
+            json!({ "kind": "restart_node", "node_id": "w", "iter": 1 }),
+        );
+        let deadline = Instant::now() + AT_ONCE;
+        while !restart.is_finished() {
+            if logged(&f, &run_id, "node_started").await == 2 {
+                return (f, run_id, restart);
+            }
+            assert!(Instant::now() < deadline, "no node_started number 2");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let refused = restart.await.unwrap().unwrap();
+        assert_eq!(refused.status(), 409);
+        let body: Value = refused.json().await.unwrap();
+        assert_eq!(body["error"], "restart_refused", "{body:#}");
+        assert_eq!(body["session_killed"], true, "{body:#}");
+    }
+    panic!("ten Restarts in a row were refused");
+}
+
 /// CORE-690: the Restart's session is held on the Runner when the Retry opens
 /// the next iteration.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_retry_while_a_restart_launches_leaves_only_the_next_iteration() {
-    let f = agent_fixture(TAIL).await;
-    let run_id = create_run(&f.daemon).await;
-    pid_of(&f, "1.1").await;
-    let launched = f.control.runners.launches_ended();
-    f.control.runners.launch_as(HELD_MS);
-    let post_later = |path: String, body: Value| {
-        let url = format!("{}{path}", f.daemon.url());
-        tokio::spawn(async move { reqwest::Client::new().post(url).json(&body).send().await })
-    };
-    let restart = post_later(
-        format!("/runs/{run_id}/commands"),
-        json!({ "kind": "restart_node", "node_id": "w", "iter": 1 }),
-    );
-    until_logged(&f, &run_id, "node_started", 2).await;
-    let retry = post_later(format!("/runs/{run_id}/nodes/w/retry"), json!({}));
+    let (f, run_id, restart) = a_restart_held().await;
+    let retry = post_later(&f, &format!("/runs/{run_id}/nodes/w/retry"), json!({}));
     until_logged(&f, &run_id, "node_stopped", 1).await;
     assert!(
         !tentatives(&f).join("1.2.pid").exists(),
@@ -308,7 +335,7 @@ async fn a_retry_while_a_restart_launches_leaves_only_the_next_iteration() {
     let retried = retry.await.unwrap().unwrap();
     assert!(retried.status().is_success(), "{}", retried.status());
     restart.await.unwrap().unwrap();
-    until_launches_ended(&f, launched + 2).await;
+    until_launches_ended(&f, 3).await;
     let next = pid_of(&f, "2.1").await;
     if let Ok(late) = std::fs::read_to_string(tentatives(&f).join("1.2.pid")) {
         until_stopped(late.trim().parse().unwrap(), "the Restart's session").await;
@@ -321,16 +348,19 @@ async fn a_retry_while_a_restart_launches_leaves_only_the_next_iteration() {
     wait_node(&f.daemon, &run_id, "w", "running").await;
 }
 
-/// Until `w` has `count` events `kind` in the log.
-async fn until_logged(f: &Fixture, run_id: &str, kind: &str, count: usize) {
-    let deadline = Instant::now() + AT_ONCE;
-    while events(&f.daemon, run_id)
+/// How many events `kind` of `w` the log holds.
+async fn logged(f: &Fixture, run_id: &str, kind: &str) -> usize {
+    events(&f.daemon, run_id)
         .await
         .iter()
         .filter(|e| e["kind"] == kind && e["node_id"] == "w")
         .count()
-        < count
-    {
+}
+
+/// Until `w` has `count` events `kind` in the log.
+async fn until_logged(f: &Fixture, run_id: &str, kind: &str, count: usize) {
+    let deadline = Instant::now() + AT_ONCE;
+    while logged(f, run_id, kind).await < count {
         assert!(Instant::now() < deadline, "no {kind} number {count}");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }

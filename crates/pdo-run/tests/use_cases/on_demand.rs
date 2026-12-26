@@ -134,6 +134,7 @@ async fn retry(w: &World, run_id: &str, node_id: &str) -> u16 {
             RetryNode {
                 run_id: run_id.into(),
                 node_id: node_id.into(),
+                iter: None,
             },
         )
         .await;

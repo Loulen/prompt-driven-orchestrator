@@ -5,7 +5,8 @@
 //! *restart* (`SubWorktreeOccupied`, la sonde même-`iter`, le `session_killed` d'un
 //! kill pré-spawn), et *retry* est un autre geste (table-rase : `stop` +
 //! `invalidate_nodes` + re-spawn — à `iter+1` pour un nœud simple, au **même `iter`**
-//! pour un membre de boucle bornée, dont l'`iter` EST l'index de lap). Ce qui se clone
+//! pour un membre de boucle, dont l'`iter` EST l'index de lap)
+//! ([`crate::domain::retry_target`]). Ce qui se clone
 //! est l'invariant de #489 : **un spawn demandé qui n'a pas eu lieu ne se projette
 //! jamais en `2xx`**.
 //!
@@ -49,6 +50,16 @@ pub enum RetryVerdict {
         /// (mêmes divergences de producteurs que sur `restart_node`).
         run_failed: bool,
     },
+}
+
+impl RetryVerdict {
+    /// Un refus prononcé avant tout effet de bord : aucune session tuée, rien au log.
+    pub fn rejected_untouched(message: String) -> Self {
+        Self::Refused(RetryRefusal::RetryRejected {
+            message,
+            session_killed: false,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]

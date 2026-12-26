@@ -243,16 +243,17 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
     }
 }
 
-/// Whether a retry of `node_id` is its recover, after the loss of its
-/// provided Runner (CORE-528): it invalidates nothing.
+/// Whether a retry of `node_id`, on the item `iter` when given, is its recover,
+/// after the loss of its provided Runner (CORE-528): it invalidates nothing.
 pub(crate) fn retry_is_recover(
     state: &Runs,
     events: &[event::Event],
     run_state: &state::RunState,
     node_id: &str,
+    iter: Option<i64>,
 ) -> bool {
-    run_state.nodes.get(node_id).is_some_and(|ns| {
-        resume_elsewhere::retry_is_recover(state, events, run_state, node_id, ns.iter)
+    resume_elsewhere::retried_iter(run_state, node_id, iter).is_some_and(|iter| {
+        resume_elsewhere::retry_is_recover(state, events, run_state, node_id, iter)
     })
 }
 
@@ -263,8 +264,9 @@ pub(crate) async fn retry_as_resume(
     state: Arc<Runs>,
     run_id: &str,
     node_id: &str,
+    iter: Option<i64>,
 ) -> Option<Response> {
-    resume_elsewhere::retry_as_resume(state, run_id, node_id).await
+    resume_elsewhere::retry_as_resume(state, run_id, node_id, iter).await
 }
 
 #[cfg(test)]

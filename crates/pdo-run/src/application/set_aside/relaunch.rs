@@ -67,6 +67,7 @@ impl Runs {
         let command = RetryNode {
             run_id: run_id.to_string(),
             node_id: node_id.to_string(),
+            iter: None,
         };
         let response = Box::pin(self.retry_node_authorized(command)).await;
         let status = response.status();

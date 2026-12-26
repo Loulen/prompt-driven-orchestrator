@@ -52,11 +52,13 @@ pub(super) fn apply_command_event(state: &mut RunState, event: &Event) {
             // A `Stopped` node goes the same way: it is not done, and the
             // reopen runs « the rest » again. Kept, it would re-park the Run
             // `run_stalled` behind it at once — the end a cancelled Run (whose
-            // cancel stops every live node) met on every reopen. Except a
-            // member of a collection fan-out: dropping it would drop its
-            // completed laps with it, and the region (whose state survives)
-            // would never start the stopped ones again. It stays stopped, for
-            // a Retry of the node.
+            // cancel stops every live node) met on every reopen.
+            //
+            // Except a member of a collection fan-out, interrupted or stopped:
+            // dropping it would drop its completed laps with it, and the region
+            // (whose state survives) would never start the others again. Its
+            // stopped laps wait for a Retry; `relaunch_dead_nodes` starts its
+            // interrupted ones, each at its own lap (CORE-644).
             let collection_members: std::collections::HashSet<String> = state
                 .nodes
                 .keys()
@@ -68,8 +70,9 @@ pub(super) fn apply_command_event(state: &mut RunState, event: &Event) {
             // a Retry before it in its loop reads them.
             let invalidated = &mut state.invalidated;
             state.nodes.retain(|id, n| {
-                let stays = n.status != NodeStatus::Interrupted
-                    && (n.status != NodeStatus::Stopped || collection_members.contains(id));
+                let ended_undone =
+                    matches!(n.status, NodeStatus::Interrupted | NodeStatus::Stopped);
+                let stays = !ended_undone || collection_members.contains(id);
                 if !stays {
                     invalidated.keep(n);
                 }

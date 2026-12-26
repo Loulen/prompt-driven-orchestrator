@@ -129,6 +129,7 @@ async fn every_gesture(w: &World, actor: &Actor) -> Vec<(u16, serde_json::Value)
                 RetryNode {
                     run_id: r().0,
                     node_id: r().1,
+                    iter: None,
                 },
             )
             .await,

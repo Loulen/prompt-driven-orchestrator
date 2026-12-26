@@ -42,6 +42,7 @@ async fn retry(w: &World, node: &str) {
     let command = RetryNode {
         run_id: "r1".into(),
         node_id: node.into(),
+        iter: None,
     };
     let answer = w.runs.retry_node(&Actor::LocalOperator, command).await;
     assert_eq!(answer.status().as_u16(), 200);
@@ -55,7 +56,7 @@ async fn retry(w: &World, node: &str) {
 }
 
 async fn preview(w: &World, node: &str) -> serde_json::Value {
-    let answer = retry_preview(&w.runs, "r1".into(), node.into()).await;
+    let answer = retry_preview(&w.runs, "r1".into(), node.into(), None).await;
     assert_eq!(answer.status().as_u16(), 200);
     let body = axum::body::to_bytes(answer.into_body(), usize::MAX)
         .await

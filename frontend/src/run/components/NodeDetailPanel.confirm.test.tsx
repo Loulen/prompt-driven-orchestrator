@@ -230,7 +230,7 @@ describe("a Retry asks when it ends a live session or resets downstream nodes (C
     await click(screen.getByTestId("retry-btn"));
     expect(lines(dialog("Retry node implement?"))).toEqual(["Ends its live session", "Resets 2 downstream nodes"]);
     await act(async () => void (await userEvent.setup().keyboard("{Enter}")));
-    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement");
+    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement", undefined);
     noDialog();
   });
 
@@ -246,7 +246,7 @@ describe("a Retry asks when it ends a live session or resets downstream nodes (C
     expect(retryNode).not.toHaveBeenCalled();
     await click(screen.getByTestId("play-retry-btn"));
     await click(within(dialog("Retry node implement?")).getByRole("button", { name: "Retry" }));
-    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement");
+    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement", undefined);
   });
 
   for (const status of ["failed", "stopped", "completed", "interrupted"] as const) {
@@ -254,7 +254,7 @@ describe("a Retry asks when it ends a live session or resets downstream nodes (C
       render(<NodeDetailPanel node={node({ status })} runId="r1" nodeName="implement" />);
       await click(screen.getByTestId("play-retry-btn"));
       noDialog();
-      expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement");
+      expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement", undefined);
     });
   }
 
@@ -275,7 +275,7 @@ describe("a Retry asks when it ends a live session or resets downstream nodes (C
     render(<NodeDetailPanel node={node({ status: "interrupted" })} runId="r1" nodeName="implement" />);
     await click(screen.getByTestId("interrupted-reopen-btn"));
     await click(within(dialog("Retry node implement?")).getByRole("button", { name: "Retry" }));
-    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement");
+    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement", undefined);
   });
 
   it("a refused Retry still renders its verdict in the panel", async () => {

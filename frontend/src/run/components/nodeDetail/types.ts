@@ -72,6 +72,8 @@ export interface NodeDetailPanelProps {
   onOpenChildRun?: (childRunId: string) => void;
   /** #723: land on the Orchestration tab (the back arrow from a child run). */
   initialDetailTab?: "io" | "transcript" | "orchestration";
+  /** The node runs once per item of a list: its Retry replays the item on screen. */
+  perItem?: boolean;
   /** ADR-0086: the node is an on-demand node — its Start is its ▶. */
   isOnDemand?: boolean;
   /** The Run's Coût de l'arbre, at the foot of the Orchestration tab. */

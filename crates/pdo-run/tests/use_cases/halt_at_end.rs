@@ -243,6 +243,7 @@ async fn a_halt_during_a_retry_stops_the_lap_the_retry_started() {
         let command = RetryNode {
             run_id: "r1".into(),
             node_id: "slow".into(),
+            iter: None,
         };
         let answer = runs.retry_node(&Actor::LocalOperator, command).await;
         answer.status().as_u16()
@@ -890,6 +891,7 @@ async fn a_retry_of_a_node_skipped_by_the_halt_runs_its_branch_to_the_end() {
     let retry = RetryNode {
         run_id: "r1".into(),
         node_id: "b".into(),
+        iter: None,
     };
     let answer = w.runs.retry_node(&Actor::LocalOperator, retry).await;
     assert_eq!(answer.status(), 200);

@@ -4,6 +4,7 @@
 
 use std::sync::{Arc, OnceLock};
 
+use pdo_harness::probes::Keystroke;
 use pdo_kernel::authorization::{authorize, authorize_read, Denied};
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
@@ -175,6 +176,25 @@ impl Terminals {
     pub async fn joined_as_driver(&self, actor: &Actor, session: &str) {
         self.ledger.taken_over(actor, session);
         self.lift.taken_over(actor, session).await;
+    }
+
+    /// Take `session` out of tmux's copy mode, over once the pane is back to
+    /// its end: what is written next reaches the program (CORE-693).
+    pub async fn leave_copy_mode(&self, session: &str) {
+        let (tmux, session) = (self.tmux.clone(), session.to_string());
+        let _ = tokio::task::spawn_blocking(move || tmux.leave_copy_mode(&session)).await;
+    }
+
+    /// Interrupt the agent of `session`: the daemon presses the key itself,
+    /// out of copy mode and whole, where an Escape byte written to an attached
+    /// client would only leave copy mode, or be dropped with a client that
+    /// goes before tmux's `escape-time` (CORE-693). `false` when tmux refused
+    /// it (the session is gone).
+    pub async fn interrupt(&self, session: &str) -> bool {
+        let (tmux, session) = (self.tmux.clone(), session.to_string());
+        tokio::task::spawn_blocking(move || tmux.send_keystroke(&session, &Keystroke::INTERRUPT))
+            .await
+            .unwrap_or(false)
     }
 
     /// A binary frame reached the pane: the Enter rule of the declared wait

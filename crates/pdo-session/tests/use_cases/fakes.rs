@@ -275,6 +275,7 @@ impl Tmux for FakeTmux {
         self.sessions.lock().unwrap().get(name).cloned()
     }
 
+    fn leave_copy_mode(&self, _name: &str) {}
     fn send_keys(&self, name: &str, text: &str) {
         self.typed.lock().unwrap().push((name.into(), text.into()));
     }

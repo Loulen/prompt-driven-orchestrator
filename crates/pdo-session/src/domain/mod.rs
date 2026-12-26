@@ -1,5 +1,6 @@
 //! The session context's pure rules: no tmux, no filesystem, no HTTP.
 
+pub mod copy_mode;
 pub mod declared_wait;
 pub mod hosted;
 pub mod input_signal;

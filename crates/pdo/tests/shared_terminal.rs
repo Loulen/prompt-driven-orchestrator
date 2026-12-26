@@ -637,3 +637,305 @@ async fn after_a_take_over_only_the_new_pilot_lifts_a_declared_wait() {
     let _ = a.close(None).await;
     let _ = b.close(None).await;
 }
+
+// --- CORE-693: typing in a terminal scrolled up ---
+
+/// One notch of the wheel up, as xterm.js reports it.
+const WHEEL_UP: &[u8] = b"\x1b[<64;10;10M";
+
+/// A session whose program prints more than a screen, then writes each line it
+/// reads in a file: what it **read**, where an echo would hide a cut message.
+struct Reader {
+    socket: String,
+    session: &'static str,
+    dir: tempfile::TempDir,
+}
+
+impl Reader {
+    async fn start(daemon: &TestDaemon, session: &'static str) -> Self {
+        let socket = daemon.tmux_socket();
+        let dir = tempfile::tempdir().unwrap();
+        let script = "seq 1 220; while IFS= read -r line; do printf '%s\\n' \"$line\" >> got; done";
+        let cwd = dir.path().to_str().unwrap();
+        tmux(
+            &socket,
+            &[
+                "new-session",
+                "-d",
+                "-s",
+                session,
+                "-c",
+                cwd,
+                "bash",
+                "-c",
+                script,
+            ],
+        );
+        tmux(&socket, &["set-option", "-t", session, "mouse", "on"]);
+        // Escape leaves the mode in the emacs keys only; an `EDITOR` naming vi
+        // would pick the others.
+        tmux(
+            &socket,
+            &["set-option", "-w", "-t", session, "mode-keys", "emacs"],
+        );
+        let pane = pane_until(&socket, session, "220").await;
+        assert!(pane.contains("220"), "{pane:?}");
+        Self {
+            socket,
+            session,
+            dir,
+        }
+    }
+
+    /// A browser's terminal on it, once tmux counts its client.
+    async fn open(&self, daemon: &TestDaemon) -> Ws {
+        let mut ws = connect(daemon, self.session, Some("posteA")).await;
+        role_until(&mut ws, is("solo")).await;
+        wait_ignoring_clients(&self.socket, self.session, 0, 1).await;
+        ws
+    }
+
+    /// How far up the pane is scrolled, `None` out of copy mode.
+    fn scrolled(&self) -> Option<u32> {
+        let format = "#{pane_in_mode} #{scroll_position}";
+        let out = tmux(&self.socket, &["display", "-p", "-t", self.session, format]);
+        out.strip_prefix("1 ").and_then(|n| n.parse().ok())
+    }
+
+    async fn scrolled_when(&self, what: &str, want: impl Fn(Option<u32>) -> bool) -> Option<u32> {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let scrolled = self.scrolled();
+            if want(scrolled) {
+                return scrolled;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "{what}: scroll position {scrolled:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Two notches: the first enters copy mode, the second scrolls.
+    async fn wheel_up(&self, ws: &mut Ws) -> u32 {
+        send(ws, WHEEL_UP).await;
+        send(ws, WHEEL_UP).await;
+        self.scrolled_when("the wheel scrolls", |at| at.is_some_and(|n| n > 0))
+            .await
+            .unwrap()
+    }
+
+    fn got(&self) -> String {
+        std::fs::read_to_string(self.dir.path().join("got")).unwrap_or_default()
+    }
+
+    /// The program read exactly `lines`.
+    async fn reads(&self, lines: &str) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while self.got() != lines && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(self.got(), lines);
+    }
+}
+
+async fn send(ws: &mut Ws, bytes: &[u8]) {
+    ws.send(Message::Binary(bytes.to_vec().into()))
+        .await
+        .unwrap();
+}
+
+/// Each key in a frame of its own, as a person types.
+async fn type_keys(ws: &mut Ws, text: &str) {
+    for key in text.chars() {
+        send(ws, key.to_string().as_bytes()).await;
+    }
+}
+
+#[tokio::test]
+async fn text_typed_or_pasted_after_a_scroll_reaches_the_program_whole() {
+    if !tmux_available() {
+        eprintln!("tmux not on PATH — skipping");
+        return;
+    }
+    let daemon = TestDaemon::spawn_nested(|_repo| Ok(())).await.unwrap();
+    let reader = Reader::start(&daemon, "pdo-scrolled-typing").await;
+    let mut ws = reader.open(&daemon).await;
+
+    reader.wheel_up(&mut ws).await;
+    type_keys(&mut ws, "Go on, please\r").await;
+    reader.reads("Go on, please\n").await;
+    assert_eq!(reader.scrolled(), None, "back at the end");
+
+    // Without a Space, whose page down would have left the mode.
+    reader.wheel_up(&mut ws).await;
+    type_keys(&mut ws, "ok\r").await;
+    reader.reads("Go on, please\nok\n").await;
+
+    let _ = ws.close(None).await;
+}
+
+#[tokio::test]
+async fn a_paste_after_a_scroll_reaches_the_program_whole() {
+    if !tmux_available() {
+        eprintln!("tmux not on PATH — skipping");
+        return;
+    }
+    let daemon = TestDaemon::spawn_nested(|_repo| Ok(())).await.unwrap();
+    let reader = Reader::start(&daemon, "pdo-scrolled-paste").await;
+    let mut ws = reader.open(&daemon).await;
+
+    reader.wheel_up(&mut ws).await;
+    send(&mut ws, b"\x1b[200~a pasted answer\x1b[201~").await;
+    send(&mut ws, b"\r").await;
+    reader.reads("a pasted answer\n").await;
+
+    let _ = ws.close(None).await;
+}
+
+/// The pane stays scrolled when its reader leaves: the next connection, which
+/// saw no wheel, types into it all the same.
+#[tokio::test]
+async fn text_typed_in_a_terminal_left_scrolled_reaches_the_program() {
+    if !tmux_available() {
+        eprintln!("tmux not on PATH — skipping");
+        return;
+    }
+    let daemon = TestDaemon::spawn_nested(|_repo| Ok(())).await.unwrap();
+    let reader = Reader::start(&daemon, "pdo-scrolled-left").await;
+    let mut ws = reader.open(&daemon).await;
+    reader.wheel_up(&mut ws).await;
+    let _ = ws.close(None).await;
+    drop(ws);
+    wait_ignoring_clients(&reader.socket, reader.session, 0, 0).await;
+    assert!(reader.scrolled().is_some(), "still scrolled");
+
+    let mut ws = reader.open(&daemon).await;
+    type_keys(&mut ws, "ok\r").await;
+    reader.reads("ok\n").await;
+
+    let _ = ws.close(None).await;
+}
+
+#[tokio::test]
+async fn page_up_scrolls_on_and_escape_only_goes_back_to_the_end() {
+    if !tmux_available() {
+        eprintln!("tmux not on PATH — skipping");
+        return;
+    }
+    let daemon = TestDaemon::spawn_nested(|_repo| Ok(())).await.unwrap();
+    let reader = Reader::start(&daemon, "pdo-scrolled-keys").await;
+    let mut ws = reader.open(&daemon).await;
+
+    let wheel = reader.wheel_up(&mut ws).await;
+    send(&mut ws, b"\x1b[5~").await;
+    reader
+        .scrolled_when("PageUp goes further up", |at| at.is_some_and(|n| n > wheel))
+        .await;
+    send(&mut ws, b"\x1b").await;
+    reader
+        .scrolled_when("Escape goes back to the end", |at| at.is_none())
+        .await;
+
+    // An Escape or a PageUp the program had read would precede this line.
+    type_keys(&mut ws, "ok\r").await;
+    reader.reads("ok\n").await;
+
+    let _ = ws.close(None).await;
+}
+
+#[tokio::test]
+async fn a_spectators_keys_leave_the_pilots_view_scrolled() {
+    if !tmux_available() {
+        eprintln!("tmux not on PATH — skipping");
+        return;
+    }
+    let daemon = TestDaemon::spawn_nested(|_repo| Ok(())).await.unwrap();
+    let reader = Reader::start(&daemon, "pdo-scrolled-spectator").await;
+    let mut a = reader.open(&daemon).await;
+    let mut b = connect(&daemon, reader.session, Some("posteB")).await;
+    role_until(&mut b, is("spectator")).await;
+    role_until(&mut a, is("pilot")).await;
+    let wheel = reader.wheel_up(&mut a).await;
+
+    type_keys(&mut b, "hello there\r").await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(reader.scrolled(), Some(wheel), "the pilot's view");
+
+    type_keys(&mut a, "ok\r").await;
+    reader.reads("ok\n").await;
+
+    let _ = a.close(None).await;
+    let _ = b.close(None).await;
+}
+
+/// Ask the daemon to interrupt the agent, as the Chat view's button does;
+/// returns whether the key was pressed.
+async fn interrupt(ws: &mut Ws) -> bool {
+    ws.send(Message::Text(r#"{"type":"interrupt"}"#.into()))
+        .await
+        .unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match tokio::time::timeout_at(deadline, ws.next()).await {
+            Ok(Some(Ok(Message::Text(text)))) => {
+                let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+                if v["type"] == "interrupted" {
+                    return v["sent"].as_bool().unwrap();
+                }
+            }
+            Ok(Some(Ok(_))) => {}
+            other => panic!("the interrupt got no answer: {other:?}"),
+        }
+    }
+}
+
+/// CORE-693: unlike a person's Escape, which only leaves the scroll, an
+/// interrupt is for the agent, and the socket may close right after its answer.
+#[tokio::test]
+async fn an_interrupt_reaches_the_program_even_scrolled_up() {
+    if !tmux_available() {
+        eprintln!("tmux not on PATH — skipping");
+        return;
+    }
+    let daemon = TestDaemon::spawn_nested(|_repo| Ok(())).await.unwrap();
+    let reader = Reader::start(&daemon, "pdo-interrupt").await;
+
+    let mut ws = reader.open(&daemon).await;
+    assert!(interrupt(&mut ws).await, "at the end");
+    reader.wheel_up(&mut ws).await;
+    assert!(interrupt(&mut ws).await, "scrolled up");
+    let _ = ws.close(None).await;
+    drop(ws);
+
+    // Enter submits what the program was sent: one Escape per interrupt.
+    tmux(
+        &reader.socket,
+        &["send-keys", "-t", reader.session, "Enter"],
+    );
+    reader.reads("\u{1b}\u{1b}\n").await;
+}
+
+#[tokio::test]
+async fn a_spectators_interrupt_is_refused_and_touches_nothing() {
+    if !tmux_available() {
+        eprintln!("tmux not on PATH — skipping");
+        return;
+    }
+    let daemon = TestDaemon::spawn_nested(|_repo| Ok(())).await.unwrap();
+    let reader = Reader::start(&daemon, "pdo-interrupt-spectator").await;
+    let mut a = reader.open(&daemon).await;
+    let mut b = connect(&daemon, reader.session, Some("posteB")).await;
+    role_until(&mut b, is("spectator")).await;
+    role_until(&mut a, is("pilot")).await;
+    let wheel = reader.wheel_up(&mut a).await;
+
+    assert!(!interrupt(&mut b).await, "a spectator only watches");
+    assert_eq!(reader.scrolled(), Some(wheel), "the pilot's view");
+    type_keys(&mut a, "ok\r").await;
+    reader.reads("ok\n").await;
+
+    let _ = a.close(None).await;
+    let _ = b.close(None).await;
+}

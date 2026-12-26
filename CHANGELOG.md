@@ -15,6 +15,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.20
+
+- Retry on a node inside a loop keeps what the earlier laps produced: the first node of the loop
+  starts again with the reviewer's remarks of the lap before. They used to be deleted, and its agent
+  was told the reviewer had produced nothing.
+
 ## 2.143.19
 
 - In the conditions of an edge, a value can be typed by hand again: a list under `in` or `not in`

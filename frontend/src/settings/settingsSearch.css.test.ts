@@ -6,7 +6,7 @@
  * (« iteration », « cost »…) behind a bare section title. A table whose rows
  * the search filters (`.set-extra--rows`, the tours of Settings › Tutorials)
  * stays as well: « full tour » counted its row and showed an empty table. The
- * tours' table carries the class (`SettingsSurface.test.tsx`). The cascade itself
+ * tours' table carries the class (`settingsNavigation.test.tsx`). The cascade itself
  * is played in a browser by `e2e/settings-surface.spec.ts`.
  */
 import { readFileSync } from "node:fs";

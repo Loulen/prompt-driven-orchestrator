@@ -1,7 +1,9 @@
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { runBody, E2E_HOME } from "./helpers";
+import { runBody, E2E_HOME, leaveNoRun } from "./helpers";
+
+test.afterAll(leaveNoRun);
 
 // Layer 3b — a Run's canvas and Info tab with Settings › Appearance, in a real
 // browser: by default a card shows Elapsed time and Cost on one row (49 px) and
@@ -75,8 +77,8 @@ test.afterAll(async () => {
 });
 
 /**
- * The Actor's Appearance, served to this page only, so the shared e2e daemon keeps
- * none: a change made here is kept by the stub alone.
+ * The Actor's Appearance, served to this page only, so the worker's daemon keeps
+ * none: a change made here is kept by this answer alone.
  */
 async function stubAppearance(page: Page) {
   let stored: unknown = null;

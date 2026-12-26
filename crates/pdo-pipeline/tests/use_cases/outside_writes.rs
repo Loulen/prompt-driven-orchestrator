@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use pdo_pipeline::adapters::draft_doc::YDraftDocuments;
-use pdo_pipeline::application::drafts::{DraftJoin, DraftMessage};
+use pdo_pipeline::application::drafts::{DraftJoin, DraftMessage, DraftWritten};
 use pdo_pipeline::application::ports::DraftDocuments;
 use pdo_pipeline::application::{PipelineError, SaveOutcome};
 use pdo_pipeline::domain::draft::notice::DraftNotice;
@@ -204,11 +204,14 @@ async fn a_command_line_reads_the_draft_and_its_next_write_keeps_its_last() {
         .read_draft(&operator(), "flow")
         .await
         .unwrap();
-    assert!(
-        read.yaml.contains("Finish"),
-        "it reads the draft: {}",
-        read.yaml
-    );
+    // The draft, in the shape of a file: its keys in order, a short map on one line.
+    for written in [
+        "name: flow\nversion: \"1.0\"\nnodes:\n  - id: start\n    name: Start\n",
+        "name: Finish\n",
+        "\nedges:\n  - source: { node: start, port: user_prompt }\n",
+    ] {
+        assert!(read.yaml.contains(written), "{written}\nin\n{}", read.yaml);
+    }
     assert_eq!(read.prompts["worker"], "Do the work.");
 
     // First write: the worker renamed.
@@ -361,17 +364,34 @@ async fn a_command_line_write_does_not_hold_a_draft_open() {
         .is_empty());
 }
 
+/// Writes `yaml` into the draft, with a prompt for the node `prompt_of`.
+async fn write(world: &World, yaml: &str, prompt_of: &str) -> Result<DraftWritten, PipelineError> {
+    let prompts = HashMap::from([(prompt_of.to_string(), "Do it.".to_string())]);
+    world
+        .pipelines
+        .write_draft(&operator(), "flow", yaml, &prompts)
+        .await
+}
+
 #[tokio::test]
-async fn a_command_line_write_that_does_not_parse_changes_nothing() {
+async fn a_command_line_write_that_makes_no_sense_changes_nothing_and_one_that_cannot_run_is_told()
+{
     let world = world_with_worker();
     let alice = join(&world).await;
-    let refused = world
-        .pipelines
-        .write_draft(&operator(), "flow", "nodes: [unclosed", &HashMap::new())
-        .await;
-    assert!(refused.is_err());
+    let yaml = pipeline_with_worker("flow");
+    let unreadable = write(&world, "nodes: [unclosed", "worker").await;
+    assert!(unreadable.is_err());
+    let stranger = write(&world, &yaml, "ghost").await;
+    assert!(
+        matches!(&stranger, Err(PipelineError::BadRequest(why)) if why.contains("no node ghost")),
+        "{stranger:?}"
+    );
     assert_eq!(alice.room.changes(), 0);
     assert_eq!(alice.room.summary().participants.len(), 1);
+
+    let told = write(&world, &with_an_edge_to_no_node(&yaml), "worker").await;
+    let told = told.unwrap().diagnostics;
+    assert!(told.len() == 1 && told[0].contains("'ghost'"), "{told:?}");
 }
 
 #[tokio::test]
@@ -394,10 +414,7 @@ async fn a_file_that_does_not_read_has_no_draft_to_write_into() {
             &HashMap::new(),
         )
         .await;
-    assert!(matches!(
-        refused,
-        Err(pdo_pipeline::application::PipelineError::NoDraft)
-    ));
+    assert!(matches!(refused, Err(PipelineError::NoDraft)));
     assert_eq!(
         world.registry.get("flow").unwrap().yaml,
         "name: flow\nnodes: []\n",

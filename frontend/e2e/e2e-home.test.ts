@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { e2eDaemonEnv, e2eHome, e2ePort, e2eRoot, realGitconfigs } from "./e2e-home";
+import { e2eDaemonEnv, e2eHome, e2ePort, e2eRoot } from "./e2e-home";
 
 describe("e2eHome", () => {
   it("is deterministic per port, under the temporary folder", () => {
@@ -102,13 +102,5 @@ describe("e2eDaemonEnv", () => {
     const input = { ...real };
     e2eDaemonEnv(input, "/tmp/h");
     expect(input).toEqual(real);
-  });
-
-  it("copies the real git configuration, both of its places", () => {
-    expect(realGitconfigs({ HOME: "/home/dev" })).toEqual([
-      "/home/dev/.gitconfig=.gitconfig",
-      "/home/dev/.config/git/config=.config/git/config",
-    ]);
-    expect(realGitconfigs({ HOME: "/home/dev", XDG_CONFIG_HOME: "/cfg" })[1]).toBe("/cfg/git/config=.config/git/config");
   });
 });

@@ -1,6 +1,6 @@
 //! The end of a Run past a closed collection, evaluated again (ADR-0086).
 
-use super::convergence_tests::{node, DONE};
+use super::tests::rows::{node, DONE};
 use super::*;
 use crate::domain::state::{CollectionState, NodeStatus, RunState, RunStatus};
 

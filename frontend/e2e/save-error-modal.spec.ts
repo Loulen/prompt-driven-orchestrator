@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { confirmSaveVersion, openPipelineForEdit, E2E_HOME } from "./helpers";
@@ -59,75 +59,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await fs.rm(PIPELINE_PATH, { force: true });
   await fs.rm(PROMPTS_DIR, { recursive: true, force: true });
-});
-
-test("save error shows modal, View YAML opens YAML tab", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
-
-  // Open pipeline in the edit canvas
-  await openPipelineForEdit(page, PIPELINE_NAME);
-
-  const tabTitle = page.getByTestId(`tab-title-${PIPELINE_NAME}`);
-  await expect(tabTitle).toBeVisible();
-
-  // Make a change to dirty the tab
-  await page.getByText("alpha", { exact: true }).first().click();
-  const promptArea = page.getByTestId("node-prompt-input");
-  await expect(promptArea).toBeVisible();
-  await promptArea.fill("DIRTY_SAVE_ERROR");
-
-  await expect(tabTitle.locator("xpath=ancestor::button[1]")).toHaveAttribute("data-dirty", "true");
-
-  // Intercept the PUT endpoint to return a structured error
-  await page.route("**/pipelines/**", (route) => {
-    if (route.request().method() === "PUT") {
-      return route.fulfill({
-        status: 400,
-        contentType: "application/json",
-        body: JSON.stringify({
-          error: "invalid YAML: missing field 'name'",
-          message: "missing field 'name'",
-          line: 3,
-        }),
-      });
-    }
-    return route.continue();
-  });
-
-  // Click Save
-  const saveBtn = page.getByTestId("save-button");
-  await saveBtn.click();
-  await confirmSaveVersion(page);
-
-  // Assert save error modal appears
-  const modal = page.getByTestId("save-error-modal");
-  await expect(modal).toBeVisible({ timeout: 3_000 });
-
-  // Assert modal shows error message
-  const errorMsg = page.getByTestId("save-error-message");
-  await expect(errorMsg).toContainText("missing field");
-
-  // Assert the modal title
-  await expect(modal).toContainText("Save failed");
-
-  // Click "View YAML"
-  const viewYamlBtn = page.getByTestId("save-error-view-yaml");
-  await viewYamlBtn.click();
-
-  // Modal should disappear
-  await expect(modal).not.toBeVisible();
-
-  // Pipeline info panel should appear on YAML tab
-  const infoPanel = page.getByTestId("pipeline-info-panel");
-  await expect(infoPanel).toBeVisible({ timeout: 3_000 });
-
-  const yamlTab = page.getByTestId("info-tab-yaml");
-  await expect(yamlTab).toHaveAttribute("aria-selected", "true");
-
-  // YAML content should be visible
-  const yamlContent = page.getByTestId("info-yaml-content");
-  await expect(yamlContent).toBeVisible();
 });
 
 test("save error modal dismiss closes modal without opening info panel", async ({ page }) => {

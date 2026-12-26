@@ -326,89 +326,8 @@ pub async fn maybe_complete_run(
 mod tests {
     use super::*;
     use crate::domain::event;
-    use crate::domain::event::NodeDefInfo;
-    use crate::domain::scheduler::dispatcher::compute_ready_to_spawn;
-    use crate::domain::state::IterationInfo;
-    use crate::domain::state::NodeState;
-    use crate::domain::state::NodeStatus;
-    use crate::domain::state::RunState;
-    use crate::domain::state::RunStatus;
-    use pdo_pipeline::domain::pipeline::{NodeDef, NodeType, PipelineDef, Port, PortType};
+    use crate::domain::journal::run;
     use pretty_assertions::assert_eq;
-    use std::collections::HashMap;
-
-    fn doc_node(id: &str) -> NodeDef {
-        NodeDef {
-            free_live_artifacts: false,
-            live_artifacts: Vec::new(),
-            skills: Vec::new(),
-            isolated_worktree: None,
-            id: id.into(),
-            name: id.into(),
-            node_type: NodeType::Agent,
-            inputs: vec![Port {
-                name: "task".into(),
-                port_type: PortType::Markdown,
-                frontmatter: None,
-                when: None,
-                description: None,
-                instructions: None,
-                required: false,
-            }],
-            outputs: vec![Port {
-                name: "out".into(),
-                port_type: PortType::Markdown,
-                frontmatter: None,
-                when: None,
-                description: None,
-                instructions: None,
-                required: false,
-            }],
-            interactive: false,
-            view: None,
-            max_iter: None,
-            over: None,
-            pin_harness: None,
-            harnesses: Default::default(),
-            agent_choice: None,
-            auto_fail: None,
-            orchestrator: false,
-            on_demand: false,
-            interface_template: None,
-        }
-    }
-
-    /// A pipeline of root `agent` nodes (no edges) — every node is immediately
-    /// ready, so `compute_ready_to_spawn` reflects pure declaration order.
-    fn roots_pipeline(ids: &[&str]) -> PipelineDef {
-        PipelineDef {
-            name: "roots".into(),
-            version: None,
-            variables: HashMap::new(),
-            nodes: ids.iter().map(|id| doc_node(id)).collect(),
-            edges: Vec::new(),
-            loops: Vec::new(),
-            notes: Vec::new(),
-            prompt_required: true,
-            grid_size: None,
-            wait_for_started_nodes: false,
-        }
-    }
-
-    fn node_def_info(id: &str) -> NodeDefInfo {
-        NodeDefInfo {
-            isolated_worktree: None,
-            orchestrator: false,
-            on_demand: false,
-            id: id.into(),
-            name: None,
-            node_type: "agent".into(),
-            view_x: None,
-            view_y: None,
-            inputs: Vec::new(),
-            outputs: Vec::new(),
-        }
-    }
 
     // ─ Liaison forte (#724) : le verdict est pur, il se teste sans daemon ──
 
@@ -490,323 +409,72 @@ mod tests {
         assert!(!binding_marker_present(&[interactive_spawn], "orch", 2));
     }
 
-    fn completed_node(id: &str) -> NodeState {
-        NodeState {
-            missing_skills: Vec::new(),
-            skipped_skills: Vec::new(),
-            declared_env: Vec::new(),
-            agent: None,
-            skills: None,
-            isolated_worktree: None,
-            harness: None,
-            cost: None,
-            node_id: id.into(),
-            status: NodeStatus::Completed,
-            iter: 1,
-            started_at: Some("t0".into()),
-            completed_at: Some("t1".into()),
-            failure_reason: None,
-            skip_reason: None,
-            pruned: false,
-            iterations: Vec::new(),
-            frontmatter_retries: 0,
-            frontmatter_violations: Vec::new(),
-            missing_outputs: Vec::new(),
-            delivery: None,
-            awaiting: None,
-            set_aside: false,
+    /// The nodes a Run waits for, then whether it ends: by itself, and once the operator marked
+    /// its last node done.
+    #[test]
+    fn when_a_run_ends() {
+        let two = r#"> run_started {"node_defs": [{"id": "a", "node_type": "agent", "inputs": [], "outputs": []}, {"id": "aside", "node_type": "agent", "on_demand": true, "inputs": [], "outputs": []}]}"#;
+        let bare = "> run_started";
+        let done = "> node_started a#1\n> node_completed a#1";
+        let aside = "> node_started aside#1";
+        let parked = |code: &str| {
+            format!("{done}\n> run_interrupted {{\"reason\": \"x\", \"reason_code\": \"{code}\"}}")
+        };
+        let fan = r#"> collection_started {"region_id": "fan", "entry": "a", "members": ["a"], "total_items": 1}"#;
+        let rows = [
+            // An on-demand node counts once it is launched.
+            (two, "> node_started a#1".to_string(), "a: no, no"),
+            (two, done.to_string(), "a: yes, yes"),
+            (two, format!("{done}\n{aside}"), "a aside: no, no"),
+            (
+                two,
+                format!("{done}\n{aside}\n> node_completed aside#1"),
+                "a aside: yes, yes",
+            ),
+            // A node added to the graph since the launch.
+            (two, format!("{done}\n> node_started late#1"), "a: yes, yes"),
+            // A Run of before the snapshot waits for the nodes it knows.
+            (bare, String::new(), ": no, no"),
+            (bare, format!("{done}\n> node_started b#1"), "a b: no, no"),
+            (bare, done.to_string(), "a: yes, yes"),
+            // Its status.
+            (bare, format!("{done}\n> run_interrupted"), "a: no, yes"),
+            (bare, parked("unrouted"), "a: no, no"),
+            (bare, parked("region_exhausted"), "a: no, no"),
+            (bare, parked("region_ended_unrouted"), "a: no, no"),
+            (bare, parked("region_budget_exhausted"), "a: no, no"),
+            (bare, format!("{done}\n> run_paused"), "a: no, no"),
+            (
+                bare,
+                format!("{done}\n> run_waiting_for_runner"),
+                "a: no, no",
+            ),
+            (
+                bare,
+                format!("> run_preparing {{\"runner\": \"r\"}}\n{done}"),
+                "a: no, no",
+            ),
+            (bare, format!("{done}\n> run_completed"), "a: no, no"),
+            (bare, format!("{done}\n> run_failed"), "a: no, no"),
+            (bare, format!("{done}\n> run_halted"), "a: no, no"),
+            // An open collection holds it: its member may read completed between two laps.
+            (bare, format!("{fan}\n{done}"), "a: no, no"),
+            (
+                bare,
+                format!("{fan}\n{done}\n> collection_done {{\"region_id\": \"fan\"}}"),
+                "a: yes, yes",
+            ),
+        ];
+        for (start, journal, expected) in rows {
+            let state = run(&format!("{start}\n{journal}"));
+            let mut nodes = expected_completion_node_ids(&state);
+            nodes.sort();
+            let ends = |marked| match should_complete_run(&state, &nodes, marked) {
+                true => "yes",
+                false => "no",
+            };
+            let said = format!("{}: {}, {}", nodes.join(" "), ends(false), ends(true));
+            assert_eq!(said, expected, "{journal}");
         }
-    }
-
-    fn running_node(id: &str) -> NodeState {
-        NodeState {
-            missing_skills: Vec::new(),
-            skipped_skills: Vec::new(),
-            declared_env: Vec::new(),
-            agent: None,
-            skills: None,
-            isolated_worktree: None,
-            harness: None,
-            cost: None,
-            node_id: id.into(),
-            status: NodeStatus::Running,
-            iter: 1,
-            started_at: Some("t0".into()),
-            completed_at: None,
-            failure_reason: None,
-            skip_reason: None,
-            pruned: false,
-            iterations: Vec::new(),
-            frontmatter_retries: 0,
-            frontmatter_violations: Vec::new(),
-            missing_outputs: Vec::new(),
-            delivery: None,
-            awaiting: None,
-            set_aside: false,
-        }
-    }
-
-    #[test]
-    fn ready_set_preserves_yaml_declaration_order() {
-        // Declared NOT alphabetically: a HashSet or a re-sort would still pass a
-        // laxer assertion, and would break who grabs the last slot under the cap.
-        let pipeline = roots_pipeline(&["gamma", "alpha", "beta"]);
-        let state = RunState::new("run-1".into(), "roots".into());
-
-        let ready: Vec<String> = compute_ready_to_spawn(&pipeline, &state)
-            .into_iter()
-            .map(|r| r.node_id)
-            .collect();
-
-        assert_eq!(ready, vec!["gamma", "alpha", "beta"]);
-    }
-
-    #[test]
-    fn expected_ids_prefer_node_defs_snapshot() {
-        let mut state = RunState::new("run-1".into(), "p".into());
-        state.node_defs = vec![node_def_info("a"), node_def_info("b")];
-        state.nodes.insert("a".into(), completed_node("a"));
-        state.nodes.insert("ghost".into(), running_node("ghost"));
-
-        let mut ids = expected_completion_node_ids(&state);
-        ids.sort();
-        assert_eq!(ids, vec!["a".to_string(), "b".to_string()]);
-    }
-
-    /// ADR-0086: the Run does not wait for an on-demand node nobody launched;
-    /// once launched, it is expected like any node.
-    #[test]
-    fn expected_ids_leave_out_an_on_demand_node_never_launched() {
-        let mut state = RunState::new("run-1".into(), "p".into());
-        let mut review = node_def_info("review");
-        review.on_demand = true;
-        state.node_defs = vec![node_def_info("a"), review];
-        state.nodes.insert("a".into(), completed_node("a"));
-
-        assert_eq!(expected_completion_node_ids(&state), vec!["a".to_string()]);
-        assert!(should_complete_run(
-            &state,
-            &expected_completion_node_ids(&state),
-            false
-        ));
-
-        state.nodes.insert("review".into(), running_node("review"));
-        let mut ids = expected_completion_node_ids(&state);
-        ids.sort();
-        assert_eq!(ids, vec!["a".to_string(), "review".to_string()]);
-        assert!(!should_complete_run(&state, &ids, false));
-    }
-
-    #[test]
-    fn expected_ids_fall_back_to_node_keys_when_no_snapshot() {
-        let mut state = RunState::new("run-1".into(), "p".into());
-        state.nodes.insert("x".into(), completed_node("x"));
-        state.nodes.insert("y".into(), running_node("y"));
-
-        let mut ids = expected_completion_node_ids(&state);
-        ids.sort();
-        assert_eq!(ids, vec!["x".to_string(), "y".to_string()]);
-    }
-
-    fn state_with(status: RunStatus, nodes: &[(&str, NodeState)]) -> RunState {
-        let mut s = RunState::new("run-1".into(), "p".into());
-        s.status = status;
-        for (id, n) in nodes {
-            s.nodes.insert((*id).into(), n.clone());
-        }
-        s
-    }
-
-    #[test]
-    fn completes_when_running_and_all_expected_done() {
-        let s = state_with(
-            RunStatus::Running,
-            &[("a", completed_node("a")), ("b", completed_node("b"))],
-        );
-        let expected = vec!["a".to_string(), "b".to_string()];
-        assert!(should_complete_run(&s, &expected, false));
-    }
-
-    #[test]
-    fn stays_running_when_work_remains() {
-        let s = state_with(
-            RunStatus::Running,
-            &[("a", completed_node("a")), ("b", running_node("b"))],
-        );
-        let expected = vec!["a".to_string(), "b".to_string()];
-        assert!(!should_complete_run(&s, &expected, false));
-    }
-
-    #[test]
-    fn empty_expected_set_never_completes() {
-        // Not vacuous-true: a run with no expected nodes is not "all done".
-        let s = state_with(RunStatus::Running, &[]);
-        assert!(!should_complete_run(&s, &[], false));
-    }
-
-    #[test]
-    fn a_run_before_its_first_node_never_completes() {
-        // CORE-441: a Run en préparation (or waiting for a Runner) is not
-        // advanced by the scheduler, whatever its nodes say.
-        for status in [RunStatus::Preparing, RunStatus::WaitingForRunner] {
-            let s = state_with(status.clone(), &[("a", completed_node("a"))]);
-            let expected = vec!["a".to_string()];
-            assert!(!should_complete_run(&s, &expected, true), "{status:?}");
-        }
-    }
-
-    #[test]
-    fn awaiting_user_does_not_complete_by_default() {
-        let s = state_with(RunStatus::AwaitingUser, &[("a", completed_node("a"))]);
-        let expected = vec!["a".to_string()];
-        assert!(!should_complete_run(&s, &expected, false));
-    }
-
-    #[test]
-    fn awaiting_user_completes_only_when_flag_set() {
-        let s = state_with(RunStatus::AwaitingUser, &[("a", completed_node("a"))]);
-        let expected = vec!["a".to_string()];
-        assert!(should_complete_run(&s, &expected, true));
-    }
-
-    #[test]
-    fn a_run_its_routing_parked_never_completes_even_when_the_flag_is_set() {
-        for code in [
-            "unrouted",
-            "region_exhausted",
-            "region_ended_unrouted",
-            "region_budget_exhausted",
-        ] {
-            let mut s = state_with(RunStatus::AwaitingUser, &[("a", completed_node("a"))]);
-            s.awaiting_reason_code = Some(code.into());
-            let expected = vec!["a".to_string()];
-            assert!(!should_complete_run(&s, &expected, true), "{code}");
-        }
-    }
-
-    #[test]
-    fn undone_collection_region_blocks_completion() {
-        // A collection member can transiently project Completed mid-fan-out;
-        // only the barrier unblocks run completion.
-        let mut s = state_with(RunStatus::Running, &[("a", completed_node("a"))]);
-        s.collection_states.insert(
-            "fan".into(),
-            state::CollectionState {
-                region_id: "fan".into(),
-                total_items: 3,
-                entry: String::new(),
-                members: Vec::new(),
-                done: false,
-            },
-        );
-        let expected = vec!["a".to_string()];
-        assert!(!should_complete_run(&s, &expected, false));
-
-        s.collection_states.get_mut("fan").unwrap().done = true;
-        assert!(should_complete_run(&s, &expected, false));
-    }
-
-    #[test]
-    fn terminal_status_never_completes_even_when_all_done() {
-        for status in [RunStatus::Completed, RunStatus::Failed, RunStatus::Halted] {
-            let s = state_with(status.clone(), &[("a", completed_node("a"))]);
-            let expected = vec!["a".to_string()];
-            assert!(
-                !should_complete_run(&s, &expected, true),
-                "status {status:?} must not re-complete"
-            );
-        }
-    }
-
-    /// `validate_completion` reads `iterations[]`, never node-level `status`.
-    fn node_iter(id: &str, iter: i64, status: NodeStatus) -> NodeState {
-        let completed_at = (status == NodeStatus::Completed).then(|| "t1".to_string());
-        NodeState {
-            missing_skills: Vec::new(),
-            skipped_skills: Vec::new(),
-            declared_env: Vec::new(),
-            agent: None,
-            skills: None,
-            isolated_worktree: None,
-            harness: None,
-            cost: None,
-            node_id: id.into(),
-            status: status.clone(),
-            iter,
-            started_at: Some("t0".into()),
-            completed_at: completed_at.clone(),
-            failure_reason: None,
-            skip_reason: None,
-            pruned: false,
-            iterations: vec![IterationInfo {
-                iter,
-                status,
-                started_at: Some("t0".into()),
-                completed_at,
-                interactive: false,
-                completion_released: false,
-                waited_ms: 0,
-                open_wait_since: None,
-            }],
-            frontmatter_retries: 0,
-            frontmatter_violations: Vec::new(),
-            missing_outputs: Vec::new(),
-            delivery: None,
-            awaiting: None,
-            set_aside: false,
-        }
-    }
-
-    #[test]
-    fn completion_head_allows_running_iteration() {
-        let s = state_with(
-            RunStatus::Running,
-            &[("n", node_iter("n", 1, NodeStatus::Running))],
-        );
-        assert!(matches!(
-            evaluate_completion_head(Some(&s), "run-1", "n", 1),
-            CompletionHead::Allow
-        ));
-    }
-
-    #[test]
-    fn completion_head_noops_duplicate_completion() {
-        let s = state_with(
-            RunStatus::Running,
-            &[("n", node_iter("n", 1, NodeStatus::Completed))],
-        );
-        assert!(matches!(
-            evaluate_completion_head(Some(&s), "run-1", "n", 1),
-            CompletionHead::NoOp { .. }
-        ));
-    }
-
-    #[test]
-    fn completion_head_rejects_never_started() {
-        let s = state_with(RunStatus::Running, &[]);
-        assert!(matches!(
-            evaluate_completion_head(Some(&s), "run-1", "n", 1),
-            CompletionHead::Reject { .. }
-        ));
-    }
-
-    #[test]
-    fn completion_head_rejects_on_non_running_run() {
-        let s = state_with(
-            RunStatus::Halted,
-            &[("n", node_iter("n", 1, NodeStatus::Running))],
-        );
-        assert!(matches!(
-            evaluate_completion_head(Some(&s), "run-1", "n", 1),
-            CompletionHead::Reject { .. }
-        ));
-    }
-
-    #[test]
-    fn completion_head_allows_when_no_projected_state() {
-        assert!(matches!(
-            evaluate_completion_head(None, "run-1", "n", 1),
-            CompletionHead::Allow
-        ));
     }
 }

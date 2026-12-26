@@ -1,8 +1,10 @@
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { E2E_TARGET_REPO, runBody, E2E_HOME } from "./helpers";
+import { E2E_TARGET_REPO, runBody, E2E_HOME, leaveNoRun } from "./helpers";
+
+test.afterAll(leaveNoRun);
 
 // Layer 3b — the lists of the left panel in a real browser: a Run row is two
 // lines of 46 px whose long name ends in an ellipsis; its hover bar floats over
@@ -80,7 +82,7 @@ async function playDecorations(page: Page, contributions: object[] = [RUN_BADGE]
 
 /**
  * The Actor's Appearance, served to this page only (`elements` its deviations), so the
- * shared e2e daemon keeps none: a change made here is kept by the stub alone.
+ * worker's daemon keeps none: a change made here is kept by this answer alone.
  */
 async function stubAppearance(page: Page, elements: Record<string, boolean> | null) {
   let stored: unknown = elements && { version: 1, elements };

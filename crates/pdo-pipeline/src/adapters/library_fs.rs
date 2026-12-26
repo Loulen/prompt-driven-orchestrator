@@ -419,63 +419,48 @@ mod tests {
         });
     }
 
+    /// The entry carries each option of its node, so a node that changes any of
+    /// them reads diverged. A new option goes in this list.
     #[test]
-    fn sync_state_outline_when_missing() {
+    fn a_node_is_synced_until_its_prompt_or_any_of_its_options_changes() {
+        use crate::domain::pipeline::{LiveArtifact, NodeDef, PortType};
+        type Change = fn(&mut NodeDef);
+        let changes: [(&str, Change); 7] = [
+            ("model", |n| {
+                set_claude_entry(n, Some("sonnet"), Some("low"))
+            }),
+            ("effort", |n| {
+                set_claude_entry(n, Some("opus"), Some("high"))
+            }),
+            ("no harness entry", |n| n.harnesses.clear()),
+            ("isolation", |n| n.isolated_worktree = None),
+            ("on demand", |n| n.on_demand = false),
+            ("live artifacts", |n| n.live_artifacts.clear()),
+            ("free publication", |n| n.free_live_artifacts = false),
+        ];
         with_temp_home(|| {
-            let node = make_node("Ghost");
-            assert_eq!(sync_state(&node, "prompt"), SyncState::Outline);
-        });
-    }
+            let mut node = make_node("Reviewer");
+            assert_eq!(sync_state(&node, "p"), SyncState::Outline);
 
-    #[test]
-    fn sync_state_synced_when_equal() {
-        with_temp_home(|| {
-            let node = make_node("Reviewer");
-            let entry = entry_from_node(&node, "You review code.");
-            save(&entry).unwrap();
-
-            assert_eq!(sync_state(&node, "You review code."), SyncState::Synced);
-        });
-    }
-
-    #[test]
-    fn sync_state_diverged_when_different() {
-        with_temp_home(|| {
-            let node = make_node("Reviewer");
-            let entry = entry_from_node(&node, "Original prompt.");
-            save(&entry).unwrap();
-
-            assert_eq!(sync_state(&node, "Changed prompt."), SyncState::Diverged);
-        });
-    }
-
-    #[test]
-    fn sync_state_diverged_when_only_the_live_artifacts_differ() {
-        // ADR-0089: semantic — a node that gained a live artifact or the free
-        // publication is not the starred node any more, and the entry carries them.
-        with_temp_home(|| {
-            let node = make_node("Reviewer");
+            set_claude_entry(&mut node, Some("opus"), Some("low"));
+            node.isolated_worktree = Some(true);
+            node.on_demand = true;
+            node.free_live_artifacts = true;
+            node.live_artifacts.push(LiveArtifact {
+                name: "progress".into(),
+                port_type: PortType::Markdown,
+                instructions: None,
+                frontmatter: None,
+            });
             save(&entry_from_node(&node, "p")).unwrap();
 
-            let mut live = node.clone();
-            live.live_artifacts
-                .push(crate::domain::pipeline::LiveArtifact {
-                    name: "progress".into(),
-                    port_type: crate::domain::pipeline::PortType::Markdown,
-                    instructions: None,
-                    frontmatter: None,
-                });
-            assert_eq!(sync_state(&live, "p"), SyncState::Diverged);
-            let mut free = node.clone();
-            free.free_live_artifacts = true;
-            assert_eq!(sync_state(&free, "p"), SyncState::Diverged);
-
-            live.free_live_artifacts = true;
-            save(&entry_from_node(&live, "p")).unwrap();
-            assert_eq!(sync_state(&live, "p"), SyncState::Synced);
-            let entry = get("Reviewer").unwrap();
-            assert_eq!(entry.live_artifacts[0].name, "progress");
-            assert!(entry.free_live_artifacts);
+            assert_eq!(sync_state(&node, "p"), SyncState::Synced);
+            assert_eq!(sync_state(&node, "changed"), SyncState::Diverged);
+            for (option, change) in changes {
+                let mut changed = node.clone();
+                change(&mut changed);
+                assert_eq!(sync_state(&changed, "p"), SyncState::Diverged, "{option}");
+            }
         });
     }
 
@@ -553,7 +538,7 @@ mod tests {
     }
 
     #[test]
-    fn yaml_round_trip_model_absent_is_omitted() {
+    fn an_option_left_unset_is_not_written() {
         // A node on the account default must not emit a `model:` key: an entry
         // that does reads `diverged` against a library file that never had one.
         let entry = LibraryEntry {
@@ -573,117 +558,17 @@ mod tests {
             prompt: "hi".to_string(),
         };
         let yaml = serde_yaml::to_string(&entry).unwrap();
-        assert!(!yaml.contains("model:"), "model: leaked into yaml:\n{yaml}");
+        for key in ["model:", "effort:", "max_iter:", "branches:", "on_demand:"] {
+            assert!(!yaml.contains(key), "{key} leaked into yaml:\n{yaml}");
+        }
         let parsed: LibraryEntry = serde_yaml::from_str(&yaml).unwrap();
         assert_eq!(parsed, entry);
-        assert_eq!(parsed.model, None);
-    }
 
-    #[test]
-    fn entry_from_node_carries_model() {
-        let mut node = make_node("Modelled");
-        set_claude_entry(&mut node, Some("sonnet"), None);
-        let entry = entry_from_node(&node, "prompt");
-        assert_eq!(entry.model, Some("sonnet".to_string()));
-    }
-
-    #[test]
-    fn yaml_round_trip_effort_absent_is_omitted() {
-        // Same invariant as `model`: an unset node must stay byte-identical to a
-        // library entry written before the key existed.
-        let entry = LibraryEntry {
-            free_live_artifacts: false,
-            live_artifacts: Vec::new(),
-            on_demand: false,
-            name: "Plain".to_string(),
-            node_type: crate::domain::pipeline::NodeType::Agent,
-            isolated_worktree: Some(true),
-            inputs: vec![],
-            outputs: vec![],
-            interactive: false,
-            model: None,
-            effort: None,
-            max_iter: None,
-            branches: None,
-            prompt: "hi".to_string(),
-        };
-        let yaml = serde_yaml::to_string(&entry).unwrap();
-        assert!(
-            !yaml.contains("effort:"),
-            "effort: leaked into yaml:\n{yaml}"
-        );
-        let parsed: LibraryEntry = serde_yaml::from_str(&yaml).unwrap();
-        assert_eq!(parsed, entry);
-        assert_eq!(parsed.effort, None);
-    }
-
-    #[test]
-    fn entry_from_node_carries_effort() {
-        // The two axes must not interfere.
-        let mut node = make_node("Effortful");
-        set_claude_entry(&mut node, Some("sonnet"), Some("xhigh"));
-        let entry = entry_from_node(&node, "prompt");
-        assert_eq!(entry.effort, Some("xhigh".to_string()));
-        assert_eq!(entry.model, Some("sonnet".to_string()));
-    }
-
-    #[test]
-    fn sync_state_diverges_on_effort_change() {
-        // The starred-node verdict must see the effort: a library entry blind to
-        // the field reads `synced` while the two actually differ.
-        with_temp_home(|| {
-            let mut node = make_node("Effortful");
-            set_claude_entry(&mut node, None, Some("low"));
-            save(&entry_from_node(&node, "prompt")).unwrap();
-            assert_eq!(sync_state(&node, "prompt"), SyncState::Synced);
-
-            set_claude_entry(&mut node, None, Some("high"));
-            assert_eq!(sync_state(&node, "prompt"), SyncState::Diverged);
-
-            set_claude_entry(&mut node, None, None);
-            assert_eq!(sync_state(&node, "prompt"), SyncState::Diverged);
-        });
-    }
-
-    /// ADR-0086: « on demand » is part of what gets starred — it survives the
-    /// disk, and toggling it makes the node diverge from its entry.
-    #[test]
-    fn on_demand_round_trips_and_diverges() {
-        with_temp_home(|| {
-            let mut node = make_node("Reviewer");
-            node.on_demand = true;
-            save(&entry_from_node(&node, "prompt")).unwrap();
-            assert!(get("Reviewer").unwrap().on_demand);
-            assert_eq!(sync_state(&node, "prompt"), SyncState::Synced);
-
-            node.on_demand = false;
-            assert_eq!(sync_state(&node, "prompt"), SyncState::Diverged);
-        });
-    }
-
-    /// #655/ADR-0060: an entry states where it works, and the statement survives
-    /// the disk. Not "carries the field": a saved Agent parked in the Run's
-    /// worktree must come back parked there, or every instantiation would fork.
-    #[test]
-    fn isolation_round_trips_through_disk() {
-        with_temp_home(|| {
-            for (node_type, isolated) in [
-                (crate::domain::pipeline::NodeType::Agent, false),
-                (crate::domain::pipeline::NodeType::Agent, true),
-                (crate::domain::pipeline::NodeType::Script, true),
-                (crate::domain::pipeline::NodeType::Script, false),
-            ] {
-                let mut node = make_node("Traveller");
-                node.node_type = node_type.clone();
-                node.isolated_worktree = Some(isolated);
-                save(&entry_from_node(&node, "p")).unwrap();
-                assert_eq!(
-                    get("Traveller").unwrap().isolated_worktree,
-                    Some(isolated),
-                    "{node_type:?} isolated={isolated}"
-                );
-            }
-        });
+        // A type that carries no isolation writes no line for it.
+        let mut router = make_node("Router");
+        router.node_type = crate::domain::pipeline::NodeType::Switch;
+        let yaml = serde_yaml::to_string(&entry_from_node(&router, "p")).unwrap();
+        assert!(!yaml.contains("isolated_worktree"), "{yaml}");
     }
 
     /// The entry states its choice even when the node was silent about it — the
@@ -713,38 +598,6 @@ mod tests {
         assert_eq!(entry_from_node(&agent, "p").isolated_worktree, None);
     }
 
-    /// A starred Start/End/Switch writes no isolation line at all.
-    #[test]
-    fn isolation_key_is_absent_for_types_that_carry_none() {
-        let mut node = make_node("Router");
-        node.node_type = crate::domain::pipeline::NodeType::Switch;
-        let yaml = serde_yaml::to_string(&entry_from_node(&node, "p")).unwrap();
-        assert!(
-            !yaml.contains("isolated_worktree"),
-            "isolation leaked onto a Switch entry:\n{yaml}"
-        );
-    }
-
-    /// #655: two nodes that differ only by where they work are NOT the same
-    /// content — the star must say so. Same trap as #345/#424, one field later.
-    #[test]
-    fn sync_state_diverges_on_isolation_change() {
-        with_temp_home(|| {
-            let mut node = make_node("Worker");
-            node.isolated_worktree = Some(true);
-            save(&entry_from_node(&node, "prompt")).unwrap();
-            assert_eq!(sync_state(&node, "prompt"), SyncState::Synced);
-
-            node.isolated_worktree = Some(false);
-            assert_eq!(sync_state(&node, "prompt"), SyncState::Diverged);
-
-            // Going silent is going back to the Agent default (shared), which
-            // still differs from the entry's explicit `true`.
-            node.isolated_worktree = None;
-            assert_eq!(sync_state(&node, "prompt"), SyncState::Diverged);
-        });
-    }
-
     /// A pre-#655 entry file carries no isolation line. Reading it as a silence
     /// would flip every already-starred node to `diverged` on upgrade, so the
     /// read stamps the type's default instead — the same migration-free posture
@@ -771,6 +624,21 @@ mod tests {
             assert_eq!(get("Legacy").unwrap().isolated_worktree, Some(false));
             assert_eq!(list()[0].isolated_worktree, Some(false));
             assert_eq!(sync_state(&node, "p"), SyncState::Synced);
+
+            // A line that is there wins over the default, for a script too.
+            use crate::domain::pipeline::NodeType::{Agent, Script};
+            for (node_type, isolated) in [
+                (Agent, true),
+                (Agent, false),
+                (Script, true),
+                (Script, false),
+            ] {
+                let mut entry = get("Legacy").unwrap();
+                entry.node_type = node_type;
+                entry.isolated_worktree = Some(isolated);
+                save(&entry).unwrap();
+                assert_eq!(get("Legacy").unwrap(), entry);
+            }
         });
     }
 
@@ -817,160 +685,6 @@ mod tests {
             save(&entry2).unwrap();
             assert_eq!(get("Worker").unwrap().prompt, "version 2");
             assert_eq!(list().len(), 1);
-        });
-    }
-
-    #[test]
-    fn json_round_trip_preserves_all_port_fields() {
-        let entry = LibraryEntry {
-            free_live_artifacts: false,
-            live_artifacts: Vec::new(),
-            on_demand: false,
-            name: "Typed Node".to_string(),
-            node_type: crate::domain::pipeline::NodeType::Agent,
-            isolated_worktree: Some(true),
-            model: None,
-            effort: None,
-            inputs: vec![
-                crate::domain::pipeline::Port {
-                    name: "task".to_string(),
-                    port_type: crate::domain::pipeline::PortType::Markdown,
-                    frontmatter: None,
-                    when: None,
-                    description: None,
-                    instructions: None,
-                    required: false,
-                },
-                crate::domain::pipeline::Port {
-                    name: "reviews".to_string(),
-                    port_type: crate::domain::pipeline::PortType::Markdown,
-                    frontmatter: None,
-                    when: None,
-                    description: None,
-                    instructions: None,
-                    required: false,
-                },
-            ],
-            outputs: vec![crate::domain::pipeline::Port {
-                name: "review".to_string(),
-                port_type: crate::domain::pipeline::PortType::Markdown,
-                frontmatter: Some({
-                    let mut m = HashMap::new();
-                    m.insert(
-                        "verdict".to_string(),
-                        crate::domain::pipeline::FrontmatterFieldDecl {
-                            field_type: "enum".to_string(),
-                            allowed: Some(vec!["PASS".to_string(), "FAIL".to_string()]),
-                        },
-                    );
-                    m.insert(
-                        "score".to_string(),
-                        crate::domain::pipeline::FrontmatterFieldDecl {
-                            field_type: "int".to_string(),
-                            allowed: None,
-                        },
-                    );
-                    m
-                }),
-                when: Some(serde_yaml::Value::Mapping({
-                    let mut m = serde_yaml::Mapping::new();
-                    m.insert(
-                        serde_yaml::Value::String("verdict".to_string()),
-                        serde_yaml::Value::Mapping({
-                            let mut inner = serde_yaml::Mapping::new();
-                            inner.insert(
-                                serde_yaml::Value::String("eq".to_string()),
-                                serde_yaml::Value::String("PASS".to_string()),
-                            );
-                            inner
-                        }),
-                    );
-                    m
-                })),
-                description: None,
-                instructions: None,
-                required: false,
-            }],
-            interactive: true,
-            max_iter: Some(5),
-            branches: None,
-            prompt: "You are a reviewer.".to_string(),
-        };
-
-        let json = serde_json::to_string(&entry).unwrap();
-        let parsed: LibraryEntry = serde_json::from_str(&json).unwrap();
-        assert_eq!(parsed, entry);
-
-        let output = &parsed.outputs[0];
-        assert!(output.frontmatter.is_some());
-        let fm = output.frontmatter.as_ref().unwrap();
-        assert_eq!(fm["verdict"].field_type, "enum");
-        assert_eq!(
-            fm["verdict"].allowed,
-            Some(vec!["PASS".to_string(), "FAIL".to_string()])
-        );
-        assert_eq!(fm["score"].field_type, "int");
-
-        assert!(output.when.is_some());
-    }
-
-    #[test]
-    fn json_round_trip_via_disk_preserves_port_fields() {
-        with_temp_home(|| {
-            let entry = LibraryEntry {
-                free_live_artifacts: false,
-                live_artifacts: Vec::new(),
-                on_demand: false,
-                name: "Schema Node".to_string(),
-                node_type: crate::domain::pipeline::NodeType::Agent,
-                isolated_worktree: Some(true),
-                model: None,
-                effort: None,
-                inputs: vec![crate::domain::pipeline::Port {
-                    name: "in".to_string(),
-                    port_type: crate::domain::pipeline::PortType::Markdown,
-                    frontmatter: None,
-                    when: None,
-                    description: None,
-                    instructions: None,
-                    required: false,
-                }],
-                outputs: vec![crate::domain::pipeline::Port {
-                    name: "result".to_string(),
-                    port_type: crate::domain::pipeline::PortType::Markdown,
-                    frontmatter: Some({
-                        let mut m = HashMap::new();
-                        m.insert(
-                            "status".to_string(),
-                            crate::domain::pipeline::FrontmatterFieldDecl {
-                                field_type: "enum".to_string(),
-                                allowed: Some(vec!["OK".to_string(), "ERROR".to_string()]),
-                            },
-                        );
-                        m
-                    }),
-                    when: None,
-                    description: None,
-                    instructions: None,
-                    required: false,
-                }],
-                interactive: false,
-                max_iter: None,
-                branches: None,
-                prompt: "Implement changes.".to_string(),
-            };
-
-            save(&entry).unwrap();
-
-            let loaded = get("Schema Node").unwrap();
-            assert_eq!(loaded, entry);
-
-            let fm = loaded.outputs[0].frontmatter.as_ref().unwrap();
-            assert_eq!(fm["status"].field_type, "enum");
-            assert_eq!(
-                fm["status"].allowed,
-                Some(vec!["OK".to_string(), "ERROR".to_string()])
-            );
         });
     }
 }

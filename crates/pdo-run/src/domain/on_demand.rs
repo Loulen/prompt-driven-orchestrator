@@ -104,76 +104,58 @@ pub fn started_nodes_waited(run_state: &RunState) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::state::IterationInfo;
+    use crate::domain::journal;
 
-    fn node(id: &str, status: NodeStatus) -> NodeState {
-        NodeState {
-            missing_skills: Vec::new(),
-            skipped_skills: Vec::new(),
-            declared_env: Vec::new(),
-            agent: None,
-            skills: None,
-            isolated_worktree: None,
-            harness: None,
-            cost: None,
-            node_id: id.into(),
-            status,
-            iter: 1,
-            started_at: None,
-            completed_at: None,
-            failure_reason: None,
-            skip_reason: None,
-            pruned: false,
-            iterations: Vec::new(),
-            frontmatter_retries: 0,
-            frontmatter_violations: Vec::new(),
-            missing_outputs: Vec::new(),
-            delivery: None,
-            awaiting: None,
-            set_aside: false,
-        }
+    /// Past `End`, a Run says it waits for its started nodes when it has the option, and runs.
+    #[test]
+    fn who_says_it_waits_for_its_started_nodes() {
+        let waited = |option: bool, then: &str| {
+            let run = journal::run(&format!(
+                r#"> run_started {{"wait_for_started_nodes": {option},
+>   "node_defs": [{{"id": "end", "node_type": "end", "inputs": [], "outputs": []}}, {{"id": "a", "node_type": "agent", "inputs": [], "outputs": []}}],
+>   "edges": [{{"source_node": "a", "source_port": "out", "target_node": "end", "target_port": "result"}}]}}
+> node_started a#1
+> node_started long#1
+> node_completed a#1
+{then}"#
+            ));
+            run.waiting_for_started_nodes
+        };
+        assert_eq!(waited(true, ""), Some(1));
+        assert_eq!(waited(true, "> run_paused"), None);
+        assert_eq!(waited(false, ""), None);
     }
 
     #[test]
     fn only_running_waiting_and_awaiting_nodes_hold_the_end() {
-        let mut run = RunState::new("r".into(), "p".into());
-        for (id, status) in [
-            ("a", NodeStatus::Running),
-            ("b", NodeStatus::Waiting),
-            ("c", NodeStatus::AwaitingUser),
-            ("d", NodeStatus::Completed),
-            ("e", NodeStatus::Skipped),
-            ("f", NodeStatus::Failed),
-            ("g", NodeStatus::Stopped),
-            ("h", NodeStatus::Interrupted),
+        for (event, holds) in [
+            ("node_started n#1", 1),
+            ("node_waiting n#1", 1),
+            ("node_awaiting_user n#1", 1),
+            ("node_completed n#1", 0),
+            ("node_completed n#1 {\"skipped\": true}", 0),
+            ("node_failed n#1", 0),
+            ("node_stopped n#1", 0),
+            ("node_interrupted n#1", 0),
         ] {
-            run.nodes.insert(id.into(), node(id, status));
+            let run = journal::run(&format!("> run_started\n> node_started n#1\n> {event}"));
+            assert_eq!(started_nodes_alive(&run), holds, "{event}");
         }
-        assert_eq!(started_nodes_alive(&run), 3);
     }
 
-    /// The node of a collection reads its last lap to complete: it is alive as
-    /// long as another lap is at work, and has not reached `End` meanwhile.
+    /// The node of a collection reads the last of its items to complete: it is alive as long as another
+    /// one is at work, and has not reached `End` meanwhile (CORE-669).
     #[test]
-    fn a_node_with_a_lap_at_work_holds_the_end_whatever_its_own_status() {
-        let mut item = node("item", NodeStatus::Completed);
-        item.iterations = [(1, NodeStatus::Completed), (2, NodeStatus::Running)]
-            .map(|(iter, status)| IterationInfo {
-                iter,
-                status,
-                started_at: None,
-                completed_at: None,
-                interactive: false,
-                completion_released: false,
-                waited_ms: 0,
-                open_wait_since: None,
-            })
-            .to_vec();
-        let mut run = RunState::new("r".into(), "p".into());
-        run.nodes.insert("item".into(), item);
+    fn a_node_with_an_item_at_work_holds_the_end_whatever_it_reads() {
+        let two = r#"> run_started
+> collection_started {"region_id": "fan", "entry": "n", "members": ["n"], "total_items": 2}
+> node_started n#1
+> node_started n#2
+> node_completed n#2"#;
+        let run = journal::run(two);
+        assert_eq!(run.nodes["n"].status, NodeStatus::Completed);
         assert_eq!(started_nodes_alive(&run), 1);
-
-        run.nodes.get_mut("item").unwrap().iterations[1].status = NodeStatus::Completed;
+        let run = journal::run(&format!("{two}\n> node_completed n#1"));
         assert_eq!(started_nodes_alive(&run), 0);
     }
 }

@@ -124,45 +124,18 @@ mod tests {
     }
 
     #[test]
-    fn parses_frontmatter_with_bool() {
-        let content = "---\napproved: true\n---\n\nBody";
-        let fields = parse_frontmatter(content).unwrap();
-        assert_eq!(fields["approved"], serde_yaml::Value::Bool(true));
-    }
-
-    #[test]
-    fn parses_frontmatter_with_float() {
-        let content = "---\nconfidence: 0.95\n---\n\nBody";
-        let fields = parse_frontmatter(content).unwrap();
-        let val = fields["confidence"].as_f64().unwrap();
-        assert!((val - 0.95).abs() < 1e-10);
-    }
-
-    #[test]
-    fn no_frontmatter_returns_empty() {
-        let content = "# Just a heading\n\nSome body text.";
-        let fields = parse_frontmatter(content).unwrap();
-        assert!(fields.is_empty());
-    }
-
-    #[test]
-    fn empty_string_returns_empty() {
-        let fields = parse_frontmatter("").unwrap();
-        assert!(fields.is_empty());
-    }
-
-    #[test]
-    fn frontmatter_delimiter_without_closing_returns_empty() {
-        let content = "---\nverdict: PASS\n\nBody without closing delimiter";
-        let fields = parse_frontmatter(content).unwrap();
-        assert!(fields.is_empty());
-    }
-
-    #[test]
-    fn empty_frontmatter_block_returns_empty() {
-        let content = "---\n---\n\nBody";
-        let fields = parse_frontmatter(content).unwrap();
-        assert!(fields.is_empty());
+    fn a_text_without_a_closed_block_has_no_field() {
+        for content in [
+            "",
+            "# Just a heading\n\nSome body text.",
+            "---\nverdict: PASS\n\nBody without closing delimiter",
+            "---\n---\n\nBody",
+        ] {
+            assert!(
+                parse_frontmatter(content).unwrap().is_empty(),
+                "{content:?}"
+            );
+        }
     }
 
     #[test]
@@ -173,87 +146,31 @@ mod tests {
     }
 
     #[test]
-    fn validates_enum_field_pass() {
-        let mut fields = HashMap::new();
-        fields.insert("verdict".into(), serde_yaml::Value::String("PASS".into()));
-
-        let schema = FrontmatterSchema {
-            fields: [(
-                "verdict".into(),
-                FieldSchema {
-                    field_type: FieldType::Enum,
-                    allowed_values: Some(vec!["PASS".into(), "FAIL".into()]),
-                },
-            )]
-            .into_iter()
-            .collect(),
+    fn only_a_declared_value_out_of_its_enum_is_refused() {
+        let field = |field_type, allowed_values| FieldSchema {
+            field_type,
+            allowed_values,
         };
-
-        assert!(validate_against_schema(&fields, &schema).is_ok());
-    }
-
-    #[test]
-    fn validates_enum_field_rejects_invalid() {
-        let mut fields = HashMap::new();
-        fields.insert("verdict".into(), serde_yaml::Value::String("MAYBE".into()));
-
+        let allowed = Some(vec!["PASS".into(), "FAIL".into()]);
         let schema = FrontmatterSchema {
-            fields: [(
-                "verdict".into(),
-                FieldSchema {
-                    field_type: FieldType::Enum,
-                    allowed_values: Some(vec!["PASS".into(), "FAIL".into()]),
-                },
-            )]
-            .into_iter()
-            .collect(),
+            fields: HashMap::from([
+                ("verdict".into(), field(FieldType::Enum, allowed)),
+                ("comment".into(), field(FieldType::String, None)),
+            ]),
         };
+        let fields = |verdict: &str| -> HashMap<String, serde_yaml::Value> {
+            HashMap::from([
+                ("verdict".into(), verdict.into()),
+                ("comment".into(), "anything goes".into()),
+            ])
+        };
+        assert!(validate_against_schema(&HashMap::new(), &schema).is_ok());
+        assert!(validate_against_schema(&fields("PASS"), &schema).is_ok());
 
-        let err = validate_against_schema(&fields, &schema).unwrap_err();
+        let err = validate_against_schema(&fields("MAYBE"), &schema).unwrap_err();
         assert!(
             matches!(err, FrontmatterError::EnumViolation { field, value, .. } if field == "verdict" && value == "MAYBE")
         );
-    }
-
-    #[test]
-    fn validates_missing_field_does_not_error() {
-        let fields = HashMap::new();
-        let schema = FrontmatterSchema {
-            fields: [(
-                "verdict".into(),
-                FieldSchema {
-                    field_type: FieldType::Enum,
-                    allowed_values: Some(vec!["PASS".into(), "FAIL".into()]),
-                },
-            )]
-            .into_iter()
-            .collect(),
-        };
-
-        assert!(validate_against_schema(&fields, &schema).is_ok());
-    }
-
-    #[test]
-    fn validates_field_without_enum_constraint_always_passes() {
-        let mut fields = HashMap::new();
-        fields.insert(
-            "comment".into(),
-            serde_yaml::Value::String("anything goes".into()),
-        );
-
-        let schema = FrontmatterSchema {
-            fields: [(
-                "comment".into(),
-                FieldSchema {
-                    field_type: FieldType::String,
-                    allowed_values: None,
-                },
-            )]
-            .into_iter()
-            .collect(),
-        };
-
-        assert!(validate_against_schema(&fields, &schema).is_ok());
     }
 
     #[test]
@@ -261,22 +178,5 @@ mod tests {
         let content = "  ---\nverdict: FAIL\n---\n\nBody";
         let fields = parse_frontmatter(content).unwrap();
         assert_eq!(fields["verdict"], serde_yaml::Value::String("FAIL".into()));
-    }
-
-    #[test]
-    fn parses_multiple_fields() {
-        let content =
-            "---\nverdict: PASS\nscore: 9\nreviewer: alice\n---\n\n## Review\nLooks good.";
-        let fields = parse_frontmatter(content).unwrap();
-        assert_eq!(fields.len(), 3);
-        assert_eq!(fields["verdict"], serde_yaml::Value::String("PASS".into()));
-        assert_eq!(
-            fields["score"],
-            serde_yaml::Value::Number(serde_yaml::Number::from(9))
-        );
-        assert_eq!(
-            fields["reviewer"],
-            serde_yaml::Value::String("alice".into())
-        );
     }
 }

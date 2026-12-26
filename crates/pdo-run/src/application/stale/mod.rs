@@ -10,3 +10,6 @@ pub mod runner_death;
 pub mod sweep;
 mod turn_end_wait;
 mod turn_resume;
+
+#[cfg(test)]
+mod tests;

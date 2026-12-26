@@ -1,7 +1,7 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { cleanupRuns, runMultipart, E2E_HOME } from "./helpers";
+import { cleanupRuns, runMultipart, E2E_HOME, openRun } from "./helpers";
 
 // Layer 3b — force-spawn a pending node via the UI Start button (#204).
 //
@@ -103,8 +103,7 @@ test("Start button force-spawns a pending downstream node", async ({
   }).toPass({ timeout: 10_000 });
 
   // Select the run, then the pending downstream node.
-  await page.locator(`[data-run-row="${runId!}"]`).click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  await page.waitForTimeout(500);
+  await openRun(page, runId!);
   await page
     .locator('.react-flow__node[data-id="worker-b"]')
     .click({ timeout: 5_000 });

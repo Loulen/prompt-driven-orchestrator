@@ -1,151 +1,92 @@
-// The Date relative (CONTEXT.md): one ladder for every date the interface
-// says « since », short in a row, long in a detail, exact on hover.
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+// Dates and figures as the lists say them: short in a row, long in a detail, exact on hover.
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { settle } from "../../../test/daemon";
+import { table } from "../../../test/table";
+import { fmtCost, fmtEdited, fmtUntil } from "../leftList/format";
 import { RelativeDate } from "./RelativeDate";
-import { exactDate, relativeLong, relativeShort } from "./relativeDateFormat";
+import { exactDate, type Instant, relativeLong, relativeShort } from "./relativeDateFormat";
 
-const now = new Date(2026, 10, 30, 15, 0, 0);
-const at = (d: Date) => d.toISOString();
-
-describe("relativeShort — the dense form of a row", () => {
-  it("climbs now, minutes, hours, yesterday, weekday, day and month", () => {
-    expect(relativeShort(at(new Date(2026, 10, 30, 14, 59, 40)), now)).toBe("now");
-    expect(relativeShort(at(new Date(2026, 10, 30, 14, 48)), now)).toBe("12m");
-    expect(relativeShort(at(new Date(2026, 10, 30, 12, 0)), now)).toBe("3h");
-    expect(relativeShort(at(new Date(2026, 10, 29, 9, 0)), now)).toBe("yesterday");
-    expect(relativeShort(at(new Date(2026, 10, 27, 9, 0)), now)).toBe("Fri");
-    expect(relativeShort(at(new Date(2026, 10, 2, 9, 0)), now)).toBe("2 Nov");
-    expect(relativeShort(at(new Date(2025, 10, 2, 9, 0)), now)).toBe("2 Nov 2025");
-  });
-
-  it("counts hours past midnight within the last 12 hours", () => {
-    const early = new Date(2026, 10, 30, 2, 0);
-    expect(relativeShort(at(new Date(2026, 10, 29, 23, 0)), early)).toBe("3h");
-  });
-
-  it("takes an epoch in ms as well as an instant, and a date in the future reads now", () => {
-    expect(relativeShort(new Date(2026, 10, 30, 14, 0).getTime(), now)).toBe("1h");
-    expect(relativeShort(at(new Date(2026, 10, 30, 16, 0)), now)).toBe("now");
-  });
-
-  it("is null for a missing or unreadable date", () => {
-    expect(relativeShort(undefined, now)).toBeNull();
-    expect(relativeShort(null, now)).toBeNull();
-    expect(relativeShort("not a date", now)).toBeNull();
-  });
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
 });
 
-describe("relativeLong — the form of a detail", () => {
-  it("climbs just now, minutes, hours, days, then the date", () => {
-    expect(relativeLong(at(new Date(2026, 10, 30, 14, 59, 40)), now)).toBe("just now");
-    expect(relativeLong(at(new Date(2026, 10, 30, 14, 19)), now)).toBe("41 min ago");
-    expect(relativeLong(at(new Date(2026, 10, 30, 12, 0)), now)).toBe("3 h ago");
-    expect(relativeLong(at(new Date(2026, 10, 27, 15, 0)), now)).toBe("3 d ago");
-    expect(relativeLong(at(new Date(2026, 9, 2, 9, 0)), now)).toBe("2 Oct");
-    expect(relativeLong(at(new Date(2025, 9, 2, 9, 0)), now)).toBe("2 Oct 2025");
-  });
+/** Monday 30 November 2026, 15:00, on the reader's clock. */
+const NOW = new Date(2026, 10, 30, 15, 0, 0);
 
-  it("is null for a missing or unreadable date", () => {
-    expect(relativeLong(undefined, now)).toBeNull();
-    expect(relativeLong("garbage", now)).toBeNull();
-  });
+it("says how long ago, in the short words of a row and the longer ones of a detail", () => {
+  const at = (...[month, day, hour, minute = 0, second = 0, year = 2026]: number[]) => new Date(year, month - 1, day, hour, minute, second).toISOString();
+  const cases: Record<string, [Instant | null | undefined, [string | null, string | null], Date?]> = {
+    "59 s ago": [at(11, 30, 14, 59, 1), ["now", "just now"]],
+    "a minute ago": [at(11, 30, 14, 59), ["1m", "1 min ago"]],
+    "59 min ago": [at(11, 30, 14, 1), ["59m", "59 min ago"]],
+    "an hour ago, as a number": [NOW.getTime() - 3_600_000, ["1h", "1 h ago"]],
+    "this morning": [at(11, 30, 0, 10), ["14h", "14 h ago"]],
+    "last evening, read at 2 in the night": [at(11, 29, 23), ["3h", "3 h ago"], new Date(2026, 10, 30, 2)],
+    yesterday: [at(11, 29, 9), ["yesterday", "1 d ago"]],
+    "last evening, 16 h ago": [at(11, 29, 23), ["yesterday", "16 h ago"]],
+    "this week": [at(11, 27, 9), ["Fri", "3 d ago"]],
+    "six days ago": [at(11, 24, 9), ["Tue", "6 d ago"]],
+    "a week ago": [at(11, 23, 9), ["23 Nov", "7 d ago"]],
+    "28 days ago": [at(11, 1, 16), ["1 Nov", "28 d ago"]],
+    "more than a month": [at(10, 2, 9), ["2 Oct", "2 Oct"]],
+    "last year": [at(10, 2, 9, 0, 0, 2025), ["2 Oct 2025", "2 Oct 2025"]],
+    "a clock ahead of this one": [at(11, 30, 16), ["now", "just now"]],
+    none: [null, [null, null]],
+    "not yet": [undefined, [null, null]],
+    empty: ["", [null, null]],
+    unreadable: ["not a date", [null, null]],
+  };
+  const read = Object.entries(cases).map(([name, [t, , now = NOW]]) => [name, [relativeShort(t, now), relativeLong(t, now)]]);
+  expect(Object.fromEntries(read)).toEqual(Object.fromEntries(Object.entries(cases).map(([name, [, said]]) => [name, said])));
+  expect([exactDate(at(11, 30, 14, 5, 9)), exactDate("nope"), exactDate(null)]).toEqual(["Mon 30 Nov 2026, 14:05:09", null, null]);
 });
 
-describe("exactDate — the instant in full, for the tooltip", () => {
-  it("says the weekday, the day, the month, the year and the time", () => {
-    expect(exactDate(at(new Date(2026, 10, 30, 14, 5, 9)))).toBe("Mon 30 Nov 2026, 14:05:09");
-  });
+it("a date on the page: its instant, its fallback, the exact dates on hover or focus, and it moves on with the clock", async () => {
+  vi.useFakeTimers({ now: NOW });
+  const at = new Date(2026, 10, 30, 14, 48).toISOString();
+  const dates = [
+    { label: "Last activity", at },
+    { label: "Started", at: new Date(2026, 10, 30, 14, 0, 3).toISOString() },
+    { label: "Ended", at: null },
+  ];
+  render(
+    <>
+      <RelativeDate at={at} data-testid="row" data-kind="run" className="mine" />
+      <RelativeDate at={at} form="long" dates={dates} focusable data-testid="detail" />
+      <RelativeDate at={Date.parse(at)} data-testid="number" />
+      <RelativeDate at={null} fallback="—" data-testid="none" data-kind="run" />
+      <RelativeDate at={null} data-testid="nothing" />
+    </>,
+  );
+  const row = screen.getByTestId("row");
+  const detail = screen.getByTestId("detail");
+  const said = () => [row, detail, screen.getByTestId("number"), screen.getByTestId("none")].map((el) => el.textContent);
+  expect([said(), screen.queryByTestId("nothing")]).toEqual([["12m", "12 min ago", "12m", "—"], null]);
+  expect([row.tagName, row.className, row.dataset.kind, screen.getByTestId("none").dataset.kind]).toEqual(["TIME", "d-reldate mine", "run", "run"]);
+  expect([row, detail, screen.getByTestId("number")].map((el) => el.getAttribute("datetime"))).toEqual([at, at, at]);
+  // In a row, the row is the tab stop.
+  expect([row, detail].map((el) => el.getAttribute("tabindex"))).toEqual([null, "0"]);
 
-  it("is null for an unreadable date", () => {
-    expect(exactDate("nope")).toBeNull();
-  });
+  const tip = () => [...screen.getByTestId("relative-date-tip").children].map((el) => el.textContent);
+  fireEvent.pointerEnter(row);
+  fireEvent.pointerMove(row);
+  await settle(300);
+  expect(tip()).toEqual(["Mon 30 Nov 2026, 14:48:00"]);
+  fireEvent.pointerLeave(row);
+  fireEvent.focus(detail);
+  await settle(300);
+  expect(tip()).toEqual(["Last activity", "Mon 30 Nov 2026, 14:48:00", "Started", "Mon 30 Nov 2026, 14:00:03", "Ended", "—"]);
+
+  await settle(3 * 60_000);
+  expect(said()).toEqual(["15m", "15 min ago", "15m", "—"]);
 });
 
-describe("<RelativeDate>", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("renders the short form in a <time> carrying the instant", () => {
-    vi.useFakeTimers({ now });
-    const iso = at(new Date(2026, 10, 30, 12, 0));
-    render(<RelativeDate at={iso} data-testid="d" />);
-    const el = screen.getByTestId("d");
-    expect(el.tagName).toBe("TIME");
-    expect(el).toHaveAttribute("datetime", iso);
-    expect(el).toHaveTextContent("3h");
-  });
-
-  it("renders the long form on request", () => {
-    vi.useFakeTimers({ now });
-    render(<RelativeDate at={at(new Date(2026, 10, 30, 14, 19))} form="long" data-testid="d" />);
-    expect(screen.getByTestId("d")).toHaveTextContent("41 min ago");
-  });
-
-  it("renders its fallback for a missing date", () => {
-    render(<RelativeDate at={null} fallback="—" data-testid="d" />);
-    expect(screen.getByTestId("d")).toHaveTextContent("—");
-  });
-
-  it("names every instant of its tooltip, exact, on keyboard focus", () => {
-    vi.useFakeTimers({ now });
-    render(
-      <RelativeDate
-        at={at(new Date(2026, 10, 30, 14, 48))}
-        dates={[
-          { label: "Last activity", at: at(new Date(2026, 10, 30, 14, 48)) },
-          { label: "Started", at: at(new Date(2026, 10, 30, 14, 0, 3)) },
-          { label: "Ended", at: null },
-        ]}
-        focusable
-        data-testid="d"
-      />,
-    );
-    fireEvent.focus(screen.getByTestId("d"));
-    act(() => {
-      vi.advanceTimersByTime(400);
-    });
-    const tip = screen.getByTestId("relative-date-tip");
-    expect(tip).toHaveTextContent("Last activity");
-    expect(tip).toHaveTextContent("Mon 30 Nov 2026, 14:48:00");
-    expect(tip).toHaveTextContent("Started");
-    expect(tip).toHaveTextContent("Mon 30 Nov 2026, 14:00:03");
-    // An instant still to come says so.
-    expect(tip).toHaveTextContent("Ended");
-    expect(tip).toHaveTextContent("—");
-  });
-
-  it("gives the exact date alone without other instants", () => {
-    vi.useFakeTimers({ now });
-    render(<RelativeDate at={at(new Date(2026, 10, 30, 14, 48))} focusable data-testid="d" />);
-    fireEvent.focus(screen.getByTestId("d"));
-    act(() => {
-      vi.advanceTimersByTime(400);
-    });
-    expect(screen.getByTestId("relative-date-tip")).toHaveTextContent("Mon 30 Nov 2026, 14:48:00");
-  });
-
-  it("is no tab stop by default (a row, a button), and its tooltip opens on hover", () => {
-    vi.useFakeTimers({ now });
-    render(<RelativeDate at={at(new Date(2026, 10, 30, 14, 48))} data-testid="d" />);
-    const el = screen.getByTestId("d");
-    expect(el).not.toHaveAttribute("tabindex");
-    fireEvent.pointerEnter(el);
-    fireEvent.pointerMove(el);
-    act(() => {
-      vi.advanceTimersByTime(400);
-    });
-    expect(screen.getByTestId("relative-date-tip")).toHaveTextContent("Mon 30 Nov 2026, 14:48:00");
-  });
-
-  it("moves on with the clock", () => {
-    vi.useFakeTimers({ now });
-    render(<RelativeDate at={at(new Date(2026, 10, 30, 14, 59, 50))} data-testid="d" />);
-    expect(screen.getByTestId("d")).toHaveTextContent("now");
-    act(() => {
-      vi.advanceTimersByTime(2 * 60_000);
-    });
-    expect(screen.getByTestId("d")).toHaveTextContent("2m");
-  });
+it("the figures of a row: the time to a fire, a cost, a day", () => {
+  const now = Date.parse("2026-10-28T12:00:00Z");
+  const T = (hour: string) => `2026-10-28T${hour}:00Z`;
+  table({ minutes: [T("12:05"), "5m"], hours: ["2026-10-29T04:00:00Z", "16h"], days: ["2026-10-31T12:00:00Z", "3d"], past: [T("11:00"), "now"], unreadable: ["x", ""] }, (iso: string) => fmtUntil(iso, now));
+  expect([fmtCost(0.4141), fmtCost(12)]).toEqual(["$0.41", "$12.00"]);
+  expect([fmtEdited("2026-10-25T10:00:00Z"), fmtEdited(null), fmtEdited("x")]).toEqual(["25 Oct", "", ""]);
 });

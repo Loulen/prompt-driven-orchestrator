@@ -42,39 +42,3 @@ pub(super) async fn restarted_since_snapshot(
         .await
         .is_ok_and(|fresh| restarted_since(snapshot, &fresh, node_id, iter))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn ev(kind: EventKind, node_id: &str, iter: i64) -> Event {
-        Event {
-            id: None,
-            run_id: "r".into(),
-            ts: "2026-10-31T00:00:00Z".into(),
-            kind,
-            node_id: Some(node_id.into()),
-            iter: Some(iter),
-            payload: None,
-        }
-    }
-
-    #[test]
-    fn a_new_node_started_of_the_same_iteration_is_a_restart() {
-        let snapshot = vec![ev(EventKind::NodeStarted, "planner", 1)];
-        let mut fresh = snapshot.clone();
-        fresh.push(ev(EventKind::CommandIssued, "planner", 1));
-        assert!(!restarted_since(&snapshot, &fresh, "planner", 1));
-        fresh.push(ev(EventKind::NodeStarted, "planner", 1));
-        assert!(restarted_since(&snapshot, &fresh, "planner", 1));
-    }
-
-    #[test]
-    fn another_node_or_another_iteration_is_not_this_one_restarted() {
-        let snapshot = vec![ev(EventKind::NodeStarted, "planner", 1)];
-        let mut fresh = snapshot.clone();
-        fresh.push(ev(EventKind::NodeStarted, "impl-1", 1));
-        fresh.push(ev(EventKind::NodeStarted, "planner", 2));
-        assert!(!restarted_since(&snapshot, &fresh, "planner", 1));
-    }
-}

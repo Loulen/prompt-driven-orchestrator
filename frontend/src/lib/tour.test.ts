@@ -1,600 +1,302 @@
-/**
- * The tour machine (#823). Every case here is a rule the ticket names:
- * advancement on the observed condition (never on a delay), skippable vs not,
- * a clean stop when the target never appears, and what quitting does.
- */
-import { describe, it, expect } from "vitest";
+import { fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, vi } from "vitest";
+import { table } from "../test/table";
 import {
-  DEFAULT_TARGET_TIMEOUT_MS,
-  canAdvance,
-  canGoBack,
-  confirmStep,
-  currentStep,
-  exitOf,
-  goBack,
-  markTidiedUp,
-  needsConfirm,
-  observeTour,
-  shouldTidyUp,
-  skipStep,
-  startTour,
-  stepAsides,
-  stepReadOnly,
-  stepSoft,
-  type TourRun,
+  beginSteps, canAdvance, canGoBack, confirmStep, copyBlockOf, currentStep, exitOf, goBack, markTidiedUp, needsConfirm, observeTour,
+  recapIntroOf, recapOf, shouldTidyUp, skipStep, startTour, stepAsides, stepBody, stepNote, stepReadOnly, stepSoft, type TourRun,
 } from "./tour";
-import type { TourTidyUp } from "./tourPanels";
-import type {
-  TourAppState,
-  TourDef,
-  TourObservation,
-  TourStep,
-} from "./tourDef";
+import type { TourAppState, TourDef, TourObservation, TourStep } from "./tourDef";
+import { blockerRects, placePopover } from "./tourPlacement";
+import { installReadOnlyGuard, type ReadOnlyScope } from "./tourReadOnly";
+import { relayWheel } from "./tourScroll";
 
-const EMPTY_APP: TourAppState = {
-  pipelineId: null,
-  pipeline: null,
-  prompts: {},
-  selection: { kind: "none", id: null, edgeIndex: null },
-  dirty: false,
-  libraryPipelineIds: [],
-  runCount: 0,
-  runs: [],
-  launchedRunId: null,
-  myRun: null,
-  activeRunId: null,
-  archivedRunIds: [],
+const APP: TourAppState = {
+  pipelineId: null, pipeline: null, prompts: {}, selection: { kind: "none", id: null, edgeIndex: null }, dirty: false, libraryPipelineIds: [],
+  runCount: 0, runs: [], launchedRunId: null, myRun: null, activeRunId: null, archivedRunIds: [],
 };
 
-function obs(
-  present: string[] = [],
-  values: Record<string, string> = {},
-  app: Partial<TourAppState> = {},
-): TourObservation {
-  return {
-    app: { ...EMPTY_APP, ...app },
-    baseline: EMPTY_APP,
-    present: (selector) => present.includes(selector),
-    value: (selector) => values[selector] ?? null,
-    text: (selector) => values[selector] ?? null,
-  };
+/** What the tour sees: `"#a #menu #field=typed"` is three elements, the last one holding a text. */
+function screen(text: string, app = APP): TourObservation {
+  const seen = new Map(text.split(" ").filter(Boolean).map((word) => [word.split("=")[0], word.split("=")[1] ?? null]));
+  const read = (selector: string) => seen.get(selector) ?? null;
+  return { app, baseline: APP, present: (selector) => seen.has(selector), value: read, text: read };
 }
 
-function step(id: string, extra: Partial<TourStep> = {}): TourStep {
-  return {
-    id,
-    title: id,
-    body: "",
-    target: () => [`#${id}`],
-    waitingFor: `the ${id} target`,
-    ...extra,
-  };
+const step = (id: string, extra: Partial<TourStep> = {}): TourStep => ({ id, title: id, body: "", target: () => [`#${id}`], waitingFor: `the ${id}`, ...extra });
+/** A step done once `marker` is on screen. */
+const until = (marker: string, id: string, extra: Partial<TourStep> = {}) => step(id, { done: (o) => o.present(marker), ...extra });
+const tourOf = (...steps: TourStep[]): TourDef => ({ id: "t", title: "T", blurb: "", minutes: 1, steps, recapIntro: "", recap: [] });
+const INTRO = { title: "", body: "", footnote: "", prepare: [] };
+
+/** The card as the reader sees it: the step, `[Next]` (`[next]` when greyed out), `[Previous]` when offered, and the clock of a missing target. */
+function card(tour: TourDef, run: TourRun, o: TourObservation): string {
+  if (run.phase !== "running") return run.phase + (run.failure ? ` ${run.failure.kind}` : "");
+  const next = needsConfirm(tour, run, o) ? (canAdvance(tour, run, o) ? " [Next]" : " [next]") : "";
+  return `${currentStep(tour, run)?.id}${next}${canGoBack(tour, run, o) ? " [Previous]" : ""}${run.missingSince === null ? "" : ` missing since ${run.missingSince}`}`;
 }
 
-function tourOf(...steps: TourStep[]): TourDef {
-  return {
-    id: "t",
-    title: "T",
-    blurb: "",
-    minutes: 1,
-    steps,
-    recapIntro: "",
-    recap: [],
-  };
+const MOVES = { begin: beginSteps, next: confirmStep, previous: goBack, skip: skipStep };
+type Move = [what: "start" | keyof typeof MOVES | number, screen: string, card: string];
+
+/** Plays the tour. A number is the time of a look at the screen, with nothing pressed. */
+function walk(tour: TourDef, moves: Move[]): TourRun {
+  let run = startTour(tour, screen(moves[0][1]));
+  const seen = moves.map(([what, text]): Move => {
+    const o = screen(text);
+    if (typeof what === "number") {
+      run = observeTour(tour, run, o, what);
+      // The same screen again soon changes nothing, or the whole layer would be drawn again ten times a second.
+      const settled = observeTour(tour, run, o, what);
+      expect(observeTour(tour, settled, o, what)).toBe(settled);
+    } else if (what !== "start") run = MOVES[what](tour, run, o);
+    return [what, text, card(tour, run, o)];
+  });
+  expect(seen).toEqual(moves);
+  return run;
 }
 
-/** The common shape: a step whose condition is a second selector appearing. */
-const opensNext = (id: string, marker: string, extra: Partial<TourStep> = {}) =>
-  step(id, { done: (o) => o.present(marker), ...extra });
-
-describe("advancing", () => {
-  it("moves on when the condition is observed, and not before", () => {
-    const tour = tourOf(opensNext("a", "#opened"), step("b"));
-    let run = startTour(tour, obs(["#a"]));
-    expect(run.index).toBe(0);
-
-    run = observeTour(tour, run, obs(["#a"]), 1_000);
-    expect(run.index).toBe(0);
-
-    run = observeTour(tour, run, obs(["#a", "#opened"]), 1_100);
-    expect(run.index).toBe(1);
-    expect(currentStep(tour, run)?.id).toBe("b");
-  });
-
-  it("never advances on time alone — an unmet condition can wait forever", () => {
-    const tour = tourOf(opensNext("a", "#opened", { targetTimeoutMs: null }), step("b"));
-    let run = startTour(tour, obs(["#a"]));
-    for (const now of [1_000, 60_000, 3_600_000]) {
-      run = observeTour(tour, run, obs(["#a"]), now);
-    }
-    expect(run.index).toBe(0);
-    expect(run.phase).toBe("running");
-  });
-
-  it("finishes after the last step", () => {
-    const tour = tourOf(opensNext("a", "#opened"));
-    let run = startTour(tour, obs(["#a"]));
-    run = observeTour(tour, run, obs(["#a", "#opened"]), 10);
-    expect(run.phase).toBe("finished");
-  });
-
-  it("advances when the gesture destroys its own target", () => {
-    // Clicking Create closes the dialog the step points at. Reading presence
-    // first would open a "could not be completed" countdown at the exact moment
-    // the user got it right.
-    const tour = tourOf(step("create", { done: (o) => o.present("#editor") }), step("b"));
-    let run = startTour(tour, obs(["#create"]));
-    run = observeTour(tour, run, obs(["#editor"]), 1_000);
-    expect(run.index).toBe(1);
-  });
-
-  it("stops waiting for a target once a free-input step is satisfied", () => {
-    const tour = tourOf(
-      step("name", { confirm: true, done: (o) => (o.value("#f") ?? "") !== "" }),
-      step("b"),
-    );
-    let run = startTour(tour, obs(["#name"]));
-    const typedThenGone = obs([], { "#f": "tutorial-implement-test" });
-    for (const now of [0, 10_000, 20_000]) run = observeTour(tour, run, typedThenGone, now);
-    expect(run.phase).toBe("running");
-    expect(canAdvance(tour, run, typedThenGone)).toBe(true);
-  });
-
-  it("requires every target of a multi-target step", () => {
-    const tour = tourOf(
-      step("pair", { target: () => ["#one", "#two"], done: (o) => o.present("#linked") }),
-      step("b"),
-    );
-    let run = startTour(tour, obs(["#one"]));
-    // Only half the union is on screen: the step is "missing", and the timeout runs.
-    run = observeTour(tour, run, obs(["#one"]), 0);
-    expect(run.missingSince).toBe(0);
-    run = observeTour(tour, run, obs(["#one", "#two"]), 100);
-    expect(run.missingSince).toBeNull();
-  });
+it("moves on when the gesture is seen, never on time, and lets the reader press Next where there is something to read", () => {
+  walk(tourOf(until("#opened", "a", { targetTimeoutMs: null }), step("read")), [
+    ["start", "#a", "a"], [3_600_000, "#a", "a"], ["next", "#a", "a"], ["skip", "#a", "a"],
+    [3_600_100, "#a #opened", "read [Next] [Previous]"], [9_999_999, "#read", "read [Next]"], ["next", "#read", "finished"], [10_000_000, "", "finished"],
+  ]);
+  // The gesture makes its own target go away, which is no failure.
+  walk(tourOf(until("#editor", "create"), step("b")), [["start", "#create", "create"], [0, "", "create missing since 0"], [60_000, "#editor", "b [Next] [Previous]"]]);
+  // Typed text: Next opens once the field is filled, and the field may then leave the screen.
+  const typed = step("name", { confirm: true, done: (o) => !!o.value("#name") });
+  walk(tourOf(typed, step("b")), [
+    ["start", "#name", "name [next]"], ["next", "#name", "name [next]"], [0, "#name=tester", "name [Next]"], [20_000, "#name=tester", "name [Next]"], ["next", "#name=tester", "b [Next] [Previous]"],
+  ]);
+  walk(tourOf(until("#typed", "name", { confirm: true })), [["start", "#name", "name [next]"], [0, "", "name [next] missing since 0"], [20_000, "#typed", "name [Next]"], [90_000, "#typed", "name [Next]"]]);
+  // Already so on entry: still shown, and Next follows the reader who undoes it.
+  walk(tourOf(until("#on", "isolated"), step("b")), [
+    ["start", "#isolated #on", "isolated [Next]"], [5_000, "#isolated #on", "isolated [Next]"], [5_100, "#isolated", "isolated [next]"], ["next", "#isolated", "isolated [next]"],
+    [5_200, "#isolated #on", "isolated [Next]"], ["next", "#isolated #on", "b [Next] [Previous]"],
+  ]);
+  // A wait slides on when all went well, and asks for Next when there is an accident to read.
+  const wait = until("#ended", "wait", { confirm: (o) => o.present("#badly") });
+  walk(tourOf(wait, step("b")), [["start", "#wait", "wait"], [10, "#wait #ended", "b [Next] [Previous]"]]);
+  walk(tourOf(wait, step("b")), [["start", "#wait", "wait"], [10, "#wait #ended #badly", "wait [Next]"], ["next", "#wait #ended #badly", "b [Next] [Previous]"]]);
+  // Skipping: only where the step allows it, and a wait skipped ends the tour.
+  const optional = until("#done", "optional", { skippable: true });
+  walk(tourOf(optional, step("b")), [["start", "#optional", "optional"], ["skip", "#optional", "b [Next] [Previous]"], ["skip", "#b", "b [Next]"]]);
+  walk(tourOf({ ...optional, skipEndsTour: true }, step("b"), step("c")), [["start", "#optional", "optional"], ["skip", "#optional", "finished"]]);
+  // The welcome card waits for Start.
+  walk({ ...tourOf(step("a"), step("b")), intro: INTRO }, [
+    ["start", "#a", "intro"], [99_999, "", "intro"], ["next", "#a", "intro"], ["skip", "#a", "intro"], ["previous", "#a", "intro"], ["begin", "#a", "a [Next]"], ["next", "#b", "b [Next]"], ["begin", "#b", "b [Next]"],
+  ]);
 });
 
-describe("free input and acknowledge steps", () => {
-  it("waits for Next on a free input, even once the field is filled", () => {
-    const tour = tourOf(
-      step("name", { confirm: true, done: (o) => (o.value("#f") ?? "") !== "" }),
-      step("b"),
-    );
-    let run = startTour(tour, obs(["#name"]));
-    expect(needsConfirm(tour, run, obs(["#name"]))).toBe(true);
-    expect(canAdvance(tour, run, obs(["#name"]))).toBe(false);
+it("stops with a reason when the target never comes or the app refuses", () => {
+  const pair = until("#linked", "pair", { target: () => ["#one", "#two"], failureHint: "The pane was closed." });
+  const missing = walk(tourOf(step("a"), pair), [
+    ["start", "#a", "a [Next]"], ["next", "#one", "pair"], [0, "#one", "pair missing since 0"], [4_999, "#one", "pair missing since 0"], [5_000, "#one #two", "pair"],
+    [6_000, "#two", "pair missing since 6000"], [10_999, "#two", "pair missing since 6000"], [11_000, "#two", "failed missing"],
+    [12_000, "#one #two #linked", "failed missing"], ["skip", "#one #two", "failed missing"], ["next", "#linked", "failed missing"], ["previous", "#a", "failed missing"],
+  ]);
+  expect(missing.failure).toEqual({ kind: "missing", stepId: "pair", stepNumber: 2, total: 2, waitingFor: "the pair", hint: "The pane was closed." });
+  walk(tourOf(step("a", { target: () => [], targetTimeoutMs: 15_000 })), [["start", "", "a [Next]"]]);
+  walk(tourOf(until("#x", "a", { target: () => [], targetTimeoutMs: 15_000 })), [["start", "", "a"], [0, "", "a missing since 0"], [14_999, "", "a missing since 0"], [15_000, "", "failed missing"]]);
+  walk(tourOf(until("#x", "a", { targetTimeoutMs: null })), [["start", "", "a"], [0, "", "a missing since 0"], [600_000, "", "a missing since 0"]]);
 
-    const filled = obs(["#name"], { "#f": "tester" });
-    run = observeTour(tour, run, filled, 50);
-    expect(run.index).toBe(0);
-    expect(canAdvance(tour, run, filled)).toBe(true);
-
-    run = confirmStep(tour, run, filled);
-    expect(run.index).toBe(1);
-  });
-
-  it("refuses Next while the condition is unmet", () => {
-    const tour = tourOf(step("name", { confirm: true, done: () => false }), step("b"));
-    const run = startTour(tour, obs(["#name"]));
-    expect(confirmStep(tour, run, obs(["#name"]))).toBe(run);
-  });
-
-  it("a step with no condition is an acknowledge step: Next, always enabled", () => {
-    const tour = tourOf(step("read"), step("b"));
-    let run = startTour(tour, obs(["#read"]));
-    expect(needsConfirm(tour, run, obs(["#read"]))).toBe(true);
-    expect(canAdvance(tour, run, obs(["#read"]))).toBe(true);
-    run = observeTour(tour, run, obs(["#read"]), 9_999);
-    expect(run.index).toBe(0);
-    run = confirmStep(tour, run, obs(["#read"]));
-    expect(run.index).toBe(1);
-  });
-
-  it("does not flash past a step whose condition already held on entry", () => {
-    // A new agent node is born isolated, so the "leave it isolated" step arrives
-    // already satisfied. Auto-advancing would skip the only thing it teaches.
-    const tour = tourOf(step("isolated", { done: () => true }), step("b"));
-    let run = startTour(tour, obs(["#isolated"]));
-    expect(run.satisfiedOnEntry).toBe(true);
-    run = observeTour(tour, run, obs(["#isolated"]), 5_000);
-    expect(run.index).toBe(0);
-    run = confirmStep(tour, run, obs(["#isolated"]));
-    expect(run.index).toBe(1);
-  });
-
-  it("disables Next when a step satisfied on entry is undone, and re-enables it when redone", () => {
-    let flag = true;
-    const tour = tourOf(step("isolated", { done: () => flag }), step("b"));
-    const o = obs(["#isolated"]);
-    const run = startTour(tour, o);
-    expect(run.satisfiedOnEntry).toBe(true);
-    flag = false;
-    expect(canAdvance(tour, run, o)).toBe(false);
-    flag = true;
-    expect(canAdvance(tour, run, o)).toBe(true);
-    expect(needsConfirm(tour, run, o)).toBe(true);
-    expect(observeTour(tour, run, o, 100).index).toBe(0);
-  });
+  // The app's own words win, even when the step looks done.
+  const launch = until("#run", "launch", { refused: (o) => o.text("#error"), refusalTitle: "Not launched", refusalHint: () => "Install one.", failureHint: "never this" });
+  const refused = walk(tourOf(launch, step("b")), [["start", "#launch", "launch"], [0, "#launch #run #error=no-harness", "failed refused"], [100, "#run", "failed refused"]]);
+  expect(refused.failure).toEqual({ kind: "refused", stepId: "launch", stepNumber: 1, total: 2, waitingFor: "the launch", hint: "Install one.", reason: "no-harness", title: "Not launched" });
 });
 
-describe("skipping", () => {
-  it("skips an optional step without touching anything", () => {
-    const tour = tourOf(step("optional", { skippable: true, done: () => false }), step("b"));
-    let run = startTour(tour, obs(["#optional"]));
-    run = skipStep(tour, run, obs(["#optional"]));
-    expect(run.index).toBe(1);
-  });
-
-  it("refuses to skip a step the rest of the tour depends on", () => {
-    const tour = tourOf(step("save", { done: () => false }), step("b"));
-    const run = startTour(tour, obs(["#save"]));
-    expect(skipStep(tour, run, obs(["#save"]))).toBe(run);
-  });
-
-  /**
-   * #825 — a step may declare that skipping it ends the tour. The case is a
-   * *wait*: skipping it means "I have seen enough", and every step after it is
-   * about something the thing being waited for has not produced yet. Landing on
-   * the recap, which says what was actually observed, beats a failure card.
-   */
-  it("ends the tour when the skipped step says the rest depends on it", () => {
-    const tour = tourOf(
-      step("wait", { skippable: true, skipEndsTour: true, done: () => false }),
-      step("after", { done: () => false }),
-    );
-    const run = skipStep(tour, startTour(tour, obs(["#wait"])), obs(["#wait"]));
-    expect(run.phase).toBe("finished");
-    expect(run.index).toBe(tour.steps.length);
-  });
+it("Previous shows the step before again, and never leads to a stop", () => {
+  const two = (first: TourStep) => tourOf(first, step("b"));
+  const create = two(until("#editor", "create"));
+  walk(create, [
+    ["start", "#create", "create"], ["previous", "#create", "create"], [0, "#editor", "b [Next] [Previous]"],
+    // Its button is gone with the dialog, what it asked for is there: it stays, and Next leads back.
+    ["previous", "#editor", "create [Next]"], [1_000, "#editor", "create [Next]"], [60_000, "#editor", "create [Next]"], ["next", "#editor", "b [Next] [Previous]"],
+    // No longer done but on screen: the gesture is asked for again.
+    ["previous", "#create", "create"], [61_000, "#create", "create"], [61_100, "#create #editor", "b [Next] [Previous]"],
+    // Neither: nothing to go back to.
+    ["previous", "#b", "b [Next]"], ["next", "#b", "finished"], ["previous", "#editor", "finished"],
+  ]);
+  walk(two(until("#editor", "name", { target: () => ["#field"], replayNeedsTarget: true })), [
+    ["start", "#field", "name"], [0, "#editor", "b [Next]"], ["previous", "#editor", "b [Next]"], ["previous", "#editor #field", "name [Next]"],
+  ]);
+  walk(two(until("#linked", "pair", { target: () => ["#one", "#two"], skippable: true })), [
+    ["start", "#one #two", "pair"], ["skip", "#one", "b [Next]"], ["previous", "#one", "b [Next]"], ["previous", "#one #two", "pair"], ["skip", "#one #two", "b [Next] [Previous]"],
+  ]);
+  walk(two(until("#run", "launch", { refused: (o) => o.text("#error") })), [
+    ["start", "#launch", "launch"], [0, "#launch #run", "b [Next] [Previous]"], ["previous", "#launch #run #error=no", "b [Next]"],
+  ]);
+  const failed = walk(two(step("a", { done: () => false })), [["start", "", "a"], [0, "", "a missing since 0"], [5_000, "", "failed missing"]]);
+  expect(canGoBack(two(step("a")), { ...failed, index: 1 }, screen("#a"))).toBe(false);
 });
 
-describe("a step that decides for itself whether to stop", () => {
-  /**
-   * #825 — `confirm` as a predicate: the wait step slides on by itself when its
-   * subject ended well, and asks for a click when it did not, because the
-   * sentence explaining the accident has to be read.
-   */
-  it("auto-advances or waits for Next depending on what it observed", () => {
-    const tour = tourOf(
-      step("wait", {
-        done: (o) => o.present("#ended"),
-        confirm: (o) => o.present("#badly"),
-      }),
-      step("b"),
-    );
-
-    const fine = obs(["#wait", "#ended"]);
-    expect(needsConfirm(tour, startTour(tour, obs(["#wait"])), fine)).toBe(false);
-    expect(observeTour(tour, startTour(tour, obs(["#wait"])), fine, 10).index).toBe(1);
-
-    const badly = obs(["#wait", "#ended", "#badly"]);
-    let run = startTour(tour, obs(["#wait"]));
-    run = observeTour(tour, run, badly, 10);
-    expect(run.index).toBe(0);
-    expect(needsConfirm(tour, run, badly)).toBe(true);
-    expect(canAdvance(tour, run, badly)).toBe(true);
-    expect(confirmStep(tour, run, badly).index).toBe(1);
-  });
+it("what the tour installed is put away once, at whichever exit", () => {
+  const tour = { ...tourOf(step("a"), step("b", { done: () => false })), intro: INTRO, teardown: [{ id: "x", failureTitle: "", run: async () => {} }] };
+  const intro = startTour(tour, screen(""));
+  const first = beginSteps(tour, intro, screen("#a"));
+  const second = confirmStep(tour, first, screen("#a"));
+  const stopped = observeTour(tour, { ...second, missingSince: 0 }, screen(""), 5_000);
+  const end = startTour({ ...tour, intro: undefined, steps: [] }, screen(""));
+  const due = (run: TourRun, t: TourDef = tour) => [run.phase, exitOf(run), shouldTidyUp(t, run), shouldTidyUp(t, run, "quit")];
+  expect([intro, first, second, stopped, end, markTidiedUp(end)].map((run) => due(run))).toEqual([
+    ["intro", null, false, true], ["running", null, false, true], ["running", null, false, true],
+    ["failed", "stopped", true, true], ["finished", "finish", true, true], ["finished", "finish", false, false],
+  ]);
+  expect([[], undefined].map((teardown) => due(end, { ...tour, teardown }))).toEqual(Array.from({ length: 2 }, () => ["finished", "finish", false, false]));
+  // Nothing is left of another play when one starts.
+  const fresh = { tourId: "t", index: 0, missingSince: null, satisfiedOnEntry: false, failure: null, observedApp: APP, tidiedUp: false };
+  expect([intro, first]).toEqual([{ ...fresh, phase: "intro" }, { ...fresh, phase: "running" }]);
+  // The end card tells what was seen when the last step ended.
+  const app = { ...APP, runCount: 3 };
+  expect(confirmStep(tourOf(step("a")), startTour(tourOf(step("a")), screen("")), screen("#a", app)).observedApp).toBe(app);
 });
 
-/**
- * #825 — `soft` as a predicate: a step whose target changes shape under the
- * user. The last step of *First run* rings the `out` row to be clicked, then
- * lights the artifact that opens as a page to read.
- */
-describe("a lit area that becomes a zone to roam in", () => {
-  it("is resolved against the observation, like the body and the note", () => {
-    const opened = step("out", { soft: (o) => o.present("#modal") });
-    expect(stepSoft(opened, obs(["#out"]))).toBe(false);
-    expect(stepSoft(opened, obs(["#out", "#modal"]))).toBe(true);
-  });
-
-  it("still reads a plain flag, and treats its absence as a target to hit", () => {
-    expect(stepSoft(step("menu", { soft: true }), obs([]))).toBe(true);
-    expect(stepSoft(step("plain"), obs([]))).toBe(false);
-  });
+it("a step's texts and lit areas follow what is on screen", () => {
+  const bubble = { target: "#prompt", text: "The Run's input." };
+  const all = (s: TourStep, text: string) => [stepBody(s, screen(text)), stepNote(s, screen(text)), stepSoft(s, screen(text)), stepReadOnly(s, screen(text)), stepAsides(s, screen(text)), copyBlockOf(s)];
+  const open = (o: TourObservation) => o.present("#panel");
+  const moving = until("#panel", "a", { body: (o) => (open(o) ? "read" : "click"), note: (o) => (open(o) ? "note" : null), soft: open, readOnly: (o) => (open(o) ? ["#panel"] : []), asides: () => [bubble], copyBlock: () => "name-k3x9" });
+  expect([
+    all(moving, ""), all(moving, "#panel"),
+    all(step("read", { body: "b", note: "n", soft: true, asides: () => [bubble], copyBlock: "paste" }), ""), all(step("bare", { copyBlock: "" }), "#panel"),
+  ]).toEqual([
+    ["click", null, false, [], [], "name-k3x9"], ["read", "note", true, ["#panel"], [bubble], "name-k3x9"],
+    ["b", "n", true, [], [bubble], "paste"], ["", null, false, [], [], null],
+  ]);
+  const said = [{ label: "Runs", text: "3" }];
+  const ends = [{ ...tourOf(), recapIntro: "Done", recap: said }, { ...tourOf(), recapIntro: (app: TourAppState) => `${app.runCount} runs`, recap: (app: TourAppState) => [{ label: "Runs", text: `${app.runCount}` }] }];
+  expect(ends.map((tour) => [recapIntroOf(tour, { ...APP, runCount: 3 }), recapOf(tour, { ...APP, runCount: 3 })])).toEqual([["Done", said], ["3 runs", said]]);
 });
 
-describe("a target that never appears", () => {
-  it("stops the tour cleanly after the timeout, naming what it waited for", () => {
-    const tour = tourOf(step("prompt", { failureHint: "The pane was closed." }), step("b"));
-    let run = startTour(tour, obs([]));
+/** `"left,top widthxheight"`. */
+const box = (text: string) => {
+  const [left, top, width, height] = text.split(/[ ,x]/).map(Number);
+  return { left, top, width, height };
+};
 
-    run = observeTour(tour, run, obs([]), 1_000);
-    expect(run.phase).toBe("running");
-    expect(run.missingSince).toBe(1_000);
-
-    run = observeTour(tour, run, obs([]), 1_000 + DEFAULT_TARGET_TIMEOUT_MS);
-    expect(run.phase).toBe("failed");
-    expect(run.failure).toEqual({
-      kind: "missing",
-      stepId: "prompt",
-      stepNumber: 1,
-      total: 2,
-      waitingFor: "the prompt target",
-      hint: "The pane was closed.",
-    });
-  });
-
-  it("forgives a target that flickers back before the timeout", () => {
-    const tour = tourOf(opensNext("a", "#opened"), step("b"));
-    let run = startTour(tour, obs(["#a"]));
-    run = observeTour(tour, run, obs([]), 1_000);
-    expect(run.missingSince).toBe(1_000);
-    run = observeTour(tour, run, obs(["#a"]), 2_000);
-    expect(run.missingSince).toBeNull();
-    // The clock restarts: the earlier absence is not held against the step.
-    run = observeTour(tour, run, obs([]), 3_000);
-    expect(run.phase).toBe("running");
-    expect(run.missingSince).toBe(3_000);
-  });
-
-  it("waits forever when the step says so", () => {
-    const tour = tourOf(step("slow", { targetTimeoutMs: null }));
-    let run = startTour(tour, obs([]));
-    run = observeTour(tour, run, obs([]), 0);
-    run = observeTour(tour, run, obs([]), 10 * 60_000);
-    expect(run.phase).toBe("running");
-  });
-
-  it("is inert once it has stopped", () => {
-    const tour = tourOf(step("gone"), step("b"));
-    let run = startTour(tour, obs([]));
-    run = observeTour(tour, run, obs([]), 0);
-    run = observeTour(tour, run, obs([]), DEFAULT_TARGET_TIMEOUT_MS);
-    expect(run.phase).toBe("failed");
-    expect(observeTour(tour, run, obs(["#gone"]), 99_999)).toBe(run);
-    expect(skipStep(tour, run, obs(["#gone"]))).toBe(run);
-  });
+it("the card sits beside the lit area and inside the window, and the dim covers the rest without overlap", () => {
+  const card = { width: 260, height: 160 };
+  table<string | null, string>(
+    {
+      "on the right, level with the middle": ["100,300 80x40", "right 192,240"],
+      "just enough room on the right": ["100,300 620x40", "right 732,240"], "one pixel short": ["100,300 621x40", "bottom 280.5,352"],
+      "on the left": ["900,300 60x40", "left 628,240"], "below": ["0,40 1000x60", "bottom 370,112"], "above": ["0,500 1000x190", "top 370,328"],
+      "no room anywhere": ["0,0 1000x700", "top 370,8"],
+      "just enough room on the left": ["280,300 640x40", "left 8,240"], "one pixel short there": ["279,300 641x40", "bottom 469.5,352"],
+      "just enough room below": ["0,40 1000x480", "bottom 370,532"], "one pixel short below": ["0,40 1000x481", "top 370,8"],
+      "wider than the window, to the right": ["200,100 2000x40", "bottom 732,152"], "to the left": ["-500,100 1229x40", "bottom 8,152"], "a target scrolled off the top": ["0,-50 40x20", "right 52,8"], "off the bottom": ["10,690 40x20", "right 62,532"],
+      "off the left": ["-80,300 40x20", "right 8,230"], "nothing lit: in the middle": [null, "bottom 370,270"],
+    },
+    (hole) => {
+      const at = placePopover(hole === null ? null : box(hole), card, { width: 1000, height: 700 });
+      return `${at.side} ${at.left},${at.top}`;
+    },
+  );
+  expect(placePopover(null, card, { width: 200, height: 100 })).toEqual({ top: 8, left: 8, side: "bottom" });
+  table<string[], string[]>(
+    {
+      "nothing lit": [[], ["0,0 1000x600"]],
+      "a side panel": [["700,0 300x600"], ["0,0 700x600"]],
+      "a card and a side panel": [["200,100 120x60", "700,0 300x600"], ["0,0 200x600", "200,0 120x100", "200,160 120x440", "320,0 380x600"]],
+      "two areas one over the other": [["100,100 200x200", "250,150 200x100"], ["0,0 100x600", "100,0 200x100", "100,300 200x300", "300,0 150x150", "300,250 150x350", "450,0 550x600"]],
+      "one above the other": [["100,300 50x50", "100,100 50x50"], ["0,0 100x600", "100,0 50x100", "100,150 50x150", "100,350 50x250", "150,0 850x600"]],
+      "running off the window": [["-50,-50 100x100"], ["0,50 50x550", "50,0 950x600"]],
+      "an empty area": [["100,100 0x50"], ["0,0 1000x600"]],
+    },
+    (areas) => blockerRects(areas.map(box), { width: 1000, height: 600 }).map((r) => `${r.left},${r.top} ${r.width}x${r.height}`),
+  );
 });
 
-/**
- * #911 — the teardown. The machine decides WHEN (the hook plays it): once, at any
- * exit — the end card (a Full tour chaining on included), a clean stop, a quit —
- * and never while the tour is under way.
- */
-describe("tidying up", () => {
-  const TIDY: TourTidyUp = { id: "x", failureTitle: "x", run: async () => {} };
-  const tidyTour = (...steps: TourStep[]): TourDef => ({ ...tourOf(...steps), teardown: [TIDY] });
-
-  it("is due at the end card, once", () => {
-    const tour = tidyTour(step("a"));
-    let run = startTour(tour, obs(["#a"]));
-    expect(shouldTidyUp(tour, run), "not during the tour").toBe(false);
-    run = confirmStep(tour, run, obs(["#a"]));
-    expect(run.phase).toBe("finished");
-    expect(exitOf(run)).toBe("finish");
-    expect(shouldTidyUp(tour, run)).toBe(true);
-    run = markTidiedUp(run);
-    expect(shouldTidyUp(tour, run), "not a second time").toBe(false);
-    expect(shouldTidyUp(tour, run, "quit"), "not even on the way out").toBe(false);
-  });
-
-  it("is due on a clean stop: a target that never appeared", () => {
-    const tour = tidyTour(step("a"));
-    let run = startTour(tour, obs([]));
-    run = observeTour(tour, run, obs([]), 0);
-    expect(shouldTidyUp(tour, run)).toBe(false);
-    run = observeTour(tour, run, obs([]), DEFAULT_TARGET_TIMEOUT_MS);
-    expect(run.phase).toBe("failed");
-    expect(exitOf(run)).toBe("stopped");
-    expect(shouldTidyUp(tour, run)).toBe(true);
-  });
-
-  it("is due on a clean stop: a refusal", () => {
-    const tour = tidyTour(step("a", { refused: () => "no harness on PATH" }));
-    const run = observeTour(tour, startTour(tour, obs(["#a"])), obs(["#a"]), 0);
-    expect(run.phase).toBe("failed");
-    expect(shouldTidyUp(tour, run)).toBe(true);
-  });
-
-  it("is due on a quit, from a step or from the intro card", () => {
-    const tour = tidyTour(step("a"), step("b"));
-    const running = startTour(tour, obs(["#a"]));
-    expect(shouldTidyUp(tour, running, "quit")).toBe(true);
-    const intro = startTour(
-      { ...tour, intro: { title: "", body: "", footnote: "", prepare: [] } },
-      obs(),
-    );
-    expect(intro.phase).toBe("intro");
-    expect(shouldTidyUp(tour, intro)).toBe(false);
-    expect(shouldTidyUp(tour, intro, "quit")).toBe(true);
-  });
-
-  it("is never due for a tour that installs nothing", () => {
-    const tour = tourOf(step("a"));
-    const run = confirmStep(tour, startTour(tour, obs(["#a"])), obs(["#a"]));
-    expect(run.phase).toBe("finished");
-    expect(shouldTidyUp(tour, run)).toBe(false);
-    expect(shouldTidyUp(tour, run, "quit")).toBe(false);
-  });
-
-  it("starts every tour untidied", () => {
-    const tour = tidyTour(step("a"));
-    expect(startTour(tour, obs(["#a"])).tidiedUp).toBe(false);
-  });
+afterEach(() => {
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
 });
 
-// #911 — the panel a gesture opens: lit read-only, with side bubbles on it.
-describe("read-only areas and side bubbles", () => {
-  const aside = { target: "#prompt", text: "The Run's input." };
+it("a panel shown read-only can be explored, never changed", async () => {
+  document.body.innerHTML = `
+    <aside>
+      <button role="tab">Edit</button><button aria-expanded="false">Fold</button><button aria-expanded="false" aria-haspopup="menu">Menu</button>
+      <button>Save</button><button id="explore">Terminal</button><button id="target">code</button>
+      <textarea>original</textarea><input value="implementer" /><label><input type="checkbox" />isolated</label>
+      <select><option>eq</option><option>ne</option></select><div contenteditable="true">body</div>
+    </aside>
+    <button>Elsewhere</button><textarea id="free">free</textarea>`;
+  const get = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+  const clicked: string[] = [];
+  const buttons = [...document.querySelectorAll("button")];
+  for (const button of buttons) button.addEventListener("click", () => clicked.push(button.textContent!));
+  const fields = () => [...document.querySelectorAll<HTMLInputElement>("textarea, input:not([type])")].map((field) => field.value);
+  const user = userEvent.setup();
+  const tryAll = async () => {
+    clicked.length = 0;
+    for (const button of buttons) await user.click(button);
+    for (const field of ["[contenteditable]", "aside textarea", "aside input", "#free"]) await user.type(get(field), "!");
+    await user.click(get("label"));
+    return { clicked: [...clicked], fields: fields(), rich: get("[contenteditable]").textContent, ticked: get<HTMLInputElement>("[type=checkbox]").checked };
+  };
 
-  it("shows a step's side bubbles only once its condition holds", () => {
-    const s = opensNext("start", "#inspector", { asides: () => [aside] });
-    expect(stepAsides(s, obs(["#start"]))).toEqual([]);
-    expect(stepAsides(s, obs(["#start", "#inspector"]))).toEqual([aside]);
-  });
+  let scope: ReadOnlyScope | null = { regions: [get("aside")], open: [get("#target")], explore: ["#explore", "not a [selector"] };
+  const uninstall = installReadOnlyGuard(() => scope);
+  expect(await tryAll()).toEqual({ clicked: ["Edit", "Fold", "Terminal", "code", "Elsewhere"], fields: ["original", "implementer", "free!"], rich: "body", ticked: false });
+  await user.click(get("aside input"));
+  expect(document.activeElement).not.toBe(get("aside input"));
 
-  it("shows them from the start on an acknowledge step, which has nothing to wait for", () => {
-    expect(stepAsides(step("read", { asides: () => [aside] }), obs())).toEqual([aside]);
+  /** Is the event let through? */
+  const passes = (selector: string, type: string, init: object = {}) => {
+    const event = type === "keydown" ? new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init }) : new Event(type, { bubbles: true, cancelable: true });
+    return fireEvent(get(selector), event);
+  };
+  const keys = [{ key: "ArrowLeft" }, { key: "End" }, { key: "Tab" }, { key: "Escape" }, { key: "c", ctrlKey: true }, { key: "A", metaKey: true }, { key: "v", ctrlKey: true }, { key: "x", ctrlKey: true }, { key: "a" }, { key: "Backspace" }, { key: "Enter" }, { key: " " }];
+  const through = (selector: string) => keys.filter((init) => passes(selector, "keydown", init)).map((init) => init.key);
+  expect({ text: through("aside textarea"), list: through("select"), save: through("aside button:nth-of-type(4)"), tab: through("[role=tab]"), free: through("#free").length }).toEqual({
+    text: ["ArrowLeft", "End", "Tab", "Escape", "c", "A"], list: ["Tab", "Escape"], save: keys.map((init) => init.key).filter((key) => key !== "Enter" && key !== " "), tab: keys.map((init) => init.key), free: keys.length,
   });
+  const events = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "auxclick", "beforeinput", "paste", "cut", "drop", "wheel"];
+  const allowed = (selector: string) => events.filter((type) => passes(selector, type));
+  // The panel itself, between its controls, has nothing to change.
+  expect([allowed("aside textarea"), allowed("select"), allowed("#target"), allowed("#free"), allowed("aside")]).toEqual([["wheel"], ["wheel"], events, events, events]);
 
-  it("has neither when the step declares none", () => {
-    expect(stepAsides(step("a"), obs())).toEqual([]);
-    expect(stepReadOnly(step("a"), obs())).toEqual([]);
-  });
+  // A drop or a key can reach a bare text, or the page itself.
+  const onto = (target: Node, event: Event) => fireEvent(target, event);
+  const drop = () => new Event("drop", { bubbles: true, cancelable: true });
+  expect([onto(get("[contenteditable]").firstChild!, drop()), onto(get("body > button").firstChild!, drop()), onto(document, drop()), onto(document, new KeyboardEvent("keydown", { key: "a", cancelable: true }))]).toEqual([false, true, true, true]);
 
-  it("resolves the read-only areas against the observation", () => {
-    const s = step("a", { readOnly: (o) => (o.present("#panel") ? ["#panel"] : []) });
-    expect(stepReadOnly(s, obs())).toEqual([]);
-    expect(stepReadOnly(s, obs(["#panel"]))).toEqual(["#panel"]);
-  });
+  scope = null;
+  const everything = { clicked: buttons.map((button) => button.textContent), rich: "!body", ticked: true };
+  expect(await tryAll()).toMatchObject({ ...everything, fields: ["original!", "implementer!", "free!!"] });
+  scope = { regions: [get("aside")], open: [], explore: [] };
+  uninstall();
+  expect(await tryAll()).toMatchObject({ clicked: everything.clicked, fields: ["original!!", "implementer!!", "free!!!"] });
 });
 
-describe("replaying the previous step (Rejeu d'étape)", () => {
-  /** Run a tour up to step `index`, as if the user had walked it. */
-  function at(tour: TourDef, index: number, o: TourObservation): TourRun {
-    return { ...startTour(tour, o), index, phase: "running" };
-  }
-
-  it("refuses on step 1: there is nothing before it", () => {
-    const tour = tourOf(opensNext("a", "#opened"), step("b"));
-    const o = obs(["#a", "#opened"]);
-    const run = startTour(tour, o);
-    expect(canGoBack(tour, run, o)).toBe(false);
-    expect(goBack(tour, run, o)).toBe(run);
-  });
-
-  it("refuses on the intro card, the stop card and the end card", () => {
-    const tour = tourOf(opensNext("a", "#opened"), step("b"));
-    const o = obs(["#a", "#opened"]);
-    for (const phase of ["intro", "failed", "finished"] as const) {
-      const run: TourRun = { ...at(tour, 1, o), phase };
-      expect(canGoBack(tour, run, o)).toBe(false);
-      expect(goBack(tour, run, o)).toBe(run);
-    }
-  });
-
-  it("replays a satisfied step: shown again, waits for Next, never fails, even with its target gone", () => {
-    // « Create it » after the dialog closed: the condition holds, the target is gone.
-    const tour = tourOf(step("create", { done: (o) => o.present("#editor") }), step("b"));
-    const o = obs(["#editor", "#b"]);
-    expect(canGoBack(tour, at(tour, 1, o), o)).toBe(true);
-    let run = goBack(tour, at(tour, 1, o), o);
-    expect(run.index).toBe(0);
-    expect(run.satisfiedOnEntry).toBe(true);
-    expect(run.missingSince).toBeNull();
-    expect(run.failure).toBeNull();
-    expect(needsConfirm(tour, run, o)).toBe(true);
-    expect(canAdvance(tour, run, o)).toBe(true);
-    // It neither slides on by itself nor starts a missing-target countdown.
-    for (const now of [1_000, 10_000, 60_000]) run = observeTour(tour, run, o, now);
-    expect(run.index).toBe(0);
-    expect(run.phase).toBe("running");
-    expect(run.missingSince).toBeNull();
-  });
-
-  it("replays an unsatisfied step whose target is on screen as a live step", () => {
-    const tour = tourOf(opensNext("a", "#opened"), step("b"));
-    const o = obs(["#a", "#b"]);
-    expect(canGoBack(tour, at(tour, 1, o), o)).toBe(true);
-    let run = goBack(tour, at(tour, 1, o), o);
-    expect(run.index).toBe(0);
-    expect(run.satisfiedOnEntry).toBe(false);
-    expect(needsConfirm(tour, run, o)).toBe(false);
-    // Its gesture advances the tour as before.
-    run = observeTour(tour, run, obs(["#a", "#opened"]), 100);
-    expect(run.index).toBe(1);
-  });
-
-  it("refuses when the step before is neither satisfied nor on screen", () => {
-    const tour = tourOf(opensNext("a", "#opened"), step("b"));
-    const o = obs(["#b"]);
-    const run = at(tour, 1, o);
-    expect(canGoBack(tour, run, o)).toBe(false);
-    expect(goBack(tour, run, o)).toBe(run);
-  });
-
-  it("a step flagged replayNeedsTarget is replayable only with its target on screen, condition or not", () => {
-    // « Name the pipeline »: its condition holds for good once the pipeline
-    // exists, but its field left with the dialog.
-    const tour = tourOf(
-      step("name", { target: () => ["#field"], done: (o) => o.present("#editor"), replayNeedsTarget: true }),
-      step("b"),
-    );
-    const gone = obs(["#editor", "#b"]);
-    expect(canGoBack(tour, at(tour, 1, gone), gone)).toBe(false);
-    expect(goBack(tour, at(tour, 1, gone), gone)).toEqual(at(tour, 1, gone));
-    const shown = obs(["#editor", "#field", "#b"]);
-    expect(canGoBack(tour, at(tour, 1, shown), shown)).toBe(true);
-    const run = goBack(tour, at(tour, 1, shown), shown);
-    expect(run.index).toBe(0);
-    expect(needsConfirm(tour, run, shown)).toBe(true);
-  });
-
-  it("needs every target of a multi-target step on screen", () => {
-    const tour = tourOf(
-      step("a", { target: () => ["#x", "#y"], done: (o) => o.present("#opened") }),
-      step("b"),
-    );
-    expect(canGoBack(tour, at(tour, 1, obs(["#x"])), obs(["#x"]))).toBe(false);
-    expect(canGoBack(tour, at(tour, 1, obs(["#x", "#y"])), obs(["#x", "#y"]))).toBe(true);
-  });
-
-  it("refuses a step the app is refusing right now: Previous never lands on a stop card", () => {
-    const tour = tourOf(
-      step("launch", { refused: (o) => o.text("#error"), done: (o) => o.present("#run") }),
-      step("b"),
-    );
-    const o = obs(["#launch", "#run"], { "#error": "no harness" });
-    expect(canGoBack(tour, at(tour, 1, o), o)).toBe(false);
-  });
-
-  it("replays a step that was skipped", () => {
-    const tour = tourOf(step("optional", { skippable: true, done: (o) => o.present("#opened") }), step("b"));
-    const o = obs(["#optional", "#b"]);
-    let run = skipStep(tour, startTour(tour, o), o);
-    expect(run.index).toBe(1);
-    expect(canGoBack(tour, run, o)).toBe(true);
-    run = goBack(tour, run, o);
-    expect(run.index).toBe(0);
-    expect(currentStep(tour, run)?.id).toBe("optional");
-  });
-
-  it("Previous then Next comes back to the starting step, which plays by its normal rules", () => {
-    const tour = tourOf(
-      step("name", { done: (o) => o.present("#named") }),
-      step("add", { done: (o) => o.present("#node") }),
-      step("c"),
-    );
-    const o = obs(["#named", "#add"]);
-    let run = at(tour, 1, o);
-    run = goBack(tour, run, o);
-    expect(run.index).toBe(0);
-    run = confirmStep(tour, run, o);
-    expect(run.index).toBe(1);
-    expect(currentStep(tour, run)?.id).toBe("add");
-    expect(needsConfirm(tour, run, o)).toBe(false);
-    run = observeTour(tour, run, obs(["#named", "#add", "#node"]), 100);
-    expect(run.index).toBe(2);
-  });
-
-  describe("a replayed step the reader undoes: Next follows the current state", () => {
-    const named = (v: string) => obs(["#name", "#b"], { "#f": v });
-    const tour = tourOf(step("name", { done: (o) => (o.value("#f") ?? "") !== "" }), step("b"));
-
-    it("disables Next once the field is cleared, though the step was satisfied on entry", () => {
-      const run = goBack(tour, at(tour, 1, named("implementer")), named("implementer"));
-      expect(run.satisfiedOnEntry).toBe(true);
-      expect(canAdvance(tour, run, named(""))).toBe(false);
-      expect(needsConfirm(tour, run, named(""))).toBe(true);
-    });
-
-    it("refuses Next while the field is cleared", () => {
-      const run = goBack(tour, at(tour, 1, named("implementer")), named("implementer"));
-      const confirmed = confirmStep(tour, run, named(""));
-      expect(confirmed).toBe(run);
-      expect(currentStep(tour, confirmed)?.id).toBe("name");
-    });
-
-    it("redone, waits for Next without advancing on its own, then Next moves on", () => {
-      let run = goBack(tour, at(tour, 1, named("implementer")), named("implementer"));
-      run = observeTour(tour, run, named(""), 100);
-      run = observeTour(tour, run, named("implementer"), 200);
-      expect(run.index).toBe(0);
-      expect(canAdvance(tour, run, named("implementer"))).toBe(true);
-      run = confirmStep(tour, run, named("implementer"));
-      expect(currentStep(tour, run)?.id).toBe("b");
-    });
-  });
+it("the wheel over the dim scrolls the app beneath it", () => {
+  document.body.innerHTML = `<div id="dim"><i></i></div><section style="overflow-y: auto; overflow-x: hidden"><div id="fits" style="overflow-x: auto; overflow-y: auto"><label></label></div><div id="cut" style="overflow-x: hidden; overflow-y: clip"><em></em></div></section><nav style="overflow-x: scroll"></nav><p></p>`;
+  const get = (selector: string) => document.querySelector(selector)!;
+  const size = (selector: string, width: [number, number], height: [number, number]) =>
+    Object.entries({ clientWidth: width[0], scrollWidth: width[1], clientHeight: height[0], scrollHeight: height[1] }).forEach(([key, value]) => Object.defineProperty(get(selector), key, { value }));
+  size("section", [300, 900], [100, 4_000]);
+  size("#fits", [300, 300], [100, 100]);
+  size("nav", [300, 900], [40, 60]);
+  size("#cut", [300, 900], [100, 4_000]); // cut, not scrolled
+  let under: string[] = [];
+  document.elementsFromPoint = () => under.map(get);
+  const wheel = (elements: string[], init: WheelEventInit) => {
+    under = elements;
+    return relayWheel(get("#dim"), new WheelEvent("wheel", init));
+  };
+  const scrolled = () => [get("section").scrollLeft, get("section").scrollTop];
+  const row = ["i", "#dim", "label", "#fits", "section"];
+  expect(wheel(row, { deltaX: 3, deltaY: 120 })).toBe(get("section"));
+  expect(scrolled()).toEqual([3, 120]);
+  expect(wheel(["em"], {})).toBe(get("section"));
+  wheel(row, { deltaX: 1, deltaY: 3, deltaMode: 1 });
+  expect(scrolled()).toEqual([19, 168]);
+  wheel(row, { deltaX: 1, deltaY: -1, deltaMode: 2 });
+  expect(scrolled()).toEqual([319, 68]);
+  expect(wheel(["i", "#dim", "p"], { deltaY: 10 })).toBe(document.scrollingElement ?? document.documentElement);
+  expect(wheel(["i", "#dim"], { deltaY: 10 })).toBeNull();
+  // A strip that only scrolls sideways.
+  expect([wheel(["nav"], { deltaX: 30 }), get("nav").scrollLeft]).toEqual([get("nav"), 30]);
+  expect(scrolled()).toEqual([319, 68]);
 });

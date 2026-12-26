@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./instance";
 
 // Layer 4 (e2e) per ADR 0004: the Settings surface in a real browser over a real daemon.
 // The category rail and the section column, the search line, a setting changed then
@@ -13,7 +13,7 @@ test.beforeEach(async ({ page, baseURL }) => {
   reaperTtl = settings.reaper_ttl_secs.effective;
 });
 
-// Shared daemon: put the value back as it was.
+// The next file of this worker has the same daemon: put the value back as it was.
 test.afterEach(async ({ page, baseURL }) => {
   await page.request.put(`${baseURL}/settings`, { data: { reaper_ttl_secs: reaperTtl } });
 });

@@ -1,43 +1,66 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { settle } from "../../test/daemon";
+import { seen } from "../../test/seen";
+import { toast as kitToast } from "./kit";
 import Toaster from "./Toaster";
-import { resetToasts, showToast, toast } from "./toast";
+import { resetToasts, showToast } from "./toast";
 
-beforeEach(() => vi.useFakeTimers());
+beforeEach(() => void vi.useFakeTimers());
 afterEach(() => {
+  cleanup();
   resetToasts();
   vi.useRealTimers();
 });
 
-describe("Toaster", () => {
-  it("drops a toast after a few seconds", () => {
-    render(<Toaster />);
-    act(() => toast("Run failed to start", "error"));
-    expect(screen.getByTestId("toast-error")).toBeTruthy();
-    act(() => vi.advanceTimersByTime(6000));
-    expect(screen.queryByTestId("toast-error")).toBeNull();
+it("each kind of message has its icon, its colour and its voice, the whole text on hover, and the action it offers runs once", () => {
+  const undo = vi.fn();
+  const { container } = render(<Toaster />);
+  act(() => {
+    kitToast("Deployed staging", "success", { title: "Done", actionLabel: "Undo", onAction: undo });
+    kitToast("Copied");
+    kitToast("Low on disk", "warning", { actionLabel: "Open" });
+    showToast({ kind: "error", title: "Not resumed", message: "cause", detail: "cause: and why, at length" });
+    showToast({ kind: "info", title: "Update", message: <b>ready</b> });
   });
+  expect(seen(container, { titles: true })).toEqual([
+    "<circle-check> Done: Deployed staging‹Done: Deployed staging› [Undo] [<x> Dismiss]‹Dismiss›",
+    "<info> Copied‹Copied› [<x> Dismiss]‹Dismiss›",
+    "<triangle-alert> Low on disk‹Low on disk› [<x> Dismiss]‹Dismiss›",
+    "<circle-alert> Not resumed: cause‹Not resumed: cause: and why, at length› [<x> Dismiss]‹Dismiss›",
+    "<info> Update: ready‹Update› [<x> Dismiss]‹Dismiss›",
+  ]);
+  expect([...container.querySelectorAll("[data-st]")].map((t) => [t.getAttribute("data-testid"), t.getAttribute("role"), t.getAttribute("data-st")])).toEqual([
+    ["toast-success", "status", "done"],
+    ["toast-info", "status", "running"],
+    ["toast-warning", "alert", "await"],
+    ["toast-error", "alert", "failed"],
+    ["toast-info", "status", "running"],
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "Dismiss" })[0]);
+  expect(undo).toHaveBeenCalledOnce();
+  expect(seen(container)).toEqual(["<triangle-alert> Low on disk [<x> Dismiss]", "<circle-alert> Not resumed: cause [<x> Dismiss]", "<info> Update: ready [<x> Dismiss]"]);
+});
 
-  it("keeps it while the pointer is over it, then counts again from the start", () => {
-    render(<Toaster />);
-    act(() => toast("Page “a-very-long-name” is not mounted: this link can't be opened", "error"));
-    const shown = screen.getByTestId("toast-error");
-    act(() => vi.advanceTimersByTime(5000));
-    fireEvent.pointerEnter(shown);
-    act(() => vi.advanceTimersByTime(20_000));
-    expect(screen.getByTestId("toast-error")).toBeTruthy();
-    fireEvent.pointerLeave(shown);
-    act(() => vi.advanceTimersByTime(5000));
-    expect(screen.getByTestId("toast-error")).toBeTruthy();
-    act(() => vi.advanceTimersByTime(1000));
-    expect(screen.queryByTestId("toast-error")).toBeNull();
-  });
-
-  it("shows a summary, its full text in the tooltip", () => {
-    render(<Toaster />);
-    act(() => showToast({ kind: "info", title: "Not resumed", message: "cause", detail: "cause: and why, at length" }));
-    const text = screen.getByTestId("toast-info").querySelector(".d-toast__text");
-    expect(text?.textContent).toBe("Not resumed: cause");
-    expect(text?.getAttribute("title")).toBe("Not resumed: cause: and why, at length");
-  });
+it("a message leaves after 6 s, waits while the pointer is on it, then counts again from the start", async () => {
+  render(<Toaster />);
+  act(() => showToast({ kind: "error", message: "Page is not mounted" }));
+  const shown = () => screen.queryByTestId("toast-error") !== null;
+  const steps: [string, () => unknown, boolean][] = [
+    ["5.9 s", () => settle(5900), true],
+    ["the pointer comes, 20 s", () => (fireEvent.pointerEnter(screen.getByTestId("toast-error")), settle(20_000)), true],
+    ["it goes, 5.9 s", () => (fireEvent.pointerLeave(screen.getByTestId("toast-error")), settle(5900)), true],
+    ["the last tenth", () => settle(100), false],
+  ];
+  const got = [];
+  for (const [name, gesture] of steps) {
+    await gesture();
+    got.push([name, shown()]);
+  }
+  expect(got).toEqual(steps.map(([name, , there]) => [name, there]));
+  // One nobody goes near.
+  act(() => showToast({ kind: "error", message: "Page is not mounted" }));
+  await settle(6000);
+  expect(shown()).toBe(false);
 });

@@ -1,7 +1,7 @@
-import { test, expect, type Browser, type Page } from "@playwright/test";
+import { test, expect, STORAGE, type Browser, type Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { confirmSaveVersion, openPipelineForEdit } from "./helpers";
+import { confirmSaveVersion, E2E_BASE_URL, openPipelineForEdit } from "./helpers";
 
 // Layer 3b — ADR-0088: a pipeline of the registry is edited in a shared draft.
 // Two browsers on the same pipeline see each other's changes, selection and
@@ -75,23 +75,7 @@ const BETA = `  - id: beta
 `;
 
 async function second(browser: Browser): Promise<Page> {
-  const baseURL = test.info().project.use.baseURL!;
-  const context = await browser.newContext({
-    baseURL,
-    // The suite's own storage (playwright.config.ts): no tour, the UI scale at 100 %.
-    storageState: {
-      cookies: [],
-      origins: [
-        {
-          origin: baseURL,
-          localStorage: [
-            { name: "pdo.tour.offered", value: "1" },
-            { name: "pdo.ui.scale", value: "100" },
-          ],
-        },
-      ],
-    },
-  });
+  const context = await browser.newContext({ baseURL: E2E_BASE_URL, storageState: STORAGE });
   return context.newPage();
 }
 

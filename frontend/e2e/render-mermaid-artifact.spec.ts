@@ -1,9 +1,8 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import { expectNonZeroBBox } from "./assertions";
-import { cleanupRuns, runBody, showTerminalTab, E2E_HOME } from "./helpers";
+import { cleanupRuns, runBody, showTerminalTab, E2E_HOME, E2E_TARGET_REPO, openRun, openNode } from "./helpers";
 
 // Layer 3b — mermaid rendering in MarkdownArtifactModal (#240, ADR-0013).
 // jsdom can't execute mermaid (no SVG getBBox), so this is the meaningful
@@ -13,8 +12,6 @@ import { cleanupRuns, runBody, showTerminalTab, E2E_HOME } from "./helpers";
 // execute script under securityLevel:'strict'; and a non-mermaid fence is left
 // as a normal code block.
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
 const PIPELINE_NAME = `e2e-render-mermaid-${process.pid}-${Date.now()}`;
 // Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059), not in the
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
@@ -145,7 +142,6 @@ let runId: string;
 const runIds: string[] = [];
 
 test.beforeAll(async () => {
-  process.env.PDO_TMUX_CMD_OVERRIDE = "exec sleep 600";
   await fs.mkdir(PROMPTS_DIR, { recursive: true });
   await fs.writeFile(PIPELINE_PATH, SEED_YAML);
   await fs.writeFile(path.join(PROMPTS_DIR, "diagrammer.md"), ROLE_PROMPT);
@@ -154,19 +150,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await fs.rm(PIPELINE_PATH, { force: true });
   await fs.rm(PROMPTS_DIR, { recursive: true, force: true });
-  delete process.env.PDO_TMUX_CMD_OVERRIDE;
   await cleanupRuns(...runIds);
-  const { execSync } = await import("node:child_process");
-  for (const id of runIds) {
-    try {
-      // kill-session only — never `kill <pid>` (would take down the tmux server).
-      execSync(`tmux kill-session -t pdo-${id}-diagrammer-iter-1`, {
-        stdio: "ignore",
-      });
-    } catch {
-      // session may already be dead
-    }
-  }
 });
 
 async function createRunAndSeedArtifacts(baseURL: string) {
@@ -181,7 +165,7 @@ async function createRunAndSeedArtifacts(baseURL: string) {
   runIds.push(runId);
 
   const iterDir = path.join(
-    WORKSPACE_ROOT,
+    E2E_TARGET_REPO,
     ".pdo",
     "runs",
     runId,
@@ -199,20 +183,16 @@ async function createRunAndSeedArtifacts(baseURL: string) {
   return runId;
 }
 
-async function openNode(page: Page) {
+async function openDiagrammer(page: Page) {
   await page.goto("/");
   await expect(page.getByLabel("Daemon: connected")).toBeVisible({
     timeout: 10_000,
   });
-  await page.locator(`[data-run-row="${runId}"]`).click({ timeout: 5_000, position: { x: 5, y: 5 } });
+  await openRun(page, runId);
 
   const reactFlow = page.locator(".react-flow");
   await expect(reactFlow).toBeVisible({ timeout: 5_000 });
-  await page.waitForTimeout(500);
-
-  const node = page.getByText("diagrammer", { exact: true }).first();
-  await expect(node).toBeVisible({ timeout: 3_000 });
-  await node.click();
+  await openNode(page, "diagrammer");
   await showTerminalTab(page);
 
   // Opening a live run auto-selects the running node with its terminal expanded
@@ -260,7 +240,7 @@ test("renders, degrades, secures and ignores non-mermaid fences", async ({
   });
 
   await createRunAndSeedArtifacts(baseURL!);
-  await openNode(page);
+  await openDiagrammer(page);
 
   // 1) Valid flowchart → an <svg> with a non-zero box; the fence text is consumed.
   await openPort(page, "good");
@@ -334,7 +314,8 @@ test("renders, degrades, secures and ignores non-mermaid fences", async ({
       '[data-testid="mermaid-diagram"], [data-testid="mermaid-error"]',
     ),
   ).toBeVisible({ timeout: 10_000 });
-  await page.waitForTimeout(300); // give any (blocked) onerror a chance to fire
+  // An image of the page's own that fails: once its onerror ran, the diagram's would have too.
+  await page.evaluate(() => new Promise((failed) => Object.assign(new Image(), { onerror: failed, src: "data:image/png,no" })));
   expect(await page.evaluate(() => (window as Window & { __mermaidXss?: number }).__mermaidXss)).toBeUndefined();
   await closeModal(page);
 
@@ -356,7 +337,7 @@ test("zooms a mermaid block in place: wheel scrolls, Ctrl + wheel zooms, drag pa
   baseURL,
 }) => {
   await createRunAndSeedArtifacts(baseURL!);
-  await openNode(page);
+  await openDiagrammer(page);
   await openPort(page, "tall");
 
   const block = page.locator('[data-testid="mermaid-zoom"]');
@@ -474,7 +455,7 @@ test("Expand opens a diagram in the Visionneuse, among the document's series; th
 }) => {
   await page.route("**/e2e-series.png", (route) => route.fulfill({ body: PNG, contentType: "image/png" }));
   await createRunAndSeedArtifacts(baseURL!);
-  await openNode(page);
+  await openDiagrammer(page);
   await openPort(page, "series");
 
   const blocks = page.locator('[data-testid="mermaid-zoom"]');

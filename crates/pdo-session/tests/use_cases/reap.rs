@@ -52,5 +52,6 @@ fn no_session_no_snapshot() {
     let root = tempfile::tempdir().unwrap();
     let tmux = FakeTmux::with_sessions(&[]);
     assert!(!snapshot_pane(&*tmux, root.path(), "r1", "worker", 1));
-    assert!(!pane_snapshot_path(root.path(), "worker", 1).exists());
+    // Not even the folder it would be in.
+    assert!(std::fs::read_dir(root.path()).unwrap().next().is_none());
 }

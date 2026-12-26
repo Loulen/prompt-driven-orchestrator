@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 
 // Layer 3b (testing pyramid per ADR 0004). The footer version must mirror the
 // daemon's compiled version exposed on GET /sessions (#139) — the assertion

@@ -1,21 +1,14 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { confirmSaveVersion, openPipelineForEdit, runMultipart, E2E_TARGET_REPO, E2E_HOME } from "./helpers";
-import type { Page } from "@playwright/test";
+import { confirmSaveVersion, openPipelineForEdit, runMultipart, E2E_TARGET_REPO, E2E_HOME, leaveNoRun, openRun } from "./helpers";
+
+test.afterAll(leaveNoRun);
 
 // The dirty edit canvas raises an "External edit conflict" modal when the
 // pipeline file changes on disk while the tab has unsaved edits. Cross-test
 // file-watch noise can trip it during a full-suite run; dismiss it (keep
 // canvas) so it does not intercept toolbar clicks. No-op when absent.
-async function dismissConflictIfPresent(page: Page): Promise<void> {
-  const backdrop = page.getByTestId("conflict-modal-backdrop");
-  if (await backdrop.isVisible().catch(() => false)) {
-    await page.keyboard.press("Escape");
-    await expect(backdrop).not.toBeVisible({ timeout: 2_000 });
-  }
-}
-
 // Layer 3b — Pipeline info panel (refs #56, #69, #385, ADR 0004).
 // Verifies:
 // 1. Clicking the toolbar `i` icon opens the PipelineInfoPanel.
@@ -77,14 +70,12 @@ edges:
 `;
 
 test.beforeAll(async () => {
-  process.env.PDO_TMUX_CMD_OVERRIDE = 'exec sh -c "cat"';
   await fs.mkdir(PIPELINE_DIR, { recursive: true });
   await fs.writeFile(PIPELINE_PATH, SEED_YAML);
 });
 
 test.afterAll(async () => {
   await fs.rm(PIPELINE_PATH, { force: true });
-  delete process.env.PDO_TMUX_CMD_OVERRIDE;
 });
 
 test("clicking toolbar info opens pipeline info panel with metadata", async ({
@@ -107,8 +98,7 @@ test("clicking toolbar info opens pipeline info panel with metadata", async ({
   const { run_id } = await resp.json();
 
   // Select the run in the left panel
-  await page.locator(`[data-run-row="${run_id}"]`).click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  await page.waitForTimeout(500);
+  await openRun(page, run_id);
 
   // Click the toolbar info button
   const infoBtn = page.getByTestId("toolbar-info");
@@ -156,22 +146,6 @@ test("clicking toolbar info opens pipeline info panel with metadata", async ({
   await page.getByTestId("info-panel-close").click();
   await expect(infoPanel).not.toBeVisible();
 
-  // Cleanup tmux sessions
-  const { execSync } = await import("node:child_process");
-  try {
-    execSync(`tmux kill-session -t pdo-${run_id}-worker-iter-1`, {
-      stdio: "ignore",
-    });
-  } catch {
-    // ok
-  }
-  try {
-    execSync(`tmux kill-session -t pdo-mgr-${run_id}`, {
-      stdio: "ignore",
-    });
-  } catch {
-    // ok
-  }
 });
 
 test("clicking a node closes the pipeline info panel (#69)", async ({
@@ -238,20 +212,17 @@ test("YAML tab shows serialized pipeline and updates on mutation (#69)", async (
   // (Node | Note) — open it, then pick "Node" (`add-menu-node`), which inserts a
   // isolated node whose default name is "implementer" (node ids are random
   // nanoids, no longer `node-N`).
-  await dismissConflictIfPresent(page);
   await page.getByTestId("toolbar-add").click();
   await page.getByTestId("add-menu-node").click();
-  await page.waitForTimeout(500);
+  await expect(page.locator(".react-flow__node").filter({ hasText: "implementer" })).toBeVisible();
 
   // The YAML tab shows the document as the daemon saves it (#673), so the new
   // node appears there once the pipeline is saved.
-  await dismissConflictIfPresent(page);
   await page.getByTestId("save-button").click();
   await confirmSaveVersion(page);
   await expect(page.getByTestId("saved-ago")).toBeVisible({ timeout: 5_000 });
 
   // Re-open the info panel and check YAML tab reflects the new node
-  await dismissConflictIfPresent(page);
   await infoBtn.click();
   await expect(infoPanel).toBeVisible({ timeout: 3_000 });
   await yamlTab.click();
@@ -275,7 +246,6 @@ test("template metadata is edited through Pipeline info, shown in YAML and saved
   await expect(page.getByTestId("pipeline-meta")).toHaveCount(0);
   await expect(page.getByText("Pipeline Inspector")).toHaveCount(0);
 
-  await dismissConflictIfPresent(page);
   await page.getByTestId("toolbar-info").click();
   const infoPanel = page.getByTestId("pipeline-info-panel");
   await expect(infoPanel).toBeVisible({ timeout: 3_000 });
@@ -342,8 +312,7 @@ test("library tab after a run: panel shows template, not the previous run", asyn
   expect(resp.status()).toBe(201);
   const { run_id } = await resp.json();
 
-  await page.locator(`[data-run-row="${run_id}"]`).click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  await page.waitForTimeout(500);
+  await openRun(page, run_id);
 
   // Sanity — open info panel on the run tab and confirm run metadata is shown.
   const infoBtn = page.getByTestId("toolbar-info");
@@ -363,10 +332,8 @@ test("library tab after a run: panel shows template, not the previous run", asyn
   // in the Runs tab also renders the pipeline name (`run-pipeline-name`), so we
   // must go through the Library tab to open the template, not match raw text.
   await openPipelineForEdit(page, PIPELINE_NAME);
-  await page.waitForTimeout(500);
 
   // Step 3 — open the info panel on the library tab.
-  await dismissConflictIfPresent(page);
   await infoBtn.click();
   await expect(infoPanel).toBeVisible({ timeout: 3_000 });
 
@@ -374,32 +341,7 @@ test("library tab after a run: panel shows template, not the previous run", asyn
   await expect(infoPanel).toContainText("template");
   await expect(infoPanel).not.toContainText(run_id.slice(-7));
   await expect(page.getByTestId("info-tab-manager")).toHaveCount(0);
-
-  // Cleanup tmux sessions
-  const { execSync } = await import("node:child_process");
-  for (const session of [
-    `pdo-${run_id}-worker-iter-1`,
-    `pdo-mgr-${run_id}`,
-  ]) {
-    try {
-      execSync(`tmux kill-session -t ${session}`, { stdio: "ignore" });
-    } catch {
-      // ok
-    }
-  }
 });
-
-// Shared tmux cleanup for a run created by the #385 cases below.
-async function killRunSessions(runId: string): Promise<void> {
-  const { execSync } = await import("node:child_process");
-  for (const session of [`pdo-${runId}-worker-iter-1`, `pdo-mgr-${runId}`]) {
-    try {
-      execSync(`tmux kill-session -t ${session}`, { stdio: "ignore" });
-    } catch {
-      // ok
-    }
-  }
-}
 
 test("selecting a different run closes the pipeline info panel (#385)", async ({
   page,
@@ -423,10 +365,7 @@ test("selecting a different run closes the pipeline info panel (#385)", async ({
   const runB = await mkRun();
 
   // Select run A and open the info overlay on it.
-  await page
-    .locator(`[data-run-row="${runA}"]`)
-    .click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  await page.waitForTimeout(500);
+  await openRun(page, runA);
   const infoBtn = page.getByTestId("toolbar-info");
   await expect(infoBtn).toBeVisible({ timeout: 3_000 });
   await infoBtn.click();
@@ -434,21 +373,13 @@ test("selecting a different run closes the pipeline info panel (#385)", async ({
   await expect(infoPanel).toBeVisible({ timeout: 3_000 });
 
   // Select the OTHER run → the overlay must auto-close (#385).
-  await page
-    .locator(`[data-run-row="${runB}"]`)
-    .click({ timeout: 5_000, position: { x: 5, y: 5 } });
+  await openRun(page, runB);
   await expect(infoPanel).not.toBeVisible({ timeout: 3_000 });
 
   // Reselecting the SAME (now-active) run must NOT reopen the overlay (no-op):
   // activeTabId is unchanged, so #385 does not fire.
-  await page
-    .locator(`[data-run-row="${runB}"]`)
-    .click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  await page.waitForTimeout(300);
+  await openRun(page, runB);
   await expect(infoPanel).not.toBeVisible();
-
-  await killRunSessions(runA);
-  await killRunSessions(runB);
 });
 
 test("selecting a Trigger surfaces its detail from behind the open info panel (#385)", async ({
@@ -492,10 +423,7 @@ test("selecting a Trigger surfaces its detail from behind the open info panel (#
   });
 
   // Open the info overlay on the run tab.
-  await page
-    .locator(`[data-run-row="${runId}"]`)
-    .click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  await page.waitForTimeout(500);
+  await openRun(page, runId);
   const infoBtn = page.getByTestId("toolbar-info");
   await expect(infoBtn).toBeVisible({ timeout: 3_000 });
   await infoBtn.click();
@@ -517,5 +445,4 @@ test("selecting a Trigger surfaces its detail from behind the open info panel (#
   });
 
   await page.request.delete(`${baseURL}/triggers/${triggerId}`);
-  await killRunSessions(runId);
 });

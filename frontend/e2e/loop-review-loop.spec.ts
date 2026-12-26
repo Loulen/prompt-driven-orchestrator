@@ -1,9 +1,7 @@
-import { test, expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
-import { openPipelineForEdit, cleanupRuns, runBody, E2E_HOME } from "./helpers";
+import { test, expect } from "./instance";
+import { openPipelineForEdit, E2E_HOME } from "./helpers";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 
 // Layer 5 — review-loop E2E (refs #52, ADR-0011).
 //
@@ -13,11 +11,8 @@ import { fileURLToPath } from "node:url";
 // start → implementer → reviewer → end with a reviewer→implementer back-edge
 // (verdict ≠ PASS) and a reviewer→end exit (verdict = PASS), wrapped in a
 // bounded region over [implementer, reviewer]. It verifies the region renders
-// with its counter in edit mode, then drives one full lap via mark_node_done
-// (impl done → reviewer FAIL) and asserts the region counter advances to 2/5.
+// with its counter in edit mode; its laps: journeys/review-loop.
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
 const PIPELINE_NAME = `e2e-loop-review-${process.pid}-${Date.now()}`;
 // Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059), not in the
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
@@ -82,8 +77,6 @@ loops:
     max_iter: 5
 `;
 
-let runId: string;
-
 test.beforeAll(async () => {
   await fs.mkdir(PIPELINE_DIR, { recursive: true });
   await fs.writeFile(PIPELINE_PATH, SEED_YAML);
@@ -91,26 +84,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await fs.rm(PIPELINE_PATH, { force: true });
-  await cleanupRuns(runId);
 });
-
-async function waitForNodeStatus(
-  page: Page,
-  baseURL: string,
-  rid: string,
-  nodeId: string,
-  status: string,
-  iter: number,
-) {
-  await expect(async () => {
-    const resp = await page.request.get(`${baseURL}/runs/${rid}`);
-    expect(resp.status()).toBe(200);
-    const json = await resp.json();
-    const node = json.nodes?.[nodeId];
-    expect(node?.status).toBe(status);
-    expect(node?.iter).toBe(iter);
-  }).toPass({ timeout: 10_000 });
-}
 
 test("loop region renders in edit mode with max-iter counter", async ({
   page,
@@ -148,66 +122,4 @@ test("loop region renders in edit mode with max-iter counter", async ({
   // afterAll deleting its pipeline file while this page's list still references
   // it) surfaces as a network 404, which is harness noise, not a page error.
   expect(consoleErrors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
-});
-
-test("loop run mode: region counter advances 1/5 → 2/5 over one lap", async ({
-  page,
-  baseURL,
-}) => {
-  await page.goto("/");
-  await expect(page.getByLabel("Daemon: connected")).toBeVisible({
-    timeout: 10_000,
-  });
-
-  // Create a run via the API.
-  const resp = await page.request.post(`${baseURL}/runs`, {
-    data: runBody({ pipeline: PIPELINE_NAME, input: "loop review E2E test" }),
-  });
-  expect(resp.status()).toBe(201);
-  const json = await resp.json();
-  runId = json.run_id;
-
-  // implementer starts the first lap.
-  await waitForNodeStatus(page, baseURL!, runId, "impl1", "running", 1);
-
-  // Select the run; the canvas renders the loop region with the live counter.
-  await page.locator(`[data-run-row="${runId}"]`).click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  const region = page.getByTestId("loop-region");
-  await expect(region).toBeVisible({ timeout: 5_000 });
-  const header = page.getByTestId("loop-region-header");
-  await expect(header).toContainText("1/5", { timeout: 5_000 });
-
-  const artifactsBase = path.join(
-    WORKSPACE_ROOT,
-    ".pdo",
-    "runs",
-    runId,
-    "worktree",
-    ".pdo",
-    "artifacts",
-  );
-  const seedOutput = async (nodeId: string, iter: number, port: string, body: string) => {
-    const dir = path.join(artifactsBase, nodeId, `iter-${iter}`, port);
-    await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(path.join(dir, "output.md"), body);
-  };
-  const markDone = async (nodeId: string, iter: number) => {
-    const r = await page.request.post(`${baseURL}/runs/${runId}/commands`, {
-      data: { kind: "mark_node_done", node_id: nodeId, iter },
-    });
-    expect(r.status()).toBe(200);
-  };
-
-  // implementer lap 1 done → reviewer lap 1 runs.
-  await seedOutput("impl1", 1, "out", "---\n---\n\nImplementation done.\n");
-  await markDone("impl1", 1);
-  await waitForNodeStatus(page, baseURL!, runId, "reviewer", "running", 1);
-
-  // reviewer FAILs → the back-edge (verdict ≠ PASS) re-enters the loop at lap 2.
-  await seedOutput("reviewer", 1, "review", "---\nverdict: FAIL\n---\n\nNeeds work.\n");
-  await markDone("reviewer", 1);
-  await waitForNodeStatus(page, baseURL!, runId, "impl1", "running", 2);
-
-  // The region counter reflects the new lap.
-  await expect(header).toContainText("2/5", { timeout: 5_000 });
 });

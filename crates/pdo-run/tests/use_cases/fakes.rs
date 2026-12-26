@@ -9,13 +9,13 @@ use pdo_harness::agent_choice::ResolvedCombo;
 use pdo_kernel::event_bus::EventBus;
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
-use pdo_pipeline::domain::pipeline::parse_pipeline;
+use pdo_pipeline::domain::pipeline::{parse_pipeline, LoopRegion};
 use pdo_run::application::ports::*;
 use pdo_run::domain::build_cache::PurgeReport;
 use pdo_run::domain::event::{edge_info_from_pipeline, node_def_from_pipeline, Event, EventKind};
 use pdo_run::domain::projection::project;
 use pdo_run::domain::run_summary::{summarize, RunSummary};
-use pdo_run::domain::state::{CostStat, RunState};
+use pdo_run::domain::state::{CostStat, LoopCost, RunState};
 use pdo_run::{Runs, RunsOptions, RunsPorts};
 use pdo_sandbox::application::ports::{SandboxProfileRepository, StoreError};
 use pdo_sandbox::domain::profile::draft::ProfileDraft;
@@ -37,6 +37,8 @@ pub struct Store {
     pub events: Mutex<Vec<Event>>,
     pub forgotten: Mutex<HashSet<String>>,
     pub broken: bool,
+    /// The Runs cannot be looked up by parent.
+    pub unindexed: Mutex<bool>,
     pub summaries: Mutex<BTreeMap<String, RunSummary>>,
     pub summaries_current: Mutex<bool>,
     pub failing_summary: Mutex<bool>,
@@ -163,7 +165,7 @@ impl EventStore for Store {
         node_id: &'a str,
     ) -> BoxFuture<'a, anyhow::Result<Vec<String>>> {
         Box::pin(async move {
-            if self.broken {
+            if self.broken || *self.unindexed.lock().unwrap() {
                 anyhow::bail!("failed to read the children");
             }
             let field = |e: &Event, key: &str| {
@@ -280,6 +282,8 @@ impl EventBus for Bus {
 #[derive(Default)]
 pub struct Disk {
     pub filled: Mutex<Vec<(String, usize)>>,
+    /// What each loop has cost.
+    pub loops: Mutex<HashMap<String, LoopCost>>,
 }
 
 impl LiveFacts for Disk {
@@ -312,6 +316,15 @@ impl LiveFacts for Disk {
             })
         })
     }
+
+    fn loop_costs<'a>(
+        &'a self,
+        _run: &'a RunState,
+        _events: &'a [Event],
+        _regions: &'a [LoopRegion],
+    ) -> BoxFuture<'a, HashMap<String, LoopCost>> {
+        Box::pin(async move { self.loops.lock().unwrap().clone() })
+    }
 }
 
 /// The managers with a live session.
@@ -338,6 +351,10 @@ pub struct FakeTmux {
     pub pasted: Mutex<Vec<(String, String)>>,
     /// The environment each session was created with (`new-session -e`).
     pub env: Mutex<std::collections::HashMap<String, Vec<(String, String)>>>,
+    /// What is on the screen of a session.
+    pub panes: Mutex<std::collections::HashMap<String, String>>,
+    /// When a session that is over was closed.
+    pub closed: Mutex<std::collections::HashMap<String, std::time::SystemTime>>,
 }
 
 impl Tmux for FakeTmux {
@@ -398,14 +415,17 @@ impl Tmux for FakeTmux {
     fn session_exists(&self, name: &str) -> bool {
         self.live.lock().unwrap().contains(name)
     }
+    fn session_closed_at(&self, name: &str) -> Option<std::time::SystemTime> {
+        self.closed.lock().unwrap().get(name).copied()
+    }
     fn server_alive(&self) -> Option<bool> {
         Some(true)
     }
     fn list_pdo_sessions(&self) -> HashSet<String> {
         self.live.lock().unwrap().clone()
     }
-    fn capture(&self, _name: &str) -> Option<String> {
-        None
+    fn capture(&self, name: &str) -> Option<String> {
+        self.panes.lock().unwrap().get(name).cloned()
     }
     fn leave_copy_mode(&self, _name: &str) {}
     fn send_keys(&self, name: &str, text: &str) {
@@ -445,9 +465,13 @@ impl Tmux for FakeTmux {
     }
 }
 
-/// The declared waits the context asked for.
+/// The declared waits the context asked for: of a completion that was not released, then of a turn the
+/// sweep saw end.
 #[derive(Default)]
-pub struct Waits(pub Mutex<Vec<(String, String, i64)>>);
+pub struct Waits(
+    pub Mutex<Vec<(String, String, i64)>>,
+    pub Mutex<Vec<(String, String, i64)>>,
+);
 
 impl DeclaredWaits for Waits {
     fn on_completion_not_released<'a>(
@@ -464,13 +488,14 @@ impl DeclaredWaits for Waits {
         })
     }
 
-    /// No use case of these tests sweeps.
     fn on_swept_turn_end<'a>(
         &'a self,
-        _run_id: &'a str,
-        _node_id: &'a str,
-        _iter: i64,
+        run_id: &'a str,
+        node_id: &'a str,
+        iter: i64,
     ) -> BoxFuture<'a, ()> {
+        let wait = (run_id.to_string(), node_id.to_string(), iter);
+        self.1.lock().unwrap().push(wait);
         Box::pin(async {})
     }
 }

@@ -9,7 +9,7 @@ use super::*;
 // Nothing is persisted.
 const BREAKDOWN_MEMO_CAP: usize = 4096;
 
-/// Mirrors [`collect_jsonl_recursive`]'s traversal but `stat`s only — no file
+/// Mirrors [`collect_jsonl_paths`]'s traversal but `stat`s only — no file
 /// contents are read.
 pub fn max_mtime_recursive(dir: &Path, max_ms: &mut i64) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -34,7 +34,7 @@ pub fn max_mtime_recursive(dir: &Path, max_ms: &mut i64) {
 }
 
 /// Max mtime (epoch millis) across every `*.jsonl` transcript contributing to
-/// `run_id`'s cost — the same recursive glob [`compute_run_cost`] aggregates.
+/// `run_id`'s cost — the same recursive glob [`compute_run_cost_breakdown`] reads.
 /// `0` when nothing exists yet, so a later write bumps the key and invalidates
 /// the memo.
 pub fn max_transcript_mtime_millis(projects_root: &Path, run_dir: &Path) -> i64 {

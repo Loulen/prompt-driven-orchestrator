@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { openPipelineForEdit, E2E_HOME } from "./helpers";
@@ -93,13 +93,6 @@ test("delete edge → Ctrl+Z restores → Ctrl+Y re-deletes; toolbar reflects th
   await expect(redoBtn).toBeDisabled();
   await expect(tabTitle).toHaveText(`${PIPELINE_NAME}.yaml`);
   await expect(tabTitle.locator("xpath=ancestor::button[1]")).not.toHaveAttribute("data-dirty", "true");
-
-  // The daemon's file watcher emits one delayed `pipeline_changed` for the seed
-  // file we created in beforeAll. If it lands AFTER the destructive edit (while
-  // the tab is dirty) it raises a conflict modal that swallows clicks. Wait it
-  // out while the tab is still clean — a clean reload just no-ops here.
-  await page.waitForTimeout(3500);
-  await expect(undoBtn).toBeDisabled();
 
   // Right-click the alpha→beta edge (e-1) and choose "Delete edge". The edge is
   // a straight horizontal segment, so its <g> bbox centre lies on the path.

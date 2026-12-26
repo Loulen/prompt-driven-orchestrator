@@ -1,7 +1,9 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { E2E_TARGET_REPO, pickPipeline, E2E_HOME } from "./helpers";
+import { E2E_TARGET_REPO, pickPipeline, E2E_HOME, leaveNoRun } from "./helpers";
+
+test.afterAll(leaveNoRun);
 
 // Layer 3b — « New run » attachments (#779).
 // Verifies: the drop zone accepts a non-image file next to an image, shows it as

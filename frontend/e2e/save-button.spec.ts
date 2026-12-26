@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { confirmSaveVersion, openPipelineForEdit, E2E_HOME } from "./helpers";

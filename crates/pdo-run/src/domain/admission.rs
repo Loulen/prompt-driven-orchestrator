@@ -155,279 +155,99 @@ pub fn node_holds_session(status: &NodeStatus) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::state::{NodeState, RunStatus};
+    use crate::domain::journal;
+    use pretty_assertions::assert_eq;
 
-    fn run_with_nodes(run_id: &str, statuses: &[(&str, NodeStatus)]) -> RunState {
-        let mut run = RunState::new(run_id.into(), "test".into());
-        for (id, status) in statuses {
-            run.nodes.insert(
-                (*id).into(),
-                NodeState {
-                    missing_skills: Vec::new(),
-                    skipped_skills: Vec::new(),
-                    declared_env: Vec::new(),
-                    agent: None,
-                    skills: None,
-                    isolated_worktree: None,
-                    harness: None,
-                    cost: None,
-                    node_id: (*id).into(),
-                    status: status.clone(),
-                    iter: 1,
-                    started_at: None,
-                    completed_at: None,
-                    failure_reason: None,
-                    skip_reason: None,
-                    pruned: false,
-                    iterations: Vec::new(),
-                    frontmatter_retries: 0,
-                    frontmatter_violations: Vec::new(),
-                    missing_outputs: Vec::new(),
-                    delivery: None,
-                    awaiting: None,
-                    set_aside: false,
-                },
+    fn run(id: &str, events: &str) -> RunState {
+        let mut run = journal::run(&format!("> run_started\n{events}"));
+        run.run_id = id.into();
+        run
+    }
+
+    /// A slot is a session that lives on this machine.
+    #[test]
+    fn what_takes_a_slot() {
+        let two = "> node_started a#1\n> node_started b#1\n";
+        for (events, slots) in [
+            // The node.
+            ("> node_waiting a#1", 0),
+            (two, 2),
+            ("> node_started a#1\n> node_completed a#1", 0),
+            ("> node_started a#1\n> node_failed a#1", 0),
+            // The Run: once it ended, a node still said to run is a phantom (#215, #245).
+            (&format!("{two}> run_paused"), 2),
+            (&format!("{two}> run_completed"), 0),
+            (&format!("{two}> run_failed"), 0),
+            (&format!("{two}> run_halted"), 0),
+            (&format!("{two}> run_skipped"), 0),
+            (&format!("{two}> run_archived"), 0),
+        ] {
+            assert_eq!(
+                count_live_node_sessions([&run("r", events)]),
+                slots,
+                "{events}"
             );
         }
-        run
+        let here = run("here", two);
+        let mut waits_for_its_user = run("asks", two);
+        waits_for_its_user.nodes.get_mut("a").unwrap().status = NodeStatus::AwaitingUser;
+        let mut set_aside = run("aside", two);
+        set_aside.nodes.get_mut("a").unwrap().set_aside = true;
+        let mut on_a_runner = run("away", two);
+        on_a_runner.affectation.runner = Some("vm-1".into());
+        assert_eq!(count_live_node_sessions([&waits_for_its_user]), 2);
+        assert_eq!(count_live_node_sessions([&set_aside]), 1);
+        assert_eq!(count_live_node_sessions([&on_a_runner]), 0);
+        let all = [&here, &waits_for_its_user, &set_aside, &on_a_runner];
+        assert_eq!(count_live_node_sessions(all), 5);
     }
 
+    /// A node that restarts does not wait for the slot it gives back (#489). The slot of the same
+    /// node in another Run, or of a lap that no longer lives, stays counted.
     #[test]
-    fn counts_only_running_and_awaiting_nodes_as_live_sessions() {
-        let run = run_with_nodes(
-            "r1",
-            &[
-                ("a", NodeStatus::Running),
-                ("b", NodeStatus::AwaitingUser),
-                ("c", NodeStatus::Pending),
-                ("d", NodeStatus::Completed),
-                ("e", NodeStatus::Failed),
-            ],
-        );
-        assert_eq!(count_live_node_sessions([&run]), 2);
+    fn a_spawn_takes_back_its_own_slot() {
+        let lap_2 = "> node_started impl#1\n> node_completed impl#1\n> node_started impl#2";
+        let runs = [
+            run("r1", &format!("{lap_2}\n> node_waiting next#1")),
+            run("r2", lap_2),
+        ];
+        for (run_id, node_id, iter, slots) in [
+            ("r1", "impl", 2, 1),
+            ("r1", "impl", 1, 2),
+            ("r1", "next", 1, 2),
+            ("r3", "impl", 2, 2),
+        ] {
+            let own = SlotExclusion {
+                run_id,
+                node_id,
+                iter,
+            };
+            let count = count_live_node_sessions_excluding(&runs, Some(own));
+            assert_eq!(count, slots, "{run_id} {node_id}#{iter}");
+        }
     }
 
+    /// The setting, then the environment, then the default. A cap of 0 would block every Run.
     #[test]
-    fn sums_live_sessions_across_multiple_runs() {
-        let r1 = run_with_nodes("r1", &[("a", NodeStatus::Running)]);
-        let r2 = run_with_nodes(
-            "r2",
-            &[("b", NodeStatus::Running), ("c", NodeStatus::AwaitingUser)],
-        );
-        assert_eq!(count_live_node_sessions([&r1, &r2]), 3);
-    }
-
-    #[test]
-    fn excludes_archived_runs_from_the_count() {
-        let mut archived = run_with_nodes("r1", &[("a", NodeStatus::Running)]);
-        archived.status = RunStatus::Archived;
-        let live = run_with_nodes("r2", &[("b", NodeStatus::Running)]);
-        assert_eq!(count_live_node_sessions([&archived, &live]), 1);
-    }
-
-    #[test]
-    fn excludes_failed_run_with_a_running_node() {
-        // #215: a run fails (fail-fast) but a sibling node is still projected
-        // Running for a window. Its phantom session must not leak a slot.
-        let mut failed = run_with_nodes("r1", &[("a", NodeStatus::Running)]);
-        failed.status = RunStatus::Failed;
-        assert_eq!(count_live_node_sessions([&failed]), 0);
-    }
-
-    #[test]
-    fn excludes_completed_run_with_an_awaiting_user_node() {
-        // #215: an interactive node left AwaitingUser inside a Completed run is
-        // a projection artifact, not a live session.
-        let mut completed = run_with_nodes("r1", &[("a", NodeStatus::AwaitingUser)]);
-        completed.status = RunStatus::Completed;
-        assert_eq!(count_live_node_sessions([&completed]), 0);
-    }
-
-    #[test]
-    fn excludes_halted_run_with_a_running_node() {
-        // #215: Halted is terminal-but-resumable; while halted it holds no live
-        // session, so its nodes do not count.
-        let mut halted = run_with_nodes("r1", &[("a", NodeStatus::Running)]);
-        halted.status = RunStatus::Halted;
-        assert_eq!(count_live_node_sessions([&halted]), 0);
-    }
-
-    #[test]
-    fn excludes_skipped_run_with_a_running_node() {
-        // #245: a graceful no-op (Skipped) is terminal; a node still projected
-        // Running inside it is a phantom and must not consume an admission slot.
-        let mut skipped = run_with_nodes("r1", &[("a", NodeStatus::Running)]);
-        skipped.status = RunStatus::Skipped;
-        assert_eq!(count_live_node_sessions([&skipped]), 0);
-    }
-
-    #[test]
-    fn counts_a_running_node_in_a_paused_run() {
-        // Regression guard: Paused is *live*, not terminal. Don't over-exclude
-        // it — a paused run's Running node still holds its session and slot.
-        let mut paused = run_with_nodes("r1", &[("a", NodeStatus::Running)]);
-        paused.status = RunStatus::Paused;
-        assert_eq!(count_live_node_sessions([&paused]), 1);
-    }
-
-    #[test]
-    fn a_waiting_node_holds_no_session() {
-        // A node throttled into `waiting` has not spawned a tmux session yet,
-        // so it must not consume an admission slot.
-        let run = run_with_nodes(
-            "r1",
-            &[("a", NodeStatus::Running), ("b", NodeStatus::Waiting)],
-        );
-        assert_eq!(count_live_node_sessions([&run]), 1);
-    }
-
-    /// CORE-527: the cap bounds the daemon's machine; the nodes of a Run on a
-    /// provided Runner run elsewhere and take no slot.
-    #[test]
-    fn a_run_on_a_provided_runner_takes_no_slot() {
-        let mut remote = run_with_nodes(
-            "remote",
-            &[("a", NodeStatus::Running), ("b", NodeStatus::AwaitingUser)],
-        );
-        remote.affectation.runner = Some("vm-1".into());
-        let embedded = run_with_nodes("embedded", &[("c", NodeStatus::Running)]);
-        assert!(!runs_on_daemon_machine(&remote));
-        assert!(runs_on_daemon_machine(&embedded));
-        assert_eq!(count_live_node_sessions([&remote, &embedded]), 1);
-    }
-
-    #[test]
-    fn the_cap_resolves_stored_then_env_then_default() {
-        assert_eq!(resolve_cap(None, None), DEFAULT_SESSION_CAP);
-        assert_eq!(resolve_cap(None, Some(3)), 3);
-        // Stored wins over env.
-        assert_eq!(resolve_cap(Some(30), Some(9)), 30);
-        // A zero stored value is ignored → falls through to env.
-        assert_eq!(resolve_cap(Some(0), Some(9)), 9);
-        assert_eq!(resolve_cap(Some(5), None), 5);
-        // Garbage and zero are ignored (a 0 cap would deadlock every Run).
-        assert_eq!(parse_cap("not-a-number"), None);
-        assert_eq!(parse_cap("0"), None);
-        assert_eq!(parse_cap("7"), Some(7));
-    }
-
-    fn run_with_node_at_iter(
-        run_id: &str,
-        node_id: &str,
-        status: NodeStatus,
-        iter: i64,
-    ) -> RunState {
-        let mut run = run_with_nodes(run_id, &[(node_id, status)]);
-        run.nodes.get_mut(node_id).unwrap().iter = iter;
-        run
-    }
-
-    /// The bug: a `restart_node` kills its own session, re-spawns the same
-    /// iteration, and appends no lifecycle event in between — so the node still
-    /// projects `Running` and, at `live == cap`, the restart is throttled against
-    /// itself. Deterministically, and for good.
-    #[test]
-    fn the_slot_a_spawn_is_taking_back_is_not_counted_against_it() {
-        let run = run_with_node_at_iter("r1", "impl", NodeStatus::Running, 1);
-        assert_eq!(count_live_node_sessions([&run]), 1);
+    fn the_cap() {
+        for (stored, env, cap) in [
+            (None, None, DEFAULT_SESSION_CAP),
+            (None, Some("3"), 3),
+            (Some(30), Some("9"), 30),
+            (Some(1), None, 1),
+            (Some(0), Some("9"), 9),
+            (Some(0), Some("0"), DEFAULT_SESSION_CAP),
+            (None, Some("many"), DEFAULT_SESSION_CAP),
+        ] {
+            assert_eq!(
+                resolve_cap(stored, env.and_then(parse_cap)),
+                cap,
+                "{stored:?} {env:?}"
+            );
+        }
         assert_eq!(
-            count_live_node_sessions_excluding(
-                [&run],
-                Some(SlotExclusion {
-                    run_id: "r1",
-                    node_id: "impl",
-                    iter: 1,
-                })
-            ),
-            0
+            [9, 10, 11].map(|live| can_admit(live, 10)),
+            [true, false, false]
         );
-    }
-
-    /// The over-admission bug the full triple closes: a `(node_id, iter)` key would
-    /// discount the OTHER Run's live session and let the cap be exceeded.
-    #[test]
-    fn the_exclusion_never_discounts_another_runs_session() {
-        let a = run_with_node_at_iter("run-a", "implementer", NodeStatus::Running, 1);
-        let b = run_with_node_at_iter("run-b", "implementer", NodeStatus::Running, 1);
-        assert_eq!(count_live_node_sessions([&a, &b]), 2);
-        assert_eq!(
-            count_live_node_sessions_excluding(
-                [&a, &b],
-                Some(SlotExclusion {
-                    run_id: "run-b",
-                    node_id: "implementer",
-                    iter: 1,
-                })
-            ),
-            1,
-            "only run-b's own slot comes off the count"
-        );
-    }
-
-    /// Without the `iter` condition the exclusion would be a free `+1` on any
-    /// restart of a non-live iteration, i.e. a silent cap raise.
-    #[test]
-    fn the_exclusion_only_bites_on_the_live_iteration() {
-        let run = run_with_node_at_iter("r1", "impl", NodeStatus::Running, 2);
-        assert_eq!(
-            count_live_node_sessions_excluding(
-                [&run],
-                Some(SlotExclusion {
-                    run_id: "r1",
-                    node_id: "impl",
-                    iter: 1,
-                })
-            ),
-            1,
-            "iter 1 is not the live iteration: nothing to take back"
-        );
-    }
-
-    /// A `Waiting` node holds no session: the exclusion must not conjure a slot.
-    #[test]
-    fn excluding_a_session_less_node_changes_nothing() {
-        let run = run_with_node_at_iter("r1", "impl", NodeStatus::Waiting, 1);
-        assert_eq!(count_live_node_sessions([&run]), 0);
-        assert_eq!(
-            count_live_node_sessions_excluding(
-                [&run],
-                Some(SlotExclusion {
-                    run_id: "r1",
-                    node_id: "impl",
-                    iter: 1,
-                })
-            ),
-            0
-        );
-    }
-
-    /// `None` is byte-for-byte the historical count: `GET /sessions` and other
-    /// observability readers must report the TRUE count.
-    #[test]
-    fn no_exclusion_is_the_historical_count() {
-        let r1 = run_with_nodes("r1", &[("a", NodeStatus::Running)]);
-        let r2 = run_with_nodes(
-            "r2",
-            &[("b", NodeStatus::Running), ("c", NodeStatus::AwaitingUser)],
-        );
-        assert_eq!(
-            count_live_node_sessions_excluding([&r1, &r2], None),
-            count_live_node_sessions([&r1, &r2])
-        );
-    }
-
-    #[test]
-    fn admits_while_a_free_slot_remains() {
-        assert!(can_admit(7, 10));
-    }
-
-    #[test]
-    fn rejects_once_the_cap_is_reached() {
-        assert!(!can_admit(10, 10));
-    }
-
-    #[test]
-    fn admits_the_session_that_fills_the_last_slot() {
-        assert!(can_admit(9, 10));
     }
 }

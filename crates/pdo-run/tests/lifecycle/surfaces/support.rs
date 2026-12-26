@@ -10,7 +10,6 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::response::Response;
-use pdo_session::application::ports::Tmux;
 use tower::ServiceExt;
 
 use crate::harness::{build_router, build_with, event_log, Build, TestState};
@@ -37,21 +36,6 @@ pub async fn test_state_with_dir_and_docker(
         None,
         Build {
             docker_cmd_override,
-            ..on_disk()
-        },
-    )
-    .await
-}
-
-/// A run context whose tmux says every session is alive.
-pub async fn test_state_with_alive_sessions() -> Arc<TestState> {
-    let root = tempfile::tempdir().unwrap();
-    let dir = root.path().to_path_buf();
-    build_with(
-        dir,
-        Some(root),
-        Build {
-            tmux: Some(Arc::new(AliveTmux)),
             ..on_disk()
         },
     )
@@ -234,75 +218,6 @@ impl Drop for FakeHome {
         if let Some(ref h) = self.prev {
             std::env::set_var("HOME", h);
         }
-    }
-}
-
-/// A tmux for the tests of the run side: every session "exists", nothing runs.
-pub struct AliveTmux;
-
-impl Tmux for AliveTmux {
-    fn socket(&self) -> &str {
-        "pdo-test-alive"
-    }
-    fn session_path(&self) -> String {
-        String::new()
-    }
-    fn new_session(
-        &self,
-        _name: &str,
-        _working_dir: &Path,
-        _script: &str,
-        _what: Option<&str>,
-    ) -> anyhow::Result<()> {
-        Ok(())
-    }
-    fn new_session_with_env(
-        &self,
-        name: &str,
-        working_dir: &Path,
-        script: &str,
-        what: Option<&str>,
-        _env: &[(&str, &str)],
-    ) -> anyhow::Result<()> {
-        self.new_session(name, working_dir, script, what)
-    }
-    fn session_env(&self, _name: &str, _var: &str) -> Option<String> {
-        None
-    }
-    fn kill(&self, _name: &str) {}
-    fn session_exists(&self, _name: &str) -> bool {
-        true
-    }
-    fn server_alive(&self) -> Option<bool> {
-        Some(true)
-    }
-    fn list_pdo_sessions(&self) -> std::collections::HashSet<String> {
-        Default::default()
-    }
-    fn capture(&self, _name: &str) -> Option<String> {
-        None
-    }
-    fn leave_copy_mode(&self, _name: &str) {}
-    fn send_keys(&self, _name: &str, _text: &str) {}
-    fn paste(&self, _name: &str, _text: &str) {}
-    fn paste_without_enter(&self, _name: &str, _text: &str) -> bool {
-        false
-    }
-    fn press_enter(&self, _name: &str) -> bool {
-        false
-    }
-
-    fn send_keystroke(&self, _name: &str, _key: &pdo_harness::probes::Keystroke) -> bool {
-        true
-    }
-    fn attach_argv(&self, _name: &str, _ignore_size: bool) -> Vec<String> {
-        Vec::new()
-    }
-    fn attach_command(&self, _name: &str) -> String {
-        String::new()
-    }
-    fn set_client_ignore_size(&self, _client_pid: u32, _ignore_size: bool) -> bool {
-        false
     }
 }
 

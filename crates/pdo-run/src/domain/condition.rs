@@ -228,421 +228,122 @@ mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
 
-    fn yaml(s: &str) -> serde_yaml::Value {
-        serde_yaml::from_str(s).unwrap()
+    fn yaml<T: serde::de::DeserializeOwned>(text: &str) -> T {
+        serde_yaml::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}"))
     }
 
-    fn ctx_iter(iter: i64) -> EvalContext {
-        EvalContext::new(iter)
+    /// The clause, the fields it reads, whether it holds, on lap 3 with `$max` at 5.
+    #[test]
+    fn whether_a_when_clause_holds() {
+        let rows = [
+            ("{}", "{}", true),
+            ("iter: {eq: 3}", "{}", true),
+            ("iter: {eq: 4}", "{}", false),
+            ("iter: {neq: 3}", "{}", false),
+            ("iter: {neq: 4}", "{}", true),
+            ("iter: {lt: 4}", "{}", true),
+            ("iter: {lt: 3}", "{}", false),
+            ("iter: {lt: 2}", "{}", false),
+            ("iter: {lte: 3}", "{}", true),
+            ("iter: {lte: 2}", "{}", false),
+            ("iter: {gt: 2}", "{}", true),
+            ("iter: {gt: 3}", "{}", false),
+            ("iter: {gt: 4}", "{}", false),
+            ("iter: {gte: 3}", "{}", true),
+            ("iter: {gte: 4}", "{}", false),
+            ("iter: {in: [1, 3]}", "{}", true),
+            ("iter: {in: [1, 2]}", "{}", false),
+            ("iter: {not_in: [1, 2]}", "{}", true),
+            ("iter: {not_in: [1, 3]}", "{}", false),
+            // The lap is the Run's, whatever a file says.
+            ("iter: {eq: 3}", "{iter: 9}", true),
+            // Every operator of a field, every field of a clause.
+            ("iter: {gte: 3, lte: 4}", "{}", true),
+            ("iter: {gte: 2, lte: 2}", "{}", false),
+            ("iter: {gte: 4, lte: 5}", "{}", false),
+            ("{iter: {eq: 3}, v: {eq: a}}", "{v: a}", true),
+            ("{iter: {eq: 3}, v: {eq: a}}", "{v: b}", false),
+            ("{iter: {eq: 4}, v: {eq: a}}", "{v: a}", false),
+            // `any` takes one clause, and stands beside the other fields.
+            ("any: [{iter: {eq: 1}}, {v: {eq: a}}]", "{v: a}", true),
+            ("any: [{iter: {eq: 3}}, {v: {eq: a}}]", "{v: b}", true),
+            ("any: [{iter: {eq: 1}}, {v: {eq: a}}]", "{v: b}", false),
+            ("{any: [{iter: {eq: 3}}], v: {eq: a}}", "{v: b}", false),
+            ("any: []", "{}", false),
+            // Values: a number is a number, text is ordered, nothing converts.
+            ("v: {eq: 3}", "{v: 3.0}", true),
+            ("v: {gt: 2}", "{v: 2.5}", true),
+            (
+                "v: {gt: 9223372036854775807}",
+                "{v: 18446744073709551615}",
+                true,
+            ),
+            ("v: {lt: 9}", "{v: .nan}", false),
+            ("v: {lt: b}", "{v: a}", true),
+            ("v: {lt: 5}", "{v: a}", false),
+            ("v: {eq: 3}", "{v: '3'}", false),
+            ("v: {eq: true}", "{v: true}", true),
+            ("v: {eq: true}", "{v: false}", false),
+            ("v: {eq: true}", "{v: 'true'}", false),
+            ("v: {eq: null}", "{v: null}", true),
+            ("v: {in: [a, b]}", "{v: b}", true),
+            ("v: {in: [a, b]}", "{v: c}", false),
+            // A field that is not there equals nothing.
+            ("v: {eq: a}", "{}", false),
+            ("v: {eq: null}", "{}", false),
+            ("v: {neq: a}", "{}", true),
+            ("v: {lt: 5}", "{}", false),
+            ("v: {in: [a]}", "{}", false),
+            ("v: {not_in: [a]}", "{}", true),
+            // Variables, in a list too. One nobody defined makes the clause false.
+            ("iter: {lt: $max}", "{}", true),
+            ("iter: {gte: $max}", "{}", false),
+            ("v: {in: [1, $max]}", "{v: 5}", true),
+            ("iter: {neq: $nobody}", "{}", false),
+            ("iter: {not_in: [1, $nobody]}", "{}", false),
+            // What is not a clause is false.
+            ("42", "{}", false),
+            ("iter: 3", "{}", false),
+            ("iter: {contains: 3}", "{}", false),
+            ("iter: {3: 3}", "{}", false),
+            ("3: {eq: 3}", "{}", false),
+            ("any: {iter: {eq: 3}}", "{}", false),
+            ("v: {in: a}", "{v: a}", false),
+        ];
+        let holds = |when: &str, fields: &str| {
+            let ctx = EvalContext::new(3)
+                .with_fields(yaml(fields))
+                .with_variables(yaml("{max: 5}"));
+            evaluate_with_iter(&yaml(when), &ctx)
+        };
+        let wrong = rows
+            .iter()
+            .filter(|(when, fields, yes)| holds(when, fields) != *yes);
+        assert_eq!(wrong.collect::<Vec<_>>(), Vec::<&(&str, &str, bool)>::new());
     }
 
     #[test]
-    fn eq_integer_match() {
-        let when = yaml("iter: { eq: 3 }");
-        assert!(evaluate_with_iter(&when, &ctx_iter(3)));
-    }
-
-    #[test]
-    fn eq_integer_no_match() {
-        let when = yaml("iter: { eq: 3 }");
-        assert!(!evaluate_with_iter(&when, &ctx_iter(5)));
-    }
-
-    #[test]
-    fn eq_string_field() {
-        let when = yaml("verdict: { eq: PASS }");
-        let mut ctx = ctx_iter(1);
-        ctx.fields
-            .insert("verdict".into(), serde_yaml::Value::String("PASS".into()));
-        assert!(evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn neq_integer_match() {
-        let when = yaml("iter: { neq: 3 }");
-        assert!(evaluate_with_iter(&when, &ctx_iter(5)));
-    }
-
-    #[test]
-    fn neq_integer_no_match() {
-        let when = yaml("iter: { neq: 3 }");
-        assert!(!evaluate_with_iter(&when, &ctx_iter(3)));
-    }
-
-    #[test]
-    fn lt_true() {
-        let when = yaml("iter: { lt: 5 }");
-        assert!(evaluate_with_iter(&when, &ctx_iter(3)));
-    }
-
-    #[test]
-    fn lt_false_equal() {
-        let when = yaml("iter: { lt: 5 }");
-        assert!(!evaluate_with_iter(&when, &ctx_iter(5)));
-    }
-
-    #[test]
-    fn lt_false_greater() {
-        let when = yaml("iter: { lt: 5 }");
-        assert!(!evaluate_with_iter(&when, &ctx_iter(7)));
-    }
-
-    #[test]
-    fn lte_true_less() {
-        let when = yaml("iter: { lte: 5 }");
-        assert!(evaluate_with_iter(&when, &ctx_iter(3)));
-    }
-
-    #[test]
-    fn lte_true_equal() {
-        let when = yaml("iter: { lte: 5 }");
-        assert!(evaluate_with_iter(&when, &ctx_iter(5)));
-    }
-
-    #[test]
-    fn lte_false() {
-        let when = yaml("iter: { lte: 5 }");
-        assert!(!evaluate_with_iter(&when, &ctx_iter(6)));
-    }
-
-    #[test]
-    fn gt_true() {
-        let when = yaml("iter: { gt: 3 }");
-        assert!(evaluate_with_iter(&when, &ctx_iter(5)));
-    }
-
-    #[test]
-    fn gt_false_equal() {
-        let when = yaml("iter: { gt: 3 }");
-        assert!(!evaluate_with_iter(&when, &ctx_iter(3)));
-    }
-
-    #[test]
-    fn gt_false_less() {
-        let when = yaml("iter: { gt: 3 }");
-        assert!(!evaluate_with_iter(&when, &ctx_iter(1)));
-    }
-
-    #[test]
-    fn gte_true_greater() {
-        let when = yaml("iter: { gte: 3 }");
-        assert!(evaluate_with_iter(&when, &ctx_iter(5)));
-    }
-
-    #[test]
-    fn gte_true_equal() {
-        let when = yaml("iter: { gte: 3 }");
-        assert!(evaluate_with_iter(&when, &ctx_iter(3)));
-    }
-
-    #[test]
-    fn gte_false() {
-        let when = yaml("iter: { gte: 3 }");
-        assert!(!evaluate_with_iter(&when, &ctx_iter(2)));
-    }
-
-    #[test]
-    fn in_string_match() {
-        let when = yaml("verdict: { in: [PASS, APPROVED] }");
-        let mut ctx = ctx_iter(1);
-        ctx.fields
-            .insert("verdict".into(), serde_yaml::Value::String("PASS".into()));
-        assert!(evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn in_string_no_match() {
-        let when = yaml("verdict: { in: [PASS, APPROVED] }");
-        let mut ctx = ctx_iter(1);
-        ctx.fields
-            .insert("verdict".into(), serde_yaml::Value::String("FAIL".into()));
-        assert!(!evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn in_integer_match() {
-        let when = yaml("iter: { in: [1, 2, 3] }");
-        assert!(evaluate_with_iter(&when, &ctx_iter(2)));
-    }
-
-    #[test]
-    fn not_in_match() {
-        let when = yaml("verdict: { not_in: [PASS, APPROVED] }");
-        let mut ctx = ctx_iter(1);
-        ctx.fields
-            .insert("verdict".into(), serde_yaml::Value::String("FAIL".into()));
-        assert!(evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn not_in_no_match() {
-        let when = yaml("verdict: { not_in: [PASS, APPROVED] }");
-        let mut ctx = ctx_iter(1);
-        ctx.fields
-            .insert("verdict".into(), serde_yaml::Value::String("PASS".into()));
-        assert!(!evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn implicit_and_all_true() {
-        let when = yaml("iter: { lt: 5 }\nverdict: { neq: PASS }");
-        let mut ctx = ctx_iter(2);
-        ctx.fields
-            .insert("verdict".into(), serde_yaml::Value::String("FAIL".into()));
-        assert!(evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn implicit_and_one_false() {
-        let when = yaml("iter: { lt: 5 }\nverdict: { eq: PASS }");
-        let mut ctx = ctx_iter(2);
-        ctx.fields
-            .insert("verdict".into(), serde_yaml::Value::String("FAIL".into()));
-        assert!(!evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn any_or_first_clause_true() {
-        let when = yaml("any:\n  - iter: { eq: 1 }\n  - iter: { eq: 5 }");
-        assert!(evaluate_with_iter(&when, &ctx_iter(1)));
-    }
-
-    #[test]
-    fn any_or_second_clause_true() {
-        let when = yaml("any:\n  - iter: { eq: 1 }\n  - iter: { eq: 5 }");
-        assert!(evaluate_with_iter(&when, &ctx_iter(5)));
-    }
-
-    #[test]
-    fn any_or_none_true() {
-        let when = yaml("any:\n  - iter: { eq: 1 }\n  - iter: { eq: 5 }");
-        assert!(!evaluate_with_iter(&when, &ctx_iter(3)));
-    }
-
-    #[test]
-    fn missing_field_returns_false() {
-        let when = yaml("verdict: { eq: PASS }");
-        let ctx = ctx_iter(1);
-        assert!(!evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn type_mismatch_returns_false() {
-        let when = yaml("verdict: { lt: 5 }");
-        let mut ctx = ctx_iter(1);
-        ctx.fields
-            .insert("verdict".into(), serde_yaml::Value::String("FAIL".into()));
-        assert!(!evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn empty_when_clause_is_true() {
-        let when = yaml("{}");
-        assert!(evaluate_with_iter(&when, &ctx_iter(1)));
-    }
-
-    #[test]
-    fn non_mapping_when_is_false() {
-        let when = yaml("42");
-        assert!(!evaluate_with_iter(&when, &ctx_iter(1)));
-    }
-
-    #[test]
-    fn unknown_operator_returns_false() {
-        let when = yaml("iter: { contains: 3 }");
-        assert!(!evaluate_with_iter(&when, &ctx_iter(3)));
-    }
-
-    #[test]
-    fn in_with_non_sequence_returns_false() {
-        let when = yaml("verdict: { in: PASS }");
-        let mut ctx = ctx_iter(1);
-        ctx.fields
-            .insert("verdict".into(), serde_yaml::Value::String("PASS".into()));
-        assert!(!evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn render_halt_message_basic() {
-        let msg = render_halt_message(
-            "Blocked after {iter} iterations on {node-id}",
-            &HaltContext {
-                iter: 5,
-                node_id: "reviewer".into(),
-                variables: HashMap::new(),
-                fields: HashMap::new(),
-            },
+    fn the_message_of_an_end_edge() {
+        let ctx = HaltContext {
+            iter: 4,
+            node_id: "review".into(),
+            variables: yaml("{max: 5, who: QA}"),
+            fields: yaml(
+                "{iter: 9, node-id: x, verdict: FAIL, n: -2, big: 18446744073709551615, \
+                 half: 0.5, ok: true, none: null, list: [a, b]}",
+            ),
+        };
+        let message = |template| render_halt_message(template, &ctx);
+        assert_eq!(message("Pipeline halted"), "Pipeline halted");
+        assert_eq!(
+            message(
+                "{node-id} {iter}/{$max} for {$who}: {verdict} {verdict}, {nobody} {$nobody} {max}"
+            ),
+            "review 4/5 for QA: FAIL FAIL, {nobody} {$nobody} {max}"
         );
-        assert_eq!(msg, "Blocked after 5 iterations on reviewer");
-    }
-
-    #[test]
-    fn render_halt_message_no_placeholders() {
-        let msg = render_halt_message(
-            "Pipeline halted",
-            &HaltContext {
-                iter: 1,
-                node_id: "x".into(),
-                variables: HashMap::new(),
-                fields: HashMap::new(),
-            },
+        assert_eq!(
+            message("{n} {big} {half} {ok} {none} {list}"),
+            "-2 18446744073709551615 0.5 true null - a\n- b"
         );
-        assert_eq!(msg, "Pipeline halted");
-    }
-
-    #[test]
-    fn render_halt_message_with_variable_substitution() {
-        let mut variables = HashMap::new();
-        variables.insert(
-            "max_iter_review".into(),
-            serde_yaml::Value::Number(serde_yaml::Number::from(5)),
-        );
-        let msg = render_halt_message(
-            "Blocked after {iter} of {$max_iter_review} iterations",
-            &HaltContext {
-                iter: 5,
-                node_id: "reviewer".into(),
-                variables,
-                fields: HashMap::new(),
-            },
-        );
-        assert_eq!(msg, "Blocked after 5 of 5 iterations");
-    }
-
-    #[test]
-    fn render_halt_message_with_frontmatter_field() {
-        let mut fields = HashMap::new();
-        fields.insert("verdict".into(), serde_yaml::Value::String("FAIL".into()));
-        let msg = render_halt_message(
-            "Halted: verdict was {verdict}",
-            &HaltContext {
-                iter: 3,
-                node_id: "reviewer".into(),
-                variables: HashMap::new(),
-                fields,
-            },
-        );
-        assert_eq!(msg, "Halted: verdict was FAIL");
-    }
-
-    #[test]
-    fn combined_predicates_on_iter() {
-        let when = yaml("iter: { gte: 2, lte: 4 }");
-        assert!(!evaluate_with_iter(&when, &ctx_iter(1)));
-        assert!(evaluate_with_iter(&when, &ctx_iter(2)));
-        assert!(evaluate_with_iter(&when, &ctx_iter(3)));
-        assert!(evaluate_with_iter(&when, &ctx_iter(4)));
-        assert!(!evaluate_with_iter(&when, &ctx_iter(5)));
-    }
-
-    #[test]
-    fn dollar_var_resolved_in_lt_operand() {
-        let when = yaml("iter: { lt: \"$max_iter\" }");
-        let ctx = EvalContext::new(3).with_variables(
-            [(
-                "max_iter".into(),
-                serde_yaml::Value::Number(serde_yaml::Number::from(5)),
-            )]
-            .into_iter()
-            .collect(),
-        );
-        assert!(evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn dollar_var_resolved_in_gte_operand() {
-        let when = yaml("iter: { gte: \"$max_iter\" }");
-        let ctx = EvalContext::new(5).with_variables(
-            [(
-                "max_iter".into(),
-                serde_yaml::Value::Number(serde_yaml::Number::from(5)),
-            )]
-            .into_iter()
-            .collect(),
-        );
-        assert!(evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn dollar_var_not_met_returns_false() {
-        let when = yaml("iter: { lt: \"$max_iter\" }");
-        let ctx = EvalContext::new(5).with_variables(
-            [(
-                "max_iter".into(),
-                serde_yaml::Value::Number(serde_yaml::Number::from(5)),
-            )]
-            .into_iter()
-            .collect(),
-        );
-        assert!(!evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn undefined_dollar_var_returns_false() {
-        let when = yaml("iter: { lt: \"$nonexistent\" }");
-        let ctx = ctx_iter(3);
-        assert!(!evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn frontmatter_field_in_condition() {
-        let when = yaml("verdict: { in: [PASS, APPROVED] }");
-        let ctx = EvalContext::new(1).with_fields(
-            [("verdict".into(), serde_yaml::Value::String("PASS".into()))]
-                .into_iter()
-                .collect(),
-        );
-        assert!(evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn frontmatter_field_not_in_condition() {
-        let when = yaml("verdict: { not_in: [PASS, APPROVED] }");
-        let ctx = EvalContext::new(1).with_fields(
-            [("verdict".into(), serde_yaml::Value::String("FAIL".into()))]
-                .into_iter()
-                .collect(),
-        );
-        assert!(evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn combined_iter_and_frontmatter_and_variable() {
-        let when = yaml("iter: { lt: \"$max_iter\" }\nverdict: { not_in: [PASS, APPROVED] }");
-        let ctx = EvalContext::new(2)
-            .with_variables(
-                [(
-                    "max_iter".into(),
-                    serde_yaml::Value::Number(serde_yaml::Number::from(5)),
-                )]
-                .into_iter()
-                .collect(),
-            )
-            .with_fields(
-                [("verdict".into(), serde_yaml::Value::String("FAIL".into()))]
-                    .into_iter()
-                    .collect(),
-            );
-        assert!(evaluate_with_iter(&when, &ctx));
-    }
-
-    #[test]
-    fn combined_iter_and_frontmatter_false_when_verdict_pass() {
-        let when = yaml("iter: { lt: \"$max_iter\" }\nverdict: { not_in: [PASS, APPROVED] }");
-        let ctx = EvalContext::new(2)
-            .with_variables(
-                [(
-                    "max_iter".into(),
-                    serde_yaml::Value::Number(serde_yaml::Number::from(5)),
-                )]
-                .into_iter()
-                .collect(),
-            )
-            .with_fields(
-                [("verdict".into(), serde_yaml::Value::String("PASS".into()))]
-                    .into_iter()
-                    .collect(),
-            );
-        assert!(!evaluate_with_iter(&when, &ctx));
     }
 }

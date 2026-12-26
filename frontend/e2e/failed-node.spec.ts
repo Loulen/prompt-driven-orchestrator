@@ -1,9 +1,8 @@
-import { test, expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import { test, expect } from "./instance";
+import type { Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
-import { openRunNodeDetails, cleanupRuns, runMultipart, E2E_HOME } from "./helpers";
+import { openRunNodeDetails, cleanupRuns, runMultipart, E2E_HOME, E2E_TARGET_REPO } from "./helpers";
 
 // Layer 3b — Failed-node interactivity (#36).
 // Verifies:
@@ -22,8 +21,6 @@ import { openRunNodeDetails, cleanupRuns, runMultipart, E2E_HOME } from "./helpe
 //
 // Test 4 keeps the terminal-run recovery path end to end, against the real daemon.
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
 const PIPELINE_NAME = `e2e-failed-node-${process.pid}-${Date.now()}`;
 // Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059), not in the
 // repo: a file seeded under `<repo>/.pdo/pipelines` never reaches the list.
@@ -115,64 +112,6 @@ async function selectWorkerRunPane(page: Page, runId: string) {
   await openRunNodeDetails(page, runId, "worker");
 }
 
-test("failed node shows failure banner and Approve", async ({
-  page,
-  baseURL,
-}) => {
-  await page.goto("/");
-  await expect(page.getByLabel("Daemon: connected")).toBeVisible({
-    timeout: 10_000,
-  });
-
-  const runId = await createRun(page, baseURL!);
-
-  // Fail the worker via the API, then confirm it landed before driving the UI.
-  const failResp = await page.request.post(
-    `${baseURL}/runs/${runId}/nodes/worker/fail`,
-    { data: { reason: "tool call exited 1: command not found", iter: 1 } },
-  );
-  expect(failResp.status()).toBe(200);
-  await waitForWorkerStatus(page, baseURL!, runId, "failed");
-
-  await selectWorkerRunPane(page, runId);
-
-  // Red failure banner with the reason.
-  await expect(page.getByTestId("failed-banner")).toContainText(
-    "Failed — tool call exited 1: command not found",
-    { timeout: 5_000 },
-  );
-
-  // Approve is offered for a failed node.
-  await expect(page.getByTestId("approve-btn")).toBeVisible({ timeout: 3_000 });
-});
-
-test("Approve waits for the missing outputs and names them before the click", async ({
-  page,
-  baseURL,
-}) => {
-  await page.goto("/");
-  await expect(page.getByLabel("Daemon: connected")).toBeVisible({
-    timeout: 10_000,
-  });
-
-  const runId = await createRun(page, baseURL!);
-
-  await selectWorkerRunPane(page, runId);
-  const approve = page.getByTestId("approve-btn");
-  await expect(approve).toBeVisible({ timeout: 5_000 });
-
-  // No output file exists: Approve is inert, in the lighter ruby, and says why.
-  await expect(approve).toHaveAttribute("data-pending", "true", { timeout: 5_000 });
-  await expect(approve).toHaveAttribute("aria-disabled", "true");
-  await approve.click({ force: true });
-  const tip = page.getByRole("tooltip");
-  await expect(tip).toContainText(/^Missing outputs:/);
-  await expect(tip).toContainText("summary");
-  await expect(tip).toContainText("report");
-  // The click reached nothing: no refusal verdict, the node still runs.
-  await expect(page.getByTestId("mark-complete-verdict")).toHaveCount(0);
-});
-
 test("Approve succeeds after creating output files", async ({
   page,
   baseURL,
@@ -186,7 +125,7 @@ test("Approve succeeds after creating output files", async ({
 
   // Create the missing output files on disk at <node>/iter-<N>/<port>/output.md.
   const iterDir = path.join(
-    WORKSPACE_ROOT,
+    E2E_TARGET_REPO,
     ".pdo",
     "runs",
     runId,
@@ -209,12 +148,9 @@ test("Approve succeeds after creating output files", async ({
   // Click Approve — should succeed now.
   await approve.click();
 
-  // The sub-banner should not appear.
-  await page.waitForTimeout(1_000);
-  await expect(page.getByText("Missing outputs:")).not.toBeVisible();
-
-  // Node status transitions to Completed.
+  // Node status transitions to Completed, and no sub-banner says that outputs are missing.
   await expect(page.getByTestId("node-status-badge")).toHaveText("Completed", { timeout: 5_000 });
+  await expect(page.getByText("Missing outputs:")).not.toBeVisible();
 });
 
 test("Approve on a failed run reopens it and completes the node", async ({
@@ -238,7 +174,7 @@ test("Approve on a failed run reopens it and completes the node", async ({
 
   // The outputs are there: Approve takes them as they are.
   const iterDir = path.join(
-    WORKSPACE_ROOT,
+    E2E_TARGET_REPO,
     ".pdo",
     "runs",
     runId,

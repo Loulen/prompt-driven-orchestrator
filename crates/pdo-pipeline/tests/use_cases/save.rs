@@ -15,7 +15,8 @@ fn prompts(entries: &[(&str, &str)]) -> HashMap<String, String> {
 }
 
 #[tokio::test]
-async fn a_save_writes_the_yaml_and_prompts_and_prunes_the_prompts_of_deleted_nodes() {
+async fn a_save_writes_the_yaml_and_prompts_prunes_the_prompts_of_deleted_nodes_and_tells_its_warnings(
+) {
     let world = World::new();
     world
         .registry
@@ -41,6 +42,25 @@ async fn a_save_writes_the_yaml_and_prompts_and_prunes_the_prompts_of_deleted_no
     // lists read its new version (ADR-0088).
     assert!(world.events.0.lock().unwrap().is_empty());
     assert_eq!(*world.events.3.lock().unwrap(), ["editable"]);
+    assert_eq!(saved.diagnostics, Vec::<String>::new());
+
+    // An edge to a node that is not there is saved, and told.
+    let saved = world
+        .pipelines
+        .save(
+            &operator(),
+            "editable",
+            &with_an_edge_to_no_node(&yaml),
+            &HashMap::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(saved.diagnostics.len(), 1, "{:?}", saved.diagnostics);
+    assert!(
+        saved.diagnostics[0].contains("'ghost'"),
+        "{:?}",
+        saved.diagnostics
+    );
 }
 
 #[tokio::test]

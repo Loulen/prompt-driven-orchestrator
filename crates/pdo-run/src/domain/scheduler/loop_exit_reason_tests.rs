@@ -2,7 +2,7 @@
 //! closed by `end_region`, an exit edge into `End` that carries one halts the
 //! Run on it, whatever the order of the edges in the YAML.
 
-use super::convergence_tests::{node, DONE};
+use super::tests::rows::{node, DONE};
 use super::*;
 use crate::domain::state::{LoopState, NodeStatus, RunState};
 

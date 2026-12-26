@@ -1,8 +1,10 @@
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
-import { E2E_HOME } from "./helpers";
+import { E2E_HOME, leaveNoRun } from "./helpers";
+
+test.afterAll(leaveNoRun);
 
 // Layer 4 (e2e) per ADR 0004 — CORE-108: in New Run, a Projet's default repository
 // with a 150-character path. The path is cut in its middle (its last segment
@@ -79,7 +81,7 @@ async function expectSideBySide(page: Page, last: string, badge: boolean) {
     );
   expect(await tail.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
   // Retried: the instance settings may land after the modal opened, grow the
-  // form and bring its scrollbar, which narrows the row between two reads.
+  // form and bring its scrollbar, which moves the row between two reads.
   await expect(async () => {
     const t = await box(tail);
     const l = await box(loupe);
@@ -90,17 +92,16 @@ async function expectSideBySide(page: Page, last: string, badge: boolean) {
     } else {
       expect(t.x + t.width).toBeLessThanOrEqual(l.x + 0.5);
     }
+    // The loupe takes the click: nothing lies over it.
+    const hit = await page.evaluate(
+      ({ x, y }) =>
+        document
+          .elementFromPoint(x, y)
+          ?.closest("[data-testid='repo-browse-trigger']") != null,
+      { x: l.x + l.width / 2, y: l.y + l.height / 2 },
+    );
+    expect(hit).toBe(true);
   }).toPass({ timeout: 5_000 });
-  const l = await box(loupe);
-  // The loupe takes the click: nothing lies over it.
-  const hit = await page.evaluate(
-    ({ x, y }) =>
-      document
-        .elementFromPoint(x, y)
-        ?.closest("[data-testid='repo-browse-trigger']") !== null,
-    { x: l.x + l.width / 2, y: l.y + l.height / 2 },
-  );
-  expect(hit).toBe(true);
 }
 
 test("a deep default path beside its mark, and another repository without it", async ({

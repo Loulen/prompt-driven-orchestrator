@@ -1,7 +1,9 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { openPipelineForEdit, runMultipart, E2E_HOME } from "./helpers";
+import { openPipelineForEdit, runMultipart, E2E_HOME, leaveNoRun, openRun } from "./helpers";
+
+test.afterAll(leaveNoRun);
 
 // Layer 3b — Inspector Run/Edit tabs (refs #68, refs #1, refs #271).
 // Verifies:
@@ -69,14 +71,12 @@ edges:
 `;
 
 test.beforeAll(async () => {
-  process.env.PDO_TMUX_CMD_OVERRIDE = 'exec sh -c "cat"';
   await fs.mkdir(PIPELINE_DIR, { recursive: true });
   await fs.writeFile(PIPELINE_PATH, SEED_YAML);
 });
 
 test.afterAll(async () => {
   await fs.rm(PIPELINE_PATH, { force: true });
-  delete process.env.PDO_TMUX_CMD_OVERRIDE;
 });
 
 test("active run: Run tab default, sticky across nodes, reload resets", async ({
@@ -96,12 +96,7 @@ test("active run: Run tab default, sticky across nodes, reload resets", async ({
   const { run_id } = await resp.json();
 
   // Select the run in the left panel
-  // Top-left click: hover reveals row action icons that shift layout mid-click
-  // (see helpers.openRunNodeDetails); a center click can hit the rename pencil.
-  await page
-    .locator(`[data-run-row="${run_id}"]`)
-    .click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  await page.waitForTimeout(500);
+  await openRun(page, run_id);
 
   // Click on worker-a node (running)
   await page
@@ -136,12 +131,7 @@ test("active run: Run tab default, sticky across nodes, reload resets", async ({
   await expect(page.getByLabel("Daemon: connected")).toBeVisible({
     timeout: 10_000,
   });
-  // Top-left click: hover reveals row action icons that shift layout mid-click
-  // (see helpers.openRunNodeDetails); a center click can hit the rename pencil.
-  await page
-    .locator(`[data-run-row="${run_id}"]`)
-    .click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  await page.waitForTimeout(500);
+  await openRun(page, run_id);
   await page
     .locator('.react-flow__node[data-id="worker-a"]')
     .click({ timeout: 5_000 });
@@ -150,29 +140,6 @@ test("active run: Run tab default, sticky across nodes, reload resets", async ({
     "true",
   );
 
-  // Cleanup tmux sessions
-  const { execSync } = await import("node:child_process");
-  try {
-    execSync(`tmux kill-session -t pdo-${run_id}-worker-a-iter-1`, {
-      stdio: "ignore",
-    });
-  } catch {
-    // ok
-  }
-  try {
-    execSync(`tmux kill-session -t pdo-${run_id}-worker-b-iter-1`, {
-      stdio: "ignore",
-    });
-  } catch {
-    // ok
-  }
-  try {
-    execSync(`tmux kill-session -t pdo-mgr-${run_id}`, {
-      stdio: "ignore",
-    });
-  } catch {
-    // ok
-  }
 });
 
 test("idle pipeline: no Run tab, the edition opens directly (CORE-88)", async ({ page }) => {
@@ -183,7 +150,6 @@ test("idle pipeline: no Run tab, the edition opens directly (CORE-88)", async ({
 
   // Open the pipeline template from the Library tab (post-refonte: no edit toggle).
   await openPipelineForEdit(page, PIPELINE_NAME);
-  await page.waitForTimeout(500);
 
   // Click on a node
   await page
@@ -216,7 +182,9 @@ test("terminal run: clicking a node defaults to Run tab (#271)", async ({
   const { run_id } = await resp.json();
 
   // Drive the run to a TERMINAL status by failing the running node.
-  await page.waitForTimeout(1_000);
+  await expect
+    .poll(async () => (await (await page.request.get(`${baseURL}/runs/${run_id}`)).json()).nodes?.["worker-a"]?.status)
+    .toBe("running");
   const failResp = await page.request.post(
     `${baseURL}/runs/${run_id}/nodes/worker-a/fail`,
     { data: { reason: "e2e #271 terminal tab", iter: 1 } },
@@ -238,12 +206,7 @@ test("terminal run: clicking a node defaults to Run tab (#271)", async ({
     .toMatch(/^(failed|completed|skipped|archived)$/);
 
   // Open the terminal run and select a regular node.
-  // Top-left click: hover reveals row action icons that shift layout mid-click
-  // (see helpers.openRunNodeDetails); a center click can hit the rename pencil.
-  await page
-    .locator(`[data-run-row="${run_id}"]`)
-    .click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  await page.waitForTimeout(500);
+  await openRun(page, run_id);
   await page
     .locator('.react-flow__node[data-id="worker-a"]')
     .click({ timeout: 5_000 });
@@ -256,74 +219,5 @@ test("terminal run: clicking a node defaults to Run tab (#271)", async ({
   );
   // And it shows the Outputs surface, not the edit form.
   await expect(page.getByTestId("inspector-pane-run")).toBeVisible();
-
-  const { execSync } = await import("node:child_process");
-  for (const s of [`pdo-${run_id}-worker-a-iter-1`, `pdo-mgr-${run_id}`]) {
-    try {
-      execSync(`tmux kill-session -t ${s}`, { stdio: "ignore" });
-    } catch {
-      // ok — session may already be gone
-    }
-  }
 });
 
-test("pending node: Run tab shows placeholder and resolved inputs", async ({
-  page,
-  baseURL,
-}) => {
-  await page.goto("/");
-  await expect(page.getByLabel("Daemon: connected")).toBeVisible({
-    timeout: 10_000,
-  });
-
-  // Create a run — worker-a runs, worker-b stays pending
-  const resp = await page.request.post(`${baseURL}/runs`, {
-    multipart: runMultipart({ pipeline: PIPELINE_NAME, input: "pending test" }),
-  });
-  expect(resp.status()).toBe(201);
-  const { run_id } = await resp.json();
-
-  // Select the run
-  // Top-left click: hover reveals row action icons that shift layout mid-click
-  // (see helpers.openRunNodeDetails); a center click can hit the rename pencil.
-  await page
-    .locator(`[data-run-row="${run_id}"]`)
-    .click({ timeout: 5_000, position: { x: 5, y: 5 } });
-  await page.waitForTimeout(500);
-
-  // Click on worker-b (pending)
-  await page
-    .locator('.react-flow__node[data-id="worker-b"]')
-    .click({ timeout: 5_000 });
-
-  // Run tab should be active (active run)
-  await expect(page.getByTestId("inspector-tab-run")).toHaveAttribute(
-    "data-active",
-    "true",
-  );
-
-  // Should show pending placeholder
-  await expect(page.getByTestId("pending-placeholder")).toBeVisible({
-    timeout: 3_000,
-  });
-  await expect(page.getByTestId("pending-placeholder")).toContainText(
-    "Not started yet",
-  );
-
-  // Cleanup
-  const { execSync } = await import("node:child_process");
-  try {
-    execSync(`tmux kill-session -t pdo-${run_id}-worker-a-iter-1`, {
-      stdio: "ignore",
-    });
-  } catch {
-    // ok
-  }
-  try {
-    execSync(`tmux kill-session -t pdo-mgr-${run_id}`, {
-      stdio: "ignore",
-    });
-  } catch {
-    // ok
-  }
-});

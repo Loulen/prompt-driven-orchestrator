@@ -732,6 +732,12 @@ pub fn pipeline_yaml(name: &str) -> String {
     )
 }
 
+/// `yaml` with one more edge, whose target does not exist.
+pub fn with_an_edge_to_no_node(yaml: &str) -> String {
+    let edge = "  - source: { node: worker, port: out }\n    target: { node: ghost, port: in }\n";
+    yaml.replace("edges:\n", &format!("edges:\n{edge}"))
+}
+
 /// A valid pipeline named `name` with one agent node `worker`.
 pub fn pipeline_with_worker(name: &str) -> String {
     format!(

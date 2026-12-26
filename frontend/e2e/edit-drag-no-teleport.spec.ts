@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { openPipelineForEdit, E2E_HOME } from "./helpers";
@@ -79,6 +79,7 @@ test("node CSS transform updates during drag, not only at drop (#24)", async ({ 
   );
 
   // Perform a slow drag via mouse events so intermediate frames fire
+  await node.hover(); // Once it holds still: the canvas may still be fitting its view.
   const box = await node.boundingBox();
   if (!box) throw new Error("Node bounding box not found");
 
@@ -98,22 +99,21 @@ test("node CSS transform updates during drag, not only at drop (#24)", async ({ 
       startX + (deltaX * i) / steps,
       startY + (deltaY * i) / steps,
     );
-    // Small wait to let React re-render
-    await page.waitForTimeout(50);
+    // As drawn: two frames later, whatever React had to do is done.
     const t = await node.evaluate(
-      (el) => getComputedStyle(el).transform || el.style.transform,
+      (el) =>
+        new Promise<string>((seen) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => seen(getComputedStyle(el).transform || el.style.transform))),
+        ),
     );
     intermediateTransforms.push(t);
   }
 
   await page.mouse.up();
 
-  // The key assertion: at least one intermediate transform must differ from
-  // the initial transform. Without onNodesChange wired up, xyflow would reset
-  // the node back to its original position on every render, so all intermediate
-  // transforms would equal the initial one (the "teleport" bug).
-  const changed = intermediateTransforms.filter((t) => t !== initialTransform);
-  expect(changed.length).toBeGreaterThan(0);
+  // The key assertion: the card is somewhere else at each step. Without onNodesChange wired up,
+  // xyflow would put it back at its first position on every render (the "teleport" bug).
+  expect(new Set([initialTransform, ...intermediateTransforms]).size).toBeGreaterThanOrEqual(steps);
 
   // Also verify the final position differs from the start
   const finalTransform = await node.evaluate(

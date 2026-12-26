@@ -8,8 +8,7 @@ on:
 # One run per PR and one on `main`: a newer push cancels the older run. On `main`,
 # the release commit (release-on-main.yml) follows a merge by some thirty seconds and
 # holds its tree plus the bump: only its run goes to the end. The run of the merge
-# commit would test a tree that `main` has already left: the E2E cut their Runs from
-# `origin/main` (ADR-0117), which is the release commit by then.
+# commit would test a tree that `main` has already left.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -24,7 +23,7 @@ env:
   GIT_COMMITTER_EMAIL: ci@pdo.invalid
 
 # The long suites run in shards, one runner each, and no job waits for another: the
-# run lasts as long as its slowest shard. `make test SCOPE=FULL` replays the `run:`
+# run lasts as long as its slowest job. `make test SCOPE=FULL` replays the `run:`
 # steps below without their shard (scripts/gates/lib/ci.mjs): the whole suite, once.
 #
 # Caches (10 GB for the repository): only `main` saves them, a PR restores main's. A
@@ -164,27 +163,18 @@ jobs:
       - run: cd frontend && pnpm install --frozen-lockfile
       - run: cd frontend && pnpm test --shard=${{ matrix.shard }}/4
 
-  e2e:
-    name: Frontend E2E (${{ matrix.shard }}/5)
+  browser:
+    name: Browser tests
     runs-on: ubuntu-24.04  # Playwright 1.59 has no chromium for ubuntu-latest (26.04)
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5]
     steps:
-      # Full history and the remote branches, as in a developer's clone: the E2E
-      # cut their Runs from the repository's default branche source (`origin/main`,
-      # ADR-0117).
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: e2e
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: pnpm/action-setup@v4
         with:
@@ -204,6 +194,16 @@ jobs:
       # build.rs handles the frontend bundle while building the daemon.
       - run: cargo build -p pdo-daemon
 
-      - run: cd frontend && pnpm run e2e --shard=${{ matrix.shard }}/5
+      # Not in shards: building the daemon costs more than playing the tests. Four workers side by
+      # side, an instance of PDO each (frontend/playwright.config.ts).
+      - run: cd frontend && pnpm run e2e
         env:
           PDO_SKIP_FRONTEND_BUILD: "1"
+
+      # The trace, the page and PDO's own account of a test that failed.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-tests
+          path: frontend/test-results
+          retention-days: 14

@@ -150,6 +150,13 @@ async fn uncommitted_files_are_refused_then_archived_with_force() {
     files.sort_by_key(|f| f.as_str().unwrap().to_string());
     assert_eq!(files, [json!("lib.rs"), json!("notes.txt")]);
 
+    // `retry_all` archives the Run first: it is refused too, unless it is told to force.
+    let retry = json!({ "kind": "retry_all" });
+    let (code, refusal) = post_json(&daemon, &format!("/runs/{run_id}/commands"), retry).await;
+    assert_eq!(code, 409, "{refusal}");
+    assert_eq!(refusal["error"], "work_not_retained", "{refusal}");
+    assert!(tree.join("notes.txt").exists());
+
     let (code, body) = cleanup(&daemon, &run_id, json!({ "force": true })).await;
     assert_eq!(code, 200, "{body}");
     wait_run_status(&daemon, &run_id, "archived").await;

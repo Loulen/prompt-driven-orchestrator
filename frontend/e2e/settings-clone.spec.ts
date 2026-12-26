@@ -1,9 +1,11 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
-import { E2E_HOME } from "./helpers";
+import { E2E_HOME, leaveNoRun } from "./helpers";
+
+test.afterAll(leaveNoRun);
 
 // Layer 4 (e2e) per ADR 0004 — CORE-97: a repository added by its URL, in a real
 // browser over a real daemon. Set the clones folder, clone a `file://` repository

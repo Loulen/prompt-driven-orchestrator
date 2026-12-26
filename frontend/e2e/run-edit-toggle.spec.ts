@@ -1,7 +1,9 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { runMultipart, E2E_HOME } from "./helpers";
+import { runMultipart, E2E_HOME, leaveNoRun } from "./helpers";
+
+test.afterAll(leaveNoRun);
 
 // Layer 3b — a run opens on its canvas automatically (issue #57), in
 // « pilotage » (ADR-0085): read-only until the Edit pencil › « Edit for this

@@ -1,24 +1,24 @@
-import { test, expect, type BrowserContext, type Page } from "@playwright/test";
+import { test, expect, type BrowserContext, type Page } from "./instance";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { cleanupRuns, runMultipart, E2E_HOME } from "./helpers";
 
-// Layer 3b — the Alerte d'attente (ADR-0100): Settings ›
-// Notifications, the notification and the chime of a live wait, its click, the
-// Portée d'alerte, and one emitting tab per browser.
+// Layer 3b — the Alerte d'attente (ADR-0100) that must not come: for a wait already there, out of
+// the Portée d'alerte, with a tab in view, or twice from two tabs. The one that comes, its click and
+// the answer: journeys/waiting. Its settings: src/settings/systemSettings.test.tsx.
 //
 // The browser's Notification API and WebAudio's AudioContext are replaced by
 // recorders (`addInitScript`), and the page's visibility is forced: `hidden`
 // unless a test says otherwise (`setVisibility` flips it and fires
-// `visibilitychange`, as the browser would). The node `waiter` of the stub
-// (playwright.config.ts) runs the REAL `pdo wait-user --message …` a second
-// after it starts, so the daemon emits a genuine `node_awaiting_user` on `/ws`.
+// `visibilitychange`, as the browser would). The node `waiter` (instance.ts)
+// runs the REAL `pdo wait-user --message …`, so the daemon emits a genuine
+// `node_awaiting_user` on `/ws`.
 
 const PIPELINE_NAME = `e2e-waiting-alert-${process.pid}-${Date.now()}`;
 // Instance pipelines live under the e2e daemon's `E2E_HOME/.pdo/pipelines` (ADR-0059).
 const PIPELINE_DIR = path.join(E2E_HOME, ".pdo", "pipelines");
 const PIPELINE_PATH = path.join(PIPELINE_DIR, `${PIPELINE_NAME}.yaml`);
-const WAITER_MESSAGE = "Which layout do you prefer?"; // playwright.config.ts `waiter`
+const WAITER_MESSAGE = "Which layout do you prefer?"; // instance.ts `waiter`
 const PREFS_KEY = "pdo.ui.waitingAlerts";
 /** The first note of the chime of a question (`rising`). */
 const RISING_FIRST = 659.25;
@@ -83,7 +83,6 @@ interface RecorderOptions {
   /** What `requestPermission()` answers. */
   answer?: NotificationPermission;
   visibility?: DocumentVisibilityState;
-  insecure?: boolean;
   /** Pre-stored preferences (this browser's localStorage). */
   prefs?: Prefs;
 }
@@ -96,7 +95,7 @@ interface Recorded {
 
 async function installRecorder(page: Page, opts: RecorderOptions) {
   await page.addInitScript(
-    ({ permission, answer, visibility, insecure, prefs, prefsKey }) => {
+    ({ permission, answer, visibility, prefs, prefsKey }) => {
       const w = window as unknown as Record<string, unknown>;
       const shown: Array<{ title: string; body?: string; tag?: string; onclick: (() => void) | null }> = [];
       w.__notifications = shown;
@@ -184,14 +183,12 @@ async function installRecorder(page: Page, opts: RecorderOptions) {
       Object.defineProperty(window, "AudioContext", { configurable: true, value: RecordingAudioContext });
       Object.defineProperty(document, "visibilityState", { configurable: true, get: () => w.__visibility });
       Object.defineProperty(document, "hidden", { configurable: true, get: () => w.__visibility !== "visible" });
-      if (insecure) Object.defineProperty(window, "isSecureContext", { configurable: true, value: false });
       if (prefs) localStorage.setItem(prefsKey, JSON.stringify(prefs));
     },
     {
       permission: opts.permission,
       answer: opts.answer ?? "granted",
       visibility: opts.visibility ?? "hidden",
-      insecure: !!opts.insecure,
       prefs: opts.prefs ?? null,
       prefsKey: PREFS_KEY,
     },
@@ -225,14 +222,16 @@ async function across(pages: Page[]) {
   return { notifications: all.flatMap((a) => a.shown), chimes: all.flatMap((a) => a.rang) };
 }
 
-async function openNotificationsSettings(page: Page) {
-  await page.getByTestId("open-settings").click();
-  await page.getByTestId("settings-category-notifications").click();
-  await expect(page.getByTestId("settings-section-body-waiting-alerts")).toBeVisible();
+/**
+ * Whatever the page meant to do of the wait, it has done: its list shows the Run waiting, so it heard
+ * the event, and its own clock has moved past the window in which one tab claims an alert.
+ */
+async function heard(page: Page, runId: string) {
+  await expect(page.locator(`[data-run-row="${runId}"] [data-testid="run-status-dot"]`)).toHaveAttribute("data-status", "awaiting_user", {
+    timeout: 20_000,
+  });
+  await page.clock.runFor(1_000);
 }
-
-const notificationSwitch = (page: Page) => page.getByTestId("setting-row-browser-notification").getByRole("switch");
-const soundSwitch = (page: Page) => page.getByTestId("setting-row-sound").getByRole("switch");
 
 async function connected(page: Page) {
   await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
@@ -255,116 +254,16 @@ async function waitForAwaitingNode(page: Page, baseURL: string | undefined, runI
   }).toPass({ timeout: 20_000 });
 }
 
-test.describe("Settings › Notifications", () => {
-  test("turning the notification on asks the browser; granted, it stays on and its Test fires", async ({ page }) => {
-    await installRecorder(page, { permission: "default", answer: "granted", visibility: "visible" });
-    await page.goto("/");
-    await openNotificationsSettings(page);
-    const status = page.getByTestId("setting-browser-notification-status");
-    await expect(notificationSwitch(page)).toHaveAttribute("aria-checked", "false");
-    await expect(status).toHaveText("Asks your browser's permission");
-    await expect(page.getByTestId("setting-browser-notification-test")).toHaveAttribute("aria-disabled", "true");
-    await expect(page.getByTestId("setting-row-alert-scope").getByRole("radio", { name: "Runs I launched" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-
-    await notificationSwitch(page).click();
-    await expect(notificationSwitch(page)).toHaveAttribute("aria-checked", "true");
-    await expect(status).toHaveText("Allowed by this browser.");
-    expect(await page.evaluate(() => (window as unknown as { __permissionRequests: number }).__permissionRequests)).toBe(1);
-    expect(await page.evaluate((key) => localStorage.getItem(key), PREFS_KEY)).toContain('"notification":true');
-
-    // The tab is in view, and the test still fires.
-    await page.getByTestId("setting-browser-notification-test").click();
-    await expect.poll(() => recorded(page)).toEqual([expect.objectContaining({ title: "PDO · test notification" })]);
-
-    // The sound: no permission, its own Test, the chime of a question.
-    await soundSwitch(page).click();
-    await expect(soundSwitch(page)).toHaveAttribute("aria-checked", "true");
-    await page.getByTestId("setting-sound-test").click();
-    await expect.poll(async () => (await chimes(page)).map((c) => c.frequencies[0])).toEqual([RISING_FIRST]);
-  });
-
-  test("refused: the switch falls back off, greyed, and says how to unblock", async ({ page }) => {
-    await installRecorder(page, { permission: "default", answer: "denied", visibility: "visible" });
-    await page.goto("/");
-    await openNotificationsSettings(page);
-    await notificationSwitch(page).click();
-    const status = page.getByTestId("setting-browser-notification-status");
-    await expect(status.locator("[data-state]")).toHaveAttribute("data-state", "denied");
-    await expect(status).toContainText("Blocked by this browser for this site.");
-    await expect(notificationSwitch(page)).toHaveAttribute("aria-checked", "false");
-    await expect(notificationSwitch(page)).toBeDisabled();
-  });
-
-  test("not a secure context: greyed, names the origin, the sound still works", async ({ page, baseURL }) => {
-    await installRecorder(page, { permission: "default", visibility: "visible", insecure: true });
-    await page.goto("/");
-    await openNotificationsSettings(page);
-    await expect(notificationSwitch(page)).toBeDisabled();
-    const status = page.getByTestId("setting-browser-notification-status");
-    await expect(status.locator("[data-state]")).toHaveAttribute("data-state", "insecure");
-    await expect(status).toContainText(`You opened PDO at ${new URL(baseURL!).origin}. Sound still works.`);
-    await expect(soundSwitch(page)).toBeEnabled();
-  });
-
-  test("Projects lists the Projects to check", async ({ page }) => {
-    await installRecorder(page, { permission: "default", visibility: "visible" });
-    await page.goto("/");
-    await openNotificationsSettings(page);
-    await expect(page.getByTestId("setting-row-alert-projects")).toHaveCount(0);
-    await page.getByTestId("setting-row-alert-scope").getByRole("radio", { name: "Projects" }).click();
-    await expect(page.getByTestId("setting-row-alert-projects")).toBeVisible();
-    expect(await page.evaluate((key) => localStorage.getItem(key), PREFS_KEY)).toContain('"scope":"projects"');
-  });
-});
-
 test.describe("Waiting alert — the notification", () => {
-  test("a live wait on a hidden tab notifies; the click opens the Run on the waiting node", async ({ page, baseURL }) => {
-    await installRecorder(page, { permission: "granted", visibility: "hidden", prefs: { notification: true, sound: false } });
-    await page.goto("/");
-    await connected(page);
-
-    const runName = `alert-${Date.now()}`;
-    const runId = await launchWaiterRun(page, baseURL, runName);
-
-    await expect.poll(() => recorded(page), { timeout: 20_000 }).toEqual([
-      {
-        title: "waiter is waiting for you",
-        body: `${runName} · Question · « ${WAITER_MESSAGE} »`,
-        tag: `${runId}:waiter:1`,
-      },
-    ]);
-
-    // The click: the tab comes back, the Run opens, the waiting node is selected.
-    await page.evaluate(() => {
-      const w = window as unknown as { __visibility: string; __notifications: Array<{ onclick: (() => void) | null }> };
-      w.__visibility = "visible";
-      w.__notifications[0].onclick?.();
-    });
-    await expect(page.getByTestId("awaiting-banner")).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByTestId("awaiting-banner")).toContainText(WAITER_MESSAGE);
-  });
-
-  test("no alert while the tab is in view", async ({ page, baseURL }) => {
-    await installRecorder(page, { permission: "granted", visibility: "visible", prefs: { notification: true, sound: true } });
-    await page.goto("/");
-    await connected(page);
-    const runId = await launchWaiterRun(page, baseURL, `alert-visible-${Date.now()}`);
-    await waitForAwaitingNode(page, baseURL, runId);
-    // Give the `/ws` event the time to reach the page before asserting silence.
-    await page.waitForTimeout(1_000);
-    expect(await across([page])).toEqual({ notifications: [], chimes: [] });
-  });
 
   test("no alert for a wait already there at load", async ({ page, baseURL }) => {
     const runId = await launchWaiterRun(page, baseURL, `alert-preexisting-${Date.now()}`);
     await waitForAwaitingNode(page, baseURL, runId);
     await installRecorder(page, { permission: "granted", visibility: "hidden", prefs: { notification: true, sound: true } });
+    await page.clock.install();
     await page.goto("/");
     await connected(page);
-    await page.waitForTimeout(1_000);
+    await heard(page, runId);
     expect(await across([page])).toEqual({ notifications: [], chimes: [] });
   });
 
@@ -374,11 +273,11 @@ test.describe("Waiting alert — the notification", () => {
       visibility: "hidden",
       prefs: { notification: true, sound: true, scope: "projects", projects: [] },
     });
+    await page.clock.install();
     await page.goto("/");
     await connected(page);
     const runId = await launchWaiterRun(page, baseURL, `alert-out-of-scope-${Date.now()}`);
-    await waitForAwaitingNode(page, baseURL, runId);
-    await page.waitForTimeout(1_500);
+    await heard(page, runId);
     expect(await across([page])).toEqual({ notifications: [], chimes: [] });
   });
 });
@@ -387,6 +286,7 @@ test.describe("Waiting alert — one emitting tab", () => {
   const BOTH_ON = { notification: true, sound: true };
 
   async function openTabs(context: BrowserContext, n: number) {
+    await context.clock.install();
     const pages: Page[] = [];
     for (let i = 0; i < n; i += 1) {
       const page = await context.newPage();
@@ -395,8 +295,8 @@ test.describe("Waiting alert — one emitting tab", () => {
       await connected(page);
       pages.push(page);
     }
-    // Let the tabs greet each other over the local channel.
-    await pages[0].waitForTimeout(300);
+    // The tabs have greeted each other over the local channel.
+    await context.clock.runFor(300);
     return pages;
   }
 
@@ -407,7 +307,7 @@ test.describe("Waiting alert — one emitting tab", () => {
 
     await expect.poll(async () => (await across(pages)).notifications.length, { timeout: 20_000 }).toBe(1);
     // Past the claim window: still one, nobody emitted twice.
-    await pages[0].waitForTimeout(1_000);
+    for (const page of pages) await heard(page, runId);
     const { notifications, chimes: rang } = await across(pages);
     expect(notifications).toEqual([
       { title: "waiter is waiting for you", body: `${runName} · Question · « ${WAITER_MESSAGE} »`, tag: `${runId}:waiter:1` },
@@ -419,8 +319,7 @@ test.describe("Waiting alert — one emitting tab", () => {
     const pages = await openTabs(context, 2);
     await setVisibility(pages[1], "visible");
     const runId = await launchWaiterRun(pages[0], baseURL, `alert-one-visible-${Date.now()}`);
-    await waitForAwaitingNode(pages[0], baseURL, runId);
-    await pages[0].waitForTimeout(1_500);
+    for (const page of pages) await heard(page, runId);
     expect(await across(pages)).toEqual({ notifications: [], chimes: [] });
   });
 });

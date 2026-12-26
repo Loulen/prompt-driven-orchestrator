@@ -15,6 +15,11 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.18
+
+- Panel dividers stay under the pointer while dragged, at every UI scale. At the default 120 %,
+  they used to move 1.2 times as far.
+
 ## 2.143.17
 
 - Terminal: text typed or pasted after scrolling up takes the terminal back to the end and reaches

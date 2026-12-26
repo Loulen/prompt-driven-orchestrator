@@ -1,9 +1,11 @@
 import { act, expect, test } from "../world/test";
 
 test("a diff is reviewed: a comment on a line, the agent answers, it is resolved", async ({ page, world }) => {
-  const shop = world.repository("shop", { "price.js": "const vat = 0.2;\nconst total = (net) => net * 1.2;\n" });
+  // Longer than what the diff shows of it.
+  const rest = Array.from({ length: 9 }, (_, i) => `// note ${i + 1}\n`).join("");
+  const shop = world.repository("shop", { "price.js": `const vat = 0.2;\nconst total = (net) => net * 1.2;\n${rest}` });
   world.pipeline("fix", {
-    nodes: { Coder: { prompt: act("Fix it.", `printf 'const vat = 0.2;\\nconst total = (net) => net * (1 + vat);\\nconst free = 0;\\n' > price.js\noutput result "Fixed."\nrun pdo complete`) } },
+    nodes: { Coder: { prompt: act("Fix it.", `printf 'const vat = 0.2;\\nconst total = (net) => net * (1 + vat);\\nconst free = 0;\\n${rest.replaceAll("\n", "\\n")}' > price.js\noutput result "Fixed."\nrun pdo complete`) } },
     wires: ["start -> Coder.task", "Coder -> end"],
   });
   world.pdo("run", "create", "fix", "-i", "Fix the total.", "--target-repo", shop.dir, "--name", "Fix the total");
@@ -12,6 +14,11 @@ test("a diff is reviewed: a comment on a line, the agent answers, it is resolved
   const side = (which: "old" | "new") => page.getByRole("table").nth(which === "old" ? 0 : 1);
   const removed = page.getByText("On price.js line 3, const free = 0;: removed, you said Remove it: nobody reads it.", { exact: true });
   const apart = page.getByRole("button", { name: /^R3 on Working tree .*Remove it: nobody reads it\./ });
+  // The page shows the lines, then the whole text of the file comes and they are drawn again: a comment
+  // opened in between folds back by itself, and the box of a comment being typed closes. That is
+  // CORE-725, and this journey leaves it open: until it is settled, nothing is opened or typed here
+  // before the text has come, when the page offers the lines the diff does not show.
+  const textHasCome = () => expect(page.getByRole("button", { name: "Expand Down" })).toBeVisible();
   const comment = async (code: RegExp, text: string) => {
     const line = page.getByRole("row", { name: code });
     await line.hover();
@@ -36,6 +43,7 @@ test("a diff is reviewed: a comment on a line, the agent answers, it is resolved
       - row "2 + const total = (net) => net * (1 + vat);"
       - row "3 + const free = 0;"
     `);
+    await textHasCome();
   });
 
   await test.step("two comments, each kept as a draft under its line", async () => {
@@ -79,6 +87,7 @@ test("a diff is reviewed: a comment on a line, the agent answers, it is resolved
     await expect(folded).toBeVisible();
     await page.reload();
     await expect(page.getByRole("banner")).toContainText("1/2");
+    await textHasCome();
     await folded.click();
     await expect(page.getByRole("button", { name: "Reopen" })).toBeVisible();
   });

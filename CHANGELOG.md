@@ -15,6 +15,13 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.143.17
+
+- Terminal: text typed or pasted after scrolling up takes the terminal back to the end and reaches
+  the agent whole, instead of being lost or cut. Replies sent from the Conversation do too.
+- Chat view: Interrupt reaches the agent, whether its terminal is scrolled up or not, and says so
+  when it could not.
+
 ## 2.143.16
 
 - A Retry pressed while a node's session is still being created (a slow machine, after a wait for a

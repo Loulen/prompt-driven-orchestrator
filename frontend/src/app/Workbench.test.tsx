@@ -142,7 +142,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe.each([1, 1.2])("Workbench at a UI scale of %s", (scale) => {
+describe.each([1, 1.1, 1.2])("Workbench at a UI scale of %s", (scale) => {
   beforeEach(() => {
     zoom = scale;
     document.documentElement.style.setProperty("--app-zoom", String(scale));

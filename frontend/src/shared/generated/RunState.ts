@@ -116,8 +116,8 @@ waiting_for_started_nodes?: number, nodes: { [key in string]: NodeState }, edges
  */
 provisioning_rules?: Array<ScopedProvisioningRules>, start_node?: StartNodeInfo, end_node?: EndNodeInfo, loop_states: { [key in string]: LoopStateInfo }, foreach_states: { [key in string]: ForEachStateInfo }, collection_states: { [key in string]: CollectionStateInfo }, switch_states: { [key in string]: SwitchState }, 
 /**
- * Live loop-region cap overrides folded from `set_region_max_iter` commands
- * (ADR-0011 / #600), keyed by region id. An **absolute** cap (last-write-wins),
+ * Live loop-region cap overrides folded from `set_region_max_iter` and
+ * `bump_region` (ADR-0011 / #600), keyed by region id. An **absolute** cap (last-write-wins),
  * consulted by the scheduler in place of the region's declared `max_iter` —
  * **uniformly for a literal and a `$var` cap** (FP #1), so an operator can grant
  * a stuck bounded region more laps in flight without editing the YAML or

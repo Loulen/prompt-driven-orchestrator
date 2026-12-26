@@ -201,3 +201,69 @@ async fn a_bump_leaves_the_loop_that_reads_the_same_variable_as_it_was() {
     assert_eq!(fail(&w, 1).await, ["a2"]);
     assert!(!starts(&w).contains(&"b2".to_string()), "{:?}", starts(&w));
 }
+
+/// Evaluated again without a new lap, the exhausted loop is named again: neither
+/// the node before it, whose edge fired, nor the skipped exit is why the Run
+/// waits. Each launch reads the nodes in an order of its own.
+#[tokio::test]
+async fn an_exhausted_loop_given_no_lap_parks_for_the_same_reason() {
+    let straight = LOOP.to_vec();
+    let with_an_exit_branch = vec![
+        ("start", "u", ""),
+        ("u", "a", ""),
+        ("a", "c", ""),
+        ("c", "a", "FAIL"),
+        ("c", "d", "PASS"),
+        ("d", "end", ""),
+    ];
+    let loops = "  - { id: l, kind: bounded, members: [a, c], max_iter: 1 }\n";
+    let resume = serde_json::json!({ "kind": "resume_run" });
+    let reopen = serde_json::json!({ "kind": "reopen_run" });
+    for (edges, nodes) in [(straight, "a, c"), (with_an_exit_branch, "u, a, c, d")] {
+        for gesture in [cap(1), resume.clone(), reopen.clone()]
+            .iter()
+            .cycle()
+            .take(24)
+        {
+            let w = launch(&yaml_of(&edges, nodes, loops)).await;
+            if nodes.starts_with('u') {
+                end(&w, false, "u", 1, "x").await;
+            }
+            fail(&w, 1).await;
+            let before = state(&w, "r1").awaiting_reason;
+
+            command(&w, gesture.clone()).await;
+
+            let run = state(&w, "r1");
+            assert!(
+                exhausted(&w),
+                "{nodes} {gesture}: {:?}",
+                run.awaiting_reason
+            );
+            assert_eq!(run.awaiting_region_id.as_deref(), Some("l"));
+            assert_eq!(run.awaiting_reason, before);
+        }
+    }
+}
+
+/// The same without a loop: the last node to end is the one that has no way on.
+#[tokio::test]
+async fn an_unrouted_run_evaluated_again_names_the_same_node() {
+    let edges = [
+        ("start", "u", ""),
+        ("u", "a", ""),
+        ("a", "z", "GO"),
+        ("z", "end", ""),
+    ];
+    for _ in 0..16 {
+        let w = launch(&yaml_of(&edges, "u, a, z", "")).await;
+        end(&w, false, "u", 1, "x").await;
+        end(&w, false, "a", 1, "NO").await;
+        let before = state(&w, "r1").awaiting_reason;
+        assert!(before.as_ref().unwrap().contains("node 'a'"), "{before:?}");
+
+        command(&w, serde_json::json!({ "kind": "reopen_run" })).await;
+
+        assert_eq!(state(&w, "r1").awaiting_reason, before);
+    }
+}

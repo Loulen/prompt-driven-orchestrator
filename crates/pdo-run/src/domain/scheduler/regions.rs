@@ -126,14 +126,15 @@ pub(super) fn handle_region_reentry(
             // The Plafond de coût is checked HERE, at the same decision point as
             // `max_iter` (which wins when both are reached: the `Exhausted` arm
             // below never consults the cap). Reached => park the Run, never
-            // follow the exhaustion exit: that would spend more.
-            if let Some(park) =
-                budget_exhausted(run_state, region, current_iter, max_iter, resolved_vars)
-            {
-                actions.push(park);
-                return actions;
-            }
+            // follow the exhaustion exit: that would spend more. Not for a lap
+            // already open: it passed the check then, and it may be starting.
             if !opened_only {
+                if let Some(park) =
+                    budget_exhausted(run_state, region, current_iter, max_iter, resolved_vars)
+                {
+                    actions.push(park);
+                    return actions;
+                }
                 actions.push(SchedulerAction::LoopIterStarted {
                     loop_node_id: region.id.clone(),
                     iter,

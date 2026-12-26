@@ -18,7 +18,9 @@
 
 use tracing::{error, info, warn};
 
-use crate::application::events::{append_event, emit_run_event, reload_run_state};
+use crate::application::events::{
+    append_event, emit_loop_action, emit_run_event, reload_run_state,
+};
 use crate::application::node::spawn::SpawnContext;
 use crate::application::node::stop_at_work::{reap_stopped, record_stops, stop_nodes_at_work};
 use crate::application::scheduler::advance::should_complete_run;
@@ -29,7 +31,7 @@ use crate::domain::asked_end::{asked_end, AskedEnd};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::on_demand::started_nodes_alive;
 use crate::domain::projection::interrupt_payload;
-use crate::domain::scheduler::unreachable_nodes;
+use crate::domain::scheduler::{unreachable_nodes, SchedulerAction};
 use crate::domain::state::{RunState, RunStatus};
 use crate::Runs;
 
@@ -183,11 +185,15 @@ pub(super) async fn complete_if_done(
 /// no `End`. Not if it ended meanwhile, and once for a same reason: the sweep's
 /// pruning and the producer's routing can both find `End` dead.
 ///
+/// Nor for a loop that another member sent to its next lap since `decided_on`,
+/// the pass's snapshot: that lap runs, and the Run with it.
+///
 /// The payload carries both a machine `reason_code` and a human `reason`
 /// (#601), and the region a region park is about (`awaiting_region_id`).
 pub(super) async fn park(
     state: &Runs,
     run_id: &str,
+    decided_on: &RunState,
     reason_code: &str,
     message: &str,
     region_id: Option<&str>,
@@ -196,6 +202,10 @@ pub(super) async fn park(
     let run = reload_run_state(state, run_id).await.map(|(_, run)| run);
     if let Some(ended) = run.as_ref().and_then(already_ended) {
         return ended;
+    }
+    let lap = |run: &RunState| Some(run.loop_states.get(region_id?)?.current_iter);
+    if run.as_ref().is_some_and(|run| lap(run) > lap(decided_on)) {
+        return ActionOutcome::Progressed;
     }
     let parked = run.is_some_and(|run| {
         run.is_parked_by_routing()
@@ -212,6 +222,30 @@ pub(super) async fn park(
     ActionOutcome::Interrupted {
         message: message.to_string(),
     }
+}
+
+/// Open the lap `action` starts in the loop `region_id`, unless another member of
+/// that loop parked the Run since: the cost it read had reached the cap, and the
+/// gesture that lifts the park opens the lap. Under the lock of [`park`]: one of
+/// the two sees the other.
+pub(super) async fn open_lap(
+    state: &Runs,
+    run_id: &str,
+    region_id: &str,
+    action: &SchedulerAction,
+) -> ActionOutcome {
+    let _parks_held = state.admission_lock.lock().await;
+    let run = reload_run_state(state, run_id).await.map(|(_, run)| run);
+    let parked = run.filter(|run| {
+        run.is_parked_by_routing() && run.awaiting_region_id.as_deref() == Some(region_id)
+    });
+    if let Some(run) = parked {
+        return ActionOutcome::Interrupted {
+            message: run.awaiting_reason.unwrap_or_default(),
+        };
+    }
+    emit_loop_action(state, run_id, action).await;
+    ActionOutcome::Progressed
 }
 
 /// Append the end of a Run just read, under `hold_end`, as not over yet. Returns

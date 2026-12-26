@@ -21,6 +21,7 @@ mod loop_laps;
 mod manual_start;
 mod on_demand;
 mod open_lap;
+mod open_lap_cost;
 mod operation_projects;
 mod ports;
 mod project_tiers;

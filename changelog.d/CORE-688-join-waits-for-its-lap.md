@@ -24,3 +24,9 @@ level: patch
 - In a loop whose cap is a variable, a condition that reads this variable, such as an exit at the
   last lap, now follows the cap in force: raised or lowered by hand, or by a Retry before the loop.
   The exit used to fire at the former last lap, along with the next one.
+- In a loop with a cost cap, two nodes that end almost together no longer leave the Run waiting on
+  "budget reached" while the next lap runs, after which it never completed. A lap that started under
+  the cap runs to its end, and the cap holds the one after it.
+- A Run waiting on an exhausted loop keeps saying so when you resume it, re-open it or set the same
+  cap again. It could name a node before the loop and advise a route from it. Without a loop, the
+  message names the node whose routing left no way to the end, not one before it.

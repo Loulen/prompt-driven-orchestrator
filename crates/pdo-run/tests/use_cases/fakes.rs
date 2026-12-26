@@ -1,6 +1,6 @@
 //! In-memory adapters of every port of the run context.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -9,13 +9,13 @@ use pdo_harness::agent_choice::ResolvedCombo;
 use pdo_kernel::event_bus::EventBus;
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
-use pdo_pipeline::domain::pipeline::parse_pipeline;
+use pdo_pipeline::domain::pipeline::{parse_pipeline, LoopRegion};
 use pdo_run::application::ports::*;
 use pdo_run::domain::build_cache::PurgeReport;
 use pdo_run::domain::event::{edge_info_from_pipeline, node_def_from_pipeline, Event, EventKind};
 use pdo_run::domain::projection::project;
 use pdo_run::domain::run_summary::{summarize, RunSummary};
-use pdo_run::domain::state::{CostStat, RunState};
+use pdo_run::domain::state::{CostStat, LoopCost, RunState};
 use pdo_run::{Runs, RunsOptions, RunsPorts};
 use pdo_sandbox::application::ports::{SandboxProfileRepository, StoreError};
 use pdo_sandbox::domain::profile::draft::ProfileDraft;
@@ -276,10 +276,21 @@ impl EventBus for Bus {
     }
 }
 
-/// The disk, as a lines-of-code delta it writes on every Run it fills.
+/// The disk, as a lines-of-code delta it writes on every Run it fills. A loop
+/// has a cost only once `price` is set: these dollars for each lap a member
+/// ended. `slow_costs` holds the first readings of it, each on its own.
 #[derive(Default)]
 pub struct Disk {
     pub filled: Mutex<Vec<(String, usize)>>,
+    pub price: Mutex<Option<f64>>,
+    pub slow_costs: Mutex<VecDeque<Arc<SlowCost>>>,
+}
+
+/// A reading of the costs of a Run that takes time, once it has read the Run.
+#[derive(Default)]
+pub struct SlowCost {
+    pub reached: tokio::sync::Notify,
+    pub go: tokio::sync::Notify,
 }
 
 impl LiveFacts for Disk {
@@ -310,6 +321,42 @@ impl LiveFacts for Disk {
                 uncosted_harnesses: Vec::new(),
                 by_harness: Vec::new(),
             })
+        })
+    }
+
+    fn loop_costs<'a>(
+        &'a self,
+        _run: &'a RunState,
+        events: &'a [Event],
+        regions: &'a [LoopRegion],
+    ) -> BoxFuture<'a, HashMap<String, LoopCost>> {
+        Box::pin(async move {
+            let Some(price) = *self.price.lock().unwrap() else {
+                return HashMap::new();
+            };
+            let slow = self.slow_costs.lock().unwrap().pop_front();
+            if let Some(slow) = slow {
+                slow.reached.notify_one();
+                slow.go.notified().await;
+            }
+            let ended = |region: &LoopRegion| {
+                let ends = events.iter().filter(|e| e.kind == EventKind::NodeCompleted);
+                ends.filter_map(|e| e.node_id.as_ref())
+                    .filter(|id| region.members.contains(id))
+                    .count() as i64
+            };
+            let cost = |region: &LoopRegion| LoopCost {
+                usd: Some(price * ended(region) as f64),
+                estimated: false,
+                partial: false,
+                unpriced_models: Vec::new(),
+                unavailable_reasons: Vec::new(),
+                executions: ended(region),
+                readable_executions: ended(region),
+                members: Vec::new(),
+                cap_usd: None,
+            };
+            regions.iter().map(|r| (r.id.clone(), cost(r))).collect()
         })
     }
 }

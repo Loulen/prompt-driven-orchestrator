@@ -56,13 +56,23 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
 
     // Settled-complete nodes whose edges might now fire with updated vars. A
     // `Skipped` node counts too: its edges re-evaluate exactly like a `Completed`
-    // node's.
-    let completed_node_ids: Vec<String> = run_state
+    // node's. The last one to end comes first: it is the one that parked the Run,
+    // if it was, and the order never changes from one pass to the next.
+    let mut completed_node_ids: Vec<String> = run_state
         .nodes
         .values()
         .filter(|n| n.status.is_settled_complete())
         .map(|n| n.node_id.clone())
         .collect();
+    completed_node_ids.sort_by_cached_key(|id| {
+        let ended = |e: &event::Event| {
+            e.kind == event::EventKind::NodeCompleted && e.node_id.as_ref() == Some(id)
+        };
+        (
+            std::cmp::Reverse(events.iter().rposition(ended)),
+            id.clone(),
+        )
+    });
 
     let spawn_ctx = SpawnContext {
         pipeline: &pipeline,
@@ -83,6 +93,9 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
     )
     .await;
 
+    // `End` is out of reach for every node at once: `unrouted` waits until none of
+    // them has a better reason, a loop out of laps or of budget.
+    let mut unrouted = None;
     for completed_node_id in &completed_node_ids {
         let source_iter = run_state
             .nodes
@@ -103,6 +116,10 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
         );
 
         for action in &actions {
+            if is_unrouted(action) {
+                unrouted.get_or_insert_with(|| action.clone());
+                continue;
+            }
             // `GuardSuperfluous`: schedule only MISSING work — never a node with a
             // live iteration, never a completed one — on the pass-1 snapshot (INV-2).
             match scheduler_interpreter::interpret(
@@ -139,6 +156,23 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
                 }
             }
         }
+    }
+
+    if let Some(action) = &unrouted {
+        let policy = SpawnDedup::GuardSuperfluous;
+        let parked =
+            scheduler_interpreter::interpret(state, &spawn_ctx, &run_state, policy, 1, action);
+        match parked.await {
+            ActionOutcome::Completed => summary.terminal = Some(ReEvalTerminal::Completed),
+            ActionOutcome::Halted { message } => {
+                summary.terminal = Some(ReEvalTerminal::Halted(message));
+            }
+            ActionOutcome::Interrupted { message } => {
+                summary.terminal = Some(ReEvalTerminal::Interrupted(message));
+            }
+            _ => {}
+        }
+        return summary;
     }
 
     // Pass 1 may have appended events; re-project so pass 2 sees fresh state.
@@ -270,4 +304,9 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
     }
 
     summary
+}
+
+fn is_unrouted(action: &scheduler::SchedulerAction) -> bool {
+    matches!(action, scheduler::SchedulerAction::Interrupt { reason_code, .. }
+        if reason_code == state::PARK_UNROUTED)
 }

@@ -165,6 +165,7 @@ pub async fn interpret(
             Box::pin(run_end::park(
                 state,
                 run_id,
+                run_state,
                 reason_code,
                 message,
                 region_id.as_deref(),
@@ -205,8 +206,10 @@ pub async fn interpret(
             passthrough_switch_artifact(ctx, node_id, chosen_branch, source_iter);
             ActionOutcome::Progressed
         }
-        SchedulerAction::LoopIterStarted { .. }
-        | SchedulerAction::LoopBreakReceived { .. }
+        SchedulerAction::LoopIterStarted { loop_node_id, .. } => {
+            Box::pin(run_end::open_lap(state, run_id, loop_node_id, action)).await
+        }
+        SchedulerAction::LoopBreakReceived { .. }
         | SchedulerAction::LoopMaxReached { .. }
         | SchedulerAction::LoopDone { .. } => {
             emit_loop_action(state, run_id, action).await;

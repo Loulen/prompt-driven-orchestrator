@@ -95,3 +95,70 @@ async fn a_bump_during_a_lap_counts_at_its_end() {
     end(&w, false, "c", 2, "PASS").await;
     assert_eq!(state(&w, "r1").status, RunStatus::Completed);
 }
+
+/// The loop of `$laps` laps, left for `d` at the last one: `iter >= $laps`.
+async fn left_at_the_last_lap(laps: i64) -> World {
+    let edges = [
+        ("start", "a", ""),
+        ("a", "c", ""),
+        ("c", "a", "FAIL"),
+        ("c", "d", "LAST"),
+        ("d", "end", ""),
+    ];
+    let loops = "  - { id: l, kind: bounded, members: [a, c], max_iter: $laps }\n";
+    let yaml = yaml_of(&edges, "a, c, d", loops)
+        .replace("{ verdict: { eq: LAST } }", "{ iter: { gte: $laps } }")
+        .replace("nodes:\n", &format!("variables:\n  laps: {laps}\nnodes:\n"));
+    launch(&yaml).await
+}
+
+/// The exit at the last lap reads the cap in force, given by a bump or by hand.
+#[tokio::test]
+async fn the_exit_at_the_last_lap_follows_the_cap_raised_during_a_lap() {
+    for gesture in [bump(2), cap(3)] {
+        let w = left_at_the_last_lap(1).await;
+        end(&w, false, "a", 1, "x").await;
+        command(&w, gesture.clone()).await;
+
+        assert_eq!(end(&w, false, "c", 1, "FAIL").await, ["a2"], "{gesture}");
+        assert_eq!(fail(&w, 2).await, ["a3"], "{gesture}");
+        assert_eq!(fail(&w, 3).await, ["d1"], "{gesture}");
+        end(&w, false, "d", 1, "x").await;
+        assert_eq!(state(&w, "r1").status, RunStatus::Completed);
+    }
+}
+
+#[tokio::test]
+async fn the_exit_at_the_last_lap_follows_the_cap_lowered_during_a_lap() {
+    let w = left_at_the_last_lap(3).await;
+    end(&w, false, "a", 1, "x").await;
+    command(&w, cap(1)).await;
+
+    assert_eq!(end(&w, false, "c", 1, "FAIL").await, ["d1"]);
+}
+
+/// The loops `l` and `m` read the same variable: a bump of `l` raises `l` alone.
+#[tokio::test]
+async fn a_bump_leaves_the_loop_that_reads_the_same_variable_as_it_was() {
+    let edges = [
+        ("start", "a", ""),
+        ("start", "b", ""),
+        ("a", "c", ""),
+        ("c", "a", "FAIL"),
+        ("c", "end", "PASS"),
+        ("b", "e", ""),
+        ("e", "b", "FAIL"),
+        ("e", "end", "PASS"),
+    ];
+    let loops = "  - { id: l, kind: bounded, members: [a, c], max_iter: $laps }\n  - { id: m, kind: bounded, members: [b, e], max_iter: $laps }\n";
+    let yaml =
+        yaml_of(&edges, "a, c, b, e", loops).replace("nodes:\n", "variables:\n  laps: 1\nnodes:\n");
+    let w = launch(&yaml).await;
+    end(&w, false, "b", 1, "x").await;
+    end(&w, false, "e", 1, "FAIL").await;
+
+    command(&w, bump(1)).await;
+
+    assert_eq!(fail(&w, 1).await, ["a2"]);
+    assert!(!starts(&w).contains(&"b2".to_string()), "{:?}", starts(&w));
+}

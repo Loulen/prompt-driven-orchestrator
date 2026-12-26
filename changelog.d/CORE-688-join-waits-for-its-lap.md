@@ -18,6 +18,9 @@ level: patch
   the cap: what follows it runs.
 - A Run paused just as a loop starts another lap goes on after Resume. Nothing started any more, and
   the Run stayed running with nothing at work, or waited for you on a launch reported as aborted. A
-  pause that falls during the launch of any node now leaves the Run paused, and Resume launches it.
+  pause that falls during the launch of the next node now leaves the Run paused, and Resume launches it.
 - `pdo run region <run> <loop> --bump N` gives N more laps to a loop whose cap is a number too, where
   it did nothing. For a cap given by a variable, a bump of several laps gave one only.
+- In a loop whose cap is a variable, a condition that reads this variable, such as an exit at the
+  last lap, now follows the cap in force: raised or lowered by hand, or by a Retry before the loop.
+  The exit used to fire at the former last lap, along with the next one.

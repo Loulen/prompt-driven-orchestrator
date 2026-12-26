@@ -24,7 +24,8 @@ pub(super) fn edges_fired_by<'a>(
     let empty = HashMap::new();
     let fields = frontmatter_by_node.get(source).unwrap_or(&empty);
     let iter = run_state.nodes.get(source).map_or(1, |n| n.iter);
-    edge_router::fired_edges(&outgoing, fields, vars, iter)
+    let vars = vars_read_by(pipeline, run_state, source, vars);
+    edge_router::fired_edges(&outgoing, fields, &vars, iter)
 }
 
 /// Can a route forced to `node_id`, not launched yet, still arrive, whatever the

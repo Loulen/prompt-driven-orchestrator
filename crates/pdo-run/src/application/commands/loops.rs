@@ -180,7 +180,8 @@ pub(super) async fn region(
 
 /// The laps `region` may run now, which a `bump_region` adds to. The total goes
 /// on the log, so it holds for a number and a `$var` alike, and for every lap to
-/// come. A bump older than that total is counted here, until one records it.
+/// come. A bump older than that total raised a `$var` cap only: it is counted here,
+/// until one records it.
 fn cap_in_force(
     pipeline: &pipeline::PipelineDef,
     run_state: &state::RunState,
@@ -189,7 +190,8 @@ fn cap_in_force(
 ) -> i64 {
     let vars = resolve_run_variables(pipeline, events);
     let cap = scheduler::effective_region_max_iter(run_state, region, &vars);
-    if run_state.region_max_iter_overrides.contains_key(&region.id) {
+    let declared_by_variable = matches!(region.max_iter, Some(serde_yaml::Value::String(_)));
+    if !declared_by_variable || run_state.region_max_iter_overrides.contains_key(&region.id) {
         return cap;
     }
     let bumped = projection::collect_region_routes(events)

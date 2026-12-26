@@ -54,29 +54,6 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
         }
     }
 
-    // A `bump_region` records the region's new cap, which `effective_region_max_iter`
-    // reads. When the declared cap is a `$var`, the variable is raised here too: that
-    // lifts an exit guard written `iter >= $var`.
-    let region_routes = projection::collect_region_routes(&events);
-    for (region_id, route) in &region_routes {
-        if route.bumped_by <= 0 {
-            continue;
-        }
-        if let Some(region) = pipeline.loops.iter().find(|r| &r.id == region_id) {
-            if let Some(serde_yaml::Value::String(s)) = &region.max_iter {
-                if let Some(var_name) = s.strip_prefix('$') {
-                    if let Some(val) = resolved_vars.get_mut(var_name) {
-                        if let Some(n) = val.as_i64() {
-                            *val = serde_yaml::Value::Number(serde_yaml::Number::from(
-                                n + route.bumped_by,
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     // Settled-complete nodes whose edges might now fire with updated vars. A
     // `Skipped` node counts too: its edges re-evaluate exactly like a `Completed`
     // node's.

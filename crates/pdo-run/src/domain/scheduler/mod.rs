@@ -4,7 +4,8 @@
 //!
 //! - [`edges`]: what a completed node's outgoing edges ask for.
 //! - [`regions`], [`loops`], [`collections`]: the loop regions, the legacy
-//!   `loop` node, the collection fan-out and its barrier.
+//!   `loop` node, the collection fan-out and its barrier; [`region_caps`]: the
+//!   caps a bounded region applies.
 //! - [`diagnostics`]: why a convergence went `unrouted`.
 //! - [`liveness`]: the nodes the Run can no longer reach; [`forced_route`]: the
 //!   ones a `force_route` is about to launch.
@@ -51,6 +52,7 @@ mod loop_exit_reason_tests;
 #[cfg(test)]
 mod loop_exit_tests;
 mod loops;
+mod region_caps;
 mod regions;
 
 pub use collections::*;
@@ -63,7 +65,8 @@ use lap_in_progress::*;
 pub use lap_release::*;
 pub use liveness::*;
 pub use loops::*;
-pub use regions::*;
+pub use region_caps::*;
+use regions::*;
 
 use std::collections::{HashMap, HashSet};
 
@@ -5457,7 +5460,7 @@ loops:
         rs.region_max_cost_overrides
             .insert("review_loop".into(), Some(1.0));
         assert_eq!(
-            regions::effective_region_max_cost(&rs, &pipeline.loops[0], &HashMap::new()),
+            effective_region_max_cost(&rs, &pipeline.loops[0], &HashMap::new()),
             None
         );
     }

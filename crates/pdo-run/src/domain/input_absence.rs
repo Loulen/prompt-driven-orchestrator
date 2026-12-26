@@ -21,6 +21,7 @@ use std::collections::{HashMap, HashSet};
 use crate::domain::edge_router;
 use crate::domain::input_resolution::pools_every_lap;
 use crate::domain::loop_region;
+use crate::domain::scheduler;
 use crate::domain::state::RunState;
 use pdo_pipeline::domain::pipeline::{EdgeDef, NodeType, PipelineDef};
 
@@ -154,8 +155,14 @@ fn absence_of(
         .iter()
         .filter(|e| e.source.node == src)
         .collect();
-    let fired = edge_router::fired_edges(&outgoing, fm, routing.vars, src_iter);
-    not_taken(fired.iter().any(|e| e.target.node == consumer))
+    // The cap of its loop, which a guard may read, can have changed since the edge
+    // fired: under the declared one or the one in force, it was taken.
+    let in_force = scheduler::vars_read_by(pipeline, run_state, src, routing.vars);
+    let fired = |vars| {
+        let edges = edge_router::fired_edges(&outgoing, fm, vars, src_iter);
+        edges.iter().any(|e| e.target.node == consumer)
+    };
+    not_taken(fired(routing.vars) || fired(&in_force))
 }
 
 #[cfg(test)]

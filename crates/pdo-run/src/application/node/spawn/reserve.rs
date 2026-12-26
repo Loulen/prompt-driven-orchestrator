@@ -330,10 +330,11 @@ pub(super) async fn reserve(
     // session.
     drop(admission_guard);
 
-    // A Restart killed the session it replaces: its node is left without one, an
-    // interruption to show.
+    // An interruption to show when the Resume would not launch the node: a Restart
+    // killed the session it replaces, and no edge launches an on-demand node.
+    let resumable = !deps.replaces_live_iteration && !node.on_demand;
     let paused = match &span_outcome {
-        Ok(Err(e)) if !deps.replaces_live_iteration => paused_meanwhile(e),
+        Ok(Err(e)) if resumable => paused_meanwhile(e),
         _ => None,
     };
     if let Some(reason) = paused {
@@ -379,7 +380,7 @@ pub(super) async fn reserve(
 
 /// Why `error` refused the `NodeStarted`, when a Pause of the Run did, between
 /// the checks of the spawn and its reservation: no incident, the same refusal as
-/// a Pause that came before them. The Resume launches the node.
+/// a Pause that came before them. The Resume launches the node its edges lead to.
 fn paused_meanwhile(error: &anyhow::Error) -> Option<String> {
     match &error.downcast_ref::<TransitionRejected>()?.reason {
         reason @ RejectReason::RunNotLive {

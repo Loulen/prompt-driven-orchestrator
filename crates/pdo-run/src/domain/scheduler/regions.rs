@@ -2,65 +2,6 @@
 
 use super::*;
 
-/// The bounded region's **effective** iteration cap: the live override if the
-/// operator changed it in flight (`set_region_max_iter`, `bump_region`), else the
-/// declared `max_iter` resolved from the pipeline. Read the override off
-/// `run_state` (folded from the append-only log), never the YAML: that makes the
-/// raise uniform across a literal and a `$var` cap, and durable across a reopen.
-pub fn effective_region_max_iter(
-    run_state: &RunState,
-    region: &pdo_pipeline::domain::pipeline::LoopRegion,
-    resolved_vars: &HashMap<String, serde_yaml::Value>,
-) -> i64 {
-    run_state
-        .region_max_iter_overrides
-        .get(region.id.as_str())
-        .copied()
-        .unwrap_or_else(|| {
-            crate::domain::loop_region::resolve_region_max_iter(region, resolved_vars)
-        })
-}
-
-/// The bounded region's **effective** cost cap (ADR draft
-/// plafond-de-cout-de-boucle): the live `set_region_max_cost` override first,
-/// read off `run_state` (folded from the append-only log), so it beats a
-/// literal and a `$var` cap alike and survives a reopen; an override of `null`
-/// means the cap was removed. Else the declared `max_cost_usd`, resolved
-/// against the Run's variables. `None` = no cap, also for a cap that does not
-/// resolve: the launch refuses those, so this only guards a hand-edited
-/// snapshot, and parking a Run on a value it cannot read would be worse. A
-/// `collection` is never capped, whatever the log says.
-pub fn effective_region_max_cost(
-    run_state: &RunState,
-    region: &pdo_pipeline::domain::pipeline::LoopRegion,
-    resolved_vars: &HashMap<String, serde_yaml::Value>,
-) -> Option<f64> {
-    if region.kind != pdo_pipeline::domain::pipeline::LoopKind::Bounded {
-        return None;
-    }
-    if let Some(over) = run_state.region_max_cost_overrides.get(region.id.as_str()) {
-        return *over;
-    }
-    pdo_pipeline::domain::loops::resolve_region_max_cost(region, resolved_vars)
-        .ok()
-        .flatten()
-}
-
-/// Whether a bounded region has a cost cap at all, before its `$var` is
-/// resolved: the live override when there is one (`null`: removed), else its
-/// declared `max_cost_usd`. What decides if the scheduler needs the Coût de
-/// boucle as an input.
-pub fn region_has_cost_cap(
-    run_state: &RunState,
-    region: &pdo_pipeline::domain::pipeline::LoopRegion,
-) -> bool {
-    region.kind == pdo_pipeline::domain::pipeline::LoopKind::Bounded
-        && match run_state.region_max_cost_overrides.get(region.id.as_str()) {
-            Some(over) => over.is_some(),
-            None => region.max_cost_usd.is_some(),
-        }
-}
-
 /// `$1.20`, `$0.0084`: a spend in the budget message, with the front's
 /// adaptive precision (4 decimals under $1, `formatCostAmount`).
 fn usd_text(usd: f64) -> String {
@@ -230,12 +171,13 @@ pub(super) fn handle_region_reentry(
                 }
                 return actions;
             }
+            let guard_vars = vars_under_cap(run_state, region, resolved_vars);
             match crate::domain::loop_region::exhaustion_outcome(
                 pipeline,
                 region,
                 &runtime,
                 frontmatter_fields,
-                resolved_vars,
+                &guard_vars,
             ) {
                 crate::domain::loop_region::ExhaustionOutcome::Routed(exits) => {
                     let end_node_id = pipeline
@@ -289,7 +231,7 @@ pub(super) fn handle_region_reentry(
                         region,
                         current_iter,
                         frontmatter_fields,
-                        resolved_vars,
+                        &guard_vars,
                     );
                     let (reason_code, head) = if ended {
                         (
@@ -370,7 +312,8 @@ pub(super) fn replay_left_loops(
                 .iter()
                 .filter(|e| e.source.node == *member)
                 .collect();
-            let back_edge = edge_router::fired_edges(&outgoing, fields, vars, settled.iter)
+            let guard_vars = vars_under_cap(run_state, region, vars);
+            let back_edge = edge_router::fired_edges(&outgoing, fields, &guard_vars, settled.iter)
                 .into_iter()
                 .find(|e| {
                     // `None` for a collection: its barrier is replayed apart.

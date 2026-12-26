@@ -5,6 +5,8 @@
 //! - The graph a Run walks: [`graph_resolver`], [`loop_region`],
 //!   [`edge_router`], [`switch_router`], [`condition`], [`variable_resolver`],
 //!   [`input_resolution`], [`input_absence`], [`blackboard`], [`on_demand`] (ADR-0086).
+//! - What a Retry resets in a loop: [`lap_reset`] (its lap and the later
+//!   ones), [`loop_relap`] (the next lap of a loop after the retried node).
 //! - What a Run allows: [`transition_guard`], [`admission`] (the session cap),
 //!   [`completion_refusal`], [`retry_verdict`], [`restart_verdict`],
 //!   [`reap_policy`], [`auto_fail`], [`asked_end`] (the end a node asks for its
@@ -53,6 +55,7 @@ pub mod graph_resolver;
 pub mod harness_dialog;
 pub mod input_absence;
 pub mod input_resolution;
+pub mod lap_reset;
 pub mod live_session;
 pub mod loop_region;
 pub mod loop_relap;

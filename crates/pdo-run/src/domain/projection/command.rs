@@ -63,9 +63,17 @@ pub(super) fn apply_command_event(state: &mut RunState, event: &Event) {
                 .filter(|id| state.collection_states.values().any(|cs| cs.governs(id)))
                 .cloned()
                 .collect();
+            //
+            // The laps a dropped node had completed stay readable (CORE-643):
+            // a Retry before it in its loop reads them.
+            let invalidated = &mut state.invalidated;
             state.nodes.retain(|id, n| {
-                n.status != NodeStatus::Interrupted
-                    && (n.status != NodeStatus::Stopped || collection_members.contains(id))
+                let stays = n.status != NodeStatus::Interrupted
+                    && (n.status != NodeStatus::Stopped || collection_members.contains(id));
+                if !stays {
+                    invalidated.keep(n);
+                }
+                stays
             });
         }
         // #199: `end_region` CLOSES the region — the projection

@@ -725,6 +725,10 @@ mod retry_loop_member;
 #[path = "retry_before_loop.rs"]
 mod retry_before_loop;
 
+// A Retry inside a bounded loop reads the review of the lap before (CORE-643).
+#[path = "retry_loop_remarks.rs"]
+mod retry_loop_remarks;
+
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;
 

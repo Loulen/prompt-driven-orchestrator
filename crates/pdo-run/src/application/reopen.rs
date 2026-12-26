@@ -70,6 +70,7 @@ async fn undo_skips(state: &Runs, ended: &state::RunState) -> Result<()> {
         node_ids: &pruned,
         artifacts_dir: &artifacts_dir,
         keep_artifacts: &pruned,
+        lap: None,
     });
     for event in &reset.events {
         append_event(state, event).await?;

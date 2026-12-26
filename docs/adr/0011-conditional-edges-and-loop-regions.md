@@ -30,3 +30,10 @@ Le nombre de laps édité dans le pipeline du Run vaut pour la passe en cours. U
 
 Écarté : **repartir au lap 1**, qui réécrirait `iter-1`… et effacerait l'historique des laps joués (c'était aussi le comportement de fait, fichiers supprimés compris). Écarté aussi : **garder le plafond d'origine**, qui laisserait à la nouvelle passe les seuls laps restants (zéro pour une boucle épuisée). Écarté enfin : **ajouter `N` au plafond courant**, qui le ferait enfler à chaque Retry (3 laps déclarés, Retry au lap 2 puis au lap 3 : 8 au lieu de 6), et **repartir du nombre déclaré**, qui oublierait un plafond changé à la main.
 
+## Addendum (2026-12-26) — un Retry dans la boucle garde les laps d'avant
+
+**Le Retry d'un membre d'une boucle `bounded` au lap `N` ne réinitialise que les laps `N` et suivants, les siens et ceux de son aval dans la boucle : les laps d'avant gardent leurs fichiers et restent lisibles.** L'entrée relancée relit donc la review du lap juste avant, le dernier complété. Avant, le Retry effaçait tous les laps du reviewer, et le prompt disait à l'agent que ce reviewer n'avait rien produit.
+
+`node_invalidated` porte pour cela un champ optionnel `from_lap: N`. Sans lui (Retry au lap 1, nœud hors boucle, relance de boucle, journal ancien), la réinitialisation reste entière. Une arête `repeated: true`, qui demande tous les laps, reçoit tous ceux d'avant `N`, comme le même lap sans Retry.
+
+Écarté : **garder le reviewer dans l'état, « complété au lap `N-1` »**. L'ordonnanceur lit un nœud réglé comme prêt quel que soit son lap : dans `a -> b -> c` avec `a -> c`, `c` partirait sans attendre `b`. Un nœud réinitialisé reste donc absent de l'état, et ses laps gardés ne servent qu'à la lecture des inputs.

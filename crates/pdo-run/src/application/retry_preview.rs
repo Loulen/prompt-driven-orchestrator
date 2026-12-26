@@ -6,11 +6,13 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
 use crate::application::events::load_events;
+use crate::application::node::primitives::reset_folders;
 use crate::application::node_known::unknown_node;
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_pipeline_path;
 use crate::application::paths::run_scoped_pipeline_path;
 use crate::application::retry_reset::RetryReset;
+use crate::domain::lap_reset::{retried_lap, LapReset};
 use crate::domain::projection;
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
@@ -87,13 +89,23 @@ pub async fn retry_preview(state: &Runs, run_id: String, node_id: String) -> Res
     // only their next laps write new ones.
     let RetryReset {
         downstream,
+        lap,
         sessions,
         ..
-    } = RetryReset::of(&pipeline_def, &run_state, &events, &node_id);
+    } = RetryReset::of(
+        &pipeline_def,
+        &run_state,
+        &events,
+        &node_id,
+        retried_lap(&pipeline_def, &run_state, &node_id),
+    );
 
+    // A member reset from its lap on loses what it wrote there: its earlier laps
+    // are kept.
+    let from_lap = |id: &str| lap.as_ref().and_then(|l: &LapReset| l.from_lap_of(id));
     let with_artifacts: Vec<&String> = downstream
         .iter()
-        .filter(|nid| artifacts_dir.join(nid.as_str()).exists())
+        .filter(|id| !reset_folders(&artifacts_dir, id, from_lap(id)).is_empty())
         .collect();
 
     (

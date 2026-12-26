@@ -8,6 +8,7 @@ use pdo_pipeline::domain::pipeline::PipelineDef;
 
 use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::domain::event::Event;
+use crate::domain::lap_reset::LapReset;
 use crate::domain::loop_relap::{self, RelapPlan};
 use crate::domain::state::RunState;
 use crate::domain::{graph_resolver, loop_region};
@@ -28,6 +29,9 @@ pub(super) struct RetryReset {
     /// The bounded loops of the downstream go on at their next lap, their files
     /// kept (CORE-681, `loop_relap`).
     pub relap: RelapPlan,
+    /// The laps reset in the loop of the retried node: its own and the later
+    /// ones (CORE-643). `None`: every node is reset whole.
+    pub lap: Option<LapReset>,
     /// The sessions the Retry ends: every lap that holds one, of the retried
     /// node and of the nodes reset with it. Read lap by lap: the laps of a
     /// collection work side by side, and the node's own status and `iter` tell
@@ -36,11 +40,15 @@ pub(super) struct RetryReset {
 }
 
 impl RetryReset {
+    /// The reset of the Retry of `node_id`, on `lap`
+    /// ([`crate::domain::lap_reset::retried_lap`]). Taken by the caller: the
+    /// re-open a Retry embeds drops an interrupted node, lap included.
     pub fn of(
         pipeline: &PipelineDef,
         run_state: &RunState,
         events: &[Event],
         node_id: &str,
+        lap: i64,
     ) -> Self {
         let excluded_edges = loop_region::bounded_reentry_edges(pipeline);
         let mut downstream: Vec<String> =
@@ -56,6 +64,7 @@ impl RetryReset {
             &downstream,
             &resolve_run_variables(pipeline, events),
         );
+        let lap = LapReset::of(pipeline, node_id, lap, &downstream);
         let reset: BTreeSet<&str> = std::iter::once(node_id)
             .chain(downstream.iter().map(String::as_str))
             .chain(relap.keep_artifacts.iter().map(String::as_str))
@@ -74,6 +83,7 @@ impl RetryReset {
         Self {
             downstream,
             relap,
+            lap,
             sessions,
         }
     }

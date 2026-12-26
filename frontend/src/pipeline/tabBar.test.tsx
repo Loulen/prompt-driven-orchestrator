@@ -340,7 +340,7 @@ it("saves a draft as a new version, the old one kept apart or replaced", async (
     ["<circle-check> Saved p v8‹Saved p v8› [<x> Dismiss]‹Dismiss›"],
     ["Saved just now <globe> All [<badge-check>Validate] [off <save>Save…]"],
     ["<globe> All [<badge-check>Validate] [<save>Save…]"],
-    [{ new_version: true, title: "v9", keep_old: true }],
+    [{ new_version: true, keep_old: true }],
     ["<circle-check> Saved v9 · kept p (v8)‹Saved v9 · kept p (v8)› [<x> Dismiss]‹Dismiss›"],
     ["p", "p-v8"],
     false,
@@ -367,7 +367,7 @@ it("names the version the daemon gave, and says nothing of a save that failed", 
   await click("save-button");
   await click("save-version-confirm");
   await settle(200);
-  seen.push(toasts());
+  seen.push(toasts(), daemon.sent(/PUT/).map((l) => JSON.parse(l.slice(l.indexOf("{"))).version));
   daemon.on("PUT /pipelines/p", new Refusal(422, { message: "bad" }));
   await change(() => store().updateNode("a", { name: "Once more" }), 200);
   await settle(10_000);
@@ -377,6 +377,7 @@ it("names the version the daemon gave, and says nothing of a save that failed", 
   seen.push(toasts(), dialog());
   expect(seen).toEqual([
     ["<circle-check> Saved p v12‹Saved p v12› [<x> Dismiss]‹Dismiss›"],
+    [{ new_version: true, keep_old: false }],
     ["<circle-alert> Saving pipeline failed: bad‹Saving pipeline failed: bad› [<x> Dismiss]‹Dismiss›"],
     ["<circle-x>", "Save failed‹Save failed›", "[100%] [<maximize2> Expand] [<x> Close]", "bad", "[Close] [View YAML]"],
   ]);
@@ -384,6 +385,41 @@ it("names the version the daemon gave, and says nothing of a save that failed", 
   await act(async () => daemon.draft("p").tell({ type: "unavailable", message: "the file no longer reads" }));
   await settle(200);
   expect(at("save-button").textContent).toBe("Save");
+});
+
+it("follows the versions that come while its window is open, and says what became of its own", async () => {
+  const version = (number: number) => ({ number, title: `v${number}`, pipeline: doc(), prompts: {}, saved_at: "2026-10-14T10:00:00Z" });
+  await openEditor({ p: { pipeline: doc(), prompts: {}, versions: [version(8)] } });
+  const comes = async (number: number) => {
+    daemon.pipelines.get("p")!.versions!.unshift(version(number));
+    await change(() => store().loadPipelines());
+  };
+  const title = () => at("save-version-title-input") as HTMLInputElement;
+  const window = () => [title().value, title().selectionStart, title().selectionEnd, at("save-version-confirm").textContent];
+  await change(() => store().loadPipelines());
+  await change(() => store().updateNode("a", { name: "Again" }), 200);
+  await click("save-button");
+  seen.push(window());
+  // Someone saved v9: the title nobody typed is the next one, still selected whole.
+  await comes(9);
+  seen.push(window());
+  await type(title(), "Split prompt");
+  await comes(10);
+  seen.push([title().value, at("save-version-confirm").textContent]);
+  // A write outside PDO, which nobody has noticed, is not replaced: it is v11 and the save v12. What it brought is left to save.
+  daemon.outside("p", ["prompt of a"], (file) => (file.prompts.a = "Read."));
+  await click(control("radio", /Replace v10/));
+  await click("save-version-confirm");
+  await settle(200);
+  seen.push(daemon.sent(/PUT/).map((l) => JSON.parse(l.slice(l.indexOf("{"))).version), toasts(), store().openTabs.map((t) => [t.draft!.changes, t.dirty]));
+  expect(seen).toEqual([
+    ["v9", 0, 2, "Save v9Ctrl ↵"],
+    ["v10", 0, 3, "Save v10Ctrl ↵"],
+    ["Split prompt", "Save v11Ctrl ↵"],
+    [{ new_version: false, keep_old: false }],
+    ["<circle-check> Saved p v12‹Saved p v12› [<x> Dismiss]‹Dismiss›"],
+    [[1, true]],
+  ]);
 });
 
 const projects = [{ id: "a", name: "Alpha", members: ["/x"] }, { id: "b", name: "Bravo", members: ["/y", "/z"] }];

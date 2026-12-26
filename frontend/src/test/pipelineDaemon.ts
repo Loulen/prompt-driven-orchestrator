@@ -4,6 +4,8 @@ import { load } from "js-yaml";
 import { vi } from "vitest";
 import * as Y from "yjs";
 import type { LibraryEntry } from "../pipeline/model/library";
+import { applyObject, applyPrompts } from "../pipeline/model/draftDelta";
+import { toDraftPipeline } from "../pipeline/model/draftForm";
 import type { EditorPipelineDef } from "../pipeline/model/pipeline";
 import type { DraftParticipant } from "../shared/generated/DraftParticipant";
 import type { DraftServerMessage } from "../shared/generated/DraftServerMessage";
@@ -25,10 +27,11 @@ interface Held {
   versions?: Version[];
   entry?: Partial<PipelineListEntry>;
 }
+type Content = Pick<Held, "pipeline" | "prompts">;
 interface HeldRun extends Held { run: Partial<RunState> }
 type Seed<T extends Held> = Record<string, EditorPipelineDef | T>;
 
-const stem = (name: string) => name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-");
+const stem = (name: string) => name.trim().toLowerCase().replace(/[^a-z0-9_]+/g, "-").replace(/^-|-$/g, "");
 const typeOf = (value: unknown) => (typeof value === "number" ? (Number.isInteger(value) ? "int" : "float") : typeof value === "boolean" ? "bool" : "string");
 
 /** A pipeline's file as the daemon answers it: what the text leaves out is at its default. */
@@ -89,13 +92,13 @@ class Draft {
   readonly presence: unknown[] = [];
   participants: Partial<DraftParticipant>[] = [];
   updates = 0;
-  readonly held: () => Held;
+  /** What the changes are counted from: the file when the draft opened, then the draft each Save froze. */
+  baseline: Content;
   readonly canWrite: () => boolean;
-  constructor(held: () => Held, canWrite: () => boolean) {
-    this.held = held;
+  constructor({ pipeline, prompts }: Content, canWrite: () => boolean) {
+    this.baseline = structuredClone({ pipeline, prompts });
     this.canWrite = canWrite;
     this.doc.transact(() => {
-      const { pipeline, prompts } = held();
       const nodes = pipeline.nodes.map((n) => ({ harnesses: {}, ...n }));
       for (const [k, v] of Object.entries({ ...pipeline, nodes })) if (v !== undefined) this.doc.getMap("pipeline").set(k, toY(v));
       for (const [k, v] of Object.entries(prompts)) this.doc.getMap("prompts").set(k, new Y.Text(v));
@@ -109,7 +112,7 @@ class Draft {
   pipeline = () => this.doc.getMap("pipeline").toJSON() as EditorPipelineDef;
   prompts = () => this.doc.getMap("prompts").toJSON() as Record<string, string>;
   changes() {
-    const { pipeline, prompts } = this.held();
+    const { pipeline, prompts } = this.baseline;
     const lines = changes(pipeline, this.pipeline());
     const texts = Object.entries(this.prompts()).filter(([node, text]) => text !== (prompts[node] ?? "")).length;
     return Math.max(lines.filter((l) => l.startsWith("+")).length, lines.filter((l) => l.startsWith("-")).length) + texts;
@@ -143,6 +146,21 @@ class Draft {
     socket.tell({ type: "participants", participants: [me, ...this.participants.map((p, i) => ({ ...me, connection: `p${i}`, ...p }))] });
     socket.tell({ type: "status", changes: this.changes() });
   }
+  /** A Save froze `content`: what the draft holds beside it is left to save, and the page hears so before the save's answer. */
+  saved(content: Content) {
+    this.baseline = content;
+    this.tell({ type: "status", changes: this.changes() });
+  }
+  /** The file changed under the draft: the change lands in it, and what was left to save still is. */
+  follow(edit: (file: Content) => void) {
+    const [was, now] = [this.baseline, structuredClone(this.baseline)];
+    edit(now);
+    this.baseline = now;
+    this.doc.transact(() => {
+      applyObject(this.doc.getMap("pipeline"), toDraftPipeline(was.pipeline), toDraftPipeline(now.pipeline));
+      applyPrompts(this.doc.getMap("prompts"), was.prompts, now.prompts);
+    }, "the file");
+  }
   /** Someone else changes the draft. */
   change(edit: (pipeline: Y.Map<unknown>, prompts: Y.Map<unknown>) => void) {
     this.doc.transact(() => edit(this.doc.getMap("pipeline"), this.doc.getMap("prompts")), "someone else");
@@ -163,6 +181,8 @@ export function pipelineDaemon(seed: Seed<Held> = {}, runs: Seed<HeldRun> = {}, 
   const ofRun = new Map(Object.entries(runs).map(([id, value]) => [id, held<HeldRun>(value)]));
   const drafts = new Map<string, Draft>();
   const sockets = new Set<PageSocket>();
+  /** The files written outside PDO that the daemon has not noticed yet: what each write changed, as its notice says. */
+  const unnoticed = new Map<string, { edit: (file: Content) => void; fields: string[] }>();
   /** The nodes kept for later, by name. */
   const library = new Map<string, LibraryEntry>();
   const options = {
@@ -189,6 +209,27 @@ export function pipelineDaemon(seed: Seed<Held> = {}, runs: Seed<HeldRun> = {}, 
     pipelines.delete(id);
     pipelines.set(to, p);
     return to;
+  };
+
+  /** The draft of a pipeline follows its file to `to`; the page opens it again there. */
+  const carry = (id: string, to: string) => {
+    const draft = drafts.get(id);
+    if (!draft || to === id) return draft;
+    drafts.delete(id);
+    drafts.set(to, draft);
+    draft.tell({ type: "moved", to });
+    return draft;
+  };
+  /** Before a Save, a write nobody had noticed becomes a version of its own and lands in the draft. */
+  const catchUp = (id: string, p: Held) => {
+    const write = unnoticed.get(id);
+    if (!write) return false;
+    unnoticed.delete(id);
+    const version = { number: last(p).number + 1, title: "external edit" };
+    versions(p).unshift({ ...version, external: true, pipeline: p.pipeline, prompts: p.prompts, saved_at: "2026-12-23T08:59:59Z" });
+    drafts.get(id)?.follow(write.edit);
+    drafts.get(id)?.tell({ type: "notice", notice: { kind: "external_edit", file: `${id}.yaml`, version, fields: write.fields } });
+    return true;
   };
 
   daemon.serve(({ method, path, body }: Sent) => {
@@ -238,6 +279,7 @@ export function pipelineDaemon(seed: Seed<Held> = {}, runs: Seed<HeldRun> = {}, 
       case "GET":
         return detail(id, p, "instance");
       case "PUT": {
+        const outside = b.draft && catchUp(id, p);
         const before = structuredClone({ pipeline: p.pipeline, prompts: p.prompts });
         const as = b.version as { new_version: boolean; title?: string; keep_old: boolean } | undefined;
         p.pipeline = readFile(b.yaml);
@@ -246,21 +288,22 @@ export function pipelineDaemon(seed: Seed<Held> = {}, runs: Seed<HeldRun> = {}, 
         p.prompts = b.prompts;
         if (!b.draft) return { ok: true, id: to, renamed: to !== id };
         let kept: { id: string } | undefined;
-        if (as?.keep_old) pipelines.set((kept = { id: `${to}-v${last(p).number}` }).id, { ...before, pipeline: { ...before.pipeline, name: kept.id } });
-        const number = last(p).number + (as?.new_version === false ? 0 : 1);
-        if (as?.new_version === false) versions(p).shift();
-        versions(p).unshift({ number, title: as?.title?.trim() || `v${number}`, pipeline: p.pipeline, prompts: p.prompts, saved_at: "2026-12-23T09:00:00Z" });
-        const draft = drafts.get(id);
-        if (draft && to !== id) {
-          drafts.delete(id);
-          drafts.set(to, draft);
-          draft.tell({ type: "moved", to });
-        } else draft?.tell({ type: "status", changes: draft.changes() });
+        if (as?.keep_old) {
+          const pipeline = { ...before.pipeline, name: `${before.pipeline.name} (v${last(p).number})` };
+          pipelines.set((kept = { id: stem(pipeline.name) }).id, { pipeline, prompts: before.prompts, versions: [{ ...last(p), number: 1, pipeline }] });
+        }
+        // A write from outside is left alone by a replacement: the save takes the next number.
+        const replaces = as?.new_version === false && !outside;
+        const number = last(p).number + (replaces ? 0 : 1);
+        const replaced = replaces ? versions(p).shift() : undefined;
+        versions(p).unshift({ number, title: as?.title?.trim() || (!replaced?.external && replaced?.title) || `v${number}`, pipeline: p.pipeline, prompts: p.prompts, saved_at: "2026-12-23T09:00:00Z" });
+        carry(id, to)?.saved(b.draft);
         return { ok: true, id: to, renamed: to !== id, version: { number, title: last(p).title }, ...(kept ? { kept } : {}) };
       }
       case "PUT rename": {
         p.pipeline = { ...p.pipeline, name: b.name };
         const to = move(id, p);
+        if (!(to instanceof Refusal)) carry(id, to)?.follow((file) => (file.pipeline.name = b.name));
         return to instanceof Refusal ? to : { ok: true, id: to, name: b.name, renamed: to !== id };
       }
       case "PUT validation":
@@ -285,7 +328,7 @@ export function pipelineDaemon(seed: Seed<Held> = {}, runs: Seed<HeldRun> = {}, 
   });
 
   const draft = (id: string) => {
-    if (!drafts.has(id)) drafts.set(id, new Draft(() => pipelines.get(id)!, () => options.canWrite));
+    if (!drafts.has(id)) drafts.set(id, new Draft(pipelines.get(id)!, () => options.canWrite));
     return drafts.get(id)!;
   };
   PageSocket.server = (socket) => {
@@ -304,6 +347,14 @@ export function pipelineDaemon(seed: Seed<Held> = {}, runs: Seed<HeldRun> = {}, 
     pipelines,
     runs: ofRun,
     draft,
+    /** The file of a pipeline is written outside PDO, and the daemon has not noticed: its next Save finds out. */
+    outside(id: string, fields: string[], edit: (file: Content) => void) {
+      const p = pipelines.get(id)!;
+      versions(p);
+      Object.assign(p, structuredClone({ pipeline: p.pipeline, prompts: p.prompts }));
+      edit(p);
+      unnoticed.set(id, { edit, fields });
+    },
     /** What the daemon says to every page open (`/ws`). */
     say(message: object) {
       for (const s of sockets) if (s.readyState === 1 && s.url.pathname === "/ws") s.tell(message as never);

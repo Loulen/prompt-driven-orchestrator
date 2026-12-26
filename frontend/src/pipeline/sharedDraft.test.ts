@@ -519,8 +519,47 @@ describe("a draft saved", () => {
     await wait();
     const [put] = daemon.sent().map((l) => JSON.parse(l.slice(l.indexOf("{"))));
     expect([put.version, put.prompts, put.draft.prompts, put.draft.pipeline.nodes[1].harnesses]).toEqual([{ new_version: true, title: "First", keep_old: true }, { a: "Read.", b: "Review." }, { a: "Read.", b: "Review." }, { claude: { model: "opus" } }]);
-    expect([line(), store().lastSavedAt.flow, store().pipelines.map((p) => `${p.id} v${p.version!.number} ${p.version!.title}`)]).toEqual(["live, synced, writes, me 1, 1 here, 3 changes, Undo edit model of A", 1798020000000, ["flow v2 First", "other v1 v1", "flow-v1 v1 v1"]]);
+    expect([line(), store().lastSavedAt.flow, store().pipelines.map((p) => `${p.id} v${p.version!.number} ${p.version!.title}`)]).toEqual(["live, synced, writes, me 1, 1 here, 0 changes, Undo edit model of A", 1798020000000, ["flow v2 First", "other v1 v1", "flow-v1 v1 v1"]]);
     expect(tab().pipeline.nodes[1].model).toBe("opus");
+  });
+
+  it("leaves unsaved what came from elsewhere, and only that", async () => {
+    const save = () => store().save("flow", { new_version: true, keep_old: false });
+    const outside = () => daemon.outside("flow", ["name of b"], (file) => (file.pipeline.nodes.find((n) => n.id === "b")!.name = "Reviewer"));
+    const tabs = () => store().openTabs.map((t) => [t.id, t.dirty, store().lastSavedAt[t.id] > 0]);
+    const edited = async () => {
+      for (const { id } of store().openTabs) store().closeTab(id);
+      await open();
+      store().updateNode("a", { model: "opus" });
+      await wait();
+    };
+    // The Save finds a change made outside PDO: it lands in the draft, not in the version saved.
+    await edited();
+    outside();
+    expect((await save())!.version).toEqual({ number: 3, title: "v3" });
+    expect([line(), notices(), names(tab().pipeline), names(daemon.pipelines.get("flow")!.pipeline)]).toEqual(["live, synced, writes, me 1, 1 here, 1 changes, unsaved, Undo edit model of A", [2], "start:Start a:A b:Reviewer c:C end:End", "start:Start a:A b:B c:C end:End"]);
+    await save();
+    expect([line(), names(daemon.pipelines.get("flow")!.pipeline)]).toEqual(["live, synced, writes, me 1, 1 here, 0 changes, Undo edit model of A", "start:Start a:A b:Reviewer c:C end:End"]);
+    // The count of a draft that lost its socket is the one from before the Save.
+    await edited();
+    daemon.down(true);
+    await save();
+    expect(line()).toBe("offline, synced, writes, me 1, 1 here, 1 changes, Undo edit model of A");
+    // Renamed by the Save, the tab is the one of the new name, whichever comes first: the daemon's answer or its « moved ».
+    await edited();
+    store().updatePipelineMeta({ name: "stream" });
+    outside();
+    await save();
+    await wait();
+    expect([tabs(), tab("stream").draft!.changes]).toEqual([[["stream", true, true]], 1]);
+    await edited();
+    daemon.on("PUT /pipelines/flow", () => {
+      daemon.pipelines.set("stream", daemon.pipelines.get("flow")!);
+      daemon.draft("flow").node("b", "name", "Reviewer");
+      return { ok: true, id: "stream", version: { number: 3, title: "v3" } };
+    });
+    await save();
+    expect(tabs()).toEqual([["stream", true, true]]);
   });
 
   it("takes the notices of what it now holds away, not one heard meanwhile", async () => {

@@ -1,0 +1,24 @@
+name: scratch
+on: { push: { branches: ["feature/CORE-641-scratch-mrust1"] } }
+permissions: { contents: read }
+concurrency: { group: "scratch-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  job:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env: { GIT_AUTHOR_NAME: CI, GIT_AUTHOR_EMAIL: ci@pdo.invalid, GIT_COMMITTER_NAME: CI, GIT_COMMITTER_EMAIL: ci@pdo.invalid }
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p /tmp/tools /tmp/out; cp .scratch/* /tmp/tools/; base64 -d /tmp/tools/tasks.b64 | gunzip > /tmp/tasks.json; which tmux || sudo apt-get install -y -q tmux >/dev/null
+      - uses: actions/checkout@v4
+        with: { ref: "5555888d1c085cbc9bfa86e9af00895553027796" }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: rust, save-if: false }
+      - uses: taiki-e/install-action@nextest
+      - run: |
+          set -o pipefail; [ "$(git rev-parse HEAD)" = "5555888d1c085cbc9bfa86e9af00895553027796" ] || exit 5
+          python3 /tmp/tools/rplayer.py /tmp/tasks.json . /tmp/out 21 2>&1 | tee /tmp/out/log.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out, path: /tmp/out }

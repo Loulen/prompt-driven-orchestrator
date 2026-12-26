@@ -17,6 +17,7 @@ use crate::application::reopen::{embed_reopen_for_targeted_command, preview_reop
 use crate::application::retry_reset::RetryReset;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
+use crate::domain::lap_reset::retried_lap;
 use crate::domain::state;
 use crate::domain::{loop_region, retry_verdict, transition_guard};
 use crate::Runs;
@@ -101,7 +102,7 @@ impl Runs {
         // Captured BEFORE any invalidation OR re-open: both the self-invalidation below
         // and the re-open's interrupted-node drop remove the node from the projection, so
         // re-deriving the iter afterwards would read 1 and collide branch names.
-        let current_iter = run_state.nodes.get(&node_id).map(|ns| ns.iter).unwrap_or(1);
+        let own_iter = run_state.nodes.get(&node_id).map(|ns| ns.iter);
 
         // A retry on a terminal (or incident-parked) Run re-opens it: the human's retry
         // IS the re-open gesture (ADR-0009 amended). The probes below read the Run as
@@ -110,11 +111,13 @@ impl Runs {
         let run_state = preview_reopen(&events, run_state);
 
         // HEAD PROBE 1 — run-liveness. The FIRST gesture: a refusal here leaves ZERO side
-        // effects. The iter feeds the refusal template only, so the pre-parse
-        // `current_iter + 1` is fine.
-        if let Some(reason) =
-            transition_guard::retry_run_precondition(&run_state, &node_id, current_iter + 1)
-        {
+        // effects. The iter feeds the refusal template only, so a pre-parse one is
+        // fine.
+        if let Some(reason) = transition_guard::retry_run_precondition(
+            &run_state,
+            &node_id,
+            own_iter.unwrap_or(1) + 1,
+        ) {
             let refusal = retry_verdict::RetryRefusal::RetryRejected {
                 message: reason.to_string(),
                 session_killed: false,
@@ -221,7 +224,11 @@ impl Runs {
         //     would forge a phantom lap and drag the region toward its `max_iter`;
         //  ② the downstream walk skips the region's re-entry edges (`RetryReset`), so it
         //     resets only the lap's forward slice, never an earlier member of the same lap
-        //     whose output is already validated.
+        //     whose output is already validated;
+        //  ③ from lap 2 on, only this lap and the later ones are reset (`LapReset`): the
+        //     laps before keep their files and are read again (CORE-643).
+        let current_iter =
+            own_iter.unwrap_or_else(|| retried_lap(&pipeline_def, &run_state, &node_id));
         let next_iter = if loop_region::bounded_region_for_member(&pipeline_def, &node_id).is_some()
         {
             current_iter
@@ -232,8 +239,9 @@ impl Runs {
         let RetryReset {
             downstream,
             relap,
+            lap,
             sessions,
-        } = RetryReset::of(&pipeline_def, &run_state, &events, &node_id);
+        } = RetryReset::of(&pipeline_def, &run_state, &events, &node_id, current_iter);
         // Everything the Retry resets stops before it is reset.
         super::retry_stops::stop_sessions(state, &run_id, &sessions).await;
 
@@ -242,6 +250,7 @@ impl Runs {
             node_ids: &downstream,
             artifacts_dir: &artifacts_dir,
             keep_artifacts: &relap.keep_artifacts,
+            lap: lap.as_ref(),
         };
         let inv_result = node_primitives::invalidate_nodes(&inv_params);
         for ev in &inv_result.events {
@@ -255,6 +264,7 @@ impl Runs {
             node_ids: std::slice::from_ref(&node_id),
             artifacts_dir: &artifacts_dir,
             keep_artifacts: &[],
+            lap: lap.as_ref(),
         };
         let self_inv_result = node_primitives::invalidate_nodes(&self_inv);
         for ev in &self_inv_result.events {

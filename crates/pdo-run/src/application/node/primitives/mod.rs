@@ -11,6 +11,7 @@ use pdo_runner::application::sessions::Sessions;
 
 use crate::domain::blackboard;
 use crate::domain::event::EventKind;
+use crate::domain::lap_reset::LapReset;
 use pdo_pipeline::domain::pipeline::PipelineDef;
 
 mod start;
@@ -86,6 +87,9 @@ pub struct InvalidateNodesParams<'a> {
     /// Retry upstream moves to its next lap (`loop_relap`), whose next laps
     /// write the next `iter-*` folders.
     pub keep_artifacts: &'a [String],
+    /// The nodes reset from a lap on, by a Retry inside their bounded loop:
+    /// the laps before keep their files. Any other node is reset whole.
+    pub lap: Option<&'a LapReset>,
 }
 
 #[allow(dead_code)]
@@ -108,6 +112,11 @@ pub fn invalidate_nodes(params: &InvalidateNodesParams<'_>) -> InvalidateNodesRe
     let mut deleted_dirs = Vec::new();
 
     for node_id in params.node_ids {
+        let from_lap = params.lap.and_then(|lap| lap.from_lap_of(node_id));
+        let mut payload = serde_json::json!({ "reason": "invalidated" });
+        if let Some(lap) = from_lap {
+            payload["from_lap"] = serde_json::json!(lap);
+        }
         events.push(event::Event {
             id: None,
             run_id: params.run_id.to_string(),
@@ -115,17 +124,17 @@ pub fn invalidate_nodes(params: &InvalidateNodesParams<'_>) -> InvalidateNodesRe
             kind: EventKind::NodeInvalidated,
             node_id: Some(node_id.clone()),
             iter: None,
-            payload: Some(serde_json::json!({
-                "reason": "invalidated",
-            })),
+            payload: Some(payload),
         });
 
-        let artifact_dir = params.artifacts_dir.join(node_id);
-        if artifact_dir.exists() && !params.keep_artifacts.contains(node_id) {
-            if let Err(e) = std::fs::remove_dir_all(&artifact_dir) {
+        if params.keep_artifacts.contains(node_id) {
+            continue;
+        }
+        for dir in reset_folders(params.artifacts_dir, node_id, from_lap) {
+            if let Err(e) = std::fs::remove_dir_all(&dir) {
                 tracing::warn!("failed to remove artifacts for {node_id}: {e}");
             } else {
-                deleted_dirs.push(artifact_dir);
+                deleted_dirs.push(dir);
             }
         }
     }
@@ -135,6 +144,28 @@ pub fn invalidate_nodes(params: &InvalidateNodesParams<'_>) -> InvalidateNodesRe
         events,
         deleted_dirs,
     }
+}
+
+/// The folders on disk the reset of `node_id` deletes: its whole folder, or the
+/// `iter-K` ones with `K >= from_lap`.
+pub fn reset_folders(artifacts_dir: &Path, node_id: &str, from_lap: Option<i64>) -> Vec<PathBuf> {
+    let node_dir = artifacts_dir.join(node_id);
+    let Some(from_lap) = from_lap else {
+        return node_dir.exists().then_some(node_dir).into_iter().collect();
+    };
+    let lap_of = |dir: &Path| -> Option<i64> {
+        let name = dir.file_name()?.to_str()?;
+        name.strip_prefix("iter-")?.parse().ok()
+    };
+    let mut folders: Vec<PathBuf> = std::fs::read_dir(&node_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|dir| lap_of(dir).is_some_and(|lap| lap >= from_lap))
+        .collect();
+    folders.sort();
+    folders
 }
 
 pub struct InjectOutputsParams<'a> {
@@ -1691,6 +1722,7 @@ mod tests {
             node_ids: &["node-a".to_string(), "node-b".to_string()],
             artifacts_dir: &artifacts_dir,
             keep_artifacts: &[],
+            lap: None,
         };
 
         let result = invalidate_nodes(&params);
@@ -1721,6 +1753,7 @@ mod tests {
             node_ids: &["member".to_string(), "after".to_string()],
             artifacts_dir: &artifacts_dir,
             keep_artifacts: &["member".to_string()],
+            lap: None,
         });
 
         assert_eq!(result.events.len(), 2, "both are still reset");
@@ -1730,6 +1763,44 @@ mod tests {
         );
         assert!(!artifacts_dir.join("after").exists());
         assert_eq!(result.deleted_dirs, vec![artifacts_dir.join("after")]);
+    }
+
+    #[test]
+    fn invalidate_nodes_from_a_lap_deletes_that_lap_and_the_later_ones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts = tmp.path();
+        for dir in [
+            "check/iter-1",
+            "check/iter-2",
+            "check/iter-10",
+            "end/iter-1",
+        ] {
+            std::fs::create_dir_all(artifacts.join(dir)).unwrap();
+        }
+        let lap = LapReset {
+            from_lap: 2,
+            members: vec!["build".into(), "check".into()],
+        };
+
+        let result = invalidate_nodes(&InvalidateNodesParams {
+            run_id: "run-1",
+            node_ids: &["build".to_string(), "check".to_string(), "end".to_string()],
+            artifacts_dir: artifacts,
+            keep_artifacts: &[],
+            lap: Some(&lap),
+        });
+
+        let from_lap =
+            |event: &event::Event| event.payload.as_ref().unwrap().get("from_lap").cloned();
+        let two = Some(serde_json::json!(2));
+        assert_eq!(
+            result.events.iter().map(from_lap).collect::<Vec<_>>(),
+            [two.clone(), two, None]
+        );
+        assert!(artifacts.join("check/iter-1").exists());
+        assert!(!artifacts.join("check/iter-2").exists());
+        assert!(!artifacts.join("check/iter-10").exists());
+        assert!(!artifacts.join("end").exists(), "outside the loop: whole");
     }
 
     #[test]
@@ -1743,6 +1814,7 @@ mod tests {
             node_ids: &[],
             artifacts_dir: &artifacts_dir,
             keep_artifacts: &[],
+            lap: None,
         };
 
         let result = invalidate_nodes(&params);
@@ -1762,6 +1834,7 @@ mod tests {
             node_ids: &["clean-node".to_string()],
             artifacts_dir: &artifacts_dir,
             keep_artifacts: &[],
+            lap: None,
         };
 
         let result = invalidate_nodes(&params);

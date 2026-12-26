@@ -32,7 +32,11 @@ pub fn compute_ready_to_spawn(pipeline: &PipelineDef, run_state: &RunState) -> V
 /// would see its back-edge dropped as stale: the Run would stall (a Retry
 /// upstream of the loop opens its next lap, CORE-681). `None`: not a reset
 /// member of an entered loop, lap 1 as before.
-fn reset_member_lap(pipeline: &PipelineDef, run_state: &RunState, node_id: &str) -> Option<i64> {
+pub(crate) fn reset_member_lap(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    node_id: &str,
+) -> Option<i64> {
     if !run_state.invalidated.contains(node_id) {
         return None;
     }

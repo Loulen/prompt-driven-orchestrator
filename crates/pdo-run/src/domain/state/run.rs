@@ -1,6 +1,6 @@
 //! A Run, as the projection folds its event log.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -214,10 +214,10 @@ pub struct RunState {
     #[serde(skip)]
     pub sandbox_raw_errors: SandboxRawErrors,
     /// The nodes a `NodeInvalidated` took out of `nodes` (a Retry's reset
-    /// slice): absent from `nodes` because reset, not because never run.
-    /// Internal to the projection, never on the wire.
+    /// slice): absent from `nodes` because reset, not because never run. And
+    /// the laps they completed that stay readable: see [`Resets`].
     #[serde(skip)]
-    pub invalidated: HashSet<String>,
+    pub invalidated: Resets,
     /// One-time image-prep visibility for a sandboxed Run (#410). Additive: `None`
     /// for `off`/historical runs; `pending` while the image is pulled/built at first
     /// use; `ready` once the container is about to run. `status` is never touched —

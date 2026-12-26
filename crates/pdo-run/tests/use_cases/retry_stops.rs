@@ -54,15 +54,19 @@ async fn retry(w: &World, node: &str) {
     assert_eq!(announced, stopped);
 }
 
-/// The sessions the preview of the Retry of `node` says it ends, as
-/// `(node, iter)`.
-async fn announced(w: &World, node: &str) -> Vec<(String, i64)> {
+async fn preview(w: &World, node: &str) -> serde_json::Value {
     let answer = retry_preview(&w.runs, "r1".into(), node.into()).await;
     assert_eq!(answer.status().as_u16(), 200);
     let body = axum::body::to_bytes(answer.into_body(), usize::MAX)
         .await
         .unwrap();
-    let preview: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    serde_json::from_slice(&body).unwrap()
+}
+
+/// The sessions the preview of the Retry of `node` says it ends, as
+/// `(node, iter)`.
+async fn announced(w: &World, node: &str) -> Vec<(String, i64)> {
+    let preview = preview(w, node).await;
     let ended = preview["sessions_ended"].as_array().unwrap().iter();
     ended
         .map(|s| {
@@ -213,4 +217,54 @@ async fn the_slot_a_retry_frees_starts_a_node_that_waits_for_it() {
         "{:?}",
         kinds(&w, "queued")
     );
+}
+
+/// `worker` and `second` as a bounded loop, `second` sending back to `worker`.
+const LOOP: &str = r#"
+name: relay
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: worker, name: worker, type: agent, outputs: [{ name: out }] }
+  - { id: second, name: second, type: agent, outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: worker, port: task } }
+  - { source: { node: worker, port: out }, target: { node: second, port: task } }
+  - source: { node: second, port: out }
+    target: { node: worker, port: review }
+    when: { verdict: { eq: FAIL } }
+  - source: { node: second, port: out }
+    target: { node: end, port: result }
+    when: { verdict: { eq: PASS } }
+loops:
+  - { id: lap, kind: bounded, members: [worker, second], max_iter: 3 }
+"#;
+
+/// The confirmation counts what the Retry deletes: on lap 2, the lap 1 of the
+/// reviewer is kept (CORE-643).
+#[tokio::test]
+async fn the_preview_does_not_count_a_reviewer_whose_earlier_laps_are_kept() {
+    let w = world();
+    seed_run_of(&w, "r1", LOOP).await;
+    for node in ["worker", "second"] {
+        record(&w, EventKind::NodeStarted, node, 1).await;
+        record(&w, EventKind::NodeCompleted, node, 1).await;
+    }
+    record(&w, EventKind::NodeStarted, "worker", 2).await;
+    let artifacts = w.repo.path().join(".pdo/runs/r1/worktree/.pdo/artifacts");
+    let wrote = |lap: i64| {
+        let dir = artifacts.join(format!("second/iter-{lap}/out"));
+        std::fs::create_dir_all(dir).unwrap();
+    };
+
+    wrote(1);
+    let answer = preview(&w, "worker").await;
+    assert_eq!(answer["with_artifacts"], serde_json::json!([]));
+    assert_eq!(answer["affected_count"], 0);
+    assert_eq!(answer["downstream"], serde_json::json!(["end", "second"]));
+
+    wrote(2);
+    let answer = preview(&w, "worker").await;
+    assert_eq!(answer["with_artifacts"], serde_json::json!(["second"]));
+    assert_eq!(answer["downstream"], serde_json::json!(["end", "second"]));
 }

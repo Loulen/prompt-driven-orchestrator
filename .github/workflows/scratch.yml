@@ -1,0 +1,30 @@
+name: scratch
+on: { push: { branches: ["feature/CORE-641-scratch-xweb1"] } }
+permissions: { contents: read }
+concurrency: { group: "scratch-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  job:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env: { GIT_AUTHOR_NAME: CI, GIT_AUTHOR_EMAIL: ci@pdo.invalid, GIT_COMMITTER_NAME: CI, GIT_COMMITTER_EMAIL: ci@pdo.invalid }
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p /tmp/tools /tmp/out; cp .scratch/* /tmp/tools/; base64 -d /tmp/tools/tasks.b64 | gunzip > /tmp/tasks.json; which tmux || sudo apt-get install -y -q tmux >/dev/null
+      - uses: actions/checkout@v4
+        with: { ref: "5555888d1c085cbc9bfa86e9af00895553027796", fetch-depth: 0 }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: e2e, save-if: false }
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          set -o pipefail; [ "$(git rev-parse HEAD)" = "5555888d1c085cbc9bfa86e9af00895553027796" ] || exit 5
+          git config --global user.name CI; git config --global user.email ci@pdo.invalid
+          git checkout -q -B scratch 5555888d1c085cbc9bfa86e9af00895553027796; git update-ref refs/remotes/origin/main $(git merge-base 5555888d1c085cbc9bfa86e9af00895553027796 origin/main)
+          cd frontend && pnpm install --frozen-lockfile >/dev/null && pnpm exec playwright install chromium >/dev/null && cd .. || exit 4
+          python3 /tmp/tools/bplayer.py /tmp/tasks.json . /tmp/out 20 old 2>&1 | tee /tmp/out/log.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out, path: /tmp/out }

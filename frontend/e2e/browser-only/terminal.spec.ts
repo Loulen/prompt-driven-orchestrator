@@ -40,7 +40,10 @@ run pdo complete`,
     `);
     await wheel(-10);
     await expect(screen).not.toContainText("What next?");
-    await expect(screen).toContainText("line-150");
+    // The first turn opens tmux's copy mode, each of the nine others goes up five lines. Read on the
+    // last row, 45 lines up however tall the terminal is: a turn lost would leave line-171 there.
+    await expect(screen).toContainText("line-166");
+    await expect(screen).not.toContainText("line-167");
     await wheel(30);
     await expect(screen).toContainText("❯");
   });

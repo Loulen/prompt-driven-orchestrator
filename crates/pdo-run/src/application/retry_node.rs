@@ -13,7 +13,8 @@ use crate::application::gesture;
 use crate::application::node::{primitives as node_primitives, spawn as node_spawn};
 use crate::application::node_known::unknown_node;
 use crate::application::operations::on_node;
-use crate::application::reopen::{embed_reopen_for_targeted_command, preview_reopen};
+use crate::application::rearm_sandbox::rearm_to_reopen;
+use crate::application::reopen::preview_reopen;
 use crate::application::retry_reset::RetryReset;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
@@ -212,16 +213,20 @@ impl Runs {
         let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
         let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
 
-        // FROM HERE ON THERE ARE SIDE EFFECTS: the Run is provably live, the sandbox is
-        // ready, and the target exists.
-
-        // The re-open the probes assumed, asked of the log as it reads now: the move to
-        // another Runner takes a while.
+        // The container of an ended Run, then the re-open the probes assumed, asked of
+        // the log as it reads now: the move to another Runner takes a while.
         let as_projected = match load_projected(state, &run_id).await {
             Ok((_, run)) => run,
             Err(refusal) => return *refusal,
         };
-        if let Err(e) = embed_reopen_for_targeted_command(state, &run_id, as_projected).await {
+        let rearmed = match rearm_to_reopen(state, as_projected).await {
+            Ok(rearmed) => rearmed,
+            Err(refused) => return refused.into_response(),
+        };
+
+        // FROM HERE ON THERE ARE SIDE EFFECTS: the Run is provably live, the sandbox is
+        // ready, and the target exists.
+        if let Err(e) = rearmed.reopen(state).await {
             return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
         }
 

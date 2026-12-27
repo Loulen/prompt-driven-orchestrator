@@ -15,6 +15,15 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.144.1
+
+- On an ended Run that runs in a sandbox, Start manager, "Send to manager", Retry, Start, Restart,
+  Skip, Recover and the Manager's commands that reopen the Run bring its container up first. They
+  used to answer that all went well, then the session died in the stopped container. When the
+  container cannot be brought up, the gesture is refused with the cause and the Run stays as it was.
+- Stop manager on such a Run stops its container too, unless the Run shell is open in it.
+- A Skip that is refused no longer reopens an ended Run.
+
 ## 2.144.0
 
 - Retry on a node inside a collection runs again only the item you look at: the other items keep

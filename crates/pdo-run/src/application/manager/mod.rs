@@ -21,7 +21,7 @@ use crate::application::events::{emit_run_event, load_projected};
 use crate::application::gesture;
 use crate::application::node::prompt::RunNameHint;
 use crate::application::operations::on_run;
-use crate::application::rearm_sandbox::{rearm_sandbox, Refusal};
+use crate::application::rearm_sandbox::{put_down_unused, rearm_sandbox, Refusal};
 use crate::domain::event::EventKind;
 use crate::domain::state::RunState;
 use crate::Runs;
@@ -89,6 +89,8 @@ impl Runs {
     /// Stop on a session that is already gone is a calm no-op that still answers
     /// `200` ("nothing to stop"), and still writes its `ManagerStopped` event: the
     /// projection ignores the kind, so the durable record never lies about state.
+    /// On an ended Run in a sandbox, its container stops with it, unless the Run's
+    /// shell is open in it.
     pub async fn stop_manager(self: &Arc<Self>, actor: &Actor, run_id: &str) -> Response {
         gesture::by(actor, run_id, self.stop_manager_gesture(actor, run_id)).await
     }
@@ -103,18 +105,16 @@ impl Runs {
 
         let session_name = pdo_session::domain::names::manager_session_name(run_id);
         let runner = state.runner();
-        if !runner.session_alive(&session_name) {
-            return (
-                StatusCode::OK,
-                Json(serde_json::json!({ "ok": true, "stopped": false })),
-            )
-                .into_response();
+        let stopped = runner.session_alive(&session_name);
+        if stopped {
+            runner.kill_session(&session_name);
+            info!("Stopped manager session: {session_name}");
         }
-        runner.kill_session(&session_name);
-        info!("Stopped manager session: {session_name}");
+        // Start manager may have brought the container of an ended Run up for it.
+        put_down_unused(state, run_id).await;
         (
             StatusCode::OK,
-            Json(serde_json::json!({ "ok": true, "stopped": true })),
+            Json(serde_json::json!({ "ok": true, "stopped": stopped })),
         )
             .into_response()
     }

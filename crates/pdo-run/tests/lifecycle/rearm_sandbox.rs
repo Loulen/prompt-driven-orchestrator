@@ -24,6 +24,7 @@ const RUN: &str = "sandboxed";
 const RESUME: &str = r#"{"kind":"resume_run"}"#;
 const REOPEN: &str = r#"{"kind":"reopen_run"}"#;
 const MANAGER: &str = "manager/start";
+const STOP_MANAGER: &str = "manager/stop";
 
 /// A docker whose containers are always up. While `hold` exists in `dir`, it
 /// says it was called (`called`) and waits; while `unreachable` does, no
@@ -486,6 +487,68 @@ async fn the_manager_of_an_ended_run_starts_in_its_container_brought_up() {
         assert_eq!((code, &body["created"]), (StatusCode::OK, &json!(false)));
         assert_eq!(run.docker_calls().len(), calls);
     }
+}
+
+/// Start manager brought the container up for it alone: Stop manager puts it
+/// down again, unless something else still needs it.
+#[tokio::test]
+async fn stopping_the_manager_of_an_ended_run_stops_its_container() {
+    let end = Some(EventKind::RunCompleted);
+    let run = Sandboxed::worked(stopped_docker, Worker::Completed, end.clone()).await;
+    // Twice: the container a stop put down comes up again with the Manager.
+    for _ in 0..2 {
+        let (code, body) = run.start_manager().await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        assert!(run.container_up());
+        let before = run.events().await.len();
+        let (code, body) = send(&run.state, STOP_MANAGER, "").await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        assert_eq!(body["stopped"], true, "{body}");
+        assert!(!run.container_up(), "{:?}", run.docker_calls());
+        assert_eq!(run.written(before).await, ["ManagerStopped"]);
+        assert_eq!(run.run().await.status, RunStatus::Completed);
+    }
+    assert!(!run.docker_calls().contains(&"rm".to_string()), "kept");
+
+    // Its Manager left by itself: nothing to stop but the container.
+    let (code, body) = run.start_manager().await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    run.tmux.sessions.lock().unwrap().clear();
+    let (code, body) = send(&run.state, STOP_MANAGER, "").await;
+    assert_eq!((code, &body["stopped"]), (StatusCode::OK, &json!(false)));
+    assert!(!run.container_up(), "{:?}", run.docker_calls());
+
+    // The user's shell is in it.
+    let run = Sandboxed::worked(stopped_docker, Worker::Completed, end).await;
+    let (code, body) = run.start_manager().await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let shell = shell_session_name(RUN);
+    run.tmux.sessions.lock().unwrap().extend([shell]);
+    let (code, body) = send(&run.state, STOP_MANAGER, "").await;
+    assert_eq!((code, &body["stopped"]), (StatusCode::OK, &json!(true)));
+    assert!(run.container_up(), "{:?}", run.docker_calls());
+}
+
+#[tokio::test]
+async fn stopping_the_manager_leaves_a_container_in_use_alone() {
+    // A live Run: its nodes are in it.
+    let run = Sandboxed::worked(stopped_docker, Worker::Completed, None).await;
+    let manager = manager_session_name(RUN);
+    run.tmux.sessions.lock().unwrap().extend([manager]);
+    let (code, body) = send(&run.state, STOP_MANAGER, "").await;
+    assert_eq!((code, &body["stopped"]), (StatusCode::OK, &json!(true)));
+    assert_eq!(run.docker_calls(), Vec::<String>::new());
+
+    // A gesture is bringing it up: the container is that gesture's.
+    let end = Some(EventKind::RunHalted);
+    let run = Sandboxed::worked(stopped_docker, Worker::Resumable, end).await;
+    let reopen = run.held(REOPEN).await;
+    let (code, body) = send(&run.state, STOP_MANAGER, "").await;
+    assert_eq!((code, &body["stopped"]), (StatusCode::OK, &json!(false)));
+    run.release();
+    let (code, body) = reopen.await.unwrap();
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert!(run.container_up(), "{:?}", run.docker_calls());
 }
 
 #[tokio::test]

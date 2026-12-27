@@ -189,6 +189,22 @@ async fn put_down(state: &Runs, run_id: &str) {
     }
 }
 
+/// A session of the Run was closed: if it had ended, [`put_down`] its
+/// container. A gesture already at it decides for the container itself.
+pub(crate) async fn put_down_unused(state: &Arc<Runs>, run_id: &str) {
+    let Ok(events) = load_events(state, run_id).await else {
+        return;
+    };
+    let ended_in_sandbox = projection::project(&events)
+        .is_some_and(|now| now.status.is_terminal() && !now.sandbox.is_off());
+    if !ended_in_sandbox {
+        return;
+    }
+    if let Some(claim) = Claim::take(state, run_id) {
+        claim.settle().await;
+    }
+}
+
 /// [`rearm_sandbox`] for a gesture on a node, which embeds a re-open in a Run
 /// that needs one: ended, or parked on an incident, maybe left there by an
 /// earlier gesture its stopped container killed. To call once nothing else can

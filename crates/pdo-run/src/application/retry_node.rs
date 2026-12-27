@@ -13,8 +13,8 @@ use crate::application::gesture;
 use crate::application::node::{primitives as node_primitives, spawn as node_spawn};
 use crate::application::node_known::unknown_node;
 use crate::application::operations::on_node;
-use crate::application::rearm_sandbox::rearm_to_reopen;
-use crate::application::reopen::preview_reopen;
+use crate::application::rearm_sandbox::{rearm_to_reopen, Refusal};
+use crate::application::reopen::{needs_reopen, preview_reopen};
 use crate::application::retry_reset::RetryReset;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
@@ -78,6 +78,17 @@ impl Runs {
             iter,
         } = command;
         let state = self;
+        // The reset below waits for the one before it to end. Held by a Retry that
+        // brings a container up, it would wait for minutes, then retry its node again.
+        if state.rearming.holds(&run_id) {
+            match load_projected(state, &run_id).await {
+                Ok((_, run)) if needs_reopen(&run) => {
+                    return Refusal::in_progress(&run_id).into_response();
+                }
+                Ok(_) => {}
+                Err(refusal) => return *refusal,
+            }
+        }
         // To the end: nothing else advances the Run meanwhile.
         let reset = state.begin_reset(&run_id).await;
 

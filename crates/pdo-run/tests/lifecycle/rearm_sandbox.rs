@@ -665,6 +665,23 @@ async fn a_command_its_sandbox_refuses_leaves_the_run_ended() {
     }
 }
 
+/// A Retry holds back what advances its Run: the next one does not wait for it.
+#[tokio::test]
+async fn a_second_retry_does_not_wait_for_the_container_of_the_first() {
+    let end = Some(EventKind::RunHalted);
+    let run = Sandboxed::worked(stopped_docker, Worker::Resumable, end).await;
+    let first = run.held_at("nodes/worker/retry", "").await;
+    let second = send(&run.state, "nodes/worker/retry", "");
+    let second = tokio::time::timeout(Duration::from_secs(10), second).await;
+    let (code, body) = second.expect("answered while the first prepares");
+    assert_eq!(code, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "sandbox_prep_in_progress", "{body}");
+    run.release();
+    let (code, body) = first.await.unwrap();
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(run.created().len(), 1, "launched once");
+}
+
 /// A Run whose preparation never succeeded: the gesture that prepared its
 /// container says so, or nothing it launches could start.
 #[tokio::test]

@@ -108,6 +108,19 @@ impl Refusal {
     fn new(status: StatusCode, body: serde_json::Value) -> Self {
         Self { status, body }
     }
+
+    /// Another gesture is bringing the container of `run_id` up.
+    pub(crate) fn in_progress(run_id: &str) -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            serde_json::json!({
+                "error": "sandbox_prep_in_progress",
+                "message": format!(
+                    "the sandbox of run {run_id} is already being prepared: wait for it"
+                ),
+            }),
+        )
+    }
 }
 
 /// A Run whose container is up, or that needs none brought up. Every exit of
@@ -220,15 +233,7 @@ pub(crate) async fn rearm_sandbox(
     }
     let run_id = run_state.run_id.clone();
     let Some(claim) = Claim::take(state, &run_id) else {
-        return Err(Refusal::new(
-            StatusCode::CONFLICT,
-            serde_json::json!({
-                "error": "sandbox_prep_in_progress",
-                "message": format!(
-                    "the sandbox of run {run_id} is already being prepared: wait for it"
-                ),
-            }),
-        ));
+        return Err(Refusal::in_progress(&run_id));
     };
     let asked_on = run_state.status.clone();
     // On its own task: a caller that gives up on a long build drops this

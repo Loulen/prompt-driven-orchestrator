@@ -23,6 +23,8 @@ pub(super) async fn issue(
                 "failed to append resume_run after {:?}: {e}",
                 command.payload
             );
+            rearmed.settle().await;
+            return Ok(());
         }
     }
     rearmed.mark_ready(state).await;

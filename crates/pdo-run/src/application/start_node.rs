@@ -70,7 +70,7 @@ pub(super) fn conflict(reason: impl Into<String>) -> Response {
 ///  - run must exist (`404`) and the node must not already be `Running` (`409`);
 ///  - the derived `NodeStarted` is pre-validated through [`transition_guard`], which
 ///    is what makes the refusal a `409` here instead of an `error!` swallowed by the
-///    append loop below. `RunStatus::is_live()` is deliberately *not* the predicate:
+///    append loop of the launch. `RunStatus::is_live()` is deliberately *not* the predicate:
 ///    it admits `Paused`, which the append backstop rejects, and that gap would
 ///    orphan a session on a paused run. Pre-validating the actual event with the same
 ///    guard the backstop uses keeps the two in lockstep.

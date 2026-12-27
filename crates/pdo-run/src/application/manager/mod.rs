@@ -42,8 +42,9 @@ impl Runs {
     ///
     /// The Manager tab's Start button is ALWAYS available — the `manager_enabled`
     /// setting gates only the automatic spawn at Run creation, never this — so the
-    /// handler is gated on nothing but the Run existing and its worktree still
-    /// being on disk (an archived Run has none left to work in).
+    /// handler is gated on nothing but the Run existing, its worktree still being
+    /// on disk (an archived Run has none left to work in) and, for a sandboxed
+    /// Run, its container coming up.
     ///
     /// Idempotency and the racing discipline are the run shell's
     /// create-then-verify rule: `session_exists` first (a benign re-answer), spawn,

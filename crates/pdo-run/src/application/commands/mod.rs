@@ -24,7 +24,6 @@ mod loops;
 mod nodes;
 mod parse;
 mod parse_cost_cap;
-mod rearm_sandbox;
 mod recover;
 mod reeval;
 mod reeval_pass;
@@ -38,7 +37,6 @@ mod skip;
 pub(crate) use conversation::conversation_on_disk;
 pub use parse::RunCommandRequest;
 use parse::*;
-pub(crate) use rearm_sandbox::Rearming;
 use reeval::*;
 use reeval_pass::*;
 
@@ -54,9 +52,8 @@ use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps, Spawn
 use crate::application::node_known::unknown_node;
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_run_pipeline_path;
+use crate::application::rearm_sandbox::{rearm_if, rearm_sandbox, rearm_to_reopen};
 use crate::application::reopen::append_reopen;
-use crate::application::sandbox as run_sandbox;
-use crate::application::sandbox_prep::mark_sandbox_prep_ready;
 use crate::application::scheduler::advance as run_advance;
 use crate::application::scheduler::frontmatter::resolve_completed_frontmatter;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
@@ -177,9 +174,9 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
         RunCommand::ExtendCycle {
             node_id,
             additional_iter,
-        } => loops::extend_cycle(state, run_id, node_id, additional_iter).await,
+        } => Box::pin(loops::extend_cycle(state, run_id, node_id, additional_iter)).await,
         RunCommand::Region { region_id, action } => {
-            loops::region(state, run_id, region_id, action, kind_str).await
+            Box::pin(loops::region(state, run_id, region_id, action, kind_str)).await
         }
         RunCommand::SetRegionMaxIter {
             region_id,
@@ -190,13 +187,13 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
             max_cost_usd,
         } => loops::set_region_max_cost(state, run_id, region_id, max_cost_usd).await,
         RunCommand::ForceRoute { from, target } => {
-            routing::force_route(state, run_id, from, target).await
+            Box::pin(routing::force_route(state, run_id, from, target)).await
         }
         RunCommand::SkipNode {
             node_id,
             iter,
             overrides,
-        } => skip::skip_node(state, run_id, node_id, iter, overrides).await,
+        } => Box::pin(skip::skip_node(state, run_id, node_id, iter, overrides)).await,
         RunCommand::PauseRun => lifecycle::pause_run(state, run_id).await,
         RunCommand::ResumeRun => lifecycle::resume_run(state, run_id).await,
         RunCommand::CancelRun => cancel::cancel_run(state, run_id).await,
@@ -218,7 +215,7 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
             Box::pin(nodes::start_node(state, run_id, node_id, overrides)).await
         }
         RunCommand::InjectArtifact { path, content } => {
-            lifecycle::inject_artifact(state, run_id, path, content).await
+            Box::pin(lifecycle::inject_artifact(state, run_id, path, content)).await
         }
         RunCommand::RenameRun { name: new_name } => {
             lifecycle::rename_run(state, run_id, new_name).await

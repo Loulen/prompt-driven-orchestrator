@@ -14,7 +14,8 @@ use crate::Runs;
 ///
 /// This event is the ONLY thing that lifts the spawn precondition, so every path that
 /// makes the container real MUST go through here: the create-time prep task,
-/// `resume_run` re-arming a terminal Run, and boot recovery reconciling a live one.
+/// a gesture re-arming a terminal Run (`rearm_sandbox`), and boot recovery reconciling a
+/// live one.
 /// A Run whose prep completed outside the create path would otherwise keep a
 /// `pending` projection for ever and defer every spawn for ever.
 ///
@@ -44,7 +45,7 @@ pub async fn abandon_prep_if_run_is_terminal(state: &Runs, run_id: &str) -> bool
     if !run_state.status.is_terminal() {
         return false;
     }
-    // A resume or a reopen is preparing it again, and will find this container.
+    // A gesture is preparing it again, and will find this container.
     if state.rearming.holds(run_id) {
         return true;
     }

@@ -140,7 +140,7 @@ pub struct Runs {
     /// Orders the pause of a Run and its end (`hold_pause`, `hold_end`).
     pub(crate) pause_lock: tokio::sync::Mutex<()>,
     pub(crate) resets: crate::application::run_reset::RunResets,
-    pub(crate) rearming: crate::application::commands::Rearming,
+    pub(crate) rearming: crate::application::rearm_sandbox::Rearming,
     /// One walk of the waiting Runs at a time (`walk_waiting_runs`).
     pub(crate) queue_walk: tokio::sync::Mutex<()>,
     /// Epoch-millis of the **start** of the most recent stale-detection sweep, or

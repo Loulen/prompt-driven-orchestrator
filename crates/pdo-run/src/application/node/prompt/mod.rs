@@ -2258,6 +2258,8 @@ mod tests {
         // legacy target semantics: exit-condition node, never the head
         assert!(preamble.contains("never the cycle's head/entry node"));
         assert!(preamble.contains("rejected with 409"));
+        let extend_cycle = &preamble[legacy..];
+        assert!(extend_cycle.contains("An unknown `node_id` is rejected with 404"));
         // truthful response contract (ADR-0025) is documented
         assert!(preamble.contains("\"noop\":true"));
         assert!(preamble.contains("\"spawned\""));

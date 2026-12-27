@@ -34,7 +34,8 @@
 //!   worktree ([`run_worktrees`], API 0.38).
 //! - The daemon's own transitions: [`boot_recovery`], the [`stale`] sweep,
 //!   the watch of the harness dialogs ([`harness_dialog`], CORE-400),
-//!   the sandbox preparation ([`sandbox_prep`]), an edit of a run-scoped
+//!   the sandbox preparation ([`sandbox_prep`]; the container a gesture
+//!   brings up again is [`rearm_sandbox`]), an edit of a run-scoped
 //!   pipeline on disk ([`pipeline_modified`]).
 
 pub mod admission_count;
@@ -75,6 +76,7 @@ pub mod projections;
 pub mod purge_caches;
 pub mod read_access;
 pub mod read_run;
+pub(crate) mod rearm_sandbox;
 pub mod refs;
 pub mod release_completion;
 pub mod reopen;
@@ -103,6 +105,7 @@ pub mod set_aside;
 pub mod settings;
 pub mod skip_node;
 pub mod stale;
+mod start_launch;
 pub mod start_node;
 pub mod starter_setup;
 pub mod stop_node;

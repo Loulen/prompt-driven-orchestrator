@@ -10,7 +10,7 @@ pub(super) async fn skip_node(
     iter: i64,
     overrides: Option<HashMap<String, String>>,
 ) -> Response {
-    let (_, run_state) = match load_projected(&state, &run_id).await {
+    let (events, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,
     };
@@ -20,23 +20,14 @@ pub(super) async fn skip_node(
     {
         return stop.into_response();
     }
-    // Embed the re-open: skipping on a terminal / incident-parked run lifts
-    // it first, so the completion gate does not refuse with "resume first".
-    let run_state = match crate::application::reopen::embed_reopen_for_targeted_command(
-        &state, &run_id, run_state,
-    )
-    .await
-    {
-        Ok(s) => s,
-        Err(e) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
-        }
-    };
+    // Skipping on a terminal / incident-parked run re-opens it: the gate reads
+    // a preview of that, so a refused skip leaves an ended Run ended.
+    let preview = crate::application::reopen::preview_reopen(&events, run_state.clone());
 
     // Same head-gate as `mark_node_done`: a duplicate skip is rejected or
     // no-op'd, never double-appended.
     if let Some(stop) = completion_head_gate(
-        run_advance::evaluate_skip_completion_head(Some(&run_state), &run_id, &node_id, iter),
+        run_advance::evaluate_skip_completion_head(Some(&preview), &run_id, &node_id, iter),
         "skip_node",
         &run_id,
         &node_id,
@@ -44,6 +35,19 @@ pub(super) async fn skip_node(
     ) {
         return stop.into_response();
     }
+
+    // The Run's container first, then the re-open: what follows the node runs
+    // in it.
+    let rearmed = match rearm_to_reopen(&state, run_state).await {
+        Ok(rearmed) => rearmed,
+        Err(refused) => return refused.into_response(),
+    };
+    let run_state = match rearmed.reopen(&state).await {
+        Ok(reopened) => reopened,
+        Err(e) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
+        }
+    };
 
     let pipeline_path = resolve_run_pipeline_path(&state, &run_state);
     let worktree_dir = crate::application::paths::run_worktree(&state, &run_state);

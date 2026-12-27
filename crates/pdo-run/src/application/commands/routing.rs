@@ -2,6 +2,34 @@
 //! `when:` edges — the lever for a Run wedged `unrouted`.
 
 use super::*;
+use crate::application::rearm_sandbox::Rearmed;
+use crate::application::reopen::routing_reopens;
+
+/// Write `command`, then the re-open of the Run if it `reopens`, its container
+/// up: the event of every command on the routing. `Err`: nothing written.
+pub(super) async fn issue(
+    state: &Runs,
+    rearmed: Rearmed,
+    command: event::Event,
+    reopens: fn(&state::RunState) -> bool,
+) -> anyhow::Result<()> {
+    if let Err(e) = append_event(state, &command).await {
+        rearmed.settle().await;
+        return Err(e);
+    }
+    if reopens(&rearmed.run_state) {
+        if let Err(e) = append_reopen(state, &rearmed.run_state, "resume_run").await {
+            error!(
+                "failed to append resume_run after {:?}: {e}",
+                command.payload
+            );
+            rearmed.settle().await;
+            return Ok(());
+        }
+    }
+    rearmed.mark_ready(state).await;
+    Ok(())
+}
 
 pub(super) async fn force_route(
     state: Arc<Runs>,
@@ -43,6 +71,12 @@ pub(super) async fn force_route(
         warn!("force_route: pipeline snapshot unreadable for run {run_id}; skipping endpoint validation");
     }
 
+    let reopens = routing_reopens(&run_state);
+    let rearmed = match rearm_if(&state, run_state, reopens).await {
+        Ok(rearmed) => rearmed,
+        Err(refused) => return refused.into_response(),
+    };
+
     let cmd_event = event::Event {
         id: None,
         run_id: run_id.clone(),
@@ -56,19 +90,8 @@ pub(super) async fn force_route(
             "target": target,
         })),
     };
-    if let Err(e) = append_event(&state, &cmd_event).await {
+    if let Err(e) = issue(&state, rearmed, cmd_event, routing_reopens).await {
         return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
-    }
-
-    let needs_reopen = matches!(
-        run_state.status,
-        state::RunStatus::Halted | state::RunStatus::Failed
-    ) || (run_state.status == state::RunStatus::AwaitingUser
-        && run_state.awaiting_reason.is_some());
-    if needs_reopen {
-        if let Err(e) = append_reopen(&state, &run_state, "resume_run").await {
-            error!("failed to append resume_run after force_route: {e}");
-        }
     }
 
     let summary = re_evaluate_after_command(&state, &run_id).await;

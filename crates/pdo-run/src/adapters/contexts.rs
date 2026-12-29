@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
+use pdo_session::domain::declared_wait::WaitRefusal;
 use pdo_session::Session;
 use pdo_skill::domain::delivery::SkippedSkill;
 use pdo_skill::domain::selection::ActiveSkill;
@@ -46,6 +47,22 @@ impl DeclaredWaits for SessionWaits {
                 .declare_wait()
                 .on_swept_turn_end(run_id, node_id, iter)
                 .await
+        })
+    }
+
+    fn on_secret_requested<'a>(
+        &'a self,
+        run_id: &'a str,
+        node_id: &'a str,
+        iter: i64,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<(), WaitRefusal>> {
+        Box::pin(async move {
+            self.0
+                .declare_wait()
+                .on_secret_requested(run_id, node_id, iter, name)
+                .await
+                .map(|_| ())
         })
     }
 }

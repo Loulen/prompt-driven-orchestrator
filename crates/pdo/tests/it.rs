@@ -185,6 +185,15 @@ mod provided_runner_harness_versions;
 #[path = "provided_runner_end_of_run.rs"]
 mod provided_runner_end_of_run;
 
+// The Dossier privé of a Run, on the embedded Runner and on a provided one.
+#[path = "run_private_dir.rs"]
+mod run_private_dir;
+// The Secrets confiés it holds: given, used, erased, masked.
+#[path = "run_secrets.rs"]
+mod run_secrets;
+#[path = "secret_request.rs"]
+mod secret_request;
+
 // The transcript of a node there, read while it runs (CORE-439).
 // Its Transcript gardé, kept at its archive (CORE-579).
 #[path = "provided_runner_kept_transcript.rs"]
@@ -471,6 +480,13 @@ mod extension_event_guard;
 mod extension_public_url;
 #[path = "extension_session_cap.rs"]
 mod extension_session_cap;
+
+// An extension imposes the Sandbox on the embedded Runner.
+#[path = "extension_sandbox_floor.rs"]
+mod extension_sandbox_floor;
+// ... from the `start` of an installed one, before and after its process answers.
+#[path = "extension_installed_sandbox_floor.rs"]
+mod extension_installed_sandbox_floor;
 
 #[path = "extension_run_view.rs"]
 mod extension_run_view;

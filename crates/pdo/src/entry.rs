@@ -19,7 +19,7 @@ use pdo_review::adapters::cli::run_review;
 use pdo_run::adapters::cli::{
     hook_banner_from_stdin, refused_in_hosted_session, run_complete, run_create_exit, run_disk,
     run_fail, run_node, run_reap, run_run_create, run_run_gesture, run_run_list, run_run_read,
-    run_run_status, run_run_wait, run_skip, run_starter_pipelines, run_wait_user,
+    run_run_status, run_run_wait, run_secret, run_skip, run_starter_pipelines, run_wait_user,
     run_wait_user_lift, run_wait_user_turn_ended, RunAction,
 };
 
@@ -31,7 +31,7 @@ use pdo_stats::adapters::cli::run_stats;
 use pdo_trigger::adapters::cli::run_trigger;
 use pdo_workspace::adapters::cli::run_project;
 
-use crate::cli::{run_docs, run_ext, run_migrate, run_whoami, Cli, Commands};
+use crate::cli::{exec_with_secret, run_docs, run_ext, run_migrate, run_whoami, Cli, Commands};
 
 /// The whole `pdo` binary: parse the command line, run the subcommand, return
 /// its exit code.
@@ -56,6 +56,9 @@ use crate::cli::{run_docs, run_ext, run_migrate, run_whoami, Cli, Commands};
 /// - `pdo ext <id> <args…>`: the extension's own code, relayed as is; `1` the
 ///   daemon cannot be reached or the extension failed; `127` no extension
 ///   `<id>`, or one without a command line (#33);
+/// - `pdo secret request`: `3` refused, still your turn;
+/// - `pdo secret exec`: the command's own code; `125` it was not run (no such
+///   secret), `126` or `127` it cannot be;
 /// - `pdo run status`, the gestures of `pdo run`, `pdo node`, `pdo pipeline`,
 ///   `pdo project`, `pdo trigger`, `pdo session`, the gestures of `pdo review`,
 ///   `pdo settings`, `pdo stats`, `pdo skill`, `pdo update`: `4` the daemon
@@ -195,6 +198,8 @@ where
             // `run create` owns the `5` (the Run is refused, API 0.46).
             create @ RunAction::Create { .. } => run_create_exit(run_run_create(create)),
         },
+        // `secret exec` owns its exit code: the command's, 125 without it.
+        Commands::Secret { action } => run_secret(action, exec_with_secret),
         // `page unmount` shares the `4` of `run status`: no such page.
         Commands::Page { action } => exit_code(run_page(action)),
         Commands::Review { action } => exit_code(run_review(action)),
@@ -261,7 +266,8 @@ fn run_daemon(
 
 /// `pdo runner`: the execution of the Runs a daemon assigns to this process,
 /// over the link the first of the binary's extensions that carries one opens.
-/// No extension is started: only `manifest` and `runner_transport` are asked.
+/// No extension is started: only `manifest`, `runner_private_dirs` and
+/// `runner_transport` are asked.
 fn run_runner(
     args: Vec<String>,
     extensions: impl FnOnce() -> Vec<Box<dyn Extension>>,
@@ -273,8 +279,9 @@ fn run_runner(
         .with_writer(std::io::stderr)
         .try_init();
     let args = pdo_extension_api::RunnerModeArgs::new(args);
-    let options = pdo_runner::adapters::runner_mode::RunnerModeOptions::from_args(&args)?;
+    let mut options = pdo_runner::adapters::runner_mode::RunnerModeOptions::from_args(&args)?;
     let extensions = extensions();
+    options.private_dirs = runner_private_dirs(&extensions, &args)?;
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -294,6 +301,25 @@ fn run_runner(
                 })
             },
         ))
+}
+
+/// Who makes the Dossiers privés of a `pdo runner`'s Runs: the first of
+/// `extensions` that does. One that panics is no answer: the core would make
+/// them as its own user, whom the sessions may not be.
+fn runner_private_dirs(
+    extensions: &[Box<dyn Extension>],
+    args: &pdo_extension_api::RunnerModeArgs,
+) -> Result<Option<std::sync::Arc<dyn pdo_extension_api::RunnerPrivateDirs>>> {
+    for extension in extensions {
+        let dirs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            extension.runner_private_dirs(args)
+        }))
+        .map_err(|_| anyhow::anyhow!("an extension panicked in `runner_private_dirs`"))?;
+        if dirs.is_some() {
+            return Ok(dirs);
+        }
+    }
+    Ok(None)
 }
 
 /// `pdo service`: the binary's extensions rule on the install and the

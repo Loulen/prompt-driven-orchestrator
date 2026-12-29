@@ -14,6 +14,7 @@ use crate::fakes::*;
 
 /// Every kind of event, as `project` routes them.
 const KINDS: &[EventKind] = &[
+    EventKind::RunSecretGiven,
     EventKind::NodeWaiting,
     EventKind::NodeStarted,
     EventKind::NodeAwaitingUser,

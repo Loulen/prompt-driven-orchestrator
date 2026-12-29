@@ -1,9 +1,9 @@
 //! The runner port and what the decision side builds on it.
 //!
 //! - [`Runner`]: what the decision side asks a Runner — open the link,
-//!   launch, resume and end a Tentative, and the session, workspace, sandbox
-//!   and read operations it is made of ([`sessions`], [`workspaces`],
-//!   [`sandboxes`], [`reads`]).
+//!   launch, resume and end a Tentative, and the session, workspace, secret,
+//!   sandbox and read operations it is made of ([`sessions`], [`workspaces`],
+//!   [`secrets`], [`sandboxes`], [`reads`]).
 //! - [`RunnerLink`]: the decision side's end of the link — the handshake, the
 //!   ruling on each reliable event (applied once per Tentative), the
 //!   acknowledgement.
@@ -17,6 +17,7 @@ pub mod registry;
 pub mod relay;
 pub mod runner;
 pub mod sandboxes;
+pub mod secrets;
 pub mod sessions;
 pub mod transport;
 pub mod workspaces;

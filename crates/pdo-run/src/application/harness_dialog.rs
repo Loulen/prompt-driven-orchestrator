@@ -69,6 +69,13 @@ pub struct DialogWatch {
     watched: Mutex<HashMap<String, Watched>>,
 }
 
+impl Runs {
+    /// The Tentatives watched for their harness's dialog (CORE-400).
+    pub fn dialog_watch(&self) -> &DialogWatch {
+        &self.dialog_watch
+    }
+}
+
 impl DialogWatch {
     /// Watch the Tentative `key`, just launched in `session` with `harness`.
     /// A harness with no dialog to watch for is not watched.

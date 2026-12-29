@@ -149,6 +149,7 @@ impl SandboxRuntime {
             // ADR-0047: the `.git` of each writable secondary, mounted rw so `git` works
             // inside it. Same freeze caveat as the mounts above.
             writable_secondary_gitdirs: &ctx.writable_secondary_gitdirs,
+            private_dir: &ctx.private_dir,
         };
         ensure_running(self.docker.as_ref(), &ctx.run_id, &spec)
             .context("failed to ensure the sandbox container is running")?;
@@ -472,6 +473,7 @@ mod tests {
             image_plan,
             // No writable secondaries in these unit fixtures (ADR-0047).
             writable_secondary_gitdirs: Vec::new(),
+            private_dir: tmp.join("home/.pdo/private/r1"),
         };
         Ctx {
             inner,
@@ -949,6 +951,7 @@ mod tests {
                 source: sandbox_image::ImageSource::Dockerfile,
             },
             writable_secondary_gitdirs: Vec::new(),
+            private_dir: "/home/u/.pdo/private/r1".into(),
         }
     }
 

@@ -116,6 +116,7 @@ pub(super) async fn test_state() -> TestState {
                 profiles.clone(),
                 Arc::new(ProcessDocker::from_override(None)),
                 home.clone(),
+                Arc::new(NoExtensions),
             )),
             harnesses.clone(),
             Arc::new(PriceTableSection { home }),

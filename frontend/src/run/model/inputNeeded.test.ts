@@ -94,6 +94,16 @@ describe("inputNeeded", () => {
     expect(harnessName("my-harness")).toBe("my-harness");
   });
 
+  it("names the secret the agent requested, given in its thread", () => {
+    const needed = inputNeeded(waiting({ cause: "secret_requested", since, message: "secret DEMO", secret: "DEMO" }), null);
+    expect(needed).toEqual({ kind: "secret", secret: "DEMO" });
+    expect(inTerminalOnly(needed!)).toBe(false);
+    expect(inputNeededText(needed!, "Tester")).toEqual({
+      lead: "Tester asks for a secret",
+      detail: "DEMO, given in the card of its thread",
+    });
+  });
+
   it("does not guess another node's wait, whose Transcript is not read here", () => {
     const needed = inputNeeded(waiting({ cause: "declared", since }), null);
     expect(needed).toEqual({ kind: "elsewhere" });

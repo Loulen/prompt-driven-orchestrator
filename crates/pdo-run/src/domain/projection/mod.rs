@@ -26,12 +26,16 @@ mod regions;
 mod routes;
 mod run_events;
 mod run_started;
+mod sandbox;
+mod secret_requests;
 mod set_aside;
 mod support;
 
 pub use finalize::is_stalled;
 pub use reasons::{interrupt_payload, parse_reason_code};
 pub use routes::{collect_cycle_extensions, collect_region_routes, RegionRoute};
+
+pub use secret_requests::{SOURCE_SECRET_GIVEN, SOURCE_SECRET_REFUSED};
 
 use command::apply_command_event;
 use finalize::finalize;
@@ -43,6 +47,13 @@ use run_events::apply_run_event;
 use crate::domain::declared_wait::DeclaredWaitLedger;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::state::RunState;
+
+/// The Secrets confiés of a Run go when it ends.
+fn erase_with_run(state: &mut RunState, event: &Event) {
+    if state.status.is_terminal() {
+        state.secrets.erase(event);
+    }
+}
 
 pub fn project(events: &[Event]) -> Option<RunState> {
     if events.is_empty() {
@@ -76,6 +87,11 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             | EventKind::SandboxPrepReady => {
                 apply_run_event(&mut state, event);
                 set_aside::end_with_run(&mut state);
+                erase_with_run(&mut state, event);
+            }
+            EventKind::RunSecretGiven => {
+                state.secrets.give(event);
+                erase_with_run(&mut state, event);
             }
             EventKind::RunSetAside
             | EventKind::RunResumeAsked
@@ -83,7 +99,10 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             | EventKind::RunResuming
             | EventKind::RunResumeRefused
             | EventKind::RunResumeDone
-            | EventKind::NodeRelaunchAsked => set_aside::apply(&mut state, event),
+            | EventKind::NodeRelaunchAsked => {
+                set_aside::apply(&mut state, event);
+                secret_requests::follow_resume(&mut state, event);
+            }
 
             EventKind::NodeWaiting
             | EventKind::NodeStarted
@@ -100,6 +119,7 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             | EventKind::NodeInvalidated
             | EventKind::FrontmatterRetryPending => {
                 apply_node_event(&mut state, event);
+                secret_requests::follow_node(&mut state, event);
                 set_aside::settle(&mut state, event);
             }
 

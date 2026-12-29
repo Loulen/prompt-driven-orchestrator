@@ -64,6 +64,7 @@ export default function TerminalSection({
   conversation = null,
   reply = null,
   frozen = null,
+  minRows,
 }: {
   node: NodeState;
   nodeName?: string | null;
@@ -94,6 +95,7 @@ export default function TerminalSection({
   reply?: ReactNode;
   /** A node set aside (ADR-0133): its terminal is its last screen, read only. */
   frozen?: FrozenTerminal | null;
+  minRows?: number;
 }) {
   // #44: the « Terminal agrandi ». The terminal's own wrapper switches to
   // `position: fixed` (same element, same React parent, no portal), so the
@@ -233,6 +235,7 @@ export default function TerminalSection({
           onImportFiles={isArchived ? undefined : setImportFiles}
           importDisabledReason={importReason}
           held={frozen}
+          minRows={minRows}
         />
       ) : (
         <div className="flex h-full flex-col" data-mode="dark" data-testid="pending-placeholder">

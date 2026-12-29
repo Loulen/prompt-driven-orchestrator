@@ -1,9 +1,11 @@
+use std::sync::Arc;
+
 use crate::{
     Actor, ActorDisplay, Admission, Attributes, Authorization, BugReport, BugReportDestination,
     BugReportSent, CallRefused, CliInvocation, CliOutput, CliSpec, EntityRef, ExtensionCall,
     ExtensionContext, ExtensionSkill, FrameLink, FrameSink, GitEnv, GitOperation, GuardEnd,
-    Manifest, NodeEnv, NodeLaunch, Operation, ResourceKind, RunnerModeArgs, RunnerProvider,
-    SessionLaunch, TriggerRef, UiContributions,
+    Manifest, NodeEnv, NodeLaunch, Operation, ResourceKind, RunnerModeArgs, RunnerPrivateDirs,
+    RunnerProvider, SessionLaunch, TriggerRef, UiContributions,
 };
 
 /// A third-party module registered when the daemon starts (ADR-0081).
@@ -127,9 +129,6 @@ pub trait Extension: Send + Sync + 'static {
     /// extension (API 0.9): `None` when it carried none, and for every entity
     /// but a Run. Called for a new Run **before its first Node is launched**,
     /// the value already checked by [`Self::validate_create`].
-    ///
-    /// By default, [`Self::on_create`]: override this one to read the value,
-    /// that one otherwise.
     fn on_create_with_data(
         &self,
         actor: &Actor,
@@ -236,8 +235,9 @@ pub trait Extension: Send + Sync + 'static {
     /// else of the environment, on the Node's start. Give all four for a
     /// daemon with no git identity of its own to deliver.
     ///
-    /// Called on the daemon's spawn path, once per launch: keep it quick. A
-    /// panic adds nothing.
+    /// A value may name the Run's Dossier privé ([`RUN_PRIVATE_DIR`](crate::RUN_PRIVATE_DIR)),
+    /// except `CLAUDE_CONFIG_DIR`'s. Called on the daemon's spawn path, once per
+    /// launch: keep it quick. A panic adds nothing.
     fn node_env(&self, _launch: &NodeLaunch) -> NodeEnv {
         NodeEnv::new()
     }
@@ -245,7 +245,6 @@ pub trait Extension: Send + Sync + 'static {
     /// A text the core places at the very top of an agent Node's PDO preamble,
     /// before `# PDO Runtime Preamble`. Never asked for a script (it reads no
     /// preamble). None by default.
-    ///
     /// Two extensions' texts follow each other in registration order. Called
     /// on the daemon's spawn path: keep it quick. A panic adds nothing.
     fn node_preamble(&self, _launch: &NodeLaunch) -> Option<String> {
@@ -279,7 +278,6 @@ pub trait Extension: Send + Sync + 'static {
     /// a Node, before the runtime preamble of the Pipeline Manager and of an
     /// Agent de support. Never asked for a script Node. By default,
     /// [`Self::node_preamble`] for a Node and nothing for the other sessions.
-    ///
     /// Two extensions' texts follow each other in registration order. Called
     /// on the daemon's spawn path: keep it quick. A panic adds nothing.
     fn session_preamble(&self, launch: &SessionLaunch) -> Option<String> {
@@ -294,7 +292,6 @@ pub trait Extension: Send + Sync + 'static {
     /// off with this reason. Asked again at every read and every due tick, so
     /// the suspension lifts as soon as it answers `None`. Not suspended by
     /// default.
-    ///
     /// Between two extensions, the first that suspends wins. Called on the
     /// daemon's request path: keep it quick. A panic suspends nothing.
     fn trigger_suspension(&self, _trigger: &TriggerRef) -> Option<String> {
@@ -342,7 +339,6 @@ pub trait Extension: Send + Sync + 'static {
     /// name, after the core's own. Offer only where `actor` may create the
     /// item: the core sends a report only to a destination this hook lists
     /// for its sender. None by default.
-    ///
     /// Called on the daemon's request path, each time the Bug report window
     /// opens: keep it quick. A panic offers none.
     fn bug_report_destinations(&self, _actor: &Actor) -> Vec<BugReportDestination> {
@@ -355,7 +351,6 @@ pub trait Extension: Send + Sync + 'static {
     /// links to. `Err(reason)`: nothing was created, and the window shows the
     /// reason. The report carries the prompts only when the destination
     /// accepts them.
-    ///
     /// Called on a blocking thread of the daemon's tokio runtime, never on
     /// its request path: it may take its time. A panic is a failure. By
     /// default, a failure: offering a destination without receiving its
@@ -373,7 +368,6 @@ pub trait Extension: Send + Sync + 'static {
     /// whatever its end and whether or not this extension gave it anything,
     /// with the [`GuardRun`](crate::GuardRun) its operation carried: revoke
     /// here what was handed to it (a token). Nothing by default.
-    ///
     /// Called on the Trigger's tick, after the guard and before the fire:
     /// keep it quick. A panic is ignored.
     fn guard_ended(&self, _end: &GuardEnd) {}
@@ -382,18 +376,24 @@ pub trait Extension: Send + Sync + 'static {
     /// the first registered extension providing some answers every Run's
     /// Affectation. None by default: the embedded Runner. Called once, after
     /// [`Self::start`].
-    fn runner_provider(&self) -> Option<std::sync::Arc<dyn RunnerProvider>> {
+    fn runner_provider(&self) -> Option<Arc<dyn RunnerProvider>> {
         None
     }
 
     /// In a `pdo runner` process only (API 0.41): the outbound link to the
-    /// daemon, frames from it to `inbound`; the first `Some` carries it.
-    /// Nothing else but [`Self::manifest`] is called there. None by default.
+    /// daemon, frames from it to `inbound`; the first `Some` carries it. Only
+    /// [`Self::manifest`] and [`Self::runner_private_dirs`] are called there too.
     fn runner_transport(
         &self,
         _args: &RunnerModeArgs,
-        _inbound: std::sync::Arc<dyn FrameSink>,
+        _inbound: Arc<dyn FrameSink>,
     ) -> Option<Box<dyn FrameLink>> {
+        None
+    }
+
+    /// In a `pdo runner` process only, before its link opens: who makes the
+    /// Runs' Dossiers privés; the first `Some` wins. None: the core, as the Runner's user.
+    fn runner_private_dirs(&self, _args: &RunnerModeArgs) -> Option<Arc<dyn RunnerPrivateDirs>> {
         None
     }
 }
@@ -497,6 +497,9 @@ mod tests {
         }
         assert!(ext
             .runner_transport(&RunnerModeArgs::default(), std::sync::Arc::new(Deaf))
+            .is_none());
+        assert!(ext
+            .runner_private_dirs(&RunnerModeArgs::default())
             .is_none());
         assert_eq!(ext.manifest().id, "bare");
     }

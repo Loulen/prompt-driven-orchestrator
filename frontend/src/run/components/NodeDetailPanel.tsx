@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import type { RunStatus } from "../../shared/generated/RunStatus";
 import { useNodeRun } from "../store/useNodeRun";
-import type { ArtifactSource } from "./MarkdownArtifactModal";
 import { nodeReviewTarget, reviewUrl } from "../model/runRefs";
 import { childrenOfNode, countChildren, useRunChildren } from "../model/orchestration";
 import NodeDetailHeader, { NodeProvisioning } from "./nodeDetail/NodeDetailHeader";
@@ -19,10 +18,11 @@ import ApproveButton from "./nodeDetail/ApproveButton";
 import { approveShown } from "../model/approve";
 import { useShowApprove } from "./nodeDetail/useShowApprove";
 import { useTerminalView } from "./nodeDetail/useTerminalView";
+import { useArtifactModal } from "./nodeDetail/useArtifactModal";
 import { isMarkCompletable, iterationStatusOnShow, terminalShown } from "../model/nodeStatus";
 import { nodeShowsSetAside } from "../model/setAside";
 import { nodeIterationTimings } from "../model/iterationDuration";
-import { noteModal, type ModalState, type NodeDetailPanelProps as Props } from "./nodeDetail/types";
+import { noteModal, type NodeDetailPanelProps as Props } from "./nodeDetail/types";
 import { useNodeGestureRefusals } from "../store/useNodeGestureRefusals";
 import { useFocusTab } from "../store/runSearchStore";
 import { useOrchestrationFocusTab } from "../store/orchestrationFocus";
@@ -61,8 +61,8 @@ function NodeDetailPanelOfRun({
   noRepo = false,
   setAside = null,
   lastResume = null,
+  secretRequests,
 }: Props) {
-  const [modal, setModal] = useState<ModalState | null>(null);
   // #588: whether the inline terminal has a live PTY socket (the banner's hint
   // depends on it). `null` before the terminal reported — read as live, so the
   // frozen hint never flashes while the socket is still connecting.
@@ -177,7 +177,7 @@ function NodeDetailPanelOfRun({
   const iterLive = !isArchived && (selectedIterStatus === "running" || selectedIterStatus === "awaiting_user");
   // CORE-363: the Conversation or the Terminal; under the Conversation no terminal reports.
   // CORE-365: the Réponse under both, on the current iteration while it lives.
-  const session = useSessionView({ runId, node, isScript, iter: selectedIter, live: iterLive, setAside, lastResume });
+  const session = useSessionView({ runId, node, isScript, iter: selectedIter, live: iterLive, setAside, lastResume, secretRequests });
   const awaitsApproval =
     nodeAwaitsOnLatestIter && node.awaiting?.cause === "completion_not_released";
 
@@ -194,29 +194,7 @@ function NodeDetailPanelOfRun({
     markVerdict,
     releaseVerdict,
   };
-  // #369: the I/O poll re-renders this panel every tick (1s live, 5s settled).
-  // An inline `source` object handed the modal a fresh reference each tick; its
-  // fetch effect keyed on it re-ran and emptied the body (mermaid flicker).
-  // Memoize on the structural keys so the reference stays stable across ticks.
-  const modalSource = useMemo<ArtifactSource | null>(() => {
-    if (!modal) return null;
-    return !modal.single && hasMultipleIters
-      ? {
-          kind: "iter-nav",
-          nodeId: node.node_id,
-          portKind: modal.portKind,
-          iterations,
-          initialIter: selectedIter,
-        }
-      : { kind: "static", files: modal.files };
-  }, [modal, hasMultipleIters, iterations, node.node_id, selectedIter]);
-
-  // #369: a stable `onClose` (setModal is a stable useState setter, so no deps).
-  // The panel re-renders on every I/O poll tick; an inline `() => setModal(null)`
-  // handed the modal a fresh prop each tick, re-rendering it needlessly. A constant
-  // identity lets the modal's memoised markdown props do their job (no diagram
-  // remount, no flicker).
-  const closeModal = useCallback(() => setModal(null), []);
+  const { modal, setModal, modalSource, closeModal } = useArtifactModal(node.node_id, iterations, selectedIter);
 
   const controls = !isArchived ? (
     <NodeControls

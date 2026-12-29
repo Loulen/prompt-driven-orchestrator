@@ -61,7 +61,7 @@ async fn set_aside(daemon: &TestDaemon, run_id: &str, body: Value) -> (u16, Valu
 }
 
 /// The Run set aside, as its view says it.
-async fn is_set_aside(f: &Fixture, run_id: &str) -> Value {
+pub(crate) async fn is_set_aside(f: &Fixture, run_id: &str) -> Value {
     let (status, body) = set_aside(&f.daemon, run_id, json!({})).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["nodes"], json!(["w"]), "{body}");
@@ -82,13 +82,13 @@ async fn reply(daemon: &TestDaemon, run_id: &str, text: &str) -> Value {
 }
 
 /// What the resumed session of `w` read first, in its clone.
-async fn first_message(f: &Fixture, run_id: &str) -> String {
+pub(crate) async fn first_message(f: &Fixture, run_id: &str) -> String {
     let clone = runner_worktree(&f.daemon, run_id).await;
     std::fs::read_to_string(clone.join(".pdo/prompts/w-iter-1.resume.md")).unwrap()
 }
 
 /// Until the Reprise of `run_id` is done.
-async fn resumed(f: &Fixture, run_id: &str) -> Value {
+pub(crate) async fn resumed(f: &Fixture, run_id: &str) -> Value {
     wait_for(
         &f.daemon,
         run_id,
@@ -122,6 +122,11 @@ async fn a_run_waiting_for_a_person_is_set_aside_and_gives_its_place_back() {
         .cloned()
         .unwrap_or(Value::Null);
     assert_eq!(row["set_aside"]["phase"], "set_aside", "{row:#}");
+    // Its conversation still reads, from the daemon's mirror.
+    let path = format!("/runs/{run_id}/nodes/w/transcript?iter=1&after=0&limit=200");
+    let page = f.daemon.get_json(&path).await;
+    let entries = page["entries"].to_string();
+    assert!(entries.contains("the code word is AUBERGINE"), "{page:#}");
     // Still the same a few seconds later: its stopped session is no dead one.
     tokio::time::sleep(Duration::from_secs(3)).await;
     let run = run_state(&f.daemon, &run_id).await;
@@ -268,17 +273,25 @@ async fn a_resume_without_an_answer_brings_it_back_on_another_runner() {
     assert!(first.contains(&format!("Runner `{RUNNER_B}`")), "{first}");
     assert!(first.contains("Nobody answered yet"), "{first}");
     assert!(!first.contains("[pdo-answer]"), "{first}");
-    // Back, it still waits for an answer: its wait recorded again.
-    let kinds: Vec<String> = crate::provided_runner::events(&f.daemon, &run_id)
+    // Back, it still waits for an answer: its wait recorded again, whole.
+    let events: Vec<Value> = crate::provided_runner::events(&f.daemon, &run_id)
         .await
         .into_iter()
         .filter(|e| e["node_id"] == "w")
-        .map(|e| e["kind"].as_str().unwrap_or_default().to_string())
         .collect();
-    let back = kinds.iter().rposition(|k| k == "node_started").unwrap();
-    assert!(
-        kinds[back..].iter().any(|k| k == "node_awaiting_user"),
-        "{kinds:?}"
+    let back = events.iter().rposition(|e| e["kind"] == "node_started");
+    let wait = events[back.unwrap()..]
+        .iter()
+        .find(|e| e["kind"] == "node_awaiting_user")
+        .unwrap_or_else(|| panic!("no wait recorded again: {events:#?}"));
+    assert_eq!(
+        wait["payload"],
+        json!({
+            "cause": "declared",
+            "message": "which colour?",
+            "options": ["blue", "green"],
+            "multi": true,
+        })
     );
     assert_eq!(
         completes(&f, &run_id).await,

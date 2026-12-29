@@ -95,6 +95,16 @@ describe("AwaitingBanner on harness_dialog (CORE-400)", () => {
   });
 });
 
+describe("AwaitingBanner on secret_requested", () => {
+  it("names the secret and points at the card", () => {
+    const awaiting = { cause: "secret_requested", message: "secret DEMO", secret: "DEMO", since: "2026-12-24T10:00:00Z" };
+    render(<AwaitingBanner awaiting={awaiting} terminalLive />);
+    expect(screen.getByTestId("awaiting-banner")).toHaveAttribute("data-cause", "secret_requested");
+    expect(screen.getByTestId("awaiting-banner-title")).toHaveTextContent("Secret requested");
+    expect(screen.getByTestId("awaiting-banner-message")).toHaveTextContent("DEMO · enter it in the card below");
+  });
+});
+
 describe("AwaitingBanner on turn_ended", () => {
   it("says the agent finished its turn, with no detail text and where to answer in the tooltip", () => {
     render(<AwaitingBanner awaiting={{ cause: "turn_ended", since: "2026-11-30T10:00:00Z" }} terminalLive />);

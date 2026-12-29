@@ -31,6 +31,7 @@ impl RemoteRunner {
     }
 
     pub(super) fn translate(&self, command: &NodeCommand) -> anyhow::Result<NodeCommand> {
+        self.check_private_dir(&command.session_env)?;
         let p = self.placement(&command.key.run_id)?;
         let mut out = command.clone();
         out.repo = p.to_runner(&command.repo);
@@ -51,6 +52,7 @@ impl RemoteRunner {
         &self,
         command: &ResumeCommand,
     ) -> anyhow::Result<ResumeCommand> {
+        self.check_private_dir(&command.session_env)?;
         let p = self.placement(&command.key.run_id)?;
         let mut out = command.clone();
         out.working_dir = p.to_runner(&command.working_dir);

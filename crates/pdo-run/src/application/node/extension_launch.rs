@@ -8,9 +8,11 @@
 
 use pdo_extension_api::{
     Actor, NodeKind, NodeLaunch, SessionKind, SessionLaunch, SessionRef, TriggerProvenance,
+    RUN_PRIVATE_DIR,
 };
 use pdo_kernel::extension_host::NodeContribution;
 use pdo_kernel::public_url::PUBLIC_URL_ENV;
+use pdo_runner::domain::contract::private_dir;
 use pdo_session::domain::names::{manager_session_name, node_session_name};
 
 use crate::application::paths::effective_repo_root;
@@ -32,8 +34,31 @@ pub async fn contribution(
 ) -> NodeContribution {
     let launch = session_launch(runs, run, node_id, iter, kind).await;
     let mut contribution = without_sandbox_names(runs.extensions().session_launch(&launch), run);
+    mark_private_dir(&mut contribution);
     with_run_branches(&mut contribution, run);
     with_public_url(contribution, runs).await
+}
+
+/// The Run's Dossier privé, where an extension's value names it
+/// ([`RUN_PRIVATE_DIR`]): marked for the Runner that launches the session,
+/// which alone knows its path. Never in [`CLAUDE_CONFIG_DIR`], which the core
+/// reads the transcripts under: dropped with a warning.
+fn mark_private_dir(contribution: &mut NodeContribution) {
+    contribution.env.retain(|name, value| {
+        let unreadable = name == CLAUDE_CONFIG_DIR && value.contains(RUN_PRIVATE_DIR);
+        if unreadable {
+            tracing::warn!(
+                "an extension's variable `{name}` names the Run's private folder, where the \
+                 core cannot read its transcripts: dropped"
+            );
+        }
+        !unreadable
+    });
+    for value in contribution.env.values_mut() {
+        if value.contains(RUN_PRIVATE_DIR) {
+            *value = value.replace(RUN_PRIVATE_DIR, private_dir::RUN_PRIVATE_DIR);
+        }
+    }
 }
 
 /// The branches `run` started from (CORE-616), which no extension sets: an
@@ -86,7 +111,8 @@ pub async fn manager_contribution(
     if let Some(actor) = started_by {
         launch = launch.started_by(actor);
     }
-    let contribution = without_sandbox_names(runs.extensions().session_launch(&launch), run);
+    let mut contribution = without_sandbox_names(runs.extensions().session_launch(&launch), run);
+    mark_private_dir(&mut contribution);
     with_public_url(contribution, runs).await
 }
 
@@ -204,5 +230,48 @@ pub(crate) fn freeze_extension_env(
     let identity = pdo_workspace::domain::commit_identity::CommitIdentity::from_env(&extension.env);
     if !identity.is_empty() {
         payload["git_identity"] = serde_json::json!(identity);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn marked(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        let mut contribution = NodeContribution::default();
+        for (name, value) in pairs {
+            contribution.env.insert(name.to_string(), value.to_string());
+        }
+        mark_private_dir(&mut contribution);
+        env_pairs(&contribution)
+    }
+
+    #[test]
+    fn the_private_folder_an_extension_names_is_marked_for_the_runner() {
+        assert_eq!(
+            marked(&[
+                ("ALONE", "{run_private_dir}"),
+                (
+                    "IN_A_PATH",
+                    "{run_private_dir}/tool:{run_private_dir}/other"
+                ),
+                ("PLAIN", "{run_id}/x"),
+            ]),
+            [
+                ("ALONE", "@@PDO_RUN_PRIVATE_DIR@@"),
+                (
+                    "IN_A_PATH",
+                    "@@PDO_RUN_PRIVATE_DIR@@/tool:@@PDO_RUN_PRIVATE_DIR@@/other"
+                ),
+                ("PLAIN", "{run_id}/x"),
+            ]
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+        );
+    }
+
+    #[test]
+    fn a_claude_config_dir_in_the_private_folder_is_dropped_any_other_stays() {
+        assert!(marked(&[(CLAUDE_CONFIG_DIR, "{run_private_dir}/claude")]).is_empty());
+        assert_eq!(marked(&[(CLAUDE_CONFIG_DIR, "/home/u/.claude-a")]).len(), 1);
     }
 }

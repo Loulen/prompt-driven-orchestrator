@@ -235,19 +235,19 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub archive_incomplete: Option<Box<ArchiveIncomplete>>,
+    /// The Secrets confiés it was given: names, never a value.
+    #[serde(default, skip_serializing_if = "RunSecrets::is_empty")]
+    #[ts(as = "Option<RunSecrets>", optional)]
+    pub secrets: RunSecrets,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub source_branch: Option<String>,
     /// Why the **pre-cut fetch** of the Trigger fire that created this Run failed
     /// (#804, ADR-0070 §1), frozen from the `RunStarted` payload.
     ///
-    /// Set ONLY on a fired Run whose fetch did not happen. Absent on every manual
-    /// Run (its form fetched before it opened), on every CLI-created child (it cuts
-    /// without fetching, by design — ADR-0070 §3) and on every fire that refreshed
-    /// fine. Its presence is **not** a failure signal: the Run started, from the
-    /// last state known locally, and the detail says so rather than leaving someone
-    /// to wonder why the fork point looks old. Nothing branches on it — it drives a
-    /// sentence, never `status`, admission or liveness.
+    /// Set ONLY on a fired Run whose fetch did not happen: a manual Run's form
+    /// fetched before, a CLI-created child never does (ADR-0070 §3). **Not** a
+    /// failure signal: it drives a sentence, never `status` nor liveness.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub source_fetch_error: Option<SourceFetchError>,

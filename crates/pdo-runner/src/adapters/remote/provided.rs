@@ -250,6 +250,7 @@ impl ProvidedRunner for RemoteRunner {
             run.placement = Some(placement.clone());
             run.url = Some(url);
             run.prepared = Some(prepared);
+            run.secrets_sent = false;
         }
         for (repo, snapshot, sha) in secondaries {
             let url = files::secondary_url(repo, sha);

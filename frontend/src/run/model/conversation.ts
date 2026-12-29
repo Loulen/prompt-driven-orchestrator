@@ -9,6 +9,7 @@ import type { NodePanelMode } from "../../lib/appearance";
 import { brandName } from "../../shared/ui/brand/brand";
 import type { NativeQuestion } from "../../shared/generated/NativeQuestion";
 import type { NodeState } from "../../shared/generated/NodeState";
+import type { SecretRequest } from "../../shared/generated/SecretRequest";
 import type { TranscriptEntry } from "../../shared/generated/TranscriptEntry";
 import { FORM_REPLY_PREFIX } from "./formReply";
 import { liveFileLabel } from "./chatWork";
@@ -47,6 +48,8 @@ export type ThreadItem = { at?: string } & (
   | { kind: "activity"; key: string; index: number; tools: ToolEntry[] }
   /** A native question (CORE-366): a card of its own, never folded. */
   | { kind: "question"; key: string; index: number; tool: QuestionEntry }
+  /** A secret the agent requested: its card, never its value. */
+  | { kind: "secret"; key: string; index: number; request: SecretRequest }
 );
 
 /**

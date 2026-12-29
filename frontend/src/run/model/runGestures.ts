@@ -38,7 +38,8 @@ export type NodeGesture =
   | "mark_node_done"
   | "release_completion"
   | "kill_node"
-  | "restart_node";
+  | "restart_node"
+  | "send_text";
 
 /** The gestures of the view of a Run on the Run itself (its toolbar, its loop regions, its manager, the Retry of an incomplete archive). */
 export const RUN_VIEW_GESTURES: readonly RunGesture[] = [
@@ -70,6 +71,7 @@ export const NODE_GESTURES: readonly NodeGesture[] = [
   "release_completion",
   "kill_node",
   "restart_node",
+  "send_text",
 ];
 
 /** The key of a decision: `<run>` × gesture, or `<run>/<node>` × gesture. */

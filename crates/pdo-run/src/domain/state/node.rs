@@ -178,8 +178,9 @@ pub struct AwaitingInfo {
     /// `pdo complete` on an unreleased interactive node), `turn_ended` (the
     /// harness signalled the turn end of an interactive node), `children_pending`
     /// (the orchestrator binding marker, ADR-0064), `child_awaiting` (derived
-    /// on read from an awaiting child run, never written to this run's log) or
-    /// `harness_dialog` (the harness blocks on a dialog at start, CORE-400).
+    /// on read from an awaiting child run, never written to this run's log),
+    /// `harness_dialog` (the harness blocks on a dialog at start, CORE-400) or
+    /// `secret_requested` (`pdo secret request`).
     pub cause: String,
     /// The prose the banner shows: the agent's question (capped at
     /// [`pdo_session::domain::declared_wait::MESSAGE_MAX_CHARS`] by the CLI), the daemon's
@@ -209,6 +210,11 @@ pub struct AwaitingInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub dialog: Option<AwaitingDialog>,
+    /// The name of the secret its agent requested, for the
+    /// `secret_requested` cause only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub secret: Option<String>,
 }
 
 /// A harness's blocking dialog, as the surfaces say it (CORE-400): words of
@@ -234,6 +240,9 @@ pub const AWAITING_CAUSE_TURN_ENDED: &str = "turn_ended";
 pub const AWAITING_CAUSE_CHILD_AWAITING: &str = "child_awaiting";
 /// The node's harness shows a dialog only a person may answer (CORE-400).
 pub const AWAITING_CAUSE_HARNESS_DIALOG: &str = "harness_dialog";
+/// The node's agent requested a Secret confié.
+pub const AWAITING_CAUSE_SECRET_REQUESTED: &str =
+    pdo_session::domain::secret_request::CAUSE_SECRET_REQUESTED;
 
 /// The `awaiting_reason_code`s of a Run its routing parked
 /// ([`super::RunState::is_parked_by_routing`]): no live branch reaches `End`.

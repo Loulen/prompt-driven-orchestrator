@@ -122,8 +122,8 @@ pub struct Handshake {
 }
 
 /// A hook of the [`Extension`](crate::Extension) trait that crosses the channel.
-/// `runner_provider` and `runner_transport` never do: an installed extension
-/// cannot provide a Runner. `start`, `manifest`, `routes`, `ui`, `cli` and
+/// `runner_provider`, `runner_transport` and `runner_private_dirs` never do: an
+/// installed extension cannot provide a Runner. `start`, `manifest`, `routes`, `ui`, `cli` and
 /// `skills` are not hooks: the handshake and the relay carry them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

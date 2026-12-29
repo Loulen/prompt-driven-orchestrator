@@ -70,6 +70,7 @@ impl RunState {
             sandbox_prep: None,
             affectation: Default::default(),
             archive_incomplete: None,
+            secrets: Default::default(),
             source_branch: None,
             source_fetch_error: None,
             fork_sha: None,

@@ -16,6 +16,8 @@ export type InputNeeded =
   | { kind: "dialog"; harness: string; summary: string }
   /** A wait with no question: the terminal shows where it stopped. */
   | { kind: "wait" }
+  /** A secret it requested, given in the card of its thread. */
+  | { kind: "secret"; secret: string }
   /** Another node's wait, whose Transcript is not read here: its own thread tells what for. */
   | { kind: "elsewhere" };
 
@@ -53,6 +55,8 @@ export function inputNeeded(
         harness: harnessName(node.harness),
         summary: awaiting.dialog?.summary || awaiting.message || "",
       };
+    case "secret_requested":
+      return { kind: "secret", secret: awaiting.secret ?? "" };
     case "turn_ended":
       return { kind: "question", question: null };
     case "declared":
@@ -74,7 +78,7 @@ export function inputNeeded(
 
 /** Whether the person answers it in the terminal only (the line offers « Open the terminal »). */
 export function inTerminalOnly(needed: InputNeeded): boolean {
-  return needed.kind !== "question" && needed.kind !== "elsewhere";
+  return needed.kind === "permission" || needed.kind === "dialog" || needed.kind === "wait";
 }
 
 /** The line's two parts: who waits and how (bold), then what PDO knows of it. */
@@ -88,6 +92,8 @@ export function inputNeededText(needed: InputNeeded, name: string): { lead: stri
       return { lead: `${needed.harness} is asking you in ${name}'s terminal`, detail: needed.summary || null };
     case "wait":
       return { lead: `${name} is waiting for you`, detail: "without a question: its terminal shows where it stopped" };
+    case "secret":
+      return { lead: `${name} asks for a secret`, detail: `${needed.secret}, given in the card of its thread` };
     case "elsewhere":
       return { lead: `${name} is waiting for you`, detail: "its thread shows what for" };
   }

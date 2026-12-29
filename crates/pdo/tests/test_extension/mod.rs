@@ -175,6 +175,8 @@
 //! - **`Host::session_cap`** (`session_cap.rs`): `GET
 //!   /ext/test/session-cap` answers the instance's effective session cap,
 //!   read again at each call.
+//! - **`Host::impose_sandbox`** (`sandbox_floor.rs`): `PUT
+//!   /ext/test/sandbox-floor` poses the Plancher imposé or lifts it.
 //! - **`Host::harness_versions`** (`harness_versions.rs`): `GET
 //!   /ext/test/harness-versions` answers the versions of the harnesses of
 //!   the daemon's machine and of each provided Runner, read again at each
@@ -210,12 +212,14 @@ pub mod launch;
 pub mod messages;
 pub mod node_write;
 pub mod palette;
+pub mod private_dirs;
 pub mod projets;
 pub mod public_url;
 pub mod reaper;
 mod routes;
 pub mod run_view;
 pub mod runners;
+pub mod sandbox_floor;
 pub mod session_cap;
 pub mod sessions;
 
@@ -729,6 +733,7 @@ impl Extension for TestExtension {
         *self.control.data_dir.lock().unwrap() = Some(context.data_dir.clone());
         self.control.creation.keep_host(context.host.clone());
         self.control.runners.keep_host(context.host.clone());
+        sandbox_floor::at_start(context.host.as_ref());
     }
 
     fn runner_provider(&self) -> Option<Arc<dyn pdo::extension_api::RunnerProvider>> {
@@ -741,6 +746,13 @@ impl Extension for TestExtension {
         inbound: Arc<dyn pdo::extension_api::FrameSink>,
     ) -> Option<Box<dyn pdo::extension_api::FrameLink>> {
         runners::transport(args, inbound)
+    }
+
+    fn runner_private_dirs(
+        &self,
+        args: &pdo::extension_api::RunnerModeArgs,
+    ) -> Option<Arc<dyn pdo::extension_api::RunnerPrivateDirs>> {
+        private_dirs::of(args)
     }
 
     fn node_env(&self, launch: &NodeLaunch) -> NodeEnv {

@@ -46,6 +46,7 @@ pub use request::{
     PatchRunReposRequest, TargetRepoInput, CREATE_RUN_FIELDS,
 };
 
+use crate::application::affectation::{assign_new_run, NewRun};
 use crate::application::events::emit_run_event;
 use crate::application::run_id::generate_run_id;
 use crate::application::session_claim::{verify_session_claim, SessionClaim};
@@ -216,24 +217,26 @@ impl Runs {
         // Racine des Runs and frozen with it.
         let sandbox = freeze::sandbox(self, &req, defaults.default_sandbox.clone()).await?;
         // CORE-388: where the Run runs, asked once its target and sandbox are
-        // frozen and before any of it exists: the Runner it is assigned to
-        // makes its workspace. A Run sans dépôt has no git to clone: it stays
-        // on the embedded Runner.
+        // resolved and before any of it exists: the Runner it is assigned to
+        // makes its workspace.
         // API 0.46: a refused Run is not created (nothing of it exists yet);
         // a Run no Runner has a place for is created, and waits.
-        let assigned = match &target {
-            Some(target) => crate::application::affectation::assign_new_run(
-                self,
-                &run_id,
-                &target.run_repo_root,
-                project.as_deref(),
-                &req,
-                &launchable.pipeline,
-                !sandbox.mode.is_off(),
-            )
+        let floor = self.floor_of_new(&sandbox.mode, sandbox.chosen);
+        let new = NewRun {
+            run_id: &run_id,
+            repo: target.as_ref().map(|t| t.run_repo_root.as_path()),
+            project: project.as_deref(),
+            req: &req,
+            pipeline: &launchable.pipeline,
+            sandboxed: !sandbox.mode.is_off(),
+        };
+        let assigned = assign_new_run(self, new, &floor)
             .await
-            .map_err(|refusal| crate::application::run_queue::refused(&run_id, &refusal))?,
-            None => Default::default(),
+            .map_err(|refusal| crate::application::run_queue::refused(&run_id, &refusal))?;
+        // On the embedded Runner, an extension may impose the Sandbox.
+        let sandbox = match floor.raises().filter(|_| assigned.is_embedded()) {
+            Some(imposed) => freeze::raised(self, imposed).await?,
+            None => sandbox,
         };
         // CORE-441: a Run on a provided Runner is made on the daemon only, as
         // a waiting Run is; its Runner gets its workspace after the answer

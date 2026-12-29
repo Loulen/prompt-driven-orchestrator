@@ -71,6 +71,7 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
             tmux_cmd_override: r.tmux_cmd_override.clone(),
             docker_cmd_override: r.docker_cmd_override.clone(),
             sandbox_home_override: r.sandbox_home_override.clone(),
+            private_dirs: None,
         },
     );
     // CORE-388: the Runners an extension provides, reached over the frames it

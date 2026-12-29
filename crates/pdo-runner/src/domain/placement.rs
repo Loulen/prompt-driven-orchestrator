@@ -10,6 +10,17 @@
 
 use std::path::{Path, PathBuf};
 
+/// Whether `run_id` can name a directory under the Runner's root: never a
+/// path of its own (`..`, a separator).
+pub fn plain_id(run_id: &str) -> bool {
+    !run_id.is_empty()
+        && run_id != "."
+        && run_id != ".."
+        && run_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
 /// The two roots of one Run: the daemon's repository and the Runner's
 /// workspace root.
 #[derive(Debug, Clone, PartialEq, Eq)]

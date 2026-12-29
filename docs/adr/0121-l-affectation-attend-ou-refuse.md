@@ -18,5 +18,5 @@ Un refus fait **échouer la création** avant tout effet : `409` avec la raison,
 ## Conséquences
 
 - Un fournisseur ancien, qui ne répond jamais `Wait` ni `Refused`, se comporte comme avant ; seul un fournisseur qui fait un `match` exhaustif sur `Assignment` doit ajouter deux bras.
-- Un Run en Sandbox reste sur le Runner embarqué quelle que soit la réponse. La relance d'un nœud après la perte de son Runner ne peut pas attendre : `Wait` ou `Refused` la refusent avec la raison, le nœud reste interrompu.
+- Un Run en Sandbox reste sur le Runner embarqué quelle que soit la réponse, sauf un refus qui dit valoir aussi pour lui (`AssignmentRefusal::sandboxed_too`, contrat 1.8) : sa raison ne dépend pas du Runner, et choisir le Sandbox ne la contourne pas. La relance d'un nœud après la perte de son Runner ne peut pas attendre : `Wait` ou `Refused` la refusent avec la raison, le nœud reste interrompu.
 - La liste des Runs et la vue d'un Run disent le rang dans la file (`queue_rank`), compté sur tous les Runs ; le sablier neutre est le même dessin que le nœud qui attend une place du Cap de sessions.

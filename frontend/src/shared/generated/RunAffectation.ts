@@ -43,6 +43,12 @@ runner_reference?: string,
  */
 left_queue_at?: string, 
 /**
+ * The names of the extensions whose Plancher imposé put the Run in a
+ * Sandbox nobody chose, when it was placed on the embedded Runner. Absent
+ * for any other Run.
+ */
+sandbox_imposed_by?: Array<string>, 
+/**
  * A **Run en préparation** (CORE-441): where it is being prepared and
  * how far. Present while its status is `preparing`, absent once its
  * Runner holds its workspace or the Run ended.

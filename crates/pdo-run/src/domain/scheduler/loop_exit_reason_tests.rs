@@ -258,3 +258,98 @@ fn a_pruning_that_reaches_end_does_not_complete_over_a_deferred_reason() {
         vec![halt("gave up")]
     );
 }
+
+/// `p`, with « Attente des nœuds lancés », where `build` leaves the loop to
+/// `End` though `check` closes the lap (CORE-669).
+fn left_by_build(reason: Option<&str>, more: &[&str]) -> PipelineDef {
+    let exit = exit("build", "end", 2, reason);
+    let mut edges = vec![START_TO_SIDE, BACK, exit.as_str()];
+    edges.extend(more);
+    let mut p = pipeline(&edges);
+    p.wait_for_started_nodes = true;
+    p
+}
+
+/// The loop out of laps, `side` settled last, the Run `Running`.
+fn left_then_side_settled(max_iter: i64) -> RunState {
+    let mut s = at_lap(2, max_iter, false);
+    s.status = crate::domain::state::RunStatus::Running;
+    s.nodes.insert("side".into(), node("side", &[(1, DONE)]));
+    s
+}
+
+/// How the Run ends once `side`, its last started node, completes: what the
+/// completion asks for, else the end evaluated again after it.
+fn end_after_side(p: &PipelineDef, s: &RunState) -> Vec<SchedulerAction> {
+    let by_node = HashMap::from([("check".to_string(), fail())]);
+    let none = HashMap::new();
+    let actions = evaluate_outgoing_edges_full(p, s, "side", &none, &none, &by_node);
+    if actions.is_empty() {
+        return end_reached_action(p, s, &by_node, &none)
+            .into_iter()
+            .collect();
+    }
+    actions
+}
+
+const GAVE_UP: &str = "{node-id} gave up at lap {iter}: {verdict}";
+
+#[test]
+fn an_exit_of_another_member_deferred_by_the_wait_ends_the_run_as_the_loop_left_it() {
+    for more in [vec![SIDE_TO_END], vec![]] {
+        for (reason, end) in [
+            (Some(GAVE_UP), halt("build gave up at lap 2: FAIL")),
+            (None, SchedulerAction::Complete),
+        ] {
+            let p = left_by_build(reason, &more);
+            assert_eq!(
+                end_after_side(&p, &left_then_side_settled(2)),
+                vec![end],
+                "reason {reason:?}, side leads to {more:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_region_forced_to_end_while_side_works_completes_and_ignores_the_reason() {
+    let mut s = left_then_side_settled(2);
+    s.forced_routes.insert("work_loop".into(), "end".into());
+    assert_eq!(
+        end_after_side(&left_by_build(Some(GAVE_UP), &[]), &s),
+        vec![SchedulerAction::Complete]
+    );
+}
+
+/// A member that runs on some laps only stays behind: its back-edge asked for
+/// a lap the region already took, and says nothing of how the loop left.
+#[test]
+fn the_old_back_edge_of_a_member_left_behind_ends_nothing() {
+    let p = left_by_build(Some(GAVE_UP), &[]);
+    let mut s = left_then_side_settled(2);
+    s.loop_states.get_mut("work_loop").unwrap().done = true;
+    s.nodes.insert("check".into(), node("check", &[(1, DONE)]));
+    let by_node = HashMap::from([("check".to_string(), fail())]);
+    assert_eq!(end_reached_action(&p, &s, &by_node, &HashMap::new()), None);
+}
+
+#[test]
+fn the_forced_route_of_the_closing_member_replaces_the_exit_of_the_loop() {
+    let p = left_by_build(Some(GAVE_UP), &[]);
+    let mut s = left_then_side_settled(2);
+    s.forced_routes.insert("check".into(), "escalate".into());
+    let by_node = HashMap::from([("check".to_string(), fail())]);
+    assert_eq!(end_reached_action(&p, &s, &by_node, &HashMap::new()), None);
+}
+
+#[test]
+fn a_cap_raised_after_the_exit_was_deferred_ends_nothing_and_opens_the_next_lap() {
+    let p = left_by_build(Some(GAVE_UP), &[]);
+    let s = left_then_side_settled(3);
+    let by_node = HashMap::from([("check".to_string(), fail())]);
+    assert_eq!(end_reached_action(&p, &s, &by_node, &HashMap::new()), None);
+    assert!(on_fail(&p, &s).contains(&SchedulerAction::Spawn {
+        node_id: "build".into(),
+        iter: 3
+    }));
+}

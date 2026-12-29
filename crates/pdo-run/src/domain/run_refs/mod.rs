@@ -24,7 +24,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::domain::event::{Event, EventKind};
-use crate::domain::state::{NodeStatus, RunState};
+use crate::domain::state::RunState;
 
 mod collect;
 mod secondary;

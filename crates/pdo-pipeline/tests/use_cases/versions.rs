@@ -181,20 +181,10 @@ async fn keep_old_makes_the_saved_version_a_pipeline_of_its_own() {
 
 #[tokio::test]
 async fn a_version_that_cannot_be_kept_fails_the_save_with_nothing_written() {
-    let world = World::new();
-    world.registry.put("flow", &pipeline_yaml("flow"));
-    // v1 holds a document that no longer parses: it cannot become a pipeline.
+    // The file, and so v1, does not parse: it cannot become a pipeline.
+    let broken = "name: flow\nnodes: [unclosed";
+    let world = world_with("flow", broken);
     world.pipelines.versions("flow").await.unwrap();
-    let mut broken = world.versions.of("flow", 1).unwrap();
-    broken.yaml = "name: [unclosed".into();
-    world
-        .versions
-        .0
-        .lock()
-        .unwrap()
-        .get_mut("flow")
-        .unwrap()
-        .insert(1, broken);
     let refused = world
         .pipelines
         .save_draft(
@@ -210,10 +200,7 @@ async fn a_version_that_cannot_be_kept_fails_the_save_with_nothing_written() {
         )
         .await;
     assert!(matches!(refused, Err(PipelineError::Invalid(_))));
-    assert_eq!(
-        world.registry.get("flow").unwrap().yaml,
-        pipeline_yaml("flow")
-    );
+    assert_eq!(world.registry.get("flow").unwrap().yaml, broken);
     assert_eq!(world.versions.titles("flow").len(), 1);
 }
 

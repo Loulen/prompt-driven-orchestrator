@@ -277,10 +277,10 @@ impl Runs {
         run_state: &RunState,
     ) -> HashSet<(String, i64)> {
         let waiting: Vec<(String, i64)> = run_state
-            .nodes
-            .values()
-            .filter(|node| node.status == NodeStatus::AwaitingUser)
-            .map(|node| (node.node_id.clone(), node.iter))
+            .laps_at_work()
+            .into_iter()
+            .filter(|lap| lap.status == NodeStatus::AwaitingUser)
+            .map(|lap| (lap.node_id, lap.iter))
             .collect();
         if waiting.is_empty() {
             return HashSet::new();

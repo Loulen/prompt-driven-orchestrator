@@ -23,6 +23,8 @@ mod diagnostics;
 pub mod dispatcher;
 mod edges;
 mod end_wait;
+#[cfg(test)]
+mod forced_end_tests;
 mod forward;
 #[cfg(test)]
 mod lap_alignment_tests;

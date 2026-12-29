@@ -25,7 +25,7 @@ describe("relaunchNode", () => {
       reason: ABSENT,
     });
     await relaunchNode("r1", "w");
-    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "w");
+    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "w", undefined);
     // One line: its cause, the full reason in its tooltip (FP iteration 2:
     // the reason, ~200 characters, was cut short).
     const [shown] = useToasts.getState().toasts;

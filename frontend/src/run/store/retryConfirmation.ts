@@ -6,7 +6,9 @@ import { nodeGestureConfirmation, type GestureConfirmation } from "../model/node
 export interface RetryTarget {
   runId: string;
   nodeId: string;
-  /** The node's projected status. */
+  /** The item to replay, on a node that runs once per item of a list. */
+  iter?: number;
+  /** The node's projected status, or its item's. */
   status: NodeStatus;
   /** The node's name, else its id. */
   nodeName: string;
@@ -25,11 +27,12 @@ export interface RetryTarget {
 export async function retryConfirmation({
   runId,
   nodeId,
+  iter,
   status,
   nodeName,
   failureReason,
 }: RetryTarget): Promise<GestureConfirmation | null> {
-  const preview = await retryNodePreview(runId, nodeId);
+  const preview = await retryNodePreview(runId, nodeId, iter);
   const ownSessions = preview.sessions_ended.filter((s) => s.node_id === nodeId).length;
   return nodeGestureConfirmation({
     gesture: "retry",

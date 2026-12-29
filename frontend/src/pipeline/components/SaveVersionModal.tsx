@@ -23,15 +23,19 @@ function keptName(pipelineName: string, number: number): string {
   return `${pipelineName} (${defaultTitle(number)})`;
 }
 
-function saveAsOf(kind: SaveKind, title: string): SaveAs {
+/** `typed`: the title someone typed; without one the daemon titles the version by the number it gives. */
+function saveAsOf(kind: SaveKind, typed: string | null): SaveAs {
   if (kind === "replace") return { new_version: false, keep_old: false };
-  return { new_version: true, title, keep_old: kind === "keep" };
+  return { new_version: true, ...(typed != null ? { title: typed } : {}), keep_old: kind === "keep" };
 }
 
-/** What the daemon did, by the version it numbered: another Save may have come first. */
-function savedMessage(pipelineName: string, saveAs: SaveAs, saved: PipelineVersionRef, kept: boolean): string {
+/**
+ * What the daemon did, by the version it numbered: another Save may have come
+ * first, or a change outside PDO, which a replacement of `last` leaves alone.
+ */
+function savedMessage(pipelineName: string, saveAs: SaveAs, last: number, saved: PipelineVersionRef, kept: boolean): string {
   const name = `${pipelineName} ${defaultTitle(saved.number)}`;
-  if (!saveAs.new_version) return `Replaced ${name}`;
+  if (!saveAs.new_version && saved.number === last) return `Replaced ${name}`;
   // Kept: the pipeline's name once, so a long one leaves the kept name in view.
   return kept ? `Saved ${defaultTitle(saved.number)} · kept ${keptName(pipelineName, saved.number - 1)}` : `Saved ${name}`;
 }
@@ -57,7 +61,8 @@ export default function SaveVersionModal({
 }) {
   const n = last.number;
   const [kind, setKind] = useState<SaveKind>("version");
-  const [title, setTitle] = useState(defaultTitle(n + 1));
+  // Nobody typed a title: the default one, which follows the last version.
+  const [typed, setTyped] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // Enter and Ctrl+Enter twice before a render must not save twice.
   const inFlight = useRef(false);
@@ -65,8 +70,8 @@ export default function SaveVersionModal({
 
   // The default title is selected: typing replaces it.
   useEffect(() => {
-    titleRef.current?.select();
-  }, []);
+    if (typed == null) titleRef.current?.select();
+  }, [n, typed]);
 
   const lastName = defaultTitle(n);
   const lastTitle = last.title.trim() !== "" && last.title !== lastName ? last.title : null;
@@ -77,11 +82,11 @@ export default function SaveVersionModal({
     if (inFlight.current) return;
     inFlight.current = true;
     setSaving(true);
-    const saveAs = saveAsOf(kind, title);
+    const saveAs = saveAsOf(kind, typed);
     const result = await onSave(saveAs);
     inFlight.current = false;
     setSaving(false);
-    if (result?.version) toast(savedMessage(pipelineName, saveAs, result.version, result.kept != null), "success");
+    if (result?.version) toast(savedMessage(pipelineName, saveAs, n, result.version, result.kept != null), "success");
   };
 
   return (
@@ -147,12 +152,12 @@ export default function SaveVersionModal({
             data-autofocus=""
             aria-label="Version title"
             spellCheck={false}
-            value={replace ? (lastTitle ?? lastName) : title}
+            value={replace ? (lastTitle ?? lastName) : (typed ?? defaultTitle(n + 1))}
             disabled={replace}
             // A Replace keeps the version's title: the field only shows it.
             className={replace ? "ei-ro" : undefined}
             title={replace ? `Replace keeps the title of ${lastName}` : undefined}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
                 e.preventDefault();

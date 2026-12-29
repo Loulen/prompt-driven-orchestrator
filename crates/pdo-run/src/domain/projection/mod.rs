@@ -189,7 +189,7 @@ pub fn project(events: &[Event]) -> Option<RunState> {
         }
     }
 
-    finalize(&mut state);
+    finalize(&mut state, events);
 
     Some(state)
 }
@@ -4123,6 +4123,151 @@ mod tests {
         assert!(wire.get("invalidated").is_none(), "never on the wire");
     }
 
+    /// `worker` settled by each `(kind, lap)`, in a Run otherwise empty.
+    fn worker_laps(laps: &[(EventKind, i64)]) -> Vec<Event> {
+        let mut events = vec![make_event_with_payload(
+            EventKind::RunStarted,
+            None,
+            serde_json::json!({ "pipeline_name": "laps-test" }),
+        )];
+        for (kind, lap) in laps {
+            events.push(make_event(
+                EventKind::NodeStarted,
+                Some("worker"),
+                Some(*lap),
+            ));
+            events.push(make_event(kind.clone(), Some("worker"), Some(*lap)));
+        }
+        events
+    }
+
+    fn reset_from(lap: i64) -> Event {
+        make_event_with_payload(
+            EventKind::NodeInvalidated,
+            Some("worker"),
+            serde_json::json!({ "reason": "invalidated", "from_lap": lap }),
+        )
+    }
+
+    const DONE: EventKind = EventKind::NodeCompleted;
+
+    #[test]
+    fn a_reset_from_a_lap_keeps_the_laps_before_readable() {
+        let mut events = worker_laps(&[(DONE, 1), (DONE, 2)]);
+        events.push(reset_from(2));
+
+        let state = project(&events).unwrap();
+        assert!(!state.nodes.contains_key("worker"), "read as not run");
+        assert!(state.invalidated.contains("worker"));
+        assert_eq!(state.latest_completed_iter("worker"), Some(1));
+        assert_eq!(state.completed_iters("worker"), [1]);
+        let wire = serde_json::to_value(&state).unwrap();
+        assert!(wire.get("invalidated").is_none(), "never on the wire");
+    }
+
+    #[test]
+    fn a_second_reset_keeps_the_laps_the_first_one_kept() {
+        let mut events = worker_laps(&[(DONE, 1), (DONE, 2)]);
+        events.push(reset_from(2));
+        events.push(reset_from(2));
+        assert_eq!(project(&events).unwrap().completed_iters("worker"), [1]);
+
+        events.extend(worker_laps(&[(DONE, 2), (DONE, 3)]).split_off(1));
+        assert_eq!(
+            project(&events).unwrap().completed_iters("worker"),
+            [1, 2, 3]
+        );
+        events.push(reset_from(3));
+        assert_eq!(project(&events).unwrap().completed_iters("worker"), [1, 2]);
+    }
+
+    /// A Retry before the loop, and every log older than `from_lap`.
+    #[test]
+    fn a_whole_reset_keeps_nothing() {
+        let mut events = worker_laps(&[(DONE, 1), (DONE, 2)]);
+        events.push(make_event(EventKind::NodeInvalidated, Some("worker"), None));
+        assert_eq!(
+            project(&events).unwrap().latest_completed_iter("worker"),
+            None
+        );
+
+        let mut events = worker_laps(&[(DONE, 1)]);
+        events.push(reset_from(2));
+        events.push(make_event(EventKind::NodeInvalidated, Some("worker"), None));
+        let state = project(&events).unwrap();
+        assert_eq!(state.latest_completed_iter("worker"), None);
+        assert!(state.invalidated.contains("worker"), "still a reset node");
+    }
+
+    #[test]
+    fn a_reset_does_not_keep_a_lap_that_did_not_complete() {
+        let mut events = worker_laps(&[
+            (EventKind::NodeFailed, 1),
+            (DONE, 2),
+            (EventKind::NodeStopped, 3),
+        ]);
+        events.push(reset_from(4));
+        assert_eq!(project(&events).unwrap().completed_iters("worker"), [2]);
+    }
+
+    #[test]
+    fn a_kept_lap_played_again_is_no_longer_read() {
+        let mut events = worker_laps(&[(DONE, 1), (DONE, 2)]);
+        events.push(reset_from(3));
+        events.push(make_event(EventKind::NodeStarted, Some("worker"), Some(1)));
+        assert_eq!(
+            project(&events).unwrap().latest_completed_iter("worker"),
+            None
+        );
+    }
+
+    /// The re-open a Retry embeds drops an interrupted or stopped node.
+    #[test]
+    fn a_reopen_keeps_the_completed_laps_of_the_nodes_it_drops() {
+        for ended in [EventKind::NodeInterrupted, EventKind::NodeStopped] {
+            let mut events = worker_laps(&[(DONE, 1), (ended, 2)]);
+            events.push(make_event_with_payload(
+                EventKind::RunInterrupted,
+                None,
+                serde_json::json!({ "reason": "parked" }),
+            ));
+            events.push(make_event_with_payload(
+                EventKind::CommandIssued,
+                None,
+                serde_json::json!({ "command": "reopen_run" }),
+            ));
+            let state = project(&events).unwrap();
+            assert!(!state.nodes.contains_key("worker"));
+            assert_eq!(state.completed_iters("worker"), [1]);
+
+            events.push(reset_from(2));
+            assert_eq!(project(&events).unwrap().completed_iters("worker"), [1]);
+        }
+    }
+
+    /// The branch of `worker` is not taken on the lap that runs again.
+    #[test]
+    fn a_kept_lap_is_read_over_the_skip_of_a_branch_not_taken() {
+        let skipped = make_event_with_payload(
+            DONE,
+            Some("worker"),
+            serde_json::json!({ "skipped": true, "source": AUTO_SKIP_UNREACHABLE_SOURCE }),
+        );
+        let mut events = worker_laps(&[(EventKind::NodeFailed, 1), (DONE, 2)]);
+        events.push(reset_from(3));
+        events.push(skipped.clone());
+        let state = project(&events).unwrap();
+        assert!(state.is_pruned("worker") && !state.delivers_nothing("worker"));
+        assert_eq!(state.completed_iters("worker"), [2]);
+        assert_eq!(state.latest_completed_iter("worker"), Some(2));
+
+        let mut never_ran = worker_laps(&[]);
+        never_ran.push(skipped);
+        let state = project(&never_ran).unwrap();
+        assert!(state.delivers_nothing("worker"));
+        assert_eq!(state.completed_iters("worker"), [1], "its empty output");
+    }
+
     #[test]
     fn node_invalidated_allows_re_start() {
         let events = vec![
@@ -5904,6 +6049,40 @@ mod tests {
                 at(EventKind::NodeCompleted, 1, 9),
             ]);
             assert_eq!(waited(&node, 1), 0);
+        }
+
+        #[test]
+        fn a_session_back_with_its_runner_keeps_its_start_and_its_waits() {
+            let clock = |kind, clock: &str| {
+                make_event_ts(
+                    kind,
+                    Some("n"),
+                    Some(1),
+                    &format!("2026-01-01T{clock}:00.000Z"),
+                )
+            };
+            let declared = |at: &str| {
+                let mut event = clock(EventKind::NodeAwaitingUser, at);
+                event.payload = Some(serde_json::json!({ "cause": AWAITING_CAUSE_DECLARED }));
+                event
+            };
+            let mut back = clock(EventKind::NodeStarted, "11:05");
+            back.payload = Some(serde_json::json!({ "attempt": 1, "back": true }));
+            let node = project_node(vec![
+                clock(EventKind::NodeStarted, "10:00"),
+                declared("10:10"),
+                clock(EventKind::NodeResumed, "10:30"),
+                clock(EventKind::NodeInterrupted, "11:00"),
+                back,
+                declared("11:10"),
+                clock(EventKind::NodeResumed, "11:12"),
+                clock(EventKind::NodeCompleted, "11:20"),
+            ]);
+            assert_eq!(
+                node.iterations[0].started_at.as_deref(),
+                Some("2026-01-01T10:00:00.000Z")
+            );
+            assert_eq!(waited(&node, 1), 22 * MINUTE);
         }
 
         #[test]

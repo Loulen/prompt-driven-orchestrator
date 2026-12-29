@@ -29,7 +29,9 @@ use pdo_run::application::paths::{
 use pdo_run::application::release_completion::release_node_completion;
 use pdo_run::application::sandbox_prep::mark_sandbox_prep_ready;
 use pdo_run::application::scheduler::node_completion::spawn_ready_after_event;
-use pdo_run::application::scheduler::stall::{max_event_age_secs, reconcile_run_level_stall};
+use pdo_run::application::scheduler::stall::{
+    max_event_age_secs, reconcile_run_level_stall, StallPass,
+};
 use pdo_run::application::stale::detector as stale_detector;
 use pdo_run::domain::run_stall::SPAWN_STALL_GRACE_SECS;
 use pdo_run::domain::scheduler::dispatcher as scheduler_dispatcher;
@@ -125,7 +127,7 @@ async fn reconcile_fails_a_run_with_an_orphaned_ready_node_idle_past_grace() {
 
     // The periodic reconcile path must now park the run loud (ADR-0049:
     // AwaitingUser, never RunFailed).
-    reconcile_run_level_stall(&state.run, run_id).await;
+    reconcile_run_level_stall(&state.run, run_id, StallPass::Live).await;
 
     let events = load_events(&state.db, run_id).await.unwrap();
     let run_interrupted = events
@@ -179,7 +181,7 @@ async fn reconcile_leaves_a_fresh_run_running_within_the_grace_window() {
     seed_node_started(&state, run_id, "a", 1).await;
     seed_node_completed(&state, run_id, "a", 1).await;
 
-    reconcile_run_level_stall(&state.run, run_id).await;
+    reconcile_run_level_stall(&state.run, run_id, StallPass::Live).await;
 
     let events = load_events(&state.db, run_id).await.unwrap();
     assert!(

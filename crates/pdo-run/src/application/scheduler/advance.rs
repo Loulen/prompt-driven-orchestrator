@@ -15,11 +15,11 @@
 //!
 //! Don't collapse the per-caller tail divergence ratified by ADR-0023.
 
-use crate::domain::{event, projection, state};
+use crate::domain::{projection, state};
 use std::collections::HashMap;
+use std::path::Path;
 use tracing::{error, info};
 
-use crate::application::events::append_event;
 use crate::application::events::load_events;
 use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps, SpawnOutcome};
 use crate::application::paths::effective_repo_root;
@@ -37,6 +37,7 @@ use pdo_pipeline::domain::pipeline;
 pub use super::children_binding::*;
 pub use super::completion_head::*;
 use super::prune::sweep_auto_skips;
+use super::run_end;
 
 /// One launch a tick tried, and what came of it.
 pub struct Launch {
@@ -86,23 +87,7 @@ pub async fn advance_run(state: &Runs, run_id: &str) -> Vec<Launch> {
     let resolved_vars = resolve_run_variables(&pipeline, &events);
     let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
-    // A guarded exit of a bounded loop reads decided only off its producer's
-    // frontmatter: the projection alone misses a FAIL lap not yet followed by
-    // its next one (ADR-0082).
-    let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-    let ready = if ready.is_empty() {
-        ready
-    } else {
-        let frontmatter_by_node =
-            resolve_completed_frontmatter(&pipeline, &run_state, &artifacts_dir);
-        scheduler_dispatcher::hold_pending_loop_exits(
-            &pipeline,
-            &run_state,
-            ready,
-            &frontmatter_by_node,
-            &resolved_vars,
-        )
-    };
+    let ready = ready_to_spawn(&pipeline, &run_state, &resolved_vars, &artifacts_dir);
     let loop_seed_actions = scheduler::seed_pending_loops(&pipeline, &run_state, &resolved_vars);
 
     if ready.is_empty() && loop_seed_actions.is_empty() {
@@ -138,19 +123,8 @@ pub async fn advance_run(state: &Runs, run_id: &str) -> Vec<Launch> {
             .await;
             return Vec::new();
         }
-        // Don't use [`expected_completion_node_ids`] here: this site must judge
-        // against the *current* (post-YAML-edit) pipeline, not the run's frozen
-        // snapshot, or an edited run stays dangling in Running forever.
-        //
-        // ADR-0086: an on-demand node never launched is not expected — the Run
-        // does not wait for a node only the user may launch.
-        let pipeline_node_ids: Vec<String> = pipeline
-            .nodes
-            .iter()
-            .filter(|n| !crate::domain::on_demand::is_unlaunched(&pipeline, &run_state, &n.id))
-            .map(|n| n.id.clone())
-            .collect();
-        maybe_complete_run(state, run_id, &pipeline_node_ids, &run_state, false).await;
+        let expected = current_node_ids(&pipeline, &run_state);
+        maybe_complete_run(state, run_id, &expected, &run_state, false).await;
         return Vec::new();
     }
 
@@ -197,6 +171,42 @@ pub async fn advance_run(state: &Runs, run_id: &str) -> Vec<Launch> {
         loop_seed_actions.len()
     );
     launches
+}
+
+/// The nodes the scheduler can start now. A guarded exit of a bounded loop
+/// reads decided only off its producer's frontmatter: the projection alone
+/// misses a FAIL lap not yet followed by its next one (ADR-0082).
+pub(super) fn ready_to_spawn(
+    pipeline: &pipeline::PipelineDef,
+    run_state: &state::RunState,
+    vars: &HashMap<String, serde_yaml::Value>,
+    artifacts_dir: &Path,
+) -> Vec<scheduler_dispatcher::ReadySpawn> {
+    let ready = scheduler_dispatcher::compute_ready_to_spawn(pipeline, run_state);
+    if ready.is_empty() {
+        return ready;
+    }
+    let frontmatter = resolve_completed_frontmatter(pipeline, run_state, artifacts_dir);
+    scheduler_dispatcher::hold_pending_loop_exits(pipeline, run_state, ready, &frontmatter, vars)
+}
+
+/// The nodes a Run whose pipeline has no `End` is done with, as the *current*
+/// (post-YAML-edit) pipeline has them.
+///
+/// Don't use [`expected_completion_node_ids`] instead: judged against the Run's
+/// frozen snapshot, an edited Run stays dangling in Running forever.
+///
+/// ADR-0086: an on-demand node never launched is not expected, the Run does
+/// not wait for a node only the user may launch.
+pub(super) fn current_node_ids(
+    pipeline: &pipeline::PipelineDef,
+    run_state: &state::RunState,
+) -> Vec<String> {
+    let nodes = pipeline.nodes.iter();
+    nodes
+        .filter(|n| !crate::domain::on_demand::is_unlaunched(pipeline, run_state, &n.id))
+        .map(|n| n.id.clone())
+        .collect()
 }
 
 /// Spawn each node in `ready_set` through [`spawn_node`].
@@ -268,12 +278,14 @@ pub fn should_complete_run(
     status_permits && collections_done && run_state.all_nodes_completed(expected_node_ids)
 }
 
-/// Emit exactly one `RunCompleted` if [`should_complete_run`] says so; returns
-/// whether it emitted.
+/// Emit one `RunCompleted` if [`should_complete_run`] says so; returns whether
+/// it emitted.
 ///
-/// `append_event` does **not** de-dup `RunCompleted`, so this must stay the only
-/// completion emitter on the single-pass paths — never call it from an
-/// all-runs/waiting sweep, or a run emits several.
+/// `run_state`, the caller's snapshot, only spares the lock to a Run that is not
+/// done. The end is decided again on the log as it is now, under the admission
+/// lock ([`run_end::complete_if_done`]): a cancel, a pause or another pass may
+/// have come since (CORE-678). Never call it while holding that lock, nor from
+/// an all-runs/waiting sweep: only a Run's own pass ends it.
 pub async fn maybe_complete_run(
     state: &Runs,
     run_id: &str,
@@ -281,23 +293,16 @@ pub async fn maybe_complete_run(
     run_state: &state::RunState,
     complete_when_awaiting_user: bool,
 ) -> bool {
-    if !should_complete_run(run_state, expected_node_ids, complete_when_awaiting_user) {
-        return false;
-    }
-    let run_completed = event::Event {
-        id: None,
-        run_id: run_id.to_string(),
-        ts: pdo_kernel::clock::now_iso(),
-        kind: event::EventKind::RunCompleted,
-        node_id: None,
-        iter: None,
-        payload: None,
-    };
-    if let Err(e) = append_event(state, &run_completed).await {
-        error!("failed to append run_completed: {e}");
-        return false;
-    }
-    true
+    // Boxed: this future is inlined into large command futures, and a debug
+    // build's stack is small.
+    should_complete_run(run_state, expected_node_ids, complete_when_awaiting_user)
+        && Box::pin(run_end::complete_if_done(
+            state,
+            run_id,
+            expected_node_ids,
+            complete_when_awaiting_user,
+        ))
+        .await
 }
 
 // ─ Liaison forte nœud parent ↔ enfants (#724, ADR-0064) ─────────────────────
@@ -330,6 +335,7 @@ pub async fn maybe_complete_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::event;
     use crate::domain::event::NodeDefInfo;
     use crate::domain::scheduler::dispatcher::compute_ready_to_spawn;
     use crate::domain::state::IterationInfo;

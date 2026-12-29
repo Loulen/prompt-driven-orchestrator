@@ -23,6 +23,7 @@ export default function Workbench({
   const { layout, rightPane, leftPane, frozen, ...bounds } = useShellLayout(
     panels.rightCollapsed,
     panels.leftCollapsed,
+    [panels.leftRail, panels.rightRail].filter(Boolean).length,
   );
   return (
     <div className="sh-workbench">

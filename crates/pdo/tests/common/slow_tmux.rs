@@ -20,15 +20,36 @@ pub struct SlowSessions {
     delay: PathBuf,
 }
 
+impl SlowSessions {
+    /// How many times `session` was created, slowly, whatever became of it
+    /// since: a late session is known to have come before its end is asserted.
+    pub fn created(&self, session: &str) -> usize {
+        std::fs::read_to_string(created_log(&self.delay)).map_or(0, |log| {
+            log.lines()
+                .filter(|args| args.split(' ').any(|arg| arg == session))
+                .count()
+        })
+    }
+}
+
 impl Drop for SlowSessions {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.delay);
+        let _ = std::fs::remove_file(created_log(&self.delay));
     }
+}
+
+/// Where the slow `tmux` writes the arguments of each creation it made.
+fn created_log(delay: &Path) -> PathBuf {
+    let mut log = delay.as_os_str().to_owned();
+    log.push(".created");
+    log.into()
 }
 
 /// From now on, `daemon` waits `delay` before each session it creates.
 pub fn slow_sessions(daemon: &TestDaemon, delay: Duration) -> SlowSessions {
     let file = tmux_dir().join(daemon.tmux_socket());
+    let _ = std::fs::remove_file(created_log(&file));
     std::fs::write(&file, delay.as_secs_f64().to_string()).unwrap();
     SlowSessions { delay: file }
 }
@@ -59,6 +80,9 @@ case " $* " in *' new-session '*)
   if [ -f "$delay" ]; then
     sleep "$(cat "$delay")"
     {{ [ -f "$delay" ] && kill -0 "$PPID" 2>/dev/null; }} || exit 1
+    '{real}' "$@" || exit
+    printf '%s\n' "$(printf '%s ' "$@" | tr '\n' ' ')" >> "$delay.created"
+    exit 0
   fi ;;
 esac
 exec '{real}' "$@"

@@ -20,6 +20,7 @@
 // `iter` and `$variables` are never qualified: they belong to the region and the
 // pipeline, not to any output's frontmatter.
 
+import { conditionValueText, parseConditionValue, typeHintFor } from "./conditionValue";
 import { defaultConditionPort } from "./edgePorts";
 
 export const OPERATORS = ["eq", "neq", "lt", "lte", "gt", "gte", "in", "not_in"] as const;
@@ -39,9 +40,10 @@ export interface ConditionRow {
    * Type hint for `value` coercion. `"bool"` forces the written value to a
    * canonical YAML boolean (`true`/`false`) rather than a string, resolving the
    * true / 1 / True ambiguity (#147). `"string"` keeps a value that reads as a
-   * number (`"42"`) a string. Absent means "infer" (numeric → number, otherwise
-   * string). `decodeWhen` sets it from the clause, so re-committing a row the
-   * user did not touch writes back the type it was read with.
+   * number (`"42"`) a string, each item of a list included. Absent means
+   * "infer" (numeric → number, otherwise string). `decodeWhen` sets it from the
+   * clause, so re-committing a row the user did not touch writes back the type
+   * it was read with.
    */
   valueType?: "bool" | "string";
 }
@@ -179,39 +181,6 @@ export function inShownOrder(rows: ConditionRow[], order: readonly string[]): Co
   return [...known, ...rows.filter((r) => !rank.has(conditionKey(r)))];
 }
 
-/**
- * The type hint a clause value needs to come back unchanged through
- * `parseValue`: a bool would be read back as a string, a string that reads as a
- * number as a number. Numbers and lists infer back to themselves.
- */
-function typeHintFor(val: unknown): ConditionRow["valueType"] {
-  if (typeof val === "boolean") return "bool";
-  if (typeof val === "string" && readsAsNumber(val)) return "string";
-  return undefined;
-}
-
-function readsAsNumber(value: string): boolean {
-  return value.trim() !== "" && !isNaN(Number(value));
-}
-
-function parseValue(row: ConditionRow): unknown {
-  if (row.op === "in" || row.op === "not_in") {
-    try {
-      const arr = JSON.parse(row.value);
-      if (Array.isArray(arr)) return arr;
-    } catch {
-      // fall through to comma-splitting
-    }
-    return row.value.split(",").map((s) => s.trim()).filter(Boolean);
-  }
-  if (row.valueType === "bool") {
-    // Canonical boolean: the toggle only ever produces "true"/"false".
-    return row.value === "true";
-  }
-  if (row.valueType === "string") return row.value;
-  return readsAsNumber(row.value) ? Number(row.value) : row.value;
-}
-
 // ---------------------------------------------------------------------------
 // CORE-541 — the whole clause as the edge panel edits it, without loss.
 //
@@ -265,7 +234,7 @@ function isEditableValue(op: Operator, val: unknown): boolean {
 
 function decodeRow(key: string, op: Operator, val: unknown, ports: string[]): SourcedRow {
   const { port, field } = splitFieldKey(key, ports);
-  const value = Array.isArray(val) ? JSON.stringify(val) : String(val);
+  const value = conditionValueText(val);
   const valueType = typeHintFor(val);
   return valueType
     ? { port, field, op, value, valueType, sourceKey: key }
@@ -335,7 +304,7 @@ function inSourceOrder(fresh: Record<string, unknown>, source: Record<string, un
 
 function encodeMember(member: AnyMember, ports: string[]): unknown {
   if ("kept" in member) return member.kept;
-  return { [rowKey(member.row, ports)]: { [member.row.op]: parseValue(member.row) } };
+  return { [rowKey(member.row, ports)]: { [member.row.op]: parseConditionValue(member.row) } };
 }
 
 export function encodeWhen(model: WhenModel, ports: string[] = []): Record<string, unknown> | null {
@@ -349,7 +318,7 @@ export function encodeWhen(model: WhenModel, ports: string[] = []): Record<strin
     // A key kept as a scalar is never overwritten (the panel offers no row there).
     if (key in fresh && !isClauseMap(fresh[key])) continue;
     if (!(key in fresh)) fresh[key] = {};
-    (fresh[key] as Record<string, unknown>)[row.op] = parseValue(row);
+    (fresh[key] as Record<string, unknown>)[row.op] = parseConditionValue(row);
   }
   if (model.any !== null) fresh.any = model.any.map((member) => encodeMember(member, ports));
   const when = inSourceOrder(fresh, model.source);

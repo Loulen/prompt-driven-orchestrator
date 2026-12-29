@@ -197,17 +197,16 @@ pub(super) async fn restart_node(
 
     // FROM HERE ON THERE ARE SIDE EFFECTS.
 
-    // Every probe passed: write the re-open the preview assumed. It is asked of
-    // the state as projected, not of the preview, which reads live already and
-    // so would need no re-open. `projected` is `Some` here: `preview` was.
+    // Every probe passed: bring the container of an ended Run up, then write the
+    // re-open the preview assumed. Both are asked of the state as projected, not
+    // of the preview, which reads live already and so would need no re-open.
+    // `projected` is `Some` here: `preview` was.
     if let Some(as_projected) = projected {
-        if let Err(e) = crate::application::reopen::embed_reopen_for_targeted_command(
-            &state,
-            &run_id,
-            as_projected,
-        )
-        .await
-        {
+        let rearmed = match rearm_to_reopen(&state, as_projected).await {
+            Ok(rearmed) => rearmed,
+            Err(refused) => return refused.into_response(),
+        };
+        if let Err(e) = rearmed.reopen(&state).await {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(serde_json::json!({ "error": format!("error: {e}") })),

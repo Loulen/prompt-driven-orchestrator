@@ -6,7 +6,7 @@ use std::sync::Arc;
 use axum::extract::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use tracing::{error, info};
+use tracing::info;
 
 use crate::application::complete_node::completion_head_gate;
 use crate::application::events::append_event;
@@ -16,7 +16,9 @@ use crate::application::node::reap::reap_node_session;
 use crate::application::operations::on_node;
 use crate::application::scheduler::advance as run_advance;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
+use crate::application::scheduler::run_end;
 use crate::application::supervision::detach_terminal_tail;
+use crate::domain::asked_end::{ending_the_run, AskedEnd};
 use crate::domain::event;
 use crate::Runs;
 use pdo_kernel::Actor;
@@ -86,7 +88,9 @@ impl Runs {
             kind: event::EventKind::NodeCompleted,
             node_id: Some(node_id.clone()),
             iter: Some(iter),
-            payload: Some(serde_json::json!({ "skipped": true, "reason": reason })),
+            payload: Some(ending_the_run(
+                serde_json::json!({ "skipped": true, "reason": reason }),
+            )),
         };
         if let Err(e) = append_event(state, &node_completed).await {
             return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
@@ -112,18 +116,11 @@ impl Runs {
 
             // Distinct from RunFailed, and it short-circuits downstream:
             // `spawn_ready_after_event` only spawns for a Running/AwaitingUser run.
-            let run_skipped = event::Event {
-                id: None,
-                run_id: tail_run.clone(),
-                ts: pdo_kernel::clock::now_iso(),
-                kind: event::EventKind::RunSkipped,
-                node_id: None,
-                iter: None,
-                payload: Some(serde_json::json!({ "reason": tail_reason })),
+            // A Run paused or cancelled meanwhile stays so (CORE-678).
+            let end = AskedEnd::Skipped {
+                reason: tail_reason.clone(),
             };
-            if let Err(e) = append_event(&tail_state, &run_skipped).await {
-                error!("failed to append run_skipped: {e}");
-            }
+            run_end::end_by_node(&tail_state, &tail_run, &end).await;
 
             // The run ended, so its other sessions will be reaped and free slots.
             retry_waiting_nodes(&tail_state).await;

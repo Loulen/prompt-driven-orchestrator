@@ -262,7 +262,8 @@ loops:
         );
     }
 
-    /// Absent but never reset (a Cancel then Reopen, CORE-645): today's lap 1.
+    /// Absent but never reset: lap 1. A Cancel in lap 2 then a Reopen does not come
+    /// here: its node starts again at its own lap.
     #[test]
     fn an_entry_absent_without_a_reset_keeps_lap_1() {
         let mut s = relapped(3);

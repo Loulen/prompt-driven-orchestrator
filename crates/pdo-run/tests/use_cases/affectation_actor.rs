@@ -222,6 +222,7 @@ async fn a_retry_that_cannot_move_an_ended_run_off_its_lost_runner_leaves_it_end
     let retry = RetryNode {
         run_id: RUN.into(),
         node_id: "worker".into(),
+        iter: None,
     };
     let response = w.runs.retry_node(&Actor::LocalOperator, retry).await;
 

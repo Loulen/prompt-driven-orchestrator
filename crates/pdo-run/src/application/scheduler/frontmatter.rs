@@ -30,7 +30,7 @@ pub fn deposit_collection_items(
             items.len(),
             item_str.trim()
         );
-        let _ = std::fs::write(item_dir.join("_item.md"), content);
+        let _ = std::fs::write(item_dir.join(blackboard::ITEM_FILE), content);
     }
 }
 

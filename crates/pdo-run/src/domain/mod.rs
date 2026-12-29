@@ -5,10 +5,16 @@
 //! - The graph a Run walks: [`graph_resolver`], [`loop_region`],
 //!   [`edge_router`], [`switch_router`], [`condition`], [`variable_resolver`],
 //!   [`input_resolution`], [`input_absence`], [`blackboard`], [`on_demand`] (ADR-0086).
+//! - What a Retry replays, [`retry_target`], and resets in a loop: [`lap_reset`]
+//!   (its lap and the later ones, or its item alone), [`loop_relap`] (the next
+//!   lap of a loop after the retried node).
 //! - What a Run allows: [`transition_guard`], [`admission`] (the session cap),
 //!   [`completion_refusal`], [`retry_verdict`], [`restart_verdict`],
-//!   [`reap_policy`], [`auto_fail`], [`child_awaiting`],
+//!   [`reap_policy`], [`auto_fail`], [`asked_end`] (the end a node asks for its
+//!   Run), [`child_awaiting`],
 //!   [`children_wait_retry`] (`pdo run wait` riding out a lost daemon).
+//! - [`run_stall`]: whether a Run is `running` with nothing left to move, and
+//!   [`stall_cause`]: what it waits for then.
 //! - [`build_cache`]: the Cache de build and what its purge reports.
 //! - [`review_comment`]: the review comments a Run folds.
 //! - [`run_summary`]: the Résumé de Run the lists read (ADR-0084),
@@ -34,6 +40,7 @@
 //!   thresholds) and [`build_cache`] (what a *Cache de build* is).
 
 pub mod admission;
+pub mod asked_end;
 pub mod attempt;
 pub mod auto_fail;
 pub mod blackboard;
@@ -52,6 +59,7 @@ pub mod graph_resolver;
 pub mod harness_dialog;
 pub mod input_absence;
 pub mod input_resolution;
+pub mod lap_reset;
 pub mod live_session;
 pub mod loop_region;
 pub mod loop_relap;
@@ -67,6 +75,7 @@ pub mod reap_policy;
 pub mod recovery;
 pub mod restart_verdict;
 pub mod retained_work;
+pub mod retry_target;
 pub mod retry_verdict;
 pub mod review_comment;
 pub mod run_activity;
@@ -85,6 +94,7 @@ pub mod runner_loss;
 pub mod scheduler;
 pub mod secret_request;
 pub mod set_aside;
+pub mod stall_cause;
 pub mod state;
 pub mod stream_liveness;
 pub mod switch_router;

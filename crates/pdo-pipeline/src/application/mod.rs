@@ -14,6 +14,7 @@ mod import_document;
 mod import_workflow;
 mod interface_templates;
 mod library;
+mod outside_writes;
 mod overwrite_pipeline;
 mod pipelines;
 pub mod ports;

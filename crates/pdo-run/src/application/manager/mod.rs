@@ -21,6 +21,7 @@ use crate::application::events::{emit_run_event, load_projected};
 use crate::application::gesture;
 use crate::application::node::prompt::RunNameHint;
 use crate::application::operations::on_run;
+use crate::application::rearm_sandbox::{put_down_unused, rearm_sandbox, Refusal};
 use crate::domain::event::EventKind;
 use crate::domain::state::RunState;
 use crate::Runs;
@@ -41,8 +42,9 @@ impl Runs {
     ///
     /// The Manager tab's Start button is ALWAYS available — the `manager_enabled`
     /// setting gates only the automatic spawn at Run creation, never this — so the
-    /// handler is gated on nothing but the Run existing and its worktree still
-    /// being on disk (an archived Run has none left to work in).
+    /// handler is gated on nothing but the Run existing, its worktree still being
+    /// on disk (an archived Run has none left to work in) and, for a sandboxed
+    /// Run, its container coming up.
     ///
     /// Idempotency and the racing discipline are the run shell's
     /// create-then-verify rule: `session_exists` first (a benign re-answer), spawn,
@@ -87,6 +89,8 @@ impl Runs {
     /// Stop on a session that is already gone is a calm no-op that still answers
     /// `200` ("nothing to stop"), and still writes its `ManagerStopped` event: the
     /// projection ignores the kind, so the durable record never lies about state.
+    /// On an ended Run in a sandbox, its container stops with it, unless the Run's
+    /// shell is open in it.
     pub async fn stop_manager(self: &Arc<Self>, actor: &Actor, run_id: &str) -> Response {
         gesture::by(actor, run_id, self.stop_manager_gesture(actor, run_id)).await
     }
@@ -101,18 +105,16 @@ impl Runs {
 
         let session_name = pdo_session::domain::names::manager_session_name(run_id);
         let runner = state.runner();
-        if !runner.session_alive(&session_name) {
-            return (
-                StatusCode::OK,
-                Json(serde_json::json!({ "ok": true, "stopped": false })),
-            )
-                .into_response();
+        let stopped = runner.session_alive(&session_name);
+        if stopped {
+            runner.kill_session(&session_name);
+            info!("Stopped manager session: {session_name}");
         }
-        runner.kill_session(&session_name);
-        info!("Stopped manager session: {session_name}");
+        // Start manager may have brought the container of an ended Run up for it.
+        put_down_unused(state, run_id).await;
         (
             StatusCode::OK,
-            Json(serde_json::json!({ "ok": true, "stopped": true })),
+            Json(serde_json::json!({ "ok": true, "stopped": stopped })),
         )
             .into_response()
     }
@@ -137,6 +139,10 @@ pub(crate) fn name_hint_of(run_state: &RunState) -> RunNameHint {
 /// status + JSON body the HTTP surfaces answer with (`409` no worktree, `500`
 /// the session did not come up).
 ///
+/// The Manager of a sandboxed Run runs in its container, which the end of the
+/// Run stopped: it is brought up first, or the start is refused with the reason
+/// and nothing written. The Run is not re-opened.
+///
 /// Idempotency and the racing discipline are the run shell's create-then-verify
 /// rule: `session_exists` first (a benign re-answer), spawn, then verify again —
 /// a concurrent start may have won the `new-session`, and a spawn failure after
@@ -144,7 +150,7 @@ pub(crate) fn name_hint_of(run_state: &RunState) -> RunNameHint {
 /// projection ignores `ManagerStarted`; the wire's `has_manager` stays the
 /// observed tmux fact).
 pub async fn ensure_run_manager(
-    state: &Runs,
+    state: &Arc<Runs>,
     run_id: &str,
     run_state: &RunState,
     actor: &Actor,
@@ -193,6 +199,17 @@ pub async fn ensure_run_manager(
         ));
     }
 
+    // The preparation of a Run just created is its own to finish: not competed with.
+    if !run_state.status.is_terminal() {
+        if let Some(reason) = run_state.sandbox_spawn_block() {
+            let body = serde_json::json!({ "error": reason });
+            return Err((StatusCode::CONFLICT, body));
+        }
+    }
+    let rearmed = Box::pin(rearm_sandbox(state, run_state.clone()))
+        .await
+        .map_err(|Refusal { status, body }| (status, body))?;
+
     // The create path's name_hint discipline, reconstructed from the projected
     // state: a placeholder name derives from the input when there is one (else
     // carries the best-effort rename), a named Run is left alone.
@@ -210,7 +227,10 @@ pub async fn ensure_run_manager(
     .await;
 
     // Create-then-verify (the run shell's benign-race rule).
-    if !runner.session_alive(&session_name) {
+    let up = runner.session_alive(&session_name);
+    // Its container stays up only with the Manager in it.
+    rearmed.settle().await;
+    if !up {
         return Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             serde_json::json!({

@@ -869,7 +869,8 @@
     height: 100%;
   }
 
-  /* CORE-481: a collapsed side panel leaves a rail (reopen, its name, a status). */
+  /* CORE-481: a collapsed side panel leaves a rail (reopen, its name, a status).
+     Its width is also `RAIL_PX` (lib/paneSizes.ts): the panel group has the rest. */
   .sh-rail {
     display: flex;
     flex: none;

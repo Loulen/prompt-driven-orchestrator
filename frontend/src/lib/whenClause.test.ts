@@ -47,9 +47,9 @@ describe("decodeWhen rows", () => {
     ]);
   });
 
-  it("renders an in-list value as JSON", () => {
+  it("renders an in-list value as it is typed", () => {
     expect(whenToRows({ verdict: { in: ["PASS", "APPROVED"] } }, ONE)).toEqual([
-      { port: "out", field: "verdict", op: "in", value: '["PASS","APPROVED"]' },
+      { port: "out", field: "verdict", op: "in", value: "PASS, APPROVED" },
     ]);
   });
 
@@ -332,6 +332,16 @@ describe("decodeWhen / encodeWhen", () => {
       const back = roundTrip(when);
       expect(back).toEqual(when);
       expect(JSON.stringify(back)).toBe(JSON.stringify(when));
+    }
+  });
+
+  it("gives back every list unchanged, whatever the text it is shown with", () => {
+    const lists = [["PASS", "FAIL"], [3, 4], [], ["3", "4"], ["a, b"], [""], ["a", 2], ["$max", 3], ["[1]"], [" a"]];
+    for (const list of lists) {
+      for (const op of ["in", "not_in"]) {
+        const when = { b: { [op]: list, eq: "x" }, any: [{ iter: { [op]: list } }], a: { [op]: list } };
+        expect(JSON.stringify(roundTrip(when))).toBe(JSON.stringify(when));
+      }
     }
   });
 

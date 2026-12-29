@@ -655,7 +655,7 @@ SwapFree:         204800 kB
         ));
         let state = project(&events).unwrap();
 
-        let mut probed = session_holding_nodes(&state);
+        let mut probed = session_holding_nodes(&events, &state);
         probed.sort();
         assert_eq!(
             probed,

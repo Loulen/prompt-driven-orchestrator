@@ -15,6 +15,142 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.144.2
+
+- A Run with nothing at work and nothing left to start no longer stays "running" for ever. If it had
+  reached `End` (the daemon stopped just before it could write it), it is completed when the daemon
+  starts again. Otherwise it waits for you after about two minutes, and its reason says what it waits
+  for: a node that starts on demand only, a loop that nothing drives on, a node held by an edge back
+  without condition, or a node `End` still waits for. Runs already stuck are sorted out the same way at
+  the first start of this version, so several of them may ask for you at once.
+- A node whose harness PDO does not know (a custom one that was removed, for instance) is interrupted at
+  once, with "Unknown harness" and its name on its banner (`harness_unknown`), instead of leaving its Run
+  silent.
+
+## 2.144.1
+
+- On an ended Run that runs in a sandbox, Start manager, "Send to manager", Retry, Start, Restart,
+  Skip, Recover and the Manager's commands that reopen the Run bring its container up first. They
+  used to answer that all went well, then the session died in the stopped container. When the
+  container cannot be brought up, the gesture is refused with the cause and the Run stays as it was.
+- Stop manager on such a Run stops its container too, unless the Run shell is open in it.
+- A Skip that is refused no longer reopens an ended Run.
+
+## 2.144.0
+
+- Retry on a node inside a collection runs again only the item you look at: the other items keep
+  their results and their live sessions, and what follows the collection runs again once the item
+  is done. The Run then ends, or waits for you if another item failed. It used to delete finished
+  results and leave the Run running forever. `pdo node retry` and its preview take `--iter <n>` to
+  name the item; without it, the node's latest item runs again.
+- A Run whose collection has a failed or stopped item, and nothing left at work, now waits for you
+  and names the item, instead of staying running forever.
+
+## 2.143.20
+
+- Retry on a node inside a loop keeps what the earlier laps produced: the first node of the loop
+  starts again with the reviewer's remarks of the lap before. They used to be deleted, and its agent
+  was told the reviewer had produced nothing.
+
+## 2.143.19
+
+- In the conditions of an edge, a value can be typed by hand again: a list under `in` or `not in`
+  reads `PASS, FAIL` as you type it, instead of filling up with brackets and quotes, and a decimal
+  such as `1.5` is no longer saved as `15`. The numbers of a list are now saved as numbers, so
+  `iter in 3, 4` matches laps 3 and 4. A list of numbers saved before this version keeps its quotes
+  (`["3","4"]` in the Value field) and still never matches a number: type it again to repair it.
+- `pdo pipeline draft save` now lands on an edge whose condition was edited in the editor, and on
+  an output added there: it answered "saved" while the draft kept the old value. Its answer names
+  only what changed in the draft: "unchanged" when the same edge was edited again since the last
+  `draft show`.
+
+## 2.143.18
+
+- Panel dividers stay under the pointer while dragged, at every UI scale. At the default 120 %,
+  they used to move 1.2 times as far.
+
+## 2.143.17
+
+- Terminal: text typed or pasted after scrolling up takes the terminal back to the end and reaches
+  the agent whole, instead of being lost or cut. Replies sent from the Conversation do too.
+- Chat view: Interrupt reaches the agent, whether its terminal is scrolled up or not, and says so
+  when it could not.
+
+## 2.143.16
+
+- A Retry pressed while a node's session is still being created (a slow machine, after a wait for a
+  free session slot, a Restart or a recovery) leaves one agent at work: the late session is stopped
+  when it arrives. Two agents used to work in the same folder, the first one absent from the Run
+  view. A Stop pressed while `pdo node recover` creates the session leaves none either, and a node
+  stopped while its Run resumes after being set aside stays stopped.
+- A terminal open while the session of its node is still being created on the daemon's machine (a
+  Retry on a slow machine) attaches by itself once the session exists. It used to stay on "Terminal
+  connection closed" until Reconnect was pressed.
+
+## 2.143.15
+
+- With a Homebrew install, an update that is undone no longer turns the `bin/pdo` link into a plain file: PDO can still update itself, and `brew upgrade` works again. Before, PDO said "Install method not detected" and `brew upgrade` failed while `pdo` stayed at the old version. An install already in that state is not repaired by itself: run `brew unlink pdo && brew link --overwrite pdo` once, then restart the daemon. The update that brings this fix still runs the previous rollback.
+- An undone update now replaces the binary with a new file instead of writing into the one in place, whatever the install method.
+
+## 2.143.14
+
+- A node that waited for a session slot when its Run was paused or cancelled starts on Resume or
+  Reopen as soon as a slot is free, instead of waiting for a node to end elsewhere. At a full cap,
+  the answer to Resume and Reopen says that the node still waits for the cap. The other commands
+  that bring a stopped Run back (an injected artifact, a forced route, a raised loop limit) start
+  its waiting nodes too.
+
+## 2.143.13
+
+- In a loop, a node whose launch fails at lap 2 or later (a missing `claude`, a worktree git cannot make) now stays at that lap instead of going back to lap 1. Reopen, Retry, Restart, Recover and Start all start that lap and the loop goes on: before, some were refused, and others left the Run running for good or ended it with a lap missing. The node panel shows the lap that failed, and the earlier laps can still be picked.
+- The node panel no longer shows the prompt of another iteration, nor "Loading" for ever: an iteration that never started says "No prompt", and its own prompt appears once it starts.
+- A node started again from a terminal or another browser while its panel is open unfolds its terminal, instead of keeping it folded and marked "ended".
+
+## 2.143.12
+
+- A Run cancelled just as it ends no longer answers "halted" to then show "completed": it stays halted, or, if it had already ended, the cancel is refused and the Run stays completed.
+- A Run paused just as it ends, or parked because a loop ran out of laps, no longer shows as completed: it ends on resume, or waits for you. If it had already ended, the pause is refused.
+- The same holds when a node ends its Run with `pdo fail` (with `auto_fail`) or `pdo skip`: a cancel or a pause accepted at that moment is no longer lost. On a paused Run, the failure or the skip takes effect on resume.
+
+## 2.143.11
+
+- The durations of a node whose Runner was lost and came back with its session are right again: the node panel and Stats, Performance both count from the node's first start and keep the time it waited for you before the loss. Past Runs are corrected too, so the medians of a past period can move.
+- In Stats, Performance, the Active duration of a node that waited for you no longer reads one second away from the node panel: it is Total minus Waiting, in whole seconds, in both places.
+- A finished node's or Run's duration no longer reads one second less than in Stats, Performance: the canvas card, Chat mode, the Run's Info tab, the child Runs of the Orchestration tab and a bug report all round to the second.
+- In Chat mode, the band that opens a node's section always shows the whole duration: when it lacks room, the start and end times shorten first, then the node's name, each in full on hover.
+
+## 2.143.10
+
+- A change made to a pipeline file outside PDO is no longer lost when a save follows within a second: it is kept as an "external edit" version, merged into the draft, and the open editors say so.
+
+## 2.143.9
+
+- When the agent of one item of a collection dies, PDO now says so, whichever item it is: the item
+  and its node read `interrupted` within 30 seconds, and the Run waits for you until every dead item
+  is started again, while the other items finish their work. Before, only the death of the last item
+  was told, and the end of another item erased it: the Run stayed `running` for ever. A Run already
+  stuck this way asks for you at the first check after the update; `pdo run reopen <run>` starts its
+  dead items again, and `pdo node recover <run> <node> --iter <n>` starts one. Finished items keep
+  their results.
+- A start of the daemon, and the loss of a Runner, now check every item at work too.
+
+## 2.143.8
+
+- The browser tests no longer fail on a stacked pull request, or when main moves during the job: Playwright no longer makes the clone shallow, and the Diff tab test compares a Run with the commit it was cut from.
+
+## 2.143.7
+
+- With "wait for started nodes" on, a Run no longer forgets how it reached End while another node
+  works: a route forced to End completes it, and a loop that leaves through another member than the
+  one closing the lap ends it as it left, halted with its reason or completed. Some Runs that ended
+  completed over a loop that gave up now end halted.
+
+## 2.143.6
+
+- A Run halted by an edge into `End` with a `reason:` now marks the branches it did not take as
+  Skipped, as a completed Run does: they say why they did not run and offer their run button.
+  Forcing a route or reopening the Run takes those skips back, so the branch can still run.
+
 ## 2.143.5
 
 - In a pipeline that waits for its started nodes, a collection no longer ends the Run too early or too late. The Run used to halt, or complete, while other laps or a node launched by the collection were still at work, and to stay "running" for ever when the collection reached End before another node was done.

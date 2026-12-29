@@ -66,6 +66,9 @@ export async function startDemo({ port, testExt = false, defaultSources = false,
     throw new Error(`a demo daemon is already running on port ${port} (pid ${running}): make demo-daemon-stop PORT=${port}`);
   }
   if (!(await portFree(port))) throw new Error(`port ${port} is taken: pick another (6400 to 6999)`);
+  if (await portBlocked(port)) {
+    throw new Error(`port ${port} is blocked by fetch and the browsers (a "bad port" of the Fetch standard), nobody could open the demo: pick another (6400 to 6999)`);
+  }
 
   const pdo = path.join(targetDir(repoRoot, env), "debug", "pdo");
   if (build || !fs.existsSync(pdo)) {
@@ -212,6 +215,18 @@ function portFree(port) {
     server.once("error", () => resolve(false));
     server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
   });
+}
+
+/** `fetch` refuses the port whatever listens on it, as the browsers do (the
+ *  « bad ports » of the Fetch standard, 6667 for one): it answers without
+ *  opening a connection. Asked to `fetch` itself, so no list to keep here. */
+export async function portBlocked(port) {
+  try {
+    await fetch(`http://127.0.0.1:${port}/`, { method: "HEAD" });
+    return false;
+  } catch (error) {
+    return error.cause?.message === "bad port";
+  }
 }
 
 async function waitReady(url, pid, logPath) {

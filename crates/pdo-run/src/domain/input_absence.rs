@@ -99,7 +99,7 @@ fn absence_of(
     consumer_iter: i64,
     routing: &Routing<'_>,
 ) -> Option<Absence> {
-    if run_state.is_pruned(src) {
+    if run_state.delivers_nothing(src) {
         return Some(Absence::NotTaken);
     }
     let Some(latest) = run_state.latest_completed_iter(src) else {

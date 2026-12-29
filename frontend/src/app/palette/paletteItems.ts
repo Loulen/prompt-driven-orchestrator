@@ -197,7 +197,7 @@ export function selectionItems(
       }
     }
     if (RETRYABLE.has(node.status) && runStatus !== "paused" && runStatus !== "halted" && runStatus !== "archived") {
-      add("node-retry", retryVerb(node.status, node.failureReason, "Retry"), RotateCcw, () => void askRetry(runId, node, confirm), whyNode("retry"));
+      add("node-retry", retryVerb(node.retryStatus ?? node.status, node.failureReason, "Retry"), RotateCcw, () => void askRetry(runId, node, confirm), whyNode("retry"));
     }
     if (NODE_STOPPABLE.has(node.status)) {
       // CORE-206: asked first, in the window the node panel opens: a stale
@@ -254,7 +254,7 @@ export function selectionItems(
  */
 async function askRetry(
   runId: string,
-  node: { id: string; name?: string | null; status: NodeStatus; failureReason?: string | null },
+  node: { id: string; name?: string | null; status: NodeStatus; failureReason?: string | null; retryStatus?: NodeStatus },
   confirm: (request: PaletteConfirm) => void,
 ) {
   const nodeName = node.name || node.id;
@@ -263,7 +263,7 @@ async function askRetry(
     const gesture = await retryConfirmation({
       runId,
       nodeId: node.id,
-      status: node.status,
+      status: node.retryStatus ?? node.status,
       nodeName,
       failureReason: node.failureReason,
     });

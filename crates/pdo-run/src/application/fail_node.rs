@@ -15,7 +15,9 @@ use crate::application::node::reap::{freeze_node_pane, reap_node_session};
 use crate::application::operations::on_node;
 use crate::application::paths::resolve_run_pipeline_path;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
+use crate::application::scheduler::run_end;
 use crate::application::supervision::detach_terminal_tail;
+use crate::domain::asked_end::{ending_the_run, AskedEnd};
 use crate::domain::auto_fail;
 use crate::domain::{event, projection, state};
 use crate::Runs;
@@ -135,6 +137,10 @@ impl Runs {
             None => (false, None),
         };
 
+        let mut payload = serde_json::json!({ "reason": reason });
+        if auto_fail_run {
+            payload = ending_the_run(payload);
+        }
         let event = event::Event {
             id: None,
             run_id: run_id.clone(),
@@ -142,7 +148,7 @@ impl Runs {
             kind: event::EventKind::NodeFailed,
             node_id: Some(node_id.clone()),
             iter: Some(iter),
-            payload: Some(serde_json::json!({ "reason": reason })),
+            payload: Some(payload),
         };
 
         if let Err(e) = append_event(state, &event).await {
@@ -202,18 +208,14 @@ impl Runs {
             // An agent `pdo fail` terminalises the run to `Failed` ONLY when `auto_fail`
             // is opted in; otherwise it parks `AwaitingUser` for a human to confirm. Only
             // the agent `pdo fail` honours the opt-in — every runtime give-up parks.
-            let run_event = if auto_fail_run {
-                event::Event {
-                    id: None,
-                    run_id: tail_run.clone(),
-                    ts: pdo_kernel::clock::now_iso(),
-                    kind: event::EventKind::RunFailed,
-                    node_id: None,
-                    iter: None,
-                    payload: Some(serde_json::json!({ "reason": tail_reason })),
-                }
+            // A Run paused or cancelled meanwhile is not failed (CORE-678).
+            if auto_fail_run {
+                let end = AskedEnd::Failed {
+                    reason: tail_reason.clone(),
+                };
+                run_end::end_by_node(&tail_state, &tail_run, &end).await;
             } else {
-                event::Event {
+                let park = event::Event {
                     id: None,
                     run_id: tail_run.clone(),
                     ts: pdo_kernel::clock::now_iso(),
@@ -224,10 +226,10 @@ impl Runs {
                         "agent_fail_awaiting",
                         awaiting_confirmation_reason(&tail_node, &tail_reason),
                     )),
+                };
+                if let Err(e) = append_event(&tail_state, &park).await {
+                    error!("failed to append run park event: {e}");
                 }
-            };
-            if let Err(e) = append_event(&tail_state, &run_event).await {
-                error!("failed to append run terminal/park event: {e}");
             }
 
             // Failed or parked, the node's session was reaped and freed a slot.

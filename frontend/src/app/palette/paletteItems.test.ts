@@ -161,7 +161,7 @@ describe("the selection's gestures", () => {
       const confirm = vi.fn();
       const retry = selectionItems(node(status), NOTHING_REFUSED, confirm, vi.fn()).find((i) => i.label === "Retry")!;
       retry.run();
-      await vi.waitFor(() => expect(retryNodePreview).toHaveBeenCalledWith("r1", "review"));
+      await vi.waitFor(() => expect(retryNodePreview).toHaveBeenCalledWith("r1", "review", undefined));
       return confirm;
     };
 
@@ -209,7 +209,7 @@ describe("the selection's gestures", () => {
 
     it("retries a failed node with nothing downstream at once", async () => {
       const confirm = await pickRetry("failed", 0);
-      await vi.waitFor(() => expect(retryNode).toHaveBeenCalledWith("r1", "review"));
+      await vi.waitFor(() => expect(retryNode).toHaveBeenCalledWith("r1", "review", undefined));
       expect(confirm).not.toHaveBeenCalled();
     });
   });

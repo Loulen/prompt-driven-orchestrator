@@ -251,6 +251,13 @@ describe("the cards of the Path (CORE-489)", () => {
     ]);
   });
 
+  it("rounds a finished node's duration to the second, as its panel does", () => {
+    const test = st("test", "completed", { started_at: "2026-01-01T00:01:00.000Z", completed_at: "2026-01-01T00:01:30.673Z" });
+    const ended = { ...run, nodes: { ...run.nodes, test } } as unknown as RunState;
+    render(<ChatPath run={ended} nodeId="test" edges={edges} live={false} />);
+    expect(within(screen.getByTestId("chat-path-meta")).getByTitle("Duration: 31s")).toBeInTheDocument();
+  });
+
   it("says the current node is live, its state in a pill", () => {
     render(<ChatPath run={run} nodeId="test" edges={edges} live />);
     expect(screen.getByTestId("chat-path-current")).toHaveTextContent(/Current node\s*live/);

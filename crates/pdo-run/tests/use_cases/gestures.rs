@@ -131,6 +131,7 @@ async fn every_gesture(w: &World, actor: &Actor) -> Vec<(u16, serde_json::Value)
                 RetryNode {
                     run_id: r().0,
                     node_id: r().1,
+                    iter: None,
                 },
             )
             .await,
@@ -371,6 +372,7 @@ async fn an_edit_announced_during_a_retry_launches_nothing_before_the_retry_does
                 RetryNode {
                     run_id: "r1".into(),
                     node_id: "worker".into(),
+                    iter: None,
                 },
             )
             .await,
@@ -417,6 +419,7 @@ async fn a_retry_during_the_relay_of_an_edit_blocks_neither() {
         RetryNode {
             run_id: "r1".into(),
             node_id: "worker".into(),
+            iter: None,
         },
     );
     let answer = tokio::time::timeout(std::time::Duration::from_secs(5), retry)

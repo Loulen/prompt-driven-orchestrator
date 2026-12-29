@@ -391,3 +391,61 @@ async fn a_save_by_pdo_is_no_outside_write() {
         .collect();
     assert_eq!(titles, ["v2", "1.0"]);
 }
+
+/// A Save that beats the watcher to an outside write (its debounce lasts a
+/// second) keeps that write as a version first, merges it into the draft and
+/// tells the participants; the watcher, late, adds nothing.
+#[tokio::test]
+async fn a_save_right_after_an_outside_write_loses_nothing() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    daemon.get_json("/pipelines").await;
+    let mut alice = Client::join(&daemon, "draft-target", None).await;
+    let draft = alice.doc.content();
+    let path = pipeline_path(&daemon);
+    let file = std::fs::read_to_string(&path).unwrap();
+
+    std::fs::write(&path, file.replace("name: Worker", "name: Reviewer")).unwrap();
+    let saved = reqwest::Client::new()
+        .put(format!("{}/pipelines/draft-target", daemon.url()))
+        .json(&json!({"yaml": file, "draft": draft}))
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        saved.status().is_success(),
+        "{}",
+        saved.text().await.unwrap()
+    );
+
+    let notice = alice.text_of("notice").await;
+    assert_eq!(notice["notice"]["kind"], "external_edit");
+    assert_eq!(notice["notice"]["file"], "draft-target.yaml");
+    assert_eq!(
+        notice["notice"]["version"],
+        json!({"number": 2, "title": "external edit"})
+    );
+    assert_eq!(notice["notice"]["fields"], json!(["name of worker"]));
+    let fresh = Client::join(&daemon, "draft-target", None).await;
+    assert_eq!(worker(&fresh.doc.content())["name"], "Reviewer");
+
+    let expected = json!([
+        [3, "v3", false],
+        [2, "external edit", true],
+        [1, "1.0", false]
+    ]);
+    assert_eq!(history(&daemon).await, expected);
+    // Past the watcher's debounce.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(history(&daemon).await, expected);
+}
+
+/// The versions of the pipeline, newest first: number, title, external.
+async fn history(daemon: &TestDaemon) -> Value {
+    let history = daemon.get_json("/pipelines/draft-target/versions").await;
+    history["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| json!([v["number"], v["title"], v["external"]]))
+        .collect()
+}

@@ -14,7 +14,7 @@ use super::detector::session_holding_nodes;
 use crate::application::events::{append_event, load_events};
 use crate::application::node::reap::reap_node_session;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
-use crate::application::scheduler::stall::reconcile_run_level_stall;
+use crate::application::scheduler::stall::{reconcile_run_level_stall, StallPass};
 use crate::domain::attempt::current_attempt;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::harness_dialog::{dialog_exit_events, exited_on_dialog};
@@ -27,7 +27,7 @@ const SESSION_DIED: &str = "session_died";
 /// Whether the death of Tentative `key` still has a node to interrupt in
 /// `events`: its iteration holds a session, and runs that very attempt.
 pub(crate) fn death_applies(events: &[Event], run: &state::RunState, key: &AttemptKey) -> bool {
-    session_holding_nodes(run)
+    session_holding_nodes(events, run)
         .iter()
         .any(|(node, iter, _)| node == &key.node_id && *iter == key.iter)
         && current_attempt(events, &key.node_id, key.iter) == key.attempt
@@ -137,7 +137,7 @@ pub async fn end_dead_session(
         !run.sandbox.is_off(),
     );
     retry_waiting_nodes(runs).await;
-    reconcile_run_level_stall(runs, &key.run_id).await;
+    reconcile_run_level_stall(runs, &key.run_id, StallPass::Live).await;
     DeathApplied::Applied
 }
 

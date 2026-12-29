@@ -5,7 +5,10 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
+use pdo_session::application::ports::Tmux;
+use pdo_session::domain::copy_mode::CopyModeExit;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use tracing::warn;
 
@@ -17,6 +20,9 @@ struct Attached {
     writer: Box<dyn Write + Send>,
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
+    session: String,
+    tmux: Arc<dyn Tmux>,
+    copy_mode: CopyModeExit,
 }
 
 /// The terminals attached here, by stream.
@@ -79,6 +85,9 @@ impl Terminals {
                 writer,
                 master: pair.master,
                 child,
+                session: session.to_string(),
+                tmux: side.tmux.clone(),
+                copy_mode: CopyModeExit::default(),
             },
         );
         let side = side.clone();
@@ -102,7 +111,18 @@ impl Terminals {
         });
     }
 
+    /// Write `bytes` in the terminal of `stream`; text takes its session out
+    /// of copy mode first (CORE-693), as the daemon's bridge does for a
+    /// session of its own.
     pub(crate) fn input(&self, stream: StreamId, bytes: &[u8]) {
+        let scrolled = self.attached().get_mut(&stream).and_then(|attached| {
+            let due = attached.copy_mode.due_before(bytes, Instant::now());
+            due.then(|| (attached.tmux.clone(), attached.session.clone()))
+        });
+        // Out of the lock: the call runs a process.
+        if let Some((tmux, session)) = scrolled {
+            tmux.leave_copy_mode(&session);
+        }
         if let Some(attached) = self.attached().get_mut(&stream) {
             let _ = attached.writer.write_all(bytes);
         }

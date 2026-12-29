@@ -22,7 +22,7 @@ pub(super) fn run(status: RunStatus, nodes: &[(&str, &str)]) -> RunState {
     run
 }
 
-fn live(run: &RunState, resumes: bool) -> Vec<LiveNode> {
+pub(super) fn live(run: &RunState, resumes: bool) -> Vec<LiveNode> {
     live_nodes(run, |_, _, _| SessionFacts {
         resumes,
         ..SessionFacts::default()
@@ -88,7 +88,7 @@ fn each_refusal_has_its_stable_code() {
     );
 }
 
-fn event(kind: EventKind, payload: serde_json::Value) -> Event {
+pub(super) fn event(kind: EventKind, payload: serde_json::Value) -> Event {
     Event {
         id: None,
         run_id: "r".into(),

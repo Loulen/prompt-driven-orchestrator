@@ -158,8 +158,8 @@ vi.mock("../../shared/ui/resizable", () => ({
 }));
 
 vi.mock("./MarkdownArtifactModal", () => ({
-  default: ({ portName }: { portName: string }) => (
-    <div data-testid="artifact-modal" data-port={portName} />
+  default: ({ portName, source }: { portName: string; source: { iterations?: { iter: number }[] } }) => (
+    <div data-testid="artifact-modal" data-port={portName} data-laps={source.iterations?.map((it) => it.iter).join()} />
   ),
 }));
 
@@ -792,6 +792,25 @@ describe("NodeDetailPanel", () => {
       expect(screen.getByRole("button", { name: /^Iteration 3 of 3$/ })).toBeInTheDocument();
     });
 
+    describe("on a lap whose launch failed (CORE-684)", () => {
+      const done = (iter: number) => ({ iter, status: "completed", started_at: null, completed_at: null });
+      const failedAt = (iter: number, iterations: unknown[]) =>
+        renderPanel({ iter, status: "interrupted", iterations: iterations as NodeState["iterations"] });
+
+      it("shows that lap, and the one before can be picked", async () => {
+        failedAt(2, [done(1)]);
+        fireEvent.click(screen.getByRole("button", { name: /^Iteration 2 of 2$/ }));
+        fireEvent.click(await screen.findByTestId("iter-option-1"));
+        expect(await screen.findByRole("button", { name: /^Iteration 1 of 2$/ })).toBeInTheDocument();
+        await waitFor(() => expect(fetchNodeIOMock).toHaveBeenLastCalledWith("run-1", "test-node", 1));
+      });
+
+      it("counts it in the denominator", () => {
+        failedAt(3, [done(1), done(2)]);
+        expect(screen.getByRole("button", { name: /^Iteration 3 of 3$/ })).toBeInTheDocument();
+      });
+    });
+
     it("follows the node's next iteration after a link that names none (CORE-400)", () => {
       const one = [{ iter: 1, status: "failed", started_at: null, completed_at: null }] as NodeState["iterations"];
       const { rerender } = render(<NodeDetailPanel node={makeNode({ iter: 1, status: "failed", iterations: one })} runId="run-1" />);
@@ -1006,6 +1025,13 @@ describe("NodeDetailPanel", () => {
 
       fireEvent.click(toggle);
       expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+    });
+
+    it("says a lap whose launch failed has no prompt (CORE-684)", () => {
+      const done = [{ iter: 1, status: "completed", started_at: null, completed_at: null }] as NodeState["iterations"];
+      render(<NodeDetailPanel node={makeNode({ status: "interrupted", iter: 2, iterations: done })} runId="run-1" />);
+      fireEvent.click(within(screen.getByTestId("prompt-section")).getByRole("button", { name: /Prompt/ }));
+      expect(screen.getByText("No prompt")).toBeInTheDocument();
     });
 
     // #315: the per-iter rendered prompt lives in the node's working dir, which
@@ -1512,6 +1538,35 @@ describe("NodeDetailPanel", () => {
       expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
     });
 
+    // CORE-684: a Restart sent from a terminal, or from another browser.
+    describe("a node started again from elsewhere, its panel open", () => {
+      const lap = (iter: number, status: string) => ({ iter, status, started_at: null, completed_at: null });
+      const at2 = (status: NodeState["status"], ...rows: unknown[]) => (
+        <NodeDetailPanel
+          node={makeNode({ status, iter: 2, iterations: [lap(1, "completed"), ...rows] as NodeState["iterations"] })}
+          runId="run-1"
+        />
+      );
+
+      it("unfolds the terminal, and leaves it unfolded when the node ends", () => {
+        const { rerender } = render(at2("interrupted"));
+        expect(screen.getByTestId("terminal-minimized")).toBeInTheDocument();
+        rerender(at2("running", lap(2, "running")));
+        expect(screen.queryByTestId("terminal-minimized")).not.toBeInTheDocument();
+        expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
+        rerender(at2("completed", lap(2, "completed")));
+        expect(screen.queryByTestId("terminal-minimized")).not.toBeInTheDocument();
+      });
+
+      it("keeps it folded on an earlier lap, whose session did end", async () => {
+        const { rerender } = render(at2("interrupted"));
+        fireEvent.click(screen.getByRole("button", { name: /^Iteration 2 of 2$/ }));
+        fireEvent.click(await screen.findByTestId("iter-option-1"));
+        rerender(at2("running", lap(2, "running")));
+        expect(screen.getByTestId("terminal-minimized")).toBeInTheDocument();
+      });
+    });
+
     it("renders terminal for stale node", () => {
       render(
         <>
@@ -1731,6 +1786,25 @@ describe("NodeDetailPanel", () => {
       expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);
     });
 
+    // CORE-645: a harness PDO does not know has nothing to install.
+    it("names an unknown harness and asks for a known one", () => {
+      const reason = "harness_unknown: node w: unknown harness 'nope'";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Unknown harness");
+      const message = screen.getByTestId("interrupted-banner-message");
+      // Short enough to stay whole beside Reopen on a 480 px panel; the tip has the full advice.
+      expect(message).toHaveTextContent("pick another, then Reopen");
+      expect(message).toHaveAttribute("title", expect.stringContaining("Edit for this run"));
+      const detail = screen.getByTestId("interrupted-banner-reason");
+      expect(detail).toHaveTextContent("node w: unknown harness 'nope'");
+      expect(detail).not.toHaveTextContent("harness_unknown:");
+      expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);
+    });
+
     // FP of CORE-399: a session's last lines are a terminal's: one per line,
     // as the terminal showed them, not run together in a paragraph.
     it("shows a dead session's last lines one per line, under its cause", () => {
@@ -1785,7 +1859,7 @@ describe("NodeDetailPanel", () => {
       await act(async () => {
         fireEvent.click(screen.getByTestId("play-retry-btn"));
       });
-      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node");
+      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
     });
 
     it("the banner Reopen button also re-drives the node", async () => {
@@ -1797,7 +1871,7 @@ describe("NodeDetailPanel", () => {
       await act(async () => {
         fireEvent.click(screen.getByTestId("interrupted-reopen-btn"));
       });
-      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node");
+      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
     });
 
     it("offers no Approve: the daemon refuses to complete an interrupted node, Reopen re-drives it", () => {
@@ -1947,7 +2021,7 @@ describe("NodeDetailPanel", () => {
         fireEvent.click(screen.getByTestId("play-retry-btn"));
       });
 
-      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node");
+      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
       expect(screen.queryByTestId("terminal-minimized")).not.toBeInTheDocument();
       expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
     });
@@ -1976,7 +2050,7 @@ describe("NodeDetailPanel", () => {
 
       await confirmGesture("Retry node test-node?", "Retry");
 
-      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node");
+      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
       expect(screen.queryByTestId("terminal-minimized")).not.toBeInTheDocument();
       expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
     });
@@ -2200,7 +2274,7 @@ describe("NodeDetailPanel", () => {
       const playBtn = screen.getByTestId("play-retry-btn");
       expect(playBtn).toHaveAccessibleName("Retry");
       fireEvent.click(playBtn);
-      await waitFor(() => expect(retryNodeMock).toHaveBeenCalledWith("run-1", expect.any(String)));
+      await waitFor(() => expect(retryNodeMock).toHaveBeenCalledWith("run-1", expect.any(String), undefined));
     });
 
     it("does not show controls for archived runs", () => {
@@ -2274,10 +2348,10 @@ describe("NodeDetailPanel", () => {
       await act(async () => {
         fireEvent.click(screen.getByTestId("retry-btn"));
       });
-      expect(retryNodePreviewMock).toHaveBeenCalledWith("run-1", "test-node");
+      expect(retryNodePreviewMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
       expect(retryNodeMock).not.toHaveBeenCalled();
       await confirmGesture("Retry node test-node?", "Retry");
-      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node");
+      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
     });
 
     it("Play button on failed node calls retryNode API", async () => {
@@ -2289,8 +2363,8 @@ describe("NodeDetailPanel", () => {
       await act(async () => {
         fireEvent.click(screen.getByTestId("play-retry-btn"));
       });
-      expect(retryNodePreviewMock).toHaveBeenCalledWith("run-1", "test-node");
-      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node");
+      expect(retryNodePreviewMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
+      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
     });
   });
 
@@ -3522,6 +3596,14 @@ describe("NodeDetailPanel", () => {
       await act(async () => {});
       fireEvent.click(within(row("summary")).getByTestId("port-row-open"));
       expect(screen.getByTestId("artifact-modal")).toHaveAttribute("data-port", "summary");
+    });
+
+    it("the modal browses the lap whose launch failed too, the one it opens on (CORE-684)", async () => {
+      const done = (iter: number) => ({ iter, status: "completed", started_at: null, completed_at: null });
+      renderPanel({ iter: 3, status: "interrupted", iterations: [done(1), done(2)] as NodeState["iterations"] });
+      await act(async () => {});
+      fireEvent.click(within(row("summary")).getByTestId("port-row-open"));
+      expect(screen.getByTestId("artifact-modal")).toHaveAttribute("data-laps", "1,2,3");
     });
 
     it("copies the iter picked in the panel's selector", async () => {

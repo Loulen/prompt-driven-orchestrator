@@ -1,5 +1,9 @@
 use std::path::{Path, PathBuf};
 
+/// The item of one lap of a collection, which its fan-out deposits once under
+/// `<artifacts>/<entry>/iter-<n>/` (ADR-0011).
+pub const ITEM_FILE: &str = "_item.md";
+
 pub fn port_dir(artifacts_dir: &Path, node_id: &str, iter: i64, port_name: &str) -> PathBuf {
     artifacts_dir
         .join(node_id)

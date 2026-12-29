@@ -80,6 +80,7 @@ impl Tmux for FakeTmux {
     fn capture(&self, name: &str) -> Option<String> {
         self.session_exists(name).then(|| format!("pane of {name}"))
     }
+    fn leave_copy_mode(&self, _name: &str) {}
     fn send_keys(&self, _: &str, _: &str) {}
     fn paste(&self, _: &str, _: &str) {}
     fn paste_without_enter(&self, _: &str, _: &str) -> bool {

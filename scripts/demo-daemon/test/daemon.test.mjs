@@ -12,7 +12,7 @@ import path from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { isAlive } from "../../readme-media/lib/demo-instance.mjs";
-import { claudeLoginWarning, resyncDemo, stageHarnessCredentials, startDemo, stopDemo } from "../lib/daemon.mjs";
+import { claudeLoginWarning, portBlocked, resyncDemo, stageHarnessCredentials, startDemo, stopDemo } from "../lib/daemon.mjs";
 import { demoPaths, TMUX_VARS } from "../lib/env.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -43,7 +43,7 @@ const killServer = (port) => {
   fs.rmSync(path.join(process.env.TMUX_TMPDIR || "/tmp", `tmux-${process.getuid()}`, `pdo-${port}`), { force: true });
 };
 
-/** A free port in the demo range, none of the user's. */
+/** A free port in the demo range that `fetch` reaches, none of the user's. */
 async function freePort() {
   for (;;) {
     const port = 6400 + Math.floor(Math.random() * 600);
@@ -52,7 +52,7 @@ async function freePort() {
       server.once("error", () => resolve(false));
       server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
     });
-    if (free && !socketUp(port)) return port;
+    if (free && !socketUp(port) && !(await portBlocked(port))) return port;
   }
 }
 
@@ -221,6 +221,26 @@ describe("resync", () => {
     const port = 6998;
     assert.throws(() => resyncDemo({ port, tmpRoot, hostHome: fakeHostHome() }), /no demo daemon on port 6998/);
     assert.ok(!fs.existsSync(demoPaths(port, tmpRoot).home));
+  });
+});
+
+// FP finding of CORE-667: `PORT=6667` started a daemon nobody could reach, and
+// the start said « not ready after 60 s: fetch failed ».
+describe("a port fetch and the browsers block", () => {
+  // The "bad ports" of the Fetch standard within the demo range.
+  const BLOCKED = [6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697];
+
+  test("is told apart from the ports around it", async () => {
+    for (const port of BLOCKED) assert.equal(await portBlocked(port), true, `${port}`);
+    for (const port of [6400, 6565, 6670, 6999]) assert.equal(await portBlocked(port), false, `${port}`);
+  });
+
+  test("is refused before anything is built or written, with the cause", async () => {
+    const port = 6697;
+    // No crate under `repoRoot`: a start that went on would fail on its build.
+    const start = startDemo({ port, repoRoot: tmpRoot, tmpRoot, env: { HOME: fakeHostHome() }, log: quiet });
+    await assert.rejects(start, /port 6697 is blocked by fetch and the browsers.*pick another/);
+    assert.ok(!fs.existsSync(demoPaths(port, tmpRoot).root));
   });
 });
 

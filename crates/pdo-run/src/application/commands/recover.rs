@@ -309,6 +309,16 @@ pub(super) async fn recover_node(
                 }
             };
             let run_state = projection::project(&events).unwrap_or(run_state);
+            use crate::application::node::reattach::reentry_dir;
+            if let Err(refused) = reentry_dir(&state, &events, &run_state, &node_id, iter) {
+                return recover_response(mechanism, &run_id, &node_id, iter, refused);
+            }
+            // The other mechanism brings the container up itself.
+            let rearmed = match rearm_to_reopen(&state, run_state).await {
+                Ok(rearmed) => rearmed,
+                Err(refused) => return refused.into_response(),
+            };
+            let run_state = rearmed.run_state.clone();
             let repo_root = effective_repo_root(&state, &run_state);
             let outcome = crate::application::node::reattach::reattach_node_session(
                 &state,
@@ -325,6 +335,12 @@ pub(super) async fn recover_node(
                 Some(cmd_event),
             )
             .await;
+            match outcome {
+                pdo_session::domain::pane::ReattachOutcome::Resumed => {
+                    rearmed.mark_ready(&state).await;
+                }
+                _ => rearmed.settle().await,
+            }
             recover_response(mechanism, &run_id, &node_id, iter, outcome)
         }
     }

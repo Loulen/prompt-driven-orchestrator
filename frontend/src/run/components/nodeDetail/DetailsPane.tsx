@@ -15,6 +15,7 @@ import IOSection from "./IOSection";
 import LiveSection from "./LiveSection";
 import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import PromptSection from "./PromptSection";
+import type { NodePrompt } from "../../store/useNodePrompt";
 import NodePagesSection from "../../../platform/components/NodePagesSection";
 import type { ListedPageMount } from "../../../platform/api/pages";
 import { nodeIterationTimings } from "../../model/iterationDuration";
@@ -46,7 +47,7 @@ export default function DetailsPane({
   outputs,
   live = [],
   pages = [],
-  promptText,
+  prompt,
   onOpenFile,
   onOpenNote,
   selectedIter,
@@ -75,7 +76,7 @@ export default function DetailsPane({
   live?: LiveArtifactIO[];
   /** CORE-628: the pages the node mounted, the newest first. */
   pages?: ListedPageMount[];
-  promptText: string | null;
+  prompt: NodePrompt;
   onOpenFile: (
     portKind: "input" | "output" | "live",
     portName: string,
@@ -219,7 +220,7 @@ export default function DetailsPane({
             />
           )}
           <NodeProperties node={node} runId={runId} selectedIter={selectedIter} />
-          <PromptSection promptText={promptText} status={node.status} isArchived={isArchived} />
+          <PromptSection prompt={prompt} status={node.status} isArchived={isArchived} />
         </>
       )}
       </div>
@@ -235,7 +236,8 @@ function NodeProperties({ node, runId, selectedIter }: { node: NodeState; runId:
   const iteration = nodeIterationTimings(node).find((i) => i.iter === selectedIter);
   const status = iteration?.status ?? node.status;
   const current = selectedIter === node.iter;
-  const startedAt = iteration?.started_at ?? (current ? node.started_at : null);
+  // A lap that never started has no date: the node's own are the lap before's.
+  const startedAt = iteration ? iteration.started_at : current ? node.started_at : null;
   const endedAt = iteration ? iteration.completed_at : current ? node.completed_at : null;
   const rows: KeyValueRow[] = [
     {

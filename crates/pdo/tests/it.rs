@@ -632,6 +632,9 @@ mod harness_resume_frozen_gone;
 #[path = "harness_missing_on_host.rs"]
 mod harness_missing_on_host;
 
+#[path = "run_never_silent.rs"]
+mod run_never_silent;
+
 #[path = "pipeline_draft.rs"]
 mod pipeline_draft;
 

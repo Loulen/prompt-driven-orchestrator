@@ -11,7 +11,7 @@ use pdo_kernel::Actor;
 use pdo_run::application::commands::RunCommandRequest;
 use pdo_run::application::complete_node::CompleteNode;
 use pdo_run::application::scheduler::advance::advance_run;
-use pdo_run::application::scheduler::stall::reconcile_run_level_stall;
+use pdo_run::application::scheduler::stall::{reconcile_run_level_stall, StallPass};
 use pdo_run::application::stop_node::StopNode;
 use pdo_run::domain::event::EventKind;
 use pdo_run::domain::state::{NodeStatus, RunStatus};
@@ -195,7 +195,7 @@ async fn a_stopped_node_is_still_skipped_once_its_run_is_parked() {
     let w = started(JOIN).await;
     stop(&w, "a").await;
     complete(&w, "b", 1, "b\n").await;
-    reconcile_run_level_stall(&w.runs, "r1").await;
+    reconcile_run_level_stall(&w.runs, "r1", StallPass::Live).await;
     let parked = state(&w, "r1");
     assert_eq!(parked.awaiting_reason_code.as_deref(), Some("run_stalled"));
 

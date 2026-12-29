@@ -1786,6 +1786,25 @@ describe("NodeDetailPanel", () => {
       expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);
     });
 
+    // CORE-645: a harness PDO does not know has nothing to install.
+    it("names an unknown harness and asks for a known one", () => {
+      const reason = "harness_unknown: node w: unknown harness 'nope'";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Unknown harness");
+      const message = screen.getByTestId("interrupted-banner-message");
+      // Short enough to stay whole beside Reopen on a 480 px panel; the tip has the full advice.
+      expect(message).toHaveTextContent("pick another, then Reopen");
+      expect(message).toHaveAttribute("title", expect.stringContaining("Edit for this run"));
+      const detail = screen.getByTestId("interrupted-banner-reason");
+      expect(detail).toHaveTextContent("node w: unknown harness 'nope'");
+      expect(detail).not.toHaveTextContent("harness_unknown:");
+      expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);
+    });
+
     // FP of CORE-399: a session's last lines are a terminal's: one per line,
     // as the terminal showed them, not run together in a paragraph.
     it("shows a dead session's last lines one per line, under its cause", () => {

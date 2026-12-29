@@ -7,8 +7,10 @@ use pdo_kernel::Actor;
 use pdo_run::application::complete_node::CompleteNode;
 use pdo_run::application::retry_node::RetryNode;
 use pdo_run::application::scheduler::advance::advance_run;
+use pdo_run::application::scheduler::stall::{reconcile_run_level_stall, StallPass};
 use pdo_run::application::start_node::StartNode;
 use pdo_run::domain::event::EventKind;
+use pdo_run::domain::run_stall::SPAWN_STALL_GRACE_SECS;
 use pdo_run::domain::state::{NodeStatus, RunStatus};
 
 use crate::fakes::*;
@@ -64,7 +66,7 @@ edges:
     target: { node: end, port: result }
 "#;
 
-fn status_of(w: &World, run_id: &str, node_id: &str) -> Option<NodeStatus> {
+pub fn status_of(w: &World, run_id: &str, node_id: &str) -> Option<NodeStatus> {
     state(w, run_id)
         .nodes
         .get(node_id)
@@ -83,11 +85,11 @@ fn prompt_of(w: &World, run_id: &str, node_id: &str, iter: i64) -> String {
 
 /// Complete `node_id` at `iter` the way its agent would, and wait for the
 /// detached tail to have run.
-async fn complete(w: &World, run_id: &str, node_id: &str, iter: i64) {
+pub async fn complete(w: &World, run_id: &str, node_id: &str, iter: i64) {
     complete_with(w, run_id, node_id, iter, &format!("{node_id} {iter}\n")).await;
 }
 
-async fn complete_with(w: &World, run_id: &str, node_id: &str, iter: i64, output: &str) {
+pub async fn complete_with(w: &World, run_id: &str, node_id: &str, iter: i64, output: &str) {
     let dir = worktree(w, run_id)
         .join(".pdo/artifacts")
         .join(node_id)
@@ -110,7 +112,7 @@ async fn complete_with(w: &World, run_id: &str, node_id: &str, iter: i64, output
     settle().await;
 }
 
-async fn start(w: &World, run_id: &str, node_id: &str) -> u16 {
+pub async fn start(w: &World, run_id: &str, node_id: &str) -> u16 {
     let answer = w
         .runs
         .start_node(
@@ -623,5 +625,89 @@ async fn a_route_forced_to_end_is_not_forgotten_while_another_node_works() {
             !log[before..].contains(&EventKind::RunInterrupted),
             "{case}"
         );
+    }
+}
+
+/// `work`, then the on-demand `rev`, on to `end` through `edges`.
+fn reviewed(edges: &[(&str, &str)]) -> String {
+    let mut yaml = r#"name: reviewed
+version: "1.0"
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: work, name: Work, type: agent, isolated_worktree: false, outputs: [{ name: out }] }
+  - { id: rev, name: Rev, type: agent, isolated_worktree: false, on_demand: true, outputs: [{ name: out }] }
+  - { id: after, name: After, type: agent, isolated_worktree: false, outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: work, port: task } }
+  - { source: { node: work, port: out }, target: { node: rev, port: task } }
+"#
+    .to_string();
+    for (source, target) in edges {
+        let port = if *target == "end" { "result" } else { "task" };
+        yaml += &format!(
+            "  - {{ source: {{ node: {source}, port: out }}, target: {{ node: {target}, port: {port} }} }}\n"
+        );
+    }
+    let is_wired = edges.iter().any(|(_, target)| *target == "after");
+    if !is_wired {
+        yaml = yaml
+            .lines()
+            .filter(|l| !l.contains("id: after"))
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    yaml
+}
+
+/// CORE-645: what follows an on-demand node did not run, so the Run waits for
+/// its user, and says which node to start.
+#[tokio::test]
+async fn a_run_only_an_on_demand_node_leads_to_end_waits_for_it() {
+    for edges in [
+        &[("rev", "end")][..],
+        &[("rev", "after"), ("after", "end")],
+        &[("rev", "after"), ("after", "end"), ("work", "end")],
+    ] {
+        let w = world();
+        seed_frozen(&w, "r1", &reviewed(edges)).await;
+        advance_run(&w.runs, "r1").await;
+        complete(&w, "r1", "work", 1).await;
+        reconcile_run_level_stall(&w.runs, "r1", StallPass::Live).await;
+        assert_eq!(state(&w, "r1").status, RunStatus::Running, "{edges:?}");
+
+        age(&w, SPAWN_STALL_GRACE_SECS + 1);
+        reconcile_run_level_stall(&w.runs, "r1", StallPass::Live).await;
+        let run = state(&w, "r1");
+        assert_eq!(run.status, RunStatus::AwaitingUser, "{edges:?}");
+        assert_eq!(run.awaiting_reason_code.as_deref(), Some("run_stalled"));
+        assert_eq!(
+            run.awaiting_reason.as_deref(),
+            Some(
+                "run_stalled: nothing is running and nothing can start: \
+                 `rev` starts on demand only: start it to go on"
+            ),
+            "{edges:?}"
+        );
+
+        assert_eq!(start(&w, "r1", "rev").await, 200);
+        assert_eq!(state(&w, "r1").status, RunStatus::Running);
+        complete(&w, "r1", "rev", 1).await;
+        if edges.len() > 1 {
+            complete(&w, "r1", "after", 1).await;
+        }
+        assert_eq!(state(&w, "r1").status, RunStatus::Completed, "{edges:?}");
+    }
+}
+
+/// `End` holds for no on-demand node by itself (ADR-0086).
+#[tokio::test]
+async fn a_run_that_reaches_end_beside_an_on_demand_node_completes() {
+    for edges in [&[("work", "end")][..], &[("rev", "end"), ("work", "end")]] {
+        let w = world();
+        seed_frozen(&w, "r1", &reviewed(edges)).await;
+        advance_run(&w.runs, "r1").await;
+        complete(&w, "r1", "work", 1).await;
+        assert_eq!(state(&w, "r1").status, RunStatus::Completed, "{edges:?}");
     }
 }

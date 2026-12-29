@@ -7,6 +7,7 @@ mod affectation;
 mod affectation_actor;
 mod agent_chain;
 mod append_event;
+mod at_rest;
 mod commands;
 mod disk_health;
 mod end_by_node;

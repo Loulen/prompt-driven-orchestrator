@@ -27,6 +27,8 @@ const MERGE_CONFLICT_PREFIX = "merge_conflict: ";
 // The prefix of a harness whose binary is absent from the Runner or the sandbox
 // image (`harness_binary_missing: <detail>`, #708, CORE-399).
 const HARNESS_MISSING_PREFIX = "harness_binary_missing: ";
+// The prefix of a harness PDO does not know (`harness_unknown: <detail>`).
+const HARNESS_UNKNOWN_PREFIX = "harness_unknown: ";
 // The prefix of a node whose harness exited on its dialog at start
 // (`harness_dialog_exit: <what it asked>`, CORE-400).
 const HARNESS_DIALOG_EXIT_PREFIX = "harness_dialog_exit: ";
@@ -162,6 +164,14 @@ function interruptedBanner(node: NodeState): {
       text: "install it, then Reopen",
       tip: "Harness missing · no session ran · make its binary available on the Runner, then Reopen",
       children: reasonDetail(reason.slice(HARNESS_MISSING_PREFIX.length)),
+    };
+  }
+  if (reason?.startsWith(HARNESS_UNKNOWN_PREFIX)) {
+    return {
+      title: "Unknown harness",
+      text: "pick another, then Reopen",
+      tip: "Unknown harness · no session ran · give it a known harness in Edit › Edit for this run, Save, then Reopen",
+      children: reasonDetail(reason.slice(HARNESS_UNKNOWN_PREFIX.length)),
     };
   }
   // A delivery that failed is no dead session (CORE-405): its push, refused by

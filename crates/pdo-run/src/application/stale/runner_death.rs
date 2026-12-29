@@ -14,7 +14,7 @@ use super::detector::session_holding_nodes;
 use crate::application::events::{append_event, load_events};
 use crate::application::node::reap::reap_node_session;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
-use crate::application::scheduler::stall::reconcile_run_level_stall;
+use crate::application::scheduler::stall::{reconcile_run_level_stall, StallPass};
 use crate::domain::attempt::current_attempt;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::harness_dialog::{dialog_exit_events, exited_on_dialog};
@@ -137,7 +137,7 @@ pub async fn end_dead_session(
         !run.sandbox.is_off(),
     );
     retry_waiting_nodes(runs).await;
-    reconcile_run_level_stall(runs, &key.run_id).await;
+    reconcile_run_level_stall(runs, &key.run_id, StallPass::Live).await;
     DeathApplied::Applied
 }
 

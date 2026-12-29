@@ -81,8 +81,9 @@ records **why** in the run state itself. You never need the daemon's logs to kno
 On `curl {daemon_url}/runs/{run_id}` a parked run carries:
 
 - **`awaiting_reason_code`** — a stable machine slug you branch on: `session_died`,
-  `spawn_aborted`, `boot_recovery` (an infra incident on a node); `run_stalled` (nothing
-  schedulable); `unrouted` / `region_exhausted` / `region_ended_unrouted` (routing left no
+  `spawn_aborted`, `boot_recovery` (an infra incident on a node); `harness_binary_missing`,
+  `harness_unknown` (a node's harness is not installed, or PDO does not know it); `run_stalled`
+  (nothing is running and nothing can start, the prose says what the run waits for); `unrouted` / `region_exhausted` / `region_ended_unrouted` (routing left no
   live path — route it with `end_region`/`bump_region` or the exit edge);
   `region_budget_exhausted` (a loop reached its `max_cost_usd` cost cap at re-entry, its exit
   NOT followed — `awaiting_region_id` names it; raise the cap with `set_region_max_cost`, `force_route` or `end_region`);

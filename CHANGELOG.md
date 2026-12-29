@@ -15,6 +15,63 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.145.0
+
+- Each Run has a private folder of its own, outside its worktree, that only the user its sessions
+  run as can read. It is made before the first node and removed when the Run is archived or
+  forgotten; one that cannot be removed leaves the archive incomplete, with its path. Every session
+  of the Run reads its path in `PDO_RUN_PRIVATE_DIR`, in a sandbox too.
+- Extensions (contract 1.8): `RUN_PRIVATE_DIR` (`{run_private_dir}`) names that folder in a variable
+  given to a node or to the Pipeline Manager, resolved at each launch, Retry and resume.
+  `Extension::runner_private_dirs` lets a provided Runner make and remove the folders itself, for
+  sessions that run as another Unix user. A Runner of an earlier version refuses a launch that names
+  the folder: update its `pdo`.
+- An extension (contract 1.8) can impose the Sandbox on the Runs of the daemon's machine
+  (`Host::impose_sandbox(Some(SandboxFloor::Sandboxed))`, `None` lifts it). It applies where a Run
+  is placed: a Run without a choice that lands there runs in the profile `full`; one that chose
+  `off` is not refused, it waits for a remote Runner (`AssignmentRequest::embedded_excluded` tells
+  the provider). A Run on a provided Runner and a session outside a Run are not concerned. Without
+  Docker the Run fails, it never falls back to the host. What an installed extension imposes holds
+  from the start of the daemon, before its process answers.
+- The `start` of an installed extension can call its Host; the calls were refused until it returned.
+- New Run says who imposes the Sandbox, what "Default" and "Off" then lead to, and warns when
+  Docker is missing. `GET /settings` gives it as `sandbox_floor`, a raised Run as
+  `sandbox_imposed_by`.
+- Extensions (contract 1.8): a provider of Runners can refuse a sandboxed Run too, with
+  `AssignmentRefusal::for_sandboxed_too()`. The Run is not created and its creation says why, with
+  the remedy. Without it, the refusal of a sandboxed Run is still ignored.
+- Give a Run a secret while it runs: `pdo secret set <NAME>` reads it without echo (or on the
+  standard input), and every node of that Run uses it with `pdo secret exec <NAME> -- <command>`,
+  which sets the variable for that command only. `pdo secret list` shows the names; no command and
+  no event shows a value. Whoever can answer a node of the Run can give one. The secret is erased
+  when the Run ends, a child Run or another Run never sees it, and the kept transcript shows
+  `[masked by PDO]` in its place. Each node is told how to use one.
+- API: `PUT /runs/{run_id}/secrets/{name}`, `GET /runs/{run_id}/secrets` (names only), the event
+  `run_secret_given` and the Run's `secrets`.
+- Extensions (contract 1.8): `RunnerPrivateDirs` gains `put_secret`, `secret_names` and
+  `remove_secrets`, for a provided Runner whose sessions run as another Unix user; without them, a
+  secret given to one of its Runs is refused with a reason. A provided Runner of an earlier version
+  refuses it too: update its `pdo`.
+- An agent's terminal keeps at least 12 rows, however short its panel: the area scrolls instead,
+  starting from the agent's input box, and the wheel reaches the rows above. A short terminal hid
+  that box, and the messages sent from the Conversation were then refused as if a dialog were open.
+- A Run set aside keeps its conversation: its transcript, its search and its cost read from the
+  daemon's copy until it resumes, where they came up empty.
+- A node that waits with proposed answers (`pdo wait-user --option`, `--multi`) still proposes them
+  after its Run was set aside, then resumed without an answer.
+- An agent asks for a secret by its name instead of having it pasted in the conversation:
+  `pdo secret request <NAME>`. The Run awaits you, the node's banner names the secret, and its
+  Conversation opens a card with a masked field: "Give it to the Run", or "Refuse". Whoever can
+  answer the node can answer the card; the others see the request without the field. The agent
+  resumes knowing only that the secret is available, or that it goes on without it.
+  Under the Terminal, the card is laid out low and leaves the agent's input box in sight.
+  `pdo secret set` answers the same request, and it survives a Run set aside.
+- `pdo secret refuse <NAME> --node <id>` refuses a request from a terminal, and
+  `pdo secret exec` says what became of a request when the secret is missing.
+- API: `POST /runs/{run_id}/nodes/{node_id}/secret-requests`,
+  `POST /runs/{run_id}/nodes/{node_id}/secret-requests/{name}/refuse`, the wait cause
+  `secret_requested` with its `secret`, and `requests` in the Run's `secrets`.
+
 ## 2.144.2
 
 - A Run with nothing at work and nothing left to start no longer stays "running" for ever. If it had

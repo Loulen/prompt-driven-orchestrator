@@ -1,5 +1,5 @@
 //! The Plancher imposé of the Sandbox as it bears on the placement of a Run
-//! (ADR draft-une-extension-peut-imposer-le-sandbox). The one place it is
+//! (ADR-0151). The one place it is
 //! applied: a creation, a waiting Run asked again and a relaunch after a loss
 //! all ask here where the Run goes.
 //!

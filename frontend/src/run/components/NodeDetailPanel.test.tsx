@@ -1795,7 +1795,10 @@ describe("NodeDetailPanel", () => {
         </>,
       );
       expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Unknown harness");
-      expect(screen.getByTestId("interrupted-banner-message")).toHaveTextContent("choose a known harness, then Reopen");
+      const message = screen.getByTestId("interrupted-banner-message");
+      // Short enough to stay whole beside Reopen on a 480 px panel; the tip has the full advice.
+      expect(message).toHaveTextContent("pick another, then Reopen");
+      expect(message).toHaveAttribute("title", expect.stringContaining("Edit for this run"));
       const detail = screen.getByTestId("interrupted-banner-reason");
       expect(detail).toHaveTextContent("node w: unknown harness 'nope'");
       expect(detail).not.toHaveTextContent("harness_unknown:");

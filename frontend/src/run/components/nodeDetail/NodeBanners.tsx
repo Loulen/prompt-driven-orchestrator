@@ -169,7 +169,8 @@ function interruptedBanner(node: NodeState): {
   if (reason?.startsWith(HARNESS_UNKNOWN_PREFIX)) {
     return {
       title: "Unknown harness",
-      text: "choose a known harness, then Reopen",
+      text: "pick another, then Reopen",
+      tip: "Unknown harness · no session ran · give it a known harness in Edit › Edit for this run, Save, then Reopen",
       children: reasonDetail(reason.slice(HARNESS_UNKNOWN_PREFIX.length)),
     };
   }

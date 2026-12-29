@@ -47,6 +47,12 @@ impl Runs {
     pub(crate) async fn begin_advance(&self, run_id: &str) -> OwnedRwLockReadGuard<()> {
         self.resets.of(run_id).read_owned().await
     }
+
+    /// Hold `run_id` still: `None` while something advances or resets it, whose
+    /// next event may be long to come.
+    pub(crate) fn hold_still(&self, run_id: &str) -> Option<OwnedRwLockWriteGuard<()>> {
+        self.resets.of(run_id).try_write_owned().ok()
+    }
 }
 
 /// Whether a reset came after the last completion of `node_id`: its edges are

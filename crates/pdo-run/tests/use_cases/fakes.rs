@@ -1206,3 +1206,12 @@ pub fn worktree(w: &World, run_id: &str) -> std::path::PathBuf {
 pub async fn settle() {
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
 }
+
+/// Make every event of the log `secs` old at least, as after that long a silence.
+pub fn age(w: &World, secs: i64) {
+    let then = (chrono::Utc::now() - chrono::Duration::seconds(secs))
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    for event in w.store.events.lock().unwrap().iter_mut() {
+        event.ts = then.clone();
+    }
+}

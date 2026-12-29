@@ -17,7 +17,7 @@ use crate::application::node::launch::node_run_isolation;
 use crate::application::node::reap::reap_node_session;
 use crate::application::paths::resolve_run_pipeline_path;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
-use crate::application::scheduler::stall::reconcile_run_level_stall;
+use crate::application::scheduler::stall::{reconcile_run_level_stall, StallPass};
 use crate::application::stale::death_probe::gather_session_death_diagnostics;
 use crate::application::stale::detector as stale_detector;
 use crate::application::stale::restart_race::restarted_since_snapshot;
@@ -374,11 +374,11 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
         // schedulable. Re-reads fresh state so it observes any failure appended above.
         //
         // Safe under a turn-end auto-completion whose detached tail has not yet
-        // spawned the successor: `run_stall_reason` returns `None` for "all nodes
-        // Completed", and its ready-but-not-driven arm needs
-        // `idle_secs >= SPAWN_STALL_GRACE_SECS`, which the `NodeAutoCompleted` just
-        // appended resets to ~0.
-        reconcile_run_level_stall(state, run_id).await;
+        // spawned the successor: both the end of the Run and a park with no node
+        // to blame wait for `idle_secs >= SPAWN_STALL_GRACE_SECS`, which the
+        // `NodeAutoCompleted` just appended resets to ~0, and for no one to be
+        // advancing the Run.
+        reconcile_run_level_stall(state, run_id, StallPass::Live).await;
     }
 
     // Recomputed from scratch each sweep, so a node that completed since the last

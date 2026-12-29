@@ -254,11 +254,10 @@ impl RunState {
 
     /// The ids of every **open** (not-`done`) region on this Run, across ALL
     /// region-state kinds (#601). Exhaustive by construction via
-    /// [`RegionStateKind`]: an open region of any kind is the Pipeline Manager's
-    /// domain, never a fail-fast run-level stall — so `run_stall_reason` can defer
-    /// to a *total* predicate here instead of a hand-written per-map disjunction
-    /// that a new region kind could silently escape (the #453 class, where each
-    /// new region type reopened a frozen run reported `stalled = false`).
+    /// [`RegionStateKind`]: `run_stall_reason` leaves an open region of any kind
+    /// the time to be driven on, read off a *total* predicate instead of a
+    /// hand-written per-map disjunction that a new region kind could silently
+    /// escape (#453).
     pub fn open_region_ids(&self) -> Vec<String> {
         RegionStateKind::ALL
             .iter()

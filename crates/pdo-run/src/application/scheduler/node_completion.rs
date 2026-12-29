@@ -239,23 +239,27 @@ pub(super) async fn settle_loops_collections_and_end(
 
 /// Evaluate the end of a Run again (ADR-0086), on its state as it is now:
 /// once no started node is alive, a Run whose routing went past `End` ends
-/// (`Complete`, or `Halt` for an edge into `End` with a `reason:`). Called
-/// after a node completes, and after a node is stopped — the gestures that
-/// can leave the last started node of a Run past `End` settled.
-pub async fn reevaluate_end(state: &Runs, run_id: &str) {
+/// (`Complete`, or `Halt` for an edge into `End` with a `reason:`), and so does
+/// one without `End` whose nodes are all done. Called after a node completes,
+/// after a node is stopped (the gestures that can leave the last started node of
+/// a Run past `End` settled), and on a Run found at rest (CORE-645).
+///
+/// Returns whether the Run was past its end, written or not: what follows is
+/// then this end, never a wait for the user.
+pub async fn reevaluate_end(state: &Runs, run_id: &str) -> bool {
     let Some((events, run_state)) = reload_run_state(state, run_id).await else {
-        return;
+        return false;
     };
     if run_state.status != state::RunStatus::Running {
-        return;
+        return false;
     }
     let repo_root = effective_repo_root(state, &run_state);
     let pipeline_path = resolve_run_pipeline_path(state, &run_state);
     let Ok(yaml) = std::fs::read_to_string(&pipeline_path) else {
-        return;
+        return false;
     };
     let Ok(parse_result) = pipeline::parse_pipeline(&yaml) else {
-        return;
+        return false;
     };
     let pipeline = parse_result.pipeline;
     let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
@@ -264,7 +268,10 @@ pub async fn reevaluate_end(state: &Runs, run_id: &str) {
     let vars = resolve_run_variables(&pipeline, &events);
     let Some(action) = scheduler::end_reached_action(&pipeline, &run_state, &frontmatter, &vars)
     else {
-        return;
+        let expected = run_advance::current_node_ids(&pipeline, &run_state);
+        let is_done = run_advance::should_complete_run(&run_state, &expected, false);
+        run_advance::maybe_complete_run(state, run_id, &expected, &run_state, false).await;
+        return is_done;
     };
     let spawn_ctx = SpawnContext {
         pipeline: &pipeline,
@@ -284,6 +291,7 @@ pub async fn reevaluate_end(state: &Runs, run_id: &str) {
         &action,
     )
     .await;
+    true
 }
 
 /// The single-pass advancement tick owned by [`run_advance::advance_run`],

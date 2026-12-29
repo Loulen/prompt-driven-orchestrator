@@ -13,6 +13,8 @@
 //!   [`reap_policy`], [`auto_fail`], [`asked_end`] (the end a node asks for its
 //!   Run), [`child_awaiting`],
 //!   [`children_wait_retry`] (`pdo run wait` riding out a lost daemon).
+//! - [`run_stall`]: whether a Run is `running` with nothing left to move, and
+//!   [`stall_cause`]: what it waits for then.
 //! - [`build_cache`]: the Cache de build and what its purge reports.
 //! - [`review_comment`]: the review comments a Run folds.
 //! - [`run_summary`]: the Résumé de Run the lists read (ADR-0084),
@@ -90,6 +92,7 @@ pub mod run_worktrees;
 pub mod runner_loss;
 pub mod scheduler;
 pub mod set_aside;
+pub mod stall_cause;
 pub mod state;
 pub mod stream_liveness;
 pub mod switch_router;

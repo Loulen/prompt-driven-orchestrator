@@ -97,7 +97,8 @@ pub struct AssignmentRequest {
     /// Run's creator, whoever relaunches it.
     pub actor: Option<Actor>,
     /// Whether the Run is sandboxed. A sandboxed Run always stays on the
-    /// embedded Runner: the core ignores any other answer.
+    /// embedded Runner: the core ignores any other answer, but a refusal that
+    /// says it holds for it ([`AssignmentRefusal::sandboxed_too`]).
     pub sandboxed: bool,
     /// Whether the embedded Runner does not take this Run: an extension
     /// imposes the Sandbox there
@@ -249,7 +250,8 @@ pub enum Assignment {
     /// Nowhere, ever (API 0.46): no Runner can carry the Run. At its
     /// creation, the Run is not created: the caller gets the refusal (`409`,
     /// its reason and its remedy). A waiting Run refused later fails with
-    /// that reason. Ignored for a sandboxed Run.
+    /// that reason. Ignored for a sandboxed Run, unless the refusal says it
+    /// holds for it ([`AssignmentRefusal::sandboxed_too`]).
     Refused(AssignmentRefusal),
 }
 

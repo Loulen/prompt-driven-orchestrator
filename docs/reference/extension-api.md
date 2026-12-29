@@ -1399,8 +1399,9 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     keeps its own model) and, on a relaunch, the Runner that was lost (`relaunch_of`).
     `Host::pipeline_harnesses` reads the same fields before the Run exists. Asked once per Run,
     after its target and sandbox are frozen and before anything of it exists, and once per
-    relaunch after its Runner was lost. A sandboxed Run, or a Run whose repository has no
-    `origin` to push its branch to, stays embedded whatever the answer; a panic is `Embedded`.
+    relaunch after its Runner was lost. A sandboxed Run stays embedded whatever the answer, but a
+    refusal that says it holds for it (`sandboxed_too`, below); a Run whose repository has no
+    `origin` to push its branch to, whatever the answer; a panic is `Embedded`.
     `embedded_excluded` (contract 1.8) says that the embedded Runner does not take this Run
     ([Imposing the Sandbox](#imposing-the-sandbox-contract-18)): name one of your Runners or
     answer `Wait`; an `Embedded` answer has it wait too.
@@ -1711,7 +1712,10 @@ of them can carry a Run. A provider that never gives them behaves as before; one
   fire is recorded `refused` with your `reason` and `remedy` (its view says « Last fire refused »).
   `code` is yours, stable, for a program to branch on; `reason` and `remedy` are read by people.
   A waiting Run refused when asked again fails with the `error` sentence.
-- A sandboxed Run stays on the embedded Runner whatever the answer, as before. On a relaunch
+- A sandboxed Run stays on the embedded Runner whatever the answer, but a refusal built with
+  `AssignmentRefusal::for_sandboxed_too()` (contract 1.8, field `sandboxed_too`, `false` by
+  default): it is refused like any other. Use it when the reason does not depend on the Runner, for
+  instance no credentials to run its agents with. An earlier PDO ignores it. On a relaunch
   after a loss (`relaunch_of` set), `Wait` and `Refused` refuse the relaunch with why; the node
   stays interrupted and can be relaunched again later.
 

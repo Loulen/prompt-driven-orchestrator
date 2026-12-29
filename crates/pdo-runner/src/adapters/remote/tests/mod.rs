@@ -130,13 +130,20 @@ async fn a_run_that_waits_or_is_refused_is_on_no_runner_unless_sandboxed() {
     assert_eq!(
         w.registry
             .assign(&AssignmentRequest::new("r"), w.repo.path()),
-        Placed::Refused(refusal)
+        Placed::Refused(refusal.clone())
     );
-    // A sandboxed Run stays on the embedded Runner, whatever the answer.
+    // A sandboxed Run stays on the embedded Runner...
+    let sandboxed = AssignmentRequest::new("s").sandboxed(true);
     assert_eq!(
-        w.registry
-            .assign(&AssignmentRequest::new("s").sandboxed(true), w.repo.path()),
+        w.registry.assign(&sandboxed, w.repo.path()),
         Placed::embedded()
+    );
+    // ... unless the refusal says it holds for it.
+    let refusal = refusal.for_sandboxed_too();
+    *w.end.answer.lock().unwrap() = Some(Assignment::Refused(refusal.clone()));
+    assert_eq!(
+        w.registry.assign(&sandboxed, w.repo.path()),
+        Placed::Refused(refusal)
     );
     assert!(w.end.requests.lock().unwrap().is_empty());
     assert!(w.end.forgotten.lock().unwrap().is_empty());

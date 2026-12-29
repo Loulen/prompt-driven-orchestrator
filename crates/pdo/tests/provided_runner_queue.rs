@@ -48,13 +48,22 @@ fn seeded() -> tempfile::TempDir {
 
 /// `POST /runs` on the repository `root` the daemon serves.
 async fn post_run(daemon: &TestDaemon, root: &Path) -> (u16, Value) {
+    post_run_in(daemon, root, None).await
+}
+
+/// [`post_run`], its Sandbox chosen explicitly when `sandbox` says so.
+async fn post_run_in(daemon: &TestDaemon, root: &Path, sandbox: Option<&str>) -> (u16, Value) {
+    let mut body = json!({
+        "pipeline": PIPELINE,
+        "input": "hello",
+        "target_repo": root,
+    });
+    if let Some(profile) = sandbox {
+        body["sandbox"] = json!(profile);
+    }
     let resp = reqwest::Client::new()
         .post(format!("{}/runs", daemon.url()))
-        .json(&json!({
-            "pipeline": PIPELINE,
-            "input": "hello",
-            "target_repo": root,
-        }))
+        .json(&body)
         .send()
         .await
         .unwrap();
@@ -399,6 +408,24 @@ async fn a_refused_run_is_not_created_and_says_why_over_http_and_the_cli() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(5), "{stderr}");
     assert!(stderr.contains(&format!("error: {sentence}")), "{stderr}");
+    assert_eq!(f.daemon.get_json("/runs").await, json!([]), "no Run");
+}
+
+/// A refusal that says it holds for a sandboxed Run: the Sandbox chosen by
+/// hand is no way around it.
+#[tokio::test]
+async fn a_run_in_a_chosen_sandbox_is_refused_when_the_refusal_holds_for_it() {
+    let root = seeded();
+    let refusal = AssignmentRefusal::new(REFUSAL_CODE, REASON)
+        .with_remedy(REMEDY)
+        .for_sandboxed_too();
+    let f = daemon_at(root.path(), Answer::Refuse(refusal), false).await;
+    let (status, body) = post_run_in(&f.daemon, root.path(), Some("full")).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["code"], "run_refused", "{body}");
+    assert_eq!(body["refusal"]["remedy"], REMEDY, "{body}");
+    let asked = f.control.runners.requests();
+    assert!(asked[0].sandboxed, "{asked:?}");
     assert_eq!(f.daemon.get_json("/runs").await, json!([]), "no Run");
 }
 

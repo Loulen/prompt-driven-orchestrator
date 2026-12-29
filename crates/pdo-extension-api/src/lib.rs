@@ -258,7 +258,8 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `HostedSession::pilot_guard`; the versions of the harnesses only added
 /// `Host::harness_versions`, `HarnessVersions` and `HarnessVersionsRead`; the
 /// Plancher imposé of the Sandbox only added `Host::impose_sandbox`,
-/// `SandboxFloor` and `AssignmentRequest::embedded_excluded`; the
+/// `SandboxFloor` and `AssignmentRequest::embedded_excluded`; the refusal of
+/// a sandboxed Run only added `AssignmentRefusal::sandboxed_too`; the
 /// Dossier privé of a Run only added `RUN_PRIVATE_DIR`,
 /// `Extension::runner_private_dirs` and `RunnerPrivateDirs`; the Secrets
 /// confiés only added `RUN_SECRETS_DIR` and the provided methods

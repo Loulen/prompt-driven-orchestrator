@@ -24,6 +24,7 @@ mod routing_workspaces;
 mod sessions;
 
 pub use drain::{DrainLifted, DRAIN_WALK_PAUSE};
+use placed::refuses_sandboxed;
 pub use placed::{runner_name, Affectation, Placed};
 pub use ports::{PortConnection, PortRefused};
 pub use provided::{
@@ -125,12 +126,15 @@ impl RunnerRegistry {
         let overruled = |id: &RunnerId| self.tell_forgotten(&request.run_id, id);
         let runner = match answer {
             Assignment::Embedded => None,
-            Assignment::Wait | Assignment::Refused(_) if request.sandboxed => {
+            other if request.sandboxed && !refuses_sandboxed(&other) => {
                 warn!(
-                    "run {}: a sandboxed Run stays on the embedded Runner, whatever the \
+                    "run {}: a sandboxed Run stays on the embedded Runner, not where the \
                      provider answers",
                     request.run_id
                 );
+                if let Assignment::Runner(id) = &other {
+                    overruled(id);
+                }
                 None
             }
             Assignment::Wait => {
@@ -140,15 +144,6 @@ impl RunnerRegistry {
             Assignment::Refused(refusal) => {
                 self.record(&request.run_id, None);
                 return Placed::Refused(refusal);
-            }
-            Assignment::Runner(id) if request.sandboxed => {
-                warn!(
-                    "run {}: a sandboxed Run stays on the embedded Runner, whatever the \
-                     provider answers",
-                    request.run_id
-                );
-                overruled(&id);
-                None
             }
             Assignment::Runner(id) if self.still_draining(&id) => {
                 self.overrule_for_drain(&request.run_id, &id);

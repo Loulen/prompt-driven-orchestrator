@@ -13,6 +13,11 @@ pub struct AssignmentRefusal {
     pub reason: String,
     /// What to do about it, if anything can be done.
     pub remedy: Option<String>,
+    /// Whether it holds for a sandboxed Run too (contract 1.8). By default the
+    /// core ignores the refusal of a sandboxed Run and keeps it on the embedded
+    /// Runner: set it when the reason does not depend on the Runner (nothing to
+    /// run its agents with, for instance).
+    pub sandboxed_too: bool,
 }
 
 impl AssignmentRefusal {
@@ -21,11 +26,18 @@ impl AssignmentRefusal {
             code: code.into(),
             reason: reason.into(),
             remedy: None,
+            sandboxed_too: false,
         }
     }
 
     pub fn with_remedy(mut self, remedy: impl Into<String>) -> Self {
         self.remedy = Some(remedy.into());
+        self
+    }
+
+    /// Refuses a sandboxed Run too ([`sandboxed_too`](Self::sandboxed_too)).
+    pub fn for_sandboxed_too(mut self) -> Self {
+        self.sandboxed_too = true;
         self
     }
 }

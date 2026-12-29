@@ -1,6 +1,6 @@
 //! What the registry answers when asked where a Run runs.
 
-use pdo_extension_api::{AssignmentRefusal, RunnerId};
+use pdo_extension_api::{Assignment, AssignmentRefusal, RunnerId};
 
 /// Where a Run runs, as the registry answers it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,4 +50,10 @@ pub fn runner_name(provider: &dyn pdo_extension_api::RunnerProvider, id: &Runner
         Ok(name) if !name.trim().is_empty() => name,
         _ => id.to_string(),
     }
+}
+
+/// Whether the provider refuses the Run even sandboxed; any other answer
+/// leaves a sandboxed Run on the embedded Runner.
+pub(super) fn refuses_sandboxed(answer: &Assignment) -> bool {
+    matches!(answer, Assignment::Refused(refusal) if refusal.sandboxed_too)
 }

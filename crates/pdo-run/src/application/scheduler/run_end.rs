@@ -198,7 +198,7 @@ pub(super) struct Park<'a> {
 /// Nor for a loop that another member sent to its next lap since `decided_on`,
 /// the pass's snapshot: that lap runs, and the Run with it. A Run that waits for
 /// a loop keeps that reason when a node that does not follow the loop finds no
-/// way on ([`waits_with_its_loop`]).
+/// way on, or a pruning decided before that wait ([`waits_with_its_loop`]).
 ///
 /// The payload carries both a machine `reason_code` and a human `reason`
 /// (#601), and the region a region park is about (`awaiting_region_id`).
@@ -224,7 +224,7 @@ pub(super) async fn park(
     if run.as_ref().is_some_and(|run| lap(run) > lap(decided_on)) {
         return ActionOutcome::Progressed;
     }
-    if let (Some(run), Some(node_id)) = (&run, node_id) {
+    if let Some(run) = run.as_ref().filter(|_| region_id.is_none()) {
         if waits_with_its_loop(ctx.pipeline, run, node_id) {
             return ActionOutcome::Interrupted {
                 message: run.awaiting_reason.clone().unwrap_or_default(),

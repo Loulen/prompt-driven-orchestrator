@@ -57,7 +57,7 @@ mod regions;
 
 pub use collections::*;
 use diagnostics::*;
-pub use diagnostics::{loops_first, waits_with_its_loop};
+pub use diagnostics::{is_park_of_a_loop, loops_first, waits_with_its_loop};
 pub use edges::*;
 pub use end_wait::*;
 pub use forced_route::*;
@@ -67,6 +67,7 @@ pub use lap_release::*;
 pub use liveness::*;
 pub use loops::*;
 pub use region_caps::*;
+pub use regions::starts_a_lap;
 use regions::*;
 
 use std::collections::{HashMap, HashSet};

@@ -94,9 +94,7 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
     )
     .await;
 
-    // A park comes after what every node asks for: it stops the pass, and must not
-    // hold back a route forced from another node.
-    let mut parks = Vec::new();
+    let mut routed = Vec::new();
     for completed_node_id in &completed_node_ids {
         let source_iter = run_state
             .nodes
@@ -115,10 +113,27 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
             &frontmatter_fields,
             &frontmatter_by_node,
         );
+        routed.push((completed_node_id.as_str(), source_iter, actions));
+    }
+    // The last node to end is read first, and may lead to `End`: not over a loop
+    // that still waits for the person, or for the lap this command gives it.
+    let held_by_a_loop = routed.iter().any(|(node_id, _, actions)| {
+        actions.iter().any(|action| {
+            scheduler::is_park_of_a_loop(action)
+                || scheduler::starts_a_lap(&pipeline, node_id, action)
+        })
+    });
 
-        for action in &actions {
+    // A park comes after what every node asks for: it stops the pass, and must not
+    // hold back a route forced from another node.
+    let mut parks = Vec::new();
+    for (completed_node_id, source_iter, actions) in &routed {
+        for action in actions {
             if matches!(action, scheduler::SchedulerAction::Interrupt { .. }) {
-                parks.push((completed_node_id.as_str(), action.clone()));
+                parks.push((*completed_node_id, action.clone()));
+                continue;
+            }
+            if held_by_a_loop && *action == scheduler::SchedulerAction::Complete {
                 continue;
             }
             // `GuardSuperfluous`: schedule only MISSING work — never a node with a
@@ -128,7 +143,7 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
                 &spawn_ctx,
                 &run_state,
                 SpawnDedup::GuardSuperfluous,
-                source_iter,
+                *source_iter,
                 action,
             )
             .await

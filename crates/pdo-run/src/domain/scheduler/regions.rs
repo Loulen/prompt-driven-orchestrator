@@ -276,6 +276,19 @@ pub(super) fn handle_region_reentry(
     actions
 }
 
+/// Does `action`, asked by the routing of `source`, start the next lap of a bounded
+/// loop, or launch the first node of one already open?
+pub fn starts_a_lap(pipeline: &PipelineDef, source: &str, action: &SchedulerAction) -> bool {
+    match action {
+        SchedulerAction::LoopIterStarted { .. } => true,
+        SchedulerAction::Spawn { node_id, .. } => {
+            crate::domain::loop_region::bounded_region_reentered_by_edge(pipeline, source, node_id)
+                .is_some()
+        }
+        _ => false,
+    }
+}
+
 /// How the bounded loops that already left were left, replayed for the end of
 /// the Run ([`end_reached_action`]): the exit is decided by the member that
 /// closes the lap, with its frontmatter, and may start from another one, whose

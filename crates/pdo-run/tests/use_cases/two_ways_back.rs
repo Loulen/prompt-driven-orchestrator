@@ -98,6 +98,52 @@ async fn a_member_that_runs_out_of_laps_after_a_forced_route_parks_the_run() {
     }
 }
 
+/// Left by a forced route on one side and refused on the other, its target done:
+/// the Run at the state of [`waits_for_the_loop`].
+async fn refused_beside_a_forced_route() -> World {
+    let w = launch(&one_lap(&LEFT_FOR_Z, "a, c, d, z")).await;
+    end(&w, false, "a", 1, "x").await;
+    end(&w, false, "c", 1, "NONE").await;
+    command(&w, force_c_to_z()).await;
+    end(&w, false, "d", 1, "FAIL").await;
+    end(&w, false, "z", 1, "x").await;
+    waits_for_the_loop(&w, "refused");
+    w
+}
+
+/// A gesture that decides nothing for the loop does not end the Run, though `z`
+/// leads to `End`.
+#[tokio::test]
+async fn a_run_brought_back_on_a_refused_loop_does_not_complete() {
+    let same_cap =
+        serde_json::json!({ "kind": "set_region_max_iter", "region_id": "l", "max_iter": 1 });
+    for sent in [gesture("resume_run"), gesture("reopen_run"), same_cap] {
+        let w = refused_beside_a_forced_route().await;
+        command(&w, sent.clone()).await;
+        waits_for_the_loop(&w, &sent.to_string());
+    }
+}
+
+/// One more lap, as the message advises: it runs, then the Run ends.
+#[tokio::test]
+async fn a_lap_given_to_a_refused_loop_runs_before_the_run_ends() {
+    let bump = serde_json::json!({ "kind": "bump_region", "region_id": "l", "additional_iter": 1 });
+    let raise =
+        serde_json::json!({ "kind": "set_region_max_iter", "region_id": "l", "max_iter": 2 });
+    for sent in [bump, raise] {
+        let w = refused_beside_a_forced_route().await;
+
+        command(&w, sent.clone()).await;
+
+        assert_eq!(starts(&w).last().unwrap(), "a2", "{sent}");
+        assert_eq!(state(&w, "r1").status, RunStatus::Running, "{sent}");
+        end(&w, false, "a", 2, "x").await;
+        end(&w, false, "c", 2, "PASS").await;
+        end(&w, false, "d", 2, "x").await;
+        assert_eq!(state(&w, "r1").status, RunStatus::Completed, "{sent}");
+    }
+}
+
 /// Every refusal answered by a route of its own, or the loop itself routed out: the
 /// person decided for the whole loop, and the Run ends.
 #[tokio::test]

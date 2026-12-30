@@ -66,20 +66,31 @@ pub(super) fn unrouted_interrupt(
 /// waits for: a loop, before the nodes that only wait with it. A node after the
 /// loop keeps its place: the loop was left, and that node is the one with no way on.
 pub fn loops_first(pipeline: &PipelineDef, parks: &mut [(&str, SchedulerAction)]) {
-    let of_a_loop = |park: &SchedulerAction| matches!(park, SchedulerAction::Interrupt { region_id, .. } if region_id.is_some());
-    if !parks.iter().any(|(_, park)| of_a_loop(park)) {
+    if !parks.iter().any(|(_, park)| is_park_of_a_loop(park)) {
         return;
     }
-    parks.sort_by_key(|(id, park)| !of_a_loop(park) && !is_after_a_loop(pipeline, id));
+    parks.sort_by_key(|(id, park)| !is_park_of_a_loop(park) && !is_after_a_loop(pipeline, id));
 }
 
-/// `run` waits for a loop, and `node_id` found no way on: does the Run still wait
-/// for that loop? By the same order as [`loops_first`]: a node beside the loop, or
-/// one of its members, takes no blame from it.
-pub fn waits_with_its_loop(pipeline: &PipelineDef, run: &RunState, node_id: &str) -> bool {
+/// Does the Run wait for a loop by this action?
+pub fn is_park_of_a_loop(action: &SchedulerAction) -> bool {
+    matches!(
+        action,
+        SchedulerAction::Interrupt {
+            region_id: Some(_),
+            ..
+        }
+    )
+}
+
+/// `run` waits for a loop, and an `unrouted` park comes after: from `node_id`,
+/// which found no way on, or from a pruning. Does the Run still wait for that
+/// loop? By the same order as [`loops_first`]: a node beside the loop, or one of
+/// its members, takes no blame from it, nor does a branch the loop left untaken.
+pub fn waits_with_its_loop(pipeline: &PipelineDef, run: &RunState, node_id: Option<&str>) -> bool {
     run.is_parked_by_routing()
         && run.awaiting_region_id.is_some()
-        && !is_after_a_loop(pipeline, node_id)
+        && !node_id.is_some_and(|id| is_after_a_loop(pipeline, id))
 }
 
 /// Is `id` on a way from a loop to `End`, outside that loop?

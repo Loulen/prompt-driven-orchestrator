@@ -1,7 +1,7 @@
-//! The actor of a Run on a provided Runner survives what rebuilds the
-//! daemon's knowledge of it: a daemon restart restoring it, a lost Runner
-//! reached again holding it. Its git operations keep asking the credentials
-//! of its creator.
+//! The owner of a Run on a provided Runner, its creator and its Projet,
+//! survives what rebuilds the daemon's knowledge of it: a daemon restart
+//! restoring it, a lost Runner reached again holding it. Its git operations
+//! keep asking the credentials of that creator in that Projet.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -11,23 +11,23 @@ use pdo_kernel::extension_host::GitCredentials;
 
 use super::fake::*;
 use crate::application::registry::HeldRun;
-use crate::application::relay::NetworkGit;
+use crate::application::relay::{NetworkGit, RunOwner};
 
 const RUN: &str = "20261217-000001-abc0001";
 
-/// A `NetworkGit` recording the actor of every credentials asked.
+/// A `NetworkGit` recording the owner of every credentials asked.
 #[derive(Default)]
-struct SeenActors(Mutex<Vec<Option<Actor>>>);
+struct SeenOwners(Mutex<Vec<RunOwner>>);
 
-impl SeenActors {
-    fn last(&self) -> Option<Option<Actor>> {
+impl SeenOwners {
+    fn last(&self) -> Option<RunOwner> {
         self.0.lock().unwrap().last().cloned()
     }
 }
 
-impl NetworkGit for SeenActors {
-    fn credentials(&self, _url: &str, actor: Option<&Actor>, _clone: bool) -> GitCredentials {
-        self.0.lock().unwrap().push(actor.cloned());
+impl NetworkGit for SeenOwners {
+    fn credentials(&self, _url: &str, owner: &RunOwner, _clone: bool) -> GitCredentials {
+        self.0.lock().unwrap().push(owner.clone());
         GitCredentials::daemon()
     }
 }
@@ -39,25 +39,40 @@ fn alice() -> Actor {
     }
 }
 
+/// A Run Alice launched in the Projet `payments`.
+fn alices() -> RunOwner {
+    RunOwner {
+        actor: Some(alice()),
+        project: Some("payments".into()),
+    }
+}
+
+/// The Affectation asked for that Run.
+fn alices_request() -> AssignmentRequest {
+    AssignmentRequest::new(RUN)
+        .by(Some(alice()))
+        .in_project(Some("payments".into()))
+}
+
 fn workspace() -> PathBuf {
     PathBuf::from("/runner").join(RUN)
 }
 
-/// The actor the next fetch of the Run's mirror asks credentials for.
-fn fetch_actor(w: &World, seen: &SeenActors) -> Option<Option<Actor>> {
+/// The owner the next fetch of the Run's mirror asks credentials for.
+fn fetch_owner(w: &World, seen: &SeenOwners) -> Option<RunOwner> {
     seen.0.lock().unwrap().clear();
     let _ = w.registry.reset_mirror(RUN, w.repo.path());
     seen.last()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_restored_run_asks_git_credentials_for_its_creator() {
-    let seen = Arc::new(SeenActors::default());
+async fn a_restored_run_asks_git_credentials_for_its_creator_in_its_project() {
+    let seen = Arc::new(SeenOwners::default());
     let before = world_with_git(seen.clone());
-    let mut request = AssignmentRequest::new(RUN);
-    request.actor = Some(alice());
-    before.registry.assign(&request, before.repo.path());
-    assert_eq!(fetch_actor(&before, &seen), Some(Some(alice())));
+    before
+        .registry
+        .assign(&alices_request(), before.repo.path());
+    assert_eq!(fetch_owner(&before, &seen), Some(alices()));
 
     // The daemon restarts: a fresh registry restores the Run from its journal.
     let after = world_with_git(seen.clone());
@@ -65,36 +80,34 @@ async fn a_restored_run_asks_git_credentials_for_its_creator() {
     let repo = after.repo.path();
     after
         .registry
-        .restore(RUN, &r1, repo, &workspace(), Some(alice()));
-    assert_eq!(fetch_actor(&after, &seen), Some(Some(alice())));
+        .restore(RUN, &r1, repo, &workspace(), alices());
+    assert_eq!(fetch_owner(&after, &seen), Some(alices()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_without_creator_restored_keeps_the_local_operator() {
-    let seen = Arc::new(SeenActors::default());
+    let seen = Arc::new(SeenOwners::default());
     let w = world_with_git(seen.clone());
     let r1 = RunnerId::new("r1");
     w.registry
-        .restore(RUN, &r1, w.repo.path(), &workspace(), None);
-    assert_eq!(fetch_actor(&w, &seen), Some(None));
+        .restore(RUN, &r1, w.repo.path(), &workspace(), RunOwner::default());
+    assert_eq!(fetch_owner(&w, &seen), Some(RunOwner::default()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_restore_without_actor_keeps_the_adopted_one() {
-    let seen = Arc::new(SeenActors::default());
+async fn a_restore_without_owner_keeps_the_adopted_one() {
+    let seen = Arc::new(SeenOwners::default());
     let w = world_with_git(seen.clone());
-    let mut request = AssignmentRequest::new(RUN);
-    request.actor = Some(alice());
-    w.registry.assign(&request, w.repo.path());
+    w.registry.assign(&alices_request(), w.repo.path());
     let r1 = RunnerId::new("r1");
     w.registry
-        .restore(RUN, &r1, w.repo.path(), &workspace(), None);
-    assert_eq!(fetch_actor(&w, &seen), Some(Some(alice())));
+        .restore(RUN, &r1, w.repo.path(), &workspace(), RunOwner::default());
+    assert_eq!(fetch_owner(&w, &seen), Some(alices()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lost_runner_reached_again_keeps_the_creator_of_its_runs() {
-    let seen = Arc::new(SeenActors::default());
+async fn a_lost_runner_reached_again_keeps_the_owner_of_its_runs() {
+    let seen = Arc::new(SeenOwners::default());
     let w = world_with_git(seen.clone());
     assigned(&w, RUN);
     let r1 = RunnerId::new("r1");
@@ -104,7 +117,7 @@ async fn a_lost_runner_reached_again_keeps_the_creator_of_its_runs() {
         run_id: RUN.to_string(),
         daemon_root: w.repo.path().to_path_buf(),
         workspace_root: workspace(),
-        actor: Some(alice()),
+        owner: alices(),
     }];
     let registry = w.registry.clone();
     let id = r1.clone();
@@ -113,5 +126,5 @@ async fn a_lost_runner_reached_again_keeps_the_creator_of_its_runs() {
         .unwrap()
         .unwrap();
     assert!(!w.registry.is_lost(&r1));
-    assert_eq!(fetch_actor(&w, &seen), Some(Some(alice())));
+    assert_eq!(fetch_owner(&w, &seen), Some(alices()));
 }

@@ -12,7 +12,7 @@ use pdo_extension_api::{
 use super::super::{RemoteTimeouts, RemoteWiring};
 use crate::adapters::embedded::testing::{runner, FakeTmux};
 use crate::application::registry::Declaration;
-use crate::application::relay::{AgentApi, DaemonCredentials, NetworkGit};
+use crate::application::relay::{AgentApi, DaemonCredentials, NetworkGit, RunOwner};
 use crate::application::transport::Discard;
 use crate::application::{BoxFuture, Runner, RunnerConnector, RunnerRegistry};
 use crate::domain::contract::wire::MAX_FRAME_BYTES;
@@ -395,6 +395,6 @@ pub(super) fn assigned(w: &World, run: &str) {
         &RunnerId::new("r1"),
         w.repo.path(),
         &PathBuf::from("/runner").join(run),
-        None,
+        RunOwner::default(),
     );
 }

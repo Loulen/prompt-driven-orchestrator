@@ -111,7 +111,7 @@ pub enum Commands {
         #[arg(long, hide = true, conflicts_with_all = ["message", "hook", "lift"])]
         turn_ended: bool,
     },
-    /// Run by the harness's hooks of a node session (CORE-553). Not for agents.
+    /// Run by the harness's hooks of a node session. Not for agents.
     #[command(hide = true)]
     Hook {
         #[command(subcommand)]

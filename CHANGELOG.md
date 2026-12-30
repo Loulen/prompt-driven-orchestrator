@@ -15,6 +15,48 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.146.0
+
+- **Breaking**: a pipeline that holds a node of the old type `switch` or `loop` is now refused at
+  launch, and the message names the node and says how to write it today. Before, a `switch` started
+  the nodes of every branch, and a `loop` could leave its Run running for good. The editor still
+  opens such a pipeline, and a Run already in progress goes on. "Retry all" now checks the pipeline
+  before it archives the original Run, which stays in place when the launch is refused.
+
+## 2.145.10
+
+- A node still at work when its Run completes, is skipped or fails is now shown "Stopped", with the
+  reason (`the Run completed while this node was at work`), its timer stopped and its last terminal
+  output kept. It stayed "Running" for ever on a Run that was over. When a Run ends does not change.
+
+## 2.145.9
+
+- A `claude` node no longer loses two minutes, or hangs for ever in a subagent, on an `rm` whose
+  target Claude Code cannot read (`rm -f $DIR/*.png`, `cd /tmp/x; rm shots/*`): PDO refuses it at
+  once and tells the agent how to write it, and the preamble says how to delete files. What Claude
+  Code lets through still runs.
+- Any other permission question Claude Code leaves on the screen of a `claude` node, at any moment
+  of its session, now shows "Awaiting you" within seconds, with what to do in the terminal, instead
+  of a misleading "Running". The wait lifts once the question is answered. A question that counts
+  down to its own refusal alerts nobody.
+
+## 2.145.8
+
+- Restarting a node on a provided Runner no longer stops its agent and then refuses to start it
+  again. Starting the Pipeline Manager right after stopping it no longer answers that it is already
+  running, nor leaves a running Pipeline Manager that PDO shows as stopped.
+- The terminal of a node on a provided Runner no longer stays blank after a Restart: the size of the
+  browser, and what is typed, are kept when they arrive while the terminal opens.
+- `pdo complete` no longer gives up after 30 seconds and says that nothing was decided when the
+  completion is still on its way: it waits for the answer, and says when a Runner cut from PDO keeps
+  the completion for later. `pdo fail`, `skip`, `wait-user`, `reap`, `disk`, `run list` and `review`
+  wait for their answer too.
+
+## 2.145.7
+
+- Fixed: on a remote Runner, a Run clones, fetches and pushes with the git identity of its Project,
+  as New Run announces, also after a daemon restart or once the Run is resumed.
+
 ## 2.145.6
 
 - Ctrl+K: "Selection" is about the tab in front. With a pipeline open over a Run at work, Enter no

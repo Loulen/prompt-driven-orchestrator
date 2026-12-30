@@ -172,6 +172,10 @@ pub struct AugmentContext<'a> {
     /// dialog. Precomputed off the harness catalogue at spawn, like the other
     /// fields; `false` for a script node or a context built without a launch.
     pub question_tool_framed: bool,
+    /// The node's harness stops a removal it cannot read, and PDO's hook refuses
+    /// it (CORE-553): the preamble says how to delete files. Precomputed like
+    /// [`Self::question_tool_framed`]; `false` for a script node.
+    pub removals_guarded: bool,
     /// The branch the Run started from
     /// ([`crate::domain::run_branches::source_branch`]), which the session also
     /// receives as `PDO_SOURCE_BRANCH`; `None` for a Run cut from `HEAD`.
@@ -183,6 +187,13 @@ pub struct AugmentContext<'a> {
 /// (ADR-0051), never off the name. `None` (a script node) frames nothing.
 pub fn question_tool_framed(harness: Option<&str>) -> bool {
     harness.is_some_and(|h| pdo_harness::probes::question_tool(h).is_some())
+}
+
+/// Whether `harness` declares a removal guard
+/// ([`AugmentContext::removals_guarded`]), read off the catalogue as
+/// [`question_tool_framed`]. `None` (a script node) guards nothing.
+pub fn removals_guarded(harness: Option<&str>) -> bool {
+    harness.is_some_and(|h| pdo_harness::probes::removal_guard(h).is_some())
 }
 
 /// The prompt a session receives: the preamble, the author's prompt, the
@@ -324,6 +335,7 @@ mod tests {
             extension_preamble: None,
             public_url: None,
             question_tool_framed: false,
+            removals_guarded: false,
             source_branch: None,
         }
     }
@@ -988,6 +1000,31 @@ mod tests {
         assert!(preamble.contains("asked in text, then declared instead of waiting silently"));
         assert!(!preamble.contains("if it has one"));
         assert_generic_question_block(&preamble);
+    }
+
+    #[test]
+    fn a_harness_with_a_removal_guard_is_told_how_to_delete_files() {
+        // CORE-553: `claude` alone; neither another harness nor a script node.
+        let pipeline = sample_pipeline();
+        let vars = HashMap::new();
+        for (harness, told) in [(Some("claude"), true), (Some("pi"), false), (None, false)] {
+            let ctx = AugmentContext {
+                removals_guarded: removals_guarded(harness),
+                ..sample_ctx(&pipeline, &pipeline.nodes[0], &vars)
+            };
+            let preamble = build_preamble(&ctx);
+            assert_eq!(
+                preamble.contains(
+                    "## Deleting files\n\nGive `rm` a literal absolute path, or create a folder \
+                     with `mktemp -d` and delete that whole folder. Never give it a wildcard \
+                     behind a variable (`$DIR/*`), nor a relative path with a wildcard after a \
+                     `cd`: your harness stops such a command, and PDO refuses it.\n\n"
+                ),
+                told,
+                "{harness:?}"
+            );
+            assert_eq!(preamble.contains("Deleting files"), told, "{harness:?}");
+        }
     }
 
     #[test]

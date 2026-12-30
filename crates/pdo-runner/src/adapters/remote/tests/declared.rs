@@ -9,6 +9,7 @@ use pdo_extension_api::RunnerId;
 
 use super::fake::*;
 use crate::application::registry::HeldRun;
+use crate::application::relay::RunOwner;
 use crate::domain::contract::{DeclaredSession, SESSIONS_DECLARED_REVISION};
 
 const RUN: &str = "20261209-000001-abc0001";
@@ -28,7 +29,7 @@ fn run_on_runner() -> Vec<HeldRun> {
         run_id: RUN.to_string(),
         daemon_root: PathBuf::from("/daemon"),
         workspace_root: PathBuf::from("/runner").join(RUN),
-        actor: None,
+        owner: RunOwner::default(),
     }]
 }
 

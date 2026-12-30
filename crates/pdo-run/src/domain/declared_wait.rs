@@ -41,7 +41,7 @@ pub fn lap_awaiting_cause<'a>(events: &'a [Event], node_id: &str, iter: i64) -> 
 /// orchestrator parked on `pdo run wait` is working, not waiting on a human
 /// (CONTEXT.md § Durée active). Nor does `child_awaiting`, which is derived at
 /// read and never written to the log. A turn end (`turn_ended`, CORE-364) does:
-/// the agent gave the hand back to its human. A harness's dialog at start does
+/// the agent gave the hand back to its human. A harness's dialog does
 /// (CORE-400): the node waits on a person's answer; the request of a secret too.
 pub fn opens_declared_wait(cause: &str) -> bool {
     cause == AWAITING_CAUSE_DECLARED

@@ -256,7 +256,7 @@ async fn reserve_and_launch(
                     state
                         .sessions()
                         .started_named(&spawn.session_name, run_state.created_by.clone());
-                    // CORE-400: its harness may block on a dialog at start.
+                    // CORE-400: its harness may block on a dialog.
                     if let Some(agent) = &params.agent {
                         state.dialog_watch().watch(
                             spawn.key().clone(),

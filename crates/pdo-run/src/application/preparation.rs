@@ -21,7 +21,7 @@ use std::sync::Arc;
 use pdo_extension_api::RunnerId;
 use tracing::{info, warn};
 
-use crate::application::affectation::{record_assignment, Assigned};
+use crate::application::affectation::{owner_of, record_assignment, Assigned};
 use crate::application::events::{emit_run_event, load_events};
 use crate::application::paths::effective_repo_root;
 use crate::application::run_queue::{failure_payload, failure_sentence};
@@ -207,7 +207,7 @@ impl Runs {
             }
             let runner = RunnerId::new(preparation.runner.clone());
             self.runners()
-                .resume_preparation(&run_id, &runner, state.created_by.clone());
+                .resume_preparation(&run_id, &runner, owner_of(&state));
             info!(
                 "run {run_id}: its preparation on Runner `{}` resumes",
                 preparation.runner_name

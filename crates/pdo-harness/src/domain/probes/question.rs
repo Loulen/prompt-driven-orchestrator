@@ -5,6 +5,7 @@
 //! lifts the wait it opened. The harness's own hooks frame the tool instead: the
 //! one before it declares the wait, the one after it lifts it.
 
+use super::removal::REMOVAL_GUARD_TIMEOUT_SECS;
 use super::*;
 
 /// A harness's native question tool and the two hooks that frame it, as the
@@ -75,8 +76,13 @@ fn hook_entry(matcher: &str, command: &str) -> serde_json::Value {
 
 /// The claude-format settings body that frames `tool` with its two hooks, plus
 /// the `Stop` hook of the turn end: it declares the `turn_ended` wait (CORE-364),
-/// after `pdo complete --auto` when `autocomplete_turn_end` (ADR-0043).
-pub fn question_settings_json(tool: QuestionTool, autocomplete_turn_end: bool) -> String {
+/// after `pdo complete --auto` when `autocomplete_turn_end` (ADR-0043); and the
+/// hook of the removal `guard`, when the harness has one (CORE-553).
+pub fn question_settings_json(
+    tool: QuestionTool,
+    autocomplete_turn_end: bool,
+    guard: Option<RemovalGuard>,
+) -> String {
     let mut hooks = serde_json::Map::new();
     let stop = if autocomplete_turn_end {
         TURN_END_COMPLETE_THEN_WAIT_COMMAND
@@ -92,6 +98,11 @@ pub fn question_settings_json(tool: QuestionTool, autocomplete_turn_end: bool) -
         tool.after_hook.into(),
         hook_entry(tool.tool_name, QUESTION_LIFT_COMMAND),
     );
+    if let Some(guard) = guard {
+        let mut entry = hook_entry(guard.tool, REMOVAL_GUARD_COMMAND);
+        entry[0]["hooks"][0]["timeout"] = REMOVAL_GUARD_TIMEOUT_SECS.into();
+        hooks.insert(guard.event.into(), entry);
+    }
     serde_json::json!({ "hooks": hooks }).to_string()
 }
 
@@ -111,7 +122,8 @@ mod tests {
     #[test]
     fn the_settings_frame_the_tool_with_both_hooks_each_ending_on_exit_zero() {
         let v: serde_json::Value =
-            serde_json::from_str(&question_settings_json(CLAUDE_QUESTION_TOOL, false)).unwrap();
+            serde_json::from_str(&question_settings_json(CLAUDE_QUESTION_TOOL, false, None))
+                .unwrap();
         let before = &v["hooks"]["PreToolUse"][0];
         assert_eq!(before["matcher"], "AskUserQuestion");
         assert_eq!(
@@ -127,9 +139,12 @@ mod tests {
     #[test]
     fn the_turn_end_declares_the_wait_with_and_without_auto_completion() {
         let stop = |autocomplete: bool| {
-            let v: serde_json::Value =
-                serde_json::from_str(&question_settings_json(CLAUDE_QUESTION_TOOL, autocomplete))
-                    .unwrap();
+            let v: serde_json::Value = serde_json::from_str(&question_settings_json(
+                CLAUDE_QUESTION_TOOL,
+                autocomplete,
+                None,
+            ))
+            .unwrap();
             assert!(v["hooks"]["PreToolUse"].is_array());
             assert!(v["hooks"]["PostToolUse"].is_array());
             assert_eq!(v["hooks"]["Stop"][0]["matcher"], "");

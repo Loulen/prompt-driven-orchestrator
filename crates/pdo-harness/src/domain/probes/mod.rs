@@ -65,9 +65,11 @@ mod copilot;
 mod dialogs;
 mod dispatch;
 mod injection;
+mod permission_dialog;
 mod pi;
 mod question;
 mod question_keys;
+mod removal;
 mod sources;
 mod staging;
 
@@ -79,7 +81,8 @@ pub use capabilities::{
     can_cost, can_measure_context, capabilities, observed_identity_source, Capabilities,
 };
 pub use dialogs::{
-    blocking_dialog, has_blocking_dialogs, shown_dialog, HarnessDialog, CLAUDE_DIALOGS,
+    blocking_dialog, dialog_moment, has_blocking_dialogs, shown_dialog, DialogMoment,
+    HarnessDialog, CLAUDE_DIALOGS,
 };
 pub use dispatch::{
     background_work_open, can_count_steering, can_read_transcript, context_peak,
@@ -97,6 +100,7 @@ pub use question::{
     TURN_END_WAIT_COMMAND,
 };
 pub use question_keys::{Keystroke, QuestionAnswer, QuestionDialog, OTHER_MAX_CHARS};
+pub use removal::{removal_guard, RemovalGuard, CLAUDE_REMOVAL_GUARD, REMOVAL_GUARD_COMMAND};
 pub use sources::{
     BackgroundWorkSource, ContextUsageSource, CostSource, ObservedIdentity, ObservedIdentitySource,
     SteeringSource, SubagentLayout, TranscriptReading, TranscriptResolution, TurnEndSubstrate,
@@ -168,8 +172,14 @@ pub trait HarnessProbes: Sync {
     fn question_tool(&self) -> Option<QuestionTool> {
         None
     }
-    /// The dialogs this harness may block on at start, which only a person
-    /// may answer (CORE-400). Empty by default: nothing is recognized.
+    /// The hook that refuses at once a removal this harness would stop to ask a
+    /// person about, or `None` (no hook armed). CORE-553.
+    fn removal_guard(&self) -> Option<RemovalGuard> {
+        None
+    }
+    /// The dialogs this harness may block on, at start or while it works, which
+    /// only a person may answer (CORE-400). Empty by default: nothing is
+    /// recognized.
     fn blocking_dialogs(&self) -> &'static [HarnessDialog] {
         &[]
     }
@@ -372,6 +382,7 @@ mod tests {
         assert!(bare.context_peak("anything").is_none());
         assert!(bare.subagent_layout().is_none());
         assert!(bare.question_tool().is_none());
+        assert!(bare.removal_guard().is_none());
     }
 
     #[test]

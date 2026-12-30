@@ -3,16 +3,20 @@
 //! ([`pdo_harness::probes::HarnessDialog`]), and lifts once the dialog is
 //! gone from it. The core never answers it: the person does, in the terminal.
 //!
-//! One declaration per Tentative: once answered, a dialog still printed on the
-//! screen (a terminal that does not redraw) declares nothing again.
+//! A dialog of the start is declared once per Tentative: once answered, one
+//! still printed on the screen (a terminal that does not redraw) declares
+//! nothing again. A question asked while the agent works (CORE-553) is declared
+//! each time it stays on the screen for two readings in a row.
 //!
-//! An answer may exit the harness (Claude Code's « 2 »): its session ends on
-//! the dialog, and the node fails ([`exited_on_dialog`]), never interrupted as
-//! a session that died under its work.
+//! An answer to a dialog of the start may exit the harness (Claude Code's
+//! « 2 »): its session ends on the dialog, and the node fails
+//! ([`exited_on_dialog`]), never interrupted as a session that died under its
+//! work.
 
 use std::time::{Duration, SystemTime};
 
-use pdo_harness::probes::HarnessDialog;
+use pdo_harness::probes::{DialogMoment, HarnessDialog};
+use pdo_runner::AttemptKey;
 
 use crate::domain::event::{Event, EventKind};
 use crate::domain::state::{NodeStatus, RunState, AWAITING_CAUSE_HARNESS_DIALOG};
@@ -21,6 +25,8 @@ use crate::domain::state::{NodeStatus, RunState, AWAITING_CAUSE_HARNESS_DIALOG};
 pub const SOURCE_DIALOG_ANSWERED: &str = "harness_dialog_answered";
 
 /// The payload of the `NodeAwaitingUser` that declares the wait on `dialog`.
+/// `exits`: whether an answer may exit the harness, read by
+/// [`exited_on_dialog`]; a log without it is of the dialogs that may.
 pub fn awaiting_payload(dialog: &HarnessDialog) -> serde_json::Value {
     serde_json::json!({
         "cause": AWAITING_CAUSE_HARNESS_DIALOG,
@@ -30,6 +36,7 @@ pub fn awaiting_payload(dialog: &HarnessDialog) -> serde_json::Value {
             "title": dialog.title,
             "hint": dialog.hint,
             "summary": dialog.summary,
+            "exits": dialog.moment == DialogMoment::Start,
         },
     })
 }
@@ -45,7 +52,8 @@ pub const EXIT_ON_ANSWER: Duration = Duration::from_secs(10);
 /// The dialog (its one-clause summary) the harness of `(node_id, iter)` exited
 /// on, its session ended at `ended_at`: the Tentative still waits on it, or
 /// its wait lifted less than [`EXIT_ON_ANSWER`] before. `None`: the session
-/// died under its work, an incident.
+/// died under its work, an incident; so did one that ends on a question whose
+/// answers never exit the harness.
 pub fn exited_on_dialog(
     events: &[Event],
     node_id: &str,
@@ -80,10 +88,13 @@ pub fn exited_on_dialog(
 }
 
 /// The summary of the dialog a `NodeAwaitingUser` declared a wait on, if its
-/// cause is a harness's dialog.
+/// cause is a harness's dialog whose answer may exit it.
 fn dialog_summary(e: &Event) -> Option<String> {
     let payload = e.payload.as_ref()?;
     if payload.get("cause").and_then(|c| c.as_str()) != Some(AWAITING_CAUSE_HARNESS_DIALOG) {
+        return None;
+    }
+    if payload.pointer("/dialog/exits").and_then(|e| e.as_bool()) == Some(false) {
         return None;
     }
     Some(
@@ -145,10 +156,23 @@ pub enum DialogFacts {
     Answered,
     /// It runs, no dialog declared yet in this Tentative.
     Running,
-    /// It waits on its harness's dialog.
-    AwaitingDialog,
+    /// It waits on a dialog its harness shows at that moment.
+    AwaitingDialog(DialogMoment),
     /// It waits on something else (its agent's question, …).
     AwaitingOther,
+}
+
+/// What the watch reads on the terminal of a Tentative.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sight {
+    /// The dialog on the screen.
+    pub shown: Option<&'static HarnessDialog>,
+    /// It was there at the reading before too: a question PDO's hook refuses
+    /// (CORE-553) shows for an instant.
+    pub twice: bool,
+    /// The Tentative is still in the window where its harness may show a dialog
+    /// of its start.
+    pub starting: bool,
 }
 
 /// What the watch does next for one Tentative.
@@ -158,43 +182,62 @@ pub enum DialogStep {
     Declare(&'static HarnessDialog),
     /// The dialog is answered: lift the wait.
     Lift,
-    /// Look again at the next tick.
+    /// Look again later.
     Keep,
     /// Stop watching this Tentative.
     Done,
 }
 
 /// The next step of the watch of a Tentative whose node is `facts`, its
-/// terminal showing `shown`; `starting`: the Tentative is still in the window
-/// where its harness may show a dialog.
-pub fn next_step(
-    facts: &DialogFacts,
-    shown: Option<&'static HarnessDialog>,
-    starting: bool,
-) -> DialogStep {
+/// terminal read as `sight`. A Tentative is watched as long as it is the
+/// node's: its harness may ask at any time.
+pub fn next_step(facts: &DialogFacts, sight: Sight) -> DialogStep {
     match facts {
-        DialogFacts::Gone | DialogFacts::Answered => DialogStep::Done,
-        DialogFacts::AwaitingDialog if shown.is_some() => DialogStep::Keep,
-        DialogFacts::AwaitingDialog => DialogStep::Lift,
-        DialogFacts::Running => match shown {
-            Some(dialog) => DialogStep::Declare(dialog),
-            None if starting => DialogStep::Keep,
-            None => DialogStep::Done,
+        DialogFacts::Gone => DialogStep::Done,
+        DialogFacts::AwaitingDialog(moment)
+            if sight.shown.is_some_and(|dialog| dialog.moment == *moment) =>
+        {
+            DialogStep::Keep
+        }
+        DialogFacts::AwaitingDialog(_) => DialogStep::Lift,
+        DialogFacts::Running | DialogFacts::Answered => match sight.shown {
+            Some(dialog) if sight.declares(dialog, *facts == DialogFacts::Answered) => {
+                DialogStep::Declare(dialog)
+            }
+            _ => DialogStep::Keep,
         },
-        DialogFacts::AwaitingOther if starting => DialogStep::Keep,
-        DialogFacts::AwaitingOther => DialogStep::Done,
+        DialogFacts::AwaitingOther => DialogStep::Keep,
     }
 }
 
-/// The facts of Tentative `attempt` of `(node_id, iter)` in `run`, whose log
-/// is `events`.
+impl Sight {
+    /// Whether `dialog`, on the screen of a running node, is one to declare;
+    /// `answered`: the Tentative already declared one.
+    fn declares(&self, dialog: &HarnessDialog, answered: bool) -> bool {
+        match dialog.moment {
+            DialogMoment::Start => self.starting && !answered,
+            DialogMoment::AnyTime => self.twice,
+        }
+    }
+
+    /// Whether the Run's log may have something to say of a Tentative read as
+    /// `self`, no wait of its dialog known: a dialog that could be declared.
+    /// Otherwise the log is not read.
+    pub fn worth_the_log(&self) -> bool {
+        self.shown
+            .is_some_and(|dialog| self.declares(dialog, false))
+    }
+}
+
+/// The facts of the Tentative `key` in `run`, whose log is `events` and whose
+/// node runs on `harness`.
 pub fn dialog_facts(
     events: &[Event],
     run: &RunState,
-    node_id: &str,
-    iter: i64,
-    attempt: u32,
+    key: &AttemptKey,
+    harness: &str,
 ) -> DialogFacts {
+    let (node_id, iter) = (key.node_id.as_str(), key.iter);
     let Some(node) = run.nodes.get(node_id) else {
         return DialogFacts::Gone;
     };
@@ -204,7 +247,7 @@ pub fn dialog_facts(
         .find(|i| i.iter == iter)
         .map(|i| &i.status);
     if node.iter != iter
-        || crate::domain::attempt::current_attempt(events, node_id, iter) != attempt
+        || crate::domain::attempt::current_attempt(events, node_id, iter) != key.attempt
     {
         return DialogFacts::Gone;
     }
@@ -214,7 +257,10 @@ pub fn dialog_facts(
         }
         Some(NodeStatus::Running) => DialogFacts::Running,
         Some(NodeStatus::AwaitingUser) => match &node.awaiting {
-            Some(a) if a.cause == AWAITING_CAUSE_HARNESS_DIALOG => DialogFacts::AwaitingDialog,
+            Some(a) if a.cause == AWAITING_CAUSE_HARNESS_DIALOG => {
+                let id = a.dialog.as_ref().map_or("", |d| d.id.as_str());
+                DialogFacts::AwaitingDialog(pdo_harness::probes::dialog_moment(harness, id))
+            }
             _ => DialogFacts::AwaitingOther,
         },
         _ => DialogFacts::Gone,
@@ -250,6 +296,22 @@ mod tests {
         &CLAUDE_DIALOGS[0]
     }
 
+    /// The question `claude` asks while it works (CORE-553).
+    fn permission() -> &'static HarnessDialog {
+        CLAUDE_DIALOGS
+            .iter()
+            .find(|d| d.id == "permission_request")
+            .unwrap()
+    }
+
+    fn sight(shown: Option<&'static HarnessDialog>, twice: bool, starting: bool) -> Sight {
+        Sight {
+            shown,
+            twice,
+            starting,
+        }
+    }
+
     fn event(kind: EventKind, payload: Option<serde_json::Value>) -> Event {
         let node = (kind != EventKind::RunStarted).then(|| "n".to_string());
         Event {
@@ -283,14 +345,16 @@ mod tests {
     }
 
     fn facts(events: &[Event], attempt: u32) -> DialogFacts {
-        dialog_facts(events, &project(events).unwrap(), "n", 1, attempt)
+        let key = AttemptKey::new("r", "n", 1, attempt);
+        dialog_facts(events, &project(events).unwrap(), &key, "claude")
+    }
+
+    fn declared_on(dialog: &HarnessDialog) -> Event {
+        event(EventKind::NodeAwaitingUser, Some(awaiting_payload(dialog)))
     }
 
     fn declared() -> Event {
-        event(
-            EventKind::NodeAwaitingUser,
-            Some(awaiting_payload(dialog())),
-        )
+        declared_on(dialog())
     }
 
     #[test]
@@ -298,33 +362,96 @@ mod tests {
         let events = log(vec![]);
         assert_eq!(facts(&events, 1), DialogFacts::Running);
         assert_eq!(
-            next_step(&DialogFacts::Running, Some(dialog()), true),
+            next_step(&DialogFacts::Running, sight(Some(dialog()), false, true)),
             DialogStep::Declare(dialog())
         );
     }
 
     #[test]
-    fn a_node_without_the_dialog_is_left_alone_and_unwatched_once_started() {
-        assert_eq!(
-            next_step(&DialogFacts::Running, None, true),
-            DialogStep::Keep
-        );
-        assert_eq!(
-            next_step(&DialogFacts::Running, None, false),
-            DialogStep::Done
-        );
+    fn a_node_without_a_dialog_is_left_alone_and_watched_as_long_as_it_runs() {
+        for starting in [true, false] {
+            for facts in [DialogFacts::Running, DialogFacts::Answered] {
+                let nothing = sight(None, false, starting);
+                assert_eq!(next_step(&facts, nothing), DialogStep::Keep);
+                assert!(!nothing.worth_the_log());
+            }
+        }
+    }
+
+    #[test]
+    fn a_dialog_of_the_start_is_not_declared_once_the_node_works() {
+        // Its words may be quoted by then.
+        for twice in [false, true] {
+            let late = sight(Some(dialog()), twice, false);
+            assert_eq!(next_step(&DialogFacts::Running, late), DialogStep::Keep);
+            assert!(!late.worth_the_log());
+        }
     }
 
     #[test]
     fn the_wait_lifts_once_the_dialog_left_the_screen() {
         let events = log(vec![declared()]);
-        assert_eq!(facts(&events, 1), DialogFacts::AwaitingDialog);
+        let awaiting = DialogFacts::AwaitingDialog(DialogMoment::Start);
+        assert_eq!(facts(&events, 1), awaiting);
         assert_eq!(
-            next_step(&DialogFacts::AwaitingDialog, Some(dialog()), false),
+            next_step(&awaiting, sight(Some(dialog()), true, false)),
             DialogStep::Keep
         );
         assert_eq!(
-            next_step(&DialogFacts::AwaitingDialog, None, false),
+            next_step(&awaiting, sight(None, false, false)),
+            DialogStep::Lift
+        );
+    }
+
+    #[test]
+    fn a_question_seen_twice_in_a_row_declares_the_wait_at_any_time() {
+        for starting in [true, false] {
+            let once = sight(Some(permission()), false, starting);
+            assert_eq!(next_step(&DialogFacts::Running, once), DialogStep::Keep);
+            assert!(!once.worth_the_log(), "seen once, the log is not read");
+            let twice = sight(Some(permission()), true, starting);
+            assert!(twice.worth_the_log());
+            assert_eq!(
+                next_step(&DialogFacts::Running, twice),
+                DialogStep::Declare(permission())
+            );
+        }
+    }
+
+    #[test]
+    fn a_second_question_of_the_tentative_declares_a_second_wait() {
+        let answered = event(
+            EventKind::NodeResumed,
+            Some(serde_json::json!({ "source": SOURCE_DIALOG_ANSWERED })),
+        );
+        let events = log(vec![declared_on(permission()), answered]);
+        assert_eq!(facts(&events, 1), DialogFacts::Answered);
+        assert_eq!(
+            next_step(
+                &DialogFacts::Answered,
+                sight(Some(permission()), true, false)
+            ),
+            DialogStep::Declare(permission())
+        );
+    }
+
+    #[test]
+    fn the_wait_on_a_question_lifts_once_it_left_the_screen() {
+        // Gone, or its countdown is back (then no dialog is read).
+        let events = log(vec![declared_on(permission())]);
+        let awaiting = DialogFacts::AwaitingDialog(DialogMoment::AnyTime);
+        assert_eq!(facts(&events, 1), awaiting);
+        assert_eq!(
+            next_step(&awaiting, sight(Some(permission()), true, false)),
+            DialogStep::Keep
+        );
+        assert_eq!(
+            next_step(&awaiting, sight(None, false, false)),
+            DialogStep::Lift
+        );
+        // The words of a dialog of the start, quoted, do not hold its wait.
+        assert_eq!(
+            next_step(&awaiting, sight(Some(dialog()), true, false)),
             DialogStep::Lift
         );
     }
@@ -340,8 +467,8 @@ mod tests {
         ]);
         assert_eq!(facts(&events, 1), DialogFacts::Answered);
         assert_eq!(
-            next_step(&DialogFacts::Answered, Some(dialog()), true),
-            DialogStep::Done
+            next_step(&DialogFacts::Answered, sight(Some(dialog()), true, true)),
+            DialogStep::Keep
         );
     }
 
@@ -366,14 +493,14 @@ mod tests {
             Some(serde_json::json!({ "cause": "declared", "message": "Colour?" })),
         )]);
         assert_eq!(facts(&events, 1), DialogFacts::AwaitingOther);
-        assert_eq!(
-            next_step(&DialogFacts::AwaitingOther, None, true),
-            DialogStep::Keep
-        );
-        assert_eq!(
-            next_step(&DialogFacts::AwaitingOther, None, false),
-            DialogStep::Done
-        );
+        for shown in [None, Some(dialog()), Some(permission())] {
+            for starting in [true, false] {
+                assert_eq!(
+                    next_step(&DialogFacts::AwaitingOther, sight(shown, true, starting)),
+                    DialogStep::Keep
+                );
+            }
+        }
     }
 
     fn at_secs(ts: &str) -> SystemTime {
@@ -426,6 +553,25 @@ mod tests {
     }
 
     #[test]
+    fn a_session_dying_on_a_question_asked_at_work_did_not_exit_on_it() {
+        // CORE-553: no answer to it exits Claude Code.
+        let end = at_secs("2026-12-01T00:00:30Z");
+        let waiting = log(vec![declared_on(permission())]);
+        assert_eq!(exited_on_dialog(&waiting, "n", 1, end), None);
+        let lifted = log(vec![
+            declared_on(permission()),
+            resumed_at("2026-12-01T00:00:25Z"),
+        ]);
+        assert_eq!(exited_on_dialog(&lifted, "n", 1, end), None);
+        // A log older than `exits` is of a dialog that may exit it.
+        let mut old = declared();
+        let payload = old.payload.as_mut().unwrap();
+        let dialog = payload["dialog"].as_object_mut().unwrap();
+        assert_eq!(dialog.remove("exits"), Some(serde_json::json!(true)));
+        assert!(exited_on_dialog(&log(vec![old]), "n", 1, end).is_some());
+    }
+
+    #[test]
     fn the_exit_on_a_dialog_fails_the_node_and_parks_the_run_saying_what_was_asked() {
         let summary = "Claude Code asks to trust your organization's managed settings";
         let mut events = log(vec![declared()]);
@@ -458,6 +604,10 @@ mod tests {
     fn a_settled_node_is_gone() {
         let events = log(vec![event(EventKind::NodeCompleted, None)]);
         assert_eq!(facts(&events, 1), DialogFacts::Gone);
+        assert_eq!(
+            next_step(&DialogFacts::Gone, sight(Some(permission()), true, false)),
+            DialogStep::Done
+        );
     }
 
     #[test]

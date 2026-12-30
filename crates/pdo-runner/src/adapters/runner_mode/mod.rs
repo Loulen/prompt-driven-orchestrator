@@ -32,6 +32,7 @@ mod no_profiles;
 mod options;
 mod ports;
 mod prepare;
+mod probed;
 mod reference;
 mod relay;
 mod resume_point;
@@ -84,7 +85,7 @@ pub(crate) struct RunnerSide {
     /// The Tentatives launched here: what a `pdo complete` of a node's iteration completes.
     pub launched: Mutex<crate::domain::guarantees::CompletionTargets>,
     /// Every session launched here, probed with the heartbeat.
-    pub sessions: Mutex<HashSet<String>>,
+    pub sessions: Mutex<probed::ProbedSessions>,
     /// The sessions that run a Tentative, whose death the Runner tells
     /// (`SessionEnded`): untracked once the daemon ends them or their agent
     /// asked to complete.
@@ -136,6 +137,46 @@ pub(crate) struct RunnerSide {
 }
 
 impl RunnerSide {
+    /// A Runner that holds nothing yet. `inherited`: the sessions a previous
+    /// process left on its root, stopped.
+    fn new(
+        options: RunnerModeOptions,
+        embedded: Arc<EmbeddedRunner>,
+        tmux: Arc<dyn Tmux>,
+        link: Arc<CurrentLink>,
+        home: PathBuf,
+        inherited: Option<u32>,
+    ) -> Self {
+        Self {
+            references: reference::ReferenceStore::new(&options.root, options.reference),
+            options,
+            embedded,
+            tmux,
+            link,
+            home,
+            inherited_sessions_stopped: inherited,
+            instance: drain::new_instance(),
+            next_call: std::sync::atomic::AtomicU64::new(1),
+            runs: Mutex::default(),
+            launched: Mutex::default(),
+            sessions: Mutex::default(),
+            tentatives: Mutex::default(),
+            exits_pending: Mutex::default(),
+            calls: Mutex::default(),
+            terminals: terminal::Terminals::default(),
+            ports: ports::Ports::default(),
+            folders_reported: Mutex::default(),
+            gestures: gestures::SessionGestures::default(),
+            forgotten: Mutex::default(),
+            live_gate: Mutex::default(),
+            disk: Mutex::default(),
+            transcripts: transcripts::TranscriptRelay::default(),
+            drain: Drain::default(),
+            entrusting: end_of_run::Entrusting::default(),
+            harnesses: harnesses::HarnessProbe::default(),
+        }
+    }
+
     pub(crate) fn send(&self, message: &FromRunner) -> bool {
         self.link.send(to_frame(message)).is_ok()
     }
@@ -158,12 +199,6 @@ impl RunnerSide {
             *value = value.replace(marker, &own);
         }
     }
-}
-
-/// How long a dead pane waits for the beat that reads it: tmux's default, or
-/// twelve beats when they are slower.
-fn dead_pane_grace(heartbeat: Duration) -> Duration {
-    pdo_session::adapters::tmux::DEAD_PANE_GRACE.max(heartbeat * 12)
 }
 
 /// Run `pdo runner` until its link to the daemon closes and cannot be opened
@@ -215,7 +250,8 @@ pub async fn serve_until(
     // A session's pane outlives its process, so that its exit status and its
     // last lines can be told (`beat`), for many beats however slow they are.
     let tmux: Arc<dyn Tmux> = Arc::new(
-        TmuxCli::for_daemon(port).keeping_dead_panes_for(dead_pane_grace(options.heartbeat)),
+        TmuxCli::for_daemon(port)
+            .keeping_dead_panes_for(liveness::dead_pane_grace(options.heartbeat)),
     );
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -232,34 +268,14 @@ pub async fn serve_until(
             private_dirs: Some(options.private_dirs()),
         },
     );
-    let side = Arc::new(RunnerSide {
-        options: options.clone(),
+    let side = Arc::new(RunnerSide::new(
+        options.clone(),
         embedded,
         tmux,
-        link: current.clone(),
-        runs: Mutex::default(),
-        launched: Mutex::default(),
-        sessions: Mutex::default(),
-        tentatives: Mutex::default(),
-        exits_pending: Mutex::default(),
-        calls: Mutex::default(),
-        next_call: std::sync::atomic::AtomicU64::new(1),
-        terminals: terminal::Terminals::default(),
-        ports: ports::Ports::default(),
+        current.clone(),
         home,
-        folders_reported: Mutex::default(),
-        gestures: gestures::SessionGestures::default(),
-        forgotten: Mutex::default(),
-        live_gate: Mutex::default(),
-        disk: Mutex::default(),
-        transcripts: transcripts::TranscriptRelay::default(),
-        references: reference::ReferenceStore::new(&options.root, options.reference),
-        drain: Drain::default(),
-        inherited_sessions_stopped: inherited,
-        instance: drain::new_instance(),
-        entrusting: end_of_run::Entrusting::default(),
-        harnesses: harnesses::HarnessProbe::default(),
-    });
+        inherited,
+    ));
     info!(
         "pdo runner `{}` up: Runs under {}, agent API relayed on 127.0.0.1:{port}, {}",
         options.name,

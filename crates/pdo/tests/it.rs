@@ -45,6 +45,9 @@ mod admission_concurrency;
 #[path = "cli_complete_does_not_panic.rs"]
 mod cli_complete_does_not_panic;
 
+#[path = "cli_waits_past_thirty_seconds.rs"]
+mod cli_waits_past_thirty_seconds;
+
 #[path = "extension_identity.rs"]
 mod extension_identity;
 
@@ -56,6 +59,9 @@ mod actor_appearance;
 
 #[path = "actor_agent_default.rs"]
 mod actor_agent_default;
+
+#[path = "cli_hook.rs"]
+mod cli_hook;
 
 #[path = "cli_operator.rs"]
 mod cli_operator;
@@ -314,6 +320,11 @@ mod provided_runner_git_refusal;
 #[path = "provided_runner_preparation.rs"]
 mod provided_runner_preparation;
 
+// The git operations of a Run on a provided Runner name its Projet, after a
+// restart or a Reprise too (CORE-759).
+#[path = "provided_runner_git_project.rs"]
+mod provided_runner_git_project;
+
 // A seed larger than a frame of the link goes in several `Seed`s: the link
 // stays up and the next node launches (CORE-504).
 #[path = "provided_runner_seed.rs"]
@@ -333,7 +344,7 @@ mod provided_runner_leftovers;
 #[path = "provided_runner_port_mount.rs"]
 mod provided_runner_port_mount;
 
-// A harness blocked on a dialog at start awaits the user, on every Runner
+// A harness blocked on a dialog awaits the user, on every Runner
 // (CORE-400).
 #[path = "harness_dialog.rs"]
 mod harness_dialog;

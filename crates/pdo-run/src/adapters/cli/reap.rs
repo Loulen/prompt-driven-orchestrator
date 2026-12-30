@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result};
 
-use super::cli_daemon_url;
+use super::{cli_daemon_url, http_client};
 use crate::domain::reap_policy;
 use crate::domain::state::RunStatus;
 
@@ -59,10 +59,7 @@ pub fn run_reap(
     budget_secs: u64,
 ) -> Result<()> {
     let url = cli_daemon_url();
-    let client = reqwest::blocking::Client::builder()
-        .default_headers(pdo_kernel::env::cli_headers())
-        .build()
-        .unwrap_or_default();
+    let client = http_client();
     let listing = format!("{url}/runs/reapable?size=true");
 
     let list_runs = |client: &reqwest::blocking::Client| -> Result<Vec<reap_policy::ReapableRun>> {

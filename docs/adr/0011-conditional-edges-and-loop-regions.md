@@ -37,3 +37,9 @@ Le nombre de laps édité dans le pipeline du Run vaut pour la passe en cours. U
 `node_invalidated` porte pour cela un champ optionnel `from_lap: N`. Sans lui (Retry au lap 1, nœud hors boucle, relance de boucle, journal ancien), la réinitialisation reste entière. Une arête `repeated: true`, qui demande tous les laps, reçoit tous ceux d'avant `N`, comme le même lap sans Retry.
 
 Écarté : **garder le reviewer dans l'état, « complété au lap `N-1` »**. L'ordonnanceur lit un nœud réglé comme prêt quel que soit son lap : dans `a -> b -> c` avec `a -> c`, `c` partirait sans attendre `b`. Un nœud réinitialisé reste donc absent de l'état, et ses laps gardés ne servent qu'à la lecture des inputs.
+
+## Addendum (2026-12-30) : le lancement refuse les nœuds `switch` et `loop`
+
+**Un pipeline qui contient un nœud `type: switch` ou `type: loop` est refusé au lancement, quel que soit le chemin (New Run, CLI, API, Trigger).** Le message nomme le nœud et dit comment l'écrire aujourd'hui ; aucun Run n'est créé et le fichier reste intact. Le carve-out legacy ci-dessus ne vaut plus que pour la lecture : l'éditeur et la bibliothèque ouvrent encore ces fichiers, avec leur diagnostic, pour qu'on puisse les corriger. Un Run déjà en cours n'est pas concerné.
+
+Écarté : **convertir au lancement**. Un `switch` prend la première branche vraie, les edges déclenchent toutes celles qui le sont : deux conditions vraies ensemble lanceraient les deux branches.

@@ -30,6 +30,7 @@ fn answer_late(mut stream: TcpStream) {
     let request = String::from_utf8_lossy(&buf[..read]).into_owned();
     let path = request.split_whitespace().nth(1).unwrap_or_default();
     let (status, body) = answer_of(path);
+    // blocking: a thread of the fake server, no tokio runtime here
     std::thread::sleep(ANSWERED_AFTER);
     let _ = write!(
         stream,

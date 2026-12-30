@@ -1,7 +1,7 @@
 //! "Run now": a first-class fire, asked as the caller.
 
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
-use pdo_trigger::application::ports::RunNotStarted;
+use pdo_trigger::application::ports::{FetchTarget, RunNotStarted};
 use pdo_trigger::application::TriggerError;
 use pdo_trigger::domain::fire_decision::GuardResult;
 use serde_json::json;
@@ -35,7 +35,10 @@ async fn run_now_starts_the_run_records_it_and_leaves_the_schedule_alone() {
     assert_eq!(started[0].input, "x", "the template is the input");
     assert_eq!(
         w.repos.fetched.lock().unwrap().clone(),
-        vec![vec![REPO.to_string()]],
+        vec![vec![FetchTarget {
+            repo: REPO.to_string(),
+            branch: None
+        }]],
         "the remotes are refreshed before the cut"
     );
     assert_eq!(w.store.one(&id).unwrap().next_fire_at, scheduled);
@@ -50,6 +53,24 @@ async fn run_now_starts_the_run_records_it_and_leaves_the_schedule_alone() {
         w.host.asked.lock().unwrap().last().cloned(),
         Some((Actor::LocalOperator, fire(&id)))
     );
+}
+
+#[tokio::test]
+async fn a_fire_whose_branch_comes_from_an_unread_remote_is_refused_and_starts_nothing() {
+    let w = world();
+    let id = w.create_standard().await;
+    *w.repos.needed_unread.lock().unwrap() = Some("the remote `second` could not be read".into());
+    w.triggers
+        .run_now(&Actor::LocalOperator, &id)
+        .await
+        .unwrap();
+    let fire = &w.store.fires_of(&id)[0];
+    assert_eq!(fire.outcome, "refused");
+    assert_eq!(
+        fire.reason.as_deref(),
+        Some("the remote `second` could not be read")
+    );
+    assert_eq!(fire.run_id, None);
 }
 
 #[tokio::test]

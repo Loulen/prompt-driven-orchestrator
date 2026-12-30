@@ -3274,6 +3274,33 @@ mod tests {
         assert!(project(&events).unwrap().source_fetch_error.is_none());
     }
 
+    #[test]
+    fn run_started_projects_the_remotes_that_were_not_read() {
+        let second = serde_json::json!({
+            "remote": "second",
+            "url": "https://forge-b/acme/app.git",
+            "host": "forge-b",
+            "message": "refused",
+        });
+        let events = vec![make_event_with_payload(
+            EventKind::RunStarted,
+            None,
+            serde_json::json!({
+                "pipeline_name": "test-pipe",
+                "input": "do stuff",
+                "unread_remotes": [{ "remote": 3 }, second],
+            }),
+        )];
+        let state = project(&events).unwrap();
+        assert_eq!(
+            state.unread_remotes.len(),
+            1,
+            "an unreadable entry is left out"
+        );
+        assert_eq!(state.unread_remotes[0].host, "forge-b");
+        assert!(state.source_fetch_error.is_none());
+    }
+
     /// The historical-readability guarantee, at this key: a Run written by a newer
     /// binary naming a kind this one never heard of must still read back with its
     /// prose intact. A `kind` that is missing altogether degrades to `failed`

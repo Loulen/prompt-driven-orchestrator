@@ -63,7 +63,7 @@ function NoRepoNote({ projectName, reason }: { projectName: string | null; reaso
  */
 export default function WhereSection({ form, repoExplorerStartPath }: { form: NewRunForm; repoExplorerStartPath?: string }) {
   const {
-    branches, defaultSource, branchesLoading, sourceBranch, setSourceBranch, lastFetchAt, branchFetchError,
+    branches, defaultSource, branchesLoading, sourceBranch, setSourceBranch, lastFetchAt, branchFetchError, unreadRemotes,
     branchesFetching, refetchRemotes, rereadBranches, fastForward, targetRepo, repoValid,
     repoError, repoValidating, handleRepoChange, mode, secondaryRepos,
     recentRepos, updateSecondary, removeSecondary, addSecondary, settings,
@@ -264,6 +264,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
               fetching={branchesFetching}
               lastFetchAt={lastFetchAt}
               fetchError={branchFetchError}
+              unreadRemotes={unreadRemotes}
               onFetch={refetchRemotes}
               onReread={rereadBranches}
               onFastForward={fastForward}

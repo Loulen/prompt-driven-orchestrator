@@ -17,6 +17,7 @@ use crate::domain::project::{DeletedProject, Project, StoredSetting};
 use crate::domain::provisioning::{
     ProvisioningPlan, ProvisioningRules, ProvisioningScope, ScopedRules,
 };
+use crate::domain::remote_reads::Remote;
 use crate::domain::scaffold::{ScaffoldFile, ScaffoldOutcome};
 
 /// The future an async port method returns (the ports are `dyn`, D23).
@@ -185,19 +186,26 @@ pub trait ProjectDeletions: Send + Sync {
     fn project_deleted<'a>(&'a self, project_id: &'a str) -> BoxFuture<'a, ()>;
 }
 
+/// One remote to fetch, and what its host is given.
+#[derive(Debug, Clone)]
+pub struct RemoteFetch {
+    pub name: String,
+    pub credentials: GitCredentials,
+}
+
 /// Git. One adapter implements it, tested against real temporary repositories.
 pub trait Git: Send + Sync {
     /// `path` as a repository a Run can work in: absolute, a directory, a repo.
     fn validate_repository(&self, path: &str) -> Result<PathBuf, String>;
     /// The branches a Run can be cut from, read locally.
     fn branches(&self, repo: &Path) -> Result<BranchList, String>;
-    /// Fetch every remote with `credentials`; `None` on success, else why it
-    /// did not happen.
+    /// Fetch each of `remotes` on its own, with its credentials. In their
+    /// order: `None` for a remote that was read, else why it was not.
     fn fetch<'a>(
         &'a self,
         repo: &'a Path,
-        credentials: &'a GitCredentials,
-    ) -> BoxFuture<'a, Option<FetchError>>;
+        remotes: &'a [RemoteFetch],
+    ) -> BoxFuture<'a, Vec<Option<FetchError>>>;
     /// The default branche source of `repo`, `fixed` being the branch it
     /// fixes in a Projet, read from its local refs.
     fn default_source(&self, repo: &Path, fixed: Option<&str>) -> DefaultSource;
@@ -208,6 +216,9 @@ pub trait Git: Send + Sync {
         repo: &Path,
         branch: &str,
     ) -> Result<FastForwardDone, FastForwardRefused>;
+    /// The remotes of `repo`, `origin` first; empty without one, `Err` when
+    /// git cannot list them.
+    fn remotes(&self, repo: &Path) -> Result<Vec<Remote>, String>;
     /// The URL of `origin`, else of the first remote; `None` without one.
     fn remote_url(&self, repo: &Path) -> Option<String>;
     /// Create (or reuse) `<parent>/<name>` as a repository holding `files`.

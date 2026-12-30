@@ -99,6 +99,7 @@ function WhereRows({
               fetching={branchList.fetching}
               lastFetchAt={branchList.lastFetchAt}
               fetchError={branchList.fetchError}
+              unreadRemotes={branchList.unreadRemotes}
               onFetch={branchList.refetch}
               onReread={branchList.reread}
               onFastForward={branchList.fastForward}

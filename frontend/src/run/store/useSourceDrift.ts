@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchSourceDrift } from "../api/runs";
 import { fetchRemotes } from "../../workspace/api/repos";
+import { fetchErrorOf } from "../../workspace/model/unreadRemotes";
 import type { BranchFetchError } from "../../shared/generated/BranchFetchError";
 import type { RunState } from "../../shared/generated/RunState";
 import type { SourceDrift } from "../../shared/generated/SourceDrift";
@@ -50,6 +51,7 @@ export function useSourceDrift(run: RunState | null) {
   // CORE-383: a Run without repository has no source to drift from: never asked.
   const runId = run && !run.no_repo ? run.run_id : null;
   const repo = run?.target_repo ?? null;
+  const source = run?.source_branch ?? "";
 
   useEffect(() => {
     if (!runId) return;
@@ -81,7 +83,9 @@ export function useSourceDrift(run: RunState | null) {
     // local measurement and is recomputed either way (ADR-0070 §1).
     let fetchError: BranchFetchError | null;
     try {
-      fetchError = (await fetchRemotes(repo)).fetch_error;
+      const list = await fetchRemotes(repo);
+      const branch = list.branches.find((b) => b.name === source);
+      fetchError = fetchErrorOf(source, branch, list.fetch_error, list.unread_remotes ?? []);
     } catch (e) {
       fetchError = { kind: "failed", message: e instanceof Error ? e.message : String(e) };
     }
@@ -93,7 +97,7 @@ export function useSourceDrift(run: RunState | null) {
     } finally {
       setFetchingRun((f) => (f === runId ? null : f));
     }
-  }, [runId, repo, fetchingRun]);
+  }, [runId, repo, source, fetchingRun]);
 
   // Derived, not stored: a stale answer is one that names another Run.
   const current = answer.runId === runId ? answer : NOTHING;

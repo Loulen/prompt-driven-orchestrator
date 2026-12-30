@@ -1917,9 +1917,9 @@ operation and a short `label` naming what they provide:
 | `kind` | The operation | Its Actor |
 | --- | --- | --- |
 | `clone` | the full clone of a repository added by its URL; with an extension installed, also the check (`git ls-remote`) that the remote answers before a clone already on disk is reused | who adds it |
-| `fetch` | the fetch of every remote of a repository (New Run, its synchronisation) | who opens or syncs |
+| `fetch` | the fetch of one remote of a repository (New Run, its synchronisation, the creation of a Run), asked for each of its remotes | who opens, syncs or creates |
 | `skills` | the shallow clone of a Source de skills, to scan or import it | who scans or imports |
-| `trigger_fetch` | the fetch before a Trigger fires | the Trigger's last editor, else the Trigger itself |
+| `trigger_fetch` | the fetch of one remote before a Trigger fires, asked for each | the Trigger's last editor, else the Trigger itself |
 
 `GitOperation` also carries `project` (the Projet of the operation: the target of a clone, the
 one Projet holding the fetched repository, the Trigger's) and `url` (the remote as git is given
@@ -1929,10 +1929,14 @@ it). The clone captures its Actor's environment with the request: it runs in the
   secret through a credential helper: `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and
   `GIT_CONFIG_VALUE_<n>` (the helper), and the secret under a name of its own that the helper
   reads. Never write it inside the helper's command, which git hands to a shell.
-- **Scope the helper to its host.** A fetch reaches every remote of the repository (`git fetch
-  --all`) with the environment given for `url`, its `origin`. Key the helper by URL
+- **One operation per remote (contract 1.10).** A repository with several remotes is fetched one
+  remote at a time, side by side: `git_env` is asked for each, with **its** `url`, and what it
+  gives reaches that remote only. A remote that refuses does not keep the others from being read.
+  Before 1.10 it was asked once, for `origin`, and git read every remote with the answer.
+- **Scope the helper to its host.** A remote may redirect to another host, and a PDO before 1.10
+  reads every remote with one environment. Key the helper by URL
   (`credential.https://git.example.com.helper`), or have it answer only for the `host=` it is
-  asked about, so a secret never reaches another remote.
+  asked about, so a secret never reaches another host.
 - **The core keeps its own.** `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS`, `SSH_ASKPASS_REQUIRE=never`,
   the operator's `GIT_SSH_COMMAND` in batch mode and `LC_ALL=C` are never overwritten: such a
   name is dropped with a warning, as is a name that is no shell identifier. The first registered

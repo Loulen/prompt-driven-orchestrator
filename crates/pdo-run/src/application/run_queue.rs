@@ -36,7 +36,7 @@ pub use refusal::{
     failure_payload, failure_sentence, refusal_text, refused_sentence, GIT_CREDENTIALS_REFUSED,
     REFUSED_LEAD, RUN_REFUSED,
 };
-pub(crate) use refusal::{git_refused, refused};
+pub(crate) use refusal::{git_refused, refusal_answer, refused};
 
 /// The first preparation `events` record (CORE-441), if the Run was prepared.
 fn first_preparation(

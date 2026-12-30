@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use axum::http::StatusCode;
 use pdo_workspace::domain::branches::FetchError;
 use pdo_workspace::domain::provisioning;
+use pdo_workspace::domain::remote_reads::UnreadRemote;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -126,6 +127,11 @@ pub struct CreateRunRequest {
     /// its fetch-free cut by design (ADR-0070 §3).
     #[serde(skip)]
     pub source_fetch_error: Option<FetchError>,
+    /// The remotes of the primary repository the cut did not need and that
+    /// could not be read: the Run names them. `#[serde(skip)]` like
+    /// `source_fetch_error`: the daemon decides it, never a body.
+    #[serde(skip)]
+    pub unread_remotes: Vec<UnreadRemote>,
     /// The Actor of the Run's `run` × `create` (API 0.8): the caller of `POST
     /// /runs`, or the Trigger of a fire. `#[serde(skip)]` like
     /// `source_fetch_error`: the daemon decides it, never a body. Frozen into

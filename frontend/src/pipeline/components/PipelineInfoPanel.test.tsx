@@ -865,6 +865,21 @@ describe("PipelineInfoPanel — a Run cut after a failed pre-cut fetch (#804)", 
     expect(screen.getByTestId("run-source-fetch-error")).toHaveTextContent("source ref");
   });
 
+  it("names a remote the cut did not need and that was not read", () => {
+    const second = {
+      remote: "second",
+      url: "https://forge-b/acme/app.git",
+      host: "forge-b",
+      message: "The daemon's git credentials were refused for forge-b",
+    };
+    renderPanel(makeRun({ source_branch: "origin/main", unread_remotes: [second] }));
+    const box = screen.getByTestId("run-unread-remotes");
+    expect(box).toHaveTextContent("Remote not read");
+    expect(box).toHaveTextContent("second (forge-b)");
+    expect(box).toHaveTextContent(second.message);
+    expect(screen.queryByTestId("run-source-fetch-error")).toBeNull();
+  });
+
   it("does not turn the Run red — it did not fail", () => {
     renderPanel(
       makeRun({ status: "running", source_fetch_error: FETCH_ERROR } as Partial<RunState>),

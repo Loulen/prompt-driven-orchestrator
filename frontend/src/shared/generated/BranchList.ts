@@ -2,6 +2,7 @@
 import type { BranchFetchError } from "./BranchFetchError";
 import type { BranchRef } from "./BranchRef";
 import type { DefaultSource } from "./DefaultSource";
+import type { UnreadRemote } from "./UnreadRemote";
 
 /**
  * What `GET /repos/branches` and `POST /repos/fetch` both answer (#802).
@@ -21,8 +22,15 @@ last_fetch_at: string | null,
  * Only ever set by the fetch verb, and only when the fetch failed. The list
  * beside it is still the truth on disk — a failed fetch degrades the écart to
  * "unknown, as of `last_fetch_at`", it never empties the list (ADR-0070 §1).
+ * With several remotes, the failure of `origin`, else of every one.
  */
 fetch_error: BranchFetchError | null, 
+/**
+ * With several remotes, each one the fetch could not read: a Run cut
+ * from one of its branches is refused, any other one starts. Absent when
+ * they were all read.
+ */
+unread_remotes?: Array<UnreadRemote>, 
 /**
  * What a Run is cut from when nobody chooses a branch (ADR-0117): the default branch of
  * the remote, the branch the Projet fixes (`?fixed=`), or the local HEAD

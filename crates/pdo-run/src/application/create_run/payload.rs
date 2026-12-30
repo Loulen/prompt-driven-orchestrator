@@ -138,6 +138,9 @@ pub(super) async fn run_started(state: &Runs, frozen: Frozen<'_>) -> Started {
     if let Some(ref err) = req.source_fetch_error {
         run_payload["source_fetch_error"] = serde_json::json!(err);
     }
+    if !req.unread_remotes.is_empty() {
+        run_payload["unread_remotes"] = serde_json::json!(req.unread_remotes);
+    }
     // FREEZE the resolved fork point into `RunStarted`. A resolve failure leaves it
     // absent, and the read-side `run_diff_base` ladder recovers via `source_branch`,
     // then `HEAD`.

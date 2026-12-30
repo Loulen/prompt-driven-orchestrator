@@ -96,7 +96,8 @@ impl Launch {
 
     /// Give the network git operations of `actor` (an id, or a kind of
     /// Actor) these variables, named `label` in a failure; an empty `env`
-    /// removes them.
+    /// removes them. An `actor` followed by a space and a URL is given them
+    /// for that remote only, before what it is given for any.
     pub fn set_git_env(&self, actor: &str, env: NodeEnv, label: Option<String>) {
         let mut envs = self.git_envs.lock().unwrap();
         if env.is_empty() {
@@ -141,11 +142,10 @@ impl Launch {
     pub(super) fn git_env(&self, operation: &GitOperation) -> GitEnv {
         self.git_asks.lock().unwrap().push(operation.clone());
         let actor = actor_key(&operation.actor);
-        let given = self
-            .git_envs
-            .lock()
-            .unwrap()
-            .get(&actor)
+        let envs = self.git_envs.lock().unwrap();
+        let given = envs
+            .get(&format!("{actor} {}", operation.url))
+            .or_else(|| envs.get(&actor))
             .cloned()
             .unwrap_or_default();
         match self.git_hints.lock().unwrap().get(&actor) {

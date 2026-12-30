@@ -294,6 +294,117 @@ async fn the_fetch_before_a_fire_takes_the_credentials_of_the_triggers_last_edit
     );
 }
 
+/// A clone of `origin` with `second` beside it, both fetched once. Awaited, for
+/// the servers answer from the thread of the test.
+async fn clone_with_two_remotes(
+    origin: &AuthGitServer,
+    second: &AuthGitServer,
+    helper: &Path,
+    log: &Path,
+    dest: &Path,
+) {
+    let git = async |dir: &Path, secret: &str, args: &[&str]| {
+        let out = tokio::process::Command::new("git")
+            .args(args)
+            .envs(provided_env(helper, log, secret))
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .current_dir(dir)
+            .kill_on_drop(true)
+            .output();
+        let out = tokio::time::timeout(Duration::from_secs(60), out)
+            .await
+            .unwrap_or_else(|_| panic!("git {args:?} never ended"))
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "git {args:?}: {said}");
+    };
+    let parent = dest.parent().unwrap();
+    let to = dest.to_str().unwrap();
+    git(parent, &origin.secret, &["clone", "-q", &origin.url, to]).await;
+    std::fs::write(dest.join(".git/info/exclude"), ".pdo/\n").unwrap();
+    git(dest, "", &["remote", "add", "second", &second.url]).await;
+    git(dest, &second.secret, &["fetch", "-q", "second"]).await;
+}
+
+#[tokio::test]
+async fn each_remote_of_a_repository_is_read_with_its_own_identity() {
+    let (origin, second) = (AuthGitServer::start().await, AuthGitServer::start().await);
+    let scratch = tempfile::tempdir().unwrap();
+    let (ext, control) = TestExtension::new(Refusal::Nothing);
+    let daemon = TestDaemon::spawn_with_extensions(seed, ext.boxed())
+        .await
+        .unwrap();
+    let (helper, log) = write_helper(scratch.path());
+    let repo = scratch.path().join("app");
+    clone_with_two_remotes(&origin, &second, &helper, &log, &repo).await;
+    for server in [&origin, &second] {
+        control.launch.set_git_env(
+            &format!("alice {}", server.url),
+            provided_env(&helper, &log, &server.secret),
+            None,
+        );
+    }
+    let host = second.url.split('/').nth(2).unwrap().to_string();
+    let launch = |branch: &'static str| {
+        let (daemon, repo) = (&daemon, &repo);
+        async move {
+            let body = json!({
+                "pipeline": "solo", "input": "go", "target_repo": repo, "source_branch": branch,
+            });
+            call(daemon, "alice", reqwest::Method::POST, "/runs", Some(body)).await
+        }
+    };
+
+    // Each is read with its own: a Run starts from a branch of the second.
+    let (status, run) = launch("second/main").await;
+    assert_eq!(status, 201, "{run}");
+    let asked: Vec<_> = control.launch.git_asks();
+    let urls: Vec<_> = asked.iter().map(|op| op.url.as_str()).collect();
+    assert_eq!(urls, [origin.url.as_str(), second.url.as_str()]);
+    let detail = daemon
+        .get_json(&format!("/runs/{}", run["run_id"].as_str().unwrap()))
+        .await;
+    assert!(detail["unread_remotes"].is_null(), "{detail}");
+
+    // The second's identity withdrawn: a Run from origin starts and says it.
+    let second_env = format!("alice {}", second.url);
+    control
+        .launch
+        .set_git_env(&second_env, Default::default(), None);
+    for body in [json!({ "source_branch": "origin/main" }), json!({})] {
+        let mut body = body;
+        body["pipeline"] = json!("solo");
+        body["input"] = json!("go");
+        body["target_repo"] = json!(repo);
+        let (status, run) =
+            call(&daemon, "alice", reqwest::Method::POST, "/runs", Some(body)).await;
+        assert_eq!(status, 201, "{run}");
+        let detail = daemon
+            .get_json(&format!("/runs/{}", run["run_id"].as_str().unwrap()))
+            .await;
+        assert_eq!(detail["source_branch"], "origin/main", "{detail}");
+        assert_eq!(detail["unread_remotes"][0]["remote"], "second", "{detail}");
+        assert_eq!(detail["unread_remotes"][0]["host"], host.as_str());
+        assert!(detail["source_fetch_error"].is_null(), "{detail}");
+    }
+
+    // From a branch of the second: refused, naming its address and its host.
+    let (status, refused) = launch("second/main").await;
+    assert_eq!(status, 409, "{refused}");
+    assert_eq!(refused["code"], "run_refused");
+    assert_eq!(refused["refusal"]["code"], "git_credentials_refused");
+    let error = refused["error"].as_str().unwrap();
+    assert!(
+        error.starts_with(&format!(
+            "The Run is refused: the daemon's git credentials were refused for {host} \
+             while reading the remote `second` ({})",
+            second.url
+        )),
+        "{error}"
+    );
+    assert!(!helper_log(&log).contains("leaked"));
+}
+
 fn urlencode(text: &str) -> String {
     text.bytes()
         .map(|b| match b {

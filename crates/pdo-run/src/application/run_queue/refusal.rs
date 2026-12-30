@@ -24,6 +24,11 @@ pub(crate) fn refused(run_id: &str, refusal: &AssignmentRefusal) -> Refusal {
         "run {run_id} refused ({}): {}",
         refusal.code, refusal.reason
     );
+    refusal_answer(refusal)
+}
+
+/// The `409` of `refusal`, for a Run refused before it has an id.
+pub(crate) fn refusal_answer(refusal: &AssignmentRefusal) -> Refusal {
     (
         StatusCode::CONFLICT,
         serde_json::json!({

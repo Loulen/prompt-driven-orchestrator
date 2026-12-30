@@ -40,6 +40,7 @@ use pdo_kernel::extension_host::CreationRefusal;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use tracing::{info, warn};
 
+pub use default_branch::needed_remote_refusal;
 pub use materialize::reap_orphan_run_worktree;
 pub use request::{
     reject_unknown_create_run_fields, CreateRunRequest, CreateRunResponse, InputFile,
@@ -122,9 +123,13 @@ impl Runs {
                 return denied.into_response();
             }
         }
-        // A repository that names no branch: its default, fetched first.
-        self.apply_default_branches(actor, &mut req, session.is_some())
-            .await;
+        // The branch each repository is cut from, its remotes read first.
+        if let Err((status, body)) = self
+            .prepare_source_branches(actor, &mut req, session.is_some())
+            .await
+        {
+            return (status, Json(body)).into_response();
+        }
         // Then each extension checks its value, before any effect.
         if let Err(refusal) =
             self.extensions()

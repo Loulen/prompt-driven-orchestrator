@@ -9,6 +9,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use super::remote::remote_host;
+use super::remote_reads::UnreadRemote;
 
 /// A branch offered as a Run source: a local branch or a remote-tracking ref. `name`
 /// is the exact string the client posts back as `source_branch`, so a remote-tracking
@@ -68,7 +69,14 @@ pub struct BranchList {
     /// Only ever set by the fetch verb, and only when the fetch failed. The list
     /// beside it is still the truth on disk — a failed fetch degrades the écart to
     /// "unknown, as of `last_fetch_at`", it never empties the list (ADR-0070 §1).
+    /// With several remotes, the failure of `origin`, else of every one.
     pub fetch_error: Option<FetchError>,
+    /// With several remotes, each one the fetch could not read: a Run cut
+    /// from one of its branches is refused, any other one starts. Absent when
+    /// they were all read.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<UnreadRemote>>", optional)]
+    pub unread_remotes: Vec<UnreadRemote>,
     /// What a Run is cut from when nobody chooses a branch (ADR-0117): the default branch of
     /// the remote, the branch the Projet fixes (`?fixed=`), or the local HEAD
     /// without a remote. `None` only when it could not be read.

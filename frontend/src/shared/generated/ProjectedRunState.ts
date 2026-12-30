@@ -31,6 +31,7 @@ import type { SourceFetchError } from "./SourceFetchError";
 import type { StartNodeInfo } from "./StartNodeInfo";
 import type { SwitchState } from "./SwitchState";
 import type { TreeCost } from "./TreeCost";
+import type { UnreadRemote } from "./UnreadRemote";
 
 export type ProjectedRunState = { run_id: string, status: RunStatus, pipeline_name: string, name?: string, input: string | null, 
 /**
@@ -217,14 +218,14 @@ archive_incomplete?: ArchiveIncomplete,
  */
 secrets?: RunSecrets, source_branch?: string, 
 /**
- * Why the **pre-cut fetch** of the Trigger fire that created this Run failed
- * (#804, ADR-0070 §1), frozen from the `RunStarted` payload.
- *
- * Set ONLY on a fired Run whose fetch did not happen: a manual Run's form
- * fetched before, a CLI-created child never does (ADR-0070 §3). **Not** a
- * failure signal: it drives a sentence, never `status` nor liveness.
+ * Why the **pre-cut fetch** failed (#804, ADR-0070 §1), frozen from the
+ * `RunStarted` payload. It drives a sentence, never `status` nor liveness.
  */
 source_fetch_error?: SourceFetchError, 
+/**
+ * The remotes the cut did not need, that could not be read. Frozen too.
+ */
+unread_remotes?: Array<UnreadRemote>, 
 /**
  * The commit `pdo/run-<id>` was cut from at Run start — the run's fork point,
  * FROZEN here from the `RunStarted` payload (#417), same immutability posture as

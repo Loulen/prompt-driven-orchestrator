@@ -246,7 +246,7 @@ export default function App() {
   // CORE-112: what the command field lists and acts on.
   usePaletteHostSync(
     { runs, triggers, openRun: handleSelectRun, openTrigger: launch.handleSelectTrigger, openNewRunModal, openSettings, openStats, closeSurfaces: surfaces.closeSurfaces },
-    { selectedTrigger, selectedRun, editTab, canvas: selection, pipelines },
+    { selected, selectedTrigger, selectedRun, editTab, canvas: selection, pipelines },
   );
 
   const leftPanel = (

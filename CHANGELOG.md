@@ -15,6 +15,11 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.145.7
+
+- Fixed: on a remote Runner, a Run clones, fetches and pushes with the git identity of its Project,
+  as New Run announces, also after a daemon restart or once the Run is resumed.
+
 ## 2.145.6
 
 - Ctrl+K: "Selection" is about the tab in front. With a pipeline open over a Run at work, Enter no

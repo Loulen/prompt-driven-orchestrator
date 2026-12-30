@@ -4123,6 +4123,40 @@ mod tests {
         assert!(wire.get("invalidated").is_none(), "never on the wire");
     }
 
+    /// `b` was launched between the read of the Run and the command.
+    #[test]
+    fn a_command_resets_the_skipped_nodes_it_names_and_no_other() {
+        let skipped = |node_id| {
+            let mut event = make_event_with_payload(
+                EventKind::NodeCompleted,
+                Some(node_id),
+                serde_json::json!({ "skipped": true, "source": AUTO_SKIP_UNREACHABLE_SOURCE }),
+            );
+            event.iter = Some(1);
+            event
+        };
+        let events = vec![
+            make_event_with_payload(
+                EventKind::RunStarted,
+                None,
+                serde_json::json!({ "pipeline_name": "reset-test" }),
+            ),
+            skipped("a"),
+            make_event(EventKind::NodeStarted, Some("b"), Some(1)),
+            skipped("c"),
+            make_event_with_payload(
+                EventKind::CommandIssued,
+                None,
+                serde_json::json!({ "command": "reopen_run", "reset_nodes": ["a", "b"] }),
+            ),
+        ];
+
+        let state = project(&events).unwrap();
+        assert!(!state.nodes.contains_key("a"));
+        assert_eq!(state.nodes["b"].status, NodeStatus::Running);
+        assert!(state.is_pruned("c"));
+    }
+
     /// `worker` settled by each `(kind, lap)`, in a Run otherwise empty.
     fn worker_laps(laps: &[(EventKind, i64)]) -> Vec<Event> {
         let mut events = vec![make_event_with_payload(
@@ -4260,6 +4294,15 @@ mod tests {
         assert!(state.is_pruned("worker") && !state.delivers_nothing("worker"));
         assert_eq!(state.completed_iters("worker"), [2]);
         assert_eq!(state.latest_completed_iter("worker"), Some(2));
+
+        events.push(make_event_with_payload(
+            EventKind::CommandIssued,
+            None,
+            serde_json::json!({ "command": "resume_run", "reset_nodes": ["worker"] }),
+        ));
+        let state = project(&events).unwrap();
+        assert!(!state.nodes.contains_key("worker"), "its skip taken back");
+        assert_eq!(state.completed_iters("worker"), [2]);
 
         let mut never_ran = worker_laps(&[]);
         never_ran.push(skipped);

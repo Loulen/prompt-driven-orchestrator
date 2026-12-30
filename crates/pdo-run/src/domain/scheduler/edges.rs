@@ -127,6 +127,7 @@ pub(super) fn route_outgoing_edges(
         None
     };
 
+    let edge_vars = vars_read_by(pipeline, run_state, completed_node_id, resolved_vars);
     // Conditional routing on edges (ADR-0011), multi-match: every edge whose
     // `when:` is satisfied fires; an `else` edge fires iff no sibling on the same
     // source port matched. Switch nodes keep their own port-based routing via
@@ -144,7 +145,7 @@ pub(super) fn route_outgoing_edges(
         let edge_refs: Vec<&pdo_pipeline::domain::pipeline::EdgeDef> =
             outgoing.iter().map(|(_, e)| *e).collect();
         let fired =
-            edge_router::fired_edges(&edge_refs, frontmatter_fields, resolved_vars, source_iter);
+            edge_router::fired_edges(&edge_refs, frontmatter_fields, &edge_vars, source_iter);
         outgoing
             .iter()
             .filter(|(_, e)| fired.iter().any(|f| std::ptr::eq(*f, *e)))
@@ -188,7 +189,7 @@ pub(super) fn route_outgoing_edges(
                     raw_msg,
                     completed_node_id,
                     source_iter,
-                    resolved_vars,
+                    &edge_vars,
                     frontmatter_fields,
                 ));
             } else if check_all_upstream_completed(
@@ -305,7 +306,8 @@ pub(super) fn route_outgoing_edges(
                     resolved_vars,
                 );
 
-                if all_upstream_done {
+                let laps = Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars);
+                if all_upstream_done && !laps.late_into_a_join(completed_node_id, target_id) {
                     if let Some(next_iter) = forward_spawn_iter(
                         pipeline,
                         run_state,

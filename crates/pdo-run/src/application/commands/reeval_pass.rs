@@ -54,39 +54,26 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
         }
     }
 
-    // A `bump_region` raises the region's effective `max_iter`. When that cap is a
-    // `$var`, bumping the variable is what lifts the `iter >= max` exit guard so the
-    // region runs the extra laps; a literal cap is the region engine's own bound and
-    // reads the recorded route directly.
-    let region_routes = projection::collect_region_routes(&events);
-    for (region_id, route) in &region_routes {
-        if route.bumped_by <= 0 {
-            continue;
-        }
-        if let Some(region) = pipeline.loops.iter().find(|r| &r.id == region_id) {
-            if let Some(serde_yaml::Value::String(s)) = &region.max_iter {
-                if let Some(var_name) = s.strip_prefix('$') {
-                    if let Some(val) = resolved_vars.get_mut(var_name) {
-                        if let Some(n) = val.as_i64() {
-                            *val = serde_yaml::Value::Number(serde_yaml::Number::from(
-                                n + route.bumped_by,
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     // Settled-complete nodes whose edges might now fire with updated vars. A
     // `Skipped` node counts too: its edges re-evaluate exactly like a `Completed`
-    // node's.
-    let completed_node_ids: Vec<String> = run_state
+    // node's. The last one to end comes first: if the Run was parked, it is by that
+    // one, and the order never changes from one pass to the next.
+    let mut completed_node_ids: Vec<String> = run_state
         .nodes
         .values()
         .filter(|n| n.status.is_settled_complete())
         .map(|n| n.node_id.clone())
         .collect();
+    completed_node_ids.sort_by_cached_key(|id| {
+        let ended = |e: &event::Event| {
+            use event::EventKind::{NodeAutoCompleted, NodeCompleted};
+            matches!(e.kind, NodeCompleted | NodeAutoCompleted) && e.node_id.as_ref() == Some(id)
+        };
+        (
+            std::cmp::Reverse(events.iter().rposition(ended)),
+            id.clone(),
+        )
+    });
 
     let spawn_ctx = SpawnContext {
         pipeline: &pipeline,
@@ -107,6 +94,7 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
     )
     .await;
 
+    let mut routed = Vec::new();
     for completed_node_id in &completed_node_ids {
         let source_iter = run_state
             .nodes
@@ -125,8 +113,29 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
             &frontmatter_fields,
             &frontmatter_by_node,
         );
+        routed.push((completed_node_id.as_str(), source_iter, actions));
+    }
+    // The last node to end is read first, and may lead to `End`: not over a loop
+    // that still waits for the person, or for the lap this command gives it.
+    let held_by_a_loop = routed.iter().any(|(node_id, _, actions)| {
+        actions.iter().any(|action| {
+            scheduler::is_park_of_a_loop(action)
+                || scheduler::starts_a_lap(&pipeline, node_id, action)
+        })
+    });
 
-        for action in &actions {
+    // A park comes after what every node asks for: it stops the pass, and must not
+    // hold back a route forced from another node.
+    let mut parks = Vec::new();
+    for (completed_node_id, source_iter, actions) in &routed {
+        for action in actions {
+            if matches!(action, scheduler::SchedulerAction::Interrupt { .. }) {
+                parks.push((*completed_node_id, action.clone()));
+                continue;
+            }
+            if held_by_a_loop && *action == scheduler::SchedulerAction::Complete {
+                continue;
+            }
             // `GuardSuperfluous`: schedule only MISSING work — never a node with a
             // live iteration, never a completed one — on the pass-1 snapshot (INV-2).
             match scheduler_interpreter::interpret(
@@ -134,7 +143,7 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
                 &spawn_ctx,
                 &run_state,
                 SpawnDedup::GuardSuperfluous,
-                source_iter,
+                *source_iter,
                 action,
             )
             .await
@@ -163,6 +172,20 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
                 }
             }
         }
+    }
+
+    scheduler::loops_first(&pipeline, &mut parks);
+    for (_, park) in &parks {
+        let policy = SpawnDedup::GuardSuperfluous;
+        let parked =
+            scheduler_interpreter::interpret(state, &spawn_ctx, &run_state, policy, 1, park);
+        summary.terminal = match parked.await {
+            ActionOutcome::Completed => Some(ReEvalTerminal::Completed),
+            ActionOutcome::Halted { message } => Some(ReEvalTerminal::Halted(message)),
+            ActionOutcome::Interrupted { message } => Some(ReEvalTerminal::Interrupted(message)),
+            _ => continue,
+        };
+        return summary;
     }
 
     // Pass 1 may have appended events; re-project so pass 2 sees fresh state.

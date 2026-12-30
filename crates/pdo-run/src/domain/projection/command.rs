@@ -1,7 +1,9 @@
 //! `CommandIssued`: what the Pipeline Manager asked of the Run.
 
-use crate::domain::event::Event;
+use crate::domain::event::{Event, RESET_NODES};
 use crate::domain::state::*;
+
+use super::node_incident::node_unskipped;
 
 /// `CommandIssued`: the projection-relevant manager/operator commands. A command
 /// dispatcher by nature — `resume_run` re-opens a terminal run and `end_region`
@@ -79,6 +81,13 @@ pub(super) fn apply_command_event(state: &mut RunState, event: &Event) {
                 stays
             });
         }
+        // The branches not taken this command takes back, all in this one step
+        // (CORE-688). Not a node launched since the command read the Run.
+        for node_id in payload[RESET_NODES].as_array().into_iter().flatten() {
+            if let Some(node_id) = node_id.as_str().filter(|id| state.is_pruned(id)) {
+                node_unskipped(state, node_id);
+            }
+        }
         // #199: `end_region` CLOSES the region — the projection
         // marks its loop state done so the scheduler's region
         // engine routes the exit instead of starting a phantom lap.
@@ -103,14 +112,15 @@ pub(super) fn apply_command_event(state: &mut RunState, event: &Event) {
             }
         }
         // #600 / ADR-0011: `set_region_max_iter` raises a bounded region's cap in
-        // flight. Absolute and last-write-wins (unlike `bump_region`, which is
-        // additive) — the operator names the total number of laps they want, not a
-        // delta. The scheduler reads this override in place of the region's declared
+        // flight. Absolute and last-write-wins: the operator names the total number
+        // of laps they want. `bump_region` names a delta, and records the total it
+        // comes to beside it (a log older than that has none: nothing to fold). The
+        // scheduler reads this override in place of the region's declared
         // `max_iter`, so it lifts a literal cap and a `$var` cap the same way. A
         // non-positive cap is ignored (a region is never made zero-lap by a stray
         // command); the source of truth stays the append-only log, so the raise
         // holds across a reopen re-projection.
-        if cmd == Some("set_region_max_iter") {
+        if matches!(cmd, Some("set_region_max_iter" | "bump_region")) {
             if let (Some(region_id), Some(n)) = (
                 payload.get("region_id").and_then(|v| v.as_str()),
                 payload.get("max_iter").and_then(|v| v.as_i64()),

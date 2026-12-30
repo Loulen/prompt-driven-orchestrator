@@ -200,6 +200,14 @@ pub(super) fn node_invalidated(state: &mut RunState, event: &Event) {
     }
 }
 
+/// Take back the skip of `node_id`, a branch not taken: it may run again. The
+/// laps a Retry kept readable before that skip stay so (CORE-643).
+pub(super) fn node_unskipped(state: &mut RunState, node_id: &str) {
+    if state.nodes.remove(node_id).is_some() {
+        state.invalidated.insert(node_id.to_string());
+    }
+}
+
 pub(super) fn frontmatter_retry_pending(state: &mut RunState, event: &Event) {
     if let Some(ref node_id) = event.node_id {
         if let Some(node) = state.nodes.get_mut(node_id) {

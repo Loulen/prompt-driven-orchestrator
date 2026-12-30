@@ -4,9 +4,14 @@
 //!
 //! - [`edges`]: what a completed node's outgoing edges ask for.
 //! - [`regions`], [`loops`], [`collections`]: the loop regions, the legacy
-//!   `loop` node, the collection fan-out and its barrier.
+//!   `loop` node, the collection fan-out and its barrier; [`region_caps`]: the
+//!   caps a bounded region applies.
 //! - [`diagnostics`]: why a convergence went `unrouted`.
-//! - [`liveness`]: the nodes the Run can no longer reach.
+//! - [`liveness`]: the nodes the Run can no longer reach; [`forced_route`]: the
+//!   ones a `force_route` is about to launch.
+//! - [`lap_in_progress`]: what the lap in progress of a bounded loop still owes
+//!   to the nodes that wait in it, or after it; [`lap_release`]: what starts
+//!   when it no longer does.
 //! - [`end_wait`]: the end of a Run whose started nodes are still alive
 //!   (ADR-0086).
 //! - [`dispatcher`]: the nodes ready to spawn, and the ones the session cap
@@ -25,25 +30,45 @@ mod edges;
 mod end_wait;
 #[cfg(test)]
 mod forced_end_tests;
+mod forced_route;
+#[cfg(test)]
+mod forced_route_tests;
 mod forward;
 #[cfg(test)]
 mod lap_alignment_tests;
+#[cfg(test)]
+mod lap_exit_tests;
+mod lap_in_progress;
+#[cfg(test)]
+mod lap_in_progress_fuzz_tests;
+#[cfg(test)]
+mod lap_in_progress_tests;
+#[cfg(test)]
+mod lap_play_tests;
+mod lap_release;
 mod liveness;
 #[cfg(test)]
 mod loop_exit_reason_tests;
 #[cfg(test)]
 mod loop_exit_tests;
 mod loops;
+mod region_caps;
 mod regions;
 
 pub use collections::*;
 use diagnostics::*;
+pub use diagnostics::{is_park_of_a_loop, loops_first, waits_with_its_loop};
 pub use edges::*;
 pub use end_wait::*;
+pub use forced_route::*;
 use forward::*;
+use lap_in_progress::*;
+pub use lap_release::*;
 pub use liveness::*;
 pub use loops::*;
-pub use regions::*;
+pub use region_caps::*;
+use regions::*;
+pub use regions::{refused_loop, starts_a_lap};
 
 use std::collections::{HashMap, HashSet};
 
@@ -80,6 +105,9 @@ pub enum SchedulerAction {
         /// `region_budget_exhausted`), so the canvas marks THAT region without
         /// parsing the prose.
         region_id: Option<String>,
+        /// The node whose completion found no way on, when it is one
+        /// (`unrouted`).
+        node_id: Option<String>,
     },
     Complete,
     SwitchRouted {
@@ -5195,6 +5223,7 @@ loops:
                 reason_code,
                 message,
                 region_id,
+                ..
             } if reason_code == "region_budget_exhausted" => {
                 Some((message.clone(), region_id.clone()))
             }
@@ -5437,7 +5466,7 @@ loops:
         rs.region_max_cost_overrides
             .insert("review_loop".into(), Some(1.0));
         assert_eq!(
-            regions::effective_region_max_cost(&rs, &pipeline.loops[0], &HashMap::new()),
+            effective_region_max_cost(&rs, &pipeline.loops[0], &HashMap::new()),
             None
         );
     }

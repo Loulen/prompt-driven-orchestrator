@@ -18,7 +18,9 @@
 
 use tracing::{error, info, warn};
 
-use crate::application::events::{append_event, emit_run_event, reload_run_state};
+use crate::application::events::{
+    append_event, emit_loop_action, emit_run_event, reload_run_state,
+};
 use crate::application::node::spawn::SpawnContext;
 use crate::application::node::stop_at_work::{reap_stopped, record_stops, stop_nodes_at_work};
 use crate::application::scheduler::advance::should_complete_run;
@@ -29,7 +31,7 @@ use crate::domain::asked_end::{asked_end, AskedEnd};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::on_demand::started_nodes_alive;
 use crate::domain::projection::interrupt_payload;
-use crate::domain::scheduler::unreachable_nodes;
+use crate::domain::scheduler::{unreachable_nodes, waits_with_its_loop, SchedulerAction};
 use crate::domain::state::{RunState, RunStatus};
 use crate::Runs;
 
@@ -179,23 +181,55 @@ pub(super) async fn complete_if_done(
         && append_end(state, run_id, EventKind::RunCompleted, None).await
 }
 
+/// Why a Run is parked.
+pub(super) struct Park<'a> {
+    pub reason_code: &'a str,
+    pub message: &'a str,
+    /// The region a region park is about.
+    pub region_id: Option<&'a str>,
+    /// The node that found no way on.
+    pub node_id: Option<&'a str>,
+}
+
 /// Park the Run `AwaitingUser`, never terminal (ADR-0049): its routing reaches
 /// no `End`. Not if it ended meanwhile, and once for a same reason: the sweep's
 /// pruning and the producer's routing can both find `End` dead.
+///
+/// Nor for a loop that another member sent to its next lap since `decided_on`,
+/// the pass's snapshot: that lap runs, and the Run with it. A Run that waits for
+/// a loop keeps that reason when a node that does not follow the loop finds no
+/// way on, or a pruning decided before that wait ([`waits_with_its_loop`]).
 ///
 /// The payload carries both a machine `reason_code` and a human `reason`
 /// (#601), and the region a region park is about (`awaiting_region_id`).
 pub(super) async fn park(
     state: &Runs,
-    run_id: &str,
-    reason_code: &str,
-    message: &str,
-    region_id: Option<&str>,
+    ctx: &SpawnContext<'_>,
+    decided_on: &RunState,
+    park: Park<'_>,
 ) -> ActionOutcome {
+    let run_id = ctx.run_id;
+    let Park {
+        reason_code,
+        message,
+        region_id,
+        node_id,
+    } = park;
     let _launches_held = state.admission_lock.lock().await;
     let run = reload_run_state(state, run_id).await.map(|(_, run)| run);
     if let Some(ended) = run.as_ref().and_then(already_ended) {
         return ended;
+    }
+    let lap = |run: &RunState| Some(run.loop_states.get(region_id?)?.current_iter);
+    if run.as_ref().is_some_and(|run| lap(run) > lap(decided_on)) {
+        return ActionOutcome::Progressed;
+    }
+    if let Some(run) = run.as_ref().filter(|_| region_id.is_none()) {
+        if waits_with_its_loop(ctx.pipeline, run, node_id) {
+            return ActionOutcome::Interrupted {
+                message: run.awaiting_reason.clone().unwrap_or_default(),
+            };
+        }
     }
     let parked = run.is_some_and(|run| {
         run.is_parked_by_routing()
@@ -212,6 +246,38 @@ pub(super) async fn park(
     ActionOutcome::Interrupted {
         message: message.to_string(),
     }
+}
+
+/// Open the lap `action` starts in the loop `region_id`, unless another member of
+/// that loop parked the Run since: the cost it read had reached the cap, and the
+/// gesture that lifts the park opens the lap. Under the lock of [`park`]: one of
+/// the two sees the other. A lap already open is not opened again: a member that
+/// decides late would take the loop back.
+pub(super) async fn open_lap(
+    state: &Runs,
+    ctx: &SpawnContext<'_>,
+    region_id: &str,
+    action: &SchedulerAction,
+) -> ActionOutcome {
+    let run_id = ctx.run_id;
+    let _parks_held = state.admission_lock.lock().await;
+    let run = reload_run_state(state, run_id).await.map(|(_, run)| run);
+    if let Some(run) = run {
+        if run.is_parked_by_routing() && run.awaiting_region_id.as_deref() == Some(region_id) {
+            return ActionOutcome::Interrupted {
+                message: run.awaiting_reason.unwrap_or_default(),
+            };
+        }
+        let is_region = ctx.pipeline.loops.iter().any(|r| r.id == region_id);
+        let current = run.loop_states.get(region_id).map(|ls| ls.current_iter);
+        let already_open = matches!(action, SchedulerAction::LoopIterStarted { iter, .. }
+            if current >= Some(*iter));
+        if is_region && already_open {
+            return ActionOutcome::Progressed;
+        }
+    }
+    emit_loop_action(state, run_id, action).await;
+    ActionOutcome::Progressed
 }
 
 /// Append the end of a Run just read, under `hold_end`, as not over yet. Returns

@@ -16,7 +16,23 @@ use crate::domain::projection::project;
 use crate::domain::run_names::RunNameBook;
 use crate::domain::run_projects::RunProjects;
 use crate::domain::run_worktrees::RunWorktreeBook;
-use crate::domain::transition_guard::{validate_transition, Verdict};
+use crate::domain::transition_guard::{validate_transition, RejectReason, Verdict};
+
+/// The refusal of the transition guard, as the error of an append: an emitter
+/// that can answer one of its reasons reads it (`downcast_ref`).
+#[derive(Debug)]
+pub struct TransitionRejected {
+    pub kind: EventKind,
+    pub reason: RejectReason,
+}
+
+impl std::fmt::Display for TransitionRejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "transition rejected ({:?}): {}", self.kind, self.reason)
+    }
+}
+
+impl std::error::Error for TransitionRejected {}
 
 /// What became of an event handed to [`AppendEvent::execute`]. An emitter whose
 /// next write depends on this one reads it: a no-op settles nothing, and the
@@ -88,7 +104,11 @@ impl AppendEvent {
                     return Ok(Appended::NoOp { reason });
                 }
                 Verdict::Reject { reason } => {
-                    anyhow::bail!("transition rejected ({:?}): {reason}", event.kind);
+                    return Err(TransitionRejected {
+                        kind: event.kind.clone(),
+                        reason,
+                    }
+                    .into());
                 }
             }
         }

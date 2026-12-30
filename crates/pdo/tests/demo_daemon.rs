@@ -6,7 +6,9 @@
 //!   cargo test -p pdo-daemon --test it demo_daemon -- --ignored --nocapture
 //! ```
 //!
-//! - `PDO_DEMO_PORT`: the port, `6280` by default. It binds `127.0.0.1`.
+//! - `PDO_DEMO_PORT`: the port, `6280` by default.
+//! - `PDO_BIND`: the address it listens on, `127.0.0.1` by default. A sandboxed
+//!   Run needs `0.0.0.0`: its container calls the daemon through the host gateway.
 //! - `PDO_DEMO_ROOT`: the directory the daemon keeps its state under, like the
 //!   working directory of `pdo daemon`; the current one by default. Pipelines
 //!   are read from `$PDO_DEMO_ROOT/.pdo/pipelines`, not from `$HOME`.
@@ -200,6 +202,20 @@ use crate::test_extension::interop::Peer;
 use crate::test_extension::runners::{Answer, RunnerSetup, RUNNER};
 use crate::test_extension::{Refusal, SecondTestExtension, TestExtension};
 
+/// The address of `PDO_BIND`. Loopback without it, unlike `pdo daemon`: a demo
+/// opens to the network only when asked.
+fn demo_bind(text: Option<&str>) -> IpAddr {
+    text.map_or(IpAddr::V4(Ipv4Addr::LOCALHOST), |text| {
+        text.parse().expect("PDO_BIND is an IP address")
+    })
+}
+
+#[test]
+fn the_demo_daemon_listens_where_it_is_asked_and_on_loopback_otherwise() {
+    assert_eq!(demo_bind(Some("0.0.0.0")), Ipv4Addr::UNSPECIFIED);
+    assert_eq!(demo_bind(None), Ipv4Addr::LOCALHOST);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "serves until killed: the demo daemon of the Feature Paths"]
 async fn demo_daemon() {
@@ -222,7 +238,12 @@ async fn demo_daemon() {
         .map(|text| Refusal::parse(&text).unwrap())
         .unwrap_or_else(|_| Refusal::parse("project:update").unwrap());
 
-    let config = pdo::Config::from_cli(Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), port).unwrap();
+    let bind = demo_bind(std::env::var("PDO_BIND").ok().as_deref());
+    // This process is the test binary: a container that mounted it as its `pdo`
+    // could not run `pdo complete`.
+    let config = pdo::Config::from_cli(Some(bind), port)
+        .unwrap()
+        .with_sandbox_pdo_bin(env!("CARGO_BIN_EXE_pdo"));
     let (ext, control) = TestExtension::new(refusal.clone());
     control.set_gate(crate::test_extension::gate::Gate::from_env());
     control

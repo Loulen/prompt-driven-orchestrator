@@ -13,5 +13,9 @@ api: minor
 - `pdo trigger test-guard --project <id>` tries a guard in the Project of its Trigger.
 - The detail of a Trigger shows again when an extension adds a tab to it.
 - The shell of a Run takes the keyboard as it opens.
+- The help of `pdo trigger create` and `update` says what `--input` and `--var` do: the output of the
+  guard replaces the whole prompt, and no `{{...}}` is filled in it.
+- `make demo-daemon TEST_EXT=1` listens where `BIND` says and gives its containers a real `pdo`, so a
+  sandboxed Run can complete on it.
 - Extension API: the Operation `write_guard` on a Trigger, and `Operation::place` (`Place`), which
   says whether a run shell opens in the container of its Run or on the machine (contract 1.10).

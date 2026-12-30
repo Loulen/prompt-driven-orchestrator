@@ -39,7 +39,7 @@ use axum::response::{IntoResponse, Response};
 use pdo_kernel::attributes::{self, Attributes, EntityRef, ExtensionData};
 use pdo_kernel::extension_host::CreationRefusal;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
-use tracing::{info, warn};
+use tracing::info;
 
 pub use default_branch::needed_remote_refusal;
 pub use materialize::reap_orphan_run_worktree;
@@ -194,27 +194,9 @@ impl Runs {
         };
 
         let run_id = generate_run_id();
-        // Freeze the fork point NOW, from the same local `source_ref`
-        // `create_worktree` will cut the run branch from, or a later HEAD move in
-        // the shared checkout displaces the LOC/diff base and sweeps in phantom
-        // line counts. A resolve failure is non-fatal — it degrades to the
-        // `source_branch`/`HEAD` fallback ladder at read time and must never
-        // block run creation.
-        let fork_sha = target.as_ref().and_then(|target| {
-            match self
-                .runner()
-                .rev_parse_verified(&target.run_repo_root, &target.source_ref)
-            {
-                Ok(sha) => Some(sha),
-                Err(e) => {
-                    warn!(
-                        "could not resolve fork_sha for run {run_id} from {}: {e}",
-                        target.source_ref
-                    );
-                    None
-                }
-            }
-        });
+        let fork_sha = target
+            .as_ref()
+            .and_then(|target| target::fork_sha(self, target, &run_id));
 
         // The instance settings, read FRESH at the create chokepoint so a
         // `PUT /settings` bites on the next create with no restart (ADR-0015).

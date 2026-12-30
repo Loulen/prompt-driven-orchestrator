@@ -38,20 +38,20 @@ impl Held {
         state: &Arc<Runs>,
         mut run_state: state::RunState,
         reopens: fn(&state::RunState) -> bool,
-    ) -> Result<Self, Response> {
+    ) -> Result<Self, Box<Response>> {
         let run_id = run_state.run_id.clone();
         loop {
             let brought_up = reopens(&run_state);
             let mut rearmed = match rearm_if(state, run_state, brought_up).await {
                 Ok(rearmed) => rearmed,
-                Err(refused) => return Err(refused.into_response()),
+                Err(refused) => return Err(Box::new(refused.into_response())),
             };
             let reset = state.begin_reset(&run_id).await;
             let (events, now) = match load_projected(state, &run_id).await {
                 Ok(loaded) => loaded,
                 Err(refusal) => {
                     rearmed.settle().await;
-                    return Err(*refusal);
+                    return Err(refusal);
                 }
             };
             let reopens_now = reopens(&now);
@@ -158,7 +158,7 @@ pub(super) async fn force_route(
 
     let held = match Held::take(&state, run_state, routing_reopens).await {
         Ok(held) => held,
-        Err(refused) => return refused,
+        Err(refused) => return *refused,
     };
 
     let mut cmd_event = event::Event {

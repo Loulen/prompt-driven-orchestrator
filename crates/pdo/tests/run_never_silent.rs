@@ -182,8 +182,10 @@ async fn a_loop_whose_edge_back_has_no_condition_says_what_it_waits_for() {
     );
 }
 
+/// The route replaces the edges of `a`: nobody waits for `b`, which `a` would have
+/// started.
 #[tokio::test]
-async fn a_route_forced_on_a_node_at_work_names_the_node_it_left_out() {
+async fn a_route_forced_on_a_node_at_work_ends_the_run_without_the_node_it_left_out() {
     let edges = [
         "start -> a",
         "a -> b PASS",
@@ -198,11 +200,9 @@ async fn a_route_forced_on_a_node_at_work_names_the_node_it_left_out() {
         .await;
     bench.say("a", 1, "PASS");
     bench.say("c", 1, "PASS");
-    bench.completed("c", 1).await;
-    assert_eq!(
-        bench.waits_because().await,
-        "`b` never started, and End waits for it"
-    );
+    let run = wait_run_status(&bench.daemon, &bench.run, "completed").await;
+    assert_eq!(run["nodes"]["c"]["status"], "completed");
+    assert_eq!(run["nodes"]["b"]["status"], "skipped");
 }
 
 #[tokio::test]
@@ -224,8 +224,9 @@ async fn a_loop_whose_only_way_on_is_not_chosen_is_named_with_its_lap() {
     );
 }
 
+/// The Retry replays `build` at its lap 1, then the join runs the lap in progress.
 #[tokio::test]
-async fn a_retry_of_a_node_the_last_lap_skipped_leaves_a_run_that_says_why_it_waits() {
+async fn a_retry_of_a_node_the_last_lap_skipped_goes_on_at_the_lap_in_progress() {
     let edges = [
         "start -> pick",
         "pick -> build PASS",
@@ -252,11 +253,12 @@ async fn a_retry_of_a_node_the_last_lap_skipped_leaves_a_run_that_says_why_it_wa
     let retry = format!("/runs/{}/nodes/build/retry", bench.run);
     let (status, answer) = post_json(&bench.daemon, &retry, json!({})).await;
     assert_eq!(status, 200, "{answer}");
-    bench.completed("check", 1).await;
-    assert_eq!(
-        bench.waits_because().await,
-        "loop `lp` stopped at lap 2 of 3: nothing starts its next lap or leaves it"
-    );
+    let run = wait_run(&bench.daemon, &bench.run, "completed again", |r| {
+        r["sessions_spawned"] == 9 && r["status"] == "completed"
+    })
+    .await;
+    assert_eq!(run["nodes"]["build"]["iter"], 1);
+    assert_eq!(run["nodes"]["check"]["iter"], 2);
 }
 
 /// The Run cancelled in lap 2 goes on at lap 2, and ends.

@@ -57,7 +57,7 @@ pub(super) async fn extend_cycle(
 
     let held = match Held::take(&state, run_state, extension_reopens).await {
         Ok(held) => held,
-        Err(refused) => return refused,
+        Err(refused) => return *refused,
     };
 
     let cmd_event = event::Event {
@@ -145,7 +145,7 @@ pub(super) async fn region(
     // node's genuine user wait.
     let held = match Held::take(&state, run_state, routing_reopens).await {
         Ok(held) => held,
-        Err(refused) => return refused,
+        Err(refused) => return *refused,
     };
     if let Some((pipeline, region, laps)) = bumped {
         let cap = cap_in_force(pipeline, held.run_state(), &held.events, region);
@@ -316,7 +316,7 @@ async fn set_region_cap(
 
     let held = match Held::take(state, run_state, routing_reopens).await {
         Ok(held) => held,
-        Err(refused) => return refused,
+        Err(refused) => return *refused,
     };
 
     let cmd_event = event::Event {

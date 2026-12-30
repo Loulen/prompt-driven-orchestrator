@@ -163,11 +163,11 @@ pub struct Runs {
     /// wedging `Running`).
     pub(crate) panic_on_spawn: Arc<AtomicBool>,
     /// Test-only gate: when armed, the detached terminal tail (reap + run-advance
-    /// spawned by `done`/`fail`/`skip`) parks until [`Runs::release_node_done_gate`]
-    /// fires. Don't move it off the FIRST instruction of the detached future: its
-    /// position is what encodes the detach-vs-inline divergence the regression
-    /// test discriminates on (inline, a client disconnect cancels the wait and
-    /// the advance is lost).
+    /// spawned by `done`/`fail`/`skip`, what follows the pause of a cancel) parks
+    /// until [`Runs::release_node_done_gate`] fires. Don't move it off the FIRST
+    /// instruction of the detached future: its position is what encodes the
+    /// detach-vs-inline divergence the regression test discriminates on (inline, a
+    /// client disconnect cancels the wait and the advance is lost).
     pub(crate) node_done_tail_gate: Arc<tokio::sync::Notify>,
     /// Whether the tail gate is currently armed.
     pub(crate) node_done_tail_gate_armed: Arc<AtomicBool>,

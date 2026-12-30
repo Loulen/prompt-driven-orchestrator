@@ -1998,11 +1998,16 @@ Projets.
 | --- | --- |
 | create a Trigger with a guard | `trigger` × `create`, then `write_guard` (no target) |
 | set, change or remove the guard | `trigger` × `update`, then `write_guard` on the Trigger; moved to another Projet by the same edit, in each |
+| change the repository of a Trigger that has a guard | `trigger` × `update`, then `write_guard` on the Trigger, in the same Projets as above |
 | try a guard | `trigger` × `test_guard`, then `write_guard` (no target) |
-| edit anything else, the guard left out or sent back as it is | `trigger` × `update` alone: the guard is untouched |
+| edit anything else, the guard and the repository left out or sent back as they are | `trigger` × `update` alone: the guard is untouched |
+
+A guard runs in the repository of its Trigger, so what allows it there says nothing of another one.
+Its Projet does not decide that place: moved to another Projet with the same repository, the guard
+is not asked about.
 
 Refused, nothing is saved nor run, and the caller reads the Phrase de refus. The interface locks
-the guard, says that sentence under it and how to make the same check from the pipeline; the rest
+the guard, and the repository of a Trigger that has one, says that sentence under it and how to make the same check from the pipeline; the rest
 of the Trigger is still edited. A guard in place keeps running whoever wrote it. The audit journal
 has a row for each: `trigger.guard_set`, `guard_changed`, `guard_removed`, `guard_tested`, with who
 did it. A try is never announced as `write_guard` applied: it writes none.

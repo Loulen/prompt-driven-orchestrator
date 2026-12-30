@@ -14,6 +14,8 @@
     },
     "instead": "Instead, start the pipeline with a script that ends with `pdo skip`.",
     "none": "No guard",
+    "repo": "Target repository",
+    "runsInRepo": "The guard runs in this repository.",
     "seeHow": "See how",
     "test": "Test"
   }

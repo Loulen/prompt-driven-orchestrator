@@ -62,5 +62,6 @@ pub const PAUSE: &str = "pause";
 /// arbitrary command in a repository.
 pub const TEST_GUARD: &str = "test_guard";
 /// The named action of writing a guard (`trigger` × `write_guard`): setting,
-/// changing, removing or trying the command a Trigger runs on the machine.
+/// changing, removing or trying the command a Trigger runs on the machine, or
+/// changing the repository it runs in.
 pub const WRITE_GUARD: &str = "write_guard";

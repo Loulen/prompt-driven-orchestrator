@@ -1,8 +1,9 @@
-import { FlaskConical, Lock } from "lucide-react";
+import { FlaskConical } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button, TextInput } from "../../../shared/ui/kit";
+import { Button } from "../../../shared/ui/kit";
 import { withCode } from "../../../shared/ui/withCode";
 import CheckFromPipeline from "./CheckFromPipeline";
+import LockedField from "./LockedField";
 
 /**
  * A guard the caller may not write (ACD-717), in a Trigger's detail and in
@@ -15,19 +16,12 @@ export default function LockedGuard({ command, refusal, small }: { command: stri
   return (
     <div className="tg-locked" data-testid="guard-locked">
       <div className="tg-locked__line">
-        <span className="tg-locked__field">
-          <TextInput
-            mono
-            readOnly
-            className="tg-locked__input"
-            aria-label={t("guard.command")}
-            placeholder={t("guard.none")}
-            title={command || undefined}
-            value={command}
-            data-testid="guard-command-locked"
-          />
-          <Lock size={12} strokeWidth={1.5} aria-hidden className="tg-locked__ic" />
-        </span>
+        <LockedField
+          value={command}
+          label={t("guard.command")}
+          placeholder={t("guard.none")}
+          testId="guard-command-locked"
+        />
         <Button size={small ? "sm" : "md"} icon={FlaskConical} disabledReason={refusal} data-testid="guard-test-button">
           {t("guard.test")}
         </Button>

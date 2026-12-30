@@ -73,6 +73,7 @@ vi.mock("../../trigger/api/triggers", async (importOriginal) => ({
   updateTrigger: vi.fn().mockResolvedValue({ id: "trg-1" }),
 }));
 
+const { fetchProjects } = await import("../../workspace/api/projects");
 const { askAuthorization } = await import("../../shared/authorization/api");
 const { createTrigger, updateTrigger } = await import("../../trigger/api/triggers");
 
@@ -80,6 +81,15 @@ const WHY = "You can't write a guard here. Ask an administrator.";
 const GUARD = "gh issue list --label ready | grep .";
 
 const actionOf = (q: OperationQuestion) => (typeof q.verb === "object" ? q.verb.action : q.verb);
+
+const project = (id: string, repo: string) =>
+  ({ id, name: id, members: [repo], primary_repo: repo, repositories: [], skills: [] }) as unknown as Awaited<ReturnType<typeof fetchProjects>>[number];
+
+/** Pick the Projet `name` in the form. */
+async function chooseProject(name: string) {
+  fireEvent.click(document.getElementById("launch-project")!);
+  fireEvent.mouseDown(await screen.findByRole("option", { name: new RegExp(name) }));
+}
 
 /** Refuse writing a guard where `refused` says so, allow the rest. */
 function refuseGuards(refused: (q: OperationQuestion) => boolean) {
@@ -131,6 +141,7 @@ beforeEach(() => {
   vi.mocked(askAuthorization).mockReset();
   vi.mocked(createTrigger).mockClear();
   vi.mocked(updateTrigger).mockClear();
+  vi.mocked(fetchProjects).mockResolvedValue([]);
   window.localStorage.clear();
   resetToasts();
 });
@@ -184,6 +195,51 @@ describe("the guard of the Trigger form, refused", () => {
     await waitFor(() => expect(useToasts.getState().toasts.map((t) => t.message)).toEqual(["Script copied"]));
     expect(writeText.mock.calls[0][0]).toContain('pdo skip --reason "Nothing to do"');
     Reflect.deleteProperty(navigator, "clipboard");
+  });
+});
+
+describe("the repository of a Trigger whose guard is refused", () => {
+  it("is locked with the refusal's sentence, and sent back as it is", async () => {
+    refuseGuards(() => true);
+    open({ kind: "edit-trigger", trigger: trigger(GUARD) });
+    const field = await screen.findByTestId("target-repo-locked");
+    expect(field).toHaveValue("/repos/foo");
+    expect(field).toHaveAttribute("readonly");
+    expect(screen.getByTestId("repo-locked-reason")).toHaveTextContent(`${WHY} The guard runs in this repository.`);
+    fireEvent.change(screen.getByTestId("trigger-name-input"), { target: { value: "Weekly" } });
+    await save("save-trigger-button");
+    await waitFor(() => expect(updateTrigger).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(updateTrigger).mock.calls[0][1].target_repo).toBe("/repos/foo");
+  });
+
+  it("stays free without a guard, and on a new Trigger", async () => {
+    refuseGuards(() => true);
+    open({ kind: "edit-trigger", trigger: trigger() });
+    await screen.findByTestId("guard-command-locked");
+    expect(screen.queryByTestId("target-repo-locked")).toBeNull();
+  });
+
+  it("stays the Trigger's when another Projet is chosen", async () => {
+    vi.mocked(fetchProjects).mockResolvedValue([project("shop", "/repos/foo"), project("blog", "/repos/blog")]);
+    refuseGuards(() => true);
+    open({ kind: "edit-trigger", trigger: { ...trigger(GUARD), project_id: "shop" } });
+    await screen.findByTestId("target-repo-locked");
+    await chooseProject("blog");
+    // Asked again for the Projet chosen.
+    expect(await screen.findByTestId("target-repo-locked")).toHaveValue("/repos/foo");
+    expect(await screen.findByTestId("repo-locked-error")).toBeInTheDocument();
+    expect(screen.getByTestId("save-trigger-button")).toBeDisabled();
+  });
+
+  it("comes back when the Projet chosen is the one that refuses", async () => {
+    vi.mocked(fetchProjects).mockResolvedValue([project("shop", "/repos/foo"), project("blog", "/repos/blog")]);
+    refuseGuards((q) => q.projects?.includes("blog") ?? false);
+    open({ kind: "edit-trigger", trigger: { ...trigger(GUARD), project_id: "shop" } });
+    await screen.findByTestId("guard-command-input");
+    await waitFor(() => expect(document.getElementById("launch-project")).toHaveTextContent("shop"));
+    await chooseProject("blog");
+    await waitFor(() => expect(screen.getByTestId("target-repo-locked")).toHaveValue("/repos/foo"));
+    expect(await screen.findByTestId("guard-command-locked")).toHaveValue(GUARD);
   });
 });
 

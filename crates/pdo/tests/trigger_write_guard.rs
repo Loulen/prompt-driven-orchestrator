@@ -150,6 +150,42 @@ async fn the_cli_says_the_extensions_sentence_for_each_guard_it_may_not_write() 
 }
 
 #[tokio::test]
+async fn a_trigger_with_a_guard_keeps_its_repository_for_who_may_not_write_it() {
+    let (daemon, control) = daemon().await;
+    let (_, guarded) = call(&daemon, "POST", "/triggers", trigger(&daemon, Some(GUARD))).await;
+    let (_, plain) = call(&daemon, "POST", "/triggers", trigger(&daemon, None)).await;
+    let id = guarded["id"].as_str().unwrap();
+    let path = format!("/triggers/{id}");
+    let other = tempfile::tempdir().unwrap();
+    flow::git_init(other.path()).unwrap();
+    let elsewhere = other.path().to_str().unwrap();
+    let sentence = refuse_guards(&control);
+
+    let moved = json!({ "name": "moved", "target_repo": elsewhere });
+    let (status, refused) = call(&daemon, "PATCH", &path, moved.clone()).await;
+    assert_eq!(status, 403, "{refused}");
+    assert_eq!(refused["sentence"], json!(sentence), "{refused}");
+    let reason = refused["reason"].as_str().unwrap();
+    assert!(reason.contains("write_guard"), "{refused}");
+    let (code, stderr) = pdo(&daemon, &["trigger", "update", id, "--repo", elsewhere]).await;
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stderr.contains(&sentence), "{stderr}");
+    let (_, kept) = call(&daemon, "GET", &path, Value::Null).await;
+    for field in ["name", "target_repo", "guard_command"] {
+        assert_eq!(kept[field], guarded[field], "{kept}");
+    }
+
+    // The same repository with another change, or no guard: nothing to ask.
+    let same = json!({ "name": "renamed", "target_repo": daemon.target_repo() });
+    let (status, edited) = call(&daemon, "PATCH", &path, same).await;
+    assert_eq!(status, 200, "{edited}");
+    let path = format!("/triggers/{}", plain["id"].as_str().unwrap());
+    let (status, edited) = call(&daemon, "PATCH", &path, moved).await;
+    assert_eq!(status, 200, "{edited}");
+    assert_eq!(edited["target_repo"], json!(elsewhere));
+}
+
+#[tokio::test]
 async fn the_cli_tries_a_guard_in_the_project_it_names() {
     let (daemon, control) = daemon().await;
     control.set(Refusal::parse("trigger:write_guard@").unwrap());

@@ -4,10 +4,13 @@
 //! letting them say what it runs there.
 //!
 //! It is asked when a guard is set (a Trigger created with one included),
-//! changed, removed or tried, never when the guard is left as it is: whoever
-//! may edit the Trigger renames or reschedules it, and its guard keeps
-//! running, whoever wrote it. Each of the four leaves its own row in the audit
-//! journal.
+//! changed, removed or tried, and when the Trigger that has one changes
+//! repository, the place the guard runs in ([`moves_guard`]). Never when both
+//! are left as they are: whoever may edit the Trigger renames or reschedules
+//! it, and its guard keeps running, whoever wrote it. Setting, changing,
+//! removing and trying each leave their own row in the audit journal.
+
+use std::path::Path;
 
 use pdo_kernel::{Actor, Operation, Verb};
 use pdo_platform::domain::audit::ActorHint;
@@ -15,6 +18,7 @@ use serde_json::json;
 
 use super::{operation, TriggerError, WRITE_GUARD};
 use crate::domain::rules;
+use crate::domain::trigger::Trigger;
 use crate::Triggers;
 
 /// What a gesture does to a Trigger's guard.
@@ -46,6 +50,16 @@ impl GuardChange {
             (Some(_), None) => "trigger.guard_removed",
         }
     }
+}
+
+/// Whether the edit takes the guard of `existing` to another repository.
+/// `target_repo` is the one it asks for, `None` when it leaves it. A blank one
+/// is no move: the edit is refused for it.
+pub(crate) fn moves_guard(existing: &Trigger, target_repo: Option<&str>) -> bool {
+    let guarded = rules::non_blank(existing.guard_command.clone()).is_some();
+    let asked = target_repo.map(str::trim).filter(|repo| !repo.is_empty());
+    let stored = existing.target_repo.as_deref().map(Path::new);
+    guarded && asked.is_some_and(|repo| stored != Some(Path::new(repo)))
 }
 
 /// `trigger` × `write_guard`, aimed at `id` when the Trigger exists, in

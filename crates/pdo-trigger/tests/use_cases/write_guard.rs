@@ -143,6 +143,84 @@ async fn a_refused_guard_write_changes_nothing_of_the_trigger() {
     assert_eq!(w.store.one(&id).unwrap(), before);
 }
 
+/// Another repository than the fixtures' own.
+const ELSEWHERE: &str = "/repos/elsewhere";
+
+#[tokio::test]
+async fn a_trigger_with_a_guard_changes_repository_only_by_who_may_write_it() {
+    let w = world();
+    let id = w
+        .create(request(json!({ "guard_command": "exit 0" })))
+        .await;
+    let before = w.store.one(&id).unwrap();
+    w.refuse_verb(write_guard());
+    guard_questions(&w);
+    let asked = Operation::new(ResourceKind::Trigger, write_guard()).on(id.clone());
+    for body in [
+        json!({ "target_repo": ELSEWHERE }),
+        json!({ "name": "Renamed", "target_repo": ELSEWHERE, "guard_command": "exit 0" }),
+    ] {
+        let refused = update(&w, &id, body).await.unwrap_err();
+        assert!(matches!(refused, TriggerError::Refused(_)), "{refused:?}");
+        assert_eq!(guard_questions(&w), vec![asked.clone()]);
+    }
+    assert_eq!(w.store.one(&id).unwrap(), before);
+
+    *w.host.refuse_verb.lock().unwrap() = None;
+    let body = json!({ "target_repo": ELSEWHERE });
+    update(&w, &id, body).await.unwrap();
+    let after = w.store.one(&id).unwrap();
+    assert_eq!(after.target_repo.as_deref(), Some(ELSEWHERE));
+}
+
+#[tokio::test]
+async fn a_repository_sent_back_as_it_is_or_with_no_guard_is_not_asked() {
+    let w = world();
+    let guarded = w
+        .create(request(json!({ "guard_command": "exit 0" })))
+        .await;
+    let plain = w.create_standard().await;
+    w.refuse_verb(write_guard());
+    guard_questions(&w);
+    for repo in [REPO.to_string(), format!(" {REPO}/ ")] {
+        let body = json!({ "name": "Renamed", "cron": "0 5 * * *", "target_repo": repo });
+        update(&w, &guarded, body).await.unwrap();
+    }
+    let body = json!({ "target_repo": ELSEWHERE });
+    update(&w, &plain, body).await.unwrap();
+    assert!(guard_questions(&w).is_empty());
+}
+
+#[tokio::test]
+async fn a_guard_follows_its_repository_not_its_projet() {
+    let w = world();
+    w.projets.members.lock().unwrap().extend([
+        (REPO.to_string(), "p1".to_string()),
+        (REPO.to_string(), "p2".to_string()),
+        (ELSEWHERE.to_string(), "p2".to_string()),
+    ]);
+    let guard = json!({ "project_id": "p1", "guard_command": "exit 0" });
+    let id = w.create(request(guard)).await;
+    guard_questions(&w);
+
+    // Another Projet with another repository: asked in both.
+    let both = json!({ "project_id": "p2", "target_repo": ELSEWHERE });
+    update(&w, &id, both).await.unwrap();
+    let places: Vec<_> = guard_questions(&w)
+        .into_iter()
+        .map(|q| q.projects)
+        .collect();
+    assert_eq!(places, vec![vec!["p1".to_string()], vec!["p2".to_string()]]);
+
+    // The Projet alone: the guard still runs where it did.
+    update(&w, &id, json!({ "project_id": null }))
+        .await
+        .unwrap();
+    assert!(guard_questions(&w).is_empty());
+    let after = w.store.one(&id).unwrap();
+    assert_eq!(after.target_repo.as_deref(), Some(ELSEWHERE));
+}
+
 async fn attempt(w: &World) -> Result<(), TriggerError> {
     let req = GuardTestRequest {
         guard_command: " echo hi ".into(),

@@ -36,8 +36,10 @@ interface NewRunFormArgs {
 export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerSaved, sections }: NewRunFormArgs) {
   const state = useNewRunState(open);
   useOpenIntentSeeding(open, openIntent, state);
+  // ACD-717: the guard the caller may not write stays as it is, and where it runs.
+  const guard = useGuardLock(open, openIntent, state);
   // ADR-0087: the Projet the Run is launched in, first field of Where.
-  const launch = useLaunchProject(open, openIntent, state);
+  const launch = useLaunchProject(open, openIntent, state, guard.repoRefusal !== undefined);
   const {
     selectedPipeline, setSelectedPipelineId, setPipelineChosen, overrides, setOverrides,
     setVarsOpen,
@@ -127,8 +129,6 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
     [state.agentProfiles, state.settings, runProject, myDefault],
   );
   const inheritedAgentLine = inheritedAgentText(inheritedAgent, runProject?.name ?? null);
-  // ACD-717: the guard the caller may not write stays as it is.
-  const guard = useGuardLock(open, openIntent, state);
   const submit = useNewRunSubmit({ ...state, ...guard }, {
     primaryInProject: launch.primaryInProject,
     launchProject: launch.launchProject,

@@ -12,7 +12,7 @@ use serde::Deserialize;
 use tracing::error;
 
 use super::read_access::{named_project, projects_of};
-use super::write_guard::GuardChange;
+use super::write_guard::{moves_guard, GuardChange};
 use super::{operation, TriggerError};
 use crate::domain::cron_schedule::CronSchedule;
 use crate::domain::rules::{self, EMPTY_NAME, PROMPT_REQUIRED};
@@ -43,7 +43,8 @@ pub struct PatchTriggerRequest {
     /// point is to make the explicit CLEAR (`"target_repo": null`) *reachable* so it
     /// can be REFUSED. With plain `#[serde(default)]` a present-`null` collapses to
     /// `None` and the clear is a silent no-op, which is what the UI was sending on
-    /// every Trigger save.
+    /// every Trigger save. On a Trigger that has a guard, another repository also
+    /// asks `trigger` × `write_guard`: the guard would run there.
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub target_repo: Option<Option<String>>,
     /// The Projet its Runs are launched in (ADR-0087), double-wrapped: absent =
@@ -134,10 +135,17 @@ impl Triggers {
         let guard = req.guard_command.take().and_then(|after| {
             GuardChange::between(existing.guard_command.as_deref(), after.as_deref())
         });
-        if let Some(guard) = &guard {
+        if guard.is_some()
+            || moves_guard(
+                &existing,
+                req.target_repo.as_ref().and_then(|r| r.as_deref()),
+            )
+        {
             for projects in places {
                 self.authorize_guard(actor, Some(id), projects)?;
             }
+        }
+        if let Some(guard) = &guard {
             req.guard_command = Some(guard.after());
         }
         if req

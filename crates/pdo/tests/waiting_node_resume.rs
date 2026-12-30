@@ -91,6 +91,25 @@ async fn a_node_waiting_in_a_cancelled_run_starts_on_reopen() {
     starts_once_brought_back("cancel_run", "halted", "reopen_run").await;
 }
 
+/// Wait until the watcher announced the `files` the creation of `run_id` wrote,
+/// about a second late: each one advances the Run, and could give the only slot
+/// to another node between the Reopen and the launch it answers.
+async fn wait_creation_announced(daemon: &TestDaemon, run_id: &str, files: usize) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let log = events(daemon, run_id).await;
+        let announced = log.iter().filter(|e| e["kind"] == "pipeline_modified");
+        if announced.count() >= files {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the watcher never announced the {files} files of {run_id}: {log:#?}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
 /// The cancel itself frees the slot, held by `slow`. On Reopen, `work` starts
 /// at the lap it waited for, before `slow`, which the Reopen launches again.
 #[tokio::test]
@@ -100,6 +119,8 @@ async fn a_node_waiting_at_lap_2_of_a_cancelled_run_starts_at_lap_2_on_reopen() 
     let run_id = create_run(&daemon, "loop-lap").await;
     wait_node_status(&daemon, &run_id, "judge", "running").await;
     wait_node_status(&daemon, &run_id, "slow", "running").await;
+    // `pipeline.yaml` and the scripts of `work`, `judge` and `slow`.
+    wait_creation_announced(&daemon, &run_id, 4).await;
     set_session_cap(&daemon, 1).await;
     open(&gates, "judge");
     wait_node_status(&daemon, &run_id, "work", "waiting").await;
@@ -115,7 +136,8 @@ async fn a_node_waiting_at_lap_2_of_a_cancelled_run_starts_at_lap_2_on_reopen() 
     assert_eq!(
         answer["spawned"][0],
         serde_json::json!({ "node_id": "work", "iter": 2 }),
-        "{answer}"
+        "{answer}, log: {:#?}",
+        events(&daemon, &run_id).await
     );
     let run = wait_run_ended(&daemon, &run_id).await;
     assert_eq!(run["status"], "completed", "{run}");

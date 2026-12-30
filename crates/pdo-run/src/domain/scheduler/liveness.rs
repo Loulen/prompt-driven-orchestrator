@@ -103,17 +103,10 @@ pub(super) fn bounded_loop_still_iterating(
     if run_state.nodes.get(src).map_or(1, |n| n.iter) >= max_iter {
         return false;
     }
-    let asks_for_a_lap = if left_by_a_route_since(laps, region, src) {
-        !closing_members(laps, region).is_empty()
-    } else {
-        fired.iter().any(|e| {
-            let target = e.target.node.as_str();
-            crate::domain::loop_region::bounded_region_reentered_by_edge(pipeline, src, target)
-                .is_some()
-        })
-    };
-    asks_for_a_lap
-        || crate::domain::loop_region::bounded_region_in_flight(pipeline, region, run_state)
+    fired.iter().any(|e| {
+        crate::domain::loop_region::bounded_region_reentered_by_edge(pipeline, src, &e.target.node)
+            .is_some()
+    }) || crate::domain::loop_region::bounded_region_in_flight(pipeline, region, run_state)
         || laps.a_member_is_due(region)
 }
 

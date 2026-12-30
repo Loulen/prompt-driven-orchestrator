@@ -201,15 +201,25 @@ fn bounded_region<'a>(pipeline: &'a PipelineDef, id: &str) -> Option<&'a LoopReg
     regions.find(|r| r.id == id && r.kind == LoopKind::Bounded)
 }
 
-/// Did a route forced from another member take `region` out of a lap `src` did
-/// not run? The back-edge `src` fired then opened a lap already over.
-pub(super) fn left_by_a_route_since(laps: Laps<'_>, region: &LoopRegion, src: &str) -> bool {
-    let run_state = laps.run_state;
-    let lap = lap_in_progress(laps.pipeline, run_state, region);
-    run_state.nodes.get(src).is_some_and(|n| n.iter < lap)
-        && region.members.iter().any(|member| {
-            run_state.forced_routes.contains_key(member) && laps.settled_at(member, lap)
-        })
+/// Did the loop of `src` leave for `target`, by a route forced from one of its
+/// members, at a lap `src` did not run and never will: no member is still to come
+/// in that lap, nor opens another one? The back-edge `src` fired at its own lap
+/// is spent.
+pub(super) fn left_behind_by_a_route(laps: Laps<'_>, src: &str, target: &str) -> bool {
+    let Some(region) = bounded_region_for_member(laps.pipeline, src) else {
+        return false;
+    };
+    let lap = lap_in_progress(laps.pipeline, laps.run_state, region);
+    let routes = &laps.run_state.forced_routes;
+    let left = region
+        .members
+        .iter()
+        .any(|m| routes.get(m).is_some_and(|to| to == target) && laps.settled_at(m, lap));
+    let last_lap = effective_region_max_iter(laps.run_state, region, laps.vars);
+    left && laps.has_ended(src)
+        && !laps.settled_at(src, lap)
+        && laps.still_to_come(region, lap, None).is_empty()
+        && (lap >= last_lap || closing_members(laps, region).is_empty())
 }
 
 /// Has `node_id` settled, or can it still? A node the Run started can. One it

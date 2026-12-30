@@ -92,9 +92,10 @@ fn is_ready(
     completed: Option<&str>,
     settled: &[&str],
 ) -> bool {
-    feeders(laps, region, entry)
-        .into_iter()
-        .all(|src| feeder_resolved(laps, src, entry, completed, settled))
+    feeders(laps, region, entry).into_iter().all(|src| {
+        feeder_resolved(laps, src, entry, completed, settled)
+            || left_behind_by_a_route(laps, src, entry)
+    })
 }
 
 /// Start `entry` once per item of `list`, no list being an empty one.
@@ -280,9 +281,7 @@ fn the_list<'a>(
         .copied()
         .filter(|src| completed_id == Some(*src) || is_forced(src) || fired_into(laps, src, entry));
     // A route may be forced from a node that has no edge here.
-    let without_an_edge = completed_id
-        .into_iter()
-        .chain(forced.iter().map(String::as_str));
+    let without_an_edge = forced.iter().map(String::as_str).chain(completed_id);
     let ended = feeders
         .iter()
         .copied()

@@ -287,6 +287,49 @@ fn a_route_forced_into_a_collection_waits_for_the_barrier_of_another_one() {
     }
 }
 
+fn at_lap_2_of_3() -> crate::domain::state::LoopState {
+    crate::domain::state::LoopState {
+        loop_node_id: "lp".into(),
+        current_iter: 2,
+        max_iter: 3,
+        break_received: false,
+        done: false,
+    }
+}
+
+/// `entry` leads to `fix` on FAIL, which sends the loop round and may lead to
+/// `next`; on OK, to `check` and to `gate`, which waits for `side`.
+const HELD_LAP: &str = r#"
+name: held-lap
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: entry, name: entry, type: agent, outputs: [{ name: out }] }
+  - { id: fix, name: fix, type: agent, outputs: [{ name: out }] }
+  - { id: check, name: check, type: agent, outputs: [{ name: out }] }
+  - { id: gate, name: gate, type: agent, outputs: [{ name: out }] }
+  - { id: far, name: far, type: agent, outputs: [{ name: out }] }
+  - { id: side, name: side, type: agent, outputs: [{ name: out }] }
+  - { id: work, name: work, type: agent, outputs: [{ name: out }] }
+  - { id: next, name: next, type: agent, outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: entry, port: task } }
+  - { source: { node: start, port: user_prompt }, target: { node: far, port: task } }
+  - { source: { node: entry, port: out }, target: { node: fix, port: in }, when: { verdict: { eq: FAIL } } }
+  - { source: { node: entry, port: out }, target: { node: check, port: in }, when: { verdict: { eq: OK } } }
+  - { source: { node: entry, port: out }, target: { node: gate, port: in }, when: { verdict: { eq: OK } } }
+  - { source: { node: far, port: out }, target: { node: side, port: in }, when: { go: { eq: yes } } }
+  - { source: { node: side, port: out }, target: { node: gate, port: more } }
+  - { source: { node: fix, port: out }, target: { node: entry, port: back } }
+  - { source: { node: gate, port: out }, target: { node: entry, port: again } }
+  - { source: { node: work, port: out }, target: { node: end, port: result } }
+  - { source: { node: next, port: out }, target: { node: end, port: result } }
+  - { source: { node: fix, port: out }, target: { node: next, port: in }, when: { go: { eq: yes } } }
+loops:
+  - { id: lp, kind: bounded, members: [entry, fix, check, gate], max_iter: 3 }
+  - { id: fan, kind: collection, over: topics, members: [work] }
+"#;
+
 /// `fix` ran lap 1 only and sent the loop round; `check` ended lap 2, and the
 /// route leaves from it: nothing brings `fix` back, whose own edge never fired.
 #[test]
@@ -307,24 +350,48 @@ fn a_forced_route_does_not_wait_for_a_member_left_at_an_earlier_lap() {
     let mut s = run(&[("check", DONE), ("fix", DONE), ("side", DONE)]);
     s.nodes
         .insert("check".into(), node("check", &[(1, DONE), (2, DONE)]));
-    s.loop_states.insert(
-        "lp".into(),
-        crate::domain::state::LoopState {
-            loop_node_id: "lp".into(),
-            current_iter: 2,
-            max_iter: 3,
-            break_received: false,
-            done: false,
-        },
-    );
+    s.loop_states.insert("lp".into(), at_lap_2_of_3());
     s.forced_routes.insert("check".into(), "work".into());
     let fm = fields(&[
         ("check", "{ verdict: OTHER, topics: [a, b] }"),
         ("fix", "go: no"),
         ("side", "{}"),
     ]);
+    let ends = |s: &RunState| {
+        evaluate_outgoing_edges_full(&pipeline, s, "check", &vars, &fm["check"], &fm)
+    };
+    assert_eq!(items_started(&ends(&s)), [1, 2]);
+
+    // Sent to lap 2 as well, it is still to come.
+    s.nodes
+        .insert("fix".into(), node("fix", &[(1, DONE), (2, RUNNING)]));
+    assert_eq!(ends(&s), []);
+}
+
+/// `gate`, held by `side`, may still open a lap, whose `fix` may lead to `next`:
+/// a route forced from `check` does not have `next` skipped.
+#[test]
+fn a_forced_route_skips_no_node_a_lap_to_come_may_lead_to() {
+    let mut pipeline = parse(HELD_LAP);
+    let vars = HashMap::new();
+    let mut s = run(&[("entry", DONE), ("fix", DONE), ("far", RUNNING)]);
+    s.nodes
+        .insert("entry".into(), node("entry", &[(1, DONE), (2, DONE)]));
+    s.nodes.insert("check".into(), node("check", &[(2, DONE)]));
+    s.loop_states.insert("lp".into(), at_lap_2_of_3());
+    s.forced_routes.insert("check".into(), "work".into());
+    let fm = fields(&[
+        ("entry", "verdict: OK"),
+        ("fix", "go: no"),
+        ("check", "topics: [a, b]"),
+    ]);
+    assert_eq!(unreachable_nodes(&pipeline, &s, &fm, &vars), []);
+
+    // Fed by `fix` too, the collection waits for that lap.
+    let last = pipeline.edges.len() - 1;
+    pipeline.edges[last].target.node = "work".into();
     let routed = evaluate_outgoing_edges_full(&pipeline, &s, "check", &vars, &fm["check"], &fm);
-    assert_eq!(items_started(&routed), [1, 2], "{routed:?}");
+    assert_eq!(routed, []);
 }
 
 /// Two members close the last lap, each with a list: whichever is routed, the
@@ -348,5 +415,14 @@ fn the_members_that_close_a_loop_name_the_same_list_for_its_route() {
     let vars = HashMap::new();
     let ends = |id: &str| evaluate_outgoing_edges_full(&pipeline, &s, id, &vars, &fm[id], &fm);
     assert_eq!(fanned(&ends("side")), [("fan", 1)]);
+    assert_eq!(ends("check"), ends("side"));
+
+    // Nor when neither has an edge into the collection.
+    let mut without = pipeline.clone();
+    without
+        .edges
+        .retain(|e| e.target.node != "work" || e.source.node == "start");
+    let ends = |id: &str| evaluate_outgoing_edges_full(&without, &s, id, &vars, &fm[id], &fm);
+    assert_eq!(fanned(&ends("check")).len(), 1);
     assert_eq!(ends("check"), ends("side"));
 }

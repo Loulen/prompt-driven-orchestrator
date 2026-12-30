@@ -19,6 +19,8 @@ use crate::fakes::World;
 
 const TRUST_PROMPT: &str = "Quick safety check: Is this a project you created or one you trust?\n\
     ❯ 1. No, exit\n  2. Yes, I trust this folder";
+const TRUST_REPOSITORY: &str =
+    include_str!("../../../pdo-harness/tests/fixtures/dialogs/claude-2.1.358-trust-repository.txt");
 const READY: &str = "╭───╮\n│ > │\n╰───╯\n  ? for shortcuts";
 
 fn draft(line: i64) -> DraftComment {
@@ -115,10 +117,16 @@ async fn an_answered_comment_is_not_said_lost_when_the_manager_ends() {
 
 #[tokio::test(start_paused = true)]
 async fn nothing_is_typed_into_a_trust_prompt_and_the_thread_says_how_to_unblock() {
+    for prompt in [TRUST_PROMPT, TRUST_REPOSITORY] {
+        holds_the_batch_until_answered(prompt).await;
+    }
+}
+
+async fn holds_the_batch_until_answered(prompt: &str) {
     let w = World::new();
     w.completed_run("r1").await;
-    // A manager already running, parked on its agent's folder-trust prompt.
-    w.runs.manager_shows(TRUST_PROMPT);
+    // A manager already running, parked on its agent's trust prompt.
+    w.runs.manager_shows(prompt);
     *w.runs.manager_running.lock().unwrap() = true;
     send(&w, &[1]).await;
     moments(5).await;

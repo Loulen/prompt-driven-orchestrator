@@ -169,7 +169,8 @@ async fn a_manager_on_its_trust_prompt_holds_the_batch_and_says_how_to_unblock()
     let held = delivery_becomes(&daemon, &run_id, Some("blocked")).await;
     let reason = held["reason"].as_str().unwrap();
     assert!(reason.contains("Manager tab"), "{reason}");
-    assert!(reason.contains("Yes, I trust this folder"), "{reason}");
+    assert!(reason.contains("Yes, I trust this repository"), "{reason}");
+    assert!(reason.contains("« No, exit »"), "{reason}");
 
     // « No, exit »: the session ends on the prompt.
     kill_session(&daemon, &format!("pdo-mgr-{run_id}"));
@@ -178,7 +179,7 @@ async fn a_manager_on_its_trust_prompt_holds_the_batch_and_says_how_to_unblock()
         held["reason"]
             .as_str()
             .unwrap()
-            .contains("folder-trust prompt"),
+            .contains("exited at its agent's trust prompt"),
         "{held}"
     );
 }

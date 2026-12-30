@@ -497,4 +497,14 @@ mod tests {
             None
         );
     }
+
+    #[test]
+    fn a_trust_dialog_is_no_input_box() {
+        for screen in [
+            include_str!("../../../tests/fixtures/dialogs/claude-2.1.358-trust-repository.txt"),
+            include_str!("../../../tests/fixtures/dialogs/claude-2.1.358-trust-folder.txt"),
+        ] {
+            assert_eq!(prompt_box().read(screen), None, "{screen}");
+        }
+    }
 }

@@ -1,7 +1,7 @@
 ---
 name: pdo-starter-pipelines
 description: Build a team's first PDO pipelines from this repository - read the project, fill the blanks of the starter pipeline templates with the user, import them into PDO and make them available. Use when a team sets up PDO on a repository, or wants its starter pipelines rebuilt after the project changed.
-skill_version: 2
+skill_version: 3
 ---
 
 # Starter pipelines
@@ -89,9 +89,10 @@ them up yourself: they are the person's accesses, and the pipelines need them.
 - **The code host's CLI is logged in** (`glab auth status`, `gh auth status`) and git can push to
   the repository: the pipelines open merge requests and read tickets with it.
 - **The harness trusts the repository's folder.** The first time a node opens a folder, Claude
-  Code asks « Quick safety check: trust this folder? »: the node then shows « Awaiting you », and
-  the person answers « Yes, I trust this folder » in the node's terminal. To stop seeing it, they
-  open the harness once at the root of the repository (`claude` there) and approve the folder.
+  Code asks « Trust this repository? » (« Trust this folder? » at the repository's root): the node
+  then shows « Awaiting you », and the person chooses « Yes, I trust this repository » (or
+  « folder ») in the node's terminal, where the cursor starts on « No, exit ». To stop seeing it,
+  they open the harness once at the root of the repository (`claude` there) and approve the folder.
 
 Show the result as the gate rule says (the `prerequisites` live artifact and the preview of
 « Go on », pointed to by a reply), as a Markdown list, one prerequisite per line: each one

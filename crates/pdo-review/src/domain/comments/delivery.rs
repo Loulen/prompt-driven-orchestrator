@@ -1,28 +1,32 @@
 //! How a batch of sent comments reaches the Pipeline Manager (CORE-239;
 //! CONTEXT.md « Envoi au manager »): the rules the delivery follows while it
 //! watches the manager's screen. Nothing is ever typed into a prompt only a
-//! person can answer (the agent's folder-trust check exits on a stray Enter),
+//! person can answer (the agent's trust check exits on a stray Enter),
 //! and a manager that ends before answering is said on the thread instead of
 //! leaving it « Awaiting manager reply » for ever.
 
 pub use pdo_run::domain::review_comment::{ReviewDeliveryState, DELIVERY_AWAITING};
 
 /// What the thread says while the manager's agent asks whether to trust the
-/// Run's folder, and the way out.
-pub const TRUST_PROMPT_REASON: &str = "The manager's agent asks whether to trust this folder. \
-     Answer it in the Run's Manager tab (« Yes, I trust this folder »): the comments go out once \
-     it is answered.";
+/// Run's repository or folder, and the way out.
+pub const TRUST_PROMPT_REASON: &str = "The manager's agent asks whether to trust the Run's \
+     repository. Choose « Yes, I trust this repository » (or « folder ») in the Run's Manager \
+     tab, where the cursor may start on « No, exit »: the comments go out once it is answered.";
 
 /// What the thread says when the manager ended on that prompt.
-pub const EXITED_AT_TRUST_PROMPT_REASON: &str = "The manager exited at its agent's folder-trust \
-     prompt. Send again, then answer « Yes, I trust this folder » in the Run's Manager tab.";
+pub const EXITED_AT_TRUST_PROMPT_REASON: &str = "The manager exited at its agent's trust \
+     prompt. Send again, then choose « Yes, I trust this repository » (or « folder ») in the \
+     Run's Manager tab.";
 
 /// The question an agent asks when it wants a folder trusted, lowercased:
-/// `claude`'s « Quick safety check » / « Do you trust the files in this folder? »,
-/// and the same question as other harnesses put it.
+/// `claude`'s « Trust this repository? » / « Trust this folder? », before them
+/// « Quick safety check » / « Do you trust the files in this folder? », and the
+/// same question as other harnesses put it.
 const TRUST_QUESTIONS: &[&str] = &[
     "do you trust the files in this folder",
     "quick safety check",
+    "trust this repository?",
+    "trust this folder?",
     "do you trust the contents of this directory",
     "confirm folder trust",
 ];
@@ -35,6 +39,7 @@ const TRUST_ANSWERS: &[&str] = &[
     "yes, proceed",
     "yes, continue",
     "yes, i trust this folder",
+    "yes, i trust this repository",
 ];
 
 /// How many lines, from the bottom of a pane capture, the prompt is looked
@@ -225,6 +230,26 @@ mod tests {
     }
 
     #[test]
+    fn the_screens_claude_code_shows_block() {
+        for screen in [
+            include_str!(
+                "../../../../pdo-harness/tests/fixtures/dialogs/claude-2.1.333-quick-safety-check.txt"
+            ),
+            include_str!(
+                "../../../../pdo-harness/tests/fixtures/dialogs/claude-2.1.358-trust-folder.txt"
+            ),
+            include_str!(
+                "../../../../pdo-harness/tests/fixtures/dialogs/claude-2.1.358-trust-repository.txt"
+            ),
+            include_str!(
+                "../../../../pdo-harness/tests/fixtures/dialogs/claude-2.1.358-trust-repository-25-columns.txt"
+            ),
+        ] {
+            assert_eq!(blocking_prompt(screen), Some(TRUST_PROMPT_REASON), "{screen}");
+        }
+    }
+
+    #[test]
     fn colours_and_padding_do_not_hide_the_prompt() {
         let coloured = "\u{1b}[1mDo you \u{1b}[38;5;174mtrust\u{1b}[0m the   files\n in this folder?\n\u{1b}[2m❯ 1. Yes,\u{1b}[0m proceed\n  2. No, exit";
         assert!(blocking_prompt(coloured).is_some());
@@ -262,6 +287,10 @@ mod tests {
         // answers on offer, nothing blocks.
         let quoted = "> 14 | Do you trust the files in this folder?\n  Comment: reword it\n  ? for shortcuts";
         assert_eq!(blocking_prompt(quoted), None);
+        for question in ["Trust this repository?", "Trust this folder?"] {
+            let quoted = format!("> 14 | {question}\n  Comment: reword it\n  ? for shortcuts");
+            assert_eq!(blocking_prompt(&quoted), None, "{quoted}");
+        }
         // Far above the bottom of the screen, even a whole prompt is history.
         let mut capture = String::from(CLAUDE_TRUST);
         for i in 0..PROMPT_LINES {

@@ -3,7 +3,7 @@
 use tracing::warn;
 
 use crate::application::admission_count::count_global_live_sessions_excluding;
-use crate::application::events::{append_event, reload_run_state};
+use crate::application::events::append_event;
 use crate::application::node::late_launch::stop_if_moved_on;
 use crate::application::node::launch::find_launch_effort;
 use crate::application::node::launch::find_launch_harness;
@@ -12,7 +12,7 @@ use crate::application::node::launch::find_launch_session_id;
 use crate::application::node::launch::find_node_type;
 use crate::application::node::launch::node_run_isolation;
 use crate::application::node::resumed_launch::{resumed_launch, ResumedLaunch};
-use crate::application::reopen::embed_reopen_for_targeted_command;
+use crate::application::reopen::IssuedCommand;
 use crate::application::sandbox as run_sandbox;
 use crate::application::settings::stored_autocomplete_turn_end;
 use crate::application::settings::stored_session_cap;
@@ -88,8 +88,9 @@ pub(crate) fn reentry_dir(
 /// `first_message` is what the resumed agent reads first, `None` for a plain
 /// resume (ADR-0133: why it resumes on another Runner). `reentry` says
 /// whether it re-enters its Tentative or opens the next one. `issued` is the
-/// audit of the command that asked: written with the re-open of an ended Run
-/// (ADR-0049) once the re-attach is admitted, so a refusal writes nothing.
+/// audit of the command that asked, and what it does to a Run that ended:
+/// written with the re-open it embeds (ADR-0049) once the re-attach is
+/// admitted, so a refusal writes nothing.
 /// `None`: an ended Run is not re-opened.
 ///
 /// Pure of the *response* shape: it performs the resume mechanics and returns a
@@ -109,7 +110,7 @@ pub async fn reattach_node_session(
     first_message: Option<String>,
     reentry: Reentry,
     launch: Option<ResumedLaunch>,
-    issued: Option<event::Event>,
+    issued: Option<IssuedCommand>,
 ) -> ReattachOutcome {
     let working_dir = match reentry_dir(state, events, run_state, node_id, iter) {
         Ok(dir) => dir,
@@ -274,9 +275,9 @@ pub(crate) async fn enter_same_tentative(
 /// `CLAUDE_CONFIG_DIR` of `launch`, what its session is given now (CORE-528:
 /// on another Runner, it reads and writes its conversation there). `issued`,
 /// the audit of a command, goes in just before, after the re-open it embeds in
-/// an ended Run. `Ok`: the
-/// key of the Tentative entered. `Err`: the cap is reached
-/// ([`ReattachOutcome::CapReached`]) or the journal refuses the trace
+/// an ended Run. `Ok`: the key of the Tentative entered. `Err`: the cap is
+/// reached ([`ReattachOutcome::CapReached`]), or the command leaves an ended
+/// Run as it is or the journal refuses the trace
 /// ([`ReattachOutcome::TraceRefused`]); nothing recorded.
 pub(crate) async fn enter_tentative(
     state: &Runs,
@@ -285,7 +286,7 @@ pub(crate) async fn enter_tentative(
     (node_id, iter): (&str, i64),
     reentry: Reentry,
     launch: Option<&ResumedLaunch>,
-    issued: Option<event::Event>,
+    issued: Option<IssuedCommand>,
 ) -> Result<pdo_runner::AttemptKey, ReattachOutcome> {
     let _admission = state.admission_lock.lock().await;
     // CORE-527: the cap bounds the daemon's machine only.
@@ -327,7 +328,8 @@ pub(crate) async fn enter_tentative(
         payload,
     };
     if let Some(issued) = issued {
-        write_command(state, run_id, issued)
+        issued
+            .write(state, run_id)
             .await
             .map_err(|e| ReattachOutcome::TraceRefused {
                 error: e.to_string(),
@@ -377,15 +379,6 @@ fn reentered_payload(
         }
     }
     Some(serde_json::Value::Object(fields))
-}
-
-/// The re-open an ended Run needs, asked of its log as it reads now, then the
-/// audit of the command that starts one of its nodes again.
-async fn write_command(state: &Runs, run_id: &str, issued: event::Event) -> anyhow::Result<()> {
-    if let Some((_, run)) = reload_run_state(state, run_id).await {
-        embed_reopen_for_targeted_command(state, run_id, run).await?;
-    }
-    append_event(state, &issued).await.map(drop)
 }
 
 #[cfg(test)]

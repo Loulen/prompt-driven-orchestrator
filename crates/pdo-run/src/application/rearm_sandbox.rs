@@ -12,8 +12,8 @@ use axum::Json;
 use pdo_session::domain::names::{manager_session_name, shell_session_name};
 use tracing::warn;
 
-use crate::application::events::load_events;
-use crate::application::reopen::{embed_reopen_for_targeted_command, needs_reopen};
+use crate::application::events::{load_events, reload_run_state};
+use crate::application::reopen::{embed_reopen_for_targeted_command, needs_reopen, OnEndedRun};
 use crate::application::sandbox as run_sandbox;
 use crate::application::sandbox_prep::{
     mark_sandbox_prep_ready, remove_sandbox_container_best_effort,
@@ -109,6 +109,21 @@ impl Refusal {
         Self { status, body }
     }
 
+    /// The Run ended before the gesture could drive it again.
+    fn run_ended_meanwhile(message: String) -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            serde_json::json!({ "error": "run_ended_meanwhile", "message": message }),
+        )
+    }
+
+    fn internal(error: impl std::fmt::Display) -> Self {
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            serde_json::json!({ "error": format!("error: {error}") }),
+        )
+    }
+
     /// Another gesture is bringing the container of `run_id` up.
     pub(crate) fn in_progress(run_id: &str) -> Self {
         Self::new(
@@ -143,6 +158,27 @@ impl Rearmed {
         Ok(reopened)
     }
 
+    /// [`Self::reopen`], or with [`OnEndedRun::Refuse`] the refusal of a Run
+    /// that ended meanwhile, nothing written: its end and its pause are held
+    /// back from the read that decides to the write of the re-open.
+    pub(crate) async fn reopen_as(
+        self,
+        state: &Runs,
+        on_ended: OnEndedRun,
+    ) -> Result<state::RunState, Refusal> {
+        if on_ended == OnEndedRun::Reopen {
+            return self.reopen(state).await.map_err(Refusal::internal);
+        }
+        let end_held = state.hold_end().await;
+        let reopened = reopen_unless_refused(state, &self.run_state.run_id, on_ended).await;
+        drop(end_held);
+        match reopened {
+            Ok(_) => self.mark_ready(state).await,
+            Err(_) => self.settle().await,
+        }
+        reopened
+    }
+
     /// Record that the container is there, or the spawn precondition refuses
     /// every node the gesture proposes. To call once the gesture has written its
     /// event. Load-bearing for a Run that failed *during* its own preparation:
@@ -163,6 +199,23 @@ impl Rearmed {
             claim.settle().await;
         }
     }
+}
+
+/// The re-open of [`Rearmed::reopen_as`], asked of the log as it reads now.
+async fn reopen_unless_refused(
+    state: &Runs,
+    run_id: &str,
+    on_ended: OnEndedRun,
+) -> Result<state::RunState, Refusal> {
+    let Some((_, now)) = reload_run_state(state, run_id).await else {
+        return Err(Refusal::internal(format!("run {run_id} cannot be read")));
+    };
+    if let Some(why) = on_ended.refusal(&now) {
+        return Err(Refusal::run_ended_meanwhile(why));
+    }
+    embed_reopen_for_targeted_command(state, run_id, now)
+        .await
+        .map_err(Refusal::internal)
 }
 
 /// The end-of-run tidy of an ended Run is behind it: stop the container a
@@ -216,6 +269,19 @@ pub(crate) async fn rearm_to_reopen(
 ) -> Result<Rearmed, Refusal> {
     let reopens = needs_reopen(&run_state);
     rearm_if(state, run_state, reopens).await
+}
+
+/// [`rearm_to_reopen`], unless `on_ended` refuses the Run: no container comes
+/// up for nothing. [`Rearmed::reopen_as`] asks again.
+pub(crate) async fn rearm_as(
+    state: &Arc<Runs>,
+    run_state: state::RunState,
+    on_ended: OnEndedRun,
+) -> Result<Rearmed, Refusal> {
+    match on_ended.refusal(&run_state) {
+        Some(why) => Err(Refusal::run_ended_meanwhile(why)),
+        None => rearm_to_reopen(state, run_state).await,
+    }
 }
 
 /// [`rearm_sandbox`] when the gesture `reopens` the Run by a rule of its own.
@@ -279,10 +345,7 @@ pub(crate) async fn rearm_sandbox(
         Ok(events) => projection::project(&events),
         Err(e) => {
             claim.settle().await;
-            return Err(Refusal::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                serde_json::json!({ "error": format!("error: {e}") }),
-            ));
+            return Err(Refusal::internal(e));
         }
     };
     // Forgotten meanwhile: no Run is left to own the container.
@@ -299,16 +362,10 @@ pub(crate) async fn rearm_sandbox(
     if run_state.status.is_terminal() && run_state.status != asked_on {
         remove_sandbox_container_best_effort(state, &run_id);
         claim.release();
-        return Err(Refusal::new(
-            StatusCode::CONFLICT,
-            serde_json::json!({
-                "error": "run_ended_meanwhile",
-                "message": format!(
-                    "run {run_id} became {:?} while its sandbox was prepared: nothing done",
-                    run_state.status
-                ),
-            }),
-        ));
+        return Err(Refusal::run_ended_meanwhile(format!(
+            "run {run_id} became {:?} while its sandbox was prepared: nothing done",
+            run_state.status
+        )));
     }
     Ok(Rearmed {
         run_state,

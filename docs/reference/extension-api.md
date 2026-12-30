@@ -1863,7 +1863,10 @@ Runner freed a place: a walk waits one second at most.
   (`RelaunchMechanism::Resumed`) or restarts (`Restarted`). The journal records your `reason`
   (`node_relaunch_asked`). Only a node its Runner's loss interrupted: refused with a
   `SetAsideRefusal` whose code is `node_not_interrupted` (a node at work, or one a person stopped),
-  `node_not_found` or `relaunch_refused`. The core never calls it itself (ADR-0049): counting
+  `node_not_found` or `relaunch_refused`. A Run that ended (cancelled, failed, completed, skipped,
+  archived) stays ended, also when it ends while the relaunch is under way: `relaunch_refused`, its
+  reason naming the Run's status. Only a person reopens it (« Relaunch node »), so read the Run's
+  status before you retry on that code. The core never calls it itself (ADR-0049): counting
   relaunches, and deciding that a silence is no proof, are yours.
 
 ### The Capacité of your Runners (unversioned yet)

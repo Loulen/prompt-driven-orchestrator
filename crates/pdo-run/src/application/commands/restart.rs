@@ -3,13 +3,15 @@
 use super::*;
 
 /// `recover`: the audit of the `recover_node` that fell back to this restart,
-/// written before the restart's own once no probe refused it.
+/// written before the restart's own once no probe refused it. `on_ended`: what
+/// this restart does to a Run that ended.
 pub(super) async fn restart_node(
     state: Arc<Runs>,
     run_id: String,
     node_id: String,
     iter: i64,
     recover: Option<event::Event>,
+    on_ended: OnEndedRun,
 ) -> Response {
     // #489 / ADR-0037 — EVERY KNOWABLE CAUSE IS TESTED BEFORE THE KILL, AND
     // THE `SpawnOutcome` IS READ.
@@ -40,13 +42,11 @@ pub(super) async fn restart_node(
                 .into_response();
         }
     };
-    let projected = projection::project(&events);
     // A restart on a terminal (or incident-parked) Run re-opens it atomically,
     // so the guard below sees a live Run — no "resume then restart" race. The
     // guard reads a PREVIEW of that re-open: a refused restart must leave a
     // Completed Run completed, so the re-open is written only once allowed.
-    let preview = projected
-        .clone()
+    let preview = projection::project(&events)
         .map(|rs| crate::application::reopen::preview_reopen(&events, rs));
     let restart_probe = event::Event {
         id: None,
@@ -198,21 +198,19 @@ pub(super) async fn restart_node(
     // FROM HERE ON THERE ARE SIDE EFFECTS.
 
     // Every probe passed: bring the container of an ended Run up, then write the
-    // re-open the preview assumed. Both are asked of the state as projected, not
-    // of the preview, which reads live already and so would need no re-open.
-    // `projected` is `Some` here: `preview` was.
-    if let Some(as_projected) = projected {
-        let rearmed = match rearm_to_reopen(&state, as_projected).await {
-            Ok(rearmed) => rearmed,
-            Err(refused) => return refused.into_response(),
-        };
-        if let Err(e) = rearmed.reopen(&state).await {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("error: {e}") })),
-            )
-                .into_response();
-        }
+    // re-open the preview assumed. Both are asked of the log as it reads now (the
+    // move to another Runner takes a while), not of the preview, which reads live
+    // already and so would need no re-open.
+    let as_projected = match load_projected(&state, &run_id).await {
+        Ok((_, run)) => run,
+        Err(refusal) => return *refusal,
+    };
+    let rearmed = match rearm_as(&state, as_projected, on_ended).await {
+        Ok(rearmed) => rearmed,
+        Err(refused) => return refused.into_response(),
+    };
+    if let Err(refused) = rearmed.reopen_as(&state, on_ended).await {
+        return refused.into_response();
     }
 
     let session_name = pdo_session::domain::names::node_session_name(&run_id, &node_id, iter);

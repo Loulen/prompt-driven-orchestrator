@@ -82,6 +82,7 @@ pub(super) fn handle_region_reentry(
     resolved_vars: &HashMap<String, serde_yaml::Value>,
 ) -> Vec<SchedulerAction> {
     let mut actions = Vec::new();
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars);
 
     let max_iter = effective_region_max_iter(run_state, region, resolved_vars);
     let region_loop_state = run_state.loop_states.get(region.id.as_str());
@@ -158,20 +159,8 @@ pub(super) fn handle_region_reentry(
             // `End`), never the "exhausted — unrouted" park. This is the region
             // twin of the node-scoped force route in `evaluate_outgoing_edges_full`.
             if let Some(target) = forced_region_route {
-                let end_node_id = pipeline
-                    .nodes
-                    .iter()
-                    .find(|n| n.node_type == NodeType::End)
-                    .map(|n| n.id.clone());
-                if end_node_id.as_deref() == Some(target.as_str()) {
-                    actions.push(SchedulerAction::Complete);
-                } else {
-                    actions.push(SchedulerAction::Spawn {
-                        node_id: target,
-                        iter: 1,
-                    });
-                }
-                return actions;
+                let producer = (completed_member, frontmatter_fields);
+                return launch_forced(laps, &region.id, &target, producer);
             }
             let guard_vars = vars_under_cap(run_state, region, resolved_vars);
             match crate::domain::loop_region::exhaustion_outcome(
@@ -199,6 +188,20 @@ pub(super) fn handle_region_reentry(
                                 &guard_vars,
                                 frontmatter_fields,
                             ));
+                            continue;
+                        }
+                        // A collection starts every item of its list, as when the
+                        // edge fires from its own node, once that one has ended.
+                        let source = exit.source.as_str();
+                        if let Some(next) = collection_started_at(pipeline, source, &exit.target) {
+                            let own = match source == completed_member {
+                                true => Some(frontmatter_fields),
+                                false => frontmatter_by_node.get(source),
+                            };
+                            let producer = own
+                                .filter(|_| source == completed_member || laps.has_ended(source))
+                                .map(|own| (source, own));
+                            actions.extend(handle_collection_entry(laps, next, producer, &[]));
                             continue;
                         }
                         // An exit into a convergence (ADR-0082) starts it only once
@@ -284,7 +287,7 @@ pub fn refused_loop(
     frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     vars: &HashMap<String, serde_yaml::Value>,
 ) -> Option<SchedulerAction> {
-    replay_left_loops(pipeline, run_state, frontmatter_by_node, vars, None)
+    replay_left_loops(pipeline, run_state, frontmatter_by_node, vars)
         .into_iter()
         .find(is_park_of_a_loop)
 }
@@ -310,19 +313,17 @@ pub fn starts_a_lap(pipeline: &PipelineDef, source: &str, action: &SchedulerActi
 /// Only a member settled at the region's current lap closes it: one left behind
 /// (a fixer that runs on some laps only) has a back-edge that fired for a lap
 /// already taken. A member with a forced route of its own closes nothing: the
-/// route replaced its back-edge. `only` replays that region alone.
+/// route replaced its back-edge.
 pub(super) fn replay_left_loops(
     pipeline: &PipelineDef,
     run_state: &RunState,
     frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     vars: &HashMap<String, serde_yaml::Value>,
-    only: Option<&str>,
 ) -> Vec<SchedulerAction> {
     let empty = HashMap::new();
     let mut actions = Vec::new();
     let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
-    let regions = pipeline.loops.iter();
-    for region in regions.filter(|r| only.is_none_or(|id| r.id == id)) {
+    for region in &pipeline.loops {
         for (settled, entry) in closing_members(laps, region) {
             let member = settled.node_id.as_str();
             actions.extend(handle_region_reentry(

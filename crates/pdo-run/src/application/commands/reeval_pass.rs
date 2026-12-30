@@ -118,9 +118,7 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
     // Every producer of a collection asks for its whole fan-out: once is enough.
     let mut asked: Vec<scheduler::SchedulerAction> = Vec::new();
     for (_, _, actions) in &mut routed {
-        use scheduler::SchedulerAction::{CollectionEmpty, CollectionStarted};
-        let fans_out = |a: &_| matches!(a, CollectionStarted { .. } | CollectionEmpty { .. });
-        if actions.iter().any(fans_out) {
+        if actions.iter().any(scheduler::fans_out) {
             actions.retain(|action| !asked.contains(action));
             asked.extend(actions.iter().cloned());
         }

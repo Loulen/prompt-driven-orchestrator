@@ -203,3 +203,40 @@ fn a_collection_behind_a_loop_that_left_holds_nothing() {
         );
     }
 }
+
+/// One more lap may run again what the loop alone held back: not what another
+/// branch refused, nor what needs it.
+#[test]
+fn a_lap_takes_back_the_skips_of_what_it_may_lead_to() {
+    let yaml = BEHIND_A_LOOP.replace(
+        "id: work, name: work, type: agent,",
+        "id: work, name: work, type: agent, inputs: [{ name: extra, required: true }],",
+    );
+    let refused = yaml.replace(
+        "loops:\n",
+        "  - { source: { node: side, port: out }, target: { node: work, port: extra }, when: { go: { eq: yes } } }\nloops:\n",
+    );
+    for (yaml, reopened) in [
+        (BEHIND_A_LOOP, vec!["relay", "work"]),
+        (refused.as_str(), vec!["relay"]),
+    ] {
+        let mut pipeline = pdo_pipeline::domain::pipeline::parse_pipeline(yaml)
+            .unwrap()
+            .pipeline;
+        pipeline.loops[0].max_iter = Some(2.into());
+        let mut s = crate::domain::state::RunState::new("run-1".into(), "p".into());
+        for id in ["build", "check", "side"] {
+            s.nodes.insert(id.into(), node(id, &[(1, DONE)]));
+        }
+        for id in ["relay", "work", "give_up"] {
+            let mut skipped = node(id, &[(1, NodeStatus::Skipped)]);
+            skipped.pruned = true;
+            s.nodes.insert(id.into(), skipped);
+        }
+        let review = HashMap::from([("verdict".to_string(), "FAIL".into())]);
+        let fm = HashMap::from([("check".to_string(), review)]);
+        let of = |region| reopened_by_a_lap(&pipeline, &s, region, 2, &fm, &HashMap::new());
+        assert_eq!(of("lp"), reopened);
+        assert!(of("fan").is_empty(), "no lap of a collection");
+    }
+}

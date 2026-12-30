@@ -1,13 +1,14 @@
 //! Whether a branch the Run did not take can still be taken: it comes from a
-//! bounded loop out of laps, which a raised cap sends round again.
+//! bounded loop out of laps, which a raised cap sends round again. And what is
+//! skipped no more once it does.
 
 use super::*;
 use crate::domain::loop_region::{
-    bounded_region_for_member, collection_region_for_member, collection_resolved,
-    exhaustion_outcome, ExhaustionOutcome, RegionRuntime,
+    bounded_reentry_edges, bounded_region_for_member, collection_region_for_member,
+    collection_resolved, exhaustion_outcome, ExhaustionOutcome, RegionRuntime,
 };
 use crate::domain::state::NodeState;
-use pdo_pipeline::domain::pipeline::LoopRegion;
+use pdo_pipeline::domain::pipeline::{LoopKind, LoopRegion};
 
 /// Is the collection `region` resolved for what its `member` feeds: its barrier
 /// fired, or its branch is not taken and cannot be any more? A loop parked out of
@@ -85,4 +86,53 @@ fn waits_for_more_laps(laps: Laps<'_>, region: &LoopRegion) -> bool {
         && closing_members(laps, region)
             .iter()
             .any(|(settled, _)| is_refused(settled))
+}
+
+/// The skipped nodes the lap `lap` of the bounded loop `region_id`, about to
+/// open, may lead to again: those after it that nothing but this loop held back.
+/// They are taken back with the lap, whatever gave it: a skip left in place would
+/// have the lap that passes lead nowhere, and the Run complete without them. A
+/// node still dead for another reason stays skipped.
+pub fn reopened_by_a_lap(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    region_id: &str,
+    lap: i64,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> Vec<String> {
+    let mut run = run_state.clone();
+    let mut regions = pipeline.loops.iter();
+    let Some(region) = regions.find(|r| r.id == region_id && r.kind == LoopKind::Bounded) else {
+        return Vec::new();
+    };
+    let back_edges = bounded_reentry_edges(pipeline);
+    let mut reopened: Vec<String> = region
+        .members
+        .iter()
+        .flat_map(|m| graph_resolver::downstream_subgraph_excluding(pipeline, m, &back_edges))
+        .filter(|id| run.is_pruned(id) && !is_member(region, id))
+        .collect();
+    reopened.sort_unstable();
+    reopened.dedup();
+    if let Some(counter) = run.loop_states.get_mut(region_id) {
+        counter.current_iter = lap;
+    }
+    for id in &reopened {
+        run.nodes.remove(id);
+    }
+    // One that stays dead kills in turn what it alone leads to.
+    loop {
+        let dead = unreachable_nodes(pipeline, &run, frontmatter_by_node, vars);
+        let before = reopened.len();
+        reopened.retain(|id| !dead.iter().any(|(node, _)| node == id));
+        if reopened.len() == before {
+            return reopened;
+        }
+        for (id, _) in dead {
+            if let Some(skipped) = run_state.nodes.get(&id) {
+                run.nodes.insert(id, skipped.clone());
+            }
+        }
+    }
 }

@@ -83,7 +83,15 @@ fn seed(repo: &Path, dir: &Path) -> anyhow::Result<()> {
          while read -r part; do\n  if [ -n \"$part\" ]; then cat \"$part\" >> \"$PDO_OUTPUT_OUT\"; fi\n\
          done <<< \"${{PDO_INPUT_PARTS:-}}\"\n"
     );
-    for (name, yaml) in [("feeders", TWO_FEEDERS), ("behind", BEHIND_A_LOOP)] {
+    // Out of laps, the loop leaves for the collection by its last edge.
+    let at_the_last_lap = BEHIND_A_LOOP
+        .replace("max_iter: 1", "max_iter: 2")
+        .replace("{ verdict: { eq: PASS } }", "{ iter: { gte: 2 } }");
+    for (name, yaml) in [
+        ("feeders", TWO_FEEDERS),
+        ("behind", BEHIND_A_LOOP),
+        ("last-lap", &at_the_last_lap),
+    ] {
         write_pipeline(repo, name, yaml)?;
         let prompts = repo.join(format!(".pdo/pipelines/{name}.prompts"));
         for node in ["planner", "context", "build", "other"] {
@@ -200,20 +208,78 @@ async fn a_retry_of_the_feeder_without_the_list_plays_the_list_again() {
     }
 }
 
-/// The loop runs out of its only lap on a FAIL, then gets one more and passes.
-#[tokio::test]
-async fn a_collection_behind_a_loop_given_one_more_lap_is_read_by_what_follows() {
-    let refused = format!("verdict: FAIL\n{LIST}");
-    let run = Bench::start("behind", &refused, "note: side", None).await;
+/// The loop of `behind` out of its only lap, on a FAIL that lists the items:
+/// parked, the collection skipped, `side` over.
+async fn out_of_laps() -> Bench {
+    let run = Bench::start(
+        "behind",
+        &format!("verdict: FAIL\n{LIST}"),
+        "note: side",
+        None,
+    )
+    .await;
     wait_run(&run.daemon, &run.run_id, "the loop is out of laps", |r| {
         r["status"] == "awaiting_user"
             && r["nodes"]["work"]["status"] == "skipped"
             && r["nodes"]["context"]["status"] == "completed"
     })
     .await;
+    run
+}
 
-    run.gives("planner", &format!("verdict: PASS\n{LIST}"));
-    let bump = json!({ "kind": "bump_region", "region_id": "lp", "additional_iter": 1 });
-    run.post("commands", bump).await;
+impl Bench {
+    /// The loop gets one more lap, and passes.
+    async fn passes_at_one_more_lap(&self) {
+        self.gives("planner", &format!("verdict: PASS\n{LIST}"));
+        let bump = json!({ "kind": "bump_region", "region_id": "lp", "additional_iter": 1 });
+        self.post("commands", bump).await;
+        self.completes_with_both_items(0).await;
+    }
+}
+
+#[tokio::test]
+async fn a_collection_behind_a_loop_given_one_more_lap_is_read_by_what_follows() {
+    out_of_laps().await.passes_at_one_more_lap().await;
+}
+
+/// The Retry of `side` takes the Run out of its park, and the collection is
+/// skipped again while the Run is at work: the lap that comes then still plays it.
+#[tokio::test]
+async fn a_retry_beside_a_loop_out_of_laps_loses_no_item_of_the_lap_given_after() {
+    let run = out_of_laps().await;
+    let skipped = |events: &[Value]| {
+        let of = |e: &&Value| e["kind"] == "node_completed" && e["node_id"] == "work";
+        events.iter().filter(of).count()
+    };
+    let before = skipped(&run.events().await);
+    run.post("nodes/context/retry", json!({})).await;
+    run.reaches("context", "completed").await;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+    while skipped(&run.events().await) == before {
+        assert!(tokio::time::Instant::now() < deadline, "not skipped again");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+
+    run.passes_at_one_more_lap().await;
+}
+
+/// The edge back is read before the one that leaves: the exit plays the list too.
+#[tokio::test]
+async fn a_loop_that_leaves_for_a_collection_at_its_last_lap_plays_the_whole_list() {
+    let refused = format!("verdict: FAIL\n{LIST}");
+    let run = Bench::start("last-lap", &refused, "note: side", None).await;
     run.completes_with_both_items(0).await;
+}
+
+/// From the loop, as the park of the Run proposes, or from the node that closed
+/// its lap.
+#[tokio::test]
+async fn a_route_forced_into_a_collection_plays_the_whole_list() {
+    let forced_from = |from: &'static str| async move {
+        let run = out_of_laps().await;
+        let route = json!({ "kind": "force_route", "from": from, "target": "work" });
+        run.post("commands", route).await;
+        run.completes_with_both_items(0).await;
+    };
+    tokio::join!(forced_from("lp"), forced_from("planner"));
 }

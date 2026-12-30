@@ -31,18 +31,24 @@ pub(super) async fn release_the_lap(
         &frontmatter_by_node,
         ctx.resolved_vars,
     );
-    actions.extend(scheduler::released_collections(
+    let collections = scheduler::released_collections(
         ctx.pipeline,
         &run_state,
         &frontmatter_by_node,
         ctx.resolved_vars,
-    ));
-    actions.extend(scheduler::owed_by_forced_routes(
+    );
+    let owed = scheduler::owed_by_forced_routes(
         ctx.pipeline,
         &run_state,
         &frontmatter_by_node,
         ctx.resolved_vars,
-    ));
+    );
+    // A collection a forced route leads to may be in both.
+    for action in collections.into_iter().chain(owed) {
+        if !actions.contains(&action) {
+            actions.push(action);
+        }
+    }
     for action in &actions {
         // `GuardSuperfluous`: only MISSING work, never a node the routing of
         // `completed` has just launched.

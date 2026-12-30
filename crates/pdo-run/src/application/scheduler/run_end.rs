@@ -19,10 +19,11 @@
 use tracing::{error, info, warn};
 
 use crate::application::events::{
-    append_event, emit_loop_action, emit_run_event, reload_run_state,
+    append_event, emit_loop_action, emit_run_event, loop_iter_started, reload_run_state,
 };
 use crate::application::node::spawn::SpawnContext;
 use crate::application::node::stop_at_work::{reap_stopped, record_stops, stop_nodes_at_work};
+use crate::application::reopen::take_back_skips;
 use crate::application::scheduler::advance::should_complete_run;
 use crate::application::scheduler::frontmatter::resolve_completed_frontmatter;
 use crate::application::scheduler::interpreter::ActionOutcome;
@@ -31,7 +32,9 @@ use crate::domain::asked_end::{asked_end, AskedEnd};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::on_demand::started_nodes_alive;
 use crate::domain::projection::interrupt_payload;
-use crate::domain::scheduler::{unreachable_nodes, waits_with_its_loop, SchedulerAction};
+use crate::domain::scheduler::{
+    reopened_by_a_lap, unreachable_nodes, waits_with_its_loop, SchedulerAction,
+};
 use crate::domain::state::{RunState, RunStatus};
 use crate::Runs;
 
@@ -252,7 +255,8 @@ pub(super) async fn park(
 /// that loop parked the Run since: the cost it read had reached the cap, and the
 /// gesture that lifts the park opens the lap. Under the lock of [`park`]: one of
 /// the two sees the other. A lap already open is not opened again: a member that
-/// decides late would take the loop back.
+/// decides late would take the loop back. The nodes skipped behind the loop that
+/// this lap may lead to again are reset with it ([`reopened_by_a_lap`]).
 pub(super) async fn open_lap(
     state: &Runs,
     ctx: &SpawnContext<'_>,
@@ -262,10 +266,10 @@ pub(super) async fn open_lap(
     let run_id = ctx.run_id;
     let _parks_held = state.admission_lock.lock().await;
     let run = reload_run_state(state, run_id).await.map(|(_, run)| run);
-    if let Some(run) = run {
+    if let Some(run) = &run {
         if run.is_parked_by_routing() && run.awaiting_region_id.as_deref() == Some(region_id) {
             return ActionOutcome::Interrupted {
-                message: run.awaiting_reason.unwrap_or_default(),
+                message: run.awaiting_reason.clone().unwrap_or_default(),
             };
         }
         let is_region = ctx.pipeline.loops.iter().any(|r| r.id == region_id);
@@ -276,7 +280,18 @@ pub(super) async fn open_lap(
             return ActionOutcome::Progressed;
         }
     }
-    emit_loop_action(state, run_id, action).await;
+    if let (Some(run), SchedulerAction::LoopIterStarted { iter, max_iter, .. }) = (&run, action) {
+        let fields = resolve_completed_frontmatter(ctx.pipeline, run, ctx.artifacts_dir);
+        let vars = ctx.resolved_vars;
+        let reopened = reopened_by_a_lap(ctx.pipeline, run, region_id, *iter, &fields, vars);
+        let mut opened = loop_iter_started(run_id, region_id, *iter, *max_iter);
+        take_back_skips(state, run, &reopened, &mut opened);
+        if let Err(e) = append_event(state, &opened).await {
+            error!("run {run_id}: lap {iter} of {region_id} not opened: {e:#}");
+        }
+    } else {
+        emit_loop_action(state, run_id, action).await;
+    }
     ActionOutcome::Progressed
 }
 

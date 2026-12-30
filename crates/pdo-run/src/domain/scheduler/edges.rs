@@ -93,15 +93,12 @@ pub(super) fn route_outgoing_edges(
     // live branch matched. Endpoints are validated by the handler before append,
     // so the target always exists.
     if let Some(target) = run_state.forced_routes.get(completed_node_id) {
-        if end_node_id == Some(target.as_str()) {
-            actions.push(SchedulerAction::Complete);
-        } else {
-            actions.push(SchedulerAction::Spawn {
-                node_id: target.clone(),
-                iter: 1,
-            });
-        }
-        return actions;
+        return launch_forced(
+            Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars),
+            completed_node_id,
+            target,
+            (completed_node_id, frontmatter_fields),
+        );
     }
 
     // ADR-0082: a pruned node never ran, so it routes nothing: its edges are
@@ -241,7 +238,7 @@ pub(super) fn route_outgoing_edges(
             {
                 actions.retain(|a| *a != SchedulerAction::Complete);
             }
-            actions.extend(region_actions);
+            extend_with_one_fan_out(&mut actions, region_actions);
         } else if let Some(region) = crate::domain::loop_region::collection_region_entered_by_edge(
             pipeline,
             completed_node_id,
@@ -251,12 +248,13 @@ pub(super) fn route_outgoing_edges(
             // not the generic forward-spawn path, owns the spawn — it fans the
             // entry out once per item of the `over` list, when nothing else that
             // feeds it is still to come.
-            actions.extend(handle_collection_entry(
+            let fan_out = handle_collection_entry(
                 Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars),
                 region,
                 Some((completed_node_id, frontmatter_fields)),
                 &[],
-            ));
+            );
+            extend_with_one_fan_out(&mut actions, fan_out);
         } else {
             let target_node = pipeline.nodes.iter().find(|n| n.id == *target_id);
             // ADR-0086: an edge never launches an on-demand node.

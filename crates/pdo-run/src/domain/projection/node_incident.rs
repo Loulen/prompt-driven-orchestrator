@@ -1,7 +1,7 @@
 //! A node fails, is interrupted, stopped, goes stale, is invalidated, retries
 //! its frontmatter, or delivers onto the Run's branch.
 
-use crate::domain::event::Event;
+use crate::domain::event::{Event, RESET_NODES};
 use crate::domain::state::*;
 
 pub(super) fn node_failed(state: &mut RunState, event: &Event) {
@@ -203,6 +203,16 @@ pub(super) fn node_invalidated(state: &mut RunState, event: &Event) {
             state.invalidated.forget_from(node_id, lap);
         }
         None => state.invalidated.forget(node_id),
+    }
+}
+
+/// Take back the skips `payload` lists ([`RESET_NODES`]), all in one step
+/// (CORE-688). Not a node launched since its writer read the Run.
+pub(super) fn skips_taken_back(state: &mut RunState, payload: &serde_json::Value) {
+    for node_id in payload[RESET_NODES].as_array().into_iter().flatten() {
+        if let Some(node_id) = node_id.as_str().filter(|id| state.is_pruned(id)) {
+            node_unskipped(state, node_id);
+        }
     }
 }
 

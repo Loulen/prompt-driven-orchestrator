@@ -77,6 +77,7 @@ pub use loops::*;
 pub use region_caps::*;
 use regions::*;
 pub use regions::{refused_loop, starts_a_lap};
+pub use untaken_branch::reopened_by_a_lap;
 use untaken_branch::*;
 
 use std::collections::{HashMap, HashSet};

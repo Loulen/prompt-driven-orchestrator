@@ -32,7 +32,7 @@ pub(super) fn edges_fired_by<'a>(
 /// edges into it say (it may have none from the source)? Forced from a node:
 /// once the node has settled, or while it still can. Forced from a bounded loop:
 /// while one of its members can still settle or is due in the lap in progress;
-/// once the loop left, [`replay_left_loops`] says whether it took the route.
+/// once the loop left, [`taken_by`] says whether it took the route.
 ///
 /// Until the launch is on the log, a pruning pass must not take the target for a
 /// branch not taken: a pruned node is settled, so the route would launch nothing.
@@ -46,41 +46,78 @@ pub(super) fn a_forced_route_leads_to(
     frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     vars: &HashMap<String, serde_yaml::Value>,
 ) -> bool {
-    let arrives = |source: &str| {
-        // Without the route itself, or a source only `node_id` leads to would
-        // keep it alive, and be kept alive by it.
-        let mut run = run_state.clone();
-        run.forced_routes.remove(source);
-        let can_settle = |id: &str| {
-            let mut visiting = HashSet::new();
-            can_settle(pipeline, &run, id, frontmatter_by_node, vars, &mut visiting)
-        };
-        if let Some(node) = pipeline.nodes.iter().find(|n| n.id == source) {
-            return !matches!(node.node_type, NodeType::Loop | NodeType::Switch)
-                && can_settle(source);
-        }
-        let Some(region) = bounded_region(pipeline, source) else {
-            return false;
-        };
-        let to_come = |m: &String| {
-            let settled = run
-                .node_status(m)
-                .is_some_and(|status| status.is_settled_complete());
-            !settled && can_settle(m)
-        };
-        region.members.iter().any(to_come)
-            || Laps::new(pipeline, &run, frontmatter_by_node, vars).a_member_is_due(region)
-            || taken_by_the_loop(
-                pipeline,
-                run_state,
-                source,
-                node_id,
-                frontmatter_by_node,
-                vars,
-            )
-    };
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
     let mut routes = run_state.forced_routes.iter();
-    routes.any(|(source, target)| target == node_id && arrives(source))
+    routes.any(|(source, target)| target == node_id && arrives(laps, source, node_id))
+}
+
+/// Can the route forced from `source` to `target` still arrive, or did it?
+fn arrives(laps: Laps<'_>, source: &str, target: &str) -> bool {
+    let (pipeline, fields, vars) = (laps.pipeline, laps.frontmatter_by_node, laps.vars);
+    // Without the route itself, or a source only `target` leads to would keep it
+    // alive, and be kept alive by it.
+    let mut run = laps.run_state.clone();
+    run.forced_routes.remove(source);
+    let can_settle = |id: &str| can_settle(pipeline, &run, id, fields, vars, &mut HashSet::new());
+    if let Some(node) = pipeline.nodes.iter().find(|n| n.id == source) {
+        return !matches!(node.node_type, NodeType::Loop | NodeType::Switch) && can_settle(source);
+    }
+    let Some(region) = bounded_region(pipeline, source) else {
+        return false;
+    };
+    let to_come = |m: &String| {
+        let settled = run
+            .node_status(m)
+            .is_some_and(|status| status.is_settled_complete());
+        !settled && can_settle(m)
+    };
+    region.members.iter().any(to_come)
+        || Laps::new(pipeline, &run, fields, vars).a_member_is_due(region)
+        || taken_by(laps, source, target).is_some()
+}
+
+/// The nodes that took a route forced to `target`.
+pub(super) fn forced_producers(laps: Laps<'_>, target: &str) -> Vec<String> {
+    let routes = laps.run_state.forced_routes.iter();
+    let mut producers: Vec<String> = routes
+        .filter(|(_, to)| *to == target)
+        .filter_map(|(source, _)| taken_by(laps, source, target))
+        .collect();
+    producers.sort_unstable();
+    producers
+}
+
+/// Is a route forced to `target` still to be taken?
+pub(super) fn a_forced_route_is_to_come(laps: Laps<'_>, target: &str) -> bool {
+    laps.run_state.forced_routes.iter().any(|(source, to)| {
+        to == target && taken_by(laps, source, target).is_none() && arrives(laps, source, target)
+    })
+}
+
+/// What the route forced from `source`, a node or a bounded loop, to `target`
+/// launches: the end of the Run, every item of a collection, or the node.
+/// `producer` is the node whose completion takes the route, with its frontmatter.
+pub(super) fn launch_forced(
+    laps: Laps<'_>,
+    source: &str,
+    target: &str,
+    producer: (&str, &HashMap<String, serde_yaml::Value>),
+) -> Vec<SchedulerAction> {
+    if is_end(laps.pipeline, target) {
+        return vec![SchedulerAction::Complete];
+    }
+    if let Some(region) = collection_started_at(laps.pipeline, source, target) {
+        return force_collection(laps, region, producer);
+    }
+    vec![SchedulerAction::Spawn {
+        node_id: target.to_string(),
+        iter: 1,
+    }]
+}
+
+fn is_end(pipeline: &PipelineDef, id: &str) -> bool {
+    let mut nodes = pipeline.nodes.iter();
+    nodes.any(|n| n.id == id && n.node_type == NodeType::End)
 }
 
 /// The launches the forced routes already taken still owe: their source ended,
@@ -93,66 +130,60 @@ pub fn owed_by_forced_routes(
     frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     vars: &HashMap<String, serde_yaml::Value>,
 ) -> Vec<SchedulerAction> {
-    let is_end = |id: &str| {
-        let mut nodes = pipeline.nodes.iter();
-        nodes.any(|n| n.id == id && n.node_type == NodeType::End)
-    };
-    let taken = |source: &str, target: &str| {
-        run_state
-            .node_status(source)
-            .is_some_and(|status| status.is_settled_complete())
-            || taken_by_the_loop(
-                pipeline,
-                run_state,
-                source,
-                target,
-                frontmatter_by_node,
-                vars,
-            )
-    };
-    let mut targets: Vec<&String> = run_state
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
+    let mut owed: Vec<(&str, &str, String)> = run_state
         .forced_routes
         .iter()
+        .map(|(source, target)| (source.as_str(), target.as_str()))
         .filter(|(source, target)| {
             !run_state.nodes.contains_key(*target)
-                && !is_end(target)
-                && taken(source, target)
-                && check_all_upstream_completed(
+                && !is_end(pipeline, target)
+                // A collection counts the producers of its list by itself.
+                && (collection_started_at(pipeline, source, target).is_some()
+                    || check_all_upstream_completed(
                     pipeline,
                     run_state,
                     target,
                     source,
                     frontmatter_by_node,
                     vars,
-                )
+                ))
         })
-        .map(|(_, target)| target)
+        .filter_map(|(source, target)| Some((target, source, taken_by(laps, source, target)?)))
         .collect();
-    targets.sort_unstable();
-    targets.dedup();
-    // A member of a loop runs its lap in progress: a Retry may have opened it,
-    // and the back-edge of an earlier lap is dropped as stale.
-    let launch = |target: &String| SchedulerAction::Spawn {
-        node_id: target.clone(),
-        iter: bounded_region_for_member(pipeline, target)
-            .map_or(1, |region| lap_in_progress(pipeline, run_state, region)),
+    owed.sort_unstable();
+    owed.dedup_by_key(|(target, ..)| *target);
+    let empty = HashMap::new();
+    let launch = |(target, source, producer): (&str, &str, String)| {
+        if let Some(region) = collection_started_at(pipeline, source, target) {
+            let fields = frontmatter_by_node.get(&producer).unwrap_or(&empty);
+            return handle_collection_entry(laps, region, Some((&producer, fields)), &[]);
+        }
+        // A member of a loop runs its lap in progress: a Retry may have opened it,
+        // and the back-edge of an earlier lap is dropped as stale.
+        vec![SchedulerAction::Spawn {
+            node_id: target.to_string(),
+            iter: bounded_region_for_member(pipeline, target)
+                .map_or(1, |region| lap_in_progress(pipeline, run_state, region)),
+        }]
     };
-    targets.into_iter().map(launch).collect()
+    owed.into_iter().flat_map(launch).collect()
 }
 
-/// Did the bounded loop `source` leave by its route forced to `target`?
-fn taken_by_the_loop(
-    pipeline: &PipelineDef,
-    run_state: &RunState,
-    source: &str,
-    target: &str,
-    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
-    vars: &HashMap<String, serde_yaml::Value>,
-) -> bool {
-    bounded_region(pipeline, source).is_some()
-        && replay_left_loops(pipeline, run_state, frontmatter_by_node, vars, Some(source))
-            .iter()
-            .any(|a| matches!(a, SchedulerAction::Spawn { node_id, .. } if node_id == target))
+/// The node that took the route forced from `source` to `target`, whether or not
+/// that launched it yet: `source` once ended, or the member that closed the last
+/// lap of the bounded loop `source`.
+fn taken_by(laps: Laps<'_>, source: &str, target: &str) -> Option<String> {
+    let run_state = laps.run_state;
+    if run_state.forced_routes.get(source)? != target {
+        return None;
+    }
+    let mut status = run_state.node_status(source).into_iter();
+    if status.any(|status| status.is_settled_complete()) {
+        return Some(source.to_string());
+    }
+    let closing = closing_members(laps, bounded_region(laps.pipeline, source)?);
+    closing.first().map(|(member, _)| member.node_id.clone())
 }
 
 fn bounded_region<'a>(pipeline: &'a PipelineDef, id: &str) -> Option<&'a LoopRegion> {

@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::domain::loop_region::{
-    collection_entry, collection_fanout, collection_region_for_member,
+    collection_entry, collection_fanout, collection_region_entered_by_edge,
+    collection_region_for_member,
 };
 use pdo_pipeline::domain::pipeline::{LoopKind, LoopRegion};
 
@@ -16,7 +17,8 @@ type Fields = HashMap<String, serde_yaml::Value>;
 /// frontmatter; `settled` the collections whose barrier fires in this very pass.
 ///
 /// An empty list still emits `CollectionEmpty` + `CollectionDone` and fires the
-/// barrier targets, so a vacuous region never stalls the Run.
+/// barrier targets, so a vacuous region never stalls the Run. Not while a route
+/// forced here is still to come: its source may bring the list.
 ///
 /// Idempotent per region: once `collection_states[region.id]` exists the fan-out
 /// already happened, and a second edge firing again must not double the laps.
@@ -29,27 +31,97 @@ pub(super) fn handle_collection_entry(
     settled: &[&str],
 ) -> Vec<SchedulerAction> {
     let entry = collection_entry(laps.pipeline, region);
-    if laps
-        .run_state
-        .collection_states
-        .contains_key(region.id.as_str())
-        || laps.run_state.is_pruned(&entry)
-    {
-        return Vec::new();
-    }
     let completed_id = completed.map(|(id, _)| id);
-    let is_ready = feeders(laps, region, &entry)
-        .into_iter()
-        .all(|src| feeder_resolved(laps, src, &entry, completed_id, settled));
-    if !is_ready {
+    if is_decided(laps, region, &entry) || !is_ready(laps, region, &entry, completed_id, settled) {
         return Vec::new();
     }
+    let list = the_list(laps, region, &entry, completed);
+    if list.is_none() && a_forced_route_is_to_come(laps, &entry) {
+        return Vec::new();
+    }
+    fan_out(laps, region, entry, list, settled)
+}
 
-    let fanout = collection_fanout(
-        laps.pipeline,
-        region,
-        the_list(laps, region, &entry, completed),
-    );
+/// Fan `region` out on a route forced from `source`, given with its frontmatter.
+/// Like any forced route it waits for nobody (ADR-0011), but for a list: while no
+/// node that ended carries one, the producers still to come may bring it, and
+/// [`owed_by_forced_routes`] fans the collection out once they are all resolved.
+pub(super) fn force_collection(
+    laps: Laps<'_>,
+    region: &LoopRegion,
+    source: (&str, &Fields),
+) -> Vec<SchedulerAction> {
+    let entry = collection_entry(laps.pipeline, region);
+    if is_decided(laps, region, &entry) {
+        return Vec::new();
+    }
+    let list = the_list(laps, region, &entry, Some(source));
+    if list.is_none() {
+        return handle_collection_entry(laps, region, Some(source), &[]);
+    }
+    fan_out(laps, region, entry, list, &[])
+}
+
+/// The collection a route from `source`, a node or a loop, starts by its entry
+/// `target`.
+pub(super) fn collection_started_at<'a>(
+    pipeline: &'a PipelineDef,
+    source: &str,
+    target: &str,
+) -> Option<&'a LoopRegion> {
+    collection_region_entered_by_edge(pipeline, source, target)
+        .filter(|region| collection_entry(pipeline, region) == target)
+}
+
+/// Does `action` open a collection's fan-out, or its empty list?
+pub fn fans_out(action: &SchedulerAction) -> bool {
+    matches!(
+        action,
+        SchedulerAction::CollectionStarted { .. } | SchedulerAction::CollectionEmpty { .. }
+    )
+}
+
+/// Add `routed` to `actions`. Two ways out of one node may lead to the same
+/// collection, which starts its items once.
+pub(super) fn extend_with_one_fan_out(
+    actions: &mut Vec<SchedulerAction>,
+    mut routed: Vec<SchedulerAction>,
+) {
+    if routed.iter().any(fans_out) {
+        routed.retain(|action| !actions.contains(action));
+    }
+    actions.extend(routed);
+}
+
+/// Did the collection already fan out, or was its branch skipped?
+fn is_decided(laps: Laps<'_>, region: &LoopRegion, entry: &str) -> bool {
+    let fanned_out = &laps.run_state.collection_states;
+    fanned_out.contains_key(region.id.as_str()) || laps.run_state.is_pruned(entry)
+}
+
+/// Is every producer the entry waits for resolved?
+fn is_ready(
+    laps: Laps<'_>,
+    region: &LoopRegion,
+    entry: &str,
+    completed: Option<&str>,
+    settled: &[&str],
+) -> bool {
+    feeders(laps, region, entry)
+        .into_iter()
+        .all(|src| feeder_resolved(laps, src, entry, completed, settled))
+}
+
+/// Start `entry` once per item of `list`, no list being an empty one.
+fn fan_out(
+    laps: Laps<'_>,
+    region: &LoopRegion,
+    entry: String,
+    list: Option<&Fields>,
+    settled: &[&str],
+) -> Vec<SchedulerAction> {
+    let none = Fields::new();
+    let fanout = collection_fanout(laps.pipeline, region, list.unwrap_or(&none));
     if fanout.total == 0 {
         let region_id = region.id.clone();
         let mut actions = vec![
@@ -187,29 +259,44 @@ fn fired_into(laps: Laps<'_>, src: &str, entry: &str) -> bool {
 }
 
 /// The frontmatter `region` reads its list from: of the producers that fired
-/// into its entry, the one whose `over` field is a list. When several are, the
-/// first in the order of the pipeline's edges, whichever ended first. When none
-/// is, the list is empty.
+/// into its entry, or took a route forced to it, `completed` being one, the one
+/// whose `over` field is a list. When several are, the first in the order of the
+/// pipeline's edges, whichever ended first, so that every node routed in a pass
+/// names the same one. A forced route replaces the edge that carries the list:
+/// when one leads here, any producer that ended may give it.
 fn the_list<'a>(
     laps: Laps<'a>,
     region: &LoopRegion,
     entry: &str,
     completed: Option<(&str, &'a Fields)>,
-) -> &'a Fields {
-    static NONE: std::sync::LazyLock<Fields> = std::sync::LazyLock::new(Fields::new);
+) -> Option<&'a Fields> {
     let own = |src: &str| match completed {
         Some((id, fields)) if id == src => Some(fields),
-        _ if fired_into(laps, src, entry) => laps.frontmatter_by_node.get(src),
-        _ => None,
+        _ => laps.frontmatter_by_node.get(src),
     };
     let has_the_list = |fields: &&Fields| {
         let over = region.over.as_ref().and_then(|over| fields.get(over));
         over.is_some_and(serde_yaml::Value::is_sequence)
     };
-    feeders(laps, region, entry)
+    let completed_id = completed.map(|(id, _)| id);
+    let feeders = feeders(laps, region, entry);
+    let forced = forced_producers(laps, entry);
+    let is_forced = |src: &str| forced.iter().any(|id| id == src);
+    let fired = feeders
+        .iter()
+        .copied()
+        .filter(|src| completed_id == Some(*src) || is_forced(src) || fired_into(laps, src, entry));
+    // A route may be forced from a node that has no edge here.
+    let without_an_edge = completed_id
         .into_iter()
+        .chain(forced.iter().map(String::as_str));
+    let ended = feeders
+        .iter()
+        .copied()
+        .filter(|src| !forced.is_empty() && laps.has_ended(src));
+    fired
+        .chain(without_an_edge)
+        .chain(ended)
         .filter_map(own)
         .find(has_the_list)
-        .or(completed.map(|(_, fields)| fields))
-        .unwrap_or(&NONE)
 }

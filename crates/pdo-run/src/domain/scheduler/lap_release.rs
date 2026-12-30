@@ -68,8 +68,13 @@ impl<'a> Laps<'a> {
             actions.extend(routed);
             if !is_member(region, target) {
                 // The exits an exhausted loop or a collection takes on its own.
-                let into_target = |a: &SchedulerAction| matches!(a, SchedulerAction::Spawn { node_id, .. } if node_id == target);
-                let left = replay_left_loops(pipeline, run_state, fields, vars, None);
+                let into_target = |a: &SchedulerAction| match a {
+                    SchedulerAction::Spawn { node_id, .. } => node_id == target,
+                    // With the list of the items it starts.
+                    SchedulerAction::CollectionStarted { entry, .. } => entry == target,
+                    _ => false,
+                };
+                let left = replay_left_loops(pipeline, run_state, fields, vars);
                 let fired = replay_fired_barriers(pipeline, run_state, fields, vars);
                 actions.extend(left.into_iter().chain(fired).filter(into_target));
             }

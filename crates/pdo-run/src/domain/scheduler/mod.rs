@@ -24,6 +24,8 @@ mod collection_entry;
 #[cfg(test)]
 mod collection_entry_tests;
 #[cfg(test)]
+mod collection_forced_routes_tests;
+#[cfg(test)]
 mod collection_not_taken_tests;
 #[cfg(test)]
 mod collection_routes_tests;

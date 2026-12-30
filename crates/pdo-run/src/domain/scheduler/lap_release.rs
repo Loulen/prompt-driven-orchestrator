@@ -117,8 +117,9 @@ impl<'a> Laps<'a> {
 
     /// The ended nodes whose edge may start `target` now. Of the members, those
     /// that ran `lap`; or, when `lap` cannot lead to `target`, those that ran one
-    /// it has not: any lap for a node after the loop. A forced route already started its target,
-    /// waiting for nobody.
+    /// it has not: any lap for a node after the loop. A forced route already
+    /// started its target, waiting for nobody; one into a collection is owed
+    /// ([`owed_by_forced_routes`]).
     fn producers(&self, region: &LoopRegion, lap: i64, target: &str) -> Vec<&'a str> {
         let to_come = self.still_to_come(region, lap, None).contains(target);
         let ran = self.run_state.nodes.get(target).map_or(0, |n| n.iter);

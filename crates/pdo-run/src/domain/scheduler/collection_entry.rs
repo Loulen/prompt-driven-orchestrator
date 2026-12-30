@@ -22,8 +22,8 @@ type Fields = HashMap<String, serde_yaml::Value>;
 ///
 /// A route forced here comes through this entry too: it stands in for the
 /// condition of an edge, not for the wait. When it must wait, the producer that
-/// ends last fans the collection out, by its edge or, if that one died, through
-/// [`owed_by_forced_routes`].
+/// ends last fans the collection out: by its edge, by the barrier of its own
+/// collection or, if its edge died, through [`owed_by_forced_routes`].
 ///
 /// Idempotent per region: once `collection_states[region.id]` exists the fan-out
 /// already happened, and a second edge firing again must not double the laps.
@@ -173,14 +173,22 @@ pub fn released_collections(
 }
 
 /// Does the barrier of `settled` fan `region` out: does `region` wait for it, its
-/// list coming from elsewhere? Of two collections in a cycle, at most one waits
-/// for the other: two empty lists do not call each other for ever.
+/// list coming from elsewhere, by an edge or by a forced route? Of two
+/// collections in a cycle, at most one waits for the other: two empty lists do
+/// not call each other for ever.
 pub(super) fn fans_out_after(laps: Laps<'_>, region: &LoopRegion, settled: &LoopRegion) -> bool {
     let entry = collection_entry(laps.pipeline, region);
     feeders(laps, region, &entry)
         .iter()
         .any(|src| settled.members.iter().any(|m| m == src))
-        && is_fed(laps, region)
+        && (is_fed(laps, region)
+            || a_forced_route_leads_to(
+                laps.pipeline,
+                laps.run_state,
+                &entry,
+                laps.frontmatter_by_node,
+                laps.vars,
+            ))
 }
 
 /// Did a producer that is no collection itself fire into the entry of `region`?

@@ -252,3 +252,101 @@ fn a_collection_without_a_list_waits_for_the_route_forced_to_it() {
     s.nodes.insert("side".into(), node("side", &[(1, DONE)]));
     assert_eq!(items_started(&ends(&s, "side")), [1, 2]);
 }
+
+/// `side`, a collection too, is the last to end: its barrier plays the whole
+/// list of the route, forced from the loop or from a node without an edge here.
+#[test]
+fn a_route_forced_into_a_collection_waits_for_the_barrier_of_another_one() {
+    let pre = "loops:\n  - { id: pre, kind: collection, over: parts, members: [side] }\n";
+    let fm = fields(&[("check", "{ verdict: FAIL, topics: [a, b] }")]);
+    let vars = HashMap::new();
+    for from in ["lp", "check", "elsewhere"] {
+        let (mut pipeline, mut s) = forced(if from == "lp" { "lp" } else { "check" });
+        pipeline
+            .loops
+            .insert(0, parse(&LOOPED.replace("loops:\n", pre)).loops[0].clone());
+        if from == "elsewhere" {
+            pipeline.edges.remove(3);
+        }
+        s.nodes.insert("side".into(), node("side", &[(1, DONE)]));
+        s.collection_states.insert(
+            "pre".into(),
+            crate::domain::state::CollectionState {
+                region_id: "pre".into(),
+                total_items: 1,
+                entry: "side".into(),
+                members: vec!["side".into()],
+                done: false,
+            },
+        );
+        let routed = evaluate_outgoing_edges_full(&pipeline, &s, "check", &vars, &fm["check"], &fm);
+        assert_eq!(routed, [], "{from}: the barrier has not fired");
+        let barrier = evaluate_collection_barrier(&pipeline, &s, &pipeline.loops[0], &fm, &vars);
+        assert_eq!(fanned(&barrier), [("fan", 2)], "{from}");
+        assert_eq!(items_started(&barrier), [1, 2], "{from}");
+    }
+}
+
+/// `fix` ran lap 1 only and sent the loop round; `check` ended lap 2, and the
+/// route leaves from it: nothing brings `fix` back, whose own edge never fired.
+#[test]
+fn a_forced_route_does_not_wait_for_a_member_left_at_an_earlier_lap() {
+    let yaml = LOOPED
+        .replace(
+            "  - { id: side,",
+            "  - { id: fix, name: fix, type: agent, outputs: [{ name: out }] }\n  - { id: side,",
+        )
+        .replace(
+            "target: { node: check, port: back }, when: { verdict: { eq: FAIL } } }",
+            "target: { node: fix, port: in }, when: { verdict: { eq: FAIL } } }\n  - { source: { node: fix, port: out }, target: { node: check, port: back } }\n  - { source: { node: fix, port: out }, target: { node: work, port: more }, when: { go: { eq: yes } } }",
+        )
+        .replace("{ iter: { gte: 1 } }", "{ verdict: { eq: PASS } }")
+        .replace("members: [check], max_iter: 1", "members: [check, fix], max_iter: 3");
+    let pipeline = parse(&yaml);
+    let vars = HashMap::new();
+    let mut s = run(&[("check", DONE), ("fix", DONE), ("side", DONE)]);
+    s.nodes
+        .insert("check".into(), node("check", &[(1, DONE), (2, DONE)]));
+    s.loop_states.insert(
+        "lp".into(),
+        crate::domain::state::LoopState {
+            loop_node_id: "lp".into(),
+            current_iter: 2,
+            max_iter: 3,
+            break_received: false,
+            done: false,
+        },
+    );
+    s.forced_routes.insert("check".into(), "work".into());
+    let fm = fields(&[
+        ("check", "{ verdict: OTHER, topics: [a, b] }"),
+        ("fix", "go: no"),
+        ("side", "{}"),
+    ]);
+    let routed = evaluate_outgoing_edges_full(&pipeline, &s, "check", &vars, &fm["check"], &fm);
+    assert_eq!(items_started(&routed), [1, 2], "{routed:?}");
+}
+
+/// Two members close the last lap, each with a list: whichever is routed, the
+/// route forced from the loop reads the same one.
+#[test]
+fn the_members_that_close_a_loop_name_the_same_list_for_its_route() {
+    let mut pipeline = parse(&LOOPED.replace("{ iter: { gte: 1 } }", "{ verdict: { eq: PASS } }"));
+    pipeline.edges[0].source.node = "start".into();
+    let mut twin_back = pipeline.edges[2].clone();
+    twin_back.source.node = "side".into();
+    pipeline.edges.push(twin_back);
+    pipeline.edges.swap(3, 4);
+    pipeline.edges[3].when = pipeline.edges[4].when.clone();
+    pipeline.loops[0].members.push("side".into());
+    let mut s = run(&[("check", DONE), ("side", DONE)]);
+    s.forced_routes.insert("lp".into(), "work".into());
+    let fm = fields(&[
+        ("check", "{ verdict: FAIL, topics: [a, b] }"),
+        ("side", "{ verdict: FAIL, topics: [x] }"),
+    ]);
+    let vars = HashMap::new();
+    let ends = |id: &str| evaluate_outgoing_edges_full(&pipeline, &s, id, &vars, &fm[id], &fm);
+    assert_eq!(fanned(&ends("side")), [("fan", 1)]);
+    assert_eq!(ends("check"), ends("side"));
+}

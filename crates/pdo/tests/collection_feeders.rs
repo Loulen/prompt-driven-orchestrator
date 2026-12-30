@@ -39,6 +39,30 @@ loops:
   - { id: fan, kind: collection, over: topics, members: [work] }
 "#;
 
+/// `planner` lists for `other`, a collection that feeds `work`; `context` lists
+/// too, and leads nowhere.
+const CHAINED: &str = r#"name: chained
+version: "1.0"
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: planner, name: planner, type: script, outputs: [{ name: out }] }
+  - { id: context, name: context, type: script, outputs: [{ name: out }] }
+  - { id: other, name: other, type: script, isolated_worktree: false, outputs: [{ name: out }] }
+  - { id: work, name: work, type: script, isolated_worktree: false, outputs: [{ name: out }] }
+  - { id: sum, name: sum, type: script, outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: planner, port: task } }
+  - { source: { node: start, port: user_prompt }, target: { node: context, port: task } }
+  - { source: { node: planner, port: out }, target: { node: other, port: plan } }
+  - { source: { node: other, port: out }, target: { node: work, port: notes } }
+  - { source: { node: work, port: out }, target: { node: sum, port: parts } }
+  - { source: { node: sum, port: out }, target: { node: end, port: result } }
+loops:
+  - { id: pre, kind: collection, over: topics, members: [other] }
+  - { id: fan, kind: collection, over: topics, members: [work] }
+"#;
+
 /// The loop `build -> check`, one lap, leads to the collection on PASS; `side`
 /// feeds `sum` beside it.
 const BEHIND_A_LOOP: &str = r#"name: behind
@@ -89,6 +113,7 @@ fn seed(repo: &Path, dir: &Path) -> anyhow::Result<()> {
         .replace("{ verdict: { eq: PASS } }", "{ iter: { gte: 2 } }");
     for (name, yaml) in [
         ("feeders", TWO_FEEDERS),
+        ("chained", CHAINED),
         ("behind", BEHIND_A_LOOP),
         ("last-lap", &at_the_last_lap),
     ] {
@@ -303,5 +328,18 @@ async fn a_route_forced_into_a_collection_waits_for_the_producer_still_at_work()
     assert!(early.is_empty(), "started before planner ended: {early:#?}");
 
     run.release("planner");
+    run.completes_with_both_items(0).await;
+}
+
+/// The last producer to end is a collection: its barrier plays the list of the
+/// route, forced from a node without an edge to `work`.
+#[tokio::test]
+async fn a_route_forced_into_a_collection_waits_for_the_items_of_another_one() {
+    let run = Bench::start("chained", "topics: [one]", LIST, Some("other")).await;
+    run.reaches("context", "completed").await;
+    run.reaches("other", "running").await;
+    let route = json!({ "kind": "force_route", "from": "context", "target": "work" });
+    run.post("commands", route).await;
+    run.release("other");
     run.completes_with_both_items(0).await;
 }

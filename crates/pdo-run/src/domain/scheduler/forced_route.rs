@@ -76,12 +76,13 @@ fn arrives(laps: Laps<'_>, source: &str, target: &str) -> bool {
         || taken_by(laps, source, target).is_some()
 }
 
-/// The nodes that took a route forced to `target`.
+/// The nodes that took a route forced to `target`. All the members that closed
+/// the lap of a loop: whichever is routed, the same list is read.
 pub(super) fn forced_producers(laps: Laps<'_>, target: &str) -> Vec<String> {
     let routes = laps.run_state.forced_routes.iter();
     let mut producers: Vec<String> = routes
         .filter(|(_, to)| *to == target)
-        .filter_map(|(source, _)| taken_by(laps, source, target))
+        .flat_map(|(source, _)| takers(laps, source, target))
         .collect();
     producers.sort_unstable();
     producers
@@ -175,21 +176,40 @@ pub fn owed_by_forced_routes(
 /// that launched it yet: `source` once ended, or the member that closed the last
 /// lap of the bounded loop `source`.
 fn taken_by(laps: Laps<'_>, source: &str, target: &str) -> Option<String> {
+    takers(laps, source, target).into_iter().next()
+}
+
+/// [`taken_by`], with every member that closed the last lap.
+fn takers(laps: Laps<'_>, source: &str, target: &str) -> Vec<String> {
     let run_state = laps.run_state;
-    if run_state.forced_routes.get(source)? != target {
-        return None;
+    if run_state.forced_routes.get(source).map(String::as_str) != Some(target) {
+        return Vec::new();
     }
     let mut status = run_state.node_status(source).into_iter();
     if status.any(|status| status.is_settled_complete()) {
-        return Some(source.to_string());
+        return vec![source.to_string()];
     }
-    let closing = closing_members(laps, bounded_region(laps.pipeline, source)?);
-    closing.first().map(|(member, _)| member.node_id.clone())
+    let Some(region) = bounded_region(laps.pipeline, source) else {
+        return Vec::new();
+    };
+    let closing = closing_members(laps, region).into_iter();
+    closing.map(|(member, _)| member.node_id.clone()).collect()
 }
 
 fn bounded_region<'a>(pipeline: &'a PipelineDef, id: &str) -> Option<&'a LoopRegion> {
     let mut regions = pipeline.loops.iter();
     regions.find(|r| r.id == id && r.kind == LoopKind::Bounded)
+}
+
+/// Did a route forced from another member take `region` out of a lap `src` did
+/// not run? The back-edge `src` fired then opened a lap already over.
+pub(super) fn left_by_a_route_since(laps: Laps<'_>, region: &LoopRegion, src: &str) -> bool {
+    let run_state = laps.run_state;
+    let lap = lap_in_progress(laps.pipeline, run_state, region);
+    run_state.nodes.get(src).is_some_and(|n| n.iter < lap)
+        && region.members.iter().any(|member| {
+            run_state.forced_routes.contains_key(member) && laps.settled_at(member, lap)
+        })
 }
 
 /// Has `node_id` settled, or can it still? A node the Run started can. One it

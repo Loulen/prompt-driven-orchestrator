@@ -44,6 +44,9 @@ mod admission_concurrency;
 #[path = "cli_complete_does_not_panic.rs"]
 mod cli_complete_does_not_panic;
 
+#[path = "cli_waits_past_thirty_seconds.rs"]
+mod cli_waits_past_thirty_seconds;
+
 #[path = "extension_identity.rs"]
 mod extension_identity;
 

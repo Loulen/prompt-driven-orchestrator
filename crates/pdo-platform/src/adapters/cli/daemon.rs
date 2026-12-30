@@ -61,6 +61,23 @@ pub fn exit_code(result: Result<()>) -> ExitCode {
     }
 }
 
+/// The HTTP client of a command, with `PDO_TOKEN` when set.
+///
+/// No overall timeout, where `reqwest` gives up after 30 s by default: a call
+/// lasts as long as the daemon's own work on it (`pdo trigger fire` waits for
+/// its guard), and a Runner that relays it bounds the wait itself
+/// (`--completion-wait-ms` for `pdo complete`). A command gone before its
+/// answer would say that nothing was decided when it was. An unreachable
+/// daemon still fails at once.
+pub fn http_client() -> Client {
+    Client::builder()
+        .default_headers(pdo_kernel::env::cli_headers())
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(None::<Duration>)
+        .build()
+        .unwrap_or_default()
+}
+
 /// A client of the running daemon (`PDO_DAEMON_URL`, else the default port).
 pub struct Daemon {
     url: String,
@@ -82,18 +99,9 @@ impl Daemon {
     pub fn from_env() -> Self {
         let url =
             std::env::var("PDO_DAEMON_URL").unwrap_or_else(|_| DEFAULT_DAEMON_URL.to_string());
-        // No overall timeout: a call can last as long as the daemon's own work
-        // on it (`pdo trigger fire` waits for its guard, up to the instance's
-        // guard timeout). An unreachable daemon still fails at once.
-        let client = Client::builder()
-            .default_headers(pdo_kernel::env::cli_headers())
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(None::<Duration>)
-            .build()
-            .unwrap_or_default();
         Self {
             url: url.trim_end_matches('/').to_string(),
-            client,
+            client: http_client(),
             session: session_env_claim(),
         }
     }

@@ -8,6 +8,7 @@ mod disk;
 mod drain;
 mod entrusted;
 mod fake;
+mod fake_link;
 mod frame_limit;
 mod harness_versions;
 mod outputs_relay;

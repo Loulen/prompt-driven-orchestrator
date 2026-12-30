@@ -181,6 +181,12 @@ mod provided_runner_tentative;
 // earlier Tentatives are stopped (CORE-502).
 #[path = "provided_runner_reconnect.rs"]
 mod provided_runner_reconnect;
+// CORE-737: a daemon restarted, its Runner linked, its sessions not reported yet.
+#[path = "provided_runner_first_report.rs"]
+mod provided_runner_first_report;
+// CORE-737: Recover of a node interrupted before its Run changed Runner.
+#[path = "provided_runner_recover_moved.rs"]
+mod provided_runner_recover_moved;
 // The versions of the harnesses a Runner declares, read by an extension.
 #[path = "provided_runner_harness_versions.rs"]
 mod provided_runner_harness_versions;

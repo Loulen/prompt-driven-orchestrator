@@ -176,6 +176,36 @@ pub struct RunnerSetup {
     /// runner` started again on that root stops them as inherited
     /// (ADR-0133), or the provider stops.
     pub exit_stops_its_sessions: bool,
+    /// How often it beats (`--heartbeat-ms`), its report of the sessions with
+    /// each beat; the default of `pdo runner` is 5 000.
+    pub heartbeat_ms: u64,
+    /// What the daemon's end of its links lets through (CORE-737).
+    pub gate: Arc<LinkGate>,
+}
+
+/// The gate of a Runner's links, at the daemon's end (CORE-737): the reports
+/// of its sessions held back, and the socket of the last one, closed as the
+/// process of the daemon that held it ends.
+#[derive(Debug, Default)]
+pub struct LinkGate {
+    /// The `SessionsProbe`s are dropped; the heartbeats still come.
+    holds_reports: AtomicBool,
+    /// How many reports the daemon got, and how many were held.
+    passed: std::sync::atomic::AtomicUsize,
+    held: std::sync::atomic::AtomicUsize,
+    socket: Mutex<Option<TcpStream>>,
+}
+
+impl LinkGate {
+    fn lets_through(&self, frame: &RunnerFrame) -> bool {
+        if frame.body.pointer("/event/event") != Some(&"sessions_probe".into()) {
+            return true;
+        }
+        let holds = self.holds_reports.load(Ordering::SeqCst);
+        let count = if holds { &self.held } else { &self.passed };
+        count.fetch_add(1, Ordering::SeqCst);
+        !holds
+    }
 }
 
 /// The Runners' `$TMUX_TMPDIR` for a setup under `dir`: `<dir>/tmux`, else,
@@ -214,6 +244,8 @@ impl RunnerSetup {
             declares_nothing: false,
             says_revision: None,
             exit_stops_its_sessions: false,
+            heartbeat_ms: 200,
+            gate: Arc::default(),
         }
     }
 }
@@ -492,6 +524,40 @@ impl Runners {
             });
         }
         true
+    }
+
+    fn gate(&self) -> Arc<LinkGate> {
+        let setup = self.setup.lock().unwrap();
+        setup.as_ref().expect("an enabled provider").gate.clone()
+    }
+
+    /// Hold back (`true`) or let through every report of the sessions the
+    /// Runners send (CORE-737), their heartbeats still coming.
+    pub fn hold_reports(&self, held: bool) {
+        self.gate().holds_reports.store(held, Ordering::SeqCst);
+    }
+
+    /// How many reports of the sessions the daemons got, and how many were
+    /// held back.
+    pub fn reports(&self) -> (usize, usize) {
+        let gate = self.gate();
+        (
+            gate.passed.load(Ordering::SeqCst),
+            gate.held.load(Ordering::SeqCst),
+        )
+    }
+
+    /// The process of the daemon that held the link of `runner` ended: its
+    /// socket closes, the Runner's process, its sessions and its clones live
+    /// on, no loss is declared, and the next `open_link` (the next daemon's)
+    /// takes the link that process opens again.
+    pub fn daemon_ended(&self, runner: &str) {
+        if let Some(spawned) = self.spawned.lock().unwrap().get_mut(&RunnerId::new(runner)) {
+            spawned.presumed_lost = true;
+        }
+        if let Some(socket) = self.gate().socket.lock().unwrap().take() {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }
     }
 
     /// Whether the Runner is still presumed lost: its process has not been
@@ -965,7 +1031,8 @@ fn link_over(
         declares_nothing: setup.declares_nothing,
         says_revision: setup.says_revision,
     };
-    let link = TcpLink::over(stream, inbound, cut, older)?;
+    *setup.gate.socket.lock().unwrap() = stream.try_clone().ok();
+    let link = TcpLink::over(stream, inbound, cut, older, setup.gate.clone())?;
     Ok(if setup.writer_task {
         Box::new(TaskLink::over(link)?)
     } else {
@@ -1077,7 +1144,7 @@ impl RunnerProvider for Provider {
             "--name".to_string(),
             runner.to_string(),
             "--heartbeat-ms".to_string(),
-            "200".to_string(),
+            setup.heartbeat_ms.to_string(),
             "--resend-ms".to_string(),
             "500".to_string(),
             "--reconnect-ms".to_string(),
@@ -1629,6 +1696,7 @@ impl TcpLink {
         inbound: Arc<dyn FrameSink>,
         cut: Arc<AtomicBool>,
         older: Older,
+        gate: Arc<LinkGate>,
     ) -> Result<Self, String> {
         let reader = stream.try_clone().map_err(|e| e.to_string())?;
         let cut_in = cut.clone();
@@ -1650,7 +1718,7 @@ impl TcpLink {
                     continue;
                 }
                 if let Ok(mut frame) = serde_json::from_str::<RunnerFrame>(&line) {
-                    if !older.keeps(&frame) {
+                    if !older.keeps(&frame) || !gate.lets_through(&frame) {
                         continue;
                     }
                     older.rewrite(&mut frame);
@@ -1711,7 +1779,8 @@ pub(super) fn transport(
         declares_nothing: false,
         says_revision: None,
     };
-    TcpLink::over(stream, inbound, Arc::new(AtomicBool::new(false)), older)
+    let cut = Arc::new(AtomicBool::new(false));
+    TcpLink::over(stream, inbound, cut, older, Arc::default())
         .ok()
         .map(|link| Box::new(link) as Box<dyn FrameLink>)
 }

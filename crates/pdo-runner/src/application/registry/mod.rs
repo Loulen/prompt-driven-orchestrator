@@ -42,6 +42,7 @@ use pdo_extension_api::{Assignment, AssignmentRequest, RunnerId, RunnerProvider}
 use pdo_session::application::ports::Tmux;
 use tracing::warn;
 
+use super::relay::RunOwner;
 use super::{BoxFuture, Runner};
 use crate::domain::contract::Sequenced;
 use crate::domain::placement::run_of_path;
@@ -152,7 +153,7 @@ impl RunnerRegistry {
                 match provided.as_ref().map(|p| p.can_host(repo)) {
                     Some(Ok(())) => {
                         if let Some(p) = &provided {
-                            p.adopt(&request.run_id, request.actor.clone());
+                            p.adopt(&request.run_id, RunOwner::of(request));
                         }
                         Some(id)
                     }
@@ -248,10 +249,10 @@ impl RunnerRegistry {
         runner: &RunnerId,
         daemon_root: &Path,
         workspace_root: &Path,
-        actor: Option<pdo_extension_api::Actor>,
+        owner: RunOwner,
     ) {
         if let Some(provided) = self.provided(runner) {
-            provided.restore(run_id, daemon_root, workspace_root, actor);
+            provided.restore(run_id, daemon_root, workspace_root, owner);
         }
         self.record(run_id, Some(runner.clone()));
     }

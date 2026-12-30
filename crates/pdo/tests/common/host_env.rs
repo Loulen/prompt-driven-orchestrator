@@ -1,12 +1,14 @@
-//! The inherited `PDO_*` strip of the `it` binary (CORE-596).
+//! The strip of the inherited `PDO_*` and `GIT_*` of the `it` binary (CORE-596).
 //!
 //! Run from a PDO node without `make`, the suite inherited the node's identity
 //! (`PDO_TOKEN`, `PDO_DAEMON_URL`, `PDO_RUN_ID`, `PDO_NODE_ID`...) and handed it
 //! to its in-process daemons and to every child (`pdo` CLI, tmux, extensions).
-//! `tests/it.rs` calls [`scrub_inherited_pdo_env`] at process start, before
-//! `main` and any test thread: a test that sets a `PDO_*` sets it after, so it
-//! keeps it. The Makefile's `NO_PDO_ENV` strips the same set, as defence in
-//! depth; the Playwright side is `frontend/e2e/e2e-home.ts`.
+//! It also inherited the git settings and credentials the node's host gives it:
+//! `GIT_CONFIG_GLOBAL` replaces the `~/.gitconfig` a test writes in its own home.
+//! `tests/it.rs` calls [`scrub_inherited_node_env`] at process start, before
+//! `main` and any test thread: a test that sets one of these variables sets it
+//! after, so it keeps it. The Makefile's `NO_NODE_ENV` strips the same set, as
+//! defence in depth; the Playwright side is `frontend/e2e/e2e-home.ts`.
 
 use std::path::{Path, PathBuf};
 
@@ -71,18 +73,13 @@ pub const KEPT_PDO_VARS: &[&str] = &[
     "PDO_FRONTEND_EMBED_DIR",
 ];
 
-/// The git configuration a PDO node names for its agent. git reads it instead
-/// of `$HOME/.gitconfig`, so the one a test writes in its Runner's home was
-/// ignored: the clone it makes the Runner refuse went through.
-pub const NODE_GIT_CONFIG: &str = "GIT_CONFIG_GLOBAL";
-
-/// The keys among `keys` the strip removes: the node's `PDO_*` and
-/// [`NODE_GIT_CONFIG`].
+/// The keys among `keys` the strip removes: the `PDO_*` but [`KEPT_PDO_VARS`],
+/// and every `GIT_*`, the identity included (a test that commits sets its own).
 pub fn inherited_node_vars(keys: impl IntoIterator<Item = String>) -> Vec<String> {
     keys.into_iter()
         .filter(|key| {
-            key == NODE_GIT_CONFIG
-                || key.starts_with("PDO_") && !KEPT_PDO_VARS.contains(&key.as_str())
+            key.starts_with("GIT_")
+                || (key.starts_with("PDO_") && !KEPT_PDO_VARS.contains(&key.as_str()))
         })
         .collect()
 }
@@ -90,11 +87,11 @@ pub fn inherited_node_vars(keys: impl IntoIterator<Item = String>) -> Vec<String
 /// Set once the strip ran, to the PID of the process that set it. A child that
 /// re-runs this binary (`main_with`, `delivery_identity`, the provided Runners)
 /// or the demo daemon (`scripts/demo-daemon`, its own PID) gets its
-/// instructions through `PDO_*` its parent set: its parent's PID is the
-/// marker, so it keeps them. A descendant further down (a test daemon's tmux
+/// instructions through the `PDO_*` and `GIT_*` its parent set: its parent's PID
+/// is the marker, so it keeps them. A descendant further down (a test daemon's tmux
 /// session, an agent running the suite in it) inherits the marker too, but not
-/// as its parent's: it strips again. Outside `PDO_*`, so neither the strip nor
-/// the Makefile's `NO_PDO_ENV` removes it.
+/// as its parent's: it strips again. Outside `PDO_*` and `GIT_*`, so neither the
+/// strip nor the Makefile's `NO_NODE_ENV` removes it.
 pub const SCRUBBED_MARKER: &str = "IT_HOST_ENV_SCRUBBED";
 
 /// Whether the marker comes from this process's own parent.
@@ -103,11 +100,10 @@ fn parent_stripped() -> bool {
     std::env::var(SCRUBBED_MARKER).is_ok_and(|marker| marker == parent)
 }
 
-/// Removes every inherited `PDO_*` but [`KEPT_PDO_VARS`], and
-/// [`NODE_GIT_CONFIG`], from this process, unless its parent already did (what
-/// it hands over is then its own).
+/// Removes the [`inherited_node_vars`] from this process, unless its parent
+/// already did (its `PDO_*` and `GIT_*` are then its own).
 /// Single-threaded only: called once, at process start.
-pub fn scrub_inherited_pdo_env() {
+pub fn scrub_inherited_node_env() {
     if !parent_stripped() {
         let keys = std::env::vars_os().filter_map(|(key, _)| key.into_string().ok());
         for key in inherited_node_vars(keys) {

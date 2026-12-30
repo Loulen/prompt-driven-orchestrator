@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo } from "react";
 import type { OpenIntent } from "../../run/model/openIntent";
-import type { OpenPipeline, Selection } from "../../pipeline/store/editState";
+import type { OpenPipeline, Selection as CanvasSelection } from "../../pipeline/store/editState";
 import type { PipelineListEntry } from "../../shared/generated/PipelineListEntry";
 import type { RunState } from "../../shared/generated/RunState";
 import type { Trigger } from "../../shared/generated/Trigger";
 import type { SettingsPosition } from "../../settings/components/settingsSurface/surfaceProps";
 import { approveReleasable } from "../../run/model/approve";
 import { runsPerItem, shownItem } from "../../run/model/retryItem";
+import { contextRunOf, type Selection } from "../selection";
 import { usePaletteHost, type PaletteHost, type PaletteSelection } from "./paletteHost";
 import { whyNoRunAnywhere } from "../../run/model/runCreationRights";
 import { useRunCreationRightsStore } from "../../run/store/runCreationRightsStore";
@@ -14,58 +15,72 @@ import { NO_PREFILL, openBugReport, useBugReport, type BugReportPrefill } from "
 import { openStarterSetup } from "../../pipeline/store/starterSetup";
 
 interface SelectionInput {
+  /** The Sélection of the shell: what the tab in front shows. */
+  selected: Selection;
   selectedTrigger: Trigger | null;
   selectedRun: RunState | null;
   /** The editor tab on screen. */
   editTab: OpenPipeline | undefined;
   /** The canvas's selection. */
-  canvas: Selection;
+  canvas: CanvasSelection;
   pipelines: PipelineListEntry[];
 }
 
 /**
- * What the command field acts on: the selected Trigger; else the node selected
- * on the canvas of the Run on screen, or that Run; else the Run selected in
- * the list; else the Pipeline of the editor tab.
+ * What the command field acts on: the Sélection (CONTEXT.md), what the tab in
+ * front shows and nothing else. A Run's tab: the node selected on its canvas,
+ * else that Run, once its state is the one held; a Pipeline's tab: that
+ * Pipeline, or the Trigger that opened it. Nothing elsewhere: a Run left behind
+ * another tab keeps its state loaded, and is not acted on (CORE-712).
  */
-export function paletteSelection({ selectedTrigger, selectedRun, editTab, canvas, pipelines }: SelectionInput): PaletteSelection | null {
-  if (selectedTrigger) return { kind: "trigger", trigger: selectedTrigger };
-  if (selectedRun) {
-    const run = selectedRun;
-    const onScreen = editTab?.runId === run.run_id;
-    const node = onScreen && canvas.kind === "node" && canvas.id ? run.nodes[canvas.id] : undefined;
-    if (node) {
-      const def = run.node_defs.find((d) => d.id === node.node_id);
-      const latest = node.iterations?.find((i) => i.iter === node.iter);
+export function paletteSelection({ selected, selectedTrigger, selectedRun, editTab, canvas, pipelines }: SelectionInput): PaletteSelection | null {
+  switch (selected.kind) {
+    case "trigger":
+      return selectedTrigger && { kind: "trigger", trigger: selectedTrigger };
+    case "run": {
+      const run = contextRunOf(selected, selectedRun, false);
+      return run && runSelection(run, editTab, canvas);
+    }
+    case "pipeline": {
+      if (!editTab) return null;
+      const entry = pipelines.find((p) => p.id === editTab.id);
       return {
-        kind: "node",
-        run: { id: run.run_id, status: run.status },
-        node: {
-          id: node.node_id,
-          name: def?.name ?? null,
-          type: def?.node_type ?? null,
-          status: node.status,
-          iter: node.iter,
-          releasable: approveReleasable(latest, node.status),
-          released: latest?.completion_released === true,
-          failureReason: node.failure_reason,
-          retryStatus: shownItem(node, runsPerItem(run, node.node_id), node.iter).status,
-        },
+        kind: "pipeline",
+        pipeline: { id: editTab.id, name: entry?.name ?? editTab.pipeline.name, attributes: entry?.attributes ?? {} },
       };
     }
+    default:
+      return null;
+  }
+}
+
+/** The node selected on the canvas of `run`, else `run` itself. */
+function runSelection(run: RunState, editTab: OpenPipeline | undefined, canvas: CanvasSelection): PaletteSelection {
+  const onScreen = editTab?.runId === run.run_id;
+  const node = onScreen && canvas.kind === "node" && canvas.id ? run.nodes[canvas.id] : undefined;
+  if (node) {
+    const def = run.node_defs.find((d) => d.id === node.node_id);
+    const latest = node.iterations?.find((i) => i.iter === node.iter);
     return {
-      kind: "run",
-      run: { id: run.run_id, name: run.name ?? null, pipeline: run.pipeline_name, status: run.status, attributes: run.attributes ?? {} },
+      kind: "node",
+      run: { id: run.run_id, status: run.status },
+      node: {
+        id: node.node_id,
+        name: def?.name ?? null,
+        type: def?.node_type ?? null,
+        status: node.status,
+        iter: node.iter,
+        releasable: approveReleasable(latest, node.status),
+        released: latest?.completion_released === true,
+        failureReason: node.failure_reason,
+        retryStatus: shownItem(node, runsPerItem(run, node.node_id), node.iter).status,
+      },
     };
   }
-  if (editTab && !editTab.runId && !editTab.version) {
-    const entry = pipelines.find((p) => p.id === editTab.id);
-    return {
-      kind: "pipeline",
-      pipeline: { id: editTab.id, name: entry?.name ?? editTab.pipeline.name, attributes: entry?.attributes ?? {} },
-    };
-  }
-  return null;
+  return {
+    kind: "run",
+    run: { id: run.run_id, name: run.name ?? null, pipeline: run.pipeline_name, status: run.status, attributes: run.attributes ?? {} },
+  };
 }
 
 /**
@@ -98,10 +113,10 @@ interface ShellGestures extends Pick<PaletteHost, "runs" | "triggers" | "openRun
 
 /** Hand the command field the shell's lists, selection and gestures. */
 export function usePaletteHostSync(shell: ShellGestures, selection: SelectionInput): void {
-  const { selectedTrigger, selectedRun, editTab, canvas, pipelines } = selection;
-  const selected = useMemo(
-    () => paletteSelection({ selectedTrigger, selectedRun, editTab, canvas, pipelines }),
-    [selectedTrigger, selectedRun, editTab, canvas, pipelines],
+  const { selected, selectedTrigger, selectedRun, editTab, canvas, pipelines } = selection;
+  const acted = useMemo(
+    () => paletteSelection({ selected, selectedTrigger, selectedRun, editTab, canvas, pipelines }),
+    [selected, selectedTrigger, selectedRun, editTab, canvas, pipelines],
   );
   const { runs, triggers, openNewRunModal, closeSurfaces } = shell;
   // CORE-183: the command field stays usable over a surface; a Run or a Trigger it opens
@@ -130,14 +145,14 @@ export function usePaletteHostSync(shell: ShellGestures, selection: SelectionInp
   const noRunReason = useRunCreationRightsStore((s) => whyNoRunAnywhere(s.rights));
   const newRunRefused = noRunReason;
   // The Bug report window opens on the selection, from Ctrl+K and from Settings › Diagnostics.
-  const prefill = useMemo(() => bugReportPrefill(selected), [selected]);
+  const prefill = useMemo(() => bugReportPrefill(acted), [acted]);
   const reportBug = useCallback(() => openBugReport(prefill), [prefill]);
   useEffect(() => useBugReport.getState().setSelection(prefill), [prefill]);
   useEffect(() => {
     usePaletteHost.getState().setHost({
       runs,
       triggers,
-      selection: selected,
+      selection: acted,
       openRun,
       openTrigger,
       newRun,
@@ -149,5 +164,5 @@ export function usePaletteHostSync(shell: ShellGestures, selection: SelectionInp
       reportBug,
       setupStarterPipelines: openStarterSetup,
     });
-  }, [runs, triggers, selected, openRun, openTrigger, newRun, newRunRefused, newTrigger, openSettings, openAppearance, openStats, reportBug]);
+  }, [runs, triggers, acted, openRun, openTrigger, newRun, newRunRefused, newTrigger, openSettings, openAppearance, openStats, reportBug]);
 }

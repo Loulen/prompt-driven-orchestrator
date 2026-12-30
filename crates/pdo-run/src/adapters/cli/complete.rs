@@ -3,7 +3,7 @@
 
 use pdo_kernel::actor::{SESSION_NODE_HEADER, SESSION_RUN_HEADER};
 
-use super::verdict_text::{complete_refusal_text, noop_text, DELIVERY_FAILED};
+use super::verdict_text::{accepted_text, complete_refusal_text, noop_text, DELIVERY_FAILED};
 use super::*;
 
 /// `pdo complete` — signal that this node iteration is done.
@@ -32,15 +32,7 @@ pub fn run_complete(auto: bool) -> std::process::ExitCode {
     let iter = cli_node_iter();
 
     let endpoint = format!("{url}/runs/{rid}/nodes/{nid}/done");
-    // No overall timeout: a completion lasts as long as the daemon's work on it
-    // (on a Runner, its outputs cross the link first). An unreachable daemon
-    // still fails at once.
-    let client = reqwest::blocking::Client::builder()
-        .default_headers(pdo_kernel::env::cli_headers())
-        .connect_timeout(std::time::Duration::from_secs(10))
-        .timeout(None::<std::time::Duration>)
-        .build()
-        .unwrap_or_default();
+    let client = http_client();
     // The session headers identify the caller as this node's Agent (#915).
     let resp = match client
         .post(&endpoint)
@@ -61,6 +53,7 @@ pub fn run_complete(auto: bool) -> std::process::ExitCode {
 
     if status.is_success() {
         let text = noop_text("complete", &nid, &body)
+            .or_else(|| accepted_text(&nid, &body))
             .unwrap_or_else(|| format!("Node {nid} marked complete."));
         eprintln!("{text}");
         return std::process::ExitCode::SUCCESS;

@@ -172,8 +172,8 @@ NodeRuns et son Pipeline Manager.
 
 **15. L'espace de travail est cloné ; le daemon garde un miroir.** Le daemon coupe son worktree du
 Run comme avant, pousse `pdo/run-<id>` vers l'`origin` (identifiants de `git_env` pour le créateur
-du Run), et le Runner le clone sous sa racine avec la même disposition relative au dépôt. Chaque
-chemin de la Commande de nœud, du prompt et de l'environnement est réécrit vers cette racine à
+du Run, dans son Projet), et le Runner le clone sous sa racine avec la même disposition relative
+au dépôt. Chaque chemin de la Commande de nœud, du prompt et de l'environnement est réécrit vers cette racine à
 l'envoi (`domain/placement.rs`) : le prompt est vrai sur le disque du Runner. Avant chaque
 lancement, le daemon envoie ce qu'il a écrit (artefacts du Run, `_input`, skills livrés, fichiers
 provisionnés hors git). La livraison se fait chez le Runner, qui pousse ; la Fin de nœud rapporte

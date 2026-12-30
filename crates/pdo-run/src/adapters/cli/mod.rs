@@ -42,6 +42,7 @@ mod wait;
 use anyhow::{Context, Result};
 
 use pdo_kernel::actor::{SESSION_NODE_HEADER, SESSION_RUN_HEADER};
+use pdo_platform::adapters::cli::daemon::http_client;
 
 pub use complete::run_complete;
 pub use disk::run_disk;
@@ -144,10 +145,7 @@ fn post_agent_verdict(
         (Ok(rid), Ok(nid)) => (rid, nid),
         (Err(e), _) | (_, Err(e)) => return breakdown(format!("{e:#}")),
     };
-    let client = reqwest::blocking::Client::builder()
-        .default_headers(pdo_kernel::env::cli_headers())
-        .build()
-        .unwrap_or_default();
+    let client = http_client();
     let resp = match route(&client, &cli_daemon_url(), &rid, &nid)
         .header(SESSION_RUN_HEADER, &rid)
         .header(SESSION_NODE_HEADER, &nid)

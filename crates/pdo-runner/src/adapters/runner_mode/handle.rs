@@ -33,6 +33,22 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
                 });
                 return;
             }
+            // In the order of the link too: the size, the keystrokes and the
+            // close that follow the open find its terminal (CORE-727).
+            if let RunnerRequest::TerminalOpen {
+                stream,
+                session,
+                cols,
+                rows,
+            } = &*request
+            {
+                side.terminals.open(side, *stream, session, *cols, *rows);
+                side.send(&FromRunner::Reply {
+                    id,
+                    reply: Reply::ok(()),
+                });
+                return;
+            }
             // Before each launch of a node, the harnesses are probed again.
             if matches!(
                 *request,
@@ -84,7 +100,7 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
 }
 
 /// `request`, in its turn among the gestures on its session (CORE-506).
-fn handle(
+pub(super) fn handle(
     side: &Arc<RunnerSide>,
     request: RunnerRequest,
     ticket: Option<super::gestures::Ticket>,
@@ -141,7 +157,7 @@ fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
                 side.sessions
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .insert(command.session.clone());
+                    .launched(&command.session);
             }
             Reply::from_result(launched)
         }
@@ -270,14 +286,8 @@ fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             side.embedded.resend_unacknowledged();
             Reply::ok(())
         }
-        RunnerRequest::TerminalOpen {
-            stream,
-            session,
-            cols,
-            rows,
-        } => {
-            side.terminals.open(side, stream, &session, cols, rows);
-            Reply::ok(())
+        RunnerRequest::TerminalOpen { .. } => {
+            Reply::err("a terminal opens in the order of the link")
         }
     }
 }

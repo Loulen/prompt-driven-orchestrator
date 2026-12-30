@@ -22,6 +22,11 @@ pub struct FakeTmux {
     pub created: Mutex<Vec<String>>,
     /// The environment each live session was created with.
     pub env: Mutex<std::collections::HashMap<String, Vec<(String, String)>>>,
+    /// Run once, right after a session is found absent: what happens between
+    /// a probe and what its reader makes of it.
+    pub once_absent: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// What a terminal runs in place of `tmux attach`.
+    pub attach: Mutex<Option<Vec<String>>>,
 }
 
 impl Tmux for FakeTmux {
@@ -69,7 +74,14 @@ impl Tmux for FakeTmux {
         self.env.lock().unwrap().remove(name);
     }
     fn session_exists(&self, name: &str) -> bool {
-        self.sessions.lock().unwrap().contains(name)
+        let exists = self.sessions.lock().unwrap().contains(name);
+        if !exists {
+            let then = self.once_absent.lock().unwrap().take();
+            if let Some(then) = then {
+                then();
+            }
+        }
+        exists
     }
     fn server_alive(&self) -> Option<bool> {
         Some(true)
@@ -93,7 +105,8 @@ impl Tmux for FakeTmux {
         true
     }
     fn attach_argv(&self, name: &str, _: bool) -> Vec<String> {
-        vec!["tmux".into(), "attach".into(), "-t".into(), name.into()]
+        let instead = self.attach.lock().unwrap().clone();
+        instead.unwrap_or_else(|| vec!["tmux".into(), "attach".into(), "-t".into(), name.into()])
     }
     fn attach_command(&self, name: &str) -> String {
         format!("tmux attach -t {name}")

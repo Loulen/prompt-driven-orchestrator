@@ -99,28 +99,31 @@ dev:
 build:
 	cargo build
 
-# Les `PDO_*` de l'environnement appelant, retirés des tests Rust : lancée depuis une
+# Les `PDO_*` et `GIT_*` de l'environnement appelant, retirés des tests : lancée depuis une
 # session de node PDO, la suite héritait de `PDO_UPDATE_CHECK=0`, `PDO_RUN_ID`,
 # `PDO_DAEMON_URL`… et ses daemons de test les lisaient (check de mise à jour coupé,
 # release_channel rouge). Un test qui veut une variable la pose lui-même. Les
 # réglages du build (`PDO_FRONTEND_DIST`, `PDO_SKIP_FRONTEND_BUILD`) restent ;
 # `make test SCOPE=FULL` retire lui-même `PDO_SKIP_FRONTEND_BUILD`
 # (scripts/gates/lib/env.mjs) : son smoke vérifie l'UI construite.
+# Les `GIT_*` partent tous aussi : un node reçoit de son hôte une configuration et des
+# identifiants git, et `GIT_CONFIG_GLOBAL` remplace le `~/.gitconfig` qu'un test écrit
+# dans son propre HOME (les refus de clone simulés n'étaient plus lus).
 # Défense en profondeur : le binaire `it` et le daemon e2e retirent eux-mêmes les
-# mêmes `PDO_*` (crates/pdo/tests/common/host_env.rs, frontend/e2e/e2e-home.ts).
-NO_PDO_ENV := env $(foreach v,$(filter-out PDO_FRONTEND_DIST PDO_SKIP_FRONTEND_BUILD,$(filter PDO_%,$(.VARIABLES))),-u $(v))
+# mêmes variables (crates/pdo/tests/common/host_env.rs, frontend/e2e/e2e-home.ts).
+NO_NODE_ENV := env $(foreach v,$(filter-out PDO_FRONTEND_DIST PDO_SKIP_FRONTEND_BUILD,$(filter PDO_% GIT_%,$(.VARIABLES))),-u $(v))
 
 # The tests FILTER selects (nextest's -E), RUNS times, each run beside LOAD busy
 # loops on the CPU: a test that passes alone and fails under load shows before
 # it reaches a merge. Prints how many runs each test failed or leaked in. scripts/stress/.
 stress:
-	@FILTER='$(FILTER)' RUNS=$(RUNS) LOAD=$(LOAD) THREADS=$(THREADS) $(NO_PDO_ENV) node scripts/stress/stress.mjs
+	@FILTER='$(FILTER)' RUNS=$(RUNS) LOAD=$(LOAD) THREADS=$(THREADS) $(NO_NODE_ENV) node scripts/stress/stress.mjs
 
 # The one verification command (ADR draft « trois niveaux de vérification »):
 # SCOPE=UNIT (default) while implementing, SCOPE=INTEGRATION once per ticket on its
 # final SHA, SCOPE=FULL once per story (the CI of the PR to `main`). The plan comes
 # from the diff since the merge-base with BASE=, else the branch the Run started from
-# (PDO_SOURCE_BRANCH, handed in as TEST_SOURCE_BRANCH since NO_PDO_ENV strips it),
+# (PDO_SOURCE_BRANCH, handed in as TEST_SOURCE_BRANCH since NO_NODE_ENV strips it),
 # else the nearest local branch; printed first (DRY_RUN=1: the plan only). Steps run
 # from the cheapest to the most expensive and stop at the first failure; nextest
 # keeps --no-fail-fast inside its step. A doc-only delta stops after the structural
@@ -133,7 +136,7 @@ stress:
 # E2E_PORT: the port of FULL's E2E daemon (5273 by default).
 test:
 	@SCOPE='$(SCOPE)' BASE='$(BASE)' DRY_RUN='$(DRY_RUN)' FRESH='$(FRESH)' TEST_SOURCE_BRANCH='$(PDO_SOURCE_BRANCH)' \
-	  $(NO_PDO_ENV) $(if $(E2E_PORT),PDO_E2E_PORT=$(E2E_PORT)) node scripts/gates/test.mjs
+	  $(NO_NODE_ENV) $(if $(E2E_PORT),PDO_E2E_PORT=$(E2E_PORT)) node scripts/gates/test.mjs
 
 # Run by the CI of `main` (release-on-main.yml), never on a ticket (ADR-0095):
 # takes the highest level of the fragments of changelog.d/, bumps the workspace,
@@ -177,7 +180,7 @@ run-costs:
 # Ignored by `make test`'s nextest (`#[ignore]`); the numbers are printed. RELEASE=1 measures an
 # optimized build.
 bench-transcript-search:
-	$(NO_PDO_ENV) cargo nextest run -p pdo-daemon --test it $(if $(RELEASE),--release) \
+	$(NO_NODE_ENV) cargo nextest run -p pdo-daemon --test it $(if $(RELEASE),--release) \
 	  --run-ignored only --no-capture bench_fifteen_concurrent_searches
 
 check:

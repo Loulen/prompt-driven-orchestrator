@@ -13,7 +13,5 @@ api: minor
 - `pdo trigger test-guard --project <id>` tries a guard in the Project of its Trigger.
 - The detail of a Trigger shows again when an extension adds a tab to it.
 - The shell of a Run takes the keyboard as it opens.
-- `pdo complete` waits for the answer of the daemon however long the outputs take to arrive, instead
-  of giving up after 30 seconds.
 - Extension API: the Operation `write_guard` on a Trigger, and `Operation::place` (`Place`), which
   says whether a run shell opens in the container of its Run or on the machine (contract 1.10).

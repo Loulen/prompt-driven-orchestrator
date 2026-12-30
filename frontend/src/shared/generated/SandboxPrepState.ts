@@ -6,4 +6,4 @@
  * affected. Absent for `off` Runs and for historical/host runs. Projected from the
  * additive [`EventKind::SandboxPrepStarted`]/[`EventKind::SandboxPrepReady`] pair.
  */
-export type SandboxPrepState = "pending" | "ready";
+export type SandboxPrepState = "pending" | "ready" | "failed";

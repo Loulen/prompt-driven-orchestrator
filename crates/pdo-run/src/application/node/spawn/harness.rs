@@ -12,9 +12,8 @@ use pdo_pipeline::domain::pipeline;
 /// Why a node cannot launch on the harness it resolves to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarnessRefusal {
-    /// The `reason_code` of the interruption a spawn records for it; `None`
-    /// when it records none (an unknown harness).
-    code: Option<&'static str>,
+    /// The `reason_code` of the interruption a spawn records for it.
+    code: &'static str,
     /// The cause, as that interruption records it.
     cause: String,
     /// The refusal, naming the node.
@@ -30,19 +29,17 @@ impl HarnessRefusal {
         node: &pipeline::NodeDef,
         iter: i64,
     ) -> SpawnOutcome {
-        if let Some(code) = self.code {
-            interrupt_spawn_before_start_with_code(
-                deps,
-                spawn_ctx.repo_root,
-                spawn_ctx.run_id,
-                &node.id,
-                iter,
-                None,
-                code,
-                &self.cause,
-            )
-            .await;
-        }
+        interrupt_spawn_before_start_with_code(
+            deps,
+            spawn_ctx.repo_root,
+            spawn_ctx.run_id,
+            &node.id,
+            iter,
+            None,
+            self.code,
+            &self.cause,
+        )
+        .await;
         SpawnOutcome::Failed {
             reason: self.reason,
         }
@@ -73,7 +70,7 @@ pub(super) async fn prepare(
     let Some(d) = registry.resolve(harness) else {
         let reason = format!("node {}: unknown harness '{harness}'", node.id);
         return Err(HarnessRefusal {
-            code: None,
+            code: HARNESS_UNKNOWN_CODE,
             cause: reason.clone(),
             reason,
         });
@@ -103,7 +100,7 @@ pub(super) async fn prepare(
                     d.name, d.binary, d.binary
                 );
                 return Err(HarnessRefusal {
-                    code: Some(HARNESS_BINARY_MISSING_CODE),
+                    code: HARNESS_BINARY_MISSING_CODE,
                     reason: format!("node {}: {cause}", node.id),
                     cause,
                 });
@@ -132,7 +129,7 @@ pub(super) async fn prepare(
                     node.id, d.name
                 );
                 return Err(HarnessRefusal {
-                    code: Some("spawn_aborted"),
+                    code: "spawn_aborted",
                     cause: reason.clone(),
                     reason,
                 });
@@ -155,7 +152,7 @@ pub(super) async fn prepare(
             )
         );
         return Err(HarnessRefusal {
-            code: Some(HARNESS_BINARY_MISSING_CODE),
+            code: HARNESS_BINARY_MISSING_CODE,
             cause: reason.clone(),
             reason,
         });

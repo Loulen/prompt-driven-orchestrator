@@ -24,10 +24,16 @@ use super::run_render::retry_preview_line;
 #[derive(Subcommand, Debug)]
 pub enum NodeAction {
     /// Retry a node: what it fed downstream is invalidated and it runs again,
-    /// reopening a finished Run. `--preview` only says what would be invalidated.
+    /// reopening a finished Run. A node run once per item of a list replays one
+    /// item, the others keep their results. `--preview` only says what would be
+    /// invalidated.
     Retry {
         run_id: String,
         node_id: String,
+        /// The item to replay, for a node run once per item of a list (default:
+        /// the node's latest).
+        #[arg(long)]
+        iter: Option<i64>,
         #[arg(long)]
         preview: bool,
         #[arg(long)]
@@ -160,22 +166,26 @@ pub fn run_node(action: NodeAction) -> Result<()> {
         NodeAction::Retry {
             run_id,
             node_id,
+            iter,
             preview,
             json,
         } => {
             let (r, n) = (segment(&run_id), segment(&node_id));
             if preview {
-                let preview = daemon
-                    .get(&format!("/runs/{r}/nodes/{n}/retry/preview"))?
-                    .ok()?
-                    .json()?;
+                let path = match iter {
+                    Some(i) => format!("/runs/{r}/nodes/{n}/retry/preview?iter={i}"),
+                    None => format!("/runs/{r}/nodes/{n}/retry/preview"),
+                };
+                let preview = daemon.get(&path)?.ok()?.json()?;
                 if json {
                     print_json(&preview);
                 } else {
                     print!("{}", retry_preview_line(&node_id, &preview));
                 }
             } else {
-                let answer = value(daemon.post(&format!("/runs/{r}/nodes/{n}/retry"), None)?)?;
+                let body = iter.map(|i| json!({ "iter": i }));
+                let path = format!("/runs/{r}/nodes/{n}/retry");
+                let answer = value(daemon.post(&path, body.as_ref())?)?;
                 said(&answer, json, &format!("{node_id} retried"));
             }
         }

@@ -58,6 +58,10 @@ impl Sandboxes for RemoteRunner {
 
     fn remove_container(&self, _run_id: &str) {}
 
+    fn stop_container(&self, _run_id: &str) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+
     /// The mirror's copy of the transcripts the Fins de nœud carried.
     fn transcript_locations(&self, run_id: &str, sandboxed: bool) -> TranscriptLocations {
         match self.placement(run_id) {

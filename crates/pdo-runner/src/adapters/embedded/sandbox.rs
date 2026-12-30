@@ -138,6 +138,22 @@ impl Sandboxes for EmbeddedRunner {
         });
     }
 
+    fn stop_container(&self, run_id: &str) -> BoxFuture<'_, ()> {
+        let docker_bin = self.docker_bin().to_string();
+        let rid = run_id.to_string();
+        Box::pin(async move {
+            let stopped = tokio::task::spawn_blocking({
+                let rid = rid.clone();
+                move || local_runtime(Some(&docker_bin)).stop_container(&rid)
+            })
+            .await
+            .unwrap_or_else(|je| Err(anyhow::anyhow!("docker stop panicked: {je}")));
+            if let Err(e) = stopped {
+                warn!("Run {rid}: its sandbox container was not stopped (best-effort): {e:#}");
+            }
+        })
+    }
+
     /// HOME absent degrades to the host root (logged), never a failure: a
     /// sweep or a read must not abort on it.
     fn transcript_locations(&self, run_id: &str, sandboxed: bool) -> TranscriptLocations {
@@ -173,6 +189,7 @@ impl EmbeddedRunner {
         request: SandboxRequest,
     ) -> anyhow::Result<pdo_sandbox::application::context::SandboxContext> {
         let (home_root, sandbox_root) = self.home_roots()?;
+        let private_dir = self.private_dir(&request.frozen.run_id)?;
         let run = RunSandbox {
             mode: request.mode,
             frozen: request.frozen,
@@ -185,6 +202,7 @@ impl EmbeddedRunner {
             gid: host_gid(),
             pdo_bin: pdo_bin_path()?,
             writable_secondary_gitdirs: request.writable_secondary_gitdirs,
+            private_dir,
             env_image_source: sandbox_env::env_image_source(),
             env_dockerfile: sandbox_env::env_dockerfile_path(),
         };

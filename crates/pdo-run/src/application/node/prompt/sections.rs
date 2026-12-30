@@ -277,6 +277,25 @@ pub(super) fn push_completion(preamble: &mut String, question_tool_framed: bool)
     );
 }
 
+/// How a node uses a Secret confié, and never shows one.
+pub(super) fn push_secrets(preamble: &mut String) {
+    preamble.push_str(
+        "## Secrets given to this run\n\n\
+         A person can give this run a secret (a token, a password); every node of the run can \
+         use it until the run ends.\n\n\
+         - `pdo secret list`: the names of the secrets this run has.\n\
+         - `pdo secret exec <NAME> -- <command>`: runs that command with the secret in its \
+         environment variable `<NAME>`. A shell expands `$NAME` before `pdo` runs: write \
+         `pdo secret exec <NAME> -- sh -c 'tool --token \"$NAME\"'`.\n\
+         - `pdo secret request <NAME>`: asks a person for a secret this run lacks (`<NAME>`: \
+         letters, digits and `_`). It opens a masked field in your panel and does not block: say \
+         in the conversation what the secret is for, then end your turn. PDO writes to you once it \
+         is given or refused.\n\n\
+         Refused, or answered with something else, go on without it. Never print a secret nor \
+         write it to a file, and never ask for its value in the conversation.\n\n",
+    );
+}
+
 /// The pipeline's variables, and the lap of a collection fan-out.
 pub(super) fn push_variables(preamble: &mut String, ctx: &AugmentContext<'_>) {
     if !ctx.variables.is_empty() {

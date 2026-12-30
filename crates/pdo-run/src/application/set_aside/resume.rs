@@ -17,7 +17,7 @@ use crate::application::events::{emit_run_event, load_events};
 use crate::application::paths::effective_repo_root;
 use crate::domain::event::EventKind;
 use crate::domain::projection;
-use crate::domain::state::{KeptAnswer, RunState, SetAside, SetAsidePhase};
+use crate::domain::state::{KeptAnswer, NodeStatus, RunState, SetAside, SetAsidePhase};
 use crate::Runs;
 
 /// Who asks for the Reprise, and the answer it brings.
@@ -25,6 +25,14 @@ use crate::Runs;
 pub enum ResumeCause {
     /// An answer to a node set aside (the Réponse, the Inbox of an extension).
     Answer { source: String, answer: KeptAnswer },
+    /// The secret `name` a node set aside requested was given or refused
+    /// (`source`): the projection says which, and the node is told of it.
+    Secret {
+        source: &'static str,
+        node_id: String,
+        iter: i64,
+        name: String,
+    },
     /// « Resume »: back without an answer, for the live terminal.
     Resume,
     /// A message to its Pipeline Manager, or a launch in the Run.
@@ -40,6 +48,15 @@ impl ResumeCause {
             ResumeCause::Answer { source, answer } => {
                 serde_json::json!({ "source": source, "answer": answer })
             }
+            ResumeCause::Secret {
+                source,
+                node_id,
+                iter,
+                name,
+            } => serde_json::json!({
+                "source": source,
+                "secret": { "node_id": node_id, "iter": iter, "name": name },
+            }),
             ResumeCause::Resume => serde_json::json!({ "source": "resume" }),
             ResumeCause::Manager => serde_json::json!({ "source": "manager" }),
             ResumeCause::Drain => serde_json::json!({ "source": "drain" }),
@@ -185,7 +202,8 @@ impl Runs {
             .in_project(self.run_project(run_id))
             .by(state.created_by.clone())
             .resuming(previous)
-            .waiting(waiting);
+            .waiting(waiting)
+            .excluding_embedded(self.floor_of_started(&state).excludes_embedded());
         let request = harnesses.asked_in(request);
         let repo = effective_repo_root(self, &state);
         let runners = self.runners().clone();
@@ -281,22 +299,25 @@ impl Runs {
         crate::application::resume_point::restore_run_worktree(self, &state, None).await;
         let to = self.runners().name_of(&runner);
         let mut resumed = Vec::new();
-        for (node_id, node) in state.nodes.iter().filter(|(_, n)| n.set_aside) {
+        let aside_nodes = state.nodes.values().filter(|n| n.set_aside);
+        for lap in aside_nodes.flat_map(|n| n.laps_at_work()) {
+            let node_id = &lap.node_id;
             // Stopped meanwhile: nothing more comes back.
             if !self.still_live(run_id).await {
                 return;
             }
-            let cut = aside.cut.contains(node_id);
+            let cut = lap.status == NodeStatus::Running && aside.cut.contains(node_id);
             if self
                 .resume_node(
                     &state,
                     node_id,
-                    node.iter,
+                    lap.iter,
                     aside.runner_name.as_deref(),
                     &to,
                     cut,
                 )
                 .await
+                && !resumed.contains(node_id)
             {
                 resumed.push(node_id.clone());
             }

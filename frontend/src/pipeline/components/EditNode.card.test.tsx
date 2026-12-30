@@ -241,4 +241,10 @@ describe("the meta grid of a template's card: typed outputs", () => {
     expect(screen.getByTitle(/^Elapsed/)).toBeInTheDocument();
     expect(screen.getByTitle(/^Cost/)).toBeInTheDocument();
   });
+
+  it("rounds a finished node's time to the second, as its panel does", () => {
+    const ran = { ...RUN, startedAt: "2026-01-01T00:00:00.000Z", completedAt: "2026-01-01T00:00:30.673Z" };
+    draw({ inRun: true, status: "completed", run: ran });
+    expect(screen.getByTitle("Elapsed: 31s")).toBeInTheDocument();
+  });
 });

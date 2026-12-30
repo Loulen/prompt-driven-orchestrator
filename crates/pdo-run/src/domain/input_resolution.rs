@@ -145,13 +145,8 @@ fn completed_iters_by(
     source: &str,
     read_at: chrono::DateTime<chrono::Utc>,
 ) -> Vec<i64> {
-    let Some(node) = run_state.nodes.get(source) else {
-        return Vec::new();
-    };
-    let mut iters: Vec<i64> = node
-        .iterations
-        .iter()
-        .filter(|it| it.status.is_settled_complete())
+    let mut iters: Vec<i64> = run_state
+        .completed_laps(source)
         .filter(|it| {
             it.completed_at
                 .as_deref()
@@ -451,6 +446,67 @@ mod tests {
         let state = state_with(vec![builder, live]);
         let (single, _) = resolved_iters_as_of(&pipeline, &state, "reviewer", 2);
         assert_eq!(single.get("builder"), Some(&2));
+    }
+
+    /// `node`, its `laps` completed, once a Retry reset it from `from_lap` on.
+    fn reset_from(state: &mut RunState, node: NodeState, from_lap: i64) {
+        let id = node.node_id.clone();
+        state.invalidated.keep(&node);
+        state.invalidated.forget_from(&id, from_lap);
+        state.invalidated.insert(id);
+    }
+
+    const DONE: NodeStatus = NodeStatus::Completed;
+
+    #[test]
+    fn a_retried_lap_reads_the_lap_before_and_a_repeated_edge_every_lap_before() {
+        let node_type = pdo_pipeline::domain::pipeline::NodeType::Agent;
+        let mut state = state_with(vec![]);
+        let laps = [(1, DONE), (2, DONE), (3, DONE)];
+        reset_from(&mut state, node_with_iterations("planner", &laps), 3);
+
+        let single = wire_pipeline(false, node_type.clone());
+        let read = resolved_source_iters(&single, &state, "implementer", 3);
+        assert_eq!(read.get("planner"), Some(&2));
+        let repeated = wire_pipeline(true, node_type);
+        let read = resolved_repeated_iters(&repeated, &state, "implementer");
+        assert_eq!(read.get("planner"), Some(&vec![1, 2]));
+    }
+
+    /// A loop of one node: the retried node is its own source.
+    #[test]
+    fn a_retried_lap_of_a_self_loop_reads_its_own_lap_before() {
+        let node_type = pdo_pipeline::domain::pipeline::NodeType::Agent;
+        let mut pipeline = wire_pipeline(false, node_type);
+        pipeline.edges[0].target.node = "planner".into();
+        let running = node_with_iterations("planner", &[(2, NodeStatus::Running)]);
+        let mut state = state_with(vec![running]);
+        let before = node_with_iterations("planner", &[(1, DONE), (2, NodeStatus::Stopped)]);
+        reset_from(&mut state, before, 2);
+
+        let read = resolved_source_iters(&pipeline, &state, "planner", 2);
+        assert_eq!(read.get("planner"), Some(&1));
+    }
+
+    /// The panel shows what the ended lap read, not the review written since.
+    #[test]
+    fn an_ended_retried_lap_shows_the_review_of_the_lap_before() {
+        let node_type = pdo_pipeline::domain::pipeline::NodeType::Agent;
+        let mut before = node_with_iterations("planner", &[]);
+        before.iterations = vec![lap(1, "2026-12-08T10:00:00Z", "2026-12-08T10:01:00Z")];
+        let mut replayed = node_with_iterations("planner", &[(2, DONE)]);
+        replayed.iterations = vec![lap(2, "2026-12-08T10:06:00Z", "2026-12-08T10:07:00Z")];
+        let mut consumer = node_with_iterations("implementer", &[(2, DONE)]);
+        consumer.iterations = vec![lap(2, "2026-12-08T10:04:00Z", "2026-12-08T10:05:00Z")];
+        let mut state = state_with(vec![replayed, consumer]);
+        reset_from(&mut state, before, 2);
+
+        for repeated in [false, true] {
+            let pipeline = wire_pipeline(repeated, node_type.clone());
+            let (single, pooled) = resolved_iters_as_of(&pipeline, &state, "implementer", 2);
+            assert_eq!(single.get("planner"), Some(&1));
+            assert_eq!(pooled.get("planner"), repeated.then_some(&vec![1]));
+        }
     }
 
     #[test]

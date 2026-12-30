@@ -48,6 +48,8 @@ pub async fn append_event(state: &Runs, event: &event::Event) -> Result<Appended
         // ADR-0136: what the Run left running on its Runner stops, its
         // Pipeline Manager aside. Detached too.
         crate::application::end_of_run::tidy_on_terminal(state, &event.run_id).await;
+        // Its Secrets confiés do not outlive it, archived or not.
+        crate::application::run_secrets::erase_on_end(state, &event.run_id).await;
     }
     // ADR-0133: the Point de reprise of a Run on a provided Runner, pushed at
     // each turn end of a node, deleted at the Run's end. Both detached.
@@ -273,9 +275,8 @@ pub async fn reload_run_state(
 /// **Opt-in per call site, never a global preamble.** Several load-and-project
 /// blocks deliberately do NOT route here, and folding them in would silently change
 /// a wire contract: the ones wanting the raw `Option<RunState>` because their guard
-/// maps `None -> Allow`; `inject_artifact`, designed to work BEFORE the Run exists;
-/// the sandbox probes, which treat `Err` and `None` alike as "no container to kill";
-/// and the quasi-twins answering a different shape (`404`-in-JSON,
+/// maps `None -> Allow`; the sandbox probes, which treat `Err` and `None` alike as
+/// "no container to kill"; and the quasi-twins answering a different shape (`404`-in-JSON,
 /// `get_run_events`'s `200 []` for an unknown run, the bulk-projecting filter loops).
 ///
 /// Do NOT absorb the `410` tombstone check either: ADR-0024 §3 places that gate at

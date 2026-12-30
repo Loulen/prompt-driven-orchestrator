@@ -81,8 +81,9 @@ records **why** in the run state itself. You never need the daemon's logs to kno
 On `curl {daemon_url}/runs/{run_id}` a parked run carries:
 
 - **`awaiting_reason_code`** — a stable machine slug you branch on: `session_died`,
-  `spawn_aborted`, `boot_recovery` (an infra incident on a node); `run_stalled` (nothing
-  schedulable); `unrouted` / `region_exhausted` / `region_ended_unrouted` (routing left no
+  `spawn_aborted`, `boot_recovery` (an infra incident on a node); `harness_binary_missing`,
+  `harness_unknown` (a node's harness is not installed, or PDO does not know it); `run_stalled`
+  (nothing is running and nothing can start, the prose says what the run waits for); `unrouted` / `region_exhausted` / `region_ended_unrouted` (routing left no
   live path — route it with `end_region`/`bump_region` or the exit edge);
   `region_budget_exhausted` (a loop reached its `max_cost_usd` cost cap at re-entry, its exit
   NOT followed — `awaiting_region_id` names it; raise the cap with `set_region_max_cost`, `force_route` or `end_region`);
@@ -176,7 +177,7 @@ curl -X POST {daemon_url}/runs/{run_id}/commands \
   -d '{{"kind":"restart_node","node_id":"<node-id>","iter":<N>}}'
 ```
 
-The response tells you what actually happened; it never blanket-claims success (#489, ADR-0037). `200 {{"ok":true,"spawned":[{{"node_id":"…","iter":N}}],"reused_sub_worktree":<bool>,"base_sha":"<sha>"|null,"interrupted_git_ops":["index.lock",…]|[]}}` when the node was re-spawned. The re-spawned agent is told **directly in its own preamble** what to do about a reused worktree and any interrupted git operation left in it, so you do not need to relay instructions — `reused_sub_worktree` and `interrupted_git_ops` are there for your situational awareness (`interrupted_git_ops` lists every marker found, in order — `index.lock`, `MERGE_HEAD`, `rebase-*` — and is `[]` when the reused worktree's git state was clean). `200 {{"ok":true,"waiting":true,"reason":"…"}}` when the session cap queued it: a `NodeWaiting` **was** recorded and the admission sweep owns it — it will spawn, do not re-issue. Otherwise: `409 {{"error":"<slug>","recoverable":<bool>, …}}` with `restart_refused`, `sandbox_prep_not_ready` or `sub_worktree_occupied`; `400 {{"error":"node_not_found"}}`; `500 {{"error":"spawn_failed","run_failed":<bool>}}`. Discriminate on `error`, never on the status.
+The response tells you what actually happened; it never blanket-claims success (#489, ADR-0037). `200 {{"ok":true,"spawned":[{{"node_id":"…","iter":N}}],"reused_sub_worktree":<bool>,"base_sha":"<sha>"|null,"interrupted_git_ops":["index.lock",…]|[]}}` when the node was re-spawned. The re-spawned agent is told **directly in its own preamble** what to do about a reused worktree and any interrupted git operation left in it, so you do not need to relay instructions — `reused_sub_worktree` and `interrupted_git_ops` are there for your situational awareness (`interrupted_git_ops` lists every marker found, in order — `index.lock`, `MERGE_HEAD`, `rebase-*` — and is `[]` when the reused worktree's git state was clean). `200 {{"ok":true,"waiting":true,"reason":"…"}}` when the session cap queued it: a `NodeWaiting` **was** recorded and the admission sweep owns it — it will spawn, do not re-issue. Otherwise: `409 {{"error":"<slug>","recoverable":<bool>, …}}` with `restart_refused`, `sandbox_prep_not_ready` or `sub_worktree_occupied`; `404 {{"error":"node_not_found"}}`; `500 {{"error":"spawn_failed","run_failed":<bool>}}`. Discriminate on `error`, never on the status.
 
 Every knowable refusal is raised **before** the session is killed: an error body with `session_killed:false` means nothing was touched, so fix the cause and re-issue. `session_killed:true` means the session is gone and nothing replaced it — that node needs a different lever, not a retry of this one.
 
@@ -248,7 +249,7 @@ curl -X POST {daemon_url}/runs/{run_id}/commands \
 
 ### 13. extend_cycle (legacy)
 
-Increment the iteration ceiling of a *legacy drawn cycle* (a pipeline without a `loops:` block) and re-evaluate. `node_id` is the node whose **outgoing exit condition** references the `$max_iter`-style variable to bump — never the cycle's head/entry node. For any node that belongs to a bounded loop region this command is rejected with 409 — use `bump_region` instead. An unknown `node_id` is rejected with 400. Same truthful response body as `bump_region`.
+Increment the iteration ceiling of a *legacy drawn cycle* (a pipeline without a `loops:` block) and re-evaluate. `node_id` is the node whose **outgoing exit condition** references the `$max_iter`-style variable to bump — never the cycle's head/entry node. For any node that belongs to a bounded loop region this command is rejected with 409 — use `bump_region` instead. An unknown `node_id` is rejected with 404. Same truthful response body as `bump_region`.
 
 ```bash
 curl -X POST {daemon_url}/runs/{run_id}/commands \

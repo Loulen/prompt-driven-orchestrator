@@ -1,10 +1,12 @@
 //! What the daemon remembers of the installed extensions, so it starts them
-//! again: `installed.json` and each executable's folder, under
-//! `~/.pdo/extension-bin/`. Executables live apart from the data folders
+//! again: `installed.json`, the Sandbox they impose (`sandbox-floors.json`) and
+//! each executable's folder, under `~/.pdo/extension-bin/`. Executables live apart from the data folders
 //! (`~/.pdo/extensions/<id>/`): removing an extension never touches its data.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use pdo_extension_api::SandboxFloor;
 use serde::{Deserialize, Serialize};
 
 /// Where an installed extension came from.
@@ -46,6 +48,9 @@ impl Record {
         self.dir.join(&self.executable)
     }
 }
+
+/// The file of the floors ([`Store::load_floors`]).
+const FLOORS: &str = "sandbox-floors.json";
 
 /// The folder of the executables and the list of what is installed.
 #[derive(Debug, Clone)]
@@ -99,10 +104,41 @@ impl Store {
 
     /// Replace the list, atomically.
     pub fn save(&self, records: &[Record]) -> std::io::Result<()> {
+        self.replace("installed.json", &records)
+    }
+
+    /// The Plancher imposé each extension posed, by id. An unreadable file is
+    /// an empty one, said in the log.
+    pub fn load_floors(&self) -> BTreeMap<String, SandboxFloor> {
+        let path = self.root.join(FLOORS);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return BTreeMap::new(),
+            Err(e) => {
+                tracing::error!("cannot read {}: {e}", path.display());
+                return BTreeMap::new();
+            }
+        };
+        serde_json::from_str(&text).unwrap_or_else(|e| {
+            tracing::error!(
+                "{} is unreadable ({e}): no Sandbox is imposed until the extensions start",
+                path.display()
+            );
+            BTreeMap::new()
+        })
+    }
+
+    /// Replace the floors, atomically.
+    pub fn save_floors(&self, floors: &BTreeMap<String, SandboxFloor>) -> std::io::Result<()> {
+        self.replace(FLOORS, floors)
+    }
+
+    /// Replace the file `name` with `content`, atomically.
+    fn replace(&self, name: &str, content: &impl Serialize) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.root)?;
-        let tmp = self.root.join(".installed.json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(records)?)?;
-        std::fs::rename(&tmp, self.list_path())
+        let tmp = self.root.join(format!(".{name}.tmp"));
+        std::fs::write(&tmp, serde_json::to_vec_pretty(content)?)?;
+        std::fs::rename(&tmp, self.root.join(name))
     }
 }
 

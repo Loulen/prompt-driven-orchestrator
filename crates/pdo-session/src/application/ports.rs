@@ -50,12 +50,16 @@ pub struct RemoteTerminal {
     pub close: Box<dyn Fn() + Send + Sync>,
 }
 
-/// Where the terminals of the sessions running elsewhere are opened (the
-/// runner context, CORE-388).
+/// Where the terminals of the sessions running elsewhere are opened, and which
+/// sessions are still in launch (the runner context, CORE-388).
 pub trait RemoteTerminals: Send + Sync {
     /// The terminal of `session` at `cols` × `rows`, `None` when it runs on
     /// this daemon's tmux (the bridge attaches it locally).
     fn open(&self, session: &str, cols: u16, rows: u16) -> Option<RemoteTerminal>;
+
+    /// Whether `session` is *en lancement*: it may not exist yet, and an
+    /// attach now would end at once.
+    fn in_launch(&self, session: &str) -> bool;
 }
 
 /// Why a Run could not be read.

@@ -80,7 +80,7 @@ pub fn evaluate_loop_body_completion(
         actions.push(SchedulerAction::LoopDone {
             loop_node_id: loop_node_id.to_string(),
         });
-        fire_done_port(pipeline, loop_node_id, &mut actions);
+        fire_done_port(pipeline, run_state, loop_node_id, &mut actions);
         return actions;
     }
 
@@ -112,7 +112,7 @@ pub fn evaluate_loop_body_completion(
         actions.push(SchedulerAction::LoopDone {
             loop_node_id: loop_node_id.to_string(),
         });
-        fire_done_port(pipeline, loop_node_id, &mut actions);
+        fire_done_port(pipeline, run_state, loop_node_id, &mut actions);
     } else {
         let next_iter = current_iter + 1;
         actions.push(SchedulerAction::LoopIterStarted {
@@ -134,8 +134,29 @@ pub fn evaluate_loop_body_completion(
     actions
 }
 
-pub(super) fn fire_done_port(
+/// What the loops already done ask for, replayed for the end of the Run
+/// ([`end_reached_action`]): the generic routing starts from a node that ran,
+/// and a `loop` node never does.
+pub(super) fn replay_done_loops(
     pipeline: &PipelineDef,
+    run_state: &RunState,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> Vec<SchedulerAction> {
+    pipeline
+        .nodes
+        .iter()
+        .filter(|n| run_state.loop_states.get(&n.id).is_some_and(|ls| ls.done))
+        .flat_map(|n| evaluate_loop_body_completion(pipeline, run_state, &n.id, vars))
+        .collect()
+}
+
+/// What the `done` port leads to. It is asked again at every completion once
+/// the loop is done: a target already settled is not launched again, or its
+/// launch, refused each time, would hold the end of a Run that waits for its
+/// started nodes for ever ([`defer_end_for_started_nodes`]).
+fn fire_done_port(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
     loop_node_id: &str,
     actions: &mut Vec<SchedulerAction>,
 ) {
@@ -150,7 +171,11 @@ pub(super) fn fire_done_port(
 
             if end_node_id == Some(target_id.as_str()) {
                 actions.push(SchedulerAction::Complete);
-            } else {
+            } else if !run_state
+                .nodes
+                .get(target_id)
+                .is_some_and(|n| n.status.is_settled_complete())
+            {
                 actions.push(SchedulerAction::Spawn {
                     node_id: target_id.clone(),
                     iter: 1,

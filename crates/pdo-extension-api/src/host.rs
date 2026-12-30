@@ -360,6 +360,9 @@ pub trait Host: Send + Sync {
         Box::pin(std::future::ready(crate::HarnessVersions::default()))
     }
 
+    /// Pose the least isolation of the Runs the embedded Runner takes, `None` lifts it
+    /// ([`crate::SandboxFloor`]). Nothing by default.
+    fn impose_sandbox(&self, _floor: Option<crate::SandboxFloor>) {}
     /// One of this extension's Runners is lost (API 0.41): every live node of its Runs is
     /// interrupted (`runner_lost`); a relaunch asks for a new Affectation. Nothing by default.
     fn runner_lost(&self, _runner: &crate::RunnerId, _detail: &str) {}

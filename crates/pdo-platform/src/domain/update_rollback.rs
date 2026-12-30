@@ -102,12 +102,34 @@ pub(crate) const STOP_PID: &str = "stop_pid() {
 }
 ";
 
-/// The `rollback <reason>` function: stop the new daemon, copy the binary and
-/// the databases back (dropping their WAL and shared memory), let the restored
-/// binary write its own service unit when supervised, restart, wait for the
-/// daemon to answer, record `failed` + rolled back, exit 1.
+/// `put_back <saved> <original>`: replace the file behind `original`, whose
+/// links stay links. `cp -f` on the link itself would, behind Homebrew's
+/// `bin/pdo` (a read-only file), delete the link and leave a plain file there.
+/// The copy lands beside the file, then takes its place: never written into a
+/// binary that may still run. `-p`: the saved mode, whatever the umask. No
+/// `readlink -f`, absent from older macOS.
+const PUT_BACK: &str = "put_back() {
+  t=$2
+  n=0
+  while [ -L \"$t\" ]; do
+    [ \"$n\" -lt 40 ] || return 1
+    l=$(readlink \"$t\") || return 1
+    case $l in /*) t=$l ;; *) t=$(dirname \"$t\")/$l ;; esac
+    n=$((n+1))
+  done
+  cp -fp \"$1\" \"$t.restore\" && mv -f \"$t.restore\" \"$t\" && return 0
+  rm -f \"$t.restore\"
+  return 1
+}
+";
+
+/// The `rollback <reason>` function, after the `put_back` it calls: stop the
+/// new daemon, put the binary back and copy the databases back (dropping their
+/// WAL and shared memory), let the restored binary write its own service unit
+/// when supervised, restart, wait for the daemon to answer, record `failed` +
+/// rolled back, exit 1.
 pub(crate) fn rollback_function(plan: &UpdatePlan, snapshot: &UpdateSnapshot) -> String {
-    let mut s = String::from("rollback() {\n");
+    let mut s = format!("{PUT_BACK}rollback() {{\n");
     s.push_str(&format!(
         "  say rollback \"binary {}, {}\"\n",
         dq(&plan.from_version),
@@ -121,7 +143,7 @@ pub(crate) fn rollback_function(plan: &UpdatePlan, snapshot: &UpdateSnapshot) ->
         s.push_str(&format!("  {line}\n"));
     }
     s.push_str(&format!(
-        "  cp -f {} {} || say rollback \"cannot put the binary back\"\n",
+        "  put_back {} {} || say rollback \"cannot put the binary back\"\n",
         q(&snapshot.binary.saved),
         q(&snapshot.binary.original)
     ));
@@ -162,4 +184,175 @@ pub(crate) fn rollback_function(plan: &UpdatePlan, snapshot: &UpdateSnapshot) ->
     s.push_str("  say result \"failed (rolled back)\"\n");
     s.push_str("  exit 1\n}\n");
     s
+}
+
+/// `put_back` run by a real `sh` on real files. As root the read-only mode
+/// protects nothing, and the case of Homebrew would pass whatever it does.
+#[cfg(test)]
+mod tests {
+    use super::PUT_BACK;
+    use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+    use std::os::unix::process::CommandExt;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    /// A folder with the snapshot's binary, `saved`, in `mode`.
+    fn folder(mode: u32) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let saved = dir.path().join("saved");
+        write(&saved, "old", mode);
+        (dir, saved)
+    }
+
+    fn write(path: &Path, content: &str, mode: u32) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+        chmod(path, mode);
+    }
+
+    fn chmod(path: &Path, mode: u32) {
+        std::fs::set_permissions(path, PermissionsExt::from_mode(mode)).unwrap();
+    }
+
+    fn mode(path: &Path) -> u32 {
+        std::fs::symlink_metadata(path).unwrap().mode() & 0o777
+    }
+
+    /// Homebrew's layout: `bin/pdo`, a relative link to a read-only file.
+    fn homebrew(dir: &Path) -> (PathBuf, PathBuf) {
+        let file = dir.join("Cellar/pdo/2/bin/pdo");
+        write(&file, "new", 0o555);
+        let link = dir.join("bin/pdo");
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        symlink("../Cellar/pdo/2/bin/pdo", &link).unwrap();
+        (link, file)
+    }
+
+    /// Run `put_back` as the executor does, under a umask that would show.
+    fn put_back(saved: &Path, original: &Path) -> bool {
+        put_back_after("", saved, original)
+    }
+
+    /// `put_back`, once the shell ran `setup`.
+    fn put_back_after(setup: &str, saved: &Path, original: &Path) -> bool {
+        Command::new("sh")
+            .arg("-c")
+            .arg(format!(
+                "set -u\numask 077\n{PUT_BACK}{setup}\nput_back \"$1\" \"$2\""
+            ))
+            .arg("sh")
+            .args([saved, original])
+            .status()
+            .unwrap()
+            .success()
+    }
+
+    /// Every path under `dir` a restore left behind.
+    fn leftovers(dir: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            if entry.file_type().unwrap().is_dir() {
+                found.extend(leftovers(&entry.path()));
+            } else if entry.path().to_string_lossy().ends_with(".restore") {
+                found.push(entry.path());
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn homebrews_link_stays_and_the_file_behind_it_is_restored() {
+        let (dir, saved) = folder(0o555);
+        let (link, file) = homebrew(dir.path());
+        assert!(put_back(&saved, &link));
+        assert_eq!(
+            std::fs::read_link(&link).expect("still a link"),
+            Path::new("../Cellar/pdo/2/bin/pdo")
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+        assert_eq!(mode(&file), 0o555);
+        assert!(leftovers(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_binary_that_still_runs_is_replaced_behind_its_link() {
+        let (dir, saved) = folder(0o555);
+        let (link, file) = homebrew(dir.path());
+        chmod(&file, 0o755);
+        std::fs::copy("/bin/sleep", &file).unwrap();
+        chmod(&file, 0o555);
+        // `sleep` may be one name of a binary that reads it from argv[0].
+        let mut running = Command::new(&file).arg0("sleep").arg("60").spawn().unwrap();
+        let restored = put_back(&saved, &link);
+        let still_runs = running.try_wait().unwrap().is_none();
+        running.kill().unwrap();
+        running.wait().unwrap();
+        assert!(still_runs, "the case under test");
+        assert!(restored);
+        assert!(link.is_symlink());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+        assert_eq!(mode(&file), 0o555);
+    }
+
+    #[test]
+    fn a_plain_binary_is_replaced_not_written_into() {
+        let (dir, saved) = folder(0o755);
+        let file = dir.path().join("a folder/pdo");
+        write(&file, "new", 0o755);
+        // Open, so that its inode cannot be given to the new file.
+        let held = std::fs::File::open(&file).unwrap();
+        assert!(put_back(&saved, &file));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+        assert_eq!(mode(&file), 0o755);
+        assert_ne!(
+            std::fs::metadata(&file).unwrap().ino(),
+            held.metadata().unwrap().ino()
+        );
+        assert!(leftovers(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_link_to_a_link_keeps_both() {
+        let (dir, saved) = folder(0o555);
+        let (link, file) = homebrew(dir.path());
+        let outer = dir.path().join("local/pdo");
+        std::fs::create_dir_all(outer.parent().unwrap()).unwrap();
+        symlink(&link, &outer).unwrap();
+        assert!(put_back(&saved, &outer));
+        assert_eq!(std::fs::read_link(&outer).unwrap(), link);
+        assert!(link.is_symlink());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+    }
+
+    #[test]
+    fn a_link_to_nowhere_fails_and_leaves_nothing_behind() {
+        let (dir, saved) = folder(0o555);
+        let dangling = dir.path().join("dangling");
+        symlink("gone/pdo", &dangling).unwrap();
+        assert!(!put_back(&saved, &dangling));
+        assert!(dangling.is_symlink());
+
+        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+        symlink("b", &a).unwrap();
+        symlink("a", &b).unwrap();
+        assert!(!put_back(&saved, &a), "a cycle ends");
+        assert!(a.is_symlink() && b.is_symlink());
+
+        // Nothing to copy: the file in place stays.
+        let (missing, file) = (dir.path().join("missing"), dir.path().join("pdo"));
+        write(&file, "new", 0o755);
+        assert!(!put_back(&missing, &file));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        assert!(leftovers(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_refused_replacement_removes_the_copy() {
+        let (dir, saved) = folder(0o555);
+        let (link, file) = homebrew(dir.path());
+        assert!(!put_back_after("mv() { return 1; }", &saved, &link));
+        assert!(link.is_symlink());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        assert!(leftovers(dir.path()).is_empty());
+    }
 }

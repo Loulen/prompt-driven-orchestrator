@@ -65,10 +65,10 @@ export async function startDemo({ port, testExt = false, defaultSources = false,
   if (running && isAlive(running)) {
     throw new Error(`a demo daemon is already running on port ${port} (pid ${running}): make demo-daemon-stop PORT=${port}`);
   }
-  if (await fetchRefuses(port)) {
-    throw new Error(`port ${port} is one that fetch and browsers refuse (« bad port »): nothing could drive a daemon there, pick another (6400 to 6999)`);
-  }
   if (!(await portFree(port))) throw new Error(`port ${port} is taken: pick another (6400 to 6999)`);
+  if (await portBlocked(port)) {
+    throw new Error(`port ${port} is blocked by fetch and the browsers (a "bad port" of the Fetch standard), nobody could open the demo: pick another (6400 to 6999)`);
+  }
 
   const pdo = path.join(targetDir(repoRoot, env), "debug", "pdo");
   if (build || !fs.existsSync(pdo)) {
@@ -209,24 +209,24 @@ function testExtensionBinary(repoRoot) {
   throw new Error("cargo built no `it` test binary for pdo-daemon");
 }
 
-/** Whether `fetch` refuses `port` whatever listens there: the blocked ports of
- *  the Fetch standard, browsers' too (in 6400 to 6999: 6566, 6665 to 6669, 6679,
- *  6697). Asked of `fetch` itself, which refuses before it opens a connection. */
-export async function fetchRefuses(port) {
-  try {
-    await fetch(`http://127.0.0.1:${port}/`, { method: "HEAD", signal: AbortSignal.timeout(1000) });
-    return false;
-  } catch (error) {
-    return error.cause?.message === "bad port";
-  }
-}
-
 function portFree(port) {
   return new Promise((resolve) => {
     const server = net.createServer();
     server.once("error", () => resolve(false));
     server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
   });
+}
+
+/** `fetch` refuses the port whatever listens on it, as the browsers do (the
+ *  « bad ports » of the Fetch standard, 6667 for one): it answers without
+ *  opening a connection. Asked to `fetch` itself, so no list to keep here. */
+export async function portBlocked(port) {
+  try {
+    await fetch(`http://127.0.0.1:${port}/`, { method: "HEAD" });
+    return false;
+  } catch (error) {
+    return error.cause?.message === "bad port";
+  }
 }
 
 async function waitReady(url, pid, logPath) {

@@ -107,6 +107,10 @@ pub enum SandboxPrepState {
     Pending,
     /// The image is ready; the first session is about to spawn (or already has).
     Ready,
+    /// The Run ended with its container never up: the preparation failed, or the
+    /// Run was stopped meanwhile. Nothing is in progress; a resume or a reopen
+    /// prepares it again.
+    Failed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

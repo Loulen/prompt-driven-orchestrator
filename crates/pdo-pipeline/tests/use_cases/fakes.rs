@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use pdo_extension_api::{Authorization, RequestParts};
@@ -443,11 +444,20 @@ impl ActiveRuns for Runs {
     }
 }
 
-/// The versions, in memory: `id → number → version`.
+/// The versions, in memory: `id → number → version`; whether it refuses to
+/// keep any more.
 #[derive(Default)]
-pub struct Versions(pub Mutex<BTreeMap<String, BTreeMap<u32, PipelineVersion>>>);
+pub struct Versions(
+    pub Mutex<BTreeMap<String, BTreeMap<u32, PipelineVersion>>>,
+    AtomicBool,
+);
 
 impl Versions {
+    /// Every `put` fails from now on.
+    pub fn refuse_puts(&self) {
+        self.1.store(true, Ordering::Relaxed);
+    }
+
     /// The numbers and titles of `id`, oldest first.
     pub fn titles(&self, id: &str) -> Vec<(u32, String)> {
         self.0
@@ -491,6 +501,9 @@ impl PipelineVersions for Versions {
         id: &'a str,
         version: &'a PipelineVersion,
     ) -> BoxFuture<'a, Result<(), String>> {
+        if self.1.load(Ordering::Relaxed) {
+            return ready(Err("the disk is full".into()));
+        }
         self.0
             .lock()
             .unwrap()

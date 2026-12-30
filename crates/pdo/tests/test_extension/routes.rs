@@ -41,6 +41,7 @@ pub(super) fn router(control: Control) -> Router {
         .merge(super::projets::routes(control.creation.clone()))
         .merge(super::run_view::routes(control.creation.clone()))
         .merge(super::public_url::routes(control.creation.clone()))
+        .merge(super::sandbox_floor::routes(control.creation.clone()))
         .merge(super::session_cap::routes(control.creation.clone()))
         .merge(super::harness_versions::routes(control.creation.clone()))
         .merge(super::history::routes(control.creation.clone()))

@@ -1,7 +1,7 @@
 //! The **declared wait** (#588 / ADR-0069 §1): a node is `awaiting_user` when its
 //! agent says so — never inferred from a spawn or from a silence.
 //!
-//! Five doors into the wait, one out by keystroke:
+//! Six doors into the wait, one out by keystroke:
 //! - `pdo wait-user [--message "<question>"] [--option "<choice>"]… [--multi]`
 //!   → cause `declared`; accepted on **any** node holding a live session,
 //!   interactive or not (a node stuck on a question becomes visible, #290);
@@ -19,6 +19,8 @@
 //! - the watch of the harness dialogs (CORE-400) → cause `harness_dialog`: the
 //!   harness blocks on a dialog at start; the dialog leaving the screen lifts it
 //!   too.
+//! - `pdo secret request <NAME>` → cause `secret_requested`
+//!   ([`super::secret_request`]).
 //! - **Out**: an Enter key that crossed the UI's PTY bridge after at least one
 //!   typed byte since the declaration ([`classify_input`]) appends `NodeResumed`;
 //!   the completion release (ADR-0068) keeps its own event. Arrow keys, scroll,
@@ -28,6 +30,7 @@
 //! Pure: the facts come from the Run's projection, the decision is taken here.
 
 use super::proposed_answers::{ProposedAnswers, MULTI_WITHOUT_OPTIONS_MESSAGE};
+use super::secret_request::{awaits_secret, CAUSE_SECRET_REQUESTED};
 
 /// The agent declared the wait (`pdo wait-user`).
 pub const CAUSE_DECLARED: &str = "declared";
@@ -240,6 +243,10 @@ pub fn plan_declaration(
     message: Option<&str>,
     proposed: &ProposedAnswers,
 ) -> Option<(serde_json::Value, DeclareOutcome)> {
+    // A question asked meanwhile leaves the masked field of the secret open.
+    if cause == CAUSE_DECLARED && awaits_secret(node) {
+        return None;
+    }
     // The cap is for the agent's `--message`; the daemon's own sentence on a
     // refused completion is authored to fit the banner and stays whole.
     let message = message
@@ -303,8 +310,8 @@ pub fn plan_turn_end(
 }
 
 /// Whether a keystroke may lift the wait `(node, iter)` shows: the node awaits
-/// on its latest iteration, on a declared, turn-end, refused-completion or
-/// harness-dialog cause (a marker with no cause counts as declared). Never a
+/// on its latest iteration, on a declared, turn-end, refused-completion,
+/// harness-dialog or requested-secret cause (a marker with no cause counts as declared). Never a
 /// `children_pending` marker (the orchestrator gave its turn back, ADR-0064).
 pub fn liftable(node: &NodeWaitFacts, iter: i64) -> bool {
     if node.iter != iter || !node.awaiting {
@@ -315,6 +322,7 @@ pub fn liftable(node: &NodeWaitFacts, iter: i64) -> bool {
             || a.cause == CAUSE_TURN_ENDED
             || a.cause == CAUSE_COMPLETION_NOT_RELEASED
             || a.cause == CAUSE_HARNESS_DIALOG
+            || a.cause == CAUSE_SECRET_REQUESTED
     })
 }
 
@@ -852,6 +860,10 @@ mod tests {
             "the answer typed to a harness's dialog (CORE-400)"
         );
         assert!(liftable(&started(1, marker(CAUSE_TURN_ENDED)), 1));
+        assert!(
+            liftable(&started(1, marker(CAUSE_SECRET_REQUESTED)), 1),
+            "another answer than the secret"
+        );
         assert!(!liftable(&started(1, marker("children_pending")), 1));
         assert!(
             !liftable(&started(2, marker(CAUSE_DECLARED)), 1),

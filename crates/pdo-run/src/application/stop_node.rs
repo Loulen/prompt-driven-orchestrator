@@ -90,6 +90,7 @@ impl Runs {
             run_id: &run_id,
             node_id: &node_id,
             iter,
+            reason: node_primitives::STOPPED_BY_USER,
         });
         for ev in &result.events {
             if let Err(e) = append_event(state, ev).await {

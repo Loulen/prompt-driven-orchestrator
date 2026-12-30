@@ -193,6 +193,11 @@ describe("PipelineInfoPanel — sandbox surface (#410)", () => {
     expect(screen.getByTestId("sandbox-prep-banner")).toHaveTextContent(/preparing the sandbox/i);
   });
 
+  it("hides the preparation banner once the preparation failed", () => {
+    renderPanel(makeRun({ status: "failed", sandbox: "minimal", sandbox_prep: "failed" }));
+    expect(screen.queryByTestId("sandbox-prep-banner")).not.toBeInTheDocument();
+  });
+
   it("hides the preparation banner once sandbox_prep is ready", () => {
     renderPanel(makeRun({ sandbox: "minimal", sandbox_prep: "ready" }));
     expect(screen.queryByTestId("sandbox-prep-banner")).not.toBeInTheDocument();

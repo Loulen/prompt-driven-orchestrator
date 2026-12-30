@@ -479,6 +479,50 @@ describe("sandboxState (#410/#432/#452)", () => {
     ).toBe(false);
   });
 
+  describe("under a Sandbox imposed on the daemon's machine", () => {
+    const imposed = { sandbox_floor: { profile: "full", imposed_by: [{ id: "guard", name: "Guard" }, { id: "vault", name: "Vault" }] } };
+    const dockerDown = { sandbox_docker: { available: false, reason: "Docker daemon unreachable", checked_at: "x" } };
+
+    it("says nothing without one, or from a daemon that does not know it", () => {
+      expect(sandboxState({ settings: settings(), sandbox: "", mode: "run" }).sandboxFloor).toBeNull();
+      expect(sandboxState({ settings: settings({ sandbox_floor: null }), sandbox: "", mode: "run" }).sandboxFloor).toBeNull();
+    });
+
+    it("names the raised mode of the default, what off leads to and every extension that imposes it", () => {
+      const { sandboxFloor } = sandboxState({ settings: settings(imposed), sandbox: "", mode: "run" });
+      expect(sandboxFloor?.defaultLabel).toBe("Default (off · Sandbox full on the daemon's machine)");
+      expect(sandboxFloor?.offLabel).toBe("Off · remote Runners only");
+      expect(sandboxFloor?.imposedBy).toBe("Imposed by Guard, Vault");
+      expect(sandboxFloor?.note).toBeNull();
+    });
+
+    it("leaves an instance default that is a profile as it is", () => {
+      const { sandboxFloor } = sandboxState({ settings: settings({ ...imposed, ...defaultIs("minimal") }), sandbox: "", mode: "run" });
+      expect(sandboxFloor?.defaultLabel).toBe("Default (minimal)");
+    });
+
+    it("warns that an explicit off waits, and that it never leaves without repository", () => {
+      const off = (over: { mode: "run" | "trigger"; noRepo?: boolean }) =>
+        sandboxState({ settings: settings(imposed), sandbox: "off", ...over }).sandboxFloor?.note;
+      expect(off({ mode: "run" })).toEqual({
+        kind: "waits",
+        text: "This Run waits for a remote Runner: the daemon's machine only takes Runs in a Sandbox.",
+      });
+      expect(off({ mode: "trigger" })?.text).toMatch(/^Its Runs wait for a remote Runner/);
+      expect(off({ mode: "run", noRepo: true })?.text).toMatch(/without repository/);
+    });
+
+    it("warns without blocking when the default may land on a machine without Docker", () => {
+      const state = sandboxState({ settings: settings({ ...imposed, ...dockerDown }), sandbox: "", mode: "run" });
+      expect(state.sandboxDoomed).toBe(false);
+      expect(state.sandboxFloor?.note?.kind).toBe("needs-docker");
+      // A Trigger fires later: today's probe says nothing of it.
+      expect(
+        sandboxState({ settings: settings({ ...imposed, ...dockerDown }), sandbox: "", mode: "trigger" }).sandboxFloor?.note,
+      ).toBeNull();
+    });
+  });
+
   // THE PHANTOM-PROFILE RULE: a dangling name is tombstoned, never rewritten.
   it("flags a value that names no served profile", () => {
     expect(

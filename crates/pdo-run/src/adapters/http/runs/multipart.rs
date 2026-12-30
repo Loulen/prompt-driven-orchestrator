@@ -342,6 +342,7 @@ pub(super) async fn parse_multipart_create_run(
         name,
         triggered_by: None,
         sandbox,
+        sandbox_unchosen: false,
         harness,
         agent_choice,
         skills,

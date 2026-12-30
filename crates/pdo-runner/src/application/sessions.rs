@@ -13,6 +13,10 @@ pub trait Sessions: Send + Sync {
     /// Whether the session is alive.
     fn session_alive(&self, session: &str) -> bool;
 
+    /// Whether `session` is *en lancement*: its launch reserved or sent, not
+    /// answered nor stopped yet. It may not exist yet: a terminal waits for it.
+    fn session_in_launch(&self, session: &str) -> bool;
+
     /// When the session died, if the Runner saw it die.
     fn session_closed_at(&self, session: &str) -> Option<SystemTime>;
 

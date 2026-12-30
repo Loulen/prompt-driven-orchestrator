@@ -507,7 +507,12 @@ impl Runners {
     /// Kill the Runner's process, as a machine going away.
     pub fn kill(&self, runner: &str) {
         if let Some(spawned) = self.spawned.lock().unwrap().get(&RunnerId::new(runner)) {
-            let _ = spawned.child.lock().unwrap().kill();
+            // Until it is gone: its link closes first, and the daemon opening
+            // it again meanwhile would replace a process still there, whose
+            // loss is then never declared.
+            let mut child = spawned.child.lock().unwrap();
+            let _ = child.kill();
+            let _ = child.wait();
         }
     }
 
@@ -1420,6 +1425,7 @@ pub(super) fn routes(runners: Runners) -> Router {
                             "node_models": r.node_models,
                             "waiting": r.waiting,
                             "sandboxed": r.sandboxed,
+                            "embedded_excluded": r.embedded_excluded,
                             "relaunch_of": r.relaunch_of.map(|id| id.0),
                             "previous_runner": r.previous_runner.map(|id| id.0),
                             "actor": r.actor,

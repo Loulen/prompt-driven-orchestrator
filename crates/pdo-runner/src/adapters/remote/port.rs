@@ -31,6 +31,7 @@ impl RemoteRunner {
     }
 
     pub(super) fn translate(&self, command: &NodeCommand) -> anyhow::Result<NodeCommand> {
+        self.check_private_dir(&command.session_env)?;
         let p = self.placement(&command.key.run_id)?;
         let mut out = command.clone();
         out.repo = p.to_runner(&command.repo);
@@ -51,6 +52,7 @@ impl RemoteRunner {
         &self,
         command: &ResumeCommand,
     ) -> anyhow::Result<ResumeCommand> {
+        self.check_private_dir(&command.session_env)?;
         let p = self.placement(&command.key.run_id)?;
         let mut out = command.clone();
         out.working_dir = p.to_runner(&command.working_dir);
@@ -300,6 +302,10 @@ impl Runner for RemoteRunner {
 impl Sessions for RemoteRunner {
     fn session_alive(&self, session: &str) -> bool {
         self.remote_tmux().session_exists(session)
+    }
+
+    fn session_in_launch(&self, session: &str) -> bool {
+        self.state().probes.in_launch(session, Instant::now())
     }
 
     fn session_closed_at(&self, session: &str) -> Option<SystemTime> {

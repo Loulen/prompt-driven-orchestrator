@@ -113,6 +113,7 @@ impl Extensions {
         });
         if removed {
             tracing::info!("extension `{id}` removed");
+            self.registry.impose(id, None);
             self.broadcast(extensions_changed());
         }
         removed

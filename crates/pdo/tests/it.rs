@@ -185,6 +185,15 @@ mod provided_runner_harness_versions;
 #[path = "provided_runner_end_of_run.rs"]
 mod provided_runner_end_of_run;
 
+// The Dossier privé of a Run, on the embedded Runner and on a provided one.
+#[path = "run_private_dir.rs"]
+mod run_private_dir;
+// The Secrets confiés it holds: given, used, erased, masked.
+#[path = "run_secrets.rs"]
+mod run_secrets;
+#[path = "secret_request.rs"]
+mod secret_request;
+
 // The transcript of a node there, read while it runs (CORE-439).
 // Its Transcript gardé, kept at its archive (CORE-579).
 #[path = "provided_runner_kept_transcript.rs"]
@@ -472,6 +481,13 @@ mod extension_public_url;
 #[path = "extension_session_cap.rs"]
 mod extension_session_cap;
 
+// An extension imposes the Sandbox on the embedded Runner.
+#[path = "extension_sandbox_floor.rs"]
+mod extension_sandbox_floor;
+// ... from the `start` of an installed one, before and after its process answers.
+#[path = "extension_installed_sandbox_floor.rs"]
+mod extension_installed_sandbox_floor;
+
 #[path = "extension_run_view.rs"]
 mod extension_run_view;
 
@@ -632,6 +648,9 @@ mod harness_resume_frozen_gone;
 #[path = "harness_missing_on_host.rs"]
 mod harness_missing_on_host;
 
+#[path = "run_never_silent.rs"]
+mod run_never_silent;
+
 #[path = "pipeline_draft.rs"]
 mod pipeline_draft;
 
@@ -725,8 +744,20 @@ mod retry_loop_member;
 #[path = "retry_before_loop.rs"]
 mod retry_before_loop;
 
+// A Retry inside a bounded loop reads the review of the lap before (CORE-643).
+#[path = "retry_loop_remarks.rs"]
+mod retry_loop_remarks;
+
+// A Retry in a collection replays one item and keeps the others (CORE-644).
+#[path = "retry_collection_item.rs"]
+mod retry_collection_item;
+
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;
+
+// The exit of a loop keeps its `reason:` (CORE-665).
+#[path = "loop_exit_reason.rs"]
+mod loop_exit_reason;
 
 #[path = "run_diff_range.rs"]
 mod run_diff_range;
@@ -739,6 +770,9 @@ mod review_comment_actor;
 
 #[path = "review_delivery.rs"]
 mod review_delivery;
+
+#[path = "collection_lap_death.rs"]
+mod collection_lap_death;
 
 #[path = "run_pause_reopen.rs"]
 mod run_pause_reopen;
@@ -854,6 +888,14 @@ mod waiting_node_starvation;
 // A loop node waiting for a slot at lap 2 or later starts once one frees (CORE-661).
 #[path = "waiting_loop_lap.rs"]
 mod waiting_loop_lap;
+
+// A node waiting for a slot in a stopped Run starts on Resume or Reopen (CORE-685).
+#[path = "waiting_node_resume.rs"]
+mod waiting_node_resume;
+
+// A loop node whose launch failed at lap 2 or later starts at that lap (CORE-684).
+#[path = "launch_failed_loop_lap.rs"]
+mod launch_failed_loop_lap;
 
 // A `waiting` node refuses an agent's completion, is marked done (CORE-527).
 #[path = "waiting_node_completion.rs"]

@@ -70,6 +70,12 @@ impl Runs {
         // Its Tentatives never come back: both ends of the link forget them.
         state.runner_link().forget_run(run_id);
 
+        // Its Dossier privé went with its archive; what an Archivage incomplet
+        // left of it goes now.
+        if let Err(e) = runner.remove_private_dir(run_id) {
+            warn!("run {run_id}: {e:#}");
+        }
+
         // Forget also reclaims the durable output store, or the outputs preserved on
         // archive leak forever and contradict forget's "the run vanishes entirely"
         // contract. A missing dir is not an error.

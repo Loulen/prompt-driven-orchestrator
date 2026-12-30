@@ -32,25 +32,25 @@ pub struct SessionFacts {
     pub background_open: bool,
 }
 
-/// The nodes of `run` that hold a session, as [`LiveNode`]s once `facts`
-/// says what their session is (`node_id`, `iter`, its status).
+/// The laps of `run` that hold a session, as [`LiveNode`]s once `facts`
+/// says what their session is (`node_id`, `iter`, its status): one per item
+/// at work of a collection.
 pub fn live_nodes(
     run: &RunState,
     facts: impl Fn(&str, i64, &NodeStatus) -> SessionFacts,
 ) -> Vec<LiveNode> {
-    run.nodes
-        .values()
-        .filter(|node| node.status.holds_session())
-        .map(|node| {
+    run.laps_at_work()
+        .into_iter()
+        .map(|lap| {
             let SessionFacts {
                 script,
                 resumes,
                 background_open,
-            } = facts(&node.node_id, node.iter, &node.status);
+            } = facts(&lap.node_id, lap.iter, &lap.status);
             LiveNode {
-                node_id: node.node_id.clone(),
-                iter: node.iter,
-                status: node.status.clone(),
+                node_id: lap.node_id,
+                iter: lap.iter,
+                status: lap.status,
                 script,
                 resumes,
                 background_open,
@@ -214,16 +214,24 @@ pub fn no_conversation(node_id: &str) -> SetAsideRefusal {
 }
 
 /// What a session resumed after its Run was set aside reads first: where it
-/// was, where it is, and the person's answer when there is one (after a
-/// blank line, so it reads as the person's turn).
-pub fn resumed_message(from: Option<&str>, to: &str, answer: Option<&str>) -> String {
+/// was, where it is, the `news` of the secret it requested, and the person's
+/// answer when there is one (after a blank line, so it reads as the person's
+/// turn).
+pub fn resumed_message(
+    from: Option<&str>,
+    to: &str,
+    news: Option<&str>,
+    answer: Option<&str>,
+) -> String {
     let from = match from {
         Some(from) if from != to => format!("its place on Runner `{from}` was given back; "),
         _ => String::new(),
     };
-    let then = match answer {
-        Some(_) => "The person's answer follows.",
-        None => "Nobody answered yet: wait for the person's answer as before.",
+    let then = match (news, answer) {
+        (Some(news), Some(_)) => format!("{news} The person's answer follows."),
+        (Some(news), None) => news.to_string(),
+        (None, Some(_)) => "The person's answer follows.".to_string(),
+        (None, None) => "Nobody answered yet: wait for the person's answer as before.".to_string(),
     };
     let head = format!(
         "PDO set this Run aside while it waited for a person: its session was stopped and \
@@ -260,5 +268,7 @@ pub const ANSWER_MARK: &str = "[pdo-answer]";
 
 #[cfg(test)]
 mod background_work_tests;
+#[cfg(test)]
+mod collection_tests;
 #[cfg(test)]
 mod tests;

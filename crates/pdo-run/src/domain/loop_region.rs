@@ -11,6 +11,10 @@
 //! #108) — or to enter the explicit `Exhausted` state at `max_iter`. It never
 //! produces a silent stall.
 
+mod exhaustion;
+
+pub use exhaustion::*;
+
 use crate::domain::graph_resolver;
 use pdo_pipeline::domain::pipeline::{LoopKind, LoopRegion, PipelineDef};
 
@@ -212,61 +216,6 @@ pub fn bounded_region_entered_by_edge<'a>(
             && r.members.iter().any(|m| m == target)
             && !r.members.iter().any(|m| m == source)
     })
-}
-
-/// The outcome of an exhausted bounded region (ADR-0011 / #148).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ExhaustionOutcome {
-    /// An `iter >= max` (or otherwise matching) exit edge routes the exhaustion
-    /// to one or more external targets. Targets are de-duplicated, in edge order.
-    Routed(Vec<String>),
-    /// No exit edge matched: the region is blocked "exhausted — unrouted"
-    /// (routable by the Pipeline Manager), never a silent stall.
-    Unrouted,
-}
-
-/// Decides what happens when a bounded region reaches `max_iter` with re-entry
-/// still requested. Evaluates each member's outgoing edges at `iter = max_iter`
-/// (reusing the conditional-edge router, so an `iter >= max` guard fires) and
-/// collects the edges leaving the region (member → non-member). If any fire, the
-/// exhaustion is `Routed` to their external targets; otherwise it is `Unrouted`.
-pub fn exhaustion_outcome(
-    pipeline: &PipelineDef,
-    region: &LoopRegion,
-    runtime: &RegionRuntime,
-    frontmatter: &std::collections::HashMap<String, serde_yaml::Value>,
-    vars: &std::collections::HashMap<String, serde_yaml::Value>,
-) -> ExhaustionOutcome {
-    let member_set: std::collections::HashSet<&str> =
-        region.members.iter().map(String::as_str).collect();
-
-    let mut targets: Vec<String> = Vec::new();
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-
-    for member in &region.members {
-        let outgoing: Vec<&pdo_pipeline::domain::pipeline::EdgeDef> = pipeline
-            .edges
-            .iter()
-            .filter(|e| e.source.node == *member)
-            .collect();
-        let fired = crate::domain::edge_router::fired_edges(
-            &outgoing,
-            frontmatter,
-            vars,
-            runtime.current_iter,
-        );
-        for e in fired {
-            if !member_set.contains(e.target.node.as_str()) && seen.insert(e.target.node.clone()) {
-                targets.push(e.target.node.clone());
-            }
-        }
-    }
-
-    if targets.is_empty() {
-        ExhaustionOutcome::Unrouted
-    } else {
-        ExhaustionOutcome::Routed(targets)
-    }
 }
 
 // Collection region engine (ADR-0011). A `collection` region (ex-ForEach)
@@ -637,7 +586,14 @@ mod tests {
             &Default::default(),
             &Default::default(),
         );
-        assert_eq!(outcome, ExhaustionOutcome::Routed(vec!["end".into()]));
+        assert_eq!(
+            outcome,
+            ExhaustionOutcome::Routed(vec![RegionExit {
+                source: "rev".into(),
+                target: "end".into(),
+                reason: None,
+            }])
+        );
     }
 
     #[test]
@@ -814,10 +770,14 @@ mod tests {
                         &fields,
                         &Default::default(),
                     ) {
-                        ExhaustionOutcome::Routed(targets) => (
-                            runtime.current_iter,
-                            format!("exhausted-routed:{}", targets.join(",")),
-                        ),
+                        ExhaustionOutcome::Routed(exits) => {
+                            let targets: Vec<&str> =
+                                exits.iter().map(|x| x.target.as_str()).collect();
+                            (
+                                runtime.current_iter,
+                                format!("exhausted-routed:{}", targets.join(",")),
+                            )
+                        }
                         ExhaustionOutcome::Unrouted => {
                             (runtime.current_iter, "exhausted-unrouted".into())
                         }

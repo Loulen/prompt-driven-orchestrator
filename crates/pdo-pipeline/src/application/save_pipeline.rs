@@ -7,6 +7,7 @@ use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use tracing::info;
 
 use super::error::PipelineError;
+use super::outside_writes::CaughtUp;
 use super::pipelines::Pipelines;
 use super::ports::Renamed;
 use super::registry_names::lenient_name;
@@ -48,6 +49,7 @@ impl Pipelines {
         yaml: &str,
         prompts: &HashMap<String, String>,
     ) -> Result<SaveOutcome, PipelineError> {
+        let _one_at_a_time = self.version_writes.lock().await;
         let saved = self
             .save_version(actor, id, yaml, prompts, &SaveAs::new_version(), true)
             .await?;
@@ -92,6 +94,7 @@ impl Pipelines {
         draft: &DraftContent,
         save_as: &SaveAs,
     ) -> Result<SaveOutcome, PipelineError> {
+        let _one_at_a_time = self.version_writes.lock().await;
         let saved = self
             .save_version(actor, id, yaml, prompts, save_as, false)
             .await?;
@@ -100,12 +103,18 @@ impl Pipelines {
         Ok(saved)
     }
 
-    /// Write the file, then freeze it as the version `save_as` says. One
-    /// save at a time: two at once would take the same number. The version
-    /// saved until now is kept as a pipeline before the write: one that
-    /// cannot be kept fails the save with nothing written. `unless_same`: a
-    /// file that is, as written, what the last version holds is that version
-    /// still, no new one.
+    /// Write the file, then freeze it as the version `save_as` says. The
+    /// caller holds `version_writes` until the draft followed: two saves at
+    /// once would take the same number, and an outside write heard in between
+    /// would merge the saved file into a draft that still counts from the one
+    /// before.
+    ///
+    /// Before the write, a change made outside PDO and not noticed yet is
+    /// kept as a version « external edit », which a replacement leaves alone:
+    /// the save takes the next number. The version saved until now is kept as
+    /// a pipeline then too. Either one that cannot be kept fails the save with
+    /// nothing written. `unless_same`: a file that is, as written, what the
+    /// last version holds is that version still, no new one.
     async fn save_version(
         &self,
         actor: &Actor,
@@ -115,44 +124,41 @@ impl Pipelines {
         save_as: &SaveAs,
         unless_same: bool,
     ) -> Result<SaveOutcome, PipelineError> {
-        let _one_at_a_time = self.version_writes.lock().await;
-        if save_as.keep_old {
-            self.authorize(
-                actor,
-                Operation::new(ResourceKind::Pipeline, Verb::Update).on(id),
-            )?;
+        self.authorize(
+            actor,
+            Operation::new(ResourceKind::Pipeline, Verb::Update).on(id),
+        )?;
+        if !self.registry.exists(id) {
+            return Err(PipelineError::NotFound);
         }
-        let last = match self.registry.exists(id) {
-            true => self.ensure_versions(id).await?.pop(),
-            false => None,
+        let CaughtUp { last, outside } = self.catch_up_with_file(id).await?;
+        let save_as = SaveAs {
+            new_version: save_as.new_version || outside,
+            ..save_as.clone()
         };
-        let old = match (&last, save_as.keep_old) {
-            (Some(last), true) => self
+        let old = match save_as.keep_old {
+            true => self
                 .versions
                 .get(id, last.number)
                 .await
                 .map_err(PipelineError::Storage)?,
-            _ => None,
+            false => None,
         };
         let kept = match old {
             Some(old) => Some(self.keep_as_pipeline(actor, id, &old).await?),
             None => None,
         };
-        let (renamed, saved_id) = self.write_saved(actor, id, yaml, prompts).await?;
+        let (renamed, saved_id) = self.write_saved(id, yaml, prompts).await?;
         if renamed {
             self.carry_versions(id, &saved_id).await;
         }
-        let same = match &last {
-            Some(last) if unless_same && !renamed => self.holds(&saved_id, last.number).await,
-            _ => false,
-        };
-        let version = match &last {
-            Some(last) if same => last.reference(),
-            _ => {
-                let (number, title) = next_version(last.as_ref(), save_as);
-                self.record_version(Some(actor), &saved_id, number, title)
-                    .await
-            }
+        let same = unless_same && !renamed && self.holds(&saved_id, last.number).await;
+        let version = if same {
+            last.reference()
+        } else {
+            let (number, title) = next_version(Some(&last), &save_as);
+            self.record_version(Some(actor), &saved_id, number, title)
+                .await
         };
         let diagnostics = parse_pipeline(yaml)
             .map(|parsed| parsed.diagnostics.into_iter().map(|d| d.message).collect())
@@ -173,21 +179,14 @@ impl Pipelines {
         self.events.version_changed(&saved.id);
     }
 
-    /// Write the file: whether the name moved it, and its id after.
+    /// Write the file: whether the name moved it, and its id after. The
+    /// caller authorized the save.
     async fn write_saved(
         &self,
-        actor: &Actor,
         id: &str,
         yaml: &str,
         prompts: &HashMap<String, String>,
     ) -> Result<(bool, String), PipelineError> {
-        self.authorize(
-            actor,
-            Operation::new(ResourceKind::Pipeline, Verb::Update).on(id),
-        )?;
-        if !self.registry.exists(id) {
-            return Err(PipelineError::NotFound);
-        }
         let saved = parse_pipeline(yaml)?.pipeline;
         let new_name = saved.name.trim().to_string();
         let desired_id = pipeline_slug(&new_name);

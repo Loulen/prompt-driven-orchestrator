@@ -280,6 +280,62 @@ async fn a_restart_while_the_session_launches_leaves_only_the_new_tentative() {
     wait_node(&f.daemon, &run_id, "w", "running").await;
 }
 
+/// CORE-690: the Restart's session is held on the Runner when the Retry opens
+/// the next iteration.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_retry_while_a_restart_launches_leaves_only_the_next_iteration() {
+    let f = agent_fixture(TAIL).await;
+    let run_id = create_run(&f.daemon).await;
+    pid_of(&f, "1.1").await;
+    let launched = f.control.runners.launches_ended();
+    f.control.runners.launch_as(HELD_MS);
+    let post_later = |path: String, body: Value| {
+        let url = format!("{}{path}", f.daemon.url());
+        tokio::spawn(async move { reqwest::Client::new().post(url).json(&body).send().await })
+    };
+    let restart = post_later(
+        format!("/runs/{run_id}/commands"),
+        json!({ "kind": "restart_node", "node_id": "w", "iter": 1 }),
+    );
+    until_logged(&f, &run_id, "node_started", 2).await;
+    let retry = post_later(format!("/runs/{run_id}/nodes/w/retry"), json!({}));
+    until_logged(&f, &run_id, "node_stopped", 1).await;
+    assert!(
+        !tentatives(&f).join("1.2.pid").exists(),
+        "the Restart's session was created at once"
+    );
+    release(&f);
+    let retried = retry.await.unwrap().unwrap();
+    assert!(retried.status().is_success(), "{}", retried.status());
+    restart.await.unwrap().unwrap();
+    until_launches_ended(&f, launched + 2).await;
+    let next = pid_of(&f, "2.1").await;
+    if let Ok(late) = std::fs::read_to_string(tentatives(&f).join("1.2.pid")) {
+        until_stopped(late.trim().parse().unwrap(), "the Restart's session").await;
+    }
+    assert!(runs(next), "the next iteration runs");
+    assert_eq!(
+        runner_sessions(&f, &run_id),
+        [format!("pdo-{run_id}-w-iter-2")]
+    );
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+}
+
+/// Until `w` has `count` events `kind` in the log.
+async fn until_logged(f: &Fixture, run_id: &str, kind: &str, count: usize) {
+    let deadline = Instant::now() + AT_ONCE;
+    while events(&f.daemon, run_id)
+        .await
+        .iter()
+        .filter(|e| e["kind"] == kind && e["node_id"] == "w")
+        .count()
+        < count
+    {
+        assert!(Instant::now() < deadline, "no {kind} number {count}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_session_death_on_the_runner_says_the_memory_swap_and_tmux_of_its_machine() {
     let f = agent_fixture(TAIL).await;

@@ -137,7 +137,11 @@ pub struct Runs {
     /// appended the reservation event (`NodeStarted` / `NodeWaiting`). Without
     /// it, concurrent spawns all observe the same free slot and overshoot the cap.
     pub(crate) admission_lock: Arc<tokio::sync::Mutex<()>>,
-    pub(crate) resets: crate::application::run_reset::RunResets,
+    /// Orders the pause of a Run and its end (`hold_pause`, `hold_end`).
+    pub(crate) pause_lock: tokio::sync::Mutex<()>,
+    pub(crate) resets: crate::application::run_reset::RunLocks,
+    pub(crate) secret_locks: crate::application::run_reset::RunLocks,
+    pub(crate) rearming: crate::application::rearm_sandbox::Rearming,
     /// One walk of the waiting Runs at a time (`walk_waiting_runs`).
     pub(crate) queue_walk: tokio::sync::Mutex<()>,
     /// Epoch-millis of the **start** of the most recent stale-detection sweep, or
@@ -184,7 +188,7 @@ pub struct Runs {
     /// How the event stream pings its connections (a test shortens it).
     pub(crate) stream_liveness: std::sync::RwLock<StreamLiveness>,
     /// The Tentatives watched for their harness's dialog (CORE-400).
-    dialog_watch: crate::application::harness_dialog::DialogWatch,
+    pub(crate) dialog_watch: crate::application::harness_dialog::DialogWatch,
     /// The last measurement of the Runs' footprints on the disk, and the
     /// loop's early wake (the *Santé du disque*).
     pub(crate) disk: super::disk_health::measure::DiskMeasures,
@@ -261,7 +265,10 @@ impl Runs {
             repo_root: options.repo_root.clone(),
             port: options.daemon_port,
             admission_lock: Arc::new(tokio::sync::Mutex::new(())),
+            pause_lock: tokio::sync::Mutex::new(()),
             resets: Default::default(),
+            secret_locks: Default::default(),
+            rearming: Default::default(),
             queue_walk: tokio::sync::Mutex::new(()),
             last_stale_tick_ms: Arc::new(AtomicI64::new(0)),
             blocked_on_limit: Arc::new(AtomicI64::new(0)),
@@ -326,11 +333,6 @@ impl Runs {
         self.runner.runner().as_ref()
     }
 
-    /// The Tentatives watched for their harness's dialog (CORE-400).
-    pub fn dialog_watch(&self) -> &crate::application::harness_dialog::DialogWatch {
-        &self.dialog_watch
-    }
-
     /// The link with the Runner: the ruling on what it reports.
     pub fn runner_link(&self) -> &RunnerLink {
         &self.runner
@@ -345,17 +347,6 @@ impl Runs {
     /// a Run starts is announced there (CORE-61).
     pub fn sessions(&self) -> &SessionLedger {
         &self.sessions
-    }
-
-    /// Serializes admission (see the field): the create path holds it too.
-    pub fn admission_lock(&self) -> &tokio::sync::Mutex<()> {
-        &self.admission_lock
-    }
-
-    /// The admission lock, owned: what a Session hébergée holds from its
-    /// count until it is recorded (ADR-0092).
-    pub fn admission_lock_owned(&self) -> Arc<tokio::sync::Mutex<()>> {
-        self.admission_lock.clone()
     }
 
     /// Epoch-millis of the start of the last stale sweep, `0` before the first.

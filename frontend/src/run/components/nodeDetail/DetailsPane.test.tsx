@@ -53,7 +53,7 @@ function Pane({ tab, onSelectTab }: { tab: string; onSelectTab: (t: string) => v
       nodeChildren={[]}
       inputs={[]}
       outputs={[]}
-      promptText={null}
+      prompt={{ text: null, missing: false }}
       onOpenFile={() => {}}
       selectedIter={2}
       onSelectIter={() => {}}
@@ -96,7 +96,7 @@ describe("DetailsPane properties (CORE-378)", () => {
         nodeChildren={[]}
         inputs={[]}
         outputs={[]}
-        promptText={null}
+        prompt={{ text: null, missing: false }}
         onOpenFile={() => {}}
         selectedIter={selectedIter}
         onSelectIter={() => {}}
@@ -121,6 +121,14 @@ describe("DetailsPane properties (CORE-378)", () => {
     render(<Props n={done} selectedIter={1} />);
     expect(screen.getByTestId("node-started")).toHaveAttribute("datetime", "2026-01-01T01:00:00Z");
     expect(screen.getByTestId("node-ended")).toHaveAttribute("datetime", "2026-01-01T01:20:00Z");
+  });
+
+  // CORE-684: the node's own dates are then the lap before's.
+  it.each(["interrupted", "waiting"])("has no date for a lap that never started (%s)", (status) => {
+    const n = { ...done, status, iter: 3 } as unknown as NodeState;
+    render(<Props n={n} selectedIter={3} />);
+    expect(screen.queryByTestId("node-started")).toBeNull();
+    expect(screen.queryByTestId("node-ended")).toBeNull();
   });
 
   it("has no end for an iteration still at work", () => {
@@ -181,7 +189,7 @@ describe("DetailsPane, the pages the node mounted (CORE-628)", () => {
         outputs={[]}
         live={live}
         pages={[page]}
-        promptText={null}
+        prompt={{ text: null, missing: false }}
         onOpenFile={() => {}}
         selectedIter={2}
         onSelectIter={() => {}}

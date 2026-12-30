@@ -10,7 +10,8 @@ use axum::Extension;
 use pdo_kernel::Actor;
 
 use super::requests::{
-    NodeDoneRequest, NodeFailRequest, NodeSkipRequest, ReleaseNodeCompletionRequest,
+    NodeDoneRequest, NodeFailRequest, NodeRetryRequest, NodeSkipRequest,
+    ReleaseNodeCompletionRequest,
 };
 use crate::application::complete_node::CompleteNode;
 use crate::application::fail_node::FailNode;
@@ -109,11 +110,19 @@ pub(in crate::adapters::http) async fn stop(
     runs.stop_node(&actor, StopNode { run_id, node_id }).await
 }
 
-/// `POST /runs/{run_id}/nodes/{node_id}/retry` — the canvas's Retry button.
+/// `POST /runs/{run_id}/nodes/{node_id}/retry` — the canvas's Retry button. The
+/// body is optional.
 pub(in crate::adapters::http) async fn retry(
     State(runs): State<Arc<Runs>>,
     Extension(actor): Extension<Actor>,
     Path((run_id, node_id)): Path<(String, String)>,
+    body: Option<Json<NodeRetryRequest>>,
 ) -> Response {
-    runs.retry_node(&actor, RetryNode { run_id, node_id }).await
+    let NodeRetryRequest { iter } = body.map(|Json(body)| body).unwrap_or_default();
+    let command = RetryNode {
+        run_id,
+        node_id,
+        iter,
+    };
+    runs.retry_node(&actor, command).await
 }

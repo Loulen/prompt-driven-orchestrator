@@ -24,17 +24,19 @@ use tracing::{error, info, warn};
 use crate::application::create_run::CreateRunRequest;
 use crate::application::events::{append_event, archived_run_ids, load_events};
 use crate::application::paths::effective_repo_root;
-use crate::domain::admission::node_holds_session;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::projection;
 use crate::domain::projection::interrupt_payload;
+use crate::domain::state::LapAtWork;
 use crate::Runs;
 
 mod declared_stop;
+mod floor;
 mod rebinding;
 mod reconnect;
 mod relaunch;
 
+pub(crate) use floor::UnderFloor;
 pub(crate) use rebinding::Rebinding;
 pub use reconnect::consume_declarations;
 pub use relaunch::Moved;
@@ -53,40 +55,55 @@ pub(crate) struct Assigned {
     pub waits: bool,
 }
 
-/// Ask the provider (if any) where the new Run `run_id` runs, as `req` asks
-/// for it in `project`, running `pipeline`. Before any of its workspace
-/// exists: the registry routes its creation there. `Err`: the provider
-/// refuses the Run (API 0.46), which is not created.
+impl Assigned {
+    /// It runs on the embedded Runner, now.
+    pub fn is_embedded(&self) -> bool {
+        self.runner.is_none() && !self.waits
+    }
+}
+
+/// The new Run whose Affectation is asked.
+pub(crate) struct NewRun<'a> {
+    pub run_id: &'a str,
+    /// Its repository; `None` for a Run sans dépôt, which has no git to clone
+    /// and stays on the embedded Runner (CORE-383).
+    pub repo: Option<&'a Path>,
+    pub project: Option<&'a str>,
+    pub req: &'a CreateRunRequest,
+    pub pipeline: &'a PipelineDef,
+    pub sandboxed: bool,
+}
+
+/// Ask the provider (if any) where the new Run runs, under the Plancher
+/// imposé `floor`. Before any of its workspace exists: the registry routes its
+/// creation there. `Err`: the provider refuses the Run (API 0.46), which is
+/// not created.
 pub(crate) async fn assign_new_run(
     runs: &Runs,
-    run_id: &str,
-    repo: &Path,
-    project: Option<&str>,
-    req: &CreateRunRequest,
-    pipeline: &PipelineDef,
-    sandboxed: bool,
+    new: NewRun<'_>,
+    floor: &UnderFloor,
 ) -> Result<Assigned, AssignmentRefusal> {
-    if !runs.runners().has_provider() {
-        return Ok(Assigned::default());
-    }
-    // CORE-432: the harness its Agent resolves to, the Défaut being its
-    // author's (the Trigger's last editor for a fired Run); CORE-444: and
-    // every harness its nodes resolve to.
-    let harnesses = crate::application::agent_chain::run_harnesses(
-        runs,
-        project,
-        req.trigger_editor.as_ref().or(req.created_by.as_ref()),
-        req.agent_choice.as_ref(),
-        req.harness.as_deref(),
-        Some(pipeline),
-    )
-    .await;
-    let request = AssignmentRequest::new(run_id)
-        .in_project(project.map(String::from))
+    let NewRun { run_id, req, .. } = new;
+    let mut request = AssignmentRequest::new(run_id)
+        .in_project(new.project.map(String::from))
         .by(req.created_by.clone())
-        .sandboxed(sandboxed);
-    let request = harnesses.asked_in(request);
-    match runs.runners().assign(&request, repo) {
+        .sandboxed(new.sandboxed);
+    if runs.runners().has_provider() && new.repo.is_some() {
+        // CORE-432: the harness its Agent resolves to, the Défaut being its
+        // author's (the Trigger's last editor for a fired Run); CORE-444: and
+        // every harness its nodes resolve to.
+        let harnesses = crate::application::agent_chain::run_harnesses(
+            runs,
+            new.project,
+            req.trigger_editor.as_ref().or(req.created_by.as_ref()),
+            req.agent_choice.as_ref(),
+            req.harness.as_deref(),
+            Some(new.pipeline),
+        )
+        .await;
+        request = harnesses.asked_in(request);
+    }
+    match floor.place(runs.runners(), request, new.repo) {
         Placed::On(affectation) => Ok(Assigned {
             runner: affectation.runner,
             name: affectation.name,
@@ -255,8 +272,8 @@ impl Runs {
         }
     }
 
-    /// A provider declared `runner` lost (`Host::runner_lost`): every live
-    /// node of every Run on it is interrupted, reason `runner_lost`, and the
+    /// A provider declared `runner` lost (`Host::runner_lost`): every lap at
+    /// work of every Run on it is interrupted, reason `runner_lost`, and the
     /// Runner takes no more commands. Runs on other Runners are untouched.
     /// Then the waiting Runs are asked again.
     pub async fn runner_lost(self: &Arc<Self>, runner: &RunnerId, detail: &str) {
@@ -284,13 +301,7 @@ impl Runs {
             if state.status == crate::domain::state::RunStatus::Preparing {
                 continue;
             }
-            let live: Vec<(String, i64)> = state
-                .nodes
-                .iter()
-                .filter(|(_, ns)| node_holds_session(&ns.status))
-                .map(|(id, ns)| (id.clone(), ns.iter))
-                .collect();
-            for (node_id, iter) in live {
+            for LapAtWork { node_id, iter, .. } in state.laps_at_work() {
                 let event = Event {
                     id: None,
                     run_id: run_id.clone(),

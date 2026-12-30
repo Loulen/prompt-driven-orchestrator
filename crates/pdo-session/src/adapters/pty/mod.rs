@@ -8,15 +8,20 @@
 //!
 //! Protocol (WS → daemon):
 //! - Binary frames → stdin of the PTY (user keystrokes), dropped while the
-//!   connection is a spectator
+//!   connection is a spectator; text takes the session out of copy mode first
+//!   (see [`CopyModeExit`])
 //! - Text frames with JSON `{"type":"resize","cols":N,"rows":N}` → PTY resize
 //! - Text frames with JSON `{"type":"take_control"}` → a spectator takes the hand
 //!   (#870); ignored from the pilot or a solo terminal
+//! - Text frames with JSON `{"type":"interrupt"}` → the daemon presses the
+//!   agent's interrupt key itself (CORE-693); refused to a spectator
 //!
 //! Protocol (daemon → WS):
 //! - Binary frames ← stdout of the PTY (terminal output)
 //! - Text frames with JSON `{"type":"role","role":"solo"|"pilot"|"spectator",…}`
 //!   on every role change (see [`RoleMsg`](crate::domain::shared_terminal::RoleMsg))
+//! - Text frame with JSON `{"type":"interrupted","sent":bool}`: the answer to
+//!   an `interrupt`, to the connection that asked, after its role
 //! - Every [`terminal_beat_interval`](crate::Session::terminal_beat_interval)
 //!   (ADR-0083 §5): a Ping frame, so no reverse proxy drops a terminal whose
 //!   agent is silent, then the Text frame [`HEARTBEAT_FRAME`]: the browser
@@ -40,11 +45,15 @@ use tracing::warn;
 use crate::adapters::http::ws_log::{self, Closing, NO_STATUS};
 
 use crate::application::terminal::Admission;
-use crate::domain::pty_protocol::{decode_resize, is_take_control, HEARTBEAT_FRAME};
+use crate::domain::copy_mode::CopyModeExit;
+use crate::domain::pty_protocol::{
+    decode_resize, interrupted_frame, is_interrupt, is_take_control, HEARTBEAT_FRAME,
+};
 use crate::domain::shared_terminal::{TermSize, INITIAL_SIZE};
 use crate::Session;
 
 mod endpoint;
+mod in_launch;
 use endpoint::Endpoint;
 
 /// Keystrokes to the PTY through the shared writer (#946). A poisoned lock
@@ -102,6 +111,7 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
     // spectator's client is born with `ignore-size` and never weighs on the
     // window, not even for the instant before a `refresh-client` would land.
     let (role_tx, mut role_rx) = mpsc::unbounded_channel::<String>();
+    let answer_tx = role_tx.clone();
     let read_only = matches!(admission, Admission::ReadOnly(_));
     let mut membership = match admission {
         Admission::Drives => terminals
@@ -119,11 +129,18 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
     // CORE-388: a session running elsewhere (a node of a Run on a Runner in
     // another process) is piped through its Runner; any other is attached here,
     // pinned to the daemon's private socket so we don't accidentally reach into
-    // another pdo daemon's tmux state on the same host.
+    // another pdo daemon's tmux state on the same host, once its session
+    // exists when it is still in launch.
     let remote = terminals.open_remote(&session_id, INITIAL_SIZE.cols, INITIAL_SIZE.rows);
-    let is_remote = remote.is_some();
+    let in_launch = remote.is_none() && terminals.in_launch(&session_id);
+    let attaches_later = remote.is_some() || in_launch;
     let endpoint = match remote {
         Some(remote) => Some(Endpoint::remote(remote)),
+        None if in_launch => Some(Endpoint::once_launched(
+            session.clone(),
+            session_id.clone(),
+            membership.ignore_size.clone(),
+        )),
         None => Endpoint::local(
             &terminals.attach_argv(&session_id, attach_ignoring_size),
             &session_id,
@@ -149,14 +166,14 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
     let spectator = membership.spectator.clone();
 
     // CORE-61: the first to drive the terminal took control of it, once its
-    // attach runs. A local `tmux attach` runs now. A remote one runs on the
-    // Runner, once its session exists (CORE-526: a terminal opened while its
-    // session launches attaches then, or never): announced at its first
-    // output, if the connection still drives then.
-    if membership.took_the_hand && !is_remote {
+    // attach runs. A local `tmux attach` runs now. A remote one, or one whose
+    // session is in launch, runs once its session exists (CORE-526: it
+    // attaches then, or never): announced at its first output, if the
+    // connection still drives then.
+    if membership.took_the_hand && !attaches_later {
         terminals.joined_as_driver(&actor, &session_id).await;
     }
-    let mut announce = (membership.took_the_hand && is_remote).then(|| {
+    let mut announce = (membership.took_the_hand && attaches_later).then(|| {
         let (session, actor, session_id, spectator) = (
             session.clone(),
             actor.clone(),
@@ -229,16 +246,22 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
     let ws_recv_handle = tokio::spawn(async move {
         let terminals = input_context.terminals();
         let mut closing = Closing::Dropped;
+        let mut copy_mode = CopyModeExit::default();
         while let Some(Ok(msg)) = ws_stream.next().await {
             match msg {
                 // ADR-0075 §3: a spectator is read-only. Its keystrokes (and the
                 // mouse reports that travel the same way) never reach the pane,
                 // and so never lift a declared wait either.
                 Message::Binary(_) if spectator.load(std::sync::atomic::Ordering::SeqCst) => {}
-                Message::Binary(data) if write_input(&input_writer, &data).is_err() => {
-                    break;
-                }
                 Message::Binary(data) => {
+                    // CORE-693: scrolled up, tmux reads text as commands. Awaited,
+                    // so the text comes after the pane is back to its end.
+                    if copy_mode.due_before(&data, Instant::now()) {
+                        terminals.leave_copy_mode(&input_session).await;
+                    }
+                    if write_input(&input_writer, &data).is_err() {
+                        break;
+                    }
                     // #588 / ADR-0069 §1: a human keystroke crossing the bridge is
                     // the observable that lifts a declared wait — an Enter after at
                     // least one typed byte since the declaration. Written to the
@@ -270,6 +293,11 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
                         terminals
                             .take_control(&actor, &input_session, conn_id)
                             .await;
+                    } else if is_interrupt(&text) {
+                        // A spectator's never reaches the pane, as its keys.
+                        let sent = !spectator.load(std::sync::atomic::Ordering::SeqCst)
+                            && terminals.interrupt(&input_session).await;
+                        let _ = answer_tx.send(interrupted_frame(sent));
                     } else {
                         // Unknown / malformed control frames must NEVER be
                         // written to the PTY as user input — that would inject

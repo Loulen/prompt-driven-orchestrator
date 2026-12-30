@@ -24,8 +24,9 @@ use crate::application::declared_wait::node_target;
 use crate::application::ports::{
     NoRunProjects, NodeQuestions, NodeWaits, QuestionLookup, RunProjects, Tmux,
 };
-use crate::domain::declared_wait::{answer_liftable, live_target, WaitRefusal};
+use crate::domain::declared_wait::{live_target, WaitRefusal};
 use crate::domain::names::node_session_name;
+use crate::domain::secret_request::question_held;
 
 /// The pause between two keystrokes: a TUI reads a burst of keys as one input
 /// and drops what it does not recognise as a single key.
@@ -205,7 +206,7 @@ impl AnswerQuestion {
         let held = facts
             .as_ref()
             .and_then(|f| f.node.as_ref())
-            .is_some_and(|node| answer_liftable(node, iter));
+            .is_some_and(|node| question_held(node, iter));
         if !held {
             return Err(AnswerQuestionError::NotHeld);
         }

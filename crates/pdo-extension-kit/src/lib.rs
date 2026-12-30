@@ -26,8 +26,8 @@
 //! the daemon and the process say to each other is the Canal d'extension
 //! ([`channel`]): the kit listens on the socket the daemon handed over,
 //! answers the handshake, and serves the extension's routes as a nested
-//! router would see them. Every hook crosses it except `runner_provider` and
-//! `runner_transport`: an installed extension cannot provide a Runner, and
+//! router would see them. Every hook crosses it except `runner_provider`,
+//! `runner_transport` and `runner_private_dirs`: an installed extension cannot provide a Runner, and
 //! `cli` / `run_cli`, `skills` and `on_call` cross it too. The extension's
 //! [`Host`] is the daemon's, over the same channel (CORE-455): every method
 //! of the trait.

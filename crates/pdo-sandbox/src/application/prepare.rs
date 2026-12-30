@@ -13,7 +13,7 @@ use tracing::{info, warn};
 
 use super::container::{
     binary_present_in_container, daemon_reachable_from_container, ensure_running,
-    kill_session_in_container, remove,
+    kill_session_in_container, remove, stop,
 };
 use super::context::SandboxContext;
 use super::image::ensure_image;
@@ -149,6 +149,7 @@ impl SandboxRuntime {
             // ADR-0047: the `.git` of each writable secondary, mounted rw so `git` works
             // inside it. Same freeze caveat as the mounts above.
             writable_secondary_gitdirs: &ctx.writable_secondary_gitdirs,
+            private_dir: &ctx.private_dir,
         };
         ensure_running(self.docker.as_ref(), &ctx.run_id, &spec)
             .context("failed to ensure the sandbox container is running")?;
@@ -199,6 +200,11 @@ impl SandboxRuntime {
     /// Destroy the Run's container (`docker rm -f`). Idempotent.
     pub fn remove_container(&self, run_id: &str) -> Result<()> {
         remove(self.docker.as_ref(), run_id)
+    }
+
+    /// Stop the Run's container, kept for the next [`Self::ensure_ready`]. Idempotent.
+    pub fn stop_container(&self, run_id: &str) -> Result<()> {
+        stop(self.docker.as_ref(), run_id)
     }
 
     /// Whether `binary` resolves inside the Run's container (#708, ADR-0063 §5).
@@ -467,6 +473,7 @@ mod tests {
             image_plan,
             // No writable secondaries in these unit fixtures (ADR-0047).
             writable_secondary_gitdirs: Vec::new(),
+            private_dir: tmp.join("home/.pdo/private/r1"),
         };
         Ctx {
             inner,
@@ -944,6 +951,7 @@ mod tests {
                 source: sandbox_image::ImageSource::Dockerfile,
             },
             writable_secondary_gitdirs: Vec::new(),
+            private_dir: "/home/u/.pdo/private/r1".into(),
         }
     }
 

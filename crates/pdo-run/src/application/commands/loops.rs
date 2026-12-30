@@ -1,7 +1,18 @@
 //! The commands on a loop: extend a legacy `loop` node's cycle, bump or end a
 //! region, set a bounded region's cap in flight.
 
+use super::routing::issue;
 use super::*;
+use crate::application::reopen::routing_reopens;
+
+/// Does an extended cycle re-open this Run? One its routing parked re-opens
+/// too: the extension may route it on, and a parked Run never ends by itself.
+fn extension_reopens(run_state: &state::RunState) -> bool {
+    matches!(
+        run_state.status,
+        state::RunStatus::Halted | state::RunStatus::Failed
+    ) || run_state.is_parked_by_routing()
+}
 
 pub(super) async fn extend_cycle(
     state: Arc<Runs>,
@@ -44,6 +55,12 @@ pub(super) async fn extend_cycle(
         warn!("extend_cycle: pipeline snapshot unreadable for run {run_id}; skipping target validation");
     }
 
+    let reopens = extension_reopens(&run_state);
+    let rearmed = match rearm_if(&state, run_state, reopens).await {
+        Ok(rearmed) => rearmed,
+        Err(refused) => return refused.into_response(),
+    };
+
     let cmd_event = event::Event {
         id: None,
         run_id: run_id.clone(),
@@ -57,32 +74,12 @@ pub(super) async fn extend_cycle(
             "additional_iter": additional_iter,
         })),
     };
-    if let Err(e) = append_event(&state, &cmd_event).await {
+    if let Err(e) = issue(&state, rearmed, cmd_event, extension_reopens).await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": format!("error: {e}") })),
         )
             .into_response();
-    }
-
-    // A Run its routing parked re-opens too: the extension may route it on,
-    // and a parked Run never ends by itself.
-    if run_state.status == state::RunStatus::Halted
-        || run_state.status == state::RunStatus::Failed
-        || run_state.is_parked_by_routing()
-    {
-        let resume_event = event::Event {
-            id: None,
-            run_id: run_id.clone(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event::EventKind::CommandIssued,
-            node_id: None,
-            iter: None,
-            payload: Some(serde_json::json!({ "command": "resume_run" })),
-        };
-        if let Err(e) = append_event(&state, &resume_event).await {
-            error!("failed to append resume_run: {e}");
-        }
     }
 
     let summary = re_evaluate_after_command(&state, &run_id).await;
@@ -137,6 +134,16 @@ pub(super) async fn region(
         );
     }
 
+    // An exhausted-unrouted region parks the run, so it is lifted back to
+    // `Running` before re-evaluating. An interactive `AwaitingUser` (no
+    // incident reason) is left alone: routing a region never overrides a
+    // node's genuine user wait.
+    let reopens = routing_reopens(&run_state);
+    let rearmed = match rearm_if(&state, run_state, reopens).await {
+        Ok(rearmed) => rearmed,
+        Err(refused) => return refused.into_response(),
+    };
+
     let cmd_event = event::Event {
         id: None,
         run_id: run_id.clone(),
@@ -146,36 +153,12 @@ pub(super) async fn region(
         iter: None,
         payload: Some(payload),
     };
-    if let Err(e) = append_event(&state, &cmd_event).await {
+    if let Err(e) = issue(&state, rearmed, cmd_event, routing_reopens).await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": format!("error: {e}") })),
         )
             .into_response();
-    }
-
-    // An exhausted-unrouted region parks the run, so lift it back to
-    // `Running` before re-evaluating. An interactive `AwaitingUser` (no
-    // incident reason) is left alone: routing a region never overrides a
-    // node's genuine user wait.
-    let needs_reopen = matches!(
-        run_state.status,
-        state::RunStatus::Halted | state::RunStatus::Failed
-    ) || (run_state.status == state::RunStatus::AwaitingUser
-        && run_state.awaiting_reason.is_some());
-    if needs_reopen {
-        let resume_event = event::Event {
-            id: None,
-            run_id: run_id.clone(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event::EventKind::CommandIssued,
-            node_id: None,
-            iter: None,
-            payload: Some(serde_json::json!({ "command": "resume_run" })),
-        };
-        if let Err(e) = append_event(&state, &resume_event).await {
-            error!("failed to append resume_run after region route: {e}");
-        }
     }
 
     let summary = re_evaluate_after_command(&state, &run_id).await;
@@ -301,6 +284,12 @@ async fn set_region_cap(
         warn!("{kind}: pipeline snapshot unreadable for run {run_id}; skipping region validation");
     }
 
+    let reopens = routing_reopens(&run_state);
+    let rearmed = match rearm_if(state, run_state, reopens).await {
+        Ok(rearmed) => rearmed,
+        Err(refused) => return refused.into_response(),
+    };
+
     let cmd_event = event::Event {
         id: None,
         run_id: run_id.to_string(),
@@ -310,28 +299,8 @@ async fn set_region_cap(
         iter: None,
         payload: Some(payload),
     };
-    if let Err(e) = append_event(state, &cmd_event).await {
+    if let Err(e) = issue(state, rearmed, cmd_event, routing_reopens).await {
         return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
-    }
-
-    let needs_reopen = matches!(
-        run_state.status,
-        state::RunStatus::Halted | state::RunStatus::Failed
-    ) || (run_state.status == state::RunStatus::AwaitingUser
-        && run_state.awaiting_reason.is_some());
-    if needs_reopen {
-        let resume_event = event::Event {
-            id: None,
-            run_id: run_id.to_string(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: event::EventKind::CommandIssued,
-            node_id: None,
-            iter: None,
-            payload: Some(serde_json::json!({ "command": "resume_run" })),
-        };
-        if let Err(e) = append_event(state, &resume_event).await {
-            error!("failed to append resume_run after {kind}: {e}");
-        }
     }
 
     let summary = re_evaluate_after_command(state, run_id).await;

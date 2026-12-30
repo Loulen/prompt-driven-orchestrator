@@ -10,40 +10,24 @@ pub(super) async fn skip_node(
     iter: i64,
     overrides: Option<HashMap<String, String>>,
 ) -> Response {
-    let events = match load_events(&state, &run_id).await {
-        Ok(e) => e,
-        Err(e) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
-        }
+    let (events, run_state) = match load_projected(&state, &run_id).await {
+        Ok(v) => v,
+        Err(resp) => return *resp,
     };
-    let run_state = projection::project(&events);
 
-    // Embed the re-open: skipping on a terminal / incident-parked run lifts
-    // it first, so the completion gate does not refuse with "resume first".
-    let run_state = match run_state {
-        Some(rs) => {
-            // A duplicate never re-opens the Run: answer its no-op first.
-            if let Some(stop) = duplicate_completion_stop(&rs, "skip_node", &run_id, &node_id, iter)
-            {
-                return stop.into_response();
-            }
-            match crate::application::reopen::embed_reopen_for_targeted_command(&state, &run_id, rs)
-                .await
-            {
-                Ok(s) => Some(s),
-                Err(e) => {
-                    return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}"))
-                        .into_response();
-                }
-            }
-        }
-        None => None,
-    };
+    // A duplicate never re-opens the Run: answer its no-op first.
+    if let Some(stop) = duplicate_completion_stop(&run_state, "skip_node", &run_id, &node_id, iter)
+    {
+        return stop.into_response();
+    }
+    // Skipping on a terminal / incident-parked run re-opens it: the gate reads
+    // a preview of that, so a refused skip leaves an ended Run ended.
+    let preview = crate::application::reopen::preview_reopen(&events, run_state.clone());
 
     // Same head-gate as `mark_node_done`: a duplicate skip is rejected or
     // no-op'd, never double-appended.
     if let Some(stop) = completion_head_gate(
-        run_advance::evaluate_skip_completion_head(run_state.as_ref(), &run_id, &node_id, iter),
+        run_advance::evaluate_skip_completion_head(Some(&preview), &run_id, &node_id, iter),
         "skip_node",
         &run_id,
         &node_id,
@@ -52,10 +36,21 @@ pub(super) async fn skip_node(
         return stop.into_response();
     }
 
-    let empty_run_state = state::RunState::new(run_id.clone(), String::new());
-    let rs_ref = run_state.as_ref().unwrap_or(&empty_run_state);
-    let pipeline_path = resolve_run_pipeline_path(&state, rs_ref);
-    let worktree_dir = crate::application::paths::run_worktree(&state, rs_ref);
+    // The Run's container first, then the re-open: what follows the node runs
+    // in it.
+    let rearmed = match rearm_to_reopen(&state, run_state).await {
+        Ok(rearmed) => rearmed,
+        Err(refused) => return refused.into_response(),
+    };
+    let run_state = match rearmed.reopen(&state).await {
+        Ok(reopened) => reopened,
+        Err(e) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
+        }
+    };
+
+    let pipeline_path = resolve_run_pipeline_path(&state, &run_state);
+    let worktree_dir = crate::application::paths::run_worktree(&state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
 
     // Write the skipped node's outputs, so the downstream resolver finds a
@@ -161,7 +156,7 @@ pub(super) async fn skip_node(
 
     // Same follow-up as `mark_node_done`, flag=false (a skipped node is never
     // interactive).
-    super::hand_over::hand_over(&state, rs_ref, &node_id, iter, "skip_node", false).await;
+    super::hand_over::hand_over(&state, &run_state, &node_id, iter, "skip_node", false).await;
 
     info!("skip_node: node {node_id} iter {iter} skipped locally in run {run_id}");
     (

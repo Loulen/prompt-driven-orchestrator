@@ -12,16 +12,18 @@
 //!   - an orphaned live node whose tmux session is gone → `Failed`;
 //!   - a sub-worktree branch merged into the pipeline branch with no
 //!     `NodeCompleted` (#213 AC3) → surfaced (logged), never fabricated complete;
-//!   - a run-level stall reconciled via the shared `reconcile_run_level_stall`;
+//!   - a Run with nothing left to move, via the shared `reconcile_run_level_stall`:
+//!     ended when it was past its end (the daemon stopped between the end of its
+//!     last node and its own, CORE-645), else parked on its user with the reason;
 //!   - a node parked by the parent-node binding (ADR-0064) is not an orphan: it
 //!     waits on its child runs, not on its session (a `script` parent's session
 //!     ends with its body). Its watcher is armed again once the pass is over,
 //!     so it completes itself once its children settle.
 //!
 //! Non-reentrancy (ADR-0009): this is a linear sequence of guarded `append_event`
-//! calls and must never call the scheduler or re-enter itself. `reconcile_run_level_stall`
-//! and `retry_waiting_nodes` live in `lib.rs`; this module calls **up** into them,
-//! never into the scheduler directly.
+//! calls and must never re-enter itself. It reaches the scheduler through
+//! `reconcile_run_level_stall`, which reads its evaluators and may end a Run but
+//! launches nothing of it, and through the final `retry_waiting_nodes`.
 
 use crate::domain::{event, projection, state};
 use tracing::{error, warn};
@@ -32,11 +34,12 @@ use crate::application::events::load_all_run_ids;
 use crate::application::events::load_events;
 use crate::application::paths::effective_repo_root;
 use crate::application::scheduler::advance::{
-    binding_marker_present, spawn_children_settled_watcher, BINDING_MARKER_REASON,
+    spawn_children_settled_watcher, BINDING_MARKER_REASON,
 };
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
-use crate::application::scheduler::stall::reconcile_run_level_stall;
+use crate::application::scheduler::stall::{reconcile_run_level_stall, StallPass};
 use crate::domain::admission;
+use crate::domain::declared_wait::lap_awaiting_cause;
 use crate::Runs;
 use pdo_workspace::domain::worktree_layout::sub_worktree_branch;
 
@@ -71,6 +74,11 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
             Some(s) => s,
             None => continue,
         };
+
+        // Its Secrets confiés, when the daemon stopped as the Run ended.
+        if run_state.status.is_terminal() {
+            crate::application::run_secrets::erase_on_end(state, run_id).await;
+        }
 
         // (0) Terminal run still projecting a session-holding node (#215).
         // Fail-fast can mark the whole run Failed while a sibling node is still
@@ -149,36 +157,30 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
         // binding parked waits on its child runs, whatever its session: the
         // watcher that completes it died with the previous daemon, so it is
         // armed again here (it re-reads the children itself).
+        // Every lap at work counts: a collection runs several at once.
         let (held, live): (Vec<_>, Vec<_>) = run_state
             .nodes
-            .iter()
+            .values()
             // ADR-0133: a node set aside holds no session until its Reprise.
-            .filter(|(_, ns)| {
-                matches!(
-                    ns.status,
-                    state::NodeStatus::Running | state::NodeStatus::AwaitingUser
-                ) && !ns.set_aside
-            })
-            .partition(|(id, ns)| {
-                ns.status == state::NodeStatus::AwaitingUser
-                    && ns
-                        .awaiting
-                        .as_ref()
-                        .is_some_and(|a| a.cause == BINDING_MARKER_REASON)
-                    && binding_marker_present(&events, id, ns.iter)
+            .filter(|ns| !ns.set_aside)
+            .flat_map(|ns| ns.laps_at_work())
+            .partition(|lap| {
+                lap.status == state::NodeStatus::AwaitingUser
+                    && lap_awaiting_cause(&events, &lap.node_id, lap.iter)
+                        == Some(BINDING_MARKER_REASON)
             });
         held_by_children.extend(
             held.into_iter()
-                .map(|(node_id, ns)| (run_id.clone(), node_id.clone(), ns.iter)),
+                .map(|lap| (run_id.clone(), lap.node_id, lap.iter)),
         );
         // The Runner's inventory of the live Tentatives (CORE-387): which of
         // them still hold a session.
         let candidates: Vec<(pdo_runner::AttemptKey, String)> = live
             .iter()
-            .map(|(id, ns)| {
+            .map(|lap| {
                 (
-                    crate::domain::attempt::current_key(&events, run_id, id, ns.iter),
-                    pdo_session::domain::names::node_session_name(run_id, id, ns.iter),
+                    crate::domain::attempt::current_key(&events, run_id, &lap.node_id, lap.iter),
+                    pdo_session::domain::names::node_session_name(run_id, &lap.node_id, lap.iter),
                 )
             })
             .collect();
@@ -224,10 +226,10 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
         let repo_root = effective_repo_root(state, &run_state);
         detect_merged_without_event(runner, &repo_root, run_id, &run_state);
 
-        // (3) #214: run-level stall — `Running` with no live node and nothing
-        // schedulable, which (1) does not cover. Must run AFTER (1): it re-reads
-        // fresh state so it sees the interrupts appended there.
-        reconcile_run_level_stall(state, run_id).await;
+        // (3) #214: a Run at rest — `Running` with no live node and nothing
+        // schedulable, which (1) does not cover: ended, or parked. Must run AFTER
+        // (1): it re-reads fresh state so it sees the interrupts appended there.
+        reconcile_run_level_stall(state, run_id, StallPass::Boot).await;
     }
 
     // (4) #509: interrupting an orphan in (1) frees its admission slot.

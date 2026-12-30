@@ -9,6 +9,7 @@ pub mod files;
 pub mod host_diagnostics;
 pub mod in_memory_transport;
 pub(crate) mod port_pipe;
+pub mod private_dirs;
 pub mod processes;
 pub mod remote;
 pub mod resume_point;

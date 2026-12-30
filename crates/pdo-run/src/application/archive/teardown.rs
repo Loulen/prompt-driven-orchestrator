@@ -1,9 +1,10 @@
 //! The **Démontage d'un Run** (CONTEXT.md), archived: what its agents left
 //! running stopped, its sandbox merged back
 //! and purged, its outputs and its Transcript gardé copied to the durable
-//! store (ADR-0020), THEN its worktrees, branches, secondary snapshots and run
-//! directory removed. Idempotent: what is already gone is skipped, so a
-//! teardown stopped halfway is resumed whole ([`super::queue`]).
+//! store (ADR-0020), THEN its Dossier privé, worktrees, branches, secondary
+//! snapshots and run directory removed. Idempotent: what is already gone is
+//! skipped, so a teardown stopped halfway is resumed whole
+//! ([`super::queue`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,7 +16,8 @@ use super::preserve::preserve_run_outputs_on_archive;
 use super::removal::{remove_tree, Refusal};
 use crate::application::create_run::repos::secondary_repos_dir;
 use crate::application::events::{append_event, load_projected};
-use crate::application::paths::{effective_repo_root, run_dir, run_worktree};
+use crate::application::paths::{effective_repo_root, mirror_dir, run_dir, run_worktree};
+use crate::application::run_secrets::fingerprints;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::state::RunState;
 use crate::Runs;
@@ -30,7 +32,10 @@ pub(super) async fn tear_down(state: &Arc<Runs>, run_state: &RunState) {
     let run_dir = run_dir(state, run_state);
     let failure = match Box::pin(take_down(state, run_state)).await {
         Err(cause) => Some((cause, None)),
-        Ok(Ended::Kept { left: None }) => None,
+        Ok(Ended::Kept { left: None }) => {
+            forget_fingerprints(state, run_state);
+            None
+        }
         Ok(Ended::Kept { left: Some(cause) }) => Some((cause, None)),
         Ok(Ended::NotKept { cause, mirror }) => Some((cause, Some(mirror))),
     };
@@ -46,7 +51,12 @@ pub(super) async fn tear_down(state: &Arc<Runs>, run_state: &RunState) {
         }
         Some((cause, mirror)) => {
             warn!("run {run_id}: archiving incomplete: {cause}");
-            let mut left = vec![run_dir.to_string_lossy().into_owned()];
+            let private = state.runner().private_dir_left(run_id);
+            let mut left = Vec::new();
+            if private.is_none() || run_dir.exists() {
+                left.push(run_dir.to_string_lossy().into_owned());
+            }
+            left.extend(private.map(|dir| dir.to_string_lossy().into_owned()));
             if let Some(mirror) = mirror.filter(|mirror| !mirror.starts_with(&run_dir)) {
                 left.push(mirror.to_string_lossy().into_owned());
             }
@@ -70,6 +80,16 @@ pub(super) async fn tear_down(state: &Arc<Runs>, run_state: &RunState) {
     };
     if let Err(e) = append_event(state, &event).await {
         error!("run {run_id}: failed to append {:?}: {e}", event.kind);
+    }
+}
+
+/// Its transcripts are masked and its mirror is gone: what found its Secrets
+/// confiés in them goes too.
+fn forget_fingerprints(state: &Runs, run_state: &RunState) {
+    let run_id = &run_state.run_id;
+    let mirror = mirror_dir(&effective_repo_root(state, run_state), run_id);
+    if let Some(durable) = state.durable_run_dir(run_id).filter(|_| !mirror.exists()) {
+        fingerprints::forget(&durable);
     }
 }
 
@@ -124,6 +144,9 @@ async fn take_down(state: &Arc<Runs>, run_state: &RunState) -> Result<Ended, Str
 
     let (removing, removed) = (state.clone(), run_state.clone());
     let left = blocking(move || {
+        // Whether or not the rest can go: nothing of it is ever kept, and its
+        // sessions and its sandbox, which read it, are gone.
+        let private = removing.runner().remove_private_dir(&removed.run_id).err();
         let refused = remove_folders(&removing, &removed, complete);
         if !complete {
             return None;
@@ -132,9 +155,10 @@ async fn take_down(state: &Arc<Runs>, run_state: &RunState) -> Result<Ended, Str
             drop_mirror(&removing, kept, &removed.run_id);
         }
         let run_dir = run_dir(&removing, &removed);
-        needs_teardown(&removing, &run_dir, &removed.run_id).then(|| {
+        let run_dir_left = needs_teardown(&removing, &run_dir, &removed.run_id).then(|| {
             refused.unwrap_or_else(|| format!("{} could not be removed", run_dir.display()))
-        })
+        });
+        private.map(|e| format!("{e:#}")).or(run_dir_left)
     })
     .await?;
     Ok(match not_kept {
@@ -320,9 +344,11 @@ fn remove_run_dir(state: &Runs, run_dir: &Path, run_id: &str) -> Option<String> 
 }
 
 /// What the durable store keeps of a Run (ADR-0020).
-const DURABLE_ENTRIES: [&str; 4] = [
+const DURABLE_ENTRIES: [&str; 5] = [
     "artifacts",
     "pipeline.yaml",
     "pipeline.prompts",
     crate::application::paths::KEPT_TRANSCRIPTS,
+    // Until the transcripts are masked and the mirror gone.
+    fingerprints::FINGERPRINTS,
 ];

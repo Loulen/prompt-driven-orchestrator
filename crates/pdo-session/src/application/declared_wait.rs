@@ -18,6 +18,7 @@ use crate::domain::declared_wait::{
 };
 use crate::domain::names::{node_session_name, parse_session_name, ParsedSession};
 use crate::domain::proposed_answers::{proposed_answers, ProposedAnswers};
+use crate::domain::secret_request::plan_secret_request;
 
 pub use crate::application::lift_wait::LiftWait;
 pub use crate::application::typed_input::TypedInput;
@@ -182,6 +183,21 @@ impl DeclareWait {
                 refusal.slug()
             );
         }
+    }
+
+    /// The agent of `(node, iter)` requested the secret `name` (`pdo secret
+    /// request`): the run context authorized it and knows the Run lacks it.
+    pub async fn on_secret_requested(
+        &self,
+        run_id: &str,
+        node_id: &str,
+        iter: i64,
+        name: &str,
+    ) -> Result<DeclareOutcome, WaitRefusal> {
+        self.declare_with(run_id, node_id, iter, |node| {
+            plan_secret_request(node, name)
+        })
+        .await
     }
 
     /// The harness signalled the turn end of `(node, iter)` (CORE-364, its

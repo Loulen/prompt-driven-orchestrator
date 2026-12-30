@@ -27,6 +27,8 @@ const MERGE_CONFLICT_PREFIX = "merge_conflict: ";
 // The prefix of a harness whose binary is absent from the Runner or the sandbox
 // image (`harness_binary_missing: <detail>`, #708, CORE-399).
 const HARNESS_MISSING_PREFIX = "harness_binary_missing: ";
+// The prefix of a harness PDO does not know (`harness_unknown: <detail>`).
+const HARNESS_UNKNOWN_PREFIX = "harness_unknown: ";
 // The prefix of a node whose harness exited on its dialog at start
 // (`harness_dialog_exit: <what it asked>`, CORE-400).
 const HARNESS_DIALOG_EXIT_PREFIX = "harness_dialog_exit: ";
@@ -164,6 +166,14 @@ function interruptedBanner(node: NodeState): {
       children: reasonDetail(reason.slice(HARNESS_MISSING_PREFIX.length)),
     };
   }
+  if (reason?.startsWith(HARNESS_UNKNOWN_PREFIX)) {
+    return {
+      title: "Unknown harness",
+      text: "pick another, then Reopen",
+      tip: "Unknown harness · no session ran · give it a known harness in Edit › Edit for this run, Save, then Reopen",
+      children: reasonDetail(reason.slice(HARNESS_UNKNOWN_PREFIX.length)),
+    };
+  }
   // A delivery that failed is no dead session (CORE-405): its push, refused by
   // the remote, says so; the work stays where the node left it (ADR-0049).
   if (reason?.startsWith(DELIVERY_FAILED_PREFIX)) {
@@ -209,6 +219,7 @@ export default function NodeBanners({
   killStale,
   restartIteration,
   retry,
+  reopen,
   refused,
   runId,
   setAside = null,
@@ -233,6 +244,8 @@ export default function NodeBanners({
   killStale: () => void;
   restartIteration: () => void;
   retry: () => void;
+  /** The interrupted banner's Retry: of an item that is interrupted, on screen or not. */
+  reopen: () => void;
   /** CORE-205: the gestures on this node the caller may not make, and why; they stay, greyed. */
   refused: NodeGestureRefusals;
   runId: string;
@@ -331,7 +344,7 @@ export default function NodeBanners({
                 icon={RotateCcw}
                 data-testid="interrupted-reopen-btn"
                 disabledReason={refused.retry}
-                onClick={retry}
+                onClick={reopen}
               >
                 {retryVerb(node.status, node.failure_reason, "Reopen")}
               </Button>

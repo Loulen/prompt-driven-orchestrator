@@ -2,12 +2,14 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useState, type ReactNode
 import { LoaderCircle, MessageSquare, TriangleAlert } from "lucide-react";
 import { EmptyState, StatusIcon } from "../../../shared/ui/kit";
 import type { NodeState } from "../../../shared/generated/NodeState";
+import type { SecretRequest } from "../../../shared/generated/SecretRequest";
 import type { TranscriptEntry } from "../../../shared/generated/TranscriptEntry";
 import type { RunStatus } from "../../../shared/generated/RunStatus";
 import { NodeTypeIcon } from "../../../pipeline/components/NodeTypeIcon";
 import { nodeStatusTone } from "../../../shared/ui/kit/statusMeta";
 import { formAnswer, liveFormAnswer, needsTerminal, threadItems } from "../../model/conversation";
 import { currentAction, producedFiles, workingSince } from "../../model/chatWork";
+import { withSecretRows } from "../../model/secretRequest";
 import { placeLiveArtifacts } from "../../model/liveAnchor";
 import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import { useSectionLive } from "../../store/useSectionLive";
@@ -54,12 +56,14 @@ export function SectionSeparator({ section, runStatus }: { section: ThreadSectio
   return (
     <header className="chat-node__sep" data-st={tone} data-testid="chat-node-separator">
       <NodeTypeIcon type={section.nodeType} interactive={section.interactive} size={13} className="chat-node__icon" />
-      <span className="chat-node__name">{section.name}</span>
+      <span className="chat-node__name" title={section.name}>
+        {section.name}
+      </span>
       <StatusIcon kind="node" status={section.status} title={STATUS_LABELS[section.status]} />
       <span className="chat-node__meta" data-testid="chat-node-meta">
         <span>iteration {section.iter}</span>
         {start && (
-          <span className="chat-node__clock">
+          <span className="chat-node__clock" title={`${start} → ${end ?? ""}`}>
             {start} → {end ?? ""}
           </span>
         )}
@@ -81,6 +85,7 @@ export default function NodeSection({
   runStatus,
   section,
   node,
+  secretRequests,
   loaded,
   near,
   showBrief,
@@ -93,6 +98,8 @@ export default function NodeSection({
   section: ThreadSection;
   /** The node's state, for its question cards and what it waits on. */
   node: NodeState | undefined;
+  /** The secrets the Run's nodes requested. */
+  secretRequests?: readonly SecretRequest[];
   /** Its Transcript is read (it neared the screen once, or it is live, or last). */
   loaded: boolean;
   /** Its top is near the screen: its older pages load. */
@@ -117,6 +124,7 @@ export default function NodeSection({
           runId={runId}
           section={section}
           node={node}
+          secretRequests={secretRequests}
           near={near}
           showBrief={showBrief}
           onOpenTerminal={onOpenTerminal}
@@ -148,6 +156,7 @@ function SectionBody({
   runId,
   section,
   node,
+  secretRequests,
   near,
   showBrief,
   onOpenTerminal,
@@ -157,6 +166,7 @@ function SectionBody({
   runId: string;
   section: ThreadSection;
   node: NodeState | undefined;
+  secretRequests?: readonly SecretRequest[];
   near: boolean;
   showBrief: boolean;
   onOpenTerminal: () => void;
@@ -167,7 +177,10 @@ function SectionBody({
   const { view, loaded, error, loadOlder } = useTranscript(runId, nodeId, iter, live, "newest-first");
   const older = olderRemaining(view);
   const all = useMemo(() => threadItems(view.entries, older === 0), [view.entries, older]);
-  const items = useMemo(() => (showBrief ? all : all.filter((i) => i.kind !== "brief")), [all, showBrief]);
+  const items = useMemo(() => {
+    const said = showBrief ? all : all.filter((i) => i.kind !== "brief");
+    return withSecretRows(said, { node, nodeId, iter, requests: secretRequests, fromStart: older === 0 });
+  }, [all, showBrief, node, nodeId, iter, secretRequests, older]);
   const position = useMemo(() => new Map(items.map((item, at) => [item.key, at])), [items]);
   // CORE-490: the live artifacts carrying a component, each under the row of actions that last wrote it.
   const handed = extras?.live;

@@ -461,6 +461,83 @@ const ENDLESS_ITEM: &str = "#!/usr/bin/env bash\nset -euo pipefail\n\
     H=\"$HOME/tentatives\"; mkdir -p \"$H\"\n\
     echo $$ > \"$H/$PDO_NODE_ITER.$PDO_ATTEMPT.pid\"\nsleep 600\n";
 
+/// The status of each lap of `item`, in order.
+fn laps(run: &Value) -> Vec<&str> {
+    let laps = run["nodes"]["item"]["iterations"].as_array();
+    laps.into_iter()
+        .flatten()
+        .filter_map(|lap| lap["status"].as_str())
+        .collect()
+}
+
+/// [`COLLECTION_YAML`], each item an agent: a script killed fails its node
+/// itself, an agent's death is told by its Runner.
+fn agents_yaml() -> &'static str {
+    let item = "id: item, name: item, type: ";
+    let yaml = COLLECTION_YAML.replace(&format!("{item}script"), &format!("{item}agent"));
+    assert_ne!(yaml, COLLECTION_YAML);
+    yaml.leak()
+}
+
+/// A collection of two agents at work on the Runner, and the pid of each.
+async fn two_items_at_work() -> (Fixture, String, [u32; 2]) {
+    let prompts = vec![
+        ("planner", PLANNER.to_string()),
+        ("item", "do it".to_string()),
+    ];
+    let f = fixture_of(agents_yaml(), prompts, |setup| {
+        setup.tmux_cmd = Some(TAIL.to_string());
+    })
+    .await;
+    let run_id = create_run(&f.daemon).await;
+    let pids = [pid_of(&f, "1.1").await, pid_of(&f, "2.1").await];
+    (f, run_id, pids)
+}
+
+/// The Runner tells the death of any item, not of the last one alone: its
+/// lap is interrupted before the liveness sweep would see it.
+#[tokio::test]
+async fn the_death_of_an_item_told_by_the_runner_interrupts_its_own_lap() {
+    let (f, run_id, [first, second]) = two_items_at_work().await;
+    let killed = std::process::Command::new("kill")
+        .args(["-9", &first.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let run = wait_for(
+        &f.daemon,
+        &run_id,
+        "item 1 interrupted",
+        Duration::from_secs(25),
+        |r| laps(r) == ["interrupted", "running"],
+    )
+    .await;
+    assert_eq!(run["status"], "awaiting_user", "{run:#}");
+    assert_eq!(run["awaiting_reason_code"], "session_died", "{run:#}");
+    let told = events(&f.daemon, &run_id).await;
+    let death = told.iter().find(|e| e["kind"] == "node_interrupted");
+    let death = death.expect("item 1's death");
+    assert_eq!(death["payload"]["source"], "runner", "{death:#}");
+    assert!(runs(second), "item 2 works on");
+}
+
+/// The loss of the Runner takes every item with it.
+#[tokio::test]
+async fn a_lost_runner_interrupts_every_item_at_work() {
+    let (f, run_id, _) = two_items_at_work().await;
+    f.control.runners.presume_lost(RUNNER);
+    let run = wait_for(
+        &f.daemon,
+        &run_id,
+        "both items interrupted",
+        Duration::from_secs(25),
+        |r| laps(r) == ["interrupted", "interrupted"],
+    )
+    .await;
+    assert_eq!(run["status"], "awaiting_user", "{run:#}");
+    assert_eq!(run["awaiting_reason_code"], "runner_lost", "{run:#}");
+}
+
 /// The Retry of a node stops what works after it: no session it resets is
 /// left on the Runner, in the tree the node starts again in. `planner` never
 /// ends its second run: no new lap of `item` replaces the earlier ones.

@@ -729,4 +729,14 @@ async fn resume_fails_loud_when_docker_unavailable() {
             .contains("sandbox container unavailable"),
         "the 500 must name the sandbox-container failure: {body}"
     );
+    // Nothing was driven again: the Run stays ended, its cause still said.
+    let run: serde_json::Value = reqwest::get(format!("{}/runs/{run_id}", daemon.url()))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(run["status"], "failed", "{run:#}");
+    assert_eq!(run["sandbox_prep"], "failed", "{run:#}");
+    assert!(run["failure_reason"].is_string(), "{run:#}");
 }

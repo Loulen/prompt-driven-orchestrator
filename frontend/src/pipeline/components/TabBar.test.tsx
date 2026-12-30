@@ -227,7 +227,7 @@ describe("TabBar Save on a run tab (ADR-0085)", () => {
     expect(save).not.toHaveBeenCalled();
     expect(await screen.findByTestId("save-version-modal")).toHaveTextContent("Save tpl");
     fireEvent.click(screen.getByTestId("save-version-confirm"));
-    await waitFor(() => expect(save).toHaveBeenCalledWith("tpl", { new_version: true, title: "v2", keep_old: false }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith("tpl", { new_version: true, keep_old: false }));
     await waitFor(() => expect(screen.queryByTestId("save-version-modal")).toBeNull());
   });
 

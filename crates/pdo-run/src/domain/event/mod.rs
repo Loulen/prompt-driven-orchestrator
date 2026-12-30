@@ -15,6 +15,10 @@ use ts_rs::TS;
 /// The key of a payload naming the Actor who made the event.
 pub const ACTOR: &str = "actor";
 
+/// The key of a `NodeStarted` payload marking a session back with its Runner
+/// ([`Event::is_session_back`]).
+pub const BACK: &str = "back";
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[ts(export)]
 #[serde(rename_all = "snake_case")]
@@ -162,6 +166,11 @@ pub enum EventKind {
     /// `"run_teardown_done"`.
     RunTeardownDone,
     RunRenamed,
+    /// A person gave the Run a **Secret confié** (CONTEXT.md): its nodes can
+    /// use it (`pdo secret exec`) until the Run ends. Payload: `name`, never
+    /// the value, and `actor`. Projects `RunState::secrets`; given again under
+    /// the same name, the last one holds. Wire form: `"run_secret_given"`.
+    RunSecretGiven,
     /// The Run's read-only secondary list was edited mid-run (#465 slice 2,
     /// ADR-0042). The payload carries the **complete, re-frozen** active list under
     /// `target_repos` (a `Vec<RepoPin>`, SHAs already resolved and aliases already
@@ -350,6 +359,14 @@ impl Event {
         })
     }
 
+    /// Whether this is the `NodeStarted` of a session that lived on while its
+    /// Runner was lost (CORE-502): the Tentative goes on, its first start and
+    /// its declared waits with it. Any other start opens its clock again.
+    pub fn is_session_back(&self) -> bool {
+        self.kind == EventKind::NodeStarted
+            && self.payload.as_ref().and_then(|p| p.get(BACK)?.as_bool()) == Some(true)
+    }
+
     /// Whether this event moves a node through its lifecycle, the events the
     /// transition guard validates before they are appended.
     pub fn is_node_transition(&self) -> bool {
@@ -387,6 +404,20 @@ mod tests {
             namespace: "test".into(),
             id: "alice".into(),
         }
+    }
+
+    #[test]
+    fn only_a_node_started_marked_back_is_a_session_back() {
+        let of = |kind, payload| Event {
+            kind,
+            ..event(payload)
+        };
+        let back = || Some(serde_json::json!({ "back": true }));
+        assert!(of(EventKind::NodeStarted, back()).is_session_back());
+        assert!(!of(EventKind::RunAssigned, back()).is_session_back());
+        assert!(!of(EventKind::NodeStarted, None).is_session_back());
+        let not_back = Some(serde_json::json!({ "back": false }));
+        assert!(!of(EventKind::NodeStarted, not_back).is_session_back());
     }
 
     #[test]

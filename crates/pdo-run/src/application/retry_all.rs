@@ -151,7 +151,14 @@ pub async fn retry_all_run_with(state: &Arc<Runs>, run_id: &str, force: bool) ->
         // and re-resolving is what ADR-0031 §2 requires (a profile edited since
         // must take effect). Do not "fix" this by threading the frozen list: a
         // profile deleted since makes the retry 400 loudly, which is intended.
-        sandbox: Some(run_state.sandbox.clone()),
+        //
+        // A mode the Plancher imposé raised goes back to the `off` it raised:
+        // the twin is placed anew, under the floor of now.
+        sandbox: Some(match &run_state.affectation.sandbox_imposed_by {
+            Some(_) => crate::domain::state::SandboxMode::Off,
+            None => run_state.sandbox.clone(),
+        }),
+        sandbox_unchosen: !run_state.affectation.off_chosen,
         // A retry must reproduce the original's harness, or an A/B comparison
         // silently reverts to the instance default. `None` (the Run named no
         // harness) forwards as `None`. Unlike `sandbox` this needs no

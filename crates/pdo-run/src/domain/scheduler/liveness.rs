@@ -369,11 +369,15 @@ pub fn released_by_pruning(
             }
         }
     }
+    // The producers are replayed in no meaningful order: one that halts wins.
+    if actions.iter().any(is_halt) {
+        actions.retain(|a| *a != SchedulerAction::Complete);
+    }
     if actions.is_empty()
         && run_state.status == crate::domain::state::RunStatus::Running
         && end_is_dead(pipeline, run_state, frontmatter_by_node, vars)
     {
         return vec![unrouted_by_pruning(pruned)];
     }
-    defer_end_for_started_nodes(pipeline, run_state, actions)
+    defer_end_for_started_nodes(pipeline, run_state, actions, frontmatter_by_node, vars)
 }

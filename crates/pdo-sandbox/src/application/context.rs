@@ -61,6 +61,9 @@ pub struct SandboxContext {
     /// secondary snapshot. Empty for a mono-repo Run, an all-read-only one, or host mode.
     /// Frozen at container creation, like every other mount.
     pub writable_secondary_gitdirs: Vec<PathBuf>,
+    /// The Run's Dossier privé on the host, bind-mounted rw at its identical path: a
+    /// variable that names it holds inside the container too.
+    pub private_dir: PathBuf,
 }
 
 /// What the Run side knows about a Run when it asks for its sandbox context: its
@@ -78,6 +81,7 @@ pub struct RunSandbox {
     pub gid: u32,
     pub pdo_bin: PathBuf,
     pub writable_secondary_gitdirs: Vec<PathBuf>,
+    pub private_dir: PathBuf,
     /// The two env tiers of the profile default image (#471), read once at the edge.
     pub env_image_source: Option<ImageSource>,
     pub env_dockerfile: Option<String>,
@@ -165,6 +169,7 @@ pub async fn assemble_context(
         pdo_bin: run.pdo_bin,
         image_plan,
         writable_secondary_gitdirs: run.writable_secondary_gitdirs,
+        private_dir: run.private_dir,
     })
 }
 
@@ -188,6 +193,7 @@ mod tests {
             gid: 1000,
             pdo_bin: "/bin/pdo".into(),
             writable_secondary_gitdirs: Vec::new(),
+            private_dir: "/home/u/.pdo/private/r1".into(),
             env_image_source: None,
             env_dockerfile: None,
         }

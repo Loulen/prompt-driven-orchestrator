@@ -12,24 +12,13 @@ pub(super) async fn kill_node(
     // READ-ONLY, and BEFORE any append: one projection yields both the
     // `run_dir` the snapshot goes under (a Run may target a repo other than
     // the daemon's) and the sandbox flag the in-container kill needs. Both
-    // must come from the SAME projection. `reload_run_state`, not
-    // `load_projected`: both of its failure modes mean the same thing here —
-    // no overridden repo, no container to kill — so neither may become a 4xx.
-    let projected = reload_run_state(&state, &run_id).await.map(|(_, s)| s);
-    let (run_dir, kill_sandbox) = projected
-        .as_ref()
-        .map(|s| {
-            (
-                crate::application::paths::run_dir(&state, s),
-                !s.sandbox.is_off(),
-            )
-        })
-        .unwrap_or_else(|| {
-            (
-                pdo_workspace::domain::worktree_layout::default_run_dir(&state.repo_root, &run_id),
-                false,
-            )
-        });
+    // must come from the SAME projection.
+    let (_, run_state) = match load_projected(&state, &run_id).await {
+        Ok(v) => v,
+        Err(resp) => return *resp,
+    };
+    let run_dir = crate::application::paths::run_dir(&state, &run_state);
+    let kill_sandbox = !run_state.sandbox.is_off();
 
     // THE TERMINAL EVENT FIRST, THE REAP SECOND. Reaping first opens a
     // "dead session / projection still Running" window that `GET …/pane`
@@ -52,7 +41,7 @@ pub(super) async fn kill_node(
     };
     // The guard ignores a failure on an iteration already terminal: the kill
     // then kills nothing, and the answer says so instead of `ok` alone.
-    let ignored = match transition_guard::validate_transition(projected.as_ref(), &fail_event) {
+    let ignored = match transition_guard::validate_transition(Some(&run_state), &fail_event) {
         transition_guard::Verdict::NoOp { reason } => Some(reason),
         _ => None,
     };
@@ -119,8 +108,9 @@ pub(super) async fn start_node(
     // `iter` is dropped at parse time — a manager-pinned iter would fight that
     // derivation.
 
-    // Audit the manager's intent before acting. Only the override port names
-    // are logged, not their content, which lands in artifacts.
+    // The audit of the manager's command, written by `force_spawn_node` once the
+    // start is admitted: a refused one leaves no trace. Only the override port
+    // names are logged, not their content, which lands in artifacts.
     let cmd_event = event::Event {
         id: None,
         run_id: run_id.clone(),
@@ -136,9 +126,13 @@ pub(super) async fn start_node(
                 .map(|o| o.keys().cloned().collect::<Vec<_>>()),
         })),
     };
-    if let Err(e) = append_event(&state, &cmd_event).await {
-        error!("failed to append start_node command event: {e}");
-    }
 
-    force_spawn_node(&state, &run_id, &node_id, overrides.as_ref()).await
+    force_spawn_node(
+        &state,
+        &run_id,
+        &node_id,
+        overrides.as_ref(),
+        Some(cmd_event),
+    )
+    .await
 }

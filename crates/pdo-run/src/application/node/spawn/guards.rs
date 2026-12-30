@@ -189,7 +189,7 @@ pub(super) async fn admit<'a>(
     // iteration, but appends no lifecycle event in between — so the node still
     // projects `Running` and, at `live == cap`, the restart is throttled against
     // *itself*, deterministically. Nothing then rescues it: `retry_waiting_nodes`
-    // has no timer, `resume_run` treats a throttled node as owned by the sweep,
+    // has no timer, `resume_run` would ask again and be throttled the same way,
     // boot recovery only looks at `Running`/`AwaitingUser`, and the Stop button
     // 409s because `node_stop` requires `Running`. The Run froze for good.
     //

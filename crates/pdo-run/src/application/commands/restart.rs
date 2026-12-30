@@ -2,11 +2,14 @@
 
 use super::*;
 
+/// `recover`: the audit of the `recover_node` that fell back to this restart,
+/// written before the restart's own once no probe refused it.
 pub(super) async fn restart_node(
     state: Arc<Runs>,
     run_id: String,
     node_id: String,
     iter: i64,
+    recover: Option<event::Event>,
 ) -> Response {
     // #489 / ADR-0037 — EVERY KNOWABLE CAUSE IS TESTED BEFORE THE KILL, AND
     // THE `SpawnOutcome` IS READ.
@@ -25,11 +28,8 @@ pub(super) async fn restart_node(
     // ADR-0025 §2's "validate before writing" now extends to the KILL, not
     // just the append. The order below is the contract.
 
-    // PRE-KILL PROBE 1: the transition guard. NOT `load_projected`, same
-    // reason as `mark_node_done`:
-    // `validate_transition` takes an `Option<RunState>` and maps
-    // `None -> Allow` deliberately, so an unstarted run must reach the guard
-    // rather than be 404'd here.
+    // PRE-KILL PROBE 1: the transition guard. An unknown Run never gets here:
+    // `run_command` refuses it.
     let events = match load_events(&state, &run_id).await {
         Ok(e) => e,
         Err(e) => {
@@ -197,17 +197,16 @@ pub(super) async fn restart_node(
 
     // FROM HERE ON THERE ARE SIDE EFFECTS.
 
-    // Every probe passed: write the re-open the preview assumed. It is asked of
-    // the state as projected, not of the preview, which reads live already and
-    // so would need no re-open. `projected` is `Some` here: `preview` was.
+    // Every probe passed: bring the container of an ended Run up, then write the
+    // re-open the preview assumed. Both are asked of the state as projected, not
+    // of the preview, which reads live already and so would need no re-open.
+    // `projected` is `Some` here: `preview` was.
     if let Some(as_projected) = projected {
-        if let Err(e) = crate::application::reopen::embed_reopen_for_targeted_command(
-            &state,
-            &run_id,
-            as_projected,
-        )
-        .await
-        {
+        let rearmed = match rearm_to_reopen(&state, as_projected).await {
+            Ok(rearmed) => rearmed,
+            Err(refused) => return refused.into_response(),
+        };
+        if let Err(e) = rearmed.reopen(&state).await {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(serde_json::json!({ "error": format!("error: {e}") })),
@@ -241,8 +240,10 @@ pub(super) async fn restart_node(
             "iter": iter,
         })),
     };
-    if let Err(e) = append_event(&state, &cmd_event).await {
-        error!("failed to append restart_node command event: {e}");
+    for issued in recover.iter().chain([&cmd_event]) {
+        if let Err(e) = append_event(&state, issued).await {
+            error!("failed to append restart_node command event: {e}");
+        }
     }
 
     let worktree_dir = crate::application::paths::run_worktree(&state, &run_state);

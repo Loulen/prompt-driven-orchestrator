@@ -80,15 +80,15 @@ pub fn runner_lost_by(events: &[Event], node_id: &str, iter: i64) -> Option<Stri
         .map(String::from)
 }
 
-/// Whether a relaunch of `node_id` that waited for its Run's turn must give
+/// Whether a relaunch of `(node_id, iter)` that waited for its Run's turn must give
 /// up (CORE-502): the Run did not move (`moved` false, no loss left since its
-/// last Affectation) and its journal, read now, has the node holding a
+/// last Affectation) and its journal, read now, has that lap holding a
 /// session again. Its Runner came back meanwhile and reattached it;
 /// relaunching it would stop the session it just got back.
-pub fn came_back_meanwhile(moved: bool, now: &[Event], node_id: &str) -> bool {
+pub fn came_back_meanwhile(moved: bool, now: &[Event], node_id: &str, iter: i64) -> bool {
     !moved
         && crate::domain::projection::project(now)
-            .and_then(|run| run.nodes.get(node_id).map(|n| n.status.holds_session()))
+            .and_then(|run| run.nodes.get(node_id).map(|n| n.lap_is_at_work(iter)))
             .unwrap_or(false)
 }
 
@@ -205,12 +205,12 @@ mod tests {
             back,
             ev(EventKind::NodeStarted, serde_json::json!({ "attempt": 1 })),
         ]);
-        assert!(came_back_meanwhile(false, &reattached, "n"));
+        assert!(came_back_meanwhile(false, &reattached, "n", 1));
         // The Run moved: the relaunch goes on, whatever the journal says.
-        assert!(!came_back_meanwhile(true, &reattached, "n"));
+        assert!(!came_back_meanwhile(true, &reattached, "n", 1));
         // Still interrupted: nothing came back, the relaunch goes on.
-        assert!(!came_back_meanwhile(false, &lost_then(vec![]), "n"));
-        assert!(!came_back_meanwhile(false, &reattached, "other"));
-        assert!(!came_back_meanwhile(false, &[], "n"));
+        assert!(!came_back_meanwhile(false, &lost_then(vec![]), "n", 1));
+        assert!(!came_back_meanwhile(false, &reattached, "other", 1));
+        assert!(!came_back_meanwhile(false, &[], "n", 1));
     }
 }

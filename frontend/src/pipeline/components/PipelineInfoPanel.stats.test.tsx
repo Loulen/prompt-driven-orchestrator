@@ -76,9 +76,20 @@ describe("formatDuration", () => {
     expect(formatDuration(60 * 60_000 + 23 * 60_000)).toBe("1h 23m");
   });
 
+  it.each([
+    [30_400, "30s"],
+    [30_673, "31s"],
+    [59_600, "1m 0s"],
+    [170_599, "2m 51s"],
+    [3_599_700, "1h 0m"],
+  ])("rounds %d ms to the second, as Stats › Performance does: %s", (ms, text) => {
+    expect(formatDuration(ms)).toBe(text);
+  });
+
   it("returns null for missing/negative/non-finite input", () => {
     expect(formatDuration(null)).toBeNull();
     expect(formatDuration(-1)).toBeNull();
+    expect(formatDuration(Number.NaN)).toBeNull();
     expect(formatDuration(Infinity)).toBeNull();
   });
 });
@@ -129,6 +140,11 @@ describe("useRunDuration", () => {
 });
 
 describe("PipelineInfoPanel — Stats block (#100)", () => {
+  it("rounds a finished Run's duration to the second, as Stats › Performance does", () => {
+    renderPanel(makeRun({ completed_at: "2026-05-14T00:02:50.599Z" }));
+    expect(screen.getByTestId("stat-duration")).toHaveTextContent("2m 51s");
+  });
+
   it("renders Duration, Node sessions started and Lines changed", () => {
     withElements({ "run.info.sessions": true });
     renderPanel(makeRun());

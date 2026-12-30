@@ -155,6 +155,10 @@ impl Tmux for RemoteTmux {
             .and_then(|v| v.as_str().map(String::from))
     }
 
+    /// Nothing to ask: the Runner does it itself, before the keystrokes of a
+    /// terminal and before each gesture below.
+    fn leave_copy_mode(&self, _name: &str) {}
+
     fn send_keys(&self, name: &str, text: &str) {
         let _ = self.op(
             name,

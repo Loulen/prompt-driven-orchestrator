@@ -4,7 +4,6 @@
 use crate::domain::scheduler;
 use crate::domain::scheduler::dispatcher as scheduler_dispatcher;
 use crate::domain::state;
-use pdo_pipeline::domain::pipeline;
 
 /// Idle window after which a `Running` run with a ready-to-spawn node but no live
 /// node is treated as a silent spawn-abort rather than a node about to be driven.
@@ -25,33 +24,59 @@ pub const SPAWN_STALL_GRACE_SECS: i64 = 120;
 /// image, and legitimately minutes on a machine's first build.
 pub const SANDBOX_PREP_STALL_GRACE_SECS: i64 = 900;
 
-/// Decide whether a `Running` run is **stuck in a terminal-but-unreconciled
-/// state**: no node that can drive it forward, no new work the scheduler can
-/// produce, yet not `all completed` (that case is `maybe_complete_run`'s job).
+/// Is something of this Run at work: a node, or an item of a collection, whose
+/// node may read another one that already ended (CORE-644)?
+pub fn is_at_work(run_state: &state::RunState) -> bool {
+    run_state.nodes.values().any(|n| n.status.can_progress())
+        || !run_state.laps_at_work().is_empty()
+}
+
+/// Has a `Running` Run come to rest, so that its end can be read off its
+/// routing: nothing at work, nothing to start, no collection to close, and no
+/// node that failed, whose Run waits for its user instead?
+pub fn nothing_moves(
+    run_state: &state::RunState,
+    ready: &[scheduler_dispatcher::ReadySpawn],
+    loop_seed: &[scheduler::SchedulerAction],
+) -> bool {
+    use state::NodeStatus::{Failed, Stale};
+    let failed = |n: &state::NodeState| matches!(n.status, Failed | Stale);
+    run_state.status == state::RunStatus::Running
+        && !is_at_work(run_state)
+        && run_state.sandbox_spawn_block().is_none()
+        && ready.is_empty()
+        && loop_seed.is_empty()
+        && run_state.collection_states.values().all(|c| c.done)
+        && !run_state.nodes.values().any(failed)
+}
+
+/// Is the last event old enough for what it started to have shown up? An
+/// unknown age is not.
+pub fn is_past_spawn_grace(idle_secs: Option<i64>) -> bool {
+    idle_secs.is_some_and(|s| s >= SPAWN_STALL_GRACE_SECS)
+}
+
+/// Why a `Running` Run is stuck: no node that can drive it forward, and nothing
+/// the scheduler can start. `cause` says it when no node is to blame
+/// ([`crate::domain::stall_cause::stall_cause`]).
 ///
-/// `None` when the run still has a path forward, or is legitimately awaiting a
-/// human. `idle_secs` distinguishes a node *about to be driven* (idle ≈ 0) from one
+/// `None` when the Run still has a path forward, or is legitimately awaiting a
+/// human. A Run past `End` is the caller's to end first: here it reads as stuck.
+/// `idle_secs` distinguishes a node *about to be driven* (idle ≈ 0) from one
 /// silently wedged.
 ///
 /// Pure over the already-computed scheduler outputs, so the schedulability oracle
 /// IS the real scheduler and this can never drift from it.
 pub fn run_stall_reason(
-    pipeline: &pipeline::PipelineDef,
     run_state: &state::RunState,
     ready: &[scheduler_dispatcher::ReadySpawn],
     loop_seed: &[scheduler::SchedulerAction],
     idle_secs: Option<i64>,
+    cause: impl FnOnce() -> String,
 ) -> Option<String> {
     // Only a Running run can silently stall. AwaitingUser is a legitimate live
     // state; Paused/Halted/terminal need no reconciliation.
-    if run_state.status != state::RunStatus::Running {
-        return None;
-    }
-
-    // A live node means the run can still advance organically — never reconcile
-    // under it.
-    let has_live_node = run_state.nodes.values().any(|n| n.status.can_progress());
-    if has_live_node {
+    if run_state.status != state::RunStatus::Running || is_at_work(run_state) {
         return None;
     }
 
@@ -84,8 +109,9 @@ pub fn run_stall_reason(
     // completed for it. Past the grace window the spawn silently aborted (a panic
     // `spawn_node`'s catch missed, or a dropped completion future); below it, defer,
     // because `advance_run` is about to drive it.
+    let past_grace = is_past_spawn_grace(idle_secs);
     if !ready.is_empty() {
-        if idle_secs.is_some_and(|s| s >= SPAWN_STALL_GRACE_SECS) {
+        if past_grace {
             let mut names: Vec<&str> = ready.iter().map(|r| r.node_id.as_str()).collect();
             names.sort_unstable();
             names.dedup();
@@ -99,9 +125,23 @@ pub fn run_stall_reason(
         return None;
     }
 
-    // The scheduler can still seed a loop — not a stall.
+    // The same for a loop the scheduler would seed.
     if !loop_seed.is_empty() {
-        return None;
+        let loops: Vec<&str> = loop_seed
+            .iter()
+            .filter_map(|action| match action {
+                scheduler::SchedulerAction::LoopIterStarted { loop_node_id, .. } => {
+                    Some(loop_node_id.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        return past_grace.then(|| {
+            format!(
+                "run_stalled: nothing is running and loop(s) never started: {}",
+                loops.join(", ")
+            )
+        });
     }
 
     // Laps of an open collection region that were never started: the barrier can
@@ -109,11 +149,8 @@ pub fn run_stall_reason(
     // will ever mark a node `Stale` (the liveness sweep only inspects live tmux
     // sessions, and there are none).
     //
-    // Deliberately NOT folded into the `open_region` arm below: an open loop/foreach
-    // is deferred because the Pipeline Manager can unstick it by id, whereas nothing
-    // re-proposes a missing lap — deferring here would be a silent stall. Same idle
-    // grace as the arm above, so a fan-out burst caught mid-flight is never mistaken
-    // for a wedge.
+    // Same idle grace as the arms above, so a fan-out burst caught mid-flight is
+    // never mistaken for a wedge.
     let missing_laps: Vec<String> = run_state
         .collection_states
         .values()
@@ -128,7 +165,7 @@ pub fn run_stall_reason(
         })
         .collect();
     if !missing_laps.is_empty() {
-        if idle_secs.is_some_and(|s| s >= SPAWN_STALL_GRACE_SECS) {
+        if past_grace {
             return Some(format!(
                 "run_stalled: collection region lap(s) never started — no live node, \
                  idle {}s; the barrier can never fire (#453): {}",
@@ -139,28 +176,27 @@ pub fn run_stall_reason(
         return None;
     }
 
-    // An open (not-`done`) region of ANY kind is the Pipeline Manager's domain: an
-    // exhausted-unrouted region is surfaced as a Halt to be routed by id. Never
-    // auto-fail under one — that would steal the manager's recovery path, and the
-    // event-driven Halt is not re-derivable from this cold projection.
+    // Every item ran, and one of them ended without a result: the barrier waits for
+    // it, and only a person starts it again. A Retry of another item had lifted the
+    // wait its failure had put the Run in (CORE-644).
     //
-    // **Exhaustive by construction**: `has_open_region` iterates every
-    // `RegionStateKind`, so a new region-state map on `RunState` becomes a variant
-    // `RegionStateKind::open_ids` must classify or fail to compile. A future region
-    // kind can therefore never silently fall through to the blocker scan below.
-    if run_state.has_open_region() {
-        return None;
+    // A `Stopped` item gets the same idle grace as above: a Retry stops the item at
+    // work before it resets it, and must not be parked in between.
+    let blocked = blocked_items(run_state);
+    if !blocked.is_empty() {
+        if blocked.iter().any(|item| item.stopped) && !past_grace {
+            return None;
+        }
+        let names: Vec<String> = blocked
+            .iter()
+            .map(|item| format!("{} item {}", item.node_id, item.lap))
+            .collect();
+        return Some(blocked_behind(&names.join(", ")));
     }
 
-    // All nodes Completed is `maybe_complete_run`'s success case — don't steal it.
-    let pipeline_node_ids: Vec<String> = pipeline.nodes.iter().map(|n| n.id.clone()).collect();
-    if run_state.all_nodes_completed(&pipeline_node_ids) {
-        return None;
-    }
-
-    // Fail-fast only on a CONCRETE blocker: a node in a terminal but non-Completed
-    // state whose downstream can never be scheduled. Without one there is no cause
-    // to attribute, so defer rather than guess.
+    // A node in a terminal but non-Completed state, whose downstream can never be
+    // scheduled: said at once, but for an open region, which a command or its
+    // routing may be about to drive on.
     let mut blockers: Vec<&str> = run_state
         .nodes
         .values()
@@ -172,15 +208,56 @@ pub fn run_stall_reason(
         })
         .map(|n| n.node_id.as_str())
         .collect();
-    if blockers.is_empty() {
-        return None;
+    if !blockers.is_empty() && (past_grace || !run_state.has_open_region()) {
+        blockers.sort_unstable();
+        return Some(blocked_behind(&blockers.join(", ")));
     }
-    blockers.sort_unstable();
 
-    Some(format!(
-        "run_stalled: no live node and nothing schedulable; blocked behind: {}",
-        blockers.join(", ")
-    ))
+    // Nothing to blame, yet nothing moves: a completion's tail may still be
+    // routing, so only past the grace.
+    past_grace.then(|| {
+        format!(
+            "run_stalled: nothing is running and nothing can start: {}",
+            cause()
+        )
+    })
+}
+
+fn blocked_behind(blockers: &str) -> String {
+    format!("run_stalled: no live node and nothing schedulable; blocked behind: {blockers}")
+}
+
+/// An item of an open collection that ended without a result.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct BlockedItem<'a> {
+    node_id: &'a str,
+    lap: i64,
+    stopped: bool,
+}
+
+/// The items that keep the barrier of an open collection from firing, by node
+/// then item. An `Interrupted` one is not among them: the projection already
+/// makes its Run wait.
+fn blocked_items(run_state: &state::RunState) -> Vec<BlockedItem<'_>> {
+    use state::NodeStatus::{Failed, Stale, Stopped};
+    let governed = |id: &str| {
+        let mut collections = run_state.collection_states.values();
+        collections.any(|c| !c.done && c.governs(id))
+    };
+    let mut items: Vec<BlockedItem> = run_state
+        .nodes
+        .values()
+        .filter(|n| governed(&n.node_id))
+        .flat_map(|n| n.iterations.iter().map(move |lap| (n, lap)))
+        .filter(|(_, lap)| matches!(lap.status, Failed | Stale | Stopped))
+        .map(|(n, lap)| BlockedItem {
+            node_id: &n.node_id,
+            lap: lap.iter,
+            stopped: lap.status == Stopped,
+        })
+        .collect();
+    items.sort_unstable();
+    items
 }
 
 #[cfg(test)]
@@ -393,6 +470,18 @@ mod tests {
         rs
     }
 
+    /// [`run_stall_reason`], the cause it asks for left as `<cause>`.
+    fn stalled(
+        run_state: &event_log::RunState,
+        ready: &[scheduler_dispatcher::ReadySpawn],
+        loop_seed: &[scheduler::SchedulerAction],
+        idle_secs: Option<i64>,
+    ) -> Option<String> {
+        run_stall_reason(run_state, ready, loop_seed, idle_secs, || "<cause>".into())
+    }
+
+    const NOTHING_STARTS: &str = "run_stalled: nothing is running and nothing can start: <cause>";
+
     #[test]
     fn run_stall_reason_flags_a_running_run_with_a_failed_entry_and_nothing_schedulable() {
         // #214 added scope: a Running run whose only progress hinge (entry node
@@ -408,7 +497,7 @@ mod tests {
         assert!(ready.is_empty(), "precondition: nothing schedulable");
         assert!(loop_seed.is_empty(), "precondition: no loop to seed");
 
-        let reason = run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, None)
+        let reason = stalled(&run_state, &ready, &loop_seed, None)
             .expect("a Running run with no live node and nothing schedulable is stuck");
         assert!(
             reason.contains("a"),
@@ -429,7 +518,7 @@ mod tests {
         assert!(!ready.is_empty(), "precondition: entry node is schedulable");
 
         assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, None).is_none(),
+            stalled(&run_state, &ready, &loop_seed, None).is_none(),
             "a run with a schedulable node has a path forward — never reconcile it"
         );
     }
@@ -452,7 +541,7 @@ mod tests {
         let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
 
         assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, None).is_none(),
+            stalled(&run_state, &ready, &loop_seed, None).is_none(),
             "a live Running node means the run can still finish — never reconcile it"
         );
     }
@@ -475,85 +564,108 @@ mod tests {
         let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
 
         assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, None).is_none(),
+            stalled(&run_state, &ready, &loop_seed, None).is_none(),
             "an AwaitingUser run is waiting on a human, not stalled"
         );
     }
 
-    #[test]
-    fn run_stall_reason_never_flags_a_run_with_an_open_loop_region_awaiting_a_route() {
-        // A run observed still Running with an open loop region and no live node —
-        // before its Halt lands, or awaiting a route with no failed node — must NOT
-        // be auto-failed: that steals the Pipeline Manager's recovery path.
-        //
-        // The edge `a -> b` is CONDITIONAL, so `b` is never an entry/ready node. With
-        // `a` Completed and `b` not started, NOTHING is schedulable and NOT all nodes
-        // are completed, so neither the `ready` nor the `all_completed` guard can mask
-        // the loop-awareness gap this test pins.
-        let mut conditional_edge = edge("a", "b");
-        conditional_edge.when = Some(serde_yaml::from_str("iter: { gte: 99 }").unwrap());
-        let pipeline = pipeline::PipelineDef {
-            name: "cond".into(),
-            version: None,
-            variables: HashMap::new(),
-            nodes: vec![doc_node_def("a"), doc_node_def("b")],
-            edges: vec![conditional_edge],
-            loops: Vec::new(),
-            notes: Vec::new(),
-            prompt_required: false,
-            grid_size: None,
-            wait_for_started_nodes: false,
-        };
-        let mut run_state = event_log::RunState::new("20260613-loop".into(), "cond".into());
-        // Entry node `a` completed; nothing else live or schedulable.
-        run_state.nodes.insert(
-            "a".into(),
-            event_log::NodeState {
-                missing_skills: Vec::new(),
-                skipped_skills: Vec::new(),
-                declared_env: Vec::new(),
-                agent: None,
-                skills: None,
-                isolated_worktree: None,
-                harness: None,
-                cost: None,
-                node_id: "a".into(),
-                status: event_log::NodeStatus::Completed,
-                iter: 2,
-                started_at: None,
-                completed_at: None,
-                failure_reason: None,
-                skip_reason: None,
-                pruned: false,
-                iterations: Vec::new(),
-                frontmatter_retries: 0,
-                frontmatter_violations: Vec::new(),
-                missing_outputs: Vec::new(),
-                delivery: None,
-                awaiting: None,
-                set_aside: false,
-            },
-        );
-        // An open loop region (exhausted at max_iter, not done) awaiting a route.
+    /// A Run at lap 2 of a loop, `a` settled as `status`, nothing else started.
+    fn run_state_in_a_loop(status: event_log::NodeStatus) -> event_log::RunState {
+        let mut run_state = run_state_with_node("20261224-loop", "a", "agent", status, 2);
         run_state.loop_states.insert(
             "review_loop".into(),
             event_log::LoopState {
                 loop_node_id: "review_loop".into(),
                 current_iter: 2,
-                max_iter: 2,
+                max_iter: 3,
                 break_received: false,
                 done: false,
             },
         );
+        run_state
+    }
 
-        let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+    /// CORE-645: an open loop is no reason to wait for ever. Its routing may
+    /// still be about to write its next lap, hence the grace.
+    #[test]
+    fn a_run_whose_loop_nothing_drives_on_is_flagged_past_the_grace() {
+        let run_state = run_state_in_a_loop(event_log::NodeStatus::Completed);
+        let at = |idle| stalled(&run_state, &[], &[], idle);
+        assert_eq!(at(None), None);
+        assert_eq!(at(Some(SPAWN_STALL_GRACE_SECS - 1)), None);
+        let reason = at(Some(SPAWN_STALL_GRACE_SECS));
+        assert_eq!(reason.as_deref(), Some(NOTHING_STARTS));
+    }
 
-        assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, None).is_none(),
-            "a run with an open loop region awaiting a manager route must not be \
-             auto-failed — that is the manager's recovery path, not a fail-fast stall"
+    #[test]
+    fn a_failed_node_in_an_open_loop_is_named_past_the_grace() {
+        let run_state = run_state_in_a_loop(event_log::NodeStatus::Stopped);
+        let at = |idle| stalled(&run_state, &[], &[], Some(idle));
+        assert_eq!(at(SPAWN_STALL_GRACE_SECS - 1), None);
+        let reason = at(SPAWN_STALL_GRACE_SECS).unwrap();
+        assert!(reason.ends_with("blocked behind: a"), "{reason}");
+    }
+
+    #[test]
+    fn a_run_with_no_node_to_blame_is_flagged_past_the_grace() {
+        let run_state = run_state_with_node(
+            "20261224-forced",
+            "a",
+            "agent",
+            event_log::NodeStatus::Completed,
+            1,
         );
+        let at = |idle| stalled(&run_state, &[], &[], idle);
+        assert_eq!(at(None), None);
+        assert_eq!(at(Some(SPAWN_STALL_GRACE_SECS - 1)), None);
+        let reason = at(Some(SPAWN_STALL_GRACE_SECS));
+        assert_eq!(reason.as_deref(), Some(NOTHING_STARTS));
+    }
+
+    #[test]
+    fn a_loop_never_seeded_is_flagged_past_the_grace() {
+        let run_state = event_log::RunState::new("20261224-seed".into(), "loop".into());
+        let seed = [
+            scheduler::SchedulerAction::LoopIterStarted {
+                loop_node_id: "lp".into(),
+                iter: 1,
+                max_iter: 3,
+            },
+            scheduler::SchedulerAction::Spawn {
+                node_id: "body".into(),
+                iter: 1,
+            },
+        ];
+        let at = |idle| stalled(&run_state, &[], &seed, Some(idle));
+        assert_eq!(at(SPAWN_STALL_GRACE_SECS - 1), None);
+        assert_eq!(
+            at(SPAWN_STALL_GRACE_SECS).as_deref(),
+            Some("run_stalled: nothing is running and loop(s) never started: lp")
+        );
+    }
+
+    #[test]
+    fn a_run_moves_while_something_is_at_work_or_can_start() {
+        use event_log::NodeStatus::*;
+        let of = |status| run_state_with_node("20261224-moves", "a", "agent", status, 1);
+        for still in [Completed, Skipped, Stopped] {
+            assert!(nothing_moves(&of(still.clone()), &[], &[]), "{still:?}");
+        }
+        for moving in [Running, Waiting, AwaitingUser, Failed, Stale] {
+            assert!(!nothing_moves(&of(moving.clone()), &[], &[]), "{moving:?}");
+        }
+        let ready = scheduler_dispatcher::ReadySpawn {
+            node_id: "b".into(),
+            iter: 1,
+        };
+        assert!(!nothing_moves(&of(Completed), &[ready], &[]));
+        let mut paused = of(Completed);
+        paused.status = event_log::RunStatus::Paused;
+        assert!(!nothing_moves(&paused, &[], &[]));
+        let preparing = run_state_sandbox_mid_prep("20261224-prep");
+        assert!(!nothing_moves(&preparing, &[], &[]));
+        let collection = run_state_collection_wedged("20261224-items", 2, 2);
+        assert!(!nothing_moves(&collection, &[], &[]));
     }
 
     #[test]
@@ -639,7 +751,7 @@ mod tests {
         assert!(loop_seed.is_empty(), "precondition: no loop to seed");
 
         assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, None).is_none(),
+            stalled(&run_state, &ready, &loop_seed, None).is_none(),
             "a Waiting node can still progress (it spawns when a slot frees) — \
              a run behind a blocker but holding a Waiting node is NOT stalled"
         );
@@ -667,14 +779,9 @@ mod tests {
             "precondition: no live node"
         );
 
-        let reason = run_stall_reason(
-            &pipeline,
-            &run_state,
-            &ready,
-            &loop_seed,
-            Some(SPAWN_STALL_GRACE_SECS),
-        )
-        .expect("a ready node idle past the grace window with no live node is a #279 silent abort");
+        let reason = stalled(&run_state, &ready, &loop_seed, Some(SPAWN_STALL_GRACE_SECS)).expect(
+            "a ready node idle past the grace window with no live node is a #279 silent abort",
+        );
         assert!(
             reason.contains("#279): a"),
             "cause {reason:?} must name the undriven node and reference #279"
@@ -694,8 +801,7 @@ mod tests {
         assert!(!ready.is_empty(), "precondition: entry node is ready");
 
         assert!(
-            run_stall_reason(
-                &pipeline,
+            stalled(
                 &run_state,
                 &ready,
                 &loop_seed,
@@ -726,8 +832,7 @@ mod tests {
         );
 
         assert!(
-            run_stall_reason(
-                &pipeline,
+            stalled(
                 &run_state,
                 &ready,
                 &loop_seed,
@@ -753,8 +858,7 @@ mod tests {
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
         let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
 
-        let reason = run_stall_reason(
-            &pipeline,
+        let reason = stalled(
             &run_state,
             &ready,
             &loop_seed,
@@ -779,7 +883,7 @@ mod tests {
         let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
 
         assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, None).is_none(),
+            stalled(&run_state, &ready, &loop_seed, None).is_none(),
             "unknown idle must never fail a run — the ready node may be about to spawn"
         );
     }
@@ -802,7 +906,7 @@ mod tests {
         let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
 
         assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, Some(100_000)).is_none(),
+            stalled(&run_state, &ready, &loop_seed, Some(100_000)).is_none(),
             "a live Running node is never a stall, regardless of how long the log has been idle"
         );
     }
@@ -824,14 +928,8 @@ mod tests {
             "precondition: no live node — the wedge signature"
         );
 
-        let reason = run_stall_reason(
-            &pipeline,
-            &run_state,
-            &ready,
-            &loop_seed,
-            Some(SPAWN_STALL_GRACE_SECS),
-        )
-        .expect("an open collection region missing a lap, with no live node, is a stall");
+        let reason = stalled(&run_state, &ready, &loop_seed, Some(SPAWN_STALL_GRACE_SECS))
+            .expect("an open collection region missing a lap, with no live node, is a stall");
         assert!(
             reason.contains("#453") && reason.contains("topics_fanout#2/2"),
             "cause {reason:?} must name the region and the missing lap"
@@ -849,8 +947,7 @@ mod tests {
         let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
 
         assert!(
-            run_stall_reason(
-                &pipeline,
+            stalled(
                 &run_state,
                 &ready,
                 &loop_seed,
@@ -861,20 +958,70 @@ mod tests {
         );
     }
 
+    /// Every item ended, and the barrier did not fire: the daemon stopped in
+    /// between, and nothing fires it later.
     #[test]
-    fn run_stall_reason_ignores_a_collection_region_whose_laps_all_ran() {
-        // The control: every lap started (the post-fix world). The region is still
-        // open — the barrier fires on the next sweep — so this must NOT be read as
-        // a stall, whatever the idle clock says.
-        let pipeline = linear_two_node_pipeline();
+    fn a_collection_whose_items_all_ran_is_flagged_past_the_grace() {
         let run_state = run_state_collection_wedged("20260727-all-laps", 2, 2);
+        let at = |idle| stalled(&run_state, &[], &[], Some(idle));
+        assert_eq!(at(SPAWN_STALL_GRACE_SECS - 1), None);
+        let reason = at(SPAWN_STALL_GRACE_SECS);
+        assert_eq!(reason.as_deref(), Some(NOTHING_STARTS));
+    }
 
+    /// The stall of a Run whose collection `b` has one lap per status of `laps`,
+    /// read `idle` seconds after its last event. The node reads `node`.
+    fn stall_of_items(
+        node: event_log::NodeStatus,
+        laps: &[event_log::NodeStatus],
+        idle: i64,
+    ) -> Option<String> {
+        let pipeline = linear_two_node_pipeline();
+        let items = laps.len() as i64;
+        let mut run_state = run_state_collection_wedged("20261226-items", items, items);
+        let b = run_state.nodes.get_mut("b").unwrap();
+        b.status = node;
+        for (row, status) in b.iterations.iter_mut().zip(laps) {
+            row.status = status.clone();
+        }
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
         let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        stalled(&run_state, &ready, &loop_seed, Some(idle))
+    }
 
-        assert!(
-            run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, Some(100_000)).is_none(),
-            "every lap accounted for is not a missing-lap stall"
+    #[test]
+    fn a_failed_item_stalls_its_collection_once_the_others_have_ended() {
+        use event_log::NodeStatus::{Completed, Failed, Running};
+        let blocked = |items: &str| {
+            let why = "run_stalled: no live node and nothing schedulable; blocked behind: ";
+            Some(format!("{why}{items}"))
+        };
+        // The node reads its last ended item: completed, or failed.
+        for node in [Completed, Failed] {
+            let laps = [Completed, Failed, Completed];
+            assert_eq!(stall_of_items(node, &laps, 0), blocked("b item 2"));
+        }
+        let laps = [Failed, Completed, Failed];
+        assert_eq!(
+            stall_of_items(Completed, &laps, 0),
+            blocked("b item 1, b item 3")
         );
+        // An item still at work, whatever its node reads.
+        for node in [Completed, Failed] {
+            assert_eq!(stall_of_items(node, &[Running, Failed], 100_000), None);
+        }
+    }
+
+    /// A Retry stops the item at work before it resets it: read in between, the
+    /// Run is not stalled.
+    #[test]
+    fn a_stopped_item_stalls_its_collection_past_the_grace_window() {
+        use event_log::NodeStatus::{Completed, Failed, Stopped};
+        for laps in [[Completed, Stopped], [Failed, Stopped]] {
+            let at = |idle| stall_of_items(Stopped, &laps, idle);
+            assert_eq!(at(SPAWN_STALL_GRACE_SECS - 1), None);
+            let reason = at(SPAWN_STALL_GRACE_SECS).expect("nothing moves any more");
+            assert!(reason.ends_with("b item 2"), "{reason}");
+        }
     }
 }

@@ -46,14 +46,17 @@ pub const OTHER_MAX_CHARS: usize = 2000;
 
 const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
-/// The keys PDO presses in a session, by their tmux name: an answer's, and a
-/// Profil de saisie's (`registry::InputProfile`).
-const KEYS: [&str; 17] = [
+/// The keys PDO presses in a session, by their tmux name: an answer's, a
+/// Profil de saisie's (`registry::InputProfile`), and an interrupt's.
+const KEYS: [&str; 18] = [
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "Down", "Enter", "End", "BSpace", "C-j", "C-u",
-    "S-Enter", "M-Enter",
+    "S-Enter", "M-Enter", "Escape",
 ];
 
 impl Keystroke {
+    /// The key the harnesses read as « stop the current turn ».
+    pub const INTERRUPT: Keystroke = Keystroke::Key("Escape");
+
     /// The key named `name` when PDO may press it: how a keystroke
     /// crosses a process boundary by name and comes back a [`Keystroke::Key`].
     pub fn named(name: &str) -> Option<Keystroke> {
@@ -242,6 +245,7 @@ mod tests {
         assert_eq!(keys(&[question(3, false)], &[pick(&[2])]), vec![Key("3")]);
         assert_eq!(Keystroke::named("Down"), Some(Key("Down")));
         assert_eq!(Keystroke::named("C-c"), None);
+        assert_eq!(Keystroke::named("Escape"), Some(Keystroke::INTERRUPT));
     }
 
     #[test]

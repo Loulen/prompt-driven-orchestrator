@@ -103,7 +103,7 @@ export function useNewRunSubmit(
   // Memoized so its destructured fields (`missingProfile`, `sandboxDoomed`, …)
   // are stable deps for the trigger memos below — a fresh object every render
   // would otherwise trip `react-hooks/preserve-manual-memoization`. Pure over
-  // (settings, sandbox, mode), so the value is unchanged between recomputes.
+  // (settings, sandbox, mode, noRepo), so the value is unchanged between recomputes.
   const {
     dockerUnavailable,
     sandboxReason,
@@ -113,9 +113,10 @@ export function useNewRunSubmit(
     effectiveSandbox,
     sandboxDoomed,
     inheritedDefaultReason,
+    sandboxFloor,
   } = useMemo(
-    () => newRunForm.sandboxState({ settings, sandbox, mode }),
-    [settings, sandbox, mode],
+    () => newRunForm.sandboxState({ settings, sandbox, mode, noRepo }),
+    [settings, sandbox, mode, noRepo],
   );
 
   // #551/#452/#586: the harness selector's derived state — the dynamic catalog
@@ -390,7 +391,7 @@ export function useNewRunSubmit(
   return {
     noRepoLaunch: noRepo, noRepoReason, promptOptional, hasRequiredPrompt, dockerUnavailable, sandboxReason, sandboxProfiles,
     missingProfile, instanceDefaultSandbox, effectiveSandbox, sandboxDoomed,
-    inheritedDefaultReason, harnessCatalog, instanceDefaultHarness, secondariesReady,
+    inheritedDefaultReason, sandboxFloor, harnessCatalog, instanceDefaultHarness, secondariesReady,
     buildTargetRepos, handleLaunch, canLaunch, launchBlockReason, outsideProjectReason, resolvedCron, triggerInputRejectReason,
     canCreateTrigger, handleCreateTrigger, onTestGuard, pendingDraft, cancelPendingDraft,
   };

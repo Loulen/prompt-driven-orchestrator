@@ -51,7 +51,7 @@ pub struct ContainerSpec<'a> {
     /// `-v <staging>/home/.pi/agent:<host_home>/.pi/agent:rw` par staging set dont la
     /// racine n'est pas déjà un mount fixe. Montées **vides** au create, remplies au
     /// spawn du premier nœud qui résout le harnais (`fill_staging_set`). Posées juste
-    /// après les 4 `-v` fixes, avant la queue du profil : ce sont des mounts **de
+    /// après les 5 `-v` fixes, avant la queue du profil : ce sont des mounts **de
     /// PDO**, pas de l'utilisateur, et leur liste ne dépend que du registre embarqué.
     pub harness_homes: &'a [StagedMount],
     /// Env du profil de staging (#468, ADR-0031 §8) — la liste GELÉE à la création du Run,
@@ -77,6 +77,10 @@ pub struct ContainerSpec<'a> {
     /// [`ContainerSpec::extra_mounts`] et **avant** l'image ; vide ⇒ argv
     /// byte-identique (secondaire read-only, mono-repo, ou aucun secondaire).
     pub writable_secondary_gitdirs: &'a [PathBuf],
+    /// Dossier privé du Run sur l'hôte, monté rw à chemin **identique** : une variable
+    /// qui le désigne vaut dans le conteneur comme sur l'hôte. Déjà créé (Docker
+    /// créerait sinon la source, à root).
+    pub private_dir: &'a Path,
 }
 
 /// Env posé au `docker create`, **fusionné** : les 4 vars run-constantes d'abord, puis
@@ -123,7 +127,7 @@ fn create_env(run_id: &str, spec: &ContainerSpec) -> Vec<(String, String)> {
 
 /// Argv `docker create` (après le binaire `docker`). Ordre canonique FIGÉ par le golden test :
 /// `--init`, `--name`, `--user` numérique, `--add-host`, `-w`, les `-e` fusionnés
-/// ([`create_env`] : 4 fixes + la queue du profil, #468), les 4 `-v` **fixes**, les
+/// ([`create_env`] : 4 fixes + la queue du profil, #468), les 5 `-v` **fixes**, les
 /// racines de home des harnais first-party montées **vides** (#708 : `.pi/agent`),
 /// puis la **queue variable** des mounts d'exception `$HOME` (#432), l'image, et le
 /// trailing `sleep infinity` (le conteneur dort ; les tails entrent par `docker exec`).
@@ -179,9 +183,11 @@ pub fn create_args(run_id: &str, spec: &ContainerSpec) -> Vec<String> {
         ),
         "-v".to_string(),
         format!("{}:/usr/local/bin/pdo:ro", spec.pdo_bin.display()),
+        "-v".to_string(),
+        format!("{p}:{p}:rw", p = spec.private_dir.display()),
     ]);
     // Racines de home des harnais first-party (#708, ADR-0063 §3) : montées VIDES,
-    // remplies au spawn. Après les 4 fixes (ce sont des mounts de PDO), avant la queue
+    // remplies au spawn. Après les 5 fixes (ce sont des mounts de PDO), avant la queue
     // du profil (celle de l'utilisateur).
     for mount in spec.harness_homes {
         args.push("-v".to_string());
@@ -364,6 +370,7 @@ mod tests {
                 harness_homes: &self.harness_homes,
                 env: &self.env,
                 writable_secondary_gitdirs: &self.writable_gitdirs,
+                private_dir: Path::new("/home/u/.pdo/private/r1"),
             }
         }
     }
@@ -411,7 +418,7 @@ mod tests {
     // teste là où il vit — `sandbox_staging::extra_mounts` — pas à travers `create_args`.
     //
     // #468 coupe le préfixe en DEUX morceaux (`…_head` = flags + les 4 `-e` fixes,
-    // `…_mounts` = les 4 `-v` fixes) parce qu'une deuxième queue variable s'insère entre
+    // `…_mounts` = les 5 `-v` fixes) parce qu'une deuxième queue variable s'insère entre
     // les deux. Un profil sans env recolle les deux et retrouve l'argv de #432, ce que
     // `create_argv_fixed` (conservé, reconstitué) exprime en une ligne.
 
@@ -439,7 +446,7 @@ mod tests {
         ])
     }
 
-    /// Les 4 `-v` fixes (identity mounts) + la racine de home de `pi` montée vide
+    /// Les 5 `-v` fixes (identity mounts) + la racine de home de `pi` montée vide
     /// (#708, ADR-0063 §3 — `.claude` est déjà le mount `claude-home`).
     fn create_argv_mounts() -> Vec<String> {
         strings(&[
@@ -451,6 +458,8 @@ mod tests {
             "/sb/r1/.claude.json:/home/u/.claude.json:rw",
             "-v",
             "/host/bin/pdo:/usr/local/bin/pdo:ro",
+            "-v",
+            "/home/u/.pdo/private/r1:/home/u/.pdo/private/r1:rw",
             "-v",
             "/sb/r1/home/.pi/agent:/home/u/.pi/agent:rw",
         ])

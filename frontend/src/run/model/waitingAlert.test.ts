@@ -71,6 +71,17 @@ describe("waitingTransitionOf: a live transition to a human wait", () => {
     });
   });
 
+  it("reads the request of a secret, by its name", () => {
+    const asked = event("node_awaiting_user", { cause: "secret_requested", message: "secret DEMO", secret: "DEMO" });
+    const transition = waitingTransitionOf(asked)!;
+    expect(transition).toMatchObject({ reason: "secret", message: "DEMO" });
+    expect(decideWaitingAlert(input({ message: asked }))).toMatchObject({ notify: true, chime: "rising" });
+    expect(buildNotificationSpec(transition, { runName: "nightly", nodeName: "tests" })).toMatchObject({
+      title: "tests is waiting for you",
+      body: "nightly · Secret requested · DEMO",
+    });
+  });
+
   it("reads a completion not released, and an incident park of a node or of the Run", () => {
     expect(waitingTransitionOf(event("node_awaiting_user", { cause: "completion_not_released" }))?.reason).toBe("completion");
     expect(waitingTransitionOf(event("node_interrupted", { reason: "session_died: the session crashed" }))).toMatchObject({

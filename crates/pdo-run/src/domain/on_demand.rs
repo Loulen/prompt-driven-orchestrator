@@ -7,7 +7,7 @@
 
 use pdo_pipeline::domain::pipeline::{EdgeDef, PipelineDef};
 
-use crate::domain::state::{NodeStatus, RunState};
+use crate::domain::state::{NodeState, NodeStatus, RunState};
 
 /// Whether `node_id` is an on-demand node the user has not launched (or whose
 /// launch a Retry upstream invalidated): the runtime neither launches nor
@@ -27,13 +27,19 @@ pub fn edge_counts(pipeline: &PipelineDef, run_state: &RunState, edge: &EdgeDef)
     !is_unlaunched(pipeline, run_state, &edge.source.node)
 }
 
-/// Whether a node in `status` holds the end of a Run that waits for its
-/// started nodes: `running`, `waiting` or `awaiting_user`.
-pub fn holds_the_end(status: &NodeStatus) -> bool {
-    matches!(
-        status,
-        NodeStatus::Running | NodeStatus::Waiting | NodeStatus::AwaitingUser
-    )
+/// Whether `node` holds the end of a Run that waits for its started nodes: it,
+/// or one of its laps, is `running`, `waiting` or `awaiting_user`. The laps are
+/// read too: a collection runs several at once, and its node reads the last
+/// event of any of them.
+fn holds_the_end(node: &NodeState) -> bool {
+    std::iter::once(&node.status)
+        .chain(node.iterations.iter().map(|lap| &lap.status))
+        .any(|status| {
+            matches!(
+                status,
+                NodeStatus::Running | NodeStatus::Waiting | NodeStatus::AwaitingUser
+            )
+        })
 }
 
 /// How many started nodes are still alive in this Run — what a Run that
@@ -43,7 +49,7 @@ pub fn started_nodes_alive(run_state: &RunState) -> usize {
     run_state
         .nodes
         .values()
-        .filter(|n| holds_the_end(&n.status))
+        .filter(|n| holds_the_end(n))
         .count()
 }
 
@@ -90,7 +96,7 @@ pub fn started_nodes_waited(run_state: &RunState) -> Option<u32> {
             || run_state
                 .nodes
                 .get(*src)
-                .is_some_and(|n| n.status.is_settled_complete())
+                .is_some_and(|n| n.status.is_settled_complete() && !holds_the_end(n))
     });
     past_end.then_some(alive as u32)
 }
@@ -98,7 +104,7 @@ pub fn started_nodes_waited(run_state: &RunState) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::state::NodeState;
+    use crate::domain::state::IterationInfo;
 
     fn node(id: &str, status: NodeStatus) -> NodeState {
         NodeState {
@@ -144,5 +150,30 @@ mod tests {
             run.nodes.insert(id.into(), node(id, status));
         }
         assert_eq!(started_nodes_alive(&run), 3);
+    }
+
+    /// The node of a collection reads its last lap to complete: it is alive as
+    /// long as another lap is at work, and has not reached `End` meanwhile.
+    #[test]
+    fn a_node_with_a_lap_at_work_holds_the_end_whatever_its_own_status() {
+        let mut item = node("item", NodeStatus::Completed);
+        item.iterations = [(1, NodeStatus::Completed), (2, NodeStatus::Running)]
+            .map(|(iter, status)| IterationInfo {
+                iter,
+                status,
+                started_at: None,
+                completed_at: None,
+                interactive: false,
+                completion_released: false,
+                waited_ms: 0,
+                open_wait_since: None,
+            })
+            .to_vec();
+        let mut run = RunState::new("r".into(), "p".into());
+        run.nodes.insert("item".into(), item);
+        assert_eq!(started_nodes_alive(&run), 1);
+
+        run.nodes.get_mut("item").unwrap().iterations[1].status = NodeStatus::Completed;
+        assert_eq!(started_nodes_alive(&run), 0);
     }
 }

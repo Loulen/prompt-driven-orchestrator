@@ -30,7 +30,7 @@ pub(super) fn must_move(events: &[event::Event], node_id: &str, iter: i64) -> bo
 pub(super) struct Resumed {
     pub conversation: Conversation,
     pub first_message: Option<String>,
-    pub launch: Option<crate::application::node::reattach::ResumedLaunch>,
+    pub launch: Option<crate::application::node::resumed_launch::ResumedLaunch>,
 }
 
 impl Resumed {
@@ -74,7 +74,7 @@ pub(super) async fn resume_elsewhere(
     let now = crate::application::events::load_events(state, run_id)
         .await
         .unwrap_or_default();
-    if crate::domain::runner_loss::came_back_meanwhile(moved.is_some(), &now, node_id) {
+    if crate::domain::runner_loss::came_back_meanwhile(moved.is_some(), &now, node_id, iter) {
         return Err(Box::new(relaunch_refused(
             "its Runner came back meanwhile and the node runs on again there: nothing relaunched",
         )));
@@ -113,7 +113,7 @@ pub(super) async fn resume_elsewhere(
     let repo = crate::application::paths::effective_repo_root(state, run_state);
     // Where the resumed session reads it: under the `CLAUDE_CONFIG_DIR` its
     // launch is given now, if any — asked once, handed to the resume.
-    let launch = crate::application::node::reattach::resumed_launch(
+    let launch = crate::application::node::resumed_launch::resumed_launch(
         state,
         run_state,
         (node_id, iter),
@@ -179,6 +179,21 @@ pub(super) async fn resume_elsewhere(
     })
 }
 
+/// The iteration a retry of `node_id` acts on: `iter` when it names the node's
+/// current one or an item of its collection, else the current one. `None` when
+/// the retry is refused, or the node absent.
+pub(super) fn retried_iter(
+    run_state: &state::RunState,
+    node_id: &str,
+    iter: Option<i64>,
+) -> Option<i64> {
+    let current = run_state.nodes.get(node_id)?.iter;
+    let asked = iter.unwrap_or(current);
+    let mut collections = run_state.collection_states.values();
+    let has_item = collections.any(|collection| collection.governs(node_id));
+    (asked == current || has_item).then_some(asked)
+}
+
 /// Whether a retry of `node_id` is its recover (ADR-0133, CORE-528): it is
 /// an interrupted agent node, must leave its lost provided Runner
 /// ([`must_move`]), and its frozen harness resumes by identity. [`recover_node`] then resumes its
@@ -195,7 +210,10 @@ pub(super) fn retry_is_recover(
     let interrupted = run_state
         .nodes
         .get(node_id)
-        .is_some_and(|ns| ns.status == state::NodeStatus::Interrupted && ns.iter == iter);
+        .and_then(|ns| ns.lap_status(iter))
+        == Some(&state::NodeStatus::Interrupted)
+        // Started again at the session cap: its row still reads as it died.
+        && !crate::domain::transition_guard::node_waiting(run_state, node_id, iter);
     // A script holds no conversation: its relaunch stays an ordinary retry.
     let script =
         crate::application::node::launch::find_node_type(run_state, node_id) == Some("script");
@@ -223,10 +241,11 @@ pub(super) async fn retry_as_resume(
     state: Arc<Runs>,
     run_id: &str,
     node_id: &str,
+    iter: Option<i64>,
 ) -> Option<Response> {
     let events = load_events(&state, run_id).await.ok()?;
     let run_state = projection::project(&events)?;
-    let iter = run_state.nodes.get(node_id)?.iter;
+    let iter = retried_iter(&run_state, node_id, iter)?;
     if !retry_is_recover(&state, &events, &run_state, node_id, iter) {
         return None;
     }
@@ -265,4 +284,57 @@ pub(super) async fn retry_as_resume(
     body.insert("iter".into(), iter.into());
     body.insert("invalidated".into(), serde_json::json!([]));
     Some((status, Json(serde_json::Value::Object(body))).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::event::{Event, EventKind};
+    use serde_json::json;
+
+    /// `item` ran three items of a collection, `gen` two iterations outside it.
+    fn run() -> state::RunState {
+        let event = |kind, node: Option<&str>, iter, payload| Event {
+            id: None,
+            run_id: "r".into(),
+            ts: "t0".into(),
+            kind,
+            node_id: node.map(String::from),
+            iter,
+            payload: Some(payload),
+        };
+        let started = |node, iter| event(EventKind::NodeStarted, Some(node), Some(iter), json!({}));
+        let fan = json!({ "region_id": "fan", "entry": "item", "total_items": 3 });
+        projection::project(&[
+            event(
+                EventKind::RunStarted,
+                None,
+                None,
+                json!({ "pipeline_name": "p" }),
+            ),
+            started("gen", 1),
+            started("gen", 2),
+            event(EventKind::CollectionStarted, None, None, fan),
+            started("item", 1),
+            started("item", 2),
+            started("item", 3),
+        ])
+        .unwrap()
+    }
+
+    #[test]
+    fn a_retry_acts_on_the_item_it_names_else_on_the_latest() {
+        let run = run();
+        assert_eq!(retried_iter(&run, "item", Some(1)), Some(1));
+        assert_eq!(retried_iter(&run, "item", None), Some(3));
+    }
+
+    #[test]
+    fn outside_a_collection_a_retry_acts_on_the_current_iteration_only() {
+        let run = run();
+        assert_eq!(retried_iter(&run, "gen", None), Some(2));
+        assert_eq!(retried_iter(&run, "gen", Some(2)), Some(2));
+        assert_eq!(retried_iter(&run, "gen", Some(1)), None);
+        assert_eq!(retried_iter(&run, "absent", None), None);
+    }
 }

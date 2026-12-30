@@ -129,6 +129,7 @@ fn request(fire: RunFromTrigger) -> CreateRunRequest {
         // NAME and the chokepoint 400s it by name; that message becomes this fire's
         // record reason, visibly red in the Trigger history (ADR-0031 §7).
         sandbox: trigger.sandbox.as_deref().and_then(SandboxMode::parse),
+        sandbox_unchosen: false,
         // The Trigger carries the harness IN its Run template — there is no separate
         // Trigger tier. Both a cron tick and a "Run now" route through here, so they
         // freeze the SAME harness.

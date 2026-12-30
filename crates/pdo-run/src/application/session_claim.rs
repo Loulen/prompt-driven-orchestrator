@@ -46,7 +46,8 @@ pub fn session_claim_from_headers(headers: &HeaderMap) -> Option<SessionClaim> {
 ///
 /// The session is the only witness the provenance trusts, and the daemon knows
 /// it already: a claim is accepted only when the named Run projects a node that
-/// **currently holds a live session** ([`state::NodeStatus::holds_session`]).
+/// **currently holds a live session**, on any of its laps: one item of a
+/// collection may be dead while another speaks ([`state::NodeState::laps_at_work`]).
 /// A stale or invented claim is refused before any effect — no worktree, no
 /// event. A claim on a node that is `Waiting` (admission-throttled) is refused
 /// too: no session exists there to speak.
@@ -73,7 +74,7 @@ pub async fn verify_session_claim(
             claim.run_id, claim.node_id
         )));
     };
-    if !node.status.holds_session() {
+    if node.laps_at_work().is_empty() {
         return Err(refuse(format!(
             "session claim refused: node `{}` of run `{}` holds no live session \
              (status: {:?}); provenance follows a live node session",

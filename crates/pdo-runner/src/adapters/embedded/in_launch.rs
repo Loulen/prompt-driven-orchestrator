@@ -26,11 +26,6 @@ impl EmbeddedRunner {
             .mark(session, attempt, Instant::now() + EMBEDDED_LAUNCH_BOUND);
     }
 
-    /// Whether a Tentative of `session` is in launch now, not stopped.
-    pub(super) fn session_in_launch(&self, session: &str) -> bool {
-        self.in_launch().in_launch(session, Instant::now())
-    }
-
     /// The launch of Tentative `attempt` of `session` starts: its mark is
     /// lifted when the returned guard drops, on every exit of the launch
     /// (success, refusal, failure, an early `?` or a panic). A failed launch

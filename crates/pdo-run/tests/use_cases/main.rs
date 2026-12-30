@@ -10,6 +10,7 @@ mod append_event;
 mod at_rest;
 mod bump_region;
 mod commands;
+mod cut_by_end;
 mod disk_health;
 mod end_by_node;
 mod end_race;

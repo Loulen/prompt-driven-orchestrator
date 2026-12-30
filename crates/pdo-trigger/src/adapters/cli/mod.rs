@@ -3,16 +3,19 @@
 //! guard, the overlap gate, who may, all stay behind the route.
 
 mod body;
+mod guard;
 mod render;
 
 use anyhow::{Context, Result};
 use clap::{Subcommand, ValueEnum};
-use pdo_platform::adapters::cli::daemon::{absolute_path, print_json, segment, skill_bank, Daemon};
+use pdo_platform::adapters::cli::daemon::{print_json, segment, skill_bank, Daemon};
 use serde_json::{json, Value};
 
 use body::template_body;
 pub use body::{Overlap, TemplateFields};
-use render::{done, fire_failed, fire_line, fire_lines, guard_text, list_lines, show_text};
+use guard::try_guard;
+pub use guard::GuardTry;
+use render::{done, fire_failed, fire_line, fire_lines, list_lines, show_text};
 
 #[derive(Subcommand, Debug)]
 pub enum TriggerAction {
@@ -128,19 +131,7 @@ pub enum TriggerAction {
         json: bool,
     },
     /// Run a guard command once, as a fire would, without firing anything.
-    TestGuard {
-        /// The guard command (`sh -c`); exit 0 fires, anything else skips.
-        #[arg(long)]
-        guard: String,
-        /// The repository it runs in.
-        #[arg(long)]
-        repo: Option<String>,
-        /// The Project of its Trigger, which says who may try a guard.
-        #[arg(long)]
-        project: Option<String>,
-        #[arg(long)]
-        json: bool,
-    },
+    TestGuard(GuardTry),
     /// The heartbeat: its last tick, its interval and the global pause.
     Health {
         #[arg(long)]
@@ -295,30 +286,7 @@ pub fn run_trigger(action: TriggerAction) -> Result<()> {
                 print!("{}", fire_lines(&fires));
             }
         }
-        TriggerAction::TestGuard {
-            guard,
-            repo,
-            project,
-            json,
-        } => {
-            let repo = repo.as_deref().map(absolute_path).transpose()?;
-            let result = daemon
-                .post(
-                    "/triggers/guard/test",
-                    Some(&json!({
-                        "guard_command": guard,
-                        "target_repo": repo,
-                        "project_id": project,
-                    })),
-                )?
-                .ok()?
-                .json()?;
-            if json {
-                print_json(&result);
-            } else {
-                print!("{}", guard_text(&result));
-            }
-        }
+        TriggerAction::TestGuard(asked) => try_guard(&daemon, asked)?,
         TriggerAction::Health { json } => {
             let health = daemon.get("/triggers/health")?.ok()?.json()?;
             if json {

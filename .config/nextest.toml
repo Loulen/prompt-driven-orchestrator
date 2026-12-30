@@ -2,12 +2,14 @@
 
 # The longest tests start first. nextest starts tests in the order of their names: a long
 # one met late in a shard kept one CPU busy, and the others idle, long after the rest.
-# Durations on the CI's runner: 36 s and 30 s; the next one takes 15 s.
+# Durations on the CI's runner: 36 s and 30 s, and 31 s that wait for a late answer; the next
+# one takes 15 s.
 [[profile.default.overrides]]
 filter = '''
 binary_id(pdo-daemon::it) & (
   test(/^provided_runner_archive_clone::the_clones_files_and_unpushed_commits_refuse/)
   | test(=harness_dialog::the_answer_exiting_the_harness_fails_the_node_on_the_embedded_runner)
+  | test(=cli_waits_past_thirty_seconds::a_command_waits_for_an_answer_that_takes_more_than_thirty_seconds)
 )
 '''
 priority = 100

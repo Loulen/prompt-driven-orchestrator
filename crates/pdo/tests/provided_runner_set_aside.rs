@@ -432,7 +432,7 @@ async fn a_start_of_its_pipeline_manager_resumes_it_first() {
 }
 
 /// A daemon over `root`, its Runners as [`on_two_runners`] says.
-async fn daemon_at(root: &Path) -> Fixture {
+pub(crate) async fn daemon_at(root: &Path) -> Fixture {
     ensure_pdo_on_path();
     let (extension, control) = TestExtension::new(Refusal::Nothing);
     let mut setup = RunnerSetup::under(root);
@@ -446,7 +446,7 @@ async fn daemon_at(root: &Path) -> Fixture {
 
 /// `w` at work on [`RUNNER`] in the repository `root`, its conversation in
 /// the daemon's mirror, then waiting with its Point de reprise pushed.
-async fn waiting_in(root: &Path, f: &Fixture, run_id: &str) {
+pub(crate) async fn waiting_in(root: &Path, f: &Fixture, run_id: &str) {
     wait_node(&f.daemon, run_id, "w", "running").await;
     let clone = runner_worktree(&f.daemon, run_id).await;
     let sid = f.daemon.pinned_session_id(run_id, "w").await;

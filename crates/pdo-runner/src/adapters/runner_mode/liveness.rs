@@ -11,7 +11,7 @@ use tracing::info;
 
 use super::RunnerSide;
 use crate::domain::contract::{
-    AttemptKey, Iterations, NodeCommand, NodeTail, RunnerEvent, SessionProbe,
+    AttemptKey, HostDiagnostics, Iterations, NodeCommand, NodeTail, RunnerEvent, SessionProbe,
     HOST_DIAGNOSTICS_REVISION,
 };
 use crate::domain::guarantees::to_epoch_ms;
@@ -21,6 +21,12 @@ use crate::domain::session_end::session_end_reason;
 /// it to come.
 const STATUS_GRACE: Duration = Duration::from_secs(3);
 
+/// How long a dead pane waits for the beat that reads it: tmux's default, or
+/// twelve beats when they are slower.
+pub(super) fn dead_pane_grace(heartbeat: Duration) -> Duration {
+    pdo_session::adapters::tmux::DEAD_PANE_GRACE.max(heartbeat * 12)
+}
+
 impl RunnerSide {
     /// The heartbeat and the probes of every session launched here. A
     /// session found dead is closed (its pane read first, when tmux kept it)
@@ -28,16 +34,16 @@ impl RunnerSide {
     /// `SessionEnded` before its probe: the decision side interrupts the node with
     /// its exit status and its last lines.
     pub(super) fn beat(&self) {
-        let sessions: Vec<String> = self
+        // The launch each session came from when this beat looked, and the
+        // Tentative it ran: a session the daemon killed, or launched again
+        // under the same name, meanwhile is neither told dead nor dropped
+        // from the probes.
+        let seen = self
             .sessions
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .cloned()
-            .collect();
-        // The Tentative each session ran when this beat looked: a session
-        // the daemon killed, or relaunched under the same name, meanwhile is
-        // neither told dead nor dropped from the probes.
+            .seen();
+        let sessions: Vec<String> = seen.keys().cloned().collect();
         let tracked: HashMap<String, AttemptKey> = self
             .tentatives
             .lock()
@@ -66,7 +72,6 @@ impl RunnerSide {
                 closed_ms: self.tmux.session_closed_at(session).map(to_epoch_ms),
             })
             .collect();
-        // A session reported dead once is no longer probed.
         let dead: Vec<String> = probes
             .iter()
             .filter(|p| !p.alive)
@@ -96,26 +101,37 @@ impl RunnerSide {
             }
         }
         self.embedded.emit(RunnerEvent::Heartbeat);
+        self.report_sessions(probes, dead, &seen, host);
+        if let Some(disk) = self.disk_report() {
+            self.embedded.emit(disk);
+        }
+    }
+
+    /// Send the `probes` of a beat that looked when the sessions were `seen`.
+    /// Those it found `dead` are told so once, then no longer probed; one
+    /// launched again since is left out of the report and stays probed: the
+    /// death is the earlier session's. Sent with the sessions held: a launch
+    /// is answered after it is counted, so the daemon never reads a death
+    /// behind the answer to a launch this report did not know of.
+    fn report_sessions(
+        &self,
+        mut probes: Vec<SessionProbe>,
+        dead: Vec<String>,
+        seen: &HashMap<String, u64>,
+        host: Option<HostDiagnostics>,
+    ) {
+        let mut pending = self.exits_pending.lock().unwrap_or_else(|e| e.into_inner());
+        let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        probes.retain(|p| p.alive || !sessions.launched_since(&p.session, seen));
         self.embedded.emit(RunnerEvent::SessionsProbe {
             sessions: probes,
             host,
         });
-        if let Some(disk) = self.disk_report() {
-            self.embedded.emit(disk);
-        }
-        let tentatives = self.tentatives.lock().unwrap_or_else(|e| e.into_inner());
-        let mut pending = self.exits_pending.lock().unwrap_or_else(|e| e.into_inner());
-        let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
         for session in dead {
-            // Relaunched since this beat looked: the new session is probed.
-            if tentatives
-                .get(&session)
-                .is_some_and(|now| tracked.get(&session) != Some(now))
-            {
-                continue;
-            }
             pending.remove(&session);
-            sessions.remove(&session);
+            if !sessions.launched_since(&session, seen) {
+                sessions.remove(&session);
+            }
         }
     }
 
@@ -143,7 +159,7 @@ impl RunnerSide {
         self.sessions
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(session.to_string());
+            .launched(session);
         self.tentatives
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -219,3 +235,6 @@ pub(super) fn harness_missing(side: &RunnerSide, command: &NodeCommand) -> Optio
         &pdo_harness::adapters::binary_path::harness_probe_path(),
     ))
 }
+
+#[cfg(test)]
+mod tests;

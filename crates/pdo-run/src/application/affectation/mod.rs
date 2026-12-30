@@ -19,6 +19,7 @@ use std::sync::Arc;
 use pdo_extension_api::{AssignmentRefusal, AssignmentRequest, RunnerId};
 use pdo_pipeline::domain::pipeline::PipelineDef;
 use pdo_runner::application::registry::Placed;
+use pdo_runner::application::relay::RunOwner;
 use tracing::{error, info, warn};
 
 use crate::application::create_run::CreateRunRequest;
@@ -28,7 +29,7 @@ use crate::domain::event::{Event, EventKind};
 use crate::domain::projection;
 use crate::domain::projection::interrupt_payload;
 use crate::domain::runner_loss::lost_reason;
-use crate::domain::state::LapAtWork;
+use crate::domain::state::{LapAtWork, RunState};
 use crate::Runs;
 
 mod declared_stop;
@@ -45,6 +46,15 @@ pub use relaunch::Moved;
 pub use crate::domain::runner_loss::{
     iteration_lost_its_runner, runner_lost_by, runner_lost_since_assignment, RUNNER_LOST,
 };
+
+/// For whom the git operations of the Run `state` are made on a provided
+/// Runner, as its journal says.
+pub(crate) fn owner_of(state: &RunState) -> RunOwner {
+    RunOwner {
+        actor: state.created_by.clone(),
+        project: state.project_id.clone(),
+    }
+}
 
 /// What the creation of a Run decided about its Runner.
 #[derive(Default)]
@@ -250,7 +260,7 @@ impl Runs {
                 &RunnerId::new(runner.clone()),
                 &repo,
                 Path::new(workspace),
-                state.created_by.clone(),
+                owner_of(&state),
             );
             if state.status.is_terminal() {
                 self.runners().mark_ended(&run_id);

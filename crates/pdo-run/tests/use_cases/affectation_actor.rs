@@ -1,7 +1,7 @@
-//! The creator of a Run on a provided Runner runs it again once the daemon
-//! rebuilt what it knows of it: a restart reading its `RunAssigned`, a Runner
-//! back declaring its sessions. The Run's git operations ask that creator's
-//! credentials, never the local operator's.
+//! The git operations of a Run on a provided Runner ask the credentials of
+//! its creator, in its Projet, once the daemon rebuilt what it knows of it: a
+//! restart reading its `RunAssigned` or resuming its preparation, a Runner
+//! back declaring its sessions. Never the local operator's, nor in no Projet.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -15,7 +15,7 @@ use pdo_run::domain::event::EventKind;
 use pdo_run::domain::state::RunStatus;
 use pdo_runner::adapters::remote::{RemoteTimeouts, RemoteWiring};
 use pdo_runner::application::registry::Declaration;
-use pdo_runner::application::relay::{AgentApi, NetworkGit};
+use pdo_runner::application::relay::{AgentApi, NetworkGit, RunOwner};
 use pdo_runner::application::{BoxFuture, RunnerConnector, RunnerRegistry};
 use pdo_runner::domain::contract::{AgentCall, AgentReply, DeclaredSession};
 
@@ -23,13 +23,13 @@ use crate::fakes::*;
 
 pub(crate) const RUN: &str = "20261217-000001-abc0001";
 
-/// A `NetworkGit` recording the actor of every credentials asked.
+/// A `NetworkGit` recording the owner of every credentials asked.
 #[derive(Default)]
-pub(crate) struct SeenActors(Mutex<Vec<Option<Actor>>>);
+pub(crate) struct SeenOwners(Mutex<Vec<RunOwner>>);
 
-impl NetworkGit for SeenActors {
-    fn credentials(&self, _url: &str, actor: Option<&Actor>, _clone: bool) -> GitCredentials {
-        self.0.lock().unwrap().push(actor.cloned());
+impl NetworkGit for SeenOwners {
+    fn credentials(&self, _url: &str, owner: &RunOwner, _clone: bool) -> GitCredentials {
+        self.0.lock().unwrap().push(owner.clone());
         GitCredentials::daemon()
     }
 }
@@ -67,7 +67,7 @@ impl AgentApi for NoApi {
     }
 }
 
-fn wiring(git: Arc<SeenActors>) -> RemoteWiring {
+fn wiring(git: Arc<SeenOwners>) -> RemoteWiring {
     let local: Arc<dyn pdo_runner::Runner> = pdo_runner::adapters::embedded::testing::runner(
         Arc::new(pdo_runner::adapters::embedded::testing::FakeTmux::default()),
         Arc::new(pdo_runner::application::transport::Discard),
@@ -91,7 +91,7 @@ fn wiring(git: Arc<SeenActors>) -> RemoteWiring {
 
 /// A world whose Runner `r1` is provided, its git credentials seen by
 /// `seen`; the world's repository has an `origin`.
-pub(crate) fn world_seeing(seen: &Arc<SeenActors>) -> (World, RemoteWiring) {
+pub(crate) fn world_seeing(seen: &Arc<SeenOwners>) -> (World, RemoteWiring) {
     let wiring = wiring(seen.clone());
     let connector: Arc<dyn RunnerConnector> = Arc::new(wiring.clone());
     let registry = RunnerRegistry::new(
@@ -121,9 +121,35 @@ fn alice() -> Actor {
     }
 }
 
-/// The relay Run `RUN`, created by `creator`, assigned to `r1`.
+/// Alice, in the Projet `payments`.
+fn alices() -> RunOwner {
+    RunOwner {
+        actor: Some(alice()),
+        project: Some("payments".into()),
+    }
+}
+
+/// The relay Run `RUN` of `owner`, as its `RunStarted` says it.
+async fn started_run(w: &World, owner: RunOwner) {
+    let mut started = serde_json::json!({ "created_by": owner.actor });
+    if let Some(project) = owner.project {
+        started["project_id"] = project.into();
+    }
+    seed_relay_with(w, RUN, started).await;
+}
+
+/// The relay Run `RUN`, created by `creator` in no Projet, assigned to `r1`.
 pub(crate) async fn assigned_run(w: &World, creator: Option<Actor>) {
-    seed_relay_with(w, RUN, serde_json::json!({ "created_by": creator })).await;
+    let owner = RunOwner {
+        actor: creator,
+        project: None,
+    };
+    assigned_run_of(w, owner).await;
+}
+
+/// The relay Run `RUN` of `owner`, assigned to `r1`.
+async fn assigned_run_of(w: &World, owner: RunOwner) {
+    started_run(w, owner).await;
     let mut assigned = event(RUN, EventKind::RunAssigned, None);
     assigned.payload = Some(serde_json::json!({
         "runner": "r1",
@@ -132,47 +158,90 @@ pub(crate) async fn assigned_run(w: &World, creator: Option<Actor>) {
     w.runs.append_event().execute(&assigned).await.unwrap();
 }
 
-/// The actor the next fetch of the Run's mirror asks credentials for.
-fn fetch_actor(seen: &SeenActors, fetch: impl FnOnce()) -> Option<Option<Actor>> {
+/// The owner the next fetch of the Run's mirror asks credentials for.
+fn fetch_owner(seen: &SeenOwners, fetch: impl FnOnce()) -> Option<RunOwner> {
     seen.0.lock().unwrap().clear();
     fetch();
     seen.0.lock().unwrap().last().cloned()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_restart_restores_the_run_with_its_creator() {
-    let seen = Arc::new(SeenActors::default());
+async fn a_restart_restores_the_run_with_its_creator_and_its_project() {
+    let seen = Arc::new(SeenOwners::default());
     let (w, _) = world_seeing(&seen);
-    assigned_run(&w, Some(alice())).await;
+    assigned_run_of(&w, alices()).await;
 
     w.runs.load_assignments().await.unwrap();
 
     assert_eq!(state(&w, RUN).created_by, Some(alice()));
-    let actor = fetch_actor(&seen, || {
+    let owner = fetch_owner(&seen, || {
         let _ = w.runs.runners().reset_mirror(RUN, w.repo.path());
     });
-    assert_eq!(actor, Some(Some(alice())));
+    assert_eq!(owner, Some(alices()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_restores_a_run_without_creator_to_the_local_operator() {
-    let seen = Arc::new(SeenActors::default());
+    let seen = Arc::new(SeenOwners::default());
     let (w, _) = world_seeing(&seen);
     assigned_run(&w, None).await;
 
     w.runs.load_assignments().await.unwrap();
 
-    let actor = fetch_actor(&seen, || {
+    let owner = fetch_owner(&seen, || {
         let _ = w.runs.runners().reset_mirror(RUN, w.repo.path());
     });
-    assert_eq!(actor, Some(None));
+    assert_eq!(owner, Some(RunOwner::default()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_runner_back_reattaching_a_run_restores_it_with_its_creator() {
-    let seen = Arc::new(SeenActors::default());
-    let (w, wiring) = world_seeing(&seen);
+async fn a_restart_restores_a_run_in_no_project_to_its_creator_alone() {
+    let seen = Arc::new(SeenOwners::default());
+    let (w, _) = world_seeing(&seen);
     assigned_run(&w, Some(alice())).await;
+
+    w.runs.load_assignments().await.unwrap();
+
+    let owner = fetch_owner(&seen, || {
+        let _ = w.runs.runners().reset_mirror(RUN, w.repo.path());
+    });
+    let expected = RunOwner {
+        actor: Some(alice()),
+        project: None,
+    };
+    assert_eq!(owner, Some(expected));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_during_the_preparation_resumes_it_for_its_creator_in_its_project() {
+    let seen = Arc::new(SeenOwners::default());
+    let (w, _) = world_seeing(&seen);
+    started_run(&w, alices()).await;
+    let mut preparing = event(RUN, EventKind::RunPreparing, None);
+    preparing.payload = Some(serde_json::json!({
+        "runner": "r1",
+        "runner_name": "Box 1",
+        "phase": "cloning",
+    }));
+    w.runs.append_event().execute(&preparing).await.unwrap();
+
+    w.runs.resume_preparing_runs().await;
+
+    // The push of its branch, the first thing the preparation asks.
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while seen.0.lock().unwrap().is_empty() {
+        assert!(std::time::Instant::now() < deadline, "nothing was asked");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let owners = seen.0.lock().unwrap().clone();
+    assert!(owners.iter().all(|owner| *owner == alices()), "{owners:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_back_reattaching_a_run_restores_it_with_its_creator_and_its_project() {
+    let seen = Arc::new(SeenOwners::default());
+    let (w, wiring) = world_seeing(&seen);
+    assigned_run_of(&w, alices()).await;
     w.runs
         .append_event()
         .execute(&event(RUN, EventKind::NodeStarted, Some("worker")))
@@ -198,15 +267,15 @@ async fn a_runner_back_reattaching_a_run_restores_it_with_its_creator() {
         })
         .await;
 
-    let actor = fetch_actor(&seen, || {
+    let owner = fetch_owner(&seen, || {
         let _ = on.reset_mirror(RUN, w.repo.path());
     });
-    assert_eq!(actor, Some(Some(alice())));
+    assert_eq!(owner, Some(alices()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_retry_that_cannot_move_an_ended_run_off_its_lost_runner_leaves_it_ended() {
-    let (w, _) = world_seeing(&Arc::new(SeenActors::default()));
+    let (w, _) = world_seeing(&Arc::new(SeenOwners::default()));
     assigned_run(&w, Some(alice())).await;
     let r1 = RunnerId::new("r1");
     w.runs.runners().record(RUN, Some(r1.clone()));

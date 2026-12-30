@@ -37,7 +37,8 @@ impl Terminals {
     }
 
     /// Attach `session` for `stream`; its output goes on the link until the
-    /// attach ends.
+    /// attach ends. Attached when it returns: called in the order of the
+    /// link, it leaves nothing that follows without its terminal.
     pub(crate) fn open(
         &self,
         side: &Arc<RunnerSide>,
@@ -159,3 +160,6 @@ impl Terminals {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

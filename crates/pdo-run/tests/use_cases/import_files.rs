@@ -9,7 +9,7 @@ use pdo_run::application::import_files::{ImportError, ImportFile, ImportedFile};
 use pdo_run::domain::event::EventKind;
 use pdo_runner::domain::seed_batches::MAX_SHIPPED_BYTES;
 
-use crate::affectation_actor::{assigned_run, world_seeing, SeenActors};
+use crate::affectation_actor::{assigned_run, world_seeing, SeenOwners};
 use crate::fakes::*;
 
 const RUN: &str = crate::affectation_actor::RUN;
@@ -23,7 +23,7 @@ fn file(name: &str, len: usize) -> ImportFile {
 
 /// A world whose Run is on a Runner that cannot be reached, `worker` running.
 async fn on_an_unreachable_runner() -> World {
-    let (w, _) = world_seeing(&Arc::new(SeenActors::default()));
+    let (w, _) = world_seeing(&Arc::new(SeenOwners::default()));
     assigned_run(&w, None).await;
     w.runs
         .append_event()

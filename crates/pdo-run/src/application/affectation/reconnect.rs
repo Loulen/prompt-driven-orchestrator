@@ -24,7 +24,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tracing::{debug, error, info, warn};
 
 use super::declared_stop::stop_declared;
-use super::runner_lost_since_assignment;
+use super::{owner_of, runner_lost_since_assignment};
 use crate::application::events::{append_event, load_events};
 use crate::application::node::reattach::enter_same_tentative;
 use crate::application::paths::{effective_repo_root, run_dir};
@@ -83,7 +83,7 @@ impl Runs {
                     run_id,
                     daemon_root: repo,
                     workspace_root: PathBuf::from(workspace),
-                    actor: state.created_by.clone(),
+                    owner: owner_of(&state),
                 },
             ));
         }
@@ -184,7 +184,7 @@ impl Runs {
         let repo = effective_repo_root(self, state);
         if let Some(workspace) = &state.affectation.runner_workspace {
             let workspace = std::path::Path::new(workspace);
-            on.restore(&run_id, &repo, workspace, state.created_by.clone());
+            on.restore(&run_id, &repo, workspace, owner_of(state));
         }
         if let Err(e) = append_event(self, &on_runner(state, runner, None)).await {
             error!("run {run_id}: Runner `{runner}` back, not recorded: {e:#}");

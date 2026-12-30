@@ -7,6 +7,7 @@ pub mod advance;
 mod children_binding;
 mod completion_head;
 pub mod frontmatter;
+mod held_end;
 pub mod interpreter;
 mod lap_release;
 pub mod node_completion;

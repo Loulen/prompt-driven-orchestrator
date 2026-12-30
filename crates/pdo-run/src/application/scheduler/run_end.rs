@@ -11,24 +11,26 @@
 //! end, and a Run that ended is not parked (CORE-678). An end also holds the
 //! pauses back (`Runs::hold_end`): a pause is there for it to see, or refused.
 //!
+//! What still works when the Run ends is stopped, on the log before the end, or
+//! the Run that is over would show it `running` for ever (CORE-720).
+//!
 //! The end a node asked for comes before the normal one: whichever pass ends the
 //! Run first writes it (`domain::asked_end`).
 //!
 //! The locks are not reentrant: never call these while holding one.
 
-use tracing::{error, info, warn};
+use tracing::{error, info};
 
-use crate::application::events::{
-    append_event, emit_loop_action, emit_run_event, reload_run_state,
-};
+use crate::application::events::{emit_loop_action, emit_run_event, reload_run_state};
 use crate::application::node::spawn::SpawnContext;
-use crate::application::node::stop_at_work::{reap_stopped, record_stops, stop_nodes_at_work};
+use crate::application::node::stop_at_work::{freeze_at_work, stop_nodes_at_work};
 use crate::application::scheduler::advance::should_complete_run;
 use crate::application::scheduler::frontmatter::resolve_completed_frontmatter;
+use crate::application::scheduler::held_end::HeldEnd;
 use crate::application::scheduler::interpreter::ActionOutcome;
 use crate::application::scheduler::prune::append_auto_skips;
 use crate::domain::asked_end::{asked_end, AskedEnd};
-use crate::domain::event::{Event, EventKind};
+use crate::domain::event::EventKind;
 use crate::domain::on_demand::started_nodes_alive;
 use crate::domain::projection::interrupt_payload;
 use crate::domain::scheduler::{unreachable_nodes, waits_with_its_loop, SchedulerAction};
@@ -41,29 +43,45 @@ const RUN_HALTED: &str = "the Run halted while this node was at work";
 /// End the Run as its node says, unless it ended meanwhile, or is paused: the
 /// end is then read off the log on the resume ([`end_if_asked`]).
 pub(crate) async fn end_by_node(state: &Runs, run_id: &str, end: &AskedEnd) {
-    let _end_held = state.hold_end().await;
-    match reload_run_state(state, run_id).await {
-        Some((_, run)) if !may_end(&run) => {
+    freeze_before_asked_end(state, run_id).await;
+    let mut held = HeldEnd::hold(state).await;
+    match reload_run_state(state, run_id).await.map(|(_, run)| run) {
+        Some(run) if !may_end(&run) => {
             info!("run {run_id} is {:?}: not ended by its node", run.status);
         }
-        _ => {
-            append_end(state, run_id, end.event_kind(), Some(end.payload())).await;
+        run => {
+            let payload = Some(end.payload());
+            held.write(run_id, run.as_ref(), end.event_kind(), payload)
+                .await;
         }
     }
+    held.release();
 }
 
 /// End the Run if one of its nodes asked for it and it is still to do. Returns
 /// the end written.
 pub(crate) async fn end_if_asked(state: &Runs, run_id: &str) -> Option<AskedEnd> {
-    let _end_held = state.hold_end().await;
-    write_asked_end(state, run_id).await
+    freeze_before_asked_end(state, run_id).await;
+    let mut held = HeldEnd::hold(state).await;
+    let end = write_asked_end(&mut held, run_id).await;
+    held.release();
+    end
+}
+
+/// [`freeze_at_work`], if the Run is about to end as one of its nodes asked.
+async fn freeze_before_asked_end(state: &Runs, run_id: &str) {
+    if let Some((events, run)) = reload_run_state(state, run_id).await {
+        if may_end(&run) && asked_end(&events).is_some() {
+            freeze_at_work(state, &run);
+        }
+    }
 }
 
 /// [`end_if_asked`], under `hold_end`.
-async fn write_asked_end(state: &Runs, run_id: &str) -> Option<AskedEnd> {
-    let (events, run) = reload_run_state(state, run_id).await?;
+async fn write_asked_end(held: &mut HeldEnd<'_>, run_id: &str) -> Option<AskedEnd> {
+    let (events, run) = reload_run_state(held.state, run_id).await?;
     let end = asked_end(&events).filter(|_| may_end(&run))?;
-    append_end(state, run_id, end.event_kind(), Some(end.payload()))
+    held.write(run_id, Some(&run), end.event_kind(), Some(end.payload()))
         .await
         .then_some(end)
 }
@@ -98,18 +116,15 @@ pub(super) async fn halt(state: &Runs, ctx: &SpawnContext<'_>, message: &str) ->
         }
     }
 
-    let end_held = state.hold_end().await;
+    let mut held = HeldEnd::hold(state).await;
     let run = match still_to_end(state, ctx).await {
         Ok(run) => run,
         Err(outcome) => return outcome,
     };
     // What was launched meanwhile: its stop is recorded before the halt, its
     // session killed once launches may go on.
-    let mut late = Vec::new();
     if let Some(run) = &run {
-        if let Err(e) = record_stops(state, run, RUN_HALTED, &mut late).await {
-            error!("run {run_id}: halted with a node left at work: {e:#}");
-        }
+        held.stop_at_work(run, RUN_HALTED).await;
         // Judged again: a ▶ or a Retry may have launched one of them since, or
         // what feeds it, and another pass may have skipped it.
         let still_untaken = untaken_branches(ctx, run);
@@ -123,10 +138,7 @@ pub(super) async fn halt(state: &Runs, ctx: &SpawnContext<'_>, message: &str) ->
         Some(serde_json::json!({ "message": message })),
     )
     .await;
-    drop(end_held);
-    if let Some(run) = &run {
-        reap_stopped(state, run, &late);
-    }
+    held.release();
     ActionOutcome::Halted {
         message: message.to_string(),
     }
@@ -135,26 +147,40 @@ pub(super) async fn halt(state: &Runs, ctx: &SpawnContext<'_>, message: &str) ->
 /// Complete the Run. The branches it did not take (read off `run_state`, the
 /// pass's snapshot) end `Skipped`, not pending: a completed Run says which of
 /// its nodes will never run, and a skipped node keeps its ▶ (ADR-0086, « Forcer
-/// un nœud skipped »).
+/// un nœud skipped »). What a stopped node fed does not, as in [`halt`].
 pub(super) async fn complete(
     state: &Runs,
     ctx: &SpawnContext<'_>,
     run_state: &RunState,
 ) -> ActionOutcome {
-    let _end_held = state.hold_end().await;
-    if write_asked_end(state, ctx.run_id).await.is_some() {
+    freeze_at_work(state, run_state);
+    let mut held = HeldEnd::hold(state).await;
+    let outcome = write_completion(&mut held, ctx, run_state).await;
+    held.release();
+    outcome
+}
+
+/// [`complete`], under `hold_end`.
+async fn write_completion(
+    held: &mut HeldEnd<'_>,
+    ctx: &SpawnContext<'_>,
+    run_state: &RunState,
+) -> ActionOutcome {
+    let state = held.state;
+    if write_asked_end(held, ctx.run_id).await.is_some() {
         return ActionOutcome::Completed;
     }
-    match still_to_end(state, ctx).await {
+    let run = match still_to_end(state, ctx).await {
         // Parked since `run_state` was read: only the gesture that lifts the
         // park drives the Run on.
         Ok(Some(run)) if run.is_parked_by_routing() => return ActionOutcome::Progressed,
-        Ok(_) => {}
+        Ok(run) => run,
         Err(outcome) => return outcome,
-    }
+    };
     let skips = untaken_branches(ctx, run_state);
     append_auto_skips(state, ctx.run_id, ctx.pipeline, ctx.artifacts_dir, &skips).await;
-    if append_end(state, ctx.run_id, EventKind::RunCompleted, None).await {
+    let end = EventKind::RunCompleted;
+    if held.write(ctx.run_id, run.as_ref(), end, None).await {
         ActionOutcome::Completed
     } else {
         ActionOutcome::Progressed
@@ -163,22 +189,29 @@ pub(super) async fn complete(
 
 /// Complete the Run if every node of `expected_node_ids` is done
 /// ([`should_complete_run`]) on the log as it is now, or end it as one of them
-/// asked. Returns whether it did.
+/// asked. Returns whether it did. `run_state` is the pass's snapshot: a node
+/// that is not expected may still work.
 pub(super) async fn complete_if_done(
     state: &Runs,
     run_id: &str,
+    run_state: &RunState,
     expected_node_ids: &[String],
     complete_when_awaiting_user: bool,
 ) -> bool {
-    let _end_held = state.hold_end().await;
-    if write_asked_end(state, run_id).await.is_some() {
-        return true;
+    freeze_at_work(state, run_state);
+    let mut held = HeldEnd::hold(state).await;
+    let mut ended = write_asked_end(&mut held, run_id).await.is_some();
+    if !ended {
+        let run = reload_run_state(state, run_id).await.map(|(_, run)| run);
+        let done = run
+            .filter(|run| should_complete_run(run, expected_node_ids, complete_when_awaiting_user));
+        if let Some(run) = &done {
+            let end = EventKind::RunCompleted;
+            ended = held.write(run_id, Some(run), end, None).await;
+        }
     }
-    let Some((_, run)) = reload_run_state(state, run_id).await else {
-        return false;
-    };
-    should_complete_run(&run, expected_node_ids, complete_when_awaiting_user)
-        && append_end(state, run_id, EventKind::RunCompleted, None).await
+    held.release();
+    ended
 }
 
 /// Why a Run is parked.
@@ -278,33 +311,6 @@ pub(super) async fn open_lap(
     }
     emit_loop_action(state, run_id, action).await;
     ActionOutcome::Progressed
-}
-
-/// Append the end of a Run just read, under `hold_end`, as not over yet. Returns
-/// whether the log holds it: the transition guard may still refuse a
-/// `RunCompleted`, and the end-of-Run work must not follow.
-async fn append_end(
-    state: &Runs,
-    run_id: &str,
-    kind: EventKind,
-    payload: Option<serde_json::Value>,
-) -> bool {
-    let end = Event {
-        id: None,
-        run_id: run_id.to_string(),
-        ts: pdo_kernel::clock::now_iso(),
-        kind,
-        node_id: None,
-        iter: None,
-        payload,
-    };
-    match append_event(state, &end).await {
-        Ok(_) => true,
-        Err(e) => {
-            warn!("run {run_id} not ended ({:?}): {e:#}", end.kind);
-            false
-        }
-    }
 }
 
 /// The nodes of the branches `run` did not take, each with why.

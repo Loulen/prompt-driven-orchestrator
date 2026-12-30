@@ -1,11 +1,12 @@
-//! Stop what is still at work in a Run about to end without it: `cancel_run`,
-//! and the halt of an edge into `End` with a `reason:`.
+//! Stop what is still at work in a Run about to end without it: a cancel, a
+//! halt, and every other end (`scheduler::run_end`), or the Run that is over
+//! would show it `running` for ever.
 
 use anyhow::Context;
 
 use crate::application::events::append_event;
 use crate::application::node::primitives::{self, StopNodeParams};
-use crate::application::node::reap::reap_node_session;
+use crate::application::node::reap::{freeze_node_pane, reap_node_session};
 use crate::domain::state::{LapAtWork, RunState};
 use crate::Runs;
 
@@ -60,5 +61,16 @@ pub fn reap_stopped(state: &Runs, run: &RunState, stopped: &[(String, i64)]) {
     let sandboxed = !run.sandbox.is_off();
     for (node_id, iter) in stopped {
         reap_node_session(state, &run_dir, &run.run_id, node_id, *iter, sandboxed);
+    }
+}
+
+/// Save the terminal of what is at work in `run`, before the lock that writes
+/// its end: that end starts the end-of-Run tidy, which kills the sessions
+/// without saving theirs, and may come before [`reap_stopped`]. A session
+/// that lives on is still read live.
+pub fn freeze_at_work(state: &Runs, run: &RunState) {
+    let run_dir = crate::application::paths::run_dir(state, run);
+    for LapAtWork { node_id, iter, .. } in run.laps_at_work() {
+        freeze_node_pane(state, &run_dir, &run.run_id, &node_id, iter);
     }
 }

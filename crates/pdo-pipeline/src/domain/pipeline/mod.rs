@@ -17,6 +17,7 @@ mod normalize;
 mod parse;
 mod prompts;
 mod references;
+mod retired_nodes;
 mod start;
 
 pub use definition::{
@@ -47,6 +48,7 @@ pub use normalize::{
 pub use parse::parse_pipeline;
 pub use prompts::{canonical_prompt_path, split_live_prompts};
 pub use references::{dangling_edge_references, resolve_switch_upstream_schema};
+pub use retired_nodes::retired_node_refusals;
 pub use start::{start_leads_nowhere, START_LEADS_NOWHERE};
 
 #[cfg(test)]

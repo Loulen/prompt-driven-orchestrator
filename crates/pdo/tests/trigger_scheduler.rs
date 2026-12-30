@@ -605,6 +605,40 @@ async fn dangling_pipeline_reference_yields_error_outcome_and_stops_firing() {
 }
 
 #[tokio::test]
+async fn a_pipeline_with_a_node_of_a_retired_type_records_why_it_is_refused() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let trigger = create_trigger(&daemon, "audit", "* * * * *").await;
+    let trigger_id = trigger["id"].as_str().unwrap().to_string();
+    let old_loop = PIPELINE_YAML.replace(
+        "edges:\n",
+        "  - { id: n1, name: Laps, type: loop, max_iter: 2, inputs: [{ name: in }, { name: break }], outputs: [{ name: body }, { name: done }] }\nedges:\n",
+    );
+    let pipelines_dir = daemon.repo_root().join(".pdo").join("pipelines");
+    std::fs::write(
+        pipelines_dir.join(format!("{PIPELINE_NAME}.yaml")),
+        old_loop,
+    )
+    .unwrap();
+
+    daemon.force_trigger_due(&trigger_id).await;
+    daemon.run_trigger_tick().await;
+
+    assert!(list_runs(&daemon).await.is_empty());
+    let fires = list_fires(&daemon, &trigger_id).await;
+    assert_eq!(fires[0]["outcome"], "error");
+    let reason = fires[0]["reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains(
+            "Node \"Laps\" has the type \"loop\", which no longer exists. Draw the edge that \
+             goes back to the start of the loop, set its number of laps on the loop, then remove \
+             the node."
+        ),
+        "{}",
+        fires[0]
+    );
+}
+
+#[tokio::test]
 async fn dangling_target_repo_reference_yields_error_outcome() {
     let daemon = TestDaemon::spawn(seed).await.unwrap();
 

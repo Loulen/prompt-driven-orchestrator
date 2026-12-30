@@ -10,6 +10,8 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 
+use pdo_kernel::{Operation, Place, ResourceKind, Verb};
+
 use crate::domain::declared_wait::WaitFacts;
 use crate::domain::launch::ContainerExec;
 use crate::domain::pane::{PaneTarget, ReattachOutcome};
@@ -188,6 +190,16 @@ pub struct ShellTarget {
     pub sandbox: Option<Box<dyn ContainerExec>>,
 }
 
+impl ShellTarget {
+    /// Where the shell opens.
+    pub fn place(&self) -> Place {
+        match self.sandbox {
+            Some(_) => Place::Container,
+            None => Place::Machine,
+        }
+    }
+}
+
 /// The Runs a shell opens in. Implemented by the `run` side.
 pub trait RunShells: Send + Sync {
     fn shell_target<'a>(&'a self, run_id: &'a str)
@@ -231,6 +243,12 @@ pub trait DaemonGauges: Send + Sync {
 pub trait RunProjects: Send + Sync {
     /// The Projets `run_id` is in; none for an unknown Run.
     fn projects_of_run<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Vec<String>>;
+
+    /// Where the shell of `run_id` runs: in the Run's container, or on the
+    /// machine. `None` for an unknown Run, and by default.
+    fn shell_place_of_run<'a>(&'a self, _run_id: &'a str) -> BoxFuture<'a, Option<Place>> {
+        Box::pin(async { None })
+    }
 
     /// The Projets of the Session hébergée `session`, from its record (never
     /// from its name); none by default and for a session not recorded.
@@ -306,6 +324,27 @@ pub async fn projects_of_session(projects: &dyn RunProjects, session: &str) -> V
             None => Vec::new(),
         },
         None => Vec::new(),
+    }
+}
+
+/// `verb` on the session `session`, in its Projets, saying where its terminal
+/// runs when it is a run shell.
+pub async fn operation_on_session(
+    projects: &dyn RunProjects,
+    session: &str,
+    verb: Verb,
+) -> Operation {
+    use crate::domain::names::{parse_session_name, ParsedSession};
+    let operation = Operation::new(ResourceKind::Session, verb)
+        .on(session)
+        .in_projects(projects_of_session(projects, session).await);
+    let place = match parse_session_name(session) {
+        Some(ParsedSession::Shell { run_id }) => projects.shell_place_of_run(&run_id).await,
+        _ => None,
+    };
+    match place {
+        Some(place) => operation.in_place(place),
+        None => operation,
     }
 }
 

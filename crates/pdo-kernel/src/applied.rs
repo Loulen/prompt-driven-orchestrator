@@ -56,16 +56,25 @@ pub(crate) fn allowed(actor: &Actor, operation: &Operation) {
 }
 
 /// Name the entity a creation made: the latest creation of its kind recorded
-/// without an entity gets it.
+/// without an entity gets it, and so do the named actions asked with it (the
+/// guard a new Trigger is created with), which had no target to name either.
 pub(crate) fn created(entity: &EntityRef) {
     let _ = RECORD.try_with(|record| {
         let mut record = record.lock().unwrap();
-        if let Some(creation) = record.iter_mut().rev().find(|applied| {
-            applied.entity.is_none()
-                && applied.operation.resource == entity.kind
-                && applied.operation.verb == Verb::Create
-        }) {
-            creation.entity = Some(entity.clone());
+        let unnamed = |applied: &OperationApplied| {
+            applied.entity.is_none() && applied.operation.resource == entity.kind
+        };
+        let Some(creation) = record
+            .iter()
+            .rposition(|applied| unnamed(applied) && applied.operation.verb == Verb::Create)
+        else {
+            return;
+        };
+        record[creation].entity = Some(entity.clone());
+        for with_it in &mut record[creation + 1..] {
+            if unnamed(with_it) && matches!(with_it.operation.verb, Verb::Action(_)) {
+                with_it.entity = Some(entity.clone());
+            }
         }
     });
 }
@@ -123,6 +132,21 @@ mod tests {
             record[1].entity,
             Some(EntityRef::new(ResourceKind::Run, "r1"))
         );
+    }
+
+    #[tokio::test]
+    async fn an_action_asked_with_a_creation_is_about_the_entity_it_made() {
+        let ((), record) = scope(async {
+            let actor = Actor::LocalOperator;
+            allowed(&actor, &Operation::new(ResourceKind::Trigger, Verb::Create));
+            let action = Verb::Action("write_guard".into());
+            allowed(&actor, &Operation::new(ResourceKind::Trigger, action));
+            created(&EntityRef::new(ResourceKind::Trigger, "t1"));
+        })
+        .await;
+        let named = Some(EntityRef::new(ResourceKind::Trigger, "t1"));
+        assert_eq!(record[0].entity, named);
+        assert_eq!(record[1].entity, named);
     }
 
     #[tokio::test]

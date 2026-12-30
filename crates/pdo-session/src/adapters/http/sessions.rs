@@ -7,7 +7,7 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use pdo_kernel::Actor;
+use pdo_kernel::{Actor, Place};
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -35,6 +35,9 @@ pub struct ShellResponse {
     ok: bool,
     session: String,
     created: bool,
+    /// Where the shell runs: in the Run's container, or on the machine.
+    #[ts(type = "\"container\" | \"machine\"")]
+    place: Place,
 }
 
 /// `GET /sessions` — live NodeRun-session count, configured cap, daemon version,
@@ -114,6 +117,7 @@ pub(super) async fn open_shell(
                 ok: true,
                 session: opened.session,
                 created: opened.created,
+                place: opened.place,
             }),
         )
             .into_response(),

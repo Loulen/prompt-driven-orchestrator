@@ -1,0 +1,14 @@
+---
+level: minor
+api: minor
+---
+
+- An extension can refuse writing the guard of a Trigger (setting, changing, removing or trying it)
+  and still allow editing the rest of the Trigger. The guard then shows locked, with the reason and
+  a ready-made script that makes the same check from the pipeline. The audit journal says who wrote,
+  changed, removed or tried a guard, and `pdo audit` names them.
+- An extension can refuse opening the shell of a Run that runs on the machine and allow it for a
+  sandboxed Run. "Open shell" is then greyed with the reason, and an opened shell says where it runs.
+- Emptying the guard of a Trigger in its form now removes it.
+- Extension API: the Operation `write_guard` on a Trigger, and `Operation::place` (`Place`), which
+  says whether a run shell opens in the container of its Run or on the machine (contract 1.9).

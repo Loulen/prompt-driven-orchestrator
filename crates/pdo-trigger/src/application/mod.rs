@@ -17,6 +17,7 @@ pub mod suspension;
 pub mod test_guard;
 pub mod triggers;
 pub mod update_trigger;
+mod write_guard;
 
 use pdo_kernel::authorization::Denied;
 use pdo_kernel::{Operation, ResourceKind, Verb};
@@ -60,3 +61,6 @@ pub const PAUSE: &str = "pause";
 /// The named action of a guard dry-run (`trigger` × `test_guard`): it runs an
 /// arbitrary command in a repository.
 pub const TEST_GUARD: &str = "test_guard";
+/// The named action of writing a guard (`trigger` × `write_guard`): setting,
+/// changing, removing or trying the command a Trigger runs on the machine.
+pub const WRITE_GUARD: &str = "write_guard";

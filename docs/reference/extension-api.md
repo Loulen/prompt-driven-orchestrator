@@ -252,6 +252,12 @@ in. So is every read the core guards (0.8, CORE-5, below).
   review comment `<run>/<comment>`.
 - `projects` (0.8): the ids of the Projets the Operation is in, without duplicates; empty: **out
   of any Projet**.
+- `place` (contract 1.9, `Operation::place`, a `Place`): where the terminal of the Shell de run it
+  opens runs, `"container"` (its Run is sandboxed) or `"machine"`. Given on `session` × `create`,
+  and on `attach`, `take_control` and `read` of that shell; absent (`None`) on every other
+  Operation. Refuse on a value that is there, never on its absence; the default allows. With
+  `"machine"` refused, « Open shell » is greyed on a Run without Sandbox and still opens in the
+  container of a sandboxed one.
 
 The core fills `projects` for its own Operations:
 
@@ -1951,6 +1957,23 @@ With no extension answering, git runs with the daemon's credentials as before. T
 and the `docker pull` of the sandbox image never ask: they are the instance's.
 
 ### The guard of a Trigger
+
+A guard is a command that runs on the daemon's machine, so writing one is an Operation of its own
+(contract 1.9): `trigger` × `write_guard`, asked besides the one on the Trigger, in the same
+Projets.
+
+| Gesture | Asked, in order |
+| --- | --- |
+| create a Trigger with a guard | `trigger` × `create`, then `write_guard` (no target) |
+| set, change or remove the guard | `trigger` × `update`, then `write_guard` on the Trigger; moved to another Projet by the same edit, in each |
+| try a guard | `trigger` × `test_guard`, then `write_guard` (no target) |
+| edit anything else, the guard left out or sent back as it is | `trigger` × `update` alone: the guard is untouched |
+
+Refused, nothing is saved nor run, and the caller reads the Phrase de refus. The interface locks
+the guard, says that sentence under it and how to make the same check from the pipeline; the rest
+of the Trigger is still edited. A guard in place keeps running whoever wrote it. The audit journal
+has a row for each: `trigger.guard_set`, `guard_changed`, `guard_removed`, `guard_tested`, with who
+did it. A try is never announced as `write_guard` applied: it writes none.
 
 A Trigger's guard acts for whoever answers for the Trigger. Before it runs, `git_env` is asked
 with the `kind` `guard`: its Actor is the Trigger's last editor (else the Trigger itself), its

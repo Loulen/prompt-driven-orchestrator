@@ -1,8 +1,8 @@
-import { FlaskConical } from "lucide-react";
-import GuardTestResult from "../../../trigger/components/GuardTestResult";
+import LockedGuard from "../../../trigger/components/lockedGuard/LockedGuard";
 import { CRON_PRESETS, CRON_TIME_ZONE, cronDependsOnZone } from "../../../trigger/model/cronPresets";
-import { Button, TextInput } from "../../../shared/ui/kit";
+import { TextInput } from "../../../shared/ui/kit";
 import FormRow from "../../../shared/ui/FormRow";
+import GuardField from "./GuardField";
 import { AutoNameBox } from "./RunNameSection";
 import type { NewRunForm } from "../../store/newRun/useNewRunForm";
 
@@ -14,11 +14,10 @@ const clamp = (v: string, max: number) => Math.max(0, Math.min(max, Number(v) ||
 /** Trigger mode only, the When section: name, schedule (#160), guard (#161/#350), overlap (#239). */
 export default function TriggerFields({ form }: { form: NewRunForm }) {
   const {
-    selectedPipeline, repoValid, input, triggerName, setTriggerName, cronPresetId,
+    triggerName, setTriggerName, cronPresetId,
     setCronPresetId, dailyHour, setDailyHour, dailyMinute, setDailyMinute, rawCron, setRawCron,
-    guardCommand, setGuardCommand, guardTest, setGuardTest, guardTesting, guardTestError,
-    setGuardTestError, allowOverlap, setAllowOverlap, maxConcurrent, setMaxConcurrent,
-    promptOptional, resolvedCron, onTestGuard,
+    guardCommand, guardRefusal, allowOverlap, setAllowOverlap, maxConcurrent, setMaxConcurrent,
+    resolvedCron,
   } = form;
   const presets = [...CRON_PRESETS.map((p) => ({ id: p.id, label: SHORT[p.id] ?? p.label, title: p.label })), { id: "custom" as const, label: "Cron", title: "Custom cron" }];
   return (
@@ -102,59 +101,11 @@ export default function TriggerFields({ form }: { form: NewRunForm }) {
       </FormRow>
 
       <FormRow label="Guard" top title="Exit 0 fires, its stdout is the input; non-zero skips. Timeout: Settings › General.">
-        <div className="ln-col ln-grow">
-          <div className="ln-line">
-            <TextInput
-              mono
-              className="ln-grow"
-              placeholder="gh issue list --label ready | grep ."
-              aria-label="Guard command"
-              spellCheck={false}
-              value={guardCommand}
-              onChange={(e) => {
-                setGuardCommand(e.target.value);
-                // A verdict is stale the moment the command changes (#350).
-                setGuardTest(null);
-                setGuardTestError(null);
-              }}
-              data-testid="guard-command-input"
-            />
-            <Button
-              icon={FlaskConical}
-              onClick={onTestGuard}
-              disabled={!guardTesting && (!repoValid || guardCommand.trim().length === 0)}
-              pending={guardTesting && "Testing…"}
-              title={!repoValid ? "Choose a repository first" : "Test guard"}
-              data-testid="guard-test-button"
-            >
-              Test
-            </Button>
-          </div>
-          {guardTestError && (
-            <span className="ln-err" role="alert" data-testid="guard-test-error">
-              {guardTestError}
-            </span>
-          )}
-          {guardTest && (
-            <GuardTestResult
-              result={guardTest}
-              caveat={
-                // The guard passes, but a real fire of a prompt-required
-                // pipeline with no resolved input would be rejected: the
-                // server's rule, read off the actual stdout.
-                guardTest.outcome === "pass" &&
-                guardTest.stdout.trim() === "" &&
-                selectedPipeline &&
-                !promptOptional &&
-                input.trim() === "" ? (
-                  <span className="ln-err" data-testid="guard-test-caveat">
-                    Empty input: the fire would be rejected
-                  </span>
-                ) : undefined
-              }
-            />
-          )}
-        </div>
+        {guardRefusal ? (
+          <LockedGuard command={guardCommand} refusal={guardRefusal} />
+        ) : (
+          <GuardField form={form} />
+        )}
       </FormRow>
 
       <FormRow label="Overlap" title="Off: a tick is skipped while the previous run is live">

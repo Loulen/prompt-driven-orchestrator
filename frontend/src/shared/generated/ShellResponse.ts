@@ -7,4 +7,8 @@
  * attaches via the `WS /sessions/<session>/pty` bridge — this endpoint never spawns
  * an OS terminal (ADR-0005: inline xterm.js is primary).
  */
-export type ShellResponse = { ok: boolean, session: string, created: boolean, };
+export type ShellResponse = { ok: boolean, session: string, created: boolean, 
+/**
+ * Where the shell runs: in the Run's container, or on the machine.
+ */
+place: "container" | "machine", };

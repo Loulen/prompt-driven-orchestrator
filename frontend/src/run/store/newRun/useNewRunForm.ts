@@ -6,6 +6,7 @@ import type { OpenIntent } from "../../model/openIntent";
 import { useNewRunState } from "./useNewRunState";
 import { useOpenIntentSeeding } from "./useOpenIntentSeeding";
 import { useAttachments } from "./useAttachments";
+import { useGuardLock } from "./useGuardLock";
 import { useNewRunSubmit } from "./useNewRunSubmit";
 import { usePipelineOffer } from "./usePipelineOffer";
 import { useLaunchProject } from "./useLaunchProject";
@@ -126,7 +127,9 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
     [state.agentProfiles, state.settings, runProject, myDefault],
   );
   const inheritedAgentLine = inheritedAgentText(inheritedAgent, runProject?.name ?? null);
-  const submit = useNewRunSubmit(state, {
+  // ACD-717: the guard the caller may not write stays as it is.
+  const guard = useGuardLock(open, openIntent, state);
+  const submit = useNewRunSubmit({ ...state, ...guard }, {
     primaryInProject: launch.primaryInProject,
     launchProject: launch.launchProject,
     ambiguousReason: launch.ambiguousReason,
@@ -158,6 +161,7 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
 
   return {
     ...state,
+    ...guard,
     ...launch,
     ...clone,
     repoProject,

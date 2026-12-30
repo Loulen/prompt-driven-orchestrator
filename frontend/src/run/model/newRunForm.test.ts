@@ -818,10 +818,21 @@ describe("buildTriggerCreatePayload / buildTriggerUpdatePayload", () => {
    * `undefined` means "leave unchanged", so clearing a field has to be an explicit `null`.
    * An emptied guard CLEARS it (#162 `Some(None)`); a blank one is simply absent on create.
    */
+  // ACD-717: an untouched guard asks no right to write one, and stays byte for byte.
+  it("sends the guard on a patch only when it changes, blank to remove it", () => {
+    const patch = (guardCommand: string, savedGuard: string) =>
+      buildTriggerUpdatePayload({ ...fields, guardCommand, savedGuard }).guard_command;
+    expect(patch("exit 0\n", "exit 0\n")).toBeUndefined();
+    expect(patch("", "")).toBeUndefined();
+    expect(patch("exit 1", "exit 0")).toBe("exit 1");
+    expect(patch("exit 0", "")).toBe("exit 0");
+    expect(patch("  ", "exit 0")).toBe("");
+  });
+
   it("clears an emptied guard, repo, branch and cap on a patch, and omits them on a create", () => {
-    const blanked = { ...fields, guardCommand: "  ", targetRepo: "  ", sourceBranch: "", allowOverlap: false };
+    const blanked = { ...fields, guardCommand: "  ", savedGuard: "exit 0", targetRepo: "  ", sourceBranch: "", allowOverlap: false };
     expect(buildTriggerUpdatePayload(blanked)).toMatchObject({
-      guard_command: null,
+      guard_command: "",
       target_repo: null,
       source_branch: null,
       max_concurrent: null,

@@ -48,7 +48,7 @@ export default function RunsModals({ pane, runs }: Props) {
       )}
 
       {runShell.shell && (
-        <RunShellModal session={runShell.shell.session} runName={runShell.shell.runName} onClose={runShell.close} />
+        <RunShellModal session={runShell.shell.session} runName={runShell.shell.runName} place={runShell.shell.place} onClose={runShell.close} />
       )}
 
       {confirmRetryAll && (

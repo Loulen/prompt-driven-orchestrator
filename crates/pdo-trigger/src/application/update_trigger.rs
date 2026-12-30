@@ -12,6 +12,7 @@ use serde::Deserialize;
 use tracing::error;
 
 use super::read_access::{named_project, projects_of};
+use super::write_guard::GuardChange;
 use super::{operation, TriggerError};
 use crate::domain::cron_schedule::CronSchedule;
 use crate::domain::rules::{self, EMPTY_NAME, PROMPT_REQUIRED};
@@ -55,6 +56,8 @@ pub struct PatchTriggerRequest {
     pub target_repos: Option<Option<Vec<TargetRepoInput>>>,
     #[serde(default)]
     pub source_branch: Option<Option<String>>,
+    /// Absent or `null` = leave; a blank one = remove; the stored one = leave
+    /// too. Anything else, and a removal, also asks `trigger` × `write_guard`.
     #[serde(default)]
     pub guard_command: Option<Option<String>>,
     #[serde(default)]
@@ -108,21 +111,34 @@ impl Triggers {
         actor: &Actor,
         hint: ActorHint,
         id: &str,
-        req: PatchTriggerRequest,
+        mut req: PatchTriggerRequest,
     ) -> Result<Trigger, TriggerError> {
         let (existing, update) = self
             .load_authorized(actor, Verb::Update, id, "trigger not found")
             .await?;
         // Moved to another Projet: an update there too, so nobody moves a
         // Trigger into a Projet they may not edit.
+        let mut places = vec![update.projects.clone()];
         if let Some(project) = &req.project_id {
             let moved_to = projects_of(named_project(project.as_deref()).as_deref());
             if moved_to != update.projects {
                 self.authorize(
                     actor,
-                    &operation(Verb::Update, Some(id)).in_projects(moved_to),
+                    &operation(Verb::Update, Some(id)).in_projects(moved_to.clone()),
                 )?;
+                places.push(moved_to);
             }
+        }
+        // A guard sent back as it is stored is not written: the edit carries
+        // one only when it changes.
+        let guard = req.guard_command.take().and_then(|after| {
+            GuardChange::between(existing.guard_command.as_deref(), after.as_deref())
+        });
+        if let Some(guard) = &guard {
+            for projects in places {
+                self.authorize_guard(actor, Some(id), projects)?;
+            }
+            req.guard_command = Some(guard.after());
         }
         if req
             .name
@@ -172,6 +188,9 @@ impl Triggers {
             serde_json::to_value(&updated).ok(),
         )
         .await;
+        if let Some(guard) = &guard {
+            self.journal_guard(hint, id, guard).await;
+        }
         Ok(self.with_suspension(updated))
     }
 

@@ -45,7 +45,7 @@ export type RunRowPane = Pick<
   | "visibleRunIds"
   | "runById"
   | "whyNotOnRow"
-> & Partial<Pick<RunsPaneState, "search" | "searching">> &
+> & Partial<Pick<RunsPaneState, "search" | "searching" | "whyNotOpenShell">> &
   RunParentLinkPane &
   RunRowMenuPane;
 
@@ -151,6 +151,7 @@ export default function RunRow({
     pause: whyNot("pause_run"),
     resume: whyNot("resume_run"),
     retryAll: whyNot("retry_all"),
+    openShell: pane.whyNotOpenShell?.(run),
   };
   const canCleanup = !isArchived;
   const canForget = isArchived;

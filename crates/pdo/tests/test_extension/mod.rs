@@ -232,8 +232,8 @@ use pdo::extension_api::{
     Actor, ActorDisplay, Admission, Attributes, Authorization, BugReport, BugReportDestination,
     BugReportSent, CliInvocation, CliOutput, CliSpec, EntityRef, Extension, ExtensionContext,
     ExtensionSkill, GitEnv, GitOperation, GuardEnd, Manifest, NodeEnv, NodeLaunch, Operation,
-    RequestParts, ResourceDeclaration, ResourceKind, SessionLaunch, Slot, TriggerRef, UiCommand,
-    UiContribution, UiContributions, UiLocation, UiSlot, Verb, When,
+    Place, RequestParts, ResourceDeclaration, ResourceKind, SessionLaunch, Slot, TriggerRef,
+    UiCommand, UiContribution, UiContributions, UiLocation, UiSlot, Verb, When,
 };
 use serde_json::Value;
 
@@ -341,11 +341,14 @@ pub enum Refusal {
 }
 
 /// One rule of [`Refusal::Rules`]: a verb on a kind of resource, only in one
-/// Projet and only for one identified caller when given.
+/// place, in one Projet and only for one identified caller when given.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rule {
     pub resource: ResourceKind,
     pub verb: Verb,
+    /// Only an Operation whose terminal runs there; one that names no place is
+    /// not matched.
+    pub place: Option<Place>,
     /// Only an Operation in this Projet (its id); `""`: only an Operation in
     /// no Projet.
     pub project: Option<String>,
@@ -360,7 +363,7 @@ pub struct Rule {
 }
 
 impl Rule {
-    /// `<resource>:<verb>[@<project>][~<actor>][!][?]`.
+    /// `<resource>:<verb>[#<place>][@<project>][~<actor>][!][?]`.
     fn parse(text: &str) -> Result<Self, String> {
         let text = text.trim();
         let (text, concealed) = match text.strip_suffix('?') {
@@ -379,8 +382,16 @@ impl Rule {
             Some((rest, project)) => (rest, Some(project.trim().to_string())),
             None => (rest, None),
         };
+        let (rest, place) = match rest.trim().split_once('#') {
+            Some((rest, "container")) => (rest, Some(Place::Container)),
+            Some((rest, "machine")) => (rest, Some(Place::Machine)),
+            Some((_, other)) => return Err(format!("unknown place `{other}`")),
+            None => (rest, None),
+        };
         let (resource, verb) = rest.trim().split_once(':').ok_or_else(|| {
-            format!("`{text}`: expected none, all, panic or resource:verb[@project][~actor]")
+            format!(
+                "`{text}`: expected none, all, panic or resource:verb[#place][@project][~actor]"
+            )
         })?;
         let resource = ResourceKind::from_wire_name(resource)
             .ok_or_else(|| format!("unknown resource `{resource}`"))?;
@@ -394,6 +405,7 @@ impl Rule {
         Ok(Rule {
             resource,
             verb,
+            place,
             project,
             actor,
             silent,
@@ -404,6 +416,7 @@ impl Rule {
     fn matches(&self, actor: &Actor, operation: &Operation) -> bool {
         operation.resource == self.resource
             && operation.verb == self.verb
+            && (self.place.is_none() || operation.place == self.place)
             && self.project.as_ref().is_none_or(|project| {
                 if project.is_empty() {
                     operation.is_outside_projects()
@@ -422,10 +435,11 @@ impl Refusal {
     /// separated by `,`, each `<resource>:<verb>` with the wire names of both
     /// (`project:update`, `trigger:fire` for the action `fire`, `run:read`,
     /// `a/item:create` for an extension's resource), then optionally
+    /// `#container` or `#machine` (only a terminal that runs there),
     /// `@<project id>` (only in that Projet; a bare `@`: only in no Projet)
     /// and `~<actor>` (only for that identified caller), then `!` (no
     /// sentence for a person) and `?` (a concealed refusal):
-    /// `run:read@p2,repository:read,run:create@,run:create@p2~bob,run:read@p2~bob?`.
+    /// `run:read@p2,repository:read,run:create@,run:create@p2~bob,run:read@p2~bob?,session:create#machine`.
     pub fn parse(text: &str) -> Result<Self, String> {
         match text.trim() {
             "none" => Ok(Refusal::Nothing),
@@ -442,6 +456,7 @@ impl Refusal {
                     [Rule {
                         resource,
                         verb,
+                        place: None,
                         project: None,
                         actor: None,
                         silent: false,
@@ -1430,6 +1445,7 @@ fn a_refusal_reads_from_its_text_form() {
             Rule {
                 resource: ResourceKind::Run,
                 verb: Verb::Read,
+                place: None,
                 project: Some("p2".into()),
                 actor: None,
                 silent: false,
@@ -1438,6 +1454,7 @@ fn a_refusal_reads_from_its_text_form() {
             Rule {
                 resource: ResourceKind::Repository,
                 verb: Verb::Read,
+                place: None,
                 project: None,
                 actor: None,
                 silent: false,
@@ -1446,6 +1463,7 @@ fn a_refusal_reads_from_its_text_form() {
             Rule {
                 resource: ResourceKind::Run,
                 verb: Verb::Create,
+                place: None,
                 project: Some("p2".into()),
                 actor: Some("bob".into()),
                 silent: false,
@@ -1453,6 +1471,19 @@ fn a_refusal_reads_from_its_text_form() {
             },
         ]))
     );
+    let on_the_machine = Refusal::parse("session:create#machine").unwrap();
+    let shell = Operation::new(ResourceKind::Session, Verb::Create);
+    for (operation, refused) in [
+        (shell.clone().in_place(Place::Machine), true),
+        (shell.clone().in_place(Place::Container), false),
+        (shell, false),
+    ] {
+        assert_eq!(
+            on_the_machine.refuses(&Actor::LocalOperator, &operation),
+            refused
+        );
+    }
+    assert!(Refusal::parse("session:create#moon").is_err());
     let silent = Refusal::parse("run:create!,repository:read").unwrap();
     let create = Operation::new(ResourceKind::Run, Verb::Create);
     assert!(silent.refuses(&Actor::LocalOperator, &create));

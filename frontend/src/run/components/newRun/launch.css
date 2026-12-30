@@ -1271,6 +1271,80 @@
     min-width: 0;
     vertical-align: bottom;
   }
+  /* ACD-717: a guard the caller may not write, and the way through the pipeline. */
+  .tg-locked {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--g-1);
+    min-width: 0;
+  }
+  .tg-locked__line {
+    display: flex;
+    align-items: center;
+    gap: var(--g-2);
+    min-width: 0;
+  }
+  .tg-locked__field {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .tg-locked__input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-right: 24px;
+    text-overflow: ellipsis;
+  }
+  .tg-locked__ic {
+    position: absolute;
+    top: 50%;
+    right: 8px;
+    color: var(--text-3);
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+  .tg-locked__why {
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--fs-xs);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .tg-how {
+    width: 468px;
+  }
+  .tg-how__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--g-3);
+    padding: var(--g-2);
+    overflow-y: auto;
+    color: var(--text-2);
+    font-size: var(--fs-sm);
+  }
+  .tg-how__title {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--fs-sm);
+    font-weight: var(--w-strong);
+  }
+  .tg-how__steps {
+    margin: 0;
+    padding-left: 20px;
+    list-style: decimal;
+    line-height: 1.5;
+  }
+  .tg-how__script {
+    max-height: 220px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .tg-how__foot {
+    display: flex;
+    justify-content: flex-end;
+  }
   .tg-guard {
     display: flex;
     flex-direction: column;

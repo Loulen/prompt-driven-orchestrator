@@ -11,8 +11,9 @@
 //!   working directory of `pdo daemon`; the current one by default. Pipelines
 //!   are read from `$PDO_DEMO_ROOT/.pdo/pipelines`, not from `$HOME`.
 //! - `PDO_TEST_EXTENSION_REFUSE`: what the test extension refuses (`none`, `all`,
-//!   `panic`, or rules `<resource>:<verb>[@<project>][~<actor>]` separated by
-//!   `,`, a bare `@` meaning « in no Projet »), `project:update` by default. `POST /ext/test/refusal {"refuse": …}`
+//!   `panic`, or rules `<resource>:<verb>[#<place>][@<project>][~<actor>]`
+//!   separated by `,`, a bare `@` meaning « in no Projet », `#machine` or
+//!   `#container` where the terminal runs), `project:update` by default. `POST /ext/test/refusal {"refuse": …}`
 //!   changes it while the daemon runs (CORE-5: `run:read@<p2>` hides the Runs
 //!   of a Projet, `repository:read` the loupe, `run:create@<p2>` the Projet in
 //!   the New Run form).

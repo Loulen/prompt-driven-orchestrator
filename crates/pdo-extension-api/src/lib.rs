@@ -146,7 +146,7 @@ pub use node_write::{
     NODE_NOT_WAITING_MESSAGE, NODE_WRITE_FAILED, NODE_WRITE_INVALID, NODE_WRITE_MAX_BYTES,
     NODE_WRITE_REFUSED, NODE_WRITE_UNAVAILABLE,
 };
-pub use operation::{Operation, ResourceKind, Verb};
+pub use operation::{Operation, Place, ResourceKind, Verb};
 pub use pipeline_harnesses::{
     HarnessesQuery, HarnessesUnread, PipelineHarnesses, PipelineHarnessesRead, RunAgentChoice,
 };

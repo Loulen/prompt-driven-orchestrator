@@ -83,8 +83,8 @@ pub struct SwitchState {
 /// exhaustiveness anchor**: the `match` in [`RegionStateKind::open_ids`] has no
 /// wildcard arm, so adding a new region-state map to `RunState` means adding a
 /// variant here — and every consumer that iterates [`RegionStateKind::ALL`]
-/// (notably `run_stall_reason`'s open-region defer) then covers it automatically.
-/// Without it, a new region kind falls through to a silent `stalled = false`.
+/// (notably `run_stall_reason`, which gives an open region its grace) then covers
+/// it automatically.
 ///
 /// `switch_states` is deliberately **absent**: a switch is a routing *record*
 /// (`SwitchState` has no `done` flag and no open/close lifecycle), not a region

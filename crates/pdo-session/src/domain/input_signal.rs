@@ -1,5 +1,7 @@
 //! What a chunk of PTY input typed in the browser amounts to, for the Enter
-//! rule of the declared wait ([`super::declared_wait`]). Pure.
+//! rule of the declared wait ([`super::declared_wait`]); and the reading of its
+//! escape sequences, shared with the copy mode rule ([`super::copy_mode`]).
+//! Pure.
 
 /// What a chunk of PTY input from the browser amounts to, for the Enter rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -13,9 +15,39 @@ pub struct InputSignal {
     pub enter: bool,
 }
 
-/// Classify one binary frame from the PTY WebSocket. Escape sequences are
-/// skipped whole: `ESC [ … <final 0x40..=0x7e>` (CSI, which covers arrows, mouse
-/// reports, bracketed-paste markers, focus reports and the DA / cursor-position
+/// Classify one binary frame from the PTY WebSocket. What an escape sequence
+/// or an Alt+key holds never counts ([`strokes`]).
+pub fn classify_input(bytes: &[u8]) -> InputSignal {
+    let mut signal = InputSignal::default();
+    for stroke in strokes(bytes) {
+        match stroke {
+            Stroke::Byte(b'\r' | b'\n') => signal.enter = true,
+            Stroke::Byte(0x20..=0x7e | 0x80..) => signal.typed = true,
+            _ => {}
+        }
+    }
+    signal
+}
+
+/// One element of a frame of terminal input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Stroke {
+    /// A byte outside any escape sequence: a character (or a part of one), or
+    /// a control key.
+    Byte(u8),
+    /// `ESC <byte>`: a key pressed with Alt. It covers a sequence's introducer
+    /// alone at the end of the frame (`ESC [`, Alt+`[`).
+    Alt(u8),
+    /// A whole escape sequence: an arrow, a mouse report, a paste marker, the
+    /// terminal's own answer to a query…
+    Sequence,
+    /// An `ESC` alone: the Escape key.
+    Escape,
+}
+
+/// Read a frame stroke by stroke. Escape sequences are skipped whole: `ESC [ …
+/// <final 0x40..=0x7e>` (CSI, which covers arrows, mouse reports,
+/// bracketed-paste markers, focus reports and the DA / cursor-position
 /// replies), `ESC O <byte>` (SS3 keypad), the control strings `ESC ] …` (OSC),
 /// `ESC P …` (DCS), `ESC _ …` (APC), `ESC ^ …` (PM) and `ESC X …` (SOS) up to
 /// their `ESC \` or BEL terminator, plus a bare `ESC <byte>`.
@@ -27,38 +59,36 @@ pub struct InputSignal {
 /// would be a person typing, and opening a node's terminal would take the
 /// floor (`node_typed`) with no key pressed. A string cut at the frame's end
 /// swallows the rest of the frame.
-pub fn classify_input(bytes: &[u8]) -> InputSignal {
-    let mut signal = InputSignal::default();
+pub(super) fn strokes(bytes: &[u8]) -> impl Iterator<Item = Stroke> + '_ {
     let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b == 0x1b {
-            i += 1;
-            match bytes.get(i) {
-                Some(b'[') => {
+    std::iter::from_fn(move || {
+        let first = *bytes.get(i)?;
+        i += 1;
+        if first != 0x1b {
+            return Some(Stroke::Byte(first));
+        }
+        let Some(&second) = bytes.get(i) else {
+            return Some(Stroke::Escape);
+        };
+        i += 1;
+        if i == bytes.len() {
+            return Some(Stroke::Alt(second));
+        }
+        match second {
+            b'[' => {
+                while let Some(&c) = bytes.get(i) {
                     i += 1;
-                    while let Some(&c) = bytes.get(i) {
-                        i += 1;
-                        if (0x40..=0x7e).contains(&c) {
-                            break;
-                        }
+                    if (0x40..=0x7e).contains(&c) {
+                        break;
                     }
                 }
-                Some(b'O') => i += 2,
-                Some(b']' | b'P' | b'_' | b'^' | b'X') => i = skip_control_string(bytes, i + 1),
-                Some(_) => i += 1,
-                None => {}
             }
-            continue;
+            b'O' => i += 1,
+            b']' | b'P' | b'_' | b'^' | b'X' => i = skip_control_string(bytes, i),
+            _ => return Some(Stroke::Alt(second)),
         }
-        if b == b'\r' || b == b'\n' {
-            signal.enter = true;
-        } else if (0x20..=0x7e).contains(&b) || b >= 0x80 {
-            signal.typed = true;
-        }
-        i += 1;
-    }
-    signal
+        Some(Stroke::Sequence)
+    })
 }
 
 /// The index just past the control string whose body starts at `start`: past

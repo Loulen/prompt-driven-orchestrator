@@ -185,6 +185,7 @@ impl AwaitingTree for RunState {
             dialog: None,
             options: Vec::new(),
             multi: false,
+            secret: None,
         });
     }
 }

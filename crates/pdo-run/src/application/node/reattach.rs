@@ -4,6 +4,7 @@ use tracing::warn;
 
 use crate::application::admission_count::count_global_live_sessions_excluding;
 use crate::application::events::{append_event, reload_run_state};
+use crate::application::node::late_launch::stop_if_moved_on;
 use crate::application::node::launch::find_launch_effort;
 use crate::application::node::launch::find_launch_harness;
 use crate::application::node::launch::find_launch_node_started_payload;
@@ -50,6 +51,39 @@ impl Reentry {
     }
 }
 
+/// The directory a re-attached session of `node_id` opens, or why the node
+/// cannot be re-attached: what is known before its container is brought up.
+pub(crate) fn reentry_dir(
+    state: &Runs,
+    events: &[event::Event],
+    run_state: &state::RunState,
+    node_id: &str,
+    iter: i64,
+) -> Result<std::path::PathBuf, ReattachOutcome> {
+    let node_type = find_node_type(run_state, node_id).unwrap_or("agent");
+    // #248 / ADR-0017: never resume a `script` node via `claude --continue`.
+    if node_type == "script" {
+        return Err(ReattachOutcome::ScriptNode);
+    }
+
+    // #653: the FROZEN isolation of this iteration — re-attaching has to open the
+    // directory the session actually runs in, not the one the document now names.
+    let working_dir = crate::application::paths::node_working_dir(
+        state,
+        run_state,
+        node_id,
+        iter,
+        node_run_isolation(events, run_state, node_id, iter),
+    );
+    // On a provided Runner the directory is the Runner's: an isolated node's
+    // sub-worktree has no copy in the daemon's mirror, and a resume that
+    // finds none there fails saying so.
+    if state.runners().runner_of(&run_state.run_id).is_none() && !working_dir.exists() {
+        return Err(ReattachOutcome::WorkingDirMissing);
+    }
+    Ok(working_dir)
+}
+
 /// Re-attach a node's dead-but-non-terminal session in place (ADR-0049 §3(a)).
 /// `first_message` is what the resumed agent reads first, `None` for a plain
 /// resume (ADR-0133: why it resumes on another Runner). `reentry` says
@@ -77,27 +111,10 @@ pub async fn reattach_node_session(
     launch: Option<ResumedLaunch>,
     issued: Option<event::Event>,
 ) -> ReattachOutcome {
-    let node_type = find_node_type(run_state, node_id).unwrap_or("agent");
-    // #248 / ADR-0017: never resume a `script` node via `claude --continue`.
-    if node_type == "script" {
-        return ReattachOutcome::ScriptNode;
-    }
-
-    // #653: the FROZEN isolation of this iteration — re-attaching has to open the
-    // directory the session actually runs in, not the one the document now names.
-    let working_dir = crate::application::paths::node_working_dir(
-        state,
-        run_state,
-        node_id,
-        iter,
-        node_run_isolation(events, run_state, node_id, iter),
-    );
-    // On a provided Runner the directory is the Runner's: an isolated node's
-    // sub-worktree has no copy in the daemon's mirror, and a resume that
-    // finds none there fails saying so.
-    if state.runners().runner_of(run_id).is_none() && !working_dir.exists() {
-        return ReattachOutcome::WorkingDirMissing;
-    }
+    let working_dir = match reentry_dir(state, events, run_state, node_id, iter) {
+        Ok(dir) => dir,
+        Err(refused) => return refused,
+    };
 
     // A resume restores the model but loses the effort level, so re-pose the level
     // the node was LAUNCHED with, and resume by the pinned session id.
@@ -207,6 +224,11 @@ pub async fn reattach_node_session(
         return ReattachOutcome::ResumeFailed {
             error: e.to_string(),
         };
+    }
+    // CORE-690: answered once its node moved on (a Retry, a Stop), it is
+    // stopped, as a launch's.
+    if stop_if_moved_on(state, &command.key, session_name).await {
+        return ReattachOutcome::Resumed;
     }
     // CORE-61: the resumed session is a session started again, by the Run's
     // creator.

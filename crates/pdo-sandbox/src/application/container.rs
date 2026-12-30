@@ -565,6 +565,7 @@ mod tests {
                 harness_homes: &self.harness_homes,
                 env: &self.env,
                 writable_secondary_gitdirs: &self.writable_gitdirs,
+                private_dir: Path::new("/home/u/.pdo/private/r1"),
             }
         }
     }

@@ -308,6 +308,36 @@ impl TestDaemon {
         })
     }
 
+    /// [`TestDaemon::spawn_at_with_extensions`] whose sandbox wiring runs
+    /// `docker_cmd` instead of the real `docker` (see
+    /// [`TestDaemon::spawn_with_docker_override`]).
+    pub async fn spawn_at_with_extensions_and_docker(
+        repo_root: &Path,
+        extensions: Vec<Box<dyn pdo::extension_api::Extension>>,
+        docker_cmd: String,
+    ) -> Result<Self> {
+        let tempdir = tempfile::tempdir()?;
+        let mut config = DaemonConfig {
+            tmux_cmd_override: Some("exec sleep 600".to_string()),
+            sandbox_home_override: Some(tempdir.path().join("home")),
+            docker_cmd_override: Some(docker_cmd),
+            ..DaemonConfig::default()
+        };
+        pdo::compose(&mut config, extensions, None)?;
+        scrub_host_env();
+        let handle = serve_with_config(
+            SocketAddr::from(([127, 0, 0, 1], 0)),
+            repo_root.to_path_buf(),
+            config,
+        )
+        .await?;
+        Ok(Self {
+            addr: handle.addr,
+            tempdir,
+            handle: Some(handle),
+        })
+    }
+
     /// [`TestDaemon::spawn_at_with_extensions`] with the home the daemon
     /// keeps the extensions' data and the installed executables under chosen:
     /// what a daemon restarted over the same instance finds (CORE-452).

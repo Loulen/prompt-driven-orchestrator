@@ -22,12 +22,15 @@ use pdo_extension_api::channel::{WhoAmI, SECRET_HEADER, WHOAMI_PATH};
 use pdo_kernel::extension_host::Extensions;
 
 use super::host_calls;
+use super::sandbox_floors::SandboxFloors;
 
 /// Which extension each secret belongs to.
 #[derive(Clone, Default)]
 pub struct HostEndpoint {
     /// The registry whose Hosts answer the calls.
     extensions: Extensions,
+    /// What their `impose_sandbox` poses, kept for the next daemon.
+    pub(super) floors: SandboxFloors,
     /// Secret -> the extension's id, `None` until its handshake was accepted:
     /// a process that is not yet an extension speaks for nobody.
     secrets: Arc<RwLock<HashMap<String, Option<String>>>>,
@@ -41,6 +44,7 @@ impl HostEndpoint {
     /// The endpoint of the extensions registered in `extensions`.
     pub fn new(extensions: Extensions) -> Self {
         Self {
+            floors: SandboxFloors::new(extensions.clone()),
             extensions,
             secrets: Arc::default(),
         }
@@ -81,7 +85,7 @@ impl HostEndpoint {
         Router::new()
             .route(WHOAMI_PATH, get(whoami))
             .route(HOST_CALL_PATH, post(host_call))
-            .with_state(self.extensions.clone())
+            .with_state(self.clone())
             .layer(middleware::from_fn_with_state(self.clone(), identify))
     }
 
@@ -120,11 +124,16 @@ async fn identify(
 
 /// One method of the Host, run for the extension the secret names.
 async fn host_call(
-    State(extensions): State<Extensions>,
+    State(endpoint): State<HostEndpoint>,
     Extension(Caller(id)): Extension<Caller>,
     Json(call): Json<HostCall>,
 ) -> Response {
-    match host_calls::run(extensions.host_of(&id), call).await {
+    let imposes = matches!(call, HostCall::ImposeSandbox { .. });
+    let answer = host_calls::run(endpoint.extensions.host_of(&id), call).await;
+    if imposes {
+        endpoint.floors.keep(&id);
+    }
+    match answer {
         Ok(answer) => Json(answer).into_response(),
         Err(why) => (StatusCode::INTERNAL_SERVER_ERROR, why).into_response(),
     }

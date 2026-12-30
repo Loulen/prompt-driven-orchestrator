@@ -44,6 +44,7 @@ function banners(selectedIter: number) {
       killStale={() => {}}
       restartIteration={() => {}}
       retry={() => {}}
+      reopen={() => {}}
       refused={{} as never}
       runId="r1"
       latestPage={grilling}

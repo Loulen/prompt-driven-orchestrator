@@ -139,6 +139,12 @@ pub trait ExtensionHost: Send + Sync {
         None
     }
 
+    /// The Plancher imposé of the Sandbox on the embedded Runner, the highest
+    /// an extension poses. None by default.
+    fn imposed_sandbox(&self) -> Option<super::ImposedSandbox> {
+        None
+    }
+
     /// The Destinations de bug report the extensions offer `actor`, in
     /// registration order (API 0.28). None by default.
     fn bug_report_destinations(&self, _actor: &Actor) -> Vec<OfferedDestination> {

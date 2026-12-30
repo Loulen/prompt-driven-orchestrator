@@ -3,9 +3,118 @@
 
 use std::collections::BTreeSet;
 
+use tokio::sync::OwnedRwLockWriteGuard;
+
 use super::*;
-use crate::application::reopen::{append_reopen_for_route, take_back_skips};
+use crate::application::rearm_sandbox::Rearmed;
+use crate::application::reopen::{append_reopen_for_route, routing_reopens, take_back_skips};
 use crate::domain::graph_resolver::downstream_subgraph_excluding;
+
+/// Who takes back the skips of the branches not taken when a command re-opens
+/// its Run.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Skips {
+    /// The re-open, all of them.
+    Reopen,
+    /// The command itself did, for those it reaches: the others stay.
+    Command,
+}
+
+/// A Run a command on the routing is about to write to: its container up if the
+/// command re-opens it, and nothing else advancing it until the command is
+/// written. The pass that parked it may have been writing its skips: read
+/// halfway, some would be taken back and what follows them left skipped.
+pub(super) struct Held {
+    pub events: Vec<event::Event>,
+    rearmed: Rearmed,
+    reopens: bool,
+    reset: OwnedRwLockWriteGuard<()>,
+}
+
+impl Held {
+    /// Hold `run_state`, which the command re-opens if it `reopens`. The
+    /// container first: it may take minutes, which must hold back nobody.
+    pub(super) async fn take(
+        state: &Arc<Runs>,
+        mut run_state: state::RunState,
+        reopens: fn(&state::RunState) -> bool,
+    ) -> Result<Self, Response> {
+        let run_id = run_state.run_id.clone();
+        loop {
+            let brought_up = reopens(&run_state);
+            let mut rearmed = match rearm_if(state, run_state, brought_up).await {
+                Ok(rearmed) => rearmed,
+                Err(refused) => return Err(refused.into_response()),
+            };
+            let reset = state.begin_reset(&run_id).await;
+            let (events, now) = match load_projected(state, &run_id).await {
+                Ok(loaded) => loaded,
+                Err(refusal) => {
+                    rearmed.settle().await;
+                    return Err(*refusal);
+                }
+            };
+            let reopens_now = reopens(&now);
+            if reopens_now && !brought_up {
+                // Ended or parked meanwhile: its container first.
+                run_state = now;
+                continue;
+            }
+            rearmed.run_state = now;
+            return Ok(Self {
+                events,
+                rearmed,
+                reopens: reopens_now,
+                reset,
+            });
+        }
+    }
+
+    /// The Run as it stands now.
+    pub(super) fn run_state(&self) -> &state::RunState {
+        &self.rearmed.run_state
+    }
+
+    /// Write `command`, then the re-open of the Run if it needs one: the event
+    /// of every command on the routing. `Err`: nothing written.
+    pub(super) async fn issue(
+        self,
+        state: &Runs,
+        command: event::Event,
+        skips: Skips,
+    ) -> anyhow::Result<()> {
+        let Self {
+            rearmed,
+            reopens,
+            reset,
+            ..
+        } = self;
+        if let Err(e) = append_event(state, &command).await {
+            drop(reset);
+            rearmed.settle().await;
+            return Err(e);
+        }
+        if reopens {
+            let ended = &rearmed.run_state;
+            let reopened = match skips {
+                Skips::Reopen => append_reopen(state, ended, "resume_run").await,
+                Skips::Command => append_reopen_for_route(state, &ended.run_id).await,
+            };
+            if let Err(e) = reopened {
+                error!(
+                    "failed to append resume_run after {:?}: {e}",
+                    command.payload
+                );
+                drop(reset);
+                rearmed.settle().await;
+                return Ok(());
+            }
+        }
+        drop(reset);
+        rearmed.mark_ready(state).await;
+        Ok(())
+    }
+}
 
 pub(super) async fn force_route(
     state: Arc<Runs>,
@@ -13,20 +122,16 @@ pub(super) async fn force_route(
     from: String,
     target: String,
 ) -> Response {
-    // Held to the re-open: a pass writing its skips meanwhile would be read
-    // halfway, and leave the target reset but what follows it skipped.
-    let reset = state.begin_reset(&run_id).await;
     let (_, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,
     };
     let pipeline_path = resolve_run_pipeline_path(&state, &run_state);
-    let mut skips = Vec::new();
-    if let Some(pipeline) = std::fs::read_to_string(&pipeline_path)
+    let snapshot = std::fs::read_to_string(&pipeline_path)
         .ok()
         .and_then(|yaml| pipeline::parse_pipeline(&yaml).ok())
-        .map(|p| p.pipeline)
-    {
+        .map(|p| p.pipeline);
+    if let Some(pipeline) = &snapshot {
         let from_ok = pipeline.nodes.iter().any(|n| n.id == from)
             || pipeline.loops.iter().any(|r| r.id == from);
         if !from_ok {
@@ -47,10 +152,14 @@ pub(super) async fn force_route(
             )
                 .into_response();
         }
-        skips = skips_in_the_way(&pipeline, &run_state, &from, &target);
     } else {
         warn!("force_route: pipeline snapshot unreadable for run {run_id}; skipping endpoint validation");
     }
+
+    let held = match Held::take(&state, run_state, routing_reopens).await {
+        Ok(held) => held,
+        Err(refused) => return refused,
+    };
 
     let mut cmd_event = event::Event {
         id: None,
@@ -65,23 +174,13 @@ pub(super) async fn force_route(
             "target": target,
         })),
     };
-    take_back_skips(&state, &run_state, &skips, &mut cmd_event);
-    if let Err(e) = append_event(&state, &cmd_event).await {
+    if let Some(pipeline) = &snapshot {
+        let skips = skips_in_the_way(pipeline, held.run_state(), &from, &target);
+        take_back_skips(&state, held.run_state(), &skips, &mut cmd_event);
+    }
+    if let Err(e) = held.issue(&state, cmd_event, Skips::Command).await {
         return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
     }
-
-    let needs_reopen = matches!(
-        run_state.status,
-        state::RunStatus::Halted | state::RunStatus::Failed
-    ) || (run_state.status == state::RunStatus::AwaitingUser
-        && run_state.awaiting_reason.is_some());
-    if needs_reopen {
-        if let Err(e) = append_reopen_for_route(&state, &run_id).await {
-            error!("failed to append resume_run after force_route: {e}");
-        }
-    }
-
-    drop(reset);
 
     let summary = re_evaluate_after_command(&state, &run_id).await;
     info!("force_route: {from} -> {target} in run {run_id}");

@@ -146,12 +146,15 @@ impl ExtensionSupervisor {
     pub fn boot(self: &Arc<Self>, data_root: PathBuf, bin_root: PathBuf) {
         let store = Store::new(bin_root);
         let records = store.load();
+        let kept = store.clone();
         if self.paths.set(Paths { store, data_root }).is_err() {
             tracing::warn!(
                 "the extension supervisor was started twice; the second start is ignored"
             );
             return;
         }
+        // Before any Run is placed.
+        self.host.floors.restore(&kept, &records);
         {
             let mut entries = self.entries();
             for record in &records {
@@ -270,8 +273,8 @@ impl ExtensionSupervisor {
         self.entries().retain(|e| e.id != id);
     }
 
-    /// The process runs and its extension is registered: record it, name it
-    /// at the host endpoint, and hand it to the task that watches it.
+    /// The process runs and its extension is registered: record it, and hand
+    /// it to the task that watches it.
     pub(super) fn finish(self: &Arc<Self>, id: &str, launched: Launched, record: Option<Record>) {
         let Launched {
             process,
@@ -308,8 +311,7 @@ impl ExtensionSupervisor {
         Some((stop, generation))
     }
 
-    /// Mark `id` running on `target`: name the process at the host endpoint,
-    /// show it, point its hooks at it. `None` when the entry is gone or a
+    /// Mark `id` running on `target`: show it, point its hooks at it. `None` when the entry is gone or a
     /// gesture took it over since `generation` (the caller discards the process).
     pub(super) fn activate(
         &self,
@@ -342,7 +344,6 @@ impl ExtensionSupervisor {
                 .hooks
                 .up(target.clone(), handshake.hooks.clone().map(HookSet::of));
         }
-        self.host.name(&target.secret, id);
         self.offer_skills(id);
         self.extensions.announce_changed();
         Some(stop_rx)

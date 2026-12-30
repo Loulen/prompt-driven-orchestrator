@@ -65,7 +65,7 @@ describe("the canvas ▶ Retry (CORE-206)", () => {
     await play();
     const d = screen.getByRole("dialog", { name: "Retry node Branch?" });
     await act(async () => void fireEvent.click(within(d).getByRole("button", { name: "Retry" })));
-    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "branch");
+    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "branch", undefined);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -88,6 +88,6 @@ describe("the canvas ▶ Retry (CORE-206)", () => {
     render(<Canvas />);
     await play();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "branch");
+    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "branch", undefined);
   });
 });

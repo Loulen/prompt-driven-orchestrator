@@ -16,12 +16,13 @@ use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
 use crate::domain::event::{Event, EventKind};
 use crate::Runs;
 
-/// One lock per Run being reset or advanced, forgotten once nobody holds it.
+/// One lock per Run (being reset or advanced, or its secrets changed),
+/// forgotten once nobody holds it.
 #[derive(Default)]
-pub(crate) struct RunResets(Mutex<HashMap<String, Weak<RwLock<()>>>>);
+pub(crate) struct RunLocks(Mutex<HashMap<String, Weak<RwLock<()>>>>);
 
-impl RunResets {
-    fn of(&self, run_id: &str) -> Arc<RwLock<()>> {
+impl RunLocks {
+    pub(crate) fn of(&self, run_id: &str) -> Arc<RwLock<()>> {
         let mut locks = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(lock) = locks.get(run_id).and_then(Weak::upgrade) {
             return lock;
@@ -47,6 +48,12 @@ impl Runs {
     /// the last launch decided on that read.
     pub(crate) async fn begin_advance(&self, run_id: &str) -> OwnedRwLockReadGuard<()> {
         self.resets.of(run_id).read_owned().await
+    }
+
+    /// Hold `run_id` still: `None` while something advances or resets it, whose
+    /// next event may be long to come.
+    pub(crate) fn hold_still(&self, run_id: &str) -> Option<OwnedRwLockWriteGuard<()>> {
+        self.resets.of(run_id).try_write_owned().ok()
     }
 }
 

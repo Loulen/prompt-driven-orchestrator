@@ -443,7 +443,7 @@ mod tests {
             .find("launchctl bootout \"gui/$(id -u)/com.pdo.daemon\"")
             .expect("KeepAlive would relaunch a job merely killed");
         let wait = body.find("then stop_pid").unwrap();
-        let restore = body.find("cp -f").unwrap();
+        let restore = body.find("\n  put_back ").unwrap();
         let install = body.find("service install --port 5172").unwrap();
         assert!(bootout < wait && wait < restore && restore < install);
         assert!(!body.contains("launchctl kill"));
@@ -645,8 +645,9 @@ mod tests {
         let body = &body[..body.find("\n}\n").unwrap()];
         let stop = body.find("systemctl --user stop pdo").unwrap();
         let binary = body
-            .find("cp -f /home/u/.pdo/update/snapshot/pdo /home/linuxbrew/.linuxbrew/bin/pdo")
-            .unwrap();
+            .find("put_back /home/u/.pdo/update/snapshot/pdo /home/linuxbrew/.linuxbrew/bin/pdo || say rollback")
+            .expect("through the stable path, which may be a link");
+        assert!(!body.contains("cp -f /home/u/.pdo/update/snapshot/pdo "));
         let core_db = body
             .find(
                 "cp -f /home/u/.pdo/update/snapshot/db-0-pdo.db /home/u/.pdo/app/.pdo/pdo.db \

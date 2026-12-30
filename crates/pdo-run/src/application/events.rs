@@ -47,6 +47,8 @@ pub async fn append_event(state: &Runs, event: &event::Event) -> Result<()> {
         // ADR-0136: what the Run left running on its Runner stops, its
         // Pipeline Manager aside. Detached too.
         crate::application::end_of_run::tidy_on_terminal(state, &event.run_id).await;
+        // Its Secrets confiés do not outlive it, archived or not.
+        crate::application::run_secrets::erase_on_end(state, &event.run_id).await;
     }
     // ADR-0133: the Point de reprise of a Run on a provided Runner, pushed at
     // each turn end of a node, deleted at the Run's end. Both detached.

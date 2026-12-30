@@ -17,6 +17,7 @@
 
 use crate::domain::{projection, state};
 use std::collections::HashMap;
+use std::path::Path;
 use tracing::{error, info};
 
 use crate::application::events::load_events;
@@ -86,23 +87,7 @@ pub async fn advance_run(state: &Runs, run_id: &str) -> Vec<Launch> {
     let resolved_vars = resolve_run_variables(&pipeline, &events);
     let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
-    // A guarded exit of a bounded loop reads decided only off its producer's
-    // frontmatter: the projection alone misses a FAIL lap not yet followed by
-    // its next one (ADR-0082).
-    let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-    let ready = if ready.is_empty() {
-        ready
-    } else {
-        let frontmatter_by_node =
-            resolve_completed_frontmatter(&pipeline, &run_state, &artifacts_dir);
-        scheduler_dispatcher::hold_pending_loop_exits(
-            &pipeline,
-            &run_state,
-            ready,
-            &frontmatter_by_node,
-            &resolved_vars,
-        )
-    };
+    let ready = ready_to_spawn(&pipeline, &run_state, &resolved_vars, &artifacts_dir);
     let loop_seed_actions = scheduler::seed_pending_loops(&pipeline, &run_state, &resolved_vars);
 
     if ready.is_empty() && loop_seed_actions.is_empty() {
@@ -138,19 +123,8 @@ pub async fn advance_run(state: &Runs, run_id: &str) -> Vec<Launch> {
             .await;
             return Vec::new();
         }
-        // Don't use [`expected_completion_node_ids`] here: this site must judge
-        // against the *current* (post-YAML-edit) pipeline, not the run's frozen
-        // snapshot, or an edited run stays dangling in Running forever.
-        //
-        // ADR-0086: an on-demand node never launched is not expected — the Run
-        // does not wait for a node only the user may launch.
-        let pipeline_node_ids: Vec<String> = pipeline
-            .nodes
-            .iter()
-            .filter(|n| !crate::domain::on_demand::is_unlaunched(&pipeline, &run_state, &n.id))
-            .map(|n| n.id.clone())
-            .collect();
-        maybe_complete_run(state, run_id, &pipeline_node_ids, &run_state, false).await;
+        let expected = current_node_ids(&pipeline, &run_state);
+        maybe_complete_run(state, run_id, &expected, &run_state, false).await;
         return Vec::new();
     }
 
@@ -197,6 +171,42 @@ pub async fn advance_run(state: &Runs, run_id: &str) -> Vec<Launch> {
         loop_seed_actions.len()
     );
     launches
+}
+
+/// The nodes the scheduler can start now. A guarded exit of a bounded loop
+/// reads decided only off its producer's frontmatter: the projection alone
+/// misses a FAIL lap not yet followed by its next one (ADR-0082).
+pub(super) fn ready_to_spawn(
+    pipeline: &pipeline::PipelineDef,
+    run_state: &state::RunState,
+    vars: &HashMap<String, serde_yaml::Value>,
+    artifacts_dir: &Path,
+) -> Vec<scheduler_dispatcher::ReadySpawn> {
+    let ready = scheduler_dispatcher::compute_ready_to_spawn(pipeline, run_state);
+    if ready.is_empty() {
+        return ready;
+    }
+    let frontmatter = resolve_completed_frontmatter(pipeline, run_state, artifacts_dir);
+    scheduler_dispatcher::hold_pending_loop_exits(pipeline, run_state, ready, &frontmatter, vars)
+}
+
+/// The nodes a Run whose pipeline has no `End` is done with, as the *current*
+/// (post-YAML-edit) pipeline has them.
+///
+/// Don't use [`expected_completion_node_ids`] instead: judged against the Run's
+/// frozen snapshot, an edited Run stays dangling in Running forever.
+///
+/// ADR-0086: an on-demand node never launched is not expected, the Run does
+/// not wait for a node only the user may launch.
+pub(super) fn current_node_ids(
+    pipeline: &pipeline::PipelineDef,
+    run_state: &state::RunState,
+) -> Vec<String> {
+    let nodes = pipeline.nodes.iter();
+    nodes
+        .filter(|n| !crate::domain::on_demand::is_unlaunched(pipeline, run_state, &n.id))
+        .map(|n| n.id.clone())
+        .collect()
 }
 
 /// Spawn each node in `ready_set` through [`spawn_node`].

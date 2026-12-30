@@ -8,7 +8,8 @@
 //!
 //! The writer sends the whole template. What lands in the draft is what it
 //! changed since it last read (or saved) the draft, field by field: what a
-//! participant changed meanwhile, elsewhere, stays.
+//! participant changed meanwhile, elsewhere, stays. It is told the fields that
+//! changed in the draft, not those it asked for.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Weak};
@@ -22,7 +23,6 @@ use crate::application::editor_json::editor_json;
 use crate::application::error::PipelineError;
 use crate::application::pipelines::Pipelines;
 use crate::application::queries::PipelineDetail;
-use crate::domain::draft::changes::changed_fields;
 use crate::domain::draft::notice::DraftNotice;
 use crate::domain::draft::presence::{
     DraftParticipant, PresenceSelection, PresenceState, SelectionKind,
@@ -83,8 +83,7 @@ impl Pipelines {
             return Ok((yaml, room.baseline()));
         }
         let content = room.content();
-        let plain = serde_yaml::to_string(&content.pipeline)
-            .map_err(|e| PipelineError::BadRequest(e.to_string()))?;
+        let plain = plain_yaml(&content)?;
         // What it reads back the same way: its save then differs from it by
         // its own changes only.
         let base = match self.assistant_content(id, &plain, content.prompts.clone()) {
@@ -147,10 +146,9 @@ impl Pipelines {
                 .map(|(node, text)| (node.clone(), text.clone())),
         );
         let target = self.assistant_content(id, yaml, merged)?;
-        let fields = changed_fields(&base, &target);
         self.assistant_bases().insert(key, target.clone());
-        if fields.is_empty() {
-            return Ok(fields);
+        if base == target {
+            return Ok(Vec::new());
         }
         let connection = self.seat_assistant(actor, room);
         room.present(
@@ -164,10 +162,13 @@ impl Pipelines {
             }
             .bounded(),
         );
+        let fields = room.change_as(connection, &base, &target, |held| {
+            self.read_back(id, held).ok()
+        });
+        self.drafts.persist(room).await;
+        self.announce(room);
         // Nothing to tell when the draft held all of it already.
-        if room.change_as(connection, &base, &target) {
-            self.drafts.persist(room).await;
-            self.announce(room);
+        if !fields.is_empty() {
             room.notify(DraftNotice::CommandLine {
                 actor: actor.clone(),
                 display: self.host().display_name(actor),
@@ -244,6 +245,16 @@ impl Pipelines {
         self.close_if_empty(room);
     }
 
+    /// `content`, a draft of `id`, as its YAML reads back: the fields a reader
+    /// defaults stated or left out as it does. Every prompt stays.
+    fn read_back(&self, id: &str, content: &DraftContent) -> Result<DraftContent, PipelineError> {
+        let read = self.assistant_content(id, &plain_yaml(content)?, BTreeMap::new())?;
+        Ok(DraftContent {
+            pipeline: read.pipeline,
+            prompts: content.prompts.clone(),
+        })
+    }
+
     /// `yaml` and `prompts` as the draft of `id` holds them; the prompts of
     /// nodes the YAML does not define are dropped.
     fn assistant_content(
@@ -280,6 +291,11 @@ impl Pipelines {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+}
+
+/// The pipeline of `content` as YAML, every field the draft holds stated.
+fn plain_yaml(content: &DraftContent) -> Result<String, PipelineError> {
+    serde_yaml::to_string(&content.pipeline).map_err(|e| PipelineError::BadRequest(e.to_string()))
 }
 
 /// The first node of `after` that differs from `before` (or whose prompt

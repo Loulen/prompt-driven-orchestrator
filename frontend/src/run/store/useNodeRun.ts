@@ -9,6 +9,9 @@ import type { NodeState } from "../../shared/generated/NodeState";
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
 import type { WsMessage } from "../model/liveStream";
 import type { GestureConfirmation } from "../model/nodeGestureConfirmation";
+import { iterationStatusOnShow } from "../model/nodeStatus";
+import type { RetriedItem } from "../model/retryItem";
+import { interruptedItem, shownItem } from "../model/retryItem";
 import { relaunchNode } from "./relaunchNode";
 import { useNodePrompt } from "./useNodePrompt";
 import { retryConfirmation } from "./retryConfirmation";
@@ -82,15 +85,18 @@ export interface UseNodeRunOptions {
   isArchived?: boolean;
   /** The node's name, said in the Retry's confirmation; its id when absent. */
   nodeName?: string | null;
+  /** The node runs once per item of a list: a Retry replays one (`runsPerItem`). */
+  perItem?: boolean;
   /**
    * Fired once a retry has actually been sent (#346 seam). The terminal inset's
    * display mode stays presentational state in `NodeDetailPanel`, but a retry
    * revives the session and must re-show the terminal beside the details — so
    * the flip travels back out as a callback instead of dragging `terminalView`
    * into this hook. NOT called on the confirm-dialog path, where nothing has
-   * been retried yet.
+   * been retried yet. `item`: the one a Retry replays, absent on a node that does
+   * not run once per item.
    */
-  onRetryStarted?: () => void;
+  onRetryStarted?: (item?: number) => void;
 }
 
 /**
@@ -114,7 +120,7 @@ export function useNodeRun(
   runId: string,
   node: NodeState,
   selectedIter: number,
-  { isArchived, nodeName, onRetryStarted }: UseNodeRunOptions,
+  { isArchived, nodeName, perItem = false, onRetryStarted }: UseNodeRunOptions,
 ) {
   const prompt = useNodePrompt(runId, node, selectedIter, isArchived);
   const [inputs, setInputs] = useState<PortIO[]>([]);
@@ -139,7 +145,7 @@ export function useNodeRun(
     ({ iter: number } & ReleaseVerdict) | null
   >(null);
   // CORE-206: the confirmation a Retry asks (live session, downstream reset), until answered.
-  const [retryConfirm, setRetryConfirm] = useState<GestureConfirmation | null>(null);
+  const [pendingRetry, setPendingRetry] = useState<{ confirmation: GestureConfirmation; iter?: number } | null>(null);
   // #487: the refusal of the last Retry/Play or Start click, rendered at the
   // gesture. `null` while nothing was refused.
   const [actionVerdict, setActionVerdict] = useState<ActionVerdict | null>(null);
@@ -147,6 +153,8 @@ export function useNodeRun(
   const interval = pollInterval(node.status);
   const reloadIORef = useRef<() => void>(() => {});
   const isStaleIter = selectedIter !== node.iter;
+  // An item replayed behind the last one changes while the node's status does not.
+  const shownStatus = iterationStatusOnShow(node, selectedIter);
 
   useEffect(() => {
     const oneShot = isStaleIter || (interval === null && (node.status === "pending" || node.status === "waiting"));
@@ -192,7 +200,7 @@ export function useNodeRun(
       cancelled = true;
       reloadIORef.current = () => {};
     };
-  }, [interval, node.node_id, selectedIter, runId, isStaleIter, node.status]);
+  }, [interval, node.node_id, selectedIter, runId, isStaleIter, node.status, shownStatus]);
 
   // ADR-0084: the I/O follow the Run's events while the event stream is open
   // (a slow safety net aside), and the `pollInterval` cadence only while it is
@@ -233,13 +241,13 @@ export function useNodeRun(
     });
   }, []);
 
-  const sendRetry = useCallback(async () => {
+  const sendRetry = useCallback(async (iter?: number) => {
     setActionVerdict(null);
     try {
-      await relaunchNode(runId, node.node_id);
+      await relaunchNode(runId, node.node_id, iter);
       // Session revives (status → running once refreshRun lands the NodeStarted
       // event); re-show the terminal beside the details rather than full-frame.
-      onRetryStarted?.();
+      onRetryStarted?.(iter);
     } catch (e) {
       refuseRetry(e);
     }
@@ -247,14 +255,15 @@ export function useNodeRun(
 
   // CORE-206: a Retry that ends a live session or resets downstream nodes asks
   // first; otherwise it goes at once.
-  const retry = useCallback(async () => {
+  const askRetry = useCallback(async ({ iter, status }: RetriedItem) => {
     setActionVerdict(null);
     let confirmation: GestureConfirmation | null;
     try {
       confirmation = await retryConfirmation({
         runId,
         nodeId: node.node_id,
-        status: node.status,
+        iter,
+        status,
         nodeName: nodeName || node.node_id,
         failureReason: node.failure_reason,
       });
@@ -263,17 +272,23 @@ export function useNodeRun(
       return;
     }
     // Not retried yet → leave terminalView untouched.
-    if (confirmation) setRetryConfirm(confirmation);
-    else await sendRetry();
-  }, [runId, node.node_id, node.status, node.failure_reason, nodeName, sendRetry, refuseRetry]);
+    if (confirmation) setPendingRetry({ confirmation, iter });
+    else await sendRetry(iter);
+  }, [runId, node.node_id, node.failure_reason, nodeName, sendRetry, refuseRetry]);
 
+  // CORE-644: on a node run once per item, the item on screen; from the
+  // interrupted banner, the one that is interrupted.
+  const retry = useCallback(() => askRetry(shownItem(node, perItem, selectedIter)), [askRetry, node, perItem, selectedIter]);
+  const reopen = useCallback(() => askRetry(interruptedItem(node, perItem, selectedIter)), [askRetry, node, perItem, selectedIter]);
+
+  // The item asked for, even if another one is on screen by now.
   const confirmRetry = useCallback(async () => {
-    setRetryConfirm(null);
-    await sendRetry();
-  }, [sendRetry]);
+    setPendingRetry(null);
+    await sendRetry(pendingRetry?.iter);
+  }, [sendRetry, pendingRetry]);
 
   const cancelRetry = useCallback(() => {
-    setRetryConfirm(null);
+    setPendingRetry(null);
   }, []);
 
   // #204: force-spawn a pending node out of dependency order. The daemon owns
@@ -355,9 +370,10 @@ export function useNodeRun(
     markVerdict,
     releaseVerdict,
     actionVerdict,
-    retryConfirm,
+    retryConfirm: pendingRetry?.confirmation ?? null,
     stop,
     retry,
+    reopen,
     confirmRetry,
     cancelRetry,
     start,

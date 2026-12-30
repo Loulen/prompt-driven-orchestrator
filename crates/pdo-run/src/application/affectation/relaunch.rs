@@ -81,10 +81,19 @@ impl Runs {
         let request = harnesses.asked_in(request);
         // A relaunch cannot wait: the node stays interrupted, and the next
         // relaunch asks again.
-        let affectation = match runners.assign(&request, &repo) {
+        // The mode it ran with is settled: under a Plancher imposé, a Run that
+        // ran outside a Sandbox does not come back on the embedded Runner.
+        let floor = self.floor_of_started(&state);
+        let affectation = match floor.place(&runners, request, Some(&repo)) {
             Placed::On(affectation) => affectation,
-            Placed::Waits(_) => {
+            Placed::Waits(why) => {
                 runners.record(run_id, Some(lost_id.clone()));
+                if let Some(why) = why.filter(|_| floor.excludes_embedded()) {
+                    return Err(format!(
+                        "the Run runs outside a Sandbox, and {why}: relaunch it once a \
+                         remote Runner can carry it"
+                    ));
+                }
                 return Err("no Runner that can carry the Run has a free place: \
                             relaunch it once one has"
                     .into());

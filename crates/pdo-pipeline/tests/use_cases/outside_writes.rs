@@ -240,6 +240,107 @@ async fn a_command_line_reads_the_draft_and_its_next_write_keeps_its_last() {
     assert_eq!(draft.pipeline["nodes"][2]["name"], "Finish");
 }
 
+/// The canvas states fields a file leaves out (`else: false` beside a
+/// condition, `waypoints: null` on a route set back to auto), and an edge or a
+/// port has no `id` to be found by: what the command line read of it is still
+/// the same element.
+#[tokio::test]
+async fn a_command_line_write_lands_on_an_edge_and_a_port_the_canvas_edited() {
+    let world = world_with_worker();
+    let mut alice = join(&world).await;
+    let copy = YDraftDocuments.load(&alice.room.encode()).unwrap();
+    edit(&world, &alice, |c| {
+        let edge = &mut c.pipeline["edges"][1];
+        edge["when"] = json!({"iter": {"not_in": [3, 4]}});
+        edge["else"] = json!(false);
+        edge["mode"] = json!("auto");
+        edge["waypoints"] = json!(null);
+        // A port as the editor adds one: its name alone.
+        c.pipeline["nodes"][1]["outputs"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name": "notes"}));
+    })
+    .await;
+    let read = world
+        .pipelines
+        .read_draft(&operator(), "flow")
+        .await
+        .unwrap();
+    assert!(read.yaml.contains("[3, 4]"), "{}", read.yaml);
+
+    assert!(read.yaml.contains("- { name: notes }"), "{}", read.yaml);
+
+    let yaml = read
+        .yaml
+        .replace("[3, 4]", "[1, 2]")
+        .replace("{ name: notes }", "{ name: notes, instructions: Short. }");
+    let fields = world
+        .pipelines
+        .write_draft(&operator(), "flow", &yaml, &HashMap::new())
+        .await
+        .unwrap()
+        .fields;
+
+    assert_eq!(
+        fields,
+        vec!["outputs of worker", "edge worker \u{2192} end"]
+    );
+    let draft = content(&alice);
+    let edges = draft.pipeline["edges"].as_array().unwrap();
+    assert_eq!(edges.len(), 2);
+    assert_eq!(edges[1]["when"], json!({"iter": {"not_in": [1, 2]}}));
+    assert_eq!(edges[1]["mode"], "auto", "the canvas' own change stays");
+    let outputs = worker(&draft)["outputs"].clone();
+    assert_eq!(outputs.as_array().unwrap().len(), 2, "{outputs}");
+    assert_eq!(outputs[1]["name"], "notes");
+    assert_eq!(outputs[1]["instructions"], "Short.");
+    // The open canvas hears all of it.
+    let mut told = Vec::new();
+    while let Ok(message) = alice.messages.try_recv() {
+        match message {
+            DraftMessage::Update { update, .. } => copy.apply_update(&update).unwrap(),
+            DraftMessage::Notice(DraftNotice::CommandLine { fields, .. }) => told.push(fields),
+            _ => {}
+        }
+    }
+    assert_eq!(copy.content(), draft);
+    assert_eq!(told, vec![fields]);
+}
+
+/// The same edge changed on the canvas after the command line read it: its
+/// write does not find it, and does not say it was saved.
+#[tokio::test]
+async fn a_command_line_write_that_does_not_land_is_not_said_saved() {
+    let world = world_with_worker();
+    let mut alice = join(&world).await;
+    let when = |c: &mut DraftContent, laps: serde_json::Value| {
+        c.pipeline["edges"][1]["when"] = json!({"iter": {"in": laps}});
+    };
+    edit(&world, &alice, |c| when(c, json!([3, 4]))).await;
+    let read = world
+        .pipelines
+        .read_draft(&operator(), "flow")
+        .await
+        .unwrap();
+    edit(&world, &alice, |c| when(c, json!([5]))).await;
+
+    let yaml = read.yaml.replace("[3, 4]", "[1, 2]");
+    let fields = world
+        .pipelines
+        .write_draft(&operator(), "flow", &yaml, &HashMap::new())
+        .await
+        .unwrap()
+        .fields;
+
+    assert_eq!(fields, Vec::<String>::new());
+    assert!(notices(&mut alice).is_empty());
+    assert_eq!(
+        content(&alice).pipeline["edges"][1]["when"],
+        json!({"iter": {"in": [5]}})
+    );
+}
+
 #[tokio::test]
 async fn a_command_line_write_does_not_hold_a_draft_open() {
     let world = world_with_worker();

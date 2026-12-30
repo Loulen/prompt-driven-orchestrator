@@ -1,7 +1,18 @@
 //! The commands on a loop: extend a legacy `loop` node's cycle, bump or end a
 //! region, set a bounded region's cap in flight.
 
+use super::routing::{Held, Skips};
 use super::*;
+use crate::application::reopen::routing_reopens;
+
+/// Does an extended cycle re-open this Run? One its routing parked re-opens
+/// too: the extension may route it on, and a parked Run never ends by itself.
+fn extension_reopens(run_state: &state::RunState) -> bool {
+    matches!(
+        run_state.status,
+        state::RunStatus::Halted | state::RunStatus::Failed
+    ) || run_state.is_parked_by_routing()
+}
 
 pub(super) async fn extend_cycle(
     state: Arc<Runs>,
@@ -12,8 +23,6 @@ pub(super) async fn extend_cycle(
     // Validate against the run's pipeline SNAPSHOT before any event is
     // appended: a rejected command must leave no trace in the log, and a
     // library edit after launch must not affect an in-flight run.
-    // The pass that parked the Run may still be writing its skips: read whole.
-    let reset = state.begin_reset(&run_id).await;
     let (_, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,
@@ -46,6 +55,11 @@ pub(super) async fn extend_cycle(
         warn!("extend_cycle: pipeline snapshot unreadable for run {run_id}; skipping target validation");
     }
 
+    let held = match Held::take(&state, run_state, extension_reopens).await {
+        Ok(held) => held,
+        Err(refused) => return refused,
+    };
+
     let cmd_event = event::Event {
         id: None,
         run_id: run_id.clone(),
@@ -59,7 +73,7 @@ pub(super) async fn extend_cycle(
             "additional_iter": additional_iter,
         })),
     };
-    if let Err(e) = append_event(&state, &cmd_event).await {
+    if let Err(e) = held.issue(&state, cmd_event, Skips::Reopen).await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": format!("error: {e}") })),
@@ -67,18 +81,6 @@ pub(super) async fn extend_cycle(
             .into_response();
     }
 
-    // A Run its routing parked re-opens too: the extension may route it on,
-    // and a parked Run never ends by itself.
-    if run_state.status == state::RunStatus::Halted
-        || run_state.status == state::RunStatus::Failed
-        || run_state.is_parked_by_routing()
-    {
-        if let Err(e) = append_reopen(&state, &run_state, "resume_run").await {
-            error!("failed to append resume_run: {e}");
-        }
-    }
-
-    drop(reset);
     let summary = re_evaluate_after_command(&state, &run_id).await;
 
     info!("extend_cycle: node {node_id} +{additional_iter} in run {run_id}");
@@ -106,18 +108,17 @@ pub(super) async fn region(
 
     // Validate against the run's pipeline SNAPSHOT before any event is
     // appended: an unknown region_id must leave no trace in the log.
-    // The pass that parked the Run may still be writing its skips: read whole.
-    let reset = state.begin_reset(&run_id).await;
-    let (events, run_state) = match load_projected(&state, &run_id).await {
+    let (_, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,
     };
     let pipeline_path = resolve_run_pipeline_path(&state, &run_state);
-    if let Some(pipeline) = std::fs::read_to_string(&pipeline_path)
+    let snapshot = std::fs::read_to_string(&pipeline_path)
         .ok()
         .and_then(|yaml| pipeline::parse_pipeline(&yaml).ok())
-        .map(|p| p.pipeline)
-    {
+        .map(|p| p.pipeline);
+    let mut bumped = None;
+    if let Some(pipeline) = &snapshot {
         let Some(region) = pipeline.loops.iter().find(|r| r.id == region_id) else {
             return (
                 StatusCode::BAD_REQUEST,
@@ -129,14 +130,26 @@ pub(super) async fn region(
         };
         if let RegionAction::Bump { additional_iter } = &action {
             if region.kind == pipeline::LoopKind::Bounded {
-                let cap = cap_in_force(&pipeline, &run_state, &events, region);
-                payload["max_iter"] = cap.saturating_add(*additional_iter).into();
+                bumped = Some((pipeline, region, *additional_iter));
             }
         }
     } else {
         warn!(
             "{kind_str}: pipeline snapshot unreadable for run {run_id}; skipping region validation"
         );
+    }
+
+    // An exhausted-unrouted region parks the run, so it is lifted back to
+    // `Running` before re-evaluating. An interactive `AwaitingUser` (no
+    // incident reason) is left alone: routing a region never overrides a
+    // node's genuine user wait.
+    let held = match Held::take(&state, run_state, routing_reopens).await {
+        Ok(held) => held,
+        Err(refused) => return refused,
+    };
+    if let Some((pipeline, region, laps)) = bumped {
+        let cap = cap_in_force(pipeline, held.run_state(), &held.events, region);
+        payload["max_iter"] = cap.saturating_add(laps).into();
     }
 
     let cmd_event = event::Event {
@@ -148,7 +161,7 @@ pub(super) async fn region(
         iter: None,
         payload: Some(payload),
     };
-    if let Err(e) = append_event(&state, &cmd_event).await {
+    if let Err(e) = held.issue(&state, cmd_event, Skips::Reopen).await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": format!("error: {e}") })),
@@ -156,22 +169,6 @@ pub(super) async fn region(
             .into_response();
     }
 
-    // An exhausted-unrouted region parks the run, so lift it back to
-    // `Running` before re-evaluating. An interactive `AwaitingUser` (no
-    // incident reason) is left alone: routing a region never overrides a
-    // node's genuine user wait.
-    let needs_reopen = matches!(
-        run_state.status,
-        state::RunStatus::Halted | state::RunStatus::Failed
-    ) || (run_state.status == state::RunStatus::AwaitingUser
-        && run_state.awaiting_reason.is_some());
-    if needs_reopen {
-        if let Err(e) = append_reopen(&state, &run_state, "resume_run").await {
-            error!("failed to append resume_run after region route: {e}");
-        }
-    }
-
-    drop(reset);
     let summary = re_evaluate_after_command(&state, &run_id).await;
 
     info!("{kind_str}: region {region_id} in run {run_id}");
@@ -284,8 +281,6 @@ async fn set_region_cap(
         CapKind::Laps => "set_region_max_iter",
         CapKind::Cost => "set_region_max_cost",
     };
-    // The pass that parked the Run may still be writing its skips: read whole.
-    let reset = state.begin_reset(run_id).await;
     let (_, run_state) = match load_projected(state, run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,
@@ -319,6 +314,11 @@ async fn set_region_cap(
         warn!("{kind}: pipeline snapshot unreadable for run {run_id}; skipping region validation");
     }
 
+    let held = match Held::take(state, run_state, routing_reopens).await {
+        Ok(held) => held,
+        Err(refused) => return refused,
+    };
+
     let cmd_event = event::Event {
         id: None,
         run_id: run_id.to_string(),
@@ -328,22 +328,10 @@ async fn set_region_cap(
         iter: None,
         payload: Some(payload),
     };
-    if let Err(e) = append_event(state, &cmd_event).await {
+    if let Err(e) = held.issue(state, cmd_event, Skips::Reopen).await {
         return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
     }
 
-    let needs_reopen = matches!(
-        run_state.status,
-        state::RunStatus::Halted | state::RunStatus::Failed
-    ) || (run_state.status == state::RunStatus::AwaitingUser
-        && run_state.awaiting_reason.is_some());
-    if needs_reopen {
-        if let Err(e) = append_reopen(state, &run_state, "resume_run").await {
-            error!("failed to append resume_run after {kind}: {e}");
-        }
-    }
-
-    drop(reset);
     let summary = re_evaluate_after_command(state, run_id).await;
     (StatusCode::OK, Json(summary.into_response_body())).into_response()
 }

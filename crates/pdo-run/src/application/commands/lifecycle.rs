@@ -1,7 +1,6 @@
 //! The commands on the Run itself: pause, resume, reopen, rename, and the
 //! artifact the Manager injects into its blackboard.
 
-use super::rearm_sandbox::rearm_sandbox;
 use super::relaunch_dead::relaunch_dead_nodes;
 use super::*;
 
@@ -101,7 +100,7 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
     // as it was.
     let rearmed = match rearm_sandbox(&state, run_state).await {
         Ok(rearmed) => rearmed,
-        Err(refused) => return *refused,
+        Err(refused) => return refused.into_response(),
     };
 
     match rearmed.run_state.status {
@@ -205,8 +204,6 @@ fn not_reopenable(run_state: &state::RunState) -> Option<Response> {
 }
 
 pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
-    // The pass that parked the Run may still be writing its skips: read whole.
-    drop(state.begin_reset(&run_id).await);
     let (events, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,
@@ -220,11 +217,21 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
     }
     // Before anything is written, as in `resume_run`. The Run may have been
     // driven again meanwhile: whether it re-opens is asked again.
-    let rearmed = match rearm_sandbox(&state, run_state).await {
+    let mut rearmed = match rearm_sandbox(&state, run_state).await {
         Ok(rearmed) => rearmed,
-        Err(refused) => return *refused,
+        Err(refused) => return refused.into_response(),
+    };
+    // The pass that parked the Run may still be writing its skips: read whole.
+    drop(state.begin_reset(&run_id).await);
+    rearmed.run_state = match load_projected(&state, &run_id).await {
+        Ok((_, now)) => now,
+        Err(refusal) => {
+            rearmed.settle().await;
+            return *refusal;
+        }
     };
     if let Some(refused) = not_reopenable(&rearmed.run_state) {
+        rearmed.settle().await;
         return refused;
     }
 
@@ -255,6 +262,24 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
     (StatusCode::OK, Json(summary.into_response_body())).into_response()
 }
 
+/// Write `content` at `requested` in the Run's blackboard: the error to answer
+/// when it cannot be.
+fn deposit(
+    worktree_dir: &std::path::Path,
+    requested: &std::path::Path,
+    content: &str,
+) -> Result<(), String> {
+    let full_path = worktree_dir.join(".pdo").join("artifacts").join(requested);
+    if let Some(parent) = full_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("failed to create dir: {e}"))?;
+    }
+    std::fs::write(&full_path, content).map_err(|e| format!("failed to write artifact: {e}"))?;
+    // A provided Runner only fills what it is missing: the next seed must
+    // replace its copy with this one (CORE-503).
+    pdo_workspace::adapters::fs::injected_ledger::record(worktree_dir, requested)
+        .map_err(|e| format!("failed to record the injection: {e:#}"))
+}
+
 pub(super) async fn inject_artifact(
     state: Arc<Runs>,
     run_id: String,
@@ -269,31 +294,16 @@ pub(super) async fn inject_artifact(
         Err(resp) => return *resp,
     };
     let worktree_dir = crate::application::paths::run_worktree(&state, &run_state);
-    let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
-    let full_path = artifacts_dir.join(requested);
-
-    if let Some(parent) = full_path.parent() {
-        if let Err(e) = std::fs::create_dir_all(parent) {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("failed to create dir: {e}") })),
-            )
-                .into_response();
-        }
-    }
-    if let Err(e) = std::fs::write(&full_path, &content) {
+    // Before the file, as before any event.
+    let rearmed = match rearm_to_reopen(&state, run_state).await {
+        Ok(rearmed) => rearmed,
+        Err(refused) => return refused.into_response(),
+    };
+    if let Err(error) = deposit(&worktree_dir, requested, &content) {
+        rearmed.settle().await;
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": format!("failed to write artifact: {e}") })),
-        )
-            .into_response();
-    }
-    // A provided Runner only fills what it is missing: the next seed must
-    // replace its copy with this one (CORE-503).
-    if let Err(e) = pdo_workspace::adapters::fs::injected_ledger::record(&worktree_dir, requested) {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": format!("failed to record the injection: {e:#}") })),
+            Json(serde_json::json!({ "error": error })),
         )
             .into_response();
     }
@@ -311,6 +321,7 @@ pub(super) async fn inject_artifact(
         })),
     };
     if let Err(e) = append_event(&state, &cmd_event).await {
+        rearmed.settle().await;
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": format!("error: {e}") })),
@@ -321,25 +332,19 @@ pub(super) async fn inject_artifact(
     // Injecting the artifact a parked node was waiting on embeds the re-open,
     // so the freshly-provided output unblocks the downstream in one
     // round-trip. A live Run is left to its own tick.
-    if let Some((_, run_state)) = reload_run_state(&state, &run_id).await {
-        let needs_reopen = (run_state.status.is_terminal()
-            && run_state.status != state::RunStatus::Archived)
-            || (run_state.status == state::RunStatus::AwaitingUser
-                && run_state.awaiting_reason.is_some());
-        if needs_reopen {
-            if let Err(e) = crate::application::reopen::embed_reopen_for_targeted_command(
-                &state, &run_id, run_state,
+    let parked = rearmed.run_state.status == state::RunStatus::AwaitingUser
+        && rearmed.run_state.awaiting_reason.is_some();
+    if parked || crate::application::reopen::needs_reopen(&rearmed.run_state) {
+        if let Err(e) = rearmed.reopen(&state).await {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": format!("error: {e}") })),
             )
-            .await
-            {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({ "error": format!("error: {e}") })),
-                )
-                    .into_response();
-            }
-            re_evaluate_after_command(&state, &run_id).await;
+                .into_response();
         }
+        re_evaluate_after_command(&state, &run_id).await;
+    } else {
+        rearmed.settle().await;
     }
 
     info!("inject_artifact: {path} in run {run_id}");

@@ -54,6 +54,8 @@ pub(super) fn node_started(state: &mut RunState, event: &Event) {
         // emits no `NodeStarted`.
         state.sessions_spawned += 1;
         let iter = event.iter.unwrap_or(1);
+        // Played again: the laps kept from this one on are out of date.
+        state.invalidated.forget_from(node_id, iter);
         // CORE-502: the session of a Runner back lived on, its clock with it.
         let back = event.is_session_back();
         let kept_start = state

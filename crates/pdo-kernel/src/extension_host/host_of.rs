@@ -368,6 +368,12 @@ impl Host for ExtensionHostOf {
         }
     }
 
+    fn impose_sandbox(&self, floor: Option<pdo_extension_api::SandboxFloor>) {
+        if let Some(registry) = self.registry.upgrade() {
+            registry.impose(&self.id, floor);
+        }
+    }
+
     fn runner_capacity_changed(&self) {
         self.capacity_changed();
     }

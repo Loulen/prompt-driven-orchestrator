@@ -99,6 +99,8 @@ sha2.workspace = true
 futures-util = "0.3"
 
 [dev-dependencies]
+# A terminal of its own for a command that reads one (`pdo secret set`).
+portable-pty.workspace = true
 # CORE-516: gunzips the compressed answers of the daemon.
 flate2 = "1"
 # The kit the example test extension is built through (CORE-452).

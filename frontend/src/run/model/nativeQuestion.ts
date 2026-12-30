@@ -29,9 +29,13 @@ export function questionCardState(
   if (call.answered) return "answered";
   if (call.status === "pending" && node?.set_aside === true && node.iter === selectedIter) return "set_aside";
   if (call.status !== "pending" || !live || !node || node.iter !== selectedIter) return "closed";
-  const held = node.status === "awaiting_user" && (node.awaiting?.cause ?? "declared") === "declared";
+  // The hook leaves the wait for a secret in place: the question can be answered all the same.
+  const held = node.status === "awaiting_user" && HELD_CAUSES.has(node.awaiting?.cause ?? "declared");
   return held ? "open" : "terminal";
 }
+
+/** The waits under which PDO answers a native question on screen. */
+const HELD_CAUSES: ReadonlySet<string> = new Set(["declared", "secret_requested"]);
 
 /** A person's picks on one question: the options checked, the text of « Other ». */
 export interface QuestionPick {

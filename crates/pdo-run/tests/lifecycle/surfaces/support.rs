@@ -282,6 +282,7 @@ impl Tmux for AliveTmux {
     fn capture(&self, _name: &str) -> Option<String> {
         None
     }
+    fn leave_copy_mode(&self, _name: &str) {}
     fn send_keys(&self, _name: &str, _text: &str) {}
     fn paste(&self, _name: &str, _text: &str) {}
     fn paste_without_enter(&self, _name: &str, _text: &str) -> bool {

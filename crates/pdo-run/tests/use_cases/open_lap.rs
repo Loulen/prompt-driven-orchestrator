@@ -147,6 +147,7 @@ async fn the_first_node_retried_at_the_lap_before_the_open_one_leads_to_it() {
     let retry = RetryNode {
         run_id: "r1".into(),
         node_id: "a".into(),
+        iter: None,
     };
     let answer = w.runs.retry_node(&Actor::LocalOperator, retry).await;
     assert_eq!(answer.status(), 200);

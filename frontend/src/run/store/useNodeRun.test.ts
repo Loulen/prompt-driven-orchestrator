@@ -483,7 +483,7 @@ describe("useNodeRun — retry", () => {
     await act(async () => {
       await result.current.retry();
     });
-    expect(api.retryNode).toHaveBeenCalledWith("run-1", "n1");
+    expect(api.retryNode).toHaveBeenCalledWith("run-1", "n1", undefined);
     expect(result.current.retryConfirm).toBeNull();
     expect(onRetryStarted).toHaveBeenCalledTimes(1);
   });
@@ -532,7 +532,7 @@ describe("useNodeRun — retry", () => {
       await result.current.confirmRetry();
     });
     expect(result.current.retryConfirm).toBeNull();
-    expect(api.retryNode).toHaveBeenCalledWith("run-1", "n1");
+    expect(api.retryNode).toHaveBeenCalledWith("run-1", "n1", undefined);
     expect(onRetryStarted).toHaveBeenCalledTimes(1);
   });
 

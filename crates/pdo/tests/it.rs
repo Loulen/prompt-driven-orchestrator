@@ -185,6 +185,15 @@ mod provided_runner_harness_versions;
 #[path = "provided_runner_end_of_run.rs"]
 mod provided_runner_end_of_run;
 
+// The Dossier privé of a Run, on the embedded Runner and on a provided one.
+#[path = "run_private_dir.rs"]
+mod run_private_dir;
+// The Secrets confiés it holds: given, used, erased, masked.
+#[path = "run_secrets.rs"]
+mod run_secrets;
+#[path = "secret_request.rs"]
+mod secret_request;
+
 // The transcript of a node there, read while it runs (CORE-439).
 // Its Transcript gardé, kept at its archive (CORE-579).
 #[path = "provided_runner_kept_transcript.rs"]
@@ -472,6 +481,13 @@ mod extension_public_url;
 #[path = "extension_session_cap.rs"]
 mod extension_session_cap;
 
+// An extension imposes the Sandbox on the embedded Runner.
+#[path = "extension_sandbox_floor.rs"]
+mod extension_sandbox_floor;
+// ... from the `start` of an installed one, before and after its process answers.
+#[path = "extension_installed_sandbox_floor.rs"]
+mod extension_installed_sandbox_floor;
+
 #[path = "extension_run_view.rs"]
 mod extension_run_view;
 
@@ -632,6 +648,9 @@ mod harness_resume_frozen_gone;
 #[path = "harness_missing_on_host.rs"]
 mod harness_missing_on_host;
 
+#[path = "run_never_silent.rs"]
+mod run_never_silent;
+
 #[path = "pipeline_draft.rs"]
 mod pipeline_draft;
 
@@ -724,6 +743,14 @@ mod retry_loop_member;
 // A Retry before a bounded loop goes on at its next lap (CORE-681).
 #[path = "retry_before_loop.rs"]
 mod retry_before_loop;
+
+// A Retry inside a bounded loop reads the review of the lap before (CORE-643).
+#[path = "retry_loop_remarks.rs"]
+mod retry_loop_remarks;
+
+// A Retry in a collection replays one item and keeps the others (CORE-644).
+#[path = "retry_collection_item.rs"]
+mod retry_collection_item;
 
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;

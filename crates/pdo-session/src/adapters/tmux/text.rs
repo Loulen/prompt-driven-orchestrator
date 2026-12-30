@@ -4,6 +4,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::tmux;
 
+/// Take a session out of copy mode (`copy-mode -q`), so that what comes next
+/// reaches its program: in copy mode a key is a tmux command, and a paste is
+/// dropped. Best-effort, in a call of its own: tmux before 3.2 has no `-q`, and
+/// an unknown flag would refuse the whole line it is chained in.
+pub(super) fn leave_copy_mode(socket: &str, session_name: &str) {
+    let _ = tmux(socket)
+        .args(["copy-mode", "-q", "-t", session_name])
+        .output();
+}
+
 /// Send raw keystrokes to a tmux session. Best-effort — does not fail if the
 /// session is absent.
 ///
@@ -13,6 +23,7 @@ use super::tmux;
 /// (#792) — never through here: a TUI harness takes the text and its Enter,
 /// sent in one burst, for a paste, and leaves the line unsubmitted.
 pub(super) fn send_keys(socket: &str, session_name: &str, text: &str) {
+    leave_copy_mode(socket, session_name);
     let _ = tmux(socket)
         .args(["send-keys", "-t", session_name, text, "Enter"])
         .output();
@@ -29,17 +40,15 @@ pub(super) fn send_keys(socket: &str, session_name: &str, text: &str) {
 /// goes through `application::messages::paste_message`, which poses the
 /// runtime prefix.
 pub(super) fn paste_text(socket: &str, session_name: &str, text: &str) {
-    if !paste_without_enter(socket, session_name, text) {
-        return;
+    if paste_without_enter(socket, session_name, text) {
+        press_enter(socket, session_name);
     }
-    let _ = tmux(socket)
-        .args(["send-keys", "-t", session_name, "Enter"])
-        .output();
 }
 
 /// Press Enter in a session: what its input holds is submitted. `false` when
 /// tmux refused it (the session is gone).
 pub(super) fn press_enter(socket: &str, session_name: &str) -> bool {
+    leave_copy_mode(socket, session_name);
     tmux(socket)
         .args(["send-keys", "-t", session_name, "Enter"])
         .output()
@@ -56,6 +65,7 @@ pub(super) fn send_keystroke(
     key: &pdo_harness::probes::Keystroke,
 ) -> bool {
     use pdo_harness::probes::Keystroke;
+    leave_copy_mode(socket, session_name);
     let mut command = tmux(socket);
     match key {
         Keystroke::Key(name) => command.args(["send-keys", "-t", session_name, name]),
@@ -94,6 +104,7 @@ pub(super) fn paste_without_enter(socket: &str, session_name: &str, text: &str) 
     if !child.wait().map(|s| s.success()).unwrap_or(false) {
         return false;
     }
+    leave_copy_mode(socket, session_name);
     tmux(socket)
         .args([
             "paste-buffer",

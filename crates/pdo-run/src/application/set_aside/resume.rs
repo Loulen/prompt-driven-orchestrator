@@ -25,6 +25,14 @@ use crate::Runs;
 pub enum ResumeCause {
     /// An answer to a node set aside (the Réponse, the Inbox of an extension).
     Answer { source: String, answer: KeptAnswer },
+    /// The secret `name` a node set aside requested was given or refused
+    /// (`source`): the projection says which, and the node is told of it.
+    Secret {
+        source: &'static str,
+        node_id: String,
+        iter: i64,
+        name: String,
+    },
     /// « Resume »: back without an answer, for the live terminal.
     Resume,
     /// A message to its Pipeline Manager, or a launch in the Run.
@@ -40,6 +48,15 @@ impl ResumeCause {
             ResumeCause::Answer { source, answer } => {
                 serde_json::json!({ "source": source, "answer": answer })
             }
+            ResumeCause::Secret {
+                source,
+                node_id,
+                iter,
+                name,
+            } => serde_json::json!({
+                "source": source,
+                "secret": { "node_id": node_id, "iter": iter, "name": name },
+            }),
             ResumeCause::Resume => serde_json::json!({ "source": "resume" }),
             ResumeCause::Manager => serde_json::json!({ "source": "manager" }),
             ResumeCause::Drain => serde_json::json!({ "source": "drain" }),
@@ -185,7 +202,8 @@ impl Runs {
             .in_project(self.run_project(run_id))
             .by(state.created_by.clone())
             .resuming(previous)
-            .waiting(waiting);
+            .waiting(waiting)
+            .excluding_embedded(self.floor_of_started(&state).excludes_embedded());
         let request = harnesses.asked_in(request);
         let repo = effective_repo_root(self, &state);
         let runners = self.runners().clone();

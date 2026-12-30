@@ -15,6 +15,140 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.145.0
+
+- Each Run has a private folder of its own, outside its worktree, that only the user its sessions
+  run as can read. It is made before the first node and removed when the Run is archived or
+  forgotten; one that cannot be removed leaves the archive incomplete, with its path. Every session
+  of the Run reads its path in `PDO_RUN_PRIVATE_DIR`, in a sandbox too.
+- Extensions (contract 1.8): `RUN_PRIVATE_DIR` (`{run_private_dir}`) names that folder in a variable
+  given to a node or to the Pipeline Manager, resolved at each launch, Retry and resume.
+  `Extension::runner_private_dirs` lets a provided Runner make and remove the folders itself, for
+  sessions that run as another Unix user. A Runner of an earlier version refuses a launch that names
+  the folder: update its `pdo`.
+- An extension (contract 1.8) can impose the Sandbox on the Runs of the daemon's machine
+  (`Host::impose_sandbox(Some(SandboxFloor::Sandboxed))`, `None` lifts it). It applies where a Run
+  is placed: a Run without a choice that lands there runs in the profile `full`; one that chose
+  `off` is not refused, it waits for a remote Runner (`AssignmentRequest::embedded_excluded` tells
+  the provider). A Run on a provided Runner and a session outside a Run are not concerned. Without
+  Docker the Run fails, it never falls back to the host. What an installed extension imposes holds
+  from the start of the daemon, before its process answers.
+- The `start` of an installed extension can call its Host; the calls were refused until it returned.
+- New Run says who imposes the Sandbox, what "Default" and "Off" then lead to, and warns when
+  Docker is missing. `GET /settings` gives it as `sandbox_floor`, a raised Run as
+  `sandbox_imposed_by`.
+- Extensions (contract 1.8): a provider of Runners can refuse a sandboxed Run too, with
+  `AssignmentRefusal::for_sandboxed_too()`. The Run is not created and its creation says why, with
+  the remedy. Without it, the refusal of a sandboxed Run is still ignored.
+- Give a Run a secret while it runs: `pdo secret set <NAME>` reads it without echo (or on the
+  standard input), and every node of that Run uses it with `pdo secret exec <NAME> -- <command>`,
+  which sets the variable for that command only. `pdo secret list` shows the names; no command and
+  no event shows a value. Whoever can answer a node of the Run can give one. The secret is erased
+  when the Run ends, a child Run or another Run never sees it, and the kept transcript shows
+  `[masked by PDO]` in its place. Each node is told how to use one.
+- API: `PUT /runs/{run_id}/secrets/{name}`, `GET /runs/{run_id}/secrets` (names only), the event
+  `run_secret_given` and the Run's `secrets`.
+- Extensions (contract 1.8): `RunnerPrivateDirs` gains `put_secret`, `secret_names` and
+  `remove_secrets`, for a provided Runner whose sessions run as another Unix user; without them, a
+  secret given to one of its Runs is refused with a reason. A provided Runner of an earlier version
+  refuses it too: update its `pdo`.
+- An agent's terminal keeps at least 12 rows, however short its panel: the area scrolls instead,
+  starting from the agent's input box, and the wheel reaches the rows above. A short terminal hid
+  that box, and the messages sent from the Conversation were then refused as if a dialog were open.
+- A Run set aside keeps its conversation: its transcript, its search and its cost read from the
+  daemon's copy until it resumes, where they came up empty.
+- A node that waits with proposed answers (`pdo wait-user --option`, `--multi`) still proposes them
+  after its Run was set aside, then resumed without an answer.
+- An agent asks for a secret by its name instead of having it pasted in the conversation:
+  `pdo secret request <NAME>`. The Run awaits you, the node's banner names the secret, and its
+  Conversation opens a card with a masked field: "Give it to the Run", or "Refuse". Whoever can
+  answer the node can answer the card; the others see the request without the field. The agent
+  resumes knowing only that the secret is available, or that it goes on without it.
+  Under the Terminal, the card is laid out low and leaves the agent's input box in sight.
+  `pdo secret set` answers the same request, and it survives a Run set aside.
+- `pdo secret refuse <NAME> --node <id>` refuses a request from a terminal, and
+  `pdo secret exec` says what became of a request when the secret is missing.
+- API: `POST /runs/{run_id}/nodes/{node_id}/secret-requests`,
+  `POST /runs/{run_id}/nodes/{node_id}/secret-requests/{name}/refuse`, the wait cause
+  `secret_requested` with its `secret`, and `requests` in the Run's `secrets`.
+
+## 2.144.2
+
+- A Run with nothing at work and nothing left to start no longer stays "running" for ever. If it had
+  reached `End` (the daemon stopped just before it could write it), it is completed when the daemon
+  starts again. Otherwise it waits for you after about two minutes, and its reason says what it waits
+  for: a node that starts on demand only, a loop that nothing drives on, a node held by an edge back
+  without condition, or a node `End` still waits for. Runs already stuck are sorted out the same way at
+  the first start of this version, so several of them may ask for you at once.
+- A node whose harness PDO does not know (a custom one that was removed, for instance) is interrupted at
+  once, with "Unknown harness" and its name on its banner (`harness_unknown`), instead of leaving its Run
+  silent.
+
+## 2.144.1
+
+- On an ended Run that runs in a sandbox, Start manager, "Send to manager", Retry, Start, Restart,
+  Skip, Recover and the Manager's commands that reopen the Run bring its container up first. They
+  used to answer that all went well, then the session died in the stopped container. When the
+  container cannot be brought up, the gesture is refused with the cause and the Run stays as it was.
+- Stop manager on such a Run stops its container too, unless the Run shell is open in it.
+- A Skip that is refused no longer reopens an ended Run.
+
+## 2.144.0
+
+- Retry on a node inside a collection runs again only the item you look at: the other items keep
+  their results and their live sessions, and what follows the collection runs again once the item
+  is done. The Run then ends, or waits for you if another item failed. It used to delete finished
+  results and leave the Run running forever. `pdo node retry` and its preview take `--iter <n>` to
+  name the item; without it, the node's latest item runs again.
+- A Run whose collection has a failed or stopped item, and nothing left at work, now waits for you
+  and names the item, instead of staying running forever.
+
+## 2.143.20
+
+- Retry on a node inside a loop keeps what the earlier laps produced: the first node of the loop
+  starts again with the reviewer's remarks of the lap before. They used to be deleted, and its agent
+  was told the reviewer had produced nothing.
+
+## 2.143.19
+
+- In the conditions of an edge, a value can be typed by hand again: a list under `in` or `not in`
+  reads `PASS, FAIL` as you type it, instead of filling up with brackets and quotes, and a decimal
+  such as `1.5` is no longer saved as `15`. The numbers of a list are now saved as numbers, so
+  `iter in 3, 4` matches laps 3 and 4. A list of numbers saved before this version keeps its quotes
+  (`["3","4"]` in the Value field) and still never matches a number: type it again to repair it.
+- `pdo pipeline draft save` now lands on an edge whose condition was edited in the editor, and on
+  an output added there: it answered "saved" while the draft kept the old value. Its answer names
+  only what changed in the draft: "unchanged" when the same edge was edited again since the last
+  `draft show`.
+
+## 2.143.18
+
+- Panel dividers stay under the pointer while dragged, at every UI scale. At the default 120 %,
+  they used to move 1.2 times as far.
+
+## 2.143.17
+
+- Terminal: text typed or pasted after scrolling up takes the terminal back to the end and reaches
+  the agent whole, instead of being lost or cut. Replies sent from the Conversation do too.
+- Chat view: Interrupt reaches the agent, whether its terminal is scrolled up or not, and says so
+  when it could not.
+
+## 2.143.16
+
+- A Retry pressed while a node's session is still being created (a slow machine, after a wait for a
+  free session slot, a Restart or a recovery) leaves one agent at work: the late session is stopped
+  when it arrives. Two agents used to work in the same folder, the first one absent from the Run
+  view. A Stop pressed while `pdo node recover` creates the session leaves none either, and a node
+  stopped while its Run resumes after being set aside stays stopped.
+- A terminal open while the session of its node is still being created on the daemon's machine (a
+  Retry on a slow machine) attaches by itself once the session exists. It used to stay on "Terminal
+  connection closed" until Reconnect was pressed.
+
+## 2.143.15
+
+- With a Homebrew install, an update that is undone no longer turns the `bin/pdo` link into a plain file: PDO can still update itself, and `brew upgrade` works again. Before, PDO said "Install method not detected" and `brew upgrade` failed while `pdo` stayed at the old version. An install already in that state is not repaired by itself: run `brew unlink pdo && brew link --overwrite pdo` once, then restart the daemon. The update that brings this fix still runs the previous rollback.
+- An undone update now replaces the binary with a new file instead of writing into the one in place, whatever the install method.
+
 ## 2.143.14
 
 - A node that waited for a session slot when its Run was paused or cancelled starts on Resume or

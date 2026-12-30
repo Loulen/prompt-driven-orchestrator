@@ -1,5 +1,6 @@
 //! The session context's pure rules: no tmux, no filesystem, no HTTP.
 
+pub mod copy_mode;
 pub mod declared_wait;
 pub mod hosted;
 pub mod input_signal;
@@ -9,6 +10,7 @@ pub mod pane;
 pub mod proposed_answers;
 pub mod pty_protocol;
 pub mod reaper;
+pub mod secret_request;
 pub mod set_aside;
 pub mod settings;
 pub mod shared_terminal;

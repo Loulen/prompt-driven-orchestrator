@@ -1,17 +1,18 @@
-//! The run-level stall, reconciled: parked on its user, never failed
+//! The run-level stall, reconciled: a Run with nothing left to move ends if it
+//! is past its end, or is parked on its user with the reason, never failed
 //! (ADR-0049).
 
 use tracing::{error, warn};
 
-use crate::application::events::append_event;
-use crate::application::events::reload_run_state;
-use crate::application::paths::resolve_run_pipeline_path;
-use crate::application::scheduler::frontmatter::resolve_run_variables;
-use crate::application::scheduler::node_completion::retry_waiting_nodes;
-use crate::domain::run_stall::run_stall_reason;
-use crate::domain::scheduler;
-use crate::domain::scheduler::dispatcher as scheduler_dispatcher;
-use crate::domain::{event, projection, state};
+use crate::application::events::{append_event, load_events, reload_run_state};
+use crate::application::paths::{resolve_run_pipeline_path, run_worktree};
+use crate::application::scheduler::advance::ready_to_spawn;
+use crate::application::scheduler::frontmatter::{
+    resolve_completed_frontmatter, resolve_run_variables,
+};
+use crate::application::scheduler::node_completion::{reevaluate_end, retry_waiting_nodes};
+use crate::domain::stall_cause::stall_cause;
+use crate::domain::{event, projection, run_stall, scheduler, state};
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
 
@@ -27,15 +28,27 @@ pub fn max_event_age_secs(events: &[event::Event]) -> Option<i64> {
         .min()
 }
 
-/// Reconcile a run silently stalled at the **run level**: no live node, nothing the
-/// scheduler can spawn, yet still `Running`. On a stall it appends a
-/// `RunInterrupted`, parking the run `AwaitingUser` and **never `RunFailed`**
+/// Who looks at the Run, which says how soon its end can be read off its
+/// routing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StallPass {
+    /// The start of the daemon: nothing routes any more, so at once.
+    Boot,
+    /// The daemon at work: the tail of a completion may still be routing, so
+    /// only once the Run is idle past the grace.
+    Live,
+}
+
+/// Reconcile a Run at rest: no live node, nothing the scheduler can start, yet
+/// still `Running` (CORE-645). One past its end ends. Any other is parked
+/// `AwaitingUser` by a `RunInterrupted` that says why, **never `RunFailed`**
 /// (ADR-0049: the runtime never declares forfeit of its own initiative).
-pub async fn reconcile_run_level_stall(state: &Runs, run_id: &str) {
+pub async fn reconcile_run_level_stall(state: &Runs, run_id: &str, pass: StallPass) {
+    let still = state.hold_still(run_id);
     let Some((events, run_state)) = reload_run_state(state, run_id).await else {
         return;
     };
-    if run_state.status != state::RunStatus::Running {
+    if run_state.status != state::RunStatus::Running || run_stall::is_at_work(&run_state) {
         return;
     }
 
@@ -47,18 +60,67 @@ pub async fn reconcile_run_level_stall(state: &Runs, run_id: &str) {
         return;
     };
     let pipeline = parse_result.pipeline;
-    let resolved_vars = resolve_run_variables(&pipeline, &events);
+    let vars = resolve_run_variables(&pipeline, &events);
+    let artifacts_dir = run_worktree(state, &run_state)
+        .join(".pdo")
+        .join("artifacts");
 
-    let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-    let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &resolved_vars);
+    let ready = ready_to_spawn(&pipeline, &run_state, &vars, &artifacts_dir);
+    let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &vars);
+    // A Run being advanced is not idle, however old its last event.
+    let idle_secs = still.as_ref().and_then(|_| max_event_age_secs(&events));
 
-    let idle_secs = max_event_age_secs(&events);
+    // An end that could not be written is tried again at the next sweep: a park
+    // would say something else than what happened.
+    let may_end = pass == StallPass::Boot || run_stall::is_past_spawn_grace(idle_secs);
+    if still.is_some()
+        && may_end
+        && run_stall::nothing_moves(&run_state, &ready, &loop_seed)
+        && reevaluate_end(state, run_id).await
+    {
+        return;
+    }
 
-    let Some(reason) = run_stall_reason(&pipeline, &run_state, &ready, &loop_seed, idle_secs)
+    let cause = || {
+        let frontmatter = resolve_completed_frontmatter(&pipeline, &run_state, &artifacts_dir);
+        stall_cause(&pipeline, &run_state, &frontmatter, &vars)
+    };
+    let Some(reason) =
+        run_stall::run_stall_reason(&run_state, &ready, &loop_seed, idle_secs, cause)
     else {
         return;
     };
+    let last_seen = events.last().and_then(|e| e.id);
+    let parked = park_if_unchanged(state, run_id, last_seen, &reason).await;
+    drop(still);
+    if parked {
+        warn!("Run {run_id} reconciled to AwaitingUser (interrupted) — {reason}");
+        // Freed slots: re-drive throttled `waiting` nodes in other runs.
+        retry_waiting_nodes(state).await;
+    }
+}
 
+/// Park the Run on `reason`, unless its log moved on since `last_seen`, its
+/// last event when the reason was found: a ▶ launched a node, or a pause came.
+/// Returns whether it did.
+async fn park_if_unchanged(
+    state: &Runs,
+    run_id: &str,
+    last_seen: Option<i64>,
+    reason: &str,
+) -> bool {
+    // Held from this read to the write: no launch and no pause in between.
+    let _end_held = state.hold_end().await;
+    let now = match load_events(state, run_id).await {
+        Ok(events) => events.last().and_then(|e| e.id),
+        Err(e) => {
+            error!("run {run_id} not parked, its log unread: {e}");
+            return false;
+        }
+    };
+    if now != last_seen {
+        return false;
+    }
     let run_interrupted = event::Event {
         id: None,
         run_id: run_id.to_string(),
@@ -67,15 +129,11 @@ pub async fn reconcile_run_level_stall(state: &Runs, run_id: &str) {
         node_id: None,
         iter: None,
         // Every non-advancement carries a machine slug beside its prose.
-        payload: Some(projection::interrupt_payload("run_stalled", reason.clone())),
+        payload: Some(projection::interrupt_payload("run_stalled", reason)),
     };
-    // `RunInterrupted` is inert on an already-terminal run (its reducer gates on
-    // `is_live`), so a run that finished since the snapshot is left untouched.
     if let Err(e) = append_event(state, &run_interrupted).await {
         error!("reconcile_run_level_stall: failed to park run {run_id}: {e}");
-    } else {
-        warn!("Run {run_id} reconciled to AwaitingUser (interrupted) — {reason}");
-        // Freed slots: re-drive throttled `waiting` nodes in other runs.
-        retry_waiting_nodes(state).await;
+        return false;
     }
+    true
 }

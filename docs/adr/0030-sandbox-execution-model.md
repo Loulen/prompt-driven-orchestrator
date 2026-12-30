@@ -141,6 +141,10 @@ n'est pas *pur*, il est *minimal*.
    convergent — précédence **choix explicite du Run → défaut par-Trigger → défaut d'instance** (plancher
    `off`). Le paramètre filaire est optionnel : absent est **distinct** d'un `off` explicite, qu'un défaut
    `minimal`/`full` ne doit jamais surclasser.
+   *Amendé* (ADR-0151) : une extension peut poser un
+   **Plancher imposé**, appliqué au **placement** sur le Runner embarqué : un Run sans choix
+   explicite y voit son mode relevé, et ce mode est gelé à ce moment-là ; un `off` explicite n'est
+   ni surclassé ni refusé, il attend un Runner fourni.
 
 9. **Observabilité des transcripts (#408).** Le merge-back est câblé à la transition terminale (détaché)
    **et** au `cleanup_run` (synchrone, avant teardown, pour capter la croissance post-terminale : resume,

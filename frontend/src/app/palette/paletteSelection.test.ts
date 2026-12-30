@@ -46,6 +46,27 @@ describe("the selected node, as the command field reads it", () => {
   });
 });
 
+describe("what a Retry from the command field reads (CORE-644)", () => {
+  const laps = [
+    { iter: 1, status: "running" },
+    { iter: 2, status: "completed" },
+  ];
+  const run = (collection: boolean) =>
+    ({
+      ...runWith({}),
+      collection_states: collection ? { fan: { region_id: "fan", total_items: 2, done: false, entry: "design", members: [] } } : {},
+      nodes: { design: { node_id: "design", status: "running", iter: 2, iterations: laps } },
+    }) as unknown as RunState;
+
+  it("is the last item's status, the one it replays", () => {
+    expect(select(run(true))).toMatchObject({ node: { status: "running", retryStatus: "completed" } });
+  });
+
+  it("is the node's own outside a collection", () => {
+    expect(select(run(false))).toMatchObject({ node: { retryStatus: "running" } });
+  });
+});
+
 describe("useSelectionMissingOutputs", () => {
   const node = (status: string, runStatus = "running"): PaletteSelection =>
     ({ kind: "node", run: { id: "r1", status: runStatus }, node: { id: "design", name: null, type: null, status, iter: 3 } }) as PaletteSelection;

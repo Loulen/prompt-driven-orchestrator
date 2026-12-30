@@ -134,8 +134,20 @@ export function wirePointerAndKeys(term: Terminal, container: HTMLElement): () =
   // from the terminal. In that mode xterm.js correctly encodes wheel events
   // as mouse-report escape sequences (not arrow keys). We must let those
   // through so tmux can enter copy-mode and scroll its own scrollback.
+  //
+  // A grid taller than its area (`wireLayout`) scrolls in it first: the browser
+  // scrolls the area, the pane gets the wheel once the area is at its end.
+  const areaScrolls = (deltaY: number) => {
+    if (deltaY === 0 || getComputedStyle(container).overflowY !== "auto") return false;
+    const below = container.scrollHeight - container.clientHeight - container.scrollTop;
+    return deltaY < 0 ? container.scrollTop > 0 : below > 1;
+  };
   const handleWheel = (e: WheelEvent) => {
     if (e.ctrlKey || e.shiftKey || e.metaKey) return;
+    if (areaScrolls(e.deltaY)) {
+      e.stopImmediatePropagation();
+      return;
+    }
     if (term.modes.mouseTrackingMode !== "none") return;
     e.preventDefault();
     e.stopImmediatePropagation();

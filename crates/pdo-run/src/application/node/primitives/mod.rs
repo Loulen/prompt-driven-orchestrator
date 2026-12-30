@@ -11,6 +11,7 @@ use pdo_runner::application::sessions::Sessions;
 
 use crate::domain::blackboard;
 use crate::domain::event::EventKind;
+use crate::domain::lap_reset::{LapReset, LapScope};
 use pdo_pipeline::domain::pipeline::PipelineDef;
 
 mod start;
@@ -86,13 +87,16 @@ pub struct InvalidateNodesParams<'a> {
     /// Retry upstream moves to its next lap (`loop_relap`), whose next laps
     /// write the next `iter-*` folders.
     pub keep_artifacts: &'a [String],
+    /// The nodes some laps of which only are reset, by a Retry inside their
+    /// loop: the other laps keep their files. Any other node is reset whole.
+    pub lap: Option<&'a LapReset>,
 }
 
 #[allow(dead_code)]
 pub struct InvalidateNodesResult {
     pub outcome: PrimitiveOutcome,
     pub events: Vec<event::Event>,
-    pub deleted_dirs: Vec<PathBuf>,
+    pub deleted: Vec<PathBuf>,
 }
 
 pub fn invalidate_nodes(params: &InvalidateNodesParams<'_>) -> InvalidateNodesResult {
@@ -100,14 +104,21 @@ pub fn invalidate_nodes(params: &InvalidateNodesParams<'_>) -> InvalidateNodesRe
         return InvalidateNodesResult {
             outcome: PrimitiveOutcome::Executed,
             events: vec![],
-            deleted_dirs: vec![],
+            deleted: vec![],
         };
     }
 
     let mut events = Vec::new();
-    let mut deleted_dirs = Vec::new();
+    let mut deleted = Vec::new();
 
     for node_id in params.node_ids {
+        let scope = params.lap.and_then(|lap| lap.scope_of(node_id));
+        let mut payload = serde_json::json!({ "reason": "invalidated" });
+        match scope {
+            Some(LapScope::From(lap)) => payload["from_lap"] = lap.into(),
+            Some(LapScope::Only(lap)) => payload["lap"] = lap.into(),
+            None => {}
+        }
         events.push(event::Event {
             id: None,
             run_id: params.run_id.to_string(),
@@ -115,17 +126,21 @@ pub fn invalidate_nodes(params: &InvalidateNodesParams<'_>) -> InvalidateNodesRe
             kind: EventKind::NodeInvalidated,
             node_id: Some(node_id.clone()),
             iter: None,
-            payload: Some(serde_json::json!({
-                "reason": "invalidated",
-            })),
+            payload: Some(payload),
         });
 
-        let artifact_dir = params.artifacts_dir.join(node_id);
-        if artifact_dir.exists() && !params.keep_artifacts.contains(node_id) {
-            if let Err(e) = std::fs::remove_dir_all(&artifact_dir) {
-                tracing::warn!("failed to remove artifacts for {node_id}: {e}");
+        if params.keep_artifacts.contains(node_id) {
+            continue;
+        }
+        for path in reset_paths(params.artifacts_dir, node_id, scope) {
+            let removed = if path.is_dir() {
+                std::fs::remove_dir_all(&path)
             } else {
-                deleted_dirs.push(artifact_dir);
+                std::fs::remove_file(&path)
+            };
+            match removed {
+                Ok(()) => deleted.push(path),
+                Err(e) => tracing::warn!("failed to remove artifacts for {node_id}: {e}"),
             }
         }
     }
@@ -133,8 +148,40 @@ pub fn invalidate_nodes(params: &InvalidateNodesParams<'_>) -> InvalidateNodesRe
     InvalidateNodesResult {
         outcome: PrimitiveOutcome::Executed,
         events,
-        deleted_dirs,
+        deleted,
     }
+}
+
+/// What the reset of `node_id` deletes on disk: its whole folder, or the
+/// `iter-K` ones its `scope` covers. An item of a collection keeps its folder
+/// and its `_item.md`: the lap that starts again reads its item there, and the
+/// fan-out is never played again to write it back.
+pub fn reset_paths(artifacts_dir: &Path, node_id: &str, scope: Option<LapScope>) -> Vec<PathBuf> {
+    let node_dir = artifacts_dir.join(node_id);
+    let entries = |dir: &Path| {
+        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        entries.map(|entry| entry.path())
+    };
+    let scope = match scope {
+        None => return node_dir.exists().then_some(node_dir).into_iter().collect(),
+        Some(LapScope::Only(item)) => {
+            let mut written: Vec<PathBuf> = entries(&node_dir.join(format!("iter-{item}")))
+                .filter(|path| !path.ends_with(blackboard::ITEM_FILE))
+                .collect();
+            written.sort();
+            return written;
+        }
+        Some(from) => from,
+    };
+    let lap_of = |dir: &Path| -> Option<i64> {
+        let name = dir.file_name()?.to_str()?;
+        name.strip_prefix("iter-")?.parse().ok()
+    };
+    let mut folders: Vec<PathBuf> = entries(&node_dir)
+        .filter(|dir| lap_of(dir).is_some_and(|lap| scope.covers(lap)))
+        .collect();
+    folders.sort();
+    folders
 }
 
 pub struct InjectOutputsParams<'a> {
@@ -1691,6 +1738,7 @@ mod tests {
             node_ids: &["node-a".to_string(), "node-b".to_string()],
             artifacts_dir: &artifacts_dir,
             keep_artifacts: &[],
+            lap: None,
         };
 
         let result = invalidate_nodes(&params);
@@ -1703,7 +1751,7 @@ mod tests {
 
         assert!(!artifacts_dir.join("node-a").exists());
         assert!(!artifacts_dir.join("node-b").exists());
-        assert_eq!(result.deleted_dirs.len(), 2);
+        assert_eq!(result.deleted.len(), 2);
     }
 
     #[test]
@@ -1721,6 +1769,7 @@ mod tests {
             node_ids: &["member".to_string(), "after".to_string()],
             artifacts_dir: &artifacts_dir,
             keep_artifacts: &["member".to_string()],
+            lap: None,
         });
 
         assert_eq!(result.events.len(), 2, "both are still reset");
@@ -1729,7 +1778,96 @@ mod tests {
             "member"
         );
         assert!(!artifacts_dir.join("after").exists());
-        assert_eq!(result.deleted_dirs, vec![artifacts_dir.join("after")]);
+        assert_eq!(result.deleted, vec![artifacts_dir.join("after")]);
+    }
+
+    #[test]
+    fn invalidate_nodes_from_a_lap_deletes_that_lap_and_the_later_ones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts = tmp.path();
+        for dir in [
+            "check/iter-1",
+            "check/iter-2",
+            "check/iter-10",
+            "end/iter-1",
+        ] {
+            std::fs::create_dir_all(artifacts.join(dir)).unwrap();
+        }
+        let lap = LapReset {
+            scope: LapScope::From(2),
+            members: vec!["build".into(), "check".into()],
+        };
+
+        let result = invalidate_nodes(&InvalidateNodesParams {
+            run_id: "run-1",
+            node_ids: &["build".to_string(), "check".to_string(), "end".to_string()],
+            artifacts_dir: artifacts,
+            keep_artifacts: &[],
+            lap: Some(&lap),
+        });
+
+        let from_lap =
+            |event: &event::Event| event.payload.as_ref().unwrap().get("from_lap").cloned();
+        let two = Some(serde_json::json!(2));
+        assert_eq!(
+            result.events.iter().map(from_lap).collect::<Vec<_>>(),
+            [two.clone(), two, None]
+        );
+        assert!(artifacts.join("check/iter-1").exists());
+        assert!(!artifacts.join("check/iter-2").exists());
+        assert!(!artifacts.join("check/iter-10").exists());
+        assert!(!artifacts.join("end").exists(), "outside the loop: whole");
+    }
+
+    #[test]
+    fn invalidate_nodes_of_an_item_keeps_its_item_file_and_the_other_items() {
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts = tmp.path();
+        for item in [1, 2, 10] {
+            let folder = artifacts.join(format!("work/iter-{item}"));
+            std::fs::create_dir_all(folder.join("out")).unwrap();
+            for file in ["_item.md", "stray.txt", "out/output.md"] {
+                std::fs::write(folder.join(file), file).unwrap();
+            }
+        }
+        std::fs::create_dir_all(artifacts.join("sum/iter-1")).unwrap();
+        let lap = LapReset {
+            scope: LapScope::Only(1),
+            members: vec!["work".into()],
+        };
+
+        let result = invalidate_nodes(&InvalidateNodesParams {
+            run_id: "run-1",
+            node_ids: &["work".to_string(), "sum".to_string()],
+            artifacts_dir: artifacts,
+            keep_artifacts: &[],
+            lap: Some(&lap),
+        });
+
+        let payloads: Vec<_> = result.events.iter().map(|e| e.payload.clone()).collect();
+        assert_eq!(
+            payloads,
+            [
+                Some(serde_json::json!({ "reason": "invalidated", "lap": 1 })),
+                Some(serde_json::json!({ "reason": "invalidated" })),
+            ]
+        );
+        assert_eq!(
+            result.deleted,
+            [
+                artifacts.join("work/iter-1/out"),
+                artifacts.join("work/iter-1/stray.txt"),
+                artifacts.join("sum"),
+            ]
+        );
+        assert!(artifacts.join("work/iter-1/_item.md").exists());
+        for item in [2, 10] {
+            assert!(artifacts
+                .join(format!("work/iter-{item}/out/output.md"))
+                .exists());
+        }
+        let left = reset_paths(artifacts, "work", Some(LapScope::Only(1)));
+        assert!(left.is_empty(), "nothing left to lose: {left:?}");
     }
 
     #[test]
@@ -1743,12 +1881,13 @@ mod tests {
             node_ids: &[],
             artifacts_dir: &artifacts_dir,
             keep_artifacts: &[],
+            lap: None,
         };
 
         let result = invalidate_nodes(&params);
         assert_eq!(result.outcome, PrimitiveOutcome::Executed);
         assert!(result.events.is_empty());
-        assert!(result.deleted_dirs.is_empty());
+        assert!(result.deleted.is_empty());
     }
 
     #[test]
@@ -1762,13 +1901,14 @@ mod tests {
             node_ids: &["clean-node".to_string()],
             artifacts_dir: &artifacts_dir,
             keep_artifacts: &[],
+            lap: None,
         };
 
         let result = invalidate_nodes(&params);
         assert_eq!(result.outcome, PrimitiveOutcome::Executed);
         assert_eq!(result.events.len(), 1);
         assert_eq!(result.events[0].kind, EventKind::NodeInvalidated);
-        assert!(result.deleted_dirs.is_empty());
+        assert!(result.deleted.is_empty());
     }
 
     #[test]

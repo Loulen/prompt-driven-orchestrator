@@ -26,8 +26,7 @@ pub(super) async fn mark_node_done(
     // validation and the delivery all read its **preview**, so a refusal —
     // a push the remote refuses, say — leaves the Run as it was instead of
     // `running` with no node live.
-    let needs_reopen =
-        crate::application::reopen::needs_reopen(&run_state).then(|| Box::new(run_state.clone()));
+    let as_found = Box::new(run_state.clone());
     let run_state = crate::application::reopen::preview_reopen(&events, run_state);
 
     // Validate against the projected state BEFORE any side effect (output
@@ -67,6 +66,13 @@ pub(super) async fn mark_node_done(
         return crate::adapters::http::verdicts::refusal_response(&refusal);
     }
 
+    // What follows it runs in the Run's container: up before the delivery, the
+    // first thing written.
+    let rearmed = match rearm_to_reopen(&state, *as_found).await {
+        Ok(rearmed) => rearmed,
+        Err(refused) => return refused.into_response(),
+    };
+
     // #654 / ADR-0060: the manual completion delivers like every other
     // one. Pre-#654 this arm ran neither the merge-back nor any
     // worktree check, so an interactive node marked complete from the UI
@@ -101,21 +107,19 @@ pub(super) async fn mark_node_done(
     };
     let ended = match delivered {
         Ok(ended) => ended,
-        Err(refusal) => return crate::adapters::http::verdicts::refusal_response(&refusal),
+        Err(refusal) => {
+            rearmed.settle().await;
+            return crate::adapters::http::verdicts::refusal_response(&refusal);
+        }
     };
 
-    if let Some(rs) = needs_reopen {
-        if let Err(e) =
-            crate::application::reopen::embed_reopen_for_targeted_command(&state, &run_id, *rs)
-                .await
-        {
-            crate::application::complete_node::release_delivery(&state, ended.as_ref());
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("error: {e}") })),
-            )
-                .into_response();
-        }
+    if let Err(e) = rearmed.reopen(&state).await {
+        crate::application::complete_node::release_delivery(&state, ended.as_ref());
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": format!("error: {e}") })),
+        )
+            .into_response();
     }
 
     let event = event::Event {

@@ -171,8 +171,8 @@ fn main() -> std::process::ExitCode {
 
 ### The hooks on the channel
 
-Every hook of the trait crosses the channel except `runner_provider` and `runner_transport` (a
-Runner is provided by a compiled extension only). The daemon posts the hook's request as JSON to
+Every hook of the trait crosses the channel except `runner_provider`, `runner_transport` and
+`runner_private_dirs` (a Runner is provided by a compiled extension only). The daemon posts the hook's request as JSON to
 `POST /_pdo/hook/<name>` (`pdo_extension_api::channel::Hook::path`) and reads the answer as JSON;
 `on_event` and `guard_ended` answer `204`. The request and answer types are in
 `pdo_extension_api::channel` (`AuthorizeRequest`, `CreateRequest`, `ValidateRequest`,
@@ -565,6 +565,10 @@ core's mechanisms (amendment #34):
   await it from a route, a task, or a runtime of the extension's own (a thread that polls it).
   `None` by default, with the `NeutralHost`, and from a daemon that has not wired its settings yet.
   The core's test extension answers it at `GET /ext/test/session-cap`.
+- `impose_sandbox(Option<SandboxFloor>)` (contract 1.8): pose the **floor** under the Sandbox
+  of the Runs the embedded Runner executes, or lift yours (`None`). For an extension that keeps
+  data on the daemon's machine and needs its Runs' agents away from it:
+  [Imposing the Sandbox](#imposing-the-sandbox-contract-18).
 - `harness_versions()` (unversioned yet): the versions of the harnesses, `HarnessVersions { host,
   runners }`, each a map harness name -> the first line its binary printed for `--version`
   (`"claude": "2.1.355 (Claude Code)"`), a harness not installed (or that never answered) absent.
@@ -769,7 +773,8 @@ the Run and its last editor then), `repository` (the Run's primary repository) a
   (`/proc/<pid>/environ`, readable by the same user only). In a sandbox they are also in the
   environment of the host's `docker` client, so a `DOCKER_*` name steers it. A name the core sets is **never
   overwritten**: dropped with a warning (`PATH`, `HOME`, `PDO_RUN_ID`, `PDO_NODE_ID`,
-  `PDO_NODE_ITER`, `PDO_ATTEMPT`, `PDO_DAEMON_URL`, `PDO_SBX_SESSION`, `PDO_SESSION_ID`, a Node's
+  `PDO_NODE_ITER`, `PDO_ATTEMPT`, `PDO_DAEMON_URL`, `PDO_SBX_SESSION`, `PDO_SESSION_ID`,
+  `PDO_RUN_PRIVATE_DIR` (below), a Node's
   `PDO_SOURCE_BRANCH` and `PDO_SECONDARY_BASE_BRANCHES`, the harness's variables, a script's
   `PDO_INPUT_*`/`PDO_OUTPUT_*`/…, the sandbox profile's env). A name that is no shell identifier
   (`[A-Za-z_][A-Za-z0-9_]*`) is refused. Other `PDO_*` names are allowed (`PDO_TOKEN`).
@@ -789,6 +794,32 @@ the Run and its last editor then), `repository` (the Run's primary repository) a
   resolution commit in the Node's favour. A daemon with no git identity of its own then
   delivers, provided all four are given (a missing or empty one falls back to the daemon's).
   Without them, the delivery keeps the daemon's identity.
+- **The Run's private folder** (*Dossier privé du Run*, contract 1.8): each Run, a child Run
+  included, has a folder of its own, outside its worktree, that only the user its sessions run as
+  can read (`0700`), made before its first Node and removed with the Run. Name it in a **value**
+  with the constant `RUN_PRIVATE_DIR`, the text `{run_private_dir}`, alone or inside a path:
+
+  ```rust
+  fn node_env(&self, _launch: &NodeLaunch) -> NodeEnv {
+      [("TOOL_CONFIG_DIR".to_string(), format!("{RUN_PRIVATE_DIR}/tool"))].into()
+  }
+  ```
+
+  The Runner that carries the Run writes the absolute path there at every launch: a Node, its Retry
+  and its resume, and the Pipeline Manager (`session_env`), on the host as in a Sandbox, where the
+  folder is mounted at the same path. The extension never knows that path, which means something on
+  that Runner only: what goes in the folder is written by the session itself (a wrapper, a
+  credential helper). The core makes the folder alone, never what a value names under it
+  (`tool` above). Every session of the Run reads the folder's path in `PDO_RUN_PRIVATE_DIR` too,
+  with or without an extension.
+  - `CLAUDE_CONFIG_DIR` cannot name it: the core reads the transcripts under that folder. Such a
+    variable is dropped with a warning.
+  - On a provided Runner whose `pdo` predates it, a launch with a variable that names the folder is
+    refused, with the names of the variables: the Node is interrupted, and nothing starts without
+    its configuration.
+  - The folder is not carried to another Runner: a Run relaunched elsewhere starts with an empty
+    one there. A container created before the update of `pdo` does not see the folder until its Run
+    recreates it.
 - **Preamble** (`node_preamble`): placed at the very top of an agent's prompt, before
   `# PDO Runtime Preamble`, followed by a blank line. Never asked for a script.
 
@@ -1368,8 +1399,12 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     keeps its own model) and, on a relaunch, the Runner that was lost (`relaunch_of`).
     `Host::pipeline_harnesses` reads the same fields before the Run exists. Asked once per Run,
     after its target and sandbox are frozen and before anything of it exists, and once per
-    relaunch after its Runner was lost. A sandboxed Run, or a Run whose repository has no
-    `origin` to push its branch to, stays embedded whatever the answer; a panic is `Embedded`.
+    relaunch after its Runner was lost. A sandboxed Run stays embedded whatever the answer, but a
+    refusal that says it holds for it (`sandboxed_too`, below); a Run whose repository has no
+    `origin` to push its branch to, whatever the answer; a panic is `Embedded`.
+    `embedded_excluded` (contract 1.8) says that the embedded Runner does not take this Run
+    ([Imposing the Sandbox](#imposing-the-sandbox-contract-18)): name one of your Runners or
+    answer `Wait`; an `Embedded` answer has it wait too.
   - `runner_name(&RunnerId) -> String` (default: the id): how people read that Runner. Asked
     with each Affectation to it and recorded with it (`run_assigned`, `runner_name`); the core
     shows it wherever it names the Runner: the Run's Info tab, a refused creation, a node's cause.
@@ -1400,8 +1435,8 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     says nothing more than « every Runner that can carry it is full »; a panic is `None`.
 - **`Extension::runner_transport(&RunnerModeArgs, inbound)`**, in the `pdo runner` process only:
   the outbound link to the daemon. The binary of a distribution run as `pdo runner <args…>` asks
-  its extensions; with none answering, it refuses to start. Only `manifest` is called there
-  besides. The core reads `--root <dir>` (where Runs are cloned, `~/.pdo/runner` by default),
+  its extensions; with none answering, it refuses to start. Only `manifest` and
+  `runner_private_dirs` (below) are called there besides. The core reads `--root <dir>` (where Runs are cloned, `~/.pdo/runner` by default),
   `--name <name>`, `--reconnect-ms <ms>`, `--transcript-ms <ms>` (how often the transcript of
   each live node is relayed to the daemon, 2 seconds by default) and `--harness-probe-ms <ms>`
   (how often it probes the versions of its harnesses, 10 minutes by default); every argument
@@ -1576,6 +1611,56 @@ What a Run on a provided Runner does differently:
   acknowledged once written, at most 4 unacknowledged per connection. The extension carries those
   frames as any other, unread. The port mount of a Run on a Runner of an earlier revision answers a
   502 asking to update its `pdo`.
+- **It keeps the private folder of each Run** (protocol revision 11, [the launch of a
+  Node](#the-launch-of-a-node-08)). `pdo runner` makes it when the Run is prepared, checks it before
+  each session, writes its path in the variables that name it, and removes it once the Run is
+  archived, forgotten or entrusted to it no more, its sessions and processes stopped first. By
+  default it is `<root>/.private/<run id>`, `0700`, made by the user `pdo runner` runs as: there is
+  nothing to write when the sessions run as that user. A Run that ends without being archived keeps
+  its folder, since it can be reopened.
+  - **When the sessions run as another Unix user**, that default belongs to the wrong one. Return a
+    `RunnerPrivateDirs` from `Extension::runner_private_dirs(&RunnerModeArgs)`, asked once in the
+    `pdo runner` process before its link opens (the first extension that returns one wins; a panic
+    refuses the start). Your extension does the work with the rights it has (`sudo`, a helper): the
+    contract supposes nothing about who owns the folder, and the daemon never learns its path.
+  - `create(run_id) -> Result<PathBuf, String>`: make the folder if it is not there, owned by the
+    user of the sessions, `0700`, one for each Run and outside its workspace, and answer its
+    absolute path. Called at the preparation then before every session, so a folder already there
+    keeps what it holds. `Err(reason)` fails the preparation or the launch with that reason.
+  - `remove(run_id) -> Result<(), String>`: remove the folder and all it holds, `Ok` when there is
+    none. On `Err`, the Runner logs the reason, keeps the Run's workspace, and calls it again the
+    next time the daemon tells it the Runs it is entrusted (its link opens, a Run ends or is
+    archived).
+  - Both may be called by a process started since on the same root: find the folder from `run_id`
+    alone. Both run on a blocking thread, and a panic counts as an `Err`.
+  - The archive of a Run does not wait for its Runner: a Runner that is down removes the folder, as
+    the workspace, when it links again on the same root.
+- **It keeps the secrets given to each Run** (*Secrets confiés*, protocol revision 11). A person
+  gives a Run a secret while it runs (`pdo secret set <NAME>`, `PUT /runs/{run_id}/secrets/{name}`);
+  a Node uses it with `pdo secret exec <NAME> -- <command>`, which reads the file
+  `pdo-secrets/<NAME>` (the constant `RUN_SECRETS_DIR`) of the Run's private folder: the value and
+  nothing else, `0600` in a folder `0700`, both owned by the user of the sessions. Keep your own
+  files of a Run elsewhere in the folder. The value travels in a frame of the link, which the
+  extension carries unread as any other: a transport that logs its frames would log it.
+  - With the default folder, there is nothing to write. A `RunnerPrivateDirs` that makes the folders
+    itself keeps the secrets too, by three methods; without them, a secret given to a Run of that
+    Runner is refused with a reason.
+  - `put_secret(run_id, name, value: &[u8]) -> Result<(), String>`: write the file whole or not at
+    all, over the one of that name. `name` holds only letters, digits and `_`. Hand the value to what
+    writes as the other user on its standard input, never on a command line, and never put it in a
+    log nor in the reason of an `Err`, which the person who gave the secret reads.
+  - `secret_names(run_id) -> Result<Vec<String>, String>`: the names of the files there, none
+    without a folder.
+  - `remove_secrets(run_id) -> Result<(), String>`: erase them all and leave the rest of the folder,
+    `Ok` when there is none. Called when the daemon tells the Runner that the Run ended, before its
+    processes are stopped, and again with each later list while the Run is held. An `Err` is logged;
+    `remove` erases them with the folder.
+  - **A Run that changes Runner takes its secrets along**: the daemon keeps a copy in the private
+    folder of the Run on its own machine until the Run ends, and calls `put_secret` for each on the
+    new Runner before the first session. A secret the Runner cannot keep then refuses the launch.
+  - A Runner of an earlier revision is sent none: the gift is refused, asking to update its `pdo`.
+  - The three are called as `create` and `remove` are: on a blocking thread, a panic counting as an
+    `Err`, from a process that may have started since.
 - **Its harnesses are declared.** A Runner of protocol revision 10 probes the harnesses installed
   on its machine (each one of the registry, embedded or declared in its `~/.pdo/harnesses/`, whose
   binary is on its harness `PATH`: `<binary> --version`) at its start, every `--harness-probe-ms`
@@ -1627,9 +1712,52 @@ of them can carry a Run. A provider that never gives them behaves as before; one
   fire is recorded `refused` with your `reason` and `remedy` (its view says « Last fire refused »).
   `code` is yours, stable, for a program to branch on; `reason` and `remedy` are read by people.
   A waiting Run refused when asked again fails with the `error` sentence.
-- A sandboxed Run stays on the embedded Runner whatever the answer, as before. On a relaunch
+- A sandboxed Run stays on the embedded Runner whatever the answer, but a refusal built with
+  `AssignmentRefusal::for_sandboxed_too()` (contract 1.8, field `sandboxed_too`, `false` by
+  default): it is refused like any other. Use it when the reason does not depend on the Runner, for
+  instance no credentials to run its agents with. An earlier PDO ignores it. On a relaunch
   after a loss (`relaunch_of` set), `Wait` and `Refused` refuse the relaunch with why; the node
   stays interrupted and can be relaunched again later.
+
+### Imposing the Sandbox (contract 1.8)
+
+`Host::impose_sandbox(Some(SandboxFloor::Sandboxed))` says that the daemon's machine only takes
+Runs in a Sandbox. `SandboxFloor` has one rung, `Sandboxed` (`"sandboxed"` on the wire): any staging
+profile meets it, since a profile says what a Sandbox contains and none isolates more than
+another. The enum is `non_exhaustive` and ordered: when several extensions pose one, the highest
+holds, and every extension that poses that one is named.
+
+- **State it in each `start`, `None` included.** It holds until you lift it (`impose_sandbox(None)`)
+  or your extension is removed; the core reads it again at each placement, so posing or lifting it
+  needs no restart. A daemon that restarts forgets a compiled extension's, whose `start` runs before
+  any Run is placed. It puts back an installed one's before placing any Run, since its process
+  answers later: the floor holds meanwhile, and while the process is down. A `start` that says
+  nothing lifts nothing, so a version that no longer imposes the Sandbox has to lift it.
+- **It applies where the Run is placed**, not when it is created, whichever way it was created
+  (JSON, multipart, a Trigger's fire). On a provided Runner nothing changes. On the embedded
+  Runner:
+
+  | The Run's mode | On the embedded Runner |
+  | --- | --- |
+  | a staging profile, chosen or by default | runs in it, as before |
+  | `off` by default, nobody chose | runs in the profile `full`, `sandbox_imposed_by` naming who imposes it |
+  | `off` chosen, on the Run or its Trigger | is not taken: the Run is created and waits for a provided Runner |
+
+  A Run without repository only runs on the embedded Runner: with `off` chosen it waits until the
+  floor is lifted. A Run already placed keeps its mode. One that started `off` on a provided Runner
+  that is lost cannot be relaunched on the embedded one: the relaunch is refused with why.
+- **A Run it makes wait** is a waiting Run ([above](#a-run-that-waits-a-run-refused-046)), except
+  that the Runs behind it do not wait for it. `POST /runs` gives why in `waiting`, unless the
+  provider's `wait_reason` says something. Lifting the floor asks the waiting Runs again.
+- **Without Docker** a Run raised so fails with the cause, as any sandboxed Run does; it never
+  falls back to the host.
+- **Reading it**: `GET /settings` gives `sandbox_floor`, `null` or `{"profile": "full",
+  "imposed_by": [{"id", "name"}]}`. New Run shows « Imposed by <name> » with the `name` of your
+  manifest, words « Default » and « Off » by what they lead to, and warns when Docker is missing.
+
+It bears on Runs only: a session outside a Run (a Session hébergée, the support agent) runs on the
+daemon's machine without a Sandbox. It does nothing by default and with the `NeutralHost`. The
+core's test extension poses it at `PUT /ext/test/sandbox-floor {"floor": "sandboxed" | null}`.
 
 ### A Run set aside (ADR-0133)
 
@@ -1897,6 +2025,7 @@ the disk of a Run is not reclaimed:
 | --- | --- |
 | `run_archived` | the Run left the list (one event per Run of a cascade, children first); `heads`, by repository (its path, or the URL of a secondary), the commit the Run ended on there; no payload when it had none |
 | `run_archive_incomplete` | its teardown could not keep or remove everything: `cause` (in words), `left_on_disk` (the absolute folders it left, its run folder first, so that nothing is lost), `bytes_left` (their size when it was found, absent before it was measured) |
+| `run_secret_given` | a person gave the Run a secret: `name`, never the value, and `actor`. The Run's `secrets` lists those `given` (`name`, `given_at`, `given_by`) and the names `erased` when it ended |
 | `run_teardown_done` | after a `run_archive_incomplete`, a teardown that left nothing on the disk: the Archivage incomplet is over; no payload |
 
 The Run stays `archived` throughout. A daemon that meets the same cause again at boot sends nothing

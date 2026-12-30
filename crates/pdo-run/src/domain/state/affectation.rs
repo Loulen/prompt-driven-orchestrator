@@ -44,6 +44,17 @@ pub struct RunAffectation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub left_queue_at: Option<String>,
+    /// The names of the extensions whose Plancher imposé put the Run in a
+    /// Sandbox nobody chose, when it was placed on the embedded Runner. Absent
+    /// for any other Run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sandbox_imposed_by: Option<Vec<String>>,
+    /// Its creation chose `off`: under a Plancher imposé, the embedded Runner
+    /// does not take it. Internal to the projection, never on the wire; `false`
+    /// for a Run older than this record.
+    #[serde(skip)]
+    pub off_chosen: bool,
     /// A **Run en préparation** (CORE-441): where it is being prepared and
     /// how far. Present while its status is `preparing`, absent once its
     /// Runner holds its workspace or the Run ended.

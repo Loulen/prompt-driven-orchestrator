@@ -135,6 +135,8 @@ fn surface_interrupted_laps(state: &mut RunState, events: &[Event]) {
             | NodeStatus::Completed
             | NodeStatus::Skipped
             | NodeStatus::Stopped => true,
+            // A Retry took out the lap that said why (CORE-644).
+            NodeStatus::Interrupted => node.failure_reason.is_none(),
             NodeStatus::AwaitingUser => {
                 let mut laps = node.iterations.iter();
                 !laps.any(|l| l.status == NodeStatus::AwaitingUser)

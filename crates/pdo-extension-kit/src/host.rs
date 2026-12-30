@@ -25,7 +25,7 @@ use pdo_extension_api::{
     HostedRefusal, HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite, NodeWriting,
     OpenSession, Operation, OperationApplied, PipelineHarnessesRead, Presence, PublicUrlRead,
     Resource, RunCostRead, RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated,
-    RunPeriod, RunSteeringRead, RunWorktree, RunsRead, DEFAULT_PUBLIC_URL,
+    RunPeriod, RunSteeringRead, RunWorktree, RunsRead, SandboxFloor, DEFAULT_PUBLIC_URL,
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -197,6 +197,12 @@ impl Host for RemoteHost {
 
     fn triggers_changed(&self) {
         let _: Result<Value, _> = self.ask(&HostCall::TriggersChanged);
+    }
+
+    /// Lost in silence, it would leave the extension believing its data out of
+    /// reach: a failure shows on the standard error.
+    fn impose_sandbox(&self, floor: Option<SandboxFloor>) {
+        self.read::<Value>(HostCall::ImposeSandbox { floor });
     }
 
     fn presences(&self, run_id: &str) -> Vec<Presence> {

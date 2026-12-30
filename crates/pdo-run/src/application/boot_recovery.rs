@@ -12,16 +12,18 @@
 //!   - an orphaned live node whose tmux session is gone → `Failed`;
 //!   - a sub-worktree branch merged into the pipeline branch with no
 //!     `NodeCompleted` (#213 AC3) → surfaced (logged), never fabricated complete;
-//!   - a run-level stall reconciled via the shared `reconcile_run_level_stall`;
+//!   - a Run with nothing left to move, via the shared `reconcile_run_level_stall`:
+//!     ended when it was past its end (the daemon stopped between the end of its
+//!     last node and its own, CORE-645), else parked on its user with the reason;
 //!   - a node parked by the parent-node binding (ADR-0064) is not an orphan: it
 //!     waits on its child runs, not on its session (a `script` parent's session
 //!     ends with its body). Its watcher is armed again once the pass is over,
 //!     so it completes itself once its children settle.
 //!
 //! Non-reentrancy (ADR-0009): this is a linear sequence of guarded `append_event`
-//! calls and must never call the scheduler or re-enter itself. `reconcile_run_level_stall`
-//! and `retry_waiting_nodes` live in `lib.rs`; this module calls **up** into them,
-//! never into the scheduler directly.
+//! calls and must never re-enter itself. It reaches the scheduler through
+//! `reconcile_run_level_stall`, which reads its evaluators and may end a Run but
+//! launches nothing of it, and through the final `retry_waiting_nodes`.
 
 use crate::domain::{event, projection, state};
 use tracing::{error, warn};
@@ -35,7 +37,7 @@ use crate::application::scheduler::advance::{
     spawn_children_settled_watcher, BINDING_MARKER_REASON,
 };
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
-use crate::application::scheduler::stall::reconcile_run_level_stall;
+use crate::application::scheduler::stall::{reconcile_run_level_stall, StallPass};
 use crate::domain::admission;
 use crate::domain::declared_wait::lap_awaiting_cause;
 use crate::Runs;
@@ -72,6 +74,11 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
             Some(s) => s,
             None => continue,
         };
+
+        // Its Secrets confiés, when the daemon stopped as the Run ended.
+        if run_state.status.is_terminal() {
+            crate::application::run_secrets::erase_on_end(state, run_id).await;
+        }
 
         // (0) Terminal run still projecting a session-holding node (#215).
         // Fail-fast can mark the whole run Failed while a sibling node is still
@@ -219,10 +226,10 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
         let repo_root = effective_repo_root(state, &run_state);
         detect_merged_without_event(runner, &repo_root, run_id, &run_state);
 
-        // (3) #214: run-level stall — `Running` with no live node and nothing
-        // schedulable, which (1) does not cover. Must run AFTER (1): it re-reads
-        // fresh state so it sees the interrupts appended there.
-        reconcile_run_level_stall(state, run_id).await;
+        // (3) #214: a Run at rest — `Running` with no live node and nothing
+        // schedulable, which (1) does not cover: ended, or parked. Must run AFTER
+        // (1): it re-reads fresh state so it sees the interrupts appended there.
+        reconcile_run_level_stall(state, run_id, StallPass::Boot).await;
     }
 
     // (4) #509: interrupting an orphan in (1) frees its admission slot.

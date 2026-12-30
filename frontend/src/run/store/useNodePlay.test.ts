@@ -57,7 +57,7 @@ describe("useNodePlay (ADR-0086)", () => {
 
     vi.mocked(retryNodePreview).mockResolvedValueOnce({ downstream: [], affected_count: 0, with_artifacts: [], sessions_ended: [] });
     await act(() => result.current.play(BRANCH));
-    expect(retryNode).toHaveBeenCalledWith("r1", "branch");
+    expect(retryNode).toHaveBeenCalledWith("r1", "branch", undefined);
     expect(result.current.retryConfirm).toBeNull();
   });
 
@@ -85,7 +85,7 @@ describe("useNodePlay (ADR-0086)", () => {
 
     await act(() => result.current.play(BRANCH));
     await act(() => result.current.confirmRetry());
-    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "branch");
+    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "branch", undefined);
     expect(result.current.retryConfirm).toBeNull();
   });
 

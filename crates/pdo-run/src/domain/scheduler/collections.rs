@@ -152,7 +152,8 @@ pub(super) fn replay_fired_barriers(
 /// barrier itself ([`upstream_resolved`]). A target still waiting on another
 /// branch — a bounded loop that has not exited, a producer still running — is
 /// left to that branch: its routing spawns the target once the region reads
-/// `done`.
+/// `done`. A target in a bounded loop already entered, reset by a Retry, starts
+/// at that loop's current lap ([`dispatcher::reset_member_lap`]).
 pub(super) fn collection_barrier_spawns(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -182,9 +183,10 @@ pub(super) fn collection_barrier_spawns(
             if end_node_id == Some(target.as_str()) {
                 SchedulerAction::Complete
             } else {
+                let lap = dispatcher::reset_member_lap(pipeline, run_state, &target);
                 SchedulerAction::Spawn {
                     node_id: target,
-                    iter: 1,
+                    iter: lap.unwrap_or(1),
                 }
             }
         })

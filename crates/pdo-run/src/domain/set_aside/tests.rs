@@ -236,7 +236,7 @@ fn a_reprise_that_waits_says_why_when_pdo_knows_better_than_full() {
 
 #[test]
 fn the_resumed_session_reads_where_it_went_then_the_answer_apart() {
-    let with = resumed_message(Some("aws-1"), "aws-2", Some("blue"));
+    let with = resumed_message(Some("aws-1"), "aws-2", None, Some("blue"));
     assert!(with.starts_with("[pdo-runtime] "), "{with}");
     assert!(with.contains("Runner `aws-1` was given back"), "{with}");
     assert!(with.contains("resumes now on Runner `aws-2`"), "{with}");
@@ -245,10 +245,13 @@ fn the_resumed_session_reads_where_it_went_then_the_answer_apart() {
         "{with}"
     );
 
-    let same = resumed_message(Some("aws-1"), "aws-1", None);
+    let same = resumed_message(Some("aws-1"), "aws-1", None, None);
     assert!(!same.contains("given back"), "{same}");
     assert!(same.contains("Nobody answered yet"), "{same}");
     assert!(!same.contains(ANSWER_MARK), "{same}");
+
+    let told = resumed_message(None, "aws-1", Some("The secret came."), None);
+    assert!(told.ends_with(" The secret came."), "{told}");
 }
 
 #[test]

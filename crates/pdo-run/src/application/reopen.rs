@@ -118,6 +118,15 @@ pub fn needs_reopen(run_state: &state::RunState) -> bool {
             && !run_state.is_declared_wait())
 }
 
+/// Does a command on the routing (`force_route`, a region's) re-open this Run?
+/// Narrower than [`needs_reopen`]: a completed Run stays completed.
+pub fn routing_reopens(run_state: &state::RunState) -> bool {
+    matches!(
+        run_state.status,
+        state::RunStatus::Halted | state::RunStatus::Failed
+    ) || (run_state.status == state::RunStatus::AwaitingUser && run_state.awaiting_reason.is_some())
+}
+
 fn reopen_event(run_id: &str, command: &str) -> event::Event {
     event::Event {
         id: None,

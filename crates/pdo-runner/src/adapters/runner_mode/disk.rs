@@ -11,23 +11,13 @@ use super::RunnerSide;
 use crate::adapters::disk::{probe_filesystem, purge_build_caches, walk_footprint};
 use crate::domain::contract::{carries_disk, PurgeReport, RunnerEvent};
 use crate::domain::disk::{DiskReport, FilesystemUsage, RunDisk};
+use crate::domain::placement::plain_id;
 
 /// The last measurement of the footprints of the Runner's clones.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Measured {
     pub runs: Vec<RunDisk>,
     pub at: Option<String>,
-}
-
-/// Whether `run_id` can name a directory under the Runner's root: never a
-/// path of its own (`..`, a separator).
-pub(super) fn plain_id(run_id: &str) -> bool {
-    !run_id.is_empty()
-        && run_id != "."
-        && run_id != ".."
-        && run_id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
 impl RunnerSide {

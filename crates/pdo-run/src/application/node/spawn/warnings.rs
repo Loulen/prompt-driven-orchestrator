@@ -66,6 +66,11 @@ pub(super) fn warn_binary_missing_in_image_once(run_id: &str, harness: &str, bin
 /// nothing broke in PDO — the image lacks the binary, and only the user can fix that.
 pub const HARNESS_BINARY_MISSING_CODE: &str = "harness_binary_missing";
 
+/// The `reason_code` of a node interrupted because it names a harness PDO does
+/// not know, a custom one that was removed for instance (CORE-645). Nothing to
+/// install: the user chooses another harness.
+pub const HARNESS_UNKNOWN_CODE: &str = "harness_unknown";
+
 /// #613 / ADR-0051 (AC #7): say ONCE per `(run, harness)` that turn-end
 /// auto-completion is enabled but the node's harness has no end-of-turn substrate,
 /// so the setting cannot be honoured for it. The message is the pure
@@ -154,7 +159,7 @@ pub(super) fn find_collection_context(
         .artifacts_dir
         .join(node_id)
         .join(format!("iter-{iter}"))
-        .join("_item.md");
+        .join(crate::domain::blackboard::ITEM_FILE);
     let item_content = std::fs::read_to_string(&item_path).ok()?;
     let total = std::fs::read_dir(spawn_ctx.artifacts_dir.join(node_id))
         .map(|entries| {

@@ -31,6 +31,7 @@ mod liveness;
 mod no_profiles;
 mod options;
 mod ports;
+mod prepare;
 mod reference;
 mod relay;
 mod resume_point;
@@ -228,6 +229,7 @@ pub async fn serve_until(
             tmux_cmd_override: options.tmux_cmd_override.clone(),
             docker_cmd_override: None,
             sandbox_home_override: None,
+            private_dirs: Some(options.private_dirs()),
         },
     );
     let side = Arc::new(RunnerSide {

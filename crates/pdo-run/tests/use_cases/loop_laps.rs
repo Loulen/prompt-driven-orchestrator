@@ -222,6 +222,7 @@ async fn a_feeder_retried_at_lap_2_runs_that_lap_again_then_the_join_does() {
     let retry = RetryNode {
         run_id: "r1".into(),
         node_id: "b".into(),
+        iter: None,
     };
     let answer = w.runs.retry_node(&Actor::LocalOperator, retry).await;
     assert_eq!(answer.status(), 200);

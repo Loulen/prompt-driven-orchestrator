@@ -25,6 +25,8 @@ pub(super) struct RunOnRunner {
     /// How its last clone on the Runner went; `None` before it, and after a
     /// daemon restart.
     pub(super) prepared: Option<RunPrepared>,
+    /// Its Secrets confiés are on the Runner, as far as this daemon knows.
+    pub(super) secrets_sent: bool,
 }
 
 impl RemoteRunner {

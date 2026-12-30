@@ -57,6 +57,7 @@ fn retry_worker(w: &World) -> impl Future<Output = u16> + Send + 'static {
         let command = RetryNode {
             run_id: "r1".into(),
             node_id: "worker".into(),
+            iter: None,
         };
         let answer = runs.retry_node(&Actor::LocalOperator, command).await;
         answer.status().as_u16()

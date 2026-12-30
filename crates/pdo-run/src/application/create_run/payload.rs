@@ -126,33 +126,7 @@ pub(super) async fn run_started(state: &Runs, frozen: Frozen<'_>) -> Started {
     if let Some(target) = target.filter(|t| !t.secondary_pins.is_empty()) {
         run_payload["target_repos"] = serde_json::json!(target.secondary_pins);
     }
-    // Carry the RESOLVED isolation mode only when it is NOT `off`, so `off` payloads
-    // stay byte-identical (absence → Off). `sandbox_entries` is a SIBLING key written
-    // in the same breath: written together or not at all is what makes the replay
-    // table decidable — a `sandbox` with no entries can only mean an older daemon.
-    // Don't nest them as `sandbox: {name, entries}`: every historical payload carries
-    // `"sandbox": "full"` as a bare string, so both readers would have to accept
-    // `String | Object` for ever.
-    if !sandbox.mode.is_off() {
-        run_payload["sandbox"] = serde_json::json!(sandbox.mode);
-        run_payload["sandbox_entries"] = serde_json::json!(sandbox
-            .entries
-            .as_ref()
-            .expect("a non-off sandbox always resolves an entry list at this chokepoint"));
-        // Written ONLY when non-empty, and the asymmetry with `sandbox_entries` is
-        // deliberate: an empty entry LIST is a legitimate resolution (`minimal`), so
-        // absence there had to mean "older daemon". For the env there is nothing to
-        // distinguish — an absent key and an empty map describe the same container.
-        if !sandbox.env.is_empty() {
-            run_payload["sandbox_env"] = serde_json::json!(sandbox.env);
-        }
-        // Same asymmetry as `sandbox_env`: an absent key means "the profile posed
-        // none", indistinguishable from an older daemon precisely because both resolve
-        // the same way, to the sandbox context's `DEFAULT_PROFILE_IMAGE`.
-        if let Some(image) = &sandbox.image {
-            run_payload["sandbox_image"] = serde_json::json!(image);
-        }
-    }
+    sandbox.write(&mut run_payload);
     if let Some(branch) = target.and_then(|t| t.source_branch.as_ref()) {
         run_payload["source_branch"] = serde_json::json!(branch);
     }

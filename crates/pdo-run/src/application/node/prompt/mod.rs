@@ -2072,6 +2072,21 @@ mod tests {
     // --- Manager preamble tests (issue #10) ---
 
     #[test]
+    fn every_node_is_told_how_to_use_a_secret_of_its_run_and_never_to_show_it() {
+        let pipeline = sample_pipeline();
+        let variables = HashMap::new();
+        let preamble = build_preamble(&sample_ctx(&pipeline, &pipeline.nodes[0], &variables));
+        for said in [
+            "`pdo secret exec <NAME> -- <command>`",
+            "`pdo secret list`",
+            "`pdo secret request <NAME>`",
+            "Never print a secret",
+        ] {
+            assert!(preamble.contains(said), "{said}: {preamble}");
+        }
+    }
+
+    #[test]
     fn manager_preamble_contains_run_id_and_daemon_url() {
         let preamble = build_manager_preamble(
             "20260507-120000-abc1234",
@@ -2258,6 +2273,8 @@ mod tests {
         // legacy target semantics: exit-condition node, never the head
         assert!(preamble.contains("never the cycle's head/entry node"));
         assert!(preamble.contains("rejected with 409"));
+        let extend_cycle = &preamble[legacy..];
+        assert!(extend_cycle.contains("An unknown `node_id` is rejected with 404"));
         // truthful response contract (ADR-0025) is documented
         assert!(preamble.contains("\"noop\":true"));
         assert!(preamble.contains("\"spawned\""));

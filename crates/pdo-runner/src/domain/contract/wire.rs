@@ -16,6 +16,8 @@ pub use super::codec::{
     b64, check_frame, check_message, from_frame, mark_daemon_url, to_frame, to_frame_in,
     FrameTooLarge, DAEMON_URL, MAX_FRAME_BYTES, MAX_MESSAGE_BYTES,
 };
+pub use super::secrets::{SecretOp, SecretValue};
+pub use super::session_op::SessionOp;
 pub use super::workspace::{
     ConversationQuery, PrepareRun, RunPrepared, WireDeliver, WireEnsured, WireSubWorktreeState,
 };
@@ -263,6 +265,8 @@ pub enum RunnerRequest {
     PurgeCaches { run_id: String },
     /// What the Run's clone holds that its remote does not (`pushed`: known pushed). Revision 9.
     CloneState { run_id: String, pushed: Vec<String> },
+    /// One gesture on the Secrets confiés of a Run cloned here. Revision 11.
+    Secrets { run_id: String, op: SecretOp },
     /// Send every reliable event not yet acknowledged again.
     ResendUnacknowledged,
     /// Attach a terminal stream to a session.
@@ -274,56 +278,6 @@ pub enum RunnerRequest {
     },
     /// Open a port stream ([`super::PortOpen`], revision 7).
     PortOpen(super::PortOpen),
-}
-
-/// A gesture on, or a probe of, one session: the session context's own
-/// operations on tmux, run on the Runner's.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
-pub enum SessionOp {
-    /// Whether it exists; answered with a bool.
-    Alive,
-    /// Its visible pane; answered with the text or null.
-    Capture,
-    Kill,
-    /// Type `text` then Enter, as keystrokes.
-    SendKeys {
-        text: String,
-    },
-    /// `text` as one bracketed paste, then Enter.
-    Paste {
-        text: String,
-    },
-    /// `text` as one bracketed paste, without Enter; answered with a bool.
-    PasteWithoutEnter {
-        text: String,
-    },
-    /// Press Enter; answered with a bool.
-    PressEnter,
-    /// Press the key of this tmux name, one an answer to a question presses;
-    /// answered with a bool (`false` for any other key).
-    SendKey {
-        key: String,
-    },
-    /// Type `text` literally, without Enter; answered with a bool.
-    TypeText {
-        text: String,
-    },
-    /// Kill a Tentative's session and give its iteration's launch claims
-    /// back (the daemon froze its pane first).
-    ReapNode {
-        run_id: String,
-        node_id: String,
-        iter: i64,
-    },
-    /// Stop a session the Runner declared (CORE-502) only if it still runs
-    /// the declared Tentative: its environment's attempt is `attempt` (none
-    /// when `None`). A Tentative launched since under the same name is never
-    /// touched. Answered with whether it was stopped. Revision 4.
-    StopDeclared {
-        #[serde(default)]
-        attempt: Option<u32>,
-    },
 }
 
 /// What a Runner answers a [`RunnerRequest::PushResumePoint`] (ADR-0133):
@@ -507,6 +461,17 @@ mod tests {
                 rows: 24,
             },
             RunnerRequest::PurgeCaches { run_id: "r".into() },
+            RunnerRequest::Secrets {
+                run_id: "r".into(),
+                op: SecretOp::Put {
+                    name: "DEMO".into(),
+                    value: SecretValue::new("a value"),
+                },
+            },
+            RunnerRequest::Secrets {
+                run_id: "r".into(),
+                op: SecretOp::Names,
+            },
             RunnerRequest::CloneState {
                 run_id: "r".into(),
                 pushed: vec!["abc".into()],

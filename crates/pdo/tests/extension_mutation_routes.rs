@@ -328,6 +328,24 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
             None,
         ),
         call(
+            "PUT",
+            "/runs/{run_id}/secrets/{name}",
+            format!("/runs/{RUN}/secrets/DEMO"),
+            Some(json!({ "value": "blue-horse" })),
+        ),
+        call(
+            "POST",
+            "/runs/{run_id}/nodes/{node_id}/secret-requests",
+            format!("/runs/{RUN}/nodes/worker/secret-requests"),
+            Some(json!({ "name": "DEMO" })),
+        ),
+        call(
+            "POST",
+            "/runs/{run_id}/nodes/{node_id}/secret-requests/{name}/refuse",
+            format!("/runs/{RUN}/nodes/worker/secret-requests/DEMO/refuse"),
+            None,
+        ),
+        call(
             "POST",
             "/runs/{run_id}/set-aside",
             format!("/runs/{RUN}/set-aside"),

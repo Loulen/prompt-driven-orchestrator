@@ -4,11 +4,12 @@
 //! then would end at once.
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use pdo_session::application::ports::RemoteTerminal;
 
 use super::RemoteRunner;
+use crate::application::sessions::Sessions;
 use crate::domain::contract::wire::StreamId;
 use crate::domain::contract::{RunnerRequest, ToRunner};
 
@@ -37,7 +38,7 @@ impl RemoteRunner {
             stream
         };
         let size: Size = Arc::new(Mutex::new((cols, rows)));
-        if self.session_launching(session) {
+        if self.session_in_launch(session) {
             self.open_once_launched(stream, session.to_string(), size.clone());
         } else {
             self.notify(&link, terminal_open(stream, session, &size));
@@ -68,11 +69,6 @@ impl RemoteRunner {
         })
     }
 
-    /// Whether `session` is in launch now, its launch not stopped.
-    fn session_launching(&self, session: &str) -> bool {
-        self.state().probes.in_launch(session, Instant::now())
-    }
-
     /// Open terminal `stream` on `session`, at the browser's last `size`,
     /// once its launch is answered (or its bound passed). A terminal closed
     /// meanwhile opens nothing; one whose link is gone ends. Keystrokes typed
@@ -85,7 +81,7 @@ impl RemoteRunner {
                 if !runner.state().streams.contains_key(&stream) {
                     return;
                 }
-                if !runner.session_launching(&session) {
+                if !runner.session_in_launch(&session) {
                     match runner.link() {
                         Ok(link) => {
                             runner.notify(&link, terminal_open(stream, &session, &size));

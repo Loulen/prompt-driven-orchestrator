@@ -40,6 +40,7 @@ mod relay;
 mod run_history;
 mod run_view;
 mod runners;
+mod sandbox_floor;
 mod session_cap;
 mod skills;
 pub use bug_report::{BugReportNotReceived, OfferedDestination};
@@ -61,6 +62,7 @@ use registry::{Registered, Registry};
 pub use run_history::RunHistory;
 pub use run_view::RunViews;
 pub use runners::RunnerSignals;
+pub use sandbox_floor::{ImposedSandbox, ImposingExtension};
 pub use session_cap::SessionCaps;
 pub use skills::ProvidedSkills;
 
@@ -344,6 +346,10 @@ impl ExtensionHost for Extensions {
 
     fn runner_provider(&self) -> Option<Arc<dyn pdo_extension_api::RunnerProvider>> {
         self.first_runner_provider()
+    }
+
+    fn imposed_sandbox(&self) -> Option<ImposedSandbox> {
+        self.imposed_floor()
     }
 
     fn guard_ended(&self, end: &GuardEnd) {

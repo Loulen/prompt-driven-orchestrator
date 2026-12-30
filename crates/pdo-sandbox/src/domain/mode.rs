@@ -38,6 +38,13 @@ impl SandboxMode {
     /// legacy host path stays byte-identical (#410). Mirror of the image source default.
     pub const DEFAULT: SandboxMode = SandboxMode::Off;
 
+    /// What a default `off` becomes when an extension imposes the Sandbox on
+    /// the Runner the Run lands on: the `full` profile, always there (a
+    /// virtual default).
+    pub fn raised() -> SandboxMode {
+        SandboxMode::Profile(crate::domain::profile::FULL_PROFILE.to_string())
+    }
+
     /// The wire token of [`SandboxMode::Off`]. A `const &str` rather than
     /// `DEFAULT.as_str()` because `as_str` now borrows from `self` (the profile name
     /// is owned), which no `const fn` can do.

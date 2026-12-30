@@ -3,8 +3,6 @@
 use crate::domain::event::{Event, RESET_NODES};
 use crate::domain::state::*;
 
-use super::node_incident::node_unskipped;
-
 /// `CommandIssued`: the projection-relevant manager/operator commands. A command
 /// dispatcher by nature — `resume_run` re-opens a terminal run and `end_region`
 /// closes a loop region — so the whole event is kept in one applier even though
@@ -70,13 +68,14 @@ pub(super) fn apply_command_event(state: &mut RunState, event: &Event) {
             //
             // The laps a dropped node had completed stay readable (CORE-643):
             // a Retry before it in its loop reads them.
-            let invalidated = &mut state.invalidated;
+            let (invalidated, pruned_laps) = (&mut state.invalidated, &mut state.pruned_laps);
             state.nodes.retain(|id, n| {
                 let ended_undone =
                     matches!(n.status, NodeStatus::Interrupted | NodeStatus::Stopped);
                 let stays = !ended_undone || collection_members.contains(id);
                 if !stays {
-                    invalidated.keep(n);
+                    invalidated.keep(n, pruned_laps);
+                    pruned_laps.forget_node(id);
                 }
                 stays
             });
@@ -85,7 +84,7 @@ pub(super) fn apply_command_event(state: &mut RunState, event: &Event) {
         // (CORE-688). Not a node launched since the command read the Run.
         for node_id in payload[RESET_NODES].as_array().into_iter().flatten() {
             if let Some(node_id) = node_id.as_str().filter(|id| state.is_pruned(id)) {
-                node_unskipped(state, node_id);
+                state.take_back_skip(node_id);
             }
         }
         // #199: `end_region` CLOSES the region — the projection

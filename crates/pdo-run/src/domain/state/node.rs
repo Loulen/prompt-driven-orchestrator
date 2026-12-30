@@ -217,6 +217,37 @@ pub struct AwaitingInfo {
     pub secret: Option<String>,
 }
 
+impl NodeState {
+    /// A node that settled at `lap` without having started.
+    pub fn settled(node_id: &str, lap: i64, status: NodeStatus, ts: &str) -> Self {
+        Self {
+            node_id: node_id.to_string(),
+            harness: None,
+            isolated_worktree: None,
+            skills: None,
+            missing_skills: Vec::new(),
+            skipped_skills: Vec::new(),
+            declared_env: Vec::new(),
+            agent: None,
+            cost: None,
+            status: status.clone(),
+            iter: lap,
+            started_at: Some(ts.to_string()),
+            completed_at: Some(ts.to_string()),
+            failure_reason: None,
+            skip_reason: None,
+            pruned: false,
+            iterations: vec![IterationInfo::settled(lap, status, ts)],
+            frontmatter_retries: 0,
+            frontmatter_violations: Vec::new(),
+            missing_outputs: Vec::new(),
+            delivery: None,
+            awaiting: None,
+            set_aside: false,
+        }
+    }
+}
+
 /// A harness's blocking dialog, as the surfaces say it (CORE-400): words of
 /// the harness's table of known dialogs, recorded with the wait.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

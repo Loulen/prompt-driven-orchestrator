@@ -185,6 +185,8 @@ pub(super) fn node_invalidated(state: &mut RunState, event: &Event) {
         return;
     }
     let from_lap = lap_of("from_lap");
+    let skipped = state.pruned_laps.clone();
+    state.pruned_laps.forget_node(node_id);
     let removed = state.nodes.remove(node_id);
     if removed.is_some() || state.invalidated.contains(node_id) {
         state.invalidated.insert(node_id.to_string());
@@ -192,19 +194,11 @@ pub(super) fn node_invalidated(state: &mut RunState, event: &Event) {
     match from_lap {
         Some(lap) => {
             if let Some(node) = &removed {
-                state.invalidated.keep(node);
+                state.invalidated.keep(node, &skipped);
             }
             state.invalidated.forget_from(node_id, lap);
         }
         None => state.invalidated.forget(node_id),
-    }
-}
-
-/// Take back the skip of `node_id`, a branch not taken: it may run again. The
-/// laps a Retry kept readable before that skip stay so (CORE-643).
-pub(super) fn node_unskipped(state: &mut RunState, node_id: &str) {
-    if state.nodes.remove(node_id).is_some() {
-        state.invalidated.insert(node_id.to_string());
     }
 }
 

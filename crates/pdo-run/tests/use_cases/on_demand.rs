@@ -7,10 +7,8 @@ use pdo_kernel::Actor;
 use pdo_run::application::complete_node::CompleteNode;
 use pdo_run::application::retry_node::RetryNode;
 use pdo_run::application::scheduler::advance::advance_run;
-use pdo_run::application::scheduler::stall::{reconcile_run_level_stall, StallPass};
 use pdo_run::application::start_node::StartNode;
 use pdo_run::domain::event::EventKind;
-use pdo_run::domain::run_stall::SPAWN_STALL_GRACE_SECS;
 use pdo_run::domain::state::{NodeStatus, RunStatus};
 
 use crate::fakes::*;
@@ -673,11 +671,6 @@ async fn a_run_only_an_on_demand_node_leads_to_end_waits_for_it() {
         seed_frozen(&w, "r1", &reviewed(edges)).await;
         advance_run(&w.runs, "r1").await;
         complete(&w, "r1", "work", 1).await;
-        reconcile_run_level_stall(&w.runs, "r1", StallPass::Live).await;
-        assert_eq!(state(&w, "r1").status, RunStatus::Running, "{edges:?}");
-
-        age(&w, SPAWN_STALL_GRACE_SECS + 1);
-        reconcile_run_level_stall(&w.runs, "r1", StallPass::Live).await;
         let run = state(&w, "r1");
         assert_eq!(run.status, RunStatus::AwaitingUser, "{edges:?}");
         assert_eq!(run.awaiting_reason_code.as_deref(), Some("run_stalled"));

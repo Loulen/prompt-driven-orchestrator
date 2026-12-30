@@ -213,11 +213,11 @@ pub struct RunState {
     /// internal to the projection, never on the wire.
     #[serde(skip)]
     pub sandbox_raw_errors: SandboxRawErrors,
-    /// The nodes a `NodeInvalidated`, or a command that takes their skip back, took
-    /// out of `nodes`: absent because reset, not because never run. And the laps
-    /// they completed that stay readable: see [`Resets`].
+    /// The nodes taken out of `nodes` to run again: see [`Resets`].
     #[serde(skip)]
     pub invalidated: Resets,
+    #[serde(skip)]
+    pub pruned_laps: PrunedLaps,
     /// One-time image-prep visibility for a sandboxed Run (#410). Additive: `None`
     /// for `off`/historical runs; `pending` while the image is pulled/built at first
     /// use; `ready` once the container is about to run. `status` is never touched —

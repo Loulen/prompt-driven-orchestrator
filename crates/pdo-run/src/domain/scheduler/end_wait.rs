@@ -120,6 +120,29 @@ pub fn end_reached_action(
         .cloned()
 }
 
+/// Would the routing of a node that settled still start something: a node, a lap,
+/// a collection, or the end of the Run? Its completion is then about to do it.
+pub fn has_something_to_route(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> bool {
+    let empty = HashMap::new();
+    let mut settled = run_state.nodes.values().filter(|n| {
+        n.status.is_settled_complete() && pipeline.nodes.iter().any(|def| def.id == n.node_id)
+    });
+    settled.any(|node| {
+        let id = node.node_id.as_str();
+        let fields = frontmatter_by_node.get(id).unwrap_or(&empty);
+        let (by_node, only) = (frontmatter_by_node, None);
+        let routed = route_outgoing_edges(pipeline, run_state, id, vars, fields, by_node, only);
+        let released = released_in_lap(pipeline, run_state, id, by_node, vars);
+        let mut actions = routed.into_iter().chain(released);
+        actions.any(|a| !matches!(a, SchedulerAction::Interrupt { .. }))
+    })
+}
+
 /// How the routing of each settled producer of `End`, the exit of each bounded
 /// loop that left, the barrier of each closed collection and the `done` port of
 /// each legacy loop, replayed as they ran, end the Run: one `Halt` or

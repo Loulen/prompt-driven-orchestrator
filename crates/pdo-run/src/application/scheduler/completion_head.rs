@@ -11,6 +11,7 @@ use crate::application::events::load_events;
 use crate::application::run_reset::reset_since_completion;
 use crate::application::scheduler::node_completion::handle_node_completion;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
+use crate::application::scheduler::stall::{reconcile_run_level_stall, StallPass};
 use crate::domain::transition_guard;
 use crate::Runs;
 
@@ -193,7 +194,7 @@ pub async fn complete_node(
         Box::pin(retry_waiting_nodes(state)).await;
         return CompletionOutcome::StillRunning;
     }
-    let _advance = state.begin_advance(run_id).await;
+    let advance = state.begin_advance(run_id).await;
     // A Retry went first and reset this node: what follows it is its next run's.
     if Box::pin(was_reset(state, run_id, completed_node_id)).await {
         info!("complete_node: {completed_node_id} of run {run_id} was reset since it completed");
@@ -238,6 +239,10 @@ pub async fn complete_node(
     {
         CompletionOutcome::RunCompleted
     } else {
+        // Nothing at work and nothing to start: the Run waits for its user now,
+        // with the reason, not once the periodic sweep finds it idle.
+        drop(advance);
+        Box::pin(reconcile_run_level_stall(state, run_id, StallPass::Routed)).await;
         CompletionOutcome::StillRunning
     }
 }

@@ -215,12 +215,12 @@ pub fn run_stall_reason(
 
     // Nothing to blame, yet nothing moves: a completion's tail may still be
     // routing, so only past the grace.
-    past_grace.then(|| {
-        format!(
-            "run_stalled: nothing is running and nothing can start: {}",
-            cause()
-        )
-    })
+    past_grace.then(|| nothing_can_start(&cause()))
+}
+
+/// Why a Run at rest waits for its user, no node to blame.
+pub fn nothing_can_start(cause: &str) -> String {
+    format!("run_stalled: nothing is running and nothing can start: {cause}")
 }
 
 fn blocked_behind(blockers: &str) -> String {

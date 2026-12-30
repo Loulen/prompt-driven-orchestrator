@@ -174,11 +174,13 @@ pub fn resolve_completed_frontmatter(
             continue;
         }
         // A pruned one never ran: a file at its iteration is an earlier lap's, which
-        // its skip left alone (CORE-681), and says nothing of this pass.
-        let fm = if node_state.pruned {
+        // its skip left alone (CORE-681), and says nothing of this pass. A member of
+        // a loop skipped at its last lap is read at the last one it completed.
+        let fm = if run_state.delivers_nothing(node_id) {
             HashMap::new()
         } else {
-            resolve_source_frontmatter(pipeline, node_id, node_state.iter, artifacts_dir)
+            let lap = run_state.delivered_lap(node_id);
+            resolve_source_frontmatter(pipeline, node_id, lap, artifacts_dir)
         };
         by_node.insert(node_id.clone(), fm);
     }

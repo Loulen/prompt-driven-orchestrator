@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{IterationInfo, NodeState, NodeStatus, RunState};
+use super::{IterationInfo, NodeState, NodeStatus, PrunedLaps, RunState};
 
 /// Internal to the projection, never on the wire.
 #[derive(Debug, Clone, Default)]
@@ -36,16 +36,15 @@ impl Resets {
         self.kept.get(node_id).map_or(&[], Vec::as_slice)
     }
 
-    /// Keep the laps `node`, taken out of the state, had completed.
-    pub fn keep(&mut self, node: &NodeState) {
-        // The one lap of a pruned node is the skip of a branch not taken.
-        if node.pruned {
-            return;
-        }
+    /// Keep the laps `node`, taken out of the state, had completed: not the
+    /// `skipped` ones, whose branch was not taken.
+    pub fn keep(&mut self, node: &NodeState, skipped: &PrunedLaps) {
+        let was_skipped =
+            |lap: i64| skipped.contains(&node.node_id, lap) || (node.pruned && node.iter == lap);
         let done = node
             .iterations
             .iter()
-            .filter(|lap| lap.status.is_settled_complete());
+            .filter(|lap| lap.status.is_settled_complete() && !was_skipped(lap.iter));
         for lap in done {
             let laps = self.kept.entry(node.node_id.clone()).or_default();
             laps.retain(|kept| kept.iter != lap.iter);
@@ -70,6 +69,27 @@ impl Resets {
     }
 }
 
+impl NodeState {
+    /// Read as the last lap of the history says, once the one the node spoke for
+    /// left it. `false`: no lap is left.
+    pub(super) fn reads_its_last_row(&mut self) -> bool {
+        let Some(last) = self.iterations.iter().max_by_key(|row| row.iter) else {
+            return false;
+        };
+        self.status = last.status.clone();
+        self.iter = last.iter;
+        self.started_at = last.started_at.clone();
+        self.completed_at = last.completed_at.clone();
+        // What the node said of the lap taken out.
+        self.failure_reason = None;
+        self.skip_reason = None;
+        self.awaiting = None;
+        self.frontmatter_violations = Vec::new();
+        self.missing_outputs = Vec::new();
+        true
+    }
+}
+
 impl RunState {
     /// Take lap `item` of `node_id`, a member of a collection, out of the state
     /// to run again. Its other items stay as they are, and its collection reads
@@ -84,6 +104,7 @@ impl RunState {
             return;
         };
         node.iterations.retain(|row| row.iter != item);
+        self.pruned_laps.forget(node_id, item);
         // The node speaks for another item, queued or whose launch failed, that
         // has no row of its own.
         let has_row = node.iterations.iter().any(|row| row.iter == node.iter);
@@ -93,44 +114,11 @@ impl RunState {
         if speaks_for_another {
             return;
         }
-        let Some(last) = node.iterations.iter().max_by_key(|row| row.iter) else {
+        if !node.reads_its_last_row() {
             self.nodes.remove(node_id);
             self.invalidated.insert(node_id.to_string());
             self.invalidated.forget(node_id);
-            return;
-        };
-        node.status = last.status.clone();
-        node.iter = last.iter;
-        node.started_at = last.started_at.clone();
-        node.completed_at = last.completed_at.clone();
-        // What the node said of the lap taken out.
-        node.failure_reason = None;
-        node.skip_reason = None;
-        node.awaiting = None;
-        node.frontmatter_violations = Vec::new();
-        node.missing_outputs = Vec::new();
-    }
-
-    /// The completed laps of `node_id` its consumers may read: the ones a Retry
-    /// kept, then the ones in its history. The skip of a pruned node counts only
-    /// for a node that has nothing else to read.
-    pub fn completed_laps(&self, node_id: &str) -> impl Iterator<Item = &IterationInfo> {
-        let kept = self.invalidated.kept_laps(node_id);
-        let history = self
-            .nodes
-            .get(node_id)
-            .filter(|node| !node.pruned || kept.is_empty())
-            .map_or(&[][..], |node| node.iterations.as_slice());
-        kept.iter()
-            .chain(history)
-            .filter(|lap| lap.status.is_settled_complete())
-    }
-
-    /// Does `node_id` deliver nothing because its branch was not taken
-    /// ([`RunState::is_pruned`])? A lap it completed before a Retry still
-    /// delivers: without the Retry, the node would not have been pruned.
-    pub fn delivers_nothing(&self, node_id: &str) -> bool {
-        self.is_pruned(node_id) && self.invalidated.kept_laps(node_id).is_empty()
+        }
     }
 }
 

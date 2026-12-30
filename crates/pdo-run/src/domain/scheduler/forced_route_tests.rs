@@ -74,7 +74,7 @@ fn said(verdicts: &[(&str, &str)]) -> HashMap<String, Fields> {
 fn unreachable(s: &RunState, by_node: &HashMap<String, Fields>) -> Vec<String> {
     unreachable_nodes(&pipeline(), s, by_node, &HashMap::new())
         .into_iter()
-        .map(|(id, _)| id)
+        .map(|skip| skip.node_id)
         .collect()
 }
 

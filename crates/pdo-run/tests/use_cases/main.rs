@@ -32,6 +32,7 @@ mod provider_relaunch;
 mod pruning;
 mod read_access;
 mod read_run;
+mod required_input_laps;
 mod retry_item;
 mod retry_race;
 mod retry_stops;

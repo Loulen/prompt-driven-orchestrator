@@ -26,6 +26,10 @@ pub(super) fn handle_collection_entry(
 
     let fanout =
         crate::domain::loop_region::collection_fanout(pipeline, region, frontmatter_fields);
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
+    if closed_required_input(laps, &fanout.entry).is_some() {
+        return actions;
+    }
 
     if fanout.total == 0 {
         actions.push(SchedulerAction::CollectionEmpty {
@@ -178,6 +182,10 @@ pub(super) fn collection_barrier_spawns(
                 frontmatter_by_node,
                 vars,
             )
+        })
+        .filter(|target| {
+            let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
+            closed_required_input(laps, target).is_none()
         })
         .map(|target| {
             if end_node_id == Some(target.as_str()) {

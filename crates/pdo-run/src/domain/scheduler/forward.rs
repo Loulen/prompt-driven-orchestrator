@@ -27,8 +27,13 @@ pub(super) fn forward_spawn_iter(
         return None;
     }
 
+    // Skipped at every lap so far, a member is one that never ran.
+    let skipped_so_far = run_state.delivers_nothing(target_id)
+        && crate::domain::loop_region::bounded_region_for_member(pipeline, target_id)
+            .is_some_and(|region| entry(pipeline, region) != Some(target_id));
     let proposed = match run_state.nodes.get(target_id) {
         None => 1,
+        Some(_) if skipped_so_far => 1,
         // ADR-0086: an on-demand node serves a downstream not launched yet; a
         // downstream already launched is not relaunched — Retry on it is the
         // explicit gesture, a cascade down to `End` is not.
@@ -69,6 +74,16 @@ pub(super) fn forward_spawn_iter(
             if let Some(ls) = run_state.loop_states.get(region.id.as_str()) {
                 return (ls.current_iter <= max).then_some(ls.current_iter);
             }
+        }
+
+        // Fed from outside, a member that never ran joins the lap in progress: at
+        // lap 1, its back-edge would be dropped as stale.
+        let never_ran =
+            !run_state.nodes.contains_key(target_id) || run_state.delivers_nothing(target_id);
+        if Some(target_id) != entry.as_deref() && !is_member(region, source_id) && never_ran {
+            let lap = lap_in_progress(pipeline, run_state, region);
+            let is_behind = run_state.nodes.get(target_id).is_none_or(|n| n.iter < lap);
+            return (is_behind && lap <= max).then_some(lap);
         }
 
         if proposed > max {

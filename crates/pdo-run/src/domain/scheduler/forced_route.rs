@@ -20,10 +20,14 @@ pub(super) fn edges_fired_by<'a>(
     if let Some(target) = run_state.forced_routes.get(source) {
         return from_source.filter(|e| e.target.node == *target).collect();
     }
+    // Skipped at every lap so far: it fired nothing.
+    if run_state.delivers_nothing(source) {
+        return Vec::new();
+    }
     let outgoing: Vec<&EdgeDef> = from_source.collect();
     let empty = HashMap::new();
     let fields = frontmatter_by_node.get(source).unwrap_or(&empty);
-    let iter = run_state.nodes.get(source).map_or(1, |n| n.iter);
+    let iter = run_state.delivered_lap(source);
     let vars = vars_read_by(pipeline, run_state, source, vars);
     edge_router::fired_edges(&outgoing, fields, &vars, iter)
 }

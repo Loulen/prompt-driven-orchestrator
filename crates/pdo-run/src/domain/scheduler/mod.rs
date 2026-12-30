@@ -7,8 +7,10 @@
 //!   `loop` node, the collection fan-out and its barrier; [`region_caps`]: the
 //!   caps a bounded region applies.
 //! - [`diagnostics`]: why a convergence went `unrouted`.
-//! - [`liveness`]: the nodes the Run can no longer reach; [`forced_route`]: the
-//!   ones a `force_route` is about to launch.
+//! - [`liveness`]: the edges and nodes that are dead; [`pruning`]: the nodes the
+//!   Run skips for it, and what that releases; [`required_input`]: the inputs a
+//!   node cannot run without; [`forced_route`]: the nodes a `force_route` is about
+//!   to launch.
 //! - [`lap_in_progress`]: what the lap in progress of a bounded loop still owes
 //!   to the nodes that wait in it, or after it; [`lap_release`]: what starts
 //!   when it no longer does.
@@ -52,8 +54,12 @@ mod loop_exit_reason_tests;
 #[cfg(test)]
 mod loop_exit_tests;
 mod loops;
+mod pruning;
 mod region_caps;
 mod regions;
+mod required_input;
+#[cfg(test)]
+mod required_input_tests;
 
 pub use collections::*;
 use diagnostics::*;
@@ -64,17 +70,20 @@ pub use forced_route::*;
 use forward::*;
 use lap_in_progress::*;
 pub use lap_release::*;
-pub use liveness::*;
+use liveness::*;
 pub use loops::*;
+pub use pruning::*;
 pub use region_caps::*;
 use regions::*;
 pub use regions::{refused_loop, starts_a_lap};
+use required_input::*;
 
 use std::collections::{HashMap, HashSet};
 
 use crate::domain::condition;
 use crate::domain::edge_router;
 use crate::domain::graph_resolver;
+use crate::domain::loop_region::leaves_its_loop;
 use crate::domain::state::RunState;
 use crate::domain::switch_router;
 use pdo_pipeline::domain::pipeline::{NodeType, PipelineDef};
@@ -1559,7 +1568,7 @@ mod tests {
         // auto-skipped (the retired Merge was the one type exempt from it).
         let dead = unreachable_nodes(&pipeline, &state, &fm_by_node, &HashMap::new());
         assert!(
-            dead.iter().any(|(id, _)| id == "gather"),
+            dead.iter().any(|s| s.node_id == "gather"),
             "an all-dead convergence must be skipped: {dead:?}"
         );
     }
@@ -4926,12 +4935,12 @@ loops:
         fm_by_node.insert("a".to_string(), a_fm);
 
         let skips = unreachable_nodes(&pipeline, &rs, &fm_by_node, &HashMap::new());
-        let ids: Vec<&str> = skips.iter().map(|(id, _)| id.as_str()).collect();
+        let ids: Vec<&str> = skips.iter().map(|s| s.node_id.as_str()).collect();
         assert_eq!(ids, vec!["c"], "only the not-taken branch C is unreachable");
         assert!(
-            skips[0].1.contains("unreachable"),
+            skips[0].reason.contains("unreachable"),
             "reason names the unreachability: {}",
-            skips[0].1
+            skips[0].reason
         );
     }
 
@@ -5125,7 +5134,7 @@ loops:
             .insert("tester".into(), completed_node_iter("tester", 3));
 
         let skips = unreachable_nodes(&pipeline, &rs, &tester_verdict("Pass"), &HashMap::new());
-        let ids: Vec<&str> = skips.iter().map(|(id, _)| id.as_str()).collect();
+        let ids: Vec<&str> = skips.iter().map(|s| s.node_id.as_str()).collect();
         assert_eq!(
             ids,
             vec!["abort"],
@@ -5147,7 +5156,7 @@ loops:
             .insert("tester".into(), completed_node_iter("tester", 3));
 
         let skips = unreachable_nodes(&pipeline, &rs, &tester_verdict("Fail"), &HashMap::new());
-        let ids: Vec<&str> = skips.iter().map(|(id, _)| id.as_str()).collect();
+        let ids: Vec<&str> = skips.iter().map(|s| s.node_id.as_str()).collect();
         assert_eq!(
             ids,
             vec!["ship"],
@@ -5645,7 +5654,7 @@ loops:
 
         let dead = unreachable_nodes(&pipeline, &state, &HashMap::new(), &HashMap::new());
         assert_eq!(
-            dead.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+            dead.iter().map(|s| s.node_id.as_str()).collect::<Vec<_>>(),
             vec!["e2"]
         );
         assert!(
@@ -5831,7 +5840,7 @@ loops:
         );
         let dead = unreachable_nodes(&pipeline, &state, &by_node, &HashMap::new());
         assert_eq!(
-            dead.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+            dead.iter().map(|s| s.node_id.as_str()).collect::<Vec<_>>(),
             vec!["done"]
         );
 
@@ -5990,7 +5999,7 @@ loops:
             .collect();
         let dead = unreachable_nodes(&pipeline, &state, &fm_by_node, &HashMap::new());
         assert_eq!(
-            dead.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+            dead.iter().map(|s| s.node_id.as_str()).collect::<Vec<_>>(),
             vec!["n"]
         );
 

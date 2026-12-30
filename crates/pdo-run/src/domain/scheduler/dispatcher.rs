@@ -73,6 +73,7 @@ pub fn hold_pending_loop_exits(
         .filter(|r| {
             !loop_exit_pending_into(pipeline, run_state, &r.node_id, frontmatter_by_node, vars)
                 && !super::held_by_the_lap(laps, &r.node_id)
+                && super::has_its_required_inputs(laps, &r.node_id)
         })
         .map(|r| ReadySpawn {
             iter: super::lap_of_the_feeders(laps, &r.node_id).map_or(r.iter, |lap| lap.max(r.iter)),

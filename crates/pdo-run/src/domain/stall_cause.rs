@@ -142,7 +142,7 @@ impl Stalled<'_> {
             self.vars,
         )
         .into_iter()
-        .map(|(id, _)| id)
+        .map(|skip| skip.node_id)
         .collect();
         let missing: Vec<&NodeDef> = self
             .pipeline

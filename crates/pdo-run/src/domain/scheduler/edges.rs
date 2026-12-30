@@ -76,11 +76,7 @@ pub(super) fn route_outgoing_edges(
 ) -> Vec<SchedulerAction> {
     let mut actions = Vec::new();
 
-    let source_iter = run_state
-        .nodes
-        .get(completed_node_id)
-        .map(|n| n.iter)
-        .unwrap_or(1);
+    let source_iter = run_state.delivered_lap(completed_node_id);
 
     let end_node_id = pipeline
         .nodes
@@ -106,7 +102,9 @@ pub(super) fn route_outgoing_edges(
 
     // ADR-0082: a pruned node never ran, so it routes nothing: its edges are
     // dead, what it fed is released by its live siblings (`released_by_pruning`).
-    if run_state.is_pruned(completed_node_id) {
+    // A member of a loop that completed an earlier lap still routes out of it.
+    let is_pruned = run_state.is_pruned(completed_node_id);
+    if run_state.delivers_nothing(completed_node_id) {
         return actions;
     }
 
@@ -166,6 +164,7 @@ pub(super) fn route_outgoing_edges(
 
         if (!is_switch && !fired_indices.contains(&edge_index))
             || only_target.is_some_and(|t| t != edge.target.node)
+            || (is_pruned && !leaves_its_loop(pipeline, completed_node_id, &edge.target.node))
         {
             continue;
         }
@@ -307,7 +306,10 @@ pub(super) fn route_outgoing_edges(
                 );
 
                 let laps = Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars);
-                if all_upstream_done && !laps.late_into_a_join(completed_node_id, target_id) {
+                if all_upstream_done
+                    && !laps.late_into_a_join(completed_node_id, target_id)
+                    && has_its_required_inputs(laps, target_id)
+                {
                     if let Some(next_iter) = forward_spawn_iter(
                         pipeline,
                         run_state,
@@ -365,7 +367,7 @@ pub(super) fn route_outgoing_edges(
         }
     }
 
-    if !is_switch && only_target.is_none() {
+    if !is_switch && !is_pruned && only_target.is_none() {
         actions.extend(unrouted_interrupt(
             pipeline,
             run_state,

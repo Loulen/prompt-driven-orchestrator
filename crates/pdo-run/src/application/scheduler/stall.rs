@@ -37,6 +37,9 @@ pub enum StallPass {
     /// The daemon at work: the tail of a completion may still be routing, so
     /// only once the Run is idle past the grace.
     Live,
+    /// The tail of a completion, done routing (CORE-750): at once, unless a node
+    /// that ended meanwhile still has something to start.
+    Routed,
 }
 
 /// Reconcile a Run at rest: no live node, nothing the scheduler can start, yet
@@ -72,7 +75,15 @@ pub async fn reconcile_run_level_stall(state: &Runs, run_id: &str, pass: StallPa
 
     // An end that could not be written is tried again at the next sweep: a park
     // would say something else than what happened.
-    let may_end = pass == StallPass::Boot || run_stall::is_past_spawn_grace(idle_secs);
+    let frontmatter = resolve_completed_frontmatter(&pipeline, &run_state, &artifacts_dir);
+    let at_rest = pass == StallPass::Routed
+        && still.is_some()
+        && run_stall::nothing_moves(&run_state, &ready, &loop_seed)
+        && !scheduler::has_something_to_route(&pipeline, &run_state, &frontmatter, &vars);
+    if pass == StallPass::Routed && !at_rest {
+        return;
+    }
+    let may_end = pass != StallPass::Live || run_stall::is_past_spawn_grace(idle_secs);
     if still.is_some()
         && may_end
         && run_stall::nothing_moves(&run_state, &ready, &loop_seed)
@@ -81,13 +92,13 @@ pub async fn reconcile_run_level_stall(state: &Runs, run_id: &str, pass: StallPa
         return;
     }
 
-    let cause = || {
-        let frontmatter = resolve_completed_frontmatter(&pipeline, &run_state, &artifacts_dir);
-        stall_cause(&pipeline, &run_state, &frontmatter, &vars)
-    };
-    let Some(reason) =
+    let cause = || stall_cause(&pipeline, &run_state, &frontmatter, &vars);
+    let reason = if at_rest {
+        Some(run_stall::nothing_can_start(&cause()))
+    } else {
         run_stall::run_stall_reason(&run_state, &ready, &loop_seed, idle_secs, cause)
-    else {
+    };
+    let Some(reason) = reason else {
         return;
     };
     let last_seen = events.last().and_then(|e| e.id);

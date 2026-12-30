@@ -1,6 +1,7 @@
 //! A region re-entered by an edge: the next lap, or what its exhaustion routes to.
 
 use super::*;
+use pdo_pipeline::domain::pipeline::EdgeDef;
 
 /// `$1.20`, `$0.0084`: a spend in the budget message, with the front's
 /// adaptive precision (4 decimals under $1, `formatCostAmount`).
@@ -187,6 +188,22 @@ pub(super) fn handle_region_reentry(
                         .iter()
                         .find(|n| n.node_type == NodeType::End)
                         .map(|n| n.id.as_str());
+                    // An exit of a member that never ran brings nothing.
+                    let takes_exit = |edge: &EdgeDef| {
+                        let source = edge.source.node.as_str();
+                        is_member(region, source)
+                            && run_state.nodes.contains_key(source)
+                            && !run_state.delivers_nothing(source)
+                            && crate::domain::loop_region::leaves_exhausted(
+                                pipeline,
+                                source,
+                                &runtime,
+                                frontmatter_fields,
+                                &guard_vars,
+                            )
+                            .iter()
+                            .any(|e| std::ptr::eq(*e, edge))
+                    };
                     for exit in exits {
                         let into_end = end_node_id == Some(exit.target.as_str());
                         // A `reason:` halts at once, without waiting for the other
@@ -212,6 +229,10 @@ pub(super) fn handle_region_reentry(
                             completed_member,
                             frontmatter_by_node,
                             resolved_vars,
+                        ) || !has_its_required_inputs_with(
+                            Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars),
+                            &exit.target,
+                            &takes_exit,
                         ) {
                             continue;
                         }

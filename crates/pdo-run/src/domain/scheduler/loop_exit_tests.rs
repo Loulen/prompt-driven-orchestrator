@@ -70,7 +70,7 @@ fn a_member_that_skipped_the_last_lap_does_not_keep_the_loop_in_flight() {
     ));
     let skips: Vec<String> = unreachable_nodes(&pipeline, &s, &fm, &HashMap::new())
         .into_iter()
-        .map(|(id, _)| id)
+        .map(|skip| skip.node_id)
         .collect();
     assert_eq!(
         skips,

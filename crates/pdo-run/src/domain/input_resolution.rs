@@ -451,7 +451,7 @@ mod tests {
     /// `node`, its `laps` completed, once a Retry reset it from `from_lap` on.
     fn reset_from(state: &mut RunState, node: NodeState, from_lap: i64) {
         let id = node.node_id.clone();
-        state.invalidated.keep(&node);
+        state.invalidated.keep(&node, &state.pruned_laps);
         state.invalidated.forget_from(&id, from_lap);
         state.invalidated.insert(id);
     }

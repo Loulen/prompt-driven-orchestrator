@@ -53,11 +53,7 @@ pub async fn handle_node_completion(
 
     let resolved_vars = resolve_run_variables(&pipeline, events);
 
-    let source_iter = run_state
-        .nodes
-        .get(completed_node_id)
-        .map(|n| n.iter)
-        .unwrap_or(1);
+    let source_iter = run_state.delivered_lap(completed_node_id);
     let frontmatter_fields =
         resolve_source_frontmatter(&pipeline, completed_node_id, source_iter, &artifacts_dir);
 

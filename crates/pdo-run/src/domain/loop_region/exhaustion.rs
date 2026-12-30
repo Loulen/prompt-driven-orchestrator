@@ -2,7 +2,7 @@
 //! last lap, with the `reason:` of the ones into `End`.
 
 use super::RegionRuntime;
-use pdo_pipeline::domain::pipeline::{LoopRegion, PipelineDef};
+use pdo_pipeline::domain::pipeline::{EdgeDef, LoopRegion, PipelineDef};
 
 /// A fired edge that leaves an exhausted region: `source` is the member it
 /// starts from, `reason` the `reason:` an edge into `End` halts the Run on.
@@ -25,6 +25,20 @@ pub enum ExhaustionOutcome {
     Unrouted,
 }
 
+/// The edges of `member` that fire when its region is exhausted, judged on the
+/// `frontmatter` of the member that closed the last lap.
+pub fn leaves_exhausted<'a>(
+    pipeline: &'a PipelineDef,
+    member: &str,
+    runtime: &RegionRuntime,
+    frontmatter: &std::collections::HashMap<String, serde_yaml::Value>,
+    vars: &std::collections::HashMap<String, serde_yaml::Value>,
+) -> Vec<&'a EdgeDef> {
+    let edges = pipeline.edges.iter();
+    let outgoing: Vec<&EdgeDef> = edges.filter(|e| e.source.node == member).collect();
+    crate::domain::edge_router::fired_edges(&outgoing, frontmatter, vars, runtime.current_iter)
+}
+
 /// Decides what happens when a bounded region reaches `max_iter` with re-entry
 /// still requested. Evaluates each member's outgoing edges at `iter = max_iter`
 /// (reusing the conditional-edge router, so an `iter >= max` guard fires) and
@@ -43,18 +57,7 @@ pub fn exhaustion_outcome(
     let mut exits: Vec<RegionExit> = Vec::new();
 
     for member in &region.members {
-        let outgoing: Vec<&pdo_pipeline::domain::pipeline::EdgeDef> = pipeline
-            .edges
-            .iter()
-            .filter(|e| e.source.node == *member)
-            .collect();
-        let fired = crate::domain::edge_router::fired_edges(
-            &outgoing,
-            frontmatter,
-            vars,
-            runtime.current_iter,
-        );
-        for e in fired {
+        for e in leaves_exhausted(pipeline, member, runtime, frontmatter, vars) {
             if member_set.contains(e.target.node.as_str()) {
                 continue;
             }

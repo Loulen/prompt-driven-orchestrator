@@ -120,9 +120,15 @@ impl<'a> Laps<'a> {
             .filter(|e| e.target.node == target && e.source.node != target)
             .map(|e| e.source.node.as_str())
             .filter(|id| {
-                self.has_ended(id)
-                    && !self.run_state.forced_routes.contains_key(*id)
-                    && (!is_member(region, id) || self.settled_at(id, from))
+                // Skipped at this lap, a member still delivers an earlier one after
+                // the loop.
+                let skipped = self.run_state.is_pruned(id);
+                let delivers = leaves_its_loop(self.pipeline, id, target)
+                    && !self.run_state.delivers_nothing(id);
+                !self.run_state.forced_routes.contains_key(*id)
+                    && ((skipped && delivers)
+                        || (self.has_ended(id)
+                            && (!is_member(region, id) || self.settled_at(id, from))))
             })
             .collect();
         producers.sort_unstable();

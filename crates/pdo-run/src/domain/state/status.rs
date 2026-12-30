@@ -235,6 +235,22 @@ pub struct IterationInfo {
     pub open_wait_since: Option<String>,
 }
 
+impl IterationInfo {
+    /// A lap that settled at once, at `ts`.
+    pub fn settled(iter: i64, status: NodeStatus, ts: &str) -> Self {
+        Self {
+            iter,
+            status,
+            started_at: Some(ts.to_string()),
+            completed_at: Some(ts.to_string()),
+            interactive: false,
+            completion_released: false,
+            waited_ms: 0,
+            open_wait_since: None,
+        }
+    }
+}
+
 fn is_zero_ms(ms: &i64) -> bool {
     *ms == 0
 }

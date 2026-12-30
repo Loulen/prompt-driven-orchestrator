@@ -140,6 +140,12 @@ pub fn bounded_region_for_member<'a>(
         .find(|r| r.kind == LoopKind::Bounded && r.members.iter().any(|m| m == node_id))
 }
 
+/// Does `source -> target` leave the bounded loop `source` is a member of?
+pub fn leaves_its_loop(pipeline: &PipelineDef, source: &str, target: &str) -> bool {
+    bounded_region_for_member(pipeline, source)
+        .is_some_and(|region| !region.members.iter().any(|m| m == target))
+}
+
 /// Can the bounded `region` still start a lap, read off the projection alone
 /// (ADR-0082)? Its exit is undecided while it is not closed (`end_region`) and
 /// either a member is still at work — running, throttled, waiting for its user

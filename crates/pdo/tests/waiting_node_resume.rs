@@ -94,7 +94,7 @@ async fn a_node_waiting_in_a_cancelled_run_starts_on_reopen() {
 /// Wait until the watcher announced the `files` the creation of `run_id` wrote,
 /// about a second late: each one advances the Run, and could give the only slot
 /// to another node between the Reopen and the launch it answers.
-async fn wait_creation_announced(daemon: &TestDaemon, run_id: &str, files: usize) {
+pub async fn wait_creation_announced(daemon: &TestDaemon, run_id: &str, files: usize) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
         let log = events(daemon, run_id).await;

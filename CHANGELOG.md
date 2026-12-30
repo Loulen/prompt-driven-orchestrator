@@ -15,6 +15,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.145.10
+
+- A node still at work when its Run completes, is skipped or fails is now shown "Stopped", with the
+  reason (`the Run completed while this node was at work`), its timer stopped and its last terminal
+  output kept. It stayed "Running" for ever on a Run that was over. When a Run ends does not change.
+
 ## 2.145.9
 
 - A `claude` node no longer loses two minutes, or hangs for ever in a subagent, on an `rm` whose

@@ -280,7 +280,7 @@ async fn a_version_bump_of_the_starter_skill_rewrites_its_templates() {
     let f = fixture();
     f.skills.seed().await.unwrap();
     // An older copy on disk: an earlier SKILL.md and a stale template.
-    let older = STARTER_PIPELINES_SKILL_MD.replace("skill_version: 1", "skill_version: 0");
+    let older = STARTER_PIPELINES_SKILL_MD.replace("skill_version: 3", "skill_version: 2");
     let stale: Vec<(&str, &str)> = STARTER_TEMPLATES
         .iter()
         .map(|(path, _)| (*path, "pdo_pipeline: 1\n"))

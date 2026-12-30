@@ -186,12 +186,14 @@ The point of this layer is that the UI alone doesn't tell the full story — ver
   that exited). The staged config trusts `/tmp`, but `claude` does **not** carry that trust into a
   Run: in a git worktree it checks trust on the repository's root only, without walking up to `/tmp`
   (checked on Claude Code 2.1.316). So the **first** `claude` launch on each target repo lands on
-  the "Quick safety check" trust dialog; once accepted, the repo's later Runs pass. Read the pane
-  first: the cursor sits on « ❯ No, exit » by default. Pick « Yes, I trust this folder » with
+  the trust dialog, « Trust this repository? » (« Trust this folder? » at a repository's root or
+  outside one, « Quick safety check » in older versions), and the node shows « Awaiting you »; once
+  accepted, the repo's later Runs pass. Read the pane first: the cursor sits on « ❯ No, exit » by
+  default. Pick « Yes, I trust this repository » (or « folder ») with
   `tmux -L pdo-<port> send-keys -t <session> Down`, then `… send-keys -t <session> Enter` (a bare
-  Enter exits `claude`, and the node turns « session died »). `copilot`'s equivalent is **not** a
-  step to drive: the staged config trusts `/tmp`, and for a repo elsewhere approve its root once,
-  outside the journey; it cascades to every node sub-worktree (`docs/reference/harnesses.md`
+  Enter exits `claude`, and the node fails with `harness_dialog_exit`). `copilot`'s equivalent is
+  **not** a step to drive: the staged config trusts `/tmp`, and for a repo elsewhere approve its
+  root once, outside the journey; it cascades to every node sub-worktree (`docs/reference/harnesses.md`
   § Prerequisites). A `copilot` pane parked on it means the prerequisite was never met.
 - **Filesystem** (read with `cat` / Read):
   - Pipelines: the instance library `/tmp/pdo-demo-<port>/home/.pdo/pipelines/<name>.yaml`, with

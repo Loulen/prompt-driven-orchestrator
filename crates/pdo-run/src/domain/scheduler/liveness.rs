@@ -176,6 +176,11 @@ pub(super) fn edge_is_dead(
         .is_some_and(|n| n.status.is_settled_complete());
 
     if producer_completed {
+        // A forced route fires whatever its `when:` says: the launch of its
+        // target may still be to come.
+        if run_state.forced_routes.get(src) == Some(&edge.target.node) {
+            return false;
+        }
         // Switch producers route by port, not by `when:`; treat their edges as
         // live (Switch is being retired by ADR-0011 and is outside the
         // conditional-edge convergence path).

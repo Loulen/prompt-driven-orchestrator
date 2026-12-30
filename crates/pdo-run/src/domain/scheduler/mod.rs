@@ -4907,6 +4907,21 @@ loops:
         );
     }
 
+    /// `a` is forced to `c`, whose own condition does not hold: between the end
+    /// of `a` and the launch of `c`, a sweep must not take `c` for a dead branch.
+    #[test]
+    fn unreachable_nodes_leaves_the_target_of_a_forced_route_alone() {
+        let pipeline = either_or_pipeline();
+        let mut rs = empty_run_state();
+        rs.nodes.insert("a".into(), completed_node("a"));
+        rs.forced_routes.insert("a".into(), "c".into());
+        let verdict = ("verdict".to_string(), serde_yaml::Value::String("X".into()));
+        let fm_by_node = HashMap::from([("a".to_string(), HashMap::from([verdict]))]);
+
+        let skips = unreachable_nodes(&pipeline, &rs, &fm_by_node, &HashMap::new());
+        assert_eq!(skips, vec![]);
+    }
+
     #[test]
     fn unreachable_nodes_leaves_a_still_undecided_branch_alone() {
         // Before A completes, neither branch is dead (the outcome is undecided), so

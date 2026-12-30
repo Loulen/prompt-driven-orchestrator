@@ -206,7 +206,7 @@ pub(super) async fn launch(
         return Err(SpawnOutcome::Failed { reason });
     }
 
-    // CORE-400: a harness that may block on a dialog at start is watched for it.
+    // CORE-400: a harness that may block on a dialog is watched for it.
     if let Some(agent) = agent {
         deps.runs
             .dialog_watch()

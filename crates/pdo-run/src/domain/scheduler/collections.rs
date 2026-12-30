@@ -10,6 +10,8 @@ use super::*;
 ///
 /// Idempotent per region: once `collection_states[region.id]` exists the fan-out
 /// already happened, and a second inbound edge re-firing must not double the laps.
+/// A Retry upstream removes that state, so the new list is played whole
+/// ([`crate::domain::loop_region::replayed_collections`]).
 pub(super) fn handle_collection_entry(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -252,14 +254,12 @@ fn upstream_resolved(
         // A collection-region member upstream is a BARRIER input: it counts as
         // completed only once the whole region is done. A per-lap completion (or a
         // stale `Completed` status mid-fan-out) must not satisfy the join early.
+        // A region whose branch was not taken never fires it, and holds nothing.
         if let Some(region) =
             crate::domain::loop_region::collection_region_for_member(pipeline, src)
         {
             return settled_collection == Some(region.id.as_str())
-                || run_state
-                    .collection_states
-                    .get(region.id.as_str())
-                    .is_some_and(|cs| cs.done);
+                || crate::domain::loop_region::collection_resolved(region, src, run_state);
         }
         // Every lap has its own fan-in: a member settled on an earlier lap, still
         // to come in this one, holds the target; one that cannot come does not.

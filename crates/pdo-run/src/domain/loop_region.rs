@@ -262,15 +262,59 @@ pub fn collection_fanout(
     frontmatter: &std::collections::HashMap<String, serde_yaml::Value>,
 ) -> CollectionFanout {
     let items = resolve_collection(region, frontmatter);
-    let total = items.len() as i64;
-    let entry = match graph_resolver::region_entry(pipeline, &region.members) {
-        Some(e) => e,
-        None => region.members.first().cloned().unwrap_or_default(),
-    };
     CollectionFanout {
-        total,
-        entry,
+        total: items.len() as i64,
+        entry: collection_entry(pipeline, region),
         items,
+    }
+}
+
+/// The member a collection region spawns once per item.
+fn collection_entry(pipeline: &PipelineDef, region: &LoopRegion) -> String {
+    graph_resolver::region_entry(pipeline, &region.members)
+        .or_else(|| region.members.first().cloned())
+        .unwrap_or_default()
+}
+
+/// A collection region a Retry plays again from its first item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplayedCollection {
+    pub region_id: String,
+    pub entry: String,
+}
+
+/// The collections the Retry of `node_id` plays again whole (CORE-722): those
+/// whose entry is in the `downstream` it resets. Not the retried node's own,
+/// which replays one item (CORE-644).
+pub fn replayed_collections(
+    pipeline: &PipelineDef,
+    node_id: &str,
+    downstream: &[String],
+) -> Vec<ReplayedCollection> {
+    pipeline
+        .loops
+        .iter()
+        .filter(|r| r.kind == LoopKind::Collection && !r.members.iter().any(|m| m == node_id))
+        .map(|r| ReplayedCollection {
+            region_id: r.id.clone(),
+            entry: collection_entry(pipeline, r),
+        })
+        .filter(|replayed| downstream.contains(&replayed.entry))
+        .collect()
+}
+
+/// Is the collection `region` resolved for what its `member` feeds (ADR-0082)?
+/// Its barrier fired, or its branch was not taken: it never fanned out and the
+/// member is pruned. A region that fanned out resolves on its barrier alone,
+/// its items can still run.
+pub fn collection_resolved(
+    region: &LoopRegion,
+    member: &str,
+    run_state: &crate::domain::state::RunState,
+) -> bool {
+    match run_state.collection_states.get(region.id.as_str()) {
+        Some(collection) => collection.done,
+        None => run_state.is_pruned(member),
     }
 }
 
@@ -874,6 +918,47 @@ mod tests {
         assert_eq!(plan.total, 3);
         assert_eq!(plan.entry, "fixer");
         assert_eq!(plan.items.len(), 3);
+    }
+
+    #[test]
+    fn a_retry_replays_the_collections_it_resets_but_its_own() {
+        // triage -> fixer (per-issue) -> gather -> checker (per-check) -> end
+        let (mut pipeline, region) = collection_fanout_convergence();
+        pipeline.nodes.push(node("checker", &["in"], &["note"]));
+        pipeline
+            .edges
+            .push(edge("gather", "merged", "checker", "in"));
+        let second = LoopRegion {
+            id: "per-check".into(),
+            members: vec!["checker".into()],
+            ..region.clone()
+        };
+        pipeline.loops = vec![region, second];
+
+        for (retried, expected) in [
+            (
+                "triage",
+                &[("per-issue", "fixer"), ("per-check", "checker")][..],
+            ),
+            ("fixer", &[("per-check", "checker")][..]),
+            ("gather", &[("per-check", "checker")][..]),
+            ("checker", &[][..]),
+            ("end", &[][..]),
+        ] {
+            let downstream: Vec<String> = graph_resolver::downstream_subgraph_excluding(
+                &pipeline,
+                retried,
+                &Default::default(),
+            )
+            .into_iter()
+            .collect();
+            let replayed = replayed_collections(&pipeline, retried, &downstream);
+            let replayed: Vec<(&str, &str)> = replayed
+                .iter()
+                .map(|r| (r.region_id.as_str(), r.entry.as_str()))
+                .collect();
+            assert_eq!(replayed, expected, "Retry of {retried}");
+        }
     }
 
     #[test]

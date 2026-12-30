@@ -17,8 +17,8 @@
 //!   never over a wait already declared, never on a non-interactive node.
 //! - the orchestrator binding marker (ADR-0064) keeps its own `children_pending`.
 //! - the watch of the harness dialogs (CORE-400) → cause `harness_dialog`: the
-//!   harness blocks on a dialog at start; the dialog leaving the screen lifts it
-//!   too.
+//!   harness blocks on a dialog, at start or while its agent works; the dialog
+//!   leaving the screen lifts it too.
 //! - `pdo secret request <NAME>` → cause `secret_requested`
 //!   ([`super::secret_request`]).
 //! - **Out**: an Enter key that crossed the UI's PTY bridge after at least one

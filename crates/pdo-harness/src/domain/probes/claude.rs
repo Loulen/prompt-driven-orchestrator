@@ -49,7 +49,12 @@ impl HarnessProbes for ClaudeProbes {
     fn question_tool(&self) -> Option<QuestionTool> {
         Some(CLAUDE_QUESTION_TOOL)
     }
-    /// The managed settings of an organization (CORE-400).
+    /// `PermissionRequest`, answered for a removal it cannot read (CORE-553).
+    fn removal_guard(&self) -> Option<RemovalGuard> {
+        Some(CLAUDE_REMOVAL_GUARD)
+    }
+    /// The managed settings of an organization, the trust of a folder
+    /// (CORE-400), a permission asked while it works (CORE-553).
     fn blocking_dialogs(&self) -> &'static [HarnessDialog] {
         CLAUDE_DIALOGS
     }

@@ -15,4 +15,6 @@ level: minor
   that branch is not the one taken. It used to depend on which branch ended last, and could leave
   the Run waiting with nothing at work. The node after a collection that the Run avoids starts too.
 - An old `type: loop` node opens only when an edge into it is taken. It used to open as soon as the
-  node before it ended, whatever its condition said, and started its body for a branch not taken.
+  node before it ended, whatever its condition said, and started its body for a branch not taken. When
+  another branch starts its body, the loop is entered at lap 1: its next laps, its `break` and what
+  follows it work as usual, and nothing after the loop starts before the loop is done.

@@ -108,6 +108,10 @@ pub(super) fn route_outgoing_edges(
         return actions;
     }
 
+    // Started by hand, it entered its loop too.
+    let entered = |id: &str| loops_entered_through(pipeline, run_state, id, resolved_vars);
+    actions.extend(entered(completed_node_id));
+
     let completed_node = pipeline.nodes.iter().find(|n| n.id == completed_node_id);
     let is_switch = completed_node.is_some_and(|n| n.node_type == NodeType::Switch);
 
@@ -345,6 +349,11 @@ pub(super) fn route_outgoing_edges(
                                         resolved_vars,
                                     ),
                                 });
+                            }
+                        }
+                        for lap_1 in entered(target_id) {
+                            if !actions.contains(&lap_1) {
+                                actions.push(lap_1);
                             }
                         }
                         // #785: two edges of this producer wired to the SAME target

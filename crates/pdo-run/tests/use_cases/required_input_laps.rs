@@ -232,6 +232,48 @@ async fn a_retry_after_the_end_replays_the_lap_a_node_was_skipped_at() {
     assert_eq!(state(&w, "r1").status, RunStatus::Completed);
 }
 
+/// `after` needs `build`, both skipped at lap 2: a Retry of `build` plays lap 2
+/// for both, during that lap as after the end.
+#[tokio::test]
+async fn a_retry_of_a_skipped_node_replays_its_lap_for_the_one_skipped_after_it() {
+    let edges: [Edge; 7] = [
+        ("start", "pick", ""),
+        ("pick", "build", "MUST"),
+        ("build", "after", ""),
+        ("after", "check", ""),
+        ("pick", "check", ""),
+        ("check", "pick", "FAIL"),
+        ("check", "end", "PASS"),
+    ];
+    let members = "pick, build, after, check";
+    let looped = format!("  - {{ id: l, kind: bounded, members: [{members}], max_iter: 3 }}\n");
+    let yaml = requiring(&yaml_of(&edges, members, &looped), "build", "pick");
+    let yaml = requiring(&yaml, "after", "build");
+    for sweep_first in [false, true] {
+        for ended in [false, true] {
+            let w = launch(&yaml).await;
+            assert_eq!(end(&w, sweep_first, "pick", 1, "MUST").await, ["build1"]);
+            assert_eq!(end(&w, sweep_first, "build", 1, "x").await, ["after1"]);
+            assert_eq!(end(&w, sweep_first, "after", 1, "x").await, ["check1"]);
+            assert_eq!(end(&w, sweep_first, "check", 1, "FAIL").await, ["pick2"]);
+            assert_eq!(end(&w, sweep_first, "pick", 2, "x").await, ["check2"]);
+            assert_eq!(skips(&w), ["build2", "after2"]);
+            if ended {
+                end(&w, sweep_first, "check", 2, "PASS").await;
+                assert_eq!(state(&w, "r1").status, RunStatus::Completed);
+            }
+
+            retry_build(&w).await;
+
+            assert_eq!(starts(&w).last().unwrap(), "build2");
+            assert_eq!(end(&w, sweep_first, "build", 2, "x").await, ["after2"]);
+            assert_eq!(end(&w, sweep_first, "after", 2, "x").await, ["check2"]);
+            end(&w, sweep_first, "check", 2, "PASS").await;
+            assert_eq!(state(&w, "r1").status, RunStatus::Completed);
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_reopen_after_the_end_leaves_the_skipped_lap_as_it_is() {
     let w = skipped_at_lap_2(false).await;

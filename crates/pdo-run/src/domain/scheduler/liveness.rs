@@ -12,7 +12,8 @@ use super::*;
 ///
 /// Conservative on purpose: any still-live incoming edge means NOT dead, so the
 /// convergence keeps waiting. A node present in `run_state`, with no incoming
-/// edges, or that a forced route leads to, is never dead.
+/// edges, or that a forced route leads to, is never dead; nor is a legacy `loop`
+/// node whose body has started, whichever branch started it: its `done` comes.
 pub(super) fn is_node_dead(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -22,6 +23,7 @@ pub(super) fn is_node_dead(
     seen: &mut HashSet<String>,
 ) -> bool {
     if run_state.nodes.contains_key(node_id)
+        || (is_loop_node(pipeline, node_id) && body_has_started(pipeline, run_state, node_id))
         || a_forced_route_leads_to(pipeline, run_state, node_id, frontmatter_by_node, vars)
     {
         return false;
@@ -135,9 +137,10 @@ pub(super) fn loop_exit_pending(
 /// as one that did not run it: on the last lap it completed, and only once the
 /// loop is over.
 ///
-/// A legacy `loop` node nobody entered opens by its `in` port alone: its `body`
-/// is dead once that port is ([`nobody_enters`]), and a `break` it received while
-/// closed is lost.
+/// A legacy `loop` node fires its `body` at lap 1 for its `in` port alone: that
+/// edge is dead once the port is ([`nobody_enters`]), even when another branch
+/// started the body. A `break` it received from outside its body while closed is
+/// lost.
 ///
 /// Live (keep waiting rather than skip) when the producer is still running, is a
 /// Switch (routes by port), or is a still-iterating bounded-loop member — see
@@ -164,7 +167,12 @@ pub(super) fn edge_is_dead(
         .is_some_and(|n| n.status.is_settled_complete());
 
     if producer_completed {
-        if edge.target.port != "in" && is_closed_loop(pipeline, run_state, &edge.target.node) {
+        let target = edge.target.node.as_str();
+        if edge.target.port != "in"
+            && is_loop_node(pipeline, target)
+            && !run_state.loop_states.contains_key(target)
+            && !is_in_body(pipeline, target, src)
+        {
             return true;
         }
         // Switch producers route by port, not by `when:`; treat their edges as
@@ -189,22 +197,29 @@ pub(super) fn edge_is_dead(
     } else if run_state.nodes.contains_key(src) {
         // Spawned but not settled: outcome undecided, so the edge is still live.
         false
-    } else if edge.source.carries("body") && is_closed_loop(pipeline, run_state, src) {
+    } else if edge.source.carries("body")
+        && is_loop_node(pipeline, src)
+        && !has_a_later_lap(run_state, src)
+    {
         nobody_enters(pipeline, run_state, src, frontmatter_by_node, vars, seen)
     } else {
         is_node_dead(pipeline, run_state, src, frontmatter_by_node, vars, seen)
     }
 }
 
-/// Is `node_id` a legacy `loop` node that never opened?
-fn is_closed_loop(pipeline: &PipelineDef, run_state: &RunState, node_id: &str) -> bool {
+fn is_loop_node(pipeline: &PipelineDef, node_id: &str) -> bool {
     let mut nodes = pipeline.nodes.iter();
-    !run_state.loop_states.contains_key(node_id)
-        && nodes.any(|n| n.id == node_id && n.node_type == NodeType::Loop)
+    nodes.any(|n| n.id == node_id && n.node_type == NodeType::Loop)
 }
 
-/// Can nothing open the closed `loop_id` any more: is every edge into its `in`
-/// port dead? Its `break` port says nothing of it: a body another node feeds too
+/// Is `loop_id` past its lap 1? Its own laps then start its body.
+fn has_a_later_lap(run_state: &RunState, loop_id: &str) -> bool {
+    let state = run_state.loop_states.get(loop_id);
+    state.is_some_and(|s| s.current_iter > 1)
+}
+
+/// Can nothing enter `loop_id` by its `in` port any more: is every edge into it
+/// dead? Its `break` port says nothing of it: a body another node feeds too
 /// would wait for the loop, and the loop for its body. As in [`is_node_dead`],
 /// no such edge at all is not a death.
 fn nobody_enters(

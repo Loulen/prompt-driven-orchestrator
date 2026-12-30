@@ -1524,8 +1524,9 @@ What a Run on a provided Runner does differently:
   and the clone fails as before. The Runner removes those unused for longer than
   `--reference-max-age` and the least recently used past `--reference-max-size`; `--reference off`
   clones every Run straight from its `origin` and removes what it kept. The credentials are those
-  `git_env` gives the Run's creator (`clone` for the clones, `fetch` for the push and the fetch),
-  and travel to the Runner.
+  `git_env` gives the Run's creator, in the Projet of the Run (`clone` for the clones, `fetch` for
+  the push and the fetch), and travel to the Runner. Both, creator and Projet, hold after a restart of
+  the daemon, a relaunch or the Reprise of a Run set aside.
 - **It is prepared after its creation.** Its creation answers as soon as `assign` named the
   Runner: the Run is **preparing** (status `preparing`, `run_preparing` event, `preparation:
   {runner, runner_name, phase}` in `POST /runs`, `GET /runs` and `GET /runs/{id}`, phase `cloning`
@@ -1952,7 +1953,8 @@ operation and a short `label` naming what they provide:
 | `trigger_fetch` | the fetch of one remote before a Trigger fires, asked for each | the Trigger's last editor, else the Trigger itself |
 
 `GitOperation` also carries `project` (the Projet of the operation: the target of a clone, the
-one Projet holding the fetched repository, the Trigger's) and `url` (the remote as git is given
+one Projet holding the fetched repository, the Trigger's, the one a Run on a provided Runner was
+launched in; `None` outside a Projet) and `url` (the remote as git is given
 it). The clone captures its Actor's environment with the request: it runs in the background.
 
 - **Off every argv.** The variables reach git's environment only, never a command line. Hand a

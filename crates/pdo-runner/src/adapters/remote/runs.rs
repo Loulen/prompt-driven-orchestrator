@@ -4,20 +4,21 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::anyhow;
-use pdo_extension_api::Actor;
 use pdo_kernel::extension_host::GitCredentials;
 use pdo_workspace::domain::clone::is_remote_credential_refusal;
 use pdo_workspace::domain::remote::remote_host;
 
 use super::RemoteRunner;
 use crate::adapters::files;
+use crate::application::relay::RunOwner;
 use crate::domain::contract::RunPrepared;
 use crate::domain::placement::Placement;
 
 /// What the daemon knows of one Run on the Runner.
 #[derive(Debug, Clone, Default)]
 pub(super) struct RunOnRunner {
-    pub(super) actor: Option<Actor>,
+    /// For whom its git operations are made.
+    pub(super) owner: RunOwner,
     /// The daemon's repository and the Runner's workspace root, once cloned.
     pub(super) placement: Option<Placement>,
     /// Where the Run's branch is pushed.
@@ -45,26 +46,29 @@ impl RemoteRunner {
     }
 
     /// The Run, cloned under `workspace_root`, back in what the daemon knows
-    /// (a daemon restart, a lost Runner reached again): `actor`, when known,
-    /// runs it again.
+    /// (a daemon restart, a lost Runner reached again): what `owner` says
+    /// is known again, what it leaves unsaid stays.
     pub(super) fn restore_run(
         &self,
         run_id: &str,
         daemon_root: &Path,
         workspace_root: &Path,
-        actor: Option<Actor>,
+        owner: RunOwner,
     ) {
         let mut state = self.state();
         let run = state.runs.entry(run_id.to_string()).or_default();
         run.placement = Some(Placement::new(daemon_root, workspace_root));
         run.url = files::push_url(daemon_root);
-        if actor.is_some() {
-            run.actor = actor;
-        }
+        run.owner.learn(owner);
     }
 
-    pub(super) fn run_actor(&self, run_id: &str) -> Option<Actor> {
-        self.state().runs.get(run_id).and_then(|r| r.actor.clone())
+    pub(super) fn run_owner(&self, run_id: &str) -> RunOwner {
+        let state = self.state();
+        state
+            .runs
+            .get(run_id)
+            .map(|r| r.owner.clone())
+            .unwrap_or_default()
     }
 
     /// Where a Run's branch is pushed: recorded at its clone, else its
@@ -84,12 +88,12 @@ impl RemoteRunner {
             .collect()
     }
 
-    /// The credentials of a git operation on `url` for the Run's creator
-    /// (`clone` ones, else those of a push or a fetch).
+    /// The credentials of a git operation on `url` for the Run's creator,
+    /// in its Projet (`clone` ones, else those of a push or a fetch).
     pub(super) fn git_credentials(&self, run_id: &str, url: &str, clone: bool) -> GitCredentials {
         self.wiring
             .git
-            .credentials(url, self.run_actor(run_id).as_ref(), clone)
+            .credentials(url, &self.run_owner(run_id), clone)
     }
 
     /// `error`, when git's words in it say the host of `url` refused

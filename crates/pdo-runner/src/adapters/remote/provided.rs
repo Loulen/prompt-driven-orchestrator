@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{anyhow, Context};
-use pdo_extension_api::{Actor, RunnerId};
+use pdo_extension_api::RunnerId;
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 use pdo_workspace::domain::remote::shown_remote;
 use tracing::{info, warn};
@@ -14,6 +14,7 @@ use super::runs::RunOnRunner;
 use super::RemoteRunner;
 use crate::adapters::files;
 use crate::application::registry::{PortConnection, PortRefused, ProvidedRunner};
+use crate::application::relay::RunOwner;
 use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge, RunnerUnreachable};
 use crate::domain::contract::{
     AgentReply, CloneState, ConversationQuery, DeclaredSession, PrepareRun, RunPrepared,
@@ -51,11 +52,11 @@ impl ProvidedRunner for RemoteRunner {
         })
     }
 
-    fn adopt(&self, run_id: &str, actor: Option<Actor>) {
+    fn adopt(&self, run_id: &str, owner: RunOwner) {
         self.state().runs.insert(
             run_id.to_string(),
             RunOnRunner {
-                actor,
+                owner,
                 ..Default::default()
             },
         );
@@ -77,8 +78,8 @@ impl ProvidedRunner for RemoteRunner {
         }
     }
 
-    fn restore(&self, run_id: &str, root: &Path, workspace: &Path, actor: Option<Actor>) {
-        self.restore_run(run_id, root, workspace, actor);
+    fn restore(&self, run_id: &str, root: &Path, workspace: &Path, owner: RunOwner) {
+        self.restore_run(run_id, root, workspace, owner);
     }
 
     fn workspace_root(&self, run_id: &str) -> Option<PathBuf> {

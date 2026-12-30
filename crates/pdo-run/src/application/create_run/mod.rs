@@ -224,9 +224,10 @@ impl Runs {
         // API 0.46: a refused Run is not created (nothing of it exists yet);
         // a Run no Runner has a place for is created, and waits.
         let floor = self.floor_of_new(&sandbox.mode, sandbox.chosen);
+        let root = target::mirrored_root(self, target.as_ref(), &run_id);
         let new = NewRun {
             run_id: &run_id,
-            repo: target.as_ref().map(|t| t.run_repo_root.as_path()),
+            root: root.clone(),
             project: project.as_deref(),
             req: &req,
             pipeline: &launchable.pipeline,
@@ -284,18 +285,7 @@ impl Runs {
         {
             Ok(dir) => dir,
             Err(refusal) => {
-                // The provider is told, and frees the place it reserved.
-                if prepared_on.is_some() {
-                    self.runners().record(&run_id, prepared_on.clone());
-                }
-                if let Some(target) = &target {
-                    crate::application::affectation::forget_assignment(
-                        self,
-                        &run_id,
-                        &target.run_repo_root,
-                    )
-                    .await;
-                }
+                self.never_prepared(&run_id, prepared_on, &root).await;
                 return Err(refusal);
             }
         };
@@ -303,11 +293,9 @@ impl Runs {
         // sessions can launch: a refused creation leaves no secret behind.
         if !env.is_empty() {
             let saved = self.projects.save_run_env(&run_id, env).await;
-            if let (Err(_), Some(runner), Some(target)) = (&saved, &prepared_on, &target) {
-                // Never prepared: its Runner frees the place.
-                self.runners().record(&run_id, Some(runner.clone()));
-                let repo = &target.run_repo_root;
-                crate::application::affectation::forget_assignment(self, &run_id, repo).await;
+            if saved.is_err() {
+                let runner = prepared_on.clone();
+                self.never_prepared(&run_id, runner, &root).await;
             }
             saved.map_err(|e| {
                 tracing::error!("failed to store the variables of run {run_id}: {e}");
@@ -345,16 +333,7 @@ impl Runs {
         if let Some(reason) =
             pdo_pipeline::domain::pipeline::start_leads_nowhere(&launchable.pipeline)
         {
-            // Nothing is prepared for it: its Runner frees the place.
-            if let (Some(runner), Some(target)) = (&prepared_on, &target) {
-                self.runners().record(&run_id, Some(runner.clone()));
-                crate::application::affectation::forget_assignment(
-                    self,
-                    &run_id,
-                    &target.run_repo_root,
-                )
-                .await;
-            }
+            self.never_prepared(&run_id, prepared_on, &root).await;
             emit_run_event(
                 self,
                 &run_id,

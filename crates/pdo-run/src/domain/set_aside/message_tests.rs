@@ -1,0 +1,66 @@
+//! What a session set aside reads first where it resumes.
+
+use super::*;
+
+#[test]
+fn the_resumed_session_reads_where_it_went_then_the_answer_apart() {
+    let with = resumed_message(
+        Some("aws-1"),
+        "aws-2",
+        FolderThere::AsLeft,
+        None,
+        Some("blue"),
+    );
+    assert!(with.contains("your files as they stood"), "{with}");
+    assert!(with.starts_with("[pdo-runtime] "), "{with}");
+    assert!(with.contains("Runner `aws-1` was given back"), "{with}");
+    assert!(with.contains("resumes now on Runner `aws-2`"), "{with}");
+    assert!(
+        with.ends_with(&format!("\n\n{ANSWER_MARK}\nblue")),
+        "{with}"
+    );
+
+    let same = resumed_message(Some("aws-1"), "aws-1", FolderThere::AsLeft, None, None);
+    assert!(!same.contains("given back"), "{same}");
+    assert!(same.contains("Nobody answered yet"), "{same}");
+    assert!(!same.contains(ANSWER_MARK), "{same}");
+
+    let told = resumed_message(
+        None,
+        "aws-1",
+        FolderThere::AsLeft,
+        Some("The secret came."),
+        None,
+    );
+    assert!(told.ends_with(" The secret came."), "{told}");
+}
+
+#[test]
+fn a_session_whose_folder_did_not_follow_reads_that_it_is_empty() {
+    let answered = resumed_message(
+        Some("aws-1"),
+        "aws-2",
+        FolderThere::Empty,
+        None,
+        Some("blue"),
+    );
+    let cut = cut_message(Some("aws-1"), "aws-2", FolderThere::Empty);
+    for message in [&answered, &cut] {
+        assert!(message.contains("it is empty now"), "{message}");
+        assert!(message.contains("live artifacts"), "{message}");
+        assert!(!message.contains("your files as they stood"), "{message}");
+    }
+    assert!(answered.ends_with("\nblue"), "{answered}");
+}
+
+#[test]
+fn a_session_cut_at_work_reads_that_its_last_command_may_have_been_cut() {
+    let message = cut_message(Some("aws-1"), "aws-2", FolderThere::AsLeft);
+    assert!(message.contains("Runner `aws-1`"), "{message}");
+    assert!(message.contains("Runner `aws-2`"), "{message}");
+    assert!(
+        message.contains("last command may have been cut"),
+        "{message}"
+    );
+    assert!(!message.contains(ANSWER_MARK));
+}

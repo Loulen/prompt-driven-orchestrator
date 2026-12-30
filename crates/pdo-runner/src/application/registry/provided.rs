@@ -4,12 +4,37 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use pdo_extension_api::RunnerId;
+use pdo_extension_api::{AssignmentRequest, RunnerId};
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 
 use crate::application::relay::RunOwner;
 use crate::application::{BoxFuture, ProvidedDisk, Runner, RunnerPurge};
 use crate::domain::contract::{ConversationQuery, DeclaredSession, RunPrepared, Sequenced};
+
+/// Why a provided Runner cannot host a Run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CannotHost {
+    /// A clause that ends « Runner X cannot host this Run: … ».
+    pub why: String,
+    /// It speaks too old a revision: another Runner may take the Run, and
+    /// this one once updated.
+    pub too_old: bool,
+}
+
+impl CannotHost {
+    /// No Runner can: what the Run is made of stops it.
+    pub fn never(why: String) -> Self {
+        Self {
+            why,
+            too_old: false,
+        }
+    }
+
+    /// This Runner is too old for it.
+    pub fn too_old(why: String) -> Self {
+        Self { why, too_old: true }
+    }
+}
 
 /// A Runner an extension provides, as the registry drives it: the [`Runner`]
 /// port, plus what only a Runner outside the daemon has — a cloned workspace
@@ -18,9 +43,10 @@ pub trait ProvidedRunner: Runner {
     /// How its provider names it.
     fn id(&self) -> &RunnerId;
 
-    /// Whether a Run of `repo` can run there: its branch must be pushable.
-    /// `Err` says why not.
-    fn can_host(&self, repo: &Path) -> Result<(), String>;
+    /// Whether the Run of `request` can run there, `root` its root on the
+    /// daemon: the branch of its repository must be pushable; without one,
+    /// the Runner must speak revision 12 (its link is opened to know it).
+    fn can_host(&self, request: &AssignmentRequest, root: &Path) -> Result<(), CannotHost>;
 
     /// Take a Run on: its git operations are made for `owner`. Before any of
     /// its workspace is made.
@@ -86,12 +112,16 @@ pub trait ProvidedRunner: Runner {
 
     /// Take a Run over whose Runner was lost: clone it from its pushed
     /// branch (the daemon's mirror was reset to it), and its secondary
-    /// repositories (`(repository, snapshot, sha)`, daemon paths).
+    /// repositories (`(repository, snapshot, sha)`, daemon paths). `stayed`:
+    /// it is the Runner the Run was on last, so a Run without a repository
+    /// finds the files of its folder there again; it starts from an empty
+    /// folder anywhere else ([`RunPrepared::kept_folder`]).
     fn take_over(
         &self,
         run_id: &str,
         daemon_root: &Path,
         secondaries: &[(PathBuf, PathBuf, String)],
+        stayed: bool,
     ) -> anyhow::Result<()>;
 
     /// Purge the *Caches de build* of a Run's cloned workspace there. Never

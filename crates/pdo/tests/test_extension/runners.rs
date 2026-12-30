@@ -40,7 +40,9 @@
 //!   its `Welcome` declares (revision 5) are dropped on the way; with
 //!   [`RunnerSetup::says_revision`], its `Welcome` says that revision, and
 //!   below 10 the versions of its harnesses are dropped too (its `Welcome`'s
-//!   and its `harness_versions` events).
+//!   and its `harness_versions` events). Below 12 it carries no Run without a
+//!   repository: such a Run goes to [`RunnerSetup::fit`], or waits, unless
+//!   the provider [`RunnerSetup::ignores_unfit`].
 //! - **The harnesses of the Runner**: its `pdo runner` probes those on its
 //!   own harness `PATH` (`PDO_HARNESS_PROBE_PATH` in [`RunnerSetup::env`],
 //!   never inherited from the test's environment), every
@@ -50,8 +52,9 @@
 //! - **A Run set aside** (ADR-0133): [`Runners::set_aside`] (or `POST
 //!   /ext/test/runners/set-aside {"run_id", "turn_delay_ms"?}`) asks it
 //!   through `Host::set_aside_run`; its Reprise goes to the Runner it left,
-//!   or to [`RunnerSetup::resume_to`]. `{"answer": "embedded"}` places the
-//!   next Runs on the embedded Runner.
+//!   or to [`RunnerSetup::resume_to`] (`PUT /ext/test/runners/resume {"to":
+//!   "test-runner-b"}`, `null` for the one it left). `{"answer":
+//!   "embedded"}` places the next Runs on the embedded Runner.
 //! - With [`RunnerSetup::writer_task`], the daemon's end of the link writes
 //!   from a task of the daemon's tokio runtime, fed by a channel: its `send`
 //!   only wakes that task.
@@ -175,6 +178,13 @@ pub struct RunnerSetup {
     /// The revision the Runner's `Welcome` says, in place of its own: a
     /// Runner of an older `pdo`, as the daemon sees it.
     pub says_revision: Option<u32>,
+    /// The Runner a Run goes to when the core says [`RUNNER`] cannot carry it
+    /// (`AssignmentRequest::unfit`): it says its own revision, whatever
+    /// [`Self::says_revision`]. `None`: the Run waits.
+    pub fit: Option<String>,
+    /// The provider was built before `AssignmentRequest::unfit`: it names
+    /// [`RUNNER`] again.
+    pub ignores_unfit: bool,
     /// A Runner whose process exits takes its machine with it: the provider
     /// stops the tmux sessions it left (those under `<root>/<runner>`), but
     /// for a drained exit that is no loss. Off, they run on until a `pdo
@@ -218,6 +228,8 @@ impl RunnerSetup {
             relink_signals: false,
             declares_nothing: false,
             says_revision: None,
+            fit: None,
+            ignores_unfit: false,
             exit_stops_its_sessions: false,
         }
     }
@@ -396,6 +408,14 @@ impl Runners {
     pub fn relaunch_to(&self, runner: Option<&str>) {
         if let Some(setup) = self.setup.lock().unwrap().as_mut() {
             setup.relaunch_to = runner.map(String::from);
+        }
+    }
+
+    /// Where the next Reprise of a Run set aside goes: `runner`, or the one it
+    /// left for `None`. Applies to a provider already started too.
+    pub fn resume_to(&self, runner: Option<&str>) {
+        if let Some(setup) = self.setup.lock().unwrap().as_mut() {
+            setup.resume_to = runner.map(String::from);
         }
     }
 
@@ -1040,6 +1060,16 @@ impl RunnerProvider for Provider {
                 Some(runner) => Assignment::Runner(RunnerId::new(runner)),
                 None => Assignment::Embedded,
             },
+            // [`RUNNER`] cannot carry it: another one, or it waits.
+            Some(setup)
+                if !setup.ignores_unfit
+                    && request.unfit.iter().any(|u| u.runner.as_str() == RUNNER) =>
+            {
+                match setup.fit {
+                    Some(fit) => Assignment::Runner(RunnerId::new(fit)),
+                    None => Assignment::Wait,
+                }
+            }
             Some(_) => Assignment::Runner(RunnerId::new(RUNNER)),
         }
     }
@@ -1049,13 +1079,16 @@ impl RunnerProvider for Provider {
         runner: &RunnerId,
         inbound: Arc<dyn FrameSink>,
     ) -> Result<Box<dyn FrameLink>, String> {
-        let setup = self
+        let mut setup = self
             .0
             .setup
             .lock()
             .unwrap()
             .clone()
             .ok_or("the test extension provides no Runner")?;
+        if setup.fit.as_deref() == Some(runner.as_str()) {
+            setup.says_revision = None;
+        }
         self.0.opened.lock().unwrap().push(runner.clone());
         if self.0.held.lock().unwrap().contains(runner) {
             return Err(format!("Runner {runner} is not connected"));
@@ -1397,6 +1430,7 @@ pub(super) fn routes(runners: Runners) -> Router {
     let clones = runners.clone();
     let aside = runners.clone();
     let relaunch = runners.clone();
+    let resume = runners.clone();
     let provider = runners.clone();
     Router::new()
         .route(
@@ -1450,6 +1484,10 @@ pub(super) fn routes(runners: Runners) -> Router {
                             "waiting": r.waiting,
                             "sandboxed": r.sandboxed,
                             "embedded_excluded": r.embedded_excluded,
+                            "without_repository": r.without_repository,
+                            "unfit": r.unfit.iter()
+                                .map(|u| serde_json::json!({ "runner": u.runner.0, "why": u.why }))
+                                .collect::<Vec<_>>(),
                             "relaunch_of": r.relaunch_of.map(|id| id.0),
                             "previous_runner": r.previous_runner.map(|id| id.0),
                             "actor": r.actor,
@@ -1474,6 +1512,13 @@ pub(super) fn routes(runners: Runners) -> Router {
             "/runners/relaunch",
             put(move |Json(body): Json<serde_json::Value>| {
                 relaunch.relaunch_to(body["to"].as_str());
+                async move { Json(body) }
+            }),
+        )
+        .route(
+            "/runners/resume",
+            put(move |Json(body): Json<serde_json::Value>| {
+                resume.resume_to(body["to"].as_str());
                 async move { Json(body) }
             }),
         )

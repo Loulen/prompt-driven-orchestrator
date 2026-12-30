@@ -118,14 +118,14 @@ pub async fn deliver_node_run(
     };
     let sub_branch = sub_worktree_branch(run_id, node_id, iter);
 
-    // An absent workspace is not a git failure. A Run whose worktree is gone —
-    // archived or cleaned up (ADR-0020) — has nothing to deliver in place, and
-    // parking the Run over it would punish a completion that arrives late through
-    // no fault of the node. Warn and let it through, exactly as the pre-#654
-    // cleanliness probe did. An ISOLATED NodeRun deliberately does not take this
-    // exit: its merge-back must still fail loudly if either worktree is missing,
-    // because that is #489's silent-loss guard.
-    if !isolated && !runner.is_git_worktree(worktree_dir) {
+    // CORE-383: a Run sans dépôt delivers nothing, but a provided Runner ends its nodes.
+    let no_repo = run_state.place.no_repo;
+    if no_repo && state.runners().runner_of(run_id).is_none() {
+        return Ok(None);
+    }
+    // A Run whose worktree is gone (archived, ADR-0020) has nothing to deliver in place.
+    // An ISOLATED NodeRun must fail loudly instead (#489's silent-loss guard).
+    if !no_repo && !isolated && !runner.is_git_worktree(worktree_dir) {
         warn!(
             "Run {run_id}: {} is not a git worktree — nothing to deliver for {node_id} iter-{iter}",
             worktree_dir.display()
@@ -149,11 +149,11 @@ pub async fn deliver_node_run(
     // its delivery, as it signs the commits the node made itself.
     let identity = merge_action::frozen_git_identity(events, node_id, iter);
 
-    // A settled Tentative is never delivered again (CORE-387).
+    // A settled Tentative is never delivered again (CORE-387); the others are,
+    // under the Runner's merge lock (ADR-0060), answered by a Fin de nœud.
     if crate::domain::attempt::settled_in_log(events, node_id, iter) {
         return Ok(None);
     }
-    // Delivered under the Runner's merge lock (ADR-0060), answered by a Fin de nœud (CORE-387).
     let key = crate::domain::attempt::current_key(events, run_id, node_id, iter);
     let delivery = runner
         .deliver_node(DeliverRequest {

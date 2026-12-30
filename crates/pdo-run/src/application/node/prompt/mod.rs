@@ -114,6 +114,9 @@ pub struct AugmentContext<'a> {
     /// two render the same "Source code edits" section from the two isolations —
     /// and `None` for anything that spawns no session.
     pub shared_worktree_dir: Option<&'a Path>,
+    /// The Run has no repository (CORE-383): `shared_worktree_dir` is its
+    /// `work/`, without git.
+    pub no_repo: bool,
     pub input_images: Vec<String>,
     /// Non-image files uploaded alongside the prompt (#779), discovered in
     /// `_input/` at spawn like `input_images`. Entry nodes only.
@@ -311,6 +314,7 @@ mod tests {
             foreach_context: None,
             source_worktree_dir: None,
             shared_worktree_dir: None,
+            no_repo: false,
             input_images: Vec::new(),
             input_files: Vec::new(),
             start_prompt_present: false,
@@ -381,6 +385,27 @@ mod tests {
     /// CORE-616: the preamble names the branch the Run started from, in one
     /// line under the node's own, and says nothing of it for a Run cut from
     /// `HEAD`.
+    /// A Run without a repository: its agent reads that its folder may not
+    /// last and where what matters goes, and nothing of a delivery.
+    #[test]
+    fn without_a_repository_the_preamble_sends_what_matters_to_the_live_artifacts() {
+        let pipeline = sample_pipeline();
+        let vars = HashMap::new();
+        let ctx = AugmentContext {
+            shared_worktree_dir: Some(Path::new("/runs/r/work")),
+            no_repo: true,
+            ..sample_ctx(&pipeline, &pipeline.nodes[0], &vars)
+        };
+        let preamble = build_preamble(&ctx);
+        assert!(preamble.contains("## Working folder"), "{preamble}");
+        assert!(preamble.contains("`/runs/r/work`"), "{preamble}");
+        assert!(
+            preamble.contains("`/repo/.pdo/artifacts/planner/iter-1/live/`"),
+            "{preamble}"
+        );
+        assert!(!preamble.contains("## Source code edits"), "{preamble}");
+    }
+
     #[test]
     fn the_preamble_names_the_source_branch_of_the_run() {
         let pipeline = sample_pipeline();

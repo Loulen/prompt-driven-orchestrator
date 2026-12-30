@@ -47,7 +47,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Actor, AssignmentRefusal, FrameLink, FrameSink, NodeModel, PipelineNode};
+use crate::{Actor, AssignmentRefusal, FrameLink, FrameSink, NodeModel, PipelineNode, UnfitRunner};
 
 /// How a provider names one of its Runners. Opaque to the core, which only
 /// hands it back ([`RunnerProvider::open_link`]) and records it on the Run.
@@ -135,6 +135,18 @@ pub struct AssignmentRequest {
     /// from a request built without it, or for a pipeline without agent
     /// node.
     pub node_models: Vec<NodeModel>,
+    /// Whether the Run has no repository (contract 1.10): the Runner clones
+    /// nothing and makes it an empty folder. A Runner carries it once its pdo
+    /// is recent enough ([`Self::unfit`]).
+    pub without_repository: bool,
+    /// The Runners the core knows cannot carry this Run, each with why
+    /// (contract 1.10): too old for a Run without a repository. Name another
+    /// one, or answer [`Assignment::Wait`] or [`Assignment::Refused`]. A Runner
+    /// named before the core knew it is forgotten
+    /// ([`RunnerProvider::forget`]) and the Run asked again at once, with that
+    /// Runner here; named again, it is as if it could not host the Run
+    /// ([`RunnerProvider::embedded_takes_runs`]).
+    pub unfit: Vec<UnfitRunner>,
 }
 
 impl AssignmentRequest {
@@ -152,6 +164,8 @@ impl AssignmentRequest {
             harnesses: Vec::new(),
             harness_nodes: BTreeMap::new(),
             node_models: Vec::new(),
+            without_repository: false,
+            unfit: Vec::new(),
         }
     }
 
@@ -185,6 +199,12 @@ impl AssignmentRequest {
     /// The Reprise of a Run set aside from `previous` ([`Self::previous_runner`]).
     pub fn resuming(mut self, previous: Option<RunnerId>) -> Self {
         self.previous_runner = previous;
+        self
+    }
+
+    /// Whether the Run has no repository ([`Self::without_repository`]).
+    pub fn without_repository(mut self, without: bool) -> Self {
+        self.without_repository = without;
         self
     }
 
@@ -309,8 +329,8 @@ pub trait RunnerProvider: Send + Sync {
 
     /// Whether the embedded Runner takes Runs (contract 1.9). `false`: the
     /// core no longer keeps a Run there by itself, for want of a provided
-    /// Runner: a Run whose repository the Runner named cannot host, or a Run
-    /// without a repository, is refused with its reason. Only an explicit
+    /// Runner: a Run the Runner named cannot host (its repository, or its pdo
+    /// too old for a Run without one) is refused with its reason. Only an explicit
     /// [`Assignment::Embedded`] sends a Run there. A Run already there is
     /// untouched. Keep it quick, from memory. `true` by default; a panic
     /// counts as `false`.

@@ -138,10 +138,7 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
                         .run(run_id)
                         .map(|run| {
                             let worktree =
-                                pdo_workspace::domain::worktree_layout::worktree_dir_for_run(
-                                    &run.workspace_root,
-                                    run_id,
-                                );
+                                crate::domain::placement::run_tree_at(&run.workspace_root, run_id);
                             let dir = worktree
                                 .join(".pdo")
                                 .join("artifacts")

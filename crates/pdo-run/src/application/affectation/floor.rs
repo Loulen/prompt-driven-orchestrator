@@ -7,7 +7,8 @@
 //! floor ([`UnderFloor::raises`]); one whose `off` stands is not taken, and
 //! waits for a provided Runner ([`UnderFloor::excludes_embedded`]).
 
-use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use pdo_extension_api::{AssignmentRequest, WaitReason};
 use pdo_kernel::extension_host::ImposedSandbox;
@@ -49,25 +50,27 @@ impl UnderFloor {
     }
 
     /// Where the Run of `request` goes: what its provider answers, on the
-    /// embedded Runner without one or without a repository to clone (`repo`).
-    /// A Run the embedded Runner does not take waits there instead.
-    pub fn place(
+    /// embedded Runner without one. `root`: its repository, or its run dir
+    /// without one. A Run the embedded Runner does not take waits there
+    /// instead. Off the runtime's workers: it may open the link of a Runner.
+    pub async fn place(
         &self,
-        runners: &RunnerRegistry,
+        runners: &Arc<RunnerRegistry>,
         request: AssignmentRequest,
-        repo: Option<&Path>,
-    ) -> Placed {
+        root: PathBuf,
+    ) -> Result<Placed, String> {
         let excluded = self.excludes_embedded();
-        let placed = match repo {
-            Some(repo) => runners.assign(&request.excluding_embedded(excluded), repo),
-            None => runners.place_without_repository(),
-        };
-        match placed {
+        let request = request.excluding_embedded(excluded);
+        let runners = runners.clone();
+        let placed = tokio::task::spawn_blocking(move || runners.assign(&request, &root))
+            .await
+            .map_err(|e| format!("its Affectation could not be asked: {e}"))?;
+        Ok(match placed {
             Placed::On(affectation) if excluded && affectation.runner.is_none() => {
                 Placed::Waits(self.below.as_ref().map(not_taken))
             }
             placed => placed,
-        }
+        })
     }
 }
 

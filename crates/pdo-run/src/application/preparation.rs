@@ -15,7 +15,7 @@
 //! Runner ([`Runs::resume_preparing_runs`]); one that can no longer be
 //! prepared fails with why. None is left `Preparing`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use pdo_extension_api::RunnerId;
@@ -51,6 +51,17 @@ impl Runs {
         info!("Run {run_id} is prepared on Runner `{name}`");
         let (runs, run) = (self.clone(), run_id.to_string());
         tokio::spawn(async move { runs.prepare(&run, runner, name).await });
+    }
+
+    /// The Run `run_id`, rooted at `root`, will not be prepared on `runner`,
+    /// which its Affectation gave it: that Runner frees its place. Nothing
+    /// without one.
+    pub(crate) async fn never_prepared(&self, run_id: &str, runner: Option<RunnerId>, root: &Path) {
+        let Some(runner) = runner else {
+            return;
+        };
+        self.runners().record(run_id, Some(runner));
+        crate::application::affectation::forget_assignment(self, run_id, root).await;
     }
 
     /// Record the phase the preparation of `run_id` on `runner` reached.

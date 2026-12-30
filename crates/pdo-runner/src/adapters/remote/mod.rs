@@ -15,6 +15,7 @@ mod exchange;
 mod inbound;
 mod last_delta;
 mod mirror;
+mod no_repository;
 mod off_workers;
 mod opening;
 mod passthrough;

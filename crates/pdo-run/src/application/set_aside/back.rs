@@ -16,7 +16,7 @@ use crate::domain::attempt::current_key;
 use crate::domain::declared_wait::declared_again;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::projection;
-use crate::domain::set_aside::{cut_message, resumed_message};
+use crate::domain::set_aside::{cut_message, resumed_message, FolderThere};
 use crate::domain::state::RunState;
 use crate::Runs;
 
@@ -48,16 +48,17 @@ impl Runs {
                 )
             })
             .collect();
-        let (run, root) = (run_id.to_string(), repo.clone());
-        tokio::task::spawn_blocking(move || provided.take_over(&run, &root, &secondaries))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| format!("the Runner `{name}` could not take the Run: {e:#}"))?;
         let previous = state
             .affectation
             .set_aside
             .as_ref()
             .and_then(|a| a.runner.clone());
+        let back = previous.as_deref() == Some(runner.as_str());
+        let (run, root) = (run_id.to_string(), repo.clone());
+        tokio::task::spawn_blocking(move || provided.take_over(&run, &root, &secondaries, back))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("the Runner `{name}` could not take the Run: {e:#}"))?;
         let assigned = Assigned {
             runner: Some(runner.clone()),
             name: Some(name),
@@ -66,6 +67,19 @@ impl Runs {
         let provenance = serde_json::json!({ "resumed_from": previous });
         record_assignment_with(self, run_id, &assigned, provenance).await;
         Ok(())
+    }
+
+    /// What the Run finds of its files on the Runner it resumes on, `back`
+    /// when it is the one it left: a Run sans dépôt that went elsewhere, or
+    /// whose Runner kept nothing, starts from an empty folder.
+    pub(crate) fn folder_on(&self, state: &RunState, back: bool) -> FolderThere {
+        let prepared = self.runners().prepared(&state.run_id);
+        let kept = prepared.map_or(back, |prepared| prepared.kept_folder);
+        if state.place.no_repo && !kept {
+            FolderThere::Empty
+        } else {
+            FolderThere::AsLeft
+        }
     }
 
     /// Resume the session of the node set aside on the Runner `to`: its
@@ -79,8 +93,7 @@ impl Runs {
         state: &RunState,
         node_id: &str,
         iter: i64,
-        from: Option<&str>,
-        to: &str,
+        (from, to, folder): (Option<&str>, &str, FolderThere),
         cut: bool,
     ) -> bool {
         let run_id = state.run_id.as_str();
@@ -101,8 +114,8 @@ impl Runs {
             Err(why) => Some(why),
             Ok(()) => {
                 let message = match cut {
-                    true => cut_message(from, to),
-                    false => resumed_message(from, to, news.as_deref(), answer.as_deref()),
+                    true => cut_message(from, to, folder),
+                    false => resumed_message(from, to, folder, news.as_deref(), answer.as_deref()),
                 };
                 let repo = effective_repo_root(self, &fresh);
                 let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);

@@ -150,6 +150,7 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         // ever builds a preamble for a node that spawns a session, so the
         // two are exhaustive and mutually exclusive.
         shared_worktree_dir: (!has_sub_worktree).then_some(working_dir.as_path()),
+        no_repo: params.run_state.place.no_repo,
         input_images,
         input_files,
         start_prompt_present,

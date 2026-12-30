@@ -201,6 +201,7 @@ impl Runs {
         let request = AssignmentRequest::new(run_id)
             .in_project(self.run_project(run_id))
             .by(state.created_by.clone())
+            .without_repository(state.place.no_repo)
             .resuming(previous)
             .waiting(waiting)
             .excluding_embedded(self.floor_of_started(&state).excludes_embedded());
@@ -298,6 +299,7 @@ impl Runs {
         };
         crate::application::resume_point::restore_run_worktree(self, &state, None).await;
         let to = self.runners().name_of(&runner);
+        let folder = self.folder_on(&state, aside.runner.as_deref() == Some(runner.as_str()));
         let mut resumed = Vec::new();
         let aside_nodes = state.nodes.values().filter(|n| n.set_aside);
         for lap in aside_nodes.flat_map(|n| n.laps_at_work()) {
@@ -312,8 +314,7 @@ impl Runs {
                     &state,
                     node_id,
                     lap.iter,
-                    aside.runner_name.as_deref(),
-                    &to,
+                    (aside.runner_name.as_deref(), &to, folder),
                     cut,
                 )
                 .await

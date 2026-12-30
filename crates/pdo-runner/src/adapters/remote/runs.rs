@@ -12,7 +12,7 @@ use super::RemoteRunner;
 use crate::adapters::files;
 use crate::application::relay::RunOwner;
 use crate::domain::contract::RunPrepared;
-use crate::domain::placement::Placement;
+use crate::domain::placement::{run_tree_at, without_repository, Placement};
 
 /// What the daemon knows of one Run on the Runner.
 #[derive(Debug, Clone, Default)]
@@ -28,6 +28,15 @@ pub(super) struct RunOnRunner {
     pub(super) prepared: Option<RunPrepared>,
     /// Its Secrets confiés are on the Runner, as far as this daemon knows.
     pub(super) secrets_sent: bool,
+}
+
+/// The `origin` of the Run's repository `daemon_root`; `None` for a Run
+/// without one, whatever repository its folder may be in.
+pub(super) fn run_origin(daemon_root: &Path, run_id: &str) -> Option<String> {
+    if without_repository(daemon_root, run_id) {
+        return None;
+    }
+    files::push_url(daemon_root)
 }
 
 impl RemoteRunner {
@@ -58,7 +67,7 @@ impl RemoteRunner {
         let mut state = self.state();
         let run = state.runs.entry(run_id.to_string()).or_default();
         run.placement = Some(Placement::new(daemon_root, workspace_root));
-        run.url = files::push_url(daemon_root);
+        run.url = run_origin(daemon_root, run_id);
         run.owner.learn(owner);
     }
 
@@ -77,7 +86,7 @@ impl RemoteRunner {
         let known = self.state().runs.get(run_id).and_then(|r| r.url.clone());
         known.or_else(|| {
             let root = self.placement(run_id).ok()?.daemon_root;
-            files::push_url(&root)
+            run_origin(&root, run_id)
         })
     }
 
@@ -113,14 +122,9 @@ impl RemoteRunner {
         error.context(refusal)
     }
 
-    /// The mirror of a Run's worktree, on the daemon.
+    /// The mirror of the tree the Run works in, on the daemon.
     pub(super) fn mirror_worktree(&self, run_id: &str) -> anyhow::Result<PathBuf> {
-        Ok(
-            pdo_workspace::domain::worktree_layout::worktree_dir_for_run(
-                &self.placement(run_id)?.daemon_root,
-                run_id,
-            ),
-        )
+        Ok(run_tree_at(&self.placement(run_id)?.daemon_root, run_id))
     }
 
     /// Where the mirror keeps the Run's transcripts (the projects root of

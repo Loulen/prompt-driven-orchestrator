@@ -286,6 +286,11 @@ mod provided_runner_drain;
 #[path = "provided_runner_queue.rs"]
 mod provided_runner_queue;
 
+// A Run without a repository on a provided Runner: assigned, waiting, refused,
+// set aside and resumed like the others.
+#[path = "provided_runner_no_repository.rs"]
+mod provided_runner_no_repository;
+
 #[path = "provided_runner_push.rs"]
 mod provided_runner_push;
 

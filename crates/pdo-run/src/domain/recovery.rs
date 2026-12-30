@@ -120,6 +120,9 @@ pub enum RestoredFrom<'a> {
     /// Whatever an earlier relaunch of the Run restored, for another node:
     /// the newest Point de reprise of its worktree, or its last push.
     EarlierRelaunch,
+    /// Nothing, for a Run sans dépôt: its folder, `kept` when its Runner came
+    /// back with it, empty anywhere else.
+    Folder { kept: bool },
 }
 
 /// What a node resumed after the loss of its Runner `runner` reads first
@@ -131,9 +134,9 @@ pub enum RestoredFrom<'a> {
 pub fn resumed_after_lost_runner(
     runner: &str,
     now_on: Option<&str>,
-    restored: RestoredFrom,
+    restored_from: RestoredFrom,
 ) -> String {
-    let restored = match restored {
+    let restored = match restored_from {
         RestoredFrom::ResumePoint(commit) => format!(
             "Your files tracked by git were restored as they stood at your last turn end (Point \
              de reprise {}): whatever you did to them after it no longer exists.",
@@ -148,6 +151,14 @@ pub fn resumed_after_lost_runner(
                                           whatever you did after your last turn end may no \
                                           longer exist."
             .to_string(),
+        RestoredFrom::Folder { kept: true } => {
+            "Your working folder is as your session left it.".to_string()
+        }
+        RestoredFrom::Folder { kept: false } => super::set_aside::FOLDER_EMPTY.to_string(),
+    };
+    let place = match restored_from {
+        RestoredFrom::Folder { .. } => "in the Run's folder there",
+        _ => "in a new clone of the Run",
     };
     let resumes_on = if now_on == Some(runner) {
         "that Runner again"
@@ -156,7 +167,7 @@ pub fn resumed_after_lost_runner(
     };
     format!(
         "The machine this session ran on (Runner `{runner}`) was lost, and the session resumes \
-         on {resumes_on}, in a new clone of the Run. Your conversation is intact. {restored} \
+         on {resumes_on}, {place}. Your conversation is intact. {restored} \
          {OUTPUTS_AS_LAST_RELAYED} Your last command may have been cut before it finished. \
          Check the working directory, \
          then carry on where you were."
@@ -273,6 +284,19 @@ mod tests {
                 !message.contains("`out/`"),
                 "every output folder comes back, not only `out/`: {message}"
             );
+        }
+    }
+
+    #[test]
+    fn a_node_without_repository_is_told_what_became_of_its_folder() {
+        let empty = resumed_after_lost_runner("A", Some("B"), RestoredFrom::Folder { kept: false });
+        assert!(empty.contains("it is empty now"), "{empty}");
+        assert!(empty.contains(OUTPUTS_AS_LAST_RELAYED), "{empty}");
+        let kept = resumed_after_lost_runner("A", Some("A"), RestoredFrom::Folder { kept: true });
+        assert!(kept.contains("as your session left it"), "{kept}");
+        for message in [&empty, &kept] {
+            assert!(!message.contains("clone"), "{message}");
+            assert!(!message.contains("git"), "{message}");
         }
     }
 

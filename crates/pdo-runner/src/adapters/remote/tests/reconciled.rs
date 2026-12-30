@@ -94,7 +94,7 @@ async fn a_runner_taking_a_run_over_is_told_the_commit_the_mirror_was_reset_to()
     .to_string();
     let provided = w.registry.fresh(&RunnerId::new("r1")).unwrap();
     let root = w.repo.path().to_path_buf();
-    tokio::task::spawn_blocking(move || provided.take_over(run, &root, &[]))
+    tokio::task::spawn_blocking(move || provided.take_over(run, &root, &[], false))
         .await
         .unwrap()
         .unwrap();

@@ -96,6 +96,7 @@ mod session_cap;
 mod set_aside;
 mod skill;
 mod ui;
+mod unfit_runner;
 mod wait_reason;
 
 pub use actor::Actor;
@@ -186,6 +187,7 @@ pub use ui::{
     UiContribution, UiContributions, UiElement, UiElementKind, UiLocation, UiSlot, When, UI_MODULE,
     UI_MODULE_MAJOR,
 };
+pub use unfit_runner::UnfitRunner;
 pub use wait_reason::WaitReason;
 
 pub use axum;
@@ -264,5 +266,8 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// confiés only added `RUN_SECRETS_DIR` and the provided methods
 /// `RunnerPrivateDirs::put_secret`, `secret_names` and `remove_secrets`; a
 /// Runner that gives no Sandbox only added `RunnerProvider::no_sandbox` and
-/// `embedded_takes_runs`; the button of a wait's reason only added `WaitReason::link_label`).
+/// `embedded_takes_runs`; the button of a wait's reason only added `WaitReason::link_label`;
+/// a Run without a repository on a provided Runner only added
+/// `AssignmentRequest::without_repository`, `AssignmentRequest::unfit` and
+/// `UnfitRunner`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

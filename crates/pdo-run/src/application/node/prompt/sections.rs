@@ -2,6 +2,8 @@
 //! interrupted attempt's partial output, the secondary repositories, where the
 //! node edits source code, how it completes, the pipeline's variables.
 
+use std::path::Path;
+
 use super::AugmentContext;
 
 /// The partial output an interrupted attempt left behind (ADR-0049).
@@ -96,11 +98,31 @@ fn pin_label(sec: &super::SecondaryRepoContext) -> String {
     }
 }
 
+/// The `work/` of a Run sans dépôt, and what of it does not last: a Run set
+/// aside, or whose machine is lost, may resume elsewhere from an empty folder.
+fn push_working_folder(preamble: &mut String, ctx: &AugmentContext<'_>, folder: &Path) {
+    let live = crate::domain::blackboard::live_dir(ctx.artifacts_dir, &ctx.node.id, ctx.iter);
+    preamble.push_str(&format!(
+        "## Working folder\n\n\
+         This Run has no repository. Your working directory `{}` is its folder: every node of \
+         the Run works in it, some at the same time. PDO delivers nothing from it.\n\n\
+         **It may not last.** If the Run resumes on another machine, that folder is empty there: \
+         only your conversation, your inputs, your outputs and your live artifacts follow. \
+         Write whatever matters in your live artifacts folder, `{}/`, as you go (create it if \
+         it is missing).\n\n",
+        folder.display(),
+        live.display()
+    ));
+}
+
 /// Where the node edits source code, for either isolation (#654 / ADR-0060).
 pub(super) fn push_source_edits(preamble: &mut String, ctx: &AugmentContext<'_>) {
     // Source code edits. Two isolations, one section, and NO git instruction in
     // either (#654 / ADR-0060): the Node edits files, the runtime delivers what it
     // leaves. What differs is only *where* the NodeRun works.
+    if let Some(folder) = ctx.shared_worktree_dir.filter(|_| ctx.no_repo) {
+        return push_working_folder(preamble, ctx, folder);
+    }
     if let Some(shared_wt) = ctx.shared_worktree_dir {
         preamble.push_str("## Source code edits\n\n");
         preamble.push_str(&format!(

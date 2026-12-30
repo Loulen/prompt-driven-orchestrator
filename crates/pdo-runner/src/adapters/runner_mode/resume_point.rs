@@ -25,9 +25,17 @@ pub(super) fn push(
     // The outputs travel apart from the Point de reprise (git only, ADR-0133):
     // relayed now, the daemon holds them at the latest at this turn end.
     side.relay_folders_of_run(run_id);
-    let commit = resume_point::commit_work(working_dir, message)?;
-    resume_point::push(working_dir, &run.url, &commit, git_ref, &run.git_env)?;
-    info!("run {run_id}: Point de reprise {commit} pushed as {git_ref}");
+    // Without a repository, no commit: the conversation and the artifacts
+    // alone reach the daemon.
+    let commit = match &run.url {
+        Some(url) => {
+            let commit = resume_point::commit_work(working_dir, message)?;
+            resume_point::push(working_dir, url, &commit, git_ref, &run.git_env)?;
+            info!("run {run_id}: Point de reprise {commit} pushed as {git_ref}");
+            commit
+        }
+        None => String::new(),
+    };
     let annexes = conversation
         .map(|query| annexes_of(side, query))
         .unwrap_or_default();
@@ -67,7 +75,10 @@ pub(super) fn restore(
     refs: &[String],
 ) -> anyhow::Result<Option<String>> {
     let run = side.run(run_id)?;
-    let restored = resume_point::restore(working_dir, &run.url, refs, &run.git_env)?;
+    let Some(url) = &run.url else {
+        return Ok(None);
+    };
+    let restored = resume_point::restore(working_dir, url, refs, &run.git_env)?;
     match &restored {
         Some(commit) => info!(
             "run {run_id}: Point de reprise {commit} restored in {}",

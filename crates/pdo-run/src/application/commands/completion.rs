@@ -82,13 +82,12 @@ pub(super) async fn mark_node_done(
     // the terminal append and therefore before the downstream spawn — and
     // after the output validation, so a mark-done refused on its outputs
     // leaves no commit and no `NodeDelivered` behind.
-    // CORE-383: a Run sans dépôt has no branch to deliver onto. CORE-527: a
-    // node marked done while `waiting`, before it ever started, did no work
-    // and has no sub-worktree: nothing to deliver either.
+    // CORE-527: a node marked done while `waiting`, before it ever started, did
+    // no work and has no sub-worktree: nothing to deliver.
     let never_started = run_state.nodes.get(&node_id).is_some_and(|n| {
         n.status == state::NodeStatus::Waiting && !n.iterations.iter().any(|i| i.iter == iter)
     });
-    let delivered = if run_state.place.no_repo || never_started {
+    let delivered = if never_started {
         Ok(None)
     } else {
         // Boxed: the delivery future is large, and the HTTP layers above this

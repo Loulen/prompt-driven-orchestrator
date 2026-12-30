@@ -8,7 +8,7 @@ use pdo_extension_api::{
 use pdo_kernel::extension_host::{embedded_takes_runs, no_sandbox};
 use tracing::warn;
 
-use super::{Placed, RunnerRegistry};
+use super::{CannotHost, Placed, RunnerRegistry};
 
 /// The `refusal.code` of a Run no provided Runner can host while the embedded
 /// one takes none.
@@ -52,24 +52,13 @@ impl RunnerRegistry {
             })
     }
 
-    /// Where a Run without a repository goes: the embedded Runner, the only
-    /// one that runs it; refused while it takes none.
-    pub fn place_without_repository(&self) -> Placed {
-        if self.embedded_takes_runs() {
-            return Placed::embedded();
-        }
-        Placed::Refused(
-            AssignmentRefusal::new(
-                NOT_HOSTED,
-                "This Run has no repository: only the embedded Runner runs it, and it takes no Run.",
-            )
-            .with_remedy("Give the Run a repository."),
-        )
-    }
-
-    /// The refusal of a Run whose repository `runner` cannot host, `why`;
-    /// `None` while the embedded Runner takes Runs: it takes this one.
-    pub(super) fn refused_unhosted(&self, runner: &RunnerId, why: &str) -> Option<Placed> {
+    /// The refusal of a Run `runner` cannot host, `cannot` saying why; `None`
+    /// while the embedded Runner takes Runs: it takes this one.
+    pub(super) fn refused_unhosted(
+        &self,
+        runner: &RunnerId,
+        cannot: &CannotHost,
+    ) -> Option<Placed> {
         if self.embedded_takes_runs() {
             return None;
         }
@@ -77,11 +66,16 @@ impl RunnerRegistry {
             AssignmentRefusal::new(
                 NOT_HOSTED,
                 format!(
-                    "Runner {} cannot host this Run: {why}.",
-                    self.name_of(runner)
+                    "Runner {} cannot host this Run: {}.",
+                    self.name_of(runner),
+                    cannot.why
                 ),
             )
-            .with_remedy("Give the repository an `origin` remote that the Runners reach."),
+            .with_remedy(if cannot.too_old {
+                "Update the pdo of that Runner."
+            } else {
+                "Give the repository an `origin` remote that the Runners reach."
+            }),
         ))
     }
 }

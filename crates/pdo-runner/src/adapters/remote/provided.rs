@@ -5,22 +5,22 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{anyhow, Context};
-use pdo_extension_api::RunnerId;
+use pdo_extension_api::{AssignmentRequest, RunnerId};
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 use pdo_workspace::domain::remote::shown_remote;
 use tracing::{info, warn};
 
-use super::runs::RunOnRunner;
+use super::runs::{run_origin, RunOnRunner};
 use super::RemoteRunner;
 use crate::adapters::files;
-use crate::application::registry::{PortConnection, PortRefused, ProvidedRunner};
+use crate::application::registry::{CannotHost, PortConnection, PortRefused, ProvidedRunner};
 use crate::application::relay::RunOwner;
 use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge, RunnerUnreachable};
 use crate::domain::contract::{
     AgentReply, CloneState, ConversationQuery, DeclaredSession, PrepareRun, RunPrepared,
     RunnerEvent, RunnerRequest, Sequenced, ToRunner,
 };
-use crate::domain::placement::Placement;
+use crate::domain::placement::{run_tree_at, without_repository, Placement};
 
 impl ProvidedRunner for RemoteRunner {
     fn id(&self) -> &RunnerId {
@@ -43,12 +43,15 @@ impl ProvidedRunner for RemoteRunner {
         Ok(serde_json::from_value(answer)?)
     }
 
-    fn can_host(&self, repo: &Path) -> Result<(), String> {
-        files::push_url(repo).map(|_| ()).ok_or_else(|| {
-            format!(
+    fn can_host(&self, request: &AssignmentRequest, root: &Path) -> Result<(), CannotHost> {
+        if request.without_repository {
+            return self.hosts_without_repository(&request.run_id, root);
+        }
+        files::push_url(root).map(|_| ()).ok_or_else(|| {
+            CannotHost::never(format!(
                 "{} has no `origin` remote: the Run's branch could not be pushed",
-                repo.display()
-            )
+                root.display()
+            ))
         })
     }
 
@@ -101,7 +104,7 @@ impl ProvidedRunner for RemoteRunner {
                     let blobs = files::held_instead_of_notes(&p.daemon_root, &blobs);
                     if let Err(e) = files::write_confined(
                         &p.daemon_root,
-                        &super::mirror::artifacts_of(&key.run_id),
+                        &super::mirror::artifacts_of(&p.daemon_root, &key.run_id),
                         &blobs,
                     ) {
                         warn!("{key}: the outputs of its completion were not mirrored: {e:#}");
@@ -205,7 +208,11 @@ impl ProvidedRunner for RemoteRunner {
         run_id: &str,
         daemon_root: &Path,
         secondaries: &[(PathBuf, PathBuf, String)],
+        stayed: bool,
     ) -> anyhow::Result<()> {
+        if without_repository(daemon_root, run_id) {
+            return self.prepare_without_repository(run_id, daemon_root, stayed);
+        }
         let url = files::push_url(daemon_root).ok_or_else(|| {
             anyhow!(
                 "{} has no `origin` to clone the Run from",
@@ -213,8 +220,7 @@ impl ProvidedRunner for RemoteRunner {
             )
         })?;
         let branch = format!("pdo/run-{run_id}");
-        let worktree =
-            pdo_workspace::domain::worktree_layout::worktree_dir_for_run(daemon_root, run_id);
+        let worktree = run_tree_at(daemon_root, run_id);
         // The mirror was reset to the last pushed commit: the Runner starts
         // from it too, even from a clone it kept.
         let head = self.wiring.local.rev_parse(&worktree, "HEAD");
@@ -223,12 +229,13 @@ impl ProvidedRunner for RemoteRunner {
             .request(
                 RunnerRequest::PrepareRun(PrepareRun {
                     run_id: run_id.to_string(),
-                    clone_url: url.clone(),
+                    clone_url: Some(url.clone()),
                     branch,
                     fork_sha: head.clone(),
                     git_env: clone.env.clone().into_iter().collect(),
                     identity: Default::default(),
                     reset_to: head,
+                    keep_folder: false,
                 }),
                 self.wiring.timeouts.long,
             )
@@ -310,6 +317,9 @@ impl ProvidedRunner for RemoteRunner {
         daemon_root: &Path,
         secondaries: &[(PathBuf, PathBuf, String)],
     ) -> anyhow::Result<()> {
+        if without_repository(daemon_root, run_id) {
+            return self.prepare_without_repository(run_id, daemon_root, false);
+        }
         let url = files::push_url(daemon_root).ok_or_else(|| {
             anyhow!(
                 "{} has no `origin` to push the Run's branch to",
@@ -317,8 +327,7 @@ impl ProvidedRunner for RemoteRunner {
             )
         })?;
         let branch = format!("pdo/run-{run_id}");
-        let worktree =
-            pdo_workspace::domain::worktree_layout::worktree_dir_for_run(daemon_root, run_id);
+        let worktree = run_tree_at(daemon_root, run_id);
         let push = self.git_credentials(run_id, &url, false);
         let env: Vec<_> = push.env.clone().into_iter().collect();
         files::push_branch(&worktree, &url, &branch, &env)
@@ -329,7 +338,7 @@ impl ProvidedRunner for RemoteRunner {
             })?;
         // Pushed: a failure from here deletes it again (`unpush_run`).
         self.state().runs.entry(run_id.to_string()).or_default().url = Some(url);
-        self.take_over(run_id, daemon_root, secondaries)
+        self.take_over(run_id, daemon_root, secondaries, false)
             .map_err(|e| e.context(format!("the Runner `{}` could not take the Run", self.name)))
     }
 
@@ -371,12 +380,11 @@ impl ProvidedRunner for RemoteRunner {
     }
 
     fn reset_mirror(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<Option<String>> {
-        let Some(url) = files::push_url(daemon_root) else {
+        let Some(url) = run_origin(daemon_root, run_id) else {
             return Ok(None);
         };
         let env = self.git_env(run_id, &url, false);
-        let worktree =
-            pdo_workspace::domain::worktree_layout::worktree_dir_for_run(daemon_root, run_id);
+        let worktree = run_tree_at(daemon_root, run_id);
         let branch = format!("pdo/run-{run_id}");
         files::follow_branch(&worktree, &url, &branch, &env).map(Some)
     }

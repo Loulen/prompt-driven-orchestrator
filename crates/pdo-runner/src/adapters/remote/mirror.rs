@@ -18,6 +18,7 @@ use crate::domain::contract::{
     TranscriptDelta, TranscriptLength, MAX_DELTA_BYTES,
 };
 use crate::domain::folder_relay::RelayedFolder;
+use crate::domain::placement::{run_dir_at, run_tree_at};
 use crate::domain::seed_batches;
 
 impl RemoteRunner {
@@ -30,8 +31,7 @@ impl RemoteRunner {
         use pdo_workspace::adapters::fs::injected_ledger;
         let placement = self.placement(run_id)?;
         let root = &placement.daemon_root;
-        let run_worktree =
-            pdo_workspace::domain::worktree_layout::worktree_dir_for_run(root, run_id);
+        let run_worktree = run_tree_at(root, run_id);
         let injected = injected_ledger::pending(&run_worktree);
         let mut blobs = files::collect(
             root,
@@ -90,11 +90,7 @@ impl RemoteRunner {
         let Ok(p) = self.placement(&command.key.run_id) else {
             return;
         };
-        // A Run on a provided Runner keeps its run dir in its repository.
-        let run_dir = pdo_workspace::domain::worktree_layout::default_run_dir(
-            &p.daemon_root,
-            &command.key.run_id,
-        );
+        let run_dir = run_dir_at(&p.daemon_root, &command.key.run_id);
         let path = pdo_session::domain::names::mirrored_prompt_path(
             &run_dir,
             &command.key.node_id,
@@ -123,7 +119,8 @@ impl RemoteRunner {
         let run_id = &request.key.run_id;
         let placement = self.placement(run_id)?;
         let shipped = files::held_instead_of_notes(&placement.daemon_root, &ended.files);
-        files::write_confined(&placement.daemon_root, &artifacts_of(run_id), &shipped)
+        let within = artifacts_of(&placement.daemon_root, run_id);
+        files::write_confined(&placement.daemon_root, &within, &shipped)
             .context("write the node's outputs into the mirror")?;
         self.prune_outputs(&placement.daemon_root, &request.key, &shipped);
         {
@@ -196,7 +193,7 @@ impl RemoteRunner {
             }
             held
         };
-        let within = folder_of(key, folder);
+        let within = folder_of(&placement.daemon_root, key, folder);
         let blobs: Vec<FileBlob> = blobs
             .iter()
             .filter(|blob| held(&blob.path))
@@ -226,7 +223,7 @@ impl RemoteRunner {
             return;
         }
         let outputs = RelayedFolder::Outputs;
-        let iteration = folder_of(key, outputs);
+        let iteration = folder_of(daemon_root, key, outputs);
         let kept: HashSet<PathBuf> = shipped.iter().map(|b| PathBuf::from(&b.path)).collect();
         let mut held = Vec::new();
         files_under(&daemon_root.join(&iteration), Path::new(""), &mut held);
@@ -377,22 +374,21 @@ fn files_under(dir: &Path, rel: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// `folder` of Tentative `key` in the daemon's repository: its iteration's
-/// folder, or the one `folder` has in it.
-pub(super) fn folder_of(key: &AttemptKey, folder: RelayedFolder) -> PathBuf {
+/// `folder` of Tentative `key` from the Run's root on the daemon: its
+/// iteration's folder, or the one `folder` has in it.
+pub(super) fn folder_of(daemon_root: &Path, key: &AttemptKey, folder: RelayedFolder) -> PathBuf {
     folder.under(
-        &artifacts_of(&key.run_id)
+        &artifacts_of(daemon_root, &key.run_id)
             .join(&key.node_id)
             .join(format!("iter-{}", key.iter)),
     )
 }
 
-/// Where a Runner may write in the daemon's repository for a Run: its
-/// artifacts, relative to the repository.
-pub(super) fn artifacts_of(run_id: &str) -> std::path::PathBuf {
-    std::path::PathBuf::from(".pdo")
-        .join("runs")
-        .join(run_id)
-        .join("worktree")
+/// Where a Runner may write on the daemon for a Run: its artifacts, relative
+/// to its root there `daemon_root`.
+pub(super) fn artifacts_of(daemon_root: &Path, run_id: &str) -> PathBuf {
+    let tree = run_tree_at(daemon_root, run_id);
+    tree.strip_prefix(daemon_root)
+        .unwrap_or(&tree)
         .join(pdo_workspace::domain::worktree_layout::RUN_ARTIFACTS_RELATIVE)
 }

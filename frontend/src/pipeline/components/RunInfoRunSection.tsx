@@ -104,7 +104,7 @@ export function RunSection({ run, marks }: { run: RunState; marks: Marks }) {
     // The Affectation (CORE-388): the Runner an extension provides the Run
     // runs on; a Run on the embedded Runner has no row. Its provider's name for
     // people (CORE-405), its id in the tip; a journal without a name shows the id.
-    // How long its clone took beside, and what it did with the Dépôt de
+    // How long its clone took beside (its folder, without a repository), and what it did with the Dépôt de
     // référence in the tip, when the Runner said.
     ...row(RUN_INFO.runner, run.runner, () => ({
       k: "Runner",
@@ -113,7 +113,7 @@ export function RunSection({ run, marks }: { run: RunState; marks: Marks }) {
           <span data-testid="run-runner">{run.runner_name ?? run.runner}</span>
           {cloned && (
             <span className="d-meta" data-testid="run-cloned">
-              cloned in {cloned}
+              {run.no_repo ? "ready" : "cloned"} in {cloned}
             </span>
           )}
         </span>

@@ -72,15 +72,16 @@ impl Runs {
             });
         }
 
+        // CORE-383: a Run sans dépôt has no primary to pin secondaries beside,
+        // now or once prepared.
+        if run_state.place.no_repo {
+            return repo_edit_refusal_response(&RepoEditRefusal::RunWithoutRepository);
+        }
+
         // CORE-441: its Runner clones the list it read when the preparation
         // began; an edit meanwhile would never reach it.
         if run_state.status == crate::domain::state::RunStatus::Preparing {
             return repo_edit_refusal_response(&RepoEditRefusal::RunPreparing);
-        }
-
-        // CORE-383: a Run sans dépôt has no primary to pin secondaries beside.
-        if run_state.place.no_repo {
-            return repo_edit_refusal_response(&RepoEditRefusal::RunWithoutRepository);
         }
 
         // An empty edit is a no-op: return the current projection without touching the log.

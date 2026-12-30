@@ -1537,12 +1537,13 @@ What a Run on a provided Runner does differently:
   the daemon, a relaunch or the Reprise of a Run set aside.
 - **It is prepared after its creation.** Its creation answers as soon as `assign` named the
   Runner: the Run is **preparing** (status `preparing`, `run_preparing` event, `preparation:
-  {runner, runner_name, phase}` in `POST /runs`, `GET /runs` and `GET /runs/{id}`, phase `cloning`
-  then `provisioning`) while its branch is pushed and the Runner clones and provisions it; nothing
+  {runner, runner_name, phase, no_repo?}` in `POST /runs`, `GET /runs` and `GET /runs/{id}`, phase
+  `cloning` then `provisioning`; with `no_repo`, a Run without a repository, `cloning` only makes its
+  folder) while its branch is pushed and the Runner clones and provisions it; nothing
   of it starts meanwhile. Then `run_assigned` makes it `running` and its first nodes start. A clone
   that fails fails the Run (`run_failed` with the cause) and the provider is told to `forget` it;
-  `GET /runs/{id}` then keeps `preparation_failure: {runner, runner_name, phase, cause, remedy?,
-  code?}`, its cause and remedy apart (`code` `git_credentials_refused` for a refused clone), which
+  `GET /runs/{id}` then keeps `preparation_failure: {runner, runner_name, phase, no_repo?, cause,
+  remedy?, code?}`, its cause and remedy apart (`code` `git_credentials_refused` for a refused clone), which
   the Run's failure banner shows and hands to the `run/failure` actions;
   stopping it ends it `halted` and the Runner frees its place; a restart of the daemon resumes the
   preparation on the same Runner. `pdo run create --wait-prepared` waits for the end of it.

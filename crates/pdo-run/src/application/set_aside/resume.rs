@@ -17,6 +17,7 @@ use crate::application::events::{emit_run_event, load_events};
 use crate::application::paths::effective_repo_root;
 use crate::domain::event::EventKind;
 use crate::domain::projection;
+use crate::domain::set_aside::FolderThere;
 use crate::domain::state::{KeptAnswer, NodeStatus, RunState, SetAside, SetAsidePhase};
 use crate::Runs;
 
@@ -327,19 +328,17 @@ impl Runs {
             return;
         }
         let took_ms = aside.resume_asked_at.as_deref().and_then(since_ms);
-        emit_run_event(
-            self,
-            run_id,
-            EventKind::RunResumeDone,
-            Some(serde_json::json!({
-                "runner": runner.as_str(),
-                "runner_name": to,
-                "from_name": aside.runner_name,
-                "took_ms": took_ms,
-                "nodes": resumed,
-            })),
-        )
-        .await;
+        let mut done = serde_json::json!({
+            "runner": runner.as_str(),
+            "runner_name": to,
+            "from_name": aside.runner_name,
+            "took_ms": took_ms,
+            "nodes": resumed,
+        });
+        if folder == FolderThere::Empty {
+            done["folder_empty"] = true.into();
+        }
+        emit_run_event(self, run_id, EventKind::RunResumeDone, Some(done)).await;
         info!(
             "run {run_id}: resumed on Runner `{to}` ({} node(s))",
             resumed.len()

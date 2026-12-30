@@ -1,6 +1,8 @@
 //! What `pdo run create` prints of the Run it created: where it stands (in
 //! line and why it waits, prepared on a Runner), whose child it is.
 
+use crate::domain::state::RunPreparation;
+
 /// What `pdo run create` prints of the Run it created: its id, whether it
 /// waits for a Runner and where in line (API 0.46), whose child it is. A
 /// waiting Run says on a second line that nothing of it has started.
@@ -10,13 +12,13 @@ pub(super) fn created_lines(
     created: &serde_json::Value,
 ) -> String {
     let rank = created.get("queue_rank").and_then(|v| v.as_u64());
-    let preparation = &created["preparation"];
-    let preparing_on = preparation["runner_name"].as_str();
-    let state = match (rank, preparing_on) {
+    let preparation = RunPreparation::of_payload(created.get("preparation"));
+    let state = match (rank, &preparation) {
         (Some(rank), _) => format!("created, waiting for a Runner · {} in line", ordinal(rank)),
-        (None, Some(runner)) => format!(
-            "created, preparing on {runner} · {}",
-            preparation["phase"].as_str().unwrap_or("cloning")
+        (None, Some(preparation)) => format!(
+            "created, preparing on {} · {}",
+            preparation.runner_name,
+            preparation.doing()
         ),
         (None, None) => "created".to_string(),
     };
@@ -32,10 +34,14 @@ pub(super) fn created_lines(
         lines.push_str(
             "\nNothing has started yet: it starts by itself, in order of creation, when a Runner that can carry it has a free place.",
         );
-    } else if preparing_on.is_some() {
-        lines.push_str(
-            "\nIts first node starts once its Runner has cloned it; a failed clone fails the Run with its cause (`pdo run status`).",
-        );
+    } else if let Some(preparation) = preparation {
+        let (done, failed) = match preparation.no_repo {
+            true => ("made its folder", "preparation"),
+            false => ("cloned it", "clone"),
+        };
+        lines.push_str(&format!(
+            "\nIts first node starts once its Runner has {done}; a failed {failed} fails the Run with its cause (`pdo run status`)."
+        ));
     }
     lines
 }
@@ -193,6 +199,22 @@ mod tests {
         assert!(lines
             .next()
             .is_some_and(|l| l.starts_with("Its first node starts once its Runner has cloned it")));
+    }
+
+    #[test]
+    fn a_created_run_without_a_repository_is_never_said_cloned() {
+        let created = serde_json::json!({
+            "run_id": "r",
+            "preparation": {
+                "runner": "r1", "runner_name": "Box 1", "phase": "cloning", "no_repo": true
+            },
+        });
+        assert_eq!(
+            created_lines("r", None, &created),
+            "Run r created, preparing on Box 1 · making its folder (root run).\n\
+             Its first node starts once its Runner has made its folder; a failed preparation \
+             fails the Run with its cause (`pdo run status`)."
+        );
     }
 
     #[test]

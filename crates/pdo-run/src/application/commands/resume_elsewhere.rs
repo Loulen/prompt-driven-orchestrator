@@ -176,6 +176,8 @@ pub(super) async fn resume_elsewhere(
         .map(|id| state.runners().name_of(&id));
     let text =
         crate::domain::recovery::resumed_after_lost_runner(&from, now_on.as_deref(), from_point);
+    let folders = state.folders_there(events, run_state, node_id, iter);
+    let text = format!("{text} {folders}");
     Ok(Resumed {
         conversation: Conversation::SentFromMirror,
         first_message: Some(pdo_harness::steering::runtime_message(&text)),

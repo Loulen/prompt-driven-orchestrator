@@ -71,6 +71,11 @@ async fn post_run(daemon: &TestDaemon, project: &str) -> (u16, Value) {
 async fn create(f: &Fixture) -> String {
     let (status, body) = post_run(&f.daemon, &project(&f.daemon).await).await;
     assert_eq!(status, 201, "{body}");
+    let preparation = &body["preparation"];
+    assert!(
+        preparation.is_null() || preparation["no_repo"] == true,
+        "{body}"
+    );
     body["run_id"].as_str().unwrap().to_string()
 }
 
@@ -362,6 +367,17 @@ fn first_message(folder: &Path) -> String {
     std::fs::read_to_string(folder.join(".pdo/prompts/w-iter-1.resume.md")).unwrap()
 }
 
+/// `w`, resumed in `folder`, is told where it works and where its paths are.
+fn told_its_folders(first: &str, folder: &Path) {
+    let run_dir = folder.parent().unwrap();
+    for told in [
+        format!("Your working directory is `{}`", folder.display()),
+        format!("now under `{}/`", run_dir.display()),
+    ] {
+        assert!(first.contains(&told), "{told} in {first}");
+    }
+}
+
 /// The conversation of `w` where its harness reads it for `folder`.
 async fn conversation(f: &Fixture, run_id: &str, folder: &Path) -> String {
     let sid = f.daemon.pinned_session_id(run_id, "w").await;
@@ -393,6 +409,8 @@ async fn set_aside_then_answered_on_the_runner_it_left_it_finds_its_files() {
     let first = first_message(&folder);
     assert!(first.contains("[pdo-answer]\nblue, please"), "{first}");
     assert!(!first.contains("empty"), "{first}");
+    told_its_folders(&first, &folder);
+    assert_eq!(run["last_resume"]["folder_empty"], Value::Null, "{run:#}");
     ends(&f.daemon, &run_id).await;
     assert_eq!(
         artifact(&f.daemon, &run_id, OUTPUT).await,
@@ -406,9 +424,12 @@ async fn set_aside_then_answered_on_another_runner_its_folder_is_empty_and_its_a
     let run_id = create(&f).await;
     let folder = waiting(&f, &run_id).await;
     is_set_aside(&f, &run_id).await;
+    let aside = run_state(&f.daemon, &run_id).await;
+    assert_eq!(aside["set_aside"]["no_repo"], true, "{aside:#}");
 
     let run = answered(&f, &run_id).await;
     assert_eq!(run["runner"], RUNNER_B, "{run:#}");
+    assert_eq!(run["last_resume"]["folder_empty"], true, "{run:#}");
     let on_b = runner_folder(&f.daemon, &run_id).await;
     assert_ne!(on_b, folder);
     assert!(conversation(&f, &run_id, &on_b).await.contains("AUBERGINE"));
@@ -416,6 +437,7 @@ async fn set_aside_then_answered_on_another_runner_its_folder_is_empty_and_its_a
     assert!(first.contains("[pdo-answer]\nblue, please"), "{first}");
     assert!(first.contains("empty"), "{first}");
     assert!(first.contains("live artifacts"), "{first}");
+    told_its_folders(&first, &on_b);
     ends(&f.daemon, &run_id).await;
     assert_eq!(
         artifact(&f.daemon, &run_id, OUTPUT).await,
@@ -440,6 +462,7 @@ async fn its_runner_lost_it_resumes_on_another_one_in_an_empty_folder() {
     assert!(conversation(&f, &run_id, &on_b).await.contains("AUBERGINE"));
     let first = first_message(&on_b);
     assert!(first.contains("empty"), "{first}");
+    told_its_folders(&first, &on_b);
     assert_eq!(
         artifact(&f.daemon, &run_id, OUTPUT).await,
         "folder: empty, live: what matters\n"

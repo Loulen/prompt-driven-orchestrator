@@ -170,7 +170,7 @@ pub async fn ensure_run_manager(
         return Err((
             StatusCode::CONFLICT,
             serde_json::json!({
-                "error": "this run is being prepared on its Runner: nothing starts before it is cloned there"
+                "error": "this run is being prepared on its Runner: nothing starts before it is ready there"
             }),
         ));
     }

@@ -11,12 +11,13 @@ use tracing::warn;
 use crate::application::affectation::{record_assignment_with, Assigned};
 use crate::application::events::{append_event, load_events};
 use crate::application::node::late_launch::moved_on;
-use crate::application::paths::effective_repo_root;
+use crate::application::node::launch::node_run_isolation;
+use crate::application::paths::{effective_repo_root, node_working_dir, run_dir};
 use crate::domain::attempt::current_key;
 use crate::domain::declared_wait::declared_again;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::projection;
-use crate::domain::set_aside::{cut_message, resumed_message, FolderThere};
+use crate::domain::set_aside::{cut_message, folders_now, resumed_message, FolderThere};
 use crate::domain::state::RunState;
 use crate::Runs;
 
@@ -82,6 +83,28 @@ impl Runs {
         }
     }
 
+    /// Where the agent of `node_id` iteration `iter`, resumed on the Runner
+    /// the Run is on now, finds its paths, told as that Runner sees them.
+    pub(crate) fn folders_there(
+        &self,
+        events: &[Event],
+        state: &RunState,
+        node_id: &str,
+        iter: i64,
+    ) -> String {
+        let run_id = state.run_id.as_str();
+        let there = |path: PathBuf| {
+            self.runner()
+                .prompt_as_sent(run_id, &path.to_string_lossy())
+        };
+        let isolated = node_run_isolation(events, state, node_id, iter);
+        folders_now(
+            run_id,
+            &there(node_working_dir(self, state, node_id, iter, isolated)),
+            &there(run_dir(self, state)),
+        )
+    }
+
     /// Resume the session of the node set aside on the Runner `to`: its
     /// sub-worktree and Point de reprise, its conversation sent, then the
     /// session resumed by its identity with what it reads first (the answer
@@ -113,9 +136,11 @@ impl Runs {
         let failure = match super::queue::bring_back(self, &events, &fresh, node_id, iter).await {
             Err(why) => Some(why),
             Ok(()) => {
+                let folders = self.folders_there(&events, &fresh, node_id, iter);
+                let there = (folder, folders.as_str());
                 let message = match cut {
-                    true => cut_message(from, to, folder),
-                    false => resumed_message(from, to, folder, news.as_deref(), answer.as_deref()),
+                    true => cut_message(from, to, there),
+                    false => resumed_message(from, to, there, news.as_deref(), answer.as_deref()),
                 };
                 let repo = effective_repo_root(self, &fresh);
                 let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);

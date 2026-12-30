@@ -12,4 +12,9 @@ runner: string,
 /**
  * How the provider names that Runner to people; its id without one.
  */
-runner_name: string, phase: PreparationPhase, };
+runner_name: string, phase: PreparationPhase, 
+/**
+ * The Run has no repository: its Runner makes its folder, and clones
+ * nothing in the `cloning` phase.
+ */
+no_repo?: boolean, };

@@ -353,7 +353,8 @@ impl Runs {
             // CORE-441: the creation answers now; the Runner clones it, then
             // its first node starts, or it fails with the cause of the clone.
             let name = assigned.name.clone().unwrap_or_else(|| runner.to_string());
-            self.begin_preparation(&run_id, runner, name).await;
+            self.begin_preparation(&run_id, runner, name, req.no_repo)
+                .await;
             return Ok(run_id);
         } else {
             launch::launch(

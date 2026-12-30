@@ -229,14 +229,27 @@ pub const FOLDER_EMPTY: &str =
      you had written there is gone. Your conversation, your inputs and your artifacts (your \
      outputs, your live artifacts) are there: make again what you still need.";
 
+/// Where a session resumed on another machine finds what its launch prompt
+/// named by absolute path: its `working_dir`, and the folder of `run_id`
+/// (`run_dir`), as its Runner sees them. Its conversation only knows the
+/// former ones.
+pub fn folders_now(run_id: &str, working_dir: &str, run_dir: &str) -> String {
+    format!(
+        "Your working directory is `{working_dir}`. Every absolute path your prompt gave in the \
+         folder of this Run (`.../{run_id}/...`: your inputs, your outputs, your live artifacts) \
+         is now under `{run_dir}/`: read and write there, never at a former path."
+    )
+}
+
 /// What a session resumed after its Run was set aside reads first: where it
-/// was, where it is and what is in its `folder`, the `news` of the secret it requested, and the person's
-/// answer when there is one (after a blank line, so it reads as the person's
-/// turn).
+/// was, where it is and what is in its `folder`, where its paths are
+/// (`folders`, [`folders_now`]), the `news` of the secret it requested, and
+/// the person's answer when there is one (after a blank line, so it reads as
+/// the person's turn).
 pub fn resumed_message(
     from: Option<&str>,
     to: &str,
-    folder: FolderThere,
+    (folder, folders): (FolderThere, &str),
     news: Option<&str>,
     answer: Option<&str>,
 ) -> String {
@@ -251,14 +264,13 @@ pub fn resumed_message(
         (None, None) => "Nobody answered yet: wait for the person's answer as before.".to_string(),
     };
     let files = match folder {
-        FolderThere::AsLeft => " and your files as they stood at your last turn end. Your \
-                                working directory may have changed."
-            .to_string(),
-        FolderThere::Empty => format!(". {FOLDER_EMPTY} Your working directory may have changed."),
+        FolderThere::AsLeft => " and your files as they stood at your last turn end.".to_string(),
+        FolderThere::Empty => format!(". {FOLDER_EMPTY}"),
     };
     let head = format!(
         "PDO set this Run aside while it waited for a person: its session was stopped and \
-         {from}it resumes now on Runner `{to}`, with your conversation{files} {then}"
+         {from}it resumes now on Runner `{to}`, with your conversation{files} \
+         {folders} {then}"
     );
     let head = pdo_harness::steering::runtime_message(&head);
     match answer {
@@ -268,9 +280,9 @@ pub fn resumed_message(
 }
 
 /// What a session cut at work by the Drain of its Runner reads first when
-/// it resumes (ADR-0133): where it was, where it is, and that its last
-/// command may have been cut.
-pub fn cut_message(from: Option<&str>, to: &str, folder: FolderThere) -> String {
+/// it resumes (ADR-0133): where it was, where it is, where its paths are
+/// (`folders`, [`folders_now`]), and that its last command may have been cut.
+pub fn cut_message(from: Option<&str>, to: &str, (folder, folders): (FolderThere, &str)) -> String {
     let from = match from {
         Some(from) => format!("Runner `{from}`"),
         None => "its Runner".to_string(),
@@ -282,9 +294,8 @@ pub fn cut_message(from: Option<&str>, to: &str, folder: FolderThere) -> String 
     pdo_harness::steering::runtime_message(&format!(
         "PDO moved this Run off {from}, which was drained (stopped), while you were at work: \
          your session was stopped and it resumes now on Runner `{to}`, with your \
-         conversation{files} Your last command may have been \
-         cut: check what it did and run it again if needed. Your working directory may have \
-         changed. Carry on with your task."
+         conversation{files} {folders} Your last command may have been cut: check what it did \
+         and run it again if needed. Carry on with your task."
     ))
 }
 

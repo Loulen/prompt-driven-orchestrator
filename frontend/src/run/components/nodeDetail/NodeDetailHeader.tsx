@@ -1,9 +1,10 @@
 import { useMemo, type ReactNode } from "react";
 import { Copy, Moon } from "lucide-react";
 import { Chip, IconButton, StatusIcon, toast } from "../../../shared/ui/kit";
-import { SET_ASIDE_TIP } from "../../model/setAside";
+import { setAsideTip } from "../../model/setAside";
 import { copyToClipboard } from "../../../shared/lib/clipboard";
 import type { NodeState } from "../../../shared/generated/NodeState";
+import type { SetAside } from "../../../shared/generated/SetAside";
 import { ExtensionActionButtons } from "../../../shared/extensions/ExtensionActions";
 import type { NodeEntity } from "../../../shared/extensions/contract";
 import type { ScopedProvisioningRules } from "../../../shared/generated/ScopedProvisioningRules";
@@ -49,7 +50,7 @@ export default function NodeDetailHeader({
   onSelectIter,
   statusLabel,
   trailing,
-  setAside = false,
+  setAside = null,
 }: {
   node: NodeState;
   /** Overrides the status label: an on-demand node not launched reads « On
@@ -60,8 +61,8 @@ export default function NodeDetailHeader({
   selectedIter: number;
   onSelectIter: (iter: number) => void;
   trailing?: ReactNode;
-  /** ADR-0133: the node waits in a Run set aside, its session stopped. */
-  setAside?: boolean;
+  /** ADR-0133: its Run set aside, when the node waits in it, its session stopped. */
+  setAside?: SetAside | null;
 }) {
   const extra = useMemo(() => {
     const entity: NodeEntity = {
@@ -111,7 +112,7 @@ export default function NodeDetailHeader({
       </span>
       {setAside && (
         <span className="ri-nh__meta" data-testid="node-set-aside-chip">
-          <Chip icon={Moon} mono title={SET_ASIDE_TIP}>
+          <Chip icon={Moon} mono title={setAsideTip(setAside)}>
             set aside
           </Chip>
         </span>

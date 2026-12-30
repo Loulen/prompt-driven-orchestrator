@@ -1125,6 +1125,14 @@ impl TestDaemon {
         }
     }
 
+    /// Wait until the detached tail of every terminal event is over (test
+    /// seam), the launch of the successors included.
+    pub async fn terminal_tails_settled(&self) {
+        if let Some(handle) = self.handle.as_ref() {
+            handle.terminal_tails_settled().await;
+        }
+    }
+
     /// Hold the teardowns queued from now before they start (test seam), until
     /// [`Self::release_teardown_gate`].
     pub fn arm_teardown_gate(&self) {

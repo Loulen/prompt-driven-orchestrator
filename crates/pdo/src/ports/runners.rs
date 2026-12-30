@@ -12,7 +12,7 @@ use pdo_extension_api::{
 };
 use pdo_kernel::extension_host::{ExtensionHost, GitCredentials, RunnerSignals};
 use pdo_run::Runs;
-use pdo_runner::application::relay::{AgentApi, NetworkGit};
+use pdo_runner::application::relay::{AgentApi, NetworkGit, RunOwner};
 use pdo_runner::application::BoxFuture;
 use pdo_runner::domain::contract::{AgentCall, AgentReply};
 
@@ -89,18 +89,23 @@ impl AgentApi for LoopbackApi {
 }
 
 /// The extensions' credentials for a network git operation, for the Run's
-/// creator (the local operator for a Run nobody is known to have created).
+/// creator (the local operator for a Run nobody is known to have created), in
+/// its Projet if any.
 pub(crate) struct ExtensionGit(pub(crate) Arc<dyn ExtensionHost>);
 
 impl NetworkGit for ExtensionGit {
-    fn credentials(&self, url: &str, actor: Option<&Actor>, clone: bool) -> GitCredentials {
+    fn credentials(&self, url: &str, owner: &RunOwner, clone: bool) -> GitCredentials {
         let kind = if clone {
             GitOperationKind::Clone
         } else {
             GitOperationKind::Fetch
         };
-        let actor = actor.cloned().unwrap_or(Actor::LocalOperator);
-        self.0.git_credentials(&GitOperation::new(actor, url, kind))
+        let actor = owner.actor.clone().unwrap_or(Actor::LocalOperator);
+        let mut operation = GitOperation::new(actor, url, kind);
+        if let Some(project) = &owner.project {
+            operation = operation.in_project(project);
+        }
+        self.0.git_credentials(&operation)
     }
 }
 

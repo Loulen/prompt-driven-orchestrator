@@ -412,7 +412,10 @@ async fn stopping_a_run_in_preparation_ends_it_without_starting_anything() {
 }
 
 /// A daemon over `root`, its Runner's disk under `runner`.
-async fn daemon_at(root: &std::path::Path, runner: &std::path::Path) -> (TestDaemon, Control) {
+pub(crate) async fn daemon_at(
+    root: &std::path::Path,
+    runner: &std::path::Path,
+) -> (TestDaemon, Control) {
     ensure_pdo_on_path();
     let (extension, control) = TestExtension::new(Refusal::Nothing);
     control.runners.enable(RunnerSetup::under(runner));
@@ -427,7 +430,7 @@ async fn daemon_at(root: &std::path::Path, runner: &std::path::Path) -> (TestDae
 /// Dropping the daemon alone stops only its server, and its loops, left
 /// running in the test's process on the same `root`, would still act on the
 /// Run the next daemon resumed.
-fn daemon_on_its_own_runtime(
+pub(crate) fn daemon_on_its_own_runtime(
     root: &std::path::Path,
     runner: &std::path::Path,
 ) -> (tokio::runtime::Runtime, TestDaemon, Control) {

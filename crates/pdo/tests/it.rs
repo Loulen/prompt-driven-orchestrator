@@ -314,6 +314,11 @@ mod provided_runner_git_refusal;
 #[path = "provided_runner_preparation.rs"]
 mod provided_runner_preparation;
 
+// The git operations of a Run on a provided Runner name its Projet, after a
+// restart or a Reprise too (CORE-759).
+#[path = "provided_runner_git_project.rs"]
+mod provided_runner_git_project;
+
 // A seed larger than a frame of the link goes in several `Seed`s: the link
 // stays up and the next node launches (CORE-504).
 #[path = "provided_runner_seed.rs"]

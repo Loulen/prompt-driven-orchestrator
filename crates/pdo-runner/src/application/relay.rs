@@ -2,7 +2,7 @@
 //! API, which answers the calls the agents make from the Runner's sessions,
 //! and the credentials of the git operations a cloned workspace makes.
 
-use pdo_extension_api::Actor;
+use pdo_extension_api::{Actor, AssignmentRequest};
 use pdo_kernel::extension_host::GitCredentials;
 
 use super::BoxFuture;
@@ -14,21 +14,40 @@ pub trait AgentApi: Send + Sync {
     fn call(&self, call: AgentCall) -> BoxFuture<'static, AgentReply>;
 }
 
-/// The credentials of a network git operation on `url` for `actor` (the
-/// extensions', else the daemon's): the push and the fetch of a Run's
-/// branch, the clone of its repositories.
+/// For whom the git operations of a Run are made: its creator, in the Projet
+/// it was launched in. Kept as one value wherever the daemon knows a Run, so
+/// that neither goes without the other.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunOwner {
+    /// `None` for a Run nobody is known to have created.
+    pub actor: Option<Actor>,
+    /// `None` for a Run in no Projet.
+    pub project: Option<String>,
+}
+
+impl RunOwner {
+    /// The owner of the Run `request` asks a Runner for.
+    pub fn of(request: &AssignmentRequest) -> Self {
+        Self {
+            actor: request.actor.clone(),
+            project: request.project_id.clone(),
+        }
+    }
+
+    /// What `known` says, field by field: what it leaves unsaid stays.
+    pub(crate) fn learn(&mut self, known: RunOwner) {
+        self.actor = known.actor.or(self.actor.take());
+        self.project = known.project.or(self.project.take());
+    }
+}
+
+/// The credentials of a network git operation on `url` for the Run of
+/// `owner` (the extensions', else the daemon's): the push and the fetch of
+/// its branch, the clone of its repositories.
 pub trait NetworkGit: Send + Sync {
     /// Its credentials, with whose they are and the hint its refusal ends
     /// with.
-    fn credentials(&self, url: &str, actor: Option<&Actor>, clone: bool) -> GitCredentials;
-
-    /// Its environment alone.
-    fn env(&self, url: &str, actor: Option<&Actor>, clone: bool) -> Vec<(String, String)> {
-        self.credentials(url, actor, clone)
-            .env
-            .into_iter()
-            .collect()
-    }
+    fn credentials(&self, url: &str, owner: &RunOwner, clone: bool) -> GitCredentials;
 }
 
 /// No credentials: git's own.
@@ -36,7 +55,7 @@ pub trait NetworkGit: Send + Sync {
 pub struct DaemonCredentials;
 
 impl NetworkGit for DaemonCredentials {
-    fn credentials(&self, _url: &str, _actor: Option<&Actor>, _clone: bool) -> GitCredentials {
+    fn credentials(&self, _url: &str, _owner: &RunOwner, _clone: bool) -> GitCredentials {
         GitCredentials::daemon()
     }
 }

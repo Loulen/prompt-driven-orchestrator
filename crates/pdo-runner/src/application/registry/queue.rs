@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use pdo_extension_api::RunnerId;
 
 use super::RunnerRegistry;
+use crate::application::relay::RunOwner;
 
 impl RunnerRegistry {
     /// A Run that waited for a place now goes to `runner` (its Affectation
@@ -27,16 +28,11 @@ impl RunnerRegistry {
 
 impl RunnerRegistry {
     /// A Run en préparation (CORE-441) whose daemon restarted: it is assigned
-    /// to `runner` again, `actor` running it (its git credentials), before
-    /// its preparation resumes with [`Self::take_waiting`].
-    pub fn resume_preparation(
-        &self,
-        run_id: &str,
-        runner: &RunnerId,
-        actor: Option<pdo_extension_api::Actor>,
-    ) {
+    /// to `runner` again, its git operations made for `owner`, before its
+    /// preparation resumes with [`Self::take_waiting`].
+    pub fn resume_preparation(&self, run_id: &str, runner: &RunnerId, owner: RunOwner) {
         if let Some(provided) = self.fresh(runner) {
-            provided.adopt(run_id, actor);
+            provided.adopt(run_id, owner);
         }
         self.record(run_id, Some(runner.clone()));
     }

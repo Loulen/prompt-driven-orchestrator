@@ -32,8 +32,13 @@ pub fn run_complete(auto: bool) -> std::process::ExitCode {
     let iter = cli_node_iter();
 
     let endpoint = format!("{url}/runs/{rid}/nodes/{nid}/done");
+    // No overall timeout: a completion lasts as long as the daemon's work on it
+    // (on a Runner, its outputs cross the link first). An unreachable daemon
+    // still fails at once.
     let client = reqwest::blocking::Client::builder()
         .default_headers(pdo_kernel::env::cli_headers())
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(None::<std::time::Duration>)
         .build()
         .unwrap_or_default();
     // The session headers identify the caller as this node's Agent (#915).

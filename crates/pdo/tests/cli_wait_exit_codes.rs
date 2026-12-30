@@ -319,11 +319,18 @@ async fn the_hooks_of_the_native_question_tool_declare_then_lift_the_wait() {
     assert_eq!(resumed["payload"]["source"], "harness_answer");
 
     // Nothing left to lift: exit 0, nothing written.
-    let n = events.as_array().unwrap().len();
+    // Counted on the node: the daemon may note a change of the Run's pipeline
+    // meanwhile.
+    let of_the_node = |events: &serde_json::Value| {
+        let events = events.as_array().unwrap().iter();
+        events.filter(|e| e["node_id"] == "worker").count()
+    };
+    let n = of_the_node(&events);
+    assert!(n > 0, "{events}");
     let (code, _) = pdo_as_hook(&daemon, &run_id, &["wait-user", "--lift"], "{}").await;
     assert_eq!(code, Some(0));
     let events = get_json(&daemon, &format!("/runs/{run_id}/events")).await;
-    assert_eq!(events.as_array().unwrap().len(), n);
+    assert_eq!(of_the_node(&events), n, "{events}");
 }
 
 /// CORE-364: the `Stop` hook's turn end declares the `turn_ended` wait of the

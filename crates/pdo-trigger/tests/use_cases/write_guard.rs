@@ -22,8 +22,11 @@ fn guard_questions(w: &World) -> Vec<Operation> {
         .collect()
 }
 
-/// The guard rows of the audit journal: action, target, before, after.
-fn guard_rows(w: &World) -> Vec<(String, Option<String>, Option<Value>, Option<Value>)> {
+/// A row of the audit journal: action, target, before, after.
+type Row = (String, Option<String>, Option<Value>, Option<Value>);
+
+/// The guard rows of the audit journal.
+fn guard_rows(w: &World) -> Vec<Row> {
     w.audit
         .entries
         .lock()

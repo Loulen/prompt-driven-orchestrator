@@ -40,8 +40,10 @@ const REFUSAL: &str = "PDO refused this command at once and nothing in it ran: C
      tell what its rm would remove, and would have waited for a person. If this removal is part \
      of your task, write its target plainly: a literal absolute path (`rm -f /tmp/shots/*.png`), \
      or a guarded variable (`rm -f \"${DIR:?}\"/*.png`). After a `cd`, use the absolute path. \
-     Never remove the working directory itself. Do not move the removal into a script or another \
-     tool to get past this check: if you cannot name what it removes, leave it and say so.";
+     Never remove the working directory itself. If nothing is to be removed and `rm` is only in \
+     the text of a file you are writing, write that file with your file-writing tool instead. Do \
+     not move the removal into a script or another tool to get past this check: if you cannot name \
+     what it removes, leave it and say so.";
 
 impl RemovalGuard {
     /// What the hook prints for its JSON input `stdin`: the refusal when the
@@ -136,6 +138,23 @@ mod tests {
             assert!(message.contains("a guarded variable (`rm -f \"${DIR:?}\"/*.png`)"));
             assert!(!message.contains("  "), "{message}");
         }
+    }
+
+    /// Claude Code also stops a long command that only writes the word in a
+    /// file (a heredoc past some 10,000 characters, measured on 2.1.358): the
+    /// agent must read how to write that file, before what it may not do.
+    #[test]
+    fn a_file_that_only_quotes_a_removal_is_sent_to_the_file_writing_tool() {
+        let text = "let line = \"some text\";\n".repeat(500);
+        let heredoc = format!("cat > /tmp/w/a.rs <<'EOF'\n{text}\"/bin/rm -rf $X/\"\nEOF");
+        let out = refusal(&main_agent(&heredoc)).expect("refused");
+        let message = out["hookSpecificOutput"]["decision"]["message"]
+            .as_str()
+            .unwrap();
+        let write_it = message
+            .find("write that file with your file-writing tool")
+            .expect("says how to write the file");
+        assert!(write_it < message.find("Do not move the removal").unwrap());
     }
 
     #[test]

@@ -166,8 +166,10 @@ command an `ask` rule of your settings names.
   carries a `PermissionRequest` hook (`pdo hook permission-request`): the agent, or its subagent,
   gets the refusal with how to write the removal (a literal absolute path, or `"${DIR:?}"/*.png`)
   and goes on. The hook only runs for a command Claude Code already stopped: what it lets through
-  is never refused. It also refuses an `rm` that only an `ask` rule of yours would have asked about,
-  and holds in an interactive node: ask the agent to rewrite the command. The preamble of a
+  is never refused. Claude Code also stops a long command (over some 10,000 characters) that only
+  writes such an `rm` in a file, a heredoc for instance: the refusal then sends the agent to its
+  file-writing tool. The hook also refuses an `rm` that only an `ask` rule of yours would have asked
+  about, and holds in an interactive node: ask the agent to rewrite the command. The preamble of a
   `claude` node says how to delete files.
 - **Any other question awaits you.** Within about 15 seconds, at any moment of the session, the node
   shows « Awaiting you »: open its terminal, read the command, answer « Yes » or « No ». The wait

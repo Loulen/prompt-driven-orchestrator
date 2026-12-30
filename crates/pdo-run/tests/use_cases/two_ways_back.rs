@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use pdo_kernel::Actor;
+use pdo_run::application::retry_node::RetryNode;
 use pdo_run::domain::state::RunStatus;
 
 use crate::end_race::command;
@@ -122,6 +124,25 @@ async fn a_run_brought_back_on_a_refused_loop_does_not_complete() {
         command(&w, sent.clone()).await;
         waits_for_the_loop(&w, &sent.to_string());
     }
+}
+
+/// The Retry of the node after the loop runs it again, and answers nothing for the
+/// loop.
+#[tokio::test]
+async fn a_retry_after_a_refused_loop_does_not_complete_the_run() {
+    let w = refused_beside_a_forced_route().await;
+    let retry = RetryNode {
+        run_id: "r1".into(),
+        node_id: "z".into(),
+        iter: None,
+    };
+    let answer = w.runs.retry_node(&Actor::LocalOperator, retry).await;
+    assert_eq!(answer.status(), 200);
+
+    let lap = state(&w, "r1").nodes["z"].iter;
+    end(&w, false, "z", lap, "x").await;
+
+    waits_for_the_loop(&w, "retried");
 }
 
 /// One more lap, as the message advises: it runs, then the Run ends.

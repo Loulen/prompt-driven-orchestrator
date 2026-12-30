@@ -276,6 +276,19 @@ pub(super) fn handle_region_reentry(
     actions
 }
 
+/// The park of a bounded loop out of laps, or closed, on a refusal nobody routed:
+/// a Run never completes over one, whatever else reached `End`.
+pub fn refused_loop(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> Option<SchedulerAction> {
+    replay_left_loops(pipeline, run_state, frontmatter_by_node, vars, None)
+        .into_iter()
+        .find(is_park_of_a_loop)
+}
+
 /// Does `action`, asked by the routing of `source`, start the next lap of a bounded
 /// loop, or launch the first node of one already open?
 pub fn starts_a_lap(pipeline: &PipelineDef, source: &str, action: &SchedulerAction) -> bool {

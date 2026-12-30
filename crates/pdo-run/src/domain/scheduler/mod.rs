@@ -67,8 +67,8 @@ pub use lap_release::*;
 pub use liveness::*;
 pub use loops::*;
 pub use region_caps::*;
-pub use regions::starts_a_lap;
 use regions::*;
+pub use regions::{refused_loop, starts_a_lap};
 
 use std::collections::{HashMap, HashSet};
 

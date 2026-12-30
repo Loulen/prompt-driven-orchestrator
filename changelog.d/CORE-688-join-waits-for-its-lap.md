@@ -32,5 +32,6 @@ level: patch
   message names the node whose routing left no way to the end, not one before it.
 - A route forced from a node out of a loop always starts its target, even when another node of the
   loop ran out of laps on a refusal. The Run then waits for you and names that loop and its cap: it
-  does not complete, on a Resume or a Reopen either, and a node that ends later beside the loop no
-  longer replaces that reason. Give the loop one more lap, and that lap runs before the Run ends.
+  does not complete, on a Resume, a Reopen or a Retry of the target either, and a node that ends
+  later beside the loop no longer replaces that reason. One more lap given to the loop from there
+  runs before the Run ends.

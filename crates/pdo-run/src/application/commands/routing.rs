@@ -16,8 +16,8 @@ use crate::domain::graph_resolver::downstream_subgraph_excluding;
 pub(super) enum Skips {
     /// The re-open, all of them.
     Reopen,
-    /// The command itself did, for those it reaches: the others stay.
-    Command,
+    /// The gesture's own event did, for those it reaches: the others stay.
+    Gesture,
 }
 
 /// A Run a command on the routing is about to write to: its container up if the
@@ -98,7 +98,7 @@ impl Held {
             let ended = &rearmed.run_state;
             let reopened = match skips {
                 Skips::Reopen => append_reopen(state, ended, "resume_run").await,
-                Skips::Command => append_reopen_for_route(state, &ended.run_id).await,
+                Skips::Gesture => append_reopen_for_route(state, &ended.run_id).await,
             };
             if let Err(e) = reopened {
                 error!(
@@ -178,7 +178,7 @@ pub(super) async fn force_route(
         let skips = skips_in_the_way(pipeline, held.run_state(), &from, &target);
         take_back_skips(&state, held.run_state(), &skips, &mut cmd_event);
     }
-    if let Err(e) = held.issue(&state, cmd_event, Skips::Command).await {
+    if let Err(e) = held.issue(&state, cmd_event, Skips::Gesture).await {
         return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
     }
 

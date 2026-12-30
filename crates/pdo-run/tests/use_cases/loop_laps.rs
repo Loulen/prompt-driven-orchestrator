@@ -101,10 +101,8 @@ pub fn starts(w: &World) -> Vec<String> {
         .collect()
 }
 
-/// `node` ends `lap` with `verdict`, and the Run goes on in the order of a
-/// `pdo complete`, or of a « Mark done » (`sweep_first`). What that started.
-pub async fn end(w: &World, sweep_first: bool, node: &str, lap: i64, verdict: &str) -> Vec<String> {
-    let before = starts(w).len();
+/// `node` ends `lap` with `verdict`: its file and its event, nothing routed yet.
+pub async fn ends_in_the_log(w: &World, node: &str, lap: i64, verdict: &str) {
     let dir = worktree(w, "r1").join(format!(".pdo/artifacts/{node}/iter-{lap}/out"));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -115,6 +113,13 @@ pub async fn end(w: &World, sweep_first: bool, node: &str, lap: i64, verdict: &s
     let mut ended = event("r1", EventKind::NodeCompleted, Some(node));
     ended.iter = Some(lap);
     w.runs.append_event().execute(&ended).await.unwrap();
+}
+
+/// `node` ends `lap` with `verdict`, and the Run goes on in the order of a
+/// `pdo complete`, or of a « Mark done » (`sweep_first`). What that started.
+pub async fn end(w: &World, sweep_first: bool, node: &str, lap: i64, verdict: &str) -> Vec<String> {
+    let before = starts(w).len();
+    ends_in_the_log(w, node, lap, verdict).await;
     let order = if sweep_first {
         CompletionOrder::SweepFirst
     } else {

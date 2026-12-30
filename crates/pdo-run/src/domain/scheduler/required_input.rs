@@ -4,7 +4,9 @@
 //! does not count, and an input still on its way is waited for.
 
 use super::*;
-use crate::domain::loop_region::{bounded_region_reentered_by_edge, collection_region_for_member};
+use crate::domain::loop_region::{
+    bounded_region_for_member, bounded_region_reentered_by_edge, collection_region_for_member,
+};
 use crate::domain::on_demand::edge_counts;
 use pdo_pipeline::domain::pipeline::{EdgeDef, Port};
 
@@ -47,6 +49,43 @@ pub(super) fn has_its_required_inputs_with(
 ) -> bool {
     let mut inputs = laps.required_inputs(node_id, firing);
     inputs.all(|(_, arrival)| arrival == Arrival::Arrived) || laps.is_forced(node_id)
+}
+
+/// The nodes on a way to `End` skipped for want of a required input, each with the
+/// reason that names it: at the lap in progress for a member of a bounded loop,
+/// whether the skip is in the log already or about to be.
+pub(super) fn closed_inputs(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> Vec<(String, String)> {
+    let is_current = |id: &str, iter: i64| {
+        bounded_region_for_member(pipeline, id)
+            .is_none_or(|region| iter >= lap_in_progress(pipeline, run_state, region))
+    };
+    let in_the_log = pipeline.nodes.iter().filter_map(|def| {
+        let node = run_state.nodes.get(&def.id).filter(|n| n.pruned)?;
+        let reason = node.skip_reason.clone()?;
+        is_current(&def.id, node.iter).then(|| (def.id.clone(), reason))
+    });
+    let to_come = unreachable_nodes(pipeline, run_state, frontmatter_by_node, vars);
+    let to_come = to_come.into_iter().map(|skip| (skip.node_id, skip.reason));
+    let mut ends = pipeline.nodes.iter();
+    let end = ends.find(|n| n.node_type == NodeType::End);
+    in_the_log
+        .chain(to_come)
+        .filter(|(_, reason)| reason.starts_with(REQUIRED_INPUT))
+        .filter(|(id, _)| end.is_some_and(|end| graph_resolver::reaches(pipeline, id, &end.id)))
+        .collect()
+}
+
+pub(super) fn closed_inputs_note(closed: &[(String, String)]) -> String {
+    if closed.is_empty() {
+        return String::new();
+    }
+    let reasons = closed.iter().map(|(_, reason)| format!("\n  - {reason}"));
+    format!(" Closed inputs:{}", reasons.collect::<String>())
 }
 
 impl<'a> Laps<'a> {

@@ -6,12 +6,14 @@ use axum::response::Response;
 use pdo_kernel::Actor;
 use pdo_run::application::retry_node::RetryNode;
 use pdo_run::application::retry_preview::retry_preview;
+use pdo_run::application::scheduler::advance::{complete_node, CompletionOrder};
+use pdo_run::application::scheduler::stall::{reconcile_run_level_stall, StallPass};
 use pdo_run::domain::event::EventKind;
 use pdo_run::domain::state::{NodeStatus, RunStatus};
 
 use crate::end_race::{command, send};
 use crate::fakes::*;
-use crate::loop_laps::{end, launch, starts, yaml_of, Edge};
+use crate::loop_laps::{end, ends_in_the_log, launch, starts, yaml_of, Edge};
 
 /// `pick` says whether `build` gets its required input; `side` feeds its
 /// optional one, and `check`, which closes the lap with or without `build`.
@@ -330,5 +332,124 @@ async fn a_run_whose_loop_nothing_closes_waits_for_its_user_at_once() {
             reason.contains("pick") && reason.contains("build"),
             "{reason}"
         );
+    }
+}
+
+/// `build` holds the only way to `End` and requires a file of `pick`; `side`,
+/// which feeds its other input, ends last.
+async fn build_holds_the_exit() -> World {
+    let edges = [
+        ("start", "pick", ""),
+        ("pick", "build", "MUST"),
+        ("pick", "side", ""),
+        ("side", "build", ""),
+        ("build", "pick", "FAIL"),
+        ("build", "end", "PASS"),
+    ];
+    let members = "pick, side, build";
+    let looped = format!("  - {{ id: l, kind: bounded, members: [{members}], max_iter: 3 }}\n");
+    launch(&requiring(
+        &yaml_of(&edges, members, &looped),
+        "build",
+        "pick",
+    ))
+    .await
+}
+
+/// The reasons the Run was parked for, in order.
+fn parks(w: &World) -> Vec<String> {
+    let events = w.store.events.lock().unwrap();
+    let parks = events
+        .iter()
+        .filter(|e| e.kind == EventKind::RunInterrupted);
+    parks
+        .map(|e| {
+            e.payload.as_ref().unwrap()["reason"]
+                .as_str()
+                .unwrap()
+                .into()
+        })
+        .collect()
+}
+
+/// One park, which says that `build` is skipped and which input it misses.
+fn assert_parked_once_for_build(w: &World) {
+    let parks = parks(w);
+    assert_eq!(parks.len(), 1, "{parks:#?}");
+    let reason = &parks[0];
+    assert!(reason.starts_with("unrouted: "), "{reason}");
+    let first_line = reason.lines().next().unwrap();
+    assert!(first_line.contains("'build' is skipped"), "{reason}");
+    assert!(
+        reason.contains("required input 'pick' of 'build'"),
+        "{reason}"
+    );
+    assert!(!reason.contains("adjust the verdict"), "{reason}");
+    assert_eq!(state(w, "r1").status, RunStatus::AwaitingUser);
+}
+
+#[tokio::test]
+async fn a_wait_behind_a_skipped_node_names_it_and_its_input_at_each_lap() {
+    for sweep_first in [false, true] {
+        let w = build_holds_the_exit().await;
+        end(&w, sweep_first, "pick", 1, "NO").await;
+        assert_eq!(parks(&w), NOTHING, "side is at work");
+        assert_eq!(end(&w, sweep_first, "side", 1, "x").await, NOTHING);
+        assert_parked_once_for_build(&w);
+
+        let w = build_holds_the_exit().await;
+        end(&w, sweep_first, "pick", 1, "MUST").await;
+        end(&w, sweep_first, "side", 1, "x").await;
+        assert_eq!(end(&w, sweep_first, "build", 1, "FAIL").await, ["pick2"]);
+        end(&w, sweep_first, "pick", 2, "NO").await;
+        assert_eq!(end(&w, sweep_first, "side", 2, "x").await, NOTHING);
+        assert_parked_once_for_build(&w);
+    }
+}
+
+/// `side` is over in the log, its own completion not routed yet, when the one of
+/// `pick` finds the Run at rest.
+#[tokio::test]
+async fn two_nodes_that_end_together_park_the_run_once_with_its_final_reason() {
+    for order in [
+        CompletionOrder::CompletionFirst,
+        CompletionOrder::SweepFirst,
+    ] {
+        let w = build_holds_the_exit().await;
+        end(&w, false, "pick", 1, "NO").await;
+        ends_in_the_log(&w, "side", 1, "x").await;
+
+        reconcile_run_level_stall(&w.runs, "r1", StallPass::Routed).await;
+        assert_parked_once_for_build(&w);
+        complete_node(&w.runs, "r1", "side", order, false).await;
+
+        assert_parked_once_for_build(&w);
+    }
+}
+
+/// The same with no required input: the reason is the one of the last to end.
+#[tokio::test]
+async fn two_branches_that_end_nowhere_together_park_the_run_once() {
+    let edges = [
+        ("start", "one", ""),
+        ("start", "two", ""),
+        ("one", "end", "PASS"),
+        ("two", "end", "PASS"),
+    ];
+    for first in ["one", "two"] {
+        let last = if first == "one" { "two" } else { "one" };
+        let w = launch(&yaml_of(&edges, "one, two", "")).await;
+        ends_in_the_log(&w, first, 1, "NO").await;
+        ends_in_the_log(&w, last, 1, "NO").await;
+
+        reconcile_run_level_stall(&w.runs, "r1", StallPass::Routed).await;
+        for node in [first, last] {
+            complete_node(&w.runs, "r1", node, CompletionOrder::CompletionFirst, false).await;
+        }
+
+        let parks = parks(&w);
+        assert_eq!(parks.len(), 1, "{parks:#?}");
+        let expected = format!("unrouted: node '{last}'");
+        assert!(parks[0].starts_with(&expected), "{}", parks[0]);
     }
 }

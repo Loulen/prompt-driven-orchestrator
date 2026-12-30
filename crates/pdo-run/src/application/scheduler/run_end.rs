@@ -30,7 +30,7 @@ use crate::application::scheduler::prune::append_auto_skips;
 use crate::domain::asked_end::{asked_end, AskedEnd};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::on_demand::started_nodes_alive;
-use crate::domain::projection::interrupt_payload;
+use crate::domain::projection::park_payload;
 use crate::domain::scheduler::{
     unreachable_nodes, waits_with_its_loop, SchedulerAction, Unreachable,
 };
@@ -239,10 +239,7 @@ pub(super) async fn park(
             && run.awaiting_region_id.as_deref() == region_id
     });
     if !parked {
-        let mut payload = interrupt_payload(reason_code, message);
-        if let Some(region_id) = region_id {
-            payload["region_id"] = serde_json::json!(region_id);
-        }
+        let payload = park_payload(reason_code, message, region_id);
         emit_run_event(state, run_id, EventKind::RunInterrupted, Some(payload)).await;
     }
     ActionOutcome::Interrupted {

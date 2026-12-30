@@ -48,17 +48,33 @@ pub(super) fn unrouted_interrupt(
         fired_indices,
         frontmatter_fields,
     );
-    Some(SchedulerAction::Interrupt {
-        reason_code: PARK_UNROUTED.to_string(),
-        region_id: None,
-        node_id: Some(completed_node_id.to_string()),
-        message: format!(
+    let closed = closed_inputs(pipeline, run_state, frontmatter_by_node, resolved_vars);
+    let message = if closed.is_empty() {
+        format!(
             "unrouted: node '{completed_node_id}' (iter {source_iter}) completed \
              but conditional routing suppressed every path to End (no live branch \
              reaches End). Candidate edges:\n{candidates}\n\
              Route it explicitly with force_route (source '{completed_node_id}' \
              -> a target), or adjust the verdict the edges read."
-        ),
+        )
+    } else {
+        // The edges of this node may all have fired: a skip on the way is the cause.
+        let skipped: Vec<String> = closed.iter().map(|(id, _)| format!("'{id}'")).collect();
+        format!(
+            "unrouted: node '{completed_node_id}' (iter {source_iter}) completed \
+             but no live branch reaches End: {} {} skipped, a required input can no \
+             longer arrive.{}\nCandidate edges:\n{candidates}\n\
+             Route the Run explicitly with force_route (a completed node -> a target).",
+            skipped.join(", "),
+            if skipped.len() > 1 { "are" } else { "is" },
+            closed_inputs_note(&closed)
+        )
+    };
+    Some(SchedulerAction::Interrupt {
+        reason_code: PARK_UNROUTED.to_string(),
+        region_id: None,
+        node_id: Some(completed_node_id.to_string()),
+        message,
     })
 }
 
@@ -108,17 +124,15 @@ fn is_after_a_loop(pipeline: &PipelineDef, id: &str) -> bool {
 /// The `unrouted` park when pruning the branches not taken leaves `End` with no
 /// live branch: a required input of a node died while its other inputs fired,
 /// and that node was the way to `End` (ADR-0011, ADR-0082).
-pub(super) fn unrouted_by_pruning(run_state: &RunState, pruned: &[String]) -> SchedulerAction {
-    let why = |id: &String| run_state.nodes.get(id)?.skip_reason.as_deref();
-    let mut details = String::new();
-    for reason in pruned.iter().filter_map(why) {
-        if reason.starts_with(REQUIRED_INPUT) {
-            details += &format!("\n  - {reason}");
-        }
-    }
-    if !details.is_empty() {
-        details = format!(" Closed inputs:{details}");
-    }
+pub(super) fn unrouted_by_pruning(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    pruned: &[String],
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> SchedulerAction {
+    let closed = closed_inputs(pipeline, run_state, frontmatter_by_node, vars);
+    let details = closed_inputs_note(&closed);
     SchedulerAction::Interrupt {
         reason_code: PARK_UNROUTED.to_string(),
         region_id: None,

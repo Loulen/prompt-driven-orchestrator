@@ -197,7 +197,8 @@ pub fn released_by_pruning(
         && run_state.status == crate::domain::state::RunStatus::Running
         && end_is_dead(pipeline, run_state, frontmatter_by_node, vars)
     {
-        return vec![unrouted_by_pruning(run_state, pruned)];
+        let (by_node, run) = (frontmatter_by_node, run_state);
+        return vec![unrouted_by_pruning(pipeline, run, pruned, by_node, vars)];
     }
     defer_end_for_started_nodes(pipeline, run_state, actions, frontmatter_by_node, vars)
 }

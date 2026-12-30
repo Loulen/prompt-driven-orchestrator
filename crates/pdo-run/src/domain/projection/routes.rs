@@ -1,9 +1,10 @@
 //! What the manager's commands add up to per region: the bounded regions'
-//! bumps and ends, and the cycles' extensions.
+//! bumps and ends, and the cycles' extensions; and the order its nodes ended in.
 
 use std::collections::HashMap;
 
 use crate::domain::event::{Event, EventKind};
+use crate::domain::state::RunState;
 
 /// The folded manager routing applied to one bounded loop region by id
 /// (ADR-0011 / #152). The Pipeline Manager can route an exhausted-unrouted
@@ -73,4 +74,25 @@ pub fn collect_cycle_extensions(events: &[Event]) -> HashMap<String, i64> {
         }
     }
     extensions
+}
+
+/// The nodes of `run` that settled, the last one to end first. The order never
+/// changes from one read of a same log to the next.
+pub fn settled_last_first(run: &RunState, events: &[Event]) -> Vec<String> {
+    let settled = run
+        .nodes
+        .values()
+        .filter(|n| n.status.is_settled_complete());
+    let mut ids: Vec<String> = settled.map(|n| n.node_id.clone()).collect();
+    ids.sort_by_cached_key(|id| {
+        let ended = |e: &Event| {
+            use EventKind::{NodeAutoCompleted, NodeCompleted};
+            matches!(e.kind, NodeCompleted | NodeAutoCompleted) && e.node_id.as_ref() == Some(id)
+        };
+        (
+            std::cmp::Reverse(events.iter().rposition(ended)),
+            id.clone(),
+        )
+    });
+    ids
 }

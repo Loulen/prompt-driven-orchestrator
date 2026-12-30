@@ -9,4 +9,5 @@ level: minor
 - A Run that avoids a loop goes on: the node after the loop starts and the nodes of the loop are
   skipped, instead of waiting for each other forever.
 - A Run whose last node at work ends without starting anything waits for its user at once and says
-  why, instead of two minutes later.
+  why, instead of two minutes later. When a skipped node held the only way to the end, the reason
+  names that node and its missing input.

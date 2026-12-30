@@ -11,6 +11,7 @@ use crate::application::scheduler::frontmatter::{
     resolve_completed_frontmatter, resolve_run_variables,
 };
 use crate::application::scheduler::node_completion::{reevaluate_end, retry_waiting_nodes};
+use crate::domain::scheduler::{LeftToRoute, SchedulerAction};
 use crate::domain::stall_cause::stall_cause;
 use crate::domain::{event, projection, run_stall, scheduler, state};
 use crate::Runs;
@@ -76,49 +77,63 @@ pub async fn reconcile_run_level_stall(state: &Runs, run_id: &str, pass: StallPa
     // An end that could not be written is tried again at the next sweep: a park
     // would say something else than what happened.
     let frontmatter = resolve_completed_frontmatter(&pipeline, &run_state, &artifacts_dir);
-    let at_rest = pass == StallPass::Routed
-        && still.is_some()
-        && run_stall::nothing_moves(&run_state, &ready, &loop_seed)
-        && !scheduler::has_something_to_route(&pipeline, &run_state, &frontmatter, &vars);
-    if pass == StallPass::Routed && !at_rest {
-        return;
-    }
+    let at_rest = still.is_some() && run_stall::nothing_moves(&run_state, &ready, &loop_seed);
+    let cause = || stall_cause(&pipeline, &run_state, &frontmatter, &vars);
+    let stalled = |reason: String| projection::park_payload("run_stalled", &reason, None);
+    let left = || {
+        let settled = projection::settled_last_first(&run_state, &events);
+        scheduler::left_to_route(&pipeline, &run_state, &settled, &frontmatter, &vars)
+    };
+    let decided = match pass {
+        StallPass::Boot | StallPass::Live => None,
+        StallPass::Routed if !at_rest => return,
+        // A node that ended meanwhile may have yet to route. What it is about to
+        // start is no stall, and the park it is about to ask for is the one to
+        // write: `run_end::park` then finds it there.
+        StallPass::Routed => match left() {
+            LeftToRoute::Park(SchedulerAction::Interrupt {
+                reason_code,
+                message,
+                region_id,
+                ..
+            }) => {
+                let region_id = region_id.as_deref();
+                Some(projection::park_payload(&reason_code, &message, region_id))
+            }
+            LeftToRoute::Work | LeftToRoute::Park(_) => return,
+            LeftToRoute::Nothing => Some(stalled(run_stall::nothing_can_start(&cause()))),
+        },
+    };
     let may_end = pass != StallPass::Live || run_stall::is_past_spawn_grace(idle_secs);
-    if still.is_some()
-        && may_end
-        && run_stall::nothing_moves(&run_state, &ready, &loop_seed)
-        && reevaluate_end(state, run_id).await
-    {
+    if at_rest && may_end && reevaluate_end(state, run_id).await {
         return;
     }
 
-    let cause = || stall_cause(&pipeline, &run_state, &frontmatter, &vars);
-    let reason = if at_rest {
-        Some(run_stall::nothing_can_start(&cause()))
-    } else {
-        run_stall::run_stall_reason(&run_state, &ready, &loop_seed, idle_secs, cause)
-    };
-    let Some(reason) = reason else {
+    let payload = decided.or_else(|| {
+        run_stall::run_stall_reason(&run_state, &ready, &loop_seed, idle_secs, cause).map(stalled)
+    });
+    let Some(payload) = payload else {
         return;
     };
+    let reason = payload["reason"].to_string();
     let last_seen = events.last().and_then(|e| e.id);
-    let parked = park_if_unchanged(state, run_id, last_seen, &reason).await;
+    let parked = park_if_unchanged(state, run_id, last_seen, payload).await;
     drop(still);
     if parked {
-        warn!("Run {run_id} reconciled to AwaitingUser (interrupted) — {reason}");
+        warn!("Run {run_id} reconciled to AwaitingUser (interrupted): {reason}");
         // Freed slots: re-drive throttled `waiting` nodes in other runs.
         retry_waiting_nodes(state).await;
     }
 }
 
-/// Park the Run on `reason`, unless its log moved on since `last_seen`, its
+/// Park the Run on `payload`, unless its log moved on since `last_seen`, its
 /// last event when the reason was found: a ▶ launched a node, or a pause came.
 /// Returns whether it did.
 async fn park_if_unchanged(
     state: &Runs,
     run_id: &str,
     last_seen: Option<i64>,
-    reason: &str,
+    payload: serde_json::Value,
 ) -> bool {
     // Held from this read to the write: no launch and no pause in between.
     let _end_held = state.hold_end().await;
@@ -139,8 +154,7 @@ async fn park_if_unchanged(
         kind: event::EventKind::RunInterrupted,
         node_id: None,
         iter: None,
-        // Every non-advancement carries a machine slug beside its prose.
-        payload: Some(projection::interrupt_payload("run_stalled", reason)),
+        payload: Some(payload),
     };
     if let Err(e) = append_event(state, &run_interrupted).await {
         error!("reconcile_run_level_stall: failed to park run {run_id}: {e}");

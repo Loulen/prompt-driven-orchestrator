@@ -32,8 +32,10 @@ mod set_aside;
 mod support;
 
 pub use finalize::is_stalled;
-pub use reasons::{interrupt_payload, parse_reason_code};
-pub use routes::{collect_cycle_extensions, collect_region_routes, RegionRoute};
+pub use reasons::{interrupt_payload, park_payload, parse_reason_code};
+pub use routes::{
+    collect_cycle_extensions, collect_region_routes, settled_last_first, RegionRoute,
+};
 
 pub use secret_requests::{SOURCE_SECRET_GIVEN, SOURCE_SECRET_REFUSED};
 

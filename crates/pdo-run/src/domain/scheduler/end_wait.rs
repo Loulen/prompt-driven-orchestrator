@@ -120,27 +120,48 @@ pub fn end_reached_action(
         .cloned()
 }
 
-/// Would the routing of a node that settled still start something: a node, a lap,
-/// a collection, or the end of the Run? Its completion is then about to do it.
-pub fn has_something_to_route(
+/// What the routing of the nodes that settled still asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LeftToRoute {
+    /// To start something: a node, a lap, a collection, or the end of the Run.
+    /// The completion of one of them is about to do it.
+    Work,
+    /// Only to wait for the user, by this action.
+    Park(SchedulerAction),
+    Nothing,
+}
+
+/// Replay the routing of the nodes `settled`, the last one to end first: a park
+/// is the one its completion decides, but for a loop to wait for ([`loops_first`]).
+pub fn left_to_route(
     pipeline: &PipelineDef,
     run_state: &RunState,
+    settled: &[String],
     frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     vars: &HashMap<String, serde_yaml::Value>,
-) -> bool {
+) -> LeftToRoute {
     let empty = HashMap::new();
-    let mut settled = run_state.nodes.values().filter(|n| {
-        n.status.is_settled_complete() && pipeline.nodes.iter().any(|def| def.id == n.node_id)
-    });
-    settled.any(|node| {
-        let id = node.node_id.as_str();
+    let mut parks = Vec::new();
+    for id in settled.iter().map(String::as_str) {
+        if !pipeline.nodes.iter().any(|def| def.id == id) {
+            continue;
+        }
         let fields = frontmatter_by_node.get(id).unwrap_or(&empty);
         let (by_node, only) = (frontmatter_by_node, None);
         let routed = route_outgoing_edges(pipeline, run_state, id, vars, fields, by_node, only);
         let released = released_in_lap(pipeline, run_state, id, by_node, vars);
-        let mut actions = routed.into_iter().chain(released);
-        actions.any(|a| !matches!(a, SchedulerAction::Interrupt { .. }))
-    })
+        for action in routed.into_iter().chain(released) {
+            if !matches!(action, SchedulerAction::Interrupt { .. }) {
+                return LeftToRoute::Work;
+            }
+            parks.push((id, action));
+        }
+    }
+    loops_first(pipeline, &mut parks);
+    match parks.into_iter().next() {
+        Some((_, park)) => LeftToRoute::Park(park),
+        None => LeftToRoute::Nothing,
+    }
 }
 
 /// How the routing of each settled producer of `End`, the exit of each bounded

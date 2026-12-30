@@ -19,8 +19,8 @@ use crate::domain::contract::wire::MAX_FRAME_BYTES;
 use crate::domain::contract::wire::{from_frame, to_frame};
 use crate::domain::contract::{
     AgentCall, AgentReply, AttemptKey, DeclaredSession, FromRunner, NodeCommand, NodeTail,
-    PurgeReport, Reply, RunPrepared, RunnerEvent, RunnerRequest, Sequenced, ToRunner, Welcome,
-    PROTOCOL_VERSION,
+    PurgeReport, Reply, RunPrepared, RunnerEvent, RunnerRequest, Sequenced, SessionOp, ToRunner,
+    Welcome, PROTOCOL_VERSION,
 };
 
 /// What the fake Runner received, and the sink it answers through.
@@ -73,6 +73,9 @@ pub(super) struct FakeEnd {
     pub(super) declares_on_hello: Mutex<Option<crate::domain::contract::HarnessVersions>>,
     /// The fake Runner answers every `Secrets` with an error.
     pub(super) refuse_secrets: Mutex<bool>,
+    /// What the fake Runner sends just before it answers the stop of a
+    /// session (CORE-727).
+    pub(super) before_stop_reply: Mutex<Option<FromRunner>>,
 }
 
 impl FakeEnd {
@@ -202,6 +205,16 @@ impl FrameLink for FakeLink {
                             seq: 1,
                             event: RunnerEvent::HarnessVersions { harnesses },
                         }));
+                    }
+                }
+                if let RunnerRequest::Session {
+                    op: SessionOp::Kill | SessionOp::ReapNode { .. },
+                    ..
+                } = &*request
+                {
+                    let first = self.0.before_stop_reply.lock().unwrap().take();
+                    if let Some(message) = first {
+                        self.0.send_from_runner(message);
                     }
                 }
                 let reply = self.0.answer(&request);

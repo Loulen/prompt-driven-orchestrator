@@ -17,6 +17,7 @@ mod reconciled;
 mod secrets;
 mod seed;
 mod sent_files;
+mod stopped_session;
 mod transcript_relay;
 
 use fake::*;

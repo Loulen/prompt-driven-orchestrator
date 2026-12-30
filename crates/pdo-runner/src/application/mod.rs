@@ -25,7 +25,7 @@ pub mod workspaces;
 pub use disk::{ProvidedDisk, RunnerPurge};
 pub use link::RunnerLink;
 pub use registry::{ProvidedRunner, RunnerConnector, RunnerRegistry};
-pub use runner::{LaunchError, Runner};
+pub use runner::{LaunchError, Runner, RunnerUnreachable};
 
 /// A future a port returns: boxed, so the port stays object-safe behind an
 /// `Arc<dyn …>` (ADR-0079).

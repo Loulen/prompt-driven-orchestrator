@@ -242,6 +242,7 @@ pub(super) async fn retry_as_resume(
     run_id: &str,
     node_id: &str,
     iter: Option<i64>,
+    on_ended: OnEndedRun,
 ) -> Option<Response> {
     let events = load_events(&state, run_id).await.ok()?;
     let run_state = projection::project(&events)?;
@@ -255,6 +256,7 @@ pub(super) async fn retry_as_resume(
         run_id.to_string(),
         node_id.to_string(),
         iter,
+        on_ended,
     ))
     .await;
     let status = response.status();

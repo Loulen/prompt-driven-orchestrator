@@ -45,7 +45,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::application::registry::{runner_name, Declaration, ProvidedRunner, RunnerConnector};
 use crate::application::relay::{AgentApi, NetworkGit};
-use crate::application::Runner;
+use crate::application::{Runner, RunnerUnreachable};
 use crate::domain::contract::wire::{RequestId, StreamId};
 use crate::domain::contract::{AttemptKey, DiskReport, Reply, Sequenced, OLDEST_PROTOCOL};
 use crate::domain::guarantees::ProbeCache;
@@ -84,14 +84,17 @@ impl RunnerConnector for RemoteWiring {
     }
 }
 
+/// The reply of the Runner, or why none will come.
+type Answered = Result<Reply, RunnerUnreachable>;
+
 /// One reply awaited.
 enum Pending {
-    Blocking(std::sync::mpsc::Sender<Reply>),
-    Async(tokio::sync::oneshot::Sender<Reply>),
+    Blocking(std::sync::mpsc::Sender<Answered>),
+    Async(tokio::sync::oneshot::Sender<Answered>),
 }
 
 impl Pending {
-    fn answer(self, reply: Reply) {
+    fn answer(self, reply: Answered) {
         match self {
             Pending::Blocking(tx) => {
                 let _ = tx.send(reply);

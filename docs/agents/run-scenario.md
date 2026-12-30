@@ -105,7 +105,11 @@ the embedded Runner (a killed child then leaves its sessions, which the `pdo run
 stops as inherited), or `PDO_DEMO_RUNNER_RELAUNCH=test-runner-b` to send it to a second Runner (its
 own `pdo runner` process, its own tmux socket, cloning under `runner-root/test-runner-b`).
 `PUT /ext/test/runners/relaunch` with `{"to": "test-runner-b"}` or `{"to": null}` (the embedded
-Runner) changes where the next relaunch goes while the demo runs (CORE-528), and
+Runner) changes where the next relaunch goes while the demo runs (CORE-528).
+`POST /ext/test/runners/relaunch-node` with `{"run_id": "<run>", "node_id": "<node>"}` relaunches a
+node lost with its Runner as the provider does, without a person: it answers
+`{"ok": true, "mechanism": "Resumed"|"Restarted"}`, or the refusal (`error`, `message`), once the
+relaunch is over.
 `GET /ext/test/runners/requests` lists every Affectation asked, with its `relaunch_of` and `actor`. To play
 a Runner presumed lost that **comes back** (CORE-502), add `PDO_DEMO_RUNNER_RELINK=signal`: freeze
 the child (`kill -STOP`), `POST …/presume-lost`, then thaw it (`kill -CONT`); its process links

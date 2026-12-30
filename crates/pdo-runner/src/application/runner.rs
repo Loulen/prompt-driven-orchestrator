@@ -12,6 +12,27 @@ use super::secrets::Secrets;
 use super::sessions::Sessions;
 use super::workspaces::Workspaces;
 
+/// The Runner did not answer: its link is closed or cannot be opened, or it
+/// stayed silent. Nothing says what it did of the command, and it is no
+/// refusal of that Runner: its provider may be about to declare it lost.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunnerUnreachable(pub String);
+
+impl RunnerUnreachable {
+    /// Whether `error` comes from a Runner that did not answer.
+    pub fn is_behind(error: &anyhow::Error) -> bool {
+        error.chain().any(|cause| cause.is::<Self>())
+    }
+}
+
+impl std::fmt::Display for RunnerUnreachable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for RunnerUnreachable {}
+
 /// Why a launch launched nothing.
 #[derive(Debug)]
 pub enum LaunchError {
@@ -114,4 +135,24 @@ pub trait Runner: Sessions + Workspaces + Secrets + Sandboxes + Reads + Send + S
 
     /// The events not yet acknowledged, for a test or a diagnostic.
     fn unacknowledged(&self) -> Vec<Sequenced>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::Context;
+
+    #[test]
+    fn a_runner_that_did_not_answer_is_told_from_one_that_refused() {
+        let silent = anyhow::Error::new(RunnerUnreachable("the link closed".into()));
+        assert!(RunnerUnreachable::is_behind(&silent));
+        let told = Err::<(), _>(silent)
+            .context("while it launched")
+            .unwrap_err();
+        assert!(RunnerUnreachable::is_behind(&told));
+        assert_eq!(format!("{told:#}"), "while it launched: the link closed");
+        assert!(!RunnerUnreachable::is_behind(&anyhow::anyhow!(
+            "the link closed"
+        )));
+    }
 }

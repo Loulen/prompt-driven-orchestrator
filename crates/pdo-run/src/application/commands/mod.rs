@@ -52,8 +52,8 @@ use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps, Spawn
 use crate::application::node_known::unknown_node;
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_run_pipeline_path;
-use crate::application::rearm_sandbox::{rearm_if, rearm_sandbox, rearm_to_reopen};
-use crate::application::reopen::append_reopen;
+use crate::application::rearm_sandbox::{rearm_as, rearm_if, rearm_sandbox, rearm_to_reopen};
+use crate::application::reopen::{append_reopen, IssuedCommand, OnEndedRun};
 use crate::application::scheduler::advance as run_advance;
 use crate::application::scheduler::frontmatter::resolve_completed_frontmatter;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
@@ -204,10 +204,25 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
         // Boxed: their futures are the largest of the dispatch, which a debug
         // build polls on a small stack.
         RunCommand::RestartNode { node_id, iter } => {
-            Box::pin(restart::restart_node(state, run_id, node_id, iter, None)).await
+            Box::pin(restart::restart_node(
+                state,
+                run_id,
+                node_id,
+                iter,
+                None,
+                OnEndedRun::Reopen,
+            ))
+            .await
         }
         RunCommand::RecoverNode { node_id, iter } => {
-            Box::pin(recover::recover_node(state, run_id, node_id, iter)).await
+            Box::pin(recover::recover_node(
+                state,
+                run_id,
+                node_id,
+                iter,
+                OnEndedRun::Reopen,
+            ))
+            .await
         }
         // Boxed, like the retry below: a spawn's future is large, and
         // `dispatch` reserves room for every arm's on a debug build's stack.
@@ -262,8 +277,9 @@ pub(crate) async fn retry_as_resume(
     run_id: &str,
     node_id: &str,
     iter: Option<i64>,
+    on_ended: OnEndedRun,
 ) -> Option<Response> {
-    resume_elsewhere::retry_as_resume(state, run_id, node_id, iter).await
+    resume_elsewhere::retry_as_resume(state, run_id, node_id, iter, on_ended).await
 }
 
 #[cfg(test)]

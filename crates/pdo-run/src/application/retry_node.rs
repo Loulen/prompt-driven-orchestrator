@@ -13,8 +13,8 @@ use crate::application::gesture;
 use crate::application::node::{primitives as node_primitives, spawn as node_spawn};
 use crate::application::node_known::unknown_node;
 use crate::application::operations::on_node;
-use crate::application::rearm_sandbox::{rearm_to_reopen, Refusal};
-use crate::application::reopen::{needs_reopen, preview_reopen};
+use crate::application::rearm_sandbox::{rearm_as, Refusal};
+use crate::application::reopen::{needs_reopen, preview_reopen, OnEndedRun};
 use crate::application::retry_reset::RetryReset;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
@@ -64,14 +64,19 @@ impl Runs {
         if let Err(denied) = self.authorize(actor, &question).await {
             return denied.into_response();
         }
-        self.retry_node_authorized(command).await
+        self.retry_node_authorized(command, OnEndedRun::Reopen)
+            .await
     }
 
     /// The retry of a node, once its caller is authorized (a person, or a
     /// Runner provider that proved the loss of its Runner, ADR-0133). A new
     /// Affectation it asks is asked as the Run's creator, whoever its caller
-    /// (CORE-528).
-    pub(crate) async fn retry_node_authorized(self: &Arc<Self>, command: RetryNode) -> Response {
+    /// (CORE-528). `on_ended`: whether that caller re-opens a Run that ended.
+    pub(crate) async fn retry_node_authorized(
+        self: &Arc<Self>,
+        command: RetryNode,
+        on_ended: OnEndedRun,
+    ) -> Response {
         let RetryNode {
             run_id,
             node_id,
@@ -103,10 +108,10 @@ impl Runs {
 
         // ADR-0133: « Relaunch node » of a node whose provided Runner was lost
         // resumes its conversation on its new Runner when the daemon holds it.
-        if let Some(resumed) =
-            crate::application::commands::retry_as_resume(state.clone(), &run_id, &node_id, iter)
-                .await
-        {
+        let (run, node) = (&run_id, &node_id);
+        let resumed =
+            super::commands::retry_as_resume(state.clone(), run, node, iter, on_ended).await;
+        if let Some(resumed) = resumed {
             return resumed;
         }
 
@@ -230,15 +235,15 @@ impl Runs {
             Ok((_, run)) => run,
             Err(refusal) => return *refusal,
         };
-        let rearmed = match rearm_to_reopen(state, as_projected).await {
+        let rearmed = match rearm_as(state, as_projected, on_ended).await {
             Ok(rearmed) => rearmed,
             Err(refused) => return refused.into_response(),
         };
 
         // FROM HERE ON THERE ARE SIDE EFFECTS: the Run is provably live, the sandbox is
         // ready, and the target exists.
-        if let Err(e) = rearmed.reopen(state).await {
-            return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
+        if let Err(refused) = rearmed.reopen_as(state, on_ended).await {
+            return refused.into_response();
         }
 
         // Retry is loop-aware, because a node's `iter` inside a region IS the lap index

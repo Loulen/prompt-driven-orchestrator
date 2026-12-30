@@ -2,8 +2,9 @@
 //! provider that proved the loss (ADR-0133, `Host::relaunch_node`). It is
 //! « Relaunch node » without a person: the Run moves to the Runner a new
 //! Affectation names, the node's conversation resumes from its Point de
-//! reprise when the daemon holds it, else it restarts. The core never asks
-//! it itself (ADR-0049).
+//! reprise when the daemon holds it, else it restarts. A Run that ended stays
+//! ended: only a person re-opens it (ADR-0009). The core never asks it itself
+//! (ADR-0049).
 
 use std::sync::Arc;
 
@@ -15,6 +16,7 @@ use tracing::info;
 
 use crate::application::affectation::iteration_lost_its_runner;
 use crate::application::events::{emit_run_event, load_events};
+use crate::application::reopen::OnEndedRun;
 use crate::application::retry_node::RetryNode;
 use crate::domain::event::EventKind;
 use crate::domain::projection;
@@ -24,7 +26,8 @@ use crate::Runs;
 
 impl Runs {
     /// Relaunch the node `request` names, interrupted with its Runner, as a
-    /// person's « Relaunch node » would: how it starts again, or why not.
+    /// person's « Relaunch node » would, unless its Run ended: how it starts
+    /// again, or why not.
     pub async fn relaunch_node(
         self: &Arc<Self>,
         request: &NodeRelaunch,
@@ -51,6 +54,19 @@ impl Runs {
             )
             .on_node(node_id));
         }
+        // Asked again where the relaunch would re-open the Run, which may end
+        // while it moves to its new Runner.
+        if state.status.is_terminal() {
+            return Err(SetAsideRefusal::new(
+                RELAUNCH_REFUSED,
+                format!(
+                    "run {run_id} is {:?}: nothing relaunched, only a person reopens a Run that \
+                     ended, by relaunching the node",
+                    state.status
+                ),
+            )
+            .on_node(node_id));
+        }
         emit_run_event(
             self,
             run_id,
@@ -69,7 +85,7 @@ impl Runs {
             node_id: node_id.to_string(),
             iter: None,
         };
-        let response = Box::pin(self.retry_node_authorized(command)).await;
+        let response = Box::pin(self.retry_node_authorized(command, OnEndedRun::Refuse)).await;
         let status = response.status();
         let body = axum::body::to_bytes(response.into_body(), 1 << 20)
             .await

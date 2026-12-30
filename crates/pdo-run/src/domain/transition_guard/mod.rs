@@ -168,7 +168,7 @@ impl std::fmt::Display for RejectReason {
     }
 }
 
-fn run_accepts_lifecycle(status: &RunStatus) -> bool {
+pub(crate) fn run_accepts_lifecycle(status: &RunStatus) -> bool {
     matches!(status, RunStatus::Running | RunStatus::AwaitingUser)
 }
 

@@ -3,12 +3,68 @@
 use anyhow::Result;
 
 use crate::application::events::append_event;
-use crate::application::events::load_events;
+use crate::application::events::{load_events, reload_run_state};
 use crate::application::node::primitives;
 use crate::application::paths::{resolve_run_pipeline_path, run_worktree};
-use crate::domain::{event, loop_region, projection, state};
+use crate::domain::{event, loop_region, projection, state, transition_guard};
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
+
+/// What a command that starts a node again does to a Run that ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnEndedRun {
+    /// A person's gesture: it re-opens the Run (ADR-0049).
+    Reopen,
+    /// The relaunch of a Runner provider: only a person re-opens a Run that
+    /// ended (ADR-0009 amended), it is refused.
+    Refuse,
+}
+
+impl OnEndedRun {
+    /// Why the command starts nothing in `run`, read now: it ended, or a
+    /// cancel paused it on the way to its end. Not [`needs_reopen`], also true
+    /// of a Run parked by the loss of its Runner, which a provider relaunches.
+    pub(crate) fn refusal(self, run: &state::RunState) -> Option<String> {
+        let refused = self == Self::Refuse && !transition_guard::run_accepts_lifecycle(&run.status);
+        refused.then(|| {
+            format!(
+                "run {} is {:?}: nothing relaunched, a person can relaunch the node",
+                run.run_id, run.status
+            )
+        })
+    }
+}
+
+/// The audit of a command that starts a node again, and what the command does
+/// to a Run that ended.
+#[derive(Debug)]
+pub struct IssuedCommand {
+    pub event: event::Event,
+    pub on_ended: OnEndedRun,
+}
+
+impl IssuedCommand {
+    /// Write the re-open an ended Run needs, asked of its log as it reads now,
+    /// then the audit. `Err`: refused, or the log refuses it. To call with the
+    /// admission lock held, which holds the end of the Run back; its pause,
+    /// the first step of a cancel, is held back here.
+    pub(crate) async fn write(self, state: &Runs, run_id: &str) -> Result<()> {
+        let _pause_held_back = state.hold_pause().await;
+        match reload_run_state(state, run_id).await {
+            Some((_, run)) => {
+                if let Some(why) = self.on_ended.refusal(&run) {
+                    anyhow::bail!(why);
+                }
+                embed_reopen_for_targeted_command(state, run_id, run).await?;
+            }
+            None if self.on_ended == OnEndedRun::Refuse => {
+                anyhow::bail!("run {run_id} cannot be read: nothing relaunched");
+            }
+            None => {}
+        }
+        append_event(state, &self.event).await.map(drop)
+    }
+}
 
 /// Embed a re-open in a **targeted** human command (ADR-0049): retry / restart /
 /// start / complete / inject on a terminal (or incident-parked) Run re-open it

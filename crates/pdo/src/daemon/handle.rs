@@ -21,6 +21,7 @@ pub struct DaemonHandle {
     pub(super) platform: Arc<pdo_platform::Platform>,
     pub(super) triggers: Arc<pdo_trigger::Triggers>,
     pub(super) settings: Arc<pdo_settings::Settings>,
+    pub(super) db: sqlx::SqlitePool,
 }
 
 impl DaemonHandle {
@@ -174,6 +175,12 @@ impl DaemonHandle {
                 .bus()
                 .publish(serde_json::json!({ "type": "test_flood", "seq": seq }));
         }
+    }
+
+    /// Close the database once the queries under way end: nothing this daemon
+    /// still runs reads or writes it any more, as if its process were killed.
+    pub async fn close_db(&self) {
+        self.db.close().await;
     }
 
     /// Force a Trigger's next fire into the past so the next

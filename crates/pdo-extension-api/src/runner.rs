@@ -47,7 +47,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Actor, AssignmentRefusal, NodeModel, PipelineNode};
+use crate::{Actor, AssignmentRefusal, FrameLink, FrameSink, NodeModel, PipelineNode};
 
 /// How a provider names one of its Runners. Opaque to the core, which only
 /// hands it back ([`RunnerProvider::open_link`]) and records it on the Run.
@@ -68,18 +68,6 @@ impl std::fmt::Display for RunnerId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)
     }
-}
-
-/// One message of the runner contract, as an extension carries it: the
-/// version of the contract it is written in and its body. The extension
-/// transports it as is (serialize the whole struct as JSON, for instance) and
-/// never reads the body.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RunnerFrame {
-    /// The version of the runner contract the body is written in.
-    pub protocol: u32,
-    /// The core's message.
-    pub body: serde_json::Value,
 }
 
 /// What the core asks a provider when a Run is created, or when a node of a
@@ -255,54 +243,6 @@ pub enum Assignment {
     Refused(AssignmentRefusal),
 }
 
-/// Why a frame could not be sent: the link is down.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinkDown(pub String);
-
-impl std::fmt::Display for LinkDown {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "runner link down: {}", self.0)
-    }
-}
-
-impl std::error::Error for LinkDown {}
-
-/// One end of a link, as the core sends through it.
-pub trait FrameLink: Send + Sync {
-    /// Send one frame to the other end. Must not block for long: queue it.
-    /// `Err` when the link is down; the core resends what must arrive once it
-    /// is back.
-    ///
-    /// The core may call it from any thread, and then wait for the reply on
-    /// that same thread: never from a worker of the daemon's tokio runtime,
-    /// so a link whose `send` wakes a task of that runtime (a writer task fed
-    /// by a channel) gets its frame written while the core waits. A caller of
-    /// the core that waits for a Runner's reply from async code moves off the
-    /// runtime's workers first (`spawn_blocking`).
-    ///
-    /// The core never sends a frame larger than 16 MiB once serialized as
-    /// JSON (a WebSocket transport's default frame limit): a transport
-    /// carries at least that much.
-    fn send(&self, frame: RunnerFrame) -> Result<(), LinkDown>;
-
-    /// Close the link. Nothing by default.
-    fn close(&self) {}
-}
-
-/// Where an end of a link hands what it receives: the core's.
-pub trait FrameSink: Send + Sync {
-    /// A frame from the other end, in the order it was sent. Hand it from a
-    /// thread of the extension's own (a reader thread), never from the
-    /// daemon's runtime: the core waits for some replies on that runtime's
-    /// threads. The core never blocks in it.
-    fn frame(&self, frame: RunnerFrame);
-
-    /// The link closed (the other end went away). The core stops sending
-    /// through it; in the daemon, it asks the provider for a new link at its
-    /// next command.
-    fn closed(&self, _detail: &str) {}
-}
-
 /// The Runners an extension provides, in the daemon.
 pub trait RunnerProvider: Send + Sync {
     /// Where the Run of `request` runs. Called once when a Run is created
@@ -346,11 +286,36 @@ pub trait RunnerProvider: Send + Sync {
     /// Why `run_id`, which waits for a place ([`Assignment::Wait`]), waits,
     /// as `reader` reads it (`None`: nobody known): the core shows it where
     /// the Run was created (`POST /runs`, `pdo run create`), under its place
-    /// in line. Asked once the Run is created and waits. Keep it quick: it is
-    /// on the creation's path. `None` by default: the Run waits for a place,
-    /// nothing more to say.
+    /// in line, and on the Run itself while it waits (`GET /runs/{id}`,
+    /// contract 1.9). Asked once the Run is created and waits, then at each
+    /// read of the Run. Keep it quick: it is on the creation's path. `None` by
+    /// default: the Run waits for a place, nothing more to say.
     fn wait_reason(&self, _run_id: &str, _reader: Option<&Actor>) -> Option<crate::WaitReason> {
         None
+    }
+
+    /// Why no Runner gives a Sandbox now, the embedded one included (contract
+    /// 1.9): the core then refuses a Run whose creation asks for one, before
+    /// [`assign`](Self::assign), and says where the choice comes from (the
+    /// Run, its Trigger, the default of the instance); New Run says it under
+    /// its Sandbox. A clause that ends « This Run asks for a Sandbox (full),
+    /// and … », without its full stop (« no Runner here gives one »). A Run
+    /// already there is untouched. Asked at each creation and with every
+    /// `GET /settings`: keep it quick, from memory. `None` by default (and on
+    /// a panic): the embedded Runner gives one.
+    fn no_sandbox(&self) -> Option<String> {
+        None
+    }
+
+    /// Whether the embedded Runner takes Runs (contract 1.9). `false`: the
+    /// core no longer keeps a Run there by itself, for want of a provided
+    /// Runner: a Run whose repository the Runner named cannot host, or a Run
+    /// without a repository, is refused with its reason. Only an explicit
+    /// [`Assignment::Embedded`] sends a Run there. A Run already there is
+    /// untouched. Keep it quick, from memory. `true` by default; a panic
+    /// counts as `false`.
+    fn embedded_takes_runs(&self) -> bool {
+        true
     }
 
     /// `runner` drains (ADR-0133): on its own stop signal, or because the

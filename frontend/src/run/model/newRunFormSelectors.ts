@@ -19,6 +19,27 @@ export interface SandboxState {
   inheritedDefaultReason: string | null;
   /** The Sandbox imposed on the daemon's machine, as the row words it; `null` without one. */
   sandboxFloor: SandboxFloorText | null;
+  /** « Off », as the row words it. */
+  offLabel: string;
+  /** Why the Run would be refused for its Sandbox, naming whose choice it is; `null` when it would not. */
+  sandboxRefusal: string | null;
+}
+
+/**
+ * The refusal the daemon would answer (its `create_run/no_sandbox.rs`), before the launch:
+ * no Runner gives a Sandbox, and this Run, this Trigger or the default asks for one.
+ */
+function sandboxRefusalText(
+  settings: InstanceSettings | null,
+  sandbox: string,
+  effective: string | null,
+  mode: "run" | "trigger",
+): string | null {
+  const why = settings?.sandbox_unavailable;
+  if (!why || !effective || effective === "off") return null;
+  const asks =
+    sandbox === "" ? "The default of the instance asks" : mode === "run" ? "This Run asks" : "This Trigger asks";
+  return `${asks} for a Sandbox (${effective}), and ${why}.`;
 }
 
 /** What the Sandbox row says while an extension imposes the Sandbox (*Plancher imposé*). */
@@ -99,14 +120,20 @@ export function sandboxState({
    * Run mode only. A Trigger resolves its sandbox when it FIRES, and today's Docker probe
    * says nothing about that moment.
    */
+  const sandboxRefusal = sandboxRefusalText(settings, sandbox, effectiveSandbox, mode);
   const sandboxDoomed = Boolean(
-    mode === "run" && dockerUnavailable && effectiveSandbox && effectiveSandbox !== "off",
+    mode === "run" && !sandboxRefusal && dockerUnavailable && effectiveSandbox && effectiveSandbox !== "off",
   );
 
   // #452: `default_sandbox` carries a `reason` when the winning tier names a profile that
   // does not resolve. Inheriting is now the default path in run mode, so that dangling name
   // is worth showing here — the create chokepoint 400s on it rather than falling back.
   const inheritedDefaultReason = sandbox === "" ? (settings?.default_sandbox.reason ?? null) : null;
+
+  // No Runner gives a Sandbox: the daemon's machine takes no Run, so its floor bears on none.
+  const sandboxFloor = settings?.sandbox_unavailable
+    ? null
+    : sandboxFloorText({ settings, sandbox, mode, noRepo, instanceDefaultSandbox, dockerUnavailable });
 
   return {
     dockerUnavailable,
@@ -117,7 +144,9 @@ export function sandboxState({
     effectiveSandbox,
     sandboxDoomed,
     inheritedDefaultReason,
-    sandboxFloor: sandboxFloorText({ settings, sandbox, mode, noRepo, instanceDefaultSandbox, dockerUnavailable }),
+    sandboxFloor,
+    offLabel: settings?.sandbox_unavailable ? "Off" : (sandboxFloor?.offLabel ?? "Off, on the host"),
+    sandboxRefusal,
   };
 }
 

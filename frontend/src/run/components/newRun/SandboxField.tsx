@@ -1,5 +1,5 @@
 import { Box, ChevronDown, Settings2, ShieldCheck, TriangleAlert } from "lucide-react";
-import { IconButton, TextTooltip } from "../../../shared/ui/kit";
+import { Button, IconButton, TextTooltip } from "../../../shared/ui/kit";
 import FormRow from "../../../shared/ui/FormRow";
 import type { NewRunForm } from "../../store/newRun/useNewRunForm";
 
@@ -8,20 +8,22 @@ import type { NewRunForm } from "../../store/newRun/useNewRunForm";
  * look, whose options are data (`GET /settings`); the reason a choice cannot
  * launch at the row's end, in a word, its sentence in the tooltip. While an
  * extension imposes the Sandbox on the daemon's machine, the row names it and
- * says under the select what the choice leads to.
+ * says under the select what the choice leads to. While no Runner gives a
+ * Sandbox, a choice that asks for one says why it would be refused, and is
+ * removed there.
  */
 export default function SandboxField({ form, onManageStagingProfiles }: { form: NewRunForm; onManageStagingProfiles?: () => void }) {
   const {
     mode, settings, settingsFailed, sandbox, setSandbox, dockerUnavailable, sandboxReason,
     sandboxProfiles, missingProfile, instanceDefaultSandbox, effectiveSandbox, sandboxDoomed,
-    inheritedDefaultReason, sandboxFloor,
+    inheritedDefaultReason, sandboxFloor, offLabel, sandboxRefusal,
   } = form;
   const needsDocker = sandboxFloor?.note?.kind === "needs-docker";
   return (
     <FormRow label="Sandbox" htmlFor="sandbox-select">
       <div className="ln-col ln-grow">
         <div className="ln-line">
-          <span className="ln-native ln-grow" data-invalid={missingProfile || sandboxDoomed || !!inheritedDefaultReason || needsDocker || undefined}>
+          <span className="ln-native ln-grow" data-invalid={missingProfile || sandboxDoomed || !!inheritedDefaultReason || needsDocker || !!sandboxRefusal || undefined}>
             <Box size={13} strokeWidth={1.5} className="ln-native__lead" aria-hidden />
             <select
               id="sandbox-select"
@@ -38,7 +40,7 @@ export default function SandboxField({ form, onManageStagingProfiles }: { form: 
                 {sandboxFloor?.defaultLabel ??
                   (mode === "run" && instanceDefaultSandbox ? `Default (${instanceDefaultSandbox})` : "Default")}
               </option>
-              <option value="off">{sandboxFloor?.offLabel ?? "Off, on the host"}</option>
+              <option value="off">{offLabel}</option>
               {sandboxProfiles.map((p) => (
                 <option key={p.name} value={p.name} disabled={dockerUnavailable}>
                   {dockerUnavailable ? `${p.name} (Docker unavailable)` : p.name}
@@ -114,6 +116,15 @@ export default function SandboxField({ form, onManageStagingProfiles }: { form: 
             />
           )}
         </div>
+        {sandboxRefusal && (
+          <span className="ln-err ln-refusal" role="alert" data-testid="sandbox-refusal">
+            <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
+            <span>{sandboxRefusal}</span>
+            <Button size="sm" onClick={() => setSandbox("off")} data-testid="sandbox-remove">
+              Remove the Sandbox
+            </Button>
+          </span>
+        )}
         {sandboxFloor?.note && (
           <span
             className={needsDocker ? "ln-faint ln-defaults ln-note--await" : "ln-faint ln-defaults"}

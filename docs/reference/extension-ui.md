@@ -231,6 +231,12 @@ selected Run, or when its repository belongs to no Projet.
   form: the Settings' Save footer is hidden while the page is on screen. Nothing without a
   contribution.
 - **Context**: `PageContext` ([Pages](#pages)); `navigate(path)` changes `context.path`.
+- **Mark** (contract 1.9): a page that declares a `counter` (`UiContribution::with_counter`, read as
+  the [counter of an icon](#topbarend), for the current Actor and again at each event of the
+  extension) marks its rail entry with a warning triangle while its count is above 0, `detail` as
+  the mark's tooltip. The Settings' icon of the top bar then shows the sum of the counts of these
+  pages, their `detail`s in its tooltip. For what an Actor should see without opening the
+  Settings: answer 0 to who has nothing to do about it.
 - **Deep link**: `#/ext/<extension>/settings/page/<path>` opens the Settings on the page. As
   for the other page locations, the link names the extension's **first** page there: an
   extension with two Settings pages reaches the second from its rail entry, not by link.

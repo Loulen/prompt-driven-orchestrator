@@ -22,6 +22,7 @@ pub mod freeze;
 pub(crate) mod launch;
 mod materialize;
 pub mod naming;
+mod no_sandbox;
 mod payload;
 mod pipeline_copy;
 pub(crate) mod project;
@@ -216,6 +217,7 @@ impl Runs {
         // CORE-383: where the Run's folders go, decided once here by the
         // Racine des Runs and frozen with it.
         let sandbox = freeze::sandbox(self, &req, defaults.default_sandbox.clone()).await?;
+        no_sandbox::check(self.runners(), &run_id, &req, &sandbox.mode)?;
         // CORE-388: where the Run runs, asked once its target and sandbox are
         // resolved and before any of it exists: the Runner it is assigned to
         // makes its workspace.

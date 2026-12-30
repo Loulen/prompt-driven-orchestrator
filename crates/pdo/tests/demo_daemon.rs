@@ -119,7 +119,13 @@
 //!   start; `PUT /ext/test/runners/wait-reason` with `{"reason", "remedy"?,
 //!   "link"?}` has `POST /runs` and `pdo run create` give it for every Run
 //!   that waits from then on, `{"panic": true}` plays a provider that panics,
-//!   `null` takes it back.
+//!   `null` takes it back. The Run's page says it too, a `"link_label"` naming
+//!   the button of its link.
+//! - No Sandbox (`RunnerProvider::no_sandbox`): `PUT /ext/test/runners/no-sandbox
+//!   {"why": "no Runner here gives one"}` has the core refuse the Runs that ask
+//!   for a Sandbox, New Run say it under its Sandbox; `{"why": null}` takes it back.
+//! - The mark of its Settings page (`counter` on `settings/page`): `PUT
+//!   /ext/test/attention {"count": 1, "detail": "…"}`, `{"count": 0}` takes it back.
 //!
 //! Its Destinations de bug report (API 0.28): « Test inbox » (accepts the
 //! prompts) and « Test board »; a report sent there is readable at `GET

@@ -13,7 +13,7 @@ import type { ExtensionEntry } from "../generated/ExtensionEntry";
 import type { UiContribution } from "../generated/UiContribution";
 import ExtensionContextProvider from "./ExtensionContextProvider";
 import ExtensionTopbarEnd from "./ExtensionTopbarEnd";
-import { badgeOf, COUNTER_SETTLE_MS, counterDescription, isEventOf } from "./pageCounter";
+import { badgeOf, COUNTER_SETTLE_MS, counterDescription, isEventOf, useSettingsAttention } from "./pageCounter";
 import { hostReactMajor } from "./shared";
 import { resetExtensions, setBundleLoader } from "./store";
 
@@ -238,5 +238,29 @@ describe("the events of an extension", () => {
     expect(isEventOf({ type: "hosted_session_changed", session: { id: "s", extension: "b" } }, "demo")).toBe(false);
     expect(isEventOf({ type: "hosted_live_artifacts_changed", extension: "demo" }, "demo")).toBe(true);
     expect(isEventOf({ type: "pipeline_changed" }, "demo")).toBe(false);
+  });
+});
+
+describe("the counters of the pages of settings/page, on the Settings' icon", () => {
+  function Attention() {
+    const { count, detail } = useSettingsAttention();
+    return <p data-testid="attention">{`${count} ${detail ?? "-"}`}</p>;
+  }
+
+  it("sums them, their details in line, and follows their extension's events", async () => {
+    answers = [{ count: 1, detail: "One rule to review" }, { count: 0 }];
+    const settings = (id: string, counter?: string) => ({ ...page(id, counter), location: "settings/page" }) as UiContribution;
+    // A page of another location, one without counter and one that fails count for nothing.
+    serve([
+      extension("demo", [settings("a", "/ext/demo/counter"), settings("b"), settings("c", "/ext/demo/missing"), page("d", "/ext/demo/missing")]),
+    ]);
+    render(
+      <ExtensionContextProvider selectedRun={null} runs={[]} projects={[]}>
+        <Attention />
+      </ExtensionContextProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("attention")).toHaveTextContent("1 One rule to review"));
+    emit({ type: "extension_event", extension: "demo" });
+    await waitFor(() => expect(screen.getByTestId("attention")).toHaveTextContent("0 -"));
   });
 });

@@ -244,7 +244,10 @@ async fn the_three_ways_to_create_a_run_apply_the_floor_alike() {
     let multipart = i.create_multipart(Some("off")).await;
     let fired = i.fire(Some("off")).await;
     for run_id in [&id_of(&json), &id_of(&multipart), &fired] {
-        assert_off_waits(&run_state(i.daemon(), run_id).await);
+        let run = run_state(i.daemon(), run_id).await;
+        assert_off_waits(&run);
+        // Its page says it too, whoever created it and each time it is read.
+        assert_eq!(run["waiting"]["reason"], reason, "{run:#}");
     }
 
     // The provider is told the embedded Runner is out for these alone.

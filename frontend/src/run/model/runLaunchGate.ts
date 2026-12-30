@@ -25,6 +25,8 @@ export interface RunLaunchGateInput {
   hasRequiredPrompt: boolean;
   missingProfile: boolean;
   sandboxDoomed: boolean;
+  /** Why the Run would be refused for its Sandbox, if it would. */
+  sandboxRefusal: string | null;
   secondariesReady: boolean;
   provisioningValid: boolean;
   provisioningBlockReason?: string;
@@ -46,6 +48,7 @@ export function runLaunchGate(input: RunLaunchGateInput): RunLaunchGate {
   const { noRepo, launchProject, primaryInProject, ambiguousReason, repoValid, repoError, provisioningValid } = input;
   const noRepoReason = noRepo ? noRepoBlockReason(input.projectId) : undefined;
   const canLaunch =
+    !input.sandboxRefusal &&
     (noRepo || provisioningValid) &&
     input.envValid &&
     !input.attachmentsOverLimit &&
@@ -69,8 +72,9 @@ export function runLaunchGate(input: RunLaunchGateInput): RunLaunchGate {
       : undefined;
   // Notion #7: the reason the disabled Launch spells out; a path refused on its own gives the field's.
   const repoReason = repoValid === false && repoError ? repoError : (outsideProjectReason ?? ambiguousReason);
+  const refusal = input.sandboxRefusal ?? undefined;
   const launchBlockReason = noRepo
-    ? noRepoReason
-    : (repoReason ?? (provisioningValid ? undefined : input.provisioningBlockReason));
+    ? (noRepoReason ?? refusal)
+    : (repoReason ?? refusal ?? (provisioningValid ? undefined : input.provisioningBlockReason));
   return { canLaunch, launchBlockReason, outsideProjectReason, noRepoReason };
 }

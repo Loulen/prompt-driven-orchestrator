@@ -468,12 +468,14 @@ describe("deriveLoopRegions — collection regions (#151)", () => {
     expect(finished.counterText).toBe("1/1 items");
   });
 
-  it("falls back to the bare lap count when the region has no projected state", () => {
-    // Between the run starting and the fan-out resolving its `over` list there is
-    // no `collection_states` entry; the badge must degrade, never print `1/0`.
-    expect(deriveLoopRegions(collectionPipeline(), liveRun(1))[0].counterText).toBe(
-      "1 items",
-    );
+  it("shows no count on a collection that never fanned out (CORE-722)", () => {
+    // Its branch was not taken: `fixer` was skipped at lap 1, and no item ran. The
+    // same before its producer ends, when nothing says how many items there are.
+    const run = liveRun(1);
+    run.nodes.fixer!.status = "skipped";
+    expect(deriveLoopRegions(collectionPipeline(), run)[0].counterText).toBe("over issues");
+    run.nodes = {};
+    expect(deriveLoopRegions(collectionPipeline(), run)[0].counterText).toBe("over issues");
   });
 
   it("does not attach a loop badge to a node that is no member", () => {

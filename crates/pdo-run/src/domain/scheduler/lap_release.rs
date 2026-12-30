@@ -80,7 +80,8 @@ impl<'a> Laps<'a> {
     /// The nodes that may have waited for a member of `region`: the members
     /// behind `lap`, and the nodes it feeds that never ran. Not `End`, evaluated
     /// again after each completion ([`end_reached_action`]), nor a `loop` or a
-    /// `switch`, which no session runs.
+    /// `switch`, which no session runs, nor a collection with its list: it starts
+    /// all its items, not one lap ([`released_collections`]).
     fn waiting(&self, region: &LoopRegion, lap: i64) -> Vec<&'a str> {
         let entry = entry(self.pipeline, region);
         self.pipeline
@@ -93,6 +94,10 @@ impl<'a> Laps<'a> {
                 )
             })
             .map(|n| n.id.as_str())
+            .filter(|id| {
+                !crate::domain::loop_region::collection_region_for_member(self.pipeline, id)
+                    .is_some_and(|region| is_fed(*self, region))
+            })
             .filter(|id| {
                 let node = self.run_state.nodes.get(*id);
                 if is_member(region, id) {

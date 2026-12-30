@@ -320,53 +320,71 @@ pub(super) fn replay_left_loops(
 ) -> Vec<SchedulerAction> {
     let empty = HashMap::new();
     let mut actions = Vec::new();
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
     let regions = pipeline.loops.iter();
     for region in regions.filter(|r| only.is_none_or(|id| r.id == id)) {
-        let lap = run_state
-            .loop_states
-            .get(region.id.as_str())
-            .map_or(1, |ls| ls.current_iter);
-        for member in &region.members {
-            let Some(settled) = run_state.nodes.get(member.as_str()).filter(|n| {
-                n.status.is_settled_complete()
-                    && !n.pruned
-                    && n.iter >= lap
-                    && !run_state.forced_routes.contains_key(member.as_str())
-            }) else {
-                continue;
-            };
-            let fields = frontmatter_by_node.get(member).unwrap_or(&empty);
-            let outgoing: Vec<_> = pipeline
-                .edges
-                .iter()
-                .filter(|e| e.source.node == *member)
-                .collect();
-            let guard_vars = vars_under_cap(run_state, region, vars);
-            let back_edge = edge_router::fired_edges(&outgoing, fields, &guard_vars, settled.iter)
-                .into_iter()
-                .find(|e| {
-                    // `None` for a collection: its barrier is replayed apart.
-                    crate::domain::loop_region::bounded_region_reentered_by_edge(
-                        pipeline,
-                        member,
-                        &e.target.node,
-                    )
-                    .is_some_and(|r| r.id == region.id)
-                });
-            if let Some(edge) = back_edge {
-                actions.extend(handle_region_reentry(
-                    pipeline,
-                    run_state,
-                    region,
-                    &edge.target.node,
-                    member,
-                    settled.iter,
-                    fields,
-                    frontmatter_by_node,
-                    vars,
-                ));
-            }
+        for (settled, entry) in closing_members(laps, region) {
+            let member = settled.node_id.as_str();
+            actions.extend(handle_region_reentry(
+                pipeline,
+                run_state,
+                region,
+                entry,
+                member,
+                settled.iter,
+                frontmatter_by_node.get(member).unwrap_or(&empty),
+                frontmatter_by_node,
+                vars,
+            ));
         }
     }
     actions
+}
+
+/// The members whose back-edge fired at the region's current lap, each with the
+/// entry it asks another lap of ([`replay_left_loops`]).
+pub(super) fn closing_members<'a>(
+    laps: Laps<'a>,
+    region: &pdo_pipeline::domain::pipeline::LoopRegion,
+) -> Vec<(&'a crate::domain::state::NodeState, &'a str)> {
+    let (pipeline, run_state, empty) = (laps.pipeline, laps.run_state, HashMap::new());
+    let lap = run_state
+        .loop_states
+        .get(region.id.as_str())
+        .map_or(1, |ls| ls.current_iter);
+    let settled = region.members.iter().filter_map(|member| {
+        run_state.nodes.get(member.as_str()).filter(|n| {
+            n.status.is_settled_complete()
+                && !n.pruned
+                && n.iter >= lap
+                && !run_state.forced_routes.contains_key(member.as_str())
+        })
+    });
+    settled
+        .filter_map(|node| {
+            let fields = laps.frontmatter_by_node.get(&node.node_id);
+            let outgoing: Vec<_> = pipeline
+                .edges
+                .iter()
+                .filter(|e| e.source.node == node.node_id)
+                .collect();
+            let guard_vars = vars_under_cap(run_state, region, laps.vars);
+            let fired = edge_router::fired_edges(
+                &outgoing,
+                fields.unwrap_or(&empty),
+                &guard_vars,
+                node.iter,
+            );
+            let back_edge = fired.into_iter().find(|e| {
+                // `None` for a collection: its barrier is replayed apart.
+                crate::domain::loop_region::bounded_region_reentered_by_edge(
+                    pipeline,
+                    &node.node_id,
+                    &e.target.node,
+                )
+                .is_some_and(|r| r.id == region.id)
+            });
+            back_edge.map(|e| (node, e.target.node.as_str()))
+        })
+        .collect()
 }

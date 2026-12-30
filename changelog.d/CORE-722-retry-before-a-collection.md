@@ -8,3 +8,7 @@ level: patch
   cleared.
 - A node fed by a collection and by another branch no longer waits forever when the Run does not
   take the branch to the collection.
+- A collection fed by several nodes now waits for all of them, then plays the list of the one that
+  carries it. It used to start on the first node to complete, and to play nothing when that one had
+  no list.
+- On a Run, the badge of a collection that never started its items no longer shows a count.

@@ -765,6 +765,10 @@ mod retry_collection_item;
 #[path = "retry_before_collection.rs"]
 mod retry_before_collection;
 
+// What feeds a collection, and what it holds behind a loop (CORE-722).
+#[path = "collection_feeders.rs"]
+mod collection_feeders;
+
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;
 

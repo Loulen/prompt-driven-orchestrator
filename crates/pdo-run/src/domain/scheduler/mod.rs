@@ -3,12 +3,13 @@
 //! application's interpreter executes those actions; nothing here does I/O.
 //!
 //! - [`edges`]: what a completed node's outgoing edges ask for.
-//! - [`regions`], [`loops`], [`collections`]: the loop regions, the legacy
-//!   `loop` node, the collection fan-out and its barrier; [`region_caps`]: the
-//!   caps a bounded region applies.
+//! - [`regions`], [`loops`]: the loop regions, the legacy `loop` node;
+//!   [`region_caps`]: the caps a bounded region applies.
+//! - [`collection_entry`], [`collections`]: a collection's fan-out, its barrier.
 //! - [`diagnostics`]: why a convergence went `unrouted`.
 //! - [`liveness`]: the nodes the Run can no longer reach; [`forced_route`]: the
-//!   ones a `force_route` is about to launch.
+//!   ones a `force_route` is about to launch; [`untaken_branch`]: the skipped
+//!   ones a loop out of laps may still lead to.
 //! - [`lap_in_progress`]: what the lap in progress of a bounded loop still owes
 //!   to the nodes that wait in it, or after it; [`lap_release`]: what starts
 //!   when it no longer does.
@@ -19,6 +20,9 @@
 
 #[cfg(test)]
 mod collection_end_tests;
+mod collection_entry;
+#[cfg(test)]
+mod collection_entry_tests;
 #[cfg(test)]
 mod collection_not_taken_tests;
 mod collections;
@@ -56,7 +60,9 @@ mod loop_exit_tests;
 mod loops;
 mod region_caps;
 mod regions;
+mod untaken_branch;
 
+pub use collection_entry::*;
 pub use collections::*;
 use diagnostics::*;
 pub use diagnostics::{is_park_of_a_loop, loops_first, waits_with_its_loop};
@@ -71,6 +77,7 @@ pub use loops::*;
 pub use region_caps::*;
 use regions::*;
 pub use regions::{refused_loop, starts_a_lap};
+use untaken_branch::*;
 
 use std::collections::{HashMap, HashSet};
 

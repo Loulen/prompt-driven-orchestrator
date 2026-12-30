@@ -270,7 +270,7 @@ pub fn collection_fanout(
 }
 
 /// The member a collection region spawns once per item.
-fn collection_entry(pipeline: &PipelineDef, region: &LoopRegion) -> String {
+pub(crate) fn collection_entry(pipeline: &PipelineDef, region: &LoopRegion) -> String {
     graph_resolver::region_entry(pipeline, &region.members)
         .or_else(|| region.members.first().cloned())
         .unwrap_or_default()

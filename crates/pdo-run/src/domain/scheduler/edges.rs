@@ -249,14 +249,13 @@ pub(super) fn route_outgoing_edges(
         ) {
             // Entry into a `collection` region from outside: the region engine,
             // not the generic forward-spawn path, owns the spawn — it fans the
-            // entry out once per item of the frontmatter's `over` list.
+            // entry out once per item of the `over` list, when nothing else that
+            // feeds it is still to come.
             actions.extend(handle_collection_entry(
-                pipeline,
-                run_state,
+                Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars),
                 region,
-                frontmatter_fields,
-                frontmatter_by_node,
-                resolved_vars,
+                Some((completed_node_id, frontmatter_fields)),
+                &[],
             ));
         } else {
             let target_node = pipeline.nodes.iter().find(|n| n.id == *target_id);

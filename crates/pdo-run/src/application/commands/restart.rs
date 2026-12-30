@@ -46,7 +46,9 @@ pub(super) async fn restart_node(
     // so the guard below sees a live Run — no "resume then restart" race. The
     // guard reads a PREVIEW of that re-open: a refused restart must leave a
     // Completed Run completed, so the re-open is written only once allowed.
-    let preview = projection::project(&events)
+    let projected = projection::project(&events);
+    let preview = projected
+        .clone()
         .map(|rs| crate::application::reopen::preview_reopen(&events, rs));
     let restart_probe = event::Event {
         id: None,
@@ -198,12 +200,15 @@ pub(super) async fn restart_node(
     // FROM HERE ON THERE ARE SIDE EFFECTS.
 
     // Every probe passed: bring the container of an ended Run up, then write the
-    // re-open the preview assumed. Both are asked of the log as it reads now (the
-    // move to another Runner takes a while), not of the preview, which reads live
-    // already and so would need no re-open.
-    let as_projected = match load_projected(&state, &run_id).await {
-        Ok((_, run)) => run,
-        Err(refusal) => return *refusal,
+    // re-open the preview assumed. Both are asked of the state as projected, not
+    // of the preview, which reads live already and so would need no re-open.
+    let as_projected = match (projected, on_ended) {
+        (Some(run), OnEndedRun::Reopen) => run,
+        // The Run may have ended while it moved to another Runner.
+        _ => match load_projected(&state, &run_id).await {
+            Ok((_, run)) => run,
+            Err(refusal) => return *refusal,
+        },
     };
     let rearmed = match rearm_as(&state, as_projected, on_ended).await {
         Ok(rearmed) => rearmed,

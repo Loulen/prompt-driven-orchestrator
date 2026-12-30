@@ -1118,6 +1118,9 @@ impl RunnerProvider for Provider {
                 cmd.env_remove(key);
             }
         }
+        // Its git reads the `.gitconfig` of its own HOME: a PDO node, where
+        // these tests may run, names another one.
+        cmd.env_remove("GIT_CONFIG_GLOBAL");
         for key in &setup.env_remove {
             cmd.env_remove(key);
         }

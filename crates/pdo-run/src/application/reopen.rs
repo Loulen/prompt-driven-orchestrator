@@ -50,11 +50,17 @@ impl IssuedCommand {
     /// the first step of a cancel, is held back here.
     pub(crate) async fn write(self, state: &Runs, run_id: &str) -> Result<()> {
         let _pause_held_back = state.hold_pause().await;
-        if let Some((_, run)) = reload_run_state(state, run_id).await {
-            if let Some(why) = self.on_ended.refusal(&run) {
-                anyhow::bail!(why);
+        match reload_run_state(state, run_id).await {
+            Some((_, run)) => {
+                if let Some(why) = self.on_ended.refusal(&run) {
+                    anyhow::bail!(why);
+                }
+                embed_reopen_for_targeted_command(state, run_id, run).await?;
             }
-            embed_reopen_for_targeted_command(state, run_id, run).await?;
+            None if self.on_ended == OnEndedRun::Refuse => {
+                anyhow::bail!("run {run_id} cannot be read: nothing relaunched");
+            }
+            None => {}
         }
         append_event(state, &self.event).await.map(drop)
     }

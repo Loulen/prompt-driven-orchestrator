@@ -146,7 +146,9 @@ async fn a_run_cancelled_as_its_relaunch_reopens_it_stays_cancelled() {
     assert_nothing_started_again(&w);
 }
 
-/// The pause of a cancel is in the log, its locks still held.
+/// The pause of a cancel is in the log, its lock still held: the paused Run
+/// refuses the relaunch before it takes any lock (the test above and the
+/// resume below reach them).
 #[tokio::test]
 async fn a_relaunch_during_the_pause_of_a_cancel_is_refused_without_a_deadlock() {
     let w = lost().await;

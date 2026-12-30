@@ -48,6 +48,7 @@ impl ReviewRuns for ContextRuns {
         Box::pin(async move {
             append_event(&self.0, event)
                 .await
+                .map(drop)
                 .map_err(|e| e.to_string())
         })
     }

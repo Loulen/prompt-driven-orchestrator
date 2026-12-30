@@ -18,6 +18,17 @@ use crate::domain::run_projects::RunProjects;
 use crate::domain::run_worktrees::RunWorktreeBook;
 use crate::domain::transition_guard::{validate_transition, Verdict};
 
+/// What became of an event handed to [`AppendEvent::execute`]. An emitter whose
+/// next write depends on this one reads it: a no-op settles nothing, and the
+/// tail belongs to whoever wrote the event first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Appended {
+    /// Stored, then published.
+    Written,
+    /// The transition guard found nothing to do: neither stored nor published.
+    NoOp { reason: String },
+}
+
 pub struct AppendEvent {
     store: Arc<dyn EventStore>,
     bus: Arc<dyn EventBus>,
@@ -58,14 +69,14 @@ impl AppendEvent {
     /// against the freshly projected state, so no emitter can bypass the
     /// guard. It protects only the log: an emitter with side effects (spawn,
     /// merge) must also validate before acting. A no-op verdict appends
-    /// nothing and is not an error; a rejection is.
+    /// nothing and is not an error ([`Appended::NoOp`]); a rejection is.
     ///
     /// The single point that names, on the events of a gesture, the Actor
     /// who made it ([`crate::application::gesture`]), and the one that
     /// records the Projet of a Run that starts (API 0.36): once the event is
     /// stored, before the bus announces it, so whoever hears of the Run can
     /// read its Projet.
-    pub async fn execute(&self, event: &Event) -> anyhow::Result<()> {
+    pub async fn execute(&self, event: &Event) -> anyhow::Result<Appended> {
         let stamped = crate::application::gesture::stamped(event);
         let event = stamped.as_ref().unwrap_or(event);
         if event.is_node_transition() || event.kind == EventKind::RunCompleted {
@@ -74,7 +85,7 @@ impl AppendEvent {
                 Verdict::Allow => {}
                 Verdict::NoOp { reason } => {
                     info!("append_event no-op ({:?}): {reason}", event.kind);
-                    return Ok(());
+                    return Ok(Appended::NoOp { reason });
                 }
                 Verdict::Reject { reason } => {
                     anyhow::bail!("transition rejected ({:?}): {reason}", event.kind);
@@ -87,7 +98,7 @@ impl AppendEvent {
             self.run_projects.record(&event.run_id, project_id);
         }
         self.bus.publish(event.bus_message());
-        Ok(())
+        Ok(Appended::Written)
     }
 
     /// Keep the names (API 0.37) and the worktree (API 0.38) an extension

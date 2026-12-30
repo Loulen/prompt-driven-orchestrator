@@ -8,7 +8,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use tracing::info;
 
-use crate::application::complete_node::completion_head_gate;
+use crate::application::append_event::Appended;
+use crate::application::complete_node::{completion_head_gate, CompletionHeadStop};
 use crate::application::events::append_event;
 use crate::application::events::load_projected;
 use crate::application::gesture;
@@ -92,8 +93,16 @@ impl Runs {
                 serde_json::json!({ "skipped": true, "reason": reason }),
             )),
         };
-        if let Err(e) = append_event(state, &node_completed).await {
-            return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
+        match append_event(state, &node_completed).await {
+            Ok(Appended::Written) => {}
+            // Another completion landed since the check above: the Run is its
+            // to end, and `RunSkipped` would overwrite that end.
+            Ok(Appended::NoOp { reason }) => {
+                return CompletionHeadStop::NoOp { reason }.into_response();
+            }
+            Err(e) => {
+                return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
+            }
         }
 
         // Same self-cancellation window as `node_done`: the reap kills `pdo skip`'s own

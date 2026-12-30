@@ -20,6 +20,7 @@ pub use delivery::{
 };
 pub use outcome::*;
 
+use crate::application::append_event::Appended;
 use crate::application::events::append_event;
 use crate::application::events::load_events;
 use crate::application::events::run_is_forgotten;
@@ -311,19 +312,29 @@ pub async fn complete_node_iteration(
         payload: source.payload(),
     };
 
-    if let Err(e) = append_event(state, &event).await {
-        release_delivery(state, ended.as_ref());
-        // CORE-527: a throttled Restart that lands between the head and this
-        // append makes the node `waiting`: the append's guard refuses it, and
-        // the refusal keeps its name instead of reading as a breakdown.
-        if let Some(refusal) = waiting_refusal(state, &run_id, &node_id, iter).await {
-            return CompletionAttempt::refused(refusal);
+    let appended = match append_event(state, &event).await {
+        Ok(appended) => appended,
+        Err(e) => {
+            release_delivery(state, ended.as_ref());
+            // CORE-527: a throttled Restart that lands between the head and this
+            // append makes the node `waiting`: the append's guard refuses it, and
+            // the refusal keeps its name instead of reading as a breakdown.
+            if let Some(refusal) = waiting_refusal(state, &run_id, &node_id, iter).await {
+                return CompletionAttempt::refused(refusal);
+            }
+            return CompletionAttempt::refused(
+                completion_refusal::CompletionRefusal::AppendFailed {
+                    error: e.to_string(),
+                },
+            );
         }
-        return CompletionAttempt::refused(completion_refusal::CompletionRefusal::AppendFailed {
-            error: e.to_string(),
-        });
-    }
+    };
     settle_delivery(state, ended.as_ref());
+    // Another completion landed since the head: its own tail ends the Run, as
+    // `skipped` when it was a `pdo skip`. A second tail would end it otherwise.
+    if let Appended::NoOp { reason } = appended {
+        return CompletionAttempt::NoOp { reason };
+    }
 
     // The pane is frozen before the answer: a script's shell exits right after it.
     freeze_node_pane(state, &run_dir, &run_id, &node_id, iter);

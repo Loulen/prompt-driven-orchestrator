@@ -675,12 +675,9 @@ async fn done_with_auto_false_records_plain_node_completed() {
 /// Idempotence hook ↔ fallback (the property that makes `pdo complete --auto`
 /// safe to run on *every* turn end): once a node is complete, a second `…/done`
 /// with `auto: true` — the hook firing after the sweep already won, say — records
-/// **no second terminal event** and leaves the node completed. The daemon's exact
-/// status here is topology-dependent (a legal-duplicate `NoOp` 200 while the run
-/// is still live — proven source-agnostically in `cli_complete_does_not_panic` —
-/// or the terminal-run refusal once the run has advanced to `Completed`); either
-/// way the hook's `; exit 0` neutralises it and, crucially, the completion guard
-/// never doubles the terminal event.
+/// **no second terminal event** and leaves the node completed. The daemon answers
+/// the no-op of a legal duplicate, `200`, whether the run is still live or has
+/// already advanced to `Completed` (ADR-0035).
 #[tokio::test]
 async fn a_repeat_auto_completion_never_doubles_the_terminal_event() {
     if !tmux_available() {
@@ -717,13 +714,10 @@ async fn a_repeat_auto_completion_never_doubles_the_terminal_event() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
-    // Second auto-completion. Never a 5xx breakdown (that would be the daemon
-    // failing to decide), and — the load-bearing assertion — no double completion.
+    // Second auto-completion: a legal duplicate, and — the load-bearing
+    // assertion — no double completion.
     let second = post_done(&daemon.url(), &run_id, NODE_ID, 1, true).await;
-    assert!(
-        second < 500,
-        "a repeat auto-completion must get a verdict, not a 5xx breakdown; got {second}"
-    );
+    assert_eq!(second, 200, "a repeat auto-completion is a no-op");
     assert_eq!(
         node_status(&daemon.url(), &run_id, NODE_ID)
             .await

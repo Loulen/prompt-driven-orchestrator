@@ -110,6 +110,7 @@ pub struct Fixture {
     pub deletions: Arc<RecordingDeletions>,
     pub git: Arc<FakeGit>,
     pub source_tree: Arc<RecordingSourceTree>,
+    pub files: Arc<FakeFiles>,
     pub skills: Arc<ScriptedSkills>,
     pub host: Arc<RecordingHost>,
 }
@@ -138,6 +139,7 @@ fn build_with(host: RecordingHost) -> Fixture {
     let deletions = Arc::new(RecordingDeletions::default());
     let git = Arc::new(FakeGit::default());
     let source_tree = Arc::new(RecordingSourceTree::default());
+    let files = Arc::new(FakeFiles::default());
     let skills = Arc::new(ScriptedSkills::default());
     let host = Arc::new(host);
     let workspace = Workspace::new(
@@ -150,7 +152,7 @@ fn build_with(host: RecordingHost) -> Fixture {
             deletions: deletions.clone(),
             git: git.clone(),
             source_tree: source_tree.clone(),
-            files: Arc::new(NoFiles),
+            files: files.clone(),
             clones_folder: Arc::new(FixedClonesFolder),
             skills: skills.clone(),
         },
@@ -165,6 +167,7 @@ fn build_with(host: RecordingHost) -> Fixture {
         deletions,
         git,
         source_tree,
+        files,
         skills,
         host,
     }

@@ -335,13 +335,20 @@ async fn an_isolated_node_whose_sub_worktree_is_gone_resumes_in_a_new_one_and_is
 
 #[tokio::test]
 async fn a_node_interrupted_before_a_person_set_its_run_aside_resumes_its_conversation() {
-    let f = fixture(SIDE_BY_SIDE_YAML, Some(RUNNER_B)).await;
+    let f = fixture(SIDE_BY_SIDE_YAML, None).await;
     let run_id = create_run(&f.daemon).await;
     wait_node(&f.daemon, &run_id, "x", "awaiting_user").await;
     converses(&f, &run_id, "x", false).await;
     interrupted(&f, &run_id, false).await;
     let body = post(&f.daemon, &format!("/runs/{run_id}/set-aside"), json!({})).await;
     eprintln!("=== set aside: {body}");
+    let resp = reqwest::Client::new()
+        .put(format!("{}/ext/test/runners/relaunch", f.daemon.url()))
+        .json(&json!({ "resume_to": RUNNER_B }))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success(), "{}", resp.status());
     let resume = json!({ "kind": "resume_run" });
     post(&f.daemon, &format!("/runs/{run_id}/commands"), resume).await;
     assert_eq!(resumed_on(&f, &run_id).await, RUNNER_B);

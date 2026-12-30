@@ -419,6 +419,14 @@ impl Runners {
         }
     }
 
+    /// Where the next Reprise of a Run set aside goes (CORE-737): `runner`, or
+    /// the Runner it left for `None`. Applies to a provider already started.
+    pub fn resume_to(&self, runner: Option<&str>) {
+        if let Some(setup) = self.setup.lock().unwrap().as_mut() {
+            setup.resume_to = runner.map(String::from);
+        }
+    }
+
     /// How the Runner's next clones go (CORE-441): each one first waits
     /// `delay_ms`, then fails saying `fail` (git's words on its stderr) when
     /// there is one. Applies to a Runner already started too, and to a clone
@@ -1428,6 +1436,8 @@ fn which(binary: &str) -> Option<PathBuf> {
 /// /ext/test/runners/clone {"delay_ms": n, "fail": "…"|null}` sets how the
 /// Runner's next clones go (CORE-441); `PUT /ext/test/runners/launch
 /// {"delay_ms": n}` how long its next session creations wait (CORE-506);
+/// `PUT /ext/test/runners/relaunch {"resume_to": "test-runner-b"|null}` where
+/// the next Reprise of a Run set aside goes (`null`: the Runner it left);
 /// `PUT /ext/test/runners/relaunch {"to": "test-runner-b"|null}` where the
 /// next relaunch after a loss goes (CORE-528); `POST
 /// /ext/test/runners/relaunch-node {"run_id", "node_id"}` relaunches a lost
@@ -1519,7 +1529,14 @@ pub(super) fn routes(runners: Runners) -> Router {
         .route(
             "/runners/relaunch",
             put(move |Json(body): Json<serde_json::Value>| {
-                relaunch.relaunch_to(body["to"].as_str());
+                let resume_to = body.get("resume_to");
+                if let Some(to) = resume_to {
+                    relaunch.resume_to(to.as_str());
+                }
+                // Alone, `resume_to` leaves where a relaunch goes.
+                if resume_to.is_none() || body.get("to").is_some() {
+                    relaunch.relaunch_to(body["to"].as_str());
+                }
                 async move { Json(body) }
             }),
         )

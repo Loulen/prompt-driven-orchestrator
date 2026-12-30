@@ -7,11 +7,17 @@
 use super::lap_play_tests::{play, Play};
 use super::*;
 
-struct Dice(u64);
+pub(super) struct Dice(u64);
 
 impl Dice {
+    pub fn of(seed: u64) -> Self {
+        let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        dice.roll(2);
+        dice
+    }
+
     /// A number below `n` (xorshift).
-    fn roll(&mut self, n: usize) -> usize {
+    pub fn roll(&mut self, n: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -56,9 +62,7 @@ fn random_loop(dice: &mut Dice) -> (Vec<Edge>, usize) {
         }
         if dice.roll(2) == 0 {
             add(("start", "y", ""));
-            // Always: a node after the loop that a last conditional feeder ends
-            // without firing into is not this rule's.
-            add(("y", "z", ""));
+            add(("y", "z", when(dice)));
         }
     }
     if dice.roll(4) == 0 && n > 3 {
@@ -228,8 +232,7 @@ fn random_required(dice: &mut Dice, edges: &[Edge]) -> Vec<Edge> {
 
 /// Plays the loop of `seed` to its end; what went wrong, if anything did.
 fn broken_rule(seed: u64, with_required: bool) -> Option<String> {
-    let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    dice.roll(2);
+    let mut dice = Dice::of(seed);
     let (edges, n) = random_loop(&mut dice);
     let max_iter = 2 + dice.roll(2) as i64;
     let required = if with_required {

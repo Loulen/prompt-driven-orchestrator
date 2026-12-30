@@ -135,17 +135,9 @@ pub fn released_by_pruning(
     frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     vars: &HashMap<String, serde_yaml::Value>,
 ) -> Vec<SchedulerAction> {
-    let mut targets: Vec<&str> = pipeline
-        .edges
-        .iter()
-        .filter(|e| pruned.contains(&e.source.node))
-        .map(|e| e.target.node.as_str())
-        .filter(|t| !run_state.nodes.contains_key(*t))
-        .collect();
-    targets.sort_unstable();
-    targets.dedup();
+    let sources: Vec<&str> = pruned.iter().map(String::as_str).collect();
+    let targets = unstarted_after(pipeline, run_state, &sources);
 
-    let empty = HashMap::new();
     // In a bounded loop, the members that waited for a skipped one run the lap.
     let mut actions: Vec<SchedulerAction> = Vec::new();
     for skipped in pruned {
@@ -156,37 +148,9 @@ pub fn released_by_pruning(
             }
         }
     }
-    for target in targets {
-        let mut producers: Vec<&str> = pipeline
-            .edges
-            .iter()
-            .filter(|e| e.target.node == target && e.source.node != target)
-            .map(|e| e.source.node.as_str())
-            .filter(|src| {
-                !run_state.delivers_nothing(src)
-                    && run_state
-                        .nodes
-                        .get(*src)
-                        .is_some_and(|n| n.status.is_settled_complete())
-            })
-            .collect();
-        producers.sort_unstable();
-        producers.dedup();
-        for producer in producers {
-            let fields = frontmatter_by_node.get(producer).unwrap_or(&empty);
-            for action in route_outgoing_edges(
-                pipeline,
-                run_state,
-                producer,
-                vars,
-                fields,
-                frontmatter_by_node,
-                Some(target),
-            ) {
-                if !actions.contains(&action) {
-                    actions.push(action);
-                }
-            }
+    for action in replayed_into(pipeline, run_state, &targets, frontmatter_by_node, vars) {
+        if !actions.contains(&action) {
+            actions.push(action);
         }
     }
     for owed in owed_by_forced_routes(pipeline, run_state, frontmatter_by_node, vars) {

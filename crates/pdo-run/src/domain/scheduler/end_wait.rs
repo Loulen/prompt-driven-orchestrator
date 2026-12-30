@@ -156,7 +156,7 @@ pub fn left_to_route(
         let fields = frontmatter_by_node.get(id).unwrap_or(&empty);
         let (by_node, only) = (frontmatter_by_node, None);
         let routed = route_outgoing_edges(pipeline, run_state, id, vars, fields, by_node, only);
-        let released = released_in_lap(pipeline, run_state, id, by_node, vars);
+        let released = released_by_completion(pipeline, run_state, id, by_node, vars);
         for action in routed.into_iter().chain(released) {
             if !matches!(action, SchedulerAction::Interrupt { .. }) {
                 return LeftToRoute::Work;

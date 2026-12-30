@@ -244,7 +244,8 @@ impl Play {
         );
         self.apply(routed);
         if !self.over() {
-            let released = released_in_lap(&self.pipeline, &self.run, id, &self.fields, &self.vars);
+            let released =
+                released_by_completion(&self.pipeline, &self.run, id, &self.fields, &self.vars);
             self.apply(released);
         }
         if !self.over() {

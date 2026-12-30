@@ -11,3 +11,6 @@ level: minor
 - A Run whose last node at work ends without starting anything waits for its user at once and says
   why, instead of two minutes later. When a skipped node held the only way to the end, the reason
   names that node and its missing input.
+- A node fed by conditional edges alone starts as soon as its last undecided branch ends, even when
+  that branch is not the one taken. It used to depend on which branch ended last, and could leave
+  the Run waiting with nothing at work. The node after a collection that the Run avoids starts too.

@@ -13,7 +13,7 @@
 //!   to launch.
 //! - [`lap_in_progress`]: what the lap in progress of a bounded loop still owes
 //!   to the nodes that wait in it, or after it; [`lap_release`]: what starts
-//!   when it no longer does.
+//!   when it no longer does, and when the last branch of a join is not taken.
 //! - [`end_wait`]: the end of a Run whose started nodes are still alive
 //!   (ADR-0086).
 //! - [`dispatcher`]: the nodes ready to spawn, and the ones the session cap
@@ -54,6 +54,8 @@ mod loop_exit_reason_tests;
 #[cfg(test)]
 mod loop_exit_tests;
 mod loops;
+#[cfg(test)]
+mod order_fuzz_tests;
 mod pruning;
 mod region_caps;
 mod regions;

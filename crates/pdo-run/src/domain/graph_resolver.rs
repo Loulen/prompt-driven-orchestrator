@@ -131,10 +131,9 @@ pub fn ready_nodes(pipeline: &PipelineDef, run_state: &RunState) -> Vec<String> 
             if let Some(region) =
                 crate::domain::loop_region::collection_region_for_member(pipeline, src)
             {
-                return run_state
-                    .collection_states
-                    .get(region.id.as_str())
-                    .is_some_and(|cs| cs.done);
+                // Never entered, its members skipped: nothing to wait for.
+                let barrier = run_state.collection_states.get(region.id.as_str());
+                return barrier.map_or(run_state.delivers_nothing(src), |cs| cs.done);
             }
             run_state
                 .nodes

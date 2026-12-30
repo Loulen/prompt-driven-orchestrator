@@ -263,11 +263,21 @@ fn upstream_resolved(
         if let Some(region) =
             crate::domain::loop_region::collection_region_for_member(pipeline, src)
         {
+            if let Some(cs) = run_state.collection_states.get(region.id.as_str()) {
+                return cs.done || settled_collection == Some(region.id.as_str());
+            }
+            // Never entered: nothing to wait for once its branch is not taken.
+            let mut seen = HashSet::new();
             return settled_collection == Some(region.id.as_str())
-                || run_state
-                    .collection_states
-                    .get(region.id.as_str())
-                    .is_some_and(|cs| cs.done);
+                || run_state.delivers_nothing(src)
+                || is_node_dead(
+                    pipeline,
+                    run_state,
+                    src,
+                    frontmatter_by_node,
+                    vars,
+                    &mut seen,
+                );
         }
         // Every lap has its own fan-in: a member settled on an earlier lap, still
         // to come in this one, holds the target; one that cannot come does not.

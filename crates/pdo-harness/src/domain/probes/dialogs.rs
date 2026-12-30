@@ -45,16 +45,18 @@ pub const CLAUDE_DIALOGS: &[HarnessDialog] = &[
     },
     // Measured on claude 2.1.333 in a folder it never saw: « Quick safety check », its two
     // choices unnumbered; earlier versions asked « Do you trust the files in this folder? »
-    // with numbered ones.
+    // with numbered ones, the cursor on yes. 2.1.358 asks « Trust this folder? » at a
+    // repository's root or outside one.
     HarnessDialog {
         id: "folder_trust",
         title: "Claude Code is asking you",
-        text: "Trust the files in this folder? Answer « Yes, I trust this folder » or « No, exit » in the terminal",
+        text: "Trust this folder? Choose « Yes, I trust this folder » in the terminal: the cursor may start on « No, exit »",
         hint: "The node resumes as soon as you answer. « No, exit » exits Claude Code: the node then fails.",
         summary: "Claude Code asks whether you trust the Run's folder",
         questions: &[
             "quick safety check",
             "do you trust the files in this folder",
+            "trust this folder?",
         ],
         answers: &[
             "yes, i trust this folder",
@@ -63,6 +65,17 @@ pub const CLAUDE_DIALOGS: &[HarnessDialog] = &[
             "no, exit",
             "2. no, exit",
         ],
+    },
+    // The same question from a worktree or a subfolder of a repository, measured on claude
+    // 2.1.358. An entry of its own: its text quotes the line that is on the screen.
+    HarnessDialog {
+        id: "repository_trust",
+        title: "Claude Code is asking you",
+        text: "Trust this repository? Choose « Yes, I trust this repository » in the terminal: the cursor starts on « No, exit »",
+        hint: "The node resumes as soon as you answer. « No, exit » exits Claude Code: the node then fails.",
+        summary: "Claude Code asks whether you trust the Run's repository",
+        questions: &["trust this repository?"],
+        answers: &["yes, i trust this repository", "no, exit"],
     },
 ];
 
@@ -202,43 +215,69 @@ mod tests {
         assert!(shown_dialog(CLAUDE_DIALOGS, plain).is_some());
     }
 
-    /// The folder trust dialog as `claude` 2.1.333 draws it in a fresh folder: unnumbered
-    /// choices, a hyperlink escape on « Security guide », its text wrapped narrow.
-    const FOLDER_TRUST: &str = "\
- \u{1b}[1m\u{1b}[38;5;220mAccessing\u{1b}[0m \u{1b}[1m\u{1b}[38;5;220mworkspace:\u{1b}[0m
- \u{1b}[1m/tmp/run-target\u{1b}[0m
- Quick safety check: Is this a project you
- created or one you trust? (Like your own
- code, a well-known open source project, or
- work from your team). If not, take a moment
- to review what's in this folder first.
- Claude Code'll be able to read, edit, and
- execute files here.
- \u{1b}]8;id=x;https://code.claude.com/docs/en/security\u{1b}\\Security guide\u{1b}]8;;\u{1b}\\
- \u{1b}[38;5;153m❯\u{1b}[39m \u{1b}[38;5;153mNo,\u{1b}[39m \u{1b}[38;5;153mexit
-\u{1b}[39m   Yes, I trust this folder
- Enter to confirm · Esc to cancel
-";
+    /// The screens of the trust dialog, captured from `claude` (escapes kept).
+    const QUICK_SAFETY_CHECK: &str =
+        include_str!("../../../tests/fixtures/dialogs/claude-2.1.333-quick-safety-check.txt");
+    const TRUST_FOLDER: &str =
+        include_str!("../../../tests/fixtures/dialogs/claude-2.1.358-trust-folder.txt");
+    const TRUST_REPOSITORY: &str =
+        include_str!("../../../tests/fixtures/dialogs/claude-2.1.358-trust-repository.txt");
+    const TRUST_REPOSITORY_NARROW: &str = include_str!(
+        "../../../tests/fixtures/dialogs/claude-2.1.358-trust-repository-25-columns.txt"
+    );
 
     #[test]
-    fn the_folder_trust_dialog_is_recognized_on_its_screen() {
-        let shown = shown_dialog(CLAUDE_DIALOGS, FOLDER_TRUST).expect("recognized");
-        assert_eq!(shown.id, "folder_trust");
-        assert_eq!(shown.title, "Claude Code is asking you");
-        assert_eq!(
-            shown.summary,
-            "Claude Code asks whether you trust the Run's folder"
-        );
+    fn the_repository_trust_dialog_names_the_line_to_choose_and_where_the_cursor_starts() {
+        for screen in [TRUST_REPOSITORY, TRUST_REPOSITORY_NARROW] {
+            let shown = shown_dialog(CLAUDE_DIALOGS, screen).expect("recognized");
+            assert_eq!(shown.id, "repository_trust");
+            assert_eq!(shown.title, "Claude Code is asking you");
+            assert_eq!(
+                shown.text,
+                "Trust this repository? Choose « Yes, I trust this repository » in the terminal: \
+                 the cursor starts on « No, exit »"
+            );
+            assert_eq!(
+                shown.summary,
+                "Claude Code asks whether you trust the Run's repository"
+            );
+        }
     }
 
     #[test]
-    fn the_folder_trust_dialog_with_numbered_choices_is_recognized_too() {
+    fn the_folder_trust_dialog_is_recognized_in_each_of_its_wordings() {
         let numbered = "Do you trust the files in this folder?\n/tmp/run-target\n\
                         ❯ 1. Yes, proceed\n  2. No, exit\n";
-        assert_eq!(
-            shown_dialog(CLAUDE_DIALOGS, numbered).map(|d| d.id),
-            Some("folder_trust")
-        );
+        for screen in [TRUST_FOLDER, QUICK_SAFETY_CHECK, numbered] {
+            let shown = shown_dialog(CLAUDE_DIALOGS, screen).expect("recognized");
+            assert_eq!(shown.id, "folder_trust");
+            assert_eq!(shown.title, "Claude Code is asking you");
+            assert_eq!(
+                shown.text,
+                "Trust this folder? Choose « Yes, I trust this folder » in the terminal: the \
+                 cursor may start on « No, exit »"
+            );
+            assert_eq!(
+                shown.summary,
+                "Claude Code asks whether you trust the Run's folder"
+            );
+        }
+    }
+
+    #[test]
+    fn the_trust_questions_quoted_by_an_agent_are_no_dialog() {
+        for subject in ["repository", "folder"] {
+            let alone = format!("● Claude Code asks « Trust this {subject}? » at start.\n\n> \n");
+            assert!(shown_dialog(CLAUDE_DIALOGS, &alone).is_none(), "{alone}");
+            let with_answers = format!(
+                "● It asked « Trust this {subject}? », then « No, exit » / « Yes, I trust this \
+                 {subject} ».\n\n> \n"
+            );
+            assert!(
+                shown_dialog(CLAUDE_DIALOGS, &with_answers).is_none(),
+                "{with_answers}"
+            );
+        }
     }
 
     #[test]

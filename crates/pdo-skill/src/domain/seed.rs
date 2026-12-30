@@ -302,7 +302,7 @@ mod tests {
     #[test]
     fn the_starter_pipelines_skill_carries_the_five_templates_and_fills_through_pdo() {
         let md = STARTER_PIPELINES_SKILL_MD;
-        assert!(md.contains("skill_version: 2"));
+        assert!(md.contains("skill_version: 3"));
         assert!(md.contains("pdo pipeline fill"));
         // CORE-542: steps 1, 2 and 4 wait on the user; nothing is written,
         // filled or imported before the values table is approved.
@@ -354,7 +354,8 @@ mod tests {
         assert!(md.contains("Read the `id` the import prints"));
         assert!(md.contains("`(2)`"));
         // CORE-529: the harness's approved folder, signalled, never set up.
-        assert!(md.contains("Yes, I trust this folder"));
+        assert!(md.contains("Trust this repository?"));
+        assert!(md.contains("Yes, I trust this repository"));
         let paths: Vec<&str> = STARTER_TEMPLATES.iter().map(|(path, _)| *path).collect();
         assert_eq!(
             paths,

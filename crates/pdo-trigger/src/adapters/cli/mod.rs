@@ -135,6 +135,9 @@ pub enum TriggerAction {
         /// The repository it runs in.
         #[arg(long)]
         repo: Option<String>,
+        /// The Project of its Trigger, which says who may try a guard.
+        #[arg(long)]
+        project: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -292,12 +295,21 @@ pub fn run_trigger(action: TriggerAction) -> Result<()> {
                 print!("{}", fire_lines(&fires));
             }
         }
-        TriggerAction::TestGuard { guard, repo, json } => {
+        TriggerAction::TestGuard {
+            guard,
+            repo,
+            project,
+            json,
+        } => {
             let repo = repo.as_deref().map(absolute_path).transpose()?;
             let result = daemon
                 .post(
                     "/triggers/guard/test",
-                    Some(&json!({ "guard_command": guard, "target_repo": repo })),
+                    Some(&json!({
+                        "guard_command": guard,
+                        "target_repo": repo,
+                        "project_id": project,
+                    })),
                 )?
                 .ok()?
                 .json()?;

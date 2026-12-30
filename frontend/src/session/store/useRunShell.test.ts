@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../shared/http/client";
 import { resetToasts, useToasts } from "../../shared/ui/toast";
 import { openRunShell } from "../api/sessions";
+import { consumeTerminalFocus, resetTerminalFocusIntent } from "../model/terminalFocusIntent";
 import { useRunShell } from "./useRunShell";
 
 vi.mock("../api/sessions", () => ({ openRunShell: vi.fn(async () => ({ session: "pdo-shell-r-1", place: "machine" })) }));
@@ -18,6 +19,16 @@ describe("useRunShell", () => {
     const { result } = renderHook(() => useRunShell());
     await act(() => result.current.open("r-1", "r-1"));
     expect(result.current.shell?.runName).toBeNull();
+  });
+
+  it("gives the keyboard to the shell it opens, and to none when refused", async () => {
+    resetTerminalFocusIntent();
+    const { result } = renderHook(() => useRunShell());
+    await act(() => result.current.open("r-1", "US 5"));
+    expect(consumeTerminalFocus()).toBe(true);
+    vi.mocked(openRunShell).mockRejectedValueOnce(new Error("409"));
+    await act(() => result.current.open("r-1", "US 5"));
+    expect(consumeTerminalFocus()).toBe(false);
   });
 
   it("says a refusal, and stays silent on any other failure", async () => {

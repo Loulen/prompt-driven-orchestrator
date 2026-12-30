@@ -1224,8 +1224,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .tg-detail__tabs {
+  /* The kit's tabs fill their parent's height: here they are one bar of it. */
+  .tg-detail > .tg-detail__tabs {
     flex: none;
+    height: var(--h-bar);
   }
   .tg-detail__body {
     flex: 1 1 auto;
@@ -1311,6 +1313,11 @@
     font-size: var(--fs-xs);
     line-height: 1.5;
     overflow-wrap: anywhere;
+  }
+  .tg-locked__why .d-code {
+    padding: 0;
+    background: none;
+    font-size: inherit;
   }
   .tg-how {
     width: 468px;

@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { openRunShell } from "../api/sessions";
+import { armTerminalFocus } from "../model/terminalFocusIntent";
 import { runLabel } from "../model/terminalIdentity";
 import { toastRefusal } from "../../shared/authorization/refusal";
 import type { ShellResponse } from "../../shared/generated/ShellResponse";
@@ -27,6 +28,8 @@ export function useRunShell() {
   const open = useCallback(async (runId: string, runName?: string | null) => {
     try {
       const { session, place } = await openRunShell(runId);
+      // The shell opens over the page: it takes the keyboard, however it was asked.
+      armTerminalFocus();
       setShell({ runId, session, runName: runLabel(runName, runId), place });
     } catch (error) {
       toastRefusal(error);

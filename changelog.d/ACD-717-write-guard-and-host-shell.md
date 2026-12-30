@@ -10,5 +10,8 @@ api: minor
 - An extension can refuse opening the shell of a Run that runs on the machine and allow it for a
   sandboxed Run. "Open shell" is then greyed with the reason, and an opened shell says where it runs.
 - Emptying the guard of a Trigger in its form now removes it.
+- `pdo trigger test-guard --project <id>` tries a guard in the Project of its Trigger.
+- The detail of a Trigger shows again when an extension adds a tab to it.
+- The shell of a Run takes the keyboard as it opens.
 - Extension API: the Operation `write_guard` on a Trigger, and `Operation::place` (`Place`), which
   says whether a run shell opens in the container of its Run or on the machine (contract 1.9).

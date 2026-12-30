@@ -150,6 +150,19 @@ async fn the_cli_says_the_extensions_sentence_for_each_guard_it_may_not_write() 
 }
 
 #[tokio::test]
+async fn the_cli_tries_a_guard_in_the_project_it_names() {
+    let (daemon, control) = daemon().await;
+    control.set(Refusal::parse("trigger:write_guard@").unwrap());
+    let repo = daemon.target_repo();
+    let test = ["trigger", "test-guard", "--guard", "true", "--repo", &repo];
+    let (code, stderr) = pdo(&daemon, &test).await;
+    assert_eq!(code, 1, "outside every Project: {stderr}");
+    let in_project: Vec<&str> = test.iter().copied().chain(["--project", "p1"]).collect();
+    let (code, stderr) = pdo(&daemon, &in_project).await;
+    assert_eq!(code, 0, "in the Project: {stderr}");
+}
+
+#[tokio::test]
 async fn the_journal_says_who_wrote_and_tried_a_guard() {
     let (daemon, _control) = daemon().await;
     let (_, made) = call(

@@ -25,6 +25,8 @@ mod collection_entry;
 mod collection_entry_tests;
 #[cfg(test)]
 mod collection_not_taken_tests;
+#[cfg(test)]
+mod collection_routes_tests;
 mod collections;
 #[cfg(test)]
 mod convergence_sweep_tests;

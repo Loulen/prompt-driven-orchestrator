@@ -14,10 +14,11 @@
 
 mod common;
 
-/// CORE-596: strips the inherited `PDO_*` (a PDO node's identity) before
-/// `main`, single-threaded, so neither the in-process daemons nor any child
-/// see it, under `cargo nextest` and `cargo test` alike. A child re-running
-/// this binary keeps the `PDO_*` its parent set (`host_env::SCRUBBED_MARKER`).
+/// CORE-596: strips the inherited `PDO_*` (a PDO node's identity) and `GIT_*`
+/// (its git settings) before `main`, single-threaded, so neither the in-process
+/// daemons nor any child see them, under `cargo nextest` and `cargo test` alike.
+/// A child re-running this binary keeps those its parent set
+/// (`host_env::SCRUBBED_MARKER`).
 /// Linux and macOS only, the platforms PDO builds on. See `common::host_env`.
 #[used]
 #[cfg_attr(
@@ -25,9 +26,9 @@ mod common;
     link_section = ".init_array"
 )]
 #[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]
-static SCRUB_INHERITED_PDO_ENV: extern "C" fn() = {
+static SCRUB_INHERITED_NODE_ENV: extern "C" fn() = {
     extern "C" fn scrub() {
-        common::host_env::scrub_inherited_pdo_env();
+        common::host_env::scrub_inherited_node_env();
     }
     scrub
 };

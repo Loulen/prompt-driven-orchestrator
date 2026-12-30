@@ -58,6 +58,31 @@ pub trait RunnerSignals: Send + Sync {
     }
 }
 
+/// Why no Runner of `provider` gives a Sandbox
+/// ([`RunnerProvider::no_sandbox`]), trimmed; `None` when it says nothing, a
+/// blank text, and when it panics (with a warning).
+pub fn no_sandbox(provider: &dyn RunnerProvider) -> Option<String> {
+    catch_unwind(AssertUnwindSafe(|| provider.no_sandbox()))
+        .unwrap_or_else(|_| {
+            tracing::warn!("the Runner provider panicked saying whether it gives a Sandbox");
+            None
+        })
+        .map(|why| why.trim().trim_end_matches('.').to_string())
+        .filter(|why| !why.is_empty())
+}
+
+/// Whether the embedded Runner takes Runs, as `provider` says it
+/// ([`RunnerProvider::embedded_takes_runs`]); a panic is no (with a warning):
+/// nothing lands there on a doubt.
+pub fn embedded_takes_runs(provider: &dyn RunnerProvider) -> bool {
+    catch_unwind(AssertUnwindSafe(|| provider.embedded_takes_runs())).unwrap_or_else(|_| {
+        tracing::warn!(
+            "the Runner provider panicked saying whether the embedded Runner takes Runs"
+        );
+        false
+    })
+}
+
 /// The refusal of a Drain before the daemon wired its Runs.
 pub(super) fn not_wired_drain() -> DrainingRunner {
     Box::pin(std::future::ready(Err(DrainRefusal::new(
@@ -191,6 +216,39 @@ mod tests {
         extensions.serve_runner_signals(losses.clone());
         host.runner_lost(&RunnerId::new("r1"), "its process died");
         assert_eq!(*losses.0.lock().unwrap(), vec!["r1: its process died"]);
+    }
+
+    #[test]
+    fn a_provider_says_why_it_gives_no_sandbox_and_a_blank_or_a_panic_says_nothing() {
+        struct Says(fn() -> Option<String>);
+        impl RunnerProvider for Says {
+            fn assign(&self, _request: &AssignmentRequest) -> Assignment {
+                Assignment::Embedded
+            }
+            fn open_link(
+                &self,
+                _runner: &RunnerId,
+                _inbound: Arc<dyn FrameSink>,
+            ) -> Result<Box<dyn FrameLink>, String> {
+                Err("none".into())
+            }
+            fn no_sandbox(&self) -> Option<String> {
+                (self.0)()
+            }
+            fn embedded_takes_runs(&self) -> bool {
+                (self.0)().is_none()
+            }
+        }
+        assert!(embedded_takes_runs(&Provider), "it does by default");
+        assert!(!embedded_takes_runs(&Says(|| Some("off".into()))));
+        assert!(!embedded_takes_runs(&Says(|| panic!("no answer"))));
+        assert_eq!(no_sandbox(&Provider), None, "nothing by default");
+        assert_eq!(
+            no_sandbox(&Says(|| Some(" no Runner here gives one. ".into()))).as_deref(),
+            Some("no Runner here gives one")
+        );
+        assert_eq!(no_sandbox(&Says(|| Some("  ".into()))), None);
+        assert_eq!(no_sandbox(&Says(|| panic!("no answer"))), None);
     }
 
     #[tokio::test]

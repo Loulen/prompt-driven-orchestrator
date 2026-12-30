@@ -75,6 +75,7 @@ fn said(mut why: pdo_extension_api::WaitReason) -> Option<pdo_extension_api::Wai
     }
     why.remedy = why.remedy.filter(|remedy| !blank(remedy));
     why.link = why.link.filter(|link| !blank(link));
+    why.link_label = why.link_label.filter(|label| !blank(label));
     Some(why)
 }
 

@@ -113,7 +113,7 @@ export function useNewRunSubmit(
     effectiveSandbox,
     sandboxDoomed,
     inheritedDefaultReason,
-    sandboxFloor,
+    sandboxFloor, offLabel, sandboxRefusal,
   } = useMemo(
     () => newRunForm.sandboxState({ settings, sandbox, mode, noRepo }),
     [settings, sandbox, mode, noRepo],
@@ -231,7 +231,7 @@ export function useNewRunSubmit(
   // The « Run » gate and its reason (CORE-383: without repository, a Projet is all it needs).
   const { canLaunch, launchBlockReason, outsideProjectReason, noRepoReason } = runLaunchGate({
     noRepo, projectId, launchProject, targetRepo, repoValid, repoError, primaryInProject, ambiguousReason,
-    selectedPipeline, hasRequiredPrompt, missingProfile, sandboxDoomed, secondariesReady, provisioningValid,
+    selectedPipeline, hasRequiredPrompt, missingProfile, sandboxDoomed, sandboxRefusal, secondariesReady, provisioningValid,
     provisioningBlockReason, envValid, attachmentsOverLimit,
   });
 
@@ -391,7 +391,7 @@ export function useNewRunSubmit(
   return {
     noRepoLaunch: noRepo, noRepoReason, promptOptional, hasRequiredPrompt, dockerUnavailable, sandboxReason, sandboxProfiles,
     missingProfile, instanceDefaultSandbox, effectiveSandbox, sandboxDoomed,
-    inheritedDefaultReason, sandboxFloor, harnessCatalog, instanceDefaultHarness, secondariesReady,
+    inheritedDefaultReason, sandboxFloor, offLabel, sandboxRefusal, harnessCatalog, instanceDefaultHarness, secondariesReady,
     buildTargetRepos, handleLaunch, canLaunch, launchBlockReason, outsideProjectReason, resolvedCron, triggerInputRejectReason,
     canCreateTrigger, handleCreateTrigger, onTestGuard, pendingDraft, cancelPendingDraft,
   };

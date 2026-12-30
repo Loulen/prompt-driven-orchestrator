@@ -3,6 +3,7 @@
  */
 
 import type { RunStatus } from "../../shared/generated/RunStatus";
+import type { WaitReason } from "../../shared/generated/WaitReason";
 
 export function isLiveRun(status: RunStatus): boolean {
   return status === "running" || status === "awaiting_user" || status === "paused" || status === "waiting_for_runner" || status === "preparing";
@@ -64,4 +65,13 @@ export const WAITING_FOR_RUNNER_TEXT =
 /** « Waiting for a Runner · 1st in line »: a waiting Run's place in the queue. */
 export function waitingForRunnerTitle(rank: number | null | undefined): string {
   return rank ? `Waiting for a Runner · ${ordinal(rank)} in line` : "Waiting for a Runner";
+}
+
+/** Why a waiting Run waits: what its Runner provider says to the reader (contract 1.9), its
+ *  remedy after it, else what a wait is. */
+export function waitingText(run: { waiting?: WaitReason }): string {
+  const why = run.waiting;
+  if (!why) return WAITING_FOR_RUNNER_TEXT;
+  const reason = /[.?!…]$/.test(why.reason.trim()) ? why.reason.trim() : `${why.reason.trim()}.`;
+  return why.remedy ? `${reason} ${why.remedy}` : reason;
 }

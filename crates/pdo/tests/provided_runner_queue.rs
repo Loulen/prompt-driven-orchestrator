@@ -7,6 +7,11 @@
 //!   run on the Runner the new Affectation names;
 //! - a restart of the daemon keeps a waiting Run waiting, and asks again;
 //! - stopping a waiting Run ends it without starting anything;
+//! - why it waits is read on the Run by whoever reads it, until it leaves;
+//! - a provider that gives no Sandbox has the core refuse the Runs that ask
+//!   for one, naming whose choice it is (the Run, its Trigger, the instance);
+//! - while the embedded Runner takes no Run, one that no provided Runner can
+//!   host is refused instead of falling back there;
 //! - a refused Run is not created: `409` with the reason and the remedy, the
 //!   CLI exits `5`, the Trigger's fire is `refused`, no branch is pushed.
 
@@ -504,5 +509,198 @@ async fn a_refused_fire_of_a_trigger_is_refused_with_its_reason() {
     // The provider's reason and remedy, not `The Run is refused: …`: the
     // outcome already says refused.
     assert_eq!(fires[0]["reason"], format!("{REASON} {REMEDY}"), "{fires}");
+    assert_eq!(f.daemon.get_json("/runs").await, json!([]), "no Run");
+}
+
+/// A Trigger on the repository `root`, its Sandbox chosen when `sandbox` says
+/// so, fired once: the fire it recorded.
+async fn fire_of_trigger(daemon: &TestDaemon, root: &Path, sandbox: Option<&str>) -> Value {
+    let client = reqwest::Client::new();
+    let trigger: Value = client
+        .post(format!("{}/triggers", daemon.url()))
+        .json(&json!({
+            "name": "nightly",
+            "pipeline_id": PIPELINE,
+            "cron": "0 3 * * *",
+            "input_template": "go",
+            "target_repo": root,
+            "sandbox": sandbox,
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = trigger["id"].as_str().expect("a Trigger").to_string();
+    client
+        .post(format!("{}/triggers/{id}/fire", daemon.url()))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    daemon.get_json(&format!("/triggers/{id}/fires")).await[0].clone()
+}
+
+async fn put(daemon: &TestDaemon, path: &str, body: Value) {
+    let resp = reqwest::Client::new()
+        .put(format!("{}{path}", daemon.url()))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success(), "{path}: {}", resp.status());
+}
+
+#[tokio::test]
+async fn without_a_sandbox_to_give_a_run_that_asks_for_one_is_refused_naming_whose_choice_it_is() {
+    let root = seeded();
+    let f = daemon_at(root.path(), Answer::Wait, false).await;
+    let settings = f.daemon.get_json("/settings").await;
+    assert_eq!(settings["sandbox_unavailable"], Value::Null);
+    let why = json!({ "why": "no Runner here gives one" });
+    put(&f.daemon, "/ext/test/runners/no-sandbox", why).await;
+    let settings = f.daemon.get_json("/settings").await;
+    assert_eq!(settings["sandbox_unavailable"], "no Runner here gives one");
+
+    // The Run's own choice.
+    let (status, body) = post_run_in(&f.daemon, root.path(), Some("full")).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["code"], "run_refused", "{body}");
+    assert_eq!(body["refusal"]["code"], "no_sandbox", "{body}");
+    assert_eq!(
+        body["refusal"]["reason"],
+        "This Run asks for a Sandbox (full), and no Runner here gives one."
+    );
+    assert_eq!(
+        body["refusal"]["remedy"], "Set its Sandbox to « Off ».",
+        "{body}"
+    );
+
+    // Its Trigger's.
+    let fire = fire_of_trigger(&f.daemon, root.path(), Some("minimal")).await;
+    assert_eq!(fire["outcome"], "refused", "{fire}");
+    assert_eq!(
+        fire["reason"],
+        "This Trigger asks for a Sandbox (minimal), and no Runner here gives one. \
+         Set its Sandbox to « Off »."
+    );
+
+    // The default of the instance, a Trigger's fire included.
+    put(
+        &f.daemon,
+        "/settings",
+        json!({ "default_sandbox": "minimal" }),
+    )
+    .await;
+    let (status, body) = post_run(&f.daemon, root.path()).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(
+        body["refusal"]["reason"],
+        "The default of the instance asks for a Sandbox (minimal), and no Runner here gives one."
+    );
+    let fire = fire_of_trigger(&f.daemon, root.path(), None).await;
+    let reason = fire["reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.starts_with("The default of the instance asks"),
+        "{fire}"
+    );
+    assert!(reason.contains("the Sandbox of this Trigger"), "{fire}");
+    assert_eq!(f.daemon.get_json("/runs").await, json!([]), "no Run");
+    assert!(
+        f.control.runners.requests().is_empty(),
+        "refused before its Affectation"
+    );
+
+    // Out of a Sandbox it goes on as before; given again, a Sandbox is one.
+    let (status, body) = post_run_in(&f.daemon, root.path(), Some("off")).await;
+    assert_eq!(status, 201, "{body}");
+    assert!(!f.control.runners.requests()[0].sandboxed);
+}
+
+#[tokio::test]
+async fn a_waiting_run_says_why_it_waits_to_whoever_reads_it_until_it_leaves() {
+    let root = seeded();
+    let f = daemon_at(root.path(), Answer::Wait, false).await;
+    let run_id = waiting_run(&f.daemon, root.path()).await;
+    let run = run_state(&f.daemon, &run_id).await;
+    assert!(run.get("waiting").is_none(), "nothing said: {run:#}");
+    say_why_it_waits(
+        &f.daemon,
+        json!({
+            "reason": "No Runner is connected.",
+            "remedy": "It starts by itself.",
+            "link": "#/ext/test/settings/page",
+            "link_label": "Open Runners",
+        }),
+    )
+    .await;
+    let run = run_state(&f.daemon, &run_id).await;
+    // The link stays one of the interface: the page follows it.
+    assert_eq!(
+        run["waiting"],
+        json!({
+            "reason": "No Runner is connected.",
+            "remedy": "It starts by itself.",
+            "link": "#/ext/test/settings/page",
+            "link_label": "Open Runners",
+        })
+    );
+    let readers = f.control.runners.wait_readers();
+    assert!(
+        readers
+            .iter()
+            .all(|(run, reader)| run == &run_id && reader.is_some()),
+        "{readers:?}"
+    );
+
+    f.control.runners.answer(Answer::Embedded);
+    f.control.runners.place_freed();
+    let run = until_done(&f.daemon, &run_id).await;
+    assert!(run.get("waiting").is_none(), "{run:#}");
+}
+
+#[tokio::test]
+async fn while_the_embedded_runner_takes_no_run_none_falls_back_there() {
+    let root = seeded();
+    let f = daemon_at(root.path(), Answer::Runner, true).await;
+    crate::common::flow::git(root.path(), &["remote", "remove", "origin"]);
+    let why = json!({ "why": "no Runner here gives one" });
+    put(&f.daemon, "/ext/test/runners/no-sandbox", why).await;
+
+    // Its Runner cannot clone it, and the embedded one does not take it.
+    let (status, body) = post_run(&f.daemon, root.path()).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["refusal"]["code"], "not_hosted", "{body}");
+    let reason = body["refusal"]["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("has no `origin` remote"), "{body}");
+    assert_eq!(f.control.runners.forgotten().len(), 1, "its place is freed");
+
+    // Without a repository, only the embedded Runner would run it.
+    let client = reqwest::Client::new();
+    let project: Value = client
+        .post(format!("{}/projects", f.daemon.url()))
+        .json(&json!({ "name": "Watch", "members": [root.path()] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let resp = client
+        .post(format!("{}/runs", f.daemon.url()))
+        .json(&json!({
+            "pipeline": PIPELINE,
+            "input": "hello",
+            "no_repo": true,
+            "project_id": project["id"],
+        }))
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status().as_u16();
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["refusal"]["code"], "not_hosted", "{body}");
     assert_eq!(f.daemon.get_json("/runs").await, json!([]), "no Run");
 }

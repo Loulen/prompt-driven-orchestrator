@@ -2873,6 +2873,38 @@ describe("NewRunModal — sandbox selector (#410)", () => {
     await waitFor(() => expect(createRun).toHaveBeenCalledWith(expect.objectContaining({ sandbox: "off" })));
   });
 
+  it("says why a Sandbox would be refused and whose choice it is, blocks Run, and removes it", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue(
+      settingsFixture({
+        default_sandbox: { effective: "minimal", source: "stored", stored: "minimal", env: null, default: "off", reason: null },
+        sandbox_floor: { profile: "full", imposed_by: [{ id: "guard", name: "Guard" }] },
+        sandbox_unavailable: "no Runner here gives one: they already isolate their agents",
+      }),
+    );
+    vi.mocked(fetchPipelines).mockResolvedValue([
+      makePipeline({ id: "p1", name: "P", scope: legacyScope("repo"), prompt_required: false }),
+    ]);
+    renderModal();
+    await enterValidRepo();
+
+    expect(await screen.findByTestId("sandbox-refusal")).toHaveTextContent(
+      "The default of the instance asks for a Sandbox (minimal), and no Runner here gives one: they already isolate their agents.",
+    );
+    // The daemon's machine takes no Run: what it imposes is not said.
+    expect(screen.queryByTestId("sandbox-imposed")).not.toBeInTheDocument();
+    const select = screen.getByTestId("sandbox-select") as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(["Default (minimal)", "Off", "full", "minimal"]);
+    fireEvent.change(select, { target: { value: "full" } });
+    expect(screen.getByTestId("sandbox-refusal")).toHaveTextContent("This Run asks for a Sandbox (full), and");
+    vi.useRealTimers();
+    await waitFor(() => expect(screen.getByTestId("launch-button")).toBeDisabled());
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove the Sandbox" }));
+    expect(select.value).toBe("off");
+    expect(screen.queryByTestId("sandbox-refusal")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("launch-button")).toBeEnabled());
+  });
+
   it("passes the chosen sandbox mode to createRun", async () => {
     vi.mocked(fetchSettings).mockResolvedValue(
       settingsFixture({

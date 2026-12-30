@@ -95,7 +95,8 @@ pub(super) fn a_forced_route_is_to_come(laps: Laps<'_>, target: &str) -> bool {
 }
 
 /// What the route forced from `source`, a node or a bounded loop, to `target`
-/// launches: the end of the Run, every item of a collection, or the node.
+/// launches: the end of the Run, every item of a collection once nothing else
+/// that feeds it is still to come, or the node.
 /// `producer` is the node whose completion takes the route, with its frontmatter.
 pub(super) fn launch_forced(
     laps: Laps<'_>,
@@ -107,7 +108,7 @@ pub(super) fn launch_forced(
         return vec![SchedulerAction::Complete];
     }
     if let Some(region) = collection_started_at(laps.pipeline, source, target) {
-        return force_collection(laps, region, producer);
+        return handle_collection_entry(laps, region, Some(producer), &[]);
     }
     vec![SchedulerAction::Spawn {
         node_id: target.to_string(),
@@ -138,7 +139,7 @@ pub fn owed_by_forced_routes(
         .filter(|(source, target)| {
             !run_state.nodes.contains_key(*target)
                 && !is_end(pipeline, target)
-                // A collection counts the producers of its list by itself.
+                // A collection waits for its producers by itself.
                 && (collection_started_at(pipeline, source, target).is_some()
                     || check_all_upstream_completed(
                     pipeline,

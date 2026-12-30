@@ -20,6 +20,11 @@ type Fields = HashMap<String, serde_yaml::Value>;
 /// barrier targets, so a vacuous region never stalls the Run. Not while a route
 /// forced here is still to come: its source may bring the list.
 ///
+/// A route forced here comes through this entry too: it stands in for the
+/// condition of an edge, not for the wait. When it must wait, the producer that
+/// ends last fans the collection out, by its edge or, if that one died, through
+/// [`owed_by_forced_routes`].
+///
 /// Idempotent per region: once `collection_states[region.id]` exists the fan-out
 /// already happened, and a second edge firing again must not double the laps.
 /// A Retry upstream removes that state, so the new list is played whole
@@ -40,26 +45,6 @@ pub(super) fn handle_collection_entry(
         return Vec::new();
     }
     fan_out(laps, region, entry, list, settled)
-}
-
-/// Fan `region` out on a route forced from `source`, given with its frontmatter.
-/// Like any forced route it waits for nobody (ADR-0011), but for a list: while no
-/// node that ended carries one, the producers still to come may bring it, and
-/// [`owed_by_forced_routes`] fans the collection out once they are all resolved.
-pub(super) fn force_collection(
-    laps: Laps<'_>,
-    region: &LoopRegion,
-    source: (&str, &Fields),
-) -> Vec<SchedulerAction> {
-    let entry = collection_entry(laps.pipeline, region);
-    if is_decided(laps, region, &entry) {
-        return Vec::new();
-    }
-    let list = the_list(laps, region, &entry, Some(source));
-    if list.is_none() {
-        return handle_collection_entry(laps, region, Some(source), &[]);
-    }
-    fan_out(laps, region, entry, list, &[])
 }
 
 /// The collection a route from `source`, a node or a loop, starts by its entry

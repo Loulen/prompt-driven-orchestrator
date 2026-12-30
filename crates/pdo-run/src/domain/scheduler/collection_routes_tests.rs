@@ -69,17 +69,50 @@ fn forced(from: &str) -> (PipelineDef, RunState) {
     (parse(&yaml), s)
 }
 
-/// A forced route waits for nobody: `side` is still at work.
+/// The route replaces the condition, not the wait: `side`, at work, holds the
+/// items though `check` has the list, and its end starts them.
 #[test]
-fn a_route_forced_into_a_collection_starts_every_item_at_once() {
-    let fm = fields(&[("check", "{ verdict: FAIL, topics: [a, b] }")]);
+fn a_route_forced_into_a_collection_waits_for_its_other_producer() {
+    let fm = fields(&[
+        ("check", "{ verdict: FAIL, topics: [a, b] }"),
+        ("side", "{}"),
+    ]);
+    let vars = HashMap::new();
     for from in ["lp", "check"] {
         let (pipeline, mut s) = forced(from);
+        let ends = |s: &RunState, id: &str| {
+            evaluate_outgoing_edges_full(&pipeline, s, id, &vars, &fm[id], &fm)
+        };
         s.nodes.insert("side".into(), node("side", &[(1, RUNNING)]));
-        let vars = HashMap::new();
-        let routed = evaluate_outgoing_edges_full(&pipeline, &s, "check", &vars, &fm["check"], &fm);
-        assert_eq!(fanned(&routed), [("fan", 2)], "{from}");
-        assert_eq!(items_started(&routed), [1, 2], "{from}");
+        assert_eq!(ends(&s, "check"), [], "{from}");
+        let owed = |s: &RunState| owed_by_forced_routes(&pipeline, s, &fm, &vars);
+        assert_eq!(owed(&s), [], "{from}");
+
+        s.nodes.insert("side".into(), node("side", &[(1, DONE)]));
+        assert_eq!(fanned(&ends(&s, "side")), [("fan", 2)], "{from}");
+        assert_eq!(items_started(&ends(&s, "side")), [1, 2], "{from}");
+    }
+}
+
+/// A producer that can no longer run is not awaited: `side`, never started, is
+/// fed by the verdict `check` did not give, or was skipped with its branch.
+#[test]
+fn a_route_forced_into_a_collection_does_not_wait_for_a_dead_producer() {
+    let fm = fields(&[("check", "{ verdict: FAIL, topics: [a, b] }")]);
+    let mut pruned = node("side", &[(1, crate::domain::state::NodeStatus::Skipped)]);
+    pruned.pruned = true;
+    for from in ["lp", "check"] {
+        for side in [None, Some(pruned.clone())] {
+            let (mut pipeline, mut s) = forced(from);
+            pipeline.edges[1].source = pipeline.edges[3].source.clone();
+            pipeline.edges[1].when = pipeline.edges[3].when.clone();
+            s.nodes.extend(side.map(|side| ("side".to_string(), side)));
+            let vars = HashMap::new();
+            let routed =
+                evaluate_outgoing_edges_full(&pipeline, &s, "check", &vars, &fm["check"], &fm);
+            assert_eq!(fanned(&routed), [("fan", 2)], "{from}");
+            assert_eq!(items_started(&routed), [1, 2], "{from}");
+        }
     }
 }
 

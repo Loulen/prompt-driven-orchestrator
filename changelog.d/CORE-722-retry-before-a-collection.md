@@ -14,5 +14,6 @@ level: patch
 - A collection behind a loop that ran out of laps now plays its whole list when the loop gets one
   more lap after a Retry beside it. The Run used to end `completed` without the items.
 - A loop that leaves for a collection at its last lap, and a route forced into a collection, now
-  play the whole list. The first item used to start without its item, or alone.
+  play the whole list, once the other nodes that feed the collection are over. The first item used
+  to start without its item, or alone.
 - On a Run, the badge of a collection that never started its items no longer shows a count.

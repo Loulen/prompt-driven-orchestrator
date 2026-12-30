@@ -283,3 +283,25 @@ async fn a_route_forced_into_a_collection_plays_the_whole_list() {
     };
     tokio::join!(forced_from("lp"), forced_from("planner"));
 }
+
+/// Forced from `context`, over on its other branch with a list of its own, while
+/// `planner` is at work: the route replaces the condition of its edge, not the
+/// wait for the other producer, whose list comes first in the pipeline.
+#[tokio::test]
+async fn a_route_forced_into_a_collection_waits_for_the_producer_still_at_work() {
+    let around = "route: around\ntopics: [gamma]";
+    let run = Bench::start("feeders", LIST, around, Some("planner")).await;
+    run.reaches("other", "completed").await;
+    let route = json!({ "kind": "force_route", "from": "context", "target": "work" });
+    run.post("commands", route).await;
+
+    let events = run.events().await;
+    let of_the_items = |e: &&Value| {
+        e["node_id"] == "work" || e["kind"].as_str().unwrap().starts_with("collection")
+    };
+    let early: Vec<_> = events.iter().filter(of_the_items).collect();
+    assert!(early.is_empty(), "started before planner ended: {early:#?}");
+
+    run.release("planner");
+    run.completes_with_both_items(0).await;
+}

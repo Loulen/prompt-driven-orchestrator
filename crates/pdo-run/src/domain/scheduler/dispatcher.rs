@@ -20,7 +20,9 @@ pub fn compute_ready_to_spawn(pipeline: &PipelineDef, run_state: &RunState) -> V
             Some(n) => n.status.is_settled_complete(),
         })
         .map(|node_id| {
-            let iter = reset_member_lap(pipeline, run_state, &node_id).unwrap_or(1);
+            let iter = reset_member_lap(pipeline, run_state, &node_id)
+                .map(|lap| producer_lap(pipeline, run_state, &node_id).unwrap_or(lap))
+                .unwrap_or(1);
             ReadySpawn { node_id, iter }
         })
         .collect()
@@ -45,6 +47,26 @@ pub(crate) fn reset_member_lap(
         .loop_states
         .get(region.id.as_str())
         .map(|ls| ls.current_iter)
+}
+
+/// The lap of the member of its loop that feeds `node_id` and settled last, whose
+/// routing spawns it (`forward_spawn_iter`). It is behind the loop's lap when a
+/// Retry runs again a node the last lap skipped: at the loop's lap, `node_id`
+/// would run twice. `None` for the loop's entry, whose lap the loop decides, and
+/// for a member no other one feeds.
+fn producer_lap(pipeline: &PipelineDef, run_state: &RunState, node_id: &str) -> Option<i64> {
+    let region = crate::domain::loop_region::bounded_region_for_member(pipeline, node_id)?;
+    if graph_resolver::region_entry(pipeline, &region.members).as_deref() == Some(node_id) {
+        return None;
+    }
+    pipeline
+        .edges
+        .iter()
+        .filter(|e| e.target.node == node_id && e.source.node != node_id)
+        .filter(|e| e.when.is_none() && !e.is_else && region.members.contains(&e.source.node))
+        .filter_map(|e| run_state.nodes.get(&e.source.node))
+        .max_by_key(|producer| (producer.completed_at.as_deref(), producer.iter))
+        .map(|producer| producer.iter)
 }
 
 /// Drop from `ready` the nodes still held by a bounded loop's guarded exit,
@@ -429,5 +451,71 @@ loops:
         // Never reset: lap 1, as before (a loop entered for the first time).
         state.invalidated.clear();
         assert_eq!(compute_ready_to_spawn(&pipeline, &state)[0].iter, 1);
+    }
+
+    /// Lap 2 skipped `build` and `after`; a Retry runs `build` again on lap 1,
+    /// its own. The sweep runs `after` on that lap, as the routing of `build`
+    /// does: on the loop's lap 2, `after` would run twice. `check`, fed by
+    /// `pick` on lap 2 as well, follows `after`, which ended last.
+    #[test]
+    fn a_member_reset_behind_the_loop_is_ready_at_the_lap_of_its_producer() {
+        use super::super::convergence_tests::{node, DONE};
+        let pipeline = pdo_pipeline::domain::pipeline::parse_pipeline(
+            r#"
+name: behind
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: pick, name: pick, type: agent, outputs: [{ name: out }] }
+  - { id: build, name: build, type: agent, outputs: [{ name: out }] }
+  - { id: after, name: after, type: agent, outputs: [{ name: out }] }
+  - { id: check, name: check, type: agent, outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: pick, port: task } }
+  - { source: { node: pick, port: out }, target: { node: build, port: in }, when: { verdict: { eq: PASS } } }
+  - { source: { node: pick, port: out }, target: { node: check, port: pick } }
+  - { source: { node: build, port: out }, target: { node: after, port: in } }
+  - { source: { node: after, port: out }, target: { node: check, port: after } }
+  - { source: { node: check, port: out }, target: { node: pick, port: back }, when: { verdict: { eq: FAIL } } }
+  - { source: { node: check, port: out }, target: { node: end, port: result }, when: { verdict: { eq: PASS } } }
+loops:
+  - { id: lp, kind: bounded, members: [pick, build, after, check], max_iter: 3 }
+"#,
+        )
+        .unwrap()
+        .pipeline;
+        let ended = |id: &str, laps: &[(i64, NodeStatus)], at: &str| {
+            let mut ended = node(id, laps);
+            ended.completed_at = Some(at.into());
+            ended
+        };
+        let mut state = empty_run_state();
+        state.loop_states.insert(
+            "lp".into(),
+            crate::domain::state::LoopState {
+                loop_node_id: "lp".into(),
+                current_iter: 2,
+                max_iter: 3,
+                break_received: false,
+                done: false,
+            },
+        );
+        state.invalidated.insert("after".into());
+        state.invalidated.insert("check".into());
+        let pick = ended("pick", &[(1, DONE), (2, DONE)], "2026-12-30T12:00:01.000Z");
+        state.nodes.insert("pick".into(), pick);
+        let build = ended("build", &[(1, DONE)], "2026-12-30T12:00:02.000Z");
+        state.nodes.insert("build".into(), build);
+        let ready = |node_id: &str| {
+            vec![ReadySpawn {
+                node_id: node_id.into(),
+                iter: 1,
+            }]
+        };
+        assert_eq!(compute_ready_to_spawn(&pipeline, &state), ready("after"));
+
+        let after = ended("after", &[(1, DONE)], "2026-12-30T12:00:03.000Z");
+        state.nodes.insert("after".into(), after);
+        assert_eq!(compute_ready_to_spawn(&pipeline, &state), ready("check"));
     }
 }

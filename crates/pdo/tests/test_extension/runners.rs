@@ -54,7 +54,9 @@
 //!   through `Host::set_aside_run`; its Reprise goes to the Runner it left,
 //!   or to [`RunnerSetup::resume_to`] (`PUT /ext/test/runners/resume {"to":
 //!   "test-runner-b"}`, `null` for the one it left). `{"answer":
-//!   "embedded"}` places the next Runs on the embedded Runner.
+//!   "embedded"}` places the next Runs on the embedded Runner. With
+//!   [`Answer::EmbeddedPlaces`], it has so many places, which the provider
+//!   counts itself, from what it is asked and the events it hears.
 //! - With [`RunnerSetup::writer_task`], the daemon's end of the link writes
 //!   from a task of the daemon's tokio runtime, fed by a channel: its `send`
 //!   only wakes that task.
@@ -96,7 +98,7 @@
 //!   The embedded Runner then takes no Run either, unless the test provider
 //!   sends one there.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -247,6 +249,10 @@ pub enum Answer {
     Refuse(AssignmentRefusal),
     /// The embedded Runner carries it, enabled or not.
     Embedded,
+    /// The embedded Runner carries that many Runs, the next ones wait: the
+    /// provider counts those it sent there, and frees the place of each one
+    /// that ends, as its events say, then signals it.
+    EmbeddedPlaces(usize),
 }
 
 impl Answer {
@@ -328,6 +334,9 @@ pub struct Runners {
     started: Arc<Mutex<Started>>,
     host: Arc<Mutex<Option<Arc<dyn Host>>>>,
     answer: Arc<Mutex<Answer>>,
+    /// The Runs that hold a place of the embedded Runner
+    /// ([`Answer::EmbeddedPlaces`]).
+    embedded: Arc<Mutex<HashSet<String>>>,
     /// Why a waiting Run waits, and to whom it was said.
     wait_reason: Arc<Mutex<Option<WaitReason>>>,
     wait_readers: Arc<Mutex<Vec<WaitReader>>>,
@@ -381,6 +390,27 @@ impl Runners {
     /// `wait_reason` panics from now on (`true`) instead of answering.
     pub fn panic_saying_why_it_waits(&self, panics: bool) {
         self.wait_panics.store(panics, Ordering::SeqCst);
+    }
+
+    /// What `on_event` heard: a Run that ended frees the place it held on the
+    /// embedded Runner ([`Answer::EmbeddedPlaces`]).
+    pub fn learns(&self, event: &serde_json::Value) {
+        const ENDS: [&str; 5] = [
+            "run_completed",
+            "run_failed",
+            "run_halted",
+            "run_skipped",
+            "run_archived",
+        ];
+        let (kind, run_id) = (&event["event"]["kind"], &event["event"]["run_id"]);
+        let ended = kind.as_str().is_some_and(|kind| ENDS.contains(&kind));
+        let frees = ended
+            && run_id
+                .as_str()
+                .is_some_and(|id| self.embedded.lock().unwrap().remove(id));
+        if frees {
+            self.place_freed();
+        }
     }
 
     /// Signal that a place may have freed (`Host::runner_place_freed`).
@@ -1045,6 +1075,14 @@ impl RunnerProvider for Provider {
             Answer::Wait => return Assignment::Wait,
             Answer::Refuse(refusal) => return Assignment::Refused(refusal),
             Answer::Embedded => return Assignment::Embedded,
+            Answer::EmbeddedPlaces(places) => {
+                let mut held = self.0.embedded.lock().unwrap();
+                if !held.contains(&request.run_id) && held.len() >= places {
+                    return Assignment::Wait;
+                }
+                held.insert(request.run_id.clone());
+                return Assignment::Embedded;
+            }
         }
         let setup = self.0.setup.lock().unwrap().clone();
         match setup {

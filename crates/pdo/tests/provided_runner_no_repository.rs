@@ -67,9 +67,14 @@ async fn post_run(daemon: &TestDaemon, project: &str) -> (u16, Value) {
     send(daemon, reqwest::Method::POST, "/runs", body).await
 }
 
-/// A Run without a repository, created: its id.
+/// A Run without a repository, created in a new Projet: its id.
 async fn create(f: &Fixture) -> String {
-    let (status, body) = post_run(&f.daemon, &project(&f.daemon).await).await;
+    create_in(f, &project(&f.daemon).await).await
+}
+
+/// A Run without a repository, created in `project`: its id.
+pub(crate) async fn create_in(f: &Fixture, project: &str) -> String {
+    let (status, body) = post_run(&f.daemon, project).await;
     assert_eq!(status, 201, "{body}");
     let preparation = &body["preparation"];
     assert!(
@@ -124,7 +129,7 @@ async fn runner_folder(daemon: &TestDaemon, run_id: &str) -> PathBuf {
 }
 
 /// The daemon's own folder of the Run, where its artifacts are mirrored.
-fn mirror(daemon: &TestDaemon, run_id: &str) -> PathBuf {
+pub(crate) fn mirror(daemon: &TestDaemon, run_id: &str) -> PathBuf {
     daemon.home().join(".pdo/runs").join(run_id)
 }
 

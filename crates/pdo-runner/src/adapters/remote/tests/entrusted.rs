@@ -179,6 +179,9 @@ async fn the_runner_a_run_left_is_told_when_it_ends_is_archived_or_is_set_aside_
         let w = world();
         *w.end.revision.lock().unwrap() = ENTRUSTED_RUNS_REVISION;
         assigned(&w, A);
+        // Stays on `r1`: tells its lists from those of `r2`, which the same
+        // fake end records.
+        assigned(&w, B);
         open_link(&w).await;
         w.registry.assignments_loaded();
         w.registry.set_aside_from(A, &RunnerId::new("r1"));
@@ -193,7 +196,12 @@ async fn the_runner_a_run_left_is_told_when_it_ends_is_archived_or_is_set_aside_
         })
         .await
         .unwrap();
-        assert_eq!(lists(&w).last(), Some(&vec![]), "{then}");
-        assert_eq!(lists(&w).len(), 2, "{then}: told once more");
+        let without_it = vec![EntrustedRun::live(B)];
+        let told = lists(&w);
+        assert_eq!(
+            told.iter().filter(|runs| **runs == without_it).count(),
+            1,
+            "{then}: `r1` told once that it holds it no more: {told:?}"
+        );
     }
 }

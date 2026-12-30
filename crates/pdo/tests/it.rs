@@ -291,6 +291,11 @@ mod provided_runner_queue;
 #[path = "provided_runner_no_repository.rs"]
 mod provided_runner_no_repository;
 
+// The places of the embedded Runner, as the provider counts them: a Run
+// without a repository takes one and waits for one like any other.
+#[path = "embedded_runner_places.rs"]
+mod embedded_runner_places;
+
 #[path = "provided_runner_push.rs"]
 mod provided_runner_push;
 

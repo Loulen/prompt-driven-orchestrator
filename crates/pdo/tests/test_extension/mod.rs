@@ -847,6 +847,7 @@ impl Extension for TestExtension {
             OnEvent::Panic => panic!("the test extension panics in on_event"),
         }
         self.control.record(event);
+        self.control.runners.learns(event);
     }
 
     fn routes(&self) -> Option<pdo::extension_api::axum::Router> {

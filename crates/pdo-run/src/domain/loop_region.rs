@@ -318,8 +318,9 @@ pub fn collection_region_entered_by_edge<'a>(
 
 /// The external targets a collection region's barrier fires into. Fired
 /// **once**, in edge order, de-duplicated — the downstream node converges
-/// on every lap (ADR-0082). Collection-region outgoing edges are unconditional
-/// (the lap count is the collection, not a guard), so every one fires.
+/// on every lap (ADR-0082). The `when:` / `else:` of these edges is not looked at
+/// here: every target counts. The `reason:` of an unconditional edge into `End` is
+/// the scheduler's (`collection_halt`).
 pub fn collection_barrier_targets(pipeline: &PipelineDef, region: &LoopRegion) -> Vec<String> {
     let member_set: std::collections::HashSet<&str> =
         region.members.iter().map(String::as_str).collect();

@@ -154,6 +154,10 @@ pub(super) fn replay_fired_barriers(
 /// left to that branch: its routing spawns the target once the region reads
 /// `done`. A target in a bounded loop already entered, reset by a Retry, starts
 /// at that loop's current lap ([`dispatcher::reset_member_lap`]).
+///
+/// `End` reached by an unconditional `reason:` halts the Run instead
+/// ([`collection_halt`]), without waiting for the other branches into it: a
+/// blocked exit, not a completion (ADR-0006).
 pub(super) fn collection_barrier_spawns(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -166,31 +170,78 @@ pub(super) fn collection_barrier_spawns(
         .iter()
         .find(|n| n.node_type == NodeType::End)
         .map(|n| n.id.as_str());
+    let is_end = |target: &str| end_node_id == Some(target);
+    let mut halt = collection_halt(pipeline, run_state, region, frontmatter_by_node, vars);
     crate::domain::loop_region::collection_barrier_targets(pipeline, region)
         .into_iter()
-        .filter(|target| {
-            upstream_resolved(
+        .filter_map(|target| {
+            if is_end(&target) && halt.is_some() {
+                return halt.take();
+            }
+            let resolved = upstream_resolved(
                 pipeline,
                 run_state,
-                target,
+                &target,
                 None,
                 Some(region.id.as_str()),
                 frontmatter_by_node,
                 vars,
-            )
-        })
-        .map(|target| {
-            if end_node_id == Some(target.as_str()) {
-                SchedulerAction::Complete
-            } else {
-                let lap = dispatcher::reset_member_lap(pipeline, run_state, &target);
-                SchedulerAction::Spawn {
-                    node_id: target,
-                    iter: lap.unwrap_or(1),
-                }
+            );
+            if !resolved {
+                return None;
             }
+            if is_end(&target) {
+                return Some(SchedulerAction::Complete);
+            }
+            let lap = dispatcher::reset_member_lap(pipeline, run_state, &target);
+            Some(SchedulerAction::Spawn {
+                node_id: target,
+                iter: lap.unwrap_or(1),
+            })
         })
         .collect()
+}
+
+/// The key, in a per-node frontmatter map, of what `node_id`, a member of a
+/// collection, wrote for the first item: under its own id, the map holds its
+/// last lap started. No node id contains a `/`.
+pub fn first_item_key(node_id: &str) -> String {
+    format!("{node_id}/iter-1")
+}
+
+/// The `Halt` of the first edge from `region` into `End` with a `reason:` and no
+/// condition, its fields read on the first item of the list, whichever ended
+/// last. On an empty list there is none to read, whatever file an earlier,
+/// longer list left: the fields stay as written.
+fn collection_halt(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    region: &pdo_pipeline::domain::pipeline::LoopRegion,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> Option<SchedulerAction> {
+    let end = pipeline
+        .nodes
+        .iter()
+        .find(|n| n.node_type == NodeType::End)?;
+    let (source, reason) = pipeline
+        .edges
+        .iter()
+        .filter(|e| e.target.node == end.id && region.members.contains(&e.source.node))
+        .filter(|e| e.when.is_none() && !e.is_else)
+        .find_map(|e| Some((e.source.node.as_str(), e.reason.as_deref()?)))?;
+    // No state yet: this very pass found the list empty.
+    let has_items = run_state
+        .collection_states
+        .get(region.id.as_str())
+        .is_some_and(|cs| cs.total_items > 0);
+    let empty = HashMap::new();
+    let fields = frontmatter_by_node
+        .get(&first_item_key(source))
+        .filter(|_| has_items)
+        .unwrap_or(&empty);
+    let vars = vars_read_by(pipeline, run_state, source, vars);
+    Some(halt_at_end(reason, source, 1, &vars, fields))
 }
 
 pub(super) fn check_all_upstream_completed(

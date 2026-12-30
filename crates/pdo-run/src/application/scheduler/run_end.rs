@@ -49,9 +49,8 @@ pub(crate) async fn end_by_node(state: &Runs, run_id: &str, end: &AskedEnd) {
         Some(run) if !may_end(&run) => {
             info!("run {run_id} is {:?}: not ended by its node", run.status);
         }
-        run => {
-            let payload = Some(end.payload());
-            held.write(run_id, run.as_ref(), end.event_kind(), payload)
+        _ => {
+            held.write(run_id, end.event_kind(), Some(end.payload()))
                 .await;
         }
     }
@@ -81,7 +80,7 @@ async fn freeze_before_asked_end(state: &Runs, run_id: &str) {
 async fn write_asked_end(held: &mut HeldEnd<'_>, run_id: &str) -> Option<AskedEnd> {
     let (events, run) = reload_run_state(held.state, run_id).await?;
     let end = asked_end(&events).filter(|_| may_end(&run))?;
-    held.write(run_id, Some(&run), end.event_kind(), Some(end.payload()))
+    held.write(run_id, end.event_kind(), Some(end.payload()))
         .await
         .then_some(end)
 }
@@ -170,17 +169,16 @@ async fn write_completion(
     if write_asked_end(held, ctx.run_id).await.is_some() {
         return ActionOutcome::Completed;
     }
-    let run = match still_to_end(state, ctx).await {
+    match still_to_end(state, ctx).await {
         // Parked since `run_state` was read: only the gesture that lifts the
         // park drives the Run on.
         Ok(Some(run)) if run.is_parked_by_routing() => return ActionOutcome::Progressed,
-        Ok(run) => run,
+        Ok(_) => {}
         Err(outcome) => return outcome,
-    };
+    }
     let skips = untaken_branches(ctx, run_state);
     append_auto_skips(state, ctx.run_id, ctx.pipeline, ctx.artifacts_dir, &skips).await;
-    let end = EventKind::RunCompleted;
-    if held.write(ctx.run_id, run.as_ref(), end, None).await {
+    if held.write(ctx.run_id, EventKind::RunCompleted, None).await {
         ActionOutcome::Completed
     } else {
         ActionOutcome::Progressed
@@ -203,11 +201,11 @@ pub(super) async fn complete_if_done(
     let mut ended = write_asked_end(&mut held, run_id).await.is_some();
     if !ended {
         let run = reload_run_state(state, run_id).await.map(|(_, run)| run);
-        let done = run
-            .filter(|run| should_complete_run(run, expected_node_ids, complete_when_awaiting_user));
-        if let Some(run) = &done {
-            let end = EventKind::RunCompleted;
-            ended = held.write(run_id, Some(run), end, None).await;
+        let done = run.is_some_and(|run| {
+            should_complete_run(&run, expected_node_ids, complete_when_awaiting_user)
+        });
+        if done {
+            ended = held.write(run_id, EventKind::RunCompleted, None).await;
         }
     }
     held.release();

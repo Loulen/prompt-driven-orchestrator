@@ -3,7 +3,7 @@
 
 use tracing::{error, warn};
 
-use crate::application::events::append_event;
+use crate::application::events::{append_event, reload_run_state};
 use crate::application::node::stop_at_work::{reap_stopped, record_stops};
 use crate::application::run_locks::EndHeld;
 use crate::domain::event::{Event, EventKind};
@@ -40,18 +40,18 @@ impl<'a> HeldEnd<'a> {
     }
 
     /// Append the end of a Run just read as not over yet, the stops of what is
-    /// at work in `run` first (`None`: unreadable, which holds no end back).
+    /// at work first. Read again for them: a node completes without this lock,
+    /// and what it finished is not cut. An unreadable log holds no end back.
     /// Returns whether the log holds it: the transition guard may still refuse a
     /// `RunCompleted`, and the end-of-Run work must not follow.
     pub async fn write(
         &mut self,
         run_id: &str,
-        run: Option<&RunState>,
         kind: EventKind,
         payload: Option<serde_json::Value>,
     ) -> bool {
-        if let Some(run) = run {
-            self.stop_at_work(run, cut_by(&kind)).await;
+        if let Some((_, run)) = reload_run_state(self.state, run_id).await {
+            self.stop_at_work(&run, cut_by(&kind)).await;
         }
         let end = Event {
             id: None,

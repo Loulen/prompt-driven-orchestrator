@@ -224,12 +224,47 @@ async fn a_completion_on_the_expected_nodes_stops_the_one_that_is_not() {
     assert_eq!(run.status, RunStatus::Running, "{:?}", kinds(&w, "r1"));
 
     let expected = ["gate".to_string()];
-    assert!(maybe_complete_run(&w.runs, "r1", &expected, &run, false).await);
+    let written = hold(&w, EventKind::RunCompleted, None);
+    let saved = pane_snapshot_path(&w.repo.path().join(".pdo/runs/r1"), "slow", 1);
+    let (ended, before_the_end) = tokio::join!(
+        maybe_complete_run(&w.runs, "r1", &expected, &run, false),
+        async {
+            settle().await;
+            let before_the_end = std::fs::read_to_string(&saved).ok();
+            written.notify_one();
+            before_the_end
+        }
+    );
     settle().await;
 
+    assert!(ended);
+    assert_eq!(before_the_end, Some(shown));
     assert_cut(&w, EventKind::RunCompleted, COMPLETED);
-    let saved = pane_snapshot_path(&w.repo.path().join(".pdo/runs/r1"), "slow", 1);
-    assert_eq!(std::fs::read_to_string(saved).unwrap(), shown);
+}
+
+/// `slow` completes while the end skips the branch not taken: what it did is
+/// kept, the end cuts nothing.
+#[tokio::test]
+async fn a_node_that_completes_as_the_run_ends_is_not_stopped() {
+    let to_end = "  - { source: { node: gate, port: out }, target: { node: end, port: result } }\n";
+    let other_branch = "  - { source: { node: gate, port: out }, target: { node: other, port: task }, when: { verdict: { eq: pass } } }\n";
+    let yaml = GATE_BESIDE_SLOW
+        .replace("  - { id: end,", "  - { id: other, name: Other, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }\n  - { id: end,")
+        .replace(to_end, &format!("{to_end}{other_branch}"));
+    let w = launched(&yaml).await;
+    let skip = hold(&w, EventKind::NodeCompleted, Some(("other", 1)));
+    complete(&w, "gate", "---\nverdict: no\n---\n").await;
+    settle().await;
+    complete(&w, "slow", "done\n").await;
+    assert_eq!(ends(&w), vec![], "the end is on its way");
+    skip.notify_one();
+    settle().await;
+
+    let (run, log) = (state(&w, "r1"), kinds(&w, "r1"));
+    assert_eq!(run.nodes["other"].status, NodeStatus::Skipped, "{log:?}");
+    assert_eq!(run.nodes["slow"].status, NodeStatus::Completed, "{log:?}");
+    assert_eq!(stops(&w), 0, "{log:?}");
+    assert_eq!(ends(&w), vec![EventKind::RunCompleted], "{log:?}");
 }
 
 /// `slow` is on its way when `gate` ends the Run: the end waits for its start,

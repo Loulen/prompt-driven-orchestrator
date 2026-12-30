@@ -119,8 +119,8 @@ pub fn ready_nodes(pipeline: &PipelineDef, run_state: &RunState) -> Vec<String> 
 
         let all_completed = upstream.iter().all(|src| {
             // A collection-region member upstream is a BARRIER input (#269):
-            // it counts as completed only once the whole region is done, never
-            // on a per-lap completion mid-fan-out, or once its branch is not taken.
+            // it counts as completed once the whole region is done or its branch
+            // is not taken, never on a per-lap completion mid-fan-out.
             if let Some(region) =
                 crate::domain::loop_region::collection_region_for_member(pipeline, src)
             {

@@ -19,6 +19,8 @@
 
 #[cfg(test)]
 mod collection_end_tests;
+#[cfg(test)]
+mod collection_not_taken_tests;
 mod collections;
 #[cfg(test)]
 mod convergence_sweep_tests;

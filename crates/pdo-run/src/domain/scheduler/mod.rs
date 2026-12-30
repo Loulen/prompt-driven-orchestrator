@@ -56,8 +56,8 @@ mod region_caps;
 mod regions;
 
 pub use collections::*;
-pub use diagnostics::loops_first;
 use diagnostics::*;
+pub use diagnostics::{loops_first, waits_with_its_loop};
 pub use edges::*;
 pub use end_wait::*;
 pub use forced_route::*;
@@ -104,6 +104,9 @@ pub enum SchedulerAction {
         /// `region_budget_exhausted`), so the canvas marks THAT region without
         /// parsing the prose.
         region_id: Option<String>,
+        /// The node whose completion found no way on, when it is one
+        /// (`unrouted`).
+        node_id: Option<String>,
     },
     Complete,
     SwitchRouted {
@@ -5219,6 +5222,7 @@ loops:
                 reason_code,
                 message,
                 region_id,
+                ..
             } if reason_code == "region_budget_exhausted" => {
                 Some((message.clone(), region_id.clone()))
             }

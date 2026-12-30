@@ -30,6 +30,7 @@ level: patch
 - A Run waiting on an exhausted loop keeps saying so when you resume it, re-open it or set the same
   cap again. It could name a node before the loop and advise a route from it. Without a loop, the
   message names the node whose routing left no way to the end, not one before it.
-- A route forced from a node out of its loop now takes the Run to its end, even when another node of
-  the loop ran out of laps. The Run was parked again on the exhausted loop, sometimes before the
-  target of the route started.
+- A route forced from a node out of a loop always starts its target, even when another node of the
+  loop ran out of laps on a refusal. The Run then waits for you and names that loop and its cap: it
+  never completes on a loop that ran out of laps on a refusal, and a node that ends later beside the
+  loop no longer replaces that reason.

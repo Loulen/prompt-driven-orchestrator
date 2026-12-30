@@ -51,6 +51,7 @@ pub(super) fn unrouted_interrupt(
     Some(SchedulerAction::Interrupt {
         reason_code: PARK_UNROUTED.to_string(),
         region_id: None,
+        node_id: Some(completed_node_id.to_string()),
         message: format!(
             "unrouted: node '{completed_node_id}' (iter {source_iter}) completed \
              but conditional routing suppressed every path to End (no live branch \
@@ -69,17 +70,28 @@ pub fn loops_first(pipeline: &PipelineDef, parks: &mut [(&str, SchedulerAction)]
     if !parks.iter().any(|(_, park)| of_a_loop(park)) {
         return;
     }
+    parks.sort_by_key(|(id, park)| !of_a_loop(park) && !is_after_a_loop(pipeline, id));
+}
+
+/// `run` waits for a loop, and `node_id` found no way on: does the Run still wait
+/// for that loop? By the same order as [`loops_first`]: a node beside the loop, or
+/// one of its members, takes no blame from it.
+pub fn waits_with_its_loop(pipeline: &PipelineDef, run: &RunState, node_id: &str) -> bool {
+    run.is_parked_by_routing()
+        && run.awaiting_region_id.is_some()
+        && !is_after_a_loop(pipeline, node_id)
+}
+
+/// Is `id` on a way from a loop to `End`, outside that loop?
+fn is_after_a_loop(pipeline: &PipelineDef, id: &str) -> bool {
     let mut ends = pipeline.nodes.iter();
     let end = ends.find(|n| n.node_type == NodeType::End);
     let leads = |from: &str, to: &str| graph_resolver::reaches(pipeline, from, to);
-    let after_a_loop = |id: &str| {
-        end.is_some_and(|end| leads(id, &end.id))
-            && pipeline.loops.iter().any(|region| {
-                let members = &region.members;
-                !members.iter().any(|m| m == id) && members.iter().any(|m| leads(m, id))
-            })
-    };
-    parks.sort_by_key(|(id, park)| !of_a_loop(park) && !after_a_loop(id));
+    end.is_some_and(|end| leads(id, &end.id))
+        && pipeline.loops.iter().any(|region| {
+            let members = &region.members;
+            !members.iter().any(|m| m == id) && members.iter().any(|m| leads(m, id))
+        })
 }
 
 /// The `unrouted` park when pruning the branches not taken leaves `End` with no
@@ -89,6 +101,7 @@ pub(super) fn unrouted_by_pruning(pruned: &[String]) -> SchedulerAction {
     SchedulerAction::Interrupt {
         reason_code: PARK_UNROUTED.to_string(),
         region_id: None,
+        node_id: None,
         message: format!(
             "unrouted: {} skipped because its branch was not taken, and no live branch \
              reaches End any more. Route the Run explicitly with force_route (a completed \

@@ -65,6 +65,7 @@ fn budget_exhausted(
             cap = cap_text(cap),
         ),
         region_id: Some(region.id.clone()),
+        node_id: None,
     })
 }
 
@@ -264,6 +265,7 @@ pub(super) fn handle_region_reentry(
                         reason_code: reason_code.to_string(),
                         message,
                         region_id: Some(region.id.clone()),
+                        node_id: None,
                     });
                 }
             }

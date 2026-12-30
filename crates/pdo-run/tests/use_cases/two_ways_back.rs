@@ -37,41 +37,111 @@ fn reason(w: &World) -> String {
     state(w, "r1").awaiting_reason_code.unwrap_or_default()
 }
 
-/// Forced out of the exhausted loop by one member, the Run goes on to its end,
-/// whichever of the two ended last.
+/// The Run waits for the person, and says that loop `l` used its one lap.
+fn waits_for_the_loop(w: &World, case: &str) {
+    let run = state(w, "r1");
+    assert_eq!(run.status, RunStatus::AwaitingUser, "{case}");
+    assert_eq!(reason(w), "region_exhausted", "{case}");
+    assert_eq!(run.awaiting_region_id.as_deref(), Some("l"), "{case}");
+    let message = run.awaiting_reason.unwrap_or_default();
+    assert!(message.contains("'l'"), "{case}: {message}");
+    assert!(message.contains("max_iter 1 "), "{case}: {message}");
+}
+
+/// Forced out of the exhausted loop by one member, the target runs, then the Run
+/// waits again for the loop, whichever of the two ended last: it never ends on a
+/// loop out of laps on a refusal.
 #[tokio::test]
-async fn a_route_forced_from_a_member_leaves_the_loop_the_other_one_exhausted() {
+async fn a_route_forced_from_a_member_runs_its_target_and_the_exhausted_loop_still_waits() {
     for order in [["c", "d"], ["d", "c"]] {
+        let case = format!("{order:?}");
         let w = launch(&one_lap(&LEFT_FOR_Z, "a, c, d, z")).await;
         end(&w, false, "a", 1, "x").await;
         for node in order {
             end(&w, false, node, 1, "FAIL").await;
         }
-        assert_eq!(reason(&w), "region_exhausted");
+        waits_for_the_loop(&w, &case);
 
         command(&w, force_c_to_z()).await;
 
-        assert_eq!(starts(&w).last().unwrap(), "z1", "{order:?}");
-        assert_eq!(state(&w, "r1").status, RunStatus::Running, "{order:?}");
+        assert_eq!(starts(&w).last().unwrap(), "z1", "{case}");
         end(&w, false, "z", 1, "x").await;
-        assert_eq!(state(&w, "r1").status, RunStatus::Completed, "{order:?}");
+        waits_for_the_loop(&w, &case);
     }
 }
 
-/// The same while the other member still works, and runs out of laps after.
+/// The same while the other member still works, and runs out of laps after: before
+/// the target of the route ends, or once it did in a Run that waits for its
+/// started nodes.
 #[tokio::test]
-async fn a_member_that_runs_out_of_laps_after_a_forced_route_does_not_park_the_run() {
-    let w = launch(&one_lap(&LEFT_FOR_Z, "a, c, d, z")).await;
-    end(&w, false, "a", 1, "x").await;
-    end(&w, false, "c", 1, "NONE").await;
-    command(&w, force_c_to_z()).await;
-    assert_eq!(starts(&w).last().unwrap(), "z1");
+async fn a_member_that_runs_out_of_laps_after_a_forced_route_parks_the_run() {
+    for z_ends_first in [false, true] {
+        let case = format!("z ends first: {z_ends_first}");
+        let mut yaml = one_lap(&LEFT_FOR_Z, "a, c, d, z");
+        yaml += &format!("wait_for_started_nodes: {z_ends_first}\n");
+        let w = launch(&yaml).await;
+        end(&w, false, "a", 1, "x").await;
+        end(&w, false, "c", 1, "NONE").await;
+        command(&w, force_c_to_z()).await;
+        assert_eq!(starts(&w).last().unwrap(), "z1", "{case}");
 
-    end(&w, false, "d", 1, "FAIL").await;
+        if z_ends_first {
+            end(&w, false, "z", 1, "x").await;
+            assert_eq!(state(&w, "r1").status, RunStatus::Running, "{case}");
+        }
+        end(&w, false, "d", 1, "FAIL").await;
+        if !z_ends_first {
+            end(&w, false, "z", 1, "x").await;
+        }
 
-    assert_eq!(state(&w, "r1").status, RunStatus::Running);
-    end(&w, false, "z", 1, "x").await;
-    assert_eq!(state(&w, "r1").status, RunStatus::Completed);
+        waits_for_the_loop(&w, &case);
+    }
+}
+
+/// Every refusal answered by a route of its own, or the loop itself routed out: the
+/// person decided for the whole loop, and the Run ends.
+#[tokio::test]
+async fn a_route_forced_for_every_refusal_of_the_loop_ends_the_run() {
+    let force =
+        |from: &str| serde_json::json!({ "kind": "force_route", "from": from, "target": "z" });
+    for routes in [vec!["c", "d"], vec!["l"]] {
+        let w = launch(&one_lap(&LEFT_FOR_Z, "a, c, d, z")).await;
+        end(&w, false, "a", 1, "x").await;
+        end(&w, false, "c", 1, "FAIL").await;
+        end(&w, false, "d", 1, "FAIL").await;
+
+        for from in &routes {
+            command(&w, force(from)).await;
+        }
+        end(&w, false, "z", 1, "x").await;
+
+        assert_eq!(state(&w, "r1").status, RunStatus::Completed, "{routes:?}");
+    }
+}
+
+/// The way out forced from `d` leads to no end: once `c` runs out of laps, the Run
+/// names the loop and its cap, not an edge.
+#[tokio::test]
+async fn a_forced_side_route_does_not_hide_the_laps_the_loop_used() {
+    let edges = [&LEFT_FOR_Z[..], &[("d", "s", "NEVER")]].concat();
+    for s_ends_first in [true, false] {
+        let w = launch(&one_lap(&edges, "a, c, d, z, s")).await;
+        end(&w, false, "a", 1, "x").await;
+        end(&w, false, "d", 1, "NONE").await;
+        let force = serde_json::json!({ "kind": "force_route", "from": "d", "target": "s" });
+        command(&w, force).await;
+        assert_eq!(starts(&w).last().unwrap(), "s1");
+
+        if s_ends_first {
+            end(&w, false, "s", 1, "x").await;
+        }
+        end(&w, false, "c", 1, "FAIL").await;
+        if !s_ends_first {
+            end(&w, false, "s", 1, "x").await;
+        }
+
+        waits_for_the_loop(&w, &format!("s ends first: {s_ends_first}"));
+    }
 }
 
 /// The loop was left, and the node after it has no way on: that node is why the

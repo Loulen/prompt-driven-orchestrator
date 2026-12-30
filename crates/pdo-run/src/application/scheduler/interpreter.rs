@@ -28,7 +28,7 @@ use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps, Spawn
 use crate::application::scheduler::frontmatter::deposit_collection_items;
 use crate::application::scheduler::frontmatter::passthrough_switch_artifact;
 use crate::application::scheduler::run_end;
-use crate::domain::scheduler::{left_by_a_forced_route, SchedulerAction};
+use crate::domain::scheduler::SchedulerAction;
 use crate::domain::state::RunState;
 use crate::domain::transition_guard;
 use crate::Runs;
@@ -161,26 +161,15 @@ pub async fn interpret(
             reason_code,
             message,
             region_id,
+            node_id,
         } => {
-            // Forced out of the loop by a person, the Run no longer waits for the
-            // laps of the other members: `unrouted` parks it if that way ends
-            // nowhere. Not so under the cost cap, where laps are left: the loop
-            // still counts as a way to `End`, and nothing else would park the Run.
-            let region_id = region_id.as_deref();
-            if reason_code == crate::domain::state::PARK_REGION_EXHAUSTED
-                && region_id.is_some_and(|id| left_by_a_forced_route(ctx.pipeline, run_state, id))
-            {
-                return ActionOutcome::Progressed;
-            }
-            Box::pin(run_end::park(
-                state,
-                run_id,
-                run_state,
+            let park = run_end::Park {
                 reason_code,
                 message,
-                region_id,
-            ))
-            .await
+                region_id: region_id.as_deref(),
+                node_id: node_id.as_deref(),
+            };
+            Box::pin(run_end::park(state, ctx, run_state, park)).await
         }
         SchedulerAction::Complete => {
             // A Run its routing parked (`unrouted`, an exhausted region) has no

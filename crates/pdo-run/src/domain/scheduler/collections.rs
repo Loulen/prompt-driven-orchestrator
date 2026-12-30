@@ -2,6 +2,7 @@
 //! waits on upstream.
 
 use super::*;
+use pdo_pipeline::domain::pipeline::EdgeDef;
 
 /// Drives the ENTRY of a `kind: collection` region (ADR-0011) when an external
 /// edge fired into it. An empty collection still emits `CollectionEmpty` +
@@ -309,14 +310,17 @@ fn upstream_resolved(
         // non-firing conditional/`else` edge, or a transitively-dead producer.
         // Such a branch never appears in `run_state` and never completes, so we
         // treat its edge as resolved rather than a blocker.
-        let mut visiting = HashSet::new();
-        is_node_dead(
-            pipeline,
-            run_state,
-            src,
-            frontmatter_by_node,
-            vars,
-            &mut visiting,
-        )
+        let from_src = |e: &&EdgeDef| e.source.node == *src && e.target.node == target_node_id;
+        pipeline.edges.iter().filter(from_src).all(|edge| {
+            let mut seen = HashSet::new();
+            edge_is_dead(
+                pipeline,
+                run_state,
+                edge,
+                frontmatter_by_node,
+                vars,
+                &mut seen,
+            )
+        })
     })
 }

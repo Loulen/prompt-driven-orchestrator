@@ -135,6 +135,10 @@ pub(super) fn loop_exit_pending(
 /// as one that did not run it: on the last lap it completed, and only once the
 /// loop is over.
 ///
+/// A legacy `loop` node nobody entered opens by its `in` port alone: its `body`
+/// is dead once that port is ([`nobody_enters`]), and a `break` it received while
+/// closed is lost.
+///
 /// Live (keep waiting rather than skip) when the producer is still running, is a
 /// Switch (routes by port), or is a still-iterating bounded-loop member — see
 /// [`bounded_loop_still_iterating`].
@@ -160,6 +164,9 @@ pub(super) fn edge_is_dead(
         .is_some_and(|n| n.status.is_settled_complete());
 
     if producer_completed {
+        if edge.target.port != "in" && is_closed_loop(pipeline, run_state, &edge.target.node) {
+            return true;
+        }
         // Switch producers route by port, not by `when:`; treat their edges as
         // live (Switch is being retired by ADR-0011 and is outside the
         // conditional-edge convergence path).
@@ -182,7 +189,42 @@ pub(super) fn edge_is_dead(
     } else if run_state.nodes.contains_key(src) {
         // Spawned but not settled: outcome undecided, so the edge is still live.
         false
+    } else if edge.source.carries("body") && is_closed_loop(pipeline, run_state, src) {
+        nobody_enters(pipeline, run_state, src, frontmatter_by_node, vars, seen)
     } else {
         is_node_dead(pipeline, run_state, src, frontmatter_by_node, vars, seen)
     }
+}
+
+/// Is `node_id` a legacy `loop` node that never opened?
+fn is_closed_loop(pipeline: &PipelineDef, run_state: &RunState, node_id: &str) -> bool {
+    let mut nodes = pipeline.nodes.iter();
+    !run_state.loop_states.contains_key(node_id)
+        && nodes.any(|n| n.id == node_id && n.node_type == NodeType::Loop)
+}
+
+/// Can nothing open the closed `loop_id` any more: is every edge into its `in`
+/// port dead? Its `break` port says nothing of it: a body another node feeds too
+/// would wait for the loop, and the loop for its body. As in [`is_node_dead`],
+/// no such edge at all is not a death.
+fn nobody_enters(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    loop_id: &str,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &HashMap<String, serde_yaml::Value>,
+    seen: &mut HashSet<String>,
+) -> bool {
+    // Its own mark: the walk may also ask whether the loop itself is dead.
+    if !seen.insert(format!("{loop_id}:body")) {
+        return true;
+    }
+    let mut entries = pipeline
+        .edges
+        .iter()
+        .filter(|e| e.target.node == loop_id && e.target.port == "in")
+        .filter(|e| crate::domain::on_demand::edge_counts(pipeline, run_state, e))
+        .peekable();
+    entries.peek().is_some()
+        && entries.all(|e| edge_is_dead(pipeline, run_state, e, frontmatter_by_node, vars, seen))
 }

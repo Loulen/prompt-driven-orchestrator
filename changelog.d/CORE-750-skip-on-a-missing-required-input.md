@@ -14,3 +14,5 @@ level: minor
 - A node fed by conditional edges alone starts as soon as its last undecided branch ends, even when
   that branch is not the one taken. It used to depend on which branch ended last, and could leave
   the Run waiting with nothing at work. The node after a collection that the Run avoids starts too.
+- An old `type: loop` node opens only when an edge into it is taken. It used to open as soon as the
+  node before it ended, whatever its condition said, and started its body for a branch not taken.

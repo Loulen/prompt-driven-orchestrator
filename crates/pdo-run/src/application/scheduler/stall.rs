@@ -70,13 +70,13 @@ pub async fn reconcile_run_level_stall(state: &Runs, run_id: &str, pass: StallPa
         .join("artifacts");
 
     let ready = ready_to_spawn(&pipeline, &run_state, &vars, &artifacts_dir);
-    let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &vars);
+    let frontmatter = resolve_completed_frontmatter(&pipeline, &run_state, &artifacts_dir);
+    let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &frontmatter, &vars);
     // A Run being advanced is not idle, however old its last event.
     let idle_secs = still.as_ref().and_then(|_| max_event_age_secs(&events));
 
     // An end that could not be written is tried again at the next sweep: a park
     // would say something else than what happened.
-    let frontmatter = resolve_completed_frontmatter(&pipeline, &run_state, &artifacts_dir);
     let at_rest = still.is_some() && run_stall::nothing_moves(&run_state, &ready, &loop_seed);
     let cause = || stall_cause(&pipeline, &run_state, &frontmatter, &vars);
     let stalled = |reason: String| projection::park_payload("run_stalled", &reason, None);

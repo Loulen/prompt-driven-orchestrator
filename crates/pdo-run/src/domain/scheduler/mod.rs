@@ -187,8 +187,10 @@ pub fn collection_started_payload(action: &SchedulerAction) -> Option<serde_json
     }
 }
 
-/// Bootstraps Loop nodes whose `in` port is fed by a Start node (or a node
-/// already completed) but whose first iteration has not yet been started.
+/// Bootstraps Loop nodes whose `in` port is fed by a Start node (or by an edge
+/// that fired, [`edges_fired_by`]) but whose first iteration has not yet been
+/// started. A producer that ended without firing its edge took another branch:
+/// it opens nothing.
 ///
 /// Closes the gap between [`ready_nodes`] (which deliberately skips Loop nodes —
 /// they are not spawnable as tmux sessions) and [`evaluate_outgoing_edges_with_context`]
@@ -197,6 +199,7 @@ pub fn collection_started_payload(action: &SchedulerAction) -> Option<serde_json
 pub fn seed_pending_loops(
     pipeline: &PipelineDef,
     run_state: &RunState,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     resolved_vars: &HashMap<String, serde_yaml::Value>,
 ) -> Vec<SchedulerAction> {
     let mut actions = Vec::new();
@@ -232,6 +235,9 @@ pub fn seed_pending_loops(
                 .nodes
                 .get(src.as_str())
                 .is_some_and(|ns| ns.status.is_settled_complete())
+                && edges_fired_by(pipeline, run_state, src, frontmatter_by_node, resolved_vars)
+                    .iter()
+                    .any(|fired| std::ptr::eq(*fired, *edge))
         });
         if !any_satisfied {
             continue;
@@ -3077,7 +3083,7 @@ mod tests {
         };
         let state = empty_run_state();
 
-        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new());
+        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new(), &HashMap::new());
 
         assert!(actions.contains(&SchedulerAction::LoopIterStarted {
             loop_node_id: "loop1".into(),
@@ -3115,7 +3121,7 @@ mod tests {
         };
         let state = empty_run_state();
 
-        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new());
+        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new(), &HashMap::new());
 
         assert!(actions.contains(&SchedulerAction::LoopIterStarted {
             loop_node_id: "loop1".into(),
@@ -3158,7 +3164,7 @@ mod tests {
             },
         );
 
-        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new());
+        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new(), &HashMap::new());
         assert!(actions.is_empty());
     }
 
@@ -3179,7 +3185,7 @@ mod tests {
         };
         let state = empty_run_state();
 
-        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new());
+        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new(), &HashMap::new());
         assert!(actions.is_empty());
     }
 
@@ -3210,7 +3216,7 @@ mod tests {
             .nodes
             .insert("upstream".into(), running_node("upstream"));
 
-        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new());
+        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new(), &HashMap::new());
         assert!(actions.is_empty());
     }
 
@@ -3240,7 +3246,7 @@ mod tests {
         };
         let state = empty_run_state();
 
-        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new());
+        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new(), &HashMap::new());
 
         assert!(actions.contains(&SchedulerAction::Spawn {
             node_id: "a".into(),

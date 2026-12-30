@@ -493,7 +493,8 @@ mod tests {
         let run_state = run_state_failed_node("a");
 
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        let loop_seed =
+            scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new(), &HashMap::new());
         assert!(ready.is_empty(), "precondition: nothing schedulable");
         assert!(loop_seed.is_empty(), "precondition: no loop to seed");
 
@@ -514,7 +515,8 @@ mod tests {
         let run_state = event_log::RunState::new("20260613-fresh".into(), "linear".into());
 
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        let loop_seed =
+            scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new(), &HashMap::new());
         assert!(!ready.is_empty(), "precondition: entry node is schedulable");
 
         assert!(
@@ -538,7 +540,8 @@ mod tests {
         );
 
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        let loop_seed =
+            scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new(), &HashMap::new());
 
         assert!(
             stalled(&run_state, &ready, &loop_seed, None).is_none(),
@@ -561,7 +564,8 @@ mod tests {
         run_state.status = event_log::RunStatus::AwaitingUser;
 
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        let loop_seed =
+            scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new(), &HashMap::new());
 
         assert!(
             stalled(&run_state, &ready, &loop_seed, None).is_none(),
@@ -742,7 +746,8 @@ mod tests {
         );
 
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        let loop_seed =
+            scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new(), &HashMap::new());
         assert!(
             ready.is_empty(),
             "precondition: nothing schedulable (the Stale node never completes, \
@@ -769,7 +774,8 @@ mod tests {
         let run_state = event_log::RunState::new("20260630-spawn-abort".into(), "linear".into());
 
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        let loop_seed =
+            scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new(), &HashMap::new());
         assert!(
             !ready.is_empty(),
             "precondition: entry node `a` is ready with no event (the orphan signature)"
@@ -797,7 +803,8 @@ mod tests {
         let run_state = event_log::RunState::new("20260630-mid-spawn".into(), "linear".into());
 
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        let loop_seed =
+            scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new(), &HashMap::new());
         assert!(!ready.is_empty(), "precondition: entry node is ready");
 
         assert!(
@@ -825,7 +832,8 @@ mod tests {
         let run_state = run_state_sandbox_mid_prep("20260725-sbx-preparing");
 
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        let loop_seed =
+            scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new(), &HashMap::new());
         assert!(
             !ready.is_empty(),
             "precondition: the deferred entry node is still in the ready set"
@@ -856,7 +864,8 @@ mod tests {
         let run_state = run_state_sandbox_mid_prep("20260725-sbx-lost");
 
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        let loop_seed =
+            scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new(), &HashMap::new());
 
         let reason = stalled(
             &run_state,
@@ -880,7 +889,8 @@ mod tests {
         let run_state = event_log::RunState::new("20260630-unknown-idle".into(), "linear".into());
 
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        let loop_seed =
+            scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new(), &HashMap::new());
 
         assert!(
             stalled(&run_state, &ready, &loop_seed, None).is_none(),
@@ -903,7 +913,8 @@ mod tests {
         );
 
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        let loop_seed =
+            scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new(), &HashMap::new());
 
         assert!(
             stalled(&run_state, &ready, &loop_seed, Some(100_000)).is_none(),
@@ -922,7 +933,8 @@ mod tests {
         let run_state = run_state_collection_wedged("20260727-wedged", 2, 1);
 
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        let loop_seed =
+            scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new(), &HashMap::new());
         assert!(
             run_state.nodes.values().all(|n| !n.status.can_progress()),
             "precondition: no live node — the wedge signature"
@@ -944,7 +956,8 @@ mod tests {
         let run_state = run_state_collection_wedged("20260727-fanning-out", 2, 1);
 
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        let loop_seed =
+            scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new(), &HashMap::new());
 
         assert!(
             stalled(
@@ -985,7 +998,8 @@ mod tests {
             row.status = status.clone();
         }
         let ready = scheduler_dispatcher::compute_ready_to_spawn(&pipeline, &run_state);
-        let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new());
+        let loop_seed =
+            scheduler::seed_pending_loops(&pipeline, &run_state, &HashMap::new(), &HashMap::new());
         stalled(&run_state, &ready, &loop_seed, Some(idle))
     }
 

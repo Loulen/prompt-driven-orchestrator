@@ -71,10 +71,19 @@ pub const KEPT_PDO_VARS: &[&str] = &[
     "PDO_FRONTEND_EMBED_DIR",
 ];
 
-/// The keys among `keys` the strip removes.
+/// The git configuration a PDO node names for its agent. git reads it instead
+/// of `$HOME/.gitconfig`, so the one a test writes in its Runner's home was
+/// ignored: the clone it makes the Runner refuse went through.
+pub const NODE_GIT_CONFIG: &str = "GIT_CONFIG_GLOBAL";
+
+/// The keys among `keys` the strip removes: the node's `PDO_*` and
+/// [`NODE_GIT_CONFIG`].
 pub fn inherited_node_vars(keys: impl IntoIterator<Item = String>) -> Vec<String> {
     keys.into_iter()
-        .filter(|key| key.starts_with("PDO_") && !KEPT_PDO_VARS.contains(&key.as_str()))
+        .filter(|key| {
+            key == NODE_GIT_CONFIG
+                || key.starts_with("PDO_") && !KEPT_PDO_VARS.contains(&key.as_str())
+        })
         .collect()
 }
 
@@ -94,8 +103,9 @@ fn parent_stripped() -> bool {
     std::env::var(SCRUBBED_MARKER).is_ok_and(|marker| marker == parent)
 }
 
-/// Removes every inherited `PDO_*` but [`KEPT_PDO_VARS`] from this process,
-/// unless its parent already did (its `PDO_*` are then its own).
+/// Removes every inherited `PDO_*` but [`KEPT_PDO_VARS`], and
+/// [`NODE_GIT_CONFIG`], from this process, unless its parent already did (what
+/// it hands over is then its own).
 /// Single-threaded only: called once, at process start.
 pub fn scrub_inherited_pdo_env() {
     if !parent_stripped() {

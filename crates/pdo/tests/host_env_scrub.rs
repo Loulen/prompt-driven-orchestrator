@@ -15,22 +15,22 @@ const FAKE_NODE_VARS: &[(&str, &str)] = &[
     ("PDO_NODE_ID", "FAKE"),
     ("PDO_NODE_ITER", "1"),
     ("PDO_PUBLIC_URL", "https://example.test"),
+    ("GIT_CONFIG_GLOBAL", "/nonexistent/gitconfig"),
 ];
 
 #[test]
-fn the_strip_keeps_only_the_build_knobs_and_non_pdo_vars() {
+fn the_strip_keeps_the_build_knobs_and_what_no_node_sets() {
     let keys = [
         "PDO_TOKEN",
         "PDO_FRONTEND_DIST",
         "PATH",
         "PDO_SKIP_FRONTEND_BUILD",
         "PDO_RUN_ID",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_SSH_COMMAND",
     ];
     let removed = inherited_node_vars(keys.iter().map(|k| k.to_string()));
-    assert_eq!(
-        removed,
-        vec!["PDO_TOKEN".to_string(), "PDO_RUN_ID".to_string()]
-    );
+    assert_eq!(removed, ["PDO_TOKEN", "PDO_RUN_ID", "GIT_CONFIG_GLOBAL"]);
     for kept in KEPT_PDO_VARS {
         assert!(inherited_node_vars([kept.to_string()]).is_empty(), "{kept}");
     }

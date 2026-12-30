@@ -5,7 +5,7 @@
 //! timer: only the command that brings the Run back can ask for the slot again.
 //! Real daemon, real `script` nodes, as in `waiting_loop_lap.rs`.
 
-use crate::common::flow::{create_run, post_json, wait_node_status, wait_run_status};
+use crate::common::flow::{create_run, post_json, wait_node_status, wait_run, wait_run_status};
 use crate::common::{ensure_pdo_on_path, TestDaemon};
 use crate::waiting_loop_lap::{
     events, open, position, script, seed, set_session_cap, wait_run_ended, write_pipeline, PLAIN,
@@ -92,7 +92,8 @@ async fn a_node_waiting_in_a_cancelled_run_starts_on_reopen() {
 }
 
 /// The cancel itself frees the slot, held by `slow`. On Reopen, `work` starts
-/// at the lap it waited for, before `slow`, which the Reopen launches again.
+/// at the lap it waited for, while `slow`, launched again, is at work: no slot
+/// frees meanwhile, so nothing but the Reopen starts it.
 #[tokio::test]
 async fn a_node_waiting_at_lap_2_of_a_cancelled_run_starts_at_lap_2_on_reopen() {
     let (daemon, gates) = spawn_daemon().await;
@@ -106,17 +107,19 @@ async fn a_node_waiting_at_lap_2_of_a_cancelled_run_starts_at_lap_2_on_reopen() 
 
     command(&daemon, &run_id, "cancel_run").await;
     wait_run_status(&daemon, &run_id, "halted").await;
-    open(&gates, "slow");
     let before = events(&daemon, &run_id).await;
     assert_eq!(position(&before, "node_started", "work", 2), None);
 
-    let answer = command(&daemon, &run_id, "reopen_run").await;
-    // First, not alone: should lap 2 end at once, its slot goes to `slow`.
-    assert_eq!(
-        answer["spawned"][0],
-        serde_json::json!({ "node_id": "work", "iter": 2 }),
-        "{answer}"
-    );
+    // A slot for each: the pass of the pipeline watcher, which may see the Run's
+    // files as it reopens, launches `slow` too, and would take the only one.
+    set_session_cap(&daemon, 2).await;
+    command(&daemon, &run_id, "reopen_run").await;
+    wait_run(&daemon, &run_id, "`work` ends its lap 2", |run| {
+        let work = &run["nodes"]["work"];
+        work["iter"] == 2 && work["status"] == "completed"
+    })
+    .await;
+    open(&gates, "slow");
     let run = wait_run_ended(&daemon, &run_id).await;
     assert_eq!(run["status"], "completed", "{run}");
 

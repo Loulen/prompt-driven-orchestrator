@@ -60,7 +60,7 @@ impl UnderFloor {
         let excluded = self.excludes_embedded();
         let placed = match repo {
             Some(repo) => runners.assign(&request.excluding_embedded(excluded), repo),
-            None => Placed::embedded(),
+            None => runners.place_without_repository(),
         };
         match placed {
             Placed::On(affectation) if excluded && affectation.runner.is_none() => {

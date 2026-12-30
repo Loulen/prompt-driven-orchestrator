@@ -18,4 +18,9 @@ remedy?: string,
  * Where to do it: a URL the person opens, or a link of the interface
  * (`#/…` or `/…`), which the core puts under the instance's Public URL.
  */
-link?: string, };
+link?: string, 
+/**
+ * What the button toward `link` says on the Run's page (contract 1.9),
+ * « Open Runners »; « Open » without one.
+ */
+link_label?: string, };

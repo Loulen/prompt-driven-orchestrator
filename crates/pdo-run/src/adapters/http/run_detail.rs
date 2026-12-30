@@ -6,17 +6,21 @@ use std::sync::Arc;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::{Extension, Json};
 
 use pdo_kernel::attributes;
-use pdo_kernel::ResourceKind;
+use pdo_kernel::{Actor, ResourceKind};
 use serde::Deserialize;
 
 use crate::domain::event::{Event, EventKind};
 use crate::domain::run_summary::archived_at;
 use crate::Runs;
 
-pub(super) async fn detail(State(runs): State<Arc<Runs>>, Path(run_id): Path<String>) -> Response {
+pub(super) async fn detail(
+    State(runs): State<Arc<Runs>>,
+    Extension(reader): Extension<Actor>,
+    Path(run_id): Path<String>,
+) -> Response {
     match runs.read_run().detail(&run_id).await {
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response(),
         Ok(None) => (StatusCode::NOT_FOUND, "run not found").into_response(),
@@ -39,6 +43,10 @@ pub(super) async fn detail(State(runs): State<Arc<Runs>>, Path(run_id): Path<Str
             if waits {
                 if let Some(rank) = runs.queue_ranks().await.get(&run_id) {
                     response["queue_rank"] = serde_json::json!(rank);
+                }
+                // Contract 1.9: why it waits, in the reader's words.
+                if let Some(why) = runs.why_it_waits(&run_id, Some(&reader)).await {
+                    response["waiting"] = serde_json::json!(why);
                 }
             }
             // ADR-0133: a Run that ended is no longer read as set aside (a

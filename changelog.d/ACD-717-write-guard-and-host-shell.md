@@ -16,4 +16,4 @@ api: minor
 - `pdo complete` waits for the answer of the daemon however long the outputs take to arrive, instead
   of giving up after 30 seconds.
 - Extension API: the Operation `write_guard` on a Trigger, and `Operation::place` (`Place`), which
-  says whether a run shell opens in the container of its Run or on the machine (contract 1.9).
+  says whether a run shell opens in the container of its Run or on the machine (contract 1.10).

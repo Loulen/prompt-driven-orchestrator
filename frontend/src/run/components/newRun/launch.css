@@ -196,6 +196,14 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .ln-refusal {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .ln-refusal > svg,
+  .ln-refusal > button {
+    flex: none;
+  }
   .ln-note--await {
     color: var(--color-st-await);
   }

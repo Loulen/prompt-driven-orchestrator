@@ -61,7 +61,7 @@ pub use public_url::{unplugged_public_url, PublicUrls};
 use registry::{Registered, Registry};
 pub use run_history::RunHistory;
 pub use run_view::RunViews;
-pub use runners::RunnerSignals;
+pub use runners::{embedded_takes_runs, no_sandbox, RunnerSignals};
 pub use sandbox_floor::{ImposedSandbox, ImposingExtension};
 pub use session_cap::SessionCaps;
 pub use skills::ProvidedSkills;

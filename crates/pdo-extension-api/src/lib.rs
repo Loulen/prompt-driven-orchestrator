@@ -88,6 +88,7 @@ mod run_private_dir;
 mod run_view;
 mod runner;
 mod runner_capacity;
+mod runner_link;
 mod runner_mode_args;
 mod sandbox_floor;
 mod session;
@@ -163,11 +164,9 @@ pub use run_view::{
     Presence, RunCost, RunCostRead, RunDepthCost, RunNames, RunTreeCost, RunWorktree,
     PRESENCE_ARRIVED, PRESENCE_LEFT,
 };
-pub use runner::{
-    Assignment, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame, RunnerId,
-    RunnerProvider,
-};
+pub use runner::{Assignment, AssignmentRequest, RunnerId, RunnerProvider};
 pub use runner_capacity::{RunnerCapacity, RunnerCapacityLine, RunnerCapacityTone};
+pub use runner_link::{FrameLink, FrameSink, LinkDown, RunnerFrame};
 pub use runner_mode_args::RunnerModeArgs;
 pub use sandbox_floor::SandboxFloor;
 pub use session::{
@@ -263,5 +262,7 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Dossier privé of a Run only added `RUN_PRIVATE_DIR`,
 /// `Extension::runner_private_dirs` and `RunnerPrivateDirs`; the Secrets
 /// confiés only added `RUN_SECRETS_DIR` and the provided methods
-/// `RunnerPrivateDirs::put_secret`, `secret_names` and `remove_secrets`).
+/// `RunnerPrivateDirs::put_secret`, `secret_names` and `remove_secrets`; a
+/// Runner that gives no Sandbox only added `RunnerProvider::no_sandbox` and
+/// `embedded_takes_runs`; the button of a wait's reason only added `WaitReason::link_label`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

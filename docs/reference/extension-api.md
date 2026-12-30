@@ -252,7 +252,7 @@ in. So is every read the core guards (0.8, CORE-5, below).
   review comment `<run>/<comment>`.
 - `projects` (0.8): the ids of the Projets the Operation is in, without duplicates; empty: **out
   of any Projet**.
-- `place` (contract 1.9, `Operation::place`, a `Place`): where the terminal of the Shell de run it
+- `place` (contract 1.10, `Operation::place`, a `Place`): where the terminal of the Shell de run it
   opens runs, `"container"` (its Run is sandboxed) or `"machine"`. Given on `session` × `create`,
   and on `attach`, `take_control` and `read` of that shell; absent (`None`) on every other
   Operation. Refuse on a value that is there, never on its absence; the default allows. With
@@ -1437,8 +1437,18 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     `To wait less:`, `Open:`; the reason and the remedy end on a full stop unless they already
     end on `.`, `?`, `!` or `…`). The core's test extension says one at `PUT
     /ext/test/runners/wait-reason` (the object as JSON, `null` for none, `{"panic": true}`).
+    Since contract 1.9 the Run itself says it while it waits: `GET /runs/{id}` gives the same
+    object as `waiting`, asked for the Actor who reads, its link left as you wrote it, and the
+    banner of the Run shows the reason, the remedy and a button toward the link, named by
+    `WaitReason::link_label` (« Open » without one).
     Keep it quick: it is on the creation's path. `None`
     says nothing more than « every Runner that can carry it is full »; a panic is `None`.
+  - `no_sandbox() -> Option<String>` (contract 1.9; default: `None`): why no Runner gives a
+    Sandbox now, the embedded one included ([below](#giving-no-sandbox-contract-19)).
+  - `embedded_takes_runs() -> bool` (contract 1.9; default: `true`): `false`, and the core no
+    longer keeps a Run on the embedded Runner by itself. A Run whose repository the Runner you
+    named cannot host (no `origin` remote), and a Run without a repository, are refused with
+    the code `not_hosted` and their reason. `Assignment::Embedded` still sends a Run there.
 - **`Extension::runner_transport(&RunnerModeArgs, inbound)`**, in the `pdo runner` process only:
   the outbound link to the daemon. The binary of a distribution run as `pdo runner <args…>` asks
   its extensions; with none answering, it refuses to start. Only `manifest` and
@@ -1727,6 +1737,26 @@ of them can carry a Run. A provider that never gives them behaves as before; one
   after a loss (`relaunch_of` set), `Wait` and `Refused` refuse the relaunch with why; the node
   stays interrupted and can be relaunched again later.
 
+### Giving no Sandbox (contract 1.9)
+
+Only the embedded Runner gives a Sandbox. A provider whose embedded Runner takes no Run says it with
+`RunnerProvider::no_sandbox()`: a clause without its full stop, such as « no Runner here gives one:
+they already isolate their agents ». While it answers one:
+
+- **A Run whose creation asks for a Sandbox is refused** before `assign` is asked, with the `409`
+  `run_refused` of a refused Run ([above](#a-run-that-waits-a-run-refused-046)), its
+  `refusal.code` being `no_sandbox`. The core writes the reason, which names whose choice it is,
+  the profile and your clause: « This Run asks for a Sandbox (full), and … », « This Trigger asks … »,
+  « The default of the instance asks … ». The remedy says where to choose « Off ». A Trigger's fire is
+  recorded `refused` with both.
+- **New Run says it first**: `GET /settings` gives your clause as `sandbox_unavailable` (`null`
+  otherwise); the form shows the sentence under its Sandbox, with « Remove the Sandbox », and
+  greys Run.
+- A Run already in its Sandbox goes on. An answer is asked at each creation: nothing to signal.
+
+The core's test extension answers one at `PUT /ext/test/runners/no-sandbox` (`{"why": "…"}`, `null`
+for none).
+
 ### Imposing the Sandbox (contract 1.8)
 
 `Host::impose_sandbox(Some(SandboxFloor::Sandboxed))` says that the daemon's machine only takes
@@ -1959,7 +1989,7 @@ and the `docker pull` of the sandbox image never ask: they are the instance's.
 ### The guard of a Trigger
 
 A guard is a command that runs on the daemon's machine, so writing one is an Operation of its own
-(contract 1.9): `trigger` × `write_guard`, asked besides the one on the Trigger, in the same
+(contract 1.10): `trigger` × `write_guard`, asked besides the one on the Trigger, in the same
 Projets.
 
 | Gesture | Asked, in order |

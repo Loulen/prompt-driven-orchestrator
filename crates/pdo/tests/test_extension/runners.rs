@@ -87,6 +87,11 @@
 //!   says it ([`Runners::say_why_it_waits`], or `PUT
 //!   /ext/test/runners/wait-reason` with the [`WaitReason`] as JSON, `null`
 //!   for none, `{"panic": true}` for a provider that panics).
+//! - **No Sandbox** (`RunnerProvider::no_sandbox`): the Runners give one until
+//!   a test says why not ([`Runners::give_no_sandbox`], or `PUT
+//!   /ext/test/runners/no-sandbox {"why": "no Runner here gives one"|null}`).
+//!   The embedded Runner then takes no Run either, unless the test provider
+//!   sends one there.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -316,6 +321,8 @@ pub struct Runners {
     wait_readers: Arc<Mutex<Vec<WaitReader>>>,
     /// `wait_reason` panics instead of answering.
     wait_panics: Arc<AtomicBool>,
+    /// Why the Runners give no Sandbox, if they do not.
+    no_sandbox: Arc<Mutex<Option<String>>>,
     drains: Arc<Mutex<Vec<(RunnerId, RunnerDrain)>>>,
     drained: Arc<Mutex<Vec<(RunnerId, DrainReport)>>>,
     lifted: Arc<Mutex<Vec<RunnerId>>>,
@@ -347,6 +354,11 @@ impl Runners {
     /// What `wait_reason` says of every waiting Run from now on.
     pub fn say_why_it_waits(&self, reason: Option<WaitReason>) {
         *self.wait_reason.lock().unwrap() = reason;
+    }
+
+    /// Why the Runners give no Sandbox from now on, `None` when they do.
+    pub fn give_no_sandbox(&self, why: Option<&str>) {
+        *self.no_sandbox.lock().unwrap() = why.map(String::from);
     }
 
     /// The Runs `wait_reason` was asked about, and for whom.
@@ -1227,6 +1239,14 @@ impl RunnerProvider for Provider {
         self.0.wait_reason.lock().unwrap().clone()
     }
 
+    fn no_sandbox(&self) -> Option<String> {
+        self.0.no_sandbox.lock().unwrap().clone()
+    }
+
+    fn embedded_takes_runs(&self) -> bool {
+        self.0.no_sandbox.lock().unwrap().is_none()
+    }
+
     fn forget(&self, run_id: &str) {
         self.0.forgotten.lock().unwrap().push(run_id.to_string());
         let frees = self
@@ -1373,6 +1393,7 @@ fn which(binary: &str) -> Option<PathBuf> {
 pub(super) fn routes(runners: Runners) -> Router {
     let capacity = runners.clone();
     let waits = runners.clone();
+    let sandboxes = runners.clone();
     let launches = runners.clone();
     let signal = runners.clone();
     let journal = runners.clone();
@@ -1525,6 +1546,13 @@ pub(super) fn routes(runners: Runners) -> Router {
                     ),
                 };
                 async move { answer }
+            }),
+        )
+        .route(
+            "/runners/no-sandbox",
+            put(move |Json(body): Json<serde_json::Value>| {
+                sandboxes.give_no_sandbox(body["why"].as_str());
+                async move { Json(body) }
             }),
         )
         .route(

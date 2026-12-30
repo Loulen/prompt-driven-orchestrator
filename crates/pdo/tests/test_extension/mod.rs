@@ -76,7 +76,8 @@
 //! - `stats/tab` (0.9): `StatsTab`, which shows the period and the Refresh
 //!   count it is handed, and the path of its deep link (0.45,
 //!   `#/ext/test/stats/tab/<path>`), and `Exploding`, a tab that throws; `settings/page`
-//!   (0.9): `SettingsPage`, which shows its deep link's path.
+//!   (0.9): `SettingsPage`, which shows its deep link's path; its counter
+//!   (contract 1.9, `attention.rs`) marks it in the Settings.
 //! - `runs/empty` (0.11): `RunsEmptyNote`, a line naming itself as the test
 //!   extension's (never a reason it cannot know), and a Copy button through
 //!   `copyToClipboard` of `@pdo/extension-ui`.
@@ -200,6 +201,7 @@
 //!
 //! [`Host`]: pdo::extension_api::Host
 
+pub mod attention;
 pub mod banner;
 pub mod bug_reports;
 pub mod creation;
@@ -1075,12 +1077,15 @@ impl Extension for TestExtension {
                 "Exploding",
                 "Exploding",
             ))
-            .contribute(UiContribution::page(
-                UiLocation::SettingsPage,
-                "settings-page",
-                "Test settings",
-                "SettingsPage",
-            ))
+            .contribute(
+                UiContribution::page(
+                    UiLocation::SettingsPage,
+                    "settings-page",
+                    "Test settings",
+                    "SettingsPage",
+                )
+                .with_counter(format!("/ext/{ID}/attention")),
+            )
             // 0.11: an explanation in the empty Runs list.
             .contribute(UiContribution::decoration(
                 UiLocation::RunsEmpty,

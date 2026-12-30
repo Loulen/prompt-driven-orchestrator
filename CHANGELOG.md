@@ -15,6 +15,11 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.145.6
+
+- Ctrl+K: "Selection" is about the tab in front. With a pipeline open over a Run at work, Enter no
+  longer pauses that Run, and "Report a bug..." starts from the pipeline on screen.
+
 ## 2.145.5
 
 - Claude Code's new trust questions, "Trust this repository?" and "Trust this folder?" (seen on

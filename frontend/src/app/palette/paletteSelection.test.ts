@@ -1,8 +1,13 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { OpenPipeline, Selection as CanvasSelection } from "../../pipeline/store/editState";
+import { useBugReport } from "../../platform/store/bugReport";
+import type { PipelineListEntry } from "../../shared/generated/PipelineListEntry";
 import type { RunState } from "../../shared/generated/RunState";
-import type { PaletteSelection } from "./paletteHost";
-import { bugReportPrefill, paletteSelection } from "./usePaletteHostSync";
+import type { Trigger } from "../../shared/generated/Trigger";
+import { selectionOf, type SelectionSources } from "../selection";
+import { usePaletteHost, type PaletteSelection } from "./paletteHost";
+import { bugReportPrefill, paletteSelection, usePaletteHostSync } from "./usePaletteHostSync";
 import { MISSING_REFRESH_MS, useSelectionMissingOutputs } from "./useSelectionMissingOutputs";
 
 const fetchNodeIOMock = vi.fn();
@@ -23,6 +28,7 @@ const runWith = (iteration: Record<string, unknown>, status = "running") =>
 
 const select = (run: RunState) =>
   paletteSelection({
+    selected: { kind: "run", runId: "r1" },
     selectedTrigger: null,
     selectedRun: run,
     editTab: { runId: "r1" } as never,
@@ -43,6 +49,83 @@ describe("the selected node, as the command field reads it", () => {
 
   it("says when its Auto-approve is armed", () => {
     expect(select(runWith({ interactive: true, completion_released: true }))).toMatchObject({ node: { released: true } });
+  });
+});
+
+describe("the selection follows the tab in front (CORE-712)", () => {
+  const runTab = (runId: string) => ({ id: `__run__${runId}`, scope: "run", runId }) as OpenPipeline;
+  const deployTab = { id: "deploy", scope: "instance", pipeline: { name: "deploy" } } as OpenPipeline;
+  const versionTab = { ...deployTab, id: "deploy@3", version: { version: 3 } } as unknown as OpenPipeline;
+  const nightly = { id: "t1", pipeline_name: "deploy" } as Trigger;
+  const pipelines = [{ id: "deploy", name: "Deploy" }] as PipelineListEntry[];
+  const noNode: CanvasSelection = { kind: "none", id: null };
+  const onNode: CanvasSelection = { kind: "node", id: "design" };
+
+  /** What the shell hands the command field with `activeTab` in front, the state of `r1` still held. */
+  const shellWith = (
+    activeTab: OpenPipeline | undefined,
+    { canvas = noNode, trigger = null, ...sources }: Partial<SelectionSources> & { canvas?: CanvasSelection; trigger?: Trigger | null } = {},
+  ) => ({
+    selected: selectionOf({ activeTab, shownPage: null, triggerId: null, triggerTabId: null, ...sources }),
+    selectedTrigger: trigger,
+    selectedRun: runWith({}),
+    editTab: activeTab,
+    canvas,
+    pipelines,
+  });
+
+  it("is the pipeline in front, not the Run left behind it", () => {
+    expect(paletteSelection(shellWith(deployTab))).toEqual({
+      kind: "pipeline",
+      pipeline: { id: "deploy", name: "Deploy", attributes: {} },
+    });
+  });
+
+  it("is the pipeline in front, even with a node of the Run's name selected on its canvas", () => {
+    expect(paletteSelection(shellWith(deployTab, { canvas: onNode }))).toMatchObject({ kind: "pipeline" });
+  });
+
+  it("is nothing on the home, a mounted page or a pipeline's version", () => {
+    expect(paletteSelection(shellWith(undefined))).toBeNull();
+    expect(paletteSelection(shellWith(runTab("r1"), { shownPage: "report" }))).toBeNull();
+    expect(paletteSelection(shellWith(versionTab))).toBeNull();
+  });
+
+  it("is nothing on a Run's tab until that Run's state is the one held", () => {
+    expect(paletteSelection(shellWith(runTab("r2")))).toBeNull();
+  });
+
+  it("is the Run in front, or the node selected on its canvas", () => {
+    expect(paletteSelection(shellWith(runTab("r1")))).toMatchObject({ kind: "run", run: { id: "r1" } });
+    expect(paletteSelection(shellWith(runTab("r1"), { canvas: onNode }))).toMatchObject({ kind: "node", node: { id: "design" } });
+  });
+
+  it("is the Trigger that opened the pipeline in front, nothing once it is no longer listed", () => {
+    const opened = { triggerId: "t1", triggerTabId: "deploy" };
+    expect(paletteSelection(shellWith(deployTab, { ...opened, trigger: nightly }))).toEqual({ kind: "trigger", trigger: nightly });
+    expect(paletteSelection(shellWith(deployTab, opened))).toBeNull();
+  });
+
+  it("reaches the command field and the Bug report window as the tab changes", () => {
+    const noop = () => {};
+    const shell = {
+      runs: [],
+      triggers: [],
+      openRun: noop,
+      openTrigger: noop,
+      openNewRunModal: noop,
+      openSettings: noop,
+      openStats: noop,
+      closeSurfaces: noop,
+    };
+    const { rerender } = renderHook((selection: ReturnType<typeof shellWith>) => usePaletteHostSync(shell, selection), {
+      initialProps: shellWith(runTab("r1")),
+    });
+    expect(usePaletteHost.getState().host.selection).toMatchObject({ kind: "run", run: { id: "r1" } });
+
+    rerender(shellWith(deployTab));
+    expect(usePaletteHost.getState().host.selection).toMatchObject({ kind: "pipeline", pipeline: { id: "deploy" } });
+    expect(useBugReport.getState().selection).toEqual({ runId: null, pipeline: "deploy" });
   });
 });
 

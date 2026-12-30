@@ -4237,6 +4237,23 @@ describe("SettingsSurface — the `settings/page` location (extensions' pages)",
     expect(screen.getByTestId("settings-search")).toBeInTheDocument();
   });
 
+  it("marks a page while its counter is above 0, and says why", async () => {
+    const counters: Record<string, object> = {
+      "/ext/demo/attention": { count: 1, detail: "Two rules to review" },
+      "/ext/demo/quiet": { count: 0 },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => (counters[url] ? Response.json(counters[url]) : new Response("not found", { status: 404 }))),
+    );
+    const quiet = { ...page, id: "quiet", counter: "/ext/demo/quiet" } as UiContribution;
+    serve(bundle, [{ ...page, counter: "/ext/demo/attention" } as UiContribution, quiet]);
+    render(<SettingsSurface open onClose={() => {}} />);
+    expect(await screen.findByTestId("settings-category-demo:prefs-mark")).toHaveAccessibleName("Two rules to review");
+    expect(screen.queryByTestId("settings-category-demo:quiet-mark")).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
   it("closes the skill bank when an extension's page opens while Settings is open", async () => {
     serve(bundle, [page]);
     render(<SettingsSurface open onClose={() => {}} />);

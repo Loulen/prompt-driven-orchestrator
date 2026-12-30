@@ -31,12 +31,13 @@ import type { SourceFetchError } from "./SourceFetchError";
 import type { StartNodeInfo } from "./StartNodeInfo";
 import type { SwitchState } from "./SwitchState";
 import type { TreeCost } from "./TreeCost";
+import type { WaitReason } from "./WaitReason";
 
 /**
  * The TypeScript shape of `GET /runs/{id}`: the projected [`RunState`] plus what
  * `get_run` adds to the JSON on the way out (`has_manager`, the entity
  * attributes the extensions stamped on the Run when it carries some, a
- * waiting Run's `queue_rank`, and `never_had_a_runner`).
+ * waiting Run's `queue_rank` and `waiting`, and `never_had_a_runner`).
  */
 export type RunState = { has_manager?: boolean, attributes?: { [key in string]: string }, 
 /**
@@ -44,6 +45,11 @@ export type RunState = { has_manager?: boolean, attributes?: { [key in string]: 
  * leave it; absent for any other Run.
  */
 queue_rank?: number, 
+/**
+ * Why a waiting Run waits, as its Runner provider says it to the reader
+ * (contract 1.9); absent for any other Run, and when it says nothing.
+ */
+waiting?: WaitReason, 
 /**
  * A Run stopped while it waited for a Runner (API 0.46): nothing of it
  * ever started, it cannot be reopened in place; absent for any other Run.

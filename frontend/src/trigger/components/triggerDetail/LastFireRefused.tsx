@@ -1,4 +1,4 @@
-import { Banner } from "../../../shared/ui/kit";
+import { Banner, Button } from "../../../shared/ui/kit";
 import { formatFireTs } from "../../model/outcome";
 import { useTriggerFires } from "../../store/useTriggerFires";
 
@@ -10,7 +10,19 @@ const REFUSED_LEAD = /^the Run is refused:\s*/i;
  * when, and the reason with its remedy, in red at the top of its detail.
  * Mounted only while its `last_outcome` is `refused`.
  */
-export default function LastFireRefused({ triggerId, refreshKey }: { triggerId: string; refreshKey?: number }) {
+export default function LastFireRefused({
+  triggerId,
+  refreshKey,
+  onEdit,
+  whyNotEdit,
+}: {
+  triggerId: string;
+  refreshKey?: number;
+  /** Opens the Trigger's form, where most refusals are corrected. */
+  onEdit?: () => void;
+  /** Why the caller may not edit it. */
+  whyNotEdit?: string;
+}) {
   const { fires } = useTriggerFires(triggerId, [], refreshKey);
   const last = fires[0];
   if (last?.outcome !== "refused") return null;
@@ -18,7 +30,19 @@ export default function LastFireRefused({ triggerId, refreshKey }: { triggerId: 
   const reason = last.reason?.replace(REFUSED_LEAD, "") || undefined;
   return (
     <div className="tg-detail__refused" data-testid="trigger-last-fire-refused">
-      <Banner tone="failed" wrap title={at ? `Last fire refused · ${at}` : "Last fire refused"} text={reason} />
+      <Banner
+        tone="failed"
+        wrap
+        title={at ? `Last fire refused · ${at}` : "Last fire refused"}
+        text={reason}
+        actions={
+          onEdit && (
+            <Button size="sm" onClick={onEdit} disabledReason={whyNotEdit} data-testid="trigger-refused-edit">
+              Edit the Trigger
+            </Button>
+          )
+        }
+      />
     </div>
   );
 }

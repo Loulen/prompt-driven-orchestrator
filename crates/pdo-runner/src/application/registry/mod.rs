@@ -12,6 +12,7 @@
 mod capacity;
 mod disk;
 mod drain;
+mod embedded;
 mod end_of_run;
 mod placed;
 mod ports;
@@ -106,21 +107,13 @@ impl RunnerRegistry {
 
     /// Ask the provider where the Run of `request` runs, and remember it.
     /// A sandboxed Run, a Run of a repository a provided Runner cannot host,
-    /// a provider that panics: the embedded Runner, with a warning. A Run
-    /// that waits or is refused is remembered nowhere.
+    /// a provider that panics: the embedded Runner, with a warning, unless it
+    /// takes no Run. A Run that waits or is refused is remembered nowhere.
     pub fn assign(&self, request: &AssignmentRequest, repo: &Path) -> Placed {
         let (Some(provider), Some(_)) = (&self.provider, &self.connector) else {
             return Placed::embedded();
         };
-        let answer =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| provider.assign(request)))
-                .unwrap_or_else(|_| {
-                    warn!(
-                        "the Runner provider panicked assigning run {}: embedded Runner",
-                        request.run_id
-                    );
-                    Assignment::Embedded
-                });
+        let answer = self.answer_of(provider.as_ref(), request);
         // A Runner the provider named but the core does not keep: the
         // provider is told at once, as for an Affectation forgotten later.
         let overruled = |id: &RunnerId| self.tell_forgotten(&request.run_id, id);
@@ -165,10 +158,14 @@ impl RunnerRegistry {
                     }
                     Some(Err(why)) => {
                         warn!(
-                            "run {}: Runner `{id}` cannot host it ({why}): embedded Runner",
+                            "run {}: Runner `{id}` cannot host it ({why})",
                             request.run_id
                         );
                         overruled(&id);
+                        if let Some(refused) = self.refused_unhosted(&id, &why) {
+                            self.record(&request.run_id, None);
+                            return refused;
+                        }
                         None
                     }
                     None => {

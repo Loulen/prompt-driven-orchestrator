@@ -29,6 +29,28 @@ describe("a Run waiting for a Runner", () => {
     expect(banner.textContent).toContain("Nothing has started yet.");
   });
 
+  it("says why it waits in its provider's words, with a button toward its link", () => {
+    const waiting = {
+      reason: "No Runner is connected",
+      remedy: "It starts by itself.",
+      link: "#/ext/demo/settings/page",
+      link_label: "Open Runners",
+    };
+    render(<WaitingForRunnerBanner run={{ ...run("waiting_for_runner", 1), waiting }} />);
+    const banner = screen.getByTestId("run-waiting-for-runner");
+    expect(banner.textContent).toContain("No Runner is connected. It starts by itself.");
+    expect(banner.textContent).not.toContain("Nothing has started yet.");
+    fireEvent.click(screen.getByRole("button", { name: "Open Runners" }));
+    expect(window.location.hash).toBe("#/ext/demo/settings/page");
+    window.location.hash = "";
+  });
+
+  it("has no button for a reason without link", () => {
+    render(<WaitingForRunnerBanner run={{ ...run("waiting_for_runner"), waiting: { reason: "Every place is taken." } }} />);
+    expect(screen.queryByTestId("run-waiting-link")).toBeNull();
+    expect(screen.getByTestId("run-waiting-for-runner").textContent).toContain("Every place is taken.");
+  });
+
   it("is stopped by Stop, which ends it", async () => {
     const onStopped = vi.fn();
     render(<WaitingForRunnerBanner run={run("waiting_for_runner", 2)} onStopped={onStopped} />);

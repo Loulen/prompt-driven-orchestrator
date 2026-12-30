@@ -93,6 +93,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .set-nav__mark {
+    display: inline-flex;
+    flex: none;
+    color: var(--color-st-await);
+  }
   .set-dirty {
     display: inline-block;
     flex: none;

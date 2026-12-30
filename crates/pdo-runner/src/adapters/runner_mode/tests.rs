@@ -2,7 +2,8 @@ use std::time::Duration;
 
 use pdo_extension_api::{ReferenceRepos, RunnerModeArgs};
 
-use super::{dead_pane_grace, RunnerModeOptions};
+use super::liveness::dead_pane_grace;
+use super::RunnerModeOptions;
 
 fn args(list: &[&str]) -> RunnerModeArgs {
     RunnerModeArgs::new(list.iter().map(|s| s.to_string()).collect())

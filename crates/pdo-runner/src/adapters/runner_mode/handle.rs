@@ -84,7 +84,7 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
 }
 
 /// `request`, in its turn among the gestures on its session (CORE-506).
-fn handle(
+pub(super) fn handle(
     side: &Arc<RunnerSide>,
     request: RunnerRequest,
     ticket: Option<super::gestures::Ticket>,
@@ -141,7 +141,7 @@ fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
                 side.sessions
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .insert(command.session.clone());
+                    .launched(&command.session);
             }
             Reply::from_result(launched)
         }

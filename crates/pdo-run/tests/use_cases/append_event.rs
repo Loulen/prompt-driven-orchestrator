@@ -1,6 +1,7 @@
 //! `AppendEvent`: the transition guard, then the store, then the bus.
 
 use pdo_extension_api::RunNames;
+use pdo_run::application::append_event::Appended;
 use pdo_run::domain::event::EventKind;
 
 use crate::fakes::*;
@@ -48,9 +49,11 @@ async fn a_duplicate_completion_is_a_no_op_that_stores_and_publishes_nothing() {
         .await
         .unwrap();
     let completed = event("r1", EventKind::NodeCompleted, Some("worker"));
-    append.execute(&completed).await.unwrap();
+    let first = append.execute(&completed).await.unwrap();
+    assert_eq!(first, Appended::Written);
 
-    append.execute(&completed).await.unwrap();
+    let second = append.execute(&completed).await.unwrap();
+    assert!(matches!(second, Appended::NoOp { .. }), "{second:?}");
 
     assert_eq!(w.store.events.lock().unwrap().len(), 3);
     assert_eq!(w.bus.published.lock().unwrap().len(), 3);

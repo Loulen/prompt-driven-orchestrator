@@ -52,13 +52,15 @@ pub async fn append_reopen(state: &Runs, ended: &state::RunState, command: &str)
     }
     let mut event = reopen_event(&ended.run_id, command);
     take_back_skips(state, ended, &pruned, &mut event);
-    append_event(state, &event).await
+    append_event(state, &event).await?;
+    Ok(())
 }
 
 /// The re-open a `force_route` embeds: the route already took back the skips it
 /// reaches, and the other branches are still not taken.
 pub(super) async fn append_reopen_for_route(state: &Runs, run_id: &str) -> Result<()> {
-    append_event(state, &reopen_event(run_id, "resume_run")).await
+    append_event(state, &reopen_event(run_id, "resume_run")).await?;
+    Ok(())
 }
 
 /// Have `command`, a `CommandIssued` about to be written, reset the `pruned`

@@ -299,7 +299,7 @@ async fn append_end(
         payload,
     };
     match append_event(state, &end).await {
-        Ok(()) => true,
+        Ok(_) => true,
         Err(e) => {
             warn!("run {run_id} not ended ({:?}): {e:#}", end.kind);
             false

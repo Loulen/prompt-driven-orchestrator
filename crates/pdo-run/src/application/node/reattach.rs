@@ -385,7 +385,7 @@ async fn write_command(state: &Runs, run_id: &str, issued: event::Event) -> anyh
     if let Some((_, run)) = reload_run_state(state, run_id).await {
         embed_reopen_for_targeted_command(state, run_id, run).await?;
     }
-    append_event(state, &issued).await
+    append_event(state, &issued).await.map(drop)
 }
 
 #[cfg(test)]

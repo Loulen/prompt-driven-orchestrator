@@ -94,7 +94,9 @@ pub fn build_router(state: Arc<TestState>) -> Router {
 
 /// Append `event` to its Run's log, as every in-process caller does.
 pub async fn append_event(state: &TestState, event: &event_log::Event) -> anyhow::Result<()> {
-    pdo_run::application::events::append_event(&state.run.run, event).await
+    pdo_run::application::events::append_event(&state.run.run, event)
+        .await
+        .map(drop)
 }
 
 /// Every event of `run_id`, in append order.

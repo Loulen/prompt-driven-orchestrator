@@ -161,6 +161,7 @@ mod tests {
             extension_preamble: None,
             public_url: None,
             question_tool_framed: false,
+            removals_guarded: false,
             source_branch: None,
         }
     }

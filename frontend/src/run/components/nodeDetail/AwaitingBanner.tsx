@@ -33,7 +33,7 @@ const PAGELESS_CAUSES = new Set(["harness_dialog", "child_awaiting", "children_p
  * - `children_pending`: a parent node gave its turn back and waits on its
  *   child runs (ADR-0064), with Open Orchestration; once a child failed, the
  *   failed variant: « N child runs failed » and Open, toward that child.
- * - `harness_dialog` (CORE-400): the harness asks a question at start (« Claude
+ * - `harness_dialog` (CORE-400): the harness asks a question, at start or while it works (« Claude
  *   Code is asking you »), what to answer in the text, what follows each answer
  *   in the tooltip; no action, the answer goes in the terminal.
  * - `secret_requested`: « Secret requested », its name; the card of the thread
@@ -130,7 +130,7 @@ export default function AwaitingBanner({
     title = "Secret requested";
     text = `${awaiting?.secret ?? "a secret"} · enter it in the card below`;
   } else if (cause === "harness_dialog") {
-    // CORE-400: the harness blocks on a dialog at start; the words are its
+    // CORE-400: the harness blocks on a dialog; the words are its
     // table's, recorded with the wait. No action: the answer goes in the
     // terminal below.
     title = awaiting?.dialog?.title ?? "Awaiting you";

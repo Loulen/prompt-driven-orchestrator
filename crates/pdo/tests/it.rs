@@ -60,6 +60,9 @@ mod actor_appearance;
 #[path = "actor_agent_default.rs"]
 mod actor_agent_default;
 
+#[path = "cli_hook.rs"]
+mod cli_hook;
+
 #[path = "cli_operator.rs"]
 mod cli_operator;
 
@@ -341,7 +344,7 @@ mod provided_runner_leftovers;
 #[path = "provided_runner_port_mount.rs"]
 mod provided_runner_port_mount;
 
-// A harness blocked on a dialog at start awaits the user, on every Runner
+// A harness blocked on a dialog awaits the user, on every Runner
 // (CORE-400).
 #[path = "harness_dialog.rs"]
 mod harness_dialog;

@@ -1,26 +1,30 @@
-//! The watch of the harness dialogs (CORE-400): a Tentative that starts is
-//! watched while its harness may show a dialog only a person can answer
-//! ([`pdo_harness::probes::blocking_dialog`]); its terminal, captured through
-//! its Runner (embedded or provided), is read every [`DIALOG_TICK`]. A dialog
-//! on screen declares the wait (cause `harness_dialog`); the dialog gone from
-//! it lifts the wait. The core never answers in the person's place.
+//! The watch of the harness dialogs (CORE-400, CORE-553): a Tentative whose
+//! harness may show a dialog only a person can answer
+//! ([`pdo_harness::probes::blocking_dialog`]) is watched as long as its session
+//! lives; its terminal, captured through its Runner (embedded or provided), is
+//! read every [`DIALOG_TICK`] while it starts or shows one, every
+//! [`QUIET_PERIOD`] otherwise. A dialog on screen declares the wait (cause
+//! `harness_dialog`); the dialog gone from it lifts the wait. The core never
+//! answers in the person's place.
 //!
 //! A transition of the daemon, never authorized (D10). The watch lives in
-//! memory: after a restart, the liveness sweep watches again the nodes still
-//! starting ([`DialogWatch::watch_starting`]) and adopts those waiting on a
-//! dialog ([`DialogWatch::adopt`]), so their wait still lifts.
+//! memory: after a restart, the liveness sweep watches again the nodes that run
+//! ([`DialogWatch::watch_running`]) and adopts those waiting on a dialog
+//! ([`DialogWatch::adopt`]), so their wait still lifts.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
+use pdo_harness::probes::{DialogMoment, HarnessDialog};
 use pdo_runner::AttemptKey;
 use tracing::{info, warn};
 
 use crate::application::events::{append_event, load_events};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::harness_dialog::{
-    awaiting_payload, dialog_facts, next_step, DialogStep, SOURCE_DIALOG_ANSWERED,
+    awaiting_payload, dialog_facts, next_step, DialogFacts, DialogStep, Sight,
+    SOURCE_DIALOG_ANSWERED,
 };
 use crate::domain::projection;
 use crate::domain::state::{NodeStatus, RunState, AWAITING_CAUSE_HARNESS_DIALOG};
@@ -29,38 +33,85 @@ use crate::Runs;
 /// How often the watched terminals are read: the wait shows within seconds.
 pub const DIALOG_TICK: Duration = Duration::from_secs(2);
 
-/// How long after its start a Tentative is watched for a dialog: a harness
-/// shows its dialogs before it takes its prompt.
+/// How long after its start a Tentative is watched for a dialog of its start: a
+/// harness shows those before it takes its prompt.
 pub const STARTING_WINDOW: Duration = Duration::from_secs(180);
 
-/// How often the log of a node is read while its dialog stays on screen after
-/// the wait was declared: only an answer typed in the terminal (or a node that
-/// moved on) can change anything then, and the dialog leaving the screen is
-/// seen without it.
-const DECLARED_LOG_PERIOD: Duration = Duration::from_secs(30);
+/// How often the terminal of a node at work, no dialog on it, is read: not
+/// every terminal of the instance, some on another machine, every two seconds.
+pub const QUIET_PERIOD: Duration = Duration::from_secs(10);
+
+/// How often the log of a node is read while a dialog stays on its screen and
+/// nothing changes: only an answer typed in the terminal (or a node that moved
+/// on) can change anything then, and the dialog leaving the screen is seen
+/// without it.
+const LOG_PERIOD: Duration = Duration::from_secs(10);
 
 /// One watched Tentative.
 #[derive(Debug, Clone)]
 struct Watched {
     key: AttemptKey,
     harness: String,
-    since: Instant,
+    /// Until when its harness may show a dialog of its start.
+    starting_until: Instant,
     /// This watch declared (or adopted) a wait: its lift is to be seen.
     declared: bool,
-    /// When the watch last read the Run's log for this Tentative.
+    /// The last reading showed a question asked at work: the next one tells
+    /// whether it stays.
+    seen: bool,
+    /// When the terminal was last read.
+    looked_at: Option<Instant>,
+    /// When the Run's log was last read for the dialog on the screen.
     read_at: Option<Instant>,
 }
 
 impl Watched {
-    fn new(key: AttemptKey, harness: &str, since: Instant, declared: bool) -> Self {
+    /// A Tentative started `age` ago.
+    fn new(key: AttemptKey, harness: &str, age: Duration, declared: bool) -> Self {
         Self {
             key,
             harness: harness.to_string(),
-            since,
+            starting_until: Instant::now() + STARTING_WINDOW.saturating_sub(age),
             declared,
+            seen: false,
+            looked_at: None,
             read_at: None,
         }
     }
+
+    /// Whether its terminal is to be read at `now`, a tick of the watch.
+    fn due(&self, now: Instant) -> bool {
+        now < self.starting_until
+            || self.seen
+            || self.declared
+            // Half a tick early rather than a whole one late.
+            || lapsed(self.looked_at, QUIET_PERIOD - DIALOG_TICK / 2, now)
+    }
+
+    /// What it shows at `now`, `shown` read on its terminal. A wait lifted
+    /// without the dialog leaving the screen (an answer typed, the screen not
+    /// drawn yet) counts the readings again.
+    fn sight(&self, shown: Option<&'static HarnessDialog>, now: Instant) -> Sight {
+        Sight {
+            shown,
+            twice: self.seen && !self.declared,
+            starting: now < self.starting_until,
+        }
+    }
+
+    /// Whether the Run's log is to be read for `sight`: never while nothing is
+    /// on the screen and nothing declared.
+    fn reads_the_log(&self, sight: &Sight, now: Instant) -> bool {
+        if self.declared && sight.shown.is_none() {
+            return true;
+        }
+        (self.declared || sight.worth_the_log()) && lapsed(self.read_at, LOG_PERIOD, now)
+    }
+}
+
+/// Whether `period` went by since `at`, or nothing happened yet.
+fn lapsed(at: Option<Instant>, period: Duration, now: Instant) -> bool {
+    at.is_none_or(|at| now.saturating_duration_since(at) >= period)
 }
 
 /// The Tentatives watched for a dialog, by session name.
@@ -85,34 +136,30 @@ impl DialogWatch {
         }
         self.lock().insert(
             session.to_string(),
-            Watched::new(key, harness, Instant::now(), false),
+            Watched::new(key, harness, Duration::ZERO, false),
         );
     }
 
-    /// Watch a running Tentative started `age` ago that the watch does not
-    /// know (a restart of the daemon), while it is still starting.
-    pub fn watch_starting(&self, key: AttemptKey, session: &str, harness: &str, age: Duration) {
-        if age >= STARTING_WINDOW || !pdo_harness::probes::has_blocking_dialogs(harness) {
-            return;
+    /// Watch a Tentative started `age` ago that the watch does not know (a
+    /// restart of the daemon), whatever its age: its harness may ask at any time.
+    pub fn watch_running(&self, key: AttemptKey, session: &str, harness: &str, age: Duration) {
+        if pdo_harness::probes::has_blocking_dialogs(harness) {
+            self.watch_unknown(session, Watched::new(key, harness, age, false));
         }
-        let since = Instant::now().checked_sub(age).unwrap_or_else(Instant::now);
-        self.lock()
-            .entry(session.to_string())
-            .or_insert_with(|| Watched::new(key, harness, since, false));
     }
 
     /// Watch again a Tentative found waiting on a dialog its watch forgot (a
-    /// restart of the daemon), past its starting window: only its lift is
-    /// left to see.
+    /// restart of the daemon): its lift is to be seen.
     pub fn adopt(&self, key: AttemptKey, session: &str, harness: &str) {
+        self.watch_unknown(session, Watched::new(key, harness, STARTING_WINDOW, true));
+    }
+
+    /// Watch `tentative` in `session`, unless it is the one already watched there.
+    fn watch_unknown(&self, session: &str, tentative: Watched) {
         let mut watched = self.lock();
-        if watched.contains_key(session) {
-            return;
+        if watched.get(session).is_none_or(|w| w.key != tentative.key) {
+            watched.insert(session.to_string(), tentative);
         }
-        let since = Instant::now()
-            .checked_sub(STARTING_WINDOW)
-            .unwrap_or_else(Instant::now);
-        watched.insert(session.to_string(), Watched::new(key, harness, since, true));
     }
 
     /// Whether `session` is watched.
@@ -127,20 +174,19 @@ impl DialogWatch {
             .collect()
     }
 
-    fn declared(&self, session: &str) {
-        if let Some(watched) = self.lock().get_mut(session) {
-            watched.declared = true;
+    /// Change what is known of `key`, watched in `session`; nothing when
+    /// another Tentative took its place meanwhile.
+    fn update(&self, session: &str, key: &AttemptKey, change: impl FnOnce(&mut Watched)) {
+        if let Some(watched) = self.lock().get_mut(session).filter(|w| w.key == *key) {
+            change(watched);
         }
     }
 
-    fn read(&self, session: &str) {
-        if let Some(watched) = self.lock().get_mut(session) {
-            watched.read_at = Some(Instant::now());
+    fn forget(&self, session: &str, key: &AttemptKey) {
+        let mut watched = self.lock();
+        if watched.get(session).is_some_and(|w| w.key == *key) {
+            watched.remove(session);
         }
-    }
-
-    fn forget(&self, session: &str) {
-        self.lock().remove(session);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Watched>> {
@@ -149,8 +195,9 @@ impl DialogWatch {
 }
 
 /// What the watch forgot in a restart of the daemon, seen by the liveness
-/// sweep on the Tentative `key` of `run`: a node still starting is watched
-/// again; one waiting on its harness's dialog is adopted, its lift is seen.
+/// sweep on the Tentative `key` of `run`: a node that runs, or waits on
+/// something else, is watched again; one waiting on its harness's dialog is
+/// adopted, its lift is seen.
 /// The latest lap only, read on its own row: the node may read `interrupted`
 /// for another item of its collection.
 pub(crate) fn rewatch(
@@ -168,19 +215,16 @@ pub(crate) fn rewatch(
     if node.iter != key.iter {
         return;
     }
+    let on_a_dialog = node
+        .awaiting
+        .as_ref()
+        .is_some_and(|a| a.cause == AWAITING_CAUSE_HARNESS_DIALOG);
     match node.lap_status(key.iter) {
-        Some(NodeStatus::Running) => {
-            if let Some(age) = started_ago(events, &key.node_id, key.iter, now) {
-                watch.watch_starting(key, session, harness, age);
-            }
-        }
-        Some(NodeStatus::AwaitingUser)
-            if node
-                .awaiting
-                .as_ref()
-                .is_some_and(|a| a.cause == AWAITING_CAUSE_HARNESS_DIALOG) =>
-        {
-            watch.adopt(key, session, harness);
+        Some(NodeStatus::AwaitingUser) if on_a_dialog => watch.adopt(key, session, harness),
+        Some(NodeStatus::Running | NodeStatus::AwaitingUser) => {
+            // A start its log does not date is an old one.
+            let age = started_ago(events, &key.node_id, key.iter, now).unwrap_or(STARTING_WINDOW);
+            watch.watch_running(key, session, harness, age);
         }
         _ => {}
     }
@@ -208,36 +252,37 @@ pub async fn watch_dialogs(runs: &Runs) {
 }
 
 async fn watch_one(runs: &Runs, session: &str, watched: &Watched) {
+    let now = Instant::now();
+    if !watched.due(now) {
+        return;
+    }
     let watch = runs.dialog_watch();
+    let key = &watched.key;
     let sessions = runs.runner();
     // A dead session is the liveness sweep's (CORE-399): « 2 » exits the harness.
     if !sessions.session_alive(session) {
-        watch.forget(session);
+        watch.forget(session, key);
         return;
     }
+    watch.update(session, key, |w| w.looked_at = Some(now));
     // A capture that failed (a relay hiccup) says nothing: never a lift.
     let Some(pane) = sessions.capture(session) else {
         return;
     };
     let shown = pdo_harness::probes::blocking_dialog(&watched.harness, &pane);
-    let starting = watched.since.elapsed() < STARTING_WINDOW;
-    // Nothing on screen, nothing declared, still starting: the log has nothing
-    // to say yet, it is not read.
-    if shown.is_none() && !watched.declared && starting {
+    let sight = watched.sight(shown, now);
+    let reads_the_log = watched.reads_the_log(&sight, now);
+    watch.update(session, key, |w| {
+        w.seen = shown.is_some_and(|dialog| dialog.moment == DialogMoment::AnyTime);
+        w.read_at = match shown {
+            None => None,
+            Some(_) if reads_the_log => Some(now),
+            Some(_) => w.read_at,
+        };
+    });
+    if !reads_the_log {
         return;
     }
-    // The wait is declared and its dialog still on screen: the log is read
-    // now and then only, for an answer typed in the terminal.
-    if shown.is_some()
-        && watched.declared
-        && watched
-            .read_at
-            .is_some_and(|at| at.elapsed() < DECLARED_LOG_PERIOD)
-    {
-        return;
-    }
-    watch.read(session);
-    let key = &watched.key;
     let events = match load_events(runs, &key.run_id).await {
         Ok(events) => events,
         Err(e) => {
@@ -246,18 +291,26 @@ async fn watch_one(runs: &Runs, session: &str, watched: &Watched) {
         }
     };
     let Some(run) = projection::project(&events) else {
-        watch.forget(session);
+        watch.forget(session, key);
         return;
     };
-    let facts = dialog_facts(&events, &run, &key.node_id, key.iter, key.attempt);
-    match next_step(&facts, shown, starting) {
+    let facts = dialog_facts(&events, &run, key, &watched.harness);
+    if watched.declared && !matches!(facts, DialogFacts::AwaitingDialog(_)) {
+        // Lifted by an answer typed in the terminal, or replaced: a dialog still
+        // there is another question, to be seen twice again.
+        watch.update(session, key, |w| {
+            w.declared = false;
+            w.read_at = None;
+        });
+    }
+    match next_step(&facts, sight) {
         DialogStep::Keep => {}
-        DialogStep::Done => watch.forget(session),
+        DialogStep::Done => watch.forget(session, key),
         DialogStep::Declare(dialog) => {
             let event = node_event(key, EventKind::NodeAwaitingUser, awaiting_payload(dialog));
             match append_event(runs, &event).await {
                 Ok(_) => {
-                    watch.declared(session);
+                    watch.update(session, key, |w| w.declared = true);
                     info!(
                         "{key}: its harness asks « {} »: awaiting the user",
                         dialog.id
@@ -271,7 +324,7 @@ async fn watch_one(runs: &Runs, session: &str, watched: &Watched) {
             match append_event(runs, &node_event(key, EventKind::NodeResumed, payload)).await {
                 Ok(_) => {
                     info!("{key}: its harness's dialog is answered: resumed");
-                    watch.forget(session);
+                    watch.update(session, key, |w| w.declared = false);
                 }
                 Err(e) => warn!("{key}: the answered dialog did not lift the wait: {e}"),
             }
@@ -294,37 +347,113 @@ fn node_event(key: &AttemptKey, kind: EventKind, payload: serde_json::Value) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pdo_harness::probes::CLAUDE_DIALOGS;
+
+    fn key(node: &str, attempt: u32) -> AttemptKey {
+        AttemptKey::new("r", node, 1, attempt)
+    }
+
+    /// The one Tentative `watch` knows.
+    fn only(watch: &DialogWatch) -> Watched {
+        let mut all = watch.snapshot();
+        assert_eq!(all.len(), 1);
+        all.remove(0).1
+    }
+
+    fn starting(watched: &Watched) -> bool {
+        Instant::now() < watched.starting_until
+    }
 
     #[test]
     fn only_a_harness_with_dialogs_is_watched_and_an_adoption_keeps_a_watch() {
         let watch = DialogWatch::default();
-        watch.watch(AttemptKey::new("r", "n", 1, 1), "s-pi", "pi");
+        watch.watch(key("n", 1), "s-pi", "pi");
+        watch.watch_running(key("n", 1), "s-pi", "pi", Duration::ZERO);
         assert!(!watch.watches("s-pi"));
-        watch.watch(AttemptKey::new("r", "n", 1, 1), "s", "claude");
+        watch.watch(key("n", 1), "s", "claude");
         assert!(watch.watches("s"));
-        let fresh = watch.snapshot()[0].1.since;
-        watch.adopt(AttemptKey::new("r", "n", 1, 1), "s", "claude");
-        assert_eq!(watch.snapshot()[0].1.since, fresh);
-        assert!(!watch.snapshot()[0].1.declared);
-        watch.forget("s");
-        watch.adopt(AttemptKey::new("r", "n", 1, 1), "s", "claude");
-        let adopted = &watch.snapshot()[0].1;
-        assert!(adopted.since.elapsed() >= STARTING_WINDOW);
-        assert!(adopted.declared);
-        // A Tentative found running after a restart: watched while starting.
-        watch.watch_starting(
-            AttemptKey::new("r", "m", 1, 1),
-            "late",
-            "claude",
-            STARTING_WINDOW,
-        );
-        assert!(!watch.watches("late"));
-        watch.watch_starting(
-            AttemptKey::new("r", "m", 1, 1),
-            "young",
-            "claude",
-            Duration::from_secs(5),
-        );
-        assert!(watch.watches("young"));
+        watch.adopt(key("n", 1), "s", "claude");
+        assert!(starting(&only(&watch)));
+        assert!(!only(&watch).declared);
+        watch.forget("s", &key("n", 1));
+        watch.adopt(key("n", 1), "s", "claude");
+        assert!(!starting(&only(&watch)));
+        assert!(only(&watch).declared);
+    }
+
+    #[test]
+    fn a_node_running_at_a_restart_is_watched_whatever_its_age() {
+        for (age, young) in [
+            (Duration::from_secs(5), true),
+            (STARTING_WINDOW, false),
+            (Duration::from_secs(400 * 24 * 3600), false),
+        ] {
+            let watch = DialogWatch::default();
+            watch.watch_running(key("n", 1), "s", "claude", age);
+            assert_eq!(starting(&only(&watch)), young, "{age:?}");
+        }
+    }
+
+    #[test]
+    fn a_new_tentative_takes_the_place_of_the_one_watched_in_its_session() {
+        let watch = DialogWatch::default();
+        watch.watch(key("n", 1), "s", "claude");
+        watch.watch_running(key("n", 2), "s", "claude", STARTING_WINDOW);
+        assert_eq!(only(&watch).key, key("n", 2));
+        // What a pass still knows of the old one changes nothing of it.
+        watch.update("s", &key("n", 1), |w| w.declared = true);
+        assert!(!only(&watch).declared);
+        watch.forget("s", &key("n", 1));
+        assert!(watch.watches("s"));
+    }
+
+    #[test]
+    fn a_node_at_work_is_read_every_ten_seconds_and_at_each_tick_when_it_matters() {
+        let now = Instant::now() + STARTING_WINDOW;
+        let mut working = Watched::new(key("n", 1), "claude", STARTING_WINDOW, false);
+        assert!(working.due(now), "never read yet");
+        working.looked_at = Some(now);
+        assert!(!working.due(now + DIALOG_TICK));
+        assert!(!working.due(now + DIALOG_TICK * 4));
+        assert!(working.due(now + QUIET_PERIOD - Duration::from_millis(100)));
+
+        let tick = now + DIALOG_TICK;
+        let seen = Watched {
+            seen: true,
+            ..working.clone()
+        };
+        let declared = Watched {
+            declared: true,
+            ..working.clone()
+        };
+        let starting = Watched {
+            starting_until: tick + DIALOG_TICK,
+            ..working
+        };
+        for watched in [seen, declared, starting] {
+            assert!(watched.due(tick), "{watched:?}");
+        }
+    }
+
+    #[test]
+    fn the_log_is_read_only_for_a_dialog_to_declare_or_a_wait_to_lift() {
+        let now = Instant::now() + STARTING_WINDOW;
+        let question = CLAUDE_DIALOGS
+            .iter()
+            .find(|d| d.moment == DialogMoment::AnyTime);
+        let reads = |w: &Watched, shown, now| w.reads_the_log(&w.sight(shown, now), now);
+        let mut watched = Watched::new(key("n", 1), "claude", STARTING_WINDOW, false);
+        assert!(!reads(&watched, None, now));
+        assert!(!reads(&watched, question, now), "seen once");
+        watched.seen = true;
+        assert!(reads(&watched, question, now), "seen twice");
+        watched.read_at = Some(now);
+        assert!(!reads(&watched, question, now + DIALOG_TICK));
+        watched.declared = true;
+        assert!(!reads(&watched, question, now + DIALOG_TICK));
+        assert!(reads(&watched, question, now + LOG_PERIOD));
+        assert!(reads(&watched, None, now + DIALOG_TICK), "answered");
+        // A wait lifted elsewhere: the dialog still there is seen anew.
+        assert!(!watched.sight(question, now).twice);
     }
 }

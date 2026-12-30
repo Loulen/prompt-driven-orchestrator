@@ -155,6 +155,31 @@ in that home reaches **every** sandboxed Run of the harness. The variables given
 are forwarded to the container, and a `!command` from `models.json` runs inside it, so the tools
 it calls (`printenv` above) must be in the image.
 
+## Permission questions of `claude`
+
+PDO launches `claude` with its permissions bypassed, yet Claude Code still stops some commands and
+asks « Do you want to proceed? »: an `rm` or an `rmdir` whose target it cannot read
+(`rm -f $DIR/*.png`, `cd /tmp/x; rm shots/*`, `rm -rf $(…)`), its own working directory, or a
+command an `ask` rule of your settings names.
+
+- **A removal is refused at once.** The settings file PDO injects into every `claude` session
+  carries a `PermissionRequest` hook (`pdo hook permission-request`): the agent, or its subagent,
+  gets the refusal with how to write the removal (a literal absolute path, or `"${DIR:?}"/*.png`)
+  and goes on. The hook only runs for a command Claude Code already stopped: what it lets through
+  is never refused. Claude Code also stops a long command (over some 10,000 characters) that only
+  writes such an `rm` in a file, a heredoc for instance: the refusal then sends the agent to its
+  file-writing tool. The hook also refuses an `rm` that only an `ask` rule of yours would have asked
+  about, and holds in an interactive node: ask the agent to rewrite the command. The preamble of a
+  `claude` node says how to delete files.
+- **Any other question awaits you.** Within about 15 seconds, at any moment of the session, the node
+  shows « Awaiting you »: open its terminal, read the command, answer « Yes » or « No ». The wait
+  lifts once the question left the screen. After « No » to the main agent, Claude Code ends its
+  turn: tell it in the terminal what to do instead. A question that says « Claude Code will
+  automatically block this request in 2:00 » ends by itself and declares nothing.
+
+PDO never answers these questions for you. It reads them on the terminal: a version of Claude Code
+that words them otherwise leaves the node « Running » (checked on 2.1.358).
+
 ## Typed reply (input profile)
 
 A Réponse, from the Mode Chat or the node panel, is **typed** into the agent's input and then

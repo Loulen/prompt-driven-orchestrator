@@ -119,6 +119,7 @@ pub async fn serve_with_config(
         self_writes,
         docker_cmd_override: config.docker_cmd_override.clone(),
         sandbox_home_override: config.sandbox_home_override.clone(),
+        sandbox_pdo_bin: config.sandbox_pdo_bin.clone(),
         panic_on_stale_sweep: config.panic_on_stale_sweep,
         panic_on_spawn: config.panic_on_spawn,
         panic_on_trigger_name: config.panic_on_trigger_name.clone(),

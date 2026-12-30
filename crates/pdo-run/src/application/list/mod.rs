@@ -146,6 +146,11 @@ pub struct RunListEntry {
     /// create boundary (ADR-0033) can be unset — this is a READ, so keep the
     /// fallback forever. Empty for a Run sans dépôt (CORE-383): no repository.
     pub effective_repo: String,
+    /// It runs in a container, where its shell opens; absent for a Run on the
+    /// machine.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub sandboxed: bool,
     /// The Projet the Run was launched in (ADR-0087): the group the list
     /// ranks it under. Absent for a Run launched in no Projet.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -329,6 +334,7 @@ impl Runs {
                     archived_from: summary.archived_from,
                     archive_incomplete: summary.archive_incomplete,
                     effective_repo,
+                    sandboxed: summary.sandboxed,
                     project_id: summary.project_id,
                     last_activity_at: summary.last_activity_at,
                     activity: summary.activity,

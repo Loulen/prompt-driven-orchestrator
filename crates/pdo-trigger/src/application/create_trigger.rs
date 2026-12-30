@@ -12,6 +12,7 @@ use serde::Deserialize;
 use tracing::error;
 
 use super::read_access::{named_project, projects_of};
+use super::write_guard::GuardChange;
 use super::{operation, TriggerError};
 use crate::domain::cron_schedule::CronSchedule;
 use crate::domain::rules::{self, EMPTY_NAME, PROMPT_REQUIRED};
@@ -87,7 +88,7 @@ fn default_true() -> bool {
 
 impl Triggers {
     /// Validate, store, announce and journal a new Trigger. Refused before any
-    /// check when an extension says no.
+    /// check when an extension says no, to the Trigger or to its guard.
     pub async fn create(
         &self,
         actor: &Actor,
@@ -97,6 +98,10 @@ impl Triggers {
         let project = named_project(req.project_id.as_deref());
         let create = operation(Verb::Create, None).in_projects(projects_of(project.as_deref()));
         self.authorize(actor, &create)?;
+        let guard = GuardChange::between(None, req.guard_command.as_deref());
+        if guard.is_some() {
+            self.authorize_guard(actor, None, create.projects.clone())?;
+        }
         if !rules::valid_name(&req.name) {
             return Err(TriggerError::Invalid(EMPTY_NAME.to_string()));
         }
@@ -211,6 +216,9 @@ impl Triggers {
             serde_json::to_value(&trigger).ok(),
         )
         .await;
+        if let Some(guard) = &guard {
+            self.journal_guard(hint, &trigger.id, guard).await;
+        }
         let mut trigger = trigger;
         let entity = EntityRef::new(ResourceKind::Trigger, trigger.id.clone());
         trigger.attributes = stamp(self.extensions(), actor, entity).await;

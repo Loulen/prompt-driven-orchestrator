@@ -44,6 +44,10 @@ pub struct DaemonConfig {
     /// `$HOME/.claude`). `Some(dir)` points staging, the `.claude` source and the
     /// container-home mount at `dir`, so a test never touches the real home.
     pub sandbox_home_override: Option<PathBuf>,
+    /// The `pdo` mounted into the sandbox containers. `None` → the daemon's own
+    /// binary. A test binary that serves a daemon names the real one: mounted
+    /// itself, its nodes' `pdo complete` would run the test harness.
+    pub sandbox_pdo_bin: Option<PathBuf>,
     /// Price-source URL (ADR-0034); `None` →
     /// [`pdo_stats::domain::price_sync::PRICE_SOURCE_URL_DEFAULT`]. `Some(url)` points the fetch at
     /// a local server, so the sync is testable without depending on models.dev.

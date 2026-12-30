@@ -21,7 +21,7 @@ use crate::fakes::*;
 
 /// `gate → end` with a reason, beside `list → item` (a collection over the
 /// `topics` of `list`) `→ end`.
-const GATE_BESIDE_A_COLLECTION: &str = r#"name: gate-beside-a-collection
+pub const GATE_BESIDE_A_COLLECTION: &str = r#"name: gate-beside-a-collection
 version: "1.0"
 nodes:
   - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
@@ -44,13 +44,13 @@ loops:
   - { id: fan, kind: collection, over: topics, members: [item] }
 "#;
 
-const TWO_TOPICS: &str = "---\ntopics: [one, two]\n---\n";
+pub const TWO_TOPICS: &str = "---\ntopics: [one, two]\n---\n";
 
 pub async fn complete(w: &World, node_id: &str, output: &str) {
     complete_lap(w, node_id, 1, output).await;
 }
 
-async fn complete_lap(w: &World, node_id: &str, iter: i64, output: &str) {
+pub async fn complete_lap(w: &World, node_id: &str, iter: i64, output: &str) {
     let dir = worktree(w, "r1").join(format!(".pdo/artifacts/{node_id}/iter-{iter}/out"));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("output.md"), output).unwrap();
@@ -325,7 +325,7 @@ async fn a_cancel_stops_the_lap_whose_launch_is_under_way() {
 }
 
 /// `yaml` with « Attente des nœuds lancés ».
-fn waiting(yaml: &str) -> String {
+pub fn waiting(yaml: &str) -> String {
     yaml.replacen(
         "version: \"1.0\"\n",
         "version: \"1.0\"\nwait_for_started_nodes: true\n",

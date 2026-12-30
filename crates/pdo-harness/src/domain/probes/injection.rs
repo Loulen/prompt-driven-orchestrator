@@ -144,7 +144,8 @@ pub struct SessionSettings {
 /// - the **native question tool** the harness declares ([`question_tool`],
 ///   CORE-349), armed on every node of the harness whatever the setting, and
 ///   only into a hole that takes the claude-format file
-///   ([`settings_hole_takes_claude_file`]): its hooks are claude settings.
+///   ([`settings_hole_takes_claude_file`]): its hooks are claude settings. The
+///   hook of its removal guard ([`removal_guard`], CORE-553) goes with them.
 ///
 /// The claude file of a harness with the question tool (`claude`) always
 /// carries a `Stop` hook beside the question hooks: its turn end declares the
@@ -171,7 +172,11 @@ pub fn session_settings(harness: &str, arming: TurnEndArming) -> Option<SessionS
         // The `Stop` hook is there either way: it declares the turn end's wait.
         (t, Some(tool)) => Some(SessionSettings {
             suffix: CLAUDE_TURN_END_INJECTION.suffix,
-            body: question_settings_json(tool, t == Some(CLAUDE_TURN_END_INJECTION)),
+            body: question_settings_json(
+                tool,
+                t == Some(CLAUDE_TURN_END_INJECTION),
+                removal_guard(harness),
+            ),
         }),
     }
 }
@@ -236,6 +241,39 @@ mod tests {
         );
         assert!(hooks(&on)["PreToolUse"].is_array());
         assert!(hooks(&on)["PostToolUse"].is_array());
+    }
+
+    #[test]
+    fn a_claude_node_carries_the_removal_guard_beside_its_other_hooks() {
+        for arming in ALL_ARMINGS {
+            let settings = session_settings(CLAUDE, arming).unwrap();
+            assert_eq!(
+                hooks(&settings)["PermissionRequest"],
+                serde_json::json!([{
+                    "matcher": "Bash",
+                    "hooks": [{
+                        "type": "command",
+                        "command": "pdo hook permission-request; exit 0",
+                        "timeout": 5,
+                    }],
+                }])
+            );
+            // The other hooks are what they are without it.
+            let mut others = hooks(&settings);
+            others.as_object_mut().unwrap().remove("PermissionRequest");
+            let without = question_settings_json(CLAUDE_QUESTION_TOOL, arming.autocomplete, None);
+            assert_eq!(serde_json::json!({ "hooks": others }).to_string(), without);
+        }
+        // No other harness's file carries it.
+        for harness in [PI, COPILOT, OPENCODE, "my-claude-wrapper"] {
+            for arming in ALL_ARMINGS {
+                let body = session_settings(harness, arming).map(|s| s.body);
+                assert!(
+                    !body.unwrap_or_default().contains("PermissionRequest"),
+                    "{harness}"
+                );
+            }
+        }
     }
 
     #[test]

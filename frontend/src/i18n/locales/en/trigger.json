@@ -1,0 +1,22 @@
+{
+  "guard": {
+    "command": "Guard command",
+    "fromPipeline": {
+      "addNode": "Add a Script node before the first node.",
+      "askRemoval": "Ask someone who can write guards to remove this one: the Run then stops there when there is nothing to do.",
+      "copied": "Script copied",
+      "copy": "Copy script",
+      "copyFailed": "Not copied: select the script and copy it",
+      "paste": "Paste this script: it runs the same command.",
+      "pasteExample": "Paste this script, with your own check as the command.",
+      "thenFires": "The Trigger fires, and the Run stops there when there is nothing to do.",
+      "title": "Check from the pipeline"
+    },
+    "instead": "Instead, start the pipeline with a script that ends with `pdo skip`.",
+    "none": "No guard",
+    "repo": "Target repository",
+    "runsInRepo": "The guard runs in this repository.",
+    "seeHow": "See how",
+    "test": "Test"
+  }
+}

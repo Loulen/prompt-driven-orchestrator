@@ -419,6 +419,8 @@ pub struct FakeTmux {
     pub pasted: Mutex<Vec<(String, String)>>,
     /// The environment each session was created with (`new-session -e`).
     pub env: Mutex<std::collections::HashMap<String, Vec<(String, String)>>>,
+    /// What the terminal of a session shows, while it is live.
+    pub panes: Mutex<std::collections::HashMap<String, String>>,
 }
 
 impl Tmux for FakeTmux {
@@ -485,8 +487,10 @@ impl Tmux for FakeTmux {
     fn list_pdo_sessions(&self) -> HashSet<String> {
         self.live.lock().unwrap().clone()
     }
-    fn capture(&self, _name: &str) -> Option<String> {
-        None
+    fn capture(&self, name: &str) -> Option<String> {
+        let live = self.session_exists(name);
+        let panes = self.panes.lock().unwrap();
+        panes.get(name).filter(|_| live).cloned()
     }
     fn leave_copy_mode(&self, _name: &str) {}
     fn send_keys(&self, name: &str, text: &str) {
@@ -1025,6 +1029,7 @@ fn world_built(
                         tmux_cmd_override: Some("exec true".into()),
                         docker_cmd_override: None,
                         sandbox_home_override: Some(repo.path().join("home")),
+                        pdo_bin_override: None,
                         private_dirs: None,
                     },
                 )

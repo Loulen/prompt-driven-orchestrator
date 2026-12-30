@@ -44,6 +44,7 @@ impl TestDaemon {
                 // Its home is its own: the extensions installed on the
                 // real `$HOME` (`~/.pdo/extension-bin`) never start here.
                 sandbox_home_override: Some(tempdir.path().join("home")),
+                sandbox_pdo_bin: None,
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -148,6 +149,7 @@ impl TestDaemon {
                 // Its home is its own: the extensions installed on the
                 // real `$HOME` (`~/.pdo/extension-bin`) never start here.
                 sandbox_home_override: Some(tempdir.path().join("home")),
+                sandbox_pdo_bin: None,
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -415,6 +417,7 @@ impl TestDaemon {
                 // #407: stage the sandbox home UNDER the tempdir so the test never
                 // touches the real `$HOME` (`~/.pdo/sandbox`, `~/.claude`).
                 sandbox_home_override: Some(tempdir.path().to_path_buf()),
+                sandbox_pdo_bin: None,
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -480,6 +483,7 @@ impl TestDaemon {
                 service_health_override: None,
                 docker_cmd_override: None,
                 sandbox_home_override: Some(tempdir.path().to_path_buf()),
+                sandbox_pdo_bin: None,
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -548,6 +552,7 @@ impl TestDaemon {
                 service_health_override: None,
                 docker_cmd_override: Some(docker_cmd),
                 sandbox_home_override: Some(tempdir.path().to_path_buf()),
+                sandbox_pdo_bin: None,
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -607,6 +612,7 @@ impl TestDaemon {
                 // Its home is its own: the extensions installed on the
                 // real `$HOME` (`~/.pdo/extension-bin`) never start here.
                 sandbox_home_override: Some(tempdir.path().join("home")),
+                sandbox_pdo_bin: None,
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -673,6 +679,7 @@ impl TestDaemon {
                 service_health_override: None,
                 docker_cmd_override: None,
                 sandbox_home_override: Some(tempdir.path().to_path_buf()),
+                sandbox_pdo_bin: None,
                 price_source_url: Some(price_source_url),
                 price_refresh_at_boot: true,
                 update_source_url: None,
@@ -734,6 +741,7 @@ impl TestDaemon {
                 service_health_override: None,
                 docker_cmd_override: None,
                 sandbox_home_override: Some(tempdir.path().to_path_buf()),
+                sandbox_pdo_bin: None,
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -791,6 +799,7 @@ impl TestDaemon {
                 service_health_override: None,
                 docker_cmd_override: None,
                 sandbox_home_override: Some(tempdir.path().to_path_buf()),
+                sandbox_pdo_bin: None,
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: Some(update_source_url),
@@ -854,6 +863,7 @@ impl TestDaemon {
                 // Its home is its own: the extensions installed on the
                 // real `$HOME` (`~/.pdo/extension-bin`) never start here.
                 sandbox_home_override: Some(tempdir.path().join("home")),
+                sandbox_pdo_bin: None,
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,

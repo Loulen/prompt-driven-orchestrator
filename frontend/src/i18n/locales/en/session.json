@@ -1,0 +1,8 @@
+{
+  "runShell": {
+    "place": {
+      "container": "In the Run's container",
+      "machine": "On the machine"
+    }
+  }
+}

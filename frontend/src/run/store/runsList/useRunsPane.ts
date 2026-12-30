@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { isLiveRun } from "../../model/runStatus";
+import { isLiveRun, isTerminalRun } from "../../model/runStatus";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import type { DeletedProject } from "../../../shared/generated/DeletedProject";
 import type { Project } from "../../../workspace/model/project";
@@ -12,6 +12,7 @@ import { RETRYABLE } from "../../components/runsList/runsListTables";
 import { useRunRowActions } from "./useRunRowActions";
 import { useRunTreeView } from "./useRunTreeView";
 import { useGestureRightsStore, useListedRunGestures } from "../gestureRightsStore";
+import { useShellRefusals } from "../../../session/store/useShellRefusals";
 import { whyNotOnRun, type RunGesture } from "../../model/runGestures";
 import { loadCollapsedRunGroups, saveCollapsedRunGroups } from "../../../lib/uiPrefs";
 
@@ -73,6 +74,9 @@ export function useRunsPane({
     (runId: string, gesture: RunGesture) => whyNotOnRun(gestureRights, runId, gesture),
     [gestureRights],
   );
+  // ACD-717: opening the shell of a finished Run, asked with where it runs.
+  const shellRuns = useMemo(() => runs.filter((r) => isTerminalRun(r.status) && r.status !== "archived"), [runs]);
+  const whyNotOpenShell = useShellRefusals(shellRuns);
   const { activeTree, archivedTree, filteredRuns, isExpanded, archivedOpen } = view;
 
   // Group the active Runs list by the Projet each Run was launched in (#552,
@@ -188,6 +192,7 @@ export function useRunsPane({
     pauseItems,
     bulkRefused,
     whyNotOnRow,
+    whyNotOpenShell,
     runningWillStop,
     cleanupCascade,
     handleRunsSettled,

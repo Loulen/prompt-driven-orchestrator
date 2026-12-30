@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use pdo_kernel::Actor;
+use pdo_kernel::{Actor, Place};
 use pdo_session::application::attach::AttachTerminal;
 use pdo_session::application::declared_wait::{DeclareWait, DeclareWaitCommand, TypedInput};
 use pdo_session::application::open_shell::OpenShell;
@@ -97,6 +97,31 @@ async fn attaching_a_window_or_a_terminal_and_taking_control_are_in_the_runs_pro
     let projects: Vec<Vec<String>> = host.asked().into_iter().map(|op| op.projects).collect();
     // The attach, then the read it falls back on, then the take-over.
     assert_eq!(projects, vec![p1(), p1(), vec![], p1(), p1(), p1()]);
+}
+
+#[tokio::test]
+async fn only_a_run_shell_says_where_its_terminal_runs() {
+    for (session, place) in [
+        (shell_session_name(RUN), Some(Place::Container)),
+        (shell_session_name(OTHER), None),
+        (manager_session_name(RUN), None),
+    ] {
+        let host = Host::refusing();
+        let terminals = Terminals::new(
+            Arc::new(FakeTmux::default()),
+            pdo_session::application::declared_wait::LiftWait::new(
+                Arc::new(Waits::default()),
+                Arc::new(TypedInput::default()),
+                host.clone(),
+            ),
+            host.clone(),
+        )
+        .with_projects(Arc::new(InP1));
+        let _ = terminals.admit(&Actor::LocalOperator, &session).await;
+        let places: Vec<_> = host.asked().into_iter().map(|op| op.place).collect();
+        // The attach, then the read it falls back on.
+        assert_eq!(places, vec![place, place], "{session}");
+    }
 }
 
 #[tokio::test]

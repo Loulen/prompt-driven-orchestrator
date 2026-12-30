@@ -11,7 +11,7 @@ use pdo_kernel::event_bus::{BroadcastEventBus, EventBus};
 use pdo_kernel::extension_host::{
     ExtensionHost, GitCredentials, GitOperation, GitOperationKind, GuardEnd, TriggerSuspension,
 };
-use pdo_kernel::{Actor, Operation};
+use pdo_kernel::{Actor, Operation, Verb};
 use pdo_platform::domain::audit::{ActorHint, NewAuditEntry};
 use pdo_skill::domain::selection::SkillRef;
 use pdo_trigger::application::create_trigger::CreateTriggerRequest;
@@ -486,6 +486,8 @@ impl AuditTrail for Audit {
 #[derive(Default)]
 pub struct Host {
     pub refuse: Mutex<bool>,
+    /// The one verb it refuses, with this verb as the reason.
+    pub refuse_verb: Mutex<Option<Verb>>,
     /// Refuses the reads in this Projet (CORE-5), and only them.
     pub refuse_reads_in: Mutex<Option<String>>,
     pub asked: Mutex<Vec<(Actor, Operation)>>,
@@ -527,6 +529,9 @@ impl ExtensionHost for Host {
         let refused_projet = self.refuse_reads_in.lock().unwrap().clone();
         if operation.is_read() && refused_projet.is_some_and(|p| operation.projects.contains(&p)) {
             return Authorization::deny("the test host refuses this read");
+        }
+        if self.refuse_verb.lock().unwrap().as_ref() == Some(&operation.verb) {
+            return Authorization::deny(format!("the test host refuses {:?}", operation.verb));
         }
         if *self.refuse.lock().unwrap() && !operation.is_read() {
             Authorization::deny("the test host refuses everything")
@@ -632,6 +637,11 @@ pub fn world_with(options: TriggersOptions) -> World {
 impl World {
     pub fn refuse(&self) {
         *self.host.refuse.lock().unwrap() = true;
+    }
+
+    /// Have the extension refuse the one `verb`.
+    pub fn refuse_verb(&self, verb: Verb) {
+        *self.host.refuse_verb.lock().unwrap() = Some(verb);
     }
 
     /// Have the extension suspend `id`, saying `reason`.

@@ -1,9 +1,18 @@
 //! The **blocking dialogs** a harness may show when its session starts
-//! (CORE-400): a question only a person may answer, which leaves the node
-//! silent until someone does. The table is per harness
+//! (CORE-400) or while it works (CORE-553): a question only a person may
+//! answer, which leaves the node silent until someone does. The table is per harness
 //! ([`super::HarnessProbes::blocking_dialogs`]); the core recognizes an entry
 //! on the node's terminal and declares the wait with its words. It never
 //! answers in the person's place.
+
+/// When a harness may show a dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DialogMoment {
+    /// Before it takes its prompt, once; an answer may exit the harness.
+    Start,
+    /// While it works, as often as it asks; no answer ever exits the harness.
+    AnyTime,
+}
 
 /// One dialog a harness shows, how it is recognized on a terminal, and what
 /// the surfaces say about it.
@@ -19,6 +28,9 @@ pub struct HarnessDialog {
     pub hint: &'static str,
     /// The dialog in one clause, after the node's name on the Run's Info tab.
     pub summary: &'static str,
+    /// When it may show. A [`DialogMoment::AnyTime`] one is recognized by its
+    /// whole shape ([`super::permission_dialog`]), not by the words below.
+    pub moment: DialogMoment,
     /// The question, lowercased: one of them on the screen.
     questions: &'static [&'static str],
     /// The answers it offers, lowercased, as numbered choices: one of them
@@ -28,7 +40,7 @@ pub struct HarnessDialog {
     answers: &'static [&'static str],
 }
 
-/// The dialogs `claude` may block on at start.
+/// The dialogs `claude` may block on.
 pub const CLAUDE_DIALOGS: &[HarnessDialog] = &[
     HarnessDialog {
     id: "managed_settings",
@@ -36,6 +48,7 @@ pub const CLAUDE_DIALOGS: &[HarnessDialog] = &[
     text: "Trust your organization's managed settings? Answer 1 (yes) or 2 (exit) in the terminal",
     hint: "The node resumes as soon as you answer. 2 exits Claude Code: the node then fails.",
     summary: "Claude Code asks to trust your organization's managed settings",
+    moment: DialogMoment::Start,
     questions: &[
         "only accept if you trust your organization",
         "your organization's it administration",
@@ -53,6 +66,7 @@ pub const CLAUDE_DIALOGS: &[HarnessDialog] = &[
         text: "Trust this folder? Choose « Yes, I trust this folder » in the terminal: the cursor may start on « No, exit »",
         hint: "The node resumes as soon as you answer. « No, exit » exits Claude Code: the node then fails.",
         summary: "Claude Code asks whether you trust the Run's folder",
+        moment: DialogMoment::Start,
         questions: &[
             "quick safety check",
             "do you trust the files in this folder",
@@ -74,8 +88,21 @@ pub const CLAUDE_DIALOGS: &[HarnessDialog] = &[
         text: "Trust this repository? Choose « Yes, I trust this repository » in the terminal: the cursor starts on « No, exit »",
         hint: "The node resumes as soon as you answer. « No, exit » exits Claude Code: the node then fails.",
         summary: "Claude Code asks whether you trust the Run's repository",
+        moment: DialogMoment::Start,
         questions: &["trust this repository?"],
         answers: &["yes, i trust this repository", "no, exit"],
+    },
+    // A permission asked while the agent works, permissions bypassed: a removal whose target
+    // `claude` cannot read, or an `ask` rule of the user's settings (measured on 2.1.358).
+    HarnessDialog {
+        id: "permission_request",
+        title: "Claude Code is asking you",
+        text: "Allow a command? Open the terminal, read the command, then answer « Yes » or « No »",
+        hint: "The node resumes as soon as you answer. If the agent stops after « No », tell it in the terminal what to do instead.",
+        summary: "Claude Code asks whether to run a command",
+        moment: DialogMoment::AnyTime,
+        questions: &[],
+        answers: &[],
     },
 ];
 
@@ -85,7 +112,9 @@ pub const CLAUDE_DIALOGS: &[HarnessDialog] = &[
 const DIALOG_LINES: usize = 20;
 
 /// The dialog of `dialogs` that `capture` shows, if any. `capture` is a raw
-/// terminal capture (ANSI escapes kept, blank padding below).
+/// terminal capture (ANSI escapes kept, blank padding below). A dialog of any
+/// time comes first: recognized by its shape, it is on the screen for sure,
+/// where the words of another may be quoted.
 pub fn shown_dialog(
     dialogs: &'static [HarnessDialog],
     capture: &str,
@@ -95,12 +124,17 @@ pub fn shown_dialog(
     }
     let lines = bottom(capture, DIALOG_LINES);
     let screen = lines.join(" ");
-    dialogs.iter().find(|d| {
-        d.questions.iter().any(|q| screen.contains(q))
-            && lines
-                .iter()
-                .any(|line| d.answers.iter().any(|a| choice(line).starts_with(a)))
-    })
+    let of = |moment| dialogs.iter().filter(move |d| d.moment == moment);
+    of(DialogMoment::AnyTime)
+        .find(|_| super::permission_dialog::on_screen(&lines))
+        .or_else(|| {
+            of(DialogMoment::Start).find(|d| {
+                d.questions.iter().any(|q| screen.contains(q))
+                    && lines
+                        .iter()
+                        .any(|line| d.answers.iter().any(|a| choice(line).starts_with(a)))
+            })
+        })
 }
 
 /// The last `n` non-blank lines of `capture`, normalized.
@@ -115,7 +149,7 @@ fn bottom(capture: &str, n: usize) -> Vec<String> {
 
 /// A normalized line without what may draw before a choice: a box border, a
 /// selection cursor, spaces.
-fn choice(line: &str) -> &str {
+pub(super) fn choice(line: &str) -> &str {
     line.trim_start_matches(|c: char| {
         c.is_whitespace() || matches!(c, '│' | '|' | '❯' | '>' | '›' | '*' | '●')
     })
@@ -171,6 +205,16 @@ fn strip_escapes(text: &str) -> String {
 /// its table (CORE-400). A harness with no table answers `None`.
 pub fn blocking_dialog(harness: &str, pane: &str) -> Option<&'static HarnessDialog> {
     shown_dialog(super::resolved(harness).blocking_dialogs(), pane)
+}
+
+/// When `harness` shows its dialog `id`, as recorded with a wait; one its table
+/// does not know (a log of another version) reads as a dialog of its start.
+pub fn dialog_moment(harness: &str, id: &str) -> DialogMoment {
+    super::resolved(harness)
+        .blocking_dialogs()
+        .iter()
+        .find(|d| d.id == id)
+        .map_or(DialogMoment::Start, |d| d.moment)
 }
 
 /// Whether `harness` has any blocking dialog to watch for: without one, its

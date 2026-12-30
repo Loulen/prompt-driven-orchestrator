@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_platform::domain::audit::ActorHint;
 use pdo_trigger::application::test_guard::GuardTestRequest;
 use pdo_trigger::application::TriggerError;
 use pdo_trigger::domain::fire_decision::GuardResult;
@@ -21,7 +22,11 @@ async fn the_dry_run_runs_the_guard_in_the_repo_with_the_fire_timeout_and_nothin
     let mut w = world();
     let result = w
         .triggers
-        .test_guard(&Actor::LocalOperator, req("  echo hi ", Some(REPO)))
+        .test_guard(
+            &Actor::LocalOperator,
+            ActorHint::Ui,
+            req("  echo hi ", Some(REPO)),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -46,10 +51,15 @@ async fn the_dry_run_runs_the_guard_in_the_repo_with_the_fire_timeout_and_nothin
     assert!(w.announced().is_empty());
     assert_eq!(
         w.host.asked.lock().unwrap().clone(),
-        vec![(
-            Actor::LocalOperator,
-            Operation::new(ResourceKind::Trigger, Verb::Action("test_guard".into()))
-        )]
+        ["test_guard", "write_guard"]
+            .map(|action| {
+                let verb = Verb::Action(action.into());
+                (
+                    Actor::LocalOperator,
+                    Operation::new(ResourceKind::Trigger, verb),
+                )
+            })
+            .to_vec()
     );
 }
 
@@ -58,7 +68,7 @@ async fn an_empty_command_or_an_unnamed_repo_never_runs() {
     let w = world();
     assert_eq!(
         w.triggers
-            .test_guard(&Actor::LocalOperator, req("   ", Some(REPO)))
+            .test_guard(&Actor::LocalOperator, ActorHint::Ui, req("   ", Some(REPO)))
             .await
             .unwrap_err(),
         TriggerError::Invalid("guard_command must not be empty".into())
@@ -67,14 +77,18 @@ async fn an_empty_command_or_an_unnamed_repo_never_runs() {
     // repository nobody named.
     assert_eq!(
         w.triggers
-            .test_guard(&Actor::LocalOperator, req("echo hi", None))
+            .test_guard(&Actor::LocalOperator, ActorHint::Ui, req("echo hi", None))
             .await
             .unwrap_err(),
         TriggerError::Invalid(TARGET_REPO_REQUIRED.into())
     );
     assert!(matches!(
         w.triggers
-            .test_guard(&Actor::LocalOperator, req("echo hi", Some("/tmp/nowhere")))
+            .test_guard(
+                &Actor::LocalOperator,
+                ActorHint::Ui,
+                req("echo hi", Some("/tmp/nowhere"))
+            )
             .await
             .unwrap_err(),
         TriggerError::Invalid(_)
@@ -88,7 +102,11 @@ async fn a_refused_dry_run_runs_nothing() {
     w.refuse();
     assert!(matches!(
         w.triggers
-            .test_guard(&Actor::LocalOperator, req("echo hi", Some(REPO)))
+            .test_guard(
+                &Actor::LocalOperator,
+                ActorHint::Ui,
+                req("echo hi", Some(REPO))
+            )
             .await
             .unwrap_err(),
         TriggerError::Refused(_)

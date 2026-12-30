@@ -7,6 +7,7 @@ import { fetchRun } from "../../api/runs";
 import * as newRunForm from "../../model/newRunForm";
 import { runLaunchGate } from "../../model/runLaunchGate";
 import { EMPTY_PROVISIONING_RULES, hasProvisioningRules } from "../../../workspace/model/provisioning";
+import type { GuardLock } from "./useGuardLock";
 import type { NewRunState } from "./useNewRunState";
 import type { EntityContext } from "../../../shared/extensions/contract";
 import { sectionSaveError } from "../../../shared/extensions/sectionForm";
@@ -74,7 +75,7 @@ export async function createdRun(runId: string, runName: string): Promise<Entity
  * `POST /runs`, trigger create / edit and guard dry-run handlers.
  */
 export function useNewRunSubmit(
-  s: NewRunState,
+  s: NewRunState & Pick<GuardLock, "savedGuard">,
   { primaryInProject, launchProject, ambiguousReason, draftLaunchOf, saveDraftVersion, attachmentsOverLimit, runEnv, envValid, onCreated, onClose, onTriggerSaved, saveSections, provideSections }: SubmitDeps,
 ) {
   // The Projet as chosen, even one the form does not list (an edited Trigger's
@@ -85,7 +86,7 @@ export function useNewRunSubmit(
     selectedPipeline, sourceBranch, targetRepo, repoError, runName, setRunName, autoName,
     setAutoName, input, setInput, overrides, setOverrides, mode, setMode, editingTriggerId,
     setEditingTriggerId, triggerName, setTriggerName, cronPresetId, dailyHour, dailyMinute,
-    rawCron, guardCommand, setGuardCommand, setGuardTest, setGuardTesting, setGuardTestError,
+    rawCron, guardCommand, savedGuard, setGuardCommand, setGuardTest, setGuardTesting, setGuardTestError,
     allowOverlap, setAllowOverlap, maxConcurrent, setMaxConcurrent, setSubmitting, setError,
     provisioning, setProvisioning, provisioningValid, provisioningBlockReason, secondaryRepos, attachments,
     setAttachments, setAttachmentError, setAttachmentHint, settings, sandbox, harness,
@@ -288,7 +289,7 @@ export function useNewRunSubmit(
       triggerName,
       resolvedCron,
       input,
-      guardCommand,
+      guardCommand, savedGuard,
       targetRepo,
       projectId,
       sourceBranch,
@@ -347,7 +348,7 @@ export function useNewRunSubmit(
     triggerName,
     resolvedCron,
     input,
-    guardCommand,
+    guardCommand, savedGuard,
     allowOverlap,
     maxConcurrent,
     targetRepo,

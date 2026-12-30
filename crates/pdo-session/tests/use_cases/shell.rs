@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use pdo_kernel::{Actor, ResourceKind, Verb};
+use pdo_kernel::{Actor, Place, ResourceKind, Verb};
 use pdo_session::application::open_shell::{OpenShell, OpenShellError, OpenedShell};
 use pdo_session::application::ports::RunLookup;
 use pdo_session::domain::names::shell_session_name;
@@ -38,7 +38,8 @@ async fn a_terminal_run_gets_one_shell_then_reattaches_to_it() {
         first,
         OpenedShell {
             session: shell_session_name(RUN),
-            created: true
+            created: true,
+            place: Place::Machine,
         }
     );
     let (name, dir, script) = tmux.created.lock().unwrap()[0].clone();
@@ -115,6 +116,24 @@ async fn a_sandboxed_shell_enters_its_container_or_fails_loudly() {
         tmux.created.lock().unwrap().is_empty(),
         "never a silent host bash"
     );
+}
+
+#[tokio::test]
+async fn opening_a_shell_says_where_it_runs() {
+    for (sandboxed, place) in [(true, Place::Container), (false, Place::Machine)] {
+        let host = Host::allowing();
+        let (uc, _) = open(shells(true, sandboxed), Arc::default(), host.clone());
+        let opened = uc.execute(&Actor::LocalOperator, RUN).await.unwrap();
+        assert_eq!(opened.place, place);
+        assert_eq!(host.asked()[0].place, Some(place));
+    }
+    // An unknown Run is nowhere: the question names no place.
+    let host = Host::allowing();
+    let mut unknown = shells(true, false);
+    unknown.lookup = Some(RunLookup::NotFound);
+    let (uc, _) = open(unknown, Arc::default(), host.clone());
+    uc.execute(&Actor::LocalOperator, RUN).await.unwrap_err();
+    assert_eq!(host.asked()[0].place, None);
 }
 
 #[tokio::test]

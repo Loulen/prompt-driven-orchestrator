@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use pdo_kernel::Place;
+
 use super::HostedRegistry;
 use crate::application::ports::{BoxFuture, RunProjects};
 
@@ -16,6 +18,10 @@ pub(crate) struct WithHosted {
 impl RunProjects for WithHosted {
     fn projects_of_run<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Vec<String>> {
         self.runs.projects_of_run(run_id)
+    }
+
+    fn shell_place_of_run<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Option<Place>> {
+        self.runs.shell_place_of_run(run_id)
     }
 
     fn projects_of_hosted(&self, session: &str) -> Vec<String> {

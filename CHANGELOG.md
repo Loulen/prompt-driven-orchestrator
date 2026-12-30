@@ -15,6 +15,11 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.145.4
+
+- An agent that runs "pdo run cancel" on its own Run no longer leaves it paused: the Run ends
+  halted, with the reason "cancelled".
+
 ## 2.145.3
 
 - A cancelled Run stays cancelled when the provider of its lost Runner relaunches one of its nodes,

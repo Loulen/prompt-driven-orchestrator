@@ -133,6 +133,8 @@ pub enum LeftToRoute {
 
 /// Replay the routing of the nodes `settled`, the last one to end first: a park
 /// is the one its completion decides, but for a loop to wait for ([`loops_first`]).
+/// The skips a completion is about to record count as recorded: they release what
+/// waited for them, or close the last way to `End`.
 pub fn left_to_route(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -141,8 +143,13 @@ pub fn left_to_route(
     vars: &HashMap<String, serde_yaml::Value>,
 ) -> LeftToRoute {
     let empty = HashMap::new();
+    let skips = unreachable_nodes(pipeline, run_state, frontmatter_by_node, vars);
+    let mut run = run_state.clone();
+    record_skips(&mut run, &skips);
+    let run_state = &run;
+    let skipped = skips.iter().map(|skip| &skip.node_id);
     let mut parks = Vec::new();
-    for id in settled.iter().map(String::as_str) {
+    for id in settled.iter().chain(skipped).map(String::as_str) {
         if !pipeline.nodes.iter().any(|def| def.id == id) {
             continue;
         }

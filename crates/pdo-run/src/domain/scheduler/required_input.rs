@@ -51,9 +51,10 @@ pub(super) fn has_its_required_inputs_with(
     inputs.all(|(_, arrival)| arrival == Arrival::Arrived) || laps.is_forced(node_id)
 }
 
-/// The nodes on a way to `End` skipped for want of a required input, each with the
-/// reason that names it: at the lap in progress for a member of a bounded loop,
-/// whether the skip is in the log already or about to be.
+/// The nodes skipped for want of a required input that hold a way to `End`, each
+/// with the reason that names it: at the lap in progress for a member of a bounded
+/// loop, whether the skip is in the log already or about to be. Not a node the Run
+/// went on without ([`Laps::leads_unplayed`]).
 pub(super) fn closed_inputs(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -73,10 +74,11 @@ pub(super) fn closed_inputs(
     let to_come = to_come.into_iter().map(|skip| (skip.node_id, skip.reason));
     let mut ends = pipeline.nodes.iter();
     let end = ends.find(|n| n.node_type == NodeType::End);
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
     in_the_log
         .chain(to_come)
         .filter(|(_, reason)| reason.starts_with(REQUIRED_INPUT))
-        .filter(|(id, _)| end.is_some_and(|end| graph_resolver::reaches(pipeline, id, &end.id)))
+        .filter(|(id, _)| end.is_some_and(|end| laps.leads_unplayed(id, &end.id)))
         .collect()
 }
 
@@ -89,6 +91,31 @@ pub(super) fn closed_inputs_note(closed: &[(String, String)]) -> String {
 }
 
 impl<'a> Laps<'a> {
+    /// Does a way lead from `from` to `to` through nodes that have not run, in the
+    /// lap in progress for a member of a bounded loop? Past a node that ran, the
+    /// Run went on: what follows is up to that node.
+    pub(super) fn leads_unplayed(self, from: &str, to: &str) -> bool {
+        let has_run = |id: &str| {
+            let region = bounded_region_for_member(self.pipeline, id);
+            let lap = region.map_or(1, |r| lap_in_progress(self.pipeline, self.run_state, r));
+            self.settled_at(id, lap)
+        };
+        let mut seen = HashSet::from([from]);
+        let mut queue = vec![from];
+        while let Some(id) = queue.pop() {
+            for edge in self.pipeline.edges.iter().filter(|e| e.source.node == id) {
+                let target = edge.target.node.as_str();
+                if target == to {
+                    return true;
+                }
+                if !has_run(target) && seen.insert(target) {
+                    queue.push(target);
+                }
+            }
+        }
+        false
+    }
+
     /// The required inputs of `node_id` that an edge feeds before its first run,
     /// and what becomes of each.
     fn required_inputs<'f>(

@@ -49,13 +49,23 @@ pub(super) fn unrouted_interrupt(
         frontmatter_fields,
     );
     let closed = closed_inputs(pipeline, run_state, frontmatter_by_node, resolved_vars);
-    let message = if closed.is_empty() {
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars);
+    let leads_to_a_skip = || {
+        let mut skipped = closed.iter();
+        skipped.any(|(id, _)| laps.leads_unplayed(completed_node_id, id))
+    };
+    let mut edges = pipeline.edges.iter();
+    let took_no_edge =
+        fired_indices.is_empty() && edges.any(|e| e.source.node == completed_node_id);
+    let message = if closed.is_empty() || (took_no_edge && !leads_to_a_skip()) {
+        // Its own verdict stops the Run; a skip that closes another way is a note.
         format!(
             "unrouted: node '{completed_node_id}' (iter {source_iter}) completed \
              but conditional routing suppressed every path to End (no live branch \
              reaches End). Candidate edges:\n{candidates}\n\
              Route it explicitly with force_route (source '{completed_node_id}' \
-             -> a target), or adjust the verdict the edges read."
+             -> a target), or adjust the verdict the edges read.{}",
+            closed_inputs_note(&closed)
         )
     } else {
         // The edges of this node may all have fired: a skip on the way is the cause.

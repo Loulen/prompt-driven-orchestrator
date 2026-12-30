@@ -48,15 +48,20 @@ pub fn unreachable_nodes(
     let mut run = run_state.clone();
     let mut last = all.clone();
     while !last.is_empty() {
-        for skip in &last {
-            run.prune(&skip.node_id, skip.iter, Some(skip.reason.clone()), "");
-        }
+        record_skips(&mut run, &last);
         last = found_in(&run);
         // A skip that changes nothing would come back for ever.
         last.retain(|skip| !all.contains(skip));
         all.extend(last.iter().cloned());
     }
     all
+}
+
+/// `run` as it reads once `skips` are in its log.
+pub(super) fn record_skips(run: &mut RunState, skips: &[Unreachable]) {
+    for skip in skips {
+        run.prune(&skip.node_id, skip.iter, Some(skip.reason.clone()), "");
+    }
 }
 
 impl Laps<'_> {

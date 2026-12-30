@@ -453,3 +453,157 @@ async fn two_branches_that_end_nowhere_together_park_the_run_once() {
         assert!(parks[0].starts_with(&expected), "{}", parks[0]);
     }
 }
+
+/// `pick` says whether `build` gets its required input; `side`, beside it, feeds
+/// its optional one.
+const SIDE_BY_SIDE: [Edge; 4] = [
+    ("start", "pick", ""),
+    ("start", "side", ""),
+    ("pick", "build", "MUST"),
+    ("side", "build", ""),
+];
+
+/// [`SIDE_BY_SIDE`] then `rest`, `pick` and `side` over in the log, in the order
+/// `first`, `last`, neither completion routed yet.
+async fn both_end_together(rest: &[Edge], nodes: &str, first: &str, last: &str) -> World {
+    let edges = [&SIDE_BY_SIDE[..], rest].concat();
+    let w = launch(&requiring(&yaml_of(&edges, nodes, ""), "build", "pick")).await;
+    ends_in_the_log(&w, first, 1, "NO").await;
+    ends_in_the_log(&w, last, 1, "NO").await;
+    w
+}
+
+/// Which of the two ends last, each with and without a sweep first ([`end`]).
+const BOTH_ENDS: [([&str; 2], bool); 4] = [
+    (["pick", "side"], false),
+    (["pick", "side"], true),
+    (["side", "pick"], false),
+    (["side", "pick"], true),
+];
+
+/// The completion of `node`, over in the log, is routed.
+async fn is_routed(w: &World, sweep_first: bool, node: &str) {
+    let order = if sweep_first {
+        CompletionOrder::SweepFirst
+    } else {
+        CompletionOrder::CompletionFirst
+    };
+    complete_node(&w.runs, "r1", node, order, false).await;
+}
+
+/// The pass at rest runs before either completion is routed: it knows the skip
+/// that the one of `pick` is about to record.
+#[tokio::test]
+async fn a_skip_still_to_record_is_already_the_reason_of_the_wait() {
+    for ([first, last], sweep_first) in BOTH_ENDS {
+        for routed_first in [first, last] {
+            let rest = [("build", "end", "")];
+            let w = both_end_together(&rest, "pick, side, build", first, last).await;
+
+            reconcile_run_level_stall(&w.runs, "r1", StallPass::Routed).await;
+            assert_parked_once_for_build(&w);
+            let routed_last = if routed_first == first { last } else { first };
+            for node in [routed_first, routed_last] {
+                is_routed(&w, sweep_first, node).await;
+            }
+
+            assert_parked_once_for_build(&w);
+            assert_eq!(skips(&w), ["build1"]);
+        }
+    }
+}
+
+/// The skip about to be recorded releases `join`: no stall.
+#[tokio::test]
+async fn a_run_that_a_skip_still_to_record_drives_on_does_not_wait() {
+    let rest = [
+        ("side", "join", ""),
+        ("build", "join", ""),
+        ("join", "end", ""),
+    ];
+    for ([first, last], sweep_first) in BOTH_ENDS {
+        let w = both_end_together(&rest, "pick, side, build, join", first, last).await;
+
+        reconcile_run_level_stall(&w.runs, "r1", StallPass::Routed).await;
+        for node in [first, last] {
+            is_routed(&w, sweep_first, node).await;
+        }
+
+        assert_eq!(parks(&w), NOTHING);
+        assert_eq!(starts(&w).last().unwrap(), "join1");
+        end(&w, false, "join", 1, "x").await;
+        assert_eq!(state(&w, "r1").status, RunStatus::Completed);
+    }
+}
+
+/// One park, by the verdict of `node`: its edges and the advice to adjust it, on
+/// top of any skip.
+fn assert_parked_once_by_the_verdict_of(w: &World, node: &str) -> String {
+    let parks = parks(w);
+    assert_eq!(parks.len(), 1, "{parks:#?}");
+    let reason = &parks[0];
+    let first_line = reason.lines().next().unwrap();
+    let expected = format!("unrouted: node '{node}'");
+    assert!(first_line.starts_with(&expected), "{reason}");
+    assert!(!first_line.contains("build"), "{reason}");
+    assert!(reason.contains("not fired (read verdict=NONE)"), "{reason}");
+    assert!(reason.contains("adjust the verdict"), "{reason}");
+    reason.clone()
+}
+
+/// The Run went on without `build`: the verdict of `check` stops it, in a loop,
+/// at laps 1 and 2, and outside one.
+#[tokio::test]
+async fn a_node_the_run_went_on_without_takes_no_blame_for_a_later_verdict() {
+    for sweep_first in [false, true] {
+        for lap in [1, 2] {
+            let w = launched(3).await;
+            if lap == 2 {
+                lap_with_build(&w, sweep_first, 1).await;
+                end(&w, sweep_first, "check", 1, "FAIL").await;
+            }
+            lap_without_build(&w, sweep_first, lap).await;
+            assert_eq!(end(&w, sweep_first, "check", lap, "NONE").await, NOTHING);
+            let reason = assert_parked_once_by_the_verdict_of(&w, "check");
+            assert!(!reason.contains("required input"), "{reason}");
+        }
+
+        let rest = [
+            ("side", "check", ""),
+            ("build", "check", ""),
+            ("check", "end", "PASS"),
+        ];
+        let edges = [&SIDE_BY_SIDE[..], &rest].concat();
+        let yaml = yaml_of(&edges, "pick, side, build, check", "");
+        let w = launch(&requiring(&yaml, "build", "pick")).await;
+        end(&w, sweep_first, "pick", 1, "NO").await;
+        assert_eq!(end(&w, sweep_first, "side", 1, "x").await, ["check1"]);
+        end(&w, sweep_first, "check", 1, "NONE").await;
+        let reason = assert_parked_once_by_the_verdict_of(&w, "check");
+        assert!(!reason.contains("required input"), "{reason}");
+    }
+}
+
+/// `other` could have led to `End` by itself: its verdict comes first, the skip
+/// that closes the other way stays said.
+#[tokio::test]
+async fn a_verdict_beside_a_skipped_node_comes_before_it() {
+    let rest = [
+        ("start", "other", ""),
+        ("build", "end", ""),
+        ("other", "end", "PASS"),
+    ];
+    let edges = [&SIDE_BY_SIDE[..], &rest].concat();
+    let yaml = yaml_of(&edges, "pick, side, build, other", "");
+    for sweep_first in [false, true] {
+        let w = launch(&requiring(&yaml, "build", "pick")).await;
+        end(&w, sweep_first, "pick", 1, "NO").await;
+        end(&w, sweep_first, "side", 1, "x").await;
+        end(&w, sweep_first, "other", 1, "NONE").await;
+        let reason = assert_parked_once_by_the_verdict_of(&w, "other");
+        assert!(
+            reason.contains("required input 'pick' of 'build'"),
+            "{reason}"
+        );
+    }
+}

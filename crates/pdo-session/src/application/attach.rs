@@ -6,12 +6,12 @@ use std::sync::Arc;
 
 use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::extension_host::ExtensionHost;
-use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_kernel::{Actor, Verb};
 use tracing::info;
 
 use crate::application::pilot_guard::authorize_pilot;
 use crate::application::ports::{
-    projects_of_session, NoRunProjects, RunProjects, TerminalWindow, Tmux,
+    operation_on_session, NoRunProjects, RunProjects, TerminalWindow, Tmux,
 };
 use crate::domain::names::manager_session_name;
 
@@ -108,9 +108,8 @@ impl AttachTerminal {
                 }
             },
         )?;
-        let operation = Operation::new(ResourceKind::Session, Verb::Action("attach".into()))
-            .on(session)
-            .in_projects(projects_of_session(self.projects.as_ref(), session).await);
+        let attach = Verb::Action("attach".into());
+        let operation = operation_on_session(self.projects.as_ref(), session, attach).await;
         authorize(self.host.as_ref(), actor, &operation).map_err(AttachError::Refused)
     }
 

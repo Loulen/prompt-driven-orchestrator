@@ -47,6 +47,8 @@ pub struct EmbeddedOptions {
     pub docker_cmd_override: Option<String>,
     /// Replaces `$HOME` for the sandbox staging and the harness descriptors.
     pub sandbox_home_override: Option<PathBuf>,
+    /// Replaces this process's binary as the `pdo` mounted into the containers.
+    pub pdo_bin_override: Option<PathBuf>,
     /// Who makes the Dossiers privés of the Runs. `None`: this Runner, under
     /// `~/.pdo/private`.
     pub private_dirs: Option<Arc<dyn RunnerPrivateDirs>>,

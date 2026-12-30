@@ -78,6 +78,20 @@ fn short_after(entry: &Value) -> String {
     }
 }
 
+/// Who made the entry's mutation: the person an extension identified, by the
+/// name it gives them, with where they came from (`Alice (ui)`); only where
+/// from for the local operator, and for a row older than identities.
+fn actor(entry: &Value) -> String {
+    let hint = entry["actor_hint"].as_str().unwrap_or("");
+    let who = entry["actor_display"]["name"]
+        .as_str()
+        .or_else(|| entry["actor"]["id"].as_str());
+    match who {
+        Some(who) => format!("{who} ({hint})"),
+        None => hint.to_string(),
+    }
+}
+
 /// One tab-separated line per entry: `ts  action  target_kind  target_id  actor
 /// after`, `after` only when short.
 fn lines(entries: &Value) -> String {
@@ -94,7 +108,7 @@ fn lines(entries: &Value) -> String {
                 field(entry, "action"),
                 field(entry, "target_kind"),
                 field(entry, "target_id"),
-                field(entry, "actor_hint"),
+                actor(entry),
                 short_after(entry),
             )
         })
@@ -128,6 +142,25 @@ mod tests {
             lines(&entries),
             "t\ttrigger.deleted\ttrigger\ttr-1\tcli\t\n"
         );
+    }
+
+    #[test]
+    fn a_line_names_who_an_extension_identified() {
+        let row = |actor: Value, display: Value| {
+            let entry = serde_json::json!({
+                "actor_hint": "ui", "actor": actor, "actor_display": display
+            });
+            super::actor(&entry)
+        };
+        let alice = serde_json::json!({ "kind": "user", "id": "u1" });
+        assert_eq!(
+            row(alice.clone(), serde_json::json!({ "name": "Alice" })),
+            "Alice (ui)"
+        );
+        assert_eq!(row(alice, Value::Null), "u1 (ui)");
+        let local = serde_json::json!({ "kind": "local_operator" });
+        assert_eq!(row(local, Value::Null), "ui");
+        assert_eq!(row(Value::Null, Value::Null), "ui");
     }
 
     #[test]

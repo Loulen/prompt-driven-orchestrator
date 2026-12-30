@@ -536,4 +536,24 @@ describe("TriggerDetailPanel — sections and the fires table (CORE-116)", () =>
     );
     expect(screen.getByText("Project").nextElementSibling).toHaveTextContent("Platform");
   });
+
+  it("locks a guard the caller may not write, and says another way (ACD-717)", async () => {
+    fetchTriggerFires.mockResolvedValue([]);
+    fetchSettings.mockResolvedValue({});
+    refuse((op) => actionOf(op) === "write_guard");
+    render(
+      <TriggerDetailPanel trigger={trigger({ guard_command: "exit 0", project_id: "p1" })} onSelectRun={vi.fn()} />,
+    );
+    const field = await screen.findByTestId("guard-command-locked");
+    expect(field).toHaveValue("exit 0");
+    expect(screen.getByTestId("guard-test-button")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByTestId("guard-locked-reason")).toHaveTextContent(WHY);
+    expect(screen.getByTestId("guard-see-how")).toBeInTheDocument();
+    // Asked as the daemon asks it: on the Trigger, in its Projet.
+    const guards = mockedAsk.mock.calls.at(-1)![0].filter((op) => /guard/.test(String(actionOf(op))));
+    expect(guards).toEqual([
+      { resource: "trigger", verb: { action: "test_guard" }, projects: ["p1"] },
+      { resource: "trigger", verb: { action: "write_guard" }, target: "trg-1", projects: ["p1"] },
+    ]);
+  });
 });

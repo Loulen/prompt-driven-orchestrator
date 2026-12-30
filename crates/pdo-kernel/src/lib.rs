@@ -32,4 +32,4 @@ pub mod repository_path;
 pub mod sent_files;
 
 pub use actor::Actor;
-pub use operation::{Operation, ResourceKind, Verb};
+pub use operation::{Operation, Place, ResourceKind, Verb};

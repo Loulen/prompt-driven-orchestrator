@@ -143,7 +143,7 @@ vi.mock("../workspace/api/projects", async (importOriginal) => ({
 vi.mock("../session/api/sessions", () => ({
   openRunShell: vi
     .fn()
-    .mockResolvedValue({ session: "pdo-shell-run-term-1", created: true }),
+    .mockResolvedValue({ ok: true, session: "pdo-shell-run-term-1", created: true, place: "machine" }),
 }));
 
 describe("portable pipeline import", () => {
@@ -1860,7 +1860,7 @@ describe("UnifiedLeftPanel — Open session (#316)", () => {
   );
 
   it("clicking open-session calls openRunShell and mounts the shell modal", async () => {
-    mockOpenRunShell.mockResolvedValueOnce({ session: "pdo-shell-run-term-1", created: true });
+    mockOpenRunShell.mockResolvedValueOnce({ ok: true, session: "pdo-shell-run-term-1", created: true, place: "machine" });
     const runs: RunListEntry[] = [
       { stalled: false, effective_repo: "", run_id: "run-term-1", pipeline_name: "p", status: "failed", started_at: null, name: "R" },
     ];

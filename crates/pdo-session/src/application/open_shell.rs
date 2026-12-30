@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::extension_host::ExtensionHost;
-use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_kernel::{Actor, Operation, Place, ResourceKind, Verb};
 use tracing::info;
 
 use crate::application::launch::spawn_shell;
@@ -25,11 +25,12 @@ pub enum OpenShellError {
     Spawn(String),
 }
 
-/// The shell session, and whether this call created it.
+/// The shell session, whether this call created it, and where it runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenedShell {
     pub session: String,
     pub created: bool,
+    pub place: Place,
 }
 
 /// Create-if-absent, one shell per Run. The daemon is the source of truth for
@@ -81,15 +82,18 @@ impl OpenShell {
         run_id: &str,
     ) -> Result<OpenedShell, OpenShellError> {
         let session = shell_session_name(run_id);
-        // A creation carries no target (the session does not exist yet).
-        let operation = Operation::new(ResourceKind::Session, Verb::Create)
+        // A creation carries no target (the session does not exist yet). The
+        // Run is read before it is asked, to say where the shell would run; what
+        // the read found is only told to who may open one.
+        let target = self.runs.shell_target(run_id).await;
+        let mut operation = Operation::new(ResourceKind::Session, Verb::Create)
             .in_projects(self.projects.projects_of_run(run_id).await);
+        if let Ok(target) = &target {
+            operation = operation.in_place(target.place());
+        }
         authorize(self.host.as_ref(), actor, &operation).map_err(OpenShellError::Refused)?;
-        let target = self
-            .runs
-            .shell_target(run_id)
-            .await
-            .map_err(OpenShellError::Run)?;
+        let target = target.map_err(OpenShellError::Run)?;
+        let place = target.place();
         if !target.eligible {
             return Err(OpenShellError::NotEligible);
         }
@@ -102,6 +106,7 @@ impl OpenShell {
             return Ok(OpenedShell {
                 session,
                 created: false,
+                place,
             });
         }
 
@@ -140,12 +145,14 @@ impl OpenShell {
                 Ok(OpenedShell {
                     session,
                     created: true,
+                    place,
                 })
             }
             // A concurrent POST won the race — re-attach, not an error.
             Err(_) if self.tmux.session_exists(&session) => Ok(OpenedShell {
                 session,
                 created: false,
+                place,
             }),
             Err(e) => Err(OpenShellError::Spawn(format!("failed to open shell: {e}"))),
         }

@@ -112,6 +112,11 @@ archive_incomplete?: ArchiveIncomplete,
  */
 effective_repo: string, 
 /**
+ * It runs in a container, where its shell opens; absent for a Run on the
+ * machine.
+ */
+sandboxed?: boolean, 
+/**
  * The Projet the Run was launched in (ADR-0087): the group the list
  * ranks it under. Absent for a Run launched in no Projet.
  */

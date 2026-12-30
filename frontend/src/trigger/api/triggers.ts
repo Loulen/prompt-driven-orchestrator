@@ -69,7 +69,9 @@ export interface UpdateTriggerRequest {
    *  mono-repo, `undefined` leaves it unchanged. */
   target_repos?: TargetRepoInput[] | null;
   source_branch?: string | null;
-  guard_command?: string | null;
+  /** The guard (ACD-717): a command sets it, `""` removes it, `undefined` leaves it (so does the
+   *  one it has); anything but leaving it asks `trigger` × `write_guard`. */
+  guard_command?: string;
   variables?: Record<string, unknown>;
   /** Bounded-`allow` ceiling (#239): number sets, null clears to unbounded, undefined leaves unchanged. */
   max_concurrent?: number | null;

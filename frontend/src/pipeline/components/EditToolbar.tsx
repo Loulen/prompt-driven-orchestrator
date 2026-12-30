@@ -87,6 +87,8 @@ interface Props {
   /** CORE-205: why the caller may not retry it all (the icon greyed), else absent. */
   retryAllRefused?: string;
   onOpenShell?: () => void;
+  /** Why the caller may not open it (ACD-717): greyed, with this sentence. */
+  openShellRefused?: string;
   // #30: the Run of a Run's canvas: the extensions' `run/toolbar` actions sit
   // after the finished-run group. Absent on a template's canvas.
   run?: RunState | null;
@@ -94,7 +96,7 @@ interface Props {
   view?: { fit: () => void; zoomIn: () => void; zoomOut: () => void };
 }
 
-export default function EditToolbar({ onAddNode, onAddNote, onAddNodeFromYaml, libraryEntries, libraryRefused = null, onLibraryDelete, getDropPosition, infoOpen, onToggleInfo, onOpenAssistant, reviewHref, reviewPending = 0, reviewTone = "pending", reviewTitle = "Review", readOnly = false, finishedRun = false, onReopen, onRetryAll, reopenRefused, retryAllRefused, onOpenShell, run = null, runEdit, view }: Props) {
+export default function EditToolbar({ onAddNode, onAddNote, onAddNodeFromYaml, libraryEntries, libraryRefused = null, onLibraryDelete, getDropPosition, infoOpen, onToggleInfo, onOpenAssistant, reviewHref, reviewPending = 0, reviewTone = "pending", reviewTitle = "Review", readOnly = false, finishedRun = false, onReopen, onRetryAll, reopenRefused, retryAllRefused, onOpenShell, openShellRefused, run = null, runEdit, view }: Props) {
   // Read undo/redo straight from the store (ADR-0014 / #226): they have no
   // component-local dependency, unlike the prop-drilled add callbacks, so
   // the point-of-use selector idiom is the right fit. `canUndo`/`canRedo` are
@@ -221,7 +223,7 @@ export default function EditToolbar({ onAddNode, onAddNote, onAddNodeFromYaml, l
             />
           )}
           {onOpenShell && (
-            <IconButton icon={Terminal} label="Open shell in worktree" data-testid="toolbar-open-shell" onClick={onOpenShell} />
+            <IconButton icon={Terminal} label="Open shell in worktree" data-testid="toolbar-open-shell" disabledReason={openShellRefused} onClick={onOpenShell} />
           )}
         </>
       )}

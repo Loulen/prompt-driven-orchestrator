@@ -918,6 +918,32 @@ async fn a_sandboxed_run_sees_its_private_folder_at_the_same_path() {
     );
 }
 
+/// A daemon whose process is not a `pdo` (the test extension's demo daemon is a
+/// test binary) names the one its containers get.
+#[tokio::test]
+async fn a_container_gets_the_pdo_the_daemon_names() {
+    ensure_pdo_on_path();
+    let (_fake_dir, docker, log) = write_fake_docker();
+    let pdo = env!("CARGO_BIN_EXE_pdo");
+    let daemon = TestDaemon::spawn_configured(seed("#!/usr/bin/env bash\ntrue\n"), |_, config| {
+        config.docker_cmd_override = Some(docker);
+        config.sandbox_pdo_bin = Some(PathBuf::from(pdo));
+    })
+    .await
+    .unwrap();
+    start_run(&daemon, Some("minimal")).await;
+    assert!(
+        wait_until(|| log_text(&log).contains("create")).await,
+        "prep must `docker create` the container; log:\n{}",
+        log_text(&log)
+    );
+    let specs = mount_specs(&log);
+    assert!(
+        specs.contains(&format!("{pdo}:/usr/local/bin/pdo:ro")),
+        "specs={specs:?}"
+    );
+}
+
 #[tokio::test]
 async fn full_never_mounts_the_real_host_claude() {
     ensure_pdo_on_path();

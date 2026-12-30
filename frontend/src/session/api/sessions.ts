@@ -7,6 +7,7 @@ import type { DaemonStatus } from "../../platform/model/daemon";
 import type { NativeAnswerRequest } from "../../shared/generated/NativeAnswerRequest";
 import type { NativeAnswerResponse } from "../../shared/generated/NativeAnswerResponse";
 import type { ReplyResponse } from "../../shared/generated/ReplyResponse";
+import type { ShellResponse } from "../../shared/generated/ShellResponse";
 import type { TakeInputResponse } from "../../shared/generated/TakeInputResponse";
 import type { WriteInputResponse } from "../../shared/generated/WriteInputResponse";
 import type { TerminalTextResponse } from "../../shared/generated/TerminalTextResponse";
@@ -57,12 +58,10 @@ export function attachManager(runId: string): Promise<void> {
  * Open (or re-attach) an ad-hoc bash shell in a terminal run's pipeline
  * worktree (#316 / ADR-0021). Create-if-absent; returns the tmux session name to
  * attach to via the existing `WS /sessions/<session>/pty` bridge (no OS spawn).
- * `created` distinguishes a fresh shell from a re-attach.
+ * `created` distinguishes a fresh shell from a re-attach; `place` says where it runs.
  */
-export function openRunShell(
-  runId: string,
-): Promise<{ session: string; created: boolean }> {
-  return request<{ session: string; created: boolean }>(
+export function openRunShell(runId: string): Promise<ShellResponse> {
+  return request<ShellResponse>(
     "POST",
     `/sessions/${encodeURIComponent(runId)}/shell`,
     { label: "Opening shell" },

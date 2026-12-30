@@ -356,6 +356,8 @@ mod extension_trigger_fire;
 // The fire history filtered on its outcomes (CORE-415).
 #[path = "trigger_fires_filter.rs"]
 mod trigger_fires_filter;
+#[path = "trigger_write_guard.rs"]
+mod trigger_write_guard;
 
 // The launch of a Node (API 0.8, CORE-4): the Run's creator, the extensions'
 // variables and preamble, `CLAUDE_CONFIG_DIR`, a suspended Trigger.

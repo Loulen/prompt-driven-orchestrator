@@ -241,6 +241,7 @@ export default function TriggerDetailPanel({
                 guardCommand={trigger.guard_command}
                 promptRequired={promptRequired}
                 testRefused={refused.testGuard}
+                writeRefused={refused.writeGuard}
               />
             )}
 

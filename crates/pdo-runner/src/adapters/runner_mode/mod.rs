@@ -265,6 +265,7 @@ pub async fn serve_until(
             tmux_cmd_override: options.tmux_cmd_override.clone(),
             docker_cmd_override: None,
             sandbox_home_override: None,
+            pdo_bin_override: None,
             private_dirs: Some(options.private_dirs()),
         },
     );

@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use pdo_harness::probes::Keystroke;
 use pdo_kernel::authorization::{authorize, authorize_read, Denied};
 use pdo_kernel::extension_host::ExtensionHost;
-use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_kernel::{Actor, Operation, Verb};
 use tokio::sync::watch;
 use tracing::warn;
 
@@ -15,7 +15,7 @@ use crate::application::declared_wait::LiftWait;
 use crate::application::ignore_size::follow_ignore_size;
 use crate::application::pilot_guard::authorize_pilot;
 use crate::application::ports::{
-    projects_of_session, NoRunProjects, RemoteTerminal, RemoteTerminals, RunProjects, Tmux,
+    operation_on_session, NoRunProjects, RemoteTerminal, RemoteTerminals, RunProjects, Tmux,
 };
 use crate::application::session_ledger::SessionLedger;
 use crate::application::shared_terminal::SharedTerminalRegistry;
@@ -108,9 +108,8 @@ impl Terminals {
         let Err(refused) = authorize(self.host.as_ref(), actor, &attach) else {
             return Ok(Admission::Drives);
         };
-        let read = Operation::new(ResourceKind::Session, Verb::Read)
-            .on(session)
-            .in_projects(attach.projects);
+        let mut read = attach;
+        read.verb = Verb::Read;
         authorize_read(self.host.as_ref(), actor, &read)?;
         Ok(Admission::ReadOnly(refused.sentence().to_string()))
     }
@@ -205,8 +204,7 @@ impl Terminals {
     }
 
     async fn operation(&self, session: &str, action: &str) -> Operation {
-        Operation::new(ResourceKind::Session, Verb::Action(action.into()))
-            .on(session)
-            .in_projects(projects_of_session(self.projects.as_ref(), session).await)
+        let verb = Verb::Action(action.into());
+        operation_on_session(self.projects.as_ref(), session, verb).await
     }
 }

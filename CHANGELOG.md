@@ -15,6 +15,30 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.145.7
+
+- Fixed: on a remote Runner, a Run clones, fetches and pushes with the git identity of its Project,
+  as New Run announces, also after a daemon restart or once the Run is resumed.
+
+## 2.145.6
+
+- Ctrl+K: "Selection" is about the tab in front. With a pipeline open over a Run at work, Enter no
+  longer pauses that Run, and "Report a bug..." starts from the pipeline on screen.
+
+## 2.145.5
+
+- Claude Code's new trust questions, "Trust this repository?" and "Trust this folder?" (seen on
+  2.1.358), are recognized like the older "Quick safety check": within seconds the node shows
+  "Awaiting you" with the line to choose and a warning that the cursor starts on "No, exit".
+  Choosing "No, exit" fails the node with what was asked instead of "session died". Review
+  comments sent to a Pipeline Manager that stands on one of these questions are held until it is
+  answered, instead of being typed into it.
+
+## 2.145.4
+
+- An agent that runs "pdo run cancel" on its own Run no longer leaves it paused: the Run ends
+  halted, with the reason "cancelled".
+
 ## 2.145.3
 
 - A cancelled Run stays cancelled when the provider of its lost Runner relaunches one of its nodes,

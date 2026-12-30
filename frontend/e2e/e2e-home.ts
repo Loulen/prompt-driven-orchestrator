@@ -50,9 +50,24 @@ export const KEPT_PDO_VARS = [
   "PDO_HARNESS_PROBE_PATH",
 ];
 
+/**
+ * What a PDO node hands its session: its `PDO_*`, and the git settings and
+ * credentials of its host (`GIT_CONFIG_*`, `GIT_ASKPASS`...), dropped whole.
+ */
 function inheritedNodeVar(key: string): boolean {
-  return key.startsWith("PDO_") && !KEPT_PDO_VARS.includes(key);
+  return key.startsWith("GIT_") || (key.startsWith("PDO_") && !KEPT_PDO_VARS.includes(key));
 }
+
+/**
+ * The git identity of the e2e daemon's commits. The CI's runner has one only
+ * in the `GIT_*` dropped above: without it, `pdo complete` cannot commit.
+ */
+const E2E_GIT_IDENTITY = {
+  GIT_AUTHOR_NAME: "PDO E2E",
+  GIT_AUTHOR_EMAIL: "e2e@pdo.invalid",
+  GIT_COMMITTER_NAME: "PDO E2E",
+  GIT_COMMITTER_EMAIL: "e2e@pdo.invalid",
+};
 
 /**
  * The variable the config hands `e2e-daemon.mjs` the daemon's environment in,
@@ -65,7 +80,8 @@ export const DAEMON_ENV_VAR = "E2E_DAEMON_ENV";
 
 /**
  * The e2e daemon's environment: `env` (left untouched) with `HOME` set to
- * `home`, without the inherited node `PDO_*`. The toolchains stay the real ones (cargo builds the daemon, corepack
+ * `home` and a git identity of its own, without the inherited node `PDO_*` and
+ * `GIT_*`. The toolchains stay the real ones (cargo builds the daemon, corepack
  * runs pnpm for its UI), resolved from the real home when not set.
  */
 export function e2eDaemonEnv(env: NodeJS.ProcessEnv, home: string): Record<string, string> {
@@ -78,6 +94,7 @@ export function e2eDaemonEnv(env: NodeJS.ProcessEnv, home: string): Record<strin
   }
   return {
     ...out,
+    ...E2E_GIT_IDENTITY,
     HOME: home,
     CARGO_HOME: env.CARGO_HOME ?? path.join(realHome, ".cargo"),
     RUSTUP_HOME: env.RUSTUP_HOME ?? path.join(realHome, ".rustup"),
@@ -90,7 +107,8 @@ export function e2eDaemonEnv(env: NodeJS.ProcessEnv, home: string): Record<strin
 
 /**
  * The real git configuration files, each with where it goes in the e2e home
- * (`<from>=<to>`, `to` relative to it): the daemon's commits need an identity.
+ * (`<from>=<to>`, `to` relative to it): the caller's git settings, except the
+ * identity, which `E2E_GIT_IDENTITY` sets.
  */
 export function realGitconfigs(env: NodeJS.ProcessEnv = process.env): string[] {
   const realHome = env.HOME ?? os.homedir();

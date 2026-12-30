@@ -5,6 +5,9 @@
 //! No timing window: the test holds the admission lock, under which an end is
 //! decided and written, or the event on its way into the log.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use axum::response::Response;
 use pdo_kernel::Actor;
 use pdo_run::application::commands::RunCommandRequest;
@@ -131,6 +134,51 @@ pub fn assert_cancelled(w: &World) {
     assert_eq!(run.status, RunStatus::Halted, "{:?}", kinds(w, "r1"));
     assert_eq!(run.failure_reason.as_deref(), Some("cancelled"));
     assert_eq!(ends(w), vec![EventKind::RunHalted], "{:?}", kinds(w, "r1"));
+}
+
+/// `who` cancels `r1`, and the request is abandoned right after the first event
+/// `kind` is written: an agent that cancels its own Run dies with its session.
+pub async fn cancel_abandoned_after(w: &World, who: &Actor, kind: EventKind) {
+    let written = Arc::new(Pause {
+        kind,
+        reached: Default::default(),
+        go: Default::default(),
+    });
+    *w.store.pause.lock().unwrap() = Some(written.clone());
+    let (runs, who) = (w.runs.clone(), who.clone());
+    let request = tokio::spawn(async move {
+        let request: RunCommandRequest = serde_json::from_value(cancel_run()).unwrap();
+        runs.run_command(&who, "r1".into(), request).await.status()
+    });
+    tokio::time::timeout(Duration::from_secs(10), written.reached.notified())
+        .await
+        .expect("the cancel never wrote the event it is abandoned after");
+
+    request.abort();
+    assert!(request.await.unwrap_err().is_cancelled());
+    written.go.notify_one();
+    settle().await;
+}
+
+#[tokio::test]
+async fn a_cancel_whose_request_is_abandoned_still_halts_the_run() {
+    let w = b_at_work(A_THEN_B).await;
+    let alice = Actor::Identified {
+        namespace: "test".into(),
+        id: "alice".into(),
+    };
+    cancel_abandoned_after(&w, &alice, EventKind::NodeStopped).await;
+
+    assert_cancelled(&w);
+    assert_eq!(state(&w, "r1").nodes["b"].status, NodeStatus::Stopped);
+    let live = w.tmux.live.lock().unwrap().clone();
+    assert!(live.is_empty(), "sessions left: {live:?}");
+    let events = w.store.events.lock().unwrap();
+    for kind in [EventKind::NodeStopped, EventKind::RunHalted] {
+        let written: Vec<_> = events.iter().filter(|e| e.kind == kind).collect();
+        assert_eq!(written.len(), 1, "{kind:?}");
+        assert_eq!(written[0].actor(), Some(alice.clone()), "{kind:?}");
+    }
 }
 
 /// Whichever end `b` leads to, the cancel came before it was written.

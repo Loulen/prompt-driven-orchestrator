@@ -31,6 +31,10 @@ advanced. An agent may run `pdo node skip` or `pdo node done` on its own node: t
 session the request came from, the answer is lost, the advance is not (amended by CORE-715; these
 commands were inline, on the belief that they never reap their own caller).
 
+`cancel_run` writes its pause in the request, then runs the rest (the stop of the sessions, the end
+`halted`, the nodes waiting for a slot) on the same detached task, and its answer waits for it: an
+agent may run `pdo run cancel` on its own Run (amended by CORE-721).
+
 `handle_merge_resolver_done` is **not** detached: it does not reap its own caller, so it has no
 self-cancellation window, and detaching it would only trade response-visible errors for
 fire-and-forget ones.

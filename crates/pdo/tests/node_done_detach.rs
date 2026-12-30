@@ -3,8 +3,8 @@
 //! `RunFailed` / `RunSkipped`) is DETACHED from the HTTP request future, so a
 //! client disconnect mid-window — including the self-inflicted one where the
 //! reap kills the `pdo complete` client's own tmux session — can no longer
-//! cancel the advance. Same for the operator's commands (`skip_node`,
-//! `mark_node_done`) when an agent runs them on its own node.
+//! cancel the advance. Same for the operator's commands when an agent runs them
+//! on its own node (`skip_node`, `mark_node_done`) or its own Run (`cancel_run`).
 //!
 //! Determinism: hyper only cancels the in-flight future at its next `.await`
 //! after the FIN, so a bare "drop the socket fast" race is probabilistic. The
@@ -365,11 +365,12 @@ async fn node_skip_emits_run_skipped_over_dropped_connection() {
 }
 
 /// The Run of a daemon whose agent of `a` runs `command` (the arguments of
-/// `pdo`) in its own session, `b`'s doing nothing. It waits 3 s first, past
-/// the `pipeline_modified` debounce that would launch `b` anyway.
+/// `pdo`, as its shell reads them) in its own session, `b`'s doing nothing. It
+/// waits 3 s first, past the `pipeline_modified` debounce that would launch `b`
+/// anyway.
 async fn run_whose_agent_of_a_runs(command: &str) -> (TestDaemon, String) {
     let agent = format!(
-        "if [ \"$PDO_NODE_ID\" = a ]; then sleep 3; '{}' {command} \"$PDO_RUN_ID\" a; fi; \
+        "if [ \"$PDO_NODE_ID\" = a ]; then sleep 3; '{}' {command}; fi; \
          exec sleep 600",
         env!("CARGO_BIN_EXE_pdo")
     );
@@ -402,13 +403,30 @@ async fn b_took_over(daemon: &TestDaemon, run_id: &str) {
 
 #[tokio::test]
 async fn an_agent_that_skips_its_own_node_hands_over_to_the_next() {
-    let (daemon, run_id) = run_whose_agent_of_a_runs("node skip").await;
+    let (daemon, run_id) = run_whose_agent_of_a_runs("node skip \"$PDO_RUN_ID\" a").await;
     b_took_over(&daemon, &run_id).await;
 }
 
 #[tokio::test]
 async fn an_agent_that_marks_its_own_node_done_hands_over_to_the_next() {
-    let (daemon, run_id) = run_whose_agent_of_a_runs("node done").await;
+    let (daemon, run_id) = run_whose_agent_of_a_runs("node done \"$PDO_RUN_ID\" a").await;
     write_out_artifact(&daemon, &run_id, "a");
     b_took_over(&daemon, &run_id).await;
+}
+
+#[tokio::test]
+async fn an_agent_that_cancels_its_own_run_halts_it() {
+    let (daemon, run_id) = run_whose_agent_of_a_runs("run cancel \"$PDO_RUN_ID\"").await;
+    let run = crate::common::flow::wait_run_status(&daemon, &run_id, "halted").await;
+
+    assert_eq!(run["failure_reason"], "cancelled", "{run}");
+    assert_eq!(run["nodes"]["a"]["status"], "stopped", "{run}");
+    let session = crate::common::flow::session_name(&run_id, "a", 1);
+    assert!(
+        !crate::common::flow::tmux_session_exists(&daemon, &session),
+        "a's agent works on in a cancelled Run"
+    );
+    let log = events(&daemon, &run_id).await;
+    let started_b = |e: &serde_json::Value| e["kind"] == "node_started" && e["node_id"] == "b";
+    assert!(!log.iter().any(started_b), "{log:?}");
 }

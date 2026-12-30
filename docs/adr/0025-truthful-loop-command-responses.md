@@ -48,3 +48,11 @@ rend l'intention ambiguë.
 - Un nœud à double rôle est poussé vers `bump_region` : le compteur de région est la borne
   autoritaire pour tout ce qui est dans la région (évite le double-bump d'un même lap).
 - `resume_run` n'a pas d'identifiant cible : il n'a que le volet « dire l'effet ».
+
+## Amendement du 2026-12-30 (CORE-749) : la réponse donne l'état du Run
+
+Le §3 ne connaissait que deux effets, « un nœud lancé » ou « rien ». Une commande qui termine le Run, le parque ou le fait repartir répondait donc `noop`.
+
+- Toute réponse `200` d'une commande qui partage ce contrat porte **`run_status`**, l'état du Run après la commande. Les champs existants restent.
+- **`noop` ne se dit que si rien n'a changé** : aucun nœud lancé et l'état du Run identique. Cela vaut pour toutes les commandes concernées (`force_route`, `resume_run`, `reopen_run`, `bump_region`, `end_region`, `set_region_max_iter`, `set_region_max_cost`), pas seulement celles où le défaut a été vu.
+- Une cible qui attend d'autres branches n'est pas un `noop` : la réponse nomme les nœuds attendus.

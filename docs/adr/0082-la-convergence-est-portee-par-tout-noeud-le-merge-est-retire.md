@@ -65,3 +65,10 @@ ni du dépôt ni de l'instance, n'en contient.
   n'apporterait que de la friction.
 - **Garder un alias silencieux `merge` vers `agent`** : ce serait une branche de compatibilité
   sous un autre nom, que ADR-0060 refuse déjà.
+
+## Amendement du 2026-12-30 (CORE-749)
+
+- **Input requis** : un nœud est aussi sauté quand un de ses inputs requis ne peut plus arriver, tour par tour dans une boucle (ADR draft-entree-requise-tour-par-tour). Le point 2 ne vaut tel quel que pour des inputs optionnels.
+- **Boucle jamais entrée** : un cycle ne se maintient pas en vie lui-même. Un membre n'est vivant que s'il est atteignable depuis un producteur vivant.
+- **Boucle refusée** : un Run ne passe pas `completed` tant qu'une de ses boucles est fermée ou épuisée sur un refus, même si toutes les entrantes de `End` sont résolues. Il attend la personne. Une revue en échec ne finit donc jamais en Run réussi.
+- **Route forcée** : elle remplace la condition, pas l'attente (ADR draft-route-forcee-et-attente).

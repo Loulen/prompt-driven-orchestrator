@@ -62,3 +62,18 @@ pub trait FrameSink: Send + Sync {
     /// next command.
     fn closed(&self, _detail: &str) {}
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_round_trips_as_json_untouched() {
+        let frame = RunnerFrame {
+            protocol: 2,
+            body: serde_json::json!({ "anything": [1, 2] }),
+        };
+        let json = serde_json::to_string(&frame).unwrap();
+        assert_eq!(serde_json::from_str::<RunnerFrame>(&json).unwrap(), frame);
+    }
+}

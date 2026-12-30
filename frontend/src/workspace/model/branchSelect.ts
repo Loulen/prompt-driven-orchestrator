@@ -236,9 +236,9 @@ export function syncState({
  * branch tracks nothing (#802).
  *
  * The target is deliberately NOT required to be a row of the quick pick. The
- * daemon drops a remote-tracking ref whose bare name already exists as a local
- * branch (#571), so `origin/main` is exactly the ref that is never listed while
- * a local `main` exists — which is the commonest case this shortcut serves.
+ * daemon drops the remote-tracking ref a local branch of the same name tracks
+ * (#571), so `origin/main` is exactly the ref that is never listed while a local
+ * `main` tracks it — which is the commonest case this shortcut serves.
  * `source_branch` is posted verbatim and the daemon resolves it against
  * `refs/remotes/` too, so switching to an unlisted upstream launches correctly.
  *

@@ -2,7 +2,7 @@
 //! (#571, #802, ADR-0070 §1): what `GET /repos/branches` and `POST /repos/fetch`
 //! answer, and the pure readings of git's plumbing output behind them.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use pdo_kernel::extension_host::GitCredentials;
 use serde::Serialize;
@@ -141,9 +141,12 @@ pub fn strip_remote_prefix(short: &str, remotes: &[String]) -> String {
 /// committer date, subject (last, since it may itself hold a tab).
 ///
 /// A remote-tracking ref whose bare name already exists as a local branch is
-/// dropped unconditionally, on the convention that the local branch is what the
-/// user manipulates. Remote-vs-remote twins (`origin/foo` + `upstream/foo`) are
-/// BOTH kept: two remotes may point at different SHAs, so merging them would lie.
+/// dropped, on the convention that the local branch is what the user manipulates.
+/// With several remotes, only the one that local branch tracks is: a local `main`
+/// tracking `origin/main` does not stand for `second/main`, and one that tracks
+/// nothing stands for neither. Remote-vs-remote twins (`origin/foo` +
+/// `upstream/foo`) are BOTH kept: two remotes may point at different SHAs, so
+/// merging them would lie.
 ///
 /// Locals before remotes via an EXPLICIT partition — never lean on
 /// `refs/heads` < `refs/remotes` lexical luck, since the first entry may become
@@ -151,7 +154,8 @@ pub fn strip_remote_prefix(short: &str, remotes: &[String]) -> String {
 pub fn parse_branch_refs(stdout: &str, remotes: &[String]) -> Vec<BranchEntry> {
     let mut locals: Vec<BranchEntry> = Vec::new();
     let mut remote_pairs: Vec<(String, BranchEntry)> = Vec::new();
-    let mut local_names: HashSet<String> = HashSet::new();
+    // Each local branch, with the tracking ref it follows (empty: none).
+    let mut upstream_of: HashMap<&str, &str> = HashMap::new();
 
     for line in stdout.lines() {
         let mut fields = line.splitn(8, '\t');
@@ -173,7 +177,7 @@ pub fn parse_branch_refs(stdout: &str, remotes: &[String]) -> Vec<BranchEntry> {
         // literally named `origin/ambig` lives under refs/heads/ and must list local.
         if refname.starts_with("refs/heads/") {
             let (ahead, behind) = parse_upstream_track(track, !upstream.is_empty());
-            local_names.insert(short.to_string());
+            upstream_of.insert(short, upstream);
             locals.push(BranchEntry {
                 name: short.to_string(),
                 kind: BranchKind::Local,
@@ -204,9 +208,15 @@ pub fn parse_branch_refs(stdout: &str, remotes: &[String]) -> Vec<BranchEntry> {
         }
     }
 
+    let several = remotes.len() > 1;
+    let hidden = |bare: &str, entry: &BranchEntry| {
+        upstream_of
+            .get(bare)
+            .is_some_and(|upstream| !several || *upstream == entry.name)
+    };
     let mut remotes_out: Vec<BranchEntry> = remote_pairs
         .into_iter()
-        .filter(|(bare, _entry)| !local_names.contains(bare))
+        .filter(|(bare, entry)| !hidden(bare, entry))
         .map(|(_bare, entry)| entry)
         .collect();
 
@@ -448,6 +458,57 @@ mod tests {
             branches[2].last_commit_subject.as_deref(),
             Some("a\ttabbed subject")
         );
+    }
+
+    /// The names listed for a local `main` that tracks `upstream`, beside
+    /// `<remote>/main` for each of `remotes`.
+    fn listed_beside_main(upstream: &str, remotes: &[&str]) -> Vec<String> {
+        let mut lines = vec![line(&[
+            "refs/heads/main",
+            "main",
+            "",
+            upstream,
+            "",
+            "*",
+            "",
+            "",
+        ])];
+        for remote in remotes {
+            let short = format!("{remote}/main");
+            let refname = format!("refs/remotes/{short}");
+            lines.push(line(&[&refname, &short, "", "", "", " ", "", ""]));
+        }
+        let remotes: Vec<String> = remotes.iter().map(|r| r.to_string()).collect();
+        parse_branch_refs(&lines.join("\n"), &remotes)
+            .into_iter()
+            .map(|b| b.name)
+            .collect()
+    }
+
+    #[test]
+    fn with_several_remotes_only_the_tracked_twin_is_dropped() {
+        assert_eq!(
+            listed_beside_main("origin/main", &["origin", "second"]),
+            ["main", "second/main"]
+        );
+        assert_eq!(
+            listed_beside_main("second/main", &["origin", "second"]),
+            ["main", "origin/main"]
+        );
+    }
+
+    #[test]
+    fn with_several_remotes_a_local_branch_tracking_nothing_hides_none() {
+        assert_eq!(
+            listed_beside_main("", &["origin", "second"]),
+            ["main", "origin/main", "second/main"]
+        );
+    }
+
+    #[test]
+    fn with_one_remote_the_twin_is_dropped_tracked_or_not() {
+        assert_eq!(listed_beside_main("origin/main", &["origin"]), ["main"]);
+        assert_eq!(listed_beside_main("", &["origin"]), ["main"]);
     }
 
     #[test]

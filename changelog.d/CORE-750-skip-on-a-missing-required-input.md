@@ -8,5 +8,5 @@ level: minor
   overwritten, and Retry replays that lap.
 - A Run that avoids a loop goes on: the node after the loop starts and the nodes of the loop are
   skipped, instead of waiting for each other forever.
-- A Run with nothing at work and nothing to start waits for its user at once and says why, instead
-  of two minutes later.
+- A Run whose last node at work ends without starting anything waits for its user at once and says
+  why, instead of two minutes later.

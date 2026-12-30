@@ -23,17 +23,26 @@ while [ ! -f "$gate" ]; do sleep 0.1; done
 printf -- '---\nverdict: %s\n---\n' "$(cat "$gate")" > "$PDO_OUTPUT_OUT"
 "#;
 
-/// A pipeline of `script` nodes: `a -> b`, or `a -> b PASS` for an edge that
-/// verdict fires; `members`, those of its loop `lp`, of 3 laps.
+/// A pipeline of `script` nodes, `b!a` for one that requires what `a` gives it:
+/// `a -> b`, or `a -> b PASS` for an edge that verdict fires; `members`, those of
+/// its loop `lp`, of 3 laps.
 fn pipeline(name: &str, nodes: &[&str], edges: &[&str], members: &str) -> String {
     let mut yaml = format!(
         "name: {name}\nversion: \"1.0\"\nnodes:\n\
          \x20 - {{ id: start, name: Start, type: start, outputs: [{{ name: user_prompt }}] }}\n\
          \x20 - {{ id: end, name: End, type: end, inputs: [{{ name: result }}] }}\n"
     );
-    for id in nodes {
-        yaml +=
-            &format!("  - {{ id: {id}, name: {id}, type: script, outputs: [{{ name: out }}] }}\n");
+    for node in nodes {
+        let (id, inputs) = match node.split_once('!') {
+            Some((id, from)) => (
+                id,
+                format!(", inputs: [{{ name: from_{from}, required: true }}]"),
+            ),
+            None => (*node, String::new()),
+        };
+        yaml += &format!(
+            "  - {{ id: {id}, name: {id}, type: script{inputs}, outputs: [{{ name: out }}] }}\n"
+        );
     }
     yaml += "edges:\n";
     for edge in edges {
@@ -82,7 +91,8 @@ impl Bench {
             write_pipeline(repo, name, &yaml)?;
             let prompts = repo.join(format!(".pdo/pipelines/{name}.prompts"));
             std::fs::create_dir_all(&prompts)?;
-            for id in nodes {
+            for node in nodes {
+                let id = node.split('!').next().unwrap();
                 std::fs::write(prompts.join(format!("{id}.md")), &script)?;
             }
             git_init(repo)
@@ -114,17 +124,6 @@ impl Bench {
             &self.run,
             &format!("{node}#{lap} runs"),
             |r| r["nodes"][node]["status"] == "running" && r["nodes"][node]["iter"] == lap,
-        )
-        .await;
-    }
-
-    /// `node` completed its lap `lap`.
-    async fn completed(&self, node: &str, lap: i64) {
-        wait_run(
-            &self.daemon,
-            &self.run,
-            &format!("{node}#{lap} done"),
-            |r| r["nodes"][node]["status"] == "completed" && r["nodes"][node]["iter"] == lap,
         )
         .await;
     }
@@ -205,8 +204,9 @@ async fn a_route_forced_on_a_node_at_work_ends_the_run_without_the_node_it_left_
     assert_eq!(run["nodes"]["b"]["status"], "skipped");
 }
 
+/// At once: no sweep runs, and the last event is seconds old.
 #[tokio::test]
-async fn a_loop_whose_only_way_on_is_not_chosen_is_named_with_its_lap() {
+async fn a_loop_whose_only_way_on_is_not_chosen_waits_for_its_user_at_once() {
     let edges = [
         "start -> pick",
         "pick -> build PASS",
@@ -217,11 +217,11 @@ async fn a_loop_whose_only_way_on_is_not_chosen_is_named_with_its_lap() {
     bench.say("pick", 1, "PASS");
     bench.say("build", 1, "FAIL");
     bench.say("pick", 2, "FAIL");
-    bench.completed("pick", 2).await;
-    assert_eq!(
-        bench.waits_because().await,
-        "loop `lp` stopped at lap 2 of 3: nothing starts its next lap or leaves it"
-    );
+    let run = wait_run_status(&bench.daemon, &bench.run, "awaiting_user").await;
+    assert_eq!(run["awaiting_reason_code"], "unrouted", "{run:#}");
+    let reason = run["awaiting_reason"].as_str().unwrap();
+    assert!(reason.contains("node 'pick' (iter 2)"), "{reason}");
+    assert!(reason.contains("not fired (read verdict=FAIL)"), "{reason}");
 }
 
 /// The Retry replays `build` at its lap 1, then the join runs the lap in progress.
@@ -282,4 +282,50 @@ async fn a_run_cancelled_in_lap_2_then_reopened_goes_on_at_lap_2() {
     bench.say("build", 2, "PASS");
     bench.say("check", 2, "PASS");
     wait_run_status(&bench.daemon, &bench.run, "completed").await;
+}
+
+/// `build` requires what `pick` gives it at lap 1 and not at lap 2, where `check`
+/// goes on without it. Its Retry replays lap 2, on the files of lap 1 untouched.
+#[tokio::test]
+async fn a_node_without_its_required_input_at_lap_2_is_skipped_there_and_retried_there() {
+    let edges = [
+        "start -> pick",
+        "pick -> build PASS",
+        "pick -> side",
+        "side -> build",
+        "build -> check",
+        "side -> check",
+        "check -> pick FAIL",
+        "check -> end PASS",
+    ];
+    let nodes = ["pick", "build!pick", "side", "check"];
+    let bench = Bench::launch("lap2", &nodes, &edges, "pick, build, side, check").await;
+    for (node, lap, verdict) in [
+        ("pick", 1, "PASS"),
+        ("side", 1, "PASS"),
+        ("build", 1, "PASS"),
+        ("check", 1, "FAIL"),
+        ("pick", 2, "FAIL"),
+        ("side", 2, "PASS"),
+        ("check", 2, "PASS"),
+    ] {
+        bench.say(node, lap, verdict);
+    }
+    let run = wait_run_status(&bench.daemon, &bench.run, "completed").await;
+    let build = &run["nodes"]["build"];
+    assert_eq!(
+        (&build["status"], &build["iter"]),
+        (&json!("skipped"), &json!(2))
+    );
+    let reason = build["skip_reason"].as_str().unwrap();
+    assert!(reason.contains("required input 'from_pick'"), "{reason}");
+
+    let retry = format!("/runs/{}/nodes/build/retry", bench.run);
+    let (status, answer) = post_json(&bench.daemon, &retry, json!({})).await;
+    assert_eq!(status, 200, "{answer}");
+    bench.runs("build", 2).await;
+    bench.say("build", 2, "PASS");
+    let run = wait_run_status(&bench.daemon, &bench.run, "completed").await;
+    let laps = run["nodes"]["build"]["iterations"].as_array().unwrap();
+    assert_eq!(laps.last().unwrap()["status"], "completed");
 }

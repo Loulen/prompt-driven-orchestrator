@@ -51,6 +51,7 @@ pub(super) fn unrouted_interrupt(
     Some(SchedulerAction::Interrupt {
         reason_code: PARK_UNROUTED.to_string(),
         region_id: None,
+        node_id: Some(completed_node_id.to_string()),
         message: format!(
             "unrouted: node '{completed_node_id}' (iter {source_iter}) completed \
              but conditional routing suppressed every path to End (no live branch \
@@ -61,6 +62,49 @@ pub(super) fn unrouted_interrupt(
     })
 }
 
+/// Order `parks`, each with the node whose routing asks for it, by what the Run
+/// waits for: a loop, before the nodes that only wait with it. A node after the
+/// loop keeps its place: the loop was left, and that node is the one with no way on.
+pub fn loops_first(pipeline: &PipelineDef, parks: &mut [(&str, SchedulerAction)]) {
+    if !parks.iter().any(|(_, park)| is_park_of_a_loop(park)) {
+        return;
+    }
+    parks.sort_by_key(|(id, park)| !is_park_of_a_loop(park) && !is_after_a_loop(pipeline, id));
+}
+
+/// Does the Run wait for a loop by this action?
+pub fn is_park_of_a_loop(action: &SchedulerAction) -> bool {
+    matches!(
+        action,
+        SchedulerAction::Interrupt {
+            region_id: Some(_),
+            ..
+        }
+    )
+}
+
+/// `run` waits for a loop, and an `unrouted` park comes after: from `node_id`,
+/// which found no way on, or from a pruning. Does the Run still wait for that
+/// loop? By the same order as [`loops_first`]: a node beside the loop, or one of
+/// its members, takes no blame from it, nor does a branch the loop left untaken.
+pub fn waits_with_its_loop(pipeline: &PipelineDef, run: &RunState, node_id: Option<&str>) -> bool {
+    run.is_parked_by_routing()
+        && run.awaiting_region_id.is_some()
+        && !node_id.is_some_and(|id| is_after_a_loop(pipeline, id))
+}
+
+/// Is `id` on a way from a loop to `End`, outside that loop?
+fn is_after_a_loop(pipeline: &PipelineDef, id: &str) -> bool {
+    let mut ends = pipeline.nodes.iter();
+    let end = ends.find(|n| n.node_type == NodeType::End);
+    let leads = |from: &str, to: &str| graph_resolver::reaches(pipeline, from, to);
+    end.is_some_and(|end| leads(id, &end.id))
+        && pipeline.loops.iter().any(|region| {
+            let members = &region.members;
+            !members.iter().any(|m| m == id) && members.iter().any(|m| leads(m, id))
+        })
+}
+
 /// The `unrouted` park when pruning the branches not taken leaves `End` with no
 /// live branch: a required input of a node died while its other inputs fired,
 /// and that node was the way to `End` (ADR-0011, ADR-0082).
@@ -68,6 +112,7 @@ pub(super) fn unrouted_by_pruning(pruned: &[String]) -> SchedulerAction {
     SchedulerAction::Interrupt {
         reason_code: PARK_UNROUTED.to_string(),
         region_id: None,
+        node_id: None,
         message: format!(
             "unrouted: {} skipped because its branch was not taken, and no live branch \
              reaches End any more. Route the Run explicitly with force_route (a completed \
@@ -82,8 +127,8 @@ pub(super) fn unrouted_by_pruning(pruned: &[String]) -> SchedulerAction {
 }
 
 /// Is `End` dead for this Run — every branch into it died (ADR-0082), no route
-/// forced there can still arrive and no loop left to it (CORE-669)? `false` for
-/// a pipeline without `End`.
+/// forced there can still arrive and no loop left to it (CORE-669), nor to a
+/// node that has yet to start? `false` for a pipeline without `End`.
 ///
 /// Reads the loops' exits directly, never the whole end of the Run
 /// ([`end_reached_action`]): that one replays the routing, which asks this.
@@ -93,6 +138,11 @@ pub(super) fn end_is_dead(
     frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     vars: &HashMap<String, serde_yaml::Value>,
 ) -> bool {
+    // An exit held until now by a member still to come ([`released_in_lap`]).
+    let starts_a_new_node = |action: &SchedulerAction| {
+        matches!(action, SchedulerAction::Spawn { node_id, .. }
+            if !run_state.nodes.contains_key(node_id))
+    };
     pipeline
         .nodes
         .iter()
@@ -105,10 +155,9 @@ pub(super) fn end_is_dead(
                 frontmatter_by_node,
                 vars,
                 &mut HashSet::new(),
-            ) && !forced_end_is_live(pipeline, run_state, &end.id, frontmatter_by_node, vars)
-                && !replay_left_loops(pipeline, run_state, frontmatter_by_node, vars)
-                    .iter()
-                    .any(ends_the_run)
+            ) && !replay_left_loops(pipeline, run_state, frontmatter_by_node, vars, None)
+                .iter()
+                .any(|a| ends_the_run(a) || starts_a_new_node(a))
         })
 }
 

@@ -3,12 +3,68 @@
 use anyhow::Result;
 
 use crate::application::events::append_event;
-use crate::application::events::load_events;
+use crate::application::events::{load_events, reload_run_state};
 use crate::application::node::primitives;
 use crate::application::paths::{resolve_run_pipeline_path, run_worktree};
-use crate::domain::{event, loop_region, projection, state};
+use crate::domain::{event, loop_region, projection, state, transition_guard};
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
+
+/// What a command that starts a node again does to a Run that ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnEndedRun {
+    /// A person's gesture: it re-opens the Run (ADR-0049).
+    Reopen,
+    /// The relaunch of a Runner provider: only a person re-opens a Run that
+    /// ended (ADR-0009 amended), it is refused.
+    Refuse,
+}
+
+impl OnEndedRun {
+    /// Why the command starts nothing in `run`, read now: it ended, or a
+    /// cancel paused it on the way to its end. Not [`needs_reopen`], also true
+    /// of a Run parked by the loss of its Runner, which a provider relaunches.
+    pub(crate) fn refusal(self, run: &state::RunState) -> Option<String> {
+        let refused = self == Self::Refuse && !transition_guard::run_accepts_lifecycle(&run.status);
+        refused.then(|| {
+            format!(
+                "run {} is {:?}: nothing relaunched, a person can relaunch the node",
+                run.run_id, run.status
+            )
+        })
+    }
+}
+
+/// The audit of a command that starts a node again, and what the command does
+/// to a Run that ended.
+#[derive(Debug)]
+pub struct IssuedCommand {
+    pub event: event::Event,
+    pub on_ended: OnEndedRun,
+}
+
+impl IssuedCommand {
+    /// Write the re-open an ended Run needs, asked of its log as it reads now,
+    /// then the audit. `Err`: refused, or the log refuses it. To call with the
+    /// admission lock held, which holds the end of the Run back; its pause,
+    /// the first step of a cancel, is held back here.
+    pub(crate) async fn write(self, state: &Runs, run_id: &str) -> Result<()> {
+        let _pause_held_back = state.hold_pause().await;
+        match reload_run_state(state, run_id).await {
+            Some((_, run)) => {
+                if let Some(why) = self.on_ended.refusal(&run) {
+                    anyhow::bail!(why);
+                }
+                embed_reopen_for_targeted_command(state, run_id, run).await?;
+            }
+            None if self.on_ended == OnEndedRun::Refuse => {
+                anyhow::bail!("run {run_id} cannot be read: nothing relaunched");
+            }
+            None => {}
+        }
+        append_event(state, &self.event).await.map(drop)
+    }
+}
 
 /// Embed a re-open in a **targeted** human command (ADR-0049): retry / restart /
 /// start / complete / inject on a terminal (or incident-parked) Run re-open it
@@ -36,57 +92,65 @@ pub async fn embed_reopen_for_targeted_command(
     Ok(projection::project(&events).unwrap_or(run_state))
 }
 
-/// Write the re-open of `ended`, the Run as projected before it: the one writer
-/// of a `reopen_run` or `resume_run` `CommandIssued`.
+/// Write the re-open of `ended`, the Run as projected before it.
 ///
-/// Re-opening a `Halted` Run takes back its verdict on the branches not taken
-/// (CORE-667): a settled node is never launched again by the routing, so a skip
-/// left in place would block the `force_route` or the edited condition the Run
-/// is re-opened for. If nothing changed, its next end skips them again.
+/// Re-opening a Run that is `Halted`, or parked by its routing, takes back its
+/// verdict on the branches not taken (CORE-667): a settled node is never
+/// launched again by the routing, so a skip left in place would block the
+/// raised cap, the started node or the edited condition the Run is re-opened
+/// for. If nothing changed, its next end or park skips them again. A
+/// `force_route` takes back its own ([`append_reopen_for_route`]).
 pub async fn append_reopen(state: &Runs, ended: &state::RunState, command: &str) -> Result<()> {
-    append_event(state, &reopen_event(&ended.run_id, command)).await?;
-    if ended.status == state::RunStatus::Halted {
-        undo_skips(state, ended).await?;
+    let mut pruned: Vec<String> = Vec::new();
+    if ended.status == state::RunStatus::Halted || ended.is_parked_by_routing() {
+        pruned.extend(ended.nodes.keys().filter(|id| ended.is_pruned(id)).cloned());
+        pruned.sort();
     }
+    let mut event = reopen_event(&ended.run_id, command);
+    take_back_skips(state, ended, &pruned, &mut event);
+    append_event(state, &event).await?;
     Ok(())
 }
 
-/// Reset the pruned nodes of `ended` to « not started », and remove the empty
-/// outputs their skip left. A member of a bounded loop keeps its files: they
-/// may be an earlier lap's (CORE-681).
-async fn undo_skips(state: &Runs, ended: &state::RunState) -> Result<()> {
-    let mut pruned: Vec<String> = ended
-        .nodes
-        .values()
-        .filter(|node| node.pruned)
-        .map(|node| node.node_id.clone())
-        .collect();
-    pruned.sort();
-    let artifacts_dir = run_worktree(state, ended).join(".pdo").join("artifacts");
-    // The folders stay: the command that re-opens the Run may have written the
-    // user's file there already (`inject_artifact`, the inputs of a Start).
-    let reset = primitives::invalidate_nodes(&primitives::InvalidateNodesParams {
-        run_id: &ended.run_id,
-        node_ids: &pruned,
-        artifacts_dir: &artifacts_dir,
-        keep_artifacts: &pruned,
-        lap: None,
-    });
-    for event in &reset.events {
-        append_event(state, event).await?;
-    }
+/// The re-open a `force_route` embeds: the route already took back the skips it
+/// reaches, and the other branches are still not taken.
+pub(super) async fn append_reopen_for_route(state: &Runs, run_id: &str) -> Result<()> {
+    append_event(state, &reopen_event(run_id, "resume_run")).await?;
+    Ok(())
+}
 
-    let yaml = std::fs::read_to_string(resolve_run_pipeline_path(state, ended));
+/// Have `command`, a `CommandIssued` about to be written, reset the `pruned`
+/// nodes of `run` to « not started », and remove the empty outputs their skip
+/// left. The event carries the whole reset ([`event::RESET_NODES`]): between
+/// two resets, a pruning pass would skip again a node already reset, for the
+/// sake of one that is not yet.
+///
+/// The folders and any other file stay: the command may have written the user's
+/// there already (`inject_artifact`, the inputs of a Start). A member of a
+/// bounded loop keeps its outputs: they may be an earlier lap's (CORE-681).
+pub(super) fn take_back_skips(
+    state: &Runs,
+    run: &state::RunState,
+    pruned: &[String],
+    command: &mut event::Event,
+) {
+    if pruned.is_empty() {
+        return;
+    }
+    if let Some(payload) = command.payload.as_mut() {
+        payload[event::RESET_NODES] = serde_json::json!(pruned);
+    }
+    let yaml = std::fs::read_to_string(resolve_run_pipeline_path(state, run));
     let Some(parsed) = yaml.ok().and_then(|y| pipeline::parse_pipeline(&y).ok()) else {
-        return Ok(());
+        return;
     };
-    for node_id in &pruned {
+    let artifacts_dir = run_worktree(state, run).join(".pdo").join("artifacts");
+    for node_id in pruned {
         if loop_region::bounded_region_for_member(&parsed.pipeline, node_id).is_none() {
-            let iter = ended.nodes[node_id].iter;
+            let iter = run.nodes[node_id].iter;
             primitives::remove_skip_outputs(&parsed.pipeline, node_id, iter, &artifacts_dir);
         }
     }
-    Ok(())
 }
 
 /// The state a targeted command's guard would see once its re-open is embedded,

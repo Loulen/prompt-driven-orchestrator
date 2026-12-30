@@ -217,9 +217,18 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
     }
     // Before anything is written, as in `resume_run`. The Run may have been
     // driven again meanwhile: whether it re-opens is asked again.
-    let rearmed = match rearm_sandbox(&state, run_state).await {
+    let mut rearmed = match rearm_sandbox(&state, run_state).await {
         Ok(rearmed) => rearmed,
         Err(refused) => return refused.into_response(),
+    };
+    // The pass that parked the Run may still be writing its skips: read whole.
+    drop(state.begin_reset(&run_id).await);
+    rearmed.run_state = match load_projected(&state, &run_id).await {
+        Ok((_, now)) => now,
+        Err(refusal) => {
+            rearmed.settle().await;
+            return *refusal;
+        }
     };
     if let Some(refused) = not_reopenable(&rearmed.run_state) {
         rearmed.settle().await;

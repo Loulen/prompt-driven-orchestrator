@@ -2,6 +2,7 @@
 
 use super::reasons::parse_reason_code;
 use crate::domain::event::{Event, EventKind};
+use crate::domain::runner_loss::{interruption_reason, RUNNER_UNREACHABLE};
 use crate::domain::state::*;
 
 /// Post-fold reconciliation, run once after every event has been applied.
@@ -36,6 +37,7 @@ pub(super) fn finalize(state: &mut RunState, events: &[Event]) {
     }
 
     surface_interrupted_laps(state, events);
+    tell_lost_launches(state, events);
 
     // Derive run-level awaiting_user from node states. Two causes, one status
     // (ADR-0049): an *interactive* node genuinely waiting on its user, OR an
@@ -152,15 +154,26 @@ fn surface_interrupted_laps(state: &mut RunState, events: &[Event]) {
     }
 }
 
-/// Why lap `(node_id, iter)` was last interrupted.
-fn interruption_reason(events: &[Event], node_id: &str, iter: i64) -> Option<String> {
-    let interrupted = events.iter().rev().find(|e| {
-        e.kind == EventKind::NodeInterrupted
-            && e.node_id.as_deref() == Some(node_id)
-            && e.iter.unwrap_or(1) == iter
-    })?;
-    let reason = interrupted.payload.as_ref()?.get("reason")?.as_str()?;
-    Some(reason.to_string())
+/// A node whose launch its Runner left unanswered reads as lost with it once
+/// that Runner is declared lost, in whichever order the two were recorded.
+fn tell_lost_launches(state: &mut RunState, events: &[Event]) {
+    for node in state.nodes.values_mut() {
+        let code = node.failure_reason.as_deref().and_then(parse_reason_code);
+        if node.status != NodeStatus::Interrupted || code.as_deref() != Some(RUNNER_UNREACHABLE) {
+            continue;
+        }
+        // The lap it tells: in a collection, not always the node's last one.
+        let told = events.iter().rev().find(|e| {
+            e.kind == EventKind::NodeInterrupted
+                && e.node_id.as_ref() == Some(&node.node_id)
+                && e.payload.as_ref().and_then(|p| p["reason"].as_str())
+                    == node.failure_reason.as_deref()
+        });
+        if let Some(told) = told {
+            let iter = told.iter.unwrap_or(1);
+            node.failure_reason = interruption_reason(events, &node.node_id, iter);
+        }
+    }
 }
 
 /// The Run's reason while `node_id` waits on its harness's dialog (CORE-400):

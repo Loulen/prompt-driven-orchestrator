@@ -19,6 +19,10 @@ pub const ACTOR: &str = "actor";
 /// ([`Event::is_session_back`]).
 pub const BACK: &str = "back";
 
+/// In a `CommandIssued`'s payload: the skipped nodes the command resets to « not
+/// started », their branch being open again.
+pub const RESET_NODES: &str = "reset_nodes";
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[ts(export)]
 #[serde(rename_all = "snake_case")]

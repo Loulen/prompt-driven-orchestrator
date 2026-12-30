@@ -2,66 +2,6 @@
 
 use super::*;
 
-/// The bounded region's **effective** iteration cap: the live
-/// `set_region_max_iter` override if the operator raised it in flight, else the
-/// declared `max_iter` resolved from the pipeline. Read the override off
-/// `run_state` (folded from the append-only log), never the YAML: that is what
-/// makes the raise uniform across a literal and a `$var` cap, and durable across a
-/// reopen re-projection.
-pub fn effective_region_max_iter(
-    run_state: &RunState,
-    region: &pdo_pipeline::domain::pipeline::LoopRegion,
-    resolved_vars: &HashMap<String, serde_yaml::Value>,
-) -> i64 {
-    run_state
-        .region_max_iter_overrides
-        .get(region.id.as_str())
-        .copied()
-        .unwrap_or_else(|| {
-            crate::domain::loop_region::resolve_region_max_iter(region, resolved_vars)
-        })
-}
-
-/// The bounded region's **effective** cost cap (ADR draft
-/// plafond-de-cout-de-boucle): the live `set_region_max_cost` override first,
-/// read off `run_state` (folded from the append-only log), so it beats a
-/// literal and a `$var` cap alike and survives a reopen; an override of `null`
-/// means the cap was removed. Else the declared `max_cost_usd`, resolved
-/// against the Run's variables. `None` = no cap, also for a cap that does not
-/// resolve: the launch refuses those, so this only guards a hand-edited
-/// snapshot, and parking a Run on a value it cannot read would be worse. A
-/// `collection` is never capped, whatever the log says.
-pub fn effective_region_max_cost(
-    run_state: &RunState,
-    region: &pdo_pipeline::domain::pipeline::LoopRegion,
-    resolved_vars: &HashMap<String, serde_yaml::Value>,
-) -> Option<f64> {
-    if region.kind != pdo_pipeline::domain::pipeline::LoopKind::Bounded {
-        return None;
-    }
-    if let Some(over) = run_state.region_max_cost_overrides.get(region.id.as_str()) {
-        return *over;
-    }
-    pdo_pipeline::domain::loops::resolve_region_max_cost(region, resolved_vars)
-        .ok()
-        .flatten()
-}
-
-/// Whether a bounded region has a cost cap at all, before its `$var` is
-/// resolved: the live override when there is one (`null`: removed), else its
-/// declared `max_cost_usd`. What decides if the scheduler needs the Coût de
-/// boucle as an input.
-pub fn region_has_cost_cap(
-    run_state: &RunState,
-    region: &pdo_pipeline::domain::pipeline::LoopRegion,
-) -> bool {
-    region.kind == pdo_pipeline::domain::pipeline::LoopKind::Bounded
-        && match run_state.region_max_cost_overrides.get(region.id.as_str()) {
-            Some(over) => over.is_some(),
-            None => region.max_cost_usd.is_some(),
-        }
-}
-
 /// `$1.20`, `$0.0084`: a spend in the budget message, with the front's
 /// adaptive precision (4 decimals under $1, `formatCostAmount`).
 fn usd_text(usd: f64) -> String {
@@ -125,6 +65,7 @@ fn budget_exhausted(
             cap = cap_text(cap),
         ),
         region_id: Some(region.id.clone()),
+        node_id: None,
     })
 }
 
@@ -144,7 +85,7 @@ pub(super) fn handle_region_reentry(
 
     let max_iter = effective_region_max_iter(run_state, region, resolved_vars);
     let region_loop_state = run_state.loop_states.get(region.id.as_str());
-    let current_iter = region_loop_state.map(|ls| ls.current_iter).unwrap_or(1);
+    let counter = region_loop_state.map(|ls| ls.current_iter).unwrap_or(1);
     // An ended region (`end_region` projected as `done`) never starts another lap —
     // it routes its exit at the current iter, like exhaustion. A `force_route` on
     // the region is likewise an exit-now request: stop looping rather than run out
@@ -152,17 +93,20 @@ pub(super) fn handle_region_reentry(
     let forced_region_route = run_state.forced_routes.get(region.id.as_str()).cloned();
     let ended = region_loop_state.is_some_and(|ls| ls.done) || forced_region_route.is_some();
 
-    // Drop a back-edge from a member that lags the region counter
-    // (`current_iter > source_iter`): it represents a lap the region ALREADY took.
-    // `reopen_run` re-fires the outgoing edges of *every* settled-complete member
-    // in one pass, so a lagging member would spawn the entry a lap ahead of the
-    // frontier, forking the loop into two concurrent branches over the same
-    // worktree. The frontier member's forward edge drives the legitimate resume.
-    // It relies on every member running the region's lap (`forward_spawn_iter`):
-    // a member on an older lap would see its genuine back-edge dropped (#1072).
-    // An `ended`/force-routed region still routes its exit — terminal routing, not
-    // a lap advance — so the guard scopes to the plain NextLap path only.
-    if !ended && forced_region_route.is_none() && current_iter > source_iter {
+    // The lap asked for is open, but none of its nodes was launched (a Pause fell in
+    // between, a Retry plays the lap before it again): decided as if it were not.
+    let opened_only =
+        !ended && counter == source_iter + 1 && lap_never_started(run_state, region, counter);
+    let current_iter = if opened_only { source_iter } else { counter };
+
+    // Drop a back-edge from a member that lags the region counter: it represents a
+    // lap the region ALREADY took. `reopen_run` re-fires the outgoing edges of
+    // *every* settled-complete member in one pass, so a lagging member would spawn
+    // the entry a lap ahead of the frontier, forking the loop into two concurrent
+    // branches over the same worktree. It relies on every member running the
+    // region's lap (`forward_spawn_iter`), or a genuine back-edge would be dropped
+    // (#1072). An `ended` region still routes its exit: no lap advances.
+    if !ended && current_iter > source_iter {
         return actions;
     }
 
@@ -183,18 +127,21 @@ pub(super) fn handle_region_reentry(
             // The Plafond de coût is checked HERE, at the same decision point as
             // `max_iter` (which wins when both are reached: the `Exhausted` arm
             // below never consults the cap). Reached => park the Run, never
-            // follow the exhaustion exit: that would spend more.
-            if let Some(park) =
-                budget_exhausted(run_state, region, current_iter, max_iter, resolved_vars)
-            {
-                actions.push(park);
-                return actions;
+            // follow the exhaustion exit: that would spend more. Not for a lap
+            // already open: it passed the check then, and it may be starting.
+            if !opened_only {
+                if let Some(park) =
+                    budget_exhausted(run_state, region, current_iter, max_iter, resolved_vars)
+                {
+                    actions.push(park);
+                    return actions;
+                }
+                actions.push(SchedulerAction::LoopIterStarted {
+                    loop_node_id: region.id.clone(),
+                    iter,
+                    max_iter,
+                });
             }
-            actions.push(SchedulerAction::LoopIterStarted {
-                loop_node_id: region.id.clone(),
-                iter,
-                max_iter,
-            });
             let entry = if entry.is_empty() {
                 entry_id.to_string()
             } else {
@@ -226,12 +173,13 @@ pub(super) fn handle_region_reentry(
                 }
                 return actions;
             }
+            let guard_vars = vars_under_cap(run_state, region, resolved_vars);
             match crate::domain::loop_region::exhaustion_outcome(
                 pipeline,
                 region,
                 &runtime,
                 frontmatter_fields,
-                resolved_vars,
+                &guard_vars,
             ) {
                 crate::domain::loop_region::ExhaustionOutcome::Routed(exits) => {
                     let end_node_id = pipeline
@@ -248,7 +196,7 @@ pub(super) fn handle_region_reentry(
                                 reason,
                                 &exit.source,
                                 current_iter,
-                                resolved_vars,
+                                &guard_vars,
                                 frontmatter_fields,
                             ));
                             continue;
@@ -285,7 +233,7 @@ pub(super) fn handle_region_reentry(
                         region,
                         current_iter,
                         frontmatter_fields,
-                        resolved_vars,
+                        &guard_vars,
                     );
                     let (reason_code, head) = if ended {
                         (
@@ -317,6 +265,7 @@ pub(super) fn handle_region_reentry(
                         reason_code: reason_code.to_string(),
                         message,
                         region_id: Some(region.id.clone()),
+                        node_id: None,
                     });
                 }
             }
@@ -327,6 +276,32 @@ pub(super) fn handle_region_reentry(
     actions
 }
 
+/// The park of a bounded loop out of laps, or closed, on a refusal nobody routed:
+/// a Run never completes over one, whatever else reached `End`.
+pub fn refused_loop(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> Option<SchedulerAction> {
+    replay_left_loops(pipeline, run_state, frontmatter_by_node, vars, None)
+        .into_iter()
+        .find(is_park_of_a_loop)
+}
+
+/// Does `action`, asked by the routing of `source`, start the next lap of a bounded
+/// loop, or launch the first node of one already open?
+pub fn starts_a_lap(pipeline: &PipelineDef, source: &str, action: &SchedulerAction) -> bool {
+    match action {
+        SchedulerAction::LoopIterStarted { .. } => true,
+        SchedulerAction::Spawn { node_id, .. } => {
+            crate::domain::loop_region::bounded_region_reentered_by_edge(pipeline, source, node_id)
+                .is_some()
+        }
+        _ => false,
+    }
+}
+
 /// How the bounded loops that already left were left, replayed for the end of
 /// the Run ([`end_reached_action`]): the exit is decided by the member that
 /// closes the lap, with its frontmatter, and may start from another one, whose
@@ -335,16 +310,18 @@ pub(super) fn handle_region_reentry(
 /// Only a member settled at the region's current lap closes it: one left behind
 /// (a fixer that runs on some laps only) has a back-edge that fired for a lap
 /// already taken. A member with a forced route of its own closes nothing: the
-/// route replaced its back-edge.
+/// route replaced its back-edge. `only` replays that region alone.
 pub(super) fn replay_left_loops(
     pipeline: &PipelineDef,
     run_state: &RunState,
     frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     vars: &HashMap<String, serde_yaml::Value>,
+    only: Option<&str>,
 ) -> Vec<SchedulerAction> {
     let empty = HashMap::new();
     let mut actions = Vec::new();
-    for region in &pipeline.loops {
+    let regions = pipeline.loops.iter();
+    for region in regions.filter(|r| only.is_none_or(|id| r.id == id)) {
         let lap = run_state
             .loop_states
             .get(region.id.as_str())
@@ -364,7 +341,8 @@ pub(super) fn replay_left_loops(
                 .iter()
                 .filter(|e| e.source.node == *member)
                 .collect();
-            let back_edge = edge_router::fired_edges(&outgoing, fields, vars, settled.iter)
+            let guard_vars = vars_under_cap(run_state, region, vars);
+            let back_edge = edge_router::fired_edges(&outgoing, fields, &guard_vars, settled.iter)
                 .into_iter()
                 .find(|e| {
                     // `None` for a collection: its barrier is replayed apart.

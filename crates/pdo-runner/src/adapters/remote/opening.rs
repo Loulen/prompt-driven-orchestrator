@@ -4,19 +4,23 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use anyhow::{anyhow, bail};
+use anyhow::bail;
 use pdo_extension_api::FrameLink;
 use tracing::info;
 
 use super::inbound::Inbound;
 use super::RemoteRunner;
+use crate::application::RunnerUnreachable;
 use crate::domain::contract::{Hello, RunnerRequest, Welcome, OLDEST_PROTOCOL};
 
 impl RemoteRunner {
     /// The open link, opened (and handshaken) when there is none.
     pub(super) fn link(&self) -> anyhow::Result<Arc<dyn FrameLink>> {
         if let Some(lost) = &self.state().lost {
-            bail!("the Runner `{}` was declared lost: {lost}", self.name);
+            bail!(RunnerUnreachable(format!(
+                "the Runner `{}` was declared lost: {lost}",
+                self.name
+            )));
         }
         if let Some(link) = self.state().link.clone() {
             return Ok(link);
@@ -43,7 +47,9 @@ impl RemoteRunner {
             self.wiring
                 .provider
                 .open_link(&self.id, inbound)
-                .map_err(|e| anyhow!("cannot reach the Runner `{}`: {e}", self.name))?,
+                .map_err(|e| {
+                    RunnerUnreachable(format!("cannot reach the Runner `{}`: {e}", self.name))
+                })?,
         );
         let hello = Hello::current();
         let welcome = self.exchange_on(
@@ -55,7 +61,10 @@ impl RemoteRunner {
             Ok(w) => w,
             Err(e) => {
                 link.close();
-                bail!("the Runner `{}` did not open the link: {e:#}", self.name);
+                bail!(RunnerUnreachable(format!(
+                    "the Runner `{}` did not open the link: {e:#}",
+                    self.name
+                )));
             }
         };
         if !hello.protocols.contains(&welcome.protocol) {
@@ -79,10 +88,10 @@ impl RemoteRunner {
         {
             let mut state = self.state();
             if state.closed_generation == generation {
-                bail!(
+                bail!(RunnerUnreachable(format!(
                     "the link to the Runner `{}` closed while it opened",
                     self.name
-                );
+                )));
             }
             state.link = Some(link.clone());
             state.own_name = Some(welcome.runner.clone());

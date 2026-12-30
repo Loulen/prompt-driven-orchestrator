@@ -38,6 +38,7 @@ fn the_strip_keeps_only_the_build_knobs_and_foreign_vars() {
         "GITHUB_TOKEN",
         "GIT_ASKPASS",
         "GIT_AUTHOR_NAME",
+        "GIT_SSH_COMMAND",
     ];
     let removed = inherited_node_vars(keys.iter().map(|k| k.to_string()));
     assert_eq!(
@@ -49,6 +50,7 @@ fn the_strip_keeps_only_the_build_knobs_and_foreign_vars() {
             "GIT_CONFIG_KEY_0",
             "GIT_ASKPASS",
             "GIT_AUTHOR_NAME",
+            "GIT_SSH_COMMAND",
         ]
     );
     for kept in KEPT_PDO_VARS {

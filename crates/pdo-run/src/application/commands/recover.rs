@@ -130,6 +130,7 @@ pub(super) async fn recover_node(
     run_id: String,
     node_id: String,
     iter: i64,
+    on_ended: OnEndedRun,
 ) -> Response {
     // ADR-0049 §3: the mechanism is chosen off the node's FROZEN harness,
     // never the YAML's — re-attach in place when it `can_resume()`, else fall
@@ -285,7 +286,14 @@ pub(super) async fn recover_node(
             // of a debug build — the fallback had never been exercised.
             // Still this gesture's own: its events name its Actor.
             let restarted = match tokio::spawn(crate::application::gesture::carried(
-                super::restart::restart_node(state, run_id, node_id, iter, Some(cmd_event)),
+                super::restart::restart_node(
+                    state,
+                    run_id,
+                    node_id,
+                    iter,
+                    Some(cmd_event),
+                    on_ended,
+                ),
             ))
             .await
             {
@@ -314,7 +322,7 @@ pub(super) async fn recover_node(
                 return recover_response(mechanism, &run_id, &node_id, iter, refused);
             }
             // The other mechanism brings the container up itself.
-            let rearmed = match rearm_to_reopen(&state, run_state).await {
+            let rearmed = match rearm_as(&state, run_state, on_ended).await {
                 Ok(rearmed) => rearmed,
                 Err(refused) => return refused.into_response(),
             };
@@ -332,7 +340,10 @@ pub(super) async fn recover_node(
                 first_message,
                 crate::application::node::reattach::Reentry::after_runner_loss(moving),
                 launch,
-                Some(cmd_event),
+                Some(IssuedCommand {
+                    event: cmd_event,
+                    on_ended,
+                }),
             )
             .await;
             match outcome {

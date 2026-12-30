@@ -27,8 +27,9 @@ use crate::application::events::emit_run_event;
 use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps, SpawnOutcome};
 use crate::application::scheduler::frontmatter::deposit_collection_items;
 use crate::application::scheduler::frontmatter::passthrough_switch_artifact;
+use crate::application::scheduler::frontmatter::resolve_completed_frontmatter;
 use crate::application::scheduler::run_end;
-use crate::domain::scheduler::SchedulerAction;
+use crate::domain::scheduler::{refused_loop, SchedulerAction};
 use crate::domain::state::RunState;
 use crate::domain::transition_guard;
 use crate::Runs;
@@ -161,15 +162,15 @@ pub async fn interpret(
             reason_code,
             message,
             region_id,
+            node_id,
         } => {
-            Box::pin(run_end::park(
-                state,
-                run_id,
+            let park = run_end::Park {
                 reason_code,
                 message,
-                region_id.as_deref(),
-            ))
-            .await
+                region_id: region_id.as_deref(),
+                node_id: node_id.as_deref(),
+            };
+            Box::pin(run_end::park(state, ctx, run_state, park)).await
         }
         SchedulerAction::Complete => {
             // A Run its routing parked (`unrouted`, an exhausted region) has no
@@ -185,6 +186,15 @@ pub async fn interpret(
                 && crate::domain::on_demand::started_nodes_alive(run_state) > 0
             {
                 return ActionOutcome::Progressed;
+            }
+            // CORE-656: never over a loop out of laps, or closed, on a refusal,
+            // which a Retry beside it un-parked without an answer.
+            let frontmatter =
+                resolve_completed_frontmatter(ctx.pipeline, run_state, ctx.artifacts_dir);
+            let refused = refused_loop(ctx.pipeline, run_state, &frontmatter, ctx.resolved_vars);
+            if let Some(wait) = refused {
+                return Box::pin(interpret(state, ctx, run_state, policy, source_iter, &wait))
+                    .await;
             }
             Box::pin(run_end::complete(state, ctx, run_state)).await
         }
@@ -205,8 +215,10 @@ pub async fn interpret(
             passthrough_switch_artifact(ctx, node_id, chosen_branch, source_iter);
             ActionOutcome::Progressed
         }
-        SchedulerAction::LoopIterStarted { .. }
-        | SchedulerAction::LoopBreakReceived { .. }
+        SchedulerAction::LoopIterStarted { loop_node_id, .. } => {
+            Box::pin(run_end::open_lap(state, ctx, loop_node_id, action)).await
+        }
+        SchedulerAction::LoopBreakReceived { .. }
         | SchedulerAction::LoopMaxReached { .. }
         | SchedulerAction::LoopDone { .. } => {
             emit_loop_action(state, run_id, action).await;

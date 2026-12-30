@@ -165,7 +165,7 @@ pub(super) async fn launch(
             // Runner's, said under its own code, as a sandbox image without it.
             LaunchError::HarnessMissing { reason } => {
                 let reason = format!("node {}: {reason}", node.id);
-                interrupt_spawn_after_start_with_code(
+                interrupt_spawn_after_start(
                     deps,
                     spawn_ctx.repo_root,
                     run_id,
@@ -199,6 +199,7 @@ pub(super) async fn launch(
             &node.id,
             iter,
             orphan_to_reap.as_ref(),
+            code_of(&e),
             &reason,
         )
         .await;

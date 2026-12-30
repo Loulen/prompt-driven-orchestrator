@@ -66,8 +66,10 @@ pub async fn wait_node_done_tail_gate(state: &Runs) {
 }
 
 /// Detach the post-terminal-event tail of a CLI terminal handler
-/// (`node_done` / `node_fail` / `node_skip`), or of the operator's end of a node
-/// (`mark_node_done` / `skip_node`), onto its own task.
+/// (`node_done` / `node_fail` / `node_skip`), of the operator's end of a node
+/// (`mark_node_done` / `skip_node`), or of the cancel of a Run (`cancel_run`, what
+/// follows its pause), onto its own task. `subject` is what the reason of a panic
+/// names: the node, or the Run.
 ///
 /// The tail MUST NOT run inline in the request future: the `pdo` CLI runs inside the
 /// node's own tmux session, and the tail's first act is to reap that session —
@@ -84,7 +86,7 @@ pub fn detach_terminal_tail<F>(
     label: &'static str,
     state: Arc<Runs>,
     run_id: String,
-    node_id: String,
+    subject: String,
     fut: F,
 ) where
     F: std::future::Future<Output = ()> + Send + 'static,
@@ -98,7 +100,7 @@ pub fn detach_terminal_tail<F>(
         if let Err(panic) = outcome {
             let msg = panic_payload_message(panic.as_ref());
             let reason =
-                format!("run advance panicked after terminal event ({label}) for {node_id}: {msg}");
+                format!("run advance panicked after terminal event ({label}) for {subject}: {msg}");
             error!("Run {run_id}: {reason}");
             let run_failed = event::Event {
                 id: None,

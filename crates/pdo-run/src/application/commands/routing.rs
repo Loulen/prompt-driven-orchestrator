@@ -1,34 +1,119 @@
 //! `force_route`: an explicit exit from a node or region, short-circuiting its
 //! `when:` edges — the lever for a Run wedged `unrouted`.
 
+use std::collections::BTreeSet;
+
+use tokio::sync::OwnedRwLockWriteGuard;
+
 use super::*;
 use crate::application::rearm_sandbox::Rearmed;
-use crate::application::reopen::routing_reopens;
+use crate::application::reopen::{append_reopen_for_route, routing_reopens, take_back_skips};
+use crate::domain::graph_resolver::downstream_subgraph_excluding;
 
-/// Write `command`, then the re-open of the Run if it `reopens`, its container
-/// up: the event of every command on the routing. `Err`: nothing written.
-pub(super) async fn issue(
-    state: &Runs,
+/// Who takes back the skips of the branches not taken when a command re-opens
+/// its Run.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Skips {
+    /// The re-open, all of them.
+    Reopen,
+    /// The gesture's own event did, for those it reaches: the others stay.
+    Gesture,
+}
+
+/// A Run a command on the routing is about to write to: its container up if the
+/// command re-opens it, and nothing else advancing it until the command is
+/// written. The pass that parked it may have been writing its skips: read
+/// halfway, some would be taken back and what follows them left skipped.
+pub(super) struct Held {
+    pub events: Vec<event::Event>,
     rearmed: Rearmed,
-    command: event::Event,
-    reopens: fn(&state::RunState) -> bool,
-) -> anyhow::Result<()> {
-    if let Err(e) = append_event(state, &command).await {
-        rearmed.settle().await;
-        return Err(e);
-    }
-    if reopens(&rearmed.run_state) {
-        if let Err(e) = append_reopen(state, &rearmed.run_state, "resume_run").await {
-            error!(
-                "failed to append resume_run after {:?}: {e}",
-                command.payload
-            );
-            rearmed.settle().await;
-            return Ok(());
+    reopens: bool,
+    reset: OwnedRwLockWriteGuard<()>,
+}
+
+impl Held {
+    /// Hold `run_state`, which the command re-opens if it `reopens`. The
+    /// container first: it may take minutes, which must hold back nobody.
+    pub(super) async fn take(
+        state: &Arc<Runs>,
+        mut run_state: state::RunState,
+        reopens: fn(&state::RunState) -> bool,
+    ) -> Result<Self, Box<Response>> {
+        let run_id = run_state.run_id.clone();
+        loop {
+            let brought_up = reopens(&run_state);
+            let mut rearmed = match rearm_if(state, run_state, brought_up).await {
+                Ok(rearmed) => rearmed,
+                Err(refused) => return Err(Box::new(refused.into_response())),
+            };
+            let reset = state.begin_reset(&run_id).await;
+            let (events, now) = match load_projected(state, &run_id).await {
+                Ok(loaded) => loaded,
+                Err(refusal) => {
+                    rearmed.settle().await;
+                    return Err(refusal);
+                }
+            };
+            let reopens_now = reopens(&now);
+            if reopens_now && !brought_up {
+                // Ended or parked meanwhile: its container first.
+                run_state = now;
+                continue;
+            }
+            rearmed.run_state = now;
+            return Ok(Self {
+                events,
+                rearmed,
+                reopens: reopens_now,
+                reset,
+            });
         }
     }
-    rearmed.mark_ready(state).await;
-    Ok(())
+
+    /// The Run as it stands now.
+    pub(super) fn run_state(&self) -> &state::RunState {
+        &self.rearmed.run_state
+    }
+
+    /// Write `command`, then the re-open of the Run if it needs one: the event
+    /// of every command on the routing. `Err`: nothing written.
+    pub(super) async fn issue(
+        self,
+        state: &Runs,
+        command: event::Event,
+        skips: Skips,
+    ) -> anyhow::Result<()> {
+        let Self {
+            rearmed,
+            reopens,
+            reset,
+            ..
+        } = self;
+        if let Err(e) = append_event(state, &command).await {
+            drop(reset);
+            rearmed.settle().await;
+            return Err(e);
+        }
+        if reopens {
+            let ended = &rearmed.run_state;
+            let reopened = match skips {
+                Skips::Reopen => append_reopen(state, ended, "resume_run").await,
+                Skips::Gesture => append_reopen_for_route(state, &ended.run_id).await,
+            };
+            if let Err(e) = reopened {
+                error!(
+                    "failed to append resume_run after {:?}: {e}",
+                    command.payload
+                );
+                drop(reset);
+                rearmed.settle().await;
+                return Ok(());
+            }
+        }
+        drop(reset);
+        rearmed.mark_ready(state).await;
+        Ok(())
+    }
 }
 
 pub(super) async fn force_route(
@@ -42,11 +127,11 @@ pub(super) async fn force_route(
         Err(resp) => return *resp,
     };
     let pipeline_path = resolve_run_pipeline_path(&state, &run_state);
-    if let Some(pipeline) = std::fs::read_to_string(&pipeline_path)
+    let snapshot = std::fs::read_to_string(&pipeline_path)
         .ok()
         .and_then(|yaml| pipeline::parse_pipeline(&yaml).ok())
-        .map(|p| p.pipeline)
-    {
+        .map(|p| p.pipeline);
+    if let Some(pipeline) = &snapshot {
         let from_ok = pipeline.nodes.iter().any(|n| n.id == from)
             || pipeline.loops.iter().any(|r| r.id == from);
         if !from_ok {
@@ -71,13 +156,12 @@ pub(super) async fn force_route(
         warn!("force_route: pipeline snapshot unreadable for run {run_id}; skipping endpoint validation");
     }
 
-    let reopens = routing_reopens(&run_state);
-    let rearmed = match rearm_if(&state, run_state, reopens).await {
-        Ok(rearmed) => rearmed,
-        Err(refused) => return refused.into_response(),
+    let held = match Held::take(&state, run_state, routing_reopens).await {
+        Ok(held) => held,
+        Err(refused) => return *refused,
     };
 
-    let cmd_event = event::Event {
+    let mut cmd_event = event::Event {
         id: None,
         run_id: run_id.clone(),
         ts: pdo_kernel::clock::now_iso(),
@@ -90,11 +174,49 @@ pub(super) async fn force_route(
             "target": target,
         })),
     };
-    if let Err(e) = issue(&state, rearmed, cmd_event, routing_reopens).await {
+    if let Some(pipeline) = &snapshot {
+        let skips = skips_in_the_way(pipeline, held.run_state(), &from, &target);
+        take_back_skips(&state, held.run_state(), &skips, &mut cmd_event);
+    }
+    if let Err(e) = held.issue(&state, cmd_event, Skips::Gesture).await {
         return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
     }
 
     let summary = re_evaluate_after_command(&state, &run_id).await;
     info!("force_route: {from} -> {target} in run {run_id}");
     (StatusCode::OK, Json(summary.into_response_body())).into_response()
+}
+
+/// The skips a route forced from `from` to `target` takes back: `target`, when
+/// its branch was not taken, and the nodes skipped after it, along the edges or
+/// the routes forced earlier. A settled node is never launched. Whatever the
+/// state of the Run, at work included, unless it is over: nothing is launched
+/// in it then. A source that was skipped itself routes nothing: none then.
+fn skips_in_the_way(
+    pipeline: &pipeline::PipelineDef,
+    run_state: &state::RunState,
+    from: &str,
+    target: &str,
+) -> Vec<String> {
+    let over = matches!(
+        run_state.status,
+        state::RunStatus::Completed | state::RunStatus::Skipped | state::RunStatus::Archived
+    );
+    if over || !run_state.is_pruned(target) || run_state.is_pruned(from) {
+        return Vec::new();
+    }
+    let back_edges = loop_region::bounded_reentry_edges(pipeline);
+    let mut reached: BTreeSet<String> = BTreeSet::new();
+    let mut to_walk = vec![target.to_string()];
+    while let Some(node_id) = to_walk.pop() {
+        let after = downstream_subgraph_excluding(pipeline, &node_id, &back_edges);
+        for id in std::iter::once(node_id).chain(after) {
+            if !reached.contains(&id) {
+                to_walk.extend(run_state.forced_routes.get(&id).cloned());
+                reached.insert(id);
+            }
+        }
+    }
+    reached.retain(|id| run_state.is_pruned(id));
+    reached.into_iter().collect()
 }

@@ -10,8 +10,8 @@ use super::*;
 /// detected instead of stalling silently).
 ///
 /// Conservative on purpose: any still-live incoming edge means NOT dead, so the
-/// convergence keeps waiting. A node present in `run_state`, or with no incoming
-/// edges, is never dead.
+/// convergence keeps waiting. A node present in `run_state`, with no incoming
+/// edges, or that a forced route leads to, is never dead.
 pub(super) fn is_node_dead(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -20,7 +20,9 @@ pub(super) fn is_node_dead(
     vars: &HashMap<String, serde_yaml::Value>,
     visiting: &mut HashSet<String>,
 ) -> bool {
-    if run_state.nodes.contains_key(node_id) {
+    if run_state.nodes.contains_key(node_id)
+        || a_forced_route_leads_to(pipeline, run_state, node_id, frontmatter_by_node, vars)
+    {
         return false;
     }
     // Cycle guard: a node re-encountered mid-walk must not prop up its own
@@ -63,7 +65,8 @@ pub(super) fn is_node_dead(
 /// just-completed lap: the region has not reached its effective `max_iter`, and
 /// either a back-edge from `src` fired this lap or the region is still in flight
 /// ([`crate::domain::loop_region::bounded_region_in_flight`]: a member at work, a
-/// lap started that a member has not reached).
+/// lap started that a member has not reached), or a member still has to start in
+/// the lap in progress ([`Laps::a_member_is_due`]).
 ///
 /// [`edge_is_dead`] must consult this before pruning a member's exit edge: an exit
 /// that did not fire on lap N of a live loop is not permanently dead, since lap N+1
@@ -71,13 +74,11 @@ pub(super) fn is_node_dead(
 /// "unreachable", auto-skips a node hanging off the loop's exit, and completes the
 /// run with a lap in flight.
 pub(super) fn bounded_loop_still_iterating(
-    pipeline: &PipelineDef,
-    run_state: &RunState,
+    laps: Laps<'_>,
     src: &str,
-    source_iter: i64,
     fired: &[&pdo_pipeline::domain::pipeline::EdgeDef],
-    vars: &HashMap<String, serde_yaml::Value>,
 ) -> bool {
+    let (pipeline, run_state) = (laps.pipeline, laps.run_state);
     let Some(region) = crate::domain::loop_region::bounded_region_for_member(pipeline, src) else {
         return false;
     };
@@ -98,14 +99,15 @@ pub(super) fn bounded_loop_still_iterating(
     }
     // Exhausted: `handle_region_reentry` owns the exit at this lap (route or park
     // "exhausted — unrouted"); no future lap will re-fire the edge.
-    let max_iter = effective_region_max_iter(run_state, region, vars);
-    if source_iter >= max_iter {
+    let max_iter = effective_region_max_iter(run_state, region, laps.vars);
+    if run_state.nodes.get(src).map_or(1, |n| n.iter) >= max_iter {
         return false;
     }
     fired.iter().any(|e| {
         crate::domain::loop_region::bounded_region_reentered_by_edge(pipeline, src, &e.target.node)
             .is_some()
     }) || crate::domain::loop_region::bounded_region_in_flight(pipeline, region, run_state)
+        || laps.a_member_is_due(region)
 }
 
 /// True when `src`, a settled member of a bounded region, may still feed
@@ -128,19 +130,15 @@ pub(super) fn loop_exit_pending(
     if region.members.iter().any(|m| m == target) {
         return false;
     }
-    let source_iter = run_state.nodes.get(src).map(|n| n.iter).unwrap_or(1);
-    let empty = HashMap::new();
-    let fm = frontmatter_by_node.get(src).unwrap_or(&empty);
-    let outgoing: Vec<&pdo_pipeline::domain::pipeline::EdgeDef> = pipeline
-        .edges
-        .iter()
-        .filter(|e| e.source.node == src)
-        .collect();
-    let fired = edge_router::fired_edges(&outgoing, fm, vars, source_iter);
+    let fired = edges_fired_by(pipeline, run_state, src, frontmatter_by_node, vars);
     if fired.iter().any(|e| e.target.node == target) {
         return false;
     }
-    bounded_loop_still_iterating(pipeline, run_state, src, source_iter, &fired, vars)
+    bounded_loop_still_iterating(
+        Laps::new(pipeline, run_state, frontmatter_by_node, vars),
+        src,
+        &fired,
+    )
 }
 
 /// Is a single incoming `edge` **dead** — permanently unable to deliver its
@@ -183,20 +181,16 @@ pub(super) fn edge_is_dead(
         if is_switch {
             return false; // live: keep waiting
         }
-        let source_iter = run_state.nodes.get(src).map(|n| n.iter).unwrap_or(1);
-        let empty = HashMap::new();
-        let fm = frontmatter_by_node.get(src).unwrap_or(&empty);
-        let outgoing: Vec<&pdo_pipeline::domain::pipeline::EdgeDef> = pipeline
-            .edges
-            .iter()
-            .filter(|e| e.source.node == src)
-            .collect();
-        let fired = edge_router::fired_edges(&outgoing, fm, vars, source_iter);
+        let fired = edges_fired_by(pipeline, run_state, src, frontmatter_by_node, vars);
         let this_edge_fired = fired.iter().any(|f| std::ptr::eq(*f, edge));
         if this_edge_fired {
             return false; // live: the edge fired
         }
-        if bounded_loop_still_iterating(pipeline, run_state, src, source_iter, &fired, vars) {
+        if bounded_loop_still_iterating(
+            Laps::new(pipeline, run_state, frontmatter_by_node, vars),
+            src,
+            &fired,
+        ) {
             return false;
         }
         true
@@ -251,6 +245,11 @@ pub fn unreachable_nodes(
         let has_incoming = pipeline.edges.iter().any(|e| e.target.node == node.id);
         if !has_incoming {
             continue; // an entry point is never structurally dead
+        }
+
+        // Launched whatever its edges say: neither rule applies.
+        if a_forced_route_leads_to(pipeline, run_state, &node.id, frontmatter_by_node, vars) {
+            continue;
         }
 
         // Rule (a).
@@ -367,6 +366,11 @@ pub fn released_by_pruning(
                     actions.push(action);
                 }
             }
+        }
+    }
+    for owed in owed_by_forced_routes(pipeline, run_state, frontmatter_by_node, vars) {
+        if !actions.contains(&owed) {
+            actions.push(owed);
         }
     }
     // The producers are replayed in no meaningful order: one that halts wins.

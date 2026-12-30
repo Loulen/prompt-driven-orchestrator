@@ -100,7 +100,10 @@ impl Runs {
                 return;
             }
         }
+        // Its end is held back from this read to the write of its Affectation.
+        let end_held_back = self.hold_pause().await;
         if self.preparing_state(run_id).await.is_none() {
+            drop(end_held_back);
             info!("run {run_id}: stopped while it was prepared, its Runner frees it");
             self.abandon_preparation(run_id, Some(&state)).await;
             return;
@@ -111,6 +114,7 @@ impl Runs {
             waits: false,
         };
         record_assignment(self, run_id, &assigned, None).await;
+        drop(end_held_back);
         info!("run {run_id}: prepared on Runner `{name}`, its first nodes start");
         if !self.start_after_wait(run_id).await {
             self.abandon_preparation(run_id, Some(&state)).await;

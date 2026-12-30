@@ -136,13 +136,14 @@ pub(super) async fn prepare(
                                 node.id
                             );
                             let orphan = (sub_wt_dir.clone(), sub_branch.clone());
-                            interrupt_spawn_before_start(
+                            interrupt_spawn_before_start_with_code(
                                 deps,
                                 spawn_ctx.repo_root,
                                 run_id,
                                 &node.id,
                                 iter,
                                 Some(&orphan),
+                                code_of(&e),
                                 &reason,
                             )
                             .await;
@@ -173,13 +174,14 @@ pub(super) async fn prepare(
                 // `AwaitingUser`; on the next reopen/retry `ensure_sub_worktree`
                 // reaps the survivor (Recyclable) and the spawn succeeds (FP #3).
                 let reason = format!("failed to ensure sub-worktree for {}: {e:#}", node.id);
-                interrupt_spawn_before_start(
+                interrupt_spawn_before_start_with_code(
                     deps,
                     spawn_ctx.repo_root,
                     run_id,
                     &node.id,
                     iter,
                     None,
+                    code_of(&e),
                     &reason,
                 )
                 .await;

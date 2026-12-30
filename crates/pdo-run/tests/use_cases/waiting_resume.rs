@@ -4,13 +4,14 @@
 //! The slot is held by the Run `held`, whose node is recorded on the log: it
 //! frees without any sweep, as when the sweep came while `r1` was stopped.
 
+use pdo_kernel::Actor;
 use pdo_run::application::ports::InstanceDefaults;
 use pdo_run::application::scheduler::advance::advance_run;
 use pdo_run::application::scheduler::node_completion::retry_waiting_nodes;
 use pdo_run::domain::event::EventKind;
 use pdo_run::domain::state::{NodeStatus, RunStatus};
 
-use crate::end_race::{cancel_run, command, pause_run, A_THEN_B};
+use crate::end_race::{cancel_abandoned_after, cancel_run, command, pause_run, A_THEN_B};
 use crate::fakes::*;
 use crate::halt_at_end::{complete, GATE_BESIDE_A_NODE};
 
@@ -203,4 +204,24 @@ async fn an_injected_artifact_that_reopens_the_run_starts_its_waiting_node() {
 
     assert_eq!(status(&w, "a"), NodeStatus::Running);
     assert_eq!(count(&w, EventKind::NodeStarted, "a"), 1);
+}
+
+/// The slot a cancelled Run frees goes to another Run's waiting node, even when
+/// nobody is left to read the answer of the cancel.
+#[tokio::test]
+async fn a_cancel_whose_request_is_abandoned_still_starts_the_waiting_node_of_another_run() {
+    let w = world();
+    cap(&w, 1);
+    seed_frozen(&w, "r1", A_THEN_B).await;
+    advance_run(&w.runs, "r1").await;
+    assert_eq!(status(&w, "a"), NodeStatus::Running);
+    seed_relay(&w, "other").await;
+    advance_run(&w.runs, "other").await;
+    let worker = |w: &World| state(w, "other").nodes["worker"].status.clone();
+    assert_eq!(worker(&w), NodeStatus::Waiting);
+
+    cancel_abandoned_after(&w, &Actor::LocalOperator, EventKind::RunHalted).await;
+
+    assert_eq!(state(&w, "r1").status, RunStatus::Halted);
+    assert_eq!(worker(&w), NodeStatus::Running);
 }

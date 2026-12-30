@@ -353,6 +353,45 @@ async fn stopping_a_waiting_run_ends_it_without_starting_anything() {
     assert!(never_started(&run, "a"), "{run:#}");
 }
 
+/// CORE-732: stopped while it is cloned on the Runner it was just given, the
+/// Run never went there: that Runner frees it, and the Run does not name it.
+#[tokio::test]
+async fn a_waiting_run_stopped_while_it_is_cloned_names_no_runner() {
+    let root = seeded();
+    let f = daemon_at(root.path(), Answer::Wait, true).await;
+    let run_id = waiting_run(&f.daemon, root.path()).await;
+    f.control.runners.clone_as(120_000, None);
+    f.control.runners.answer(Answer::Runner);
+    f.control.runners.place_freed();
+    // Its branch is pushed for the clone, which is held.
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while remote_branch(root.path(), &run_id).is_none() {
+        assert!(std::time::Instant::now() < deadline, "never cloned");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let resp = reqwest::Client::new()
+        .post(format!("{}/runs/{run_id}/commands", f.daemon.url()))
+        .json(&json!({ "kind": "cancel_run" }))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success(), "{}", resp.status());
+
+    f.control.runners.clone_as(0, None);
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while !f.control.runners.forgotten().contains(&run_id) {
+        assert!(std::time::Instant::now() < deadline, "never freed");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let run = run_state(&f.daemon, &run_id).await;
+    assert_eq!(run["status"], "halted", "{run:#}");
+    assert!(run["runner"].is_null(), "{run:#}");
+    assert!(run["runner_workspace"].is_null(), "{run:#}");
+    assert_eq!(run["never_had_a_runner"], true, "{run:#}");
+    let log = events(&f.daemon, &run_id).await;
+    assert!(log.iter().all(|e| e["kind"] != "run_assigned"), "{log:#?}");
+}
+
 // A reason that ends with a full stop: the sentence has no second one.
 const REASON: &str = "no test Runner carries this Run.";
 const REMEDY: &str = "Ask an Administrator to add one.";

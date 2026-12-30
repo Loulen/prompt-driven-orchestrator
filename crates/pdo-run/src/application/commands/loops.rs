@@ -1,7 +1,7 @@
 //! The commands on a loop: extend a legacy `loop` node's cycle, bump or end a
 //! region, set a bounded region's cap in flight.
 
-use super::routing::issue;
+use super::routing::{Held, Skips};
 use super::*;
 use crate::application::reopen::routing_reopens;
 
@@ -55,10 +55,9 @@ pub(super) async fn extend_cycle(
         warn!("extend_cycle: pipeline snapshot unreadable for run {run_id}; skipping target validation");
     }
 
-    let reopens = extension_reopens(&run_state);
-    let rearmed = match rearm_if(&state, run_state, reopens).await {
-        Ok(rearmed) => rearmed,
-        Err(refused) => return refused.into_response(),
+    let held = match Held::take(&state, run_state, extension_reopens).await {
+        Ok(held) => held,
+        Err(refused) => return *refused,
     };
 
     let cmd_event = event::Event {
@@ -74,7 +73,7 @@ pub(super) async fn extend_cycle(
             "additional_iter": additional_iter,
         })),
     };
-    if let Err(e) = issue(&state, rearmed, cmd_event, extension_reopens).await {
+    if let Err(e) = held.issue(&state, cmd_event, Skips::Reopen).await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": format!("error: {e}") })),
@@ -95,7 +94,7 @@ pub(super) async fn region(
     action: RegionAction,
     kind_str: &'static str,
 ) -> Response {
-    let payload = match &action {
+    let mut payload = match &action {
         RegionAction::Bump { additional_iter } => serde_json::json!({
             "command": "bump_region",
             "region_id": region_id,
@@ -114,12 +113,13 @@ pub(super) async fn region(
         Err(resp) => return *resp,
     };
     let pipeline_path = resolve_run_pipeline_path(&state, &run_state);
-    if let Some(pipeline) = std::fs::read_to_string(&pipeline_path)
+    let snapshot = std::fs::read_to_string(&pipeline_path)
         .ok()
         .and_then(|yaml| pipeline::parse_pipeline(&yaml).ok())
-        .map(|p| p.pipeline)
-    {
-        if !pipeline.loops.iter().any(|r| r.id == region_id) {
+        .map(|p| p.pipeline);
+    let mut bumped = None;
+    if let Some(pipeline) = &snapshot {
+        let Some(region) = pipeline.loops.iter().find(|r| r.id == region_id) else {
             return (
                 StatusCode::BAD_REQUEST,
                 Json(serde_json::json!({
@@ -127,6 +127,11 @@ pub(super) async fn region(
                 })),
             )
                 .into_response();
+        };
+        if let RegionAction::Bump { additional_iter } = &action {
+            if region.kind == pipeline::LoopKind::Bounded {
+                bumped = Some((pipeline, region, *additional_iter));
+            }
         }
     } else {
         warn!(
@@ -138,11 +143,14 @@ pub(super) async fn region(
     // `Running` before re-evaluating. An interactive `AwaitingUser` (no
     // incident reason) is left alone: routing a region never overrides a
     // node's genuine user wait.
-    let reopens = routing_reopens(&run_state);
-    let rearmed = match rearm_if(&state, run_state, reopens).await {
-        Ok(rearmed) => rearmed,
-        Err(refused) => return refused.into_response(),
+    let held = match Held::take(&state, run_state, routing_reopens).await {
+        Ok(held) => held,
+        Err(refused) => return *refused,
     };
+    if let Some((pipeline, region, laps)) = bumped {
+        let cap = cap_in_force(pipeline, held.run_state(), &held.events, region);
+        payload["max_iter"] = cap.saturating_add(laps).into();
+    }
 
     let cmd_event = event::Event {
         id: None,
@@ -153,7 +161,7 @@ pub(super) async fn region(
         iter: None,
         payload: Some(payload),
     };
-    if let Err(e) = issue(&state, rearmed, cmd_event, routing_reopens).await {
+    if let Err(e) = held.issue(&state, cmd_event, Skips::Reopen).await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": format!("error: {e}") })),
@@ -165,6 +173,28 @@ pub(super) async fn region(
 
     info!("{kind_str}: region {region_id} in run {run_id}");
     (StatusCode::OK, Json(summary.into_response_body())).into_response()
+}
+
+/// The laps `region` may run now, which a `bump_region` adds to. The total goes
+/// on the log, so it holds for a number and a `$var` alike, and for every lap to
+/// come. A bump older than that total raised a `$var` cap only: it is counted here,
+/// until one records it.
+fn cap_in_force(
+    pipeline: &pipeline::PipelineDef,
+    run_state: &state::RunState,
+    events: &[event::Event],
+    region: &pipeline::LoopRegion,
+) -> i64 {
+    let vars = resolve_run_variables(pipeline, events);
+    let cap = scheduler::effective_region_max_iter(run_state, region, &vars);
+    let declared_by_variable = matches!(region.max_iter, Some(serde_yaml::Value::String(_)));
+    if !declared_by_variable || run_state.region_max_iter_overrides.contains_key(&region.id) {
+        return cap;
+    }
+    let bumped = projection::collect_region_routes(events)
+        .get(&region.id)
+        .map_or(0, |route| route.bumped_by);
+    cap.saturating_add(bumped)
 }
 
 pub(super) async fn set_region_max_iter(
@@ -284,10 +314,9 @@ async fn set_region_cap(
         warn!("{kind}: pipeline snapshot unreadable for run {run_id}; skipping region validation");
     }
 
-    let reopens = routing_reopens(&run_state);
-    let rearmed = match rearm_if(state, run_state, reopens).await {
-        Ok(rearmed) => rearmed,
-        Err(refused) => return refused.into_response(),
+    let held = match Held::take(state, run_state, routing_reopens).await {
+        Ok(held) => held,
+        Err(refused) => return *refused,
     };
 
     let cmd_event = event::Event {
@@ -299,7 +328,7 @@ async fn set_region_cap(
         iter: None,
         payload: Some(payload),
     };
-    if let Err(e) = issue(state, rearmed, cmd_event, routing_reopens).await {
+    if let Err(e) = held.issue(state, cmd_event, Skips::Reopen).await {
         return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
     }
 

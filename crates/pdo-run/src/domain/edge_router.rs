@@ -34,7 +34,7 @@ use pdo_pipeline::domain::pipeline::EdgeDef;
 /// in input order. `outgoing` must be exactly the edges whose `source.node` is
 /// the producing node.
 pub fn fired_edges<'a>(
-    outgoing: &'a [&'a EdgeDef],
+    outgoing: &[&'a EdgeDef],
     frontmatter: &HashMap<String, serde_yaml::Value>,
     vars: &HashMap<String, serde_yaml::Value>,
     iter: i64,

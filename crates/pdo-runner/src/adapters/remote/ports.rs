@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use super::{Pending, RemoteRunner};
 use crate::application::registry::{PortConnection, PortRefused};
+use crate::application::RunnerUnreachable;
 use crate::domain::contract::wire::StreamId;
 use crate::domain::contract::{
     PortFrame, PortOpen, Reply, RunnerRequest, ToRunner, PORT_CHUNK_BYTES, PORT_STREAM_REVISION,
@@ -87,16 +88,14 @@ impl RemoteRunner {
             self.wiring.timeouts.port_open
         };
         match tokio::time::timeout(wait, rx).await {
-            Ok(Ok(Reply::Ok { .. })) => {
+            Ok(Ok(Ok(Reply::Ok { .. }))) => {
                 pipe.start();
                 Ok(proxy_end)
             }
             // The link closed or the Runner was lost meanwhile: the answer is
             // the daemon's, not the Runner's.
-            Ok(Ok(Reply::Err { message })) if !self.still_linked(&link) => {
-                fail(disconnected(message))
-            }
-            Ok(Ok(Reply::Err { message })) => fail(PortRefused::Refused {
+            Ok(Ok(Err(RunnerUnreachable(message)))) => fail(disconnected(message)),
+            Ok(Ok(Ok(Reply::Err { message }))) => fail(PortRefused::Refused {
                 runner: runner.clone(),
                 reason: self.as_shown(&message),
             }),
@@ -117,12 +116,6 @@ impl RemoteRunner {
                 )))
             }
         }
-    }
-
-    /// Whether `link` is still the Runner's current one, the Runner not lost.
-    fn still_linked(&self, link: &Arc<dyn pdo_extension_api::FrameLink>) -> bool {
-        let state = self.state();
-        state.lost.is_none() && state.link.as_ref().is_some_and(|l| Arc::ptr_eq(l, link))
     }
 
     fn next_port_stream(&self) -> StreamId {

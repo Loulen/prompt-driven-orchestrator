@@ -255,6 +255,14 @@ mod provided_runner_resume_point;
 // (CORE-528).
 #[path = "provided_runner_relaunch.rs"]
 mod provided_runner_relaunch;
+// The relaunch a provider asks never reopens a Run cancelled before it or
+// during it; a person's still does (CORE-732).
+#[path = "provided_runner_cancelled_relaunch.rs"]
+mod provided_runner_cancelled_relaunch;
+// A Runner lost while it launches a node: lost with it, relaunched by its
+// provider (CORE-732).
+#[path = "provided_runner_lost_launch.rs"]
+mod provided_runner_lost_launch;
 // The Mise de côté of a Run and its Reprise, here or elsewhere (ADR-0133).
 // The skills of a node on a provided Runner, in its sub-worktree there,
 // never committed (CORE-507, ADR-0062).
@@ -755,6 +763,10 @@ mod retry_collection_item;
 
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;
+
+// A join of a loop waits for its feeders at every lap (CORE-688).
+#[path = "loop_join_lap.rs"]
+mod loop_join_lap;
 
 // The exit of a loop keeps its `reason:` (CORE-665).
 #[path = "loop_exit_reason.rs"]

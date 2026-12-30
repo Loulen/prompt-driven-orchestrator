@@ -80,6 +80,22 @@ pub struct RunAffectation {
     pub last_resume: Option<Box<super::LastResume>>,
 }
 
+impl RunAffectation {
+    /// The Run is on the Runner a `RunAssigned` payload names, cloned there as
+    /// it says. Without a payload, where it was.
+    pub fn runs_on(&mut self, payload: Option<&serde_json::Value>) {
+        let Some(payload) = payload else {
+            return;
+        };
+        let text = |key: &str| payload.get(key).and_then(|v| v.as_str()).map(String::from);
+        self.runner = text("runner");
+        self.runner_name = text("runner_name");
+        self.runner_workspace = text("workspace_root");
+        self.runner_prepared_in_ms = payload.get("prepared_in_ms").and_then(|v| v.as_u64());
+        self.runner_reference = text("reference");
+    }
+}
+
 /// Why the preparation of a Run on its Runner failed (CORE-442): the Runner,
 /// the phase it failed in, its cause and what to do about it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

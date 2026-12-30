@@ -196,9 +196,10 @@ impl Runs {
             },
             None => None,
         };
-        self.leave_queue(run_id, &assigned, raised.as_ref()).await;
         // Stopped meanwhile: the Runner it was given frees its place.
-        if !self.start_after_wait(run_id).await && assigned.runner.is_some() {
+        let starts = self.leave_queue(run_id, &assigned, raised.as_ref()).await
+            && self.start_after_wait(run_id).await;
+        if !starts && assigned.runner.is_some() {
             let (run, root) = (run_id.to_string(), repo);
             let _ =
                 tokio::task::spawn_blocking(move || runners.abandon_creation(&run, &root)).await;
@@ -250,13 +251,19 @@ impl Runs {
 
     /// Record that the Run left the queue for its Runner (`RunAssigned`,
     /// `runner: null` for the embedded one, with the Sandbox it was `raised`
-    /// to there): it is `Running` again.
+    /// to there): it is `Running` again. `false`, nothing recorded, when it was
+    /// stopped meanwhile: it never went there. Its end is held back from the
+    /// read to the write.
     async fn leave_queue(
         &self,
         run_id: &str,
         assigned: &Assigned,
         raised: Option<&freeze::Sandbox>,
-    ) {
+    ) -> bool {
+        let _end_held_back = self.hold_pause().await;
+        if self.waiting_state(run_id).await.is_none() {
+            return false;
+        }
         if assigned.runner.is_some() {
             record_assignment(self, run_id, assigned, None).await;
         } else {
@@ -274,6 +281,7 @@ impl Runs {
                 .map(|name| format!("Runner `{name}`"))
                 .unwrap_or_else(|| "the embedded Runner".into())
         );
+        true
     }
 
     /// Start the Run that left the queue, as its creation would have.

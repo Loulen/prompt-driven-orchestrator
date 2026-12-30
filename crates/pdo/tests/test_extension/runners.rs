@@ -1362,7 +1362,9 @@ fn which(binary: &str) -> Option<PathBuf> {
 /// Runner's next clones go (CORE-441); `PUT /ext/test/runners/launch
 /// {"delay_ms": n}` how long its next session creations wait (CORE-506);
 /// `PUT /ext/test/runners/relaunch {"to": "test-runner-b"|null}` where the
-/// next relaunch after a loss goes (CORE-528); `PUT /ext/test/runners/capacity`
+/// next relaunch after a loss goes (CORE-528); `POST
+/// /ext/test/runners/relaunch-node {"run_id", "node_id"}` relaunches a lost
+/// node as its provider (CORE-732); `PUT /ext/test/runners/capacity`
 /// what it says of its Capacité; `PUT /ext/test/runners/wait-reason` why a
 /// waiting Run waits.
 pub(super) fn routes(runners: Runners) -> Router {
@@ -1374,6 +1376,7 @@ pub(super) fn routes(runners: Runners) -> Router {
     let clones = runners.clone();
     let aside = runners.clone();
     let relaunch = runners.clone();
+    let provider = runners.clone();
     Router::new()
         .route(
             "/runners/set-aside",
@@ -1451,6 +1454,27 @@ pub(super) fn routes(runners: Runners) -> Router {
             put(move |Json(body): Json<serde_json::Value>| {
                 relaunch.relaunch_to(body["to"].as_str());
                 async move { Json(body) }
+            }),
+        )
+        .route(
+            "/runners/relaunch-node",
+            post(move |Json(body): Json<serde_json::Value>| {
+                let provider = provider.clone();
+                async move {
+                    let named = |key: &str| body[key].as_str().unwrap_or_default().to_string();
+                    let (run_id, node_id) = (named("run_id"), named("node_id"));
+                    Json(match provider.relaunch(&run_id, &node_id).await {
+                        Ok(mechanism) => serde_json::json!({
+                            "ok": true,
+                            "mechanism": format!("{mechanism:?}"),
+                        }),
+                        Err(refusal) => serde_json::json!({
+                            "error": refusal.code,
+                            "message": refusal.reason,
+                            "node_id": refusal.node_id,
+                        }),
+                    })
+                }
             }),
         )
         .route(

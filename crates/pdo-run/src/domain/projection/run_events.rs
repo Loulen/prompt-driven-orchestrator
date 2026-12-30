@@ -142,7 +142,10 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
             }
         }
         EventKind::RunAssigned => {
-            // Metadata, the last one wins; inert on a terminal Run (#221).
+            // Where the Run is, the last one wins, on an ended Run too: a
+            // relaunch moves it before it reopens it, or is refused once moved
+            // (CORE-732). Nothing else here starts an ended Run again (#221).
+            state.affectation.runs_on(event.payload.as_ref());
             if state.status.is_terminal() {
                 return;
             }
@@ -162,24 +165,6 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
                 if payload.get("sandbox").is_some() {
                     super::sandbox::freeze(state, payload);
                 }
-                state.affectation.runner = payload
-                    .get("runner")
-                    .and_then(|v| v.as_str())
-                    .map(String::from);
-                state.affectation.runner_name = payload
-                    .get("runner_name")
-                    .and_then(|v| v.as_str())
-                    .map(String::from);
-                state.affectation.runner_workspace = payload
-                    .get("workspace_root")
-                    .and_then(|v| v.as_str())
-                    .map(String::from);
-                state.affectation.runner_prepared_in_ms =
-                    payload.get("prepared_in_ms").and_then(|v| v.as_u64());
-                state.affectation.runner_reference = payload
-                    .get("reference")
-                    .and_then(|v| v.as_str())
-                    .map(String::from);
             }
         }
         EventKind::RunReposEdited => {

@@ -143,9 +143,11 @@ impl EventSink for LossySink {
     }
 }
 
-/// An embedded Runner over `tmux` and `sink`, launching `exec true`.
+/// An embedded Runner over `tmux` and `sink`, launching `exec true`. Its home is
+/// this user's own: a Runner refuses the private folder another user made there.
 pub fn runner(tmux: Arc<FakeTmux>, sink: Arc<dyn EventSink>) -> Arc<EmbeddedRunner> {
-    let home = std::env::temp_dir().join("pdo-runner-tests-home");
+    let uid = pdo_sandbox::adapters::host::host_uid();
+    let home = std::env::temp_dir().join(format!("pdo-runner-tests-home-{uid}"));
     EmbeddedRunner::new(
         tmux,
         Arc::new(NoProfiles),

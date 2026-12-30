@@ -5,6 +5,8 @@
 //! timer: only the command that brings the Run back can ask for the slot again.
 //! Real daemon, real `script` nodes, as in `waiting_loop_lap.rs`.
 
+use std::time::Duration;
+
 use crate::common::flow::{create_run, post_json, wait_node_status, wait_run_status};
 use crate::common::{ensure_pdo_on_path, TestDaemon};
 use crate::waiting_loop_lap::{
@@ -55,6 +57,34 @@ async fn command(daemon: &TestDaemon, run_id: &str, kind: &str) -> serde_json::V
     body
 }
 
+/// Wait until the pipeline watcher announced the prompts of `nodes`, copied at
+/// the Run's creation: it does so once each, about a second after their first
+/// read, and each announcement advances the Run. One that comes along with a
+/// command could start a node just ahead of it.
+async fn watcher_announced(daemon: &TestDaemon, run_id: &str, nodes: &[&str]) {
+    let prompts: Vec<_> = nodes.iter().map(|node| format!("/{node}.md")).collect();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let log = events(daemon, run_id).await;
+        let announced = |prompt: &String| {
+            log.iter().any(|e| {
+                e["kind"] == "pipeline_modified"
+                    && e["payload"]["path"]
+                        .as_str()
+                        .is_some_and(|path| path.ends_with(prompt.as_str()))
+            })
+        };
+        if prompts.iter().all(announced) {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the watcher did not announce every prompt of {nodes:?}: {log:#?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 /// `work` waits for the only slot, its Run is stopped by `stop`, the slot frees:
 /// `back` starts it, says so, and the Run ends with no other gesture.
 async fn starts_once_brought_back(stop: &str, stopped: &str, back: &str) {
@@ -100,6 +130,7 @@ async fn a_node_waiting_at_lap_2_of_a_cancelled_run_starts_at_lap_2_on_reopen() 
     let run_id = create_run(&daemon, "loop-lap").await;
     wait_node_status(&daemon, &run_id, "judge", "running").await;
     wait_node_status(&daemon, &run_id, "slow", "running").await;
+    watcher_announced(&daemon, &run_id, &["work", "slow", "judge"]).await;
     set_session_cap(&daemon, 1).await;
     open(&gates, "judge");
     wait_node_status(&daemon, &run_id, "work", "waiting").await;

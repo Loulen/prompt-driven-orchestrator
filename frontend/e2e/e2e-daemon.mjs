@@ -6,12 +6,13 @@
 //
 // 1. Wipes `<root>` (what an interrupted suite left), creates `<home>` in it,
 //    and copies each `<from>` that exists to `<home>/<to>` (the real git
-//    configuration: the daemon's commits need an identity).
+//    configuration).
 // 2. Runs `<command…>` with the environment playwright.config computed
-//    (`HOME=<home>` and no inherited node `PDO_*`, `e2eDaemonEnv`), passed as
-//    JSON in `E2E_DAEMON_ENV` (CORE-596): Playwright merges its own
-//    `process.env` under `webServer.env`, so the wrapper's own environment
-//    still holds what the config dropped. Nothing of it reaches the daemon.
+//    (`HOME=<home>`, a fixed git identity, no inherited node `PDO_*` nor
+//    `GIT_*`, `e2eDaemonEnv`), passed as JSON in `E2E_DAEMON_ENV` (CORE-596):
+//    Playwright merges its own `process.env` under `webServer.env`, so the
+//    wrapper's own environment still holds what the config dropped. Nothing of
+//    it reaches the daemon.
 // 3. Forwards SIGTERM and SIGINT to it, then removes `<root>` once it exited.
 //    A SIGKILL leaves `<root>`: the next start wipes it.
 

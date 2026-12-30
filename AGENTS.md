@@ -75,8 +75,9 @@ sequential `/tdd → /code-review → /agentic-tests` run otherwise.
   frontend step. `make test SCOPE=FULL` removes it and builds the UI (it installs the front deps).
   Never export it before `bash tests/smoke.sh`: the smoke checks the built UI.
 - From a PDO node, `cargo nextest run -p pdo-daemon --test it` and `pnpm run e2e` need no manual
-  cleanup: both strip every inherited `PDO_*` but the build knobs (`KEPT_PDO_VARS`), so the node's
-  token, daemon URL and Run never reach a test daemon or its children.
+  cleanup: both strip every inherited `PDO_*` but the build knobs (`KEPT_PDO_VARS`) and every
+  `GIT_*`, so the node's token, daemon URL, Run and git settings never reach a test daemon or its
+  children.
 
 ## Git flow
 

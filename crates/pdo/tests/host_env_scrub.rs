@@ -1,7 +1,8 @@
 //! CORE-596: a suite run straight from a PDO node (`cargo nextest run`, no
-//! `make`) must not hand the node's identity to its daemons and children. The
-//! `it` binary strips every inherited `PDO_*` but the build knobs at process
-//! start (`common::host_env`); a test sets its own after.
+//! `make`) must not hand the node's identity nor its git settings to its daemons
+//! and children. The `it` binary strips every inherited `PDO_*` but the build
+//! knobs, and every `GIT_*`, at process start (`common::host_env`); a test sets
+//! its own after.
 
 use crate::common::host_env::{
     inherited_node_vars, without_harnesses, HOST_HARNESSES, KEPT_PDO_VARS, SCRUBBED_MARKER,
@@ -15,21 +16,40 @@ const FAKE_NODE_VARS: &[(&str, &str)] = &[
     ("PDO_NODE_ID", "FAKE"),
     ("PDO_NODE_ITER", "1"),
     ("PDO_PUBLIC_URL", "https://example.test"),
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_COUNT", "1"),
+    ("GIT_CONFIG_KEY_0", "credential.helper"),
+    ("GIT_CONFIG_VALUE_0", "fake-735"),
+    ("GIT_ASKPASS", ""),
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("GIT_AUTHOR_NAME", "Fake Node"),
 ];
 
 #[test]
-fn the_strip_keeps_only_the_build_knobs_and_non_pdo_vars() {
+fn the_strip_keeps_only_the_build_knobs_and_foreign_vars() {
     let keys = [
         "PDO_TOKEN",
         "PDO_FRONTEND_DIST",
         "PATH",
         "PDO_SKIP_FRONTEND_BUILD",
         "PDO_RUN_ID",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_KEY_0",
+        "GITHUB_TOKEN",
+        "GIT_ASKPASS",
+        "GIT_AUTHOR_NAME",
     ];
     let removed = inherited_node_vars(keys.iter().map(|k| k.to_string()));
     assert_eq!(
         removed,
-        vec!["PDO_TOKEN".to_string(), "PDO_RUN_ID".to_string()]
+        [
+            "PDO_TOKEN",
+            "PDO_RUN_ID",
+            "GIT_CONFIG_GLOBAL",
+            "GIT_CONFIG_KEY_0",
+            "GIT_ASKPASS",
+            "GIT_AUTHOR_NAME",
+        ]
     );
     for kept in KEPT_PDO_VARS {
         assert!(inherited_node_vars([kept.to_string()]).is_empty(), "{kept}");
@@ -117,7 +137,7 @@ fn a_fresh_test_process_starts_without_the_inherited_node_vars() {
     assert_probe_passed(&run_probe("host_env_scrub::probe", Marker::None));
 }
 
-/// A test that re-runs this binary hands its child `PDO_*` on purpose: the
+/// A test that re-runs this binary hands its child `PDO_*` and `GIT_*` on purpose: the
 /// child of a stripped process keeps them.
 #[test]
 fn a_child_of_a_stripped_process_keeps_what_its_parent_set() {
@@ -127,7 +147,7 @@ fn a_child_of_a_stripped_process_keeps_what_its_parent_set() {
 
 /// The marker reaches every descendant (a test daemon, its tmux sessions, an
 /// agent running the suite in one of them): only the direct child of the
-/// process that set it keeps its `PDO_*`, the others strip again.
+/// process that set it keeps its `PDO_*` and `GIT_*`, the others strip again.
 #[test]
 fn a_descendant_further_down_strips_again() {
     assert_probe_passed(&run_probe("host_env_scrub::probe", Marker::Foreign));
@@ -154,6 +174,7 @@ fn probe() {
 
     // A variable a test sets itself comes after the strip: its children see it.
     std::env::set_var("PDO_TERMINAL", "set-by-the-test");
+    std::env::set_var("GIT_COMMITTER_NAME", "set-by-the-test");
     let child = std::process::Command::new("env").output().expect("run env");
     let child_env = String::from_utf8_lossy(&child.stdout);
     for (key, _) in FAKE_NODE_VARS {
@@ -161,6 +182,10 @@ fn probe() {
     }
     assert!(
         child_env.contains("PDO_TERMINAL=set-by-the-test"),
+        "{child_env}"
+    );
+    assert!(
+        child_env.contains("GIT_COMMITTER_NAME=set-by-the-test"),
         "{child_env}"
     );
     assert!(

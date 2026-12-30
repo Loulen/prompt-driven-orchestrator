@@ -5,7 +5,8 @@
 > S'appuie sur ADR-0009 (primitives en trois couches), ADR-0023 (avance détachée), ADR-0036
 > (merge-back en faveur du nœud), ADR-0038 (réserver avant de lancer), ADR-0049 (`Interrupted`),
 > ADR-0050 (spawn idempotent), ADR-0079 (monolithe modulaire, hexagonal), ADR-0092 (sessions hors
-> Run).
+> Run). Amendé par ADR draft-une-session-hors-pipeline-est-un-run (§3 : les sessions hors Run passent par le contrat ;
+> §14 : un Run sans dépôt s'affecte à un Runner fourni).
 
 ## Contexte
 

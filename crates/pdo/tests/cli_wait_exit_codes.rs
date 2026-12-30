@@ -281,6 +281,20 @@ async fn pdo_as_hook(
     (output.status.code(), stderr)
 }
 
+/// The kinds of the Run's events, in order, but `pipeline_modified`: the pipeline
+/// watcher appends it on its own clock, when it notices late the files the Run's
+/// creation wrote (a loaded machine), and it is never the hook's.
+async fn event_kinds_but_the_watchers(daemon: &TestDaemon, run_id: &str) -> Vec<String> {
+    get_json(daemon, &format!("/runs/{run_id}/events"))
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["kind"].as_str().unwrap().to_string())
+        .filter(|kind| kind != "pipeline_modified")
+        .collect()
+}
+
 /// CORE-349: the hook before the native question tool declares the wait, the
 /// banner read off its JSON input; the hook after it lifts the wait.
 #[tokio::test]
@@ -319,11 +333,11 @@ async fn the_hooks_of_the_native_question_tool_declare_then_lift_the_wait() {
     assert_eq!(resumed["payload"]["source"], "harness_answer");
 
     // Nothing left to lift: exit 0, nothing written.
-    let n = events.as_array().unwrap().len();
+    let before = event_kinds_but_the_watchers(&daemon, &run_id).await;
     let (code, _) = pdo_as_hook(&daemon, &run_id, &["wait-user", "--lift"], "{}").await;
     assert_eq!(code, Some(0));
-    let events = get_json(&daemon, &format!("/runs/{run_id}/events")).await;
-    assert_eq!(events.as_array().unwrap().len(), n);
+    let after = event_kinds_but_the_watchers(&daemon, &run_id).await;
+    assert_eq!(after, before);
 }
 
 /// CORE-364: the `Stop` hook's turn end declares the `turn_ended` wait of the
@@ -362,15 +376,11 @@ async fn the_turn_end_hook_writes_nothing_over_a_declared_wait() {
     let (status, body) =
         crate::declared_wait::wait_user(&daemon, &run_id, "worker", Some("A or B?")).await;
     assert_eq!(status, 200, "{body}");
-    let n = get_json(&daemon, &format!("/runs/{run_id}/events"))
-        .await
-        .as_array()
-        .unwrap()
-        .len();
+    let before = event_kinds_but_the_watchers(&daemon, &run_id).await;
     let (code, _) = pdo_as_hook(&daemon, &run_id, &["wait-user", "--turn-ended"], "{}").await;
     assert_eq!(code, Some(0));
-    let events = get_json(&daemon, &format!("/runs/{run_id}/events")).await;
-    assert_eq!(events.as_array().unwrap().len(), n);
+    let after = event_kinds_but_the_watchers(&daemon, &run_id).await;
+    assert_eq!(after, before);
 }
 
 /// An unreadable hook input still declares the wait, without a message.

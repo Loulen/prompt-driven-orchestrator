@@ -4,17 +4,14 @@
 
 use anyhow::{Context, Result};
 
-use super::cli_daemon_url;
 use super::reap::{human_bytes, reap_status_label};
+use super::{cli_daemon_url, http_client};
 use crate::application::disk_health::{DiskFilesystem, DiskHealth, RunFootprint, RunnerDiskHealth};
 use crate::domain::disk_health::DiskLevel;
 
 pub fn run_disk(json: bool) -> Result<()> {
     let url = cli_daemon_url();
-    let client = reqwest::blocking::Client::builder()
-        .default_headers(pdo_kernel::env::cli_headers())
-        .build()
-        .unwrap_or_default();
+    let client = http_client();
     let body = client
         .get(format!("{url}/disk/health"))
         .send()

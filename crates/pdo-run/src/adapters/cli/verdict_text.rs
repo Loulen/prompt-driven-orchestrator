@@ -27,6 +27,20 @@ pub(super) fn noop_text(command: &str, node: &str, body: &serde_json::Value) -> 
     ))
 }
 
+/// What `pdo complete` prints when the Runner answered in the daemon's place
+/// (`accepted: true`, ADR-0114): it holds the completion of `node`, which is
+/// applied once its link is back. `None` for any other success body.
+pub(super) fn accepted_text(node: &str, body: &serde_json::Value) -> Option<String> {
+    if body.get("accepted").and_then(|v| v.as_bool()) != Some(true) {
+        return None;
+    }
+    Some(format!(
+        "Completion of node {node} accepted, not applied yet: this machine's Runner has it, and \
+         PDO applies it when the Runner's link is back.\n\
+         Nothing more to do. Do NOT run `pdo fail`."
+    ))
+}
+
 /// The slug of a delivery the daemon gave up on, after recording it.
 pub(super) const DELIVERY_FAILED: &str = "delivery_failed";
 

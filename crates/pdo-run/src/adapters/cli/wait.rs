@@ -41,10 +41,7 @@ pub fn run_wait_user(
                  not sent; write them in the conversation."
             );
         }
-        let request = reqwest::blocking::Client::builder()
-            .default_headers(pdo_kernel::env::cli_headers())
-            .build()
-            .unwrap_or_default()
+        let request = http_client()
             .post(format!("{}/sessions/{id}/wait-user", cli_daemon_url()))
             .json(&serde_json::json!({ "message": message }));
         return wait_user_verdict(
@@ -63,10 +60,7 @@ pub fn run_wait_user(
     };
     let url = cli_daemon_url();
     let iter = cli_node_iter();
-    let request = reqwest::blocking::Client::builder()
-        .default_headers(pdo_kernel::env::cli_headers())
-        .build()
-        .unwrap_or_default()
+    let request = http_client()
         .post(format!("{url}/runs/{rid}/nodes/{nid}/wait-user"))
         .header(SESSION_RUN_HEADER, &rid)
         .header(SESSION_NODE_HEADER, &nid)

@@ -379,17 +379,16 @@ impl Sessions for RemoteRunner {
             node_id,
             iter,
         );
-        self.state().probes.killed(&session);
-        if let Err(e) = self.session_op(
-            &session,
-            SessionOp::ReapNode {
-                run_id: run_id.to_string(),
-                node_id: node_id.to_string(),
-                iter,
-            },
-        ) {
-            warn!("reap of {session} on Runner `{}`: {e:#}", self.name);
-        }
+        let op = SessionOp::ReapNode {
+            run_id: run_id.to_string(),
+            node_id: node_id.to_string(),
+            iter,
+        };
+        self.stopping(&session, || {
+            self.session_op(&session, op)
+                .inspect_err(|e| warn!("reap of {session} on Runner `{}`: {e:#}", self.name))
+                .is_ok()
+        });
         session
     }
 }

@@ -152,7 +152,7 @@ impl RunnerSide {
         let ended: Vec<String> = {
             let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
             let ended: Vec<String> = sessions
-                .iter()
+                .names()
                 .filter(|s| {
                     run_id.is_none()
                         || crate::application::registry::run_of_session(s).as_deref() == run_id

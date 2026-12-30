@@ -8,8 +8,9 @@ use std::time::Instant;
 use pdo_extension_api::{FrameSink, RunnerFrame};
 use tracing::{debug, info, warn};
 
-use super::RemoteRunner;
+use super::{Answered, RemoteRunner};
 use crate::application::registry::Declaration;
+use crate::application::RunnerUnreachable;
 use crate::domain::contract::wire::from_frame;
 use crate::domain::contract::{FromRunner, Reply, RunnerEvent, Sequenced, ToRunner};
 use crate::domain::folder_relay::RelayedFolder;
@@ -30,7 +31,7 @@ impl RemoteRunner {
             FromRunner::Reply { id, reply } => {
                 let pending = self.state().pending.remove(&id);
                 if let Some(pending) = pending {
-                    pending.answer(reply);
+                    pending.answer(Ok(reply));
                 }
             }
             FromRunner::Event(event) => self.on_event(event),
@@ -168,16 +169,16 @@ impl RemoteRunner {
         self.close_port_streams();
         warn!("runner link to `{}` closed: {detail}", self.name);
         for (_, pending) in pending {
-            pending.answer(Reply::err(format!(
+            pending.answer(Err(RunnerUnreachable(format!(
                 "the link to the Runner closed: {detail}"
-            )));
+            ))));
         }
     }
 }
 
 /// A reply's value, or its error.
-pub(super) fn answer(reply: Reply) -> anyhow::Result<serde_json::Value> {
-    match reply {
+pub(super) fn answer(reply: Answered) -> anyhow::Result<serde_json::Value> {
+    match reply? {
         Reply::Ok { value } => Ok(value),
         Reply::Err { message } => Err(anyhow::anyhow!(message)),
     }

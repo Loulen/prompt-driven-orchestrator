@@ -5,13 +5,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{anyhow, bail};
+use anyhow::anyhow;
 use pdo_extension_api::FrameLink;
 use tracing::warn;
 
 use super::inbound::answer;
 use super::off_workers::off_the_workers;
 use super::{Pending, RemoteRunner};
+use crate::application::RunnerUnreachable;
 use crate::domain::contract::wire::{check_frame, to_frame_in, FrameTooLarge, RequestId};
 use crate::domain::contract::{AgentReply, RunnerRequest, ToRunner};
 
@@ -35,7 +36,9 @@ impl RemoteRunner {
             warn!("runner `{}`: {e}", self.name);
             anyhow::Error::new(e)
         })?;
-        link.send(frame)?;
+        // A link that cannot send is down.
+        link.send(frame)
+            .map_err(|e| RunnerUnreachable(e.to_string()))?;
         Ok(())
     }
 
@@ -98,12 +101,17 @@ impl RemoteRunner {
         self.state().pending.remove(&id);
         match reply {
             Ok(reply) => answer(reply),
-            Err(_) => bail!(
-                "the Runner `{}` did not answer within {}s",
-                self.name,
-                timeout.as_secs()
-            ),
+            Err(_) => Err(self.silent_for(timeout).into()),
         }
+    }
+
+    /// No reply came within `timeout`.
+    fn silent_for(&self, timeout: Duration) -> RunnerUnreachable {
+        RunnerUnreachable(format!(
+            "the Runner `{}` did not answer within {}s",
+            self.name,
+            timeout.as_secs()
+        ))
     }
 
     /// One request, waited for on this thread.
@@ -139,12 +147,12 @@ impl RemoteRunner {
         self.state().pending.remove(&id);
         match reply {
             Ok(Ok(reply)) => answer(reply),
-            Ok(Err(_)) => bail!("the link to the Runner `{}` closed", self.name),
-            Err(_) => bail!(
-                "the Runner `{}` did not answer within {}s",
-                self.name,
-                timeout.as_secs()
-            ),
+            Ok(Err(_)) => Err(RunnerUnreachable(format!(
+                "the link to the Runner `{}` closed",
+                self.name
+            ))
+            .into()),
+            Err(_) => Err(self.silent_for(timeout).into()),
         }
     }
 

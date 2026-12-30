@@ -1467,7 +1467,9 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
 - **`Host::runner_lost(&RunnerId, detail)`**: the Runner is gone (its machine, its process). Every
   live node of the Runs on it is interrupted with the reason code `runner_lost`, and each of its
   Runs records the loss (`run_assigned` with `lost`); nothing is relaunched by itself, and the next
-  launch of a node of such a Run moves it first. Relaunching one asks for a new Affectation (`relaunch_of` set), resets the
+  launch of a node of such a Run moves it first. A node whose launch the Runner left unanswered (its
+  link closed first) is interrupted as `runner_unreachable`, then reads `runner_lost` once you declare
+  the loss. Relaunching a lost node asks for a new Affectation (`relaunch_of` set), resets the
   daemon's copy of the Run to the last commit the lost Runner pushed, and starts the node again
   on the new Runner, or on the embedded one. A Runner that comes back with its disk (the same
   name, its clone kept) resets its clone to that same commit: a commit it made but never pushed
@@ -1861,13 +1863,13 @@ Runner freed a place: a walk waits one second at most.
   reason)) -> NodeRelaunching` is « Relaunch node » without a person: the Run moves to the Runner a
   new Affectation names (`relaunch_of`), the node resumes its conversation from its Point de reprise
   (`RelaunchMechanism::Resumed`) or restarts (`Restarted`). The journal records your `reason`
-  (`node_relaunch_asked`). Only a node its Runner's loss interrupted: refused with a
-  `SetAsideRefusal` whose code is `node_not_interrupted` (a node at work, or one a person stopped),
-  `node_not_found` or `relaunch_refused`. A Run that ended (cancelled, failed, completed, skipped,
-  archived) stays ended, also when it ends while the relaunch is under way: `relaunch_refused`, its
-  reason naming the Run's status. Only a person reopens it (« Relaunch node »), so read the Run's
-  status before you retry on that code. The core never calls it itself (ADR-0049): counting
-  relaunches, and deciding that a silence is no proof, are yours.
+  (`node_relaunch_asked`). Only a node its Runner's loss interrupted, at work or while it launched:
+  refused with a `SetAsideRefusal` whose code is `node_not_interrupted` (a node at work, or one a
+  person stopped), `node_not_found` or `relaunch_refused`. A Run that ended (cancelled, failed,
+  completed, skipped, archived) stays ended, also when it ends while the relaunch is under way:
+  `relaunch_refused`, its reason naming the Run's status. Only a person reopens it (« Relaunch node
+  »), so read the Run's status before you retry on that code. The core never calls it itself
+  (ADR-0049): counting relaunches, and deciding that a silence is no proof, are yours.
 
 ### The Capacité of your Runners (unversioned yet)
 

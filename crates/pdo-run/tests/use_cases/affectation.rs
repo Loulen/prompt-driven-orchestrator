@@ -85,6 +85,63 @@ async fn a_run_assigned_to_a_provided_runner_reads_so_and_a_journal_without_read
     assert_eq!(state(&w, "assigned").affectation.runner, None);
 }
 
+/// CORE-732: a relaunch moves the Run before it reopens it, or is refused once
+/// moved. The Run names the Runner it is on now, and stays ended.
+#[tokio::test]
+async fn a_run_moved_while_it_is_ended_names_its_new_runner_and_stays_ended() {
+    let w = world();
+    live_worker(&w, "ended").await;
+    let on = |runner: &str, name: &str, root: &str| {
+        let mut assigned = event("ended", EventKind::RunAssigned, None);
+        assigned.payload = Some(serde_json::json!({
+            "runner": runner, "runner_name": name, "workspace_root": root,
+        }));
+        assigned
+    };
+    let halted = event("ended", EventKind::RunHalted, None);
+    for event in [on("r1", "Box 1", "/r1"), halted, on("r2", "Box 2", "/r2")] {
+        w.runs.append_event().execute(&event).await.unwrap();
+    }
+
+    let run = state(&w, "ended");
+    assert_eq!(run.status, RunStatus::Halted);
+    assert!(run.completed_at.is_some());
+    let now = &run.affectation;
+    assert_eq!(now.runner.as_deref(), Some("r2"));
+    assert_eq!(now.runner_name.as_deref(), Some("Box 2"));
+    assert_eq!(now.runner_workspace.as_deref(), Some("/r2"));
+}
+
+/// CORE-732: the launch of `worker` failed on the closed link, then its
+/// Runner was declared lost: no lap is at work any more, yet the node was lost.
+#[tokio::test]
+async fn a_runner_lost_while_it_launched_a_node_lost_that_node() {
+    let w = world();
+    live_worker(&w, "launching").await;
+    let r1 = RunnerId::new("r1");
+    w.runs.runners().record("launching", Some(r1.clone()));
+    let mut unanswered = event("launching", EventKind::NodeInterrupted, Some("worker"));
+    unanswered.payload = Some(serde_json::json!({
+        "reason_code": "runner_unreachable",
+        "reason": "runner_unreachable: the link to the Runner closed",
+    }));
+    w.runs.append_event().execute(&unanswered).await.unwrap();
+    let before = state(&w, "launching");
+    assert_eq!(
+        before.awaiting_reason_code.as_deref(),
+        Some("runner_unreachable")
+    );
+
+    w.runs.runner_lost(&r1, "its process exited").await;
+
+    let run = state(&w, "launching");
+    let reason = run.nodes["worker"].failure_reason.clone().unwrap();
+    let told = "runner_lost: the Runner r1 was declared lost by its provider (its process exited)";
+    assert!(reason.starts_with(told), "{reason}");
+    assert_eq!(run.awaiting_reason_code.as_deref(), Some(RUNNER_LOST));
+    assert_eq!(run.awaiting_reason, Some(reason));
+}
+
 #[tokio::test]
 async fn a_run_lost_between_two_nodes_is_marked_lost_too() {
     let w = world();

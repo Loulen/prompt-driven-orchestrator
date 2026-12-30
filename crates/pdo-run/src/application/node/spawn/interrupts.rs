@@ -3,11 +3,24 @@
 
 use std::path::PathBuf;
 
+use pdo_runner::application::RunnerUnreachable;
 use tracing::error;
 
 use super::*;
 use crate::application::events::append_event_with;
 use crate::domain::event;
+use crate::domain::runner_loss::RUNNER_UNREACHABLE;
+
+/// The code of a spawn that failed on `error`: [`RUNNER_UNREACHABLE`] when the
+/// Runner did not answer, for its provider may declare it lost, else
+/// `spawn_aborted`.
+pub(super) fn code_of(error: &anyhow::Error) -> &'static str {
+    if RunnerUnreachable::is_behind(error) {
+        RUNNER_UNREACHABLE
+    } else {
+        "spawn_aborted"
+    }
+}
 
 /// Interrupt a run when a node spawn aborts *before* `NodeStarted` is appended
 /// (#279 / #498, ADR-0050 §1). Reaps any orphaned sub-worktree + branch the
@@ -45,7 +58,7 @@ pub(super) async fn interrupt_spawn_before_start(
 }
 
 /// [`interrupt_spawn_before_start`] with an explicit machine `reason_code` (#601):
-/// `spawn_aborted` for a PDO-side abort, [`HARNESS_BINARY_MISSING_CODE`] when the
+/// [`code_of`] the error it failed on, [`HARNESS_BINARY_MISSING_CODE`] when the
 /// sandbox image lacks the harness binary (#708) — a distinct code, because the fix
 /// is the user's image, not a retry.
 #[allow(clippy::too_many_arguments)]
@@ -96,34 +109,11 @@ pub(super) async fn interrupt_spawn_before_start_with_code(
 /// `RunFailed`. The reap is gated on `orphan` (Some iff THIS spawn created the
 /// sub-worktree — a reuse must destroy nothing; ADR-0037 §6). The order
 /// (node-interrupt → reap) mirrors the #488 "terminal event first, reap second"
-/// convention.
-pub(super) async fn interrupt_spawn_after_start(
-    deps: SpawnDeps<'_>,
-    repo_root: &std::path::Path,
-    run_id: &str,
-    node_id: &str,
-    iter: i64,
-    orphan: Option<&(PathBuf, String)>,
-    reason: &str,
-) {
-    interrupt_spawn_after_start_with_code(
-        deps,
-        repo_root,
-        run_id,
-        node_id,
-        iter,
-        orphan,
-        "spawn_aborted",
-        reason,
-    )
-    .await
-}
-
-/// [`interrupt_spawn_after_start`] with an explicit machine `reason_code`:
-/// [`HARNESS_BINARY_MISSING_CODE`] when the Runner the node launched on has
-/// no binary for its harness.
+/// convention. `code` is the machine `reason_code`: [`code_of`] the error it
+/// failed on, or [`HARNESS_BINARY_MISSING_CODE`] when the Runner the node
+/// launched on has no binary for its harness.
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn interrupt_spawn_after_start_with_code(
+pub(super) async fn interrupt_spawn_after_start(
     deps: SpawnDeps<'_>,
     repo_root: &std::path::Path,
     run_id: &str,
@@ -154,7 +144,12 @@ pub(super) async fn interrupt_spawn_after_start_with_code(
     }
 
     // Reap ONLY what this spawn created (gated; ADR-0037 §6 — a reuse loses
-    // nothing).
+    // nothing). Not on a Runner that did not answer: the session may run there,
+    // and comes back with its Runner; a relaunch elsewhere makes the
+    // sub-worktree again.
+    if code == RUNNER_UNREACHABLE {
+        return;
+    }
     if let Some((sub_worktree_dir, sub_branch)) = orphan {
         deps.runner
             .reap_orphan_sub_worktree(repo_root, sub_worktree_dir, sub_branch);

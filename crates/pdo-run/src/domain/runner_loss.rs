@@ -7,6 +7,11 @@ use crate::domain::event::{Event, EventKind};
 /// The machine reason of a node interrupted because its Runner was lost.
 pub const RUNNER_LOST: &str = "runner_lost";
 
+/// The machine reason of a node whose launch got no answer from its Runner
+/// (its link closed): that Runner may be lost, its provider says so. Until
+/// then nothing is lost; once it does, the node was lost with it.
+pub const RUNNER_UNREACHABLE: &str = "runner_unreachable";
+
 /// The Runner a Run was on when it was declared lost (or one of its nodes
 /// interrupted as lost), if no Affectation came after: what a relaunch moves
 /// the Run away from.
@@ -45,30 +50,73 @@ pub fn runner_lost_since_assignment(events: &[Event]) -> Option<String> {
 }
 
 /// Whether the iteration `(node, iter)` was last interrupted because its
-/// Runner was lost: its conversation stayed there, no re-attach.
+/// Runner was lost: its conversation stayed there, no re-attach. A launch that
+/// Runner left unanswered counts once it is declared lost.
 pub fn iteration_lost_its_runner(events: &[Event], node_id: &str, iter: i64) -> bool {
-    events
-        .iter()
-        .rev()
-        .find(|e| {
-            e.kind == EventKind::NodeInterrupted
-                && e.node_id.as_deref() == Some(node_id)
-                && e.iter.unwrap_or(1) == iter
-        })
-        .and_then(|e| e.payload.as_ref())
-        .and_then(|p| p.get("reason_code"))
-        .and_then(|v| v.as_str())
-        == Some(RUNNER_LOST)
+    let Some(at) = last_interruption(events, node_id, iter) else {
+        return false;
+    };
+    match text(&events[at], "reason_code") {
+        Some(RUNNER_LOST) => true,
+        Some(RUNNER_UNREACHABLE) => loss_behind(events, at).is_some(),
+        _ => false,
+    }
+}
+
+/// Why the iteration `(node, iter)` was last interrupted, as people read it:
+/// the reason its interruption gives or, for a launch its Runner left
+/// unanswered, the loss of that Runner once declared.
+pub fn interruption_reason(events: &[Event], node_id: &str, iter: i64) -> Option<String> {
+    let at = last_interruption(events, node_id, iter)?;
+    if text(&events[at], "reason_code") == Some(RUNNER_UNREACHABLE) {
+        if let Some(lost) = loss_behind(events, at) {
+            let runner = text(lost, "runner_name").or_else(|| text(lost, "runner"));
+            let detail = text(lost, "lost").unwrap_or_default();
+            return Some(lost_reason(runner.unwrap_or_default(), detail));
+        }
+    }
+    text(&events[at], "reason").map(String::from)
+}
+
+/// The reason of a node interrupted by the loss of the Runner people read as
+/// `runner`, declared for `detail`.
+pub fn lost_reason(runner: &str, detail: &str) -> String {
+    format!(
+        "{RUNNER_LOST}: the Runner {runner} was declared lost by its provider ({detail}); \
+         relaunch the node to resume it from its last turn end, on the Runner its provider \
+         gives the Run"
+    )
+}
+
+/// Where `events` last interrupt the iteration `(node, iter)`.
+fn last_interruption(events: &[Event], node_id: &str, iter: i64) -> Option<usize> {
+    events.iter().rposition(|e| {
+        e.kind == EventKind::NodeInterrupted
+            && e.node_id.as_deref() == Some(node_id)
+            && e.iter.unwrap_or(1) == iter
+    })
+}
+
+/// The loss (its `RunAssigned`) of the Runner that `events[at]` found
+/// unreachable: already recorded then, or the next thing recorded of the
+/// Run's Affectation. A Run that moved first did not lose it.
+fn loss_behind(events: &[Event], at: usize) -> Option<&Event> {
+    let assigned = |e: &&Event| e.kind == EventKind::RunAssigned;
+    let in_force = events[..at].iter().rev().find(assigned);
+    let next = events[at + 1..].iter().find(assigned);
+    let mut around = in_force.into_iter().chain(next);
+    around.find(|e| text(e, "lost").is_some())
+}
+
+/// The text `event` gives under `key`.
+fn text<'a>(event: &'a Event, key: &str) -> Option<&'a str> {
+    event.payload.as_ref()?.get(key)?.as_str()
 }
 
 /// The Runner the iteration `(node, iter)` was on when it was interrupted by
 /// that Runner's loss: the one the last Affectation before it named.
 pub fn runner_lost_by(events: &[Event], node_id: &str, iter: i64) -> Option<String> {
-    let lost_at = events.iter().rposition(|e| {
-        e.kind == EventKind::NodeInterrupted
-            && e.node_id.as_deref() == Some(node_id)
-            && e.iter.unwrap_or(1) == iter
-    })?;
+    let lost_at = last_interruption(events, node_id, iter)?;
     events[..lost_at]
         .iter()
         .rev()
@@ -166,6 +214,51 @@ mod tests {
         let events = [on("r1"), lost, on("r2")];
         assert_eq!(runner_lost_by(&events, "n", 1).as_deref(), Some("r1"));
         assert_eq!(runner_lost_by(&events, "other", 1), None);
+    }
+
+    /// The launch of `n` was left unanswered by `r1`; its loss is recorded
+    /// after that, or before when the node had not started.
+    #[test]
+    fn a_launch_its_runner_left_unanswered_is_lost_once_that_runner_is() {
+        let on = |payload| ev(EventKind::RunAssigned, payload);
+        let assigned = on(serde_json::json!({ "runner": "r1" }));
+        let lost = on(serde_json::json!({
+            "runner": "r1", "runner_name": "Box 1", "lost": "its process exited",
+        }));
+        let moved = on(serde_json::json!({ "runner": "r2", "relaunch_of": "r1" }));
+        let gone = |code: &str| {
+            let reason = format!("{code}: the link closed");
+            ev(EventKind::NodeInterrupted, interrupt_payload(code, reason))
+        };
+        let unanswered = gone(RUNNER_UNREACHABLE);
+        let is_lost = |events: &[Event]| iteration_lost_its_runner(events, "n", 1);
+        let reason = |events: &[Event]| interruption_reason(events, "n", 1).unwrap();
+
+        let undeclared = [assigned.clone(), unanswered.clone()];
+        assert!(!is_lost(&undeclared));
+        assert_eq!(reason(&undeclared), "runner_unreachable: the link closed");
+        for log in [
+            vec![assigned.clone(), unanswered.clone(), lost.clone()],
+            vec![assigned.clone(), lost.clone(), unanswered.clone()],
+            // Still so once the Run moved, or its Runner came back.
+            vec![
+                assigned.clone(),
+                unanswered.clone(),
+                lost.clone(),
+                moved.clone(),
+            ],
+        ] {
+            assert!(is_lost(&log), "{log:?}");
+            let told = "runner_lost: the Runner Box 1 was declared lost by its provider \
+                        (its process exited)";
+            assert!(reason(&log).starts_with(told), "{}", reason(&log));
+        }
+        // It moved without a loss; what `r2` does later is not its concern.
+        let r2_lost = on(serde_json::json!({ "runner": "r2", "lost": "gone" }));
+        let later = [assigned.clone(), unanswered, moved, r2_lost];
+        assert!(!is_lost(&later));
+        // A launch that failed for another reason was not lost.
+        assert!(!is_lost(&[assigned, gone("spawn_aborted"), lost]));
     }
 
     /// The journal of a Run on `r1` whose node `n` was interrupted by the

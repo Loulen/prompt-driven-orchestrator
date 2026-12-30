@@ -12,7 +12,7 @@ use crate::provided_runner::{
 };
 use crate::provided_runner_resume_point::{holds_a_conversation, lose_the_runner, RUNNER_B};
 use crate::provided_runner_tentative::{pid_of, runs, tentatives, TAIL};
-use crate::test_extension::runners::RUNNER;
+use crate::test_extension::runners::{RunnerSetup, RUNNER};
 
 /// How the core starts the lost `w` again.
 #[derive(Clone, Copy, PartialEq)]
@@ -34,6 +34,14 @@ const ENDLESS: &str = "#!/usr/bin/env bash\nset -euo pipefail\n\
 /// `w` at work on [`RUNNER`], its workspace there; a relaunch goes to
 /// [`RUNNER_B`].
 async fn at_work(path: Path) -> (Fixture, String, std::path::PathBuf) {
+    at_work_with(path, |_| {}).await
+}
+
+/// [`at_work`], the Runners set up by `tweak`.
+async fn at_work_with(
+    path: Path,
+    tweak: impl FnOnce(&mut RunnerSetup),
+) -> (Fixture, String, std::path::PathBuf) {
     let (yaml, prompt): (&'static str, &str) = match path {
         Path::Script => (
             AGENT_YAML.replace("type: agent", "type: script").leak(),
@@ -46,6 +54,7 @@ async fn at_work(path: Path) -> (Fixture, String, std::path::PathBuf) {
         setup.completion_wait_ms = 1_500;
         setup.relaunch_to = Some(RUNNER_B.to_string());
         setup.exit_stops_its_sessions = true;
+        tweak(setup);
     })
     .await;
     let run_id = create_run(&f.daemon).await;
@@ -145,18 +154,31 @@ async fn an_agent_resumed_after_the_cancel_leaves_the_run_cancelled() {
     relaunched_after_the_cancel(Path::AgentResume).await;
 }
 
-/// A person's « Relaunch node »: the Run runs again, `w` at work.
-async fn a_person_relaunches(f: &Fixture, run_id: &str) {
+/// The Run names the Runner it moved to, and its clone there.
+async fn on_runner_b(f: &Fixture, run_id: &str) {
+    let run = run_state(&f.daemon, run_id).await;
+    assert_eq!(run["runner"], RUNNER_B, "{run:#}");
+    assert_eq!(run["runner_name"], RUNNER_B, "{run:#}");
+    let clone = run["runner_workspace"].as_str().unwrap();
+    assert!(clone.contains(RUNNER_B), "{clone}");
+}
+
+/// A person's « Relaunch node »: the Run runs again on [`RUNNER_B`], `w` at
+/// work. Its new Tentative (`<iter>.<attempt>`) and the pid of its session.
+async fn a_person_relaunches(f: &Fixture, run_id: &str) -> (String, u32) {
     let (status, body) = post(f, &format!("/runs/{run_id}/nodes/w/retry"), json!({})).await;
     assert_eq!(status, 200, "{body}");
     wait_node(&f.daemon, run_id, "w", "running").await;
     assert_eq!(run_state(&f.daemon, run_id).await["status"], "running");
+    on_runner_b(f, run_id).await;
     let log = events(&f.daemon, run_id).await;
     let started: Vec<&Value> = log.iter().filter(|e| e["kind"] == "node_started").collect();
     assert_eq!(started.len(), 2, "one session more: {started:?}");
     let attempt = started[1]["payload"]["attempt"].as_i64().unwrap_or(1);
-    let pid = pid_of(f, &format!("{}.{attempt}", started[1]["iter"])).await;
+    let tentative = format!("{}.{attempt}", started[1]["iter"]);
+    let pid = pid_of(f, &tentative).await;
     assert!(runs(pid), "its session is live");
+    (tentative, pid)
 }
 
 async fn cancelled_during_the_relaunch(path: Path) {
@@ -181,6 +203,8 @@ async fn cancelled_during_the_relaunch(path: Path) {
     stays_cancelled(&f, &run_id).await;
     let log = log(&f, &run_id).await;
     assert!(log.contains(&"node_relaunch_asked".to_string()), "{log:?}");
+    // Moved before it was refused: its clone is there, and it says so.
+    on_runner_b(&f, &run_id).await;
 
     a_person_relaunches(&f, &run_id).await;
 }
@@ -212,6 +236,31 @@ async fn a_person_reopens_a_cancelled_run_by_relaunching_its_lost_agent() {
     let (f, run_id) = interrupted(Path::AgentResume).await;
     cancel(&f, &run_id).await;
     a_person_relaunches(&f, &run_id).await;
+}
+
+/// The Run a person reopened on [`RUNNER_B`] is that Runner's: presumed lost
+/// then back, it gets its node back, its session not stopped as a stranger's.
+#[tokio::test]
+async fn a_reopened_run_gets_its_node_back_from_its_new_runner() {
+    let (f, run_id, clone) = at_work_with(Path::AgentRestart, |s| s.relink_signals = true).await;
+    lose_the_runner(&f, &run_id, &clone).await;
+    cancel(&f, &run_id).await;
+    let (_, pid) = a_person_relaunches(&f, &run_id).await;
+
+    assert!(f.control.runners.presume_lost(RUNNER_B));
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !events(&f.daemon, &run_id)
+        .await
+        .iter()
+        .any(|e| e["kind"] == "node_started" && e["payload"]["back"] == true)
+    {
+        assert!(Instant::now() < deadline, "w never ran on again");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+    assert!(runs(pid), "its session was stopped");
+    on_runner_b(&f, &run_id).await;
 }
 
 /// Cancelled at work, `w` is stopped, not lost: the later loss of its Runner

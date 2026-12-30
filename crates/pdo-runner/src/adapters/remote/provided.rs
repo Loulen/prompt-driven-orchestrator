@@ -14,7 +14,7 @@ use super::runs::RunOnRunner;
 use super::RemoteRunner;
 use crate::adapters::files;
 use crate::application::registry::{PortConnection, PortRefused, ProvidedRunner};
-use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge};
+use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge, RunnerUnreachable};
 use crate::domain::contract::{
     AgentReply, CloneState, ConversationQuery, DeclaredSession, PrepareRun, RunPrepared,
     RunnerEvent, RunnerRequest, Sequenced, ToRunner,
@@ -158,10 +158,10 @@ impl ProvidedRunner for RemoteRunner {
             link.close();
         }
         for (_, pending) in pending {
-            pending.answer(crate::domain::contract::Reply::err(format!(
+            pending.answer(Err(RunnerUnreachable(format!(
                 "the Runner `{}` was declared lost: {detail}",
                 self.name
-            )));
+            ))));
         }
     }
 

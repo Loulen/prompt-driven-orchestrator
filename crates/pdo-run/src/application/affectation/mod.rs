@@ -27,6 +27,7 @@ use crate::application::paths::effective_repo_root;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::projection;
 use crate::domain::projection::interrupt_payload;
+use crate::domain::runner_loss::lost_reason;
 use crate::domain::state::LapAtWork;
 use crate::Runs;
 
@@ -309,14 +310,7 @@ impl Runs {
                     kind: EventKind::NodeInterrupted,
                     node_id: Some(node_id.clone()),
                     iter: Some(iter),
-                    payload: Some(interrupt_payload(
-                        RUNNER_LOST,
-                        format!(
-                            "{RUNNER_LOST}: the Runner {name} was declared lost by its \
-                             provider ({detail}); relaunch the node to resume it from its \
-                             last turn end, on the Runner its provider gives the Run"
-                        ),
-                    )),
+                    payload: Some(interrupt_payload(RUNNER_LOST, lost_reason(&name, detail))),
                 };
                 // Through the guard: a node that settled meanwhile is a no-op.
                 if let Err(e) = append_event(self, &event).await {

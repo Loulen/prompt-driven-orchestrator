@@ -74,7 +74,12 @@ pub(super) struct FakeEnd {
     /// What the fake Runner sends just before it answers the stop of a
     /// session (CORE-727).
     pub(super) before_stop_reply: Mutex<Option<FromRunner>>,
+    /// Called with each request as it reaches the fake Runner, before it is
+    /// recorded and answered.
+    pub(super) on_request: Mutex<Option<OnRequest>>,
 }
+
+pub(super) type OnRequest = Arc<dyn Fn(&RunnerRequest) + Send + Sync>;
 
 impl FakeEnd {
     fn new() -> Arc<Self> {

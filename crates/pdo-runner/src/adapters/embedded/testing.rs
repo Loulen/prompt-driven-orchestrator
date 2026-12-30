@@ -25,6 +25,8 @@ pub struct FakeTmux {
     /// Run once, right after a session is found absent: what happens between
     /// a probe and what its reader makes of it.
     pub once_absent: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// What a terminal runs in place of `tmux attach`.
+    pub attach: Mutex<Option<Vec<String>>>,
 }
 
 impl Tmux for FakeTmux {
@@ -103,7 +105,8 @@ impl Tmux for FakeTmux {
         true
     }
     fn attach_argv(&self, name: &str, _: bool) -> Vec<String> {
-        vec!["tmux".into(), "attach".into(), "-t".into(), name.into()]
+        let instead = self.attach.lock().unwrap().clone();
+        instead.unwrap_or_else(|| vec!["tmux".into(), "attach".into(), "-t".into(), name.into()])
     }
     fn attach_command(&self, name: &str) -> String {
         format!("tmux attach -t {name}")

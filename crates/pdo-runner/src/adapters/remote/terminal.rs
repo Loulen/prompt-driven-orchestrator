@@ -6,6 +6,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use pdo_extension_api::FrameLink;
 use pdo_session::application::ports::RemoteTerminal;
 
 use super::RemoteRunner;
@@ -17,7 +18,9 @@ use crate::domain::contract::{RunnerRequest, ToRunner};
 /// launch was answered.
 const LAUNCH_POLL: Duration = Duration::from_millis(200);
 
-/// The size of a terminal: the browser's last one.
+/// The size of a terminal: the browser's last one. Held while it is sent, by
+/// an open as by a resize: a new size never leaves before the open that
+/// carries the one it replaces (CORE-727).
 type Size = Arc<Mutex<(u16, u16)>>;
 
 impl RemoteRunner {
@@ -41,7 +44,7 @@ impl RemoteRunner {
         if self.session_in_launch(session) {
             self.open_once_launched(stream, session.to_string(), size.clone());
         } else {
-            self.notify(&link, terminal_open(stream, session, &size));
+            self.send_terminal_open(&link, stream, session, &size);
         }
         let (input, resize, close) = (self.me.clone(), self.me.clone(), self.me.clone());
         Some(RemoteTerminal {
@@ -55,7 +58,8 @@ impl RemoteRunner {
                 })
             }),
             resize: Box::new(move |cols, rows| {
-                *size.lock().unwrap_or_else(|e| e.into_inner()) = (cols, rows);
+                let mut size = size.lock().unwrap_or_else(|e| e.into_inner());
+                *size = (cols, rows);
                 if let Some(r) = resize.upgrade() {
                     r.send(&ToRunner::TerminalResize { stream, cols, rows });
                 }
@@ -84,7 +88,7 @@ impl RemoteRunner {
                 if !runner.session_in_launch(&session) {
                     match runner.link() {
                         Ok(link) => {
-                            runner.notify(&link, terminal_open(stream, &session, &size));
+                            runner.send_terminal_open(&link, stream, &session, &size);
                             // Closed while it opened: its close went before.
                             if !runner.state().streams.contains_key(&stream) {
                                 runner.send(&ToRunner::TerminalClose { stream });
@@ -101,15 +105,25 @@ impl RemoteRunner {
             }
         });
     }
-}
 
-/// The opening of terminal `stream` on `session` at `size`.
-fn terminal_open(stream: StreamId, session: &str, size: &Size) -> RunnerRequest {
-    let (cols, rows) = *size.lock().unwrap_or_else(|e| e.into_inner());
-    RunnerRequest::TerminalOpen {
-        stream,
-        session: session.to_string(),
-        cols,
-        rows,
+    /// Ask the Runner to open terminal `stream` on `session` at `size`.
+    fn send_terminal_open(
+        &self,
+        link: &Arc<dyn FrameLink>,
+        stream: StreamId,
+        session: &str,
+        size: &Size,
+    ) {
+        let size = size.lock().unwrap_or_else(|e| e.into_inner());
+        let (cols, rows) = *size;
+        self.notify(
+            link,
+            RunnerRequest::TerminalOpen {
+                stream,
+                session: session.to_string(),
+                cols,
+                rows,
+            },
+        );
     }
 }

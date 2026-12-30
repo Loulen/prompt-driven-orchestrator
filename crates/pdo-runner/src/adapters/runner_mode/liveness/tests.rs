@@ -5,12 +5,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use pdo_extension_api::RunnerModeArgs;
 use pdo_session::application::ports::Tmux;
 
 use super::super::handle::handle;
-use super::super::{CurrentLink, RunnerModeOptions, RunnerSide};
-use crate::adapters::embedded::testing::{runner, FakeTmux, LossySink};
+use super::super::tests::side_over;
+use super::super::RunnerSide;
+use crate::adapters::embedded::testing::{FakeTmux, LossySink};
 use crate::domain::contract::{
     AttemptKey, Iterations, NodeCommand, NodeTail, Reply, RunnerEvent, RunnerRequest, SessionOp,
     SessionProbe,
@@ -30,22 +30,11 @@ struct Rig {
 impl Rig {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().to_string_lossy().to_string();
-        let options =
-            RunnerModeOptions::from_args(&RunnerModeArgs::new(vec!["--root".into(), root]))
-                .unwrap();
         let (tmux, sent) = (
             Arc::new(FakeTmux::default()),
             Arc::new(LossySink::default()),
         );
-        let side = Arc::new(RunnerSide::new(
-            options,
-            runner(tmux.clone(), sent.clone()),
-            tmux.clone(),
-            Arc::new(CurrentLink::default()),
-            dir.path().to_path_buf(),
-            None,
-        ));
+        let side = side_over(dir.path(), tmux.clone(), sent.clone());
         Self {
             side,
             tmux,

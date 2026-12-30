@@ -1,12 +1,34 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use pdo_extension_api::{ReferenceRepos, RunnerModeArgs};
 
 use super::liveness::dead_pane_grace;
-use super::RunnerModeOptions;
+use super::{CurrentLink, RunnerModeOptions, RunnerSide};
+use crate::adapters::embedded::testing::{runner, FakeTmux};
+use crate::application::transport::EventSink;
 
 fn args(list: &[&str]) -> RunnerModeArgs {
     RunnerModeArgs::new(list.iter().map(|s| s.to_string()).collect())
+}
+
+/// A Runner's state under `root`, over `tmux`, its reliable events in `sent`,
+/// linked to nobody.
+pub(super) fn side_over(
+    root: &std::path::Path,
+    tmux: Arc<FakeTmux>,
+    sent: Arc<dyn EventSink>,
+) -> Arc<RunnerSide> {
+    let options =
+        RunnerModeOptions::from_args(&args(&["--root", &root.to_string_lossy()])).unwrap();
+    Arc::new(RunnerSide::new(
+        options,
+        runner(tmux.clone(), sent),
+        tmux,
+        Arc::new(CurrentLink::default()),
+        root.to_path_buf(),
+        None,
+    ))
 }
 
 #[test]
@@ -60,7 +82,6 @@ impl pdo_extension_api::FrameLink for Mute {
 #[tokio::test]
 async fn a_closed_link_is_opened_again_and_the_runner_stops_only_when_it_cannot_be() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Arc;
     let dir = tempfile::tempdir().unwrap();
     let options = RunnerModeOptions::from_args(&args(&[
         "--root",

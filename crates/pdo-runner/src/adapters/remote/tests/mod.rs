@@ -19,6 +19,7 @@ mod secrets;
 mod seed;
 mod sent_files;
 mod stopped_session;
+mod terminal;
 mod transcript_relay;
 
 use fake::*;

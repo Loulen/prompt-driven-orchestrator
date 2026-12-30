@@ -34,6 +34,10 @@ impl FrameLink for FakeLink {
         }
         match from_frame::<ToRunner>(frame) {
             Ok(ToRunner::Request { id, request }) => {
+                let on_request = self.0.on_request.lock().unwrap().clone();
+                if let Some(on_request) = on_request {
+                    on_request(&request);
+                }
                 if matches!(*request, RunnerRequest::Hello(_)) {
                     let probed = self.0.declares_on_hello.lock().unwrap().take();
                     if let Some(harnesses) = probed {

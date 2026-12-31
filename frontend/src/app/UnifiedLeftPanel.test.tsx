@@ -1974,7 +1974,10 @@ describe("UnifiedLeftPanel — run-level controls (#110)", () => {
       if (archived) daemon.archived = [runRow(status)];
       renderPanel({ runs: archived ? [] : [runRow(status)] });
       if (archived) fireEvent.click(await screen.findByTestId("run-archived-chevron"));
-      fireEvent.click(await screen.findByTestId("run-row-menu"));
+      // The menu listens to its trigger only once its effects ran, after the row is
+      // drawn: a click before that is lost. `aria-expanded` appears with them.
+      await waitFor(() => expect(screen.getByTestId("run-row-menu")).toHaveAttribute("aria-expanded", "false"));
+      fireEvent.click(screen.getByTestId("run-row-menu"));
       expect(await screen.findByTestId("run-menu-copy-id")).toBeInTheDocument();
       expect(screen.queryByTestId("run-menu-retry-all")).not.toBeInTheDocument();
     });

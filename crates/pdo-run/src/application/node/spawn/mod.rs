@@ -22,6 +22,7 @@ use agent::NodeAgent;
 mod guards;
 mod harness;
 mod interrupts;
+pub(crate) use interrupts::launch_failed;
 mod launch;
 pub(crate) use launch::iterations_of;
 mod reserve;

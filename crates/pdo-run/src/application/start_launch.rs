@@ -14,7 +14,9 @@ use tracing::{error, info, warn};
 use crate::application::admission_count::count_global_live_sessions;
 use crate::application::events::{append_event, load_projected};
 use crate::application::node::primitives as node_primitives;
-use crate::application::node::spawn::{agent, SpawnContext, SpawnDeps};
+use crate::application::node::spawn::{
+    agent, launch_failed, SpawnContext, SpawnDeps, SpawnOutcome,
+};
 use crate::application::paths::{effective_repo_root, run_worktree};
 use crate::application::rearm_sandbox::Rearmed;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
@@ -93,6 +95,12 @@ pub(super) fn already_running() -> Response {
 pub(super) fn refused(reason: String) -> Response {
     let error = Json(serde_json::json!({ "error": reason }));
     (StatusCode::BAD_REQUEST, error).into_response()
+}
+
+/// The `500` of a Start whose session could not be opened, for `reason`.
+fn failed(reason: String) -> Response {
+    let error = Json(serde_json::json!({ "error": reason }));
+    (StatusCode::INTERNAL_SERVER_ERROR, error).into_response()
 }
 
 /// `rearmed` is taken once the re-open is written.
@@ -237,8 +245,8 @@ async fn reserve_and_launch(
 
     // Reserve, THEN spawn (ADR-0038). Spawning first leaves a live session with no
     // `NodeStarted` in the log, and the orphan sweep kills exactly that. Appending
-    // first also means a rejected append leaves no orphan session; the residual risk
-    // (append landed, spawn failed) is what `spawn_node` has always carried.
+    // first also means a rejected append leaves no orphan session; a spawn that
+    // fails then is recorded and answered as `spawn_node`'s is.
     if let Some(spawn) = &result.spawn {
         match spawn.execute(state.runner()) {
             // CORE-61: the session is up, started by the Run's creator. The
@@ -266,7 +274,15 @@ async fn reserve_and_launch(
                     }
                 }
             }
-            Err(e) => error!("failed to spawn tmux session: {e}"),
+            Err(e) => {
+                let deps = SpawnDeps::from_state(state);
+                let made = spawn.created.as_ref();
+                return match launch_failed(deps, &spawn.command, made, e).await {
+                    SpawnOutcome::Failed { reason } => failed(reason),
+                    // Its session is up already: another launch won.
+                    _ => already_running(),
+                };
+            }
         }
     }
 

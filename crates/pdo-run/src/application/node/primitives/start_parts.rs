@@ -64,7 +64,10 @@ pub struct StartNodeParams<'a> {
 pub struct StartNodeSpawn {
     pub session_name: String,
     /// The Commande de nœud the Runner launches (CORE-387).
-    pub(super) command: NodeCommand,
+    pub(in crate::application) command: NodeCommand,
+    /// The sub-worktree and its branch this start made, reaped should the
+    /// launch fail.
+    pub(in crate::application) created: Option<(PathBuf, String)>,
 }
 
 impl StartNodeSpawn {
@@ -72,8 +75,9 @@ impl StartNodeSpawn {
     /// appended** (ADR-0038) — see the type's doc-comment.
     ///
     /// The deliberate trade: if the append succeeds and this fails, the run has a
-    /// `NodeStarted` with no session — a *visible* failure (ADR-0032 makes session
-    /// death loud) rather than the silent orphan of the other order.
+    /// `NodeStarted` with no session, which the caller records
+    /// ([`crate::application::node::spawn::launch_failed`]) rather than the silent
+    /// orphan of the other order.
     pub fn execute(&self, runner: &dyn Runner) -> Result<Sequenced, LaunchError> {
         runner.launch_node(&self.command)
     }

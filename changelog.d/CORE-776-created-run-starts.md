@@ -11,4 +11,6 @@ api: patch
   extension authors: `on_create` and `on_create_with_data` may come twice for the same Run, and the
   reference now says so.
 - A node that could not be launched says why, down to the first cause. On a Runner provided by an
-  extension, the reason used to stop at `seed batch 1/1 of run ...`.
+  extension, the reason used to stop at `seed batch 1/1 of run ...`. A node started by hand (the
+  Start button, `pdo node start`) now says it too, at once: it used to answer "started", then to
+  show "session_died" with a wrong cause.

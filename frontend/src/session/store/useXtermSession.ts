@@ -33,6 +33,7 @@ import {
 import { openProbedSocket, type ProbedSocket } from "../../shared/http/probedSocket";
 import { wireLayout } from "./xtermLayout";
 import { wirePointerAndKeys } from "./xtermPointer";
+import { wireSelection } from "./xtermSelection";
 import { usePtyRefusal } from "./usePtyRefusal";
 
 /** The `performance` mark of a terminal's first byte. */
@@ -200,9 +201,7 @@ export function useXtermSession(
     // #772 / #788: the mouse, the clipboard keys and the wheel of the pane.
     const stopPointer = wirePointerAndKeys(term, container);
 
-    const selectionDisposable = term.onSelectionChange(() => {
-      setHasSelection(term.hasSelection());
-    });
+    const stopSelection = wireSelection(term, setHasSelection);
 
     // #617: a frozen pane opens **no** socket. Attaching a PTY to a session the
     // daemon already reaped is what put tmux's `can't find session:` on the primary
@@ -332,7 +331,7 @@ export function useXtermSession(
 
     return () => {
       stopPointer();
-      selectionDisposable.dispose();
+      stopSelection();
       setHasSelection(false);
       resizeObserver.disconnect();
       inputDisposable.dispose();

@@ -15,6 +15,10 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.146.10
+
+- In a terminal, "Copy selection" can be pressed again when you select the same text a second time, after a copy or after typing.
+
 ## 2.146.9
 
 - On the Review page, a comment being typed is no longer lost when the text of the file arrives or

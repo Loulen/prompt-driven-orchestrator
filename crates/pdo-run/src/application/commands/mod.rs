@@ -20,6 +20,7 @@ mod cancel;
 mod closed_loop;
 mod completion;
 mod conversation;
+mod edited_laps;
 mod hand_over;
 mod lifecycle;
 mod loops;
@@ -38,6 +39,7 @@ mod skip;
 
 use answer::Standing;
 pub(crate) use conversation::conversation_on_disk;
+pub(crate) use edited_laps::apply_edited_laps;
 pub use parse::RunCommandRequest;
 use parse::*;
 use reeval::*;

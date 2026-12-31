@@ -1,10 +1,12 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { Node, NodeProps } from "@xyflow/react";
 import { LoopRegionNode, type LoopRegionNodeData } from "./LoopRegionNode";
 import { useEditStore } from "../store/editStore";
 import { endRegion } from "../../run/api/commands";
+import { loopPipeline, outOfLaps } from "../model/loopDecision.fixture";
+import { loopDecision } from "../model/loopDecision";
 import type { LoopRegion } from "../../shared/generated/LoopRegion";
 import type { EditorNodeDef, EditorPipelineDef } from "../model/pipeline";
 
@@ -172,54 +174,55 @@ describe("LoopRegionNode header (slim card #149 / #150)", () => {
   });
 });
 
-describe("LoopRegionNode — route from manager (#152)", () => {
-  beforeEach(() => {
-    mockEndRegion.mockClear();
-  });
+describe("LoopRegionNode — a loop that waits for a person (CORE-753)", () => {
+  const decision = () => {
+    const run = outOfLaps();
+    return { run, loop: loopDecision(loopPipeline(), run, "review-loop")! };
+  };
 
-  it("offers no manager affordance while the region is not exhausted", () => {
+  it("offers nothing while the Run does not wait for the loop", () => {
     render(
       <Wrapper>
         <LoopRegionNode {...props({ exhausted: false, runId: "run-1" })} />
       </Wrapper>,
     );
-    expect(
-      screen.queryByTestId("loop-region-route-from-manager"),
-    ).toBeNull();
+    expect(screen.queryByTestId("loop-region-block")).toBeNull();
   });
 
-  it("offers 'route from manager' on an exhausted-unrouted region of a live run", () => {
+  it("offers the banner's three buttons on its frame, and no « Route from manager »", () => {
+    render(
+      <Wrapper>
+        <LoopRegionNode {...props({ exhausted: true, runId: "run-1", decision: decision() })} />
+      </Wrapper>,
+    );
+    const block = screen.getByTestId("loop-region-block");
+    expect(within(block).getAllByRole("button").map((b) => b.textContent)).toEqual(["Add laps…", "Continue to Ship", "Cancel run"]);
+    expect(screen.queryByText(/route from manager/i)).toBeNull();
+  });
+
+  it("keeps the clicks of its buttons and of their windows from the canvas", () => {
+    const onCanvas = vi.fn();
+    render(
+      <div onClick={onCanvas} onKeyDown={onCanvas}>
+        <Wrapper>
+          <LoopRegionNode {...props({ exhausted: true, runId: "run-1", decision: decision() })} />
+        </Wrapper>
+      </div>,
+    );
+    fireEvent.click(screen.getByTestId("loop-add-laps"));
+    fireEvent.click(screen.getByTestId("add-laps-input"));
+    fireEvent.keyDown(screen.getByTestId("add-laps-input"), { key: "Backspace" });
+    expect(onCanvas).not.toHaveBeenCalled();
+  });
+
+  it("only says so on an old log that names no loop", () => {
     render(
       <Wrapper>
         <LoopRegionNode {...props({ exhausted: true, runId: "run-1" })} />
       </Wrapper>,
     );
-    const btn = screen.getByTestId("loop-region-route-from-manager");
-    expect(btn).toBeTruthy();
-    expect(btn.textContent?.toLowerCase()).toContain("route from manager");
-  });
-
-  it("ends the region by id when the affordance is triggered", () => {
-    render(
-      <Wrapper>
-        <LoopRegionNode
-          {...props({ exhausted: true, runId: "run-1", regionId: "review_loop" })}
-        />
-      </Wrapper>,
-    );
-    fireEvent.click(screen.getByTestId("loop-region-route-from-manager"));
-    expect(mockEndRegion).toHaveBeenCalledWith("run-1", "review_loop");
-  });
-
-  it("shows no affordance with no live run id (template view)", () => {
-    render(
-      <Wrapper>
-        <LoopRegionNode {...props({ exhausted: true, runId: null })} />
-      </Wrapper>,
-    );
-    expect(
-      screen.queryByTestId("loop-region-route-from-manager"),
-    ).toBeNull();
+    expect(screen.getByTestId("loop-region-block")).toHaveTextContent("out of laps");
+    expect(within(screen.getByTestId("loop-region-block")).queryByRole("button")).toBeNull();
   });
 });
 
@@ -252,7 +255,7 @@ describe("LoopRegionNode — box / chrome layer split (#455)", () => {
     expect(box.style.width).not.toBe("");
     expect(screen.queryByTestId("loop-region-header")).toBeNull();
     expect(screen.queryByTestId("loop-region-block")).toBeNull();
-    expect(screen.queryByTestId("loop-region-route-from-manager")).toBeNull();
+    expect(screen.queryByTestId("loop-decision")).toBeNull();
   });
 
   it("the chrome layer draws the chips and NO rectangle over the cards", () => {

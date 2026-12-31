@@ -15,6 +15,7 @@ mod commands;
 mod cut_by_end;
 mod dead_last_branch;
 mod disk_health;
+mod edited_cap;
 mod empty_list;
 mod end_by_node;
 mod end_race;

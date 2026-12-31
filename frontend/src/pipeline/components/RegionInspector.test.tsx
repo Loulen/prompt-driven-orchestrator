@@ -1,7 +1,8 @@
-import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import RegionInspector from "./RegionInspector";
 import { useEditStore } from "../store/editStore";
+import { loopPipeline, onLap2, outOfLaps } from "../model/loopDecision.fixture";
 import type { LoopRegion } from "../../shared/generated/LoopRegion";
 import type { EditorNodeDef, EditorPipelineDef } from "../model/pipeline";
 import type { RunState } from "../../shared/generated/RunState";
@@ -429,5 +430,59 @@ describe("RegionInspector — a $var bound on a Run (CORE-624)", () => {
     selectVarLoop();
     render(<RegionInspector runState={null} />);
     expect(screen.getByText(/review_loop · max \$max_iter/)).toBeInTheDocument();
+  });
+});
+
+describe("RegionInspector — the laps of a loop on a Run (CORE-753)", () => {
+  function selectLoop(maxIter = 5, dirty = false) {
+    selectRegion([], "review-loop");
+    const tab = useEditStore.getState().openTabs[0];
+    useEditStore.setState({ openTabs: [{ ...tab, dirty, pipeline: loopPipeline(["ship"], maxIter) }] });
+  }
+
+  it("says the lap it is on and takes laps from the first one, on a followed Run too", () => {
+    selectLoop();
+    render(<RegionInspector runState={onLap2()} locked />);
+    expect(screen.getByTestId("region-laps-count")).toHaveTextContent("2 of 5");
+    expect(screen.queryByTestId("loop-continue")).toBeNull();
+    // Its bounds are locked, not the laps.
+    expect(screen.getByTestId("region-max-iter")).toBeDisabled();
+    expect(screen.getByTestId("loop-add-laps")).toBeEnabled();
+    fireEvent.click(screen.getByTestId("loop-add-laps"));
+    fireEvent.change(screen.getByTestId("add-laps-input"), { target: { value: "2" } });
+    expect(screen.getByTestId("add-laps-reach")).toHaveTextContent("On lap 2, up to lap 7");
+  });
+
+  it("offers the three choices once the Run waits for it", () => {
+    selectLoop();
+    render(<RegionInspector runState={outOfLaps()} locked />);
+    const laps = within(screen.getByTestId("region-laps"));
+    expect(laps.getAllByRole("button").map((b) => b.textContent)).toEqual(["Add laps…", "Continue to Ship", "Cancel run"]);
+  });
+
+  it("greys « Add laps… » on a loop closed while a member still works", () => {
+    selectLoop();
+    const run = onLap2();
+    run.loop_states["review-loop"]!.done = true;
+    render(<RegionInspector runState={run} locked />);
+    expect(screen.getByTestId("loop-add-laps")).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("has no laps to give before the first one, on a finished Run or off a Run", () => {
+    selectLoop();
+    for (const run of [onLap2({ nodes: {}, loop_states: {} }), onLap2({ status: "completed" }), onLap2({ status: "archived" }), null]) {
+      const { unmount } = render(<RegionInspector runState={run} locked={run !== null} />);
+      expect(screen.queryByTestId("region-laps")).toBeNull();
+      unmount();
+    }
+  });
+
+  it("says, while the Run is edited, the number it applies when it is not the one written", () => {
+    selectLoop(2, true);
+    const { rerender } = render(<RegionInspector runState={outOfLaps({ region_max_iter_overrides: { "review-loop": 5 } })} />);
+    expect(screen.getByTestId("region-applied-laps")).toHaveTextContent("The Run applies max 5");
+    expect(screen.getByTestId("region-laps-count")).toHaveTextContent("5 of 5");
+    rerender(<RegionInspector runState={outOfLaps()} />);
+    expect(screen.queryByTestId("region-applied-laps")).toBeNull();
   });
 });

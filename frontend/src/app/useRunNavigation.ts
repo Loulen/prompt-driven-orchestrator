@@ -3,6 +3,7 @@ import type { RunState } from "../shared/generated/RunState";
 import { useEditStore } from "../pipeline/store/editStore";
 import { useMountedPages } from "../platform/store/mountedPages";
 import { landingNode } from "../run/model/orchestration";
+import { loopAwaitingDecision } from "../pipeline/model/loopDecision";
 import { useLandedNode } from "../run/store/landedNode";
 
 /** What a navigation to a Run clears of the shell's other selections. */
@@ -112,7 +113,9 @@ export function useRunNavigation({
     const runId = landOn.current;
     if (!runId || selectedRun?.run_id !== runId || activeRunTab !== runId) return;
     landOn.current = null;
-    const nodeId = landingNode(selectedRun);
+    // A Run that waits for a loop opens on its Info tab, where its banner is, even
+    // when a node beside the loop is at work.
+    const nodeId = loopAwaitingDecision(selectedRun) ? null : landingNode(selectedRun);
     const nodeSelected = selection.kind === "node" && selection.id != null && selection.id in selectedRun.nodes;
     if (nodeId && !nodeSelected) {
       setSelection({ kind: "node", id: nodeId });

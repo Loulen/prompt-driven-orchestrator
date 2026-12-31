@@ -98,6 +98,8 @@ export function deriveEditNodes(
       ...(region.cost ? { costTitle: region.cost.title } : {}),
       ...(region.costWarn ? { costWarn: true } : {}),
       ...(region.budgetReached ? { budgetReached: true } : {}),
+      ...(region.exhausted ? { waiting: true } : {}),
+      ...(region.kind === "bounded" ? { regionId: region.id } : {}),
     });
   }
   return pipeline.nodes.map((n, i) => {

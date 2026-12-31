@@ -43,6 +43,7 @@ impl RunState {
             awaiting_reason: None,
             awaiting_reason_code: None,
             awaiting_region_id: None,
+            awaiting_verdict: Default::default(),
             wait_for_started_nodes: false,
             waiting_for_started_nodes: None,
             nodes: HashMap::new(),

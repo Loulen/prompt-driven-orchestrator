@@ -60,6 +60,11 @@ forever. A **collection loop** fans a node out over a list field of its input, w
 parallel. Each lap gets its own item: an agent reads it in its preamble, a `script` in `$PDO_ITEM`
 (and the number of laps in `$PDO_ITEM_TOTAL`).
 
+A loop that used all its laps on a verdict that leads nowhere makes the run wait for you: its Info tab
+and the loop on the canvas say so, and offer « Add laps… », « Continue to <exit> » and « Cancel run ».
+Laps can be given earlier too, from the loop's panel (its `↻` counter), or by raising `max_iter` in
+« Edit for this run ».
+
 Each loop shows what it spent since it was entered, after its counter (`↻ 3/5 · ~$1.20`), with each
 member's share in the tooltip. A bounded loop also takes a cost cap, `max_cost_usd` (a dollar amount
 or a `$variable`): once the loop's cost reaches it, the lap in progress finishes, the next one does

@@ -1,6 +1,7 @@
 import { isLiveRun } from "../../model/runStatus";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import { cascadeImpact } from "../../model/runTree";
+import CancelRunDialog from "../CancelRunDialog";
 import CleanupConfirmModal from "../CleanupConfirmModal";
 import ForgetRunModal from "../ForgetRunModal";
 import RunShellModal from "../../../session/components/RunShellModal";
@@ -20,8 +21,10 @@ export default function RunsModals({ pane, runs }: Props) {
   const {
     confirmCleanup, setConfirmCleanup, handleCleanup, confirmForget, setConfirmForget, handleForget,
     runShell, confirmRetryAll, setConfirmRetryAll,
-    handleRetryAll,
+    handleRetryAll, confirmCancel, setConfirmCancel,
   } = pane;
+  // Gone from the list, or finished meanwhile: nothing left to cancel.
+  const cancelled = runs.find((r) => r.run_id === confirmCancel && isLiveRun(r.status));
   return (
     <>
       {confirmCleanup && (
@@ -49,6 +52,15 @@ export default function RunsModals({ pane, runs }: Props) {
 
       {runShell.shell && (
         <RunShellModal session={runShell.shell.session} runName={runShell.shell.runName} onClose={runShell.close} />
+      )}
+
+      {cancelled && (
+        <CancelRunDialog
+          runId={cancelled.run_id}
+          status={cancelled.status}
+          nodes={cancelled.nodes ?? []}
+          onClose={() => setConfirmCancel(null)}
+        />
       )}
 
       {confirmRetryAll && (

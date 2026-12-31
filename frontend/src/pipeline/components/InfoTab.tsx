@@ -26,6 +26,8 @@ import { useElementMarks, type ElementMarks } from "../../hooks/useElementMarks"
 import { RunSection, type Marks } from "./RunInfoRunSection";
 import { RUN_INFO } from "../model/runInfoElements";
 import { BudgetReachedBanner } from "./BudgetReachedBanner";
+import { LoopOutOfLapsBanner } from "./LoopOutOfLapsBanner";
+import { loopAwaitingDecision, loopDecision } from "../model/loopDecision";
 import WaitingForRunnerBanner from "../../run/components/WaitingForRunnerBanner";
 import PreparationBanner from "../../run/components/PreparationBanner";
 import RunFailureBanner from "../../run/components/RunFailureBanner";
@@ -185,7 +187,7 @@ export function InfoTab({
   /** #748: the Changes stat is the link to what it counts — the Diff tab. Absent when the
    *  Run has none (CORE-383, a Run without repository): the count is not a link. */
   onOpenDiff?: () => void;
-  /** Close the panel: a link toward the canvas (the « budget reached » region) hands it the pane. */
+  /** Close the panel: a link toward the canvas (the loop the Run waits for) hands it the pane. */
   onClose?: () => void;
 }) {
   const pipelines = useEditStore((s) => s.pipelines);
@@ -197,6 +199,7 @@ export function InfoTab({
   const version = versionRef ? versionLabel({ number: versionRef.number, title: versionRef.title }) : null;
   const waiting = run?.waiting_for_started_nodes ?? 0;
   const budgetRegion = budgetReachedRegion(run);
+  const outOfLaps = run && loopDecision(pipeline, run, loopAwaitingDecision(run));
   // A Run's Info leaves out what the Apparence hides; its name, its status and its banners always show.
   const marks = useElementMarks();
   const note = marks(RUN_INFO.note);
@@ -252,6 +255,8 @@ export function InfoTab({
       <ArchiveIncompleteBanner run={run} />
       {run && budgetRegion != null ? (
         <BudgetReachedBanner run={run} regionId={budgetRegion} pipeline={pipeline} onShowRegion={onClose} />
+      ) : run && outOfLaps ? (
+        <LoopOutOfLapsBanner run={run} loop={outOfLaps} onShowSelection={onClose} />
       ) : run?.awaiting_reason && (
         <div data-testid="run-awaiting-reason">
           {/* #588: only an incident carries a machine slug; a declared wait is

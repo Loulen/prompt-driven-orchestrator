@@ -144,6 +144,7 @@ describe("the gestures of the Runs list (CORE-42, CORE-205)", () => {
       items: [
         "run-menu-rename (greyed)",
         "run-menu-pause (greyed)",
+        "run-menu-cancel (greyed)",
         "run-menu-copy-id",
         "run-menu-cleanup (greyed)",
       ],
@@ -161,7 +162,7 @@ describe("the gestures of the Runs list (CORE-42, CORE-205)", () => {
     const mine = screen.getByTestId("row-mine");
     expect(within(mine).getByTestId("pause-run-button")).not.toHaveAttribute("aria-disabled");
     expect(await menuOf("mine")).toEqual({
-      items: ["run-menu-rename", "run-menu-pause", "run-menu-copy-id", "run-menu-cleanup"],
+      items: ["run-menu-rename", "run-menu-pause", "run-menu-cancel", "run-menu-copy-id", "run-menu-cleanup"],
       reasons: [],
     });
   });

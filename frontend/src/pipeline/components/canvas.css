@@ -89,6 +89,7 @@
   line-height: 14px;
   color: var(--text-2);
 }
+button.cv-n__loop { border: 0; cursor: pointer; }
 .cv-n__loop[data-budget] { color: var(--color-st-await); }
 .cv-n__loop-cost[data-warn] { color: var(--color-st-await); }
 .cv-n__budget {
@@ -322,7 +323,7 @@
   border-radius: 4px;
   pointer-events: none;
 }
-.cv-region[data-exhausted] { --rg: var(--color-st-blocked); }
+.cv-region[data-exhausted] { --rg: var(--color-st-await); }
 .cv-region[data-selected] { --rg: var(--selected-edge); }
 .cv-region-chrome { position: relative; pointer-events: none; }
 .cv-region__corner {
@@ -345,7 +346,7 @@
   color: var(--rg);
 }
 .cv-region__corner > span { overflow: hidden; text-overflow: ellipsis; color: var(--text-2); font-weight: var(--w-medium); }
-.cv-region__corner[data-exhausted] { --rg: var(--color-st-blocked); }
+.cv-region__corner[data-exhausted] { --rg: var(--color-st-await); }
 .cv-region__corner[data-exhausted] > span { color: var(--rg); }
 /* The Coût de boucle after the counter; amber from 80 % of the cap (only the
    text), the whole region amber once the cap parked the Run. */
@@ -378,6 +379,15 @@
   border-color: color-mix(in oklab, var(--color-st-await) 45%, var(--line));
   color: var(--color-st-await);
 }
+
+.cv-region__block[data-decision] {
+  color: var(--text-2);
+  height: 28px;
+  padding: 0 4px;
+  border-color: color-mix(in oklab, var(--color-st-await) 45%, var(--line));
+  font-family: var(--font-ui);
+}
+.cv-region__block[data-decision] .loop-decision { flex-wrap: nowrap; }
 
 /* ------------------------------------------------------------ notes */
 .cv-note {

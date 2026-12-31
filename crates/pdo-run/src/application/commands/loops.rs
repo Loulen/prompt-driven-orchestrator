@@ -207,8 +207,8 @@ pub(super) async fn region(
     summary.answer(&state, &run_id, &before).await
 }
 
-/// The laps `region` may run now, which a `bump_region` adds to. The total goes
-/// on the log, so it holds for a number and a `$var` alike, and for every lap to
+/// The laps `region` may run now, which a `bump_region` adds to: its cap, or the lap
+/// it is at when the cap was lowered under it. The total goes on the log, so it holds for a number and a `$var` alike, and for every lap to
 /// come. A bump older than that total raised a `$var` cap only: it is counted here,
 /// until one records it.
 fn cap_in_force(
@@ -218,7 +218,9 @@ fn cap_in_force(
     region: &pipeline::LoopRegion,
 ) -> i64 {
     let vars = resolve_run_variables(pipeline, events);
-    let cap = scheduler::effective_region_max_iter(run_state, region, &vars);
+    let lap = run_state.loop_states.get(&region.id);
+    let lap = lap.map_or(1, |ls| ls.current_iter);
+    let cap = scheduler::effective_region_max_iter(run_state, region, &vars).max(lap);
     let declared_by_variable = matches!(region.max_iter, Some(serde_yaml::Value::String(_)));
     if !declared_by_variable || run_state.region_max_iter_overrides.contains_key(&region.id) {
         return cap;
@@ -289,7 +291,7 @@ pub(super) async fn set_region_max_cost(
 
 /// Which cap a region command sets.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum CapKind {
+pub(super) enum CapKind {
     /// `set_region_max_iter`.
     Laps,
     /// `set_region_max_cost`: a `collection` is never capped, so refused.
@@ -302,7 +304,7 @@ enum CapKind {
 /// region, or a `collection` for a cost cap, answers 400 and leaves no trace),
 /// append the `CommandIssued`, lift a parked Run so the new cap re-drives the
 /// region now, then re-evaluate. An interactive `AwaitingUser` is left alone.
-async fn set_region_cap(
+pub(super) async fn set_region_cap(
     state: &Arc<Runs>,
     run_id: &str,
     region_id: &str,

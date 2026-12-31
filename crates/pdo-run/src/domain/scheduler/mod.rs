@@ -7,7 +7,8 @@
 //!   already left, the legacy `loop` node;
 //!   [`region_caps`]: the caps a bounded region applies.
 //! - [`collection_entry`], [`collections`]: a collection's fan-out, its barrier.
-//! - [`diagnostics`]: why a convergence went `unrouted`.
+//! - [`diagnostics`]: why a convergence went `unrouted`; [`last_verdict`]: what the
+//!   last lap of a loop that waits for a person ended on.
 //! - [`liveness`]: the edges and nodes that are dead; [`pruning`]: the nodes the
 //!   Run skips for it, and what that releases; [`required_input`]: the inputs a
 //!   node cannot run without; [`forced_route`]: the nodes a `force_route` is about
@@ -63,6 +64,9 @@ mod lap_in_progress_tests;
 #[cfg(test)]
 mod lap_play_tests;
 mod lap_release;
+mod last_verdict;
+#[cfg(test)]
+mod last_verdict_tests;
 mod left_loops;
 mod liveness;
 #[cfg(test)]
@@ -93,6 +97,7 @@ pub use forced_route::*;
 use forward::*;
 use lap_in_progress::*;
 pub use lap_release::*;
+pub use last_verdict::last_verdict;
 use left_loops::*;
 use liveness::*;
 pub use loops::*;

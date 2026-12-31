@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Copy, Pause, Pencil, Play, RotateCcw, SquareTerminal, Trash2 } from "lucide-react";
+import { Copy, Pause, Pencil, Play, RotateCcw, Square, SquareTerminal, Trash2 } from "lucide-react";
 import { isLiveRun, isTerminalRun } from "../../model/runStatus";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import { ExtensionMenuGroups } from "../../../shared/extensions/ExtensionActions";
@@ -17,6 +17,7 @@ export type RunRowMenuPane = Pick<
   | "startRename"
   | "handlePause"
   | "handleResume"
+  | "setConfirmCancel"
   | "setConfirmRetryAll"
   | "setConfirmCleanup"
   | "setConfirmForget"
@@ -30,6 +31,7 @@ export interface RunRowRefusals {
   forget?: string;
   pause?: string;
   resume?: string;
+  cancel?: string;
   retryAll?: string;
 }
 
@@ -62,15 +64,17 @@ export default function RunRowMenu({
   /** CORE-42, CORE-205: the gestures the caller may not make, and why. */
   refused: RunRowRefusals;
 }) {
-  const { startRename, handlePause, handleResume, setConfirmRetryAll, setConfirmCleanup, setConfirmForget, runShell } =
+  const { startRename, handlePause, handleResume, setConfirmCancel, setConfirmRetryAll, setConfirmCleanup, setConfirmForget, runShell } =
     pane;
   const isArchived = run.status === "archived";
+  const canCancel = isLiveRun(run.status);
   const label = run.name || run.run_id;
   const extra = useMemo(() => ({ entity: runEntity(run) }), [run]);
   const reasons = reasonsOf(
     !isRenaming && refused.rename,
     canPause && refused.pause,
     canResume && refused.resume,
+    canCancel && refused.cancel,
     canRetryAll && refused.retryAll,
     canCleanup && refused.cleanup,
     canForget && refused.forget,
@@ -90,6 +94,11 @@ export default function RunRowMenu({
       {canResume && (
         <RowMenuItem data-testid="run-menu-resume" disabledReason={refused.resume} onClick={() => handleResume(run.run_id)}>
           <Play /> Resume
+        </RowMenuItem>
+      )}
+      {canCancel && (
+        <RowMenuItem data-testid="run-menu-cancel" disabledReason={refused.cancel} onClick={() => setConfirmCancel(run.run_id)}>
+          <Square /> Cancel run
         </RowMenuItem>
       )}
       {canRetryAll && (

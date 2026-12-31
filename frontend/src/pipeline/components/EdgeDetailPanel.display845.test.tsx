@@ -92,12 +92,11 @@ describe("Display section (#845)", () => {
     expect(screen.getByTestId("display-layout-note")).toHaveAttribute("title", "Layout only: saved in the file, ignored by the semantic diff");
   });
 
-  it("sits between Routing and Runtime", () => {
+  it("comes last, after Routing", () => {
     seedEdge(plainEdge);
     render(<EdgeDetailPanel />);
     const text = screen.getByTestId("edge-detail-panel").textContent ?? "";
     expect(text.indexOf("Routing")).toBeLessThan(text.indexOf("Display"));
-    expect(text.indexOf("Display")).toBeLessThan(text.indexOf("Runtime"));
   });
 
   it("starts ON and marked '· default' when the source declares two outputs", () => {

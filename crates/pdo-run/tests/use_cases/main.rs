@@ -8,6 +8,7 @@ mod affectation_actor;
 mod agent_chain;
 mod append_event;
 mod at_rest;
+mod branches;
 mod bump_region;
 mod collection_end_reason;
 mod command_answers;

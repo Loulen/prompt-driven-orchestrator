@@ -209,3 +209,26 @@ describe("OrthogonalEdge — a broken edge (CORE-88)", () => {
     expect(queryByTestId("edge-broken-label-e-0")).toBeNull();
   });
 });
+
+describe("OrthogonalEdge on a Run", () => {
+  it("marks the line and the pill with what the latest lap did", () => {
+    const { container, getByTestId } = render(<OrthogonalEdge {...edgeProps(0, { label: "verdict = PASS", branch: "not_taken" })} />, {
+      wrapper: Wrapper,
+    });
+    expect(container.querySelector(".cv-edge")).toHaveAttribute("data-branch", "not_taken");
+    expect(getByTestId("edge-condition-label-e-0")).toHaveAttribute("data-branch", "not_taken");
+    expect(getByTestId("edge-condition-label-e-0")).toHaveTextContent(/^verdict = PASS$/);
+  });
+
+  it("adds « forced » to the condition, or alone on an edge without one", () => {
+    const { getByTestId } = render(
+      <>
+        <OrthogonalEdge {...edgeProps(0, { label: "verdict = PASS", branch: "taken", forced: true })} />
+        <OrthogonalEdge {...edgeProps(1, { branch: "taken", forced: true })} />
+      </>,
+      { wrapper: Wrapper },
+    );
+    expect(getByTestId("edge-condition-label-e-0")).toHaveTextContent("verdict = PASS · forced");
+    expect(getByTestId("edge-condition-label-e-1")).toHaveTextContent(/^forced$/);
+  });
+});

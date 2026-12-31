@@ -56,6 +56,10 @@ export interface OrthogonalEdgeData extends Record<string, unknown> {
   /** The frame of that loop, which the edge leaves from; absent ⇒ its source card. */
   frameId?: string | null;
   label?: string;
+  /** On a Run, what its latest lap did with the edge; absent while it is not judged. */
+  branch?: "taken" | "not_taken";
+  /** That lap took it by a route forced by hand: the pill says so. */
+  forced?: boolean;
   /** The `when:` is not a mapping of predicates: it never fires (the daemon's
    *  warning), and the pill says so. */
   whenNeverFires?: boolean;
@@ -207,7 +211,8 @@ export default function OrthogonalEdge({
   const mid = pathMidpoint(points) ?? targetPt;
   const pinnedCondition = data?.conditionLabelPos ?? null;
   // The icon of a « limit reached » pill takes the room of two characters.
-  const conditionText = data?.isLimit ? `${data.label}  ` : (data?.label ?? "");
+  const pillText = [data?.label, data?.forced ? "forced" : null].filter(Boolean).join(" · ");
+  const conditionText = data?.isLimit ? `${pillText}  ` : pillText;
   const otherPinnedPills = data?.otherPinnedPills;
   const spot = useMemo(() => {
     if (!conditionText) return null;
@@ -248,6 +253,7 @@ export default function OrthogonalEdge({
         data-selected={isSelected || undefined}
         data-broken={broken || undefined}
         data-limit={data?.isLimit || undefined}
+        data-branch={data?.branch}
       >
         <BaseEdge
           id={id}
@@ -327,18 +333,19 @@ export default function OrthogonalEdge({
           />
         )}
         {/* Conditional pill (ADR-0011) — always visible, draggable since #845. */}
-        {data?.label && (
+        {data && pillText && (
           <div
             className="nodrag nopan cv-pill"
             data-testid={`edge-condition-label-${id}`}
             data-else={data.isElse || undefined}
             data-limit={data.isLimit || undefined}
+            data-branch={data.branch}
             data-never-fires={data.whenNeverFires || undefined}
             data-selected={isSelected || undefined}
             title={
               data.whenNeverFires
                 ? `${data.label}: never fires. Write the condition as a mapping, e.g. when: { iter: { gte: 5 } }`
-                : data.label
+                : pillText
             }
             onPointerDown={onLabelDrag((p) =>
               patchEdge({
@@ -358,6 +365,7 @@ export default function OrthogonalEdge({
           >
             {data.isLimit && <TimerOff size={9} strokeWidth={1.75} aria-hidden />}
             {data.label}
+            {data.forced && <span className="cv-pill__forced">{data.label ? " · " : ""}<b>forced</b></span>}
           </div>
         )}
         {/* Perpendicular-only segment handles, visible while the edge is

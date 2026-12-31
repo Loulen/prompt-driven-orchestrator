@@ -107,9 +107,30 @@ describe("chatPathOf", () => {
     expect(join.previous.map((p) => p.id)).toEqual(["impl", "test"]);
   });
 
-  it("marks an exit taken once its target started", () => {
-    const after = chatPathOf(run({ impl: "completed", test: "completed", ship: "running" }), "test", edges);
-    expect(after.exits.find((x) => x.target.id === "ship")?.taken).toBe(true);
+  it("marks an exit taken on what the daemon says, not on a target that started", () => {
+    const after = run({ impl: "completed", test: "completed", ship: "running" });
+    const ship = (exits: { target: { id: string }; taken: boolean }[]) => exits.find((x) => x.target.id === "ship")?.taken;
+    expect(ship(chatPathOf(after, "test", edges).exits)).toBe(false);
+    const target = edges.find((e) => e.target.node === "ship")!;
+    const branches = {
+      edges: [
+        {
+          source_node: "test",
+          source_ports: [target.source.port!],
+          target_node: "ship",
+          target_port: target.target.port,
+          laps: [{ lap: null, outcome: "taken" as const, forced: false, read: [], reason: null }],
+          waits_for: [],
+        },
+      ],
+    };
+    expect(ship(chatPathOf(after, "test", edges, undefined, undefined, { branches }).exits)).toBe(true);
+  });
+
+  it("keeps two exits to the same node apart", () => {
+    const twice = [edge("test", "ship", { when: { verdict: { eq: "A" } } }), edge("test", "ship", { else: true })];
+    const { exits } = chatPathOf(run({ test: "running" }), "test", twice);
+    expect(new Set(exits.map((x) => x.key)).size).toBe(2);
   });
 });
 

@@ -39,6 +39,13 @@ pub fn awaited_by_a_route(
             None => held.push(source),
         }
     }
+    nodes_that_hold(laps, held, target)
+}
+
+/// The nodes at work, or stopped, behind the producers `held` that `target` waits
+/// for, in the order of the pipeline.
+pub(super) fn nodes_that_hold(laps: Laps<'_>, mut held: Vec<&str>, target: &str) -> Vec<String> {
+    let (pipeline, run_state) = (laps.pipeline, laps.run_state);
     // A `Start` that leads to `End` too: the Run waits for every node it launched.
     let every_node = held.iter().any(|id| is_start(pipeline, id))
         || (pipeline.wait_for_started_nodes && is_end(pipeline, target));

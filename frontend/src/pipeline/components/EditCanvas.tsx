@@ -12,6 +12,7 @@ import type { LibraryEntry } from "../model/library";
 import type { LibraryPipelineEntry } from "../api/libraryPipelines";
 import RunShellModal from "../../session/components/RunShellModal";
 import RetryAllConfirmModal from "../../run/components/runsList/RetryAllConfirmModal";
+import { useCanvasEdges } from "../store/useCanvasEdges";
 import { useCanvasNodePlay } from "../store/useCanvasNodePlay";
 import { useRegionSelectionClearsCards } from "../store/useRegionSelectionClearsCards";
 import { useCanvasChildRuns } from "../store/useCanvasChildRuns";
@@ -19,7 +20,7 @@ import { useCanvasCompaction } from "../store/useCanvasCompaction";
 import { CanvasShiftContext, useStoredEdgeWrites } from "../store/useStoredEdgeWrites";
 import { buildNoteNodes, deriveEditNodes } from "./editNodeDerivation";
 import { buildLoopRegionNodes } from "./loopRegionDerivation";
-import { deriveEditEdges, edgeIndexFromId } from "./editEdgeDerivation";
+import { edgeIndexFromId } from "./editEdgeDerivation";
 import { useEditStore } from "../store/editStore";
 import { ViewportWiringGridOverlay } from "./WiringGridOverlay";
 import { LoopRegionNode } from "./LoopRegionNode";
@@ -199,15 +200,12 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
     const noteNodes: Node[] = buildNoteNodes(shown);
     return [...regionNodes, ...placed, ...noteNodes];
   }, [shown, compactCards, placed, activeRunState, editingRun]);
-  const derivedEdges = useMemo(() => (shown ? deriveEditEdges(shown, activeRunState) : []), [shown, activeRunState]);
+  useCanvasEdges(shown, activeRunState, setEdges);
 
   useEffect(() => {
     setNodes(derivedNodes);
   }, [derivedNodes, setNodes]);
 
-  useEffect(() => {
-    setEdges(derivedEdges);
-  }, [derivedEdges, setEdges]);
   useRegionSelectionClearsCards(setNodes);
 
   const onNodeDragStop = useCanvasNodeDragStop(shift);

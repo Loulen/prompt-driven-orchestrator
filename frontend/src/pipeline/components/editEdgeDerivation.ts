@@ -2,6 +2,7 @@
 // pills, their draw order (#845) and the sides they leave and land on.
 import type { Edge } from "@xyflow/react";
 import { MarkerType } from "@xyflow/react";
+import type { EdgeBranches } from "../../shared/generated/EdgeBranches";
 import type { EdgeWaypoint } from "../../shared/generated/EdgeWaypoint";
 import type { PortSide } from "../../shared/generated/PortSide";
 import type { OrthogonalEdgeData } from "./OrthogonalEdge";
@@ -9,6 +10,7 @@ import { anchorHandleId, landsByDrop, rimHandleId } from "../../lib/anchorSide";
 import { carriedPorts, declaredOutputs, missingCarriedPorts, primaryPort } from "../../lib/edgePorts";
 import { outputLabelSlots, resolveOutputLabels } from "../../lib/edgeLabels";
 import { LIMIT_LABEL, limitFrameId } from "../../lib/limitEdge";
+import { lapOf } from "../../run/model/branches";
 import type { EditorPipelineDef } from "../model/pipeline";
 import { clauseText, type OperandReader } from "../../lib/conditionText";
 import { resolveOperand, runVariableLookup, type RunVariableSource } from "../model/runVariables";
@@ -171,8 +173,14 @@ export function whenNeverFires(when: unknown): boolean {
 /**
  * `run`: the Run the pipeline is shown on; its pills then read the value of
  * each `$var` operand (CORE-624). Absent on a template, which keeps the names.
+ * `branches`: what that Run did with each edge, in the same order; the canvas
+ * shows the latest lap.
  */
-export function deriveEditEdges(pipeline: EditorPipelineDef, run?: RunVariableSource | null): Edge<EditEdgeData>[] {
+export function deriveEditEdges(
+  pipeline: EditorPipelineDef,
+  run?: RunVariableSource | null,
+  branches: readonly (EdgeBranches | null)[] = [],
+): Edge<EditEdgeData>[] {
   const lookup = run ? runVariableLookup(pipeline, run) : null;
   const value: OperandReader | undefined = lookup ? (operand) => resolveOperand(operand, lookup) : undefined;
   const endNodeId = pipeline.nodes.find((n) => n.type === "end")?.id;
@@ -230,6 +238,7 @@ export function deriveEditEdges(pipeline: EditorPipelineDef, run?: RunVariableSo
     const strokeColor = "var(--text-3)";
 
     const label = conditionLabel(e, value);
+    const lastLap = lapOf(branches[i] ?? null);
 
     // Orthogonal routing (#154): the custom edge computes its own right-angle
     // path (auto: pathfind around nodes; manual: through persisted waypoints)
@@ -276,6 +285,8 @@ export function deriveEditEdges(pipeline: EditorPipelineDef, run?: RunVariableSo
         // It leaves its loop, not the card of the member it is drawn from.
         frameId: limitFrameId(pipeline, e),
         label,
+        branch: lastLap?.outcome === "taken" || lastLap?.outcome === "not_taken" ? lastLap.outcome : undefined,
+        forced: lastLap?.forced === true,
         whenNeverFires: !isElse && !isLimit && whenNeverFires(e.when),
         strokeColor,
         dashed: isDashed,

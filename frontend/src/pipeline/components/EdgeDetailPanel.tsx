@@ -3,7 +3,7 @@ import { Section } from "../../shared/ui/kit";
 import "./inspect.css";
 import { useEditStore } from "../store/editStore";
 import type { EdgeDef } from "../../shared/generated/EdgeDef";
-import type { EdgeTriggerStatus } from "../model/pipeline";
+import type { RunBranches } from "../../shared/generated/RunBranches";
 import { requalifyWhen } from "../../lib/whenClause";
 import {
   carriedPorts,
@@ -12,21 +12,22 @@ import {
   inDeclarationOrder,
   withCarriedPorts,
 } from "../../lib/edgePorts";
+import { branchesOfEdges } from "../../run/model/branches";
 import { resolveOutputLabels } from "../../lib/edgeLabels";
-import { OutputsSection, RoutingSection, TriggerStatusView } from "./EdgeDetailSections";
+import { OutputsSection, RoutingSection } from "./EdgeDetailSections";
+import { EdgeRunSection } from "./EdgeRunSection";
 import { ConditionsSection } from "./EdgeConditionsSection";
 import { LimitSection } from "./EdgeLimitSection";
 import { Switch } from "./EdgeWhenControls";
 
 interface Props {
-  /**
-   * Runtime trigger status for the selected edge, when available. Panel-only —
-   * the canvas never renders this (design screen 02, ADR-0011).
-   */
-  trigger?: EdgeTriggerStatus | null;
+  /** The Run the pipeline is shown on, with the branches it took once read. */
+  run?: { branches: RunBranches | null } | null;
+  /** Read, not edited (ADR-0085): what the Run did stays open to the reader. */
+  locked?: boolean;
 }
 
-export default function EdgeDetailPanel({ trigger = null }: Props) {
+export default function EdgeDetailPanel({ run = null, locked = false }: Props) {
   const openTabs = useEditStore((s) => s.openTabs);
   const activeTabId = useEditStore((s) => s.activeTabId);
   const selection = useEditStore((s) => s.selection);
@@ -99,7 +100,16 @@ export default function EdgeDetailPanel({ trigger = null }: Props) {
         {route}
       </div>
 
-      {/* Outputs (#843) — first section: what the edge CARRIES comes before
+      {run && (
+        <EdgeRunSection
+          key={edgeIndex}
+          branch={branchesOfEdges(tab.pipeline.edges, run.branches)[edgeIndex]}
+          nameOf={(id) => tab.pipeline.nodes.find((n) => n.id === id)?.name || id}
+        />
+      )}
+
+      <fieldset disabled={locked} className="contents" data-testid="inspector-locked" data-locked={locked}>
+      {/* Outputs (#843): what the edge CARRIES comes before
           when it fires and how it is routed. One edge, one firing, one
           emergent input per carried port (ADR-0073). */}
       <Section title="Outputs" count={ports.length} flush>
@@ -181,11 +191,7 @@ export default function EdgeDetailPanel({ trigger = null }: Props) {
           />
         </div>
       </Section>
-
-      {/* Runtime trigger status — panel-only (never on canvas) */}
-      <Section title="Runtime" flush>
-        <TriggerStatusView trigger={trigger} />
-      </Section>
+      </fieldset>
     </aside>
   );
 }

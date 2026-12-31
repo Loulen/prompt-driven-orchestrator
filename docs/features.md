@@ -77,6 +77,14 @@ A second one in the same loop, one that leaves no bounded loop, or one with a `w
 is an error in the editor, and the launch is refused with the same words. Without this edge, a loop
 out of laps waits for you. The canvas draws it in amber, from the frame of the loop.
 
+On a Run, select an edge: its panel opens on **In this run**, one line per lap, the latest first,
+« taken » or « not taken » with the value its condition read (`verdict = FAIL`), or a single line
+out of a loop. It names the nodes the target of a taken edge still waits for, and says when a route
+was forced. On the canvas the latest lap shows: the edges taken in green, the others faded. The
+answer is worked out when you read it, from the Run's log and its artifacts, with the scheduler's
+own routing: a Run archived long ago has it too. An edge whose output is gone, or whose pipeline
+changed since, says that it cannot be judged.
+
 Each loop shows what it spent since it was entered, after its counter (`↻ 3/5 · ~$1.20`), with each
 member's share in the tooltip. A bounded loop also takes a cost cap, `max_cost_usd` (a dollar amount
 or a `$variable`): once the loop's cost reaches it, the lap in progress finishes, the next one does

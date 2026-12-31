@@ -34,12 +34,23 @@ pub(super) fn let_through<'a>(laps: Laps<'a>, source: &str) -> Vec<&'a EdgeDef> 
     if run_state.delivers_nothing(source) {
         return Vec::new();
     }
-    let edges = pipeline.edges.iter();
-    let outgoing: Vec<&EdgeDef> = edges.filter(|e| e.source.node == source).collect();
     let empty = HashMap::new();
     let fields = laps.frontmatter_by_node.get(source).unwrap_or(&empty);
+    let_through_on(pipeline, run_state, source, fields, laps.vars)
+}
+
+/// The same, on the `fields` that `source` just wrote.
+pub(super) fn let_through_on<'a>(
+    pipeline: &'a PipelineDef,
+    run_state: &RunState,
+    source: &str,
+    fields: &HashMap<String, serde_yaml::Value>,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> Vec<&'a EdgeDef> {
+    let edges = pipeline.edges.iter();
+    let outgoing: Vec<&EdgeDef> = edges.filter(|e| e.source.node == source).collect();
     let iter = run_state.delivered_lap(source);
-    let vars = vars_read_by(pipeline, run_state, source, laps.vars);
+    let vars = vars_read_by(pipeline, run_state, source, vars);
     edge_router::fired_edges(&outgoing, fields, &vars, iter)
 }
 
@@ -208,7 +219,7 @@ pub(super) fn taken_by(laps: Laps<'_>, source: &str, target: &str) -> Option<Str
 }
 
 /// [`taken_by`], with every member that closed the last lap.
-fn takers(laps: Laps<'_>, source: &str, target: &str) -> Vec<String> {
+pub(super) fn takers(laps: Laps<'_>, source: &str, target: &str) -> Vec<String> {
     let run_state = laps.run_state;
     if run_state.forced_routes.get(source).map(String::as_str) != Some(target) {
         return Vec::new();

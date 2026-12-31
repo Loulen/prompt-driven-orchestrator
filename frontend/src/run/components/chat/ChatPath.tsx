@@ -11,7 +11,8 @@ import type { RunState } from "../../../shared/generated/RunState";
 import type { EdgeDef } from "../../../shared/generated/EdgeDef";
 import type { LoopRegion } from "../../../shared/generated/LoopRegion";
 import { CollapseButton } from "../../../shared/ui/PanelRail";
-import { deriveEdgeTrigger } from "../../../lib/edgeTrigger";
+import { outcomeText, readText } from "../../model/branches";
+import { useFollowedRunBranches } from "../../store/useRunBranches";
 import { conditionPredicates } from "../../model/conditionLabel";
 import {
   chatPathOf,
@@ -117,7 +118,8 @@ function PathCard({
 function ExitDetail({ run, exit, variables }: { run: RunState; exit: PathExit; variables?: PipelineVariables }) {
   const value = runOperandReader(run, variables);
   const predicates = conditionPredicates(exit.edge.when, value);
-  const trigger = deriveEdgeTrigger(run, exit.edge);
+  const answer = exit.answer;
+  const read = answer && readText(answer);
   return (
     <div className="chat-path__detail" data-testid="chat-exit-detail">
       {exit.isLimit ? (
@@ -135,9 +137,9 @@ function ExitDetail({ run, exit, variables }: { run: RunState; exit: PathExit; v
           ))}
         </ul>
       )}
-      {trigger && (
+      {answer && (
         <p data-testid="chat-exit-iter">
-          Iteration {trigger.iter ?? 0} · {trigger.fired ? "taken" : "not taken"}
+          {[answer.lap === null ? "In this run" : `Lap ${answer.lap}`, outcomeText(answer), ...(read ? [read] : [])].join(" · ")}
         </p>
       )}
     </div>
@@ -200,7 +202,8 @@ export default function ChatPath({
   titled?: boolean;
 }) {
   const [opened, setOpened] = useState<string | null>(null);
-  const path = chatPathOf(run, nodeId, edges ?? edgesOfRunState(run), loops, variables);
+  const branches = useFollowedRunBranches(run.run_id);
+  const path = chatPathOf(run, nodeId, edges ?? edgesOfRunState(run), loops, variables, { branches, iter: shownIter });
   const state = run.nodes[nodeId];
   const iter = shownIter ?? state?.iter ?? 0;
   // A past iteration counts on the same denominator as the node's latest.
@@ -325,9 +328,9 @@ export default function ChatPath({
                       ) : (
                         <PathCard run={run} node={x.target} role="next" onSelect={onSelectNode} />
                       )}
-                      {x.taken && !x.loop && (
+                      {x.answer && x.taken && (
                         <span className="chat-path__pill chat-flow__taken" data-testid="chat-exit-taken">
-                          taken
+                          {outcomeText(x.answer)}
                         </span>
                       )}
                     </div>

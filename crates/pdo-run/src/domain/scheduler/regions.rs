@@ -1,6 +1,7 @@
 //! A region re-entered by an edge: the next lap, or what its exhaustion routes to.
 
 use super::*;
+use crate::domain::loop_region::LapDecision;
 use pdo_pipeline::domain::pipeline::EdgeDef;
 
 /// `$1.20`, `$0.0084`: a spend in the budget message, with the front's
@@ -70,30 +71,44 @@ fn budget_exhausted(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn handle_region_reentry(
-    pipeline: &PipelineDef,
-    run_state: &RunState,
-    region: &pdo_pipeline::domain::pipeline::LoopRegion,
-    entry_id: &str,
-    completed_member: &str,
-    source_iter: i64,
-    frontmatter_fields: &HashMap<String, serde_yaml::Value>,
-    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
-    resolved_vars: &HashMap<String, serde_yaml::Value>,
-) -> Vec<SchedulerAction> {
-    let mut actions = Vec::new();
-    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars);
+/// What a back-edge that fired asks of its loop.
+pub(super) struct Reentry {
+    current_iter: i64,
+    max_iter: i64,
+    /// Closed by hand, or left by a route forced from the loop itself.
+    pub ended: bool,
+    /// The lap asked for is open, but none of its nodes was launched.
+    opened_only: bool,
+    pub decision: LapDecision,
+}
 
-    let max_iter = effective_region_max_iter(run_state, region, resolved_vars);
+impl Reentry {
+    pub fn runtime(&self) -> crate::domain::loop_region::RegionRuntime {
+        crate::domain::loop_region::RegionRuntime {
+            current_iter: self.current_iter,
+            max_iter: self.max_iter,
+            exhausted: false,
+        }
+    }
+}
+
+/// The decision on a back-edge fired by a member of `region` that ran
+/// `source_iter`. `None` when the loop already took that lap.
+pub(super) fn decide_reentry(
+    laps: Laps<'_>,
+    region: &pdo_pipeline::domain::pipeline::LoopRegion,
+    source_iter: i64,
+) -> Option<Reentry> {
+    let run_state = laps.run_state;
+    let max_iter = effective_region_max_iter(run_state, region, laps.vars);
     let region_loop_state = run_state.loop_states.get(region.id.as_str());
     let counter = region_loop_state.map(|ls| ls.current_iter).unwrap_or(1);
     // An ended region (`end_region` projected as `done`) never starts another lap —
     // it routes its exit at the current iter, like exhaustion. A `force_route` on
     // the region is likewise an exit-now request: stop looping rather than run out
     // the (possibly just-raised) cap.
-    let forced_region_route = run_state.forced_routes.get(region.id.as_str()).cloned();
-    let ended = region_loop_state.is_some_and(|ls| ls.done) || forced_region_route.is_some();
+    let ended = region_loop_state.is_some_and(|ls| ls.done)
+        || run_state.forced_routes.contains_key(region.id.as_str());
 
     // The lap asked for is open, but none of its nodes was launched (a Pause fell in
     // between, a Retry plays the lap before it again): decided as if it were not.
@@ -109,23 +124,58 @@ pub(super) fn handle_region_reentry(
     // region's lap (`forward_spawn_iter`), or a genuine back-edge would be dropped
     // (#1072). An `ended` region still routes its exit: no lap advances.
     if !ended && current_iter > source_iter {
-        return actions;
+        return None;
     }
-
-    let runtime = crate::domain::loop_region::RegionRuntime {
-        current_iter,
-        max_iter,
-        exhausted: false,
-    };
 
     // A fired back-edge means at least one re-entry was requested this lap.
     let decision = if ended {
-        crate::domain::loop_region::LapDecision::Exhausted
+        LapDecision::Exhausted
     } else {
-        crate::domain::loop_region::resolve_lap(pipeline, region, &runtime, 1)
+        let runtime = crate::domain::loop_region::RegionRuntime {
+            current_iter,
+            max_iter,
+            exhausted: false,
+        };
+        crate::domain::loop_region::resolve_lap(laps.pipeline, region, &runtime, 1)
     };
+    Some(Reentry {
+        current_iter,
+        max_iter,
+        ended,
+        opened_only,
+        decision,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn handle_region_reentry(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    region: &pdo_pipeline::domain::pipeline::LoopRegion,
+    entry_id: &str,
+    completed_member: &str,
+    source_iter: i64,
+    frontmatter_fields: &HashMap<String, serde_yaml::Value>,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    resolved_vars: &HashMap<String, serde_yaml::Value>,
+) -> Vec<SchedulerAction> {
+    let mut actions = Vec::new();
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars);
+
+    let Some(reentry) = decide_reentry(laps, region, source_iter) else {
+        return actions;
+    };
+    let runtime = reentry.runtime();
+    let Reentry {
+        current_iter,
+        max_iter,
+        ended,
+        opened_only,
+        decision,
+    } = reentry;
+    let forced_region_route = run_state.forced_routes.get(region.id.as_str()).cloned();
     match decision {
-        crate::domain::loop_region::LapDecision::NextLap { iter, entry } => {
+        LapDecision::NextLap { iter, entry } => {
             // The Plafond de coût is checked HERE, at the same decision point as
             // `max_iter` (which wins when both are reached: the `Exhausted` arm
             // below never consults the cap). Reached => park the Run, never
@@ -154,7 +204,7 @@ pub(super) fn handle_region_reentry(
                 iter,
             });
         }
-        crate::domain::loop_region::LapDecision::Exhausted => {
+        LapDecision::Exhausted => {
             // #600: a `force_route` on the region overrides the `when:`-based
             // exhaustion routing — spawn the forced target (or complete, if it is
             // `End`), never the "exhausted — unrouted" park. This is the region
@@ -312,7 +362,7 @@ pub(super) fn handle_region_reentry(
                 }
             }
         }
-        crate::domain::loop_region::LapDecision::NoReentry => {}
+        LapDecision::NoReentry => {}
     }
 
     actions

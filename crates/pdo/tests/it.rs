@@ -791,6 +791,8 @@ mod collection_feeders;
 mod command_answers;
 #[path = "forced_route_waits.rs"]
 mod forced_route_waits;
+#[path = "run_branches.rs"]
+mod run_branches;
 
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;

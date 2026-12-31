@@ -24,8 +24,7 @@ import TriggerDetailPanel from "../trigger/components/TriggerDetailPanel";
 import type { Project } from "../workspace/model/project";
 import { resolveNodeInspector } from "../lib/structuralMarkers";
 import { markerReached } from "../pipeline/components/editNodeDerivation";
-import { deriveEdgeTrigger } from "../lib/edgeTrigger";
-import { runOperandReader } from "../run/model/chatPath";
+import { useRunBranches } from "../run/store/useRunBranches";
 import { runsPerItem } from "../run/model/retryItem";
 import { useInspectorTab } from "../hooks/useInspectorTab";
 import { useOnHitChosen } from "../run/store/runSearchStore";
@@ -110,16 +109,8 @@ export default function RightPane({
     : null;
   const editNodeType = editNode?.type ?? null;
 
-  // Runtime trigger status for the selected edge (#147). Derived from the run
-  // state when editing a run; the canvas never renders it.
-  const selectedEdge =
-    editTab && selection.kind === "edge" && selection.edgeIndex != null
-      ? editTab.pipeline.edges[selection.edgeIndex] ?? null
-      : null;
-  const edgeTrigger =
-    selectedEdge && editTab?.scope === "run" && selectedRun
-      ? deriveEdgeTrigger(selectedRun, selectedEdge, runOperandReader(selectedRun, editTab.pipeline.variables))
-      : null;
+  // What the Run did with the selected edge, read by the canvas beside.
+  const branches = useRunBranches(selectedRun?.run_id);
 
   const isEditingRun = editTab?.scope === "run";
   // ADR-0085: a Run tab in « pilotage » (or archived): the inspector reads,
@@ -298,14 +289,14 @@ export default function RightPane({
                 readOnly={isActiveRunArchived || runLocked}
                 {...nodeInspectorProvisioningProps}
               />
-            ) : selection.kind === "edge" || selection.kind === "region" || selection.kind === "note" ? (
+            ) : selection.kind === "edge" ? (
+              <EdgeDetailPanel run={isEditingRun ? { branches } : null} locked={runLocked} />
+            ) : selection.kind === "region" || selection.kind === "note" ? (
               // ADR-0085: in « pilotage » these panes are read, not edited: a
               // disabled fieldset turns every control off at once (the store
               // refuses the mutation anyway).
               <fieldset disabled={runLocked} className="contents" data-testid="inspector-locked" data-locked={runLocked}>
-                {selection.kind === "edge" ? (
-                  <EdgeDetailPanel trigger={edgeTrigger} />
-                ) : selection.kind === "region" ? (
+                {selection.kind === "region" ? (
                   <RegionInspector runState={isEditingRun ? selectedRun : null} locked={runLocked} />
                 ) : (
                   <NoteInspector />

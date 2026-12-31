@@ -121,6 +121,29 @@
     gap: var(--g-2);
     min-width: 0;
   }
+  /* A lap of an edge in its Run: the outcome, then what was read. */
+  .ei-lap {
+    display: flex;
+    align-items: center;
+    gap: var(--g-1);
+    min-width: 0;
+  }
+  .ei-lap > .d-chip {
+    flex: none;
+  }
+  /* The target of a taken edge waits for a branch at work. */
+  .ei-wait {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--g-1);
+    margin: var(--g-1) 0 0;
+    font-size: var(--fs-sm);
+    color: var(--color-st-await);
+  }
+  .ei-wait > svg {
+    flex: none;
+    margin-top: 1px;
+  }
   /* The External source of a Run (its Provenance): its label, underlined, links. */
   .ei-src {
     display: inline-flex;

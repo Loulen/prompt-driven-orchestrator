@@ -245,6 +245,9 @@
 /* ------------------------------------------------------------ edges */
 .cv-edge__line { fill: none; stroke: var(--cv-edge); stroke-width: 1.25; }
 .cv-edge__chev { fill: none; stroke: var(--cv-edge); stroke-width: 1.25; stroke-linejoin: round; stroke-linecap: round; }
+/* On a Run, its latest lap: taken in green, not taken faded, the rest as drawn. */
+.cv-edge[data-branch="taken"] { --cv-edge: var(--color-st-done); }
+.cv-edge[data-branch="not_taken"]:not([data-selected], [data-broken]) { opacity: 0.4; }
 /* Followed when its loop is out of laps: this colour on a Run too, taken or not. */
 .cv-edge[data-limit] { --cv-edge: var(--color-st-blocked); }
 .cv-edge[data-selected] { --cv-edge: var(--selected-edge); }
@@ -280,6 +283,8 @@
   font-family: var(--font-ui);
   color: var(--color-st-blocked);
 }
+.cv-pill[data-branch="not_taken"]:not([data-selected]) { opacity: 0.4; }
+.cv-pill__forced > b { font-weight: inherit; color: var(--color-st-blocked); }
 .cv-pill[data-limit] > svg { display: inline; margin-right: 3px; vertical-align: -1px; }
 /* An output's name at the departure: mono, no frame, a paper halo. */
 .cv-port-label {

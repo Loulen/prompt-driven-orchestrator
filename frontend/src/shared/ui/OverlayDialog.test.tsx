@@ -116,6 +116,30 @@ describe("OverlayDialog", () => {
     expect(screen.getByLabelText("auto")).toHaveFocus();
   });
 
+  it("does not take back a focus that leaves a field, even when the form changes with it", async () => {
+    function Form() {
+      const [focused, setFocused] = useState(false);
+      return (
+        <>
+          <input aria-label="name" data-autofocus="" />
+          <input aria-label="repo" onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} />
+          {!focused && <span>short path</span>}
+        </>
+      );
+    }
+    render(
+      <OverlayDialog title="New Run" onClose={vi.fn()}>
+        <Form />
+      </OverlayDialog>,
+    );
+    act(() => screen.getByLabelText("repo").focus());
+    expect(screen.queryByText("short path")).toBeNull();
+    await act(async () => screen.getByLabelText("repo").blur());
+    expect(screen.getByText("short path")).toBeInTheDocument();
+    expect(screen.getByLabelText("repo")).not.toHaveFocus();
+    expect(screen.getByLabelText("name")).not.toHaveFocus();
+  });
+
   it("leaves the focus where the user put it", async () => {
     let add!: () => void;
     function Form() {

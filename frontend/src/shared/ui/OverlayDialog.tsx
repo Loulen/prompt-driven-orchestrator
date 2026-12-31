@@ -8,6 +8,9 @@ import { useModalFrame } from "./kit/modalFrame";
 import { cx } from "./kit/util";
 import { appRoot } from "./zoom";
 
+/** Whether `el` is drawn, thus can hold the focus. jsdom has no `checkVisibility`. */
+const shown = (el: HTMLElement) => typeof el.checkVisibility !== "function" || el.checkVisibility();
+
 /**
  * The kit's dialog frame (a 32 px title bar, the body, a 40 px footer) in a
  * fixed overlay rather than a native modal `<dialog>`: for a form that other
@@ -90,22 +93,23 @@ export default function OverlayDialog({
       focusFirst();
     };
     // The form settles after the opening (a mode swaps a section, a setting
-    // disables the focused control): a focus dropped to the page comes back,
-    // else Tab, Escape and Ctrl+Enter would miss the dialog.
+    // disables the focused control), and a layer opened from it closes with the
+    // focus: a focus dropped to the page comes back, else Tab, Escape and
+    // Ctrl+Enter would miss the dialog. Dropped, not left: the control that held
+    // it is gone. A field that changes the form as it is left (the repository's
+    // short path) runs this between its focusout and the next focusin, the focus
+    // on the page for that instant: taking it back would undo the Tab or the click.
     const lost = () => {
-      const a = document.activeElement as HTMLElement | null;
-      if (!a || a === document.body || (d.contains(a) && a.matches(":disabled"))) giveBack();
+      const a = document.activeElement;
+      const held = lastOwned.current;
+      if (a && a !== document.body && !(d.contains(a) && a.matches(":disabled"))) return;
+      if (held && (!held.isConnected || held.matches(":disabled") || !shown(held))) giveBack();
     };
     const watch = new MutationObserver(lost);
     watch.observe(d, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled"] });
-    // A layer opened from the form is drawn in the app's root, out of that
-    // watch: once it is gone with the focus in it, the dialog takes it back. A
-    // focus lost by someone else's layer is not the dialog's.
-    const layerGone = () => {
-      const a = document.activeElement;
-      if ((!a || a === document.body) && lastOwned.current?.isConnected === false) giveBack();
-    };
-    const layers = new MutationObserver(layerGone);
+    // A layer opened from the form is drawn in the app's root, out of that watch.
+    // A focus lost by someone else's layer is not the dialog's: `lastOwned` stands.
+    const layers = new MutationObserver(lost);
     layers.observe(appRoot() ?? document.body, { childList: true });
     return () => {
       watch.disconnect();

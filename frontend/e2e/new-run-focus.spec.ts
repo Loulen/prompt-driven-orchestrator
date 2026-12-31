@@ -124,3 +124,23 @@ test("Settings opened over New Run gives the focus back to its button", async ({
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 });
+
+for (const [gesture, landing] of [
+  ["Tab", "repo-browse-trigger"],
+  ["Shift+Tab", "project-combobox"],
+  ["a click", "input-textarea"],
+] as const) {
+  test(`${gesture} leaves the Repo field, which shows its shortened path again`, async ({ page }) => {
+    await openNewRun(page);
+    const field = page.getByTestId("target-repo-input");
+    await expect(page.getByTestId("repo-valid")).toBeVisible({ timeout: 10_000 });
+    await field.click();
+    await expect(field).toBeFocused();
+    await expect(page.getByTestId("target-repo-path-tail")).toHaveCount(0);
+
+    if (gesture === "a click") await page.getByTestId(landing).click();
+    else await page.keyboard.press(gesture);
+    await expect(page.getByTestId(landing)).toBeFocused();
+    await expect(page.getByTestId("target-repo-path-tail")).toHaveText(`/${NAME}`);
+  });
+}

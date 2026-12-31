@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::cli_operator::pdo;
 use crate::common::flow::{
@@ -48,19 +48,27 @@ fn seed(repo: &Path) -> anyhow::Result<()> {
     git_init(repo)
 }
 
+/// The Run's log, but `pipeline_modified`: the pipeline watcher appends it on its own
+/// clock, when it notices late the files the Run's creation wrote.
+async fn log_of(daemon: &TestDaemon, run_id: &str) -> Vec<Value> {
+    let events = daemon.get_json(&format!("/runs/{run_id}/events")).await;
+    let mut log = events.as_array().unwrap().clone();
+    log.retain(|e| e["kind"] != "pipeline_modified");
+    log
+}
+
 #[tokio::test]
 async fn a_route_whose_next_node_ran_is_refused_and_writes_nothing() {
     ensure_pdo_on_path();
     let daemon = TestDaemon::spawn(seed).await.unwrap();
     let run_id = create_run(&daemon, "late").await;
-    let waits = |run: &serde_json::Value| {
+    let waits = |run: &Value| {
         run["awaiting_reason_code"] == "region_exhausted"
             && run["nodes"]["ship"]["status"] == "completed"
     };
     let parked = wait_run(&daemon, &run_id, "out of laps, ship done", waits).await;
     assert_eq!(parked["nodes"]["pub"]["status"], "skipped", "{parked:#}");
-    let events = format!("/runs/{run_id}/events");
-    let log = daemon.get_json(&events).await;
+    let log = log_of(&daemon, &run_id).await;
     let why = format!(
         "The route to 'Publish' (id pub) is refused: 'Ship' (id ship) already ran without it. \
          To run 'Publish', use its ▶ (pdo node start {run_id} pub)."
@@ -79,7 +87,7 @@ async fn a_route_whose_next_node_ran_is_refused_and_writes_nothing() {
     assert_eq!(said.code, Some(1), "{}", said.stdout);
     assert!(said.stderr.contains(&why), "{}", said.stderr);
 
-    assert_eq!(daemon.get_json(&events).await, log);
+    assert_eq!(log_of(&daemon, &run_id).await, log);
     let after = daemon.get_json(&format!("/runs/{run_id}")).await;
     assert_eq!(after["status"], "awaiting_user", "{after:#}");
     assert_eq!(after["awaiting_reason"], parked["awaiting_reason"]);

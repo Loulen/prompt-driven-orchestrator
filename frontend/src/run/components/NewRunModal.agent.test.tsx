@@ -106,6 +106,7 @@ vi.mock("../../workspace/api/envVars", () => ({
 
 const { createRun } = await import("../api/createRun");
 const { fetchPipelines } = await import("../../pipeline/api/pipelines");
+const { fetchSettings } = await import("../../settings/api/settings");
 const { fetchProjects } = await import("../../workspace/api/projects");
 const { fetchInstanceEnv, fetchProjectEnv } = await import("../../workspace/api/envVars");
 const { fetchAgentDefault } = await import("../../settings/api/agentDefault");
@@ -285,6 +286,17 @@ describe("Trigger › Agent (CORE-648)", () => {
       await waitFor(() => expect(field).toHaveAttribute("data-choice", "custom"));
       expect(field).toHaveTextContent("opencode · — · —");
       expect(screen.queryByTestId("run-agent-inherited")).toBeNull();
+      expect(await save()).toMatchObject({ harness: "opencode", agent_choice: null });
+    });
+
+    it("names the instance's default model for that harness, and never saves it", async () => {
+      const settings = await fetchSettings();
+      vi.mocked(fetchSettings).mockResolvedValueOnce({
+        ...settings,
+        default_harness_model: { effective: { opencode: "openai/gpt-demo" }, stored: {} },
+      });
+      const field = await openStored();
+      await waitFor(() => expect(field).toHaveTextContent("opencode · openai/gpt-demo · —"));
       expect(await save()).toMatchObject({ harness: "opencode", agent_choice: null });
     });
 

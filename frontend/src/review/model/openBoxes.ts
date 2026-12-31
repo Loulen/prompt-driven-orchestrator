@@ -65,7 +65,7 @@ export interface BoxMemory {
   isShown: (id: string) => boolean;
   /** The box's editor, while it is on the page. */
   editorOf: (id: string) => HTMLElement | undefined;
-  /** The box the person is at: the one with the keyboard, else one inside the window. */
+  /** The box the person is at: the one with the keyboard, else one the page shows. */
   inUse: () => string | undefined;
   /** Whether the keyboard is in the box's field, or was when that field left the page. */
   hasKeyboard: (id: string) => boolean;
@@ -73,9 +73,11 @@ export interface BoxMemory {
   forget: (id: string) => void;
 }
 
-function isInWindow(el: HTMLElement): boolean {
-  const { top, bottom } = el.getBoundingClientRect();
-  return bottom > 0 && top < window.innerHeight;
+/** Whether some of `el` shows in the part of the page that scrolls. */
+function isInView(el: HTMLElement): boolean {
+  const box = el.getBoundingClientRect();
+  const main = (el.closest(".rv-main") ?? document.documentElement).getBoundingClientRect();
+  return box.bottom > main.top && box.top < main.bottom;
 }
 
 export function createBoxMemory(): BoxMemory {
@@ -116,7 +118,7 @@ export function createBoxMemory(): BoxMemory {
     editorOf: (id) => shown.get(id),
     inUse: () => {
       const open = [...shown];
-      const box = open.find(([, el]) => el.contains(el.ownerDocument.activeElement)) ?? open.find(([, el]) => isInWindow(el));
+      const box = open.find(([, el]) => el.contains(el.ownerDocument.activeElement)) ?? open.find(([, el]) => isInView(el));
       return box?.[0];
     },
     hasKeyboard: (id) => {

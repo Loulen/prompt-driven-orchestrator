@@ -12,7 +12,7 @@ export const TYPING_PAUSE_MS = 1500;
  * with a modifier held.
  *
  * CORE-725: `quietUntil` is set when a reload closes the box being typed in. The
- * rest of the sentence then does nothing here, until a pause.
+ * rest of the sentence then does nothing here, until a pause or a click.
  */
 export function useReviewKeyboard(
   layout: ReturnType<typeof useReviewLayout>,
@@ -35,9 +35,11 @@ export function useReviewKeyboard(
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const now = performance.now();
       if (now < quietUntil.current) {
-        quietUntil.current = now + TYPING_PAUSE_MS;
-        // A space would scroll the page.
-        if (e.key === " " && t === document.body) e.preventDefault();
+        if (e.key.length === 1) {
+          quietUntil.current = now + TYPING_PAUSE_MS;
+          // The browser has its own: a space scrolls the page, `/` searches it.
+          if (t === document.body) e.preventDefault();
+        }
         return;
       }
       switch (e.key) {
@@ -83,8 +85,15 @@ export function useReviewKeyboard(
           return;
       }
     };
+    const onPointer = () => {
+      quietUntil.current = 0;
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPointer);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPointer);
+    };
     // The view and list toggles are re-created every render; they read state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, listOpen, filter, stepFile, foldCurrent, goHunk, jumpComment, quietUntil]);

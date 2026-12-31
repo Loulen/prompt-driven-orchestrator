@@ -1915,13 +1915,24 @@ describe("ReviewPage — a reload of the diff keeps what is typed and unfolded (
       await reload(diff([ADR]));
       expect(box()).toBeNull();
       for (const k of "up vain") {
-        // The browser does not scroll the page on a space either.
-        expect(key(k)).toBe(k !== " ");
+        // Nor the browser's own: a space scrolls the page.
+        expect(key(k)).toBe(false);
         later += 1000;
       }
       expect(view()).toBe("split");
       expect(screen.getByTestId("review-file")).toHaveAttribute("data-viewed", "false");
       later += 2000;
+      key("u");
+      expect(view()).toBe("unified");
+    });
+
+    it("a click gives the shortcuts back at once", async () => {
+      await openPage();
+      await openBox("new comment");
+      await reload(diff([ADR]));
+      key("u");
+      expect(view()).toBe("split");
+      fireEvent.pointerDown(document.body);
       key("u");
       expect(view()).toBe("unified");
     });

@@ -83,21 +83,26 @@ describe("createBoxMemory: what is typed outlives the field", () => {
     expect(memory.isShown("b")).toBe(false);
   });
 
-  /** An editor laid out `top` pixels down the window. */
+  /** An editor 50 px high, `top` pixels down the window, in a page that scrolls from 100 to 900. */
   function editor(top: number) {
-    const el = document.body.appendChild(document.createElement("div"));
+    const main = document.body.appendChild(document.createElement("div"));
+    main.className = "rv-main";
+    main.getBoundingClientRect = () => new DOMRect(0, 100, 100, 800);
+    const el = main.appendChild(document.createElement("div"));
     el.append(document.createElement("button"));
     el.getBoundingClientRect = () => new DOMRect(0, top, 100, 50);
     return el;
   }
 
-  it("the box in use is the one with the keyboard, else one inside the window", () => {
+  it("the box in use is the one with the keyboard, else one the page shows", () => {
     (document.activeElement as HTMLElement | null)?.blur();
     const memory = createBoxMemory();
-    const away = editor(window.innerHeight + 10);
+    const away = editor(910);
     memory.show("away", away);
+    // On the window, but scrolled past, behind the top bar.
+    memory.show("behind", editor(20));
     expect(memory.inUse()).toBeUndefined();
-    memory.show("seen", editor(10));
+    memory.show("seen", editor(200));
     expect(memory.inUse()).toBe("seen");
     away.querySelector("button")!.focus();
     expect(memory.inUse()).toBe("away");

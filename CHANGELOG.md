@@ -15,6 +15,10 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.147.5
+
+- In a menu, a click or a tap on an entry that opens a submenu keeps that submenu open instead of closing it. The menus of the extensions follow the same rule.
+
 ## 2.147.4
 
 - While a window is open, the messages at the bottom right sit above its footer, so they no longer

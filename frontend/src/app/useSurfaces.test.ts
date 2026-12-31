@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requestLeave, resetCloseGuards, setCloseGuard } from "../shared/extensions/closeGuard";
-import { openPage, resetPages, syncWithAddress, usePages } from "../shared/extensions/deepLink";
+import { navigatePage, openPage, resetPages, syncWithAddress, usePages } from "../shared/extensions/deepLink";
 import { openSettings } from "../shared/extensions/settingsOpener";
 import { useSurfaces } from "./useSurfaces";
 
@@ -272,5 +272,57 @@ describe("useSurfaces: Settings opened on a position (API 0.61)", () => {
     expect(result.current.settingsEntry.position).toEqual({ category: "extensions" });
     unmount();
     expect(openSettings({ category: "extensions" })).toBe(false);
+  });
+});
+
+describe("useSurfaces: the last one opened is in front of New Run, or behind it", () => {
+  const page = { key: "test:page", extension: "test", location: "topbar/end", path: "" } as const;
+  const settingsPage = { key: "test:settings-page", extension: "test", location: "settings/page", path: "" } as const;
+  type Surfaces = ReturnType<typeof useSurfaces>;
+
+  it.each<[string, (surfaces: Surfaces) => void]>([
+    ["Settings", (s) => s.openSettings()],
+    ["Settings at a position", (s) => s.openSettings({ category: "sandbox", section: "staging-profiles" })],
+    ["Stats", (s) => s.openStats()],
+    ["the Marketplace", (s) => s.openMarketplace()],
+    ["a page of the top bar", () => openPage(page)],
+    ["a page of the Settings", () => openPage(settingsPage)],
+  ])("%s, opened after New Run, comes in front", (_name, open) => {
+    const { result } = renderHook(() => useSurfaces());
+    expect(result.current.surfaceOpen).toBe(false);
+    act(() => result.current.raiseNewRun());
+    expect(result.current.front).toBe("newRun");
+    act(() => open(result.current));
+    expect(result.current.front).toBe("surface");
+    expect(result.current.surfaceOpen).toBe(true);
+    // New Run opened again over it.
+    act(() => result.current.raiseNewRun());
+    expect(result.current.front).toBe("newRun");
+    expect(result.current.surfaceOpen).toBe(true);
+  });
+
+  it("a page that only changes its path stays behind New Run", () => {
+    const { result } = renderHook(() => useSurfaces());
+    act(() => openPage(page));
+    act(() => result.current.raiseNewRun());
+    act(() => navigatePage("item/2"));
+    expect(result.current.front).toBe("newRun");
+  });
+
+  it("asked to close, Settings comes in front with its question; kept, what waited never runs", () => {
+    const { result } = renderHook(() => useSurfaces());
+    const then = vi.fn();
+    act(() => result.current.openSettings());
+    act(() => result.current.raiseNewRun());
+    act(() => result.current.closeSurfaces(then));
+    expect(result.current.front).toBe("surface");
+    act(() => result.current.settingsCloseCancelled());
+    expect(result.current.settingsOpen).toBe(true);
+    expect(then).not.toHaveBeenCalled();
+
+    act(() => result.current.closeSurfaces(then));
+    act(() => result.current.settingsClosed());
+    expect(result.current.surfaceOpen).toBe(false);
+    expect(then).toHaveBeenCalledTimes(1);
   });
 });

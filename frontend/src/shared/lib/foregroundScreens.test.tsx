@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installAgrandirShortcut } from "./agrandirShortcut";
+import { BehindContext } from "./behindLayer";
 import { foreground, isOnScreen, resolveForeground } from "./foreground";
 import { Modal, ConfirmDialog } from "../ui/kit/Modal";
 import OverlayDialog from "../ui/OverlayDialog";
@@ -120,5 +121,25 @@ describe("a surface off screen", () => {
     pane.remove();
     expect(isOnScreen(el)).toBe(false);
     expect(isOnScreen(null)).toBe(false);
+  });
+});
+
+describe("a full-window surface behind New Run", () => {
+  it("does not hide New Run from the shortcut, whichever mounted last", () => {
+    const newRun = vi.fn();
+    const off = foreground.register({ kind: "target", layer: "modal", toggle: newRun });
+    const ui = (behind: boolean) => (
+      <BehindContext value={behind}>
+        <FullWindowShell title="Settings" testId="settings" onClose={() => {}} closeLabel="Close settings">
+          main
+        </FullWindowShell>
+      </BehindContext>
+    );
+    const { rerender } = render(ui(true));
+    foreground.resolve()?.toggle();
+    expect(newRun).toHaveBeenCalledTimes(1);
+    rerender(ui(false));
+    expect(foreground.resolve()).toBeNull();
+    off();
   });
 });

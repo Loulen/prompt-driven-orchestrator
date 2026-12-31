@@ -35,6 +35,7 @@ import CenterPane from "./CenterPane";
 import Workbench from "./Workbench";
 import PausedFireConfirm from "./PausedFireConfirm";
 import AppSurfaces from "./AppSurfaces";
+import NewRunHost from "./NewRunHost";
 import { useMarketplaceBadge } from "../marketplace/store/useMarketplaceBadge";
 import StatusBar from "./StatusBar";
 import UpdateModals from "./UpdateModals";
@@ -48,7 +49,6 @@ import { lazyView } from "../shared/lib/lazyView";
 
 // Not before it has something to show: its code would delay the list of Runs.
 const RightPane = lazyView(() => import("./RightPane"), { shownWhen: (p) => p.paneOwner !== "selectedNode" || p.selectedRun !== null });
-const NewRunModal = lazyView(() => import("../run/components/NewRunModal"), { shownWhen: (p) => p.open, closedBy: (p) => p.onClose });
 
 /** The app shell: the Runs, Triggers and Projets on the left, the canvas in the
  *  center, the inspector on the right, the status bar, and every global modal. */
@@ -84,7 +84,7 @@ export default function App() {
   const updates = useUpdateFlow(updateStatus, status);
   const { setChangelogOpen, setUpdateConfirmOpen } = updates;
   const surfaces = useSurfaces();
-  const { openSettings, openStats } = surfaces;
+  const { openSettings, openStats, closeSurfaces } = surfaces;
   const marketplaceBadge = useMarketplaceBadge();
   const { tour, showWelcome, setTourOffered, startTourById, startFullTour, noteLaunchedRun } = useAppTour(
     runs,
@@ -142,8 +142,9 @@ export default function App() {
     setSelectedRunId,
     setSelectedNodeId,
     setTriggerOpenedTabId,
+    surfaces,
   });
-  const { openNewRunModal, handleCloseNewRunModal } = launch;
+  const { openNewRunModal } = launch;
 
   const { paneOwner, selectedTrigger, triggerPromptRequired, runNode, collapsed: rightPaneCollapsed } =
     useRightPaneRouter({
@@ -195,16 +196,17 @@ export default function App() {
   const { selected, handleHome } = useShellSelection({
     editTab, shownPage: activePage?.name ?? null, selectedTriggerId, triggerOpenedTabId, selectedRunId,
     setSelectedRunId, setSelectedTriggerId, setSelectedNodeId, selectRun,
-    closeSurfaces: surfaces.closeSurfaces, openStats, handleSelectRun, setInfoPanelOpen,
+    closeSurfaces, openStats, handleSelectRun, setInfoPanelOpen,
   });
   const guideNavigation = useGuideNavigation(runs, handleSelectRun);
 
   const handleRunCreated = useCallback(
     (runId: string) => {
       refreshRuns();
-      handleSelectRun(runId);
+      // The surface it was launched from leaves, through its guard; kept, the Run is only listed.
+      closeSurfaces(() => handleSelectRun(runId));
     },
-    [refreshRuns, handleSelectRun],
+    [refreshRuns, closeSurfaces, handleSelectRun],
   );
 
   useEditorHotkeys(hasEditTab, isActiveRunArchived);
@@ -224,7 +226,7 @@ export default function App() {
     bumpFiresRefreshKey,
   });
 
-  useWaitingAlerts({ subscribe, runs, leaveSurfaces: surfaces.closeSurfaces });
+  useWaitingAlerts({ subscribe, runs, leaveSurfaces: closeSurfaces });
   const chat = useChatShell({
     selected,
     selectedRun,
@@ -245,7 +247,7 @@ export default function App() {
 
   // CORE-112: what the command field lists and acts on.
   usePaletteHostSync(
-    { runs, triggers, openRun: handleSelectRun, openTrigger: launch.handleSelectTrigger, openNewRunModal, openSettings, openStats, closeSurfaces: surfaces.closeSurfaces },
+    { runs, triggers, openRun: handleSelectRun, openTrigger: launch.handleSelectTrigger, openNewRunModal, openSettings, openStats, closeSurfaces },
     { selected, selectedTrigger, selectedRun, editTab, canvas: selection, pipelines },
   );
 
@@ -346,28 +348,16 @@ export default function App() {
         onOpenVersion={() => setChangelogOpen(true)}
       />
       <StarterSetupHost onCreated={(runId) => { noteLaunchedRun(runId); handleRunCreated(runId); }} />
-      <NewRunModal
-        open={launch.newRunModalOpen}
-        onClose={handleCloseNewRunModal}
-        onCreated={(runId) => {
-          noteLaunchedRun(runId);
-          handleCloseNewRunModal();
-          handleRunCreated(runId);
-        }}
-        openIntent={launch.openIntent}
+      <NewRunHost
+        launch={launch}
+        openSettings={openSettings}
+        onCreated={(runId) => { noteLaunchedRun(runId); handleRunCreated(runId); }}
         onTriggerSaved={refreshTriggers}
-        // #691: the one programmatic door into Settings from New Run — lands on the section,
-        // pulses it once; New Run stays mounted underneath.
-        onManageStagingProfiles={() =>
-          openSettings({ category: "sandbox", section: "staging-profiles" })
-        }
-        // #824: the one thing a tour cannot do by observing — the training repo is
-        // not in recents (nothing has run in it), so the step that says "click the
-        // magnifier" also says where it opens. Undefined outside a tour.
         repoExplorerStartPath={tour.view?.step?.explorerStart}
       />
       <AppSurfaces
         surfaces={surfaces}
+        behind={launch.behind.surface}
         liveSessions={sessions.live}
         onSessionsSaved={refreshSessions}
         onOpenChangelog={() => setChangelogOpen(true)}

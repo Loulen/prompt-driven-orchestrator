@@ -8,6 +8,7 @@ use std::sync::Arc;
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::Actor;
 use pdo_run::application::ports::EventWindow;
+use pdo_run::domain::session_run::scope::Sessions;
 
 use super::absorptions::load_resolver;
 use super::ports::{AbsorptionStore, RunEvents, TriggerFires};
@@ -35,13 +36,19 @@ pub struct StatsRead {
 
 impl StatsRead {
     /// The window of the read, over the Runs of `runs` only when given (the
-    /// ones its reader may read).
-    pub fn window<'a>(&'a self, runs: Option<&'a BTreeSet<String>>) -> EventWindow<'a> {
+    /// ones its reader may read), the Runs de session as `sessions` says: no
+    /// figure of a Pipeline counts them.
+    pub fn window<'a>(
+        &'a self,
+        runs: Option<&'a BTreeSet<String>>,
+        sessions: Sessions,
+    ) -> EventWindow<'a> {
         EventWindow {
             from: &self.from,
             to: &self.to,
             completed_only: self.completed_only,
             runs,
+            sessions,
         }
     }
 }
@@ -103,7 +110,7 @@ impl ReadOverview {
         let triggers = readable_triggers(host, self.triggers.as_ref(), actor)
             .await
             .map_err(failed)?;
-        let window = read.window(runs.as_ref());
+        let window = read.window(runs.as_ref(), Sessions::Hidden);
         // `run_skipped` is NOT an error (invariant #4): errors = `run_failed` only.
         let runs = self.events.count_by_period("run_started", fmt, window);
         let runs = buckets(runs.await.map_err(failed)?);

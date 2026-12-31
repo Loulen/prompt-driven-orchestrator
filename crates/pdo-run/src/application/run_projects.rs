@@ -6,6 +6,7 @@
 
 use tracing::warn;
 
+use crate::domain::session_run::scope::Sessions;
 use crate::Runs;
 
 impl Runs {
@@ -21,7 +22,7 @@ impl Runs {
     /// the Runs already there answer `None` until the daemon restarts, while each
     /// new Run is still recorded.
     pub async fn load_run_projects(&self) {
-        match self.store.summaries().await {
+        match self.store.summaries(Sessions::Shown).await {
             Ok(summaries) => self.run_projects.fill(
                 summaries
                     .into_iter()

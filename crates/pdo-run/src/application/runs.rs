@@ -26,6 +26,7 @@ use crate::domain::presence::ConnectionId;
 use crate::domain::run_names::RunNameBook;
 use crate::domain::run_projects::RunProjects;
 use crate::domain::run_worktrees::RunWorktreeBook;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::stream_liveness::StreamLiveness;
 
 /// Every port the context needs, as the composition root plugs them in.
@@ -231,13 +232,13 @@ impl Runs {
             extensions,
             build_caches,
         } = ports;
-        let session_runs = Arc::new(SessionBook {
-            store: store.clone(),
-            records: session_records,
-            runners: runners.clone(),
-            settings: settings.clone(),
-            options: options.clone(),
-        });
+        let session_runs = Arc::new(SessionBook::new(
+            store.clone(),
+            session_records,
+            runners.clone(),
+            settings.clone(),
+            options.clone(),
+        ));
         let run_names = Arc::new(RunNameBook::default());
         let run_projects = Arc::new(RunProjects::default());
         let run_worktrees = Arc::new(RunWorktreeBook::default());
@@ -332,11 +333,10 @@ impl Runs {
         self.run_names.get(run_id)
     }
 
-    /// Fill the names (API 0.37), the worktrees (API 0.38) and the sessions of
-    /// the Runs from their Résumés, read once: at boot, once the Résumés are current
-    /// and before any append.
+    /// Fill the names (API 0.37), the worktrees (API 0.38) and the sessions of the Runs from
+    /// their Résumés, read once: at boot, once the Résumés are current and before any append.
     pub async fn load_run_books(&self) -> anyhow::Result<()> {
-        let summaries = self.store.summaries().await?;
+        let summaries = self.store.summaries(Sessions::Shown).await?;
         self.run_names.replace(&summaries);
         self.run_worktrees.replace(&summaries);
         self.session_runs.load(&summaries).await;

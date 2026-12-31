@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use pdo_kernel::Actor;
 use pdo_run::application::create_run::{CreateRunRequest, TargetRepoInput};
+use pdo_run::domain::session_run::scope::Sessions;
 use pdo_run::domain::state::SandboxMode;
 use pdo_run::Runs;
 use pdo_workspace::domain::provisioning::ProvisioningRules;
@@ -29,7 +30,7 @@ impl TriggerRuns for RunsOfTriggers {
     fn live_count<'a>(&'a self, trigger_id: &'a str) -> BoxFuture<'a, usize> {
         Box::pin(async move {
             // The Résumés (ADR-0084): no Run's log is replayed.
-            match self.0.store().summaries().await {
+            match self.0.store().summaries(Sessions::Hidden).await {
                 Ok(summaries) => summaries
                     .iter()
                     .filter(|run| {

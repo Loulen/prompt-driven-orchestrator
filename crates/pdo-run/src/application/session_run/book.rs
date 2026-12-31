@@ -2,8 +2,9 @@
 //! recorded there, read again as the session it leaves, before anyone hears of
 //! the event.
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use pdo_extension_api::WaitReason;
 use pdo_runner::application::RunnerRegistry;
@@ -34,23 +35,71 @@ pub(crate) fn place_of(daemon_root: &Path, run: &RunState) -> Option<Place> {
     })
 }
 
-/// Keeps each session of an extension at its Run's last event.
+/// Keeps each session of an extension at its Run's last event, and the Runs
+/// that execute one, archived or not.
 pub struct SessionBook {
-    pub(crate) store: Arc<dyn EventStore>,
-    pub(crate) records: Arc<dyn SessionRecords>,
-    pub(crate) runners: Arc<RunnerRegistry>,
-    pub(crate) settings: Arc<dyn InstanceSettings>,
-    pub(crate) options: RunsOptions,
+    /// Every Run de session, by its id, with the Projet recorded at its launch.
+    runs: Mutex<HashMap<String, Option<String>>>,
+    store: Arc<dyn EventStore>,
+    pub(super) records: Arc<dyn SessionRecords>,
+    runners: Arc<RunnerRegistry>,
+    settings: Arc<dyn InstanceSettings>,
+    options: RunsOptions,
 }
 
 impl SessionBook {
+    /// No Run de session known yet: see [`Self::load`].
+    pub(crate) fn new(
+        store: Arc<dyn EventStore>,
+        records: Arc<dyn SessionRecords>,
+        runners: Arc<RunnerRegistry>,
+        settings: Arc<dyn InstanceSettings>,
+        options: RunsOptions,
+    ) -> Self {
+        Self {
+            runs: Mutex::default(),
+            store,
+            records,
+            runners,
+            settings,
+            options,
+        }
+    }
+
+    /// The Projets of the session the Run `run_id` executes, whatever became of
+    /// it; `None` for any other Run.
+    pub(crate) fn projects_of(&self, run_id: &str) -> Option<Vec<String>> {
+        let project = self.known().get(run_id)?.clone();
+        Some(project.into_iter().collect())
+    }
+
+    /// The Run `run_id` is erased.
+    pub(crate) fn erase(&self, run_id: &str) {
+        self.known().remove(run_id);
+    }
+
+    fn known(&self) -> MutexGuard<'_, HashMap<String, Option<String>>> {
+        self.runs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// `event` was just recorded: its Run's session, if it has one, follows.
+    /// An archived one is let go: nothing relaunches it, and its extension may
+    /// open another under its key.
     pub(crate) async fn note(&self, event: &Event) {
         let opens = event.kind == EventKind::RunStarted
             && event.payload.as_ref().is_some_and(|p| {
                 let session = p.get(SESSION);
                 session.is_some_and(|s| !s.is_null())
             });
+        if opens {
+            let project = event.started_project_id().map(str::to_string);
+            self.known().insert(event.run_id.clone(), project);
+        }
+        if event.kind == EventKind::RunArchived {
+            return self
+                .records
+                .forget(&session_run_session_name(&event.run_id));
+        }
         if opens || self.record(&event.run_id).is_some() {
             self.follow(&event.run_id).await;
         }
@@ -71,8 +120,10 @@ impl SessionBook {
     /// The sessions of `summaries`, as this daemon starts.
     pub(crate) async fn load(&self, summaries: &[RunSummary]) {
         let mut followed = Vec::new();
-        for summary in summaries {
-            if summary.session_of.is_some() && summary.status != RunStatus::Archived {
+        for summary in summaries.iter().filter(|s| s.session.is_some()) {
+            self.known()
+                .insert(summary.run_id.clone(), summary.project_id.clone());
+            if summary.status != RunStatus::Archived {
                 followed.extend(self.read(&summary.run_id).await);
             }
         }

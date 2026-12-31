@@ -169,6 +169,22 @@ pub(super) fn cost(cost: &Value) -> String {
             ));
         }
     }
+    let sessions = &cost["sessions"];
+    if sessions["total"]["executions"].as_u64().unwrap_or(0) > 0 {
+        out.push_str(&format!(
+            "sessions outside pipelines, not counted above: {} · {} session(s)\n",
+            cost_of(&sessions["total"], "usd"),
+            sessions["total"]["executions"]
+        ));
+        for row in sessions["by_opener"].as_array().into_iter().flatten() {
+            out.push_str(&format!(
+                "opened from\t{}\t{}\t{} median\n",
+                text(&row["kind"]),
+                cost_of(row, "usd"),
+                cost_of(row, "median_usd")
+            ));
+        }
+    }
     out
 }
 

@@ -9,6 +9,11 @@ vi.mock("../../run/api/runPipeline", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../run/api/runPipeline")>()),
   fetchRunPipelineOverwritePreview: vi.fn(),
 }));
+vi.mock("../../run/api/runs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../run/api/runs")>()),
+  fetchSessionRuns: vi.fn(() => Promise.resolve([])),
+}));
+import { fetchSessionRuns } from "../../run/api/runs";
 import { useEditStore } from "../store/editStore";
 import type { OpenPipeline } from "../store/editState";
 
@@ -364,6 +369,24 @@ describe("TabBar — editor tabs (Workbench)", () => {
     expect(tabButton("a")).toHaveAttribute("data-dirty", "true");
     expect(screen.getByTestId("tab-title-a")).toHaveTextContent(/^a\.yaml$/);
     expect(screen.getByRole("img", { name: "Unsaved" })).toBeInTheDocument();
+  });
+
+  it("shows the status of a session's tab, which the app's Runs leave out (CORE-746)", async () => {
+    vi.mocked(fetchSessionRuns).mockResolvedValue([
+      { run_id: "s1", name: "Sketch to spec", status: "failed", stalled: false, session: { extension: "test" } } as never,
+    ]);
+    const session = { name: "s1", version: "1.0", variables: {}, nodes: [{ id: "__session__" }], edges: [] } as never;
+    seed([tab("s1", { scope: "run", runId: "s1", pipeline: session })], "s1");
+    render(<TabBar runs={[]} />);
+    expect(await screen.findByText("Sketch to spec")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /failed/i })).toBeInTheDocument();
+  });
+
+  it("does not read the sessions while no tab shows one", () => {
+    vi.mocked(fetchSessionRuns).mockClear();
+    seed([tab("a"), tab("r1", { scope: "run", runId: "r1" })], "a");
+    render(<TabBar />);
+    expect(fetchSessionRuns).not.toHaveBeenCalled();
   });
 
   it("names a Run's tab after the Run, with its status", () => {

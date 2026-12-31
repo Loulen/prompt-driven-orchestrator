@@ -2108,9 +2108,11 @@ describe("UnifiedLeftPanel run filters (#336)", () => {
     { stalled: false, run_id: "r4", pipeline_name: "deploy", status: "archived", started_at: null, name: "Zebra archived", effective_repo: "/repos/zebra" },
   ];
 
-  it("has no funnel when there are no runs", () => {
+  it("keeps the funnel when there are no runs: the hidden sessions show from there (CORE-746)", async () => {
+    const user = userEvent.setup();
     renderPanel({ runs: [] });
-    expect(screen.queryByTestId("run-filter-funnel")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("run-filter-funnel"));
+    expect(within(screen.getByTestId("run-filter-sessions")).getByRole("radio", { name: "Shown" })).toBeInTheDocument();
   });
 
   it("opens one row per filter from the funnel, each on All (CORE-110)", async () => {

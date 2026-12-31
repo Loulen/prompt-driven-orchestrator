@@ -25,6 +25,8 @@ use crate::domain::run_activity::ActivitySpan;
 use crate::domain::run_list_query::{archived_order_key, ArchivedScope, RunListQuery};
 use crate::domain::run_root;
 use crate::domain::run_summary::NodeProgress;
+use crate::domain::session_run::opener::SessionOpener;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::{
     ArchiveIncomplete, PreparationFailure, RunPreparation, RunStatus, SetAside,
 };
@@ -184,6 +186,11 @@ pub struct RunListEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub set_aside: Option<Box<SetAside>>,
+    /// What opened it, for a Run de session (`?sessions=shown` or `only`):
+    /// what its row says in place of a Pipeline. Absent for any other Run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub session: Option<SessionOpener>,
 }
 
 /// The header of `GET /runs` that gives how many Runs the query keeps, before
@@ -230,7 +237,7 @@ impl Runs {
         query: &RunListQuery,
         filters: AttributeFilters,
     ) -> Response {
-        let mut summaries = match self.store().summaries().await {
+        let mut summaries = match self.store().summaries(Sessions::Shown).await {
             Ok(summaries) => summaries,
             Err(e) => {
                 return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
@@ -340,6 +347,7 @@ impl Runs {
                     activity: summary.activity,
                     nodes: summary.nodes,
                     attributes,
+                    session: summary.session,
                 }
             })
             .collect();

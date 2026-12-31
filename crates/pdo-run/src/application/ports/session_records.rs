@@ -14,6 +14,10 @@ pub trait SessionRecords: Send + Sync {
     /// The session named `id`.
     fn by_id(&self, id: &str) -> Option<HostedRecord>;
 
+    /// The Run of the session `id` is archived, or erased: the session is
+    /// forgotten, and its key free.
+    fn forget(&self, id: &str);
+
     /// Every session, in the order they were opened.
     fn all(&self) -> Vec<HostedRecord>;
 }

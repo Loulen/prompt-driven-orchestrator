@@ -87,6 +87,7 @@ async fn skill_referents(db: &sqlx::SqlitePool, repo_root: &Path, id: &str) -> R
     // One indexed pass over `run_started` payloads: non-terminal Runs that have not
     // spawned a single node yet (same terminality test as the sandbox-profile
     // referents, plus the "no node_started" clause that makes them *not started*).
+    // Sessions outside pipelines count: one still queued mounts the skill too.
     let rows: Result<Vec<(String, String)>, _> = sqlx::query_as(
         "SELECT e.run_id, e.payload FROM events e \
          WHERE e.kind = 'run_started' AND e.payload IS NOT NULL \

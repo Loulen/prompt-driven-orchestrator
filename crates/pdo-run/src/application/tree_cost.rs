@@ -9,6 +9,7 @@ use crate::application::ports::{EventStore, LiveFacts};
 use crate::domain::projection::project;
 use crate::domain::run_cost::tree::{tree_cost, RunTree};
 use crate::domain::run_summary::RunSummary;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::{CostStat, TreeCost};
 
 /// Reads the tree costs of the Runs of one log, each member's cost folded at
@@ -59,7 +60,7 @@ impl<'a> TreeCosts<'a> {
         if !store.has_children(run_id).await {
             return None;
         }
-        let summaries = store.summaries().await.ok()?;
+        let summaries = store.summaries(Sessions::Shown).await.ok()?;
         let mut reader = Self::new(store, live_facts, &summaries);
         reader.costs.insert(run_id.to_string(), own);
         reader.tree_cost(run_id).await

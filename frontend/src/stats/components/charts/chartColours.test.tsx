@@ -1,4 +1,5 @@
 import { act, cleanup, render } from "@testing-library/react";
+import { NO_SESSIONS_COST } from "../../../test/statsCost";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { initAppearance, updateAppearance } from "../../../hooks/useAppearance";
@@ -95,7 +96,7 @@ const spent = {
 const spentBy = { ...spent, harnesses: HARNESSES.map((harness) => ({ harness, ...spent })) };
 const spentOn = [{ bucket: "2026-08-27", ...spentBy }];
 const COST: StatsCost = {
-  ...{ harnesses: HARNESSES, total: spentBy, by_period: spentOn, by_project: [], by_model: [], resolved: [] },
+  ...{ harnesses: HARNESSES, total: spentBy, by_period: spentOn, by_project: [], by_model: [], resolved: [], sessions: NO_SESSIONS_COST },
   by_pipeline: [{ id: "p", name: "Ship", ...spentBy, by_period: spentOn, nodes: [] }],
 };
 const ran = HARNESSES.map((harness) => ({ harness, executions: 2 }));

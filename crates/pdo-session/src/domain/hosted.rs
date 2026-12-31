@@ -14,6 +14,9 @@ use ts_rs::TS;
 
 pub use super::hosted_relaunch::{relaunch_of, Relaunch, RelaunchHarness};
 
+/// The action of the `session` Operation that forgets a Session hébergée.
+pub const FORGET: &str = "forget";
+
 /// How many entries of its journal a record keeps: the oldest go first.
 pub const JOURNAL_LENGTH: usize = 50;
 

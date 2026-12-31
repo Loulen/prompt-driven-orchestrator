@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use pdo_extension_api::{HostedSession, HostedSessionChanged};
+use pdo_extension_api::{HostedSession, HostedSessionChanged, HostedSessionForgotten};
 use pdo_kernel::event_bus::guarded;
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Operation, ResourceKind, Verb};
@@ -250,21 +250,33 @@ impl HostedRegistry {
         self.lock().entries.push(Entry { record, seq: 0 });
     }
 
-    /// Forget the record `id` and its state folder.
+    /// Forget the record `id`; nothing for a name not recorded.
     pub fn forget(&self, id: &str) {
-        let followed = {
+        let forgotten = {
             let mut held = self.lock();
-            let followed = held.record(id).is_some_and(|r| r.run.is_some());
-            held.entries.retain(|e| e.record.id() != id);
-            if followed {
+            let Some(at) = held.entries.iter().position(|e| e.record.id() == id) else {
+                return;
+            };
+            let record = held.entries.remove(at).record;
+            if record.run.is_some() {
                 held.forgotten.insert(id.to_string());
             }
-            followed
+            record
         };
-        if !followed {
-            self.store.remove(id);
+        self.gone(forgotten);
+    }
+
+    /// The record `forgotten` is out of the sessions for good: its state
+    /// folder goes with it, and its forgetting is published.
+    pub fn gone(&self, forgotten: HostedRecord) {
+        if forgotten.run.is_none() {
+            self.store.remove(forgotten.id());
             self.count();
         }
+        self.announce(
+            &forgotten,
+            HostedSessionForgotten::new(forgotten.session.clone()).to_event(),
+        );
     }
 
     fn publish(&self, record: &HostedRecord) {

@@ -270,3 +270,25 @@ pub fn collect_jsonl_paths(dir: &Path, out: &mut Vec<PathBuf>) {
         }
     }
 }
+
+/// The Claude transcripts of an execution that worked outside its Run's folder
+/// (a session opened in a folder of the machine): its main file and its
+/// subagents'. Empty for any other execution, whose project folder is the
+/// Run's.
+pub(super) fn transcripts_outside(execution: &Execution, run_dir: &Path) -> Vec<PathBuf> {
+    let (Some(working_dir), Some(project), Some(session_id)) = (
+        execution.working_dir.as_deref(),
+        execution.project.as_deref(),
+        execution.session_id.as_deref(),
+    ) else {
+        return Vec::new();
+    };
+    if execution.harness != pdo_harness::registry::CLAUDE || working_dir.starts_with(run_dir) {
+        return Vec::new();
+    }
+    let mut files = vec![project.join(format!("{session_id}.jsonl"))];
+    collect_jsonl_paths(&project.join(session_id).join("subagents"), &mut files);
+    files.retain(|file| file.is_file());
+    files.sort();
+    files
+}

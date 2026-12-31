@@ -12,6 +12,7 @@ use pdo_kernel::Actor;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::CostStat;
 use crate::Runs;
 
@@ -62,7 +63,7 @@ impl Runs {
             )
                 .into_response();
         }
-        let mut summaries = match self.store().summaries().await {
+        let mut summaries = match self.store().summaries(Sessions::Shown).await {
             Ok(summaries) => summaries,
             Err(e) => {
                 return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();

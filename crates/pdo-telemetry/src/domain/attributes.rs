@@ -71,6 +71,9 @@ pub struct RunFacts {
     pub harness: Option<String>,
     /// Who launched the Run ([`actor_label`]), sent only when `include_actor`.
     pub actor: Option<String>,
+    /// A session outside pipelines (a Run de session): never measured, the
+    /// Runs' metrics speak of Pipelines.
+    pub session: bool,
 }
 
 impl RunFacts {
@@ -193,6 +196,7 @@ mod tests {
             pipeline: Some("implement".into()),
             harness: None,
             actor: Some("test:alice".into()),
+            session: false,
         }
     }
 

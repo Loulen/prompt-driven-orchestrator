@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { NO_SESSIONS_COST } from "../../test/statsCost";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -493,6 +494,7 @@ describe("Stats absorption — Cost (#890)", () => {
     by_project: [{ ...row("prj", "Project"), pipelines: [] }],
     by_model: [],
     resolved: [],
+    sessions: NO_SESSIONS_COST,
   };
 
   it("carries the icon on the Pipeline axis and counts members in Runs", async () => {
@@ -810,6 +812,7 @@ describe("Stats absorption — Cost Nodes and Models (#892)", () => {
       modelRow("sonnet", 1),
     ],
     resolved: [],
+    sessions: NO_SESSIONS_COST,
   };
 
   it("selects Node rows in the Cost detail, never the Infrastructure bucket", async () => {
@@ -1142,6 +1145,7 @@ describe("Stats absorption — efforts of a model and couples of a Node (#906)",
       modelRow("claude-opus-5", [effortRow("high", "2026-09-19T00:00:00Z")]),
     ],
     resolved: [],
+    sessions: NO_SESSIONS_COST,
     ...extra,
   });
   const detailRow = (name: string) =>

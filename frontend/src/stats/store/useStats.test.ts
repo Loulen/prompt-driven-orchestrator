@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { NO_SESSIONS_COST } from "../../test/statsCost";
 import { renderHook, waitFor } from "@testing-library/react";
 import { useStats } from "./useStats";
 import * as api from "../api/stats";
@@ -43,6 +44,7 @@ const COST: StatsCost = {
   by_model: [],
   by_project: [],
   resolved: [],
+  sessions: NO_SESSIONS_COST,
 };
 const PERFORMANCE = {
   harnesses: [],

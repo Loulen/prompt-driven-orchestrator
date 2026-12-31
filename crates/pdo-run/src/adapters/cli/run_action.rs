@@ -5,6 +5,7 @@
 use clap::Subcommand;
 
 use super::run_gesture::RunGesture;
+use super::run_list::ListedSessions;
 use super::run_read::RunRead;
 
 #[derive(Subcommand, Debug)]
@@ -152,6 +153,11 @@ pub enum RunAction {
         /// Print the daemon's JSON as is.
         #[arg(long)]
         json: bool,
+        /// Add the sessions outside pipelines, left out by default, each with
+        /// what opened it in place of its pipeline; `--sessions=only` lists
+        /// them alone.
+        #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "shown")]
+        sessions: Option<ListedSessions>,
     },
     /// The state of one Run in a single line: `<id> <status> · nodes
     /// <done>/<total> done[, <n> running][, <n> awaiting_user][, <n> failed] ·

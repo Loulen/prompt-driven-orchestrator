@@ -8,6 +8,7 @@ use ts_rs::TS;
 use super::views::NodeStateView;
 use super::*;
 use crate::domain::event::{EdgeInfo, NodeDefInfo};
+use crate::domain::session_run::opener;
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, rename = "ProjectedRunState")]
@@ -30,9 +31,8 @@ pub struct RunState {
     /// Why the Run reached a non-green terminal state — the `reason` of its
     /// `RunFailed` / `RunSkipped` / `RunHalted` (#503).
     ///
-    /// Set on the terminal event and cleared by `RunResumed`, mirroring
-    /// `NodeState::failure_reason`: a Run being driven again must not still show
-    /// last time's cause.
+    /// Set on the terminal event and cleared by `RunResumed`, like `NodeState::failure_reason`:
+    /// a Run being driven again must not still show last time's cause.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub failure_reason: Option<String>,
@@ -306,7 +306,7 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub auto_fail: Option<bool>,
-    /// Provenance: the id of the Trigger that created this Run, if any.
+    /// The id of the Trigger that created this Run, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub triggered_by: Option<String>,
@@ -340,9 +340,10 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub parent_node_id: Option<String>,
-    /// What a Run de session was opened with; `None` for any other Run.
-    #[serde(skip)]
-    #[ts(skip)]
+    /// What a Run de session was opened with; on the wire, only its opener.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "opener::wire")]
+    #[ts(as = "Option<opener::SessionOpener>", optional)]
     pub session: Option<Box<crate::domain::session_run::SessionRun>>,
     /// The Projet the Run was launched in (ADR-0087): chosen at launch, or
     /// inherited from the parent Run, frozen into `RunStarted` and never
@@ -381,9 +382,8 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub loc: Option<LocStat>,
-    /// Estimated USD cost for the Run (issue #272), `None` without a transcript
-    /// (UI "—"). Derived on read ([`CostStat`]); archival leaves
-    /// `~/.claude/projects/` intact, so an archived Run keeps its cost.
+    /// Estimated USD cost for the Run (issue #272), `None` without a transcript (UI "—"). Derived
+    /// on read ([`CostStat`]); archival leaves `~/.claude/projects/` intact: its cost is kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub cost: Option<CostStat>,

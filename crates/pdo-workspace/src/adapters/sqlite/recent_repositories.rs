@@ -2,7 +2,8 @@
 //!
 //! The event table belongs to the Run context; this adapter only reads the
 //! `target_repo`, the Run and the Projet recorded on it (ADR-0087) of each
-//! start, newest first, and never writes there.
+//! start, newest first, and never writes there. A session outside pipelines
+//! is not one of them: nobody launched a Pipeline in its repository.
 
 use sqlx::SqlitePool;
 
@@ -40,6 +41,9 @@ impl RecentRepositories for SqliteRecentRepositories {
                 let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) else {
                     continue;
                 };
+                if value["session"].is_object() {
+                    continue;
+                }
                 if let Some(repo) = value["target_repo"].as_str() {
                     if seen.insert(repo.to_string()) {
                         let recent = RecentRepository::new(repo, run_id);

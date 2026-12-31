@@ -502,6 +502,7 @@ impl pdo_run::application::ports::SessionRecords for NoSessionRecords {
     fn by_id(&self, _: &str) -> Option<pdo_session::domain::hosted::HostedRecord> {
         None
     }
+    fn forget(&self, _: &str) {}
     fn all(&self) -> Vec<pdo_session::domain::hosted::HostedRecord> {
         Vec::new()
     }

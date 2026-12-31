@@ -159,7 +159,8 @@ and unit tests beside the code.
   `NodeStarted` events (`domain/attempt.rs`), and what the Runner sends unasked is ruled by
   `application/runner_events.rs`; where a Run runs, a lost Runner and the relaunch elsewhere are
   `application/affectation.rs`. A Run de session (a session an extension opened) is
-  `domain/session_run/` (its synthetic pipeline, its record folded from the log),
+  `domain/session_run/` (its synthetic pipeline, its record folded from the log, what opened it, and
+  `Sessions`, which every enumeration of the Runs passes to say whether it counts them),
   `application/session_run/` (its gestures, its end) and `application/node/spawn/session.rs` (its
   launch). The agent CLI (`pdo complete`, `fail`, `skip`, `wait-user`, `run`,
   `reap`) is `adapters/cli/`.

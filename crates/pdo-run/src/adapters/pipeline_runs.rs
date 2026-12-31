@@ -8,6 +8,7 @@ use std::sync::Arc;
 use pdo_pipeline::application::ports::{ActiveRuns, BoxFuture};
 
 use crate::application::ports::EventStore;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::RunStatus;
 
 /// The Runs of the event log.
@@ -22,7 +23,7 @@ impl ActiveRuns for PipelineRuns {
     fn using<'a>(&'a self, pipeline_id: &'a str) -> BoxFuture<'a, usize> {
         Box::pin(async move {
             // The Résumés (ADR-0084): no Run's log is replayed.
-            let Ok(summaries) = self.0.summaries().await else {
+            let Ok(summaries) = self.0.summaries(Sessions::Hidden).await else {
                 return 0;
             };
             summaries
@@ -38,7 +39,7 @@ impl ActiveRuns for PipelineRuns {
 
     fn per_version<'a>(&'a self, pipeline_id: &'a str) -> BoxFuture<'a, HashMap<u32, usize>> {
         Box::pin(async move {
-            let Ok(summaries) = self.0.summaries().await else {
+            let Ok(summaries) = self.0.summaries(Sessions::Hidden).await else {
                 return HashMap::new();
             };
             let mut counts = HashMap::new();

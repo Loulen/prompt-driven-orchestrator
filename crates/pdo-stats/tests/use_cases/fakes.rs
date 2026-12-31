@@ -14,6 +14,7 @@ use pdo_run::application::ports::{EventWindow, NodeStart, RunProject, RunStart};
 use pdo_run::domain::event::Event;
 use pdo_run::domain::prices::{Price, PriceTable};
 use pdo_run::domain::run_cost::CostContribution;
+use pdo_run::domain::session_run::SessionRun;
 use pdo_sandbox::adapters::staging::stores::HarnessStores;
 use pdo_stats::application::ports::*;
 use pdo_stats::domain::absorption::{AbsorptionRow, Named, Scope};
@@ -119,6 +120,10 @@ impl RunEvents for Events {
         window: EventWindow<'a>,
     ) -> BoxFuture<'a, anyhow::Result<Vec<RunStart>>> {
         let mut starts = self.run_starts.clone();
+        starts.retain(|start| {
+            let session = SessionRun::of_started(&start.payload).is_some();
+            window.sessions.keeps(session)
+        });
         if let Some(runs) = window.runs {
             starts.retain(|start| runs.contains(&start.run_id));
         }
@@ -174,6 +179,7 @@ impl RunEvents for Events {
                 runs.push(RunProject {
                     run_id: run_id.clone(),
                     project_id: payload["project_id"].as_str().map(str::to_string),
+                    session: SessionRun::of_started(payload).is_some(),
                 });
             }
         }

@@ -1,7 +1,7 @@
 //! Lay a text in the input of a Session hébergée, set its Zoom du terminal,
 //! and forget an ended one (ADR-0092).
 
-use pdo_extension_api::{HostedRefusal, HostedSession, HostedSessionForgotten, HostedState};
+use pdo_extension_api::{HostedRefusal, HostedSession, HostedState};
 use pdo_kernel::authorization::{authorize, authorize_entity_read, Denied, EntityRead};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use tracing::info;
@@ -13,8 +13,7 @@ use crate::domain::hosted::{terminal_zoom, ZoomOutOfRange};
 /// Session hébergée.
 pub const TYPE: &str = "type";
 
-/// The action of the `session` Operation that forgets a Session hébergée.
-pub const FORGET: &str = "forget";
+pub use crate::domain::hosted::FORGET;
 
 /// The action of the `session` Operation that sets the Zoom du terminal of a
 /// Session hébergée.
@@ -193,20 +192,17 @@ impl Hosted {
         }
         match &record.run {
             // The Run refuses one relaunched in between.
-            Some(run) => self.runs.forget(&run.run_id).await?,
+            Some(run) => {
+                self.runs.forget(&run.run_id).await?;
+                self.registry.forget(record.id());
+            }
             // Taken under the registry's lock: a relaunch in between keeps it.
             None => {
-                self.registry
-                    .take_ended(record.id())
-                    .ok_or_else(not_ended)?;
+                let ended = self.registry.take_ended(record.id());
+                self.registry.gone(ended.ok_or_else(not_ended)?);
             }
         }
-        self.registry.forget(record.id());
         self.forget_live(record.id());
-        self.registry.announce(
-            &record,
-            HostedSessionForgotten::new(record.session.clone()).to_event(),
-        );
         info!("Forgot hosted session {}", record.id());
         Ok(record.session)
     }

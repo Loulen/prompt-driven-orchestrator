@@ -13,6 +13,8 @@ use super::sqlite_run_summaries as summaries;
 use crate::application::ports::{BoxFuture, EventStore};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::run_summary::RunSummary;
+use crate::domain::session_run::scope::Sessions;
+use crate::domain::session_run::SESSION;
 
 /// The Run and the node a `run_started` names as its parent, as the index and
 /// its readers spell them; `NULL` on a damaged payload, which would otherwise
@@ -195,13 +197,32 @@ where
     Ok(recorded.len())
 }
 
-/// The id of every Run of the log, newest first.
-pub async fn run_ids(db: &sqlx::SqlitePool) -> Result<Vec<String>> {
-    let rows: Vec<(String,)> =
-        sqlx::query_as("SELECT DISTINCT run_id FROM events ORDER BY run_id DESC")
-            .fetch_all(db)
-            .await
-            .context("failed to load run ids")?;
+/// The SQL fragment that narrows a Run-keyed query to the Runs `sessions`
+/// counts, or nothing at all; `run_alias` names the table the caller's rows
+/// are keyed by. A Run de session is one its `run_started` says so.
+pub(super) fn sessions_sql(sessions: Sessions, run_alias: &str) -> String {
+    let which = match sessions {
+        Sessions::Shown => return String::new(),
+        Sessions::Hidden => "NOT EXISTS",
+        Sessions::Only => "EXISTS",
+    };
+    format!(
+        " AND {which} (SELECT 1 FROM events opened \
+           WHERE opened.run_id = {run_alias}.run_id AND opened.kind = 'run_started' \
+             AND json_extract(opened.payload, '$.{SESSION}') IS NOT NULL)"
+    )
+}
+
+/// The id of every Run of the log `sessions` counts, newest first.
+pub async fn run_ids(db: &sqlx::SqlitePool, sessions: Sessions) -> Result<Vec<String>> {
+    let sql = format!(
+        "SELECT DISTINCT e.run_id FROM events e WHERE 1{} ORDER BY e.run_id DESC",
+        sessions_sql(sessions, "e")
+    );
+    let rows: Vec<(String,)> = sqlx::query_as(&sql)
+        .fetch_all(db)
+        .await
+        .context("failed to load run ids")?;
 
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
@@ -323,12 +344,12 @@ impl EventStore for SqliteEventStore {
         Box::pin(load(&self.db, run_id))
     }
 
-    fn run_ids(&self) -> BoxFuture<'_, Result<Vec<String>>> {
-        Box::pin(run_ids(&self.db))
+    fn run_ids(&self, sessions: Sessions) -> BoxFuture<'_, Result<Vec<String>>> {
+        Box::pin(run_ids(&self.db, sessions))
     }
 
-    fn live_run_ids(&self) -> BoxFuture<'_, Result<Vec<String>>> {
-        Box::pin(summaries::live_run_ids(&self.db))
+    fn live_run_ids(&self, sessions: Sessions) -> BoxFuture<'_, Result<Vec<String>>> {
+        Box::pin(summaries::live_run_ids(&self.db, sessions))
     }
 
     fn is_forgotten<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Result<bool>> {
@@ -351,8 +372,8 @@ impl EventStore for SqliteEventStore {
         Box::pin(forget(&self.db, run_id))
     }
 
-    fn summaries(&self) -> BoxFuture<'_, Result<Vec<RunSummary>>> {
-        Box::pin(summaries::list(&self.db))
+    fn summaries(&self, sessions: Sessions) -> BoxFuture<'_, Result<Vec<RunSummary>>> {
+        Box::pin(summaries::list(&self.db, sessions))
     }
 
     fn summary<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Result<Option<RunSummary>>> {
@@ -434,7 +455,7 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(
-            store.run_ids().await.unwrap(),
+            store.run_ids(Sessions::Shown).await.unwrap(),
             vec!["20260301-c", "20260201-b", "20260101-a"]
         );
     }
@@ -455,10 +476,10 @@ mod tests {
         ] {
             store.append(&event(run_id, kind, None)).await.unwrap();
         }
-        let live = store.live_run_ids().await.unwrap();
+        let live = store.live_run_ids(Sessions::Shown).await.unwrap();
         assert_eq!(live, vec!["20260301-c", "20260101-a"]);
         let mut projected = Vec::new();
-        for run_id in store.run_ids().await.unwrap() {
+        for run_id in store.run_ids(Sessions::Shown).await.unwrap() {
             let events = store.events(&run_id).await.unwrap();
             if crate::domain::projection::project(&events).is_some_and(|r| r.status.is_live()) {
                 projected.push(run_id);
@@ -605,7 +626,7 @@ mod tests {
     #[tokio::test]
     async fn an_append_writes_its_run_s_summary_in_its_transaction() {
         let store = store().await;
-        assert!(store.summaries().await.unwrap().is_empty());
+        assert!(store.summaries(Sessions::Shown).await.unwrap().is_empty());
         store
             .append(&event(
                 "r1",
@@ -623,7 +644,10 @@ mod tests {
         assert_eq!(summary.pipeline_name, "p");
         assert_eq!(summary.target_repo.as_deref(), Some("/repo"));
         assert_eq!(store.summary("orphan").await.unwrap(), None);
-        assert_eq!(store.summaries().await.unwrap(), vec![summary]);
+        assert_eq!(
+            store.summaries(Sessions::Shown).await.unwrap(),
+            vec![summary]
+        );
 
         // A refused append (forgotten Run) writes nothing; forgetting drops
         // the Résumé with the log.
@@ -726,7 +750,7 @@ mod tests {
         let r2 = store.summary("r2").await.unwrap().unwrap();
         assert_eq!(r2.pipeline_name, "seeded");
         let mut listed: Vec<String> = store
-            .summaries()
+            .summaries(Sessions::Shown)
             .await
             .unwrap()
             .into_iter()
@@ -769,7 +793,7 @@ mod tests {
 
     async fn listed(store: &SqliteEventStore) -> Vec<String> {
         store
-            .summaries()
+            .summaries(Sessions::Shown)
             .await
             .unwrap()
             .into_iter()
@@ -821,7 +845,7 @@ mod tests {
 
         // The boot rebuild keeps it too.
         let mut all = Vec::new();
-        for run_id in store.run_ids().await.unwrap() {
+        for run_id in store.run_ids(Sessions::Shown).await.unwrap() {
             all.extend(summarize(&store.events(&run_id).await.unwrap()));
         }
         store.replace_summaries(all).await.unwrap();

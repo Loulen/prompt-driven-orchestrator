@@ -5,5 +5,10 @@ import type { StatsCostEntity } from "./StatsCostEntity";
 import type { StatsCostPeriod } from "./StatsCostPeriod";
 import type { StatsModelCostEntity } from "./StatsModelCostEntity";
 import type { StatsProjectCostEntity } from "./StatsProjectCostEntity";
+import type { StatsSessionsCost } from "./StatsSessionsCost";
 
-export type StatsCost = { harnesses: Array<string>, total: StatsCostAggregate, by_period: Array<StatsCostPeriod>, by_pipeline: Array<StatsCostEntity>, by_project: Array<StatsProjectCostEntity>, by_model: Array<StatsModelCostEntity>, resolved: Array<PriceRow>, };
+export type StatsCost = { harnesses: Array<string>, total: StatsCostAggregate, by_period: Array<StatsCostPeriod>, by_pipeline: Array<StatsCostEntity>, by_project: Array<StatsProjectCostEntity>, by_model: Array<StatsModelCostEntity>, resolved: Array<PriceRow>, 
+/**
+ * The sessions outside pipelines: apart, in no figure above.
+ */
+sessions: StatsSessionsCost, };

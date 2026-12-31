@@ -71,7 +71,7 @@ describe("the question « If it never comes »", () => {
 
     await user.click(screen.getByRole("radio", { name: "Skip this node" }));
     expect(answer("spec")).toBe("Skip this node");
-    expect(shown().nodes[2].inputs).toEqual([{ name: "spec", required: true }]);
+    expect(shown().nodes[2].inputs).toMatchObject([{ name: "spec", required: true }]);
     expect(shown().edges).toEqual(before.edges);
     expect(store().openTabs[0].dirty).toBe(true);
 
@@ -80,13 +80,25 @@ describe("the question « If it never comes »", () => {
     expect(serializePipeline(shown())).toBe(serializePipeline(before));
   });
 
+  it("gives back the declarations it found once each answer is back to the saved one", async () => {
+    const served = (name: string): PortDef => ({ name, port_type: "markdown", frontmatter: null, required: true });
+    const saved = pickAndBuild([served("spec"), served("notes")]);
+    open(saved);
+    const user = userEvent.setup();
+    inspect();
+    for (const choice of ["Start without it", "Skip this node"]) {
+      await user.click(within(question("spec")!).getByRole("radio", { name: choice }));
+    }
+    expect(shown()).toEqual(saved);
+  });
+
   it("goes back with Undo and comes again with Redo", async () => {
     inspect();
     await userEvent.click(screen.getByRole("radio", { name: "Skip this node" }));
     store().undo();
     expect(shown()).toEqual(pickAndBuild());
     store().redo();
-    expect(shown().nodes[2].inputs).toEqual([{ name: "spec", required: true }]);
+    expect(shown().nodes[2].inputs).toMatchObject([{ name: "spec", required: true }]);
   });
 
   it("is answered from the keyboard", async () => {

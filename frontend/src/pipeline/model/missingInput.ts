@@ -89,13 +89,18 @@ export function isRequired(inputs: readonly PortDef[], input: string): boolean {
 
 /**
  * `inputs` with that choice made for `input`. The default is the absence of the
- * field: a declaration that said nothing else goes with it.
+ * field: a declaration that said nothing else goes with it. One written again is the
+ * one the daemon serves, defaults spelled out, in the `order` of the node's inputs:
+ * the shared draft compares the two as they are, so the saved choice is no change.
  */
-export function withRequired(inputs: PortDef[], input: string, required: boolean): PortDef[] {
+export function withRequired(inputs: PortDef[], input: string, required: boolean, order: string[] = []): PortDef[] {
   if (isRequired(inputs, input) === required) return inputs;
   if (required) {
-    if (!inputs.some((p) => p.name === input)) return [...inputs, { name: input, required: true }];
-    return inputs.map((p) => (p.name === input ? { ...p, required: true } : p));
+    if (inputs.some((p) => p.name === input)) return inputs.map((p) => (p.name === input ? { ...p, required: true } : p));
+    const following = order.slice(order.indexOf(input) + 1);
+    const next = inputs.findIndex((p) => following.includes(p.name));
+    const at = next < 0 ? inputs.length : next;
+    return inputs.toSpliced(at, 0, { name: input, port_type: "markdown", frontmatter: null, required: true });
   }
   return inputs.flatMap((port) => {
     if (port.name !== input) return [port];

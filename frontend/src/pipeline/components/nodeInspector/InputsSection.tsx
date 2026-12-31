@@ -27,6 +27,7 @@ export default function InputsSection({
   onChange?: (inputs: PortDef[]) => void;
 }) {
   const inputs = derivePooledInputs(pipeline, node.id);
+  const order = inputs.map((input) => input.name);
   const mayMiss = inputsThatMayMiss(pipeline, node.id);
   return (
     <Section title="Inputs" count={inputs.length} flush>
@@ -50,7 +51,7 @@ export default function InputsSection({
                 required || mayMiss.has(input.name)
                   ? {
                       choice: required ? "skip" : "start",
-                      onChange: onChange && ((choice) => onChange(withRequired(node.inputs, input.name, choice === "skip"))),
+                      onChange: onChange && ((choice) => onChange(withRequired(node.inputs, input.name, choice === "skip", order))),
                     }
                   : undefined
               }

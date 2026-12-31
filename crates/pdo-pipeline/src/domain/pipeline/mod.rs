@@ -4146,6 +4146,23 @@ edges:
         assert_eq!(tester.outputs[1].port_type, PortType::Markdown);
     }
 
+    /// The editor writes a `required` input again in this very form
+    /// (`frontend/src/pipeline/model/missingInput.ts`): the shared draft compares
+    /// the two as they are, a key more or less is a change nobody made.
+    #[test]
+    fn a_required_input_is_served_with_its_defaults_spelled_out() {
+        let port: Port = serde_yaml::from_str("{ name: spec, required: true }").unwrap();
+        assert_eq!(
+            serde_json::to_value(&port).unwrap(),
+            serde_json::json!({
+                "name": "spec",
+                "port_type": "markdown",
+                "frontmatter": null,
+                "required": true,
+            })
+        );
+    }
+
     #[test]
     fn prompt_required_defaults_to_true_when_absent() {
         let yaml = with_start_end(

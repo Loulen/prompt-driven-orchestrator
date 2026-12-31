@@ -116,9 +116,25 @@ describe("inputsThatMayMiss", () => {
 describe("withRequired", () => {
   const spec: PortDef = { name: "spec" };
 
+  /** `- { name, required: true }` of a file, as the daemon serves it. */
+  const served = (name: string): PortDef => ({ name, port_type: "markdown", frontmatter: null, required: true });
+
   it("writes the field on the input, declared for it or already there", () => {
-    expect(withRequired([], "spec", true)).toEqual([{ name: "spec", required: true }]);
+    expect(withRequired([], "spec", true)).toEqual([served("spec")]);
     expect(withRequired([{ name: "in" }, spec], "spec", true)).toEqual([{ name: "in" }, { name: "spec", required: true }]);
+  });
+
+  it("gives back what the daemon served once the choice is back to the saved one", () => {
+    const saved = [served("spec")];
+    expect(withRequired(withRequired(saved, "spec", false), "spec", true)).toEqual(saved);
+  });
+
+  it("puts the input back in its place among the inputs of the node", () => {
+    const saved = ["spec", "plan", "notes"].map(served);
+    const order = ["spec", "plan", "notes"];
+    for (const name of order) {
+      expect(withRequired(withRequired(saved, name, false, order), name, true, order)).toEqual(saved);
+    }
   });
 
   it("removes the field, never writes false, and leaves no empty declaration behind", () => {

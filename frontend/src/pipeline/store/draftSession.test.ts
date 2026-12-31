@@ -5,6 +5,7 @@ import { SYNC_REPLY, SYNC_REQUEST, UPDATE } from "../api/draftSocket";
 import type { DraftParticipant } from "../../shared/generated/DraftParticipant";
 import { applyObject, applyPrompts, type Json } from "../model/draftDelta";
 import { toDraftPipeline } from "../model/draftForm";
+import { withRequired } from "../model/missingInput";
 import type { EditorPipelineDef } from "../model/pipeline";
 import { dismissDraftNotice, draftSessionOf, startDraftSessions } from "./draftSessions";
 import { useEditStore } from "./editStore";
@@ -195,6 +196,26 @@ describe("a pipeline tab's shared draft", () => {
     const edges = server.getMap("pipeline").toJSON().edges as Json[];
     expect(edges).toEqual(JSON.parse(JSON.stringify(current().pipeline.edges)));
     expect(edges[0]).toMatchObject({ when: { approved: { eq: false } }, source: { port: ["out", "notes"] } });
+  });
+
+  // CORE-758: back to the saved « Skip this node », the draft is the file again.
+  it("holds what the daemon served once « If it never comes » is back to the saved choice", () => {
+    const saved = { name: "spec", port_type: "markdown", frontmatter: null, required: true } as const;
+    const nodes = pipeline.nodes.map((n) => (n.id === "b" ? { ...n, inputs: [saved] } : n));
+    const server = new Y.Doc();
+    applyObject(server.getMap("pipeline"), {}, toDraftPipeline({ ...pipeline, nodes }));
+    const before = server.getMap("pipeline").toJSON();
+    const socket = join(server);
+    const choose = (required: boolean) => {
+      const { inputs } = current().pipeline.nodes[1];
+      useEditStore.getState().updateNode("b", { inputs: withRequired(inputs, "spec", required) });
+    };
+    choose(false);
+    expect(current().draft?.undoLabel).toBe("start B without spec");
+    choose(true);
+    expect(current().draft?.undoLabel).toBe("skip B without spec");
+    for (const m of socket.sent.filter((m) => m.tag === UPDATE)) Y.applyUpdate(server, m.payload);
+    expect(server.getMap("pipeline").toJSON()).toEqual(before);
   });
 
   it("names the change Redo replays, as Undo does", () => {

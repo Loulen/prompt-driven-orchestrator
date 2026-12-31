@@ -52,3 +52,51 @@ loops:
         );
     }
 }
+
+/// The `reason:` of the exit reads the first item. A list found empty has none:
+/// a file an earlier, longer list left there is not read (CORE-724).
+#[test]
+fn an_empty_list_reads_nothing_of_a_first_item_left_on_disk() {
+    let yaml = r#"
+name: collection-end-reason
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: item, name: Item, type: agent, outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: item, port: task } }
+  - { source: { node: item, port: out }, target: { node: end, port: result }, reason: "stop: {verdict}" }
+loops:
+  - { id: fan, kind: collection, over: topics, members: [item] }
+"#;
+    let pipeline = pdo_pipeline::domain::pipeline::parse_pipeline(yaml)
+        .expect("fixture parses")
+        .pipeline;
+    let wrote = |verdict: &str| HashMap::from([("verdict".to_string(), verdict.into())]);
+    let frontmatter = HashMap::from([
+        (first_item_key("item"), wrote("ALPHA")),
+        ("item".to_string(), wrote("BETA")),
+    ]);
+    for (total_items, message) in [(1, "stop: ALPHA"), (0, "stop: {verdict}")] {
+        let mut s = RunState::new("run-1".into(), "collection-end-reason".into());
+        s.status = RunStatus::Running;
+        s.nodes.insert("item".into(), node("item", &[(1, DONE)]));
+        s.collection_states.insert(
+            "fan".into(),
+            CollectionState {
+                region_id: "fan".into(),
+                total_items,
+                done: true,
+                entry: "item".into(),
+                members: vec!["item".into()],
+            },
+        );
+        assert_eq!(
+            end_reached_action(&pipeline, &s, &frontmatter, &HashMap::new()),
+            Some(SchedulerAction::Halt {
+                message: message.into()
+            }),
+            "{total_items} items"
+        );
+    }
+}

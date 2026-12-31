@@ -2,6 +2,7 @@ import { useCallback, useImperativeHandle, useRef, useState, type ReactNode, typ
 import { Check, ChevronDown, CircleCheck, FolderGit2, FolderSearch, History, LoaderCircle, Search, SquareDashed } from "lucide-react";
 import FsExplorerModal from "./FsExplorerModal";
 import { tildify } from "../../lib/homePath";
+import { isRemoteUrl } from "../model/clone";
 import { AnchoredPanel } from "../../shared/ui/kit/layer";
 import { IconButton } from "../../shared/ui/kit";
 import MidPath from "../../shared/ui/MidPath";
@@ -226,8 +227,9 @@ export default function RepoCombobox({
                   return;
                 }
                 onChange(next);
-                // A path typed (or pasted) whole is a pick: the list steps aside.
-                setDropdownOpen(!offered.some((g) => g.repos.includes(next)));
+                // A path typed (or pasted) whole is a pick: the list steps aside. A URL
+                // too: left open, it would show once the clone takes its place.
+                setDropdownOpen(!isRemoteUrl(next) && !offered.some((g) => g.repos.includes(next)));
               }}
               onFocus={(e) => {
                 setFocused(true);
@@ -235,7 +237,7 @@ export default function RepoCombobox({
                 if (searchOnly) e.target.select();
                 // A field that already holds one of the offered repositories
                 // opens its list on the chevron or ↓, not on a mere focus.
-                if (narrowing || (searchOnly && value.trim() === "")) setDropdownOpen(true);
+                if ((narrowing && !isRemoteUrl(shownValue)) || (searchOnly && value.trim() === "")) setDropdownOpen(true);
               }}
               onBlur={() => {
                 // The list and the chevron keep the focus here (mousedown is

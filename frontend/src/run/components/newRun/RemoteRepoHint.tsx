@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { Globe, LoaderCircle } from "lucide-react";
 import { tildify } from "../../../lib/homePath";
 import { progressLine, progressPercent } from "../../../workspace/model/clone";
 import MidPath from "../../../shared/ui/MidPath";
+import { useFocusWhenGone } from "../../../shared/ui/useFocusWhenGone";
 import type { RepoClone } from "../../store/newRun/useRepoClone";
 
 /**
@@ -24,18 +25,8 @@ export default function RemoteRepoHint({
   const { cloneTarget, clonePath, setClonePath, cloneJob, cloneError, cloning, cancelClone } = clone;
   const [editing, setEditing] = useState(false);
   const change = useRef<HTMLButtonElement>(null);
-  /** The control of this line focused last. */
-  const held = useRef<HTMLElement | null>(null);
-  const hold = (e: { target: HTMLElement }) => void (held.current = e.target);
-  // The edit ends, the clone starts, or PDO finds the URL already cloned: the
-  // focused control may go. Before the dialog sees it, which would give the focus
-  // to its first control.
-  useLayoutEffect(() => {
-    if (!held.current || held.current.isConnected) return;
-    held.current = null;
-    if (document.activeElement && document.activeElement !== document.body) return;
-    (change.current ?? repoField.current)?.focus();
-  });
+  // The edit ends, the clone starts, or PDO finds the URL already cloned.
+  const hold = useFocusWhenGone(change, repoField);
   const path = clonePath ?? cloneTarget?.path ?? null;
 
   if (cloning && cloneJob) {

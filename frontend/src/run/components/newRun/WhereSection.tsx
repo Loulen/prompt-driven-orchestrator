@@ -15,6 +15,7 @@ import { isRemoteUrl } from "../../../workspace/model/clone";
 import { Button } from "../../../shared/ui/kit";
 import FormRow from "../../../shared/ui/FormRow";
 import MidPath from "../../../shared/ui/MidPath";
+import { useFocusWhenGone } from "../../../shared/ui/useFocusWhenGone";
 import { tildify } from "../../../lib/homePath";
 import ProjectCombobox from "./ProjectCombobox";
 import RemoteRepoHint from "./RemoteRepoHint";
@@ -116,6 +117,8 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
   const projectRightsAnswer = useProjectRights(projects ?? [], noProjectYet);
   const [creating, setCreating] = useState(false);
   const repoField = useRef<HTMLInputElement>(null);
+  // The clone done, the line under the field goes, its focused control with it.
+  const holdRepoFocus = useFocusWhenGone(repoField);
   // The other Projets holding a repository (ADR-0087): than the one chosen,
   // or than the group it is listed under.
   const alsoIn = (path: string, besides = launchProject?.id) =>
@@ -191,7 +194,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
 
       {/* Target repository (primary — target_repos[0], #465) */}
       <FormRow label="Repo" htmlFor="target-repo" title="Target repository">
-        <div className={prefillMarked("repo") ? "ln-grow ln-prefilled-field" : "ln-grow"} data-prefilled={prefillMarked("repo") || undefined}>
+        <div className={prefillMarked("repo") ? "ln-grow ln-prefilled-field" : "ln-grow"} data-prefilled={prefillMarked("repo") || undefined} onFocus={holdRepoFocus}>
           <RepoCombobox
             ariaLabel="Target repository"
             inputRef={repoField}

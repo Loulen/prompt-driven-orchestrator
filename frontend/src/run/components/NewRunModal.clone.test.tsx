@@ -320,4 +320,51 @@ describe("New Run on a URL (CORE-97)", () => {
     await screen.findByTestId("remote-repo-progress");
     expect(repoField()).toHaveFocus();
   });
+
+  // The folder typed already holds a clone of the URL: done at once, the whole line goes.
+  it("gives the focus to the Repo field when the clone is done at once on Ctrl+Enter", async () => {
+    api.startClone.mockResolvedValue(job({ state: "done", reused: true, progress: null }));
+    renderModal();
+    fireEvent.change(repoField(), { target: { value: URL_ } });
+    fireEvent.click(await screen.findByTestId("remote-repo-change"));
+    const folder = screen.getByTestId("remote-repo-path");
+    fireEvent.change(folder, { target: { value: "~/pdo/repos/shop-web" } });
+    fireEvent.keyDown(folder, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(repoField().value).toBe(CLONE));
+    expect(screen.queryByTestId("remote-repo-hint")).toBeNull();
+    expect(repoField()).toHaveFocus();
+  });
+
+  it("gives the focus to the Repo field when the clone is done with the focus on its Cancel", async () => {
+    api.startClone.mockResolvedValue(job());
+    api.fetchClone.mockResolvedValue(job({ state: "done", progress: null }));
+    renderModal();
+    fireEvent.change(repoField(), { target: { value: URL_ } });
+    await screen.findByTestId("remote-repo-hint");
+    fireEvent.click(screen.getByTestId("clone-launch-button"));
+    const cancel = await screen.findByTestId("remote-repo-cancel");
+    act(() => cancel.focus());
+    await waitFor(() => expect(repoField().value).toBe(CLONE), { timeout: 3000 });
+    expect(repoField()).toHaveFocus();
+  });
+
+  it("keeps the list of repositories closed once the clone is in the Project", async () => {
+    const shop: Project = { id: "p1", name: "Shop", members: ["/home/bob/code/shop-api"], primary_repo: "/home/bob/code/shop-api" };
+    api.fetchProjects.mockResolvedValue([shop]);
+    useRunCreationRightsStore.setState({ rights: UNKNOWN_RIGHTS, projects: [shop] });
+    api.startClone.mockResolvedValue(job());
+    api.fetchClone.mockResolvedValue(job());
+    renderModal();
+    await waitFor(() => expect(repoField().value).toBe("/home/bob/code/shop-api"));
+    fireEvent.change(repoField(), { target: { value: URL_ } });
+    fireEvent.click(await screen.findByTestId("remote-repo-change"));
+    fireEvent.keyDown(screen.getByTestId("remote-repo-path"), { key: "Enter", ctrlKey: true });
+    await screen.findByTestId("remote-repo-progress");
+    expect(repoField()).toHaveFocus();
+    const joined = { ...shop, members: [...shop.members, CLONE] };
+    api.fetchProjects.mockResolvedValue([joined]);
+    api.fetchClone.mockResolvedValue(job({ state: "done", progress: null, project_ids: ["p1"] }));
+    await waitFor(() => expect(repoField().value).toBe(CLONE), { timeout: 3000 });
+    expect(repoField()).toHaveAttribute("aria-expanded", "false");
+  });
 });

@@ -9,6 +9,7 @@ import { create } from "zustand";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import type { RunState } from "../../../shared/generated/RunState";
 import type { RunStatus } from "../../../shared/generated/RunStatus";
+import { keepSame } from "../../../shared/lib/keepSame";
 import { fetchArchivedRuns } from "../../api/runs";
 import { onArchivedRunsChanged } from "./useArchivedRuns";
 
@@ -20,6 +21,14 @@ const useRowsStore = create<{ rows: Rows }>(() => ({ rows: new Map() }));
 const readers = new Map<string, number>();
 /** The reads under way; `again` when the archived Runs changed meanwhile. */
 const reading = new Map<string, { again: boolean }>();
+
+/** Hold `row`; the same row as before changes nothing, so draws nothing. */
+function hold(row: RunListEntry): void {
+  const { rows } = useRowsStore.getState();
+  const held = rows.get(row.run_id);
+  const kept = held ? keepSame(held, row) : row;
+  if (kept !== held) useRowsStore.setState({ rows: new Map(rows).set(row.run_id, kept) });
+}
 
 /** Read the row of `runId`. No answer, or none of that id, leaves what is held. */
 async function read(runId: string): Promise<void> {
@@ -35,26 +44,34 @@ async function read(runId: string): Promise<void> {
   // Forgotten meanwhile (tests).
   if (reading.get(runId) !== current) return;
   reading.delete(runId);
-  if (row) useRowsStore.setState((s) => ({ rows: new Map(s.rows).set(runId, row) }));
+  if (row) hold(row);
   if (current.again && readers.has(runId)) void read(runId);
 }
 
+/** Read `runId`, or read it again once the read under way, now too old, ends. */
+function readFresh(runId: string): void {
+  const current = reading.get(runId);
+  if (current) current.again = true;
+  else void read(runId);
+}
+
 function readShownAgain(): void {
-  for (const runId of readers.keys()) {
-    const current = reading.get(runId);
-    if (current) current.again = true;
-    else void read(runId);
-  }
+  for (const runId of readers.keys()) readFresh(runId);
 }
 
 let stopListening: (() => void) | null = null;
 
-/** Show `runIds`: read those not held yet, and all again on each change, until released. */
+/**
+ * Show `runIds` until released: each is read at its first reader (a row held
+ * from before may be out of date, nobody listened meanwhile), then again at
+ * each change.
+ */
 function show(runIds: string[]): () => void {
   stopListening ??= onArchivedRunsChanged(readShownAgain);
   for (const runId of runIds) {
-    readers.set(runId, (readers.get(runId) ?? 0) + 1);
-    if (!useRowsStore.getState().rows.has(runId) && !reading.has(runId)) void read(runId);
+    const shown = readers.get(runId) ?? 0;
+    readers.set(runId, shown + 1);
+    if (!shown) readFresh(runId);
   }
   return () => {
     for (const runId of runIds) {
@@ -71,7 +88,12 @@ function show(runIds: string[]): () => void {
 /** The rows held of the archived Runs, by id, those of `runIds` asked for. */
 export function useArchivedRunRows(runIds: string[]): Rows {
   const asked = [...new Set(runIds)].sort().join("\n");
-  useEffect(() => (asked ? show(asked.split("\n")) : undefined), [asked]);
+  useEffect(() => {
+    if (!asked) return;
+    const release = show(asked.split("\n"));
+    // Released once the next ids are shown: a Run in both is not read again.
+    return () => queueMicrotask(release);
+  }, [asked]);
   return useRowsStore((s) => s.rows);
 }
 

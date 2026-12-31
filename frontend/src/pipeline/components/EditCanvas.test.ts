@@ -254,8 +254,8 @@ describe("deriveEditNodes — start/end green-on-complete flag (issue #105, inli
     return { ...makeRunState({}), status };
   }
 
-  function reachedById(run: RunState | null) {
-    const nodes = deriveEditNodes(makeStartEndPipeline(), run);
+  function reachedById(run: RunState | null, endedOn?: RunStatus) {
+    const nodes = deriveEditNodes(makeStartEndPipeline(), run, undefined, undefined, undefined, endedOn);
     return Object.fromEntries(
       nodes.map((n) => [n.id, (n.data as { reached?: boolean }).reached]),
     );
@@ -265,6 +265,10 @@ describe("deriveEditNodes — start/end green-on-complete flag (issue #105, inli
     const r = reachedById(runWith("completed"));
     expect(r.start).toBe(true);
     expect(r.end).toBe(true);
+  });
+
+  it("marks start and end reached on a run archived from completed", () => {
+    expect(reachedById(runWith("archived"), "completed")).toEqual({ start: true, work: false, end: true });
   });
 
   it("never marks a regular work node reached, even when the run completed", () => {

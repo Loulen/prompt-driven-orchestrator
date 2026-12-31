@@ -71,9 +71,46 @@ describe("useArchivedRunRows", () => {
   it("no longer reads a Run nobody shows", async () => {
     const { unmount } = renderHook(() => useArchivedRunRows(["r1"]));
     await waitFor(() => expect(fetched).toHaveBeenCalledTimes(1));
-    unmount();
+    await act(async () => unmount());
     await act(async () => announceArchivedRunsChanged());
     expect(fetched).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads again a Run shown again, its row held meanwhile", async () => {
+    fetched.mockResolvedValue(page(row("r1", { name: "Before" })));
+    const before = renderHook(() => useArchivedRunRows(["r1"]));
+    await waitFor(() => expect(before.result.current.has("r1")).toBe(true));
+    await act(async () => before.unmount());
+
+    fetched.mockResolvedValue(page(row("r1", { name: "Renamed" })));
+    const after = renderHook(() => useArchivedRunRows(["r1"]));
+    expect(after.result.current.get("r1")?.name).toBe("Before");
+    await waitFor(() => expect(after.result.current.get("r1")?.name).toBe("Renamed"));
+  });
+
+  it("does not trust a read started before the Run was shown again", async () => {
+    let answer!: (found: ReturnType<typeof page>) => void;
+    fetched.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const { result, rerender } = renderHook((ids: string[]) => useArchivedRunRows(ids), { initialProps: ["r1"] });
+    await act(async () => rerender([]));
+    await act(async () => rerender(["r1"]));
+    fetched.mockResolvedValue(page(row("r1")));
+    await act(async () => answer(page()));
+    await waitFor(() => expect(result.current.has("r1")).toBe(true));
+  });
+
+  it("reads only the new Run when another joins it, and keeps an equal row", async () => {
+    fetched.mockImplementation(async (query) => page(row(new URLSearchParams(query).get("q")!)));
+    const { result, rerender } = renderHook((ids: string[]) => useArchivedRunRows(ids), { initialProps: ["r1"] });
+    await waitFor(() => expect(result.current.has("r1")).toBe(true));
+    rerender(["r1", "r2"]);
+    await waitFor(() => expect(result.current.has("r2")).toBe(true));
+    expect(fetched).toHaveBeenCalledTimes(2);
+
+    const held = result.current;
+    await act(async () => announceArchivedRunsChanged());
+    expect(fetched).toHaveBeenCalledTimes(4);
+    expect(result.current).toBe(held);
   });
 });
 

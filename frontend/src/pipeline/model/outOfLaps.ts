@@ -59,31 +59,41 @@ function limitSource(pipeline: Graph, loop: LoopRegion, target: string): EdgeSou
   return candidates.find(speaksForLoop) ?? null;
 }
 
+/** What `from` leads to, itself included, `next` giving the neighbours of a node. A
+ *  node that `stops` is reached, not crossed. */
+function reached(from: string[], next: (id: string) => string[], stops: (id: string) => boolean): string[] {
+  const seen = new Set(from);
+  for (const id of seen) if (!stops(id)) next(id).forEach((n) => seen.add(n));
+  return [...seen];
+}
+
 /**
  * Does `target` run before `loop`, or always lead back to it? The laps are not counted
  * from the start again, so it would lead to a loop that has none left. A node that comes
- * after the loop and goes back on a condition may also leave: it is not one of them.
+ * after the loop and goes back on a condition may also leave: neither it nor what feeds
+ * it is one of them.
  */
 function leadsBack(pipeline: Graph, loop: LoopRegion, target: string): boolean {
-  const members = new Set(loop.members);
+  const isMember = (id: string) => loop.members.includes(id);
   const isLimit = isLimitOf(pipeline, loop);
   const edges = pipeline.edges.filter((e) => !isLimit(e));
-  /** The nodes `next` leads to from `target`, the members of the loop not crossed. */
-  const reached = (next: (id: string) => string[]) => {
-    const seen = new Set([target]);
-    for (const id of seen) if (!members.has(id)) next(id).forEach((n) => seen.add(n));
-    return [...seen];
-  };
+  const along = (via: EdgeDef[]) => (id: string) => via.filter((e) => e.source.node === id).map((e) => e.target.node);
+  const feeders = (id: string) => edges.filter((e) => e.target.node === id).map((e) => e.source.node);
   const isSure = (e: EdgeDef) => e.when == null && !e.else && !e.limit;
-  const isBack = (via: EdgeDef[]) =>
-    reached((id) => via.filter((e) => e.source.node === id).map((e) => e.target.node)).some((id) => members.has(id));
-  if (!isBack(edges)) return false;
+  if (reached([target], along(edges.filter(isSure)), isMember).some(isMember)) return true;
+
   // What starts without the loop: Start, or a node that nothing feeds.
-  const startsAlone = (id: string) =>
-    id !== target && !members.has(id) && !edges.some((e) => e.target.node === id) &&
-    !pipeline.nodes.some((n) => n.id === id && n.on_demand);
-  const runsBefore = reached((id) => edges.filter((e) => e.target.node === id).map((e) => e.source.node)).some(startsAlone);
-  return runsBefore || isBack(edges.filter(isSure));
+  const starts = pipeline.nodes
+    .filter((n) => n.id !== target && !isMember(n.id) && !n.on_demand && feeders(n.id).length === 0)
+    .map((n) => n.id);
+  if (!reached([target], feeders, isMember).some((id) => starts.includes(id))) return false;
+
+  // The loop leads to it, and starts without it: a node the loop starts after is no such
+  // node, even when what follows the loop goes back to it.
+  const fedByLoop = new Set(reached(loop.members, along(edges), () => false));
+  const comesAfter = (id: string) =>
+    fedByLoop.has(id) && reached(starts, along(edges), (n) => n === id || isMember(n)).some(isMember);
+  return reached([target], along(edges), (id) => isMember(id) || comesAfter(id)).some(isMember);
 }
 
 /** Why the loop cannot go to `target` when its laps run out; `null` when it can. */

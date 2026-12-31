@@ -173,6 +173,40 @@ describe("a target that leads back to the loop", () => {
     expect(outOfLapsRefusal(after, LOOP, "docs")).toBeNull();
   });
 
+  /** Ship delivers what the loop made, then goes back to `again` or leaves; Docs, from Start, feeds it too. */
+  const delivery = (again: string) => [
+    edge("start", "docs"),
+    edge("docs", "ship"),
+    edge("ship", again, AGAIN),
+    edge("ship", "end", { else: true }),
+  ];
+
+  it.each(["ship", "docs"])("is taken when it waits for the loop, or feeds a node that does: %s", (target) => {
+    const pipeline = graph(...delivery("coder"));
+    pipeline.loops!.push(loop("outer", ["coder", "tester", "ship"]));
+    expect(outOfLapsRefusal(pipeline, LOOP, target)).toBeNull();
+    expect(outOfLapsTarget(going(pipeline, target), LOOP)).toBe(target);
+  });
+
+  it("is taken when it waits for the loop through another node", () => {
+    const pipeline = graph(
+      edge("ship", "ask"), edge("start", "docs"), edge("docs", "ask"),
+      edge("ask", "coder", AGAIN), edge("ask", "end", { else: true }),
+    );
+    for (const target of ["ship", "ask", "docs"]) expect(outOfLapsRefusal(pipeline, LOOP, target)).toBeNull();
+  });
+
+  it.each([
+    ["always", {}],
+    ["on a condition", AGAIN],
+  ])("is refused when the loop starts after it, though a node after the loop goes back to it: %s", (_, more) => {
+    const pipeline = graph(...delivery("ask"), edge("start", "ask"), edge("ask", "coder", more));
+    pipeline.edges = pipeline.edges.filter((e) => !(e.source.node === "start" && e.target.node === "coder"));
+    expect(outOfLapsRefusal(pipeline, LOOP, "ask")).toMatch(/Ask a person leads back to this loop/);
+    expect(outOfLapsRefusal(pipeline, LOOP, "ship")).toBeNull();
+    expect(outOfLapsRefusal(pipeline, LOOP, "docs")).toBeNull();
+  });
+
   it("says so of an edge written by hand, which stays", () => {
     const pipeline = graph(edge("start", "docs"), edge("docs", "coder"), edge("tester", "docs", { limit: true }));
     expect(outOfLapsRefusal(pipeline, LOOP, "docs")).toMatch(NO_LAP);

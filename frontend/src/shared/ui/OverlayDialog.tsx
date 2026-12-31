@@ -6,6 +6,7 @@ import { keepTabInside } from "./kit/focusTrap";
 import { markFocusGivenBack } from "./kit/focusGivenBack";
 import { useModalFrame } from "./kit/modalFrame";
 import { cx } from "./kit/util";
+import { appRoot } from "./zoom";
 
 /**
  * The kit's dialog frame (a 32 px title bar, the body, a 40 px footer) in a
@@ -15,6 +16,8 @@ import { cx } from "./kit/util";
  * cover. Mount it to open it. The focus goes to the control marked
  * `data-autofocus` (else the body's first control), Tab keeps it inside, and it comes back to the opener; Escape (unless a layer
  * inside took it) and a click on the backdrop close it; Ctrl+Enter submits.
+ * When a menu or a panel of the form closes with the focus in it, the focus goes
+ * back to the control it was opened from.
  * It wears the cadre de modale (CORE-418): resize, Expand, the Zoom de modale
  * of its body, remembered under `frameKey` (default `testId`).
  */
@@ -55,6 +58,10 @@ export default function OverlayDialog({
   const frame = useModalFrame(ref, { size, frameKey: frameKey ?? testId });
   const close = useRef(onClose);
   const submit = useRef(onSubmit);
+  /** The last element focused in the box. */
+  const lastInside = useRef<HTMLElement | null>(null);
+  /** The last element focused in the box or in a layer opened from it. */
+  const lastOwned = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     close.current = onClose;
     submit.current = onSubmit;
@@ -72,17 +79,37 @@ export default function OverlayDialog({
         d
       ).focus({ preventScroll: true });
     focusFirst();
+    // To the control last focused in the box, else (gone, disabled, hidden) to the first one.
+    const giveBack = () => {
+      const back = lastInside.current;
+      if (back?.isConnected && !back.matches(":disabled")) {
+        markFocusGivenBack(back);
+        back.focus({ preventScroll: true });
+        if (document.activeElement === back) return;
+      }
+      focusFirst();
+    };
     // The form settles after the opening (a mode swaps a section, a setting
     // disables the focused control): a focus dropped to the page comes back,
     // else Tab, Escape and Ctrl+Enter would miss the dialog.
     const lost = () => {
       const a = document.activeElement as HTMLElement | null;
-      if (!a || a === document.body || (d.contains(a) && a.matches(":disabled"))) focusFirst();
+      if (!a || a === document.body || (d.contains(a) && a.matches(":disabled"))) giveBack();
     };
     const watch = new MutationObserver(lost);
     watch.observe(d, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled"] });
+    // A layer opened from the form is drawn in the app's root, out of that
+    // watch: once it is gone with the focus in it, the dialog takes it back. A
+    // focus lost by someone else's layer is not the dialog's.
+    const layerGone = () => {
+      const a = document.activeElement;
+      if ((!a || a === document.body) && lastOwned.current?.isConnected === false) giveBack();
+    };
+    const layers = new MutationObserver(layerGone);
+    layers.observe(appRoot() ?? document.body, { childList: true });
     return () => {
       watch.disconnect();
+      layers.disconnect();
       markFocusGivenBack(opener);
       opener?.focus?.({ preventScroll: true });
     };
@@ -104,6 +131,11 @@ export default function OverlayDialog({
         {...frame.rootProps}
         className={cx("d-dlg", `d-dlg--${size}`, "ln-dlg", className, frame.rootProps.className)}
         data-testid={testId}
+        // React bubbles a focus through portals: one in a layer opened from the form comes here too.
+        onFocus={(e) => {
+          lastOwned.current = e.target;
+          if (e.currentTarget.contains(e.target)) lastInside.current = e.target;
+        }}
         onKeyDown={(e) => {
           // Tab stays in the dialog: past the last control, back to the first.
           if (e.key === "Tab" && ref.current) {

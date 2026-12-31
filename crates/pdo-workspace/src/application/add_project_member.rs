@@ -4,6 +4,10 @@
 //! Bringing a repository into a Projet is judged where the repository is: a
 //! member of other Projets asks its read in one of them, a path in no Projet
 //! the disk's read ([`browse_disk`](super::read_access::browse_disk)).
+//!
+//! The path must be a folder of the daemon's machine: no Run could use it
+//! otherwise. Judged after the Rights, so that the answer does not reveal the
+//! disk to who may not read it.
 
 use pdo_kernel::authorization::{authorize_read, Denied};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
@@ -40,6 +44,11 @@ impl Workspace {
         )?;
         if !project.has_member(path) {
             self.authorize_joining(actor, path).await?;
+            if !self.files.is_folder(path) {
+                return Err(WorkspaceError::Invalid(format!(
+                    "no such folder on the daemon's machine: {path}"
+                )));
+            }
             self.projects
                 .add_member(id, path)
                 .await
@@ -253,5 +262,58 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(members_of(&f, "p"), ["/anywhere"]);
+    }
+
+    #[tokio::test]
+    async fn a_missing_folder_is_refused_and_attaches_nothing() {
+        let f = fixture();
+        f.projects.seed(Project::named("a", "Alpha"));
+        f.files.missing("/repos/absent");
+        let err = f
+            .workspace
+            .add_project_member(&Actor::LocalOperator, "a", " /repos/absent ")
+            .await
+            .unwrap_err();
+        assert_eq!(
+            err,
+            WorkspaceError::Invalid("no such folder on the daemon's machine: /repos/absent".into())
+        );
+        assert!(members_of(&f, "a").is_empty());
+        assert!(f.events.changed().is_empty());
+    }
+
+    /// The refusal of the Rights says nothing of the disk.
+    #[tokio::test]
+    async fn a_missing_folder_is_not_told_to_who_may_not_bring_it() {
+        let f = mia_in_p_reading_r();
+        // In no Projet, then in one she may not read.
+        for path in ["/anywhere", "/repos/s"] {
+            f.files.missing(path);
+            let err = f
+                .workspace
+                .add_project_member(&person("mia"), "p", path)
+                .await
+                .unwrap_err();
+            assert_eq!(
+                err,
+                WorkspaceError::Denied(Denied::new("refused")),
+                "{path}"
+            );
+        }
+        assert!(members_of(&f, "p").is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_member_whose_folder_has_gone_is_attached_again_as_a_no_op() {
+        let f = fixture();
+        let mut a = Project::named("a", "Alpha");
+        a.members = vec!["/repos/gone".into()];
+        f.projects.seed(a);
+        f.files.missing("/repos/gone");
+        f.workspace
+            .add_project_member(&Actor::LocalOperator, "a", "/repos/gone")
+            .await
+            .unwrap();
+        assert_eq!(members_of(&f, "a"), ["/repos/gone"]);
     }
 }

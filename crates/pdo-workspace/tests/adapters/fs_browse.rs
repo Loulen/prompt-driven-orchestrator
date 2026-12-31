@@ -3,7 +3,8 @@
 
 use std::path::Path;
 
-use pdo_workspace::adapters::fs::browse::{child_type, list_level, resolve_browse_root};
+use pdo_workspace::adapters::fs::browse::{child_type, list_level, resolve_browse_root, FsBrowser};
+use pdo_workspace::application::ports::FileBrowser;
 use pdo_workspace::domain::browse::{classify_entry, BrowseRootError, EntryKind, BROWSE_CAP};
 
 fn classify_browse_entry(meta: Option<&std::fs::Metadata>, include_files: bool) -> EntryKind {
@@ -61,6 +62,26 @@ fn an_unlistable_level_keeps_its_breadcrumb_and_names_the_error() {
     assert_eq!(listing.path, "/this/does/not/exist/917");
     assert_eq!(listing.parent.as_deref(), Some("/this/does/not/exist"));
     assert!(listing.error.unwrap().starts_with("not found: "));
+}
+
+#[test]
+fn only_an_absolute_path_to_a_folder_is_a_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("repo");
+    std::fs::create_dir(&dir).unwrap();
+    let link = tmp.path().join("link");
+    std::os::unix::fs::symlink(&dir, &link).unwrap();
+    let file = tmp.path().join("notes.txt");
+    std::fs::write(&file, "x").unwrap();
+
+    let browser = FsBrowser::new(tmp.path());
+    let is_folder = |p: &Path| browser.is_folder(p.to_str().unwrap());
+    assert!(is_folder(&dir));
+    assert!(is_folder(&link), "a symlink to a folder is followed");
+    assert!(!is_folder(&file));
+    assert!(!is_folder(&tmp.path().join("absent")));
+    // `.` is a folder of the test's working directory: refused as relative.
+    assert!(!is_folder(Path::new(".")));
 }
 
 // GET /fs/browse default-root resolution (issue #131)

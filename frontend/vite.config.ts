@@ -31,6 +31,8 @@ const inlineLazyViews: Plugin = {
 
 const daemonPort = process.env.PDO_PORT ?? '5172'
 const daemonTarget = `http://127.0.0.1:${daemonPort}`
+/** A prefix that also carries a WebSocket: see the comment above `/ws`. */
+const daemonSocket = { target: daemonTarget, ws: true, rewriteWsOrigin: true, changeOrigin: true }
 
 export default defineConfig({
   // The React compiler memoises every component and hook: a change of the shell
@@ -85,11 +87,13 @@ export default defineConfig({
       // dev-only counterpart to `PDO_ALLOWED_WS_ORIGINS` in prod, and it never
       // touches the shipped binary's defaults. (This also fixes the PTY terminal,
       // which was silently broken under Vite dev for the same reason.)
-      '/ws': { target: daemonTarget, ws: true, rewriteWsOrigin: true },
-      '/sessions': { target: daemonTarget, ws: true, rewriteWsOrigin: true },
+      // `changeOrigin` rewrites the `Host` with it: the daemon's same-site guard
+      // refuses an upgrade whose Origin is not the Host it was sent to.
+      '/ws': daemonSocket,
+      '/sessions': daemonSocket,
       '/runs': daemonTarget,
       // ADR-0088: `/pipelines/{id}/draft` is the shared draft's WebSocket.
-      '/pipelines': { target: daemonTarget, ws: true, rewriteWsOrigin: true },
+      '/pipelines': daemonSocket,
       '/library': daemonTarget,
       // #345: POST /nodes/parse — a top-level route, so it needs its own proxy
       // entry (else dev GET/POST lie: SPA 200 / POST 404).

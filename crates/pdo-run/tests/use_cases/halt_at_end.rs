@@ -348,30 +348,30 @@ edges:
   - { source: { node: gate, port: out }, target: { node: end, port: result }, reason: "gate says stop" }
 "#;
 
-/// `gate → end` with a reason, beside a legacy `loop` node over `item`, left on its
-/// first lap by `break`, its `done` port wired to `end`.
-const GATE_BESIDE_A_LOOP_NODE: &str = r#"name: gate-beside-a-loop-node
+/// `gate → end` with a reason, beside `list → item`, `item` looping on itself
+/// until its `verdict` is `PASS`, then `→ end`.
+const GATE_BESIDE_A_LOOP: &str = r#"name: gate-beside-a-loop
 version: "1.0"
 nodes:
   - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
   - { id: gate, name: Gate, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
   - { id: list, name: List, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
-  - { id: laps, name: Laps, type: loop, max_iter: 1, inputs: [{ name: in }, { name: break }], outputs: [{ name: body }, { name: done }] }
   - { id: item, name: Item, type: agent, isolated_worktree: false, inputs: [{ name: task }], outputs: [{ name: out }] }
   - { id: end, name: End, type: end, inputs: [{ name: result }] }
 edges:
   - { source: { node: start, port: user_prompt }, target: { node: gate, port: task } }
   - { source: { node: start, port: user_prompt }, target: { node: list, port: task } }
-  - { source: { node: list, port: out }, target: { node: laps, port: in } }
-  - { source: { node: laps, port: body }, target: { node: item, port: task } }
-  - { source: { node: item, port: out }, target: { node: laps, port: break } }
-  - { source: { node: laps, port: done }, target: { node: end, port: result } }
+  - { source: { node: list, port: out }, target: { node: item, port: task } }
+  - { source: { node: item, port: out }, target: { node: item, port: task }, when: { verdict: { eq: FAIL } } }
+  - { source: { node: item, port: out }, target: { node: end, port: result }, when: { verdict: { eq: PASS } } }
   - { source: { node: gate, port: out }, target: { node: end, port: result }, reason: "gate says stop" }
+loops:
+  - { id: laps, kind: bounded, members: [item], max_iter: 2 }
 "#;
 
 /// The Run waits for its started nodes, and the last of them reaches `End`
 /// without a reason: by its own edge, by a collection's barrier once every lap
-/// is done, or by the `done` port of a legacy loop. The reason deferred
+/// is done, or by the edge that leaves a bounded loop. The reason deferred
 /// meanwhile still ends it.
 #[tokio::test]
 async fn a_deferred_halt_is_not_lost_to_the_last_node_reaching_end() {
@@ -386,8 +386,12 @@ async fn a_deferred_halt_is_not_lost_to_the_last_node_reaching_end() {
             ],
         ),
         (
-            GATE_BESIDE_A_LOOP_NODE,
-            vec![("list", 1, "done\n"), ("item", 1, "done\n")],
+            GATE_BESIDE_A_LOOP,
+            vec![
+                ("list", 1, "done\n"),
+                ("item", 1, "---\nverdict: FAIL\n---\n"),
+                ("item", 2, "---\nverdict: PASS\n---\n"),
+            ],
         ),
     ] {
         let w = world();
@@ -521,6 +525,8 @@ edges:
 
 /// A legacy loop reaches `End` and launches `after`: the Run waits for
 /// `after`, then completes, once, whether `after` ends well or is stopped.
+/// A launch refuses such a pipeline today: this covers a Run already in
+/// progress, which goes on.
 #[tokio::test]
 async fn a_legacy_loop_that_reached_end_first_completes_the_run_after_the_last_node() {
     let after_to_end = format!(

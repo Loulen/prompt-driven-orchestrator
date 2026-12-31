@@ -9,6 +9,7 @@ use pdo_pipeline::domain::pipeline::PipelineDef;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::domain::event::Event;
 use crate::domain::lap_reset::{LapReset, LapScope};
+use crate::domain::loop_region::ReplayedCollection;
 use crate::domain::loop_relap::{self, RelapPlan};
 use crate::domain::state::RunState;
 use crate::domain::{graph_resolver, loop_region};
@@ -33,6 +34,8 @@ pub(super) struct RetryReset {
     /// ones (CORE-643), or its item alone (CORE-644). `None`: every node is
     /// reset whole.
     pub lap: Option<LapReset>,
+    /// The collections of the downstream, played again from item 1 (CORE-722).
+    pub collections: Vec<ReplayedCollection>,
     /// The sessions the Retry ends: every lap that holds one, of the retried
     /// node and of the nodes reset with it, but the items the Retry keeps. Read
     /// lap by lap: the laps of a collection work side by side, and the node's
@@ -66,6 +69,7 @@ impl RetryReset {
             &resolve_run_variables(pipeline, events),
         );
         let lap = LapReset::of(pipeline, node_id, lap, &downstream);
+        let collections = loop_region::replayed_collections(pipeline, node_id, &downstream);
         let reset: BTreeSet<&str> = std::iter::once(node_id)
             .chain(downstream.iter().map(String::as_str))
             .chain(relap.keep_artifacts.iter().map(String::as_str))
@@ -90,6 +94,7 @@ impl RetryReset {
             downstream,
             relap,
             lap,
+            collections,
             sessions,
         }
     }

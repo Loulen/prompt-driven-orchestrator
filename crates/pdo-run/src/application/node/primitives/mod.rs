@@ -12,6 +12,7 @@ use pdo_runner::application::sessions::Sessions;
 use crate::domain::blackboard;
 use crate::domain::event::EventKind;
 use crate::domain::lap_reset::{LapReset, LapScope};
+use crate::domain::loop_region::ReplayedCollection;
 use pdo_pipeline::domain::pipeline::PipelineDef;
 
 mod start;
@@ -90,6 +91,9 @@ pub struct InvalidateNodesParams<'a> {
     /// The nodes some laps of which only are reset, by a Retry inside their
     /// loop: the other laps keep their files. Any other node is reset whole.
     pub lap: Option<&'a LapReset>,
+    /// The collections played again whole: the reset of the entry of each says
+    /// so, even when that entry never ran (its list was empty).
+    pub collections: &'a [ReplayedCollection],
 }
 
 #[allow(dead_code)]
@@ -118,6 +122,9 @@ pub fn invalidate_nodes(params: &InvalidateNodesParams<'_>) -> InvalidateNodesRe
             Some(LapScope::From(lap)) => payload["from_lap"] = lap.into(),
             Some(LapScope::Only(lap)) => payload["lap"] = lap.into(),
             None => {}
+        }
+        if let Some(replayed) = params.collections.iter().find(|c| c.entry == *node_id) {
+            payload["collection"] = replayed.region_id.as_str().into();
         }
         events.push(event::Event {
             id: None,
@@ -1739,6 +1746,7 @@ mod tests {
             artifacts_dir: &artifacts_dir,
             keep_artifacts: &[],
             lap: None,
+            collections: &[],
         };
 
         let result = invalidate_nodes(&params);
@@ -1770,6 +1778,7 @@ mod tests {
             artifacts_dir: &artifacts_dir,
             keep_artifacts: &["member".to_string()],
             lap: None,
+            collections: &[],
         });
 
         assert_eq!(result.events.len(), 2, "both are still reset");
@@ -1779,6 +1788,31 @@ mod tests {
         );
         assert!(!artifacts_dir.join("after").exists());
         assert_eq!(result.deleted, vec![artifacts_dir.join("after")]);
+    }
+
+    #[test]
+    fn invalidate_nodes_names_a_replayed_collection_on_its_entry_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let result = invalidate_nodes(&InvalidateNodesParams {
+            run_id: "run-1",
+            node_ids: &["sum".to_string(), "work".to_string()],
+            artifacts_dir: tmp.path(),
+            keep_artifacts: &[],
+            lap: None,
+            collections: &[ReplayedCollection {
+                region_id: "fan".into(),
+                entry: "work".into(),
+            }],
+        });
+
+        let payloads: Vec<_> = result.events.iter().map(|e| e.payload.clone()).collect();
+        assert_eq!(
+            payloads,
+            [
+                Some(serde_json::json!({ "reason": "invalidated" })),
+                Some(serde_json::json!({ "reason": "invalidated", "collection": "fan" })),
+            ]
+        );
     }
 
     #[test]
@@ -1804,6 +1838,7 @@ mod tests {
             artifacts_dir: artifacts,
             keep_artifacts: &[],
             lap: Some(&lap),
+            collections: &[],
         });
 
         let from_lap =
@@ -1842,6 +1877,7 @@ mod tests {
             artifacts_dir: artifacts,
             keep_artifacts: &[],
             lap: Some(&lap),
+            collections: &[],
         });
 
         let payloads: Vec<_> = result.events.iter().map(|e| e.payload.clone()).collect();
@@ -1882,6 +1918,7 @@ mod tests {
             artifacts_dir: &artifacts_dir,
             keep_artifacts: &[],
             lap: None,
+            collections: &[],
         };
 
         let result = invalidate_nodes(&params);
@@ -1902,6 +1939,7 @@ mod tests {
             artifacts_dir: &artifacts_dir,
             keep_artifacts: &[],
             lap: None,
+            collections: &[],
         };
 
         let result = invalidate_nodes(&params);

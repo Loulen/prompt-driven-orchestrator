@@ -344,6 +344,34 @@ async fn daemon_refusals_surface_readably() {
     assert!(stderr.contains("failed to reach daemon"), "{stderr}");
 }
 
+#[tokio::test]
+async fn a_node_of_a_retired_type_is_refused_with_the_daemons_message() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let old_switch = CHILD_PIPELINE_YAML.replace(
+        "edges:\n",
+        "  - { id: n1, name: Route it, type: switch, inputs: [{ name: in }], outputs: [{ name: default }] }\nedges:\n",
+    );
+    let pipelines_dir = daemon.repo_root().join(".pdo").join("pipelines");
+    std::fs::write(pipelines_dir.join("old-switch.yaml"), old_switch).unwrap();
+
+    let (code, stdout, stderr) = run_pdo_run_create(
+        &daemon.url(),
+        &["old-switch", "--target-repo", &daemon.target_repo()],
+        None,
+    )
+    .await;
+
+    assert_ne!(code, Some(0), "a refused create must exit non-zero");
+    assert_eq!(stdout.trim(), "");
+    assert!(
+        stderr.contains(
+            "Node \"Route it\" has the type \"switch\", which no longer exists. Put its \
+             conditions on the edges that leave the node before it, then remove it."
+        ),
+        "{stderr}"
+    );
+}
+
 /// Fetch a raw artifact of a run (`GET /runs/{id}/artifact?path=…`).
 async fn get_artifact(daemon: &TestDaemon, run_id: &str, rel: &str) -> (u16, String) {
     let resp = reqwest::get(format!(

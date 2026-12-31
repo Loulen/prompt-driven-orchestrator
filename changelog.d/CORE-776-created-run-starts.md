@@ -19,3 +19,6 @@ api: patch
   Run until its launch ends.
 - A node started by hand just as its Run is paused is refused with the reason, and no session opens.
   The answer used to be "started" while its agent was stopped at once.
+- A node started again just after its Run ended keeps its agent. The clean-up of ended Runs could
+  stop it a few seconds later, mostly on a Runner provided by an extension while a process of
+  another ended Run was slow to stop; the node then read "Session died".

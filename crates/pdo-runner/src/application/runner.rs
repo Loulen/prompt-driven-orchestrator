@@ -6,6 +6,7 @@ use crate::domain::contract::{
 };
 use crate::domain::end_of_run::RunTidy;
 
+use super::launch_gate::Stopping;
 use super::reads::Reads;
 use super::sandboxes::Sandboxes;
 use super::secrets::Secrets;
@@ -130,8 +131,16 @@ pub trait Runner: Sessions + Workspaces + Secrets + Sandboxes + Reads + Send + S
     /// a Run that ended ([`RunTidy::Ended`]) or is archived
     /// ([`RunTidy::Gone`]). Blocking: a process has
     /// [`TERM_GRACE`](crate::domain::end_of_run::TERM_GRACE) to end on
-    /// `SIGTERM`. Nothing by default.
-    fn end_of_run(&self, _run_id: &str, _run_dir: &std::path::Path, _tidy: RunTidy) {}
+    /// `SIGTERM`. `stopping` holds back the launches of the Run until all that
+    /// stops is chosen and signalled. Nothing by default.
+    fn end_of_run(
+        &self,
+        _run_id: &str,
+        _run_dir: &std::path::Path,
+        _tidy: RunTidy,
+        _stopping: Stopping,
+    ) {
+    }
 
     /// The events not yet acknowledged, for a test or a diagnostic.
     fn unacknowledged(&self) -> Vec<Sequenced>;

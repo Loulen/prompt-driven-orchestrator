@@ -16,6 +16,7 @@ mod cut_by_end;
 mod cut_creation;
 mod disk_health;
 mod end_by_node;
+mod end_of_run;
 mod end_race;
 mod failed_launch;
 mod fakes;

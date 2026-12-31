@@ -295,9 +295,8 @@ export interface EditState {
   // draw-edge arrival-side stamp (#168) so a single edge-draw gesture folds into
   // ONE undo step instead of two (the `addEdge` push + a separate stamp push).
   updateEdge: (index: number, updates: Partial<EdgeDef>, opts?: { track?: boolean }) => void;
-  // `opts.keepSelection` keeps the current selection instead of clearing it —
-  // used by the inspector's per-source × (#339) so the panel stays open on the
-  // node whose input was just deleted. Canvas deletions keep the default clear.
+  // `opts.keepSelection`: the inspector's per-source × (#339) stays open on the
+  // node whose input was just deleted. A deletion on the canvas clears it.
   deleteEdge: (index: number, opts?: { keepSelection?: boolean }) => void;
 
   // Region mutations (ADR-0011 / #150): the bound, live; the node it goes to out of laps, `null` to wait for the person.

@@ -34,6 +34,8 @@ impl Review {
         ids: Vec<String>,
     ) -> Outcome<Value> {
         self.authorize(actor, &operations::send(run_id)).await?;
+        // One at a time with the sendings: they start the same manager (CORE-703).
+        let _turn = self.sendings.turn(run_id).await;
         let run = self.run(run_id).await?;
         if ids.is_empty() {
             return Err(Failure::error(400, "no comments to send again"));

@@ -47,6 +47,7 @@ mod run_summary;
 mod scheduler;
 mod skipping;
 mod start_to_end;
+mod stopped_is_named;
 mod surfaces;
 mod two_ways_back;
 mod waiting_resume;

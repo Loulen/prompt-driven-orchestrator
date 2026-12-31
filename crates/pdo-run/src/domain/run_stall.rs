@@ -223,7 +223,8 @@ pub fn nothing_can_start(cause: &str) -> String {
     format!("run_stalled: nothing is running and nothing can start: {cause}")
 }
 
-fn blocked_behind(blockers: &str) -> String {
+/// Why a Run waits for its user, the nodes to blame named.
+pub fn blocked_behind(blockers: &str) -> String {
     format!("run_stalled: no live node and nothing schedulable; blocked behind: {blockers}")
 }
 

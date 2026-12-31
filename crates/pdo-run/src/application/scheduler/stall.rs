@@ -12,7 +12,7 @@ use crate::application::scheduler::frontmatter::{
 };
 use crate::application::scheduler::node_completion::{reevaluate_end, retry_waiting_nodes};
 use crate::domain::scheduler::{LeftToRoute, SchedulerAction};
-use crate::domain::stall_cause::stall_cause;
+use crate::domain::stall_cause::{rest_reason, stall_cause};
 use crate::domain::{event, projection, run_stall, scheduler, state};
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
@@ -101,7 +101,10 @@ pub async fn reconcile_run_level_stall(state: &Runs, run_id: &str, pass: StallPa
                 Some(projection::park_payload(&reason_code, &message, region_id))
             }
             LeftToRoute::Work | LeftToRoute::Park(_) => return,
-            LeftToRoute::Nothing => Some(stalled(run_stall::nothing_can_start(&cause()))),
+            LeftToRoute::Nothing => {
+                let reason = rest_reason(&pipeline, &run_state, &frontmatter, &vars);
+                Some(stalled(reason))
+            }
         },
     };
     let may_end = pass != StallPass::Live || run_stall::is_past_spawn_grace(idle_secs);

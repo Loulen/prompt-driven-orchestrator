@@ -16,3 +16,5 @@ level: minor
 - A node that failed or was stopped in a lap holds the exits of its loop open: a new cap on that loop
   no longer replaces the reason the Run waits for with "unrouted", skips the nodes after the loop nor
   starts a stopped node again.
+- A Run left waiting by a node its user stopped names that node ("blocked behind: ...") as soon as
+  the last other node ends, instead of the loop or the node that comes after it.

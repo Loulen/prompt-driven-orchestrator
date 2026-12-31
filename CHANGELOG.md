@@ -15,6 +15,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.148.1
+
+- The form of a Trigger shows the harness set with `--harness` in the row "Agent", as a Custom
+  combination with the model its Runs start with, instead of "Inherit". Picking "Inherit" or
+  another agent there replaces it; saving without touching the row keeps it.
+
 ## 2.148.0
 
 - **Reopen takes the conversation up again.** On an interrupted agent node, "Reopen" resumes the

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use pdo_extension_api::{Actor, AssignmentRequest, RunnerId};
-use pdo_kernel::extension_host::GitCredentials;
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 
 use super::fake::*;
 use crate::application::registry::HeldRun;
@@ -26,7 +26,7 @@ impl SeenOwners {
 }
 
 impl NetworkGit for SeenOwners {
-    fn credentials(&self, _url: &str, owner: &RunOwner, _clone: bool) -> GitCredentials {
+    fn credentials(&self, _: &GitAddress, owner: &RunOwner, _clone: bool) -> GitCredentials {
         self.0.lock().unwrap().push(owner.clone());
         GitCredentials::daemon()
     }

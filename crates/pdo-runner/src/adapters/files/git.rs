@@ -5,6 +5,8 @@ use std::path::Path;
 use std::process::Command;
 
 use anyhow::{bail, Context};
+use pdo_kernel::extension_host::GitAddress;
+use pdo_workspace::adapters::git::addresses::remote_address;
 use tracing::warn;
 
 /// `git -C dir <args>` with `env` added, its stdout trimmed, or its stderr,
@@ -30,26 +32,24 @@ pub fn git(dir: &Path, args: &[&str], env: &[(String, String)]) -> anyhow::Resul
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// The URL `repo` pushes to: its `origin`'s.
-pub fn push_url(repo: &Path) -> Option<String> {
-    git(repo, &["remote", "get-url", "--push", "origin"], &[])
-        .ok()
-        .filter(|u| !u.is_empty())
+/// The address `repo` pushes to: its `origin`'s.
+pub fn push_address(repo: &Path) -> Option<GitAddress> {
+    remote_address(repo, "origin", true)
 }
 
 /// Where a secondary repository is cloned from on the other end: its
 /// `origin` when `sha` is known to be there, its own path otherwise (a Runner
 /// on the same machine).
-pub fn secondary_url(repo: &Path, sha: &str) -> String {
-    if let Some(url) = push_url(repo) {
+pub fn secondary_address(repo: &Path, sha: &str) -> GitAddress {
+    if let Some(address) = push_address(repo) {
         let on_origin = git(repo, &["branch", "-r", "--contains", sha], &[])
             .map(|out| out.lines().any(|l| l.trim().starts_with("origin/")))
             .unwrap_or(false);
         if on_origin {
-            return url;
+            return address;
         }
     }
-    repo.to_string_lossy().to_string()
+    GitAddress::new(repo.to_string_lossy())
 }
 
 /// Push `branch` of `worktree` to `url`.

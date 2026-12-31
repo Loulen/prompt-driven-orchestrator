@@ -9,7 +9,7 @@ use std::time::Duration;
 use pdo_extension_api::{
     Actor, Assignment, AssignmentRequest, FrameLink, FrameSink, RunnerId, RunnerProvider,
 };
-use pdo_kernel::extension_host::GitCredentials;
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 use pdo_run::application::retry_node::RetryNode;
 use pdo_run::domain::event::EventKind;
 use pdo_run::domain::state::RunStatus;
@@ -28,7 +28,7 @@ pub(crate) const RUN: &str = "20261217-000001-abc0001";
 pub(crate) struct SeenOwners(Mutex<Vec<RunOwner>>);
 
 impl NetworkGit for SeenOwners {
-    fn credentials(&self, _url: &str, owner: &RunOwner, _clone: bool) -> GitCredentials {
+    fn credentials(&self, _: &GitAddress, owner: &RunOwner, _clone: bool) -> GitCredentials {
         self.0.lock().unwrap().push(owner.clone());
         GitCredentials::daemon()
     }

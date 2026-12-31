@@ -92,7 +92,7 @@ fn the_remotes_are_listed_origin_first_and_say_which_a_fetch_leaves_out() {
     let listed = remotes(tmp.path()).unwrap();
     let said: Vec<_> = listed
         .iter()
-        .map(|r| (r.name.as_str(), r.url.as_deref(), r.skipped))
+        .map(|r| (r.name.as_str(), r.url(), r.skipped))
         .collect();
     assert_eq!(
         said,

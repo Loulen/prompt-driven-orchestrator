@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use pdo_kernel::extension_host::GitCredentials;
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 
 use crate::application::ports::*;
 use crate::domain::branches::{BranchEntry, BranchKind, BranchList, FetchError};
@@ -35,6 +35,10 @@ pub struct FakeGit {
     reached: Mutex<Vec<String>>,
     /// The credentials of each network operation, in order.
     credentials: Mutex<Vec<GitCredentials>>,
+    /// `url.<to>.insteadOf <from>` of the machine, as `(from, to)`.
+    rewriting: Mutex<Option<(String, String)>>,
+    /// The URLs of the submodules of every repository.
+    submodules: Mutex<Vec<String>>,
     /// The clones wait for their cancel instead of ending.
     hold: std::sync::atomic::AtomicBool,
 }
@@ -45,6 +49,13 @@ impl FakeGit {
     }
     pub fn fail_remote(&self, name: &str, error: FetchError) {
         self.failing.lock().unwrap().insert(name.into(), error);
+    }
+    /// The machine's git sends the addresses starting with `from` to `to`.
+    pub fn rewrite(&self, from: &str, to: &str) {
+        *self.rewriting.lock().unwrap() = Some((from.into(), to.into()));
+    }
+    pub fn with_submodule(&self, url: &str) {
+        self.submodules.lock().unwrap().push(url.into());
     }
     pub fn fetched(&self) -> Vec<String> {
         self.fetched.lock().unwrap().clone()
@@ -145,7 +156,7 @@ impl Git for FakeGit {
     fn remotes(&self, repo: &Path) -> Result<Vec<Remote>, String> {
         let remote = |name: &str, url: String| Remote {
             name: name.into(),
-            url: Some(url),
+            address: Some(self.address_of(&url)),
             skipped: false,
         };
         if repo == Path::new("/two") {
@@ -156,6 +167,34 @@ impl Git for FakeGit {
         }
         let origin = self.remote_url(repo).map(|url| remote("origin", url));
         Ok(origin.into_iter().collect())
+    }
+    fn submodules(&self, _repo: &Path) -> Vec<GitAddress> {
+        self.submodules
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|url| self.address_of(url))
+            .collect()
+    }
+    /// As written once the credentials hold a variable: they undo every
+    /// rewriting.
+    fn reached(&self, repo: &Path, remote: &str, credentials: &GitCredentials) -> Option<String> {
+        let remotes = self.remotes(repo).ok()?;
+        let address = remotes.into_iter().find(|r| r.name == remote)?.address?;
+        Some(if credentials.env.is_empty() {
+            address.reached().to_string()
+        } else {
+            address.written
+        })
+    }
+    fn address_of(&self, url: &str) -> GitAddress {
+        let address = GitAddress::new(url);
+        match &*self.rewriting.lock().unwrap() {
+            Some((from, to)) if url.starts_with(from) => {
+                address.rewritten_to(url.replacen(from, to, 1))
+            }
+            _ => address,
+        }
     }
     fn is_local_branch(&self, _repo: &Path, branch: &str) -> bool {
         !branch.contains('/')

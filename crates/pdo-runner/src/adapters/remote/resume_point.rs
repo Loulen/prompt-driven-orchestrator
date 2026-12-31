@@ -113,10 +113,10 @@ impl RemoteRunner {
         working_dir: &Path,
         refs: &[String],
     ) -> anyhow::Result<Option<String>> {
-        let Some(url) = self.run_url(run_id) else {
+        let Some(address) = self.run_address(run_id) else {
             return Ok(None);
         };
-        let env = self.git_env(run_id, &url, false);
+        let (url, env) = self.daemon_git(run_id, &address);
         let restored = resume_point::restore(working_dir, &url, refs, &env)?;
         if let Some(commit) = &restored {
             info!(
@@ -187,13 +187,13 @@ impl RemoteRunner {
         run_id: &str,
         daemon_root: &Path,
     ) -> anyhow::Result<usize> {
-        let Some(url) = self
-            .run_url(run_id)
+        let Some(address) = self
+            .run_address(run_id)
             .or_else(|| run_origin(daemon_root, run_id))
         else {
             return Ok(0);
         };
-        let env = self.git_env(run_id, &url, false);
+        let (url, env) = self.daemon_git(run_id, &address);
         resume_point::delete_run(daemon_root, &url, run_id, &env)
     }
 }

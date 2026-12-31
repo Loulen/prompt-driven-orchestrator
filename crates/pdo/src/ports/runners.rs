@@ -10,7 +10,7 @@ use pdo_extension_api::{
     NodeRelaunch, NodeRelaunching, RunnerId, SetAsideRefusal, SetAsideRequest, SettingAside,
     RELAUNCH_REFUSED, SET_ASIDE_FAILED,
 };
-use pdo_kernel::extension_host::{ExtensionHost, GitCredentials, RunnerSignals};
+use pdo_kernel::extension_host::{ExtensionHost, GitAddress, GitCredentials, RunnerSignals};
 use pdo_run::Runs;
 use pdo_runner::application::relay::{AgentApi, NetworkGit, RunOwner};
 use pdo_runner::application::BoxFuture;
@@ -94,14 +94,16 @@ impl AgentApi for LoopbackApi {
 pub(crate) struct ExtensionGit(pub(crate) Arc<dyn ExtensionHost>);
 
 impl NetworkGit for ExtensionGit {
-    fn credentials(&self, url: &str, owner: &RunOwner, clone: bool) -> GitCredentials {
-        let kind = if clone {
-            GitOperationKind::Clone
+    fn credentials(&self, address: &GitAddress, owner: &RunOwner, clone: bool) -> GitCredentials {
+        // The Runner's git is given the written address; the settings of the
+        // daemon's machine only apply to what the daemon's git does.
+        let (kind, url) = if clone {
+            (GitOperationKind::Clone, address.written.as_str())
         } else {
-            GitOperationKind::Fetch
+            (GitOperationKind::Fetch, address.reached())
         };
         let actor = owner.actor.clone().unwrap_or(Actor::LocalOperator);
-        let mut operation = GitOperation::new(actor, url, kind);
+        let mut operation = GitOperation::new(actor, url, kind).at(address.clone());
         if let Some(project) = &owner.project {
             operation = operation.in_project(project);
         }

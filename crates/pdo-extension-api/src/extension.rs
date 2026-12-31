@@ -311,7 +311,11 @@ pub trait Extension: Send + Sync + 'static {
     /// the helper's command, which git passes to a shell. A fetch asks
     /// once per remote, with its URL, and what is given reaches that remote
     /// only (since contract 1.12): scope the helper to its host all the same
-    /// (`credential.https://<host>.helper`). The rules of [`Self::node_env`]
+    /// (`credential.https://<host>.helper`). The operation says the address as
+    /// written beside the one the machine's `insteadOf` settings give, and the
+    /// other remotes the gesture reaches (since contract 1.14): what an
+    /// extension needs to undo those settings for each; without any variable
+    /// given, they apply. The rules of [`Self::node_env`]
     /// hold: the core never overwrites one of its own
     /// variables (`GIT_TERMINAL_PROMPT`, `GIT_ASKPASS`, `SSH_ASKPASS_REQUIRE`,
     /// `GIT_SSH_COMMAND`, `LC_ALL`), the first extension registered wins a

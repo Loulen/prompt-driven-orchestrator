@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use pdo_extension_api::{Authorization, RequestParts};
-use pdo_kernel::extension_host::{ExtensionHost, GitCredentials, GitOperation};
+use pdo_kernel::extension_host::{ExtensionHost, GitAddress, GitCredentials, GitOperation};
 use pdo_kernel::{Actor, Operation};
 use sha2::{Digest, Sha256};
 
@@ -453,6 +453,9 @@ impl Scanner {
 }
 
 impl SourceScanner for Scanner {
+    fn address_of(&self, url: &str) -> GitAddress {
+        GitAddress::new(url)
+    }
     fn scan<'a>(
         &'a self,
         scan_id: &'a str,

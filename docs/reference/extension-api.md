@@ -1531,7 +1531,8 @@ What a Run on a provided Runner does differently:
 
 - **Its branch is pushed.** The daemon pushes `pdo/run-<id>` to the `origin` of the Run's
   repository; the Runner clones it (and the secondary repositories at their pins) under its root
-  and pushes again after every node. Each repository is cloned through the Runner's **Dépôt de
+  and pushes again after every node. It is given each address
+  [as written](#the-written-address-of-a-repository-114) (contract 1.14). Each repository is cloned through the Runner's **Dépôt de
   référence** of its `origin`: a bare repository under `<root>/.reference/`, created by the
   first Run, then updated by an incremental fetch, from which the clone is made locally. The
   access to the `origin` is checked with the Run's credentials first: refused, nothing is served
@@ -1974,8 +1975,9 @@ operation and a short `label` naming what they provide:
 
 `GitOperation` also carries `project` (the Projet of the operation: the target of a clone, the
 one Projet holding the fetched repository, the Trigger's, the one a Run on a provided Runner was
-launched in; `None` outside a Projet) and `url` (the remote as git is given
-it). The clone captures its Actor's environment with the request: it runs in the background.
+launched in; `None` outside a Projet), `url` (the remote as git is given it) and the
+[addresses](#the-written-address-of-a-repository-114) it reaches. The clone captures its Actor's
+environment with the request: it runs in the background.
 
 - **Off every argv.** The variables reach git's environment only, never a command line. Hand a
   secret through a credential helper: `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and
@@ -2005,6 +2007,49 @@ it). The clone captures its Actor's environment with the request: it runs in the
 
 With no extension answering, git runs with the daemon's credentials as before. The update of PDO
 and the `docker pull` of the sandbox image never ask: they are the instance's.
+
+### The written address of a repository (1.14)
+
+The git settings of a machine may rewrite an address before git reaches it
+(`url.<base>.insteadOf`, `pushInsteadOf`): another host, another protocol. A `GitOperation` says
+both, so an extension can choose which one its variables are for:
+
+| Field | What it holds |
+| --- | --- |
+| `address.written` | the address as the repository's configuration has it (`remote.<name>.url`, or `pushurl` for a push), or as it was typed, no setting applied |
+| `address.effective` | what the settings of the daemon's machine turn it into; absent when they change nothing |
+| `other_addresses` | the same two fields for each other remote the gesture reaches: the ones fetched beside this one, each with an operation of its own, and the submodules of the repository; absent when there is none |
+| `url` | unchanged since before 1.14: `effective` (else `written`) for the fetch and the push the daemon makes, `written` for a clone |
+
+```json
+{ "actor": { "kind": "local_operator" }, "project": "p1", "kind": "fetch",
+  "url": "https://mirror.example.com/acme/app.git",
+  "address": { "written": "git@git.example.com:acme/app.git",
+               "effective": "https://mirror.example.com/acme/app.git" },
+  "other_addresses": [{ "written": "https://git.example.org/acme/lib.git" }] }
+```
+
+`address` is absent for a guard, and from a PDO before 1.14. An extension built for an earlier
+contract reads the fields it knew and ignores these.
+
+- **Without a variable, the machine's settings apply**, as before: an extension that gives none
+  changes nothing.
+- **To reach the written address**, give a rule that rewrites it into itself, through
+  `GIT_CONFIG_COUNT`: `url.<written>.insteadOf` = `<written>`, and `url.<written>.pushInsteadOf` =
+  `<written>` for a push. git applies the longest rule that matches, so it wins over a rule on a
+  host or an organisation. Between two rules of the same length, the first one read wins, and the
+  files are read before the variables: a machine's rule on the whole address stays. Setting
+  `GIT_CONFIG_GLOBAL` (and `GIT_CONFIG_NOSYSTEM=1`) leaves the machine's files out, with everything
+  else they hold; the repository's own configuration is still read.
+- **Do it for `other_addresses` too**: git fetches a submodule that moved with the variables of the
+  remote it came with. A remote fetched beside this one is asked about on its own.
+- **A Runner is given the written address.** The `clone` of a Run on a provided Runner, and that of
+  its secondary repositories, has `url` = `address.written`: the settings of the daemon's machine do
+  not follow the Run, those of the Runner's machine apply there. `effective` still says what the
+  daemon's machine makes of it. The variables given for that `clone` also serve the pushes the
+  Runner makes to it.
+- **A refused fetch or push names the host git went to**: the written one once the variables undo
+  the rewriting. A refused clone names the written one.
 
 ### The guard of a Trigger
 

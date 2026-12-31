@@ -6,7 +6,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use pdo_kernel::extension_host::GitCredentials;
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 
 use crate::domain::delivery::{DeliveryReport, SkippedSkill};
 use crate::domain::error::SkillError;
@@ -141,6 +141,9 @@ pub struct KeptScan {
 /// The Sources skills are imported from: cloned (or opened), walked, kept for
 /// a while under a client-chosen scan id.
 pub trait SourceScanner: Send + Sync {
+    /// The address of a git source as written, and as the git settings of
+    /// this machine rewrite it.
+    fn address_of(&self, url: &str) -> GitAddress;
     /// Clone (or open) the source with `credentials`, scan it, and keep it
     /// under `scan_id`. A clone the remote refuses names whose credentials.
     fn scan<'a>(

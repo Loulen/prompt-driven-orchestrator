@@ -341,6 +341,11 @@ mod provided_runner_preparation;
 #[path = "provided_runner_git_project.rs"]
 mod provided_runner_git_project;
 
+// The address of a repository as written, beside the one the machine's git
+// settings give, for the operations of a Run on a provided Runner.
+#[path = "provided_runner_git_address.rs"]
+mod provided_runner_git_address;
+
 // A seed larger than a frame of the link goes in several `Seed`s: the link
 // stays up and the next node launches (CORE-504).
 #[path = "provided_runner_seed.rs"]

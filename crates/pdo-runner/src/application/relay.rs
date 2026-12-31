@@ -3,7 +3,7 @@
 //! and the credentials of the git operations a cloned workspace makes.
 
 use pdo_extension_api::{Actor, AssignmentRequest};
-use pdo_kernel::extension_host::GitCredentials;
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 
 use super::BoxFuture;
 use crate::domain::contract::{AgentCall, AgentReply};
@@ -41,13 +41,14 @@ impl RunOwner {
     }
 }
 
-/// The credentials of a network git operation on `url` for the Run of
+/// The credentials of a network git operation on `address` for the Run of
 /// `owner` (the extensions', else the daemon's): the push and the fetch of
-/// its branch, the clone of its repositories.
+/// its branch, which the daemon's git makes, or the `clone` of its
+/// repositories, which the Runner makes from the address as written.
 pub trait NetworkGit: Send + Sync {
     /// Its credentials, with whose they are and the hint its refusal ends
     /// with.
-    fn credentials(&self, url: &str, owner: &RunOwner, clone: bool) -> GitCredentials;
+    fn credentials(&self, address: &GitAddress, owner: &RunOwner, clone: bool) -> GitCredentials;
 }
 
 /// No credentials: git's own.
@@ -55,7 +56,7 @@ pub trait NetworkGit: Send + Sync {
 pub struct DaemonCredentials;
 
 impl NetworkGit for DaemonCredentials {
-    fn credentials(&self, _url: &str, _owner: &RunOwner, _clone: bool) -> GitCredentials {
+    fn credentials(&self, _: &GitAddress, _: &RunOwner, _clone: bool) -> GitCredentials {
         GitCredentials::daemon()
     }
 }

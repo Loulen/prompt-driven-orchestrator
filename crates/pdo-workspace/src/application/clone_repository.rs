@@ -195,7 +195,8 @@ impl Workspace {
         };
         let path = dest.to_string_lossy().into_owned();
         let project_ids: Vec<String> = project_id.iter().cloned().collect();
-        let mut operation = GitOperation::new(actor.clone(), &url, GitOperationKind::Clone);
+        let mut operation = GitOperation::new(actor.clone(), &url, GitOperationKind::Clone)
+            .at(self.git.address_of(&url));
         if let Some(id) = &project_id {
             operation = operation.in_project(id);
         }

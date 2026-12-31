@@ -3,10 +3,11 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::anyhow;
-use pdo_kernel::extension_host::GitCredentials;
+use anyhow::{anyhow, Context};
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
+use pdo_workspace::adapters::git::addresses::reached_with;
 use pdo_workspace::domain::clone::is_remote_credential_refusal;
-use pdo_workspace::domain::remote::remote_host;
+use pdo_workspace::domain::remote::{remote_host, shown_remote};
 
 use super::RemoteRunner;
 use crate::adapters::files;
@@ -22,7 +23,7 @@ pub(super) struct RunOnRunner {
     /// The daemon's repository and the Runner's workspace root, once cloned.
     pub(super) placement: Option<Placement>,
     /// Where the Run's branch is pushed.
-    pub(super) url: Option<String>,
+    pub(super) address: Option<GitAddress>,
     /// How its last clone on the Runner went; `None` before it, and after a
     /// daemon restart.
     pub(super) prepared: Option<RunPrepared>,
@@ -32,11 +33,20 @@ pub(super) struct RunOnRunner {
 
 /// The `origin` of the Run's repository `daemon_root`; `None` for a Run
 /// without one, whatever repository its folder may be in.
-pub(super) fn run_origin(daemon_root: &Path, run_id: &str) -> Option<String> {
+pub(super) fn run_origin(daemon_root: &Path, run_id: &str) -> Option<GitAddress> {
     if without_repository(daemon_root, run_id) {
         return None;
     }
-    files::push_url(daemon_root)
+    files::push_address(daemon_root)
+}
+
+/// The URL the daemon's git is given for `address` with `credentials`.
+fn given_to_git<'a>(address: &'a GitAddress, credentials: &GitCredentials) -> &'a str {
+    if credentials.env.is_empty() {
+        address.reached()
+    } else {
+        &address.written
+    }
 }
 
 impl RemoteRunner {
@@ -67,7 +77,7 @@ impl RemoteRunner {
         let mut state = self.state();
         let run = state.runs.entry(run_id.to_string()).or_default();
         run.placement = Some(Placement::new(daemon_root, workspace_root));
-        run.url = run_origin(daemon_root, run_id);
+        run.address = run_origin(daemon_root, run_id);
         run.owner.learn(owner);
     }
 
@@ -82,27 +92,65 @@ impl RemoteRunner {
 
     /// Where a Run's branch is pushed: recorded at its clone, else its
     /// repository's `origin`.
-    pub(super) fn run_url(&self, run_id: &str) -> Option<String> {
-        let known = self.state().runs.get(run_id).and_then(|r| r.url.clone());
+    pub(super) fn run_address(&self, run_id: &str) -> Option<GitAddress> {
+        let state = self.state();
+        let known = state.runs.get(run_id).and_then(|r| r.address.clone());
+        drop(state);
         known.or_else(|| {
             let root = self.placement(run_id).ok()?.daemon_root;
             run_origin(&root, run_id)
         })
     }
 
-    pub(super) fn git_env(&self, run_id: &str, url: &str, clone: bool) -> Vec<(String, String)> {
-        self.git_credentials(run_id, url, clone)
-            .env
-            .into_iter()
-            .collect()
+    /// What the daemon's own git needs to push to `address`, or fetch from
+    /// it, for the Run: the URL it is given, and its variables. With an
+    /// extension's variables, the address as written, so that they may undo
+    /// what the machine's settings make of it; without any, what those
+    /// settings give, as ever.
+    pub(super) fn daemon_git(
+        &self,
+        run_id: &str,
+        address: &GitAddress,
+    ) -> (String, Vec<(String, String)>) {
+        let credentials = self.git_credentials(run_id, address, false);
+        let url = given_to_git(address, &credentials).to_string();
+        (url, credentials.env.into_iter().collect())
     }
 
-    /// The credentials of a git operation on `url` for the Run's creator,
+    /// Push the Run's `branch`, checked out in `worktree`, to `address`; a
+    /// remote that refuses the credentials is named.
+    pub(super) fn push_run_branch(
+        &self,
+        run_id: &str,
+        worktree: &Path,
+        branch: &str,
+        address: &GitAddress,
+    ) -> anyhow::Result<()> {
+        let credentials = self.git_credentials(run_id, address, false);
+        let env: Vec<_> = credentials.env.clone().into_iter().collect();
+        let url = given_to_git(address, &credentials);
+        files::push_branch(worktree, url, branch, &env)
+            .context("push the Run's branch for its Runner")
+            .map_err(|e| {
+                // Where git went, with the variables it was given.
+                let reached = reached_with(worktree, "origin", true, &credentials.env)
+                    .unwrap_or_else(|| address.reached().to_string());
+                let doing = format!("pushing the Run's branch to {}", shown_remote(&reached));
+                Self::naming_refusal(&reached, &credentials, &doing, e)
+            })
+    }
+
+    /// The credentials of a git operation on `address` for the Run's creator,
     /// in its Projet (`clone` ones, else those of a push or a fetch).
-    pub(super) fn git_credentials(&self, run_id: &str, url: &str, clone: bool) -> GitCredentials {
+    pub(super) fn git_credentials(
+        &self,
+        run_id: &str,
+        address: &GitAddress,
+        clone: bool,
+    ) -> GitCredentials {
         self.wiring
             .git
-            .credentials(url, &self.run_owner(run_id), clone)
+            .credentials(address, &self.run_owner(run_id), clone)
     }
 
     /// `error`, when git's words in it say the host of `url` refused
@@ -135,15 +183,33 @@ impl RemoteRunner {
 
     /// Move the mirror to the Runner's branch of the Run.
     pub(super) fn follow(&self, run_id: &str) -> anyhow::Result<String> {
-        let url = self
-            .run_url(run_id)
+        let address = self
+            .run_address(run_id)
             .ok_or_else(|| anyhow!("run {run_id} has no remote to follow"))?;
-        let env = self.git_env(run_id, &url, false);
+        let (url, env) = self.daemon_git(run_id, &address);
         files::follow_branch(
             &self.mirror_worktree(run_id)?,
             &url,
             &format!("pdo/run-{run_id}"),
             &env,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A machine that only rewrites pushes: a fetch of the written address
+    /// would go elsewhere than where the Run's branch was pushed.
+    #[test]
+    fn the_daemons_git_is_given_the_written_address_only_with_variables() {
+        let address = GitAddress::new("https://forge/app.git").rewritten_to("git@forge:app.git");
+        let given = |credentials: &GitCredentials| given_to_git(&address, credentials).to_string();
+        let hinted = GitCredentials::daemon().with_hint(Some("Store a token.".into()));
+        assert_eq!(given(&hinted), "git@forge:app.git");
+        let env = [("GIT_CONFIG_COUNT".to_string(), "0".to_string())].into();
+        let provided = GitCredentials::provided(env, "Alice", None);
+        assert_eq!(given(&provided), "https://forge/app.git");
     }
 }

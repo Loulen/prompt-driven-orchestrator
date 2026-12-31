@@ -6,6 +6,7 @@
 //!
 //! Tested against real temporary repositories (`tests/git_*.rs`).
 
+pub mod addresses;
 pub mod branches;
 pub mod clone;
 pub mod default_source;
@@ -21,7 +22,7 @@ pub mod worktrees;
 
 use std::path::{Path, PathBuf};
 
-use pdo_kernel::extension_host::GitCredentials;
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 
 use crate::application::ports::{BoxFuture, Git, RemoteFetch};
 use crate::domain::branches::{BranchList, FetchError};
@@ -70,6 +71,18 @@ impl Git for GitCli {
 
     fn remotes(&self, repo: &Path) -> Result<Vec<Remote>, String> {
         repository::remotes(repo)
+    }
+
+    fn submodules(&self, repo: &Path) -> Vec<GitAddress> {
+        addresses::submodule_addresses(repo)
+    }
+
+    fn reached(&self, repo: &Path, remote: &str, credentials: &GitCredentials) -> Option<String> {
+        addresses::reached_with(repo, remote, false, &credentials.env)
+    }
+
+    fn address_of(&self, url: &str) -> GitAddress {
+        addresses::address_of(url)
     }
 
     fn remote_url(&self, repo: &Path) -> Option<String> {

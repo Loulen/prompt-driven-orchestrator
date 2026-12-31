@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{anyhow, Context};
+use anyhow::anyhow;
 use pdo_extension_api::{AssignmentRequest, RunnerId};
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 use pdo_workspace::domain::remote::shown_remote;
@@ -47,7 +47,7 @@ impl ProvidedRunner for RemoteRunner {
         if request.without_repository {
             return self.hosts_without_repository(&request.run_id, root);
         }
-        files::push_url(root).map(|_| ()).ok_or_else(|| {
+        files::push_address(root).map(|_| ()).ok_or_else(|| {
             CannotHost::never(format!(
                 "{} has no `origin` remote: the Run's branch could not be pushed",
                 root.display()
@@ -70,11 +70,11 @@ impl ProvidedRunner for RemoteRunner {
     }
 
     fn unpush_run(&self, run_id: &str, daemon_root: &Path) {
-        let Some(url) = self.run_url(run_id) else {
+        let Some(address) = self.run_address(run_id) else {
             return;
         };
         let branch = format!("pdo/run-{run_id}");
-        let env = self.git_env(run_id, &url, false);
+        let (url, env) = self.daemon_git(run_id, &address);
         match files::delete_remote_branch(daemon_root, &url, &branch, &env) {
             Ok(()) => info!("run {run_id}: not created; its branch {branch} deleted from {url}"),
             Err(e) => warn!("run {run_id}: not created; its branch {branch} left on {url}: {e:#}"),
@@ -213,7 +213,7 @@ impl ProvidedRunner for RemoteRunner {
         if without_repository(daemon_root, run_id) {
             return self.prepare_without_repository(run_id, daemon_root, stayed);
         }
-        let url = files::push_url(daemon_root).ok_or_else(|| {
+        let address = files::push_address(daemon_root).ok_or_else(|| {
             anyhow!(
                 "{} has no `origin` to clone the Run from",
                 daemon_root.display()
@@ -224,7 +224,8 @@ impl ProvidedRunner for RemoteRunner {
         // The mirror was reset to the last pushed commit: the Runner starts
         // from it too, even from a clone it kept.
         let head = self.wiring.local.rev_parse(&worktree, "HEAD");
-        let clone = self.git_credentials(run_id, &url, true);
+        let url = &address.written;
+        let clone = self.git_credentials(run_id, &address, true);
         let value = self
             .request(
                 RunnerRequest::PrepareRun(PrepareRun {
@@ -241,8 +242,8 @@ impl ProvidedRunner for RemoteRunner {
             )
             // Its remote refusing the credentials is named (CORE-444).
             .map_err(|e| {
-                let doing = format!("cloning {}", shown_remote(&url));
-                Self::naming_refusal(&url, &clone, &doing, e)
+                let doing = format!("cloning {}", shown_remote(url));
+                Self::naming_refusal(url, &clone, &doing, e)
             })?;
         let prepared: RunPrepared = serde_json::from_value(value)?;
         info!(
@@ -256,13 +257,14 @@ impl ProvidedRunner for RemoteRunner {
             let mut state = self.state();
             let run = state.runs.entry(run_id.to_string()).or_default();
             run.placement = Some(placement.clone());
-            run.url = Some(url);
+            run.address = Some(address);
             run.prepared = Some(prepared);
             run.secrets_sent = false;
         }
         for (repo, snapshot, sha) in secondaries {
-            let url = files::secondary_url(repo, sha);
-            let clone = self.git_credentials(run_id, &url, true);
+            let address = files::secondary_address(repo, sha);
+            let url = &address.written;
+            let clone = self.git_credentials(run_id, &address, true);
             self.request(
                 RunnerRequest::CreateSecondarySnapshot {
                     git_env: clone.env.clone().into_iter().collect(),
@@ -273,8 +275,8 @@ impl ProvidedRunner for RemoteRunner {
                 self.wiring.timeouts.long,
             )
             .map_err(|e| {
-                let doing = format!("cloning the secondary repository {}", shown_remote(&url));
-                Self::naming_refusal(&url, &clone, &doing, e)
+                let doing = format!("cloning the secondary repository {}", shown_remote(url));
+                Self::naming_refusal(url, &clone, &doing, e)
             })?;
         }
         Ok(())
@@ -320,7 +322,7 @@ impl ProvidedRunner for RemoteRunner {
         if without_repository(daemon_root, run_id) {
             return self.prepare_without_repository(run_id, daemon_root, false);
         }
-        let url = files::push_url(daemon_root).ok_or_else(|| {
+        let address = files::push_address(daemon_root).ok_or_else(|| {
             anyhow!(
                 "{} has no `origin` to push the Run's branch to",
                 daemon_root.display()
@@ -328,16 +330,13 @@ impl ProvidedRunner for RemoteRunner {
         })?;
         let branch = format!("pdo/run-{run_id}");
         let worktree = run_tree_at(daemon_root, run_id);
-        let push = self.git_credentials(run_id, &url, false);
-        let env: Vec<_> = push.env.clone().into_iter().collect();
-        files::push_branch(&worktree, &url, &branch, &env)
-            .context("push the Run's branch for its Runner")
-            .map_err(|e| {
-                let doing = format!("pushing the Run's branch to {}", shown_remote(&url));
-                Self::naming_refusal(&url, &push, &doing, e)
-            })?;
+        self.push_run_branch(run_id, &worktree, &branch, &address)?;
         // Pushed: a failure from here deletes it again (`unpush_run`).
-        self.state().runs.entry(run_id.to_string()).or_default().url = Some(url);
+        self.state()
+            .runs
+            .entry(run_id.to_string())
+            .or_default()
+            .address = Some(address);
         self.take_over(run_id, daemon_root, secondaries, false)
             .map_err(|e| e.context(format!("the Runner `{}` could not take the Run", self.name)))
     }
@@ -380,10 +379,10 @@ impl ProvidedRunner for RemoteRunner {
     }
 
     fn reset_mirror(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<Option<String>> {
-        let Some(url) = run_origin(daemon_root, run_id) else {
+        let Some(address) = run_origin(daemon_root, run_id) else {
             return Ok(None);
         };
-        let env = self.git_env(run_id, &url, false);
+        let (url, env) = self.daemon_git(run_id, &address);
         let worktree = run_tree_at(daemon_root, run_id);
         let branch = format!("pdo/run-{run_id}");
         files::follow_branch(&worktree, &url, &branch, &env).map(Some)

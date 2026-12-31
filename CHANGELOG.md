@@ -15,6 +15,10 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.146.14
+
+- In the Classic theme, the first two series of a chart in the Chat view no longer share the same green: the second one is blue. A pie has 7 slices at most, each with its own colour; with more, it is not drawn, and its file under Files shows the agent's text. The guide given to agents now states the limits of a chart: 6 series, and 7 slices in a pie.
+
 ## 2.146.13
 
 - In the Runs list, the bolt that opens a Run's Trigger stays visible and clickable while the row's

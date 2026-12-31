@@ -49,7 +49,7 @@ async fn fixture() -> Fixture {
 }
 
 /// The one-agent pipeline, its agent in a sub-worktree of its own.
-const ISOLATED_YAML: &str = r#"name: two-on-runner
+pub(crate) const ISOLATED_YAML: &str = r#"name: two-on-runner
 version: "1.0"
 nodes:
   - id: start

@@ -10,8 +10,15 @@ use crate::domain::contract::{AttemptKey, HostDiagnostics};
 
 /// What the decision side asks about and does to the sessions a Runner runs.
 pub trait Sessions: Send + Sync {
-    /// Whether the session is alive.
+    /// Whether the session is alive, as far as the Runner told: also `true`
+    /// while its heartbeat is late. `false` is not a death: before the first
+    /// report of a Runner just linked, a session it did not declare is not
+    /// known to live ([`Self::session_dead`]).
     fn session_alive(&self, session: &str) -> bool;
+
+    /// Whether the session is **known** dead: what a verdict of death reads
+    /// (CORE-737). A session its Runner said nothing of yet is not.
+    fn session_dead(&self, session: &str) -> bool;
 
     /// Whether `session` is *en lancement*: its launch reserved or sent, not
     /// answered nor stopped yet. It may not exist yet: a terminal waits for it.

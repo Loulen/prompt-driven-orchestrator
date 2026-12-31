@@ -25,7 +25,7 @@ pub(super) fn gather_session_death_diagnostics(
     let correlated_deaths =
         stale_detector::count_correlated_deaths(running, (node_id, iter), |id, it| {
             let s = pdo_session::domain::names::node_session_name(run_id, id, it);
-            !sessions.session_alive(&s)
+            sessions.session_dead(&s)
         });
 
     stale_detector::SessionDeathDiagnostics {

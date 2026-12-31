@@ -67,7 +67,7 @@ pub struct SweepNodeProbes<'a> {
 
 impl stale_detector::NodeProbes for SweepNodeProbes<'_> {
     fn session_alive(&self) -> bool {
-        self.sessions.session_alive(self.session_name)
+        !self.sessions.session_dead(self.session_name)
     }
 
     fn transcript_tail(&self) -> Option<stale_detector::TranscriptTail> {

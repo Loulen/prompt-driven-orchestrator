@@ -6,7 +6,8 @@
 //! launch the Runner has not answered yet is *en lancement*: alive for the
 //! sweep until the answer, its failure or its timeout (CORE-506). A session
 //! the daemon stopped is not brought back by a report the Runner wrote before
-//! that stop (CORE-727).
+//! that stop (CORE-727). Until the first report on a link, a session nothing
+//! was told of is « unknown » too: not alive, and not dead either (CORE-737).
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -39,6 +40,9 @@ pub struct ProbeCache {
     timeout: Duration,
     last_beat: Option<Instant>,
     sessions: HashMap<String, SessionProbe>,
+    /// The Runner reported its sessions on the current link: one it does not
+    /// list is dead, not unknown.
+    reported: bool,
     /// When the daemon launched each session (and the wall clock then): a
     /// report the Runner built before that launch says nothing of it.
     launched_at: HashMap<String, (Instant, u64)>,
@@ -56,6 +60,7 @@ impl ProbeCache {
             timeout,
             last_beat: None,
             sessions: HashMap::new(),
+            reported: false,
             launched_at: HashMap::new(),
             launching: SessionsInLaunch::default(),
             stops: HashMap::new(),
@@ -63,9 +68,41 @@ impl ProbeCache {
         }
     }
 
-    /// The Runner is alive at `now`.
+    /// The Runner is alive at `now`. It says nothing of its sessions.
     pub fn beat(&mut self, now: Instant) {
         self.last_beat = Some(now);
+    }
+
+    /// A link to the Runner starts to open: no report came on it yet.
+    pub fn opening(&mut self) {
+        self.reported = false;
+    }
+
+    /// The link opened at `now`, the Runner declaring the sessions `declared`
+    /// live: alive until its first report. Not when that report was already
+    /// read, newer than the declaration, nor one the daemon stopped
+    /// ([`Self::stopping`]).
+    pub fn opened<'a>(&mut self, now: Instant, declared: impl IntoIterator<Item = &'a str>) {
+        self.beat(now);
+        if self.reported {
+            return;
+        }
+        for session in declared {
+            let stop = self.stops.get(session);
+            if stop.is_some_and(|stop| stop.stands(now, self.timeout)) {
+                continue;
+            }
+            let last_output_ms = self.sessions.get(session).and_then(|p| p.last_output_ms);
+            self.sessions.insert(
+                session.to_string(),
+                SessionProbe {
+                    session: session.to_string(),
+                    alive: true,
+                    last_output_ms,
+                    closed_ms: None,
+                },
+            );
+        }
     }
 
     /// The Runner reported its sessions at `now`: the report replaces what
@@ -80,6 +117,7 @@ impl ProbeCache {
         now: Instant,
     ) {
         self.beat(now);
+        self.reported = true;
         self.host = host;
         // A session launched within the last timeout may postdate the report.
         let timeout = self.timeout;
@@ -203,12 +241,21 @@ impl ProbeCache {
         self.dead(session);
     }
 
+    /// `session` is dead, one never heard of included: that death is known
+    /// before the first report too.
     fn dead(&mut self, session: &str) {
         self.launched_at.remove(session);
-        if let Some(probe) = self.sessions.get_mut(session) {
-            probe.alive = false;
-            probe.closed_ms.get_or_insert_with(epoch_ms_now);
-        }
+        let probe = self
+            .sessions
+            .entry(session.to_string())
+            .or_insert_with(|| SessionProbe {
+                session: session.to_string(),
+                alive: false,
+                last_output_ms: None,
+                closed_ms: None,
+            });
+        probe.alive = false;
+        probe.closed_ms.get_or_insert_with(epoch_ms_now);
     }
 
     /// Whether a Tentative of `session` is in launch at `now`, not stopped.
@@ -240,6 +287,15 @@ impl ProbeCache {
             return Some(true);
         }
         Some(self.sessions.get(session).is_some_and(|p| p.alive))
+    }
+
+    /// Whether the death of `session` is known at `now`: told by the Runner or
+    /// done by the daemon, or the session missing from what the Runner
+    /// reported on this link. Before that report, a session nothing was told
+    /// of is neither [`Self::alive`] nor dead.
+    pub fn known_dead(&self, session: &str, now: Instant) -> bool {
+        self.alive(session, now) == Some(false)
+            && (self.reported || self.sessions.contains_key(session))
     }
 
     /// The diagnostics of the Runner's machine, as its last report said
@@ -550,6 +606,69 @@ mod tests {
         cache.stopped_tentative("s", 1);
         cache.report(vec![probe("s", true)], None, t0);
         assert_eq!(cache.alive("s", t0), Some(true));
+    }
+
+    #[test]
+    fn a_session_the_opening_declares_is_alive_until_a_report_omits_it() {
+        let mut cache = ProbeCache::new(Duration::from_secs(10));
+        let t0 = Instant::now();
+        cache.opening();
+        cache.opened(t0, ["s"]);
+        assert_eq!(cache.alive("s", t0), Some(true));
+        assert!(!cache.known_dead("s", t0));
+        // Nothing was told of this one: neither alive nor dead.
+        assert_eq!(cache.alive("other", t0), Some(false));
+        assert!(!cache.known_dead("other", t0));
+        cache.beat(t0);
+        assert!(!cache.known_dead("other", t0), "a heartbeat tells nothing");
+        cache.report(vec![], None, t0);
+        assert!(cache.known_dead("s", t0));
+        assert!(cache.known_dead("other", t0));
+        // Another link: what is not known of it yet is no death again.
+        cache.opening();
+        cache.opened(t0, []);
+        assert!(!cache.known_dead("other", t0));
+        assert!(cache.known_dead("s", t0), "its death was told");
+        assert!(!cache.known_dead("s", t0 + Duration::from_secs(11)));
+    }
+
+    #[test]
+    fn a_report_read_during_the_opening_wins_over_what_the_welcome_declares() {
+        let mut cache = ProbeCache::new(Duration::from_secs(10));
+        let t0 = Instant::now();
+        cache.opening();
+        cache.report(vec![probe("a", true)], None, t0);
+        cache.opened(t0, ["a", "s"]);
+        assert_eq!(cache.alive("a", t0), Some(true));
+        assert!(cache.known_dead("s", t0), "it died after the Welcome");
+    }
+
+    #[test]
+    fn a_welcome_does_not_bring_back_a_session_the_daemon_stopped() {
+        let (mut cache, t0) = with_a_live_session();
+        cache.stopping("s", t0);
+        cache.stop_answered("s", true, t0);
+        cache.opening();
+        cache.opened(t0, ["s"]);
+        assert!(cache.known_dead("s", t0));
+        // Past the timeout, no Welcome written before the stop is on its way.
+        let later = t0 + Duration::from_secs(11);
+        cache.opening();
+        cache.opened(later, ["s"]);
+        assert_eq!(cache.alive("s", later), Some(true));
+    }
+
+    #[test]
+    fn a_death_told_before_the_first_report_is_kept_for_an_unknown_session() {
+        let mut cache = ProbeCache::new(Duration::from_secs(10));
+        let t0 = Instant::now();
+        cache.opening();
+        cache.opened(t0, []);
+        assert!(!cache.known_dead("s", t0));
+        // The inventory says it is gone.
+        cache.killed("s");
+        assert!(cache.known_dead("s", t0));
+        assert!(cache.closed_at("s").is_some());
     }
 
     #[test]

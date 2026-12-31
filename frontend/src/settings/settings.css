@@ -1038,6 +1038,50 @@
       display: none;
     }
   }
+  /* Too narrow for the fixed columns beside the path (CORE-729): the Role and
+     the Source branch go under it, sharing the width, and the row's actions
+     stay on the path's line. The heads follow the same two lines. */
+  @container set-repos (max-width: 560px) {
+    .set-pdet__repos .set-rrow {
+      display: grid;
+      grid-template:
+        "icon path path also act" auto
+        ". role branch branch branch" auto
+        / 13px minmax(0, 1fr) minmax(0, 1fr) auto auto;
+      row-gap: 2px;
+      height: auto;
+      padding-block: var(--g-1);
+    }
+    .set-pdet__repos .set-rrow > svg {
+      grid-area: icon;
+    }
+    .set-pdet__repos .set-rrow__path {
+      grid-area: path;
+    }
+    .set-pdet__repos .set-rrow--head .set-rrow__path {
+      padding-left: 0;
+    }
+    .set-pdet__repos .set-rrow__role {
+      grid-area: role;
+      width: auto;
+      min-width: 0;
+    }
+    .set-pdet__repos .set-rrow__branch {
+      grid-area: branch;
+      width: auto;
+      min-width: 0;
+    }
+    .set-pdet__repos .set-rrow__also {
+      grid-area: also;
+    }
+    .set-pdet__repos .set-rrow__act {
+      grid-area: act;
+    }
+    /* Collapsed, the action waits where it shows: on the first line. */
+    .set-pdet__repos .set-rrow:not(:hover, :focus-within) .set-hover:last-child {
+      top: calc(var(--g-1) + 10px);
+    }
+  }
   .set-hover {
     opacity: 0;
   }

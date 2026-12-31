@@ -130,6 +130,23 @@ test("create a Projet, add a local and a new empty repository, choose the defaul
   expect(git(FRESH, ["branch", "--show-current"])).toBe("main");
   await expect(repoRow(page, FRESH).getByTestId("project-repo-remote")).toHaveText("no remote");
 
+  // In a narrow window, each repository keeps its name and its actions on screen:
+  // the role and the branch go under the path (CORE-729).
+  await page.setViewportSize({ width: 800, height: wide.height });
+  for (const repo of [LOCAL, FRESH]) {
+    const row = repoRow(page, repo);
+    await row.hover();
+    await expectReadsWhole(row.getByTestId("project-repo-path-tail"));
+    const edge = (await row.boundingBox())!;
+    for (const part of ["project-repo-path", "project-repo-role", "project-repo-branch", "project-repo-remove"]) {
+      const box = (await row.getByTestId(part).boundingBox())!;
+      expect(box.width, part).toBeGreaterThan(0);
+      expect(box.x + box.width, part).toBeLessThanOrEqual(edge.x + edge.width);
+    }
+    expect(edge.x + edge.width).toBeLessThanOrEqual(800);
+  }
+  await page.setViewportSize(wide);
+
   // The primary: the new repository; the former one becomes included, read-write.
   await repoRow(page, FRESH).getByTestId("project-repo-role").getByRole("button").click();
   await page.getByRole("option", { name: /^Primary/ }).click();

@@ -385,6 +385,85 @@ describe("ProjectsPanel", () => {
     expect(api.addProjectMember).not.toHaveBeenCalled();
   });
 
+  it("cuts a long folder on one line in « Into », the new repository's name last to give way (CORE-729)", async () => {
+    renderPanel({ entry: { projectId: "p1" } });
+    await addRepository(/New empty repository…/);
+    const typed = "~/code/notes-of-the-payments-team/quarterly-billing-review";
+    fireEvent.change(screen.getByTestId("project-new-repo-path"), { target: { value: typed } });
+
+    const into = screen.getByTestId("project-new-repo-into");
+    expect(into).toHaveTextContent(typed);
+    expect(into).toHaveAttribute("title", typed);
+    expect(screen.getByTestId("project-new-repo-into-tail")).toHaveTextContent(/^\/quarterly-billing-review$/);
+
+    // At the root of the disk, no doubled slash.
+    fireEvent.change(screen.getByTestId("project-new-repo-path"), { target: { value: "/widgets" } });
+    expect(screen.getByTestId("project-new-repo-into")).toHaveTextContent(/^\/widgets$/);
+  });
+
+  describe("the error of a refused gesture (CORE-729)", () => {
+    const refusal = "/home/me/code/picked is not a git repository";
+
+    /** A local folder refused: its error shows under the repositories. */
+    async function refuseLocalFolder() {
+      api.validateRepo.mockResolvedValueOnce({ valid: false, error: refusal });
+      await addRepository("Local folder…");
+      fireEvent.click(screen.getByTestId("explorer-pick"));
+      expect(await screen.findByTestId("project-detail-error")).toHaveTextContent(refusal);
+    }
+    const gone = () => expect(screen.queryByTestId("project-detail-error")).not.toBeInTheDocument();
+
+    it.each<[string, string | RegExp]>([
+      ["a clone", "Clone from a URL…"],
+      ["a new empty repository", /New empty repository…/],
+      ["a local folder", "Local folder…"],
+    ])("goes when the person chooses to add %s", async (_way, entry) => {
+      renderPanel({ entry: { projectId: "p1" } });
+      await refuseLocalFolder();
+      await addRepository(entry);
+      gone();
+    });
+
+    it("goes when a failed clone is tried again", async () => {
+      api.fetchClones.mockResolvedValue([cloneJob({ state: "failed", error: "No repository answers at x" })]);
+      api.cancelClone.mockResolvedValue(cloneJob({ state: "failed" }));
+      renderPanel({ entry: { projectId: "p1" } });
+      await refuseLocalFolder();
+      fireEvent.click(await screen.findByTestId("project-clone-retry"));
+      gone();
+    });
+
+    it("goes when a repository is created while it shows", async () => {
+      api.createRepo.mockResolvedValue({ path: "/home/me/code/widgets", created: true });
+      api.removeProjectMember.mockRejectedValue(new Error("The primary stays"));
+      renderPanel({ entry: { projectId: "p1" } });
+      await addRepository(/New empty repository…/);
+      fireEvent.click(within(row("/home/me/code/shop-web")).getByTestId("project-repo-remove"));
+      expect(await screen.findByTestId("project-detail-error")).toHaveTextContent("The primary stays");
+
+      fireEvent.change(screen.getByTestId("project-new-repo-path"), { target: { value: "~/code/widgets" } });
+      fireEvent.click(screen.getByTestId("project-new-repo-create"));
+      await waitFor(() => expect(screen.queryByTestId("project-new-repo")).not.toBeInTheDocument());
+      gone();
+    });
+
+    it("goes when a clone starts while it shows", async () => {
+      api.startClone.mockResolvedValue(cloneJob());
+      api.removeProjectMember.mockRejectedValue(new Error("The primary stays"));
+      renderPanel({ entry: { projectId: "p1" } });
+      await addRepository("Clone from a URL…");
+      fireEvent.click(within(row("/home/me/code/shop-web")).getByTestId("project-repo-remove"));
+      expect(await screen.findByTestId("project-detail-error")).toHaveTextContent("The primary stays");
+
+      fireEvent.change(screen.getByTestId("project-clone-url"), {
+        target: { value: "https://github.com/acme/analytics.git" },
+      });
+      fireEvent.click(screen.getByTestId("project-clone-start"));
+      expect(await screen.findByTestId("project-clone-job")).toBeInTheDocument();
+      gone();
+    });
+  });
+
   it("sets the role of each repository, and removes one", async () => {
     renderPanel({ entry: { projectId: "p1" } });
     const role = (path: string) => within(row(path)).getByTestId("project-repo-role");

@@ -99,6 +99,8 @@ export default function ProjectDetail({
     setDismissed((prev) => new Set(prev).add(id));
     void cancelClone(id).catch(() => {});
   }
+  // Why the last gesture was refused: it goes with the next one, a form opened
+  // to add a repository another way included (CORE-729).
   const [error, setError] = useState<string | null>(null);
 
   async function attempt(gesture: () => Promise<void>): Promise<boolean> {
@@ -123,6 +125,7 @@ export default function ProjectDetail({
   }
 
   function choose(choice: AddRepositoryChoice) {
+    setError(null);
     if (choice.kind === "recent" || choice.kind === "project") void attempt(() => gestures.addRepository(choice.path));
     else {
       if (choice.kind === "clone") setCloneUrl("");
@@ -241,6 +244,7 @@ export default function ProjectDetail({
           onCancel={() => dismiss(job.id)}
           onCancelClone={() => void cancelClone(job.id).then(track).catch(() => {})}
           onRetry={() => {
+            setError(null);
             dismiss(job.id);
             setCloneUrl(typedUrls.get(job.id) ?? job.url);
             setAdding("clone");
@@ -268,6 +272,7 @@ export default function ProjectDetail({
               setTypedUrls((prev) => new Map(prev).set(job.id, url));
               track(job);
               if (job.state === "done") gestures.refresh();
+              setError(null);
               setAdding(null);
             }}
             onCancel={() => setAdding(null)}
@@ -278,6 +283,7 @@ export default function ProjectDetail({
             browseRefused={browseRefused}
             onCreate={async (parent, name) => {
               await gestures.createRepository(parent, name);
+              setError(null);
               setAdding(null);
             }}
             onCancel={() => setAdding(null)}

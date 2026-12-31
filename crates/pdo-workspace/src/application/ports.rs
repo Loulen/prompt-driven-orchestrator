@@ -4,6 +4,7 @@
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::time::Duration;
 
 use pdo_kernel::extension_host::GitCredentials;
 
@@ -191,12 +192,13 @@ pub trait Git: Send + Sync {
     fn validate_repository(&self, path: &str) -> Result<PathBuf, String>;
     /// The branches a Run can be cut from, read locally.
     fn branches(&self, repo: &Path) -> Result<BranchList, String>;
-    /// Fetch every remote with `credentials`; `None` on success, else why it
-    /// did not happen.
+    /// Fetch every remote with `credentials`, the whole call ending `within`
+    /// that long; `None` on success, else why it did not happen.
     fn fetch<'a>(
         &'a self,
         repo: &'a Path,
         credentials: &'a GitCredentials,
+        within: Duration,
     ) -> BoxFuture<'a, Option<FetchError>>;
     /// The default branche source of `repo`, `fixed` being the branch it
     /// fixes in a Projet, read from its local refs.

@@ -410,7 +410,8 @@ unchanged.
   typed by hand. Each path is as typed, trimmed; a blank row is left out and a path appears once.
   It is `[]` for a Run without repository. The first entry is the main repository only when
   `context.repository` is not blank: with the main field empty, the list holds the others alone.
-  Like `repository`, it does not wait for a path to be validated. The section receives a new
+  Like `repository`, it does not wait for a path to be validated, and the main one may be a URL to
+  clone: it is listed as the URL, then as its path once cloned. The section receives a new
   context at each change, in both modes; the array may be a new one with the same content (a row
   being validated), so compare the content before an expensive call.
 - **Opened by an extension** (0.22): a section receives `context.prefill` from the first render

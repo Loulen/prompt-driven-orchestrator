@@ -74,9 +74,10 @@ pub(super) fn conflict(reason: impl Into<String>) -> Response {
 ///    it admits `Paused`, which the append backstop rejects, and that gap would
 ///    orphan a session on a paused run. Pre-validating the actual event with the same
 ///    guard the backstop uses keeps the two in lockstep.
-///  - `admission_lock` is held across the spawn + append so the cap check is an
-///    atomic check-and-reserve, as `spawn_node` does. Force-spawn fails fast rather
-///    than queueing to `waiting` — "start now" must not silently defer.
+///  - `admission_lock` is held from the cap check to the append of the
+///    `NodeStarted`, an atomic check-and-reserve, and let go before the launch, as
+///    `spawn_node` does. Force-spawn fails fast rather than queueing to `waiting`
+///    — "start now" must not silently defer.
 ///
 /// `issued`, the audit of the command that asked, is written right before the
 /// `NodeStarted`, after the re-open of an ended Run (ADR-0049): a refused start

@@ -425,6 +425,8 @@ pub struct FakeTmux {
     pub panes: Mutex<std::collections::HashMap<String, String>>,
     /// Every session is refused: what failed, then its cause.
     pub refusal: Mutex<Option<(&'static str, &'static str)>>,
+    /// Runs once, as the next session opens: how long its launch takes.
+    pub on_opening: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Tmux for FakeTmux {
@@ -441,6 +443,10 @@ impl Tmux for FakeTmux {
         script: &str,
         _what: Option<&str>,
     ) -> anyhow::Result<()> {
+        let opening = self.on_opening.lock().unwrap().take();
+        if let Some(meanwhile) = opening {
+            meanwhile();
+        }
         if let Some((what, cause)) = *self.refusal.lock().unwrap() {
             return Err(anyhow::anyhow!(cause).context(what));
         }

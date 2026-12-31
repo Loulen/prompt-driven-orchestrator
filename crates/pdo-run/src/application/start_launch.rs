@@ -184,13 +184,13 @@ async fn reserve_and_launch(
         declared_layers,
     };
 
-    // Hold the lock from the count until the reservation event is appended — exactly
-    // as `spawn_node` does — or concurrent force-spawns both claim the same free slot
+    // Hold the lock from the count until the reservation event is appended, as
+    // `spawn_node` does, or concurrent force-spawns both claim the same free slot
     // and overshoot the cap toward the tmux-server collapse point.
     // No pruning pass between the re-open and the `NodeStarted`: it would skip
     // again what follows the node. Taken before the admission, as an advance is.
     let reset = state.begin_reset(run_id).await;
-    let _admission_guard = state.admission_lock.lock().await;
+    let admission_guard = state.admission_lock.lock().await;
     // Another Start may have launched the node while this one resolved its agent:
     // the log is read again under the lock, as `spawn_node` does (ADR-0050 §2).
     let as_projected = match load_projected(state, run_id).await {
@@ -242,6 +242,9 @@ async fn reserve_and_launch(
     }
 
     drop(reset);
+    // Reserved: the launch may wait minutes for its Runner, and every other
+    // launch of the daemon waits for this lock.
+    drop(admission_guard);
 
     // Reserve, THEN spawn (ADR-0038). Spawning first leaves a live session with no
     // `NodeStarted` in the log, and the orphan sweep kills exactly that. Appending

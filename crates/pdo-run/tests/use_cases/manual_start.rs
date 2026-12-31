@@ -3,7 +3,8 @@
 //! agent, model, effort, skills, attachments, prompt and environment.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
+use std::time::Duration;
 
 use pdo_harness::agent_choice::{AgentChoice, ResolvedCombo};
 use pdo_kernel::Actor;
@@ -564,4 +565,58 @@ async fn a_start_by_hand_that_finds_its_session_up_leaves_the_node_running() {
     assert_eq!(kinds(&w, "r1").last(), Some(&EventKind::NodeStarted));
     let run = state(&w, "r1");
     assert_eq!(run.nodes["worker"].status, NodeStatus::Running);
+}
+
+/// A launch may take minutes on a Runner that does not answer: meanwhile the
+/// nodes of the other Runs start, and this one is reserved already.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_by_hand_whose_launch_does_not_answer_holds_no_other_run_back() {
+    let setup = Setup {
+        worker: "    agent_choice: { mode: custom, harness: probe }\n",
+        ..Default::default()
+    };
+    let Seeded {
+        w,
+        tmux,
+        home: _home,
+    } = seeded(&setup).await;
+    seed_relay(&w, "r2").await;
+    std::fs::copy(
+        w.repo.path().join(".pdo/runs/r1/pipeline.yaml"),
+        w.repo.path().join(".pdo/runs/r2/pipeline.yaml"),
+    )
+    .unwrap();
+    let (reached, launching) = tokio::sync::oneshot::channel();
+    let (answer, answered) = mpsc::channel::<()>();
+    *tmux.on_opening.lock().unwrap() = Some(Box::new(move || {
+        let _ = reached.send(());
+        // Also ends when the test fails, its sender dropped.
+        tokio::task::block_in_place(|| answered.recv()).ok();
+    }));
+
+    let runs = w.runs.clone();
+    let slow = tokio::spawn(async move {
+        let start = StartNode {
+            run_id: "r1".into(),
+            node_id: "worker".into(),
+        };
+        let answer = runs.start_node(&Actor::LocalOperator, start).await;
+        answer.status().as_u16()
+    });
+    launching.await.unwrap();
+
+    let other = tokio::time::timeout(Duration::from_secs(10), advance_run(&w.runs, "r2")).await;
+    let opened = |run: &str| {
+        let session = pdo_session::domain::names::node_session_name(run, "worker", 1);
+        let opened = tmux.opened.lock().unwrap();
+        opened.iter().filter(|(name, ..)| *name == session).count()
+    };
+    let while_launching = (other.is_ok(), opened("r2"), opened("r1"));
+    let again = tokio::time::timeout(Duration::from_secs(10), start_by_hand(&w)).await;
+    drop(answer);
+    assert_eq!(slow.await.unwrap(), 200);
+    assert_eq!(while_launching, (true, 1, 0));
+    let refused = (409, json!({ "error": "node is already running" }));
+    assert_eq!(again.ok(), Some(refused));
+    assert_eq!(opened("r1"), 1);
 }

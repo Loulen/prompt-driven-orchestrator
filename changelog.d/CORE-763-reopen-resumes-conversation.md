@@ -16,7 +16,10 @@ level: minor
 - **A Run set aside keeps the whole conversation of its agents.** What was said in the last seconds
   before could be missing once the Run resumed, and lost for good on the same Runner. The Runner now
   sends all of it before the sessions stop; when it cannot, the set aside is refused and the
-  sessions go on.
+  sessions go on. A `pi` conversation is no longer damaged when its Run resumes on a Runner whose
+  path is longer or shorter.
+- **A Retry goes to its end when its page is closed or reloaded.** Its node could be left pending,
+  with nothing started and no cause shown.
 - **An answer that could not be delivered stays announced** on the node until its agent is back,
   also after a "Reopen" that was refused.
 - **A refused `pdo complete` says the node is interrupted, not failed**, and that a person can

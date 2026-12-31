@@ -92,7 +92,7 @@ pub fn hook_banner_from_stdin() -> Option<String> {
     }
     let mut input = String::new();
     stdin.lock().take(1 << 20).read_to_string(&mut input).ok()?;
-    pdo_session::domain::declared_wait::banner_from_hook_input(&input)
+    pdo_session::domain::question_banner::banner_from_hook_input(&input)
 }
 
 /// `pdo wait-user --lift` — the harness's hook once the user answered its

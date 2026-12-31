@@ -375,38 +375,6 @@ pub fn answer_liftable(node: &NodeWaitFacts, iter: i64) -> bool {
         .is_none_or(|a| a.cause == CAUSE_DECLARED)
 }
 
-/// The banner of a wait the native question tool opens, read off the JSON input
-/// of the hook that runs before it (`tool_input.questions[].question`): the
-/// first question, followed by « (+N) » when the dialog holds N more, the whole
-/// within [`MESSAGE_MAX_CHARS`] (the question gives way, never the count).
-/// `None` for an input that cannot be read: the wait is declared without a
-/// message, never refused.
-pub fn banner_from_hook_input(input: &str) -> Option<String> {
-    let value: serde_json::Value = serde_json::from_str(input).ok()?;
-    let questions = value.get("tool_input")?.get("questions")?.as_array()?;
-    let first = questions
-        .first()?
-        .get("question")?
-        .as_str()
-        .map(|q| q.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|q| !q.is_empty())?;
-    let more = questions.len() - 1;
-    let suffix = if more > 0 {
-        format!(" (+{more})")
-    } else {
-        String::new()
-    };
-    let room = MESSAGE_MAX_CHARS - suffix.chars().count();
-    let question = if first.chars().count() <= room {
-        first
-    } else {
-        let mut cut: String = first.chars().take(room - 1).collect();
-        cut.push('…');
-        cut
-    };
-    Some(format!("{question}{suffix}"))
-}
-
 pub use super::input_signal::{classify_input, InputSignal};
 
 #[cfg(test)]
@@ -659,11 +627,11 @@ mod tests {
     }
 
     #[test]
-    fn the_turn_end_never_replaces_a_wait_already_shown() {
+    fn the_turn_end_never_replaces_a_wait_already_shown_but_on_a_dialog() {
         for cause in [
             CAUSE_DECLARED,
             CAUSE_COMPLETION_NOT_RELEASED,
-            CAUSE_HARNESS_DIALOG,
+            CAUSE_SECRET_REQUESTED,
             "children_pending",
         ] {
             let waiting = interactive(started(
@@ -676,6 +644,21 @@ mod tests {
             ));
             assert_eq!(plan_turn_end(&waiting, 1), None, "{cause}");
         }
+        let answered = interactive(started(
+            1,
+            Some(AwaitingMarker {
+                cause: CAUSE_HARNESS_DIALOG.into(),
+                message: Some("Trust this repository?".into()),
+                proposed: Default::default(),
+            }),
+        ));
+        assert_eq!(
+            plan_turn_end(&answered, 1),
+            Some((
+                serde_json::json!({ "cause": CAUSE_TURN_ENDED }),
+                DeclareOutcome::Refreshed
+            ))
+        );
     }
 
     fn facts(node: Option<NodeWaitFacts>) -> WaitFacts {
@@ -910,54 +893,5 @@ mod tests {
         ));
         assert!(!answer_liftable(&started(2, marker(CAUSE_DECLARED)), 1));
         assert!(!answer_liftable(&started(1, None), 1), "a running node");
-    }
-
-    fn hook_input(questions: &[&str]) -> String {
-        serde_json::json!({
-            "hook_event_name": "PreToolUse",
-            "tool_name": "AskUserQuestion",
-            "tool_input": {
-                "questions": questions
-                    .iter()
-                    .map(|q| serde_json::json!({ "question": q, "options": [] }))
-                    .collect::<Vec<_>>()
-            }
-        })
-        .to_string()
-    }
-
-    #[test]
-    fn the_banner_is_the_first_question() {
-        assert_eq!(
-            banner_from_hook_input(&hook_input(&["Strip or card?"])).as_deref(),
-            Some("Strip or card?")
-        );
-    }
-
-    #[test]
-    fn the_banner_counts_the_other_questions() {
-        assert_eq!(
-            banner_from_hook_input(&hook_input(&["Strip or card?", "Dark?", "Font?"])).as_deref(),
-            Some("Strip or card? (+2)")
-        );
-    }
-
-    #[test]
-    fn the_banner_is_truncated_to_the_cap_and_keeps_the_count() {
-        let long = "q".repeat(300);
-        let one = banner_from_hook_input(&hook_input(&[&long])).unwrap();
-        assert_eq!(one.chars().count(), MESSAGE_MAX_CHARS);
-        assert!(one.ends_with('…'));
-        let many = banner_from_hook_input(&hook_input(&[&long, "b", "c"])).unwrap();
-        assert_eq!(many.chars().count(), MESSAGE_MAX_CHARS);
-        assert!(many.ends_with("… (+2)"), "{many}");
-    }
-
-    #[test]
-    fn an_unreadable_hook_input_gives_no_banner() {
-        assert_eq!(banner_from_hook_input("not json"), None);
-        assert_eq!(banner_from_hook_input("{}"), None);
-        assert_eq!(banner_from_hook_input(&hook_input(&[])), None);
-        assert_eq!(banner_from_hook_input(&hook_input(&["   "])), None);
     }
 }

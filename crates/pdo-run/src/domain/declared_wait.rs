@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 
 use crate::domain::event::{Event, EventKind};
 use crate::domain::projection::project;
+use crate::domain::refused_work::RefusedWork;
 use crate::domain::state::{
     AwaitingDialog, AwaitingInfo, NodeStatus, AWAITING_CAUSE_COMPLETION_NOT_RELEASED,
     AWAITING_CAUSE_DECLARED, AWAITING_CAUSE_HARNESS_DIALOG, AWAITING_CAUSE_SECRET_REQUESTED,
@@ -113,7 +114,8 @@ pub fn waits_since_before_its_start(events: &[Event], node_id: &str, iter: i64) 
 /// `awaiting` is of whichever lap waited last. `None` when it was at work, an
 /// orchestrator waiting for its children included. A harness's dialog died with
 /// its session, and is declared again if it comes back: the wait is the one it
-/// covered ([`wait_under_dialog`]).
+/// covered ([`wait_under_dialog`]). Nor when PDO refused the work it had
+/// completed: it waited for nobody any more (CORE-763).
 pub fn wait_to_restore(events: &[Event], node_id: &str, iter: i64) -> Option<AwaitingInfo> {
     let status = |events: &[Event]| {
         let run = project(events)?;
@@ -122,6 +124,9 @@ pub fn wait_to_restore(events: &[Event], node_id: &str, iter: i64) -> Option<Awa
     let mut lived = events;
     let mut was = status(lived)?;
     if was == NodeStatus::Interrupted {
+        if RefusedWork::of(events, node_id, iter).is_some() {
+            return None;
+        }
         let death = events.iter().rposition(|e| {
             e.kind == EventKind::NodeInterrupted
                 && e.node_id.as_deref() == Some(node_id)

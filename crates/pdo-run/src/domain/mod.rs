@@ -28,6 +28,8 @@
 //!   whether a Run left the Runner one of its nodes ran on.
 //! - [`live_session`]: a node's facts for the gestures that speak to its agent.
 //! - [`secret_request`]: what an agent is told of the secret it requested.
+//! - [`recovery`]: how a dead node is taken up again, and what its agent is
+//!   told; [`refused_work`]: why PDO refused the work it completed.
 //! - [`merge_state`]: where the État de fusion of a Run is read;
 //!   [`retained_work`]: whether archiving a Run loses nothing.
 //! - [`presence`]: who has a Run open in a browser (API 0.12).
@@ -75,6 +77,7 @@ pub mod projection;
 pub mod provenance;
 pub mod reap_policy;
 pub mod recovery;
+pub mod refused_work;
 pub mod restart_verdict;
 pub mod retained_work;
 pub mod retry_target;

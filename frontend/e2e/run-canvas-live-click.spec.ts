@@ -96,6 +96,9 @@ const lap = async (page: Page) =>
 
 /** Opens a Run whose loop turns, `target` finished, its canvas drawn. */
 async function openMovingRun(page: Page, baseURL: string) {
+  // On a loaded machine (where the bug was first seen) both tests come close to
+  // the default 30 s: the Run's start takes half of it, each click about 2 s.
+  test.setTimeout(90_000);
   const response = await page.request.post(`${baseURL}/runs`, {
     data: runBody({ pipeline: PIPELINE, input: "seed", name: "live click", auto_name: false }),
   });

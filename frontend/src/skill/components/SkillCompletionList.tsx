@@ -23,7 +23,8 @@ export type SkillCompletionScope = "node" | "run";
  * the option chosen with the arrows in sight, with the head of its group
  * when it comes first under it. The pointer chooses a row only when it moves:
  * rows scrolling under a still pointer leave the choice to the arrows. A row
- * is picked with a click; the textarea keeps the focus.
+ * is picked with a click; the textarea keeps the focus, on a click beside the
+ * rows too.
  */
 export default function SkillCompletionList({
   completion,
@@ -111,7 +112,6 @@ export default function SkillCompletionList({
         aria-selected={active}
         data-testid={`skill-completion-option-${option.skill.name}`}
         data-received={option.received || undefined}
-        onMouseDown={(event) => event.preventDefault()}
         onMouseMove={(event) => hover(index, event)}
         onClick={() => onPick(option)}
         className={`mx-1 grid cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-2 rounded px-1.5 py-1 ${
@@ -145,6 +145,7 @@ export default function SkillCompletionList({
       role="listbox"
       aria-label="Skills"
       data-testid="skill-completion-list"
+      onMouseDown={(event) => event.preventDefault()}
       data-placement={place && "bottom" in place ? "above" : "below"}
       className="fixed z-[60] flex flex-col rounded-md border border-line-strong bg-surface-1 font-sans text-xs shadow-[0_12px_32px_var(--shadow)]"
       style={{

@@ -1,6 +1,7 @@
 //! A node completes (or is auto-completed), declares a wait, is released or
 //! resumed.
 
+use super::support::settled_row;
 use crate::domain::event::Event;
 use crate::domain::state::*;
 use crate::domain::transition_guard::operator_skip;
@@ -78,20 +79,6 @@ fn skip_ended_iteration(state: &mut RunState, node_id: &str, event: &Event) -> b
     node.frontmatter_violations = Vec::new();
     node.missing_outputs = Vec::new();
     true
-}
-
-/// The row of an iteration settled by `event` without having started.
-fn settled_row(iter: i64, status: NodeStatus, event: &Event) -> IterationInfo {
-    IterationInfo {
-        iter,
-        status,
-        started_at: None,
-        completed_at: Some(event.ts.clone()),
-        interactive: false,
-        completion_released: false,
-        waited_ms: 0,
-        open_wait_since: None,
-    }
 }
 
 fn payload_reason(event: &Event) -> Option<String> {
@@ -225,54 +212,7 @@ pub(super) fn node_awaiting_user(state: &mut RunState, event: &Event) {
             if let Some(it) = node.iterations.iter_mut().find(|i| i.iter == iter) {
                 it.status = NodeStatus::AwaitingUser;
             }
-            // #588: the declared wait's cause and message. A legacy
-            // payload-less event (pre-#588 spawn wait) reads as
-            // `declared` without a message; the binding marker
-            // (ADR-0064) keeps its `reason` slug as the cause.
-            let payload = event.payload.as_ref();
-            let cause = payload
-                .and_then(|p| p.get("cause").or_else(|| p.get("reason")))
-                .and_then(|v| v.as_str())
-                .unwrap_or(AWAITING_CAUSE_DECLARED)
-                .to_string();
-            let message = payload
-                .and_then(|p| p.get("message"))
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.trim().is_empty())
-                .map(str::to_string);
-            // CORE-400: a harness's dialog carries its words.
-            let dialog = payload
-                .and_then(|p| p.get("dialog"))
-                .and_then(|d| serde_json::from_value::<AwaitingDialog>(d.clone()).ok());
-            // CORE-367: the answers the wait proposes, gone with the wait.
-            let options: Vec<String> = payload
-                .and_then(|p| p.get("options"))
-                .and_then(|v| v.as_array())
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|o| o.as_str().map(str::to_string))
-                        .collect()
-                })
-                .unwrap_or_default();
-            let multi = !options.is_empty()
-                && payload
-                    .and_then(|p| p.get("multi"))
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
-            let secret = payload
-                .and_then(|p| p.get("secret"))
-                .and_then(|v| v.as_str())
-                .map(str::to_string);
-            node.awaiting = Some(AwaitingInfo {
-                cause,
-                message,
-                since: event.ts.clone(),
-                child_run_id: None,
-                dialog,
-                options,
-                multi,
-                secret,
-            });
+            node.awaiting = Some(crate::domain::declared_wait::wait_of(event));
         }
     }
 }

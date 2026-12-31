@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { fetchPipelines } from "../pipeline/api/pipelines";
 import { useEditStore } from "../pipeline/store/editStore";
+import { askCenterSoon } from "../pipeline/store/centerAsk";
 import { requestInfoTab } from "../pipeline/store/infoRequest";
 import type { PipelineListEntry } from "../shared/generated/PipelineListEntry";
 import { findPipeline } from "../shared/extensions/pipelineKnown";
@@ -56,6 +57,7 @@ export function usePipelineLink(
         return;
       }
       const attempt = ++latest;
+      const stillAsked = askCenterSoon();
       const screen = usePipelineLinkReturn.getState().screen;
       const from = useEditStore.getState().activeTabId;
       // The entry the link was followed from: « Back » shows its screen again there only.
@@ -80,9 +82,12 @@ export function usePipelineLink(
       // the entry it was followed from; unknown, the screen that stays (its
       // page's link, else its Sélection's address).
       const stays = open ? formatDeepLink(open.extension, open.location, open.path) : addressUnder(followedFrom, addressRef.current());
-      const address = found && failure === null ? formatPipelineLink(found.scope, found.id) : stays;
+      // Something else asked for meanwhile, still opening: the link is given up.
+      const givenUp = !stillAsked();
+      const address = found && failure === null && !givenUp ? formatPipelineLink(found.scope, found.id) : stays;
       // Before closing the page: its close then finds no link to leave.
       writeAddress(address, "replace");
+      if (givenUp) return;
       if (failure !== null || !found) {
         showToast({ kind: "warning", ...(failure ?? { title: "Pipeline not found", message: `“${name}”` }) });
         return;
@@ -95,6 +100,9 @@ export function usePipelineLink(
           .getState()
           .openPipeline(pipeline.id, pipeline.scope)
           .then(() => {
+            // Given up for something else opened meanwhile (CORE-706): nothing to show of it.
+            const { activeTabId, pendingSingleTab } = useEditStore.getState();
+            if (activeTabId !== pipeline.id && pendingSingleTab?.tab?.id !== pipeline.id) return;
             requestInfoTab("info");
             usePipelineLinkReturn.setState({
               back: fromApp ? { tabId: pipeline.id, label: screen?.label ?? null, link: screen?.link ?? null, from, at, followedLink } : null,

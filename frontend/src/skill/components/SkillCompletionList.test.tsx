@@ -90,6 +90,17 @@ describe("the skills completion of a prompt", () => {
     expect(onAdd).not.toHaveBeenCalled();
   });
 
+  it("keeps the focus in the prompt on a click beside the rows", async () => {
+    render(<Prompt onAdd={vi.fn()} />);
+    const prompt = screen.getByTestId("prompt");
+    await userEvent.type(prompt, "/");
+    for (const beside of [screen.getByText("Skill bank"), screen.getByText(/insert · esc close/)]) {
+      await userEvent.click(beside);
+      expect(prompt).toHaveFocus();
+      expect(screen.getByTestId("skill-completion-list")).toBeInTheDocument();
+    }
+  });
+
   it("stays closed in the middle of a path or a URL", async () => {
     render(<Prompt onAdd={vi.fn()} />);
     await userEvent.type(screen.getByTestId("prompt"), "src/re https://x.io/tdd");

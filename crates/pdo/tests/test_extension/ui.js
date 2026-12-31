@@ -730,11 +730,20 @@ export function EntitySection({ context, entity, form }) {
       { style: muted, "data-testid": "test-section-node-skills" },
       context.skills?.length ? `Skills: ${context.skills.map((skill) => skill.name || skill.id).join(", ")}` : "No skill",
     );
+  // Contract 1.9: every repository chosen in New Run, the main one first.
+  const repositories =
+    context.location === "run/new" &&
+    h(
+      "p",
+      { style: muted, "data-testid": "test-section-repositories" },
+      context.repositories?.length ? `Repositories: ${context.repositories.join(", ")}` : "No repository",
+    );
   return h(
     "div",
     { style: { ...box, fontSize: "11px" }, "data-testid": `test-section-${context.location.replace("/", "-")}` },
     h("p", null, describeEntity(entity)),
     extra && h("p", { style: muted }, extra),
+    repositories,
     skills,
     form && h("p", { style: muted }, saved ? `Saved: ${describeEntity(saved)}` : "Takes part in Save"),
     prefill !== undefined &&

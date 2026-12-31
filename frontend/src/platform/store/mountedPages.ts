@@ -43,6 +43,8 @@ interface MountedPagesState {
   answers: Record<string, PortAnswers>;
   /** The page tab shown in the center, or `null` for the canvas. */
   active: string | null;
+  /** How many times a page was asked for: a Run or a pipeline still opening then gives way (CORE-706). */
+  asked: number;
   /** Whether the guide shows in the right pane, or folds into its rail. */
   guideOpen: boolean;
   /** The last place in a page a guide entry asked its frame to show, `link: null` for a
@@ -54,6 +56,8 @@ interface MountedPagesState {
   reloadPage: (name: string) => void;
   /** Open the tab of `mount` (or refresh it) and show it. */
   openPage: (mount: ListedPageMount) => void;
+  /** Give the open tab of `mount` what its page now is; it was not asked for again. */
+  refreshPage: (mount: ListedPageMount) => void;
   /** Say the page `name` is no longer mounted; `true` the first time, so it is told once. */
   markGone: (name: string) => boolean;
   /** Keep what the last probe of the app of `name` said. */
@@ -78,6 +82,7 @@ export const useMountedPages = create<MountedPagesState>((set, get) => ({
   gone: [],
   answers: {},
   active: null,
+  asked: 0,
   guideOpen: readGuideOpen(),
   frameRequest: null,
   goInPage: (name, link) =>
@@ -88,8 +93,13 @@ export const useMountedPages = create<MountedPagesState>((set, get) => ({
     set((state) => {
       const at = state.tabs.findIndex((tab) => tab.name === mount.name);
       const tabs = at < 0 ? [...state.tabs, mount] : state.tabs.map((tab, i) => (i === at ? mount : tab));
-      return { tabs, active: mount.name, gone: state.gone.filter((name) => name !== mount.name) };
+      return { tabs, active: mount.name, asked: state.asked + 1, gone: state.gone.filter((name) => name !== mount.name) };
     }),
+  refreshPage: (mount) =>
+    set((state) => ({
+      tabs: state.tabs.map((tab) => (tab.name === mount.name ? mount : tab)),
+      gone: state.gone.filter((name) => name !== mount.name),
+    })),
   markGone: (name) => {
     const state = get();
     if (state.gone.includes(name) || !state.tabs.some((tab) => tab.name === name)) return false;
@@ -97,7 +107,7 @@ export const useMountedPages = create<MountedPagesState>((set, get) => ({
     return true;
   },
   setAnswers: (name, answers) => set((state) => ({ answers: { ...state.answers, [name]: answers } })),
-  showPage: (name) => set({ active: name }),
+  showPage: (name) => set((state) => ({ active: name, asked: state.asked + (name === null ? 0 : 1) })),
   closePage: (name) =>
     set((state) => ({
       tabs: state.tabs.filter((tab) => tab.name !== name),

@@ -15,6 +15,51 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.147.0
+
+- `pdo trigger create` and `update`: a Trigger given secondary repositories (`--secondary-repo`,
+  `--read-only-repo`), or a new main one (`--repo`), now fires. Its main repository was missing
+  from the list, or was still the former one, and every fire was refused. A Trigger already stored
+  that way is repaired by `pdo trigger update <id> --repo <main>`.
+- Extensions (contract 1.9): a `run/new` section receives every repository chosen in New Run,
+  `context.repositories`: the main one first, then the others. `context.repository` is unchanged.
+  An extension that relies on the new field asks for contract 1.9.
+
+## 2.146.18
+
+- `pdo node recover` on the same Runner now tells the agent that its session was resumed: its last
+  command may have been cut, and the background tasks, services and files under `/tmp` of its node
+  may be gone. It checks them and carries on by itself, instead of sitting idle until someone writes
+  to it. A node that was waiting for a person waits again after a recover, with the same question
+  and proposed answers, and its agent is told to keep waiting; so does a node relaunched after its
+  Runner was lost.
+
+## 2.146.17
+
+- Archiving a Run keeps the name and the status of its open tab, and End keeps its check when the Run had completed. Opening an archived Run, or reloading its page, no longer shows its pipeline's name first.
+- A node still at work when its Run is archived reads stopped from then on: its timer no longer runs on.
+- A Run or a pipeline slow to open no longer takes the center back from the Run, the pipeline, the Trigger, the tab or the page opened after it. A click on the tab already in front gives up a link still opening: the address names that tab again.
+- A link to a mounted page follows the same rule: the last thing asked for keeps the center, whichever answers first. A link to a page nobody mounted gives the address back to what is on screen.
+- The way back to the parent of a child Run shows over that child Run only, no longer over a pipeline opened after it.
+
+## 2.146.16
+
+- On the Review page, a sent comment stays on its line as long as the diff on screen shows that line. When the code changed since the diff was loaded, a send or a reply now brings up the "The Run tip moved since this diff was loaded" banner with its Reload button, on a finished Run too; only after Reload is the comment called outdated, or moved to its new line.
+
+## 2.146.15
+
+- New Run: after a pipeline or an agent profile is picked with the mouse, the focus returns to its field, so Ctrl+Enter, Escape and Tab work again.
+- Settings, Stats, Marketplace and the extension pages: closing one gives the focus back to what opened it, so New Run hears Ctrl+Enter and Escape again after its "Manage staging profiles".
+- New Run: Tab, Shift+Tab and a click leave the Repo field for the control they aim at, and the field shows its shortened path again.
+- New Run: Tab and a click leave "Clone into" for the control they aim at, and Enter or Escape there goes back to "change" (to the Repo field once the repository is known to be already cloned), instead of the "Auto" checkbox.
+- New Run: Ctrl+Enter in "Clone into" clones and launches at once, instead of only ending the edit.
+- New Run and the node's prompt: a click on a heading or on the foot of the skill list keeps the focus in the prompt.
+- New Run: the repository list no longer opens by itself once a URL is cloned.
+
+## 2.146.14
+
+- In the Classic theme, the first two series of a chart in the Chat view no longer share the same green: the second one is blue. A pie has 7 slices at most, each with its own colour; with more, it is not drawn, and its file under Files shows the agent's text. The guide given to agents now states the limits of a chart: 6 series, and 7 slices in a pie.
+
 ## 2.146.13
 
 - In the Runs list, the bolt that opens a Run's Trigger stays visible and clickable while the row's

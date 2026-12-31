@@ -1,4 +1,5 @@
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { createPortal } from "react-dom";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Plus } from "lucide-react";
@@ -115,6 +116,30 @@ describe("OverlayDialog", () => {
     expect(screen.getByLabelText("auto")).toHaveFocus();
   });
 
+  it("does not take back a focus that leaves a field, even when the form changes with it", async () => {
+    function Form() {
+      const [focused, setFocused] = useState(false);
+      return (
+        <>
+          <input aria-label="name" data-autofocus="" />
+          <input aria-label="repo" onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} />
+          {!focused && <span>short path</span>}
+        </>
+      );
+    }
+    render(
+      <OverlayDialog title="New Run" onClose={vi.fn()}>
+        <Form />
+      </OverlayDialog>,
+    );
+    act(() => screen.getByLabelText("repo").focus());
+    expect(screen.queryByText("short path")).toBeNull();
+    await act(async () => screen.getByLabelText("repo").blur());
+    expect(screen.getByText("short path")).toBeInTheDocument();
+    expect(screen.getByLabelText("repo")).not.toHaveFocus();
+    expect(screen.getByLabelText("name")).not.toHaveFocus();
+  });
+
   it("leaves the focus where the user put it", async () => {
     let add!: () => void;
     function Form() {
@@ -136,6 +161,87 @@ describe("OverlayDialog", () => {
     screen.getByLabelText("other").focus();
     await act(async () => add());
     expect(screen.getByLabelText("other")).toHaveFocus();
+  });
+});
+
+/**
+ * CORE-705: a menu or a panel opened from the form is drawn in the app's root,
+ * outside the dialog's box. When it goes away with the focus in it, the focus
+ * falls to the page, where Ctrl+Enter, Escape and Tab miss the dialog.
+ */
+describe("OverlayDialog when a layer closes with the focus in it", () => {
+  let root: HTMLElement;
+  beforeEach(() => {
+    root = document.createElement("div");
+    root.id = "root";
+    document.body.appendChild(root);
+  });
+  afterEach(() => root.remove());
+
+  type FormState = { layer: boolean; trigger: "button" | "text" | "gone"; hint: boolean };
+  /** A form whose trigger has opened a layer, the focus in that layer. */
+  const openLayer = () => {
+    let set!: (next: Partial<FormState>) => void;
+    function Form() {
+      const [state, setState] = useState<FormState>({ layer: true, trigger: "button", hint: true });
+      set = (next) => setState((s) => ({ ...s, ...next }));
+      return (
+        <>
+          <input aria-label="name" data-autofocus="" />
+          {state.trigger !== "gone" && <div tabIndex={state.trigger === "button" ? 0 : undefined}>trigger</div>}
+          {state.hint && <span>inherits</span>}
+          {state.layer && createPortal(<button type="button">row</button>, root)}
+        </>
+      );
+    }
+    const onSubmit = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <OverlayDialog title="New Run" onClose={onClose} onSubmit={onSubmit}>
+        <Form />
+      </OverlayDialog>,
+      { container: root.appendChild(document.createElement("div")) },
+    );
+    act(() => screen.getByText("trigger").focus());
+    act(() => screen.getByText("row").focus());
+    return { onSubmit, onClose, set: (next: Partial<FormState>) => act(async () => set(next)) };
+  };
+
+  it("gives the focus back to the control the layer was opened from", async () => {
+    const { set, onSubmit, onClose } = openLayer();
+    await set({ layer: false });
+    expect(screen.getByText("trigger")).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Enter", ctrlKey: true });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives it back to that control when the pick also removes something from the form", async () => {
+    const { set } = openLayer();
+    await set({ layer: false, hint: false });
+    expect(screen.getByText("trigger")).toHaveFocus();
+  });
+
+  it("falls back to the first control when that control is gone", async () => {
+    const { set } = openLayer();
+    await set({ layer: false, trigger: "gone" });
+    expect(screen.getByLabelText("name")).toHaveFocus();
+  });
+
+  it("falls back to the first control when that control takes no focus any more", async () => {
+    const { set } = openLayer();
+    await set({ layer: false, trigger: "text" });
+    expect(screen.getByLabelText("name")).toHaveFocus();
+  });
+
+  it("leaves alone a focus lost by a layer it does not own", async () => {
+    openLayer();
+    act(() => screen.getByText("trigger").focus());
+    const foreign = root.appendChild(document.createElement("button"));
+    act(() => foreign.focus());
+    await act(async () => foreign.remove());
+    expect(document.body).toHaveFocus();
   });
 });
 

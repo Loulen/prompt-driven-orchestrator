@@ -355,7 +355,7 @@ async fn a_provider_relaunches_a_node_lost_with_its_runner_its_conversation_resu
     lose_the_runner(&f, &run_id, &clone).await;
     let mechanism = f.control.runners.relaunch(&run_id, "w").await.unwrap();
     assert_eq!(mechanism, RelaunchMechanism::Resumed);
-    let run = wait_node(&f.daemon, &run_id, "w", "running").await;
+    let run = run_state(&f.daemon, &run_id).await;
     assert_eq!(run["runner"], RUNNER_B, "{run:#}");
     let reasons: Vec<String> = crate::provided_runner::events(&f.daemon, &run_id)
         .await

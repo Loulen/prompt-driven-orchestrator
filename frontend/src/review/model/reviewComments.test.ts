@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { authorKind, authorLabel, commentState, firstWords, footerStatus, lostCommentIds, sortForSidebar, stateCounts, stateCountsByPath, pendingCount, sendDisabledReason, pendingTone, reviewQuickAccessTitle } from "./commentStatus";
 import { addDraft, anchorLabel, draftsForPair, dropSent, readDrafts, removeDrafts, toSendInputs, updateDraft, wipKey, writeDrafts } from "./drafts";
-import { countsByPath, entryAt, mergeEntries, homeIds, mappingsOf, outdatedCountByPath, parseExcerpt, remapSummary, sentEntriesForPair } from "./entries";
+import { countsByPath, entryAt, mergeEntries, homeIds, mappingsOf, mappingsOnShown, outdatedCountByPath, parseExcerpt, remapSummary, sentEntriesForPair } from "./entries";
+import type { MappingMap } from "./entries";
 import { allSeen, markSeen, readSeen, unreadCommentCount, unreadReplies, writeSeen } from "./seen";
 import type { ReviewComment } from "../../shared/generated/ReviewComment";
 import type { RunRefs } from "../../shared/generated/RunRefs";
@@ -298,5 +299,62 @@ describe("reviewComments — re-mapped comments and the Review quick access (#75
     expect(reviewQuickAccessTitle([open, replied, proposed], {})).toBe("Review · 3 pending, 2 unread replies, 1 resolution proposed");
     expect(reviewQuickAccessTitle([resolved], {})).toBe("Review");
     expect(reviewQuickAccessTitle(undefined, {})).toBe("Review");
+  });
+});
+
+describe("mappingsOnShown: the mapping the diff on screen takes (CORE-695)", () => {
+  const shown = { from_sha: "f1", to_sha: "t1", three_dot: false };
+  const old = sent({ id: "rc-001", line: 5 });
+  const recent = sent({ id: "rc-002", line: 9 });
+  /** The daemon's answer: rc-001 outdated, rc-002 moved to line 8. */
+  const answer = (shas: { from_sha?: string | null; to_sha?: string | null }) => ({
+    comments: [
+      { ...old, outdated: true },
+      { ...recent, outdated: false, mapped_line: 8, moved: true },
+    ],
+    ...shas,
+  });
+  const held = mappingsOf([{ ...old, outdated: false, mapped_line: 5 }]);
+  const atLoad = new Set(["rc-001"]);
+  /** `[id, outdated, line]` of each mapped comment. */
+  const read = (map: MappingMap) => [...map].map(([id, m]) => [id, m.outdated, m.mapped_line]);
+  const ANSWERED = [["rc-001", true, undefined], ["rc-002", false, 8]];
+  const HELD = [["rc-001", false, 5]];
+
+  it("takes the answer when it is about the diff on screen", () => {
+    const r = mappingsOnShown(shown, answer({ from_sha: "f1", to_sha: "t1" }), held, atLoad);
+    expect([read(r.map), r.current, r.moved]).toEqual([ANSWERED, true, false]);
+  });
+
+  it("keeps the held mapping when the destination moved, and says so", () => {
+    const r = mappingsOnShown(shown, answer({ from_sha: "f1", to_sha: "t2" }), held, atLoad);
+    expect([read(r.map), r.current, r.moved]).toEqual([HELD, false, true]);
+  });
+
+  it("nothing held yet: takes the answer for the comments older than the diff only", () => {
+    const r = mappingsOnShown(shown, answer({ from_sha: "f1", to_sha: "t2" }), undefined, atLoad);
+    expect([read(r.map), r.current, r.moved]).toEqual([[["rc-001", true, undefined]], false, true]);
+  });
+
+  it("only the source moved: held either way, said only when the diff starts from it", () => {
+    const moved = answer({ from_sha: "f2", to_sha: "t1" });
+    const threeDot = mappingsOnShown({ ...shown, three_dot: true }, moved, held, atLoad);
+    expect([read(threeDot.map), threeDot.moved]).toEqual([HELD, false]);
+    const twoDot = mappingsOnShown(shown, moved, held, atLoad);
+    expect([read(twoDot.map), twoDot.moved]).toEqual([HELD, true]);
+  });
+
+  it("both moved on a three-dot diff: the destination's move is said", () => {
+    const r = mappingsOnShown({ ...shown, three_dot: true }, answer({ from_sha: "f2", to_sha: "t2" }), held, atLoad);
+    expect([read(r.map), r.moved]).toEqual([HELD, true]);
+  });
+
+  it.each([
+    ["null in the answer", shown, { from_sha: null, to_sha: null }],
+    ["absent from the answer", shown, {}],
+    ["null in the diff", { ...shown, from_sha: null, to_sha: null }, { from_sha: "f2", to_sha: "t2" }],
+  ])("a SHA %s proves nothing: takes the answer", (_, diff, shas) => {
+    const r = mappingsOnShown(diff, answer(shas), held, atLoad);
+    expect([read(r.map), r.current, r.moved]).toEqual([ANSWERED, true, false]);
   });
 });

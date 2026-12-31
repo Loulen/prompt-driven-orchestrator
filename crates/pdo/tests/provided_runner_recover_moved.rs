@@ -145,6 +145,12 @@ async fn converses(f: &Fixture, run_id: &str, node: &str, isolated: bool) {
 /// Where it worked.
 async fn interrupted(f: &Fixture, run_id: &str, isolated: bool) -> PathBuf {
     wait_node(&f.daemon, run_id, "w", "running").await;
+    died_with_a_conversation(f, run_id, isolated).await
+}
+
+/// `w`, whose session is alive, given a conversation, then dead with its
+/// session, `interrupted`. Where it worked.
+async fn died_with_a_conversation(f: &Fixture, run_id: &str, isolated: bool) -> PathBuf {
     converses(f, run_id, "w", isolated).await;
     let dir = dir_on_runner(f, run_id, isolated).await;
     std::fs::write(dir.join("DIE"), "").unwrap();
@@ -310,8 +316,9 @@ async fn a_node_whose_runner_no_longer_has_its_conversation_resumes_it_from_the_
     std::fs::write(dir.join("not-pushed.txt"), "since the last turn end").unwrap();
     std::fs::write(dir.join(".gitignore"), "edited\n").unwrap();
 
-    let first = recover_resumes(&f, &run_id, false).await;
-    assert_eq!(first, None, "nothing changed for the agent");
+    let first = recover_resumes(&f, &run_id, false).await.unwrap();
+    assert!(first.contains("in the same working directory"), "{first}");
+    assert!(!first.contains("files tracked by git"), "{first}");
     assert!(dir.join("not-pushed.txt").is_file());
     let tracked = std::fs::read_to_string(dir.join(".gitignore")).unwrap();
     assert_eq!(tracked, "edited\n");
@@ -330,7 +337,31 @@ async fn an_isolated_node_whose_sub_worktree_is_gone_resumes_in_a_new_one_and_is
     let first = recover_resumes(&f, &run_id, true).await.unwrap();
     assert!(first.contains("no longer existed on Runner"), "{first}");
     assert!(!first.contains("was lost"), "{first}");
+    assert!(first.contains("carry on"), "{first}");
     assert!(dir.join(".git").exists(), "made again");
+}
+
+/// The same for one that waited for a person: it still does (CORE-563).
+#[tokio::test]
+async fn an_isolated_node_that_waited_still_waits_in_its_new_sub_worktree() {
+    let f = fixture(ISOLATED_YAML, None).await;
+    let run_id = create_run(&f.daemon).await;
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+    let asked = json!({ "iter": 1, "message": "which colour?" });
+    let path = format!("/runs/{run_id}/nodes/w/wait-user");
+    post(&f.daemon, &path, asked).await;
+    let dir = died_with_a_conversation(&f, &run_id, true).await;
+    let sid = f.daemon.pinned_session_id(&run_id, "w").await;
+    std::fs::remove_file(on_runner(&f, &dir, &sid)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let first = recover_resumes(&f, &run_id, true).await.unwrap();
+    assert!(first.contains("no longer existed on Runner"), "{first}");
+    assert!(first.contains("nobody answered yet"), "{first}");
+    assert!(!first.contains("carry on"), "{first}");
+    let run = run_state(&f.daemon, &run_id).await;
+    assert_eq!(run["nodes"]["w"]["status"], "awaiting_user", "{run:#}");
+    assert_eq!(run["awaiting_reason"], "which colour?", "{run:#}");
 }
 
 #[tokio::test]

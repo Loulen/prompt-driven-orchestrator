@@ -18,22 +18,22 @@ use crate::halt_at_end::{ends, hold};
 
 /// What `b` says of its Run, the end it leads to, and the status.
 #[derive(Clone, Copy, Debug)]
-enum Verdict {
+pub enum Verdict {
     Fail,
     Skip,
 }
 
-const VERDICTS: [Verdict; 2] = [Verdict::Fail, Verdict::Skip];
+pub const VERDICTS: [Verdict; 2] = [Verdict::Fail, Verdict::Skip];
 
 impl Verdict {
-    fn end(self) -> EventKind {
+    pub fn end(self) -> EventKind {
         match self {
             Verdict::Fail => EventKind::RunFailed,
             Verdict::Skip => EventKind::RunSkipped,
         }
     }
 
-    fn status(self) -> RunStatus {
+    pub fn status(self) -> RunStatus {
         match self {
             Verdict::Fail => RunStatus::Failed,
             Verdict::Skip => RunStatus::Skipped,
@@ -48,8 +48,13 @@ async fn b_may_end_the_run() -> World {
 
 /// `b` gives its verdict, and what follows goes as far as it can.
 async fn says(w: &World, verdict: Verdict) {
-    let (run_id, node_id) = ("r1".to_string(), "b".to_string());
-    let (iter, reason) = (Some(1), "b says so".to_string());
+    node_says(w, "b", verdict).await;
+}
+
+/// `node_id` gives its verdict, and what follows goes as far as it can.
+pub async fn node_says(w: &World, node_id: &str, verdict: Verdict) {
+    let (run_id, node_id) = ("r1".to_string(), node_id.to_string());
+    let (iter, reason) = (Some(1), format!("{node_id} says so"));
     let actor = &Actor::LocalOperator;
     let answer: Response = match verdict {
         Verdict::Fail => {
@@ -88,7 +93,7 @@ fn assert_paused_with_no_end(w: &World) {
     assert_eq!(ends(w), vec![], "{log:?}");
 }
 
-fn resume_run() -> serde_json::Value {
+pub fn resume_run() -> serde_json::Value {
     serde_json::json!({ "kind": "resume_run" })
 }
 

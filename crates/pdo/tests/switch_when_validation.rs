@@ -3,6 +3,8 @@
 //! Spawns a real TestDaemon and tests:
 //!   1. PUT /pipelines with a Switch `when:` referencing an undeclared field → 400
 //!   2. PUT /pipelines with a Switch `when:` referencing a declared field → 200
+//!   3. GET then PUT /pipelines with an old `loop` node → kept: only a launch
+//!      refuses the retired node types, the editor still opens and saves them
 
 use crate::common::TestDaemon;
 
@@ -170,4 +172,42 @@ async fn save_accepts_valid_typed_when_field() {
         .unwrap();
 
     assert_eq!(resp.status(), 200);
+}
+
+#[tokio::test]
+async fn a_pipeline_with_an_old_loop_node_still_opens_and_saves() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let client = reqwest::Client::new();
+    let url = format!("{}/pipelines/{PIPELINE_NAME}", daemon.url());
+    let old_loop = r#"name: switch-val
+version: "1.0"
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: laps, name: Laps, type: loop, max_iter: 2, inputs: [{ name: in }, { name: break }], outputs: [{ name: body }, { name: done }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: laps, port: in } }
+  - { source: { node: laps, port: done }, target: { node: end, port: result } }
+"#;
+    let path = daemon
+        .repo_root()
+        .join(".pdo/pipelines")
+        .join(format!("{PIPELINE_NAME}.yaml"));
+    std::fs::write(&path, old_loop).unwrap();
+
+    let opened = client.get(&url).send().await.unwrap();
+    assert_eq!(opened.status(), 200);
+    let opened: serde_json::Value = opened.json().await.unwrap();
+    let yaml = opened["yaml"].as_str().expect("the pipeline's YAML");
+    assert!(yaml.contains("type: loop"), "{yaml}");
+
+    let saved = client
+        .put(&url)
+        .json(&serde_json::json!({ "yaml": yaml, "prompts": {} }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), 200);
+    let on_disk = std::fs::read_to_string(&path).unwrap();
+    assert!(on_disk.contains("type: loop"), "{on_disk}");
 }

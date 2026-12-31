@@ -717,6 +717,118 @@ async fn create_run_refuses_pipeline_with_dangling_port() {
     assert!(runs.is_empty(), "no run must be created on refusal");
 }
 
+const OLD_SWITCH: &str = "  - { id: n1, name: Route it, type: switch, inputs: [{ name: in }], outputs: [{ name: high }, { name: default }] }\n";
+const OLD_LOOP: &str = "  - { id: n2, name: Laps, type: loop, max_iter: 2, inputs: [{ name: in }, { name: break }], outputs: [{ name: body }, { name: done }] }\n";
+const OLD_SWITCH_REFUSED: &str = "Node \"Route it\" has the type \"switch\", which no longer exists. Put its conditions on the edges that leave the node before it, then remove it.";
+const OLD_LOOP_REFUSED: &str = "Node \"Laps\" has the type \"loop\", which no longer exists. Draw the edge that goes back to the start of the loop, set its number of laps on the loop, then remove the node.";
+
+/// Write the pipeline `name`, `old_node` beside Start and End, with these
+/// `edges`. Returns its file and what it holds.
+fn write_pipeline_with_an_old_node(
+    dir: &Path,
+    name: &str,
+    old_node: &str,
+    edges: &str,
+) -> (PathBuf, String) {
+    let pipelines_dir = dir.join(".pdo").join("pipelines");
+    std::fs::create_dir_all(&pipelines_dir).unwrap();
+    let path = pipelines_dir.join(format!("{name}.yaml"));
+    let yaml = format!("name: {name}\nversion: \"1.0\"\nnodes:\n{START_END_YAML}{old_node}{edges}");
+    std::fs::write(&path, &yaml).unwrap();
+    (path, yaml)
+}
+
+async fn post_json(
+    state: &Arc<TestState>,
+    uri: &str,
+    body: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let resp = build_router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn create_run_refuses_a_node_of_a_retired_type() {
+    // The last case also holds a dangling edge: the message is still the one
+    // about the node to remove.
+    let dangling =
+        "edges:\n  - source: { node: n1, port: gone }\n    target: { node: end, port: result }\n";
+    for (old_node, edges, message) in [
+        (OLD_SWITCH, "", OLD_SWITCH_REFUSED),
+        (OLD_LOOP, "", OLD_LOOP_REFUSED),
+        (OLD_SWITCH, dangling, OLD_SWITCH_REFUSED),
+    ] {
+        let _home = FakeHome::new();
+        let tmp = tempfile::tempdir().unwrap();
+        init_test_repo(tmp.path());
+        let (path, yaml) = write_pipeline_with_an_old_node(tmp.path(), "old", old_node, edges);
+        let state = test_state_with_dir(tmp.path()).await;
+
+        let (status, answer) = post_json(
+            &state,
+            "/runs",
+            serde_json::json!({ "pipeline": "old", "input": "go", "target_repo": tmp.path() }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        assert_eq!(answer["error"], message);
+        assert_no_run_and_no_worktree(&state).await;
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), yaml);
+    }
+}
+
+/// The pipeline was edited since the original ran: the retry is refused before
+/// the archive, which would leave the original with no replacement.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn retry_all_refused_by_the_pipeline_leaves_the_original_in_place() {
+    let _home = FakeHome::new();
+    let tmp = tempfile::tempdir().unwrap();
+    init_test_repo(tmp.path());
+    write_pipeline_with_an_old_node(tmp.path(), "old", OLD_SWITCH, "");
+    let state = test_state_with_dir(tmp.path()).await;
+    let ended = [event_log::EventKind::RunCompleted];
+    seed_run_with_run_events(&state, "original", "old", &ended).await;
+
+    let (status, answer) = post_json(
+        &state,
+        "/runs/original/commands",
+        serde_json::json!({ "kind": "retry_all" }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert_eq!(answer["error"], OLD_SWITCH_REFUSED);
+    let events = load_events(&state.db, "original").await.unwrap();
+    let original = event_log::project(&events).unwrap();
+    assert_eq!(original.status, event_log::RunStatus::Completed);
+    let resp = build_router(state.clone())
+        .oneshot(Request::builder().uri("/runs").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let runs: Vec<serde_json::Value> = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(runs.len(), 1, "no twin: {runs:?}");
+}
+
 /// Assert that a `POST /runs` body was refused *for the target-repo reason*, and
 /// that the refusal happened before ANY effect: no Run, and — the point of the
 /// 2026-07-29 incident — no `.pdo/runs/` tree under the daemon's own root.

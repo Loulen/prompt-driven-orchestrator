@@ -229,6 +229,9 @@ pub(super) async fn reserve(
             question_tool_framed: prompt_augmenter::question_tool_framed(
                 agent.as_ref().map(NodeAgent::harness),
             ),
+            removals_guarded: prompt_augmenter::removals_guarded(
+                agent.as_ref().map(NodeAgent::harness),
+            ),
             source_branch: crate::application::node::extension_launch::source_branch(extension),
         };
 

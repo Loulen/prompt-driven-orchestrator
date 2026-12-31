@@ -13,6 +13,7 @@ use tracing::info;
 use crate::application::archive::{cleanup_run_with, ArchiveOptions};
 use crate::application::create_run::freeze::run_tier;
 use crate::application::create_run::request::{CreateRunRequest, TargetRepoInput};
+use crate::application::create_run::target::load_pipeline;
 use crate::application::events::load_projected;
 use crate::application::paths::effective_repo_root;
 use crate::domain::event::EventKind;
@@ -100,31 +101,6 @@ pub async fn retry_all_run_with(state: &Arc<Runs>, run_id: &str, force: bool) ->
         v
     };
 
-    let options = ArchiveOptions {
-        force,
-        dry_run: false,
-    };
-    let archive_resp = Box::pin(cleanup_run_with(state, &run_id, options))
-        .await
-        .into_response();
-    let archive_status = archive_resp.status();
-    // A work the archive would lose refuses the retry as it refuses the
-    // archive: its answer, which names the commits and files, is relayed.
-    if archive_status == StatusCode::CONFLICT {
-        return archive_resp;
-    }
-    if !archive_status.is_success() {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": "failed to archive original run" })),
-        )
-            .into_response();
-    }
-    // The twin is created in the same repository: the original's teardown
-    // (its `git worktree remove`, its `git branch -D`) ends first, so that
-    // their git steps never race for its locks.
-    state.teardowns_settled(Some(&run_id)).await;
-
     let new_run_req = CreateRunRequest {
         pipeline: pipeline_name,
         input,
@@ -204,6 +180,38 @@ pub async fn retry_all_run_with(state: &Arc<Runs>, run_id: &str, force: bool) ->
         // make an extension's Run look launched by hand.
         provenance: run_state.provenance.clone(),
     };
+
+    // A pipeline the twin cannot run (edited since) refuses the retry before the
+    // archive, or the original would be archived with no replacement.
+    if let Err((status, body)) = load_pipeline(state, &new_run_req) {
+        return (status, Json(body)).into_response();
+    }
+
+    let options = ArchiveOptions {
+        force,
+        dry_run: false,
+    };
+    let archive_resp = Box::pin(cleanup_run_with(state, &run_id, options))
+        .await
+        .into_response();
+    let archive_status = archive_resp.status();
+    // A work the archive would lose refuses the retry as it refuses the
+    // archive: its answer, which names the commits and files, is relayed.
+    if archive_status == StatusCode::CONFLICT {
+        return archive_resp;
+    }
+    if !archive_status.is_success() {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": "failed to archive original run" })),
+        )
+            .into_response();
+    }
+    // The twin is created in the same repository: the original's teardown
+    // (its `git worktree remove`, its `git branch -D`) ends first, so that
+    // their git steps never race for its locks.
+    state.teardowns_settled(Some(&run_id)).await;
+
     // ADR-0064: a retried Run is created by the daemon, not from a node
     // session — it is a root even when the archived original had a parent.
     // Boxed: the creation's future is large, and this one nests it.

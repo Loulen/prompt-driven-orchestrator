@@ -15,6 +15,49 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.146.1
+
+- A Retry of a node placed before a collection now plays the whole new list, items 1 to N, then
+  what follows. The Run used to end `completed` without the work, or to stay stuck until it read
+  as stalled. An item still at work is stopped first, and the results of the items before are
+  cleared.
+- A node fed by a collection and by another branch no longer waits forever when the Run does not
+  take the branch to the collection.
+- A collection fed by several nodes now waits for all of them, then plays the list of the one that
+  carries it. It used to start on the first node to complete, and to play nothing when that one had
+  no list.
+- A collection behind a loop that ran out of laps now plays its whole list when the loop gets one
+  more lap after a Retry beside it. The Run used to end `completed` without the items.
+- A loop that leaves for a collection at its last lap, and a route forced into a collection, now
+  play the whole list, once the other nodes that feed the collection are over. The first item used
+  to start without its item, or alone.
+- On a Run, the badge of a collection that never started its items no longer shows a count.
+
+## 2.146.0
+
+- **Breaking**: a pipeline that holds a node of the old type `switch` or `loop` is now refused at
+  launch, and the message names the node and says how to write it today. Before, a `switch` started
+  the nodes of every branch, and a `loop` could leave its Run running for good. The editor still
+  opens such a pipeline, and a Run already in progress goes on. "Retry all" now checks the pipeline
+  before it archives the original Run, which stays in place when the launch is refused.
+
+## 2.145.10
+
+- A node still at work when its Run completes, is skipped or fails is now shown "Stopped", with the
+  reason (`the Run completed while this node was at work`), its timer stopped and its last terminal
+  output kept. It stayed "Running" for ever on a Run that was over. When a Run ends does not change.
+
+## 2.145.9
+
+- A `claude` node no longer loses two minutes, or hangs for ever in a subagent, on an `rm` whose
+  target Claude Code cannot read (`rm -f $DIR/*.png`, `cd /tmp/x; rm shots/*`): PDO refuses it at
+  once and tells the agent how to write it, and the preamble says how to delete files. What Claude
+  Code lets through still runs.
+- Any other permission question Claude Code leaves on the screen of a `claude` node, at any moment
+  of its session, now shows "Awaiting you" within seconds, with what to do in the terminal, instead
+  of a misleading "Running". The wait lifts once the question is answered. A question that counts
+  down to its own refusal alerts nobody.
+
 ## 2.145.8
 
 - Restarting a node on a provided Runner no longer stops its agent and then refuses to start it

@@ -60,6 +60,9 @@ mod actor_appearance;
 #[path = "actor_agent_default.rs"]
 mod actor_agent_default;
 
+#[path = "cli_hook.rs"]
+mod cli_hook;
+
 #[path = "cli_operator.rs"]
 mod cli_operator;
 
@@ -347,7 +350,7 @@ mod provided_runner_leftovers;
 #[path = "provided_runner_port_mount.rs"]
 mod provided_runner_port_mount;
 
-// A harness blocked on a dialog at start awaits the user, on every Runner
+// A harness blocked on a dialog awaits the user, on every Runner
 // (CORE-400).
 #[path = "harness_dialog.rs"]
 mod harness_dialog;
@@ -774,6 +777,14 @@ mod retry_loop_remarks;
 // A Retry in a collection replays one item and keeps the others (CORE-644).
 #[path = "retry_collection_item.rs"]
 mod retry_collection_item;
+
+// A Retry before a collection plays the whole new list (CORE-722).
+#[path = "retry_before_collection.rs"]
+mod retry_before_collection;
+
+// What feeds a collection, and what it holds behind a loop (CORE-722).
+#[path = "collection_feeders.rs"]
+mod collection_feeders;
 
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;

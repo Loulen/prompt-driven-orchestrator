@@ -11,7 +11,7 @@ export type AwaitingInfo = {
  * harness signalled the turn end of an interactive node), `children_pending`
  * (the orchestrator binding marker, ADR-0064), `child_awaiting` (derived
  * on read from an awaiting child run, never written to this run's log),
- * `harness_dialog` (the harness blocks on a dialog at start, CORE-400) or
+ * `harness_dialog` (the harness blocks on a dialog only a person may answer, CORE-400) or
  * `secret_requested` (`pdo secret request`).
  */
 cause: string, 

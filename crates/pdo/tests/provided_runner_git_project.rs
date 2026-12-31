@@ -229,10 +229,6 @@ async fn a_node_relaunched_after_a_restart_keeps_the_project() {
     let run_id = launch(&daemon, &repo, json!({ "project_id": project })).await;
     wait_node(&daemon, &run_id, "a", "completed").await;
     wait_node(&daemon, &run_id, "b", "running").await;
-    // `b` reads `running` before its launch. A runtime shut down under that
-    // launch panics it, and the panic is recorded as the failure of the Run:
-    // a daemon's process, killed whole, records nothing.
-    daemon.terminal_tails_settled().await;
     first.runners.cut(RUNNER, true);
     drop(daemon);
     runtime.shutdown_background();
@@ -246,7 +242,11 @@ async fn a_node_relaunched_after_a_restart_keeps_the_project() {
     // too, declared lost.
     let deadline = Instant::now() + Duration::from_secs(60);
     while !f.control.runners.running(RUNNER) {
-        assert!(Instant::now() < deadline, "the Runner was never reached");
+        assert!(
+            Instant::now() < deadline,
+            "the Runner was never reached: {:#?}",
+            events(&f.daemon, &run_id).await
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     f.control.runners.kill(RUNNER);

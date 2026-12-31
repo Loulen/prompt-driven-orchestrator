@@ -44,13 +44,6 @@ impl Runs {
             .store(false, std::sync::atomic::Ordering::SeqCst);
         self.node_done_tail_gate.notify_waiters();
     }
-
-    /// Test seam: wait until every detached terminal tail is over, the launch of
-    /// the successors included. A successor reads `running` before that: its
-    /// `NodeStarted` is written ahead of its launch (ADR-0038).
-    pub async fn terminal_tails_settled(&self) {
-        self.terminal_tails.closed().await;
-    }
 }
 
 /// Park until the terminal-tail gate is released (test seam; a no-op unarmed). The
@@ -98,11 +91,8 @@ pub fn detach_terminal_tail<F>(
 ) where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
-    // Held from before the spawn to the end of the task, a panic included.
-    let at_work = state.terminal_tails.subscribe();
     tokio::spawn(async move {
-        let _at_work = at_work;
-        // MUST be the first wait of the detached task: that position is what
+        // MUST be the first instruction of the detached task: that position is what
         // makes the test discriminate detached from inline. No-op unarmed.
         wait_node_done_tail_gate(&state).await;
         let outcome =

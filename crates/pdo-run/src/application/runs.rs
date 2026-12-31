@@ -171,8 +171,6 @@ pub struct Runs {
     pub(crate) node_done_tail_gate: Arc<tokio::sync::Notify>,
     /// Whether the tail gate is currently armed.
     pub(crate) node_done_tail_gate_armed: Arc<AtomicBool>,
-    /// The detached terminal tails at work: each holds a receiver to its end.
-    pub(crate) terminal_tails: tokio::sync::watch::Sender<()>,
     /// Who has which Run open (API 0.12), by connection of the event stream.
     pub(crate) presences: std::sync::Mutex<crate::domain::presence::PresenceBook>,
     /// How people name each Run of the log and its Nodes, archived ones
@@ -278,7 +276,6 @@ impl Runs {
             panic_on_spawn: Arc::new(AtomicBool::new(options.panic_on_spawn)),
             node_done_tail_gate: Arc::new(tokio::sync::Notify::new()),
             node_done_tail_gate_armed: Arc::new(AtomicBool::new(false)),
-            terminal_tails: tokio::sync::watch::Sender::new(()),
             presences: std::sync::Mutex::new(Default::default()),
             next_connection: AtomicU64::new(1),
             stream_ends: Default::default(),

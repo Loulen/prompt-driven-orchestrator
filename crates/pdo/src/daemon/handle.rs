@@ -137,13 +137,6 @@ impl DaemonHandle {
         self.run.release_node_done_gate();
     }
 
-    /// Wait until the detached tail of every `node_done`/`node_fail`/`node_skip`
-    /// is over: the successors it starts are launched, not only `running` in
-    /// the log.
-    pub async fn terminal_tails_settled(&self) {
-        self.run.terminal_tails_settled().await;
-    }
-
     /// Hold the teardowns queued from now before they start, until
     /// [`Self::release_teardown_gate`]: an archive answers, its Runs stay on
     /// the disk.

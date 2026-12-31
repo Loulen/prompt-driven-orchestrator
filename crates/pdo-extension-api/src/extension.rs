@@ -102,8 +102,6 @@ pub trait Extension: Send + Sync + 'static {
     /// ([`ResourceKind::Extension`](crate::ResourceKind::Extension), through
     /// its [`Host::on_create`]): that extension stores the prefixed attributes
     /// and returns them with its entities.
-    ///
-    /// May come twice for the same Run: see [`Self::on_create_with_data`].
     fn on_create(&self, _actor: &Actor, _entity: &EntityRef) -> Attributes {
         Attributes::new()
     }
@@ -127,15 +125,10 @@ pub trait Extension: Send + Sync + 'static {
         Ok(())
     }
 
-    /// [`Self::on_create`], with the value the creation carried for this
-    /// extension (API 0.9): `None` when it carried none, and for every entity
-    /// but a Run. Called for a new Run **before its first Node is launched**,
-    /// the value already checked by [`Self::validate_create`].
-    ///
-    /// May come **twice for the same Run**, with the same value: a daemon that
-    /// stopped before the Run's first Node started finishes its creation at the
-    /// next start, and calls again, since nothing says whether the first call
-    /// was made. Key what the call records by the entity's id.
+    /// [`Self::on_create`], with the value the creation carried for this extension (API 0.9), checked
+    /// by [`Self::validate_create`]: `None` without one, and for every entity but a Run. For a new
+    /// Run, called **before its first Node is launched**, and maybe **twice**, as `on_create`: a
+    /// daemon stopped before that launch calls again at its next start. Key on the Run's id.
     fn on_create_with_data(
         &self,
         actor: &Actor,

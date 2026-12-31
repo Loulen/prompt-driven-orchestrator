@@ -1,15 +1,19 @@
-import { ChevronDown, FileCode2 } from "lucide-react";
+import { Bot, ChevronDown, FileCode2 } from "lucide-react";
 import { useEditStore } from "../store/editStore";
 import type { OpenPipeline } from "../store/editState";
 import { useMountedPages } from "../../platform/store/mountedPages";
 import type { RunListEntry } from "../../shared/generated/RunListEntry";
 import { IconButton, Menu, StatusIcon } from "../../shared/ui/kit";
+import { isSessionPipeline } from "../../session/model/sessionRun";
 import { tabTitle } from "./tabTitle";
 
-/** A Run's status, or the file icon of a pipeline. */
+/** A Run's status, the robot of a Run de session not read yet, or the file icon of a pipeline. */
 export function TabKind({ tab, run }: { tab: OpenPipeline; run: RunListEntry | undefined }) {
   if (tab.runId != null && run) {
     return <StatusIcon kind="run" status={run.stalled && run.status === "running" ? "stalled" : run.status} size={13} />;
+  }
+  if (tab.runId != null && isSessionPipeline(tab.pipeline)) {
+    return <Bot size={13} strokeWidth={1.5} className="sh-tab__kind" aria-hidden />;
   }
   return <FileCode2 size={13} strokeWidth={1.5} className="sh-tab__kind" aria-hidden />;
 }

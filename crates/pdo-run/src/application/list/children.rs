@@ -15,6 +15,7 @@ use crate::application::events::reload_run_state_with;
 use crate::application::tree_cost::TreeCosts;
 use crate::domain::child_awaiting;
 use crate::domain::projection::project;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::{CostStat, RunStatus, TreeCost};
 use crate::Runs;
 
@@ -95,7 +96,7 @@ impl Runs {
             return (StatusCode::NOT_FOUND, "run not found").into_response();
         };
 
-        let mut summaries = match state.store().summaries().await {
+        let mut summaries = match state.store().summaries(Sessions::Shown).await {
             Ok(summaries) => summaries,
             Err(e) => {
                 return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();

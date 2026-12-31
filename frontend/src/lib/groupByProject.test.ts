@@ -180,4 +180,17 @@ describe("groupByProject", () => {
       ["shared", ["c"]],
     ]);
   });
+
+  it("puts what has neither Projet nor repository last, under « No project »", () => {
+    const projectOf = projectOfFrom({ "/repos/a": { id: "p", name: "Zulu" } });
+    const rows: Row[] = [
+      { id: "none", repo: "" },
+      { id: "in", repo: "/repos/a" },
+    ];
+    const groups = groupByProject(rows, repoOf, projectOf)!;
+    expect(groups.map((g) => [g.label, g.items.map((i) => i.id)])).toEqual([
+      ["Zulu", ["in"]],
+      ["No project", ["none"]],
+    ]);
+  });
 });

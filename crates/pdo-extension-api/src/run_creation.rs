@@ -94,30 +94,38 @@ impl Provenance {
     /// Why the core refuses this Provenance, if it does: a blank or too long
     /// label, a link that is not a deep link of the interface.
     pub fn refusal(&self) -> Option<String> {
-        let label = self.label.trim();
-        if label.is_empty() {
-            return Some("the label of a Provenance cannot be blank".into());
-        }
-        if label.chars().count() > Self::MAX_LABEL {
-            return Some(format!(
-                "the label of a Provenance holds at most {} characters",
-                Self::MAX_LABEL
-            ));
-        }
-        if label.chars().any(char::is_control) {
-            return Some("the label of a Provenance cannot hold a control character".into());
-        }
         let link = &self.link;
-        let deep = DEEP_LINK_PREFIXES
-            .iter()
-            .any(|prefix| link.len() > prefix.len() && link.starts_with(prefix));
-        if !deep || link.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Some(format!(
-                "the link of a Provenance must be a deep link of the interface (`#/ext/…` or `#/runs/…`): `{link}`"
-            ));
-        }
-        None
+        label_refusal("the label of a Provenance", &self.label).or_else(|| {
+            (!is_deep_link(link)).then(|| {
+                format!(
+                    "the link of a Provenance must be a deep link of the interface (`#/ext/…` or `#/runs/…`): `{link}`"
+                )
+            })
+        })
     }
+}
+
+/// Why `text`, which people read as `what`, is refused, if it is: blank, too
+/// long, or not one line.
+pub(crate) fn label_refusal(what: &str, text: &str) -> Option<String> {
+    let (text, longest) = (text.trim(), Provenance::MAX_LABEL);
+    if text.is_empty() {
+        return Some(format!("{what} cannot be blank"));
+    }
+    if text.chars().count() > longest {
+        return Some(format!("{what} holds at most {longest} characters"));
+    }
+    text.chars()
+        .any(char::is_control)
+        .then(|| format!("{what} cannot hold a control character"))
+}
+
+/// Whether `link` is a deep link of the interface a Run may point at.
+pub(crate) fn is_deep_link(link: &str) -> bool {
+    let deep = DEEP_LINK_PREFIXES
+        .iter()
+        .any(|prefix| link.len() > prefix.len() && link.starts_with(prefix));
+    deep && !link.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 /// The Run an extension asks its [`Host`](crate::Host) to create

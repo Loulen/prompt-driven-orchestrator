@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Funnel, Loader2, Play, Plus } from "lucide-react";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import type { TriggerListEntry } from "../../../shared/generated/TriggerListEntry";
+import { opensProjectSettings } from "../../../lib/groupByRepo";
 import { handleSelectionKeydown } from "../../../lib/selectionKeys";
 import { flattenAll, flattenVisible, type RunTreeNode } from "../../model/runTree";
 import GroupHeader from "../../../shared/ui/leftList/GroupHeader";
@@ -183,7 +184,7 @@ export default function RunTreeList({
                   allSelected={visible.length > 0 && visible.every((n) => runSel.has(n.run.run_id))}
                   onSelectAll={() => selectGroup("runs", visible.map((n) => n.run.run_id))}
                   // #552 — the pencil: Settings › Projects on this group (CORE-96).
-                  onEdit={!group.deleted && canOpenProjectSettings ? () => openProjectSettings(group) : undefined}
+                  onEdit={canOpenProjectSettings && opensProjectSettings(group) ? () => openProjectSettings(group) : undefined}
                   editLabel={group.kind === "project" ? "Edit project" : "Name project"}
                   testPrefix="run-group"
                   labelTestId="run-repo-label"

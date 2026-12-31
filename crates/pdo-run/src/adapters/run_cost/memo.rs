@@ -67,7 +67,8 @@ pub fn breakdown_memo() -> &'static Mutex<BreakdownMemoMap> {
 /// fold a Run's reported-store contribution alongside its Claude one without
 /// re-deriving the lookup. Resolution is the fold's own ([`collect_executions`] +
 /// the per-harness `resolve_transcript`), so the key tracks exactly the files the
-/// fold reads.
+/// fold reads. The Claude transcripts written outside the Run's folder count here
+/// too: [`max_transcript_mtime_millis`] only knows that folder.
 pub fn reported_stores_mtime_millis(
     events: &[crate::domain::event::Event],
     claude_root: &Path,
@@ -76,22 +77,12 @@ pub fn reported_stores_mtime_millis(
 ) -> i64 {
     collect_executions(events, claude_root, run_dir)
         .iter()
-        .filter_map(|execution| {
-            let session_id = execution.session_id.as_deref()?;
-            let path = if execution.harness == pdo_harness::registry::COPILOT {
-                stores.copilot.join(session_id).join("events.jsonl")
-            } else if execution.harness == pdo_harness::registry::PI {
-                pdo_harness::adapters::transcripts::resolve_transcript(
-                    &execution.harness,
-                    &stores.pi,
-                    execution.working_dir.as_deref()?,
-                    Some(session_id),
-                )?
-            } else {
-                return None;
-            };
-            std::fs::metadata(path).and_then(|m| m.modified()).ok()
+        .flat_map(|execution| {
+            let mut files = transcripts_outside(execution, run_dir);
+            files.extend(reported_store(execution, stores));
+            files
         })
+        .filter_map(|path| std::fs::metadata(path).and_then(|m| m.modified()).ok())
         .map(|modified| {
             modified
                 .duration_since(UNIX_EPOCH)
@@ -100,6 +91,23 @@ pub fn reported_stores_mtime_millis(
         })
         .max()
         .unwrap_or(0)
+}
+
+/// The file a harness that reports its cost keeps for this execution.
+fn reported_store(execution: &Execution, stores: &HarnessStores) -> Option<PathBuf> {
+    let session_id = execution.session_id.as_deref()?;
+    if execution.harness == pdo_harness::registry::COPILOT {
+        Some(stores.copilot.join(session_id).join("events.jsonl"))
+    } else if execution.harness == pdo_harness::registry::PI {
+        pdo_harness::adapters::transcripts::resolve_transcript(
+            &execution.harness,
+            &stores.pi,
+            execution.working_dir.as_deref()?,
+            Some(session_id),
+        )
+    } else {
+        None
+    }
 }
 
 /// Order-and-content fingerprint of a Run's own event log. `pub(crate)` so any

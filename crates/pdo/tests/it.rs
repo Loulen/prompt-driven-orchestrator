@@ -424,6 +424,11 @@ mod hosted_sessions;
 #[path = "session_runs.rs"]
 mod session_runs;
 
+// What enumerates the Runs says whether it counts them: the list, the CLI, the
+// Stats, the archive.
+#[path = "session_runs_listed.rs"]
+mod session_runs_listed;
+
 // The same on a Runner an extension provides, under a floor.
 #[path = "session_runs_on_runner.rs"]
 mod session_runs_on_runner;
@@ -956,6 +961,10 @@ mod waiting_node_starvation;
 // A loop node waiting for a slot at lap 2 or later starts once one frees (CORE-661).
 #[path = "waiting_loop_lap.rs"]
 mod waiting_loop_lap;
+
+// An item of a collection waits for its own slot, and takes one (CORE-675).
+#[path = "waiting_collection_item.rs"]
+mod waiting_collection_item;
 
 // A node waiting for a slot in a stopped Run starts on Resume or Reopen (CORE-685).
 #[path = "waiting_node_resume.rs"]

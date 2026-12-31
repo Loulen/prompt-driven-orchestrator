@@ -1007,3 +1007,42 @@ describe("App — the way home (CORE-376)", () => {
     await waitFor(() => expect(window.location.hash).toBe("#/pipelines/repo/tpl"));
   }, 20_000);
 });
+
+// ---------------------------------------------------------------------------
+// New Run and a surface open together: the last one opened is in front, the
+// other is inert behind it. (jsdom applies neither `inert` nor the stacking:
+// the real clicks are in e2e/new-run-over-surface.spec.ts.)
+// ---------------------------------------------------------------------------
+
+describe("App — New Run and the surfaces, the last one opened in front", () => {
+  beforeEach(() => {
+    localStorage.setItem("pdo.tour.offered", "1");
+  });
+
+  it("New Run opened from Settings is in front; « Manage staging profiles » puts Settings back in front", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openSettings(user);
+    const surfaces = screen.getByTestId("surfaces-layer");
+    const newRun = screen.getByTestId("new-run-layer");
+    expect(surfaces).not.toHaveAttribute("inert");
+    fireEvent.change(await screen.findByTestId("setting-session-cap"), { target: { value: "12" } });
+
+    await user.click(screen.getByTestId("topbar-new-run"));
+    await screen.findByTestId("new-run-modal");
+    expect(surfaces).toHaveAttribute("inert");
+    expect(newRun).not.toHaveAttribute("inert");
+
+    // Cancelled: Settings is as it was, typing included.
+    await user.click(screen.getByTestId("new-run-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("new-run-modal")).not.toBeInTheDocument());
+    expect(surfaces).not.toHaveAttribute("inert");
+    expect(screen.getByTestId("setting-session-cap")).toHaveValue(12);
+
+    await user.click(screen.getByTestId("topbar-new-run"));
+    await user.click(await screen.findByTestId("new-run-manage-staging-profiles"));
+    await waitFor(() => expect(newRun).toHaveAttribute("inert"));
+    expect(surfaces).not.toHaveAttribute("inert");
+    expect(screen.getByTestId("new-run-modal")).toBeInTheDocument();
+  }, 30_000);
+});

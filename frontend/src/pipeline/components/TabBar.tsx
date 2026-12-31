@@ -19,6 +19,9 @@ import { Button, IconButton, Tooltip, usePending } from "../../shared/ui/kit";
 import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
 import { useOverflowing } from "../../hooks/useOverflowing";
 import { useActiveTabInView } from "../../hooks/useActiveTabInView";
+import { SESSIONS_HIDDEN } from "../../run/model/listedSessions";
+import { useListedSessions } from "../../run/store/runsList/useListedSessions";
+import { isSessionPipeline } from "../../session/model/sessionRun";
 import TabContextMenu from "./TabContextMenu";
 import { OpenTabsMenu, TabKind, TabLabel } from "./TabParts";
 import { tabTitle } from "./tabTitle";
@@ -115,9 +118,13 @@ export default function TabBar({
   // The active tab stays in view: a Run, a pipeline or a mounted page.
   useActiveTabInView(listRef, activePage != null ? `page:${activePage}` : activeTabId);
 
+  // The app's Runs leave the sessions out: they are read while a tab shows one.
+  const sessionOpen = openTabs.some((tab) => tab.runId != null && isSessionPipeline(tab.pipeline));
+  const tabRuns = useListedSessions(runs, sessionOpen ? "shown" : SESSIONS_HIDDEN);
+
   if (openTabs.length === 0 && pageTabCount === 0) return null;
 
-  const runsById = new Map(runs.map((r) => [r.run_id, r]));
+  const runsById = new Map(tabRuns.map((r) => [r.run_id, r]));
 
   return (
     <>

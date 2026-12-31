@@ -206,6 +206,8 @@ const LANDING_ORDER: NodeStatus[] = ["awaiting_user", "failed", "running"];
 /** The Nœud d'atterrissage of a Run: the node its opening selects, so its
  *  banner shows at once; null when none needs a look (the Run's panel shows). */
 export function landingNode(run: RunState): string | null {
+  // The page of a Run de session is its terminal: no node to pick.
+  if (run.session) return null;
   for (const status of LANDING_ORDER) {
     const def = run.node_defs.find((d) => run.nodes[d.id]?.status === status);
     if (def) return def.id;

@@ -258,8 +258,11 @@ mod tests {
         let log = collection(3, &[(Start, 1), (Start, 2), (Done, 1), (Waits, 3)], false);
         let run = after(log, json!({ "lap": 1 }));
         let node = &run.nodes["work"];
-        assert_eq!((node.iter, &node.status), (3, &NodeStatus::Waiting));
-        assert_eq!(rows(&run), [(2, NodeStatus::Running)]);
+        assert_eq!((node.iter, &node.status), (2, &NodeStatus::Running));
+        assert_eq!(
+            rows(&run),
+            [(2, NodeStatus::Running), (3, NodeStatus::Waiting)]
+        );
     }
 
     /// Every log older than `lap`, and a node after the collection.

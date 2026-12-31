@@ -261,3 +261,34 @@ async fn the_node_durations_split_the_declared_wait_out() {
     assert_eq!(sums[metrics::NODE_WAIT_DURATION], 20.0);
     assert_eq!(sums[metrics::NODE_ACTIVE_DURATION], 40.0);
 }
+
+#[tokio::test]
+async fn a_session_outside_pipelines_is_measured_nowhere() {
+    let w = world();
+    w.setting.set(true, Some("http://127.0.0.1:4318"));
+    w.telemetry.reload().await;
+    let mut recorder = RunRecorder::new(w.telemetry.clone(), Arc::new(Facts), Arc::new(Costs));
+    for mut e in [
+        event(0, EventKind::RunStarted, None, json!({})),
+        event(1, EventKind::NodeStarted, Some("session"), json!({})),
+        event(9, EventKind::NodeStopped, Some("session"), json!({})),
+        event(10, EventKind::RunHalted, None, json!({})),
+    ] {
+        e.run_id = "session-1".into();
+        recorder.on_event(&e).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    w.telemetry
+        .test_export(&pdo_kernel::Actor::LocalOperator)
+        .await
+        .unwrap();
+    let points = w.exporters.points();
+    for name in [
+        metrics::RUNS_STARTED,
+        metrics::RUNS_FINISHED,
+        metrics::NODE_DURATION,
+        metrics::COST,
+    ] {
+        assert!(points.iter().all(|(n, _)| n != name), "{name}: {points:?}");
+    }
+}

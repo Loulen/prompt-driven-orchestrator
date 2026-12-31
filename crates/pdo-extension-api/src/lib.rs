@@ -141,7 +141,7 @@ pub use hosted_event::{
     HostedLiveArtifactsChanged, HostedSessionChanged, HostedSessionForgotten,
     HOSTED_LIVE_ARTIFACTS_CHANGED, HOSTED_SESSION_CHANGED, HOSTED_SESSION_FORGOTTEN,
 };
-pub use hosted_open::{HostedFolder, OpenSession};
+pub use hosted_open::{HostedFolder, OpenSession, SessionOrigin};
 pub use launch::{NodeEnv, NodeKind, NodeLaunch, TriggerProvenance, TriggerRef};
 pub use manifest::Manifest;
 pub use merge_state::{

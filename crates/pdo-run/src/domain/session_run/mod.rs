@@ -5,7 +5,9 @@
 //! `CommandIssued` of its log, and the session its extension reads is the fold
 //! of that log ([`record::record_of`]).
 
+pub mod opener;
 pub mod record;
+pub mod scope;
 
 use std::path::{Path, PathBuf};
 
@@ -61,9 +63,13 @@ impl SessionRun {
         serde_json::from_value(payload.get(SESSION)?.clone()).ok()
     }
 
-    /// The name of its Run, as people read it.
+    /// The name of its Run, as people read it: the title its extension gave,
+    /// else its id and the key.
     pub fn run_name(&self) -> String {
-        format!("{}: {}", self.extension, self.open.key)
+        match self.open.title.as_deref().map(str::trim) {
+            Some(title) => title.to_string(),
+            None => format!("{}: {}", self.extension, self.open.key),
+        }
     }
 }
 
@@ -211,6 +217,8 @@ mod tests {
         let payload = serde_json::json!({ SESSION: session });
         assert_eq!(SessionRun::of_started(&payload), Some(session.clone()));
         assert_eq!(session.run_name(), "test: k");
+        let titled = SessionRun::new("test", &open.clone().titled(" Plan "), None);
+        assert_eq!(titled.run_name(), "Plan");
         assert_eq!(working_dir(&session, Path::new("/tree")), Path::new("/w"));
         assert_eq!(SessionRun::of_started(&serde_json::json!({})), None);
     }

@@ -89,7 +89,7 @@ pub enum HostCall {
     TerminateSession { actor: Actor, key: String },
     /// -> `Result<HostedSession, HostedRefusal>`.
     RelaunchSession { actor: Actor, key: String },
-    /// -> `Result<HostedSession, HostedRefusal>` (contract 1.15).
+    /// -> `Result<HostedSession, HostedRefusal>` (contract 1.17).
     ResumeSession {
         actor: Actor,
         key: String,

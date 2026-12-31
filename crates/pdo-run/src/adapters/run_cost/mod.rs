@@ -74,7 +74,8 @@ use crate::domain::run_cost::usage::{line_cost, Usage};
 use crate::domain::state::{CostForm, CostStat, HarnessCost};
 pub use executions::{as_read_from, node_claude_root};
 use executions::{
-    claude_roots, collect_executions, collect_jsonl_file, collect_jsonl_paths, Execution,
+    claude_roots, collect_executions, collect_jsonl_file, collect_jsonl_paths, transcripts_outside,
+    Execution,
 };
 use pdo_harness::claude_transcript::cc_project_dirname;
 use pdo_runner::application::sandboxes::HarnessStores;
@@ -1583,6 +1584,68 @@ mod tests {
         assert_eq!(infra.executions, 2);
         assert_eq!(infra.readable_executions, 2);
         assert!((infra.usd.unwrap() - 2.0).abs() < 1e-9);
+    }
+
+    /// A session opened in a folder of the machine shares that folder's
+    /// transcripts with whoever works there: its own are its cost, theirs are
+    /// nobody's here, and its next message moves the memo's key.
+    #[test]
+    fn a_session_in_a_folder_of_the_machine_costs_its_own_transcript_only() {
+        let home = tempfile::tempdir().unwrap();
+        let claude = home.path().join(".claude").join("projects");
+        let stores = pdo_sandbox::adapters::staging::stores::HarnessStores::from_home(home.path());
+        let folder = tempfile::tempdir().unwrap();
+        let project = claude.join(cc_project_dirname(folder.path()));
+        let subagents = project.join("mine").join("subagents");
+        std::fs::create_dir_all(&subagents).unwrap();
+        let write = |path: PathBuf, id: &str| {
+            let line = assistant(id, &format!("req-{id}"), "claude-opus-4-8", 400_000, 0);
+            std::fs::write(path, format!("{line}\n")).unwrap();
+        };
+        write(project.join("mine.jsonl"), "mine");
+        write(project.join("theirs.jsonl"), "theirs");
+
+        let open = pdo_extension_api::OpenSession::agent("k");
+        let session = crate::domain::session_run::SessionRun::new(
+            "test",
+            &open,
+            Some(folder.path().to_path_buf()),
+        );
+        let event = |kind, node: Option<&str>, payload| Event {
+            id: None,
+            run_id: "in-place".into(),
+            ts: pdo_kernel::clock::now_iso(),
+            kind,
+            node_id: node.map(str::to_string),
+            iter: node.map(|_| 1),
+            payload: Some(payload),
+        };
+        let events = vec![
+            event(
+                EventKind::RunStarted,
+                None,
+                serde_json::json!({ "session": session }),
+            ),
+            event(
+                EventKind::NodeStarted,
+                Some("session"),
+                serde_json::json!({ "harness": "claude", "session_id": "mine" }),
+            ),
+        ];
+        let run_dir = default_run_dir(home.path(), "in-place");
+        let usd = || -> f64 {
+            compute_run_cost_breakdown(&events, &claude, &stores, &run_dir, &builtin())
+                .contributions
+                .iter()
+                .filter_map(|c| c.usd)
+                .sum()
+        };
+
+        assert!((usd() - 2.0).abs() < 1e-9);
+        assert!(reported_stores_mtime_millis(&events, &claude, &stores, &run_dir) > 0);
+
+        write(subagents.join("agent-1.jsonl"), "sub");
+        assert!((usd() - 4.0).abs() < 1e-9);
     }
 
     /// ADR-0082 replay seam: an ARCHIVED Run whose pipeline still had a `merge`

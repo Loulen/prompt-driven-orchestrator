@@ -12,12 +12,13 @@ describe("keptRunFilter — the filter kept by the browser (CORE-377)", () => {
         pipelines: ["p1", "p2"],
         launchers: ["__manual__"],
         date: { mode: "started", range: { preset: "today" } },
+        sessions: "only",
       },
       attributes: { "acme/k": "v" },
       projectAttributes: { "acme/team": "a" },
     });
     expect(loadKeptRunFilter()).toEqual({
-      filter: { ...EMPTY_RUN_FILTER, projects: ["project:x"], pipelines: ["p1", "p2"], launchers: ["__manual__"] },
+      filter: { ...EMPTY_RUN_FILTER, projects: ["project:x"], pipelines: ["p1", "p2"], launchers: ["__manual__"], sessions: "only" },
       attributes: { "acme/k": "v" },
       projectAttributes: { "acme/team": "a" },
     });
@@ -30,5 +31,10 @@ describe("keptRunFilter — the filter kept by the browser (CORE-377)", () => {
     localStorage.setItem("pdo.runs.filter", JSON.stringify({ pipelines: ["p", 3], attributes: [1] }));
     expect(loadKeptRunFilter().filter.pipelines).toEqual(["p"]);
     expect(loadKeptRunFilter().attributes).toEqual({});
+  });
+
+  it("hides the sessions when what was kept says nothing it knows", () => {
+    localStorage.setItem("pdo.runs.filter", JSON.stringify({ projects: ["project:x"], sessions: "all" }));
+    expect(loadKeptRunFilter().filter).toEqual({ ...EMPTY_RUN_FILTER, projects: ["project:x"] });
   });
 });

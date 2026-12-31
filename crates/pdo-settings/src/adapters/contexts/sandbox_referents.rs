@@ -53,7 +53,8 @@ async fn triggers_naming(db: &sqlx::SqlitePool, name: &str) -> Vec<TriggerRefere
 
 /// One indexed pass over `run_started` payloads, excluding any run that already
 /// emitted a terminal event. Cheaper than projecting each run, and terminality is
-/// exactly "a terminal event exists" for this purpose.
+/// exactly "a terminal event exists" for this purpose. Sessions outside
+/// pipelines count: one still alive uses its profile too.
 async fn live_runs_naming(db: &sqlx::SqlitePool, name: &str) -> Vec<RunReferent> {
     let rows: Result<Vec<(String, String)>, _> = sqlx::query_as(
         "SELECT e.run_id, e.payload FROM events e \

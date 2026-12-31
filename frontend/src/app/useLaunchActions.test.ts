@@ -21,6 +21,7 @@ function setup(triggersPaused: boolean) {
       setSelectedRunId: vi.fn(),
       setSelectedNodeId: vi.fn(),
       setTriggerOpenedTabId: vi.fn(),
+      surfaces: { front: "surface", surfaceOpen: false, raiseNewRun: vi.fn() },
     }),
   );
 }

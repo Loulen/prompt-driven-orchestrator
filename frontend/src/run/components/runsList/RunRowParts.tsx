@@ -1,5 +1,5 @@
 import type { KeyboardEvent, MouseEvent } from "react";
-import { LoaderCircle, Moon, Zap } from "lucide-react";
+import { Bot, LoaderCircle, Moon, Zap } from "lucide-react";
 import type { ElementMarks } from "../../../hooks/useElementMarks";
 import type { NodeProgress } from "../../../shared/generated/NodeProgress";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
@@ -19,6 +19,7 @@ import { waitingLine } from "../../model/runStatus";
 import { preparationFailureLine, preparationLine } from "../../model/runPreparation";
 import { setAsideListLine, setAsideTip } from "../../model/setAside";
 import { incompleteRowLine } from "../../model/archiveIncomplete";
+import { openedFrom } from "../../model/listedSessions";
 
 /**
  * CORE-377 — `text` with the letters at `hits` underlined in the ruby accent:
@@ -55,7 +56,8 @@ export function Highlighted({ text, hits }: { text: string; hits?: number[] }) {
  * accent round once ticked.
  */
 /**
- * The start of a row's second line: its pipeline; a waiting Run's place in
+ * The start of a row's second line: its pipeline (what opened it, for a Run de
+ * session, set aside or not: its moon says so); a waiting Run's place in
  * the queue instead (API 0.46); a Run en préparation, where and how far;
  * a Run whose preparation failed, why (CORE-442); a Run set aside, where its
  * Reprise stands (ADR-0133). The full line is its tooltip: the list's width
@@ -81,7 +83,7 @@ export function RunRowLead({ run, hits, marks }: { run: RunListEntry; hits?: num
       </span>
     );
   }
-  if (run.set_aside) {
+  if (run.set_aside && !run.session) {
     const line = setAsideListLine(run.set_aside);
     return (
       <span className="lp-pipe" title={line} data-testid="run-set-aside" data-phase={run.set_aside.phase} {...marks}>
@@ -108,6 +110,17 @@ export function RunRowLead({ run, hits, marks }: { run: RunListEntry; hits?: num
     return (
       <span className="lp-pipe lp-failed" title={line} data-testid="run-preparation-failure" {...marks}>
         {line}
+      </span>
+    );
+  }
+  if (run.session) {
+    const opener = openedFrom(run.session);
+    return (
+      <span className="lp-pipe lp-opener" title={`Session opened from ${opener}`} data-testid="run-session-opener" {...marks}>
+        <Bot size={11} strokeWidth={1.75} aria-hidden />
+        <span className="lp-opener__text">
+          <Highlighted text={opener} hits={hits} />
+        </span>
       </span>
     );
   }

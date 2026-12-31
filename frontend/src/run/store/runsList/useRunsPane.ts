@@ -14,6 +14,7 @@ import { useRunTreeView } from "./useRunTreeView";
 import { useGestureRightsStore, useListedRunGestures } from "../gestureRightsStore";
 import { useShellRefusals } from "../../../session/store/useShellRefusals";
 import { whyNotOnRun, type RunGesture } from "../../model/runGestures";
+import { liveSession } from "../../model/listedSessions";
 import { loadCollapsedRunGroups, saveCollapsedRunGroups } from "../../../lib/uiPrefs";
 
 /**
@@ -22,7 +23,7 @@ import { loadCollapsedRunGroups, saveCollapsedRunGroups } from "../../../lib/uiP
  * switch, as they always did.
  */
 export function useRunsPane({
-  runs,
+  runs: appRuns,
   selectedRunId,
   onSelectRun,
   projects,
@@ -58,12 +59,13 @@ export function useRunsPane({
   const runSel = useMemo(() => new Set(runSelIds), [runSelIds]);
   const [runBulkKind, setRunBulkKind] = useState<"cleanup" | "retry" | "pause" | null>(null);
 
-  const view = useRunTreeView(runs, selectedRunId, projects, deletedProjects, triggers, selectedRunArchived);
+  const view = useRunTreeView(appRuns, selectedRunId, projects, deletedProjects, triggers, selectedRunArchived);
 
   // CORE-42: the gestures of each row the caller may make, asked once per
   // Run; CORE-205: a refused one stays on the row, its menu and the bulk bar,
   // greyed, with the refusal's sentence.
   const archivedRuns = view.archived.runs;
+  const runs = view.listedRuns;
   const runIds = useMemo(
     () => [...runs, ...archivedRuns].map((r) => r.run_id),
     [runs, archivedRuns],
@@ -75,7 +77,10 @@ export function useRunsPane({
     [gestureRights],
   );
   // ACD-717: opening the shell of a finished Run, asked with where it runs.
-  const shellRuns = useMemo(() => runs.filter((r) => isTerminalRun(r.status) && r.status !== "archived"), [runs]);
+  const shellRuns = useMemo(
+    () => runs.filter((r) => !r.session && isTerminalRun(r.status) && r.status !== "archived"),
+    [runs],
+  );
   const whyNotOpenShell = useShellRefusals(shellRuns);
   const { activeTree, archivedTree, filteredRuns, isExpanded, archivedOpen } = view;
 
@@ -142,10 +147,15 @@ export function useRunsPane({
   // action no selected Run allows is greyed with the refusal's sentence
   // (`bulkRefused`).
   const allowing = (gesture: RunGesture) => selectedRuns.filter((r) => !whyNotOnRow(r.run_id, gesture));
-  const cleanupItems = allowing("cleanup_run").filter((r) => r.status !== "archived").map(asRunItem);
-  const retryItems = allowing("retry_all").filter((r) => RETRYABLE.includes(r.status)).map(asRunItem);
+  // A Run de session is never retried nor paused, and is archived once ended.
+  const cleanupItems = allowing("cleanup_run")
+    .filter((r) => r.status !== "archived" && !liveSession(r))
+    .map(asRunItem);
+  const retryItems = allowing("retry_all")
+    .filter((r) => !r.session && RETRYABLE.includes(r.status))
+    .map(asRunItem);
   const pauseItems = allowing("pause_run")
-    .filter((r) => r.status === "running" || r.status === "awaiting_user")
+    .filter((r) => !r.session && (r.status === "running" || r.status === "awaiting_user"))
     .map(asRunItem);
   const refusedToAll = (gesture: RunGesture) =>
     selectedRuns.length > 0 && allowing(gesture).length === 0 ? whyNotOnRow(selectedRuns[0].run_id, gesture) : undefined;
@@ -155,7 +165,7 @@ export function useRunsPane({
     pause: refusedToAll("pause_run"),
   };
   // Live runs the cleanup would stop (running/awaiting/paused) — the bar's caveat.
-  const runningWillStop = selectedRuns.filter((r) => isLiveRun(r.status)).length;
+  const runningWillStop = selectedRuns.filter((r) => !r.session && isLiveRun(r.status)).length;
   // #815 — the daemon's cleanup cascades to terminated descendants and refuses
   // a parent whose subtree still has a live run; the dialog says so upfront.
   const cleanupCascade = cascadeImpact(runs, cleanupItems.map((i) => i.id));

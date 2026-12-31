@@ -61,6 +61,7 @@ use crate::application::scheduler::frontmatter::resolve_source_frontmatter;
 use crate::application::scheduler::interpreter as scheduler_interpreter;
 use crate::application::scheduler::interpreter::{ActionOutcome, SpawnDedup};
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
+use crate::application::session_run::access::NOT_ENDED;
 use crate::application::start_node::force_spawn_node;
 use crate::domain::loop_region;
 use crate::domain::restart_verdict;
@@ -118,6 +119,12 @@ impl Runs {
 
         if let Some(refusal) = unknown_target(self, &run_id, &cmd).await {
             return refusal;
+        }
+        // An archive stops what runs in its Run; the session of an extension
+        // is terminated by who may, never by its archive.
+        if matches!(cmd, RunCommand::CleanupRun(_)) && self.executes_a_live_session(&run_id) {
+            let body = serde_json::json!({ "error": NOT_ENDED });
+            return (StatusCode::CONFLICT, Json(body)).into_response();
         }
 
         let gesture_run = run_id.clone();

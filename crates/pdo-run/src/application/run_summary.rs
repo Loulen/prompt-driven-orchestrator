@@ -9,6 +9,7 @@ use tracing::{info, warn};
 
 use crate::application::ports::EventStore;
 use crate::domain::run_summary::summarize;
+use crate::domain::session_run::scope::Sessions;
 
 /// Rebuild the Résumés unless they are current. Whether it rebuilt.
 ///
@@ -27,7 +28,7 @@ pub async fn ensure_summaries(store: &dyn EventStore) -> Result<bool> {
 /// summarized. A log that cannot be read is left out (logged).
 pub async fn rebuild_summaries(store: &dyn EventStore) -> Result<usize> {
     let mut summaries = Vec::new();
-    for run_id in store.run_ids().await? {
+    for run_id in store.run_ids(Sessions::Shown).await? {
         match store.events(&run_id).await {
             Ok(events) => summaries.extend(summarize(&events)),
             Err(e) => warn!("the log of run {run_id} cannot be read: {e:#}"),

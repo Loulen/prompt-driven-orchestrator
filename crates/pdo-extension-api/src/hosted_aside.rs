@@ -1,4 +1,4 @@
-//! A Session hébergée set aside (contract 1.15): its Run gave its place on a
+//! A Session hébergée set aside (contract 1.17): its Run gave its place on a
 //! Runner back while its agent waited for a person, and its answer or
 //! [`Host::resume_session`](crate::Host::resume_session) brings it back.
 

@@ -9,6 +9,7 @@ use pdo_workspace::domain::project::Project;
 
 use super::metric::CostAggregateAcc;
 use super::pairs::{CostEntityAcc, ModelAcc};
+use super::sessions::StatsSessionsCost;
 use super::wire::{
     wire_by_model, wire_cost_pipelines, wire_cost_projects, wire_periods, CostProjectAcc,
 };
@@ -198,6 +199,8 @@ pub fn add_work_to_project(project: &mut CostProjectAcc, bucket: &str, work: &[C
         .add_run(work);
 }
 
+/// The Runs of a Pipeline, folded; `sessions` is folded apart
+/// ([`super::sessions::fold_sessions_cost`]).
 pub fn fold_harness_cost(
     runs: &[CostRunRow],
     resolved: Vec<ResolvedPriceRow>,
@@ -351,6 +354,7 @@ pub fn fold_harness_cost(
         by_project: wire_cost_projects(projects, resolver),
         by_model: wire_by_model(models_axis, resolver),
         resolved,
+        sessions: StatsSessionsCost::default(),
     }
 }
 

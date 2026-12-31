@@ -1,6 +1,7 @@
 import type { RunListEntry } from "../../shared/generated/RunListEntry";
 import type { ProjectRef } from "../../lib/groupByRepo";
 import { ANY_TIME, runMatchesDate, type RunDateFilter } from "./runDateFilter";
+import { SESSIONS_HIDDEN, keepsSession, type SessionsShown } from "./listedSessions";
 
 /* #336 — the client-side filter model for the Runs list. Option sets are
    derived from the runs themselves, so runs of renamed or deleted
@@ -40,6 +41,8 @@ export interface RunFilterValue {
   launchers: string[];
   /** The Date axis (`runDateFilter.ts`): Active / Started over a range. */
   date: RunDateFilter;
+  /** Whether the Runs de session show (`listedSessions.ts`): not by default. */
+  sessions: SessionsShown;
 }
 
 /* #783 — the #725 `showOrchestrated` axis is gone: children are no longer a
@@ -51,6 +54,7 @@ export const EMPTY_RUN_FILTER: RunFilterValue = {
   pipelines: [],
   launchers: [],
   date: ANY_TIME,
+  sessions: SESSIONS_HIDDEN,
 };
 
 /** The filter key for a run on each axis (empty/missing values bucket to a sentinel). */
@@ -72,6 +76,8 @@ export function projectKey(r: RunListEntry, projectOf: ProjectOfRun = NO_PROJECT
   return project ? `project:${project.id}` : repoKey(r);
 }
 export function pipelineKey(r: RunListEntry): string {
+  // A Run de session executes no Pipeline a person knows.
+  if (r.session) return NONE;
   const name = r.pipeline_name ?? "";
   return name.trim().length > 0 ? name : NONE;
 }
@@ -89,7 +95,7 @@ function launchedBy(r: RunListEntry, value: string): boolean {
 }
 
 /**
- * AND predicate over the four axes, OR within one; an empty axis means
+ * AND predicate over the axes, OR within one; an empty axis means
  * "All", a Date axis with no range "any time" (`now` places its presets). On
  * the tree (#783) this is the per-run match: `filterRunTree` keeps a
  * non-matching parent as long as a descendant matches.
@@ -100,6 +106,7 @@ export function runMatchesFilter(
   projectOf: ProjectOfRun = NO_PROJECT_KNOWN,
   now: Date = new Date(),
 ): boolean {
+  if (!keepsSession(f.sessions, r)) return false;
   if (f.projects.length > 0 && !f.projects.includes(projectKey(r, projectOf))) return false;
   if (f.pipelines.length > 0 && !f.pipelines.includes(pipelineKey(r))) return false;
   if (f.launchers.length > 0 && !f.launchers.some((v) => launchedBy(r, v))) return false;
@@ -115,9 +122,13 @@ export function isFilterActive(f: RunFilterValue): boolean {
 }
 
 function activeAxes(f: RunFilterValue): number {
-  return [f.projects.length > 0, f.pipelines.length > 0, f.launchers.length > 0, f.date.range !== null].filter(
-    Boolean,
-  ).length;
+  return [
+    f.projects.length > 0,
+    f.pipelines.length > 0,
+    f.launchers.length > 0,
+    f.date.range !== null,
+    f.sessions !== SESSIONS_HIDDEN,
+  ].filter(Boolean).length;
 }
 
 /** The number of filters in force, the funnel's badge: each axis set
@@ -217,7 +228,10 @@ export function runFilterOptions(
       if (pa !== pb) return pa ? -1 : 1;
       return a.label.localeCompare(b.label);
     });
-  const pipeline = uniqueSorted([...runs.map(pipelineKey), ...known.pipelines]).map((v) => ({
+  const pipeline = uniqueSorted([
+    ...runs.filter((r) => !r.session).map(pipelineKey),
+    ...known.pipelines,
+  ]).map((v) => ({
     value: v,
     label: v === NONE ? "(unnamed)" : v,
   }));

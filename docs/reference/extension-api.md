@@ -301,6 +301,7 @@ The core asks `authorize` before it serves these reads (0.8, CORE-5), with the v
 | Read | Operation | Refused |
 | --- | --- | --- |
 | `GET /runs`, `/runs/reapable`, `/runs/costs`, `/runs/{id}/children` | `run` × `read`, targeted, per Run listed | the Run is absent |
+| a Run de session in any of these reads, `/runs/{id}…` and the Stats included (1.16) | `session` × `read` on its session, in its Projet, in place of `run` × `read`: the same as `GET /sessions/{id}/hosted` | as for a Run |
 | `GET /disk/health`, and so `pdo disk` (CORE-396) | `instance_settings` × `update`, no target, for the figures; then `run` × `read`, targeted, per Run listed | refused `instance_settings` × `update`: only `level`, `thresholds` and `measured_at` (no `filesystems`, no `runs`, no `runners`); refused `run` × `read`: the Run is absent |
 | any `GET /runs/{id}…` (detail, events, nodes, artifacts, diff, review comments, a node's pane…) | `run` × `read` on `{id}` | `403` `operation_refused` |
 | `/ws` | `run` × `read`, per Run a message is about (its events, `run_forgotten`, `operation_applied` on it or its nodes, its creation included), per connection (answer kept 5 s) | the message is not sent to that connection; a `trigger_fired` is sent without its `run_id` |
@@ -632,7 +633,7 @@ core's mechanisms (amendment #34):
   `configure_session(actor, key, HostedConfig)`, `zoom_session(actor, key, zoom)`,
   `type_in_session(actor, key, text)`, `forget_session(actor, key)`, `live_artifacts(key)`,
   `live_artifact(key, path)` (0.19), `hosted_path_refused()` (1.13),
-  `resume_session(actor, key, answer)` (1.15): have
+  `resume_session(actor, key, answer)` (1.17): have
   the core hold an agent session of the extension's own
   ([Sessions hébergées](#sessions-hébergées-019)).
 - `write_to_node(actor, NodeWrite)` (0.23): type a text into the session of a Node that waits
@@ -917,7 +918,7 @@ Pipeline of a person. The extension names it by a key of its own; the core recor
 across a restart of the daemon and publishes every change of its state. Since contract 1.13, a
 **Run de session** executes it: a Run of one interactive agent, which never completes. It takes a
 place like any Run, waits for one when there is none, and goes to the Runner the provider names;
-the gestures below stay its only ones, with [its Mise de côté](#a-session-set-aside-115). In a folder of the daemon's machine, the core **writes
+the gestures below stay its only ones, with [its Mise de côté](#a-session-set-aside-117). In a folder of the daemon's machine, the core **writes
 nothing**: no skill, no file, no hook, no branch, no worktree.
 
 ```rust
@@ -935,7 +936,17 @@ let session = host
   leaves the agent to the chain any Run resolves, naming one keeps the others at the harness's
   own defaults), `folder` ([where it works](#where-a-session-works-113)), `project` (its
   Projet, or none), `pilot_guard` (its [Garde de pilotage](#a-garde-de-pilotage), an Operation,
-  or none: `OpenSession::guarded_by`).
+  or none: `OpenSession::guarded_by`), `title` and `origin` (1.16, next).
+- **How people find it (1.16).** The Runs list leaves the sessions out until its filter « Sessions »
+  shows them, and the Stats give their cost apart, by what opened them. The core names no
+  extension: it shows what `OpenSession` declares. `titled("Sketch to spec")` is the name of the
+  session on its row and its page (its `key` without one). `opened_from(origin)` says what opened
+  it, with a `SessionOrigin`: its `kind` (« Board », the same word for all of them, by which the
+  Stats add up), its `name` (« Sprint »; none when there is only one) and its `link`, a deep link
+  of the interface (`#/ext/…`, `#/runs/…`) the page offers as « Open the Board ». Without an
+  origin, it reads as the extension's id. The three are frozen at the opening, and shown to
+  whoever may read the session. A blank text, one over 80 characters or a link that is not a deep
+  link is refused, `400`.
 - **Opening** asks the Operation `session` × `open` (untargeted, in its Projet), resolves the
   folder (`400` when it is relative, missing, or a `project_repo` without a Projet or a
   repository) and the harness (`400` for one the core does not know), then creates its Run, which
@@ -961,8 +972,8 @@ let session = host
   `started_by`, `state` (`starting`, `running`, `awaiting_user`, `ended`), `end_reason`
   (`terminated` or `exited`), `wait_message` (while `awaiting_user`, what its agent said it
   waits for; absent otherwise, and when it only ended its turn), `waiting` (1.13: why it is not
-  started yet, or since 1.15 not resumed yet, while it waits for a place; absent otherwise),
-  `set_aside` (1.15: [set aside](#a-session-set-aside-115), and how far its resume went; absent
+  started yet, or since 1.17 not resumed yet, while it waits for a place; absent otherwise),
+  `set_aside` (1.17: [set aside](#a-session-set-aside-117), and how far its resume went; absent
   otherwise), `question_hooks` (1.13: whether a question its agent asks in its
   harness's own dialog declares its wait by itself, below), `run_id` (1.13: the Run that executes
   it), `terminal_zoom` (its Zoom du terminal, in percent, 100 for a new
@@ -983,7 +994,7 @@ let session = host
   conversation** when its harness re-enters one by the identity pinned at its launch (`claude`,
   `copilot`, `pi`), its harness did not change and the conversation was written (an agent nobody
   ever spoke to starts anew): it reads nothing again, and its model and
-  effort, as now configured, are re-posed. It is `awaiting_user` at once (1.15): its last turn is
+  effort, as now configured, are re-posed. It is `awaiting_user` at once (1.17): its last turn is
   over. Otherwise (a harness that pins no identity, another
   harness) it starts a new conversation and reads the extensions' text and its `prompt` again;
   never a blind continue. Same `id`, same terminal. `409` for a session
@@ -1022,7 +1033,7 @@ let session = host
   `running` again. `pdo wait-user` in a session that is not running exits `3`
   (`hosted_session_not_running`). The core tells the agent none of it: the extension's text
   does, if it wants the agent to wait.
-- **Its finished turn** (1.15): an agent whose turn is over and whom nobody answers waits for a
+- **Its finished turn** (1.17): an agent whose turn is over and whom nobody answers waits for a
   person, whether it says so or not. The harness's hook of the turn's end (`POST
   /sessions/<id>/wait-user/turn-ended`: `session` × `wait_user`, for the caller) makes it
   `awaiting_user`, without a `wait_message`; one that waits already, or is not running, is left
@@ -1070,7 +1081,7 @@ answers why now, `None` when one may be chosen: ask it before offering the choic
 kinds always open, so an extension that names none of them, or `project_repo`, needs no change.
 A session opened in such a folder runs on the daemon's machine, without a Sandbox.
 
-### A session set aside (1.15)
+### A session set aside (1.17)
 
 A session that waits for a person holds its place on a Runner for nothing. As a Run
 ([A Run set aside](#a-run-set-aside-adr-0133)), it gives that place back and resumes later where it
@@ -1159,7 +1170,7 @@ On the wire, the guard is the Operation as it serializes, its `resource` the wir
   Host or by its id: guard, then `session` × `type`, `configure` or `relaunch`; refused, nothing
   pasted, changed or relaunched: `403` through the Host, `403` by its id (`404` when the refusal
   is concealed).
-- **Setting it aside** and **resuming** it (1.15), through the Host or by its Run: guard, then
+- **Setting it aside** and **resuming** it (1.17), through the Host or by its Run: guard, then
   `session` × `set_aside` or `resume`. **Answering** it by its Run, or writing in its terminal by
   its Run: guard, then `session` × `type`. A provider of Runners that sets it aside has no Actor:
   the guard is not asked.
@@ -1924,8 +1935,8 @@ Pipeline Manager's), then tells you to `forget` the Run and asks the waiting Run
 `runner_place_freed` does). Its nodes still wait for a person, marked set aside (`set_aside: true`
 on the node, `set_aside: {since, runner, runner_name, phase, …}` on the Run in `GET /runs` and
 `GET /runs/{id}`, and on `/ws`); its status, its alerts and the Inbox do not change. A restart of
-the daemon reads it back as it was. A Run de session is set aside the same way since contract 1.15:
-[A session set aside](#a-session-set-aside-115) says what its extension reads.
+the daemon reads it back as it was. A Run de session is set aside the same way since contract 1.17:
+[A session set aside](#a-session-set-aside-117) says what its extension reads.
 
 - **`Host::set_aside_run(SetAsideRequest) -> SettingAside`**: set the Run aside. A future, `Ok(())`
   once it is, or `Err(SetAsideRefusal { code, reason, node_id })`, the Run left as it was on its

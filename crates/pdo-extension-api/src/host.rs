@@ -257,7 +257,7 @@ pub trait Host: Send + Sync {
     }
 
     /// Resume the Session hébergée `key` of the calling extension, set aside
-    /// ([`HostedSession::set_aside`]), on behalf of `actor` (contract 1.15): the Operation `session`
+    /// ([`HostedSession::set_aside`]), on behalf of `actor` (contract 1.17): the Operation `session`
     /// × `resume` first. Its agent reads `answer` first, kept while no Runner has a place. Answers
     /// the session as it stands; `409` when not set aside or refused, `404` for a key it never
     /// gave. `503` by default.

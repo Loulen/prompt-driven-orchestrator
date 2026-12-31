@@ -27,6 +27,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Extension, Json, Router};
 use pdo_extension_api::Authorization;
+use pdo_kernel::authorization::Denied;
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind};
 use pdo_platform::Platform;
@@ -102,12 +103,19 @@ async fn ask(
             // The owner of a page unmounts it without the extensions.
             Authorization::Allow
         } else {
-            let placed_operation = placed(&asked, &actor, operation.clone()).await;
-            match asked.host.authorize(&actor, &placed_operation) {
-                Authorization::Deny {
-                    concealed: true, ..
-                } if placed_operation != operation => asked.host.authorize(&actor, &operation),
-                decision => decision,
+            match placed(&asked, &actor, operation.clone()).await {
+                // The core refuses it itself, whoever asks.
+                Err(denied) => Authorization::Deny {
+                    reason: denied.reason,
+                    sentence: denied.sentence,
+                    concealed: false,
+                },
+                Ok(placed) => match asked.host.authorize(&actor, &placed) {
+                    Authorization::Deny {
+                        concealed: true, ..
+                    } if placed != operation => asked.host.authorize(&actor, &operation),
+                    decision => decision,
+                },
             }
         };
         decisions.push(decision);
@@ -115,15 +123,20 @@ async fn ask(
     Json(Answer { decisions }).into_response()
 }
 
-/// `operation`, asked by `actor`, in the Projets the core would put it in,
-/// when it names none.
-async fn placed(asked: &Asked, actor: &Actor, operation: Operation) -> Operation {
-    if !operation.is_outside_projects() {
-        return operation;
+/// `operation`, asked by `actor`, as the core would ask it: in the Projets it
+/// would put it in, when it names none, and the housekeeping of a Run de
+/// session as the forgetting of its session.
+async fn placed(asked: &Asked, actor: &Actor, operation: Operation) -> Result<Operation, Denied> {
+    if let (ResourceKind::Run | ResourceKind::Node, Some(_)) =
+        (&operation.resource, &operation.target)
+    {
+        return asked.runs.as_asked(operation).await;
     }
-    match (&operation.resource, operation.target.clone()) {
+    if !operation.is_outside_projects() {
+        return Ok(operation);
+    }
+    Ok(match (&operation.resource, operation.target.clone()) {
         (ResourceKind::Project, Some(id)) => operation.in_projects([id]),
-        (ResourceKind::Run | ResourceKind::Node, Some(_)) => asked.runs.scoped(operation).await,
         (ResourceKind::Trigger, Some(_)) => asked.triggers.scoped(operation).await,
         (ResourceKind::PageMount, _) => {
             asked
@@ -133,7 +146,7 @@ async fn placed(asked: &Asked, actor: &Actor, operation: Operation) -> Operation
                 .await
         }
         _ => operation,
-    }
+    })
 }
 
 fn bad_request(message: String) -> Response {

@@ -159,6 +159,7 @@ use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::Actor;
 use pdo_run::application::ports::EventWindow;
 use pdo_run::domain::event::{Event, EventKind};
+use pdo_run::domain::session_run::scope::Sessions;
 use serde_json::Value;
 
 use super::absorptions::load_resolver;
@@ -279,6 +280,7 @@ impl ReadPerformance {
             to: &read.to,
             completed_only: false,
             runs: readable.as_ref(),
+            sessions: Sessions::Hidden,
         };
         let rows = self.events.run_starts(None, window).await.map_err(db)?;
 

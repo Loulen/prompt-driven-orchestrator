@@ -823,7 +823,7 @@ export interface HostedConfig {
   prompt?: string | null;
 }
 
-/** A Session hébergée set aside: its Run gave its place on a Runner back. Since 1.15. */
+/** A Session hébergée set aside: its Run gave its place on a Runner back. Since 1.17. */
 export interface HostedSetAside {
   since: string;
   /** `waiting`: its resume was asked, no Runner has a place. */
@@ -860,7 +860,7 @@ export interface HostedSession {
   wait_message?: string | null;
   /** Why it is not started yet, while it is `starting` and waits for a place. Since 1.13. */
   waiting?: { reason: string; remedy?: string; link?: string; link_label?: string } | null;
-  /** While it is set aside: it holds no process and no place, still `awaiting_user`. Since 1.15. */
+  /** While it is set aside: it holds no process and no place, still `awaiting_user`. Since 1.17. */
   set_aside?: HostedSetAside | null;
   /** Whether a question its agent asks in its harness's own dialog puts it in
    *  `awaiting_user` by itself, and its answer lifts the wait. Since 1.13. */

@@ -2,7 +2,9 @@
 //! Triggers their reader may read, and the Performance memo spares a second
 //! fold when nothing moved.
 
+use pdo_extension_api::{OpenSession, SessionOrigin};
 use pdo_run::application::ports::{NodeStart, RunStart};
+use pdo_run::domain::session_run::SessionRun;
 use pdo_stats::application::performance::{PerformanceError, PerformanceRead};
 use pdo_stats::application::read_overview::{ReadError, StatsRead};
 
@@ -191,6 +193,52 @@ async fn the_rolled_up_cost_recomposes_the_cohort_by_root() {
     // The whole tree lands in its root's period.
     let buckets: Vec<&str> = rolled.by_period.iter().map(|p| p.bucket.as_str()).collect();
     assert_eq!(buckets, ["2026-07-15"]);
+}
+
+fn session_start(run_id: &str, name: &str, ts: &str) -> RunStart {
+    let open = OpenSession::agent(run_id)
+        .opened_from(SessionOrigin::new("Board").named(name).at("#/ext/test/1"));
+    RunStart {
+        run_id: run_id.into(),
+        ts: ts.into(),
+        bucket: None,
+        payload: serde_json::json!({
+            "pipeline_name": "session", "session": SessionRun::new("test", &open, None),
+        }),
+    }
+}
+
+/// The sessions outside pipelines are costed apart: neither « completed runs
+/// only » nor the roll-up touches them, and no Pipeline figure counts them.
+#[tokio::test]
+async fn the_cost_of_the_sessions_is_apart() {
+    let mut build = Build::default();
+    build.events.run_starts = vec![
+        run_start("r1", "p"),
+        session_start("s1", "Old", "2026-07-15T09:00:00Z"),
+        session_start("s2", "Sprint", "2026-07-15T10:00:00Z"),
+    ];
+    let world = build.world();
+    let read_cost = world.stats.read_cost();
+    let completed = StatsRead {
+        completed_only: true,
+        ..read("day")
+    };
+    for cost in [
+        read_cost.execute(&LOCAL, &read("day")).await.unwrap(),
+        read_cost.execute(&LOCAL, &completed).await.unwrap(),
+        read_cost
+            .execute_rolled_up(&LOCAL, &read("day"))
+            .await
+            .unwrap(),
+    ] {
+        let ids: Vec<&str> = cost.by_pipeline.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["p"]);
+        let openers = &cost.sessions.by_opener;
+        assert_eq!((openers.len(), openers[0].origins.len()), (1, 1));
+        assert_eq!(openers[0].kind, "Board");
+        assert_eq!(openers[0].origins[0].name, "Sprint", "its current name");
+    }
 }
 
 fn performance_read(refresh: bool) -> PerformanceRead {

@@ -1,13 +1,36 @@
 //! `pdo run list`: the Runs the daemon knows, archived ones included, over
-//! `GET /runs?archived=include`.
+//! `GET /runs?archived=include`. The sessions outside pipelines are left out
+//! unless asked for (`--sessions`).
 
 use anyhow::{Context, Result};
+use clap::ValueEnum;
 use serde_json::Value;
 
 use super::{cli_daemon_url, http_client};
 
-pub fn run_run_list(json: bool) -> Result<()> {
-    let (status, body) = daemon_get("/runs?archived=include")?;
+/// What `--sessions` adds to the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ListedSessions {
+    /// The sessions, with the Runs.
+    Shown,
+    /// The sessions alone.
+    Only,
+}
+
+impl ListedSessions {
+    /// Its value of the query `sessions`; left out, the daemon hides them.
+    fn asked(sessions: Option<Self>) -> &'static str {
+        match sessions {
+            None => "hidden",
+            Some(Self::Shown) => "shown",
+            Some(Self::Only) => "only",
+        }
+    }
+}
+
+pub fn run_run_list(json: bool, sessions: Option<ListedSessions>) -> Result<()> {
+    let asked = ListedSessions::asked(sessions);
+    let (status, body) = daemon_get(&format!("/runs?archived=include&sessions={asked}"))?;
     if !status.is_success() {
         anyhow::bail!("daemon returned {status}: {}", refusal_message(&body));
     }
@@ -53,7 +76,17 @@ pub(super) fn daemon_sentence(body: &str) -> Option<String> {
     })
 }
 
-/// One line per Run: `run_id  status  pipeline  name`, tab-separated.
+/// What opened a session: `kind · name`, as the Runs list writes it.
+fn opened_from(session: &Value) -> Option<String> {
+    let kind = session["kind"].as_str()?;
+    Some(match session["name"].as_str() {
+        Some(name) => format!("{kind} · {name}"),
+        None => kind.to_string(),
+    })
+}
+
+/// One line per Run: `run_id  status  pipeline  name`, tab-separated; a
+/// session outside pipelines names what opened it in place of its Pipeline.
 fn table(runs: &[Value]) -> String {
     let field = |run: &Value, key: &str| run[key].as_str().unwrap_or("").to_string();
     runs.iter()
@@ -62,7 +95,7 @@ fn table(runs: &[Value]) -> String {
                 "{}\t{}\t{}\t{}\n",
                 field(run, "run_id"),
                 field(run, "status"),
-                field(run, "pipeline_name"),
+                opened_from(&run["session"]).unwrap_or_else(|| field(run, "pipeline_name")),
                 field(run, "name"),
             )
         })
@@ -80,6 +113,31 @@ mod tests {
         })];
         assert_eq!(table(&runs), "r1\trunning\tp\tNightly\n");
         assert_eq!(table(&[]), "");
+    }
+
+    #[test]
+    fn a_session_names_what_opened_it() {
+        let session = |opener: Value| {
+            serde_json::json!({
+                "run_id": "s1", "status": "running", "pipeline_name": "session",
+                "name": "Help", "session": opener
+            })
+        };
+        let runs = [
+            session(serde_json::json!({ "kind": "Board", "name": "Sprint" })),
+            session(serde_json::json!({ "kind": "Desk" })),
+        ];
+        assert_eq!(
+            table(&runs),
+            "s1\trunning\tBoard · Sprint\tHelp\ns1\trunning\tDesk\tHelp\n"
+        );
+    }
+
+    #[test]
+    fn the_sessions_are_asked_for() {
+        assert_eq!(ListedSessions::asked(None), "hidden");
+        assert_eq!(ListedSessions::asked(Some(ListedSessions::Shown)), "shown");
+        assert_eq!(ListedSessions::asked(Some(ListedSessions::Only)), "only");
     }
 
     #[test]

@@ -28,6 +28,7 @@ use crate::application::paths::effective_repo_root;
 use crate::application::run_queue::{failure_payload, failure_sentence};
 use crate::domain::event::EventKind;
 use crate::domain::projection;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::{PreparationPhase, RunState, RunStatus};
 use crate::Runs;
 
@@ -190,7 +191,7 @@ impl Runs {
     /// (on a detached task each), or fails with why it cannot. None is left
     /// `Preparing`.
     pub async fn resume_preparing_runs(self: &Arc<Self>) {
-        let summaries = match self.store().summaries().await {
+        let summaries = match self.store().summaries(Sessions::Shown).await {
             Ok(summaries) => summaries,
             Err(e) => {
                 warn!("the Runs en préparation could not be read: {e:#}");

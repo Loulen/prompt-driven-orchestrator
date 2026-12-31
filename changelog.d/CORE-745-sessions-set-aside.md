@@ -15,5 +15,5 @@ api: minor
 - A session whose harness does not resume a conversation by its identity keeps its place, with the reason. On the machine
   of the daemon, nothing changes: no session is set aside there.
 - A pilot guard is asked too when someone answers a session by its Run.
-- Extension API: contract 1.15. `HostedSession::set_aside` says since when, from which Runner and how far the resume
+- Extension API: contract 1.17. `HostedSession::set_aside` says since when, from which Runner and how far the resume
   went; `Host::resume_session` resumes it, with an answer or without; `Host::set_aside_run` takes the Run of a session.

@@ -13,6 +13,7 @@ use crate::application::node::launch::{
 };
 use crate::domain::event::Event;
 use crate::domain::run_summary::RunSummary;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::{RunState, SetAsidePhase};
 use crate::Runs;
 
@@ -54,7 +55,7 @@ impl Runs {
     /// The place of each Run that waits for a Runner to resume, over every
     /// Run.
     pub async fn resume_ranks(&self) -> std::collections::HashMap<String, u32> {
-        match self.store().summaries().await {
+        match self.store().summaries(Sessions::Shown).await {
             Ok(summaries) => resume_ranks(&summaries),
             Err(e) => {
                 warn!("the Runs that wait to resume could not be read: {e:#}");

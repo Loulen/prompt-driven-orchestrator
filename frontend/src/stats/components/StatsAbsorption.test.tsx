@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { NO_SESSIONS_COST } from "../../test/statsCost";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -12,6 +13,7 @@ vi.mock("../api/absorptions", () => ({
 
 import StatsCharts from "./StatsCharts";
 import { ModalFrame } from "./StatsAbsorption";
+import { BehindContext } from "../../shared/lib/behindLayer";
 import { clickBackdrop } from "../../test/clickBackdrop";
 import { defaultAbsorbent } from "../model/statsAbsorption";
 import type { StatsAbsorbedMember } from "../../shared/generated/StatsAbsorbedMember";
@@ -298,6 +300,26 @@ describe("Stats absorption — the Combine modal (#890)", () => {
     expect(masterRow(22)).toHaveAttribute("data-checked", "false");
   });
 
+  it("behind New Run, leaves Escape to it and keeps the selection", async () => {
+    const user = userEvent.setup();
+    const ui = (behind: boolean) => (
+      <BehindContext value={behind}>
+        <StatsCharts tab="sessions" overview={overview([OTHER, OLD, NEW])} cost={null} costError={null} onAbsorptionsChanged={vi.fn()} />
+      </BehindContext>
+    );
+    const { rerender } = render(ui(false));
+    await ctrlClick(user, masterRow(22));
+    await ctrlClick(user, masterRow(12));
+    rerender(ui(true));
+    // `true`: nobody cancelled the key.
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true);
+    expect(screen.getByTestId("bulk-action-bar")).toBeInTheDocument();
+
+    rerender(ui(false));
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(false);
+    expect(screen.queryByTestId("bulk-action-bar")).not.toBeInTheDocument();
+  });
+
   it("shows a failed Combine in the modal instead of swallowing it", async () => {
     const user = userEvent.setup();
     combineMock.mockRejectedValue(new Error("daemon unreachable"));
@@ -472,6 +494,7 @@ describe("Stats absorption — Cost (#890)", () => {
     by_project: [{ ...row("prj", "Project"), pipelines: [] }],
     by_model: [],
     resolved: [],
+    sessions: NO_SESSIONS_COST,
   };
 
   it("carries the icon on the Pipeline axis and counts members in Runs", async () => {
@@ -789,6 +812,7 @@ describe("Stats absorption — Cost Nodes and Models (#892)", () => {
       modelRow("sonnet", 1),
     ],
     resolved: [],
+    sessions: NO_SESSIONS_COST,
   };
 
   it("selects Node rows in the Cost detail, never the Infrastructure bucket", async () => {
@@ -1121,6 +1145,7 @@ describe("Stats absorption — efforts of a model and couples of a Node (#906)",
       modelRow("claude-opus-5", [effortRow("high", "2026-09-19T00:00:00Z")]),
     ],
     resolved: [],
+    sessions: NO_SESSIONS_COST,
     ...extra,
   });
   const detailRow = (name: string) =>

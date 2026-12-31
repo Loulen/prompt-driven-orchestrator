@@ -53,6 +53,11 @@ impl Hosted {
     /// Publish the Artefacts live of every recorded session whose list
     /// changed since it was last published. Blocking: it reads the disk.
     pub fn scan_live(&self) {
+        // A session gone with its Run's archive says nothing more.
+        self.live_seen
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|id, _| self.registry.by_id(id).is_some());
         for record in self.registry.all() {
             let artifacts = self.live_of(&record);
             let changed = {

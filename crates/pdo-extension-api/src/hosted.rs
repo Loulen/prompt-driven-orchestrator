@@ -78,7 +78,7 @@ pub enum HostedState {
     Starting,
     Running,
     /// Its agent waits for a person: it declared it (`pdo wait-user`), asked
-    /// in a dialog of its harness, or (contract 1.15) ended its turn. Also the
+    /// in a dialog of its harness, or (contract 1.17) ended its turn. Also the
     /// state of a session set aside ([`HostedSession::set_aside`]).
     AwaitingUser,
     /// Over: see its [`EndReason`].
@@ -148,7 +148,7 @@ pub struct HostedSession {
     /// `None` once it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<WaitReason>,
-    /// Its Run is set aside (contract 1.15): the place it gave back, and how
+    /// Its Run is set aside (contract 1.17): the place it gave back, and how
     /// far its resume went. `None` for a session that holds its place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub set_aside: Option<HostedSetAside>,

@@ -237,9 +237,14 @@ impl Worked {
 
     /// Declares `ghost`, run by `binary`.
     fn ghost_is(&self, binary: &str) {
+        self.declares("ghost", binary);
+    }
+
+    /// Declares `harness`, a built-in one included, run by `binary`.
+    fn declares(&self, harness: &str, binary: &str) {
         let dir = self.home.path().join(".pdo/harnesses");
         std::fs::create_dir_all(&dir).unwrap();
-        let declared = GHOST.replace("BINARY", binary);
+        let declared = GHOST.replace("BINARY", binary).replace("ghost", harness);
         std::fs::write(dir.join("descriptors.yaml"), declared).unwrap();
     }
 
@@ -429,6 +434,8 @@ async fn a_session_another_interruption_left_alive_is_stopped_then_resumed() {
 #[tokio::test]
 async fn a_node_whose_harness_is_no_longer_known_restarts_and_says_why() {
     let worked = Worked::on("ghost").await;
+    // The restart falls back to `claude`, which this machine may not have.
+    worked.declares("claude", "sh");
     worked.session_dies();
     worked.interrupted("session_died", "gone").await;
     let body = worked.reopened("restart_with_artifacts").await;

@@ -42,6 +42,7 @@ mod required_input_laps;
 mod retry_item;
 mod retry_race;
 mod retry_stops;
+mod route_past_a_stop;
 mod run_projects;
 mod run_summary;
 mod scheduler;

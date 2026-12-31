@@ -113,9 +113,18 @@ pub async fn append_reopen(state: &Runs, ended: &state::RunState, command: &str)
 }
 
 /// The re-open a `force_route` embeds: the route already took back the skips it
-/// reaches, and the other branches are still not taken.
-pub(super) async fn append_reopen_for_route(state: &Runs, run_id: &str) -> Result<()> {
-    append_event(state, &reopen_event(run_id, "resume_run")).await?;
+/// reaches, and the other branches are still not taken. The nodes `still_stopped`
+/// are not run again.
+pub(super) async fn append_reopen_for_route(
+    state: &Runs,
+    run_id: &str,
+    still_stopped: &[String],
+) -> Result<()> {
+    let mut event = reopen_event(run_id, "resume_run");
+    if let Some(payload) = event.payload.as_mut().filter(|_| !still_stopped.is_empty()) {
+        payload[event::STILL_STOPPED] = serde_json::json!(still_stopped);
+    }
+    append_event(state, &event).await?;
     Ok(())
 }
 

@@ -18,3 +18,6 @@ level: minor
   starts a stopped node again.
 - A Run left waiting by a node its user stopped names that node ("blocked behind: ...") as soon as
   the last other node ends, instead of the loop or the node that comes after it.
+- A route forced in a Run that waits behind a node its user stopped leaves that node stopped: the
+  answer names it, and the Run waits for its user at once instead of reading "running" with nothing
+  at work. Forced in a cancelled Run, the route starts again the nodes the cancel stopped.

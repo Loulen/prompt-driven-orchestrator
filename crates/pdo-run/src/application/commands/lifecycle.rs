@@ -157,7 +157,7 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
 /// completion during a pause skipped (the auto-skip sweep, pending loop seeds,
 /// the completion gate). A no-op once the re-evaluation ended the Run. Returns
 /// `summary` with what the tick launched, so the answer names it.
-async fn drive_after_reopen(
+pub(super) async fn drive_after_reopen(
     state: &Runs,
     run_id: &str,
     mut summary: ReEvalSummary,

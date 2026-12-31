@@ -1,6 +1,6 @@
 //! `CommandIssued`: what the Pipeline Manager asked of the Run.
 
-use crate::domain::event::Event;
+use crate::domain::event::{Event, STILL_STOPPED};
 use crate::domain::state::*;
 
 use super::node_incident::skips_taken_back;
@@ -54,7 +54,9 @@ pub(super) fn apply_command_event(state: &mut RunState, event: &Event) {
             // A `Stopped` node goes the same way: it is not done, and the
             // reopen runs « the rest » again. Kept, it would re-park the Run
             // `run_stalled` behind it at once — the end a cancelled Run (whose
-            // cancel stops every live node) met on every reopen.
+            // cancel stops every live node) met on every reopen. The ones listed
+            // in [`STILL_STOPPED`] stay, for that very park: the command runs
+            // nothing of them again.
             //
             // Except a member of a collection fan-out, interrupted or stopped:
             // dropping it would drop its completed laps with it, and the region
@@ -70,11 +72,16 @@ pub(super) fn apply_command_event(state: &mut RunState, event: &Event) {
             //
             // The laps a dropped node had completed stay readable (CORE-643):
             // a Retry before it in its loop reads them.
+            let still_stopped = payload[STILL_STOPPED].as_array();
+            let is_still_stopped =
+                |id: &str| still_stopped.is_some_and(|ids| ids.iter().any(|v| v == id));
             let (invalidated, pruned_laps) = (&mut state.invalidated, &mut state.pruned_laps);
             state.nodes.retain(|id, n| {
                 let ended_undone =
                     matches!(n.status, NodeStatus::Interrupted | NodeStatus::Stopped);
-                let stays = !ended_undone || collection_members.contains(id);
+                let stays = !ended_undone
+                    || collection_members.contains(id)
+                    || (n.status == NodeStatus::Stopped && is_still_stopped(id));
                 if !stays {
                     invalidated.keep(n, pruned_laps);
                     pruned_laps.forget_node(id);

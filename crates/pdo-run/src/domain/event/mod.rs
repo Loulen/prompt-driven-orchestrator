@@ -24,6 +24,10 @@ pub const BACK: &str = "back";
 /// again.
 pub const RESET_NODES: &str = "reset_nodes";
 
+/// In the payload of the re-open a command embeds: the nodes their user stopped
+/// that stay stopped. Without it, a re-open runs every stopped node again.
+pub const STILL_STOPPED: &str = "still_stopped";
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[ts(export)]
 #[serde(rename_all = "snake_case")]

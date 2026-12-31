@@ -1,5 +1,6 @@
 import type { ReviewComment } from "../../shared/generated/ReviewComment";
 import type { Anchor } from "./drafts";
+import type { BoxMemory, NewBox } from "./openBoxes";
 
 /** CORE-239: what a sent card needs to say a comment is held on its way to the manager. */
 export interface SentDelivery {
@@ -25,18 +26,25 @@ export interface ReviewCommentsApi {
   sendDisabledReason: string | null;
   /** CORE-205: why the caller may not send on this Run; the Send buttons stay, greyed. */
   sendRefused?: string;
-  saveNew: (anchor: Anchor, text: string) => void;
-  sendNew: (anchor: Anchor, text: string) => void;
+  /** CORE-725: the new comments being written, at most one per file, and what the open boxes hold. */
+  newBoxes: NewBox[];
+  memory: BoxMemory;
+  /** Opens a new comment under a line of the mounted diff view `shownIn`. */
+  openNew: (anchor: Anchor, shownIn: object) => void;
+  /** Closes a new comment or the draft being edited, its text dropped. */
+  closeBox: (id: string) => void;
+  saveNew: (box: NewBox, text: string) => void;
+  sendNew: (box: NewBox, text: string) => void;
   editDraft: (key: string) => void;
   updateDraft: (key: string, text: string) => void;
-  cancelEdit: () => void;
   deleteDraft: (key: string) => void;
   /** Sends the text on screen when the draft is being edited (CORE-703). */
   sendDraft: (key: string) => void;
-  /** CORE-703: the text on screen in the draft's editor; `null` once that editor is gone. */
-  noteTyped: (key: string, text: string | null) => void;
   /** The `+` landed on a sent comment: nothing to open, the page explains. */
   sentLineClicked: () => void;
+  /** Whether a sent comment is folded to its header, and its header's click (CORE-725). */
+  folded: (comment: ReviewComment, outdated: boolean) => boolean;
+  toggleFold: (comment: ReviewComment, outdated: boolean) => void;
   /** #751: the human's decision on a sent comment. */
   resolve: (comment: ReviewComment) => void;
   reopen: (comment: ReviewComment) => void;

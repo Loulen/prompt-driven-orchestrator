@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useLocationContext } from "../../shared/extensions/catalogue";
 import type { ReviewComposerContext } from "../../shared/extensions/contract";
 import { useCompletion, type CompletionItem } from "../../shared/extensions/useCompletion";
 import type { RefPair } from "../../run/model/runRefs";
 import type { Anchor } from "../model/drafts";
 import { anchorLabel, readWip, sideLabel, writeWip } from "../model/drafts";
+import type { BoxMemory } from "../model/openBoxes";
 import CompletionList from "./CompletionList";
 import ReviewMarkdown from "./ReviewMarkdown";
 import { Refusable } from "./commentBits";
@@ -19,6 +20,11 @@ import { Refusable } from "./commentBits";
  * The half-typed text is mirrored to `sessionStorage` under `wipKey` on every
  * keystroke and cleared on save/cancel, so a stray reload never loses a remark.
  *
+ * CORE-725: the diff view mounts this editor again at each new diff, in the
+ * middle of a word. The page's `memory` holds its text, caret, tab and keyboard
+ * under `boxId`; the editor starts from them and never forgets them itself: the
+ * gestures that close the box do.
+ *
  * CORE-63: the extensions' sources of completion (`review/composer`) open their
  * list on their trigger; the list takes the arrows, Enter, Tab and Escape while
  * it is open. Without a source, the editor is unchanged.
@@ -30,6 +36,9 @@ interface Props {
   pair: RefPair;
   /** Editing an existing draft: its current text. */
   initial?: string;
+  /** The box this editor is on screen for, and where the page keeps what it holds. */
+  boxId: string;
+  memory: BoxMemory;
   /** The sessionStorage key of the work-in-progress text. */
   wipKey: string;
   /** Null when sending is allowed; else the reason shown as the button's title. */
@@ -39,14 +48,16 @@ interface Props {
   onSave: (text: string) => void;
   onSend: (text: string) => void;
   onCancel: () => void;
-  /** CORE-703: the text on screen after each change, `null` once the editor is gone. Keep it stable across renders. */
-  onText?: (text: string | null) => void;
 }
 
-export default function CommentEditor({ anchor, pair, initial, wipKey, sendDisabledReason, sendRefused, onSave, onSend, onCancel, onText }: Props) {
+export default function CommentEditor({ anchor, pair, initial, boxId, memory, wipKey, sendDisabledReason, sendRefused, onSave, onSend, onCancel }: Props) {
   const refused = sendDisabledReason ? undefined : sendRefused;
-  const [text, setText] = useState<string>(() => initial ?? readWip(wipKey));
-  const [tab, setTab] = useState<"write" | "preview">("write");
+  const [text, setText] = useState<string>(() => memory.get(boxId)?.text ?? initial ?? readWip(wipKey));
+  const [tab, setTab] = useState(() => memory.get(boxId)?.tab ?? "write");
+  const show = (next: typeof tab) => {
+    setTab(next);
+    memory.showTab(boxId, next);
+  };
   const ref = useRef<HTMLTextAreaElement | null>(null);
   const editing = initial !== undefined;
   const composerExtra = useMemo(
@@ -56,17 +67,23 @@ export default function CommentEditor({ anchor, pair, initial, wipKey, sendDisab
   const composerContext = useLocationContext<ReviewComposerContext>("review/composer", composerExtra);
   const completion = useCompletion("review/composer", composerContext);
 
-  useEffect(() => {
-    const t = window.setTimeout(() => ref.current?.focus(), 0);
-    return () => window.clearTimeout(t);
-  }, []);
-
-  useEffect(() => () => onText?.(null), [onText]);
+  // As the field enters the page and right before it leaves it: no key is lost in between.
+  const field = useCallback(
+    (el: HTMLTextAreaElement) => {
+      ref.current = el;
+      const leave = memory.enter(boxId, el);
+      return () => {
+        ref.current = null;
+        leave();
+      };
+    },
+    [memory, boxId],
+  );
 
   const change = (v: string) => {
     setText(v);
     writeWip(wipKey, v);
-    onText?.(v);
+    memory.type(boxId, v);
   };
   const clearWip = () => writeWip(wipKey, "");
   const pickSuggestion = (item: CompletionItem) => {
@@ -111,7 +128,7 @@ export default function CommentEditor({ anchor, pair, initial, wipKey, sendDisab
             type="button"
             role="tab"
             aria-selected={tab === "write"}
-            onClick={() => setTab("write")}
+            onClick={() => show("write")}
             data-testid="review-editor-write"
             className={`text-2xs cursor-pointer px-2 py-px ${tab === "write" ? "bg-surface-2 text-text" : "text-text-3 hover:text-text-2"}`}
           >
@@ -121,7 +138,7 @@ export default function CommentEditor({ anchor, pair, initial, wipKey, sendDisab
             type="button"
             role="tab"
             aria-selected={tab === "preview"}
-            onClick={() => setTab("preview")}
+            onClick={() => show("preview")}
             data-testid="review-editor-preview"
             className={`text-2xs cursor-pointer border-l border-line-strong px-2 py-px ${tab === "preview" ? "bg-surface-2 text-text" : "text-text-3 hover:text-text-2"}`}
           >
@@ -132,13 +149,14 @@ export default function CommentEditor({ anchor, pair, initial, wipKey, sendDisab
 
       {tab === "write" ? (
         <textarea
-          ref={ref}
+          ref={field}
           value={text}
           onChange={(e) => {
             change(e.target.value);
             completion.update(e.target.value, e.target.selectionStart ?? e.target.value.length);
           }}
           onClick={(e) => completion.update(e.currentTarget.value, e.currentTarget.selectionStart ?? 0)}
+          onFocus={() => memory.used(boxId)}
           onBlur={completion.close}
           onKeyUp={(e) => {
             // The caret moved without a change: the list follows it.

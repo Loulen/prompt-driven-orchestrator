@@ -13,6 +13,8 @@ interface Props {
   tipMoved: boolean;
   nodeDelivered: { nodeId: string; iter: number } | null;
   reload: () => void;
+  /** CORE-725: the new diff is on its way, the old one still on screen. */
+  reloading: boolean;
   sendDisabledReason: string | null;
   notice: string | null;
   setNotice: (notice: string | null) => void;
@@ -35,6 +37,7 @@ export default function ReviewBanners({
   tipMoved,
   nodeDelivered,
   reload,
+  reloading,
   sendDisabledReason,
   notice,
   setNotice,
@@ -54,9 +57,10 @@ export default function ReviewBanners({
           <button
             type="button"
             onClick={reload}
+            aria-disabled={reloading || undefined}
             className="cursor-pointer rounded border border-st-running/50 px-2 py-px hover:bg-st-running/20"
           >
-            Reload
+            {reloading ? "Reloading…" : "Reload"}
           </button>
           <span className="text-text-3">Your scroll position is kept.</span>
         </div>
@@ -71,9 +75,10 @@ export default function ReviewBanners({
           <button
             type="button"
             onClick={reload}
+            aria-disabled={reloading || undefined}
             className="cursor-pointer rounded border border-line-strong px-2 py-px hover:bg-hover"
           >
-            Reload
+            {reloading ? "Reloading…" : "Reload"}
           </button>
         </div>
       )}

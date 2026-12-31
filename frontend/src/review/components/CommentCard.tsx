@@ -52,6 +52,9 @@ interface Props {
   onEdit: () => void;
   onDelete: () => void;
   onSend: () => void;
+  /** Sent cards only (CORE-725): folded to its header, and the header's click. */
+  folded?: boolean;
+  onToggle?: () => void;
   /** #751 — sent cards only. Replies this browser has not seen yet (the last N rows). */
   unread?: number;
   /** A reply just landed over the WebSocket: outline flash. */
@@ -83,6 +86,8 @@ export default function CommentCard({
   onEdit,
   onDelete,
   onSend,
+  folded = false,
+  onToggle,
   unread = 0,
   flash = false,
   deciding = false,
@@ -112,6 +117,8 @@ export default function CommentCard({
         label={label}
         body={body}
         pairLabel={pairLabel}
+        folded={folded}
+        onToggle={onToggle}
         unread={unread}
         flash={flash}
         deciding={deciding}

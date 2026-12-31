@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReviewComment } from "../../shared/generated/ReviewComment";
+import { foldChoice, isFolded } from "../model/commentStatus";
+import type { FoldChoice } from "../model/commentStatus";
 import { SHOW_OUTDATED_KEY } from "../model/entries";
 import { readDrafts, writeDrafts } from "../model/drafts";
 import type { ReviewDraft } from "../model/drafts";
@@ -31,8 +34,8 @@ function useStoredToggle(key: string): [boolean, () => void] {
 
 /**
  * What the Review page keeps about its comments (#750, #751, #752): the drafts
- * of this browser (localStorage per Run), the one opened for edit and the text
- * typed in it, the ones travelling in a send, the Resolve / Reopen in flight,
+ * of this browser (localStorage per Run), the one opened for edit (its text on
+ * screen is `useReviewBoxes`'), the comments folded or unfolded by hand, the ones travelling in a send, the Resolve / Reopen in flight,
  * what this browser had seen BEFORE the page opened (the unread dots read
  * against it), the eye toggles (resolved, outdated), the `c` / `C` cursor and
  * the toast.
@@ -40,8 +43,8 @@ function useStoredToggle(key: string): [boolean, () => void] {
 export function useReviewCommentState(runId: string) {
   const [drafts, setDrafts] = useState<ReviewDraft[]>(() => readDrafts(runId));
   const currentDrafts = useRef(drafts);
-  const typedText = useRef<{ key: string; text: string } | null>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [folds, setFolds] = useState<ReadonlyMap<string, FoldChoice>>(() => new Map());
   const [sendingKeys, setSendingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [startingManager, setStartingManager] = useState(false);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
@@ -73,17 +76,16 @@ export function useReviewCommentState(runId: string) {
     },
     [runId],
   );
-  /** The text on screen of the draft being edited; `null` once its editor is gone. */
-  const noteTyped = useCallback((key: string, text: string | null) => {
-    if (text !== null) typedText.current = { key, text };
-    else if (typedText.current?.key === key) typedText.current = null;
+  /** The header's click: the choice outlives the card, which the diff view mounts again (CORE-725). */
+  const toggleFold = useCallback((c: ReviewComment, outdated: boolean) => {
+    setFolds((cur) => new Map(cur).set(c.id, foldChoice(c, !isFolded(cur.get(c.id), c, outdated))));
   }, []);
 
   return {
     drafts,
     changeDrafts,
-    typedText,
-    noteTyped,
+    folds,
+    toggleFold,
     editingKey,
     setEditingKey,
     sendingKeys,

@@ -10,8 +10,9 @@ import { mappingsOf, remapSummary, sentEntriesForPair } from "../model/entries";
 import type { MappingMap } from "../model/entries";
 
 /**
- * The loaded diff, tagged with the key it was fetched for (`from|to|reloadTick`):
- * a key mismatch *is* the loading state, so no effect ever writes "loading".
+ * The loaded diff, tagged with the key it was fetched for
+ * (`repo|from|to|reloadTick`): a key mismatch *is* the loading state, so no
+ * effect ever writes "loading".
  */
 export type Load =
   | { kind: "none" }
@@ -31,7 +32,13 @@ interface Args {
   refsSettled: boolean;
   /** CORE-384: the repository on display — a writable secondary's alias, `null` for the primary. */
   repo?: string | null;
+  /** CORE-725: a reload failed, the diff it was to replace is still on screen. Keep it stable across renders. */
+  onReloadFailed: (message: string) => void;
 }
+
+const pairKeyOf = (repo: string | null, from: string, to: string) => `${repo ?? ""}|${from}|${to}`;
+/** Whether `load` was fetched for this pair, by any of its reloads. */
+const isOf = (load: Load, pairKey: string) => "key" in load && load.key.slice(0, load.key.lastIndexOf("|")) === pairKey;
 
 /**
  * The structured diff of the displayed pair (#748, #749), and the daemon's
@@ -40,9 +47,15 @@ interface Args {
  * (a send, a replay). Keyed like the diff so a pair change never shows a stale
  * mapping: a key mismatch reads as "not mapped yet". After a re-map, a note
  * says `1 comment moved · 1 outdated` for a few seconds.
+ *
+ * CORE-725: a reload of the same pair leaves the diff on screen until the new
+ * one is in (`reloading`); one that fails leaves it there for good.
  */
-export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, reloadTick, refsSettled, repo = null }: Args) {
+export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, reloadTick, refsSettled, repo = null, onReloadFailed }: Args) {
   const [load, setLoad] = useState<Load>({ kind: "none" });
+  /** What `load` is, for the answers that come later. */
+  const loadRef = useRef(load);
+  const [failedReload, setFailedReload] = useState<string | null>(null);
   const [tipMoved, setTipMoved] = useState(false);
   const [mappings, setMappings] = useState<{ key: string; map: MappingMap } | null>(null);
   const [remapNote, setRemapNote] = useState<string | null>(null);
@@ -55,12 +68,16 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
   const noRepo = run?.no_repo === true;
   const sameRef = pair.from === pair.to;
   const { from: pairFrom, to: pairTo } = pair;
-  const loadKey = `${repo ?? ""}|${pairFrom}|${pairTo}|${reloadTick}`;
+  const pairKey = pairKeyOf(repo, pairFrom, pairTo);
+  const loadKey = `${pairKey}|${reloadTick}`;
   const { from: defaultFrom, to: defaultTo } = defaults;
   useEffect(() => {
     if (isArchived || noRepo || sameRef || !refsSettled) return;
     let stale = false;
-    const key = `${repo ?? ""}|${pairFrom}|${pairTo}|${reloadTick}`;
+    const settle = (next: Load) => {
+      loadRef.current = next;
+      setLoad(next);
+    };
     // The daemon's own default source is the fork point: the remote branche
     // source (`upstream`), the page's default when the Run has one, is named.
     const query =
@@ -72,33 +89,39 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
         if (stale) return;
         sigAtLoad.current = runRef.current ? deliverySignature(runRef.current.nodes) : null;
         setTipMoved(false);
-        setLoad({ kind: "ready", key, diff: d });
+        settle({ kind: "ready", key: loadKey, diff: d });
       })
       .catch((e: unknown) => {
         if (stale) return;
         const status = (e as { status?: number })?.status;
-        setLoad({ kind: "error", key, message: e instanceof Error ? e.message : String(e), status });
+        const message = e instanceof Error ? e.message : String(e);
+        if (loadRef.current.kind === "ready" && isOf(loadRef.current, pairKey)) {
+          setFailedReload(loadKey);
+          onReloadFailed(message);
+        } else settle({ kind: "error", key: loadKey, message, status });
       });
     return () => {
       stale = true;
     };
-  }, [runId, repo, pairFrom, pairTo, reloadTick, isArchived, noRepo, sameRef, refsSettled, defaultFrom, defaultTo, runRef, sigAtLoad]);
-  /** What the current key has: the loaded diff, an error, or nothing yet; a Run sans dépôt, none ever. */
+  }, [runId, repo, pairFrom, pairTo, pairKey, loadKey, onReloadFailed, isArchived, noRepo, sameRef, refsSettled, defaultFrom, defaultTo, runRef, sigAtLoad]);
+  /** What the pair has: its last loaded diff, the error of this load, or nothing yet; a Run sans dépôt, none ever. */
   const current = useMemo<Load>(
     () =>
       noRepo
         ? { kind: "no_repo" }
-        : (load.kind === "ready" || load.kind === "error") && load.key === loadKey
+        : (load.kind === "ready" && isOf(load, pairKey)) || (load.kind === "error" && load.key === loadKey)
           ? load
           : { kind: "none" },
-    [load, loadKey, noRepo],
+    [load, loadKey, pairKey, noRepo],
   );
+  const reloading = !isArchived && current.kind === "ready" && current.key !== loadKey && failedReload !== loadKey;
 
   const commentIdsSig = (run?.review_comments ?? []).map((c) => c.id).join(",");
-  const mappingKey = `${loadKey}|${commentIdsSig}`;
-  const diffReady = current.kind === "ready";
+  /** The diff on screen, never the one still loading: comments are mapped onto what is read. */
+  const shownKey = current.kind === "ready" ? current.key : null;
+  const mappingKey = `${shownKey}|${commentIdsSig}`;
   useEffect(() => {
-    if (!diffReady || !commentIdsSig) return;
+    if (shownKey === null || !commentIdsSig) return;
     let stale = false;
     const pair = { from: pairFrom, to: pairTo, ...(repo ? { repo } : {}) };
     fetchReviewComments(runId, pair)
@@ -120,9 +143,9 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
     return () => {
       stale = true;
     };
-  }, [runId, repo, pairFrom, pairTo, diffReady, commentIdsSig, mappingKey]);
+  }, [runId, repo, pairFrom, pairTo, shownKey, commentIdsSig, mappingKey]);
   const activeMappings = mappings && mappings.key === mappingKey ? mappings.map : undefined;
   useEffect(() => () => window.clearTimeout(remapTimer.current), []);
 
-  return { shown: current, isArchived, sameRef, tipMoved, setTipMoved, activeMappings, remapNote, pathOrderRef };
+  return { shown: current, reloading, isArchived, sameRef, tipMoved, setTipMoved, activeMappings, remapNote, pathOrderRef };
 }

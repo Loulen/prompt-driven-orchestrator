@@ -74,6 +74,14 @@ export function useReviewLayout(files: DiffFile[], viewed?: ReadonlySet<string>)
     else next.add(path);
     setCollapsed(next);
   };
+  /** Unfolds `paths` where only the default folding hides them (CORE-725); a file folded by hand stays so. */
+  const unfoldDefault = useCallback(
+    (paths: string[]) => {
+      if (collapsed !== null || !paths.some((p) => collapsedSet.has(p))) return;
+      setCollapsed(new Set([...collapsedSet].filter((p) => !paths.includes(p))));
+    },
+    [collapsed, collapsedSet],
+  );
   const collapseAll = () => {
     const anyOpen = files.some((f) => !collapsedSet.has(filePath(f)));
     setCollapsed(anyOpen ? new Set(files.map(filePath)) : new Set());
@@ -253,6 +261,7 @@ export function useReviewLayout(files: DiffFile[], viewed?: ReadonlySet<string>)
     collapsedSet,
     toggleFile,
     collapseAll,
+    unfoldDefault,
     resetForPair,
     scrollTop,
     currentIdx,

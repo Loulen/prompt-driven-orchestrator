@@ -16,9 +16,13 @@ l'opérateur » ne tenait que si l'écart était visible ; il ne l'était pas.
 
 **1. Le daemon parle au remote, mais seulement en lecture et sur intention humaine.** Le formulaire
 fetch à l'ouverture et au changement de dépôt ; le bouton de synchro refetch. Un Trigger fetch avant
-de couper. Le fetch est non interactif (pas de prompt d'identifiants), borné dans le temps, un seul
-en vol par dépôt ; son échec dégrade l'écart en « inconnu, daté du dernier fetch réussi » et ne
-bloque jamais un lancement — un dépôt sans remote reste un cas légitime. Écarté : un fetch
+de couper. L'archivage d'un Run (et son `--dry-run`, `pdo run retry`, `pdo reap`) fetch avant de
+refuser un travail pour « non fusionné », et seulement dans ce cas : la fusion a pu avoir lieu sur le
+remote depuis le dernier fetch (ADR-0142). Le fetch est non interactif (pas de prompt
+d'identifiants), borné dans le temps (20 s, 10 s pour l'archivage), un seul en vol par dépôt ; son
+échec dégrade l'écart en « inconnu, daté du dernier fetch réussi » et ne bloque jamais un lancement
+(un archivage reste refusé, avec la date de ce dernier fetch) ; un dépôt sans remote reste un cas
+légitime. Écarté : un fetch
 périodique en tâche de fond (du réseau sur le dépôt des gens sans qu'ils l'aient demandé) ; un fetch
 à l'affichage d'un Run (ouvrir une page ne déclenche pas de réseau).
 

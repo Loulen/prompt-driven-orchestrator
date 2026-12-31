@@ -20,6 +20,7 @@ pub mod scaffold;
 pub mod worktrees;
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use pdo_kernel::extension_host::GitCredentials;
 
@@ -47,8 +48,13 @@ impl Git for GitCli {
         &'a self,
         repo: &'a Path,
         credentials: &'a GitCredentials,
+        within: Duration,
     ) -> BoxFuture<'a, Option<FetchError>> {
-        Box::pin(fetch::fetch_all_remotes(repo, &credentials.env))
+        Box::pin(fetch::fetch_all_remotes_within(
+            repo,
+            &credentials.env,
+            within,
+        ))
     }
 
     fn default_source(&self, repo: &Path, fixed: Option<&str>) -> DefaultSource {

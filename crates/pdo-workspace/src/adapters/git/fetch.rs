@@ -5,16 +5,15 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use tokio::time::{timeout_at, Instant};
+
+use crate::application::FETCH_TIMEOUT;
 use crate::domain::branches::{classify_fetch_error, FetchError, FetchErrorKind};
 
 use super::branches::git_remote_names;
 use super::repository::git_common_dir;
-
-/// How long a fetch may take before it is abandoned (spec #801: "de l'ordre de vingt
-/// secondes"). The form fetches on open, so an unreachable remote must not keep a
-/// spinner alive for git's own (unbounded) patience.
-const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// `FETCH_HEAD` as it stood before a fetch attempt, so a failed attempt can put it
 /// back exactly as it was (#802).
@@ -60,15 +59,16 @@ impl FetchHeadSnapshot {
     }
 }
 
-/// A fetch in flight: its repo, and a digest of the environment it runs with,
-/// so two callers with different credentials never share one outcome (the
-/// digest keeps no value of the environment in memory).
+/// A fetch in flight: its repo, and a digest of the environment it runs with
+/// and of its bound, so two callers with different credentials, or with
+/// different patience, never share one outcome (the digest keeps no value of
+/// the environment in memory).
 pub type FlightKey = (PathBuf, u64);
 
 /// The outcome slot of a fetch in flight.
 type Flight = tokio::sync::watch::Receiver<Option<Option<FetchError>>>;
 
-/// The in-flight fetch of each repo and environment, so concurrent callers
+/// The in-flight fetch of each repo, environment and bound, so concurrent callers
 /// **join** the running one instead of starting a second (spec #801). The value
 /// is the outcome slot the leader publishes into; followers clone the receiver
 /// and await it.
@@ -97,11 +97,18 @@ fn repo_lock(repo: &Path) -> std::sync::Arc<tokio::sync::Mutex<()>> {
         .clone()
 }
 
-/// The flight `repo` fetched with `env` joins.
-fn flight_key(repo: &Path, env: &BTreeMap<String, String>) -> FlightKey {
+/// The flight `repo` fetched with `env`, `within` that long, joins.
+fn flight_key(repo: &Path, env: &BTreeMap<String, String>, within: Duration) -> FlightKey {
     let mut hasher = DefaultHasher::new();
     env.hash(&mut hasher);
+    within.hash(&mut hasher);
     (repo.to_path_buf(), hasher.finish())
+}
+
+/// [`fetch_all_remotes_within`] the bound of a fetch someone waits for in a
+/// form, [`FETCH_TIMEOUT`].
+pub async fn fetch_all_remotes(repo: &Path, env: &BTreeMap<String, String>) -> Option<FetchError> {
+    fetch_all_remotes_within(repo, env, FETCH_TIMEOUT).await
 }
 
 /// Fetch every remote of `repo` with `env` added to git's environment (the
@@ -111,23 +118,37 @@ fn flight_key(repo: &Path, env: &BTreeMap<String, String>) -> FlightKey {
 ///
 /// Read-only and **non-interactive by construction**: `GIT_TERMINAL_PROMPT=0` plus a
 /// batch-mode ssh, so a missing credential fails with git's own message instead of
-/// hanging on a prompt nobody can see (the precedent of `clone::clone_shallow`). Bounded by
-/// `FETCH_TIMEOUT`. Never pushes, merges or rebases — that is the whole of ADR-0070 §2.
+/// hanging on a prompt nobody can see (the precedent of `clone::clone_shallow`).
+/// Never pushes, merges or rebases — that is the whole of ADR-0070 §2.
 ///
-/// Only ONE fetch per repo and environment runs at a time: the form fetches on open
-/// and on repo change, and the sync popover refetches, so three overlapping asks on
-/// the same repo are routine. The second and third await the first's outcome. A
-/// fetch of the same repo with another environment waits for it, then runs.
+/// `within` bounds the whole call: the wait for another fetch of the repo, the
+/// fetch, and what is learned of its remotes after it. A caller that wants a
+/// shorter bound passes it here, never by dropping this future: a dropped
+/// fetch kills git without putting `FETCH_HEAD` back.
+///
+/// Only ONE fetch per repo, environment and bound runs at a time: the form
+/// fetches on open and on repo change, and the sync popover refetches, so three
+/// overlapping asks on the same repo are routine. The second and third await the first's outcome. A
+/// fetch of the same repo with another environment or bound waits for it, then
+/// runs with what is left of its own bound.
 ///
 /// A leader whose future is dropped mid-fetch (its HTTP client went away) releases
 /// its flight on the way out, and its followers start over: one of them leads the
 /// next fetch. Without that, every later fetch of the repo would join a dead flight.
-pub async fn fetch_all_remotes(repo: &Path, env: &BTreeMap<String, String>) -> Option<FetchError> {
+pub async fn fetch_all_remotes_within(
+    repo: &Path,
+    env: &BTreeMap<String, String>,
+    within: Duration,
+) -> Option<FetchError> {
     enum Role {
         Leader(tokio::sync::watch::Sender<Option<Option<FetchError>>>),
         Follower(tokio::sync::watch::Receiver<Option<Option<FetchError>>>),
     }
-    let key = flight_key(repo, env);
+    let bound = Bound {
+        within,
+        deadline: Instant::now() + within,
+    };
+    let key = flight_key(repo, env, within);
     loop {
         let role = {
             let mut map = fetch_in_flight().lock().unwrap_or_else(|p| p.into_inner());
@@ -147,8 +168,12 @@ pub async fn fetch_all_remotes(repo: &Path, env: &BTreeMap<String, String>) -> O
                 let flight = FlightRelease(&key);
                 let outcome = {
                     let lock = repo_lock(repo);
-                    let _one_at_a_time = lock.lock().await;
-                    run_git_fetch(repo, env).await
+                    let turn = timeout_at(bound.deadline, lock.lock()).await;
+                    match turn {
+                        Ok(_one_at_a_time) => run_git_fetch(repo, env, bound).await,
+                        // Before git ran: nothing to put back.
+                        Err(_) => Some(bound.exceeded()),
+                    }
                 };
                 // Leave the map BEFORE publishing, so a caller arriving after the result
                 // starts a fresh fetch rather than joining a finished one. Followers that
@@ -191,9 +216,29 @@ impl Drop for FlightRelease<'_> {
     }
 }
 
+/// How long a call may take, and when that ends.
+#[derive(Clone, Copy)]
+struct Bound {
+    within: Duration,
+    deadline: Instant,
+}
+
+impl Bound {
+    fn exceeded(&self) -> FetchError {
+        FetchError {
+            kind: FetchErrorKind::Timeout,
+            message: format!("git fetch did not finish within {}s", self.within.as_secs()),
+        }
+    }
+}
+
 /// The fetch itself, with no in-flight bookkeeping. Split out so the join logic above
-/// stays readable, and so tests can drive a real `git fetch` against a bare origin.
-pub async fn run_git_fetch(repo: &Path, env: &BTreeMap<String, String>) -> Option<FetchError> {
+/// stays readable.
+async fn run_git_fetch(
+    repo: &Path,
+    env: &BTreeMap<String, String>,
+    bound: Bound,
+) -> Option<FetchError> {
     match git_remote_names(repo) {
         // A repo with no remote is a legitimate case, not a failure to report as one:
         // named so the popover can say "no remote" instead of quoting git at the user.
@@ -238,9 +283,9 @@ pub async fn run_git_fetch(repo: &Path, env: &BTreeMap<String, String>) -> Optio
         }
     };
 
-    match tokio::time::timeout(FETCH_TIMEOUT, spawned.wait_with_output()).await {
+    match timeout_at(bound.deadline, spawned.wait_with_output()).await {
         Ok(Ok(output)) if output.status.success() => {
-            learn_remote_heads(repo, env).await;
+            learn_remote_heads(repo, env, bound.deadline).await;
             None
         }
         Ok(Ok(output)) => {
@@ -259,13 +304,7 @@ pub async fn run_git_fetch(repo: &Path, env: &BTreeMap<String, String>) -> Optio
             kind: FetchErrorKind::Failed,
             message: format!("git fetch failed: {e}"),
         }),
-        Err(_) => failed(FetchError {
-            kind: FetchErrorKind::Timeout,
-            message: format!(
-                "git fetch did not finish within {}s",
-                FETCH_TIMEOUT.as_secs()
-            ),
-        }),
+        Err(_) => failed(bound.exceeded()),
     }
 }
 
@@ -273,9 +312,9 @@ pub async fn run_git_fetch(repo: &Path, env: &BTreeMap<String, String>) -> Optio
 /// which branch is its default (`git remote set-head --auto`): a remote added
 /// with `git remote add` never learns it, and the default branche source
 /// (ADR-0117) reads it. Best
-/// effort, bounded by the fetch's own budget: a failure leaves the fallback on
+/// effort, within what the fetch left of its bound: a failure leaves the fallback on
 /// `main`/`master`.
-async fn learn_remote_heads(repo: &Path, env: &BTreeMap<String, String>) {
+async fn learn_remote_heads(repo: &Path, env: &BTreeMap<String, String>, deadline: Instant) {
     let Ok(remotes) = git_remote_names(repo) else {
         return;
     };
@@ -286,7 +325,7 @@ async fn learn_remote_heads(repo: &Path, env: &BTreeMap<String, String>) {
         let mut cmd = super::clone::network_git(&["remote", "set-head", &remote, "--auto"], env);
         cmd.current_dir(repo);
         if let Ok(child) = cmd.spawn() {
-            let _ = tokio::time::timeout(FETCH_TIMEOUT, child.wait_with_output()).await;
+            let _ = timeout_at(deadline, child.wait_with_output()).await;
         }
     }
 }

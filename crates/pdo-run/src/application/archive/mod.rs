@@ -9,6 +9,7 @@
 mod kept_transcript;
 mod preserve;
 pub mod queue;
+mod refresh;
 mod removal;
 mod retention;
 mod retry;
@@ -56,7 +57,8 @@ pub struct ArchiveOptions {
     /// Archive even a work not retained: it is lost.
     pub force: bool,
     /// Answer the verdict (`200`, the refusal's body with `dry_run` and
-    /// `retained`), touching nothing.
+    /// `retained`), archiving nothing; it may refresh the remote-tracking
+    /// refs, as the archive does before it refuses.
     pub dry_run: bool,
 }
 
@@ -88,8 +90,10 @@ pub async fn cleanup_run(state: &Arc<Runs>, run_id: &str) -> Response {
 /// Before anything is touched, the work of the whole cascade must be
 /// retained (ADR-0142): one Run
 /// whose work would be lost refuses it all, `409 work_not_retained` naming,
-/// by Run and repository, the commits and files. `force` archives anyway;
-/// `dry_run` answers the verdict and touches nothing.
+/// by Run and repository, the commits and files. A work not integrated is
+/// refused once its repository is fetched and the cascade checked again
+/// ([`refresh`]). `force` archives anyway; `dry_run` answers the same verdict
+/// and archives nothing.
 ///
 /// The answer comes once every Run of the cascade is `archived`, its sessions
 /// stopped: the teardowns (copies, then removals) are queued, so the disk is

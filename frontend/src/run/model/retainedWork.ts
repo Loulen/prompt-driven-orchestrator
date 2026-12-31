@@ -24,7 +24,7 @@ export interface RepoLoss {
   reason: LossReason;
   commits: LostCommit[];
   files: string[];
-  /** Why git (or the Runner) could not tell. */
+  /** Why git (or the Runner) could not tell; for `not_integrated`, why the remote could not be read. */
   detail?: string;
   /** The branch holding the work, when the daemon names it. */
   branch?: string;
@@ -152,7 +152,7 @@ export function runnerOf(repo: RepoLoss): string {
 export function reasonText(repo: RepoLoss): string {
   switch (repo.reason) {
     case "not_integrated":
-      return "not merged, no other branch holds its head";
+      return `not merged, no other branch holds its head${repo.detail ? `. ${repo.detail}` : ""}`;
     case "uncommitted":
       return "files not committed";
     case "unreadable":

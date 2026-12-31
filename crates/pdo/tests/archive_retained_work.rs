@@ -11,6 +11,12 @@
 //!   writable secondary, a Fusion git cannot read.
 //! - The cascade is checked whole: one child not retained refuses its parent.
 //! - `force` archives anyway; `pdo run archive` and `pdo reap` speak it.
+//! - A work merged on the remote after the last fetch is retained: refused as
+//!   not integrated, PDO fetches once and checks the whole cascade again
+//!   (`dry_run`, `retry_all` and `pdo reap` too). A fetch that fails keeps the
+//!   refusal and says so; any other verdict fetches nothing.
+
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
@@ -358,5 +364,330 @@ async fn a_work_squashed_on_the_remote_is_retained_while_the_local_source_lags()
 
     let (code, body) = cleanup(&daemon, &run_id, json!({})).await;
     assert_eq!(code, 200, "{body}");
+    wait_run_status(&daemon, &run_id, "archived").await;
+}
+
+/// A remote of a repository, and a checkout of its own someone else merges
+/// from: what lands there stays unknown to the repository until it fetches.
+struct Remote {
+    bare: PathBuf,
+    checkout: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+/// Give `repo` an `origin` its `main` tracks, never fetched from.
+fn remote_of(repo: &Path) -> Remote {
+    let dir = tempfile::tempdir().unwrap();
+    let bare = dir.path().join("remote.git");
+    let checkout = dir.path().join("checkout");
+    let bare_arg = bare.to_string_lossy().to_string();
+    git(
+        dir.path(),
+        &["init", "-q", "--bare", "-b", "main", &bare_arg],
+    );
+    git(repo, &["remote", "add", "origin", &bare_arg]);
+    git(repo, &["push", "-q", "-u", "origin", "main"]);
+    git(dir.path(), &["clone", "-q", &bare_arg, "checkout"]);
+    git(&checkout, &["config", "user.email", "other@example.com"]);
+    git(&checkout, &["config", "user.name", "Other"]);
+    Remote {
+        bare,
+        checkout,
+        _dir: dir,
+    }
+}
+
+impl Remote {
+    /// Merge the `refname` of the repository at `from` into the remote's
+    /// `main` with `how` (`--no-ff`, `--squash`).
+    fn merge(&self, from: &Path, refname: &str, how: &str) {
+        let from = from.to_string_lossy().to_string();
+        git(&self.checkout, &["fetch", "-q", &from, refname]);
+        git(&self.checkout, &["merge", "-q", how, "FETCH_HEAD"]);
+        if how == "--squash" {
+            git(&self.checkout, &["commit", "-q", "-m", "squash the PR"]);
+        }
+        git(&self.checkout, &["push", "-q", "origin", "HEAD:main"]);
+    }
+
+    /// A commit of someone else on the remote's `main`.
+    fn advance(&self) {
+        git(
+            &self.checkout,
+            &["commit", "-q", "--allow-empty", "-m", "elsewhere"],
+        );
+        git(&self.checkout, &["push", "-q", "origin", "HEAD:main"]);
+    }
+
+    fn main(&self) -> String {
+        git(&self.bare, &["rev-parse", "main"])
+    }
+}
+
+/// What `repo` knows of its remote's `main`.
+fn known_main(repo: &Path) -> String {
+    git(repo, &["rev-parse", "origin/main"])
+}
+
+/// A Run launched by the worker of `parent`.
+async fn launch_child(daemon: &TestDaemon, parent: &str) -> String {
+    let resp = reqwest::Client::new()
+        .post(format!("{}/runs", daemon.url()))
+        .header("X-PDO-Session-Run-Id", parent)
+        .header("X-PDO-Session-Node-Id", "worker")
+        .json(&json!({
+            "pipeline": "solo",
+            "input": "child",
+            "target_repo": daemon.target_repo(),
+            "source_branch": "main",
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 201);
+    let child = resp.json::<Value>().await.unwrap()["run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    wait_node_status(daemon, &child, "worker", "running").await;
+    child
+}
+
+#[tokio::test]
+async fn a_pr_merged_on_the_remote_after_the_last_fetch_is_archived() {
+    let daemon = daemon().await;
+    let repo = daemon.repo_root().to_path_buf();
+    let remote = remote_of(&repo);
+    let run_id = run_writing(&daemon, "f.txt").await;
+    remote.merge(&repo, &branch(&run_id), "--no-ff");
+    assert_ne!(known_main(&repo), remote.main(), "nobody fetched");
+
+    let (code, body) = cleanup(&daemon, &run_id, json!({})).await;
+    assert_eq!(code, 200, "{body}");
+    wait_run_status(&daemon, &run_id, "archived").await;
+}
+
+#[tokio::test]
+async fn the_dry_run_refreshes_the_refs_and_archives_nothing() {
+    let daemon = daemon().await;
+    let repo = daemon.repo_root().to_path_buf();
+    let remote = remote_of(&repo);
+    let run_id = run_writing(&daemon, "g.txt").await;
+    remote.merge(&repo, &branch(&run_id), "--squash");
+
+    let (code, verdict) = cleanup(&daemon, &run_id, json!({ "dry_run": true })).await;
+    assert_eq!(
+        (code, &verdict["retained"]),
+        (200, &json!(true)),
+        "{verdict}"
+    );
+    assert_eq!(status(&daemon, &run_id).await, "completed");
+    assert!(worktree(&daemon, &run_id).is_dir(), "its worktree stays");
+    assert_eq!(known_main(&repo), remote.main(), "the refs are refreshed");
+
+    let (code, body) = cleanup(&daemon, &run_id, json!({})).await;
+    assert_eq!(code, 200, "{body}");
+    wait_run_status(&daemon, &run_id, "archived").await;
+}
+
+#[tokio::test]
+async fn a_remote_that_cannot_be_read_keeps_the_refusal_and_dates_it() {
+    let daemon = daemon().await;
+    let repo = daemon.repo_root().to_path_buf();
+    let remote = remote_of(&repo);
+    let run_id = run_writing(&daemon, "h.txt").await;
+    let head = git(&repo, &["rev-parse", &branch(&run_id)]);
+    let subject = git(&repo, &["log", "-1", "--format=%s", &head]);
+    remote.merge(&repo, &branch(&run_id), "--no-ff");
+    git(
+        &repo,
+        &["remote", "set-url", "origin", "/nonexistent/remote.git"],
+    );
+    let refused = |body: &Value, end: &str| {
+        let repos = repos_of(body, &run_id);
+        assert_eq!(repos.len(), 1, "{body}");
+        assert_eq!(repos[0]["reason"], "not_integrated", "{body}");
+        assert_eq!(
+            repos[0]["commits"],
+            json!([{ "sha": head, "subject": subject }])
+        );
+        let detail = repos[0]["detail"].as_str().unwrap().to_string();
+        assert!(
+            detail.starts_with("Could not refresh from the remote (")
+                && detail.contains("/nonexistent/remote.git")
+                && detail.ends_with(end)
+                && !detail.contains('\n'),
+            "{detail}"
+        );
+    };
+
+    let (code, refusal) = cleanup(&daemon, &run_id, json!({})).await;
+    assert_eq!(code, 409, "{refusal}");
+    refused(&refusal, "). This repository was never fetched.");
+
+    // Fetched once, long ago: the date of that fetch, which this one keeps.
+    let fetched = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_798_465_320);
+    let fetch_head = repo.join(".git/FETCH_HEAD");
+    std::fs::write(&fetch_head, "0000\t\tbranch 'main' of elsewhere\n").unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&fetch_head)
+        .unwrap()
+        .set_modified(fetched)
+        .unwrap();
+    for options in [json!({}), json!({ "dry_run": true })] {
+        let (_, refusal) = cleanup(&daemon, &run_id, options).await;
+        refused(
+            &refusal,
+            "). Verdict as of the last fetch, 2026-12-28 13:42 UTC.",
+        );
+    }
+    assert_eq!(
+        std::fs::metadata(&fetch_head).unwrap().modified().unwrap(),
+        fetched
+    );
+    assert_eq!(status(&daemon, &run_id).await, "completed");
+}
+
+#[tokio::test]
+async fn a_work_never_merged_is_refused_as_before_once_the_remote_is_read() {
+    let daemon = daemon().await;
+    let repo = daemon.repo_root().to_path_buf();
+    let remote = remote_of(&repo);
+    let run_id = run_writing(&daemon, "i.txt").await;
+    remote.advance();
+
+    let (code, refusal) = cleanup(&daemon, &run_id, json!({})).await;
+    assert_eq!(code, 409, "{refusal}");
+    let repos = repos_of(&refusal, &run_id);
+    assert_eq!(repos[0]["reason"], "not_integrated", "{refusal}");
+    assert_eq!(repos[0].get("detail"), None, "{refusal}");
+    assert_eq!(known_main(&repo), remote.main(), "the remote was read");
+}
+
+#[tokio::test]
+async fn a_verdict_the_remote_cannot_change_fetches_nothing() {
+    let daemon = daemon().await;
+    let repo = daemon.repo_root().to_path_buf();
+    let remote = remote_of(&repo);
+    let known = known_main(&repo);
+    let held = run_writing(&daemon, "j.txt").await;
+    git(&repo, &["branch", "integration/story", &branch(&held)]);
+    let dirty = run_idle(&daemon).await;
+    std::fs::write(worktree(&daemon, &dirty).join("notes.txt"), "left\n").unwrap();
+    let forced = run_writing(&daemon, "k.txt").await;
+    remote.advance();
+
+    let (code, body) = cleanup(&daemon, &held, json!({})).await;
+    assert_eq!(code, 200, "{body}");
+    let (code, refusal) = cleanup(&daemon, &dirty, json!({})).await;
+    assert_eq!(code, 409, "{refusal}");
+    assert_eq!(repos_of(&refusal, &dirty)[0]["reason"], "uncommitted");
+    let (code, body) = cleanup(&daemon, &forced, json!({ "force": true })).await;
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(known_main(&repo), known, "no fetch");
+}
+
+#[tokio::test]
+async fn a_fetch_that_prunes_what_held_another_run_refuses_the_cascade() {
+    let daemon = daemon().await;
+    let repo = daemon.repo_root().to_path_buf();
+    let remote = remote_of(&repo);
+    let parent = launch(&daemon, json!({})).await;
+    let merged = launch_child(&daemon, &parent).await;
+    let pushed = launch_child(&daemon, &parent).await;
+    for (child, file) in [(&merged, "merged.txt"), (&pushed, "pushed.txt")] {
+        std::fs::write(worktree(&daemon, child).join(file), "work\n").unwrap();
+        finish(&daemon, child).await;
+    }
+    finish(&daemon, &parent).await;
+    remote.merge(&repo, &branch(&merged), "--no-ff");
+    // Pushed for a review, then its branch deleted on the remote: only the
+    // tracking ref nobody pruned yet holds it.
+    let review = format!("{}:refs/heads/review", branch(&pushed));
+    git(&repo, &["push", "-q", "origin", &review]);
+    git(&remote.bare, &["branch", "-q", "-D", "review"]);
+
+    let (code, refusal) = cleanup(&daemon, &parent, json!({})).await;
+    assert_eq!(code, 409, "{refusal}");
+    assert_eq!(refusal["runs"].as_array().unwrap().len(), 1, "{refusal}");
+    assert_eq!(
+        repos_of(&refusal, &pushed)[0]["reason"],
+        "not_integrated",
+        "{refusal}"
+    );
+    for run_id in [&parent, &merged, &pushed] {
+        assert_eq!(status(&daemon, run_id).await, "completed");
+    }
+}
+
+#[tokio::test]
+async fn a_secondary_merged_on_its_own_remote_is_archived() {
+    let daemon = daemon().await;
+    let lib_dir = tempfile::tempdir().unwrap();
+    let lib = lib_dir.path().join("lib");
+    git_init(&lib).unwrap();
+    let remote = remote_of(&lib);
+    let run_id = launch(
+        &daemon,
+        json!({
+            "target_repos": [
+                { "repo": daemon.target_repo(), "base_branch": "main" },
+                { "repo": lib.to_string_lossy(), "base_branch": "main" },
+            ],
+        }),
+    )
+    .await;
+    let run = daemon.get_json(&format!("/runs/{run_id}")).await;
+    let alias = run["target_repos"][0]["alias"].as_str().unwrap();
+    let snapshot = daemon
+        .repo_root()
+        .join(".pdo/runs")
+        .join(&run_id)
+        .join("repos")
+        .join(alias);
+    std::fs::write(snapshot.join("sdk.txt"), "sdk\n").unwrap();
+    git(&snapshot, &["add", "sdk.txt"]);
+    git(&snapshot, &["commit", "-q", "-m", "sdk"]);
+    finish(&daemon, &run_id).await;
+    remote.merge(&snapshot, "HEAD", "--no-ff");
+
+    let (code, body) = cleanup(&daemon, &run_id, json!({})).await;
+    assert_eq!(code, 200, "{body}");
+    wait_run_status(&daemon, &run_id, "archived").await;
+}
+
+#[tokio::test]
+async fn a_run_merged_on_the_remote_is_retried_without_force() {
+    let daemon = daemon().await;
+    let repo = daemon.repo_root().to_path_buf();
+    let remote = remote_of(&repo);
+    let run_id = run_writing(&daemon, "l.txt").await;
+    remote.merge(&repo, &branch(&run_id), "--no-ff");
+
+    let (code, body) = post_json(
+        &daemon,
+        &format!("/runs/{run_id}/commands"),
+        json!({ "kind": "retry_all" }),
+    )
+    .await;
+    assert!((200..300).contains(&code), "{code} {body}");
+    let twin = body["run_id"].as_str().unwrap_or_else(|| panic!("{body}"));
+    assert_ne!(twin, run_id);
+    wait_run_status(&daemon, &run_id, "archived").await;
+}
+
+#[tokio::test]
+async fn reap_reclaims_a_run_merged_on_the_remote() {
+    let daemon = daemon().await;
+    let repo = daemon.repo_root().to_path_buf();
+    let remote = remote_of(&repo);
+    let run_id = run_writing(&daemon, "m.txt").await;
+    remote.merge(&repo, &branch(&run_id), "--squash");
+
+    let reaped = pdo(&daemon, &["reap", "--ttl-hours", "0"]).await;
+    let out = reaped.ok();
+    assert!(out.contains("reclaimed 1 run(s)"), "{out}");
+    assert!(!out.contains("skipped"), "{out}");
     wait_run_status(&daemon, &run_id, "archived").await;
 }

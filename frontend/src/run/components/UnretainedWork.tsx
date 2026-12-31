@@ -55,7 +55,7 @@ function RepoVerdict({ runId, repo }: { runId: string; repo: RepoLoss }) {
           </Chip>
         )}
       </div>
-      <p className={unreachable ? "m-0 text-st-await" : "m-0 text-text-3"} data-testid="unretained-reason">
+      <p className={unreachable ? "m-0 break-words text-st-await" : "m-0 break-words text-text-3"} data-testid="unretained-reason">
         {reasonText(repo)}
       </p>
       {lines.length > 0 && (

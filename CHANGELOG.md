@@ -15,6 +15,10 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.148.3
+
+- A click on a node of a Run at work always opens the panel of that node. The cards were hidden for an instant each time the Run changed, and a click could fall on the background.
+
 ## 2.148.2
 
 - In Settings, Projects, the error of a repository that cannot be added (a refused clone, a folder already taken, a folder that is not a repository) shows whole, on several lines if needed, instead of being cut with its end in a tooltip.

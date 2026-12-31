@@ -3,7 +3,7 @@
  * toolbar, lint banner, context menu and modals.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ReactFlow, Background, BackgroundVariant, useNodesState, useEdgesState, useReactFlow, type Node, type Edge, ReactFlowProvider, ViewportPortal } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./canvas.css";
@@ -51,6 +51,7 @@ import { useCanvasScale } from "../store/useCanvasScale";
 import { useCanvasRunActions } from "../store/useCanvasRunActions";
 import { useCanvasWiring } from "../store/useCanvasWiring";
 import { useCanvasNodeDragStop } from "../store/useCanvasNodeDragStop";
+import { useDrawnNodes } from "../store/useDrawnNodes";
 import { useRunEditing } from "../store/useRunEditing";
 import FinishEditingConfirmModal from "./FinishEditingConfirmModal";
 import { EditNode } from "./EditNode";
@@ -199,9 +200,7 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
   }, [shown, compactCards, placed, activeRunState, editingRun]);
   useCanvasEdges(shown, activeRunState, setEdges);
 
-  useEffect(() => {
-    setNodes(derivedNodes);
-  }, [derivedNodes, setNodes]);
+  useDrawnNodes(derivedNodes, setNodes);
 
   useRegionSelectionClearsCards(setNodes);
 

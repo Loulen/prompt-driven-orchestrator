@@ -52,7 +52,9 @@ affichait « Awaiting you » pendant 8 minutes de travail de l'agent, et rien ne
 7. **Dialogue du harnais.** L'attente `harness_dialog`, que le daemon déclare en lisant l'écran, est
    la seule qu'une fin de tour remplace : un harnais bloqué sur un dialogue ne finit pas de tour, la
    personne a donc répondu avant que le daemon relise l'écran. Gardée, cette attente se lèverait à la
-   lecture suivante et la fin de tour serait perdue.
+   lecture suivante et la fin de tour serait perdue. Pour la même raison, le daemon n'écrit
+   ni la déclaration ni la levée de cette attente si le journal du Run a bougé depuis sa lecture : il
+   relit au passage suivant.
 
 ## Considered Options
 

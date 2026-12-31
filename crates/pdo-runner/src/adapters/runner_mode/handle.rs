@@ -105,6 +105,7 @@ pub(super) fn handle(
     request: RunnerRequest,
     ticket: Option<super::gestures::Ticket>,
 ) -> Reply {
+    side.settle_before(&request);
     match ticket {
         Some(ticket) => ticket.run(|| handle_now(side, request)),
         None => handle_now(side, request),
@@ -270,7 +271,7 @@ fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(run_id.clone());
             side.end_sessions(Some(&run_id));
-            side.tidy_run(&run_id, crate::domain::end_of_run::RunTidy::Gone);
+            side.tidy_forgotten(&run_id);
             info!("run {run_id}: forgotten");
             Reply::ok(())
         }

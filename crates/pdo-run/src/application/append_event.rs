@@ -42,7 +42,8 @@ impl std::error::Error for TransitionRejected {}
 pub enum Appended {
     /// Stored, then published.
     Written,
-    /// The transition guard found nothing to do: neither stored nor published.
+    /// Nothing to do, by the transition guard or because the log moved on
+    /// ([`AppendEvent::execute_after`]): neither stored nor published.
     NoOp { reason: String },
 }
 
@@ -98,6 +99,16 @@ impl AppendEvent {
     /// stored, before the bus announces it, so whoever hears of the Run can
     /// read its Projet.
     pub async fn execute(&self, event: &Event) -> anyhow::Result<Appended> {
+        self.write(event, None).await
+    }
+
+    /// [`Self::execute`], for an event decided on a log whose last event was
+    /// `last`: a no-op once another writer appended to it, however close.
+    pub async fn execute_after(&self, event: &Event, last: i64) -> anyhow::Result<Appended> {
+        self.write(event, Some(last)).await
+    }
+
+    async fn write(&self, event: &Event, last: Option<i64>) -> anyhow::Result<Appended> {
         let stamped = crate::application::gesture::stamped(event);
         let event = stamped.as_ref().unwrap_or(event);
         if event.is_node_transition() || event.kind == EventKind::RunCompleted {
@@ -117,7 +128,15 @@ impl AppendEvent {
                 }
             }
         }
-        self.store.append(event).await?;
+        match last {
+            None => self.store.append(event).await?,
+            Some(last) if self.store.append_after(event, last).await? => {}
+            Some(_) => {
+                let reason = "the log moved on since it was read".to_string();
+                info!("append_event no-op ({:?}): {reason}", event.kind);
+                return Ok(Appended::NoOp { reason });
+            }
+        }
         self.refresh_run_books(event).await;
         if let Some(project_id) = event.started_project_id() {
             self.run_projects.record(&event.run_id, project_id);

@@ -39,6 +39,14 @@ pub trait EventStore: Send + Sync {
     /// [`summarize`](crate::domain::run_summary::summarize) of its whole log,
     /// the event included: a refused or failed append changes neither.
     fn append<'a>(&'a self, event: &'a Event) -> BoxFuture<'a, anyhow::Result<()>>;
+    /// [`append`](Self::append), unless the last event of the Run's log is no
+    /// longer `last`, checked in the same step as the write: what `event`
+    /// follows from was read there. Whether it was written.
+    fn append_after<'a>(
+        &'a self,
+        event: &'a Event,
+        last: i64,
+    ) -> BoxFuture<'a, anyhow::Result<bool>>;
     /// Every event of `run_id`, in append order. Empty for an unknown Run.
     fn events<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, anyhow::Result<Vec<Event>>>;
     /// The id of every Run the log holds, newest first, the Runs de session as

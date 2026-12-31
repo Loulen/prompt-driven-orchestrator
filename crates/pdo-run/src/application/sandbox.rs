@@ -52,8 +52,9 @@ pub fn request(state: &Runs, run_state: &RunState) -> SandboxRequest {
     }
 }
 
-/// Bring a sandboxed Run's container up; `for_nodes` also checks it reaches
-/// the daemon (what a Run needs before its container receives a node).
+/// Bring a sandboxed Run's container up; `for_nodes` also checks that the
+/// mounted `pdo` starts in it and that it reaches the daemon (what a Run needs
+/// before its container receives a node).
 ///
 /// Fails (loud) when the Run's **frozen** staging-profile selection cannot be
 /// resolved (#432) — a sandboxed Run must never fall back to a half-configured

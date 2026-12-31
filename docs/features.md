@@ -341,7 +341,9 @@ Decisions: [ADR-0005](adr/0005-inline-xterm-over-os-spawn.md),
 Run nodes inside a container profile. PDO stages the harness home (credentials, settings) into the
 sandbox at spawn and harvests transcripts back, so cost and stats still work. The image is yours.
 The nodes call the daemon through the host gateway: keep it listening beyond `127.0.0.1` (its
-default, all interfaces, does).
+default, all interfaces, does). They report back with the `pdo` of the machine, mounted in the
+container: it must start in your image (Linux, same architecture, a glibc recent enough). The
+preparation checks it, and fails the Run with the cause and the remedy when it does not.
 
 Decisions: [ADR-0030](adr/0030-sandbox-execution-model.md),
 [ADR-0031](adr/0031-sandbox-staging-profiles.md),

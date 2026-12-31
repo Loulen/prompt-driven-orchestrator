@@ -22,9 +22,9 @@ use crate::Runs;
 /// Only a `turn_ended` wait: a wait the agent declared (`pdo wait-user`, its
 /// native question), a refused completion or a harness's dialog keeps its
 /// question until a person answers. Only on a harness with a turn-end
-/// substrate, and only on a tail written **after** the wait was declared that
-/// its harness reads as a turn at work again, or as background work still
-/// open (CORE-532: the turn end was read in a transcript copy a beat late,
+/// substrate, and only on a transcript written **after** the wait was declared,
+/// whose tail its harness reads as a turn at work again, or which shows
+/// background work still open, wherever it was launched (CORE-532: the turn end was read in a transcript copy a beat late,
 /// a Runner's mirror, before the launch of that work reached it): a tail older
 /// than the wait is the turn that ended, and an unreadable one says nothing.
 pub fn assess_turn_resume(
@@ -47,7 +47,7 @@ pub fn assess_turn_resume(
     let tail = probes.transcript_tail()?;
     let resumed = tail.mtime > declared_at
         && (pdo_harness::probes::turn_resumed(harness, &tail.text)
-            || pdo_harness::probes::background_work_open(harness, &tail.text));
+            || probes.background_work_open() == Some(true));
     resumed.then(|| {
         informational_event(
             EventKind::NodeResumed,
@@ -118,6 +118,10 @@ mod tests {
         }
         fn transcript_tail(&self) -> Option<TranscriptTail> {
             self.0.clone()
+        }
+        fn background_work_open(&self) -> Option<bool> {
+            let text = self.0.as_ref().map_or("", |tail| &tail.text);
+            Some(pdo_harness::probes::background_work_open(CLAUDE, text))
         }
         fn outputs_valid(&self) -> bool {
             false

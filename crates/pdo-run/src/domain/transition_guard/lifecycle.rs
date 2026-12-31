@@ -71,6 +71,19 @@ pub(super) fn validate_completion(state: &RunState, event: &Event) -> Verdict {
     }
 }
 
+/// Why `(node_id, iter)` cannot complete on the Run **as found**, for a refusal
+/// decided on the preview of its reopening: that preview drops the `Stopped` and
+/// `Interrupted` nodes, so it reads them as never started (CORE-723). `None` when
+/// the iteration has no row there either: it really never started.
+pub fn reason_as_found(as_found: &RunState, node_id: &str, iter: i64) -> Option<RejectReason> {
+    let status = iteration_status(as_found, node_id, iter)?;
+    Some(RejectReason::IterationNotCompletable {
+        node_id: node_id.to_string(),
+        iter,
+        status,
+    })
+}
+
 /// True for the `skipped: true` marker of a local skip or a reachability
 /// auto-skip. Such a completion is allowed even for a node that never started.
 fn is_skip_completion(event: &Event) -> bool {

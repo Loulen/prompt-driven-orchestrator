@@ -453,13 +453,19 @@ async fn a_trigger_with_secondary_repositories_fires_whichever_of_them_the_cli_c
         [main.clone(), api.clone()],
         "the main repository leads, as the form stores it"
     );
-    assert_eq!(fired_secondaries(&daemon, id).await, [api.clone()]);
+    assert_eq!(
+        fired_secondaries(&daemon, id).await,
+        std::slice::from_ref(&api)
+    );
 
     // The secondaries alone: the stored main repository still leads.
     let update = ["trigger", "update", id, "--read-only-repo", &docs];
     pdo(&daemon, &update).await.ok();
     assert_eq!(stored_repos(&daemon, id).await, [main, docs.clone()]);
-    assert_eq!(fired_secondaries(&daemon, id).await, [docs.clone()]);
+    assert_eq!(
+        fired_secondaries(&daemon, id).await,
+        std::slice::from_ref(&docs)
+    );
 
     // The main repository alone: the stored secondaries follow the new one.
     let update = ["trigger", "update", id, "--repo", &web];

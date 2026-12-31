@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { FolderOpen, FolderPlus, X } from "lucide-react";
 import { Button, IconButton, TextInput } from "../../../shared/ui/kit";
+import MidPath from "../../../shared/ui/MidPath";
 import FsExplorerModal from "../FsExplorerModal";
 import { tildify } from "../../../lib/homePath";
 import { clonesFolderTarget, newRepositoryTarget } from "../../model/projectsSettings";
@@ -99,14 +100,20 @@ export default function NewRepositoryForm({
           <>
             <span className="set-faint">Into</span>
             {target.parent === null ? (
-              <span className="set-faint">the clones folder</span>
+              <>
+                <span className="set-faint flex-none">the clones folder</span>
+                <span className="set-faint">·</span>
+                <span className="set-mono set-ellipsis" title={target.name}>
+                  {target.name}
+                </span>
+              </>
             ) : (
-              <span className="set-mono set-ellipsis" title={target.parent}>
-                {tildify(target.parent, home)}
-              </span>
+              <MidPath
+                path={tildify(`${target.parent.replace(/\/+$/, "")}/${target.name}`, home)}
+                className="ln-cform__path"
+                testId="project-new-repo-into"
+              />
             )}
-            <span className="set-faint">·</span>
-            <span className="set-mono">{target.name}</span>
           </>
         ) : (
           <span className="set-faint">
@@ -115,7 +122,7 @@ export default function NewRepositoryForm({
         )}
       </div>
       {error && (
-        <span className="set-cform__err" title={error} data-testid="project-new-repo-error">
+        <span className="set-cform__err" data-testid="project-new-repo-error">
           {error}
         </span>
       )}

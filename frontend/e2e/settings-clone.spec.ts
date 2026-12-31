@@ -1,8 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
+import * as http from "node:http";
+import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
+import { expectReadsWhole } from "./assertions";
 import { E2E_HOME } from "./helpers";
 
 // Layer 4 (e2e) per ADR 0004 — CORE-97: a repository added by its URL, in a real
@@ -153,4 +156,37 @@ test("clone a URL into the clones folder from Settings, then New Run clones and 
   expect(JSON.stringify(detail)).toContain(shopClone);
   const project = (await (await page.request.get(`/projects/${projectId}`)).json()) as { members: string[] };
   expect(project.members).toContain(shopClone);
+});
+
+test("a refused clone reads whole in a narrow window, its buttons at hand (CORE-729)", async ({ page }) => {
+  // A host that refuses every git credential.
+  const host = http.createServer((_request, response) => {
+    response.writeHead(401, { "WWW-Authenticate": 'Basic realm="Git"' });
+    response.end("Unauthorized\n");
+  });
+  await new Promise<void>((resolve) => host.listen(0, "127.0.0.1", resolve));
+  const { port } = host.address() as AddressInfo;
+  try {
+    await page.setViewportSize({ width: 800, height: 900 });
+    await openProjectsSettings(page);
+    await page.getByTestId("projects-new").click();
+    await page.getByTestId("projects-new-name").fill(`${PROJECT_NAME}-refused`);
+    await page.getByTestId("projects-new-name").press("Enter");
+    await expect(page.getByTestId("project-detail-name")).toHaveText(`${PROJECT_NAME}-refused`);
+    await page.getByTestId("project-add-repo").click();
+    await page.getByRole("menuitem", { name: "Clone from a URL…" }).click();
+    await page.getByTestId("project-clone-url").fill(`http://127.0.0.1:${port}/acme/private-billing-service.git`);
+    await page.getByTestId("project-clone-start").click();
+
+    const error = page.getByTestId("project-clone-error");
+    await expect(error).toContainText("credentials were refused for 127.0.0.1", { timeout: 15_000 });
+    await expectReadsWhole(error);
+    await expect(page.getByTestId("project-clone-retry")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("project-clone-dismiss")).toBeInViewport({ ratio: 1 });
+    await page.getByTestId("project-clone-dismiss").click();
+    await expect(error).toHaveCount(0);
+  } finally {
+    host.closeAllConnections();
+    host.close();
+  }
 });

@@ -1504,7 +1504,7 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     Keep it quick: it is on the creation's path. `None`
     says nothing more than « every Runner that can carry it is full »; a panic is `None`.
   - `no_sandbox() -> Option<String>` (contract 1.10; default: `None`): why no Runner gives a
-    Sandbox now, the embedded one included ([below](#giving-no-sandbox-contract-19)).
+    Sandbox now, the embedded one included ([below](#giving-no-sandbox-contract-110)).
   - `embedded_takes_runs() -> bool` (contract 1.10; default: `true`): `false`, and the core no
     longer keeps a Run on the embedded Runner by itself. A Run whose repository the Runner you
     named cannot host (no `origin` remote), or a Run without a repository of which you name an

@@ -21,18 +21,7 @@ import { IconButton } from "../../../../shared/ui/kit";
 import { useComponentFrame } from "./frame";
 import { FrameTools } from "./FrameTools";
 import { axisProps, useChartColors } from "../../../../stats/components/charts/common/chartTheme";
-import { toRows, type ChartSpec } from "../../../model/chartData";
-
-/** Series colours: the design system's status hues. */
-const SERIES_TOKENS = [
-  "--color-accent",
-  "--color-st-done",
-  "--color-st-await",
-  "--color-st-failed",
-  "--color-st-blocked",
-  "--color-st-skipped",
-] as const;
-const PIE_TOKENS = [...SERIES_TOKENS, "--color-st-running", "--color-ink-2"] as const;
+import { PIE_TOKENS, SERIES_TOKENS, toRows, type ChartSpec } from "../../../model/chartData";
 
 const fmt = (v: unknown): string => (typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(v ?? ""));
 
@@ -86,7 +75,7 @@ export default function InjectedChart({ spec }: { spec: ChartSpec }) {
       <PieChart>
         <Pie data={data} dataKey="value" nameKey="name" innerRadius="45%" outerRadius="80%" stroke="none" isAnimationActive={false}>
           {data.map((_, i) => (
-            <Cell key={i} fill={pieColors[i % pieColors.length]} />
+            <Cell key={i} fill={pieColors[i]} />
           ))}
         </Pie>
         <Tooltip content={<Tip />} />
@@ -138,7 +127,7 @@ export default function InjectedChart({ spec }: { spec: ChartSpec }) {
 
   const legend =
     kind === "pie"
-      ? labels.map((l, i) => ({ name: l, color: pieColors[i % pieColors.length] }))
+      ? labels.map((l, i) => ({ name: l, color: pieColors[i] }))
       : series.map((s, i) => ({ name: s.name, color: colors[i] }));
 
   return (

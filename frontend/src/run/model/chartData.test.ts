@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { isDrawable, toRows, type ChartSpec } from "./chartData";
 
+const pie = (slices: number): ChartSpec => ({
+  kind: "pie",
+  labels: Array.from({ length: slices }, (_, i) => `S${i + 1}`),
+  series: [{ name: "Share", values: Array.from({ length: slices }, (_, i) => i + 1) }],
+});
 const line: ChartSpec = { kind: "line", labels: ["Mon", "Tue"], series: [{ name: "A", values: [1, 2] }, { name: "B", values: [3, 4] }] };
 
 describe("isDrawable", () => {
   it("accepts a line with two series", () => expect(isDrawable(line)).toBe(true));
+  it("accepts a pie with 7 slices", () => expect(isDrawable(pie(7))).toBe(true));
   it.each([
     ["no label", { ...line, labels: [], series: [{ name: "A", values: [] }] }],
     ["no series", { ...line, series: [] }],
@@ -13,6 +19,7 @@ describe("isDrawable", () => {
     ["too many series", { ...line, series: Array.from({ length: 7 }, (_, i) => ({ name: `s${i}`, values: [1, 2] })) }],
     ["a negative pie", { ...line, kind: "pie", series: [{ name: "A", values: [-1, 2] }] }],
     ["an all-zero pie", { ...line, kind: "pie", series: [{ name: "A", values: [0, 0] }] }],
+    ["a pie with 8 slices", pie(8)],
     ["a scatter with text x", { ...line, kind: "scatter" }],
   ] as [string, ChartSpec][])("refuses %s", (_n, spec) => expect(isDrawable(spec)).toBe(false));
   it("accepts a scatter with numeric x", () =>

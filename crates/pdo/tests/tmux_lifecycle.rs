@@ -436,6 +436,11 @@ async fn dead_session_respawn_via_pane_endpoint() {
         tmux_has_session(&socket, &session),
         "session should be re-spawned after /pane request"
     );
+    // CORE-563: a person opened its terminal, the agent is told nothing.
+    let prompts = daemon.repo_root().join(".pdo/runs").join(&run_id);
+    let prompts = prompts.join("worktree/.pdo/prompts");
+    assert!(prompts.is_dir(), "{}", prompts.display());
+    assert!(!prompts.join(format!("{NODE_ID}-iter-1.resume.md")).exists());
 
     crate::common::tmux(&socket).kill(&session);
     std::env::remove_var(pdo_kernel::env::REAPER_TTL_SECS_ENV);

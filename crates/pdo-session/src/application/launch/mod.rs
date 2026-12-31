@@ -226,8 +226,8 @@ pub fn resume(
     // A resume on a fresh clone (ADR-0133) gets its `.pdo/.gitignore` too,
     // whatever it writes beside the prompt.
     let prompts = prompt_dir(working_dir)?;
-    // ADR-0133: what the resumed agent reads first (why it resumes on another
-    // Runner), beside its prompt, read by the `{prompt}` hole of the resume.
+    // ADR-0133: what the resumed agent reads first (why its session was
+    // resumed), beside its prompt, read by the `{prompt}` hole of the resume.
     let first_message = match first_message.filter(|m| !m.trim().is_empty()) {
         Some(text) => {
             let path = prompts.join(format!("{node_id}-iter-{iter}.resume.md"));
@@ -841,7 +841,7 @@ mod tests {
     }
 
     #[test]
-    fn a_session_resumed_elsewhere_reads_its_first_message_from_a_file_beside_its_prompt() {
+    fn a_resumed_session_reads_its_first_message_from_a_file_beside_its_prompt() {
         let wd = tempfile::tempdir().unwrap();
         let tmux = Recorder::default();
         resume(

@@ -13,6 +13,7 @@
 //!   is not the node's own session.
 
 use crate::common::TestDaemon;
+use crate::turn_end_background_work::{daemon_with_running, plant_transcript, recover};
 
 pub(crate) const PARENT: &str = "wait-parent";
 pub(crate) const CHILD: &str = "wait-child";
@@ -632,4 +633,40 @@ async fn an_answer_to_no_native_question_is_refused_over_http() {
     let (status, answer) = answer_question(&daemon, &run_id, "ghost", body).await;
     assert_eq!(status, 404, "{answer}");
     assert_eq!(answer["error"], "node_not_found");
+}
+
+/// A recovery refused because the session is alive changes nothing: the
+/// session goes on, and the question it asked stays on screen (CORE-563).
+#[tokio::test]
+async fn a_recovery_refused_on_a_live_session_keeps_its_question() {
+    let Some((daemon, run_id)) = daemon_with_running(PARENT, "worker").await else {
+        return;
+    };
+    let conversation = include_str!("../../pdo-harness/tests/fixtures/turn_state/turn_ended.jsonl");
+    let age = std::time::Duration::ZERO;
+    plant_transcript(&daemon, &run_id, "worker", conversation, age).await;
+    let (status, body) = wait_user(&daemon, &run_id, "worker", Some("Strip or card?")).await;
+    assert_eq!(status, 200, "{body}");
+    let session = pdo_session::domain::names::node_session_name(&run_id, "worker", 1);
+    let pane = || {
+        let out = std::process::Command::new("tmux")
+            .args(["-L", &daemon.tmux_socket(), "list-panes", "-t", &session])
+            .args(["-F", "#{pane_pid}"])
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let before = pane();
+    assert!(!before.trim().is_empty(), "the session is alive");
+
+    let (status, body) = recover(&daemon, &run_id).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"], "reattach_failed", "{body}");
+    assert_eq!(pane(), before, "the same session");
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert_eq!(run["status"], "awaiting_user", "{run}");
+    assert_eq!(run["awaiting_reason"], "Strip or card?", "{run}");
+    let node = &run["nodes"]["worker"];
+    assert_eq!(node["status"], "awaiting_user", "{run}");
+    assert_eq!(node["awaiting"]["cause"], "declared", "{run}");
 }

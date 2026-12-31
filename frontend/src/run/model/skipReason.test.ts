@@ -3,7 +3,7 @@ import type { EdgeDef } from "../../shared/generated/EdgeDef";
 import type { LoopRegion } from "../../shared/generated/LoopRegion";
 import type { RunBranches } from "../../shared/generated/RunBranches";
 import type { RunState } from "../../shared/generated/RunState";
-import { skippedText } from "./skipReason";
+import { skippedText, skipReason } from "./skipReason";
 
 const DEAD = "structurally unreachable: every incoming edge to 'fix' is dead (its producing branch was not taken)";
 const edge = (from: string) => ({ source: { node: from, port: "out" }, target: { node: "fix", port: "in" } }) as EdgeDef;
@@ -50,5 +50,42 @@ describe("skippedText", () => {
   it("keeps a person's words, and says no reason it does not know", () => {
     expect(text(run("not needed today"), 1, [from("test", [lap(null, "not_taken", "PASS")])])).toBe("Skipped. Not needed today.");
     expect(text(run(undefined), 1, [])).toBe("Skipped.");
+  });
+});
+
+describe("skipReason, a required input that never comes", () => {
+  const CLOSED = "required input 'spec' of 'fix' is unreachable: every edge feeding it is dead (its producing branch was not taken)";
+  const into = (source: string, port: string) => ({ source: { node: source, port }, target: { node: "fix", port } }) as EdgeDef;
+  const answer = (source: string, port: string, laps: object[]) => ({ ...from(source, laps), source_ports: [port], target_port: port });
+  const why = (edges: EdgeDef[], answers: object[], iter = 1, loops?: LoopRegion[]) =>
+    skipReason(run(CLOSED, iter), "fix", iter, { edges, branches: { edges: answers } as unknown as RunBranches, loops });
+  const NO = [lap(null, "not_taken", "PASS")];
+
+  it("names the input and the branch not taken, with the value it read", () => {
+    const edges = [into("lint", "notes"), into("test", "spec")];
+    // The other input's branch was not taken either: it is not why the node was skipped.
+    expect(why(edges, [answer("lint", "notes", NO), answer("test", "spec", NO)])).toBe(
+      'Required input "spec" never comes: the branch from Tester was not taken (verdict = PASS).',
+    );
+  });
+
+  it("names every branch that could have brought it", () => {
+    expect(why([into("lint", "spec"), into("test", "spec")], [answer("lint", "spec", NO), answer("test", "spec", NO)])).toBe(
+      'Required input "spec" never comes: the branches from Linter and Tester were not taken.',
+    );
+  });
+
+  it("finds the input among the outputs that one edge carries", () => {
+    const edge = { source: { node: "test", ports: ["plan", "spec"] }, target: { node: "fix", port: "in" } } as EdgeDef;
+    expect(why([edge], [{ ...from("test", NO), source_ports: ["plan", "spec"] }])).toContain("the branch from Tester was not taken");
+  });
+
+  it("reads the lap of the skip", () => {
+    const laps = [lap(3, "taken", "FAIL"), lap(2, "not_taken", "PASS")];
+    expect(why([into("test", "spec")], [answer("test", "spec", laps)], 2, loop)).toContain("(verdict = PASS)");
+  });
+
+  it("keeps the daemon's words, which name the input, until the branches are read", () => {
+    expect(why([into("test", "spec")], [])).toBe(`R${CLOSED.slice(1)}.`);
   });
 });

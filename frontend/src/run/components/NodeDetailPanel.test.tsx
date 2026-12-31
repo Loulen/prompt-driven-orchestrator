@@ -1464,6 +1464,13 @@ describe("NodeDetailPanel", () => {
       ).toBeInTheDocument();
     });
 
+    it("skipped banner reads whole the reason that names the branch not taken", () => {
+      const why = 'Required input "spec" never comes: the branch from Pick was not taken (kind = chore).';
+      render(<NodeDetailPanel node={makeNode({ status: "skipped", skip_reason: "required input 'spec' of 'n1' is unreachable" })} runId="run-1" skipReason={why} />);
+      expect(screen.getByTestId("skipped-banner-message")).toHaveTextContent(why);
+      expect(screen.getByTestId("skipped-banner").querySelector("[data-wrap]")).not.toBeNull();
+    });
+
     it("skipped banner falls back to a default reason when none is given", () => {
       render(
         <>

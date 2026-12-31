@@ -90,6 +90,13 @@ pub(super) fn closed_inputs_note(closed: &[(String, String)]) -> String {
     format!(" Closed inputs:{}", reasons.collect::<String>())
 }
 
+/// Does `edge` bring its target the input `name`? An edge that carries several
+/// outputs brings one input for each, named after it.
+fn brings(edge: &EdgeDef, name: &str) -> bool {
+    let mut inputs = edge.emergent_inputs().into_iter();
+    edge.target.port == name || inputs.any(|(_, input)| input == name)
+}
+
 impl<'a> Laps<'a> {
     /// Does a way lead from `from` to `to` through nodes that have not run, in the
     /// lap in progress for a member of a bounded loop? Past a node that ran, the
@@ -131,7 +138,7 @@ impl<'a> Laps<'a> {
         ports.filter_map(move |(id, port)| {
             let edges = self.pipeline.edges.iter();
             let arrival = edges
-                .filter(|e| e.target.node == id && e.target.port == port.name)
+                .filter(|e| e.target.node == id && brings(e, &port.name))
                 .filter(|e| edge_counts(self.pipeline, self.run_state, e))
                 .filter(|e| !self.feeds_back(e))
                 .map(|e| match firing(e) {

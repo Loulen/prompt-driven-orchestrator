@@ -12,6 +12,7 @@
 
 import type { EdgeDef } from "../shared/generated/EdgeDef";
 import type { EdgeSource } from "../shared/generated/EdgeSource";
+import type { PortDef } from "../shared/generated/PortDef";
 import type { EditorNodeDef, EditorPipelineDef } from "../pipeline/model/pipeline";
 import { isEmergentInputNode } from "./anchorSide";
 
@@ -84,6 +85,16 @@ export function emergentInputs(edge: EdgeDef): { port: string; input: string }[]
     return [{ port: ports[0] ?? "", input: edge.target.port }];
   }
   return ports.map((p) => ({ port: p, input: p }));
+}
+
+/**
+ * The input a new edge lands on: the one its target declares, else one named after
+ * the output it carries. A `required` entry on a node with emergent inputs says what
+ * becomes of that input alone: no other wire lands there.
+ */
+export function inputOfNewEdge(target: EditorNodeDef | undefined, sourcePort: string): string {
+  const isCondition = (p: PortDef) => p.required === true && target != null && isEmergentInputNode(target.type);
+  return target?.inputs.find((p) => !isCondition(p))?.name ?? sourcePort;
 }
 
 /**

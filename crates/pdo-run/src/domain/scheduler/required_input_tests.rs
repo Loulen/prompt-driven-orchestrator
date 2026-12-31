@@ -86,6 +86,28 @@ fn another_node_feeds_opt_before_or_after() {
     });
 }
 
+/// The edge of `must` carries two outputs: `b` reads each under its own name, and
+/// requires the second.
+#[test]
+fn an_edge_that_carries_several_outputs_closes_each_input_it_brings() {
+    for (verdict, starts) in [("NO", false), ("GO", true)] {
+        each_order(&NO_LOOP, &[], |play| {
+            for b in play.pipeline.nodes.iter_mut().filter(|n| n.id == "b") {
+                let must = b.inputs.iter_mut().find(|p| p.required);
+                must.unwrap().name = "plan".into();
+            }
+            let mut edges = play.pipeline.edges.iter_mut();
+            let edge = edges.find(|e| e.target.port == "must").unwrap();
+            edge.source.ports = vec!["out".into(), "plan".into()];
+
+            let log = play.done("p", verdict);
+            assert_eq!(log.contains(&"b1".to_string()), starts, "{log:?}");
+            let skipped = play.skipped.contains(&"b1".to_string());
+            assert_eq!(skipped, !starts, "{:?}", play.skipped);
+        });
+    }
+}
+
 // In a loop.
 
 #[test]

@@ -37,6 +37,7 @@ export default function StarButton({
         ...(p.port_type && p.port_type !== "markdown" ? { port_type: p.port_type } : {}),
         ...(p.frontmatter ? { frontmatter: p.frontmatter } : {}),
         ...(p.when ? { when: p.when } : {}),
+        ...(p.required ? { required: true } : {}),
       })),
       outputs: node.outputs.map((p) => ({
         name: p.name,

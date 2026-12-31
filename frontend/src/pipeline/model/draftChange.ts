@@ -5,6 +5,7 @@
 
 import type { EditorNodeDef, EditorPipelineDef } from "./pipeline";
 import { canonical } from "./draftDelta";
+import { isRequired } from "./missingInput";
 
 type Json = Parameters<typeof canonical>[0];
 
@@ -34,6 +35,10 @@ function describeNode(before: EditorNodeDef, after: EditorNodeDef): string {
   );
   if (changed.length === 1 && changed[0] === "view") return `move ${nodeName(after)}`;
   if (changed.includes("outputs")) return portChange("output", before.outputs, after.outputs);
+  const answered = after.inputs.concat(before.inputs).find((p) => isRequired(before.inputs, p.name) !== isRequired(after.inputs, p.name));
+  if (answered) {
+    return `${isRequired(after.inputs, answered.name) ? "skip" : "start"} ${nodeName(after)} without ${answered.name}`;
+  }
   if (changed.includes("inputs")) return portChange("input", before.inputs, after.inputs);
   if (changed.length === 1 && changed[0] === "name") return `rename ${nodeName(before)} to ${nodeName(after)}`;
   return `edit ${changed[0] ?? "node"} of ${nodeName(after)}`;
@@ -79,7 +84,9 @@ export function describeChange(before: EditorPipelineDef, after: EditorPipelineD
   if (changed.length > 1 && changed.every((n) => same({ ...n, view: null }, { ...old.get(n.id), view: null }))) {
     return `move ${changed.length} nodes`;
   }
-  if (changed.length > 0) return describeNode(old.get(changed[0].id)!, changed[0]);
+  // An output renamed renames what the nodes after it declare: the output says it.
+  const cause = changed.find((n) => !same(n.outputs, old.get(n.id)?.outputs)) ?? changed[0];
+  if (cause) return describeNode(old.get(cause.id)!, cause);
   if (after.edges.length > before.edges.length) return "add edge";
   if (after.edges.length < before.edges.length) return "delete edge";
   if (!same(after.edges, before.edges)) return edgeChange(before.edges, after.edges);

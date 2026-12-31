@@ -6,9 +6,9 @@
 import type { EdgeDef } from "../../shared/generated/EdgeDef";
 import type { EdgeSource } from "../../shared/generated/EdgeSource";
 import type { LoopRegion } from "../../shared/generated/LoopRegion";
-import { primaryPort } from "../../lib/edgePorts";
+import { inputOfNewEdge, primaryPort } from "../../lib/edgePorts";
 import { limitedLoop } from "../../lib/limitEdge";
-import { detectCycles, loopEntry, materializeMissingRegions } from "../../lib/loopRegions";
+import { detectCycles, isLoopReentry, loopEntry, materializeMissingRegions } from "../../lib/loopRegions";
 import type { EditorPipelineDef } from "./pipeline";
 
 /** Where a drop lands on its target's card; absent, the edge is routed on its own. */
@@ -80,9 +80,8 @@ function leadsBack(pipeline: Graph, loop: LoopRegion, target: string): boolean {
   const isSure = (e: EdgeDef) => e.when == null && !e.else && !e.limit;
   if (reached([target], targets(edges.filter(isSure)), isMember).some(isMember)) return true;
 
-  const loops = loopsOnceEdgesAre(pipeline, edges).filter((r) => r.kind === "bounded");
-  const reenters = (e: EdgeDef) => loops.some((r) => r.members.includes(e.source.node) && e.target.node === loopEntry(edges, r));
-  const forward = edges.filter((e) => !reenters(e));
+  const loops = loopsOnceEdgesAre(pipeline, edges);
+  const forward = edges.filter((e) => !isLoopReentry(edges, loops, e));
   if (!reached([target], targets(forward), isMember).some(isMember)) return false;
   // What starts without the loop: Start, or a node that nothing feeds.
   const isStart = (n: Graph["nodes"][number]) =>
@@ -127,7 +126,7 @@ function limitEdgeTo(pipeline: Graph, source: EdgeSource, target: string, landin
   if (former?.reason && former.target.node === target) kept.reason = former.reason;
   return {
     source: { ...source },
-    target: { node: target, port: node?.inputs[0]?.name ?? primaryPort(source) },
+    target: { node: target, port: inputOfNewEdge(node, primaryPort(source)) },
     limit: true,
     ...kept,
     ...landing,

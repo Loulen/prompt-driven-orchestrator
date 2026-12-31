@@ -88,4 +88,6 @@ export interface NodeDetailPanelProps {
   lastResume?: LastResume | null;
   /** The secrets the Run's nodes requested. */
   secretRequests?: readonly SecretRequest[];
+  /** Why the node was skipped, the branch not taken named (`run/model/skipReason.ts`). */
+  skipReason?: string;
 }

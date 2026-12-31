@@ -2865,6 +2865,19 @@ describe("UnifiedLeftPanel run multi-select (#577)", () => {
     expect(screen.getByText("Cleanup 1 run?")).toBeInTheDocument();
   });
 
+  it("Enter in the cleanup confirm goes to Cancel, not to the ticked row behind (CORE-772)", async () => {
+    renderPanel({ runs: twoRuns });
+    const mark = screen.getByRole("checkbox", { name: "Select Run One" });
+    await userEvent.click(mark);
+    await userEvent.keyboard("{Delete}");
+    expect(screen.getByTestId("bulk-cancel")).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.queryByTestId("bulk-action-modal")).toBeNull();
+    expect(mockCleanupRun).not.toHaveBeenCalled();
+    expect(mark).toHaveAttribute("aria-checked", "true");
+    expect(mark).toHaveFocus();
+  });
+
   it("the cleanup confirm counts the finished child runs the daemon archives with the parent (#815)", () => {
     const family: RunListEntry[] = [
       { stalled: false, run_id: "p1", pipeline_name: "p", status: "completed", started_at: null, name: "Parent", effective_repo: "/repo/a" },

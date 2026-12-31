@@ -218,6 +218,8 @@
     text-align: left;
     cursor: pointer;
     outline: none;
+    /* CORE-772: Shift+click ticks a range, it does not highlight the text between. */
+    user-select: none;
   }
   /* Its whole second line hidden by the Apparence: one line, on every row alike. */
   .lp-row[data-lines="1"] {
@@ -721,6 +723,7 @@
     font: inherit;
     font-size: var(--fs-md);
     outline: none;
+    user-select: text;
   }
   .lp-rename--mono {
     font-family: var(--font-code);

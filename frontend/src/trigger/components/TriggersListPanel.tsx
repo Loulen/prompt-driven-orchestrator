@@ -183,85 +183,84 @@ export default function TriggersListPanel({
         onChange={setProjectFilter}
       />
 
-      {allTriggers.length > 0 && triggers.length === 0 ? (
-        <ListEmpty
-          icon={Funnel}
-          title="No match"
-          actionLabel="Clear filters"
-          onAction={() => {
-            setAttributeFilter({});
-            setProjectFilter({});
-          }}
-          testId="trigger-filter-empty"
-        />
-      ) : triggers.length === 0 ? (
-        <ListEmpty
-          icon={CalendarClock}
-          title="No triggers"
-          actionLabel="New trigger"
-          actionIcon={Plus}
-          onAction={onNewTrigger}
-          actionRefused={refusals.create}
-          testId="triggers-empty"
-        />
-      ) : (
-        <div
-          className="lp-scroll"
-          tabIndex={-1}
-          onKeyDown={(e) =>
-            handleSelectionKeydown(e, {
-              tab: "triggers",
-              visibleIds: orderedIds,
-              hasSelection: selectedIds.length > 0,
-              selectVisible,
-              clear: clearSel,
-              onBulkDelete: () => {
-                if (selectedIds.length > 0 && !bulkDeleteRefused) setPending("delete");
-              },
-            })
-          }
-        >
-          {triggerGroups === null ? (
-            <div className="lp-rows">{triggers.map(renderTriggerRow)}</div>
-          ) : (
-            triggerGroups.map((group) => {
-              const groupIds = group.items.map((t) => t.id);
-              const collapsed = collapsedGroups.has(group.key);
-              return (
-                <section
-                  key={group.key}
-                  className="lp-section"
-                  data-testid="trigger-repo-group"
-                  data-project={group.kind === "project" ? "true" : "false"}
-                  data-collapsed={collapsed ? "true" : "false"}
-                >
-                  <GroupHeader
-                    label={group.label}
-                    title={group.title}
-                    count={group.items.length}
-                    deleted={group.deleted}
-                    collapsed={collapsed}
-                    onToggle={() => toggleGroup(group.key)}
-                    // The group-header "select all in this Projet" control (#577).
-                    allSelected={groupIds.length > 0 && groupIds.every((id) => selSet.has(id))}
-                    onSelectAll={() => selectGroup("triggers", groupIds)}
-                    // #552 — the pencil: Settings › Projects on this group (CORE-96).
-                    onEdit={
-                      !group.deleted && onOpenProjectSettings
-                        ? () => onOpenProjectSettings(projectsEntryOf(group))
-                        : undefined
-                    }
-                    editLabel={group.kind === "project" ? "Edit project" : "Name project"}
-                    testPrefix="trigger-group"
-                    labelTestId="trigger-repo-label"
-                  />
-                  {!collapsed && <div className="lp-rows">{group.items.map(renderTriggerRow)}</div>}
-                </section>
-              );
-            })
-          )}
-        </div>
-      )}
+      {/* The list stays when its last row leaves: it takes the focus back from the bulk dialog. */}
+      <div
+        className="lp-scroll"
+        tabIndex={-1}
+        onKeyDown={(e) =>
+          handleSelectionKeydown(e, {
+            tab: "triggers",
+            visibleIds: orderedIds,
+            hasSelection: selectedIds.length > 0,
+            selectVisible,
+            clear: clearSel,
+            onBulkDelete: () => {
+              if (selectedTriggers.length > 0 && !bulkDeleteRefused) setPending("delete");
+            },
+          })
+        }
+      >
+        {allTriggers.length > 0 && triggers.length === 0 ? (
+          <ListEmpty
+            icon={Funnel}
+            title="No match"
+            actionLabel="Clear filters"
+            onAction={() => {
+              setAttributeFilter({});
+              setProjectFilter({});
+            }}
+            testId="trigger-filter-empty"
+          />
+        ) : triggers.length === 0 ? (
+          <ListEmpty
+            icon={CalendarClock}
+            title="No triggers"
+            actionLabel="New trigger"
+            actionIcon={Plus}
+            onAction={onNewTrigger}
+            actionRefused={refusals.create}
+            testId="triggers-empty"
+          />
+        ) : triggerGroups === null ? (
+          <div className="lp-rows">{triggers.map(renderTriggerRow)}</div>
+        ) : (
+          triggerGroups.map((group) => {
+            const groupIds = group.items.map((t) => t.id);
+            const collapsed = collapsedGroups.has(group.key);
+            return (
+              <section
+                key={group.key}
+                className="lp-section"
+                data-testid="trigger-repo-group"
+                data-project={group.kind === "project" ? "true" : "false"}
+                data-collapsed={collapsed ? "true" : "false"}
+              >
+                <GroupHeader
+                  label={group.label}
+                  title={group.title}
+                  count={group.items.length}
+                  deleted={group.deleted}
+                  collapsed={collapsed}
+                  onToggle={() => toggleGroup(group.key)}
+                  // The group-header "select all in this Projet" control (#577).
+                  allSelected={groupIds.length > 0 && groupIds.every((id) => selSet.has(id))}
+                  onSelectAll={() => selectGroup("triggers", groupIds)}
+                  // #552 — the pencil: Settings › Projects on this group (CORE-96).
+                  onEdit={
+                    !group.deleted && onOpenProjectSettings
+                      ? () => onOpenProjectSettings(projectsEntryOf(group))
+                      : undefined
+                  }
+                  editLabel={group.kind === "project" ? "Edit project" : "Name project"}
+                  testPrefix="trigger-group"
+                  labelTestId="trigger-repo-label"
+                />
+                {!collapsed && <div className="lp-rows">{group.items.map(renderTriggerRow)}</div>}
+              </section>
+            );
+          })
+        )}
+      </div>
 
       <TriggersBulk
         selectedTriggers={selectedTriggers}

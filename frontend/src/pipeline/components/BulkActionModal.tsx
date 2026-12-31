@@ -5,6 +5,7 @@ import { runBulk, type BulkItem, type BulkItemResult, type BulkOutcome } from ".
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
 import FramedDialog from "../../shared/ui/FramedDialog";
 import { Button } from "../../shared/ui/kit";
+import { useBulkDialogFocus } from "../store/useBulkDialogFocus";
 
 /**
  * A refusal the user may override, told apart from a failure in the result:
@@ -75,7 +76,8 @@ type Phase = "confirm" | "running" | "result";
  * …" is never swallowed. The parent mounts it only while an action is pending
  * (mount == active), so no `open` prop is needed. A `refusal` keeps the
  * failures the user may override apart (« 2 archived, 2 refused »), with an
- * override acting on them only.
+ * override acting on them only. The focus lives in it while it is open, first on
+ * Cancel or Close, never on what destroys (`useBulkDialogFocus`).
  */
 export default function BulkActionModal({
   title,
@@ -184,16 +186,26 @@ export default function BulkActionModal({
         ? `${overriding && refusal ? refusal.overrideRunningLabel : runningLabel}…`
         : title;
   const backdrop = useBackdropDismiss(onClose, phase !== "running");
+  const boxRef = useRef<HTMLDivElement>(null);
+  const onKeyDown = useBulkDialogFocus(boxRef, phase);
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim"
       data-testid="bulk-action-backdrop"
       {...backdrop}
+      onKeyDown={onKeyDown}
+      // A press on the backdrop does not take the focus out of the dialog.
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) e.preventDefault();
+      }}
     >
       <FramedDialog
         size={refusal ? "m" : "s"}
         frameKey="bulk-action"
+        boxRef={boxRef}
         role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
         aria-label={shownTitle}
         onClick={(e) => e.stopPropagation()}
         data-testid="bulk-action-modal"
@@ -207,6 +219,7 @@ export default function BulkActionModal({
             <>
               <button
                 onClick={onClose}
+                data-autofocus
                 data-testid="bulk-cancel"
                 className="cursor-pointer rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
               >
@@ -224,7 +237,7 @@ export default function BulkActionModal({
             </>
           ) : phase === "result" && outcome ? (
             <>
-              <Button size="sm" onClick={onClose} data-testid="bulk-result-close">
+              <Button size="sm" onClick={onClose} data-autofocus data-testid="bulk-result-close">
                 Close
               </Button>
               {refusal && refused.length > 0 && !overriding && (

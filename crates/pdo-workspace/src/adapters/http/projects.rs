@@ -27,7 +27,7 @@ fn store_error() -> Response {
 }
 
 fn no_such_project() -> Response {
-    (StatusCode::NOT_FOUND, "no such project").into_response()
+    error_body(StatusCode::NOT_FOUND, "no such project")
 }
 
 /// `project` on the wire, with its attributes.

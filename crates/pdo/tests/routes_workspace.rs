@@ -106,6 +106,17 @@ async fn projects_are_listed_then_deleted_with_their_members() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 404, "already gone");
+
+    // A window left open on it reads why its Save is refused (CORE-736).
+    let resp = reqwest::Client::new()
+        .patch(format!("{}/projects/{alpha_id}", daemon.url()))
+        .json(&serde_json::json!({ "name": "Renamed" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 404);
+    let body: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(body, serde_json::json!({ "error": "no such project" }));
 }
 
 #[tokio::test]

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { NodeState } from "../../shared/generated/NodeState";
+import type { MarkNodeDoneRefusal } from "../api/completion";
+import type { MarkVerdict } from "../store/useNodeRun";
 import {
   abnormalSessionEnd,
   callFailureTitle,
@@ -12,6 +14,7 @@ import {
   iterationStatusOnShow,
   terminalShown,
   verdictHeadline,
+  verdictTone,
 } from "./nodeStatus";
 
 describe("terminalPlaceholder", () => {
@@ -123,6 +126,29 @@ describe("verdictHeadline of a call that produced no verdict", () => {
   it("reads a delivery's cause as a push when it says so", () => {
     expect(deliveryFailureOf(`could not deliver w iter-1: ${PUSH_FAILED_CAUSE}: git push failed`)).toBe("push");
     expect(deliveryFailureOf("could not deliver w iter-1: git add -A failed")).toBe("delivery");
+  });
+});
+
+describe("a final refusal of Approve", () => {
+  const verdict = (slug: MarkNodeDoneRefusal): MarkVerdict => ({
+    kind: "refused",
+    slug,
+    recoverable: false,
+    message: "why",
+    missing: [],
+    violations: [],
+    body: {},
+  });
+
+  // CORE-723: the transition guard refuses without touching the node.
+  it("fails no node when the daemon only turned the completion down", () => {
+    expect(verdictHeadline(verdict("completion_rejected"))).toBe("Refused — why");
+    expect(verdictTone(verdict("completion_rejected"))).toBe("stopped");
+  });
+
+  it("says the node is now failed for any other cause", () => {
+    expect(verdictHeadline(verdict("delivery_failed"))).toBe("Refused, the node is now failed — why");
+    expect(verdictTone(verdict("delivery_failed"))).toBe("failed");
   });
 });
 

@@ -324,6 +324,12 @@ export function useNodeRun(
     }
   }, [runId, node.node_id, selectedIter]);
 
+  // CORE-723: a Reopen runs a stopped node again on the same iteration; why its
+  // Approve was refused while stopped is then over.
+  useEffect(() => {
+    if (node.status === "stopped") return () => setMarkVerdict(null);
+  }, [node.status]);
+
   const releaseCompletion = useCallback(async () => {
     const iter = selectedIter;
     setReleaseVerdict({ iter, kind: "pending" });

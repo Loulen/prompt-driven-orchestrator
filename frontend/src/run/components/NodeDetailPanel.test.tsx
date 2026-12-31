@@ -2936,6 +2936,51 @@ describe("NodeDetailPanel", () => {
       expect(verdict).toHaveTextContent("Failed to fetch");
     });
 
+    describe("on a node stopped while its Approve was on its way (CORE-723)", () => {
+      const refusal = (slug: string, message: string, recoverable: boolean) => ({
+        kind: "refused",
+        slug,
+        recoverable,
+        message,
+        missing: [],
+        violations: [],
+        body: {},
+      });
+      const isStopped = "node test-node iter 1 is Stopped: cannot complete";
+      const panel = (status: NodeState["status"]) => <NodeDetailPanel node={makeNode({ status })} runId="run-1" />;
+
+      /** Approve is clicked, the node stops, then the daemon answers `answer`. */
+      async function stopAcrossApprove(answer: ReturnType<typeof refusal>) {
+        let resolve: (v: unknown) => void = () => {};
+        markNodeDoneMock.mockImplementation(() => new Promise((r) => (resolve = r)));
+        const { rerender } = render(panel("running"));
+        await clickMarkComplete();
+        rerender(panel("stopped"));
+        await act(async () => resolve(answer));
+        return rerender;
+      }
+
+      it("says why it was refused, and that nothing failed", async () => {
+        await stopAcrossApprove(refusal("completion_rejected", isStopped, false));
+        const verdict = screen.getByTestId("mark-complete-verdict");
+        expect(verdict).toHaveTextContent(isStopped);
+        expect(verdict).toHaveTextContent("Refused");
+        expect(verdict).not.toHaveTextContent("now failed");
+      });
+
+      it("keeps any other refusal away from the stopped node", async () => {
+        await stopAcrossApprove(refusal("missing_outputs", "outputs are incomplete", true));
+        expect(screen.queryByTestId("mark-complete-verdict")).toBeNull();
+      });
+
+      it("forgets the refusal once the node runs again on the same iteration", async () => {
+        const rerender = await stopAcrossApprove(refusal("completion_rejected", isStopped, false));
+        expect(screen.getByTestId("mark-complete-verdict")).toBeInTheDocument();
+        rerender(panel("running"));
+        expect(screen.queryByTestId("mark-complete-verdict")).toBeNull();
+      });
+    });
+
     it("scopes the verdict to the iteration it was produced for", async () => {
       markNodeDoneMock.mockResolvedValue({
         kind: "refused",

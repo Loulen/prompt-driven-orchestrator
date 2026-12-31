@@ -71,6 +71,12 @@ pub(super) fn push_inputs(
                      in this Run. Work without it.\n",
                     input.port_name, input.source_node
                 ));
+            } else if let Some(Absence::EmptyList) = absence {
+                preamble.push_str(&format!(
+                    "- `{}`: the list was empty — its upstream `{}` runs once per item of a \
+                     list that had none, so nothing will come. Work without it.\n",
+                    input.port_name, input.source_node
+                ));
             } else if let Some(Absence::NotYet) = absence {
                 // ADR-0086: a node launched ahead of its producer (an on-demand
                 // node, a force-start) gets no file for this input. Say so,

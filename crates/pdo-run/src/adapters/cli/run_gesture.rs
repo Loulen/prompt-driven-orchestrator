@@ -11,7 +11,7 @@ use serde_json::json;
 
 pub(super) use super::run_answer::{command, said, shown, value};
 use super::run_pipeline_cli::{run_run_pipeline, RunPipelineAction};
-use super::run_render::{cost_cap, node_lines, purged_line, resumed_line, waits, CostCap};
+use super::run_render::{cost_cap, effect, node_lines, purged_line, resumed_line, waits, CostCap};
 use super::run_repos::edit_repos;
 
 /// The gestures on one Run, and what it shows. Exits **4** when the daemon
@@ -245,7 +245,11 @@ pub fn run_run_gesture(gesture: RunGesture) -> Result<()> {
         }
         RunGesture::Reopen { run_id, json } => {
             let answer = command(&daemon, &run_id, json!({ "kind": "reopen_run" }))?;
-            said(&answer, json, &format!("{run_id} reopened"));
+            said(
+                &answer,
+                json,
+                &format!("{run_id} reopened{}", effect(&answer)),
+            );
         }
         RunGesture::Archive {
             run_id,
@@ -316,7 +320,8 @@ pub fn run_run_gesture(gesture: RunGesture) -> Result<()> {
         } => {
             let body = json!({ "kind": "force_route", "from": from, "target": to });
             let answer = command(&daemon, &run_id, body)?;
-            let line = format!("{run_id} routed from {from} to {to}{}", waits(&answer));
+            let did = format!("{}{}", waits(&answer), effect(&answer));
+            let line = format!("{run_id} routed from {from} to {to}{did}");
             said(&answer, json, &line);
         }
         RunGesture::Region {
@@ -338,7 +343,7 @@ pub fn run_run_gesture(gesture: RunGesture) -> Result<()> {
                 ),
                 (Some(n), _, _) => (
                     json!({ "kind": "bump_region", "region_id": region_id, "additional_iter": n }),
-                    format!("{region_id} runs {n} more lap(s)"),
+                    format!("{region_id} given {n} more lap(s)"),
                 ),
                 (None, Some(n), _) => (
                     json!({ "kind": "set_region_max_iter", "region_id": region_id, "max_iter": n }),
@@ -350,7 +355,7 @@ pub fn run_run_gesture(gesture: RunGesture) -> Result<()> {
                 ),
             };
             let answer = command(&daemon, &run_id, body)?;
-            said(&answer, json, &line);
+            said(&answer, json, &format!("{line}{}", effect(&answer)));
         }
         RunGesture::Manager {
             switch,

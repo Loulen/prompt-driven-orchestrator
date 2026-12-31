@@ -22,6 +22,7 @@
 //! - [`dispatcher`]: the nodes ready to spawn, and the ones the session cap
 //!   holds `waiting`.
 
+mod closed_loop;
 #[cfg(test)]
 mod collection_end_tests;
 mod collection_entry;
@@ -80,6 +81,8 @@ mod required_input_tests;
 mod route_wait;
 mod untaken_branch;
 
+use closed_loop::closed_unrouted;
+pub use closed_loop::{closed_loop_reason, is_closed_loop};
 pub use collection_entry::*;
 pub use collections::*;
 use diagnostics::*;

@@ -1130,7 +1130,7 @@ async fn the_cli_sets_and_removes_a_loops_cost_cap_through_pdo_run_region() {
         )
         .await
         .ok(),
-        "review_loop cost capped at $8\n"
+        "review_loop cost capped at $8: nothing started, run still running: no eligible spawn\n"
     );
     let run = get_run(&url, &run_id).await;
     assert_eq!(
@@ -1152,7 +1152,7 @@ async fn the_cli_sets_and_removes_a_loops_cost_cap_through_pdo_run_region() {
         )
         .await
         .ok(),
-        "review_loop cost cap removed\n"
+        "review_loop cost cap removed: nothing started, run still running: no eligible spawn\n"
     );
     let run = get_run(&url, &run_id).await;
     assert_eq!(

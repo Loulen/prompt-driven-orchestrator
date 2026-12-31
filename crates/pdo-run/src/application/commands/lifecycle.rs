@@ -103,6 +103,8 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
         Err(refused) => return refused.into_response(),
     };
 
+    let before = Standing::of(&rearmed.run_state);
+
     match rearmed.run_state.status {
         state::RunStatus::Paused => {
             let resume_event = event::Event {
@@ -148,7 +150,7 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
     let summary = drive_after_reopen(&state, &run_id, summary).await;
 
     info!("resume_run: run {run_id}");
-    (StatusCode::OK, Json(summary.into_response_body())).into_response()
+    summary.answer(&state, &run_id, &before).await
 }
 
 /// The readiness tick after a resume or a reopen re-evaluated the edges of
@@ -235,6 +237,8 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
         return refused;
     }
 
+    let before = Standing::of(&rearmed.run_state);
+
     // On a finished Run the projection lifts it to `Running`, freezes the
     // satisfied `(node, iter)` and drops interrupted nodes so they re-drive; the
     // terminal label stays in the log. On a Run parked by a dead session it
@@ -259,7 +263,7 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
     let summary = drive_after_reopen(&state, &run_id, summary).await;
 
     info!("reopen_run: run {run_id}");
-    (StatusCode::OK, Json(summary.into_response_body())).into_response()
+    summary.answer(&state, &run_id, &before).await
 }
 
 /// Write `content` at `requested` in the Run's blackboard: the error to answer

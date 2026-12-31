@@ -259,32 +259,30 @@ pub(super) fn handle_region_reentry(
                         frontmatter_fields,
                         &guard_vars,
                     );
-                    let (reason_code, head) = if ended {
+                    let (reason_code, message) = if ended {
                         (
                             crate::domain::state::PARK_REGION_ENDED_UNROUTED,
-                            format!(
-                                "ended — unrouted: bounded region '{}' was closed by end_region \
-                                 at iter {current_iter} but no exit edge matched",
-                                region.id
+                            closed_unrouted(
+                                pipeline,
+                                &region.id,
+                                completed_member,
+                                current_iter,
+                                &exit_edges,
                             ),
                         )
                     } else {
                         (
                             crate::domain::state::PARK_REGION_EXHAUSTED,
                             format!(
-                                "exhausted — unrouted: bounded region '{}' reached max_iter \
+                                "exhausted — unrouted: bounded region '{id}' reached max_iter \
                                  {max_iter} with the continuation condition still true and no \
-                                 matching exit edge",
-                                region.id
+                                 matching exit edge. Exit edges:\n{exit_edges}\n\
+                                 Raise the cap with set_region_max_iter, or route the exit with \
+                                 force_route (source '{id}' -> a target).",
+                                id = region.id
                             ),
                         )
                     };
-                    let message = format!(
-                        "{head}. Exit edges:\n{exit_edges}\n\
-                         Raise the cap with set_region_max_iter, or route the exit with \
-                         force_route (source '{}' -> a target).",
-                        region.id
-                    );
                     actions.push(SchedulerAction::Interrupt {
                         reason_code: reason_code.to_string(),
                         message,

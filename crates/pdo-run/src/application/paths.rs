@@ -172,6 +172,13 @@ pub fn run_worktree(state: &Runs, run_state: &state::RunState) -> PathBuf {
     shared_tree_in(&run_dir(state, run_state), run_state.place.no_repo)
 }
 
+/// The Run's blackboard: what its nodes wrote.
+pub fn run_artifacts_dir(state: &Runs, run_state: &state::RunState) -> PathBuf {
+    run_worktree(state, run_state)
+        .join(".pdo")
+        .join("artifacts")
+}
+
 /// Where a node iteration works: its sub-worktree when isolated, the Run's
 /// shared tree otherwise; every node of a Run sans dépôt works in `work/`.
 pub fn node_working_dir(

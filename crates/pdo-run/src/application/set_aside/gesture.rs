@@ -7,7 +7,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 
 use super::resume::ResumeCause;
-use crate::application::events::emit_run_event;
+use crate::application::events::{emit_run_event, load_projected};
 use crate::application::scheduler::run_end::end_if_asked;
 use crate::domain::event::EventKind;
 use crate::Runs;
@@ -21,9 +21,8 @@ impl Runs {
         if paused {
             emit_run_event(self, run_id, EventKind::RunResumed, None).await;
             if let Some(end) = end_if_asked(self, run_id).await {
-                let reason = end.to_string();
-                let body = serde_json::json!({ "ok": true, "noop": true, "reason": reason });
-                return (StatusCode::OK, Json(body)).into_response();
+                let body = serde_json::json!({ "ok": true, "reason": end.to_string() });
+                return self.answer_with_run_status(run_id, body).await;
             }
         }
         match Box::pin(self.ask_resume(run_id, ResumeCause::Resume)).await {
@@ -35,16 +34,26 @@ impl Runs {
                 })),
             )
                 .into_response(),
-            Ok(resumption) => (
-                StatusCode::OK,
-                Json(serde_json::json!({ "ok": true, "set_aside": resumption })),
-            )
-                .into_response(),
+            Ok(resumption) => {
+                let body = serde_json::json!({ "ok": true, "set_aside": resumption });
+                self.answer_with_run_status(run_id, body).await
+            }
             Err(e) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(serde_json::json!({ "error": format!("error: {e}") })),
             )
                 .into_response(),
+        }
+    }
+
+    /// `body`, with the state of the Run as the command left it (ADR-0025).
+    async fn answer_with_run_status(&self, run_id: &str, mut body: serde_json::Value) -> Response {
+        match load_projected(self, run_id).await {
+            Ok((_, run)) => {
+                body["run_status"] = serde_json::json!(run.status);
+                (StatusCode::OK, Json(body)).into_response()
+            }
+            Err(refusal) => *refusal,
         }
     }
 }

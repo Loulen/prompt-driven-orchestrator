@@ -63,35 +63,6 @@ impl ReEvalSummary {
         self.terminal = later.terminal.or(self.terminal);
         self
     }
-
-    /// The truthful command-response body: spawns happened → `{ok, spawned}`,
-    /// nothing launched → `{ok, noop, reason}`.
-    pub(super) fn into_response_body(self) -> serde_json::Value {
-        if !self.spawned.is_empty() {
-            let spawned: Vec<serde_json::Value> = self
-                .spawned
-                .into_iter()
-                .map(|(node_id, iter)| serde_json::json!({ "node_id": node_id, "iter": iter }))
-                .collect();
-            return serde_json::json!({ "ok": true, "spawned": spawned });
-        }
-        let reason = match &self.terminal {
-            Some(ReEvalTerminal::Completed) => "run completed".to_string(),
-            Some(ReEvalTerminal::Halted(msg)) => format!("run halted: {msg}"),
-            Some(ReEvalTerminal::Interrupted(msg)) => {
-                format!("run interrupted (awaiting user): {msg}")
-            }
-            Some(ReEvalTerminal::Asked(end)) => end.to_string(),
-            None => {
-                if self.skipped.is_empty() {
-                    "no eligible spawn".to_string()
-                } else {
-                    self.skipped.join("; ")
-                }
-            }
-        };
-        serde_json::json!({ "ok": true, "noop": true, "reason": reason })
-    }
 }
 
 /// Post-command re-evaluation that also re-drives the admission queue when the

@@ -1,6 +1,7 @@
 //! The commands on a loop: extend a legacy `loop` node's cycle, bump or end a
 //! region, set a bounded region's cap in flight.
 
+use super::closed_loop::{answer_closed, is_closed};
 use super::routing::{Held, Skips};
 use super::*;
 use crate::application::reopen::routing_reopens;
@@ -31,7 +32,7 @@ fn cap_reopens(
     let waits_for_it = undone
         && run_state.status == state::RunStatus::AwaitingUser
         && !run_state.is_parked_by_routing();
-    routing_reopens(run_state) && !waits_for_it
+    routing_reopens(run_state) && !waits_for_it && !is_closed(pipeline, run_state, region_id)
 }
 
 pub(super) async fn extend_cycle(
@@ -79,6 +80,7 @@ pub(super) async fn extend_cycle(
         Ok(held) => held,
         Err(refused) => return *refused,
     };
+    let before = Standing::of(held.run_state());
 
     let cmd_event = event::Event {
         id: None,
@@ -104,7 +106,7 @@ pub(super) async fn extend_cycle(
     let summary = re_evaluate_after_command(&state, &run_id).await;
 
     info!("extend_cycle: node {node_id} +{additional_iter} in run {run_id}");
-    (StatusCode::OK, Json(summary.into_response_body())).into_response()
+    summary.answer(&state, &run_id, &before).await
 }
 
 pub(super) async fn region(
@@ -175,6 +177,10 @@ pub(super) async fn region(
         let cap = cap_in_force(pipeline, held.run_state(), &held.events, region);
         payload["max_iter"] = cap.saturating_add(laps).into();
     }
+    let before = Standing::of(held.run_state());
+    let closed = bumped
+        .map(|(pipeline, ..)| pipeline)
+        .filter(|p| is_closed(Some(p), held.run_state(), &region_id));
 
     let cmd_event = event::Event {
         id: None,
@@ -193,10 +199,12 @@ pub(super) async fn region(
             .into_response();
     }
 
-    let summary = re_evaluate_after_command(&state, &run_id).await;
-
     info!("{kind_str}: region {region_id} in run {run_id}");
-    (StatusCode::OK, Json(summary.into_response_body())).into_response()
+    if let Some(pipeline) = closed {
+        return answer_closed(&state, &run_id, pipeline, &region_id, &before).await;
+    }
+    let summary = re_evaluate_after_command(&state, &run_id).await;
+    summary.answer(&state, &run_id, &before).await
 }
 
 /// The laps `region` may run now, which a `bump_region` adds to. The total goes
@@ -343,6 +351,10 @@ async fn set_region_cap(
         Ok(held) => held,
         Err(refused) => return *refused,
     };
+    let before = Standing::of(held.run_state());
+    let closed = snapshot
+        .as_ref()
+        .filter(|p| is_closed(Some(p), held.run_state(), region_id));
 
     let cmd_event = event::Event {
         id: None,
@@ -357,6 +369,9 @@ async fn set_region_cap(
         return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
     }
 
+    if let Some(pipeline) = closed {
+        return answer_closed(state, run_id, pipeline, region_id, &before).await;
+    }
     let summary = re_evaluate_after_command(state, run_id).await;
-    (StatusCode::OK, Json(summary.into_response_body())).into_response()
+    summary.answer(state, run_id, &before).await
 }

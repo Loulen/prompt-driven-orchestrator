@@ -15,7 +15,9 @@ use axum::response::{IntoResponse, Response};
 use pdo_kernel::Actor;
 use tracing::{error, info, warn};
 
+mod answer;
 mod cancel;
+mod closed_loop;
 mod completion;
 mod conversation;
 mod hand_over;
@@ -34,6 +36,7 @@ mod resume_elsewhere;
 mod routing;
 mod skip;
 
+use answer::Standing;
 pub(crate) use conversation::conversation_on_disk;
 pub use parse::RunCommandRequest;
 use parse::*;
@@ -52,6 +55,7 @@ use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps, Spawn
 use crate::application::node_known::unknown_node;
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_run_pipeline_path;
+use crate::application::paths::run_artifacts_dir;
 use crate::application::rearm_sandbox::{rearm_as, rearm_if, rearm_sandbox, rearm_to_reopen};
 use crate::application::reopen::{append_reopen, IssuedCommand, OnEndedRun};
 use crate::application::scheduler::advance as run_advance;
@@ -794,10 +798,6 @@ mod tests {
         );
     }
 
-    // `into_response_body` is what makes a command answer "here is what actually
-    // happened" instead of a blind `{ok:true}`. Promised to the Pipeline Manager in
-    // its prompt preamble.
-
     /// A plain `Spawned`, for tests that only care about the BUCKET `record_spawn`
     /// files an outcome in. The variant's sub-worktree fields are deliberately
     /// ignored by the summary — that detail belongs to `restart_verdict`.
@@ -806,77 +806,6 @@ mod tests {
             reused_sub_worktree: false,
             base_sha: None,
             interrupted_git_ops: Vec::new(),
-        }
-    }
-
-    fn summary_with(spawned: &[(&str, i64)], skipped: &[&str]) -> ReEvalSummary {
-        let mut s = ReEvalSummary::default();
-        for (node_id, iter) in spawned {
-            s.record_spawn(node_id, *iter, spawned_sample());
-        }
-        for reason in skipped {
-            s.skipped.push((*reason).to_string());
-        }
-        s
-    }
-
-    #[test]
-    fn response_body_reports_spawns_when_anything_launched() {
-        let body = summary_with(&[("worker", 2), ("scribe", 1)], &[]).into_response_body();
-        assert_eq!(
-            body,
-            serde_json::json!({
-                "ok": true,
-                "spawned": [
-                    { "node_id": "worker", "iter": 2 },
-                    { "node_id": "scribe", "iter": 1 },
-                ]
-            })
-        );
-    }
-
-    #[test]
-    fn response_body_prefers_spawns_over_a_terminal_verdict() {
-        // A run that both spawned and went terminal reports the spawns: the
-        // manager needs to know work started, and the terminal state is visible
-        // in the projection anyway.
-        let mut s = summary_with(&[("worker", 1)], &["something was skipped"]);
-        s.terminal = Some(ReEvalTerminal::Completed);
-        let body = s.into_response_body();
-        assert_eq!(body["spawned"][0]["node_id"], "worker");
-        assert!(body.get("noop").is_none(), "got {body}");
-    }
-
-    #[test]
-    fn response_body_explains_every_flavour_of_nothing_happened() {
-        for (summary, want_reason) in [
-            (summary_with(&[], &[]), "no eligible spawn"),
-            (
-                summary_with(&[], &["worker iter 2 throttled", "scribe refused"]),
-                "worker iter 2 throttled; scribe refused",
-            ),
-            (
-                {
-                    let mut s = summary_with(&[], &["ignored once terminal"]);
-                    s.terminal = Some(ReEvalTerminal::Completed);
-                    s
-                },
-                "run completed",
-            ),
-            (
-                {
-                    let mut s = summary_with(&[], &[]);
-                    s.terminal = Some(ReEvalTerminal::Halted("region exhausted".into()));
-                    s
-                },
-                "run halted: region exhausted",
-            ),
-        ] {
-            let body = summary.into_response_body();
-            assert_eq!(
-                body,
-                serde_json::json!({ "ok": true, "noop": true, "reason": want_reason })
-            );
         }
     }
 

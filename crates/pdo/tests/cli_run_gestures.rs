@@ -210,7 +210,7 @@ async fn a_failed_run_is_reopened_and_an_unknown_run_exits_4() {
 
     assert_eq!(
         pdo(&daemon, &["run", "reopen", &run_id]).await.ok(),
-        format!("{run_id} reopened\n")
+        format!("{run_id} reopened (run running)\n")
     );
     wait_run_status(&daemon, &run_id, "running").await;
 

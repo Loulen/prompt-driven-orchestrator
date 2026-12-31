@@ -120,7 +120,7 @@ async fn reopening_a_cancelled_run_runs_the_stopped_node_again() {
     assert_eq!(status, 200, "reopen_run: {body}");
     assert_eq!(
         body,
-        serde_json::json!({ "ok": true, "spawned": [{ "node_id": "worker", "iter": 1 }] }),
+        serde_json::json!({ "ok": true, "run_status": "running", "spawned": [{ "node_id": "worker", "iter": 1 }] }),
         "the answer names what started"
     );
     let run = wait_node_status(&daemon, &run_id, "worker", "running").await;
@@ -181,7 +181,7 @@ async fn reopening_a_run_parked_by_a_dead_session_starts_the_node_again() {
     assert_eq!(status, 200, "reopen_run: {body}");
     assert_eq!(
         body,
-        serde_json::json!({ "ok": true, "spawned": [{ "node_id": "worker", "iter": 1 }] }),
+        serde_json::json!({ "ok": true, "run_status": "running", "spawned": [{ "node_id": "worker", "iter": 1 }] }),
         "the answer names what started"
     );
     wait_live(&daemon, &run_id, "worker").await;

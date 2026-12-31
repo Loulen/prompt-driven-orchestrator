@@ -75,7 +75,7 @@ async fn starts_once_brought_back(stop: &str, stopped: &str, back: &str) {
     let answer = command(&daemon, &run_id, back).await;
     assert_eq!(
         answer,
-        serde_json::json!({ "ok": true, "spawned": [{ "node_id": "work", "iter": 1 }] })
+        serde_json::json!({ "ok": true, "run_status": "running", "spawned": [{ "node_id": "work", "iter": 1 }] })
     );
     let run = wait_run_ended(&daemon, &run_id).await;
     assert_eq!(run["status"], "completed", "{run}");

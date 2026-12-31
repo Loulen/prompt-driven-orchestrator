@@ -32,6 +32,20 @@ pub(super) fn waits(answer: &Value) -> String {
     format!(", which waits for {}", nodes.join(", "))
 }
 
+/// What a command on the routing did, after its line: ` (run completed)`, the
+/// state it left the Run in; or, when it changed nothing, that and why. Empty for
+/// an answer without `run_status`.
+pub(super) fn effect(answer: &Value) -> String {
+    let Some(status) = answer["run_status"].as_str() else {
+        return String::new();
+    };
+    if answer["noop"] == true {
+        let reason = text(answer, "reason");
+        return format!(": nothing started, run still {status}: {reason}");
+    }
+    format!(" (run {status})")
+}
+
 /// The nodes of a Run's detail, sorted by id: `id  status  iter`.
 pub(super) fn node_lines(run: &Value) -> String {
     let mut nodes: Vec<(&String, &Value)> = run["nodes"]
@@ -374,7 +388,7 @@ pub(super) fn resumed_line(run_id: &str, answer: &Value) -> String {
     match answer["set_aside"]["phase"].as_str() {
         Some("resuming") => format!("{run_id} resuming on {on}"),
         Some("waiting") => format!("{run_id} waits for a Runner to resume"),
-        _ => format!("{run_id} resumed"),
+        _ => format!("{run_id} resumed{}", effect(answer)),
     }
 }
 
@@ -388,6 +402,20 @@ mod tests {
         let held = json!({ "ok": true, "noop": true, "waits_for": ["docs", "tests"] });
         assert_eq!(waits(&held), ", which waits for docs, tests");
         assert_eq!(waits(&json!({ "ok": true, "spawned": [] })), "");
+    }
+
+    #[test]
+    fn a_command_says_the_state_it_left_the_run_in_or_why_nothing_started() {
+        let routed = json!({ "ok": true, "run_status": "completed", "reason": "run completed" });
+        assert_eq!(effect(&routed), " (run completed)");
+        let closed = json!({
+            "ok": true, "run_status": "awaiting_user", "noop": true, "reason": "loop 'l' is closed"
+        });
+        assert_eq!(
+            effect(&closed),
+            ": nothing started, run still awaiting_user: loop 'l' is closed"
+        );
+        assert_eq!(resumed_line("r1", &json!({ "ok": true })), "r1 resumed");
     }
 
     #[test]

@@ -72,7 +72,7 @@ pub fn status_of(w: &World, run_id: &str, node_id: &str) -> Option<NodeStatus> {
 }
 
 /// The preamble `node_id` was spawned with at `iter`.
-fn prompt_of(w: &World, run_id: &str, node_id: &str, iter: i64) -> String {
+pub fn prompt_of(w: &World, run_id: &str, node_id: &str, iter: i64) -> String {
     std::fs::read_to_string(
         worktree(w, run_id)
             .join(".pdo/prompts")

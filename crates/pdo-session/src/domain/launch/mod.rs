@@ -11,7 +11,7 @@ mod tails;
 mod wrap;
 
 pub use build_cache::{build_cache_env, RUSTC_WRAPPER, SCCACHE};
-pub use hosted::{build_hosted_script, HostedTail};
+pub use hosted::HostedScript;
 pub use quote::{sh_quote_arg, sh_single_quote};
 pub use script::{
     build_resume_script, build_resume_script_with, build_tmux_script, build_tmux_script_with,

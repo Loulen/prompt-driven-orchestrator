@@ -2,14 +2,9 @@ import { Hourglass, Server, Square } from "lucide-react";
 import type { RunState } from "../../shared/generated/RunState";
 import { Banner, Button, usePending } from "../../shared/ui/kit";
 import { cancelRun } from "../api/commands";
+import { followWaitLink } from "../model/waitLink";
 import { waitingForRunnerTitle, waitingText } from "../model/runStatus";
 import { useWhyNotOnRun } from "../store/gestureRightsStore";
-
-/** Follow the link of a wait: one of the interface here, an address in its own tab. */
-function followWaitLink(link: string) {
-  if (link.startsWith("#")) window.location.hash = link;
-  else if (/^(\/|https?:\/\/)/.test(link)) window.open(link, "_blank", "noopener,noreferrer");
-}
 
 /**
  * A Run en attente (API 0.46): created, nothing started until a Runner that

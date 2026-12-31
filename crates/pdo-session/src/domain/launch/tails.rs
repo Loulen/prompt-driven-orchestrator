@@ -64,12 +64,13 @@ pub(super) fn resume_selector(
 }
 
 /// The tail that re-enters the conversation `session_id` by its identity,
-/// through the harness's resume template, with the `model` and `effort`
-/// re-posed when the template has their holes.
+/// through the harness's resume template, with the `model`, the `effort` and
+/// the hooks (`settings_path`) re-posed when the template has their holes.
 pub(super) fn build_resume_tail(
     descriptor: &pdo_harness::registry::HarnessDescriptor,
     model: Option<&str>,
     effort: Option<&str>,
+    settings_path: Option<&Path>,
     session_id: &str,
 ) -> String {
     let quote_opt = |v: Option<&str>| {
@@ -81,6 +82,9 @@ pub(super) fn build_resume_tail(
         resume: resume_selector(descriptor, Some(session_id)),
         model: quote_opt(model),
         effort: quote_opt(effort),
+        settings: settings_path
+            .map(|p| sh_single_quote(&p.to_string_lossy()))
+            .unwrap_or_default(),
         ..Default::default()
     };
     pdo_harness::argv::render(&descriptor.resume, &holes)

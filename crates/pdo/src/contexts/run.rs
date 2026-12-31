@@ -39,6 +39,7 @@ use pdo_workspace::application::Workspace;
 use super::{ContextResources, StoredSettings};
 use crate::ports::run_pages::PlatformPages;
 use crate::ports::runners::{ExtensionGit, LoopbackApi};
+use crate::ports::session::RecordsOfRuns;
 use crate::ports::source_pipelines::RegistryPipelines;
 use crate::ports::Late;
 
@@ -110,6 +111,7 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
             managers: Arc::new(RunnerManagerSessions(runners.clone())),
             runners,
             sessions: w.session.ledger().clone(),
+            session_records: Arc::new(RecordsOfRuns(w.session.hosted().registry().clone())),
             waits: Arc::new(SessionWaits(w.session.clone())),
             projects: Arc::new(WorkspaceProjects(w.workspace.clone())),
             skills: Arc::new(ContextSkills(w.skills.clone())),

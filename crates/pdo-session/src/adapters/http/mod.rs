@@ -88,6 +88,11 @@ pub fn router(session: Arc<Session>) -> Router {
             "/sessions/{session_id}/wait-user",
             post(wait::declare_hosted),
         )
+        // The hook after the question tool of a session's harness.
+        .route(
+            "/sessions/{session_id}/wait-user/lift",
+            post(wait::lift_hosted),
+        )
         // CORE-124: the Zoom du terminal, the same on every Poste.
         .route(
             "/sessions/{session_id}/terminal-zoom",

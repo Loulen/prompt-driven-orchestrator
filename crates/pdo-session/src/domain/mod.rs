@@ -3,6 +3,7 @@
 pub mod copy_mode;
 pub mod declared_wait;
 pub mod hosted;
+mod hosted_relaunch;
 pub mod input_signal;
 pub mod launch;
 pub mod names;
@@ -17,3 +18,4 @@ pub mod shared_terminal;
 pub mod support;
 pub mod support_idle;
 pub mod support_sources;
+pub mod workplace;

@@ -8,7 +8,7 @@ mod owners;
 mod runs;
 mod support;
 
-pub(crate) use hosted::HostedSide;
+pub(crate) use hosted::{HostedSide, RecordsOfRuns};
 pub(crate) use support::{GitCoreRepository, ManagedSkills, SupportSide, CORE_REPOSITORY_URL};
 
 use std::sync::Arc;

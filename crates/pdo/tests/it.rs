@@ -419,6 +419,15 @@ mod extension_sessions;
 #[path = "hosted_sessions.rs"]
 mod hosted_sessions;
 // The Garde de pilotage of a Session hébergée.
+// The sessions of the extensions as Runs of one agent: where they work, their
+// questions, what their Run refuses.
+#[path = "session_runs.rs"]
+mod session_runs;
+
+// The same on a Runner an extension provides, under a floor.
+#[path = "session_runs_on_runner.rs"]
+mod session_runs_on_runner;
+
 #[path = "hosted_pilot_guard.rs"]
 mod hosted_pilot_guard;
 

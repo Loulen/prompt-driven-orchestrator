@@ -56,11 +56,19 @@ pub async fn stored_default_harness_models(runs: &Runs) -> BTreeMap<String, Stri
 /// The address humans open PDO at, resolved `stored → env → default`: what a
 /// session launched now receives as `PDO_PUBLIC_URL`. Always set.
 pub async fn public_url(runs: &Runs) -> String {
-    let stored = runs.settings.defaults().await.and_then(|c| c.public_url);
+    public_url_with(runs.settings.as_ref(), &runs.options).await
+}
+
+/// [`public_url`], without the whole context.
+pub(crate) async fn public_url_with(
+    settings: &dyn crate::application::ports::InstanceSettings,
+    options: &crate::RunsOptions,
+) -> String {
+    let stored = settings.defaults().await.and_then(|c| c.public_url);
     pdo_kernel::public_url::resolve(
         stored.as_deref(),
         pdo_kernel::public_url::env_public_url(),
-        &public_url_default(&runs.options),
+        &public_url_default(options),
     )
 }
 

@@ -17,6 +17,12 @@ pub trait HostedSessions: Send + Sync {
     /// Open `open` for the extension `extension`, on behalf of `actor`.
     fn open(&self, extension: &str, actor: Actor, open: OpenSession) -> HostedGesture;
 
+    /// Why no session opens in a folder of the daemon's machine now; `None`
+    /// when one can.
+    fn path_refused(&self) -> Option<String> {
+        None
+    }
+
     /// The session `key` of `extension`, if it gave that key.
     fn read(&self, extension: &str, key: &str) -> Option<HostedSession>;
 

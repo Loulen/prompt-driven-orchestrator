@@ -81,6 +81,7 @@ pub(super) fn apply_command_event(state: &mut RunState, event: &Event) {
                 stays
             });
         }
+        super::session::apply_session_command(state, event);
         skips_taken_back(state, payload);
         // #199: `end_region` CLOSES the region — the projection
         // marks its loop state done so the scheduler's region

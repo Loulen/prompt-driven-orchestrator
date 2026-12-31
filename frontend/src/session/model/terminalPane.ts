@@ -11,8 +11,16 @@ export interface PaneSource {
 }
 
 // What this terminal is showing. `probing` is the beat before the daemon has said
-// whether the reaped iteration left a snapshot behind; `live` is the PTY attach.
-export type PaneMode = "probing" | "live" | "frozen";
+// whether the reaped iteration left a snapshot behind, or whether the session is up;
+// `starting` is a session with no terminal to open yet; `live` is the PTY attach.
+export type PaneMode = "probing" | "starting" | "live" | "frozen";
+
+/** Why a terminal does not connect yet: its session's state is being asked, or
+ *  the session is not started. */
+export type Unattached = Extract<PaneMode, "probing" | "starting">;
+
+/** Over the screen of a session that is not started. */
+export const STARTING_LABEL = "The terminal opens once the session starts";
 
 /** The frozen pane, when `mode` is `frozen`. */
 export interface FrozenPane {
@@ -96,6 +104,7 @@ export function paneIndicator(
   if (mode === "probing") {
     return { dotClass: "bg-text-3", statusLabel: "reading pane…" };
   }
+  if (mode === "starting") return { dotClass: "bg-text-3", statusLabel: "starting" };
   if (mode === "frozen") {
     // Named, not dressed up as a connection: what is on screen is the pane PDO
     // froze when it reaped the session, and the reap is the invariant, not a fault.

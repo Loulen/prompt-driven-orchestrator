@@ -177,8 +177,7 @@ pub fn hosted_session_claim() -> Option<String> {
         return None;
     }
     let id = std::env::var("PDO_SESSION_ID").ok()?.trim().to_string();
-    id.starts_with(pdo_session::domain::names::HOSTED_SESSION_PREFIX)
-        .then_some(id)
+    pdo_session::domain::names::is_hosted_session(&id).then_some(id)
 }
 
 /// `pdo complete`, `fail` or `skip` (`command`) from a Session hébergée: a
@@ -187,7 +186,7 @@ pub fn hosted_session_claim() -> Option<String> {
 pub fn refused_in_hosted_session(command: &str) -> Option<std::process::ExitCode> {
     let id = hosted_session_claim()?;
     eprintln!(
-        "pdo {command} REFUSED — hosted_session: {id} is a hosted session, outside any Run. \
+        "pdo {command} REFUSED — hosted_session: {id} is a hosted session. \
          It is never completed, failed or skipped: it ends when someone terminates it.\n\
          Nothing changed; the session goes on."
     );

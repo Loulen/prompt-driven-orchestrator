@@ -24,7 +24,7 @@ impl RunnerRegistry {
     }
 
     /// Whether the embedded Runner takes Runs: always without a provider.
-    pub(super) fn embedded_takes_runs(&self) -> bool {
+    pub fn embedded_takes_runs(&self) -> bool {
         match (&self.provider, &self.connector) {
             (Some(provider), Some(_)) => embedded_takes_runs(provider.as_ref()),
             _ => true,

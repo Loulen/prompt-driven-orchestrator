@@ -29,6 +29,7 @@ pub(crate) mod project;
 pub mod repos;
 pub mod request;
 mod response;
+mod session;
 pub mod target;
 
 use std::sync::Arc;
@@ -185,7 +186,7 @@ impl Runs {
         };
         let project = project::resolve(self, &req, parent.as_ref()).await?;
         // Its Projet carries its Droits (ADR-0119).
-        if req.no_repo && project.is_none() {
+        if req.no_repo && project.is_none() && req.session.is_none() {
             return Err(target::bad_request(target::NO_REPO_WITHOUT_PROJECT));
         }
         let provisioning = match &target {
@@ -220,9 +221,14 @@ impl Runs {
             pipeline: &launchable.pipeline,
             sandboxed: !sandbox.mode.is_off(),
         };
-        let assigned = assign_new_run(self, new, &floor)
-            .await
-            .map_err(|refusal| crate::application::run_queue::refused(&run_id, &refusal))?;
+        // A session in a folder of this machine runs here, asked to nobody.
+        let in_place = req.session.as_ref().is_some_and(|s| s.in_place.is_some());
+        let assigned = match in_place {
+            true => Default::default(),
+            false => assign_new_run(self, new, &floor)
+                .await
+                .map_err(|refusal| crate::application::run_queue::refused(&run_id, &refusal))?,
+        };
         // On the embedded Runner, an extension may impose the Sandbox.
         let sandbox = match floor.raises().filter(|_| assigned.is_embedded()) {
             Some(imposed) => freeze::raised(self, imposed).await?,
@@ -312,7 +318,8 @@ impl Runs {
             .settings
             .defaults()
             .await
-            .is_some_and(|d| d.manager_enabled);
+            .is_some_and(|d| d.manager_enabled)
+            && req.session.is_none();
         // CORE-241: a pipeline nothing starts (Start wired to no node, no root,
         // no on-demand node) would leave the Run `running` for good with no
         // node live. It fails at once instead, saying why, and nothing is

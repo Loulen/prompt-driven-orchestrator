@@ -138,8 +138,9 @@
 //! /ext/test/bug-reports/refusal {"reason": …}` has the next ones refused.
 //!
 //! Its Sessions hébergées (API 0.19): `POST /ext/test/sessions {"key", "kind":
-//! "agent"|"shell", "folder"?: {"kind": "path", "path"}|{"kind": "home"}|
-//! {"kind": "project_repo"}, "project"?, "config"?: {"harness", "model",
+//! "agent", "folder"?: {"kind": "project_repo"}|{"kind": "repository_copy",
+//! "repository"?, "branch"?}|{"kind": "empty"}|{"kind": "path", "path"}|
+//! {"kind": "home"}, "project"?, "config"?: {"harness", "model",
 //! "effort", "prompt"}}` opens one on behalf of the caller, `GET
 //! /ext/test/sessions[/<key>]` reads them, `DELETE /ext/test/sessions/<key>`
 //! terminates one, `POST /ext/test/sessions/<key>/relaunch` relaunches an
@@ -148,17 +149,19 @@
 //! /ext/test/sessions/<key>/zoom {"zoom"}` sets its Zoom du terminal, `POST
 //! /ext/test/sessions/<key>/type {"text"}` lays a text in its input without
 //! Enter, `POST /ext/test/sessions/<key>/forget` forgets an ended one, `GET
-//! /ext/test/sessions/<key>/live[/<path>]` lists and reads its Artefacts live.
-//! The test page at `#/ext/test/topbar/end/hosted` opens the shell `demo`
-//! (`…/hosted/agent`: the agent `demo-agent`) and shows its terminal and its
-//! detail (the core's bricks: header, gestures, tabs, Artefacts live, Zoom du
+//! /ext/test/sessions/<key>/live[/<path>]` lists and reads its Artefacts live,
+//! `GET /ext/test/session-folders` says why no folder of the machine may be
+//! chosen. The test page at `#/ext/test/topbar/end/hosted` opens them with a
+//! form (key, Projet, where it works, prompt) and lists them; `…/hosted/<key>`
+//! (`…/hosted/agent`: the agent `demo-agent`, opened on the first visit) shows
+//! the terminal of one and its detail (the core's bricks: header, gestures, tabs, Artefacts live, Zoom du
 //! terminal, information, configuration, journal), the same for every
 //! browser; `test2` adds a tab to that detail (`session/detail`). The test
 //! page's icon counts the live sessions the caller started (`GET
 //! /ext/test/counter`), in the accent while one waits. The detail drives the
 //! session by its id: `GET /sessions/<id>/hosted`, `POST …/terminate`, `POST
 //! …/relaunch`, `PUT …/config`, `GET …/events`, `GET …/live[/<path>]`.
-//! Their records live under `$HOME/.pdo/hosted/`; a hosted session's `pdo`
+//! Each is a Run of one agent (`run_id`); a hosted session's `pdo`
 //! acts as who opened it (`pdo wait-user` declares its wait, `pdo complete`
 //! is refused).
 //!

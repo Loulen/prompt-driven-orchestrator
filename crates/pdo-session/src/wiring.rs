@@ -36,8 +36,8 @@ pub struct SessionPorts {
     pub extensions: Arc<dyn ExtensionHost>,
     /// The Projets of a Run, its sessions' Operations are in (CORE-3).
     pub projects: Arc<dyn RunProjects>,
-    /// Where the Sessions hébergées are recorded, resolve their folder and
-    /// harness, and take their slot of the Cap (ADR-0092).
+    /// The Runs that execute the Sessions hébergées, and the records of those
+    /// a daemon before them held (ADR-0092).
     pub hosted: HostedPorts,
     /// Which agent a choice resolves to, for the Agents de support.
     pub support: Arc<dyn SupportAgents>,

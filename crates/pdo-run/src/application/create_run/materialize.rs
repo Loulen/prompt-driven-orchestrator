@@ -68,7 +68,13 @@ pub(super) async fn materialize(
         ..
     } = materials;
 
-    if let Err(e) = copy_pipeline_to_run(run_dir, &launchable.pipeline_path, &launchable.pipeline) {
+    if let Some(yaml) = &launchable.written {
+        if let Err(e) = super::session::write_pipeline(run_dir, yaml) {
+            error!("failed to write the pipeline of run {run_id}: {e:#}");
+        }
+    } else if let Err(e) =
+        copy_pipeline_to_run(run_dir, &launchable.pipeline_path, &launchable.pipeline)
+    {
         error!("failed to copy pipeline to run dir: {e}");
     } else {
         // ADR-0085: remember which shared pipeline the Run came from and what

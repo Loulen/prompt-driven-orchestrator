@@ -129,6 +129,7 @@ impl Bench {
             interactive: false,
             session_env: vec![],
             iterations,
+            hosted: None,
         };
         self.runner.launch_node(&command).map(|_| session)
     }

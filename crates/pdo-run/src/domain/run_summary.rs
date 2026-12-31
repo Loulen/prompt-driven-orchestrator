@@ -29,7 +29,7 @@ use crate::domain::state::{
 /// The shape of [`RunSummary`]: the Résumés written under another version
 /// are rebuilt from the event log at boot. Bump it with any change of the
 /// fields or of how they are derived.
-pub const SUMMARY_VERSION: i64 = 16;
+pub const SUMMARY_VERSION: i64 = 17;
 
 /// One Run, as the lists show it and the access checks read it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -109,6 +109,9 @@ pub struct RunSummary {
     /// The Projet the Run was launched in (ADR-0087); `None` for none.
     #[serde(default)]
     pub project_id: Option<String>,
+    /// The extension that opened it, for a Run de session.
+    #[serde(default)]
+    pub session_of: Option<String>,
     /// The instant of its last activity; `None` for a Run with none.
     #[serde(default)]
     pub last_activity_at: Option<String>,
@@ -202,6 +205,7 @@ impl RunSummary {
             pipeline_id: run.pipeline_id.clone(),
             pipeline_version: run.pipeline_version.as_ref().map(|v| v.number),
             project_id: run.project_id.clone(),
+            session_of: run.session.as_ref().map(|s| s.extension.clone()),
             last_activity_at: activity.last().map(|span| span.to.clone()),
             activity,
             nodes: working_nodes(run),

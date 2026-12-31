@@ -13,9 +13,11 @@ use pdo_skill::domain::delivery::SkippedSkill;
 use pdo_skill::domain::selection::{ActiveSkill, SkillRef};
 
 mod projects;
+mod session_records;
 mod source_pipelines;
 
 pub use projects::Projects;
+pub use session_records::SessionRecords;
 pub use source_pipelines::{ImportRefusal, OverwriteRefusal, SourcePipelines};
 
 use crate::domain::build_cache::PurgeReport;

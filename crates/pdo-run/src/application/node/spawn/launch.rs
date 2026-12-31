@@ -83,7 +83,9 @@ pub(super) async fn launch(
     // read FRESH — parity with model/effort) and never for a `script` node (bash
     // tail, no `claude`). Resolved here, at the spawn edge, so a `PUT /settings`
     // takes effect on the next node with no daemon restart.
-    let inject_hook = !is_script && stored_autocomplete_turn_end(deps.runs).await;
+    // The turn end of a Run de session's agent settles nothing: it has none.
+    let hosted = plan.hosted.is_some();
+    let inject_hook = !is_script && !hosted && stored_autocomplete_turn_end(deps.runs).await;
     // #613/ADR-0051 (AC #7): the setting is on but this harness has no end-of-turn
     // substrate ⇒ it will not auto-complete. Say the absence once rather than let
     // the setting be a silent no-op. `claude` (and a `script` node, which never
@@ -124,9 +126,10 @@ pub(super) async fn launch(
         }),
         turn_end_hook: inject_hook,
         // CORE-497 / ADR-0113: an interactive node's turn end declares its wait.
-        interactive: node.interactive && !is_script,
+        interactive: node.interactive && !is_script && !hosted,
         session_env: crate::application::node::extension_launch::env_pairs(&plan.extension),
         iterations: plan.iterations,
+        hosted: plan.hosted.clone(),
     };
     let launched = deps.runner.launch_node(&command);
     // The `NodeLaunched` reply is applied as it arrives: acknowledged. A

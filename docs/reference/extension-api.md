@@ -631,8 +631,8 @@ core's mechanisms (amendment #34):
   `terminate_session(actor, key)`, `relaunch_session(actor, key)`,
   `configure_session(actor, key, HostedConfig)`, `zoom_session(actor, key, zoom)`,
   `type_in_session(actor, key, text)`, `forget_session(actor, key)`, `live_artifacts(key)`,
-  `live_artifact(key, path)` (0.19): have
-  the core hold an agent or a shell outside any Run
+  `live_artifact(key, path)` (0.19), `hosted_path_refused()` (1.13): have
+  the core hold an agent session of the extension's own
   ([Sessions hébergées](#sessions-hébergées-019)).
 - `write_to_node(actor, NodeWrite)` (0.23): type a text into the session of a Node that waits
   for a person, on behalf of `actor`, and submit it ([Answering a Node](#answering-a-node-023)).
@@ -911,10 +911,13 @@ read the JSON yourself if you must see every session.
 
 ## Sessions hébergées (0.19)
 
-A Session hébergée (ADR-0092 of the core) is an agent or a shell an extension has the core hold
-**outside any Run**: no Pipeline, no worktree, no place in the list of the Runs. The extension
-names it by a key of its own; the core records it, keeps it across a restart of the daemon,
-publishes every change of its state and **never writes into its folder**.
+A Session hébergée (ADR-0092 of the core) is an agent an extension has the core hold, without a
+Pipeline of a person. The extension names it by a key of its own; the core records it, keeps it
+across a restart of the daemon and publishes every change of its state. Since contract 1.13, a
+**Run de session** executes it: a Run of one interactive agent, which never completes. It takes a
+place like any Run, waits for one when there is none, and goes to the Runner the provider names;
+the gestures below stay its only ones. In a folder of the daemon's machine, the core **writes
+nothing**: no skill, no file, no hook, no branch, no worktree.
 
 ```rust
 let session = host
@@ -925,34 +928,41 @@ let session = host
     .await?;
 ```
 
-- **`OpenSession`**: `key` (unique among the extension's sessions), `kind` (`agent` or `shell`),
-  `config` (`harness`, `model`, `effort`, `prompt`, each empty for the instance's default; a
-  shell reads none), `folder` (`{"kind": "path", "path": "/abs"}`, `{"kind": "project_repo"}`
-  for the primary repository of its Projet, `{"kind": "home"}` by default), `project` (its
+- **`OpenSession`**: `key` (unique among the extension's sessions), `kind` (`agent`; `shell` is
+  refused since 1.13, `400`: a session has an agent work),
+  `config` (`harness`, `model`, `effort`, `prompt`; naming neither harness, model nor effort
+  leaves the agent to the chain any Run resolves, naming one keeps the others at the harness's
+  own defaults), `folder` ([where it works](#where-a-session-works-113)), `project` (its
   Projet, or none), `pilot_guard` (its [Garde de pilotage](#a-garde-de-pilotage), an Operation,
   or none: `OpenSession::guarded_by`).
 - **Opening** asks the Operation `session` × `open` (untargeted, in its Projet), resolves the
   folder (`400` when it is relative, missing, or a `project_repo` without a Projet or a
-  repository) and the harness (`400` for one the core does not know), then takes a slot of the
-  **Cap de sessions concurrentes**, shared with the Nodes: a full Cap refuses at once, `409`
-  `session cap reached (<live>/<cap> live sessions)`, nothing waits. A key the extension already
-  gave is `409`, an ended session's included: its record keeps the key. A refused Operation is
-  `403`, and nothing is opened.
+  repository) and the harness (`400` for one the core does not know), then creates its Run, which
+  is assigned like any other: a provider that refuses it is `409` with its reason
+  (`AssignmentRequest::session` tells it what it is asked for). It takes a place, on its Runner and
+  under the **Cap de sessions concurrentes** of the daemon's machine; with none free it is opened
+  all the same (`201`), stays `starting`, and its `waiting` says why (`reason`, and the provider's
+  `remedy` and `link`) until it starts by itself. Before 1.13, a full Cap refused it (`409`). A key
+  the extension already gave is `409`, an ended session's included: its record keeps the key. A
+  refused Operation is `403`; nothing refused leaves a session nor a Run.
 - **Its launch**: the Contribution au lancement of every extension is asked with the Actor of the
-  gesture as `started_by` (`session_env` and `session_preamble`, for an agent and a shell
-  alike, `session.kind` `hosted`). An agent reads the extensions' text then its `prompt`, and
-  **nothing of the core** (no runtime preamble, no Run, no completion); a shell runs `bash -i`,
-  respawned if it exits, so only « terminate » ends it. Its environment holds `PDO_SESSION_ID`
+  gesture as `started_by` (`session_env` and `session_preamble`, `session.kind` `hosted`). The
+  agent reads the extensions' text then its `prompt`, and
+  **nothing of the core** (no runtime preamble, no completion). Its environment holds `PDO_SESSION_ID`
   (its id), `PDO_DAEMON_URL` and `PDO_LIVE_DIR` (its Artefacts live, below), never `PDO_RUN_ID`
   nor `PDO_NODE_ID`, then the extensions' variables (an extension never sets one of the core's).
-  No skill is delivered. What the agent reads first lives in its state folder under the daemon's
-  `~/.pdo/hosted/<id>/`, beside its record.
-- **`HostedSession`**: `id` (its tmux session's name, `pdo-hosted-<…>`: what its terminal is
+  No skill is delivered. What the agent reads first, its settings and its Artefacts live are in
+  the tree of its Run, never in a folder of the machine it works in.
+- **`HostedSession`**: `id` (its tmux session's name, an opaque text: what its terminal is
   opened by, `/sessions/<id>/pty`, with the same Poste, Pilote and Prise de main as any session),
-  `extension`, `key`, `kind`, `config`, `folder`, `cwd` (the folder resolved), `project`,
+  `extension`, `key`, `kind`, `config`, `folder` (as asked for), `cwd` (the folder it works in, as
+  the daemon mirrors it for a Runner of its own), `project`,
   `started_by`, `state` (`starting`, `running`, `awaiting_user`, `ended`), `end_reason`
   (`terminated` or `exited`), `wait_message` (while `awaiting_user`, what its agent said it
-  waits for; absent otherwise), `terminal_zoom` (its Zoom du terminal, in percent, 100 for a new
+  waits for; absent otherwise), `waiting` (1.13: why it is not started yet, while it waits for a
+  place; absent otherwise), `question_hooks` (1.13: whether a question its agent asks in its
+  harness's own dialog declares its wait by itself, below), `run_id` (1.13: the Run that executes
+  it), `terminal_zoom` (its Zoom du terminal, in percent, 100 for a new
   session), `pilot_guard` (its Garde de pilotage, absent without one), `created_at`, `updated_at`.
 - **Reading** (`hosted_session(key)`, `hosted_sessions()`) is synchronous and answers only the
   calling extension's sessions, ended ones included.
@@ -961,25 +971,27 @@ let session = host
   (`terminated`), then kills its process. Its record stays. An ended session is answered as it
   is, with the reason it ended for; `404` for a key never given. Terminated while it is still
   being launched, the session never runs: `open_session` answers it ended.
-- **Relaunching** an ended session asks `session` × `relaunch` on it, resolves its folder and
-  harness again, then takes a slot of the Cap (full: `409` at once). The Actor of the gesture
+- **Relaunching** an ended session asks `session` × `relaunch` on it, resolves its harness again
+  and takes a place, or waits for one (`starting`, its `waiting` saying why). It works where it
+  did: on the Runner it is on, on another when that one was lost (its conversation follows it,
+  the files it left in its folder do not). One opened in a folder of the machine is `409`, with
+  the reason, once no session may open there. The Actor of the gesture
   now starts it: the Contribution au lancement is asked anew for them. An agent **resumes its
   conversation** when its harness re-enters one by the identity pinned at its launch (`claude`,
   `copilot`, `pi`), its harness did not change and the conversation was written (an agent nobody
   ever spoke to starts anew): it reads nothing again, and its model and
   effort, as now configured, are re-posed. Otherwise (a harness that pins no identity, another
   harness) it starts a new conversation and reads the extensions' text and its `prompt` again;
-  never a blind continue. A shell starts anew. Same `id`, same terminal. `409` for a session
+  never a blind continue. Same `id`, same terminal. `409` for a session
   that is not `ended`.
 - **Configuring** an agent session (`configure_session`, a whole `HostedConfig`) asks `session`
   × `configure` on it; the configuration replaces the whole previous one, is recorded and
   published at once, and applies at its next relaunch: a running agent keeps the one it was
   launched with, and a resumed conversation does not read a new initial prompt. `400` for a
-  shell or a harness the core does not know.
+  harness the core does not know.
 - **Its Zoom du terminal** (`zoom_session`, in percent from `MIN_TERMINAL_ZOOM` 50 to
   `MAX_TERMINAL_ZOOM` 200) asks `session` × `zoom` on it, then is recorded and published at once:
-  the size of its terminal's text on every Poste, wherever it shows, live or ended, agent or
-  shell. `400` out of range, after the Operation. Any Poste sets it too, through
+  the size of its terminal's text on every Poste, wherever it shows, live or ended. `400` out of range, after the Operation. Any Poste sets it too, through
   `PUT /sessions/<id>/terminal-zoom` (the same Operation, for the browser's Actor); the
   terminal `@pdo/extension-ui` exports follows it (see extension-ui.md).
 - **Laying a text** (`type_in_session`) asks `session` × `type` on it, then pastes the text in
@@ -987,15 +999,15 @@ let session = host
   and submit it, as a file dropped on a terminal. `400` for an empty text, `409` for a session
   that is not running (or a paste tmux refused). The Enter that submits it lifts a declared
   wait.
-- **Forgetting** an ended session asks `session` × `forget` on it, then erases its record and
-  its state folder (its Artefacts live included) and publishes `hosted_session_forgotten`
+- **Forgetting** an ended session asks `session` × `forget` on it, then erases its Run, with
+  the folder and the branch it had of its own (its Artefacts live included) and publishes `hosted_session_forgotten`
   (`HostedSessionForgotten`, the session as last recorded). Its key is free again. `409` for a
   session that is not `ended`.
 - **Its life**: a session whose process exits ends (`exited`) within a few seconds. A restarted
   daemon takes back the live ones with who started them (an `awaiting_user` one still waits),
   and ends (`exited`) those whose process is gone. The live sessions of an extension the
-  restarted daemon does not have are terminated (`terminated`), their record kept. The orphan
-  sweep never kills a session recorded live, and kills any other name with its prefix. Attaching
+  restarted daemon does not have are terminated (`terminated`), their record kept. One whose
+  Runner is lost ends (`exited`), and comes back by itself if that Runner does. Attaching
   its terminal is `session` × `attach` in the Projet of its record; with `session` × `read`
   alone, the terminal opens read-only (see *A terminal watched read-only*).
 - **Its declared wait**: `pdo wait-user [--message]` typed by its agent (it reads
@@ -1006,10 +1018,18 @@ let session = host
   `running` again. `pdo wait-user` in a session that is not running exits `3`
   (`hosted_session_not_running`). The core tells the agent none of it: the extension's text
   does, if it wants the agent to wait.
+- **A question in its harness's own dialog** (1.13): with `question_hooks`, the session is opened
+  and relaunched with the harness's hooks of a Node. The question makes it `awaiting_user`, its
+  text in `wait_message`; the choice made in the dialog, by its arrow keys too, makes it `running`
+  again (`POST /sessions/<id>/wait-user/lift`, called by the hook: `session` × `wait_user`, for
+  the caller; a session that does not wait is left alone). Escape answers nothing: it still waits.
+  Without `question_hooks` (a harness that has no such hook), only `pdo wait-user` declares.
 - **Never completed**: `pdo complete`, `pdo fail` and `pdo skip` in a Session hébergée exit `3`
-  with `REFUSED — hosted_session` and change nothing: it ends when someone terminates it.
-- **Its Artefacts live**: the files its agent writes in `PDO_LIVE_DIR`, a folder of its state
-  folder, never in its working folder, kept from one relaunch to the next and erased when it is
+  with `REFUSED — hosted_session` and change nothing: it ends when someone terminates it. The
+  gestures of a Run (stop, pause, archive, complete, retry) are refused on the Run that executes
+  it, and reading that Run asks `session` × `read`.
+- **Its Artefacts live**: the files its agent writes in `PDO_LIVE_DIR`, a folder of its Run,
+  never in a folder of the machine it works in, kept from one relaunch to the next and erased when it is
   forgotten. `live_artifacts(key)` lists them (`LiveArtifact`: `path` under the folder,
   `/`-separated, `size`, `modified_at`; `404` for a key the extension never gave, `503` from a
   host that holds no Session hébergée), `live_artifact(key, path)` reads one (`404` for a file
@@ -1017,6 +1037,26 @@ let session = host
   not read). Each change of the list (a file added, written or removed) is published within a
   few seconds as `hosted_live_artifacts_changed` (`HostedLiveArtifactsChanged`), with every
   Artefact live the session now has.
+
+### Where a session works (1.13)
+
+`OpenSession::folder` is a **folder of the daemon's machine**, used as it is, or **a folder of its
+own**, on the Runner that carries it:
+
+| `folder` | Works in | Where a folder of the machine is not given |
+| --- | --- | --- |
+| `{"kind": "path", "path": "/abs"}` | that folder | `409`, with the reason |
+| `{"kind": "project_repo"}` | the primary repository of its Projet | a copy of it, at its default branch |
+| `{"kind": "home"}` | the home folder of the daemon's user | an empty folder |
+| `{"kind": "repository_copy", "repository"?, "branch"?}` | a copy of that repository of its Projet (its primary one without `repository`), on a branch of its own started from `branch` (its default one without) | the same |
+| `{"kind": "empty"}` | an empty folder, without repository | the same |
+| none named (`HostedFolder::Unset`) | `project_repo` in a Projet that has a repository, else `home` | the same |
+
+A folder of the daemon's machine is not given to a session while an extension imposes a Sandbox
+(`Host::impose_sandbox`), nor while the embedded Runner takes no Run. `Host::hosted_path_refused()`
+answers why now, `None` when one may be chosen: ask it before offering the choice. The other
+kinds always open, so an extension that names none of them, or `project_repo`, needs no change.
+A session opened in such a folder runs on the daemon's machine, without a Sandbox.
 
 ### A Garde de pilotage
 
@@ -1033,7 +1073,7 @@ let guard = Operation::new(ResourceKind::Extension { extension: "acme".into(), k
                            Verb::Action("pilot".into()))
     .on("note-12")
     .in_projects(["p1"]);
-host.open_session(&actor, OpenSession::shell("note-12").in_project("p1").guarded_by(guard)).await?;
+host.open_session(&actor, OpenSession::agent("note-12").in_project("p1").guarded_by(guard)).await?;
 ```
 
 On the wire, the guard is the Operation as it serializes, its `resource` the wire name of its
@@ -1090,7 +1130,8 @@ Projet). The whole session travels, its
 
 ```json
 { "type": "hosted_session_changed",
-  "session": { "id": "pdo-hosted-1a2b3c4d5e6f", "extension": "acme", "key": "note-12",
+  "session": { "id": "pdo-20261231-101500-1a2b3c4-__session__-iter-1",
+               "run_id": "20261231-101500-1a2b3c4", "extension": "acme", "key": "note-12",
                "kind": "agent", "config": { "model": "opus" },
                "folder": { "kind": "project_repo" }, "cwd": "/repos/app", "project": "p1",
                "started_by": { "kind": "identified", "namespace": "acme", "id": "bob" },
@@ -1101,10 +1142,10 @@ Projet). The whole session travels, its
 Its Artefacts live and its forgetting are published the same way, to the same connections:
 
 ```json
-{ "type": "hosted_live_artifacts_changed", "id": "pdo-hosted-1a2b3c4d5e6f",
+{ "type": "hosted_live_artifacts_changed", "id": "pdo-20261231-101500-1a2b3c4-__session__-iter-1",
   "extension": "acme", "key": "note-12",
   "artifacts": [{ "path": "plan.md", "size": 812, "modified_at": "…" }] }
-{ "type": "hosted_session_forgotten", "session": { "id": "pdo-hosted-1a2b3c4d5e6f", … } }
+{ "type": "hosted_session_forgotten", "session": { "id": "pdo-20261231-101500-1a2b3c4-__session__-iter-1", … } }
 ```
 
 Its start (and each relaunch), the take-overs of its terminal and its end are also

@@ -23,7 +23,7 @@ pub fn on_run(action: &str, run_id: &str) -> Operation {
 
 /// The Run an Operation on a Run or a node is about: its target (`<run>`, or
 /// `<run>/<node>`). `None` for a creation and any other resource.
-fn run_of(operation: &Operation) -> Option<&str> {
+pub(crate) fn run_of(operation: &Operation) -> Option<&str> {
     let target = operation.target.as_deref()?;
     match operation.resource {
         ResourceKind::Run => Some(target),

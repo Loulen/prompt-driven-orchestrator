@@ -57,7 +57,11 @@ pub(super) async fn set(
     AxumPath(session_id): AxumPath<String>,
     Json(body): Json<TerminalZoomRequest>,
 ) -> Response {
-    match session.hosted().zoom_by_id(&actor, &session_id, body.zoom) {
+    match session
+        .hosted()
+        .zoom_by_id(&actor, &session_id, body.zoom)
+        .await
+    {
         Ok(hosted) => Json(TerminalZoomResponse {
             zoom: hosted.terminal_zoom,
             hosted: true,

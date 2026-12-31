@@ -72,6 +72,7 @@ mod harness_versions;
 mod host;
 mod hosted;
 mod hosted_event;
+mod hosted_open;
 mod intern;
 mod launch;
 mod manifest;
@@ -131,14 +132,14 @@ pub use git_operation::{GitEnv, GitOperation, GitOperationKind, GuardEnd, GuardO
 pub use harness_versions::{HarnessVersions, HarnessVersionsRead};
 pub use host::Host;
 pub use hosted::{
-    EndReason, HostedConfig, HostedFolder, HostedGesture, HostedKind, HostedRefusal, HostedSession,
-    HostedState, LiveArtifact, OpenSession, DEFAULT_TERMINAL_ZOOM, MAX_TERMINAL_ZOOM,
-    MIN_TERMINAL_ZOOM,
+    EndReason, HostedConfig, HostedGesture, HostedKind, HostedRefusal, HostedSession, HostedState,
+    LiveArtifact, DEFAULT_TERMINAL_ZOOM, MAX_TERMINAL_ZOOM, MIN_TERMINAL_ZOOM,
 };
 pub use hosted_event::{
     HostedLiveArtifactsChanged, HostedSessionChanged, HostedSessionForgotten,
     HOSTED_LIVE_ARTIFACTS_CHANGED, HOSTED_SESSION_CHANGED, HOSTED_SESSION_FORGOTTEN,
 };
+pub use hosted_open::{HostedFolder, OpenSession};
 pub use launch::{NodeEnv, NodeKind, NodeLaunch, TriggerProvenance, TriggerRef};
 pub use manifest::Manifest;
 pub use merge_state::{
@@ -271,5 +272,8 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `embedded_takes_runs`; the button of a wait's reason only added `WaitReason::link_label`;
 /// a Run without a repository on a provided Runner only added
 /// `AssignmentRequest::without_repository`, `AssignmentRequest::unfit` and
-/// `UnfitRunner`).
+/// `UnfitRunner`; the sessions executed by a Run only added
+/// `HostedFolder::RepositoryCopy`, `HostedFolder::Empty`,
+/// `Host::hosted_path_refused`, `HostedSession::waiting`, `question_hooks` and
+/// `run_id`, and `AssignmentRequest::session`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

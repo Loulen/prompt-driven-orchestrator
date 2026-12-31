@@ -1,8 +1,9 @@
-//! The Sessions hébergées (API 0.19, ADR-0092 of the core): a session of an
-//! agent, or a shell, an extension has the core hold outside any Run, through
-//! its [`Host`](crate::Host). The core records it, keeps it alive across a
-//! restart of the daemon, publishes each change of its state and never writes
-//! into its folder.
+//! The Sessions hébergées (API 0.19): the session of an agent an extension has
+//! the core hold, through its [`Host`](crate::Host). What runs it is a Run of
+//! its own (contract 1.13): one interactive agent, which never completes. The
+//! core records it, keeps it across a restart of the daemon and publishes each
+//! change of its state. How one is opened is in
+//! [`hosted_open`](crate::OpenSession).
 
 use std::fmt;
 use std::future::Future;
@@ -10,7 +11,7 @@ use std::pin::Pin;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Actor, Denied, Operation};
+use crate::{Actor, Denied, HostedFolder, Operation, WaitReason};
 
 /// What a Session hébergée runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -20,7 +21,8 @@ pub enum HostedKind {
     /// An agent, on a harness: the Contribution au lancement of the
     /// extensions, then its initial prompt, and nothing of the core.
     Agent,
-    /// An interactive shell.
+    /// An interactive shell. Kept for the sessions recorded before contract
+    /// 1.13: opening or relaunching one is refused with its reason.
     Shell,
 }
 
@@ -63,98 +65,6 @@ impl HostedConfig {
     /// The same configuration, with the initial prompt `prompt`.
     pub fn with_prompt(mut self, prompt: impl Into<String>) -> Self {
         self.prompt = Some(prompt.into());
-        self
-    }
-}
-
-/// Where a Session hébergée works. The core never writes there.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum HostedFolder {
-    /// An absolute path to an existing folder.
-    Path { path: String },
-    /// The primary repository of the session's Projet.
-    ProjectRepo,
-    /// The home folder of the daemon's user.
-    #[default]
-    Home,
-}
-
-/// The Session hébergée an extension asks its Host to open
-/// ([`Host::open_session`](crate::Host::open_session)).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct OpenSession {
-    /// The extension's own name for the session, unique among its sessions:
-    /// what it reads, terminates and lists it by.
-    pub key: String,
-    pub kind: HostedKind,
-    #[serde(default)]
-    pub config: HostedConfig,
-    #[serde(default)]
-    pub folder: HostedFolder,
-    /// The Projet the session is in: its Operations are in it, and so is the
-    /// Contribution au lancement. `None`: in none.
-    #[serde(default)]
-    pub project: Option<String>,
-    /// Its Garde de pilotage: an Operation of the extension the
-    /// core asks, as it is written, in addition to its own, before any
-    /// gesture that drives its terminal (open it, pop it out, take control
-    /// of it, type into it, change its configuration, relaunch it) and
-    /// before terminating it. A person it refuses gets nothing of the
-    /// terminal, not even a read-only view, and does not end the session.
-    /// `None`: the core's Operations alone.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pilot_guard: Option<Operation>,
-}
-
-impl OpenSession {
-    /// An agent session `key`, on the instance's defaults, in the home folder,
-    /// in no Projet.
-    pub fn agent(key: impl Into<String>) -> Self {
-        Self::of(key, HostedKind::Agent)
-    }
-
-    /// A shell `key`, in the home folder, in no Projet.
-    pub fn shell(key: impl Into<String>) -> Self {
-        Self::of(key, HostedKind::Shell)
-    }
-
-    fn of(key: impl Into<String>, kind: HostedKind) -> Self {
-        Self {
-            key: key.into(),
-            kind,
-            config: HostedConfig::default(),
-            folder: HostedFolder::default(),
-            project: None,
-            pilot_guard: None,
-        }
-    }
-
-    /// The same session, its terminal driven only by whom `guard` allows
-    /// ([`OpenSession::pilot_guard`]). The extension fills its resource, verb,
-    /// target and Projets; the core never rewrites them.
-    pub fn guarded_by(mut self, guard: Operation) -> Self {
-        self.pilot_guard = Some(guard);
-        self
-    }
-
-    /// The same session, launched with `config`.
-    pub fn with_config(mut self, config: HostedConfig) -> Self {
-        self.config = config;
-        self
-    }
-
-    /// The same session, working in `folder`.
-    pub fn in_folder(mut self, folder: HostedFolder) -> Self {
-        self.folder = folder;
-        self
-    }
-
-    /// The same session, in the Projet `project`.
-    pub fn in_project(mut self, project: impl Into<String>) -> Self {
-        self.project = Some(project.into());
         self
     }
 }
@@ -216,7 +126,8 @@ pub struct HostedSession {
     pub config: HostedConfig,
     /// The folder as it was asked for.
     pub folder: HostedFolder,
-    /// The folder it works in, resolved when it was opened.
+    /// The folder it works in, resolved when it was opened; on a Runner of its
+    /// own, the folder of its Run as the daemon mirrors it.
     pub cwd: String,
     pub project: Option<String>,
     /// The Actor who started it; `None` when the core does not know it.
@@ -225,9 +136,23 @@ pub struct HostedSession {
     /// Set once it ended.
     pub end_reason: Option<EndReason>,
     /// What its agent said it waits for (`pdo wait-user --message`), while it
-    /// is `awaiting_user`.
+    /// is `awaiting_user`; the question of a native dialog of its harness.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_message: Option<String>,
+    /// Why it is still `starting` (contract 1.13): it waits for a place, on the
+    /// daemon's machine or on a Runner. `None` once it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<WaitReason>,
+    /// Whether a native question dialog of its harness puts it in waiting by
+    /// itself (contract 1.13): the hooks of that dialog are armed on its
+    /// harness. `false` for a harness without such a dialog, a session not
+    /// launched yet, or one recorded before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub question_hooks: bool,
+    /// The Run that executes it (contract 1.13); `None` for a session recorded
+    /// before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
     /// Its Zoom du terminal: the size of its terminal's text, in percent
     /// ([`MIN_TERMINAL_ZOOM`] to [`MAX_TERMINAL_ZOOM`]), the same on every
     /// Poste ([`Host::zoom_session`](crate::Host::zoom_session)).
@@ -267,6 +192,9 @@ impl HostedSession {
             state: HostedState::Starting,
             end_reason: None,
             wait_message: None,
+            waiting: None,
+            question_hooks: false,
+            run_id: None,
             terminal_zoom: DEFAULT_TERMINAL_ZOOM,
             pilot_guard: None,
             created_at: String::new(),
@@ -371,6 +299,7 @@ impl LiveArtifact {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::OpenSession;
 
     fn session() -> HostedSession {
         HostedSession {
@@ -388,6 +317,9 @@ mod tests {
             state: HostedState::Ended,
             end_reason: Some(EndReason::Terminated),
             wait_message: None,
+            waiting: None,
+            question_hooks: false,
+            run_id: None,
             terminal_zoom: 150,
             pilot_guard: None,
             created_at: "2026-10-28T10:00:00Z".into(),
@@ -428,14 +360,20 @@ mod tests {
     }
 
     #[test]
-    fn an_open_defaults_to_the_home_folder_in_no_projet() {
+    fn an_open_names_no_folder_and_no_projet_by_default() {
         let open = OpenSession::shell("s");
-        assert_eq!(open.folder, HostedFolder::Home);
+        assert_eq!(open.folder, HostedFolder::Unset);
         assert_eq!(open.project, None);
         assert_eq!(open.config, HostedConfig::default());
         let open: OpenSession =
             serde_json::from_value(serde_json::json!({ "key": "a", "kind": "agent" })).unwrap();
         assert_eq!(open, OpenSession::agent("a"));
+        // What an extension built on an earlier contract sends for its default.
+        let open: OpenSession = serde_json::from_value(
+            serde_json::json!({ "key": "a", "kind": "agent", "folder": { "kind": "home" } }),
+        )
+        .unwrap();
+        assert_eq!(open.folder, HostedFolder::Home);
         let open = OpenSession::agent("b")
             .in_project("p1")
             .in_folder(HostedFolder::ProjectRepo)

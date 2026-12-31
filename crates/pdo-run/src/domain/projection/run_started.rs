@@ -195,6 +195,10 @@ pub(super) fn apply_run_started(state: &mut RunState, event: &Event) {
         // ADR-0087: the Projet recorded at launch; `null` (or, before the
         // migration, absent) ⇒ in no Projet.
         state.project_id = event.started_project_id().map(str::to_string);
+        state.session = crate::domain::session_run::SessionRun::of_started(payload).map(Box::new);
+        if let Some(session) = state.session.as_mut() {
+            session.starter = state.created_by.clone();
+        }
 
         let string_list = |key: &str| -> Vec<String> {
             payload

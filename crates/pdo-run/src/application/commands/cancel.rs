@@ -19,7 +19,7 @@ use crate::application::supervision::detach_terminal_tail;
 /// The reason a cancelled Run carries, on its banner and in `pdo run status`.
 pub(super) const CANCELLED: &str = "cancelled";
 
-pub(super) async fn cancel_run(state: Arc<Runs>, run_id: String) -> Response {
+pub(crate) async fn cancel_run(state: Arc<Runs>, run_id: String) -> Response {
     // Paused first: the scheduler launches nothing more while the sessions go,
     // and no longer ends the Run.
     match pause_if_running(&state, &run_id).await {

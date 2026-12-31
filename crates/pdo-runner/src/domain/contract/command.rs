@@ -57,6 +57,26 @@ pub struct NodeCommand {
     /// side: only earlier attempts of its own iteration.
     #[serde(default)]
     pub iterations: Iterations,
+    /// Set for the agent of a session an extension opened (revision 13): it
+    /// carries no identity of a Run, and nothing is written where it works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hosted: Option<HostedLaunch>,
+}
+
+/// How the agent of a session an extension opened is launched, beyond what a
+/// node's is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostedLaunch {
+    /// The folder of its Run, whose `.pdo/prompts` takes what the agent reads
+    /// first and the hooks of its harness; its working directory may be another
+    /// one, left untouched.
+    pub files_in: PathBuf,
+    /// Its `PDO_LIVE_DIR`.
+    pub live_dir: PathBuf,
+    /// It goes back into the conversation its tail names; otherwise it starts
+    /// it.
+    #[serde(default)]
+    pub resume: bool,
 }
 
 /// What runs in a node's session.
@@ -175,6 +195,11 @@ mod tests {
             interactive: true,
             session_env: vec![],
             iterations: Iterations::InSequence,
+            hosted: Some(HostedLaunch {
+                files_in: "/repo/.pdo/runs/r/worktree".into(),
+                live_dir: "/repo/.pdo/runs/r/worktree/.pdo/artifacts/n/iter-1/live".into(),
+                resume: true,
+            }),
         }
     }
 
@@ -200,6 +225,7 @@ mod tests {
         let cmd: NodeCommand = serde_json::from_value(json).unwrap();
         assert_eq!(cmd.tail.harness(), Some("claude"));
         assert!(cmd.sandbox.is_none());
+        assert!(cmd.hosted.is_none(), "a node's agent");
         assert!(
             !cmd.interactive,
             "a Runner predating it reads not interactive"

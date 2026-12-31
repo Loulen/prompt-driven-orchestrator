@@ -11,6 +11,7 @@ use pdo_kernel::event_bus::EventBus;
 use tracing::{info, warn};
 
 use crate::application::ports::EventStore;
+use crate::application::session_run::book::SessionBook;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::projection::project;
 use crate::domain::run_names::RunNameBook;
@@ -59,6 +60,8 @@ pub struct AppendEvent {
     /// The repository of each Run and whether it is archived (API 0.38),
     /// refreshed with the names, under the same lock.
     run_worktrees: Arc<RunWorktreeBook>,
+    /// The sessions of the extensions, which follow the log of their Run.
+    sessions: Arc<SessionBook>,
 }
 
 impl AppendEvent {
@@ -68,6 +71,7 @@ impl AppendEvent {
         run_names: Arc<RunNameBook>,
         run_projects: Arc<RunProjects>,
         run_worktrees: Arc<RunWorktreeBook>,
+        sessions: Arc<SessionBook>,
     ) -> Self {
         Self {
             store,
@@ -76,6 +80,7 @@ impl AppendEvent {
             books_refresh: tokio::sync::Mutex::new(()),
             run_projects,
             run_worktrees,
+            sessions,
         }
     }
 
@@ -117,6 +122,7 @@ impl AppendEvent {
         if let Some(project_id) = event.started_project_id() {
             self.run_projects.record(&event.run_id, project_id);
         }
+        self.sessions.note(event).await;
         self.bus.publish(event.bus_message());
         Ok(Appended::Written)
     }

@@ -552,6 +552,12 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
             Some(json!({ "message": "anyone?" })),
         ),
         call(
+            "POST",
+            "/sessions/{session_id}/wait-user/lift",
+            "/sessions/pdo-hosted-nobody/wait-user/lift".to_string(),
+            None,
+        ),
+        call(
             "PUT",
             "/sessions/{session_id}/terminal-zoom",
             "/sessions/pdo-hosted-nobody/terminal-zoom".to_string(),

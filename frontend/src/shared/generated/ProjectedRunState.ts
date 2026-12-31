@@ -338,18 +338,17 @@ pipeline_id?: string,
  */
 pipeline_version?: PipelineVersionRef, 
 /**
- * Cumulative count of `NodeStarted` events for this Run — i.e. how many
- * Claude Code NodeRun sessions it spawned (issue #100). A **raw** count,
- * not deduplicated by `(node, iter)`: a legal re-spawn at the same
- * `(node, iter)` (restart/recovery) counts again, so this is always ≥ the
- * number of distinct iterations shown. The Pipeline Manager emits no
- * `NodeStarted`, so it is excluded by construction.
  * Sent review comments (#750, ADR-0067 §2), in send order, with their
  * replies and resolution state. Folded from `review_comment_*` events; drafts
- * never reach here (browser-only). Empty — and byte-identically absent — for
- * every Run nobody reviewed.
+ * never reach here (browser-only). Absent for every Run nobody reviewed.
  */
-review_comments?: Array<ReviewComment>, sessions_spawned: number, 
+review_comments?: Array<ReviewComment>, 
+/**
+ * How many `NodeStarted` this Run logged (issue #100): a **raw** count, a
+ * re-spawn at the same `(node, iter)` counts again. The Pipeline Manager
+ * emits none.
+ */
+sessions_spawned: number, 
 /**
  * Lines changed for the Run (issue #100). `None` (not `Some(0)`) when the
  * run branch is gone (archived/cleaned) — the UI renders "—" vs "0".

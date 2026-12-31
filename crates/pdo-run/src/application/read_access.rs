@@ -13,6 +13,7 @@
 use pdo_kernel::authorization::{authorize_read, Denied};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 
+use crate::application::session_run::access::read_session;
 use crate::domain::run_summary::RunSummary;
 use crate::domain::state::RunState;
 use crate::Runs;
@@ -28,7 +29,7 @@ impl Runs {
         if self.extensions().allows_everything() {
             return Ok(());
         }
-        let operation = self.scoped(read_run(run_id)).await;
+        let operation = self.read_as_asked(read_run(run_id)).await;
         authorize_read(self.extensions(), actor, &operation)
     }
 
@@ -51,7 +52,10 @@ impl ReadableRuns<'_> {
         if host.allows_everything() {
             return true;
         }
-        let operation = read_run(run.run_id()).in_projects(run.project_id());
+        let operation = match run.executes_a_session() {
+            true => read_session(run.run_id(), run.project_id()),
+            false => read_run(run.run_id()).in_projects(run.project_id()),
+        };
         authorize_read(host, self.actor, &operation).is_ok()
     }
 
@@ -73,6 +77,8 @@ pub trait ListedRun {
     fn run_id(&self) -> &str;
     /// The Projet recorded on the Run (ADR-0087).
     fn project_id(&self) -> Option<&str>;
+    /// Whether it is a Run de session, read as its session.
+    fn executes_a_session(&self) -> bool;
 }
 
 impl ListedRun for RunState {
@@ -82,6 +88,9 @@ impl ListedRun for RunState {
     fn project_id(&self) -> Option<&str> {
         self.project_id.as_deref()
     }
+    fn executes_a_session(&self) -> bool {
+        self.session.is_some()
+    }
 }
 
 impl ListedRun for RunSummary {
@@ -90,5 +99,8 @@ impl ListedRun for RunSummary {
     }
     fn project_id(&self) -> Option<&str> {
         self.project_id.as_deref()
+    }
+    fn executes_a_session(&self) -> bool {
+        self.session_of.is_some()
     }
 }

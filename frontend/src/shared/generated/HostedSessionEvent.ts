@@ -16,6 +16,6 @@ at: string, kind: HostedSessionEventKind,
  */
 by?: Actor, 
 /**
- * What its agent said it waits for.
+ * What its agent said it waits for, or why it ended when its Run says.
  */
 message?: string, };

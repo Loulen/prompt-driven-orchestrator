@@ -33,9 +33,9 @@ fn guard() -> Operation {
     .in_projects(["p1"])
 }
 
-/// A shell `key` in `dir`, in `p1`, under [`guard`].
+/// An agent `key` in `dir`, in `p1`, under [`guard`].
 fn guarded(key: &str, dir: &Path) -> Value {
-    let mut body = in_path(key, "shell", dir);
+    let mut body = in_path(key, "agent", dir);
     body["project"] = json!("p1");
     body["pilot_guard"] = serde_json::to_value(guard()).unwrap();
     body
@@ -87,10 +87,13 @@ async fn whom_the_guard_refuses_gets_nothing_of_the_terminal_and_whom_it_allows_
         Refusal::parse("test/note:pilot~bob,session:attach~carol,test/note:pilot~dave?").unwrap(),
     );
 
-    let (status, shell) = open_as(&url, "alice", guarded("g1", home.path())).await;
-    assert_eq!(status, 201, "{shell}");
-    assert_eq!(shell["pilot_guard"], serde_json::to_value(guard()).unwrap());
-    let id = shell["id"].as_str().unwrap().to_string();
+    let (status, session) = open_as(&url, "alice", guarded("g1", home.path())).await;
+    assert_eq!(status, 201, "{session}");
+    assert_eq!(
+        session["pilot_guard"],
+        serde_json::to_value(guard()).unwrap()
+    );
+    let id = session["id"].as_str().unwrap().to_string();
 
     // Bob may read the session, but not drive it: no terminal, not even read-only.
     let (status, refused) = pty_as(&addr, &id, "bob").await.unwrap_err();
@@ -198,7 +201,7 @@ async fn whom_the_guard_refuses_gets_nothing_of_the_terminal_and_whom_it_allows_
     assert_eq!(ended["end_reason"], "terminated");
 
     // A session without a guard: bob drives it as before.
-    let (status, free) = open_as(&url, "alice", in_path("g2", "shell", home.path())).await;
+    let (status, free) = open_as(&url, "alice", in_path("g2", "agent", home.path())).await;
     assert_eq!(status, 201, "{free}");
     assert!(free.get("pilot_guard").is_none(), "{free}");
     let mut bobs = pty_as(&addr, free["id"].as_str().unwrap(), "bob")
@@ -276,14 +279,14 @@ async fn the_guard_survives_a_restart_of_the_daemon() {
     let home = tempfile::tempdir().unwrap();
     let (first, _) = serve_on(root.path(), 0, envs.path()).await;
     let port = first.addr.port();
-    let (status, shell) = open_as(
+    let (status, session) = open_as(
         &format!("http://{}", first.addr),
         "alice",
         guarded("kept", home.path()),
     )
     .await;
-    assert_eq!(status, 201, "{shell}");
-    let id = shell["id"].as_str().unwrap().to_string();
+    assert_eq!(status, 201, "{session}");
+    let id = session["id"].as_str().unwrap().to_string();
     first.task.abort();
     let _ = first.task.await;
 

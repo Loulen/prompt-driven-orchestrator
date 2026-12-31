@@ -15,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use pdo_kernel::Actor;
 use tracing::{error, info, warn};
 
-mod cancel;
+pub(crate) mod cancel;
 mod completion;
 mod conversation;
 mod hand_over;

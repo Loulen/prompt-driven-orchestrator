@@ -341,6 +341,7 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
                 Some(params.run_state),
                 params.node_id,
             ),
+            hosted: None,
         },
     };
 

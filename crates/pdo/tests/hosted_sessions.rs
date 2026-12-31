@@ -23,7 +23,8 @@ use crate::common::{lock_session_cap, TestDaemon};
 use crate::test_extension::{self, Control, Refusal, TestExtension, ACTOR_HEADER};
 
 /// A daemon with the test extension whose agent sessions write their
-/// environment to `<envs>/<session name>.env`, then sleep.
+/// environment to `<envs>/<session name>.env`, then answer as a shell does:
+/// what stands for the harness of the agent.
 pub(crate) async fn daemon(envs: &Path) -> (TestDaemon, Control) {
     let tail = env_tail(envs);
     let (ext, control) = TestExtension::new(Refusal::Nothing);
@@ -45,7 +46,7 @@ pub(crate) async fn daemon(envs: &Path) -> (TestDaemon, Control) {
 
 fn env_tail(envs: &Path) -> String {
     format!(
-        "env > '{}'/\"$(tmux display-message -p '#S')\".env; exec sleep 600",
+        "env > '{}'/\"$(tmux display-message -p '#S')\".env; PS1='$ ' exec bash --norc --noprofile -i",
         envs.display()
     )
 }
@@ -85,7 +86,7 @@ pub(crate) fn in_path(key: &str, kind: &str, dir: &Path) -> Value {
 }
 
 /// The environment the session `name` was started with, once it wrote it.
-async fn env_of(envs: &Path, name: &str) -> String {
+pub(crate) async fn env_of(envs: &Path, name: &str) -> String {
     let file: PathBuf = envs.join(format!("{name}.env"));
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -181,7 +182,8 @@ async fn an_agent_opens_touching_neither_its_folder_nor_a_run_and_terminates() {
     assert_eq!(session["state"], "running");
     assert_eq!(session["started_by"]["id"], "alice");
     let id = session["id"].as_str().unwrap().to_string();
-    assert!(id.starts_with("pdo-hosted-"), "{id}");
+    let run_id = session["run_id"].as_str().unwrap();
+    assert_eq!(id, format!("pdo-{run_id}-__session__-iter-1"));
 
     let env = env_of(envs.path(), &id).await;
     assert!(env.contains(&format!("PDO_SESSION_ID={id}")), "{env}");
@@ -191,14 +193,11 @@ async fn an_agent_opens_touching_neither_its_folder_nor_a_run_and_terminates() {
     assert!(!env.contains("PDO_RUN_ID="), "{env}");
     assert!(!env.contains("PDO_NODE_ID="), "{env}");
     assert_eq!(std::fs::read_dir(empty.path()).unwrap().count(), 0);
-    let primer = daemon
-        .repo_root()
-        .join("home/.pdo/hosted")
-        .join(&id)
-        .join("primer.md");
+    let primer = tree_of(&env).join(".pdo/prompts/__session__-iter-1.md");
     assert_eq!(
-        std::fs::read_to_string(primer).unwrap(),
-        "Ligne de fixture\n\nBonjour"
+        std::fs::read_to_string(&primer).unwrap_or_else(|e| panic!("{}: {e}", primer.display())),
+        "Ligne de fixture\n\nBonjour",
+        "no preamble of the core"
     );
     let launch = control
         .launch
@@ -260,17 +259,17 @@ async fn an_agent_opens_touching_neither_its_folder_nor_a_run_and_terminates() {
         && op.target.as_deref() == Some(id.as_str())));
 }
 
-/// FP 2: a shell gets the Contribution au lancement of who opened it: the
+/// FP 2: an agent gets the Contribution au lancement of who opened it: the
 /// token it carries identifies them.
 #[tokio::test]
-async fn a_shell_carries_the_token_of_who_opened_it() {
+async fn an_agent_carries_the_token_of_who_opened_it() {
     let envs = tempfile::tempdir().unwrap();
     let (daemon, _control) = daemon(envs.path()).await;
     let home = tempfile::tempdir().unwrap();
-    let (status, shell) =
-        open_as(&daemon.url(), "alice", in_path("sh", "shell", home.path())).await;
-    assert_eq!(status, 201, "{shell}");
-    let id = shell["id"].as_str().unwrap();
+    let (status, session) =
+        open_as(&daemon.url(), "alice", in_path("sh", "agent", home.path())).await;
+    assert_eq!(status, 201, "{session}");
+    let id = session["id"].as_str().unwrap();
     let out = envs.path().join("token");
     let command = format!("printenv PDO_TOKEN > '{}'", out.display());
     let deadline = Instant::now() + Duration::from_secs(15);
@@ -285,14 +284,14 @@ async fn a_shell_carries_the_token_of_who_opened_it() {
                 break text.trim().to_string();
             }
         }
-        assert!(Instant::now() < deadline, "the shell never answered");
+        assert!(Instant::now() < deadline, "the session never answered");
     };
     assert_eq!(token, "test-session.alice");
     // That token is alice, for the core and its extensions.
     let resp = reqwest::Client::new()
         .post(format!("{}/ext/test/sessions", daemon.url()))
         .bearer_auth(&token)
-        .json(&in_path("by-token", "shell", home.path()))
+        .json(&in_path("by-token", "agent", home.path()))
         .send()
         .await
         .unwrap();
@@ -309,7 +308,7 @@ async fn the_gestures_are_operations_in_the_projet_of_the_session() {
     let (daemon, control) = daemon(envs.path()).await;
     let home = tempfile::tempdir().unwrap();
     control.set(Refusal::parse("session:open").unwrap());
-    let (status, body) = open_as(&daemon.url(), "alice", in_path("no", "shell", home.path())).await;
+    let (status, body) = open_as(&daemon.url(), "alice", in_path("no", "agent", home.path())).await;
     assert_eq!(status, 403, "{body}");
     let (_, listed) = call_as(
         &daemon.url(),
@@ -324,12 +323,12 @@ async fn the_gestures_are_operations_in_the_projet_of_the_session() {
     control.set(Refusal::parse("session:attach@p1,session:read~bob").unwrap());
     let mut alice_ws = daemon.connect_ws_as("alice").await.unwrap();
     let mut bob_ws = daemon.connect_ws_as("bob").await.unwrap();
-    let mut body = in_path("yes", "shell", home.path());
+    let mut body = in_path("yes", "agent", home.path());
     body["project"] = json!("p1");
-    let (status, shell) = open_as(&daemon.url(), "alice", body).await;
-    assert_eq!(status, 201, "{shell}");
+    let (status, session) = open_as(&daemon.url(), "alice", body).await;
+    assert_eq!(status, 201, "{session}");
     // Its changes reach the connections that may read it, and no other.
-    let id = shell["id"].as_str().unwrap();
+    let id = session["id"].as_str().unwrap();
     assert_eq!(
         read_changes(&mut alice_ws, id, 2).await,
         ["starting", "running"]
@@ -346,7 +345,7 @@ async fn the_gestures_are_operations_in_the_projet_of_the_session() {
     let url = format!(
         "ws://{}/sessions/{}/pty",
         daemon.addr,
-        shell["id"].as_str().unwrap()
+        session["id"].as_str().unwrap()
     );
     // Refused the attach in p1, the terminal opens read-only, and says why.
     let (mut watched, _) = tokio_tungstenite::connect_async(&url)
@@ -400,7 +399,7 @@ async fn a_refused_gesture_through_the_host_reads_its_phrase_de_refus() {
     let home = tempfile::tempdir().unwrap();
 
     control.set(Refusal::parse("session:open").unwrap());
-    let (status, body) = open_as(&url, "alice", in_path("no", "shell", home.path())).await;
+    let (status, body) = open_as(&url, "alice", in_path("no", "agent", home.path())).await;
     assert_eq!(status, 403, "{body}");
     assert_eq!(body["error"], "operation_refused", "{body}");
     assert_eq!(body["sentence"], session_sentence("open"), "{body}");
@@ -411,7 +410,7 @@ async fn a_refused_gesture_through_the_host_reads_its_phrase_de_refus() {
     );
 
     control.set(Refusal::parse("session:open!").unwrap());
-    let (status, body) = open_as(&url, "alice", in_path("no", "shell", home.path())).await;
+    let (status, body) = open_as(&url, "alice", in_path("no", "agent", home.path())).await;
     assert_eq!(status, 403, "{body}");
     assert_eq!(body["error"], "operation_refused", "{body}");
     assert_eq!(
@@ -421,7 +420,7 @@ async fn a_refused_gesture_through_the_host_reads_its_phrase_de_refus() {
     );
 
     control.set(Refusal::Nothing);
-    let (status, opened) = open_as(&url, "alice", in_path("t", "shell", home.path())).await;
+    let (status, opened) = open_as(&url, "alice", in_path("t", "agent", home.path())).await;
     assert_eq!(status, 201, "{opened}");
     let gestures: [(&str, reqwest::Method, &str, Option<Value>); 6] = [
         (
@@ -521,44 +520,36 @@ where
     }
 }
 
-/// FP 5: the Cap counts the Sessions hébergées, and refuses at once.
+/// FP 5: a session takes a place of the Cap like the agent of any Run: with
+/// none left it waits, saying why, and starts once one ends.
 #[tokio::test]
-async fn a_full_cap_refuses_a_hosted_session_at_once() {
+async fn a_session_without_a_place_waits_for_one_and_says_why() {
     let _cap = lock_session_cap("1");
     let envs = tempfile::tempdir().unwrap();
     let (daemon, _control) = daemon(envs.path()).await;
+    let url = daemon.url();
     let home = tempfile::tempdir().unwrap();
-    let (status, _) = open_as(&daemon.url(), "alice", in_path("one", "agent", home.path())).await;
+    let (status, _) = open_as(&url, "alice", in_path("one", "agent", home.path())).await;
     assert_eq!(status, 201);
     let gauges = daemon.get_json("/sessions").await;
     assert_eq!(gauges["live"], 1, "{gauges}");
-    let started = Instant::now();
-    let (status, body) =
-        open_as(&daemon.url(), "alice", in_path("two", "agent", home.path())).await;
-    assert_eq!(status, 409, "{body}");
-    assert!(
-        body["error"]
-            .as_str()
-            .unwrap()
-            .contains("session cap reached (1/1"),
-        "{body}"
-    );
-    assert!(started.elapsed() < Duration::from_secs(5), "nothing waits");
+    let (status, waiting) = open_as(&url, "alice", in_path("two", "agent", home.path())).await;
+    assert_eq!(status, 201, "{waiting}");
+    assert_eq!(waiting["state"], "starting", "{waiting}");
+    let reason = waiting["waiting"]["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("1 of 1"), "{waiting}");
 
-    call_as(
-        &daemon.url(),
-        reqwest::Method::DELETE,
-        "/ext/test/sessions/one",
-        "alice",
-        None,
-    )
-    .await;
-    let (status, body) =
-        open_as(&daemon.url(), "alice", in_path("two", "agent", home.path())).await;
-    assert_eq!(
-        status, 201,
-        "a terminated session gives its slot back: {body}"
-    );
+    let (status, _) = delete_as(&url, "/ext/test/sessions/one", "alice").await;
+    assert_eq!(status, 200);
+    let started = session_when(&url, "two", |s| s["state"] == "running").await;
+    assert!(started.get("waiting").is_none(), "{started}");
+
+    // One that waits is terminated without ever having run.
+    let (_, third) = open_as(&url, "alice", in_path("three", "agent", home.path())).await;
+    assert_eq!(third["state"], "starting", "{third}");
+    let (status, ended) = delete_as(&url, "/ext/test/sessions/three", "alice").await;
+    assert_eq!(status, 200, "{ended}");
+    assert_eq!(ended["end_reason"], "terminated", "{ended}");
 }
 
 /// A daemon of the test extension on `port` over `root`, whose `HOME` is
@@ -592,9 +583,9 @@ async fn a_restarted_daemon_keeps_the_session_and_its_starter() {
     let url = format!("http://{}", first.addr);
     let socket = pdo_session::domain::names::tmux_socket_name(port);
     let home = tempfile::tempdir().unwrap();
-    let (status, shell) = open_as(&url, "alice", in_path("kept", "shell", home.path())).await;
-    assert_eq!(status, 201, "{shell}");
-    let id = shell["id"].as_str().unwrap().to_string();
+    let (status, session) = open_as(&url, "alice", in_path("kept", "agent", home.path())).await;
+    assert_eq!(status, 201, "{session}");
+    let id = session["id"].as_str().unwrap().to_string();
     tmux(
         &socket,
         &["new-session", "-d", "-s", "pdo-hosted-stray", "sleep 600"],
@@ -645,12 +636,12 @@ async fn a_restarted_daemon_keeps_the_session_and_its_starter() {
 
 /// The shared terminal opens on a Session hébergée like on any session.
 #[tokio::test]
-async fn the_terminal_of_a_hosted_shell_answers() {
+async fn the_terminal_of_a_hosted_session_answers() {
     let envs = tempfile::tempdir().unwrap();
     let (daemon, _control) = daemon(envs.path()).await;
     let home = tempfile::tempdir().unwrap();
-    let (_, shell) = open_as(&daemon.url(), "alice", in_path("t", "shell", home.path())).await;
-    let id = shell["id"].as_str().unwrap();
+    let (_, session) = open_as(&daemon.url(), "alice", in_path("t", "agent", home.path())).await;
+    let id = session["id"].as_str().unwrap();
     let url = format!("ws://{}/sessions/{id}/pty", daemon.addr);
     let (mut ws, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
     ws.send(Message::Text(
@@ -685,12 +676,16 @@ pub(crate) async fn post_as(
     call_as(url, reqwest::Method::POST, path, actor, body).await
 }
 
-async fn get_as(url: &str, path: &str, actor: &str) -> (u16, Value) {
+pub(crate) async fn delete_as(url: &str, path: &str, actor: &str) -> (u16, Value) {
+    call_as(url, reqwest::Method::DELETE, path, actor, None).await
+}
+
+pub(crate) async fn get_as(url: &str, path: &str, actor: &str) -> (u16, Value) {
     call_as(url, reqwest::Method::GET, path, actor, None).await
 }
 
 /// The session `key`, once `check` holds of it.
-async fn session_when(url: &str, key: &str, check: impl Fn(&Value) -> bool) -> Value {
+pub(crate) async fn session_when(url: &str, key: &str, check: impl Fn(&Value) -> bool) -> Value {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         let (_, session) = get_as(url, &format!("/ext/test/sessions/{key}"), "alice").await;
@@ -702,8 +697,18 @@ async fn session_when(url: &str, key: &str, check: impl Fn(&Value) -> bool) -> V
     }
 }
 
+/// The Run's own tree of the session whose environment is `env`: its files are
+/// there, never in the folder it works in.
+pub(crate) fn tree_of(env: &str) -> PathBuf {
+    let live = PathBuf::from(var(env, "PDO_LIVE_DIR"));
+    let node = Path::new(".pdo/artifacts/__session__/iter-1/live");
+    assert!(live.ends_with(node), "{}", live.display());
+    let up = node.components().count();
+    live.ancestors().nth(up).unwrap().to_path_buf()
+}
+
 /// The value of `name` in the environment `env` holds.
-fn var(env: &str, name: &str) -> String {
+pub(crate) fn var(env: &str, name: &str) -> String {
     env.lines()
         .find_map(|line| line.strip_prefix(&format!("{name}=")))
         .unwrap_or_default()
@@ -724,13 +729,10 @@ async fn a_session_relaunches_keeps_its_artefacts_live_and_is_forgotten() {
     let id = session["id"].as_str().unwrap().to_string();
     let env = env_of(envs.path(), &id).await;
     let live = PathBuf::from(var(&env, "PDO_LIVE_DIR"));
-    assert_eq!(
-        live,
-        daemon
-            .repo_root()
-            .join("home/.pdo/hosted")
-            .join(&id)
-            .join("live")
+    assert!(
+        !live.starts_with(folder.path()),
+        "never in the folder it works in: {}",
+        live.display()
     );
     assert!(live.is_dir());
 
@@ -808,15 +810,15 @@ async fn a_session_relaunches_keeps_its_artefacts_live_and_is_forgotten() {
     assert_eq!(status, 201, "its key is free again");
 }
 
-/// A configuration is recorded for the next relaunch; a shell has none.
+/// A configuration is recorded for the next relaunch, on a harness the daemon
+/// knows.
 #[tokio::test]
-async fn a_configuration_is_recorded_and_a_shell_has_none() {
+async fn a_configuration_is_recorded_for_the_next_relaunch() {
     let envs = tempfile::tempdir().unwrap();
     let (daemon, control) = daemon(envs.path()).await;
     let url = daemon.url();
     let home = tempfile::tempdir().unwrap();
     open_as(&url, "alice", in_path("a", "agent", home.path())).await;
-    open_as(&url, "alice", in_path("s", "shell", home.path())).await;
     let config = json!({ "model": "opus", "effort": "high", "prompt": "Deux" });
     let (status, configured) = call_as(
         &url,
@@ -836,15 +838,6 @@ async fn a_configuration_is_recorded_and_a_shell_has_none() {
     let (status, refused) = call_as(
         &url,
         reqwest::Method::PUT,
-        "/ext/test/sessions/s/config",
-        "alice",
-        Some(config),
-    )
-    .await;
-    assert_eq!(status, 400, "{refused}");
-    let (status, refused) = call_as(
-        &url,
-        reqwest::Method::PUT,
         "/ext/test/sessions/a/config",
         "alice",
         Some(json!({ "harness": "nope" })),
@@ -861,17 +854,17 @@ async fn a_text_waits_in_the_input_until_someone_presses_enter() {
     let (daemon, control) = daemon(envs.path()).await;
     let url = daemon.url();
     let home = tempfile::tempdir().unwrap();
-    let (_, shell) = open_as(&url, "alice", in_path("t", "shell", home.path())).await;
-    let id = shell["id"].as_str().unwrap().to_string();
+    let (_, session) = open_as(&url, "alice", in_path("t", "agent", home.path())).await;
+    let id = session["id"].as_str().unwrap().to_string();
     let socket = daemon.tmux_socket();
     let out = home.path().join("typed");
     let command = format!("echo typed > '{}'", out.display());
-    // Once the shell prompts, the text lands in its input line.
+    // Once the session prompts, the text lands in its input line.
     let deadline = Instant::now() + Duration::from_secs(15);
     while !String::from_utf8_lossy(&tmux(&socket, &["capture-pane", "-p", "-t", &id]).stdout)
         .contains('$')
     {
-        assert!(Instant::now() < deadline, "the shell never prompted");
+        assert!(Instant::now() < deadline, "the session never prompted");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let (status, body) = post_as(
@@ -910,10 +903,18 @@ async fn a_text_waits_in_the_input_until_someone_presses_enter() {
 }
 
 /// Run the real `pdo` binary with `args`, inside the Session hébergée `id`
-/// of `daemon` started by alice.
-async fn pdo_in_session(daemon: &TestDaemon, id: &str, args: &[&str]) -> (Option<i32>, String) {
+/// of `daemon` started by alice, `stdin` on its standard input.
+pub(crate) async fn pdo_in_session(
+    daemon: &TestDaemon,
+    id: &str,
+    args: &[&str],
+    stdin: &str,
+) -> (Option<i32>, String) {
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
     let (url, id) = (daemon.url(), id.to_string());
+    let mut input = tempfile::tempfile().unwrap();
+    std::io::Write::write_all(&mut input, stdin.as_bytes()).unwrap();
+    std::io::Seek::rewind(&mut input).unwrap();
     let output = tokio::task::spawn_blocking(move || {
         std::process::Command::new(env!("CARGO_BIN_EXE_pdo"))
             .args(&args)
@@ -923,6 +924,7 @@ async fn pdo_in_session(daemon: &TestDaemon, id: &str, args: &[&str]) -> (Option
             .env("PDO_SESSION_ID", &id)
             .env("PDO_DAEMON_URL", &url)
             .env("PDO_TOKEN", "test-session.alice")
+            .stdin(input)
             .output()
             .unwrap()
     })
@@ -942,11 +944,16 @@ async fn wait_user_declares_the_wait_and_complete_is_refused_in_a_hosted_session
     let (daemon, control) = daemon(envs.path()).await;
     let url = daemon.url();
     let home = tempfile::tempdir().unwrap();
-    let (_, shell) = open_as(&url, "alice", in_path("w", "shell", home.path())).await;
-    let id = shell["id"].as_str().unwrap().to_string();
+    let (_, session) = open_as(&url, "alice", in_path("w", "agent", home.path())).await;
+    let id = session["id"].as_str().unwrap().to_string();
 
-    let (code, stderr) =
-        pdo_in_session(&daemon, &id, &["wait-user", "--message", "Quelle base ?"]).await;
+    let (code, stderr) = pdo_in_session(
+        &daemon,
+        &id,
+        &["wait-user", "--message", "Quelle base ?"],
+        "",
+    )
+    .await;
     assert_eq!(code, Some(0), "{stderr}");
     assert!(stderr.contains("now awaiting the user"), "{stderr}");
     let waiting = session_when(&url, "w", |s| s["state"] == "awaiting_user").await;
@@ -961,17 +968,22 @@ async fn wait_user_declares_the_wait_and_complete_is_refused_in_a_hosted_session
         "the agent acts as who started it: {:?}",
         wait.0
     );
-    let (code, stderr) =
-        pdo_in_session(&daemon, &id, &["wait-user", "--message", "Quelle base ?"]).await;
+    let (code, stderr) = pdo_in_session(
+        &daemon,
+        &id,
+        &["wait-user", "--message", "Quelle base ?"],
+        "",
+    )
+    .await;
     assert_eq!(code, Some(0), "{stderr}");
     assert!(stderr.contains("legal no-op"), "{stderr}");
 
-    let (code, stderr) = pdo_in_session(&daemon, &id, &["complete"]).await;
+    let (code, stderr) = pdo_in_session(&daemon, &id, &["complete"], "").await;
     assert_eq!(code, Some(3), "{stderr}");
     assert!(stderr.contains("REFUSED"), "{stderr}");
     assert!(stderr.contains("hosted session"), "{stderr}");
     for command in ["fail", "skip"] {
-        let (code, stderr) = pdo_in_session(&daemon, &id, &[command, "--reason", "x"]).await;
+        let (code, stderr) = pdo_in_session(&daemon, &id, &[command, "--reason", "x"], "").await;
         assert_eq!(code, Some(3), "{command}: {stderr}");
     }
     let (_, still) = get_as(&url, "/ext/test/sessions/w", "alice").await;
@@ -1002,7 +1014,7 @@ async fn wait_user_declares_the_wait_and_complete_is_refused_in_a_hosted_session
         None,
     )
     .await;
-    let (code, stderr) = pdo_in_session(&daemon, &id, &["wait-user"]).await;
+    let (code, stderr) = pdo_in_session(&daemon, &id, &["wait-user"], "").await;
     assert_eq!(code, Some(3), "an ended session waits for nobody: {stderr}");
     assert!(stderr.contains("hosted_session_not_running"), "{stderr}");
 
@@ -1029,9 +1041,9 @@ async fn a_daemon_without_its_extension_terminates_the_session_and_keeps_it() {
     let url = format!("http://{}", first.addr);
     let socket = pdo_session::domain::names::tmux_socket_name(port);
     let home = tempfile::tempdir().unwrap();
-    let (status, shell) = open_as(&url, "alice", in_path("orphan", "shell", home.path())).await;
-    assert_eq!(status, 201, "{shell}");
-    let id = shell["id"].as_str().unwrap().to_string();
+    let (status, session) = open_as(&url, "alice", in_path("orphan", "agent", home.path())).await;
+    assert_eq!(status, 201, "{session}");
+    let id = session["id"].as_str().unwrap().to_string();
     first.task.abort();
     let _ = first.task.await;
 
@@ -1049,17 +1061,13 @@ async fn a_daemon_without_its_extension_terminates_the_session_and_keeps_it() {
     .await
     .unwrap();
     assert!(!tmux_has(&socket, &id), "its process is killed");
-    let record: Value = serde_json::from_str(
-        &std::fs::read_to_string(
-            root.path()
-                .join("home/.pdo/hosted")
-                .join(&id)
-                .join("session.json"),
-        )
-        .unwrap(),
+    let (_, record) = get_as(
+        &format!("http://{}", second.addr),
+        &format!("/sessions/{id}/hosted"),
+        "alice",
     )
-    .unwrap();
-    assert_eq!(record["state"], "ended");
+    .await;
+    assert_eq!(record["state"], "ended", "{record}");
     assert_eq!(record["end_reason"], "terminated");
     assert_eq!(record["key"], "orphan");
     second.task.abort();
@@ -1104,11 +1112,11 @@ async fn a_concealed_session_answers_like_an_unknown_one() {
     let (daemon, control) = daemon(envs.path()).await;
     let url = daemon.url();
     let home = tempfile::tempdir().unwrap();
-    let mut body = in_path("hidden", "shell", home.path());
+    let mut body = in_path("hidden", "agent", home.path());
     body["project"] = json!("p1");
-    let (status, shell) = open_as(&url, "alice", body).await;
-    assert_eq!(status, 201, "{shell}");
-    let id = shell["id"].as_str().unwrap().to_string();
+    let (status, session) = open_as(&url, "alice", body).await;
+    assert_eq!(status, 201, "{session}");
+    let id = session["id"].as_str().unwrap().to_string();
     let unknown = "pdo-hosted-nobody-knows";
     control.set(Refusal::parse("session:read@p1~bob?").unwrap());
 
@@ -1144,12 +1152,12 @@ async fn the_zoom_of_a_terminal_is_set_by_the_api_and_the_host_and_reaches_who_m
     control.set(Refusal::parse("session:read~bob").unwrap());
     let mut alice_ws = daemon.connect_ws_as("alice").await.unwrap();
     let mut bob_ws = daemon.connect_ws_as("bob").await.unwrap();
-    let mut body = in_path("z", "shell", home.path());
+    let mut body = in_path("z", "agent", home.path());
     body["project"] = json!("p1");
-    let (status, shell) = open_as(&url, "alice", body).await;
-    assert_eq!(status, 201, "{shell}");
-    assert_eq!(shell["terminal_zoom"], 100);
-    let id = shell["id"].as_str().unwrap().to_string();
+    let (status, session) = open_as(&url, "alice", body).await;
+    assert_eq!(status, 201, "{session}");
+    assert_eq!(session["terminal_zoom"], 100);
+    let id = session["id"].as_str().unwrap().to_string();
     let zoom_path = format!("/sessions/{id}/terminal-zoom");
 
     let (status, read) = get_as(&url, &zoom_path, "alice").await;
@@ -1376,7 +1384,8 @@ async fn the_detail_of_a_session_reads_and_drives_it_by_its_id() {
 
     // `pdo wait-user` from the session: the counter of who started it is
     // accented.
-    let (code, out) = pdo_in_session(&daemon, &id, &["wait-user", "--message", "Which DB?"]).await;
+    let (code, out) =
+        pdo_in_session(&daemon, &id, &["wait-user", "--message", "Which DB?"], "").await;
     assert_eq!(code, Some(0), "{out}");
     let (_, counter) = get_as(&url, "/ext/test/counter", "bob").await;
     assert_eq!(counter["count"], 1, "{counter}");
@@ -1447,18 +1456,10 @@ async fn relaunched_conversation(where_: Transcript) -> (String, String) {
         var(&env, pdo_kernel::extension_host::CLAUDE_CONFIG_DIR),
         cfg.path().to_string_lossy()
     );
-    let record_path = daemon
-        .repo_root()
-        .join("home/.pdo/hosted")
-        .join(&id)
-        .join("session.json");
-    let read = || -> Value {
-        serde_json::from_str(&std::fs::read_to_string(&record_path).unwrap()).unwrap()
-    };
-    let record = read();
-    let before = record["conversation_id"].as_str().unwrap().to_string();
+    let run_id = session["run_id"].as_str().unwrap();
+    let before = daemon.pinned_session_id(run_id, "__session__").await;
     if let Transcript::UnderClaudeConfigDir = where_ {
-        let cwd = record["cwd"].as_str().unwrap();
+        let cwd = session["cwd"].as_str().unwrap();
         let dir = cfg.path().join("projects").join(
             pdo_harness::domain::claude_transcript::encode_working_dir(Path::new(cwd)),
         );
@@ -1483,7 +1484,7 @@ async fn relaunched_conversation(where_: Transcript) -> (String, String) {
         var(&env, pdo_kernel::extension_host::CLAUDE_CONFIG_DIR),
         cfg.path().to_string_lossy()
     );
-    let after = read()["conversation_id"].as_str().unwrap().to_string();
+    let after = daemon.pinned_session_id(run_id, "__session__").await;
     (before, after)
 }
 

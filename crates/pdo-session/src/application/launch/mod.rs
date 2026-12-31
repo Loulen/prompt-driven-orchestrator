@@ -12,7 +12,9 @@ use crate::domain::launch::{
     build_resume_script_with, build_tmux_script, build_tmux_script_with, SandboxWrap, SessionTail,
 };
 
+mod hosted;
 mod session_env;
+pub use hosted::{spawn_hosted, HostedAgent};
 use session_env::{new_attempt_session, node_env};
 
 /// The `.pdo/.gitignore` a launch leaves in a working directory whose `.pdo/`

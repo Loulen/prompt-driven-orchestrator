@@ -24,7 +24,12 @@ pub async fn tidy_on_terminal(state: &Runs, run_id: &str) {
     let runner = state.runner_link().runner().clone();
     let dir = run_dir(state, &run_state);
     let run_id = run_id.to_string();
-    tokio::task::spawn_blocking(move || runner.end_of_run(&run_id, &dir, RunTidy::Ended));
+    // The relaunch of a session waits for it: it would stop the new agent.
+    let tidying = state.tidying.of(&run_id).read_owned().await;
+    tokio::task::spawn_blocking(move || {
+        runner.end_of_run(&run_id, &dir, RunTidy::Ended);
+        drop(tidying);
+    });
 }
 
 /// `run_id` is archived: everything of it stops on its Runner, awaited, so

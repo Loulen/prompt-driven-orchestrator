@@ -16,11 +16,15 @@ use crate::application::settings::{stored_default_harness, stored_default_harnes
 use crate::domain::state::RunState;
 use crate::Runs;
 
-/// The Actor whose Défaut applies to a Run: the Dernier éditeur of the
-/// Trigger that fired it, else its Créateur. `None` on a Run older than
+/// The Actor whose Défaut applies to a Run: whoever started the session it
+/// executes last, else the Dernier éditeur of the Trigger that fired it, else
+/// its Créateur. `None` on a Run older than
 /// either was recorded.
 pub fn author_of(run: &RunState) -> Option<&Actor> {
-    run.trigger_editor.as_ref().or(run.created_by.as_ref())
+    let starter = run.session.as_ref().and_then(|s| s.starter.as_ref());
+    starter
+        .or(run.trigger_editor.as_ref())
+        .or(run.created_by.as_ref())
 }
 
 /// The Projet, Acteur and instance tiers, and the one profiles snapshot every

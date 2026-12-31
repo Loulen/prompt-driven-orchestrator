@@ -42,8 +42,12 @@ pub enum StallPass {
 /// Reconcile a Run at rest: no live node, nothing the scheduler can start, yet
 /// still `Running` (CORE-645). One past its end ends. Any other is parked
 /// `AwaitingUser` by a `RunInterrupted` that says why, **never `RunFailed`**
-/// (ADR-0049: the runtime never declares forfeit of its own initiative).
+/// (ADR-0049: the runtime never declares forfeit of its own initiative). A Run
+/// de session ends with its agent instead: nobody else is awaited.
 pub async fn reconcile_run_level_stall(state: &Runs, run_id: &str, pass: StallPass) {
+    if state.session_runs.record(run_id).is_some() {
+        return state.settle_session_at(run_id, pass).await;
+    }
     let still = state.hold_still(run_id);
     let Some((events, run_state)) = reload_run_state(state, run_id).await else {
         return;

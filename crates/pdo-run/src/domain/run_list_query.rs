@@ -274,6 +274,7 @@ mod tests {
             activity: Vec::new(),
             nodes: Vec::new(),
             node_names: Default::default(),
+            session_of: None,
         }
     }
 

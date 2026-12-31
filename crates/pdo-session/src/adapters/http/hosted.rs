@@ -54,7 +54,7 @@ pub(super) async fn terminate(
     Extension(actor): Extension<Actor>,
     AxumPath(id): AxumPath<String>,
 ) -> Response {
-    answer(session.hosted().terminate_by_id(&actor, &id))
+    answer(session.hosted().terminate_by_id(&actor, &id).await)
 }
 
 /// `POST /sessions/{id}/relaunch`.

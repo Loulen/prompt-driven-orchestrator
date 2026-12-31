@@ -207,21 +207,26 @@ pub trait Host: Send + Sync {
         Box::pin(std::future::ready(DEFAULT_PUBLIC_URL.to_string()))
     }
 
-    /// Have the core open the Session hébergée `open` on behalf of `actor` (API 0.19, ADR-0092 of
-    /// the core): an agent or a shell, outside any Run, in the folder it names, which the core
-    /// never writes into. The Operation `session` × `open` (in its Projet) is asked first, then the
-    /// Cap de sessions concurrentes: a full Cap refuses at once (`409`), nothing waits. The
-    /// Contribution au lancement of every extension is asked with `actor` as who starts it, for an
-    /// agent and a shell alike; the agent reads it, then the initial prompt, and nothing of the
-    /// core. Its environment holds `PDO_SESSION_ID` and `PDO_DAEMON_URL`.
+    /// Have the core open the Session hébergée `open` on behalf of `actor` (API 0.19): an agent, run
+    /// by a Run of its own, where [`HostedFolder`](crate::HostedFolder) says. The Operation
+    /// `session` × `open` (in its Projet) is asked first. The Contribution au lancement of every
+    /// extension is asked with `actor` as who starts it; the agent reads it, then the initial
+    /// prompt, and nothing of the core. Its environment holds `PDO_SESSION_ID` and `PDO_DAEMON_URL`.
     ///
-    /// Answers the session, `running`; `409` for a key the extension already gave, `400` for a
-    /// folder that does not resolve or a harness the core does not know, `403` for a refused
-    /// Operation. Each change of its state is published
-    /// ([`HostedSessionChanged`](crate::HostedSessionChanged)). By default (and with the
-    /// [`NeutralHost`]), `503`: nothing is opened.
+    /// Answers the session, `running`, or `starting` while it waits for a place or its Runner is
+    /// prepared ([`HostedSession::waiting`] says why); `409` for a key already given, `400` for a
+    /// shell, a folder that does not resolve or is not allowed, a harness the core does not know,
+    /// `403` for a refused Operation. Each change of its state is published
+    /// ([`HostedSessionChanged`](crate::HostedSessionChanged)). `503` by default.
     fn open_session(&self, _actor: &Actor, _open: OpenSession) -> HostedGesture {
         crate::hosted::no_hosted_session()
+    }
+
+    /// Why a session cannot be opened in a folder of the daemon's machine
+    /// ([`HostedFolder::Path`](crate::HostedFolder::Path)) now, in a sentence a person reads;
+    /// `None` when it can (contract 1.13), and by default. Synchronous and quick.
+    fn hosted_path_refused(&self) -> Option<String> {
+        None
     }
 
     /// The Session hébergée the calling extension opened under `key` (API 0.19), ended ones
@@ -246,15 +251,12 @@ pub trait Host: Send + Sync {
     }
 
     /// Relaunch the ended Session hébergée `key` of the calling extension on behalf of `actor` (API
-    /// 0.19), who becomes who started it: the Operation `session` × `relaunch` first, then the Cap
-    /// (a full Cap refuses at once, `409`), then the Contribution au lancement asked anew. An agent
-    /// resumes its conversation when its harness re-enters one by the identity pinned at its launch
-    /// and its harness did not change; otherwise it starts a new one, reading the extensions' text
-    /// and its initial prompt. A shell starts anew. It runs on its configuration as it now stands
-    /// ([`Host::configure_session`]); its Artefacts live stay.
-    ///
-    /// Answers the session, `running`; `409` for a session that is not
-    /// `ended`, `404` for a key it never gave. By default, `503`.
+    /// 0.19), who becomes who started it: the Operation `session` × `relaunch` first, then the
+    /// Contribution au lancement asked anew. Its agent resumes its conversation when its harness
+    /// re-enters one by its identity and did not change; otherwise it starts a new one. It runs on
+    /// its configuration as it now stands ([`Host::configure_session`]); its Artefacts live stay.
+    /// Answers as [`Host::open_session`]; `409` for a session that is not `ended`, `404` for a key
+    /// it never gave. `503` by default.
     fn relaunch_session(&self, _actor: &Actor, _key: &str) -> HostedGesture {
         crate::hosted::no_hosted_session()
     }
@@ -292,8 +294,7 @@ pub trait Host: Send + Sync {
     /// calling extension on behalf of `actor` (API 0.19), as a paste,
     /// **without** submitting it: it waits for a person to complete it and
     /// press Enter. The Operation `session` × `type` first. Answers the session; `400` for an empty
-    /// text, `409` for a session that is not running, `404` for a key it never gave. By default,
-    /// `503`.
+    /// text, `409` for a session not running, `404` for a key it never gave. `503` by default.
     fn type_in_session(&self, _actor: &Actor, _key: &str, _text: &str) -> HostedGesture {
         crate::hosted::no_hosted_session()
     }
@@ -307,18 +308,16 @@ pub trait Host: Send + Sync {
         crate::hosted::no_hosted_session()
     }
 
-    /// The Artefacts live of the Session hébergée `key` of the calling
-    /// extension (API 0.19): the files its agent wrote in its
-    /// `PDO_LIVE_DIR`, by path. `404` for a key it never gave. By default,
-    /// `503`. Synchronous and quick.
+    /// The Artefacts live of the Session hébergée `key` of the calling extension (API 0.19): the
+    /// files its agent wrote in its `PDO_LIVE_DIR`, by path. `404` for a key it never gave. `503`
+    /// by default. Synchronous and quick.
     fn live_artifacts(&self, _key: &str) -> Result<Vec<LiveArtifact>, HostedRefusal> {
         Err(HostedRefusal::unavailable(crate::hosted::NO_HOSTED_SESSION))
     }
 
     /// The content of the Artefact live `path` (as [`Host::live_artifacts`] names it) of the
-    /// Session hébergée `key` of the calling extension (API 0.19). `404` for a key it never gave or
-    /// a file that is not there, `400` for a path that leaves `PDO_LIVE_DIR`. By default, `503`.
-    /// Synchronous.
+    /// Session hébergée `key` (API 0.19). `404` for a key it never gave or a file that is not
+    /// there, `400` for a path that leaves `PDO_LIVE_DIR`. `503` by default. Synchronous.
     fn live_artifact(&self, _key: &str, _path: &str) -> Result<Vec<u8>, HostedRefusal> {
         Err(HostedRefusal::unavailable(crate::hosted::NO_HOSTED_SESSION))
     }

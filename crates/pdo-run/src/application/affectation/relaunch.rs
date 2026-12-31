@@ -78,6 +78,7 @@ impl Runs {
             ))
             .sandboxed(!state.sandbox.is_off())
             .without_repository(state.place.no_repo)
+            .of_session(state.session.is_some())
             .relaunching(Some(lost_id.clone()));
         let request = harnesses.asked_in(request);
         // A relaunch cannot wait: the node stays interrupted, and the next

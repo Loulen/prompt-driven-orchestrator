@@ -36,6 +36,7 @@ impl RemoteRunner {
         let mut out = command.clone();
         out.repo = p.to_runner(&command.repo);
         out.working_dir = p.to_runner(&command.working_dir);
+        self.hosted_to_runner(&p, out.hosted.as_mut())?;
         let mark = |text: &str| self.text_to_runner(&p, text);
         let mark_env = |env: &[(String, String)]| -> Vec<(String, String)> {
             env.iter().map(|(k, v)| (k.clone(), mark(v))).collect()

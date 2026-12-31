@@ -96,21 +96,28 @@ pub fn hook_banner_from_stdin() -> Option<String> {
 }
 
 /// `pdo wait-user --lift` — the harness's hook once the user answered its
-/// native question tool (CORE-349): lifts the node's `declared` wait and nothing
-/// else. Exit `0` whether it lifted or found nothing to lift (a hosted session,
-/// a refused completion, a node that does not wait) · `1` daemon unreachable or
+/// native question tool (CORE-349): lifts the `declared` wait of the node, or
+/// of the hosted session, and nothing else. Exit `0` whether it lifted or found
+/// nothing to lift (a refused completion, a node that does not wait) · `1` daemon unreachable or
 /// not in a node session. Out of the help: never an agent's command.
 pub fn run_wait_user_lift() -> std::process::ExitCode {
+    if let Some(id) = hosted_session_claim() {
+        let url = format!("{}/sessions/{id}/wait-user/lift", cli_daemon_url());
+        return hook_verdict(hook_client().post(url), "lift", "nothing lifted");
+    }
     let (rid, nid) = match hook_node() {
         Ok(Some(node)) => node,
         Ok(None) => return std::process::ExitCode::SUCCESS,
         Err(code) => return code,
     };
-    let request = hook_client().post(format!(
-        "{}/runs/{rid}/nodes/{nid}/wait-user/lift",
-        cli_daemon_url()
-    ));
-    hook_verdict(request, &rid, &nid, "lift", "nothing lifted")
+    let request = hook_client()
+        .post(format!(
+            "{}/runs/{rid}/nodes/{nid}/wait-user/lift",
+            cli_daemon_url()
+        ))
+        .header(SESSION_RUN_HEADER, &rid)
+        .header(SESSION_NODE_HEADER, &nid);
+    hook_verdict(request, "lift", "nothing lifted")
 }
 
 /// `pdo wait-user --turn-ended` — the harness's hook on a turn end (CORE-364,
@@ -125,11 +132,14 @@ pub fn run_wait_user_turn_ended() -> std::process::ExitCode {
         Ok(None) => return std::process::ExitCode::SUCCESS,
         Err(code) => return code,
     };
-    let request = hook_client().post(format!(
-        "{}/runs/{rid}/nodes/{nid}/wait-user/turn-ended",
-        cli_daemon_url()
-    ));
-    hook_verdict(request, &rid, &nid, "turn-ended", "nothing declared")
+    let request = hook_client()
+        .post(format!(
+            "{}/runs/{rid}/nodes/{nid}/wait-user/turn-ended",
+            cli_daemon_url()
+        ))
+        .header(SESSION_RUN_HEADER, &rid)
+        .header(SESSION_NODE_HEADER, &nid);
+    hook_verdict(request, "turn-ended", "nothing declared")
 }
 
 /// The node a harness hook runs for: `None` in a Session hébergée (nothing to
@@ -155,19 +165,15 @@ fn hook_client() -> reqwest::blocking::Client {
         .unwrap_or_default()
 }
 
-/// Send a harness hook's `request` for node `nid` of `rid`. A verdict of the
+/// Send a harness hook's `request`. A verdict of the
 /// daemon, whatever it is, exits `0`: the hook must never fail the harness's
 /// tool nor its turn.
 fn hook_verdict(
     request: reqwest::blocking::RequestBuilder,
-    rid: &str,
-    nid: &str,
     flag: &str,
     nothing: &str,
 ) -> std::process::ExitCode {
     let resp = request
-        .header(SESSION_RUN_HEADER, rid)
-        .header(SESSION_NODE_HEADER, nid)
         .json(&serde_json::json!({ "iter": cli_node_iter() }))
         .send();
     match resp {

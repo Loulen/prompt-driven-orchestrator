@@ -16,7 +16,7 @@ use crate::domain::declared_wait::{
     NodeWaitFacts, WaitRefusal, CAUSE_COMPLETION_NOT_RELEASED, CAUSE_DECLARED,
     COMPLETION_NOT_RELEASED_MESSAGE, SOURCE_AGENT_RESUMED,
 };
-use crate::domain::names::{node_session_name, parse_session_name, ParsedSession};
+use crate::domain::names::{node_session_name, parse_session_name, ParsedSession, HOSTED_NODE};
 use crate::domain::proposed_answers::{proposed_answers, ProposedAnswers};
 use crate::domain::secret_request::plan_secret_request;
 
@@ -183,6 +183,18 @@ impl DeclareWait {
                 refusal.slug()
             );
         }
+    }
+
+    /// The agent of the Run de session `run_id` declares it waits for a
+    /// person, saying `message`: its Operation was asked on the session.
+    pub(crate) async fn on_session_run(
+        &self,
+        run_id: &str,
+        message: Option<&str>,
+    ) -> Result<DeclareOutcome, WaitRefusal> {
+        let none = ProposedAnswers::default();
+        self.declare(run_id, HOSTED_NODE, 1, CAUSE_DECLARED, message, &none)
+            .await
     }
 
     /// The agent of `(node, iter)` requested the secret `name` (`pdo secret

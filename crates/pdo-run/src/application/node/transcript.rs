@@ -87,13 +87,16 @@ pub fn lookup(
             harness: Some(harness),
         });
     }
-    let working_dir = pdo_workspace::domain::worktree_layout::node_tree_in(
-        run_dir,
-        run_state.place.no_repo,
-        node_run_isolation(events, run_state, node_id, iter),
-        node_id,
-        iter,
-    );
+    let working_dir = match run_state.session_folder() {
+        Some(folder) => folder.to_path_buf(),
+        None => pdo_workspace::domain::worktree_layout::node_tree_in(
+            run_dir,
+            run_state.place.no_repo,
+            node_run_isolation(events, run_state, node_id, iter),
+            node_id,
+            iter,
+        ),
+    };
     Ok(TranscriptLookup {
         harness,
         working_dir,

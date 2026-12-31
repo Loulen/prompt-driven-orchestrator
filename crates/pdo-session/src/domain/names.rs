@@ -73,9 +73,9 @@ fn actor_digest(actor: &Actor) -> String {
     format!("a{:016x}", fnv1a(key.as_bytes()))
 }
 
-/// The prefix of every Session hébergée's name (ADR-0092): the sweep keeps a
-/// name with it only while a live session of that name is recorded, and kills
-/// any other.
+/// The prefix of the sessions a daemon before the Runs de session opened for
+/// the extensions: the sweep keeps a name with it only while a live session of
+/// that name is recorded, and kills any other.
 pub const HOSTED_SESSION_PREFIX: &str = "pdo-hosted-";
 
 /// The name of the Session hébergée `suffix` (a random id the session context
@@ -83,6 +83,33 @@ pub const HOSTED_SESSION_PREFIX: &str = "pdo-hosted-";
 /// accepts.
 pub fn hosted_session_name(suffix: &str) -> String {
     format!("{HOSTED_SESSION_PREFIX}{suffix}")
+}
+
+/// The one node of a Run de session: reserved, so that a session's name says
+/// it is one.
+pub const HOSTED_NODE: &str = "__session__";
+
+/// The session of the Run de session `run_id`: the same at each relaunch,
+/// what its extension and its terminal know it by.
+pub fn session_run_session_name(run_id: &str) -> String {
+    node_session_name(run_id, HOSTED_NODE, 1)
+}
+
+/// The Run de session whose session is named `session`; `None` for any other
+/// session.
+pub fn session_run_of(session: &str) -> Option<String> {
+    match parse_session_name(session)? {
+        ParsedSession::NodeRun {
+            run_id, node_id, ..
+        } if node_id == HOSTED_NODE => Some(run_id),
+        _ => None,
+    }
+}
+
+/// Whether `session` is a session an extension opened: that of a Run de
+/// session, or one a daemon before them held outside any Run.
+pub fn is_hosted_session(session: &str) -> bool {
+    session.starts_with(HOSTED_SESSION_PREFIX) || session_run_of(session).is_some()
 }
 
 /// FNV-1a, 64 bits: a digest that stays the same from one build to the next,
@@ -97,6 +124,7 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 /// name PDO does not give.
 pub fn session_ref(name: &str) -> Option<SessionRef> {
     Some(match parse_session_name(name)? {
+        _ if is_hosted_session(name) => SessionRef::new(name, SessionKind::Hosted),
         ParsedSession::NodeRun {
             run_id,
             node_id,
@@ -266,6 +294,23 @@ mod tests {
             node_session_iter(&manager_session_name("r-1"), "r-1", "n"),
             None
         );
+    }
+
+    #[test]
+    fn the_session_of_a_session_run_is_hosted_and_names_its_run() {
+        let run = "20260506-143000-a3f1b2c";
+        let name = session_run_session_name(run);
+        assert_eq!(session_run_of(&name).as_deref(), Some(run));
+        assert!(is_hosted_session(&name));
+        assert_eq!(
+            session_ref(&name),
+            Some(SessionRef::new(&name, SessionKind::Hosted))
+        );
+        assert!(is_hosted_session("pdo-hosted-1a2b"));
+        assert_eq!(session_run_of("pdo-hosted-1a2b"), None);
+        let node = node_session_name(run, "solo", 1);
+        assert!(!is_hosted_session(&node));
+        assert_eq!(session_run_of(&node), None);
     }
 
     #[test]

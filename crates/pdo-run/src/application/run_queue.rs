@@ -148,6 +148,7 @@ impl Runs {
             .in_project(self.run_project(run_id))
             .by(state.created_by.clone())
             .without_repository(state.place.no_repo)
+            .of_session(state.session.is_some())
             .waiting(true);
         let request = harnesses.asked_in(request);
         let runners = self.runners().clone();
@@ -301,7 +302,8 @@ impl Runs {
             .settings
             .defaults()
             .await
-            .is_some_and(|d| d.manager_enabled);
+            .is_some_and(|d| d.manager_enabled)
+            && state.session.is_none();
         crate::application::create_run::launch::launch(
             self,
             run_id,

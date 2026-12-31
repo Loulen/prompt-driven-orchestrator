@@ -28,6 +28,8 @@ pub enum HostedZoomError {
     OutOfRange(ZoomOutOfRange),
     /// The Operation `session` × `zoom` was refused.
     Refused(Denied),
+    /// Its Run did not record it.
+    Failed(HostedRefusal),
 }
 
 impl HostedZoomError {
@@ -37,6 +39,7 @@ impl HostedZoomError {
             Self::NotFound(_) => 404,
             Self::OutOfRange(_) => 400,
             Self::Refused(_) => 403,
+            Self::Failed(refusal) => refusal.status,
         }
     }
 }
@@ -47,6 +50,7 @@ impl std::fmt::Display for HostedZoomError {
             Self::NotFound(id) => write!(f, "no hosted session `{id}`"),
             Self::OutOfRange(e) => e.fmt(f),
             Self::Refused(denied) => denied.fmt(f),
+            Self::Failed(refusal) => refusal.message.fmt(f),
         }
     }
 }
@@ -103,8 +107,10 @@ impl Hosted {
     ) -> Result<HostedSession, HostedRefusal> {
         let record = self.recorded(extension, key)?;
         self.zoom_by_id(actor, record.id(), zoom)
+            .await
             .map_err(|e| match e {
                 HostedZoomError::Refused(denied) => HostedRefusal::refused(denied),
+                HostedZoomError::Failed(refusal) => refusal,
                 other => HostedRefusal::new(other.status(), other.to_string()),
             })
     }
@@ -116,7 +122,7 @@ impl Hosted {
     /// `NotFound` and a zoom out of range `OutOfRange`; otherwise its Zoom du
     /// terminal is `zoom` percent, recorded and published: every terminal on
     /// it follows. Live or ended, agent or shell.
-    pub fn zoom_by_id(
+    pub async fn zoom_by_id(
         &self,
         actor: &Actor,
         id: &str,
@@ -127,8 +133,17 @@ impl Hosted {
             .in_projects(self.registry.projects_of(id));
         authorize(self.host.as_ref(), actor, &operation).map_err(HostedZoomError::Refused)?;
         let not_found = || HostedZoomError::NotFound(id.to_string());
-        self.registry.by_id(id).ok_or_else(not_found)?;
+        let record = self.registry.by_id(id).ok_or_else(not_found)?;
         terminal_zoom(zoom).map_err(HostedZoomError::OutOfRange)?;
+        if let Some(run) = &record.run {
+            if record.session.terminal_zoom != zoom {
+                self.runs
+                    .zoom(&run.run_id, actor, zoom)
+                    .await
+                    .map_err(HostedZoomError::Failed)?;
+            }
+            return self.standing(id).map_err(|_| not_found());
+        }
         let now = pdo_kernel::clock::now_iso();
         // Forgotten in between: there is nothing left to zoom.
         let (record, _) = self
@@ -157,7 +172,7 @@ impl Hosted {
 
     /// Forget the ended session `key` of `extension` on behalf of `actor`:
     /// the Operation `session` × `forget` on it, in its Projet, then its
-    /// record and its state folder (its primer, its Artefacts live) are
+    /// Run (its log, its files, its Artefacts live) is
     /// erased, and the forgetting published. Its key is free again.
     pub async fn forget(
         &self,
@@ -167,13 +182,26 @@ impl Hosted {
     ) -> Result<HostedSession, HostedRefusal> {
         let record = self.recorded(extension, key)?;
         self.authorize(actor, FORGET, &record)?;
-        // Ended under the registry's lock: a relaunch in between keeps it.
-        if !self.registry.forget_ended(record.id()) {
-            return Err(HostedRefusal::new(
+        let not_ended = || {
+            HostedRefusal::new(
                 409,
                 format!("the hosted session `{key}` is not ended: terminate it first"),
-            ));
+            )
+        };
+        if record.is_live() {
+            return Err(not_ended());
         }
+        match &record.run {
+            // The Run refuses one relaunched in between.
+            Some(run) => self.runs.forget(&run.run_id).await?,
+            // Taken under the registry's lock: a relaunch in between keeps it.
+            None => {
+                self.registry
+                    .take_ended(record.id())
+                    .ok_or_else(not_ended)?;
+            }
+        }
+        self.registry.forget(record.id());
         self.forget_live(record.id());
         self.registry.announce(
             &record,

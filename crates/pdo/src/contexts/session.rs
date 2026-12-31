@@ -37,11 +37,6 @@ pub(super) fn session(
     // ADR-0092: the records and state of the Sessions hébergées live under the
     // daemon's `~/.pdo/`, never in the folder a session works in.
     let pdo_home = r.home_root.clone().unwrap_or_else(|| r.repo_root.clone());
-    let hosted = Arc::new(HostedSide {
-        runs: runs.clone(),
-        db: r.db.clone(),
-        home: r.home_root.clone(),
-    });
     Session::new(
         SessionPorts {
             tmux,
@@ -57,9 +52,7 @@ pub(super) fn session(
             projects: run.projects,
             hosted: HostedPorts {
                 store: Arc::new(FsHostedStore::new(pdo_home.join(".pdo").join("hosted"))),
-                places: hosted.clone(),
-                harness: hosted.clone(),
-                admission: hosted,
+                runs: Arc::new(HostedSide { runs: runs.clone() }),
             },
             support: Arc::new(SupportSide {
                 runs: runs.clone(),

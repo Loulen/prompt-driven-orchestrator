@@ -203,6 +203,27 @@ pub(super) fn spawn_session(
             &spec.set_env,
         )
     });
+    let wrap = sandbox.as_ref().map(SandboxExec::wrap);
+    if let Some(hosted) = &command.hosted {
+        return pdo_session::application::launch::spawn_hosted(
+            runner.tmux.as_ref(),
+            &pdo_session::application::launch::HostedAgent {
+                session: &command.session,
+                daemon_port: runner.options.daemon_port,
+                working_dir: &command.working_dir,
+                files_in: &hosted.files_in,
+                live_dir: &hosted.live_dir,
+                prompt: &command.prompt,
+                resume: hosted.resume,
+                turn_end: command.turn_end(),
+                cmd_override: runner.options.tmux_cmd_override.as_deref(),
+                extension_env: &session_env,
+                attempt,
+            },
+            tail,
+            wrap.as_ref(),
+        );
+    }
     pdo_session::application::launch::spawn(
         runner.tmux.as_ref(),
         &command.session,
@@ -214,7 +235,7 @@ pub(super) fn spawn_session(
         runner.options.daemon_port,
         runner.options.tmux_cmd_override.as_deref(),
         tail,
-        sandbox.as_ref().map(SandboxExec::wrap).as_ref(),
+        wrap.as_ref(),
         command.turn_end(),
         &session_env,
         attempt,

@@ -290,7 +290,10 @@ async fn a_route_forced_out_of_a_loop_says_so_of_its_lap_only() {
     );
     assert_eq!(
         laps(&w, "tester", "coder").await,
-        ["2 not_taken verdict=FAIL", "1 taken verdict=FAIL"]
+        [
+            "2 not_taken verdict=FAIL (no_lap_left)",
+            "1 taken verdict=FAIL"
+        ]
     );
 }
 

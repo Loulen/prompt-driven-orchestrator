@@ -152,9 +152,9 @@ impl<'a> Laps<'a> {
             read: Some((source, edge)),
         };
         let fired = edges_fired_by(pipeline, run_state, source, self.frontmatter_by_node, vars);
+        let forced = run_state.forced_routes.contains_key(source);
+        let back = bounded_region_reentered_by_edge(pipeline, source, target);
         if fired.iter().any(|e| std::ptr::eq(*e, edge)) {
-            let forced = run_state.forced_routes.contains_key(source);
-            let back = bounded_region_reentered_by_edge(pipeline, source, target);
             return by_own(match back.filter(|_| !forced) {
                 Some(region) => self.next_lap(region, lap, asked),
                 None => Taken::Yes { forced },
@@ -162,7 +162,18 @@ impl<'a> Laps<'a> {
         }
         let region = bounded_region_for_member(pipeline, source);
         let Some(region) = region.filter(|region| !is_member(region, target)) else {
-            return by_own(Taken::No(None));
+            // A route forced out of the loop does not hide why no lap followed.
+            let let_through = forced
+                && let_through(self, source)
+                    .iter()
+                    .any(|e| std::ptr::eq(*e, edge));
+            return by_own(match back.filter(|_| let_through) {
+                Some(region) => match self.next_lap(region, lap, asked) {
+                    Taken::No(why) => Taken::No(why),
+                    _ => Taken::No(None),
+                },
+                None => Taken::No(None),
+            });
         };
         match run_state.forced_routes.get(region.id.as_str()) {
             Some(to) if to == target => by_own(match takers(self, &region.id, target).is_empty() {

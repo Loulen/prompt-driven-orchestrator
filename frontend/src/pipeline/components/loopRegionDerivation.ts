@@ -108,16 +108,15 @@ export function deriveLoopRegions(
     // not `max(iter)` across members. `max(iter)` is the last lap *reached*, so
     // a region wedged at lap 1 of 2 rendered exactly like a finished 1-item
     // region — the canvas contradicted nothing and the failure was invisible.
-    // Falls back to the bare lap count when the region has no projected state
-    // yet (the fan-out has not resolved its `over` list).
+    // Without a projected state the region never fanned out (its producer still
+    // runs, or its branch was not taken): no count, it reads its `over` driver,
+    // even when its member has a lap, the one it was skipped at.
     const totalItems = live
       ? (runState?.collection_states?.[region.id]?.total_items ?? null)
       : null;
     const counterText = isCollection
-      ? live
-        ? totalItems != null
-          ? `${currentIter}/${totalItems} items`
-          : `${currentIter} items`
+      ? totalItems != null
+        ? `${currentIter}/${totalItems} items`
         : region.over
           ? `over ${region.over}`
           : "items"

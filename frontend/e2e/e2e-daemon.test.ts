@@ -57,6 +57,9 @@ describe("e2e-daemon.mjs", () => {
       PDO_NODE_ID: "FAKE",
       PDO_SESSION_CAP: "1",
       CLAUDE_CONFIG_DIR: "/real/.claude",
+      GIT_CONFIG_GLOBAL: "/run/gitconfig",
+      GIT_ASKPASS: "",
+      GIT_AUTHOR_NAME: "Node",
     };
     // What Playwright hands the wrapper: the runner's env under the config's.
     const { result, home, dump } = runWrapper((home) => ({
@@ -74,11 +77,14 @@ describe("e2e-daemon.mjs", () => {
       "PDO_RUN_ID",
       "PDO_NODE_ID",
       "CLAUDE_CONFIG_DIR",
+      "GIT_CONFIG_GLOBAL",
+      "GIT_ASKPASS",
       DAEMON_ENV_VAR,
     ]) {
       expect(seen).not.toHaveProperty(key);
     }
     expect(seen.PDO_SESSION_CAP).toBe("64");
+    expect(seen.GIT_AUTHOR_NAME).toBe("PDO E2E");
     expect(seen.HOME).toBe(home);
   });
 

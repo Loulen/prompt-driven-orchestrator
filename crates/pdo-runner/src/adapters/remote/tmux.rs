@@ -79,6 +79,20 @@ impl RemoteTmux {
     }
 }
 
+impl RemoteRunner {
+    /// Send the stop of `session` (`send`, which says whether the Runner
+    /// answered it): a report the Runner wrote before it does not bring the
+    /// session back, whether it is read before the answer or after
+    /// (CORE-727).
+    pub(super) fn stopping(&self, session: &str, send: impl FnOnce() -> bool) {
+        self.state().probes.stopping(session, Instant::now());
+        let confirmed = send();
+        self.state()
+            .probes
+            .stop_answered(session, confirmed, Instant::now());
+    }
+}
+
 impl Tmux for RemoteTmux {
     fn socket(&self) -> &str {
         &self.socket
@@ -116,9 +130,8 @@ impl Tmux for RemoteTmux {
 
     fn kill(&self, name: &str) {
         if let Some(runner) = self.runner.upgrade() {
-            runner.state().probes.killed(name);
+            runner.stopping(name, || self.op(name, SessionOp::Kill).is_some());
         }
-        let _ = self.op(name, SessionOp::Kill);
     }
 
     /// Unknown (no recent heartbeat) is never a death.

@@ -94,6 +94,28 @@ pub async fn emit_run_event(
     }
 }
 
+/// The event that opens the lap `iter` of the loop `loop_node_id`.
+pub(crate) fn loop_iter_started(
+    run_id: &str,
+    loop_node_id: &str,
+    iter: i64,
+    max_iter: i64,
+) -> event::Event {
+    event::Event {
+        id: None,
+        run_id: run_id.to_string(),
+        ts: pdo_kernel::clock::now_iso(),
+        kind: event::EventKind::LoopIterStarted,
+        node_id: None,
+        iter: None,
+        payload: Some(serde_json::json!({
+            "loop_node_id": loop_node_id,
+            "iter": iter,
+            "max_iter": max_iter,
+        })),
+    }
+}
+
 pub async fn emit_loop_action(state: &Runs, run_id: &str, action: &scheduler::SchedulerAction) {
     match action {
         scheduler::SchedulerAction::LoopIterStarted {
@@ -101,17 +123,8 @@ pub async fn emit_loop_action(state: &Runs, run_id: &str, action: &scheduler::Sc
             iter,
             max_iter,
         } => {
-            emit_run_event(
-                state,
-                run_id,
-                event::EventKind::LoopIterStarted,
-                Some(serde_json::json!({
-                    "loop_node_id": loop_node_id,
-                    "iter": iter,
-                    "max_iter": max_iter,
-                })),
-            )
-            .await;
+            let opened = loop_iter_started(run_id, loop_node_id, *iter, *max_iter);
+            emit_run_event(state, run_id, opened.kind, opened.payload).await;
         }
         scheduler::SchedulerAction::LoopBreakReceived { loop_node_id } => {
             emit_run_event(

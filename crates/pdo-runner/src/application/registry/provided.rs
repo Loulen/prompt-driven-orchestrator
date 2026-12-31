@@ -7,6 +7,7 @@ use std::sync::Arc;
 use pdo_extension_api::RunnerId;
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 
+use crate::application::relay::RunOwner;
 use crate::application::{BoxFuture, ProvidedDisk, Runner, RunnerPurge};
 use crate::domain::contract::{ConversationQuery, DeclaredSession, RunPrepared, Sequenced};
 
@@ -21,9 +22,9 @@ pub trait ProvidedRunner: Runner {
     /// `Err` says why not.
     fn can_host(&self, repo: &Path) -> Result<(), String>;
 
-    /// Take a Run on: `actor` runs it (its git credentials). Before any of
+    /// Take a Run on: its git operations are made for `owner`. Before any of
     /// its workspace is made.
-    fn adopt(&self, run_id: &str, actor: Option<pdo_extension_api::Actor>);
+    fn adopt(&self, run_id: &str, owner: RunOwner);
 
     /// The Run's Affectation to it was forgotten (its creation failed): drop
     /// what the daemon knew of the Run there.
@@ -36,15 +37,9 @@ pub trait ProvidedRunner: Runner {
     fn unpush_run(&self, run_id: &str, daemon_root: &Path);
 
     /// The Run is already cloned there under `workspace_root` (a daemon
-    /// restart reading its `RunAssigned`): `actor` runs it (its git
-    /// credentials), as at its `adopt`. `None` keeps the actor it has.
-    fn restore(
-        &self,
-        run_id: &str,
-        daemon_root: &Path,
-        workspace_root: &Path,
-        actor: Option<pdo_extension_api::Actor>,
-    );
+    /// restart reading its `RunAssigned`): its git operations are made for
+    /// `owner`, as at its `adopt`. What `owner` leaves unsaid stays as it is.
+    fn restore(&self, run_id: &str, daemon_root: &Path, workspace_root: &Path, owner: RunOwner);
 
     /// Where the Run is cloned, once it is.
     fn workspace_root(&self, run_id: &str) -> Option<PathBuf>;

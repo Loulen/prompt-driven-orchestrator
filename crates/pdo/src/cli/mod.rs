@@ -10,6 +10,7 @@
 
 mod docs;
 mod ext;
+mod hook;
 mod migrate;
 mod whoami;
 mod with_secret;
@@ -33,6 +34,7 @@ use pdo_workspace::adapters::cli::ProjectAction;
 
 pub use docs::run_docs;
 pub use ext::run_ext;
+pub use hook::run_hook;
 pub use migrate::run_migrate;
 pub use whoami::run_whoami;
 pub use with_secret::exec_with_secret;
@@ -108,6 +110,12 @@ pub enum Commands {
         /// agents.
         #[arg(long, hide = true, conflicts_with_all = ["message", "hook", "lift"])]
         turn_ended: bool,
+    },
+    /// Run by the harness's hooks of a node session. Not for agents.
+    #[command(hide = true)]
+    Hook {
+        #[command(subcommand)]
+        action: HookAction,
     },
     /// Graceful no-op: there is legitimately nothing to do, so end the run as
     /// `skipped` instead of `failed`. Use when the input/pool is empty, NOT for
@@ -328,6 +336,14 @@ pub enum Commands {
         #[arg(long)]
         json: bool,
     },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum HookAction {
+    /// Run when the harness is about to ask for a permission, its JSON input on
+    /// stdin: prints the refusal of a removal the harness cannot read, nothing
+    /// for any other question. Always exits 0.
+    PermissionRequest,
 }
 
 #[derive(Subcommand, Debug)]

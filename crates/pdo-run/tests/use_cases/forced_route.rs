@@ -2,6 +2,8 @@
 //! halted, parked by its routing, failed, or still at work. The pruned nodes it
 //! leads to are not settled any more, all of them in one step.
 
+use pdo_kernel::Actor;
+use pdo_run::application::retry_node::RetryNode;
 use pdo_run::application::scheduler::advance::advance_run;
 use pdo_run::domain::event::{Event, EventKind};
 use pdo_run::domain::projection::project;
@@ -329,5 +331,46 @@ async fn a_gesture_waits_for_the_pruning_in_progress() {
         });
 
         assert!(kinds(&w, "r1").len() > before, "{gesture}");
+    }
+}
+
+/// A Retry of `k`, beside the loop, takes the Run out of its park, and `d` is
+/// skipped again while the Run is at work. The lap given then, by any gesture,
+/// still leads to it.
+#[tokio::test]
+async fn a_lap_given_to_a_run_a_retry_took_out_of_its_park_leaves_for_the_node_after_it() {
+    let edges = [&LOOP_THEN_TWO[..], &[("start", "k", ""), ("k", "e", "")]].concat();
+    let yaml = yaml_of(&edges, "a, r, d, e, k", ONE_LAP);
+    let bump = serde_json::json!({ "kind": "bump_region", "region_id": "l", "additional_iter": 1 });
+    let reopen = serde_json::json!({ "kind": "reopen_run" });
+    for (gesture, edited) in [(bump, false), (cap(2), false), (reopen, true)] {
+        let w = launch(&yaml).await;
+        end(&w, false, "a", 1, "x").await;
+        end(&w, false, "r", 1, "FAIL").await;
+        let retry = RetryNode {
+            run_id: "r1".into(),
+            node_id: "k".into(),
+            iter: None,
+        };
+        let retried = w.runs.retry_node(&Actor::LocalOperator, retry).await;
+        assert_eq!(retried.status(), 200);
+        settle().await;
+        end(&w, false, "k", run(&w).nodes["k"].iter, "x").await;
+        assert!(run(&w).is_pruned("d") && !run(&w).is_parked_by_routing());
+        if edited {
+            let frozen = w.repo.path().join(".pdo/runs/r1/pipeline.yaml");
+            std::fs::write(frozen, yaml.replace("max_iter: 1", "max_iter: 2")).unwrap();
+            // Only a Run that waits is re-opened: the stall sweep parked it.
+            let mut stalled = event("r1", EventKind::RunInterrupted, None);
+            stalled.payload =
+                Some(serde_json::json!({ "reason_code": "run_stalled", "reason": "stalled" }));
+            w.runs.append_event().execute(&stalled).await.unwrap();
+        }
+
+        command(&w, gesture.clone()).await;
+
+        assert_eq!(run(&w).node_status("d"), None, "{gesture}");
+        assert_eq!(end(&w, false, "a", 2, "x").await, ["r2"], "{gesture}");
+        assert_eq!(end(&w, false, "r", 2, "PASS").await, ["d1"], "{gesture}");
     }
 }

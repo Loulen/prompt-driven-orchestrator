@@ -19,10 +19,6 @@ fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .args(args)
         .current_dir(dir)
-        .env("GIT_AUTHOR_NAME", "t")
-        .env("GIT_AUTHOR_EMAIL", "t@e")
-        .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "t@e")
         .output()
         .unwrap();
     assert!(out.status.success(), "git {args:?}: {out:?}");
@@ -30,9 +26,12 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 /// A clone rooted at `root`, with a sub-worktree at [`TREE`] on its own
-/// branch; `versioned` committed first under `.agents/skills/`.
+/// branch; `versioned` committed first under `.agents/skills/`. Its identity is
+/// in its configuration: the delivery commit under test reads it there.
 fn clone_with_sub_worktree(root: &Path, versioned: Option<&str>) -> std::path::PathBuf {
     git(root, &["init", "-q", "-b", "main"]);
+    git(root, &["config", "user.name", "t"]);
+    git(root, &["config", "user.email", "t@e"]);
     std::fs::write(root.join("README.md"), "hi\n").unwrap();
     if let Some(name) = versioned {
         let dir = root.join(".agents/skills").join(name);

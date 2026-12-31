@@ -412,7 +412,10 @@ async fn stopping_a_run_in_preparation_ends_it_without_starting_anything() {
 }
 
 /// A daemon over `root`, its Runner's disk under `runner`.
-async fn daemon_at(root: &std::path::Path, runner: &std::path::Path) -> (TestDaemon, Control) {
+pub(crate) async fn daemon_at(
+    root: &std::path::Path,
+    runner: &std::path::Path,
+) -> (TestDaemon, Control) {
     ensure_pdo_on_path();
     let (extension, control) = TestExtension::new(Refusal::Nothing);
     control.runners.enable(RunnerSetup::under(runner));
@@ -427,7 +430,7 @@ async fn daemon_at(root: &std::path::Path, runner: &std::path::Path) -> (TestDae
 /// Dropping the daemon alone stops only its server, and its loops, left
 /// running in the test's process on the same `root`, would still act on the
 /// Run the next daemon resumed.
-fn daemon_on_its_own_runtime(
+pub(crate) fn daemon_on_its_own_runtime(
     root: &std::path::Path,
     runner: &std::path::Path,
 ) -> (tokio::runtime::Runtime, TestDaemon, Control) {
@@ -442,6 +445,21 @@ fn daemon_on_its_own_runtime(
     })
     .join()
     .unwrap()
+}
+
+/// Stop a daemon of [`daemon_on_its_own_runtime`] as its process killed, its
+/// Runner cut from it. Its database closes first: what it was doing (a node
+/// being launched) fails or panics as its link and its runtime go, and would
+/// record that in the journal the next daemon reads.
+pub(crate) async fn kill_daemon(
+    runtime: tokio::runtime::Runtime,
+    daemon: TestDaemon,
+    control: &Control,
+) {
+    daemon.close_db().await;
+    control.runners.cut(RUNNER, true);
+    drop(daemon);
+    runtime.shutdown_background();
 }
 
 #[tokio::test]
@@ -459,9 +477,7 @@ async fn a_restart_during_the_preparation_resumes_it() {
     let run_id = preparing_run_on(&daemon, &root.path().to_string_lossy()).await;
     // The first daemon's preparation never hears back, and the daemon stops:
     // its tasks can neither fail the Run nor take its branch back.
-    first_runner.runners.cut(RUNNER, true);
-    drop(daemon);
-    first_runtime.shutdown_background();
+    kill_daemon(first_runtime, daemon, &first_runner).await;
 
     // The next daemon resumes the preparation, on a Runner of its own (its
     // own disk: the first one may still be cloning on its own).

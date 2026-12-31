@@ -301,6 +301,7 @@ pub async fn maybe_complete_run(
         && Box::pin(run_end::complete_if_done(
             state,
             run_id,
+            run_state,
             expected_node_ids,
             complete_when_awaiting_user,
         ))

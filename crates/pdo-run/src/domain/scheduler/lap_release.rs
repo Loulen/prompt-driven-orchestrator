@@ -129,8 +129,13 @@ fn exits_into(
     frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     vars: &HashMap<String, serde_yaml::Value>,
 ) -> Vec<SchedulerAction> {
-    let into_target = |a: &SchedulerAction| matches!(a, SchedulerAction::Spawn { node_id, .. } if node_id == target);
-    let left = replay_left_loops(pipeline, run_state, frontmatter_by_node, vars, None);
+    let into_target = |a: &SchedulerAction| match a {
+        SchedulerAction::Spawn { node_id, .. } => node_id == target,
+        // With the list of the items it starts.
+        SchedulerAction::CollectionStarted { entry, .. } => entry == target,
+        _ => false,
+    };
+    let left = replay_left_loops(pipeline, run_state, frontmatter_by_node, vars);
     let fired = replay_fired_barriers(pipeline, run_state, frontmatter_by_node, vars);
     left.into_iter().chain(fired).filter(into_target).collect()
 }
@@ -206,7 +211,8 @@ impl<'a> Laps<'a> {
     /// The nodes that may have waited for a member of `region`: the members
     /// behind `lap`, and the nodes it feeds that never ran. Not `End`, evaluated
     /// again after each completion ([`end_reached_action`]), nor a `loop` or a
-    /// `switch`, which no session runs.
+    /// `switch`, which no session runs, nor a collection with its list: it starts
+    /// all its items, not one lap ([`released_collections`]).
     fn waiting(&self, region: &LoopRegion, lap: i64) -> Vec<&'a str> {
         let entry = entry(self.pipeline, region);
         self.pipeline
@@ -219,6 +225,10 @@ impl<'a> Laps<'a> {
                 )
             })
             .map(|n| n.id.as_str())
+            .filter(|id| {
+                !crate::domain::loop_region::collection_region_for_member(self.pipeline, id)
+                    .is_some_and(|region| is_fed(*self, region))
+            })
             .filter(|id| {
                 let node = self.run_state.nodes.get(*id);
                 if is_member(region, id) {
@@ -233,8 +243,9 @@ impl<'a> Laps<'a> {
 
     /// The ended nodes whose edge may start `target` now. Of the members, those
     /// that ran `lap`; or, when `lap` cannot lead to `target`, those that ran one
-    /// it has not: any lap for a node after the loop. A forced route already started its target,
-    /// waiting for nobody.
+    /// it has not: any lap for a node after the loop. A forced route already
+    /// started its target, waiting for nobody; one into a collection is owed
+    /// ([`owed_by_forced_routes`]).
     fn producers(&self, region: &LoopRegion, lap: i64, target: &str) -> Vec<&'a str> {
         let to_come = self.still_to_come(region, lap, None).contains(target);
         let ran = self.run_state.nodes.get(target).map_or(0, |n| n.iter);

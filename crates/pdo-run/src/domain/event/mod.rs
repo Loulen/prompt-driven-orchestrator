@@ -19,8 +19,9 @@ pub const ACTOR: &str = "actor";
 /// ([`Event::is_session_back`]).
 pub const BACK: &str = "back";
 
-/// In a `CommandIssued`'s payload: the skipped nodes the command resets to « not
-/// started », their branch being open again.
+/// In the payload of a `CommandIssued` or a `LoopIterStarted`: the skipped nodes
+/// the command, or the lap, resets to « not started », their branch being open
+/// again.
 pub const RESET_NODES: &str = "reset_nodes";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]

@@ -59,7 +59,8 @@ pub(crate) fn reset_member_lap(
 /// Hold too the nodes a member of a bounded loop still owes its output of the
 /// lap in progress: the projection counts a feeder that ran an earlier lap. A
 /// member that never ran starts at the lap of its feeders, not at lap 1, whose
-/// back-edge would be dropped as stale.
+/// back-edge would be dropped as stale. And those a collection skipped after a
+/// loop parked out of laps feeds: one more lap may run its items.
 pub fn hold_pending_loop_exits(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -74,6 +75,7 @@ pub fn hold_pending_loop_exits(
             !loop_exit_pending_into(pipeline, run_state, &r.node_id, frontmatter_by_node, vars)
                 && !super::held_by_the_lap(laps, &r.node_id)
                 && super::has_its_required_inputs(laps, &r.node_id)
+                && !super::held_by_an_untaken_collection(laps, &r.node_id)
         })
         .map(|r| ReadySpawn {
             iter: super::lap_of_the_feeders(laps, &r.node_id).map_or(r.iter, |lap| lap.max(r.iter)),

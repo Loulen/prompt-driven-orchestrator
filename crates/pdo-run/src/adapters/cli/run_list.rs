@@ -4,7 +4,7 @@
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use super::cli_daemon_url;
+use super::{cli_daemon_url, http_client};
 
 pub fn run_run_list(json: bool) -> Result<()> {
     let (status, body) = daemon_get("/runs?archived=include")?;
@@ -23,10 +23,7 @@ pub fn run_run_list(json: bool) -> Result<()> {
 /// `GET <daemon><path>` as the CLI, with the headers every command sends
 /// (`PDO_TOKEN`): the status and the body of the answer.
 pub(super) fn daemon_get(path: &str) -> Result<(reqwest::StatusCode, String)> {
-    let resp = reqwest::blocking::Client::builder()
-        .default_headers(pdo_kernel::env::cli_headers())
-        .build()
-        .unwrap_or_default()
+    let resp = http_client()
         .get(format!("{}{path}", cli_daemon_url()))
         .header("X-PDO-Actor", "cli")
         .send()

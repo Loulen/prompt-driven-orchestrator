@@ -137,7 +137,10 @@ mod tests {
     fn event(kind: EventKind, iter: Option<i64>, payload: Value) -> Event {
         let run_wide = matches!(
             kind,
-            EventKind::RunStarted | EventKind::CollectionStarted | EventKind::CollectionDone
+            EventKind::RunStarted
+                | EventKind::CollectionStarted
+                | EventKind::CollectionEmpty
+                | EventKind::CollectionDone
         );
         Event {
             id: None,
@@ -256,6 +259,36 @@ mod tests {
             assert!(!run.nodes.contains_key("work"));
             assert!(run.collection_states["fan"].done, "as before");
             assert_eq!(run.latest_completed_iter("work"), None);
+        }
+    }
+
+    /// A Retry before the collection (CORE-722): the next list is played whole,
+    /// whatever the one before it came to.
+    #[test]
+    fn a_reset_that_names_the_collection_lets_the_next_list_be_played() {
+        let both = [(Start, 1), (Start, 2), (Done, 1), (Done, 2)];
+        let empty = vec![
+            event(EventKind::RunStarted, None, json!({ "pipeline_name": "p" })),
+            event(
+                EventKind::CollectionEmpty,
+                None,
+                json!({ "region_id": "fan" }),
+            ),
+        ];
+        for (case, mut log) in [
+            ("at work", collection(2, &both[..3], false)),
+            ("done", collection(2, &both, true)),
+            ("empty", empty),
+        ] {
+            assert!(project(&log).unwrap().collection_states.contains_key("fan"));
+            log.push(event(NodeInvalidated, None, json!({ "collection": "fan" })));
+            let run = project(&log).unwrap();
+            assert!(run.collection_states.is_empty(), "{case}");
+            assert!(!run.nodes.contains_key("work"), "{case}");
+
+            log.extend(collection(3, &[], false).split_off(1));
+            let fan = &project(&log).unwrap().collection_states["fan"];
+            assert_eq!((fan.total_items, fan.done), (3, false), "{case}");
         }
     }
 

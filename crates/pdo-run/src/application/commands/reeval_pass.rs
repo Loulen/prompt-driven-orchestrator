@@ -96,6 +96,14 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
         );
         routed.push((completed_node_id.as_str(), source_iter, actions));
     }
+    // Every producer of a collection asks for its whole fan-out: once is enough.
+    let mut asked: Vec<scheduler::SchedulerAction> = Vec::new();
+    for (_, _, actions) in &mut routed {
+        if actions.iter().any(scheduler::fans_out) {
+            actions.retain(|action| !asked.contains(action));
+            asked.extend(actions.iter().cloned());
+        }
+    }
     // The last node to end is read first, and may lead to `End`: not over a loop
     // that still waits for the person, or for the lap this command gives it.
     let held_by_a_loop = routed.iter().any(|(node_id, _, actions)| {

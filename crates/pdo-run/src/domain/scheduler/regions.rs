@@ -83,6 +83,7 @@ pub(super) fn handle_region_reentry(
     resolved_vars: &HashMap<String, serde_yaml::Value>,
 ) -> Vec<SchedulerAction> {
     let mut actions = Vec::new();
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars);
 
     let max_iter = effective_region_max_iter(run_state, region, resolved_vars);
     let region_loop_state = run_state.loop_states.get(region.id.as_str());
@@ -159,20 +160,8 @@ pub(super) fn handle_region_reentry(
             // `End`), never the "exhausted — unrouted" park. This is the region
             // twin of the node-scoped force route in `evaluate_outgoing_edges_full`.
             if let Some(target) = forced_region_route {
-                let end_node_id = pipeline
-                    .nodes
-                    .iter()
-                    .find(|n| n.node_type == NodeType::End)
-                    .map(|n| n.id.clone());
-                if end_node_id.as_deref() == Some(target.as_str()) {
-                    actions.push(SchedulerAction::Complete);
-                } else {
-                    actions.push(SchedulerAction::Spawn {
-                        node_id: target,
-                        iter: 1,
-                    });
-                }
-                return actions;
+                let producer = (completed_member, frontmatter_fields);
+                return launch_forced(laps, &region.id, &target, producer);
             }
             let guard_vars = vars_under_cap(run_state, region, resolved_vars);
             match crate::domain::loop_region::exhaustion_outcome(
@@ -216,6 +205,20 @@ pub(super) fn handle_region_reentry(
                                 &guard_vars,
                                 frontmatter_fields,
                             ));
+                            continue;
+                        }
+                        // A collection starts every item of its list, as when the
+                        // edge fires from its own node, once that one has ended.
+                        let source = exit.source.as_str();
+                        if let Some(next) = collection_started_at(pipeline, source, &exit.target) {
+                            let own = match source == completed_member {
+                                true => Some(frontmatter_fields),
+                                false => frontmatter_by_node.get(source),
+                            };
+                            let producer = own
+                                .filter(|_| source == completed_member || laps.has_ended(source))
+                                .map(|own| (source, own));
+                            actions.extend(handle_collection_entry(laps, next, producer, &[]));
                             continue;
                         }
                         // An exit into a convergence (ADR-0082) starts it only once
@@ -305,7 +308,7 @@ pub fn refused_loop(
     frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     vars: &HashMap<String, serde_yaml::Value>,
 ) -> Option<SchedulerAction> {
-    replay_left_loops(pipeline, run_state, frontmatter_by_node, vars, None)
+    replay_left_loops(pipeline, run_state, frontmatter_by_node, vars)
         .into_iter()
         .find(is_park_of_a_loop)
 }
@@ -321,73 +324,4 @@ pub fn starts_a_lap(pipeline: &PipelineDef, source: &str, action: &SchedulerActi
         }
         _ => false,
     }
-}
-
-/// How the bounded loops that already left were left, replayed for the end of
-/// the Run ([`end_reached_action`]): the exit is decided by the member that
-/// closes the lap, with its frontmatter, and may start from another one, whose
-/// own routing knows nothing of it.
-///
-/// Only a member settled at the region's current lap closes it: one left behind
-/// (a fixer that runs on some laps only) has a back-edge that fired for a lap
-/// already taken. A member with a forced route of its own closes nothing: the
-/// route replaced its back-edge. `only` replays that region alone.
-pub(super) fn replay_left_loops(
-    pipeline: &PipelineDef,
-    run_state: &RunState,
-    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
-    vars: &HashMap<String, serde_yaml::Value>,
-    only: Option<&str>,
-) -> Vec<SchedulerAction> {
-    let empty = HashMap::new();
-    let mut actions = Vec::new();
-    let regions = pipeline.loops.iter();
-    for region in regions.filter(|r| only.is_none_or(|id| r.id == id)) {
-        let lap = run_state
-            .loop_states
-            .get(region.id.as_str())
-            .map_or(1, |ls| ls.current_iter);
-        for member in &region.members {
-            let Some(settled) = run_state.nodes.get(member.as_str()).filter(|n| {
-                n.status.is_settled_complete()
-                    && !n.pruned
-                    && n.iter >= lap
-                    && !run_state.forced_routes.contains_key(member.as_str())
-            }) else {
-                continue;
-            };
-            let fields = frontmatter_by_node.get(member).unwrap_or(&empty);
-            let outgoing: Vec<_> = pipeline
-                .edges
-                .iter()
-                .filter(|e| e.source.node == *member)
-                .collect();
-            let guard_vars = vars_under_cap(run_state, region, vars);
-            let back_edge = edge_router::fired_edges(&outgoing, fields, &guard_vars, settled.iter)
-                .into_iter()
-                .find(|e| {
-                    // `None` for a collection: its barrier is replayed apart.
-                    crate::domain::loop_region::bounded_region_reentered_by_edge(
-                        pipeline,
-                        member,
-                        &e.target.node,
-                    )
-                    .is_some_and(|r| r.id == region.id)
-                });
-            if let Some(edge) = back_edge {
-                actions.extend(handle_region_reentry(
-                    pipeline,
-                    run_state,
-                    region,
-                    &edge.target.node,
-                    member,
-                    settled.iter,
-                    fields,
-                    frontmatter_by_node,
-                    vars,
-                ));
-            }
-        }
-    }
-    actions
 }

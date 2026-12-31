@@ -98,10 +98,32 @@ describe("e2eDaemonEnv", () => {
     expect(env.PDO_HARNESS_PROBE_PATH).toBe("/opt/bin");
   });
 
+  it("drops every inherited GIT_*, for a fixed git identity", () => {
+    const node = {
+      ...real,
+      GIT_CONFIG_GLOBAL: "/run/gitconfig",
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "credential.helper",
+      GIT_CONFIG_VALUE_0: "fake-735",
+      GIT_ASKPASS: "",
+      GIT_AUTHOR_NAME: "Node",
+      GITHUB_TOKEN: "fake-735",
+    };
+    const env = e2eDaemonEnv(node, "/tmp/h");
+    expect(Object.fromEntries(Object.entries(env).filter(([key]) => key.startsWith("GIT_")))).toEqual({
+      GIT_AUTHOR_NAME: "PDO E2E",
+      GIT_AUTHOR_EMAIL: "e2e@pdo.invalid",
+      GIT_COMMITTER_NAME: "PDO E2E",
+      GIT_COMMITTER_EMAIL: "e2e@pdo.invalid",
+    });
+    expect(env.GITHUB_TOKEN).toBe("fake-735");
+  });
+
   it("leaves its input untouched", () => {
-    const input = { ...real };
+    const caller = { ...real, GIT_AUTHOR_NAME: "Node", GIT_ASKPASS: "" };
+    const input = { ...caller };
     e2eDaemonEnv(input, "/tmp/h");
-    expect(input).toEqual(real);
+    expect(input).toEqual(caller);
   });
 
   it("copies the real git configuration, both of its places", () => {

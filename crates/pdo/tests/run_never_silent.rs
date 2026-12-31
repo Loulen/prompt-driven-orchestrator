@@ -14,6 +14,7 @@ use crate::common::flow::{
     create_run, git_init, post_json, wait_node_status, wait_run, wait_run_status, write_pipeline,
 };
 use crate::common::{ensure_pdo_on_path, TestDaemon};
+use crate::waiting_node_resume::wait_creation_announced;
 
 /// Waits for its verdict of this lap, then gives it as its output's.
 const SCRIPT: &str = r#"#!/usr/bin/env bash
@@ -250,6 +251,9 @@ async fn a_retry_of_a_node_the_last_lap_skipped_goes_on_at_the_lap_in_progress()
     }
     wait_run_status(&bench.daemon, &bench.run, "completed").await;
 
+    // `pipeline.yaml` and the scripts of the four nodes, each announced once read: one
+    // that came as `build` ends would start `after` at the lap in progress.
+    wait_creation_announced(&bench.daemon, &bench.run, 5).await;
     let retry = format!("/runs/{}/nodes/build/retry", bench.run);
     let (status, answer) = post_json(&bench.daemon, &retry, json!({})).await;
     assert_eq!(status, 200, "{answer}");

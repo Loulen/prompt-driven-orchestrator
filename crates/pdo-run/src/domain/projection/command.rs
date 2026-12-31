@@ -1,7 +1,9 @@
 //! `CommandIssued`: what the Pipeline Manager asked of the Run.
 
-use crate::domain::event::{Event, RESET_NODES};
+use crate::domain::event::Event;
 use crate::domain::state::*;
+
+use super::node_incident::skips_taken_back;
 
 /// `CommandIssued`: the projection-relevant manager/operator commands. A command
 /// dispatcher by nature — `resume_run` re-opens a terminal run and `end_region`
@@ -80,13 +82,7 @@ pub(super) fn apply_command_event(state: &mut RunState, event: &Event) {
                 stays
             });
         }
-        // The branches not taken this command takes back, all in this one step
-        // (CORE-688). Not a node launched since the command read the Run.
-        for node_id in payload[RESET_NODES].as_array().into_iter().flatten() {
-            if let Some(node_id) = node_id.as_str().filter(|id| state.is_pruned(id)) {
-                state.take_back_skip(node_id);
-            }
-        }
+        skips_taken_back(state, payload);
         // #199: `end_region` CLOSES the region — the projection
         // marks its loop state done so the scheduler's region
         // engine routes the exit instead of starting a phantom lap.

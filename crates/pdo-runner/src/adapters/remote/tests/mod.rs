@@ -8,6 +8,7 @@ mod disk;
 mod drain;
 mod entrusted;
 mod fake;
+mod fake_link;
 mod frame_limit;
 mod harness_versions;
 mod outputs_relay;
@@ -17,6 +18,8 @@ mod reconciled;
 mod secrets;
 mod seed;
 mod sent_files;
+mod stopped_session;
+mod terminal;
 mod transcript_relay;
 
 use fake::*;

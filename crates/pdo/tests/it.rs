@@ -14,10 +14,11 @@
 
 mod common;
 
-/// CORE-596: strips the inherited `PDO_*` (a PDO node's identity) before
-/// `main`, single-threaded, so neither the in-process daemons nor any child
-/// see it, under `cargo nextest` and `cargo test` alike. A child re-running
-/// this binary keeps the `PDO_*` its parent set (`host_env::SCRUBBED_MARKER`).
+/// CORE-596: strips the inherited `PDO_*` (a PDO node's identity) and `GIT_*`
+/// (its git settings) before `main`, single-threaded, so neither the in-process
+/// daemons nor any child see them, under `cargo nextest` and `cargo test` alike.
+/// A child re-running this binary keeps those its parent set
+/// (`host_env::SCRUBBED_MARKER`).
 /// Linux and macOS only, the platforms PDO builds on. See `common::host_env`.
 #[used]
 #[cfg_attr(
@@ -25,9 +26,9 @@ mod common;
     link_section = ".init_array"
 )]
 #[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]
-static SCRUB_INHERITED_PDO_ENV: extern "C" fn() = {
+static SCRUB_INHERITED_NODE_ENV: extern "C" fn() = {
     extern "C" fn scrub() {
-        common::host_env::scrub_inherited_pdo_env();
+        common::host_env::scrub_inherited_node_env();
     }
     scrub
 };
@@ -44,6 +45,9 @@ mod admission_concurrency;
 #[path = "cli_complete_does_not_panic.rs"]
 mod cli_complete_does_not_panic;
 
+#[path = "cli_waits_past_thirty_seconds.rs"]
+mod cli_waits_past_thirty_seconds;
+
 #[path = "extension_identity.rs"]
 mod extension_identity;
 
@@ -55,6 +59,9 @@ mod actor_appearance;
 
 #[path = "actor_agent_default.rs"]
 mod actor_agent_default;
+
+#[path = "cli_hook.rs"]
+mod cli_hook;
 
 #[path = "cli_operator.rs"]
 mod cli_operator;
@@ -313,6 +320,11 @@ mod provided_runner_git_refusal;
 #[path = "provided_runner_preparation.rs"]
 mod provided_runner_preparation;
 
+// The git operations of a Run on a provided Runner name its Projet, after a
+// restart or a Reprise too (CORE-759).
+#[path = "provided_runner_git_project.rs"]
+mod provided_runner_git_project;
+
 // A seed larger than a frame of the link goes in several `Seed`s: the link
 // stays up and the next node launches (CORE-504).
 #[path = "provided_runner_seed.rs"]
@@ -332,7 +344,7 @@ mod provided_runner_leftovers;
 #[path = "provided_runner_port_mount.rs"]
 mod provided_runner_port_mount;
 
-// A harness blocked on a dialog at start awaits the user, on every Runner
+// A harness blocked on a dialog awaits the user, on every Runner
 // (CORE-400).
 #[path = "harness_dialog.rs"]
 mod harness_dialog;
@@ -759,6 +771,14 @@ mod retry_loop_remarks;
 // A Retry in a collection replays one item and keeps the others (CORE-644).
 #[path = "retry_collection_item.rs"]
 mod retry_collection_item;
+
+// A Retry before a collection plays the whole new list (CORE-722).
+#[path = "retry_before_collection.rs"]
+mod retry_before_collection;
+
+// What feeds a collection, and what it holds behind a loop (CORE-722).
+#[path = "collection_feeders.rs"]
+mod collection_feeders;
 
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;

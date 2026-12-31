@@ -1,5 +1,5 @@
 //! What a completion releases beyond its own edges: the nodes that waited only
-//! for it, in a loop or out of one, and through the forced routes.
+//! for it, in a loop or out of one, the collections, and through the forced routes.
 
 use crate::application::events::reload_run_state;
 use crate::application::node::spawn::SpawnContext;
@@ -9,7 +9,8 @@ use crate::domain::scheduler;
 use crate::Runs;
 
 /// Start the nodes that `completed` held back
-/// ([`scheduler::released_by_completion`]) and the targets the forced routes still owe
+/// ([`scheduler::released_by_completion`]), the collections it was the last to hold
+/// ([`scheduler::released_collections`]) and the targets the forced routes still owe
 /// ([`scheduler::owed_by_forced_routes`]), on the Run as its routing left it.
 /// Returns whether the Run left the driver's hands (completed, halted, parked).
 pub(super) async fn release_the_lap(
@@ -30,12 +31,24 @@ pub(super) async fn release_the_lap(
         &frontmatter_by_node,
         ctx.resolved_vars,
     );
-    actions.extend(scheduler::owed_by_forced_routes(
+    let collections = scheduler::released_collections(
         ctx.pipeline,
         &run_state,
         &frontmatter_by_node,
         ctx.resolved_vars,
-    ));
+    );
+    let owed = scheduler::owed_by_forced_routes(
+        ctx.pipeline,
+        &run_state,
+        &frontmatter_by_node,
+        ctx.resolved_vars,
+    );
+    // A collection a forced route leads to may be in both.
+    for action in collections.into_iter().chain(owed) {
+        if !actions.contains(&action) {
+            actions.push(action);
+        }
+    }
     for action in &actions {
         // `GuardSuperfluous`: only MISSING work, never a node the routing of
         // `completed` has just launched.

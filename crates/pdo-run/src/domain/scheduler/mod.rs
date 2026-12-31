@@ -3,14 +3,16 @@
 //! application's interpreter executes those actions; nothing here does I/O.
 //!
 //! - [`edges`]: what a completed node's outgoing edges ask for.
-//! - [`regions`], [`loops`], [`collections`]: the loop regions, the legacy
-//!   `loop` node, the collection fan-out and its barrier; [`region_caps`]: the
-//!   caps a bounded region applies.
+//! - [`regions`], [`left_loops`], [`loops`]: the loop regions, the ones that
+//!   already left, the legacy `loop` node;
+//!   [`region_caps`]: the caps a bounded region applies.
+//! - [`collection_entry`], [`collections`]: a collection's fan-out, its barrier.
 //! - [`diagnostics`]: why a convergence went `unrouted`.
 //! - [`liveness`]: the edges and nodes that are dead; [`pruning`]: the nodes the
 //!   Run skips for it, and what that releases; [`required_input`]: the inputs a
 //!   node cannot run without; [`forced_route`]: the nodes a `force_route` is about
-//!   to launch.
+//!   to launch; [`untaken_branch`]: the skipped ones a loop out of laps may still
+//!   lead to.
 //! - [`lap_in_progress`]: what the lap in progress of a bounded loop still owes
 //!   to the nodes that wait in it, or after it; [`lap_release`]: what starts
 //!   when it no longer does, and when the last branch of a join is not taken.
@@ -21,6 +23,15 @@
 
 #[cfg(test)]
 mod collection_end_tests;
+mod collection_entry;
+#[cfg(test)]
+mod collection_entry_tests;
+#[cfg(test)]
+mod collection_forced_routes_tests;
+#[cfg(test)]
+mod collection_not_taken_tests;
+#[cfg(test)]
+mod collection_routes_tests;
 mod collections;
 #[cfg(test)]
 mod convergence_sweep_tests;
@@ -48,6 +59,7 @@ mod lap_in_progress_tests;
 #[cfg(test)]
 mod lap_play_tests;
 mod lap_release;
+mod left_loops;
 mod liveness;
 #[cfg(test)]
 mod loop_exit_reason_tests;
@@ -62,7 +74,9 @@ mod regions;
 mod required_input;
 #[cfg(test)]
 mod required_input_tests;
+mod untaken_branch;
 
+pub use collection_entry::*;
 pub use collections::*;
 use diagnostics::*;
 pub use diagnostics::{is_park_of_a_loop, loops_first, waits_with_its_loop};
@@ -72,6 +86,7 @@ pub use forced_route::*;
 use forward::*;
 use lap_in_progress::*;
 pub use lap_release::*;
+use left_loops::*;
 use liveness::*;
 pub use loops::*;
 pub use pruning::*;
@@ -79,6 +94,8 @@ pub use region_caps::*;
 use regions::*;
 pub use regions::{refused_loop, starts_a_lap};
 use required_input::*;
+pub use untaken_branch::reopened_by_a_lap;
+use untaken_branch::*;
 
 use std::collections::{HashMap, HashSet};
 

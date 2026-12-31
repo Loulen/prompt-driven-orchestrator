@@ -119,16 +119,16 @@ pub(super) async fn append_reopen_for_route(state: &Runs, run_id: &str) -> Resul
     Ok(())
 }
 
-/// Have `command`, a `CommandIssued` about to be written, reset the `pruned`
-/// nodes of `run` to « not started », and remove the empty outputs their skip
-/// left. The event carries the whole reset ([`event::RESET_NODES`]): between
-/// two resets, a pruning pass would skip again a node already reset, for the
+/// Have `command`, a `CommandIssued` or the `LoopIterStarted` of a lap about to
+/// be written, reset the `pruned` nodes of `run` to « not started », and remove
+/// the empty outputs their skip left. The event carries the whole reset
+/// ([`event::RESET_NODES`]): between two resets, a pruning pass would skip again a node already reset, for the
 /// sake of one that is not yet.
 ///
 /// The folders and any other file stay: the command may have written the user's
 /// there already (`inject_artifact`, the inputs of a Start). A member of a
 /// bounded loop keeps its outputs: they may be an earlier lap's (CORE-681).
-pub(super) fn take_back_skips(
+pub(crate) fn take_back_skips(
     state: &Runs,
     run: &state::RunState,
     pruned: &[String],

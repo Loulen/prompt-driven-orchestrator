@@ -6,6 +6,10 @@
 //! a dialog is not affected. The answer that exits the harness (« 2 ») fails
 //! the node and parks the Run, saying what was asked.
 //!
+//! CORE-553: a question Claude Code asks while its agent works (« Do you want to
+//! proceed? ») declares the wait each time it stays on the screen, never while
+//! it counts down to its own refusal.
+//!
 //! CORE-406: the watch is an observation, not a cleanup, so a nested daemon
 //! (`PDO_DAEMON_NO_CLEANUP=1`, the throwaway daemon of an agentic test) runs
 //! it too.
@@ -333,34 +337,131 @@ async fn a_node_on_the_older_trust_screen_awaits_you_then_resumes() {
     awaits_on_the_dialog_then_resumes_once_answered(&daemon, &QUICK_SAFETY_CHECK, &answer).await;
 }
 
-#[tokio::test]
-async fn a_node_without_a_dialog_never_awaits() {
-    ensure_pdo_on_path();
-    let daemon = TestDaemon::spawn_with_override(
-        seed(AGENT_YAML, vec![("w", "do it".to_string())]),
-        Some(
-            "echo 'working'; sleep 5; mkdir -p .pdo/artifacts/w/iter-1/out; \
-             echo done > .pdo/artifacts/w/iter-1/out/output.md; pdo complete; exec sleep 600"
-                .to_string(),
-        ),
-    )
-    .await
-    .unwrap();
-    let run_id = create_run(&daemon).await;
+/// A screen of Claude Code 2.1.358 asking for a permission (CORE-553).
+macro_rules! permission_screen {
+    ($name:literal) => {
+        concat!(
+            "cat '",
+            env!("CARGO_MANIFEST_DIR"),
+            "/../pdo-harness/tests/fixtures/dialogs/claude-2.1.358-permission-",
+            $name,
+            ".txt'"
+        )
+    };
+}
+
+/// The questions of an agent at work, one after the other.
+const QUESTIONS: [&str; 2] = [
+    permission_screen!("subagent-120-columns"),
+    permission_screen!("subagent-34-columns"),
+];
+
+/// The file `name` of the `n`-th question of [`questions_agent`].
+fn of_question(dir: &Path, name: &str, n: usize) -> PathBuf {
+    dir.join(n.to_string()).join(name)
+}
+
+/// The shell command that takes a dialog off the screen.
+const SCROLLS: &str = "for i in $(seq 1 30); do echo \"working $i\"; done";
+
+/// The shell commands that end the node `w`.
+const COMPLETES: &str = "mkdir -p .pdo/artifacts/w/iter-1/out; \
+     echo done > .pdo/artifacts/w/iter-1/out/output.md; pdo complete; exec sleep 600";
+
+/// An agent whose harness asks each of [`QUESTIONS`], the next one once told to
+/// (`next`), then completes. Its files are in `dir`.
+fn questions_agent(dir: &Path) -> String {
+    let mut agent = String::new();
+    for (n, draws) in QUESTIONS.iter().enumerate() {
+        let answer = of_question(dir, "answer", n);
+        std::fs::create_dir_all(answer.parent().unwrap()).unwrap();
+        agent.push_str(&format!(
+            "touch {shown}; {draws}; while [ ! -f {answer} ]; do sleep 0.05; done; {SCROLLS}; \
+             while [ ! -f {next} ]; do sleep 0.05; done; ",
+            shown = shown(&answer).display(),
+            answer = answer.display(),
+            next = of_question(dir, "next", n).display(),
+        ));
+    }
+    agent + COMPLETES
+}
+
+async fn awaits_on_each_question_and_resumes_once_answered(daemon: &TestDaemon, dir: &Path) {
+    let run_id = create_run(daemon).await;
+    for n in 0..QUESTIONS.len() {
+        let answer = of_question(dir, "answer", n);
+        until_shown(&answer).await;
+        let run = wait_for(daemon, &run_id, "w awaiting", WITHIN_SECONDS, |r| {
+            r["nodes"]["w"]["status"] == "awaiting_user"
+        })
+        .await;
+        assert_eq!(run["status"], "awaiting_user", "{run:#}");
+        let awaiting = &run["nodes"]["w"]["awaiting"];
+        assert_eq!(awaiting["cause"], "harness_dialog", "{run:#}");
+        assert_eq!(awaiting["dialog"]["id"], "permission_request");
+        assert_eq!(
+            awaiting["message"],
+            "Allow a command? Open the terminal, read the command, then answer « Yes » or « No »"
+        );
+        assert_eq!(
+            run["awaiting_reason"],
+            "w: Claude Code asks whether to run a command · answer in the node's terminal"
+        );
+        std::fs::write(&answer, "1").unwrap();
+        wait_for(daemon, &run_id, "w resumed", WITHIN_SECONDS, |r| {
+            r["nodes"]["w"]["status"] == "running"
+        })
+        .await;
+        std::fs::write(of_question(dir, "next", n), "").unwrap();
+    }
+    assert_eq!(waits_of_the_completed(daemon, &run_id).await, (2, 2));
+}
+
+/// The waits `w` declared and those the watch lifted, its Run completed.
+async fn waits_of_the_completed(daemon: &TestDaemon, run_id: &str) -> (usize, usize) {
     let run = wait_for(
-        &daemon,
-        &run_id,
+        daemon,
+        run_id,
         "the Run to complete",
         Duration::from_secs(60),
         |r| r["status"] == "completed" || r["status"] == "failed",
     )
     .await;
     assert_eq!(run["status"], "completed", "{run:#}");
-    assert!(
-        !events(&daemon, &run_id)
-            .await
-            .iter()
-            .any(|e| e["kind"] == "node_awaiting_user"),
-        "no wait declared"
-    );
+    let events = events(daemon, run_id).await;
+    let declared = events.iter().filter(|e| e["kind"] == "node_awaiting_user");
+    let lifted = events.iter().filter(|e| {
+        e["kind"] == "node_resumed" && e["payload"]["source"] == "harness_dialog_answered"
+    });
+    (declared.count(), lifted.count())
+}
+
+#[tokio::test]
+async fn each_question_of_an_agent_at_work_awaits_you_on_the_embedded_runner() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = embedded(questions_agent(dir.path())).await;
+    awaits_on_each_question_and_resumes_once_answered(&daemon, dir.path()).await;
+}
+
+#[tokio::test]
+async fn each_question_of_an_agent_at_work_awaits_you_on_a_provided_runner() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = agent_fixture(&questions_agent(dir.path())).await;
+    awaits_on_each_question_and_resumes_once_answered(&f.daemon, dir.path()).await;
+}
+
+#[tokio::test]
+async fn a_question_that_counts_down_to_its_own_refusal_never_awaits() {
+    let draws = permission_screen!("countdown-120-columns");
+    // On the screen for several readings of the watch.
+    let daemon = embedded(format!("{draws}; sleep 9; {SCROLLS}; {COMPLETES}")).await;
+    let run_id = create_run(&daemon).await;
+    assert_eq!(waits_of_the_completed(&daemon, &run_id).await, (0, 0));
+}
+
+#[tokio::test]
+async fn a_node_without_a_dialog_never_awaits() {
+    let daemon = embedded(format!("echo 'working'; sleep 5; {COMPLETES}")).await;
+    let run_id = create_run(&daemon).await;
+    assert_eq!(waits_of_the_completed(&daemon, &run_id).await, (0, 0));
 }

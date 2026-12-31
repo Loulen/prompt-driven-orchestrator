@@ -89,10 +89,11 @@ export default defineConfig({
     // This daemon owns a port-scoped tmux socket and must exercise production
     // recovery even when Playwright itself runs inside a PDO node: the
     // environment drops every inherited `PDO_*` but the build knobs
-    // (`KEPT_PDO_VARS`, CORE-596), so the node's token, daemon URL and Run
-    // never reach it. The values below are set after, so they win. Playwright
-    // merges its own `process.env` under `env`: the daemon's environment goes
-    // to the wrapper as JSON (`DAEMON_ENV_VAR`), which runs it with that only.
+    // (`KEPT_PDO_VARS`, CORE-596) and every `GIT_*`, so the node's token, daemon
+    // URL, Run and git settings never reach it. The values below are set after,
+    // so they win. Playwright merges its own `process.env` under `env`: the
+    // daemon's environment goes to the wrapper as JSON (`DAEMON_ENV_VAR`), which
+    // runs it with that only.
     command:
       `node frontend/e2e/e2e-daemon.mjs '${e2eRoot(PORT)}' '${e2eHome(PORT)}' ` +
       realGitconfigs()

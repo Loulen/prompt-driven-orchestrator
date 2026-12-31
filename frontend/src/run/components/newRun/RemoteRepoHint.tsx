@@ -1,23 +1,37 @@
-import { useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { Globe, LoaderCircle } from "lucide-react";
 import { tildify } from "../../../lib/homePath";
 import { progressLine, progressPercent } from "../../../workspace/model/clone";
 import MidPath from "../../../shared/ui/MidPath";
+import { useFocusWhenGone } from "../../../shared/ui/useFocusWhenGone";
 import type { RepoClone } from "../../store/newRun/useRepoClone";
 
 /**
  * Under a target repository given by its URL (CORE-97), one line: where it is
  * cloned (« change » edits the folder), or that it is already cloned there;
- * then the clone's progress with its Cancel, or why it failed.
+ * then the clone's progress with its Cancel, or why it failed. When its control
+ * that has the focus goes, the focus goes to « change », else to `repoField`.
  */
-export default function RemoteRepoHint({ clone, home }: { clone: RepoClone; home: string | null }) {
+export default function RemoteRepoHint({
+  clone,
+  home,
+  repoField,
+}: {
+  clone: RepoClone;
+  home: string | null;
+  /** The field the URL is typed in. */
+  repoField: RefObject<HTMLElement | null>;
+}) {
   const { cloneTarget, clonePath, setClonePath, cloneJob, cloneError, cloning, cancelClone } = clone;
   const [editing, setEditing] = useState(false);
+  const change = useRef<HTMLButtonElement>(null);
+  // The edit ends, the clone starts, or PDO finds the URL already cloned.
+  const hold = useFocusWhenGone(change, repoField);
   const path = clonePath ?? cloneTarget?.path ?? null;
 
   if (cloning && cloneJob) {
     return (
-      <div className="ln-hint" data-testid="remote-repo-progress">
+      <div className="ln-hint" onFocus={hold} data-testid="remote-repo-progress">
         <LoaderCircle size={12} strokeWidth={2} className="d-spin ln-hint__ic" aria-hidden />
         <span className="ln-hint__word">Cloning</span>
         <MidPath path={tildify(cloneJob.path, home)} className="ln-hint__path" />
@@ -36,7 +50,7 @@ export default function RemoteRepoHint({ clone, home }: { clone: RepoClone; home
 
   return (
     <>
-      <div className="ln-hint" data-testid="remote-repo-hint">
+      <div className="ln-hint" onFocus={hold} data-testid="remote-repo-hint">
         <Globe size={12} strokeWidth={1.5} className="ln-hint__ic" aria-hidden />
         {editing ? (
           <>
@@ -45,14 +59,25 @@ export default function RemoteRepoHint({ clone, home }: { clone: RepoClone; home
               autoFocus
               value={clonePath ?? (path ? tildify(path, home) : "")}
               onChange={(e) => setClonePath(e.target.value)}
-              onBlur={() => setEditing(false)}
+              onBlur={(e) => {
+                // Removed once the focus has landed: gone before, the dialog would
+                // take the focus back from the control the user leaves for.
+                const input = e.currentTarget;
+                setTimeout(() => {
+                  if (document.activeElement !== input) setEditing(false);
+                });
+              }}
               onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === "Escape") {
-                  // Escape ends the edit, not the dialog.
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setEditing(false);
-                }
+                if (e.key !== "Enter" && e.key !== "Escape") return;
+                // Ctrl+Shift+Enter is the Agrandir shortcut: the edit goes on.
+                const combined = e.key === "Enter" && (e.ctrlKey || e.metaKey);
+                if (combined && e.shiftKey) return;
+                setEditing(false);
+                // Ctrl+Enter goes on to the dialog, which launches.
+                if (combined) return;
+                // Escape ends the edit, not the dialog.
+                e.preventDefault();
+                e.stopPropagation();
               }}
               aria-label="Folder to clone into"
               spellCheck={false}
@@ -71,7 +96,13 @@ export default function RemoteRepoHint({ clone, home }: { clone: RepoClone; home
               Clone into
             </span>
             {path && <MidPath path={tildify(path, home)} className="ln-hint__path" />}
-            <button type="button" onClick={() => setEditing(true)} className="ln-link" data-testid="remote-repo-change">
+            <button
+              ref={change}
+              type="button"
+              onClick={() => setEditing(true)}
+              className="ln-link"
+              data-testid="remote-repo-change"
+            >
               change
             </button>
           </>

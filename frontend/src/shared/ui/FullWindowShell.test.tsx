@@ -1,6 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Settings2 } from "lucide-react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { IconButton } from "./kit";
+import OverlayDialog from "./OverlayDialog";
 import { BehindContext } from "../lib/behindLayer";
 import FullWindowShell, { type ShellDrawer } from "./FullWindowShell";
 
@@ -155,6 +159,77 @@ describe("FullWindowShell — secondary panel frame (#944)", () => {
       expect(screen.queryByTestId("surface-panel")).not.toBeInTheDocument();
       expect(screen.getByTestId("elsewhere")).toHaveFocus();
     });
+  });
+});
+
+/**
+ * CORE-705: Settings opens over New Run, which stays mounted. Closed with the focus in it,
+ * it dropped the focus to the page, where Ctrl+Enter and Escape miss the dialog.
+ */
+describe("FullWindowShell — focus return when the surface closes", () => {
+  function App({ onSubmit, onDialogClose }: { onSubmit?: () => void; onDialogClose?: () => void }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button">Top bar</button>
+        <OverlayDialog title="New Run" onClose={() => onDialogClose?.()} onSubmit={onSubmit}>
+          <input aria-label="name" data-autofocus="" />
+          <IconButton icon={Settings2} label="Manage" onClick={() => setOpen(true)} />
+        </OverlayDialog>
+        {open && (
+          <FullWindowShell title="Surface" testId="surface" onClose={() => setOpen(false)} closeLabel="Close surface">
+            <button type="button">Inside</button>
+          </FullWindowShell>
+        )}
+      </>
+    );
+  }
+  const opener = () => screen.getByRole("button", { name: "Manage" });
+
+  it("gives the focus back to the opener on ✕, so the dialog under it hears the keyboard again", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const onDialogClose = vi.fn();
+    render(<App onSubmit={onSubmit} onDialogClose={onDialogClose} />);
+    await user.click(opener());
+    await user.click(screen.getByRole("button", { name: "Close surface" }));
+    expect(opener()).toHaveFocus();
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await user.keyboard("{Escape}");
+    expect(onDialogClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives it back on Escape too, without closing the dialog under it", async () => {
+    const user = userEvent.setup();
+    const onDialogClose = vi.fn();
+    render(<App onDialogClose={onDialogClose} />);
+    await user.click(opener());
+    await user.click(screen.getByRole("button", { name: "Inside" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("surface")).not.toBeInTheDocument();
+    expect(opener()).toHaveFocus();
+    expect(onDialogClose).not.toHaveBeenCalled();
+  });
+
+  it("opens no tooltip on the opener", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(opener());
+    await user.click(screen.getByRole("button", { name: "Close surface" }));
+    expect(opener()).toHaveFocus();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 450)));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("leaves the focus alone when the user moved it out of the surface", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(opener());
+    act(() => screen.getByRole("button", { name: "Top bar" }).focus());
+    fireEvent.click(screen.getByRole("button", { name: "Close surface" }));
+    expect(screen.queryByTestId("surface")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Top bar" })).toHaveFocus();
   });
 });
 

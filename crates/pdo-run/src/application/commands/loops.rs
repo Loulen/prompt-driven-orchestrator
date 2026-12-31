@@ -2,6 +2,7 @@
 //! region, set a bounded region's cap in flight.
 
 use super::closed_loop::{answer_closed, is_closed};
+use super::reeval::re_evaluate_after_routing;
 use super::routing::{Held, Skips};
 use super::*;
 use crate::application::reopen::routing_reopens;
@@ -81,6 +82,7 @@ pub(super) async fn extend_cycle(
         Err(refused) => return *refused,
     };
     let before = Standing::of(held.run_state());
+    let reopened = held.reopens();
 
     let cmd_event = event::Event {
         id: None,
@@ -103,7 +105,7 @@ pub(super) async fn extend_cycle(
             .into_response();
     }
 
-    let summary = re_evaluate_after_command(&state, &run_id).await;
+    let summary = re_evaluate_after_routing(&state, &run_id, reopened).await;
 
     info!("extend_cycle: node {node_id} +{additional_iter} in run {run_id}");
     summary.answer(&state, &run_id, &before).await
@@ -178,6 +180,7 @@ pub(super) async fn region(
         payload["max_iter"] = cap.saturating_add(laps).into();
     }
     let before = Standing::of(held.run_state());
+    let reopened = held.reopens();
     let closed = bumped
         .map(|(pipeline, ..)| pipeline)
         .filter(|p| is_closed(Some(p), held.run_state(), &region_id));
@@ -203,7 +206,7 @@ pub(super) async fn region(
     if let Some(pipeline) = closed {
         return answer_closed(&state, &run_id, pipeline, &region_id, &before).await;
     }
-    let summary = re_evaluate_after_command(&state, &run_id).await;
+    let summary = re_evaluate_after_routing(&state, &run_id, reopened).await;
     summary.answer(&state, &run_id, &before).await
 }
 
@@ -354,6 +357,7 @@ pub(super) async fn set_region_cap(
         Err(refused) => return *refused,
     };
     let before = Standing::of(held.run_state());
+    let reopened = held.reopens();
     let closed = snapshot
         .as_ref()
         .filter(|p| is_closed(Some(p), held.run_state(), region_id));
@@ -374,6 +378,6 @@ pub(super) async fn set_region_cap(
     if let Some(pipeline) = closed {
         return answer_closed(state, run_id, pipeline, region_id, &before).await;
     }
-    let summary = re_evaluate_after_command(state, run_id).await;
+    let summary = re_evaluate_after_routing(state, run_id, reopened).await;
     summary.answer(state, run_id, &before).await
 }

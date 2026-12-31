@@ -1,0 +1,12 @@
+---
+level: patch
+---
+
+- A node stopped by a person stays stopped when the bounds of a loop change (`pdo run region --max`,
+  `--bump`, `--max-cost` and `--end`, "Add laps...", the laps changed in "Edit for this run"): the
+  laps given are played, then the Run waits on "blocked behind: ..." that node until a Retry or a
+  Start. It no longer starts again by itself, nor does the Run read "running" for two minutes with
+  nothing at work.
+- A loop out of laps, or closed by hand, while one of its nodes is stopped names that node in the
+  reason of the Run.
+- One of these commands on a cancelled Run starts again at once the nodes the cancel stopped.

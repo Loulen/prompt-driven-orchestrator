@@ -101,12 +101,29 @@ pub async fn embed_reopen_for_targeted_command(
 /// for. If nothing changed, its next end or park skips them again. A
 /// `force_route` takes back its own ([`append_reopen_for_route`]).
 pub async fn append_reopen(state: &Runs, ended: &state::RunState, command: &str) -> Result<()> {
+    append_reopen_but_for(state, ended, command, &[]).await
+}
+
+/// The re-open a command on the bounds of a loop embeds: [`append_reopen`], but
+/// for the nodes a person stopped, which only a person starts again.
+pub(super) async fn append_reopen_for_loop(state: &Runs, ended: &state::RunState) -> Result<()> {
+    let still_stopped = stopped_by_a_person(ended);
+    append_reopen_but_for(state, ended, "resume_run", &still_stopped).await
+}
+
+async fn append_reopen_but_for(
+    state: &Runs,
+    ended: &state::RunState,
+    command: &str,
+    still_stopped: &[String],
+) -> Result<()> {
     let mut pruned: Vec<String> = Vec::new();
     if ended.status == state::RunStatus::Halted || ended.is_parked_by_routing() {
         pruned.extend(ended.nodes.keys().filter(|id| ended.is_pruned(id)).cloned());
         pruned.sort();
     }
     let mut event = reopen_event(&ended.run_id, command);
+    keep_stopped(&mut event, still_stopped);
     take_back_skips(state, ended, &pruned, &mut event);
     append_event(state, &event).await?;
     Ok(())
@@ -121,11 +138,36 @@ pub(super) async fn append_reopen_for_route(
     still_stopped: &[String],
 ) -> Result<()> {
     let mut event = reopen_event(run_id, "resume_run");
-    if let Some(payload) = event.payload.as_mut().filter(|_| !still_stopped.is_empty()) {
-        payload[event::STILL_STOPPED] = serde_json::json!(still_stopped);
-    }
+    keep_stopped(&mut event, still_stopped);
     append_event(state, &event).await?;
     Ok(())
+}
+
+/// The stopped nodes of a Run that waits for its user, sorted: a person stopped
+/// them. None in a Run that ended, which stopped its nodes itself: they run again.
+pub(super) fn stopped_by_a_person(run: &state::RunState) -> Vec<String> {
+    if run.status != state::RunStatus::AwaitingUser {
+        return Vec::new();
+    }
+    let mut stopped: Vec<String> = run
+        .nodes
+        .values()
+        .filter(|n| n.status == state::NodeStatus::Stopped)
+        .map(|n| n.node_id.clone())
+        .collect();
+    stopped.sort_unstable();
+    stopped
+}
+
+/// Have `reopen` leave the nodes `still_stopped` as they are.
+fn keep_stopped(reopen: &mut event::Event, still_stopped: &[String]) {
+    if let Some(payload) = reopen
+        .payload
+        .as_mut()
+        .filter(|_| !still_stopped.is_empty())
+    {
+        payload[event::STILL_STOPPED] = serde_json::json!(still_stopped);
+    }
 }
 
 /// Have `command`, a `CommandIssued` or the `LoopIterStarted` of a lap about to

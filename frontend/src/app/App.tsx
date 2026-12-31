@@ -184,7 +184,7 @@ export default function App() {
     handleOpenChildRun,
     handleBackToOrchestrator,
   } = useRunNavigation({
-    selectedRun, runs,
+    selectedRun, selectedRunId, runs,
     selectRun,
     setSelectedTriggerId,
     setSelectedRunId,

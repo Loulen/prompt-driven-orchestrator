@@ -10,6 +10,7 @@ import { showArchivedRow } from "../run/store/runsList/archivedRunRows";
 /** What a navigation to a Run clears of the shell's other selections. */
 export interface RunNavigationTargets {
   selectedRun: RunState | null;
+  selectedRunId: string | null;
   /** The Runs of the list, which leaves the archived ones out. */
   runs: RunListEntry[];
   selectRun: (runId: string | null) => void;
@@ -23,12 +24,19 @@ export interface OpenRunOptions {
   land?: boolean;
 }
 
+/** The Run whose tab is the active one, if any. */
+function shownRunId(): string | null {
+  const { openTabs, activeTabId } = useEditStore.getState();
+  return openTabs.find((t) => t.id === activeTabId)?.runId ?? null;
+}
+
 /**
  * Selecting a Run, on its Nœud d'atterrissage (CONTEXT.md), and the way back
  * from a child run opened in an Orchestration tab (#723).
  */
 export function useRunNavigation({
   selectedRun,
+  selectedRunId,
   runs,
   selectRun,
   setSelectedTriggerId,
@@ -60,6 +68,10 @@ export function useRunNavigation({
   useEffect(() => {
     listed.current = runs;
   }, [runs]);
+  const selectedId = useRef(selectedRunId);
+  useEffect(() => {
+    selectedId.current = selectedRunId;
+  }, [selectedRunId]);
 
   const handleSelectRun = useCallback(
     async (runId: string, options?: OpenRunOptions) => {
@@ -88,6 +100,11 @@ export function useRunNavigation({
         return useMountedPages.getState().active === null;
       });
       row?.release();
+      // Given up for the Run tab still shown: that Run is the one selected again.
+      const shown = shownRunId();
+      if (!shown || shown === runId || selectedId.current !== runId) return;
+      setSelectedRunId(shown);
+      selectRun(shown);
     },
     [
       selectRun,
@@ -141,8 +158,7 @@ export function useRunNavigation({
     const { parentRunId, nodeId } = orchestratorReturn;
     await handleSelectRun(parentRunId, { land: false });
     // Something else opened while the parent loaded keeps the center.
-    const { openTabs, activeTabId } = useEditStore.getState();
-    if (openTabs.find((t) => t.id === activeTabId)?.runId !== parentRunId) return;
+    if (shownRunId() !== parentRunId) return;
     // One-shot landing: the panel remounts on this selection and seeds its
     // detail tab from it — two gestures deep, two gestures back.
     setLandOnOrchestration(nodeId);

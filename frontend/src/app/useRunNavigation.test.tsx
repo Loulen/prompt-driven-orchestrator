@@ -2,6 +2,7 @@
 // someone, else a failed one, else a running one, else the Run's panel; once,
 // and never over a node the user selected.
 import { act, renderHook } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunState } from "../shared/generated/RunState";
 import type { OpenPipeline } from "../pipeline/store/editState";
@@ -64,18 +65,21 @@ function openRunPipeline(runId: string) {
 
 const LISTED = ["r1", "r2"].map((run_id) => ({ run_id }) as RunListEntry);
 
-function setup(runs: RunListEntry[] = LISTED) {
-  const selectRun = vi.fn();
+function setup(runs: RunListEntry[] = LISTED, selectRun: (runId: string | null) => void = () => {}) {
   const hook = renderHook(
-    ({ selectedRun }: { selectedRun: RunState | null }) =>
-      useRunNavigation({
+    ({ selectedRun }: { selectedRun: RunState | null }) => {
+      const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+      const navigation = useRunNavigation({
         selectedRun,
+        selectedRunId,
         runs,
         selectRun,
         setSelectedTriggerId: () => {},
-        setSelectedRunId: () => {},
+        setSelectedRunId,
         setSelectedNodeId: () => {},
-      }),
+      });
+      return { ...navigation, selectedRunId };
+    },
     { initialProps: { selectedRun: null as RunState | null } },
   );
   return hook;
@@ -247,6 +251,46 @@ describe("the opening of a Run the list does not have (an archived one)", () => 
     await answer("r1");
     expect(opened()).toEqual(["p"]);
     expect(useEditStore.getState().activeTabId).toBe("p");
+  });
+
+  it("selects again the Run whose tab the user came back to", async () => {
+    useEditStore.setState({ openTabs: [runTab("r2")], activeTabId: "__run__r2" });
+    const selectRun = vi.fn();
+    const { result } = setup([], selectRun);
+    await act(async () => void result.current.handleSelectRun("r1"));
+    act(() => useEditStore.getState().setActiveTab("__run__r2"));
+    await answer("r1");
+    expect(opened()).toEqual(["r2"]);
+    expect(result.current.selectedRunId).toBe("r2");
+    expect(selectRun).toHaveBeenLastCalledWith("r2");
+  });
+
+  it("leaves the selection to a Run still opening when it gives up", async () => {
+    useEditStore.setState({ openTabs: [runTab("r2")], activeTabId: "__run__r2" });
+    const { result } = setup([]);
+    await act(async () => void result.current.handleSelectRun("r1"));
+    await act(async () => void result.current.handleSelectRun("r3"));
+    await answer("r1");
+    expect(result.current.selectedRunId).toBe("r3");
+    await answer("r3");
+    expect(opened()).toEqual(["r2", "r3"]);
+  });
+
+  it("selects no node in the pipeline opened while the parent of a child Run loads", async () => {
+    useEditStore.setState({
+      openTabs: [runTab("child"), { ...runTab("p"), id: "p", runId: undefined, scope: "instance" }],
+      activeTabId: "__run__child",
+      selection: { kind: "node", id: "orch" },
+    });
+    const { result, rerender } = setup([]);
+    rerender({ selectedRun: run("parent", { orch: "running" }) });
+    await act(() => result.current.handleOpenChildRun("child"));
+    await act(async () => void result.current.handleBackToOrchestrator());
+    await act(() => useEditStore.getState().openPipeline("p"));
+    await answer("parent");
+    expect(useEditStore.getState().activeTabId).toBe("p");
+    expect(selected()).toEqual({ kind: "none", id: null });
+    expect(result.current.landOnOrchestration).toBeNull();
   });
 
   it("does not take the center back from a mounted page opened meanwhile", async () => {

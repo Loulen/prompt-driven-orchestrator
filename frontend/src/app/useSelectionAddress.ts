@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useFrontAsked } from "../pipeline/store/useFrontAsked";
-import { DEEP_LINK_PREFIX, formatNodeLink, parsePipelineLink, parseRunTarget, type PipelineTarget } from "../shared/extensions/deepLink";
+import { DEEP_LINK_PREFIX, formatDeepLink, formatNodeLink, parsePipelineLink, parseRunTarget, usePages, type PipelineTarget } from "../shared/extensions/deepLink";
 import { forgetPipelineReturn } from "../shared/extensions/pipelineLinkReturn";
 import { toast } from "../shared/ui/toast";
 import { addressShows, isBareAddress } from "./selection";
@@ -16,6 +16,15 @@ export function writeAddress(address: string, mode: "push" | "replace"): void {
     window.history.pushState(window.history.state, "", next);
   }
   else window.history.replaceState(window.history.state, "", next);
+}
+
+/**
+ * Give the address bar back, in place, to what is on screen (a link unknown, or
+ * given up): the extension page still open, else the Sélection's `address`.
+ */
+export function giveAddressBack(address: string): void {
+  const open = usePages.getState().open;
+  writeAddress(open ? formatDeepLink(open.extension, open.location, open.path) : address, "replace");
 }
 
 /**

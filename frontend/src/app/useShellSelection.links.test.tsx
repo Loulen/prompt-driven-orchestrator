@@ -446,3 +446,63 @@ describe("a link followed while something else is opening", () => {
     expect(window.history.length).toBe(entries);
   });
 });
+
+describe("a link toward a mounted page", () => {
+  const conges = { name: "conges", port: 6612 } as PageMount;
+
+  /** The browser follows it itself: an `<a href>`, the address bar. */
+  async function followPage(link: string) {
+    act(() => {
+      window.location.hash = link;
+    });
+    await settle();
+    expect(window.location.hash).toBe(link);
+  }
+
+  /** `/pages`, answered when the returned function is called. */
+  function slowPages(mounts: PageMount[]): () => void {
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => (answer = resolve));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        await slow;
+        return Response.json(mounts);
+      }),
+    );
+    return () => act(() => answer());
+  }
+
+  it("counts from its click: what was opening is given up, the page opens", async () => {
+    await mountOn("/#/runs/r-1", RUN_TAB);
+    const wanted = askCenter("still-opening");
+    const answer = slowPages([conges]);
+    await followPage("#/pages/conges");
+    expect(wanted()).toBe(false);
+    answer();
+    await settle();
+    expect(useMountedPages.getState().active).toBe("conges");
+    expect(window.location.hash).toBe("#/pages/conges");
+  });
+
+  it("is given up for what was asked for after it, the address back to the tab in front", async () => {
+    await mountOn("/#/runs/r-1", RUN_TAB);
+    const answer = slowPages([conges]);
+    await followPage("#/pages/conges");
+    const wanted = askCenter("still-opening");
+    answer();
+    await settle();
+    expect(wanted()).toBe(true);
+    expect(useMountedPages.getState().active).toBeNull();
+    expect(window.location.hash).toBe("#/runs/r-1");
+  });
+
+  it("toward a page nobody mounted gives the address back to the tab in front", async () => {
+    await mountOn("/#/runs/r-1", RUN_TAB);
+    const answer = slowPages([]);
+    await followPage("#/pages/ghost");
+    answer();
+    await settle();
+    expect(window.location.hash).toBe("#/runs/r-1");
+  });
+});

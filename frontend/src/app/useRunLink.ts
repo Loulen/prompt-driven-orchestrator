@@ -5,10 +5,10 @@ import { useNodeLinkFocus } from "../run/store/nodeLinkFocus";
 import { fetchRun } from "../run/api/runs";
 import type { RunState } from "../shared/generated/RunState";
 import { dismissTransientOverlays } from "../lib/overlays";
-import { formatDeepLink, parseRunLink, parseRunTarget, usePages } from "../shared/extensions/deepLink";
+import { parseRunLink, parseRunTarget, usePages } from "../shared/extensions/deepLink";
 import { ApiError } from "../shared/http/client";
 import { toast } from "../shared/ui/toast";
-import { writeAddress } from "./useSelectionAddress";
+import { giveAddressBack } from "./useSelectionAddress";
 import { listenToAddress } from "./addressListener";
 
 /**
@@ -41,11 +41,6 @@ export function useRunLink(
   useEffect(() => {
     // Only the last link followed counts: a late answer for an earlier one is dropped.
     let latest = 0;
-    const giveAddressBack = () => {
-      const open = usePages.getState().open;
-      const back = open ? formatDeepLink(open.extension, open.location, open.path) : addressRef.current();
-      writeAddress(back, "replace");
-    };
     const follow = async () => {
       const target = parseRunTarget(window.location.hash);
       if (!target) return;
@@ -64,7 +59,7 @@ export function useRunLink(
       }
       if (attempt !== latest || parseRunLink(window.location.hash) !== runId) return;
       // Something else asked for meanwhile, still opening: the link is given up.
-      if (!stillAsked()) return giveAddressBack();
+      if (!stillAsked()) return giveAddressBack(addressRef.current());
       if (failure === null) {
         usePages.setState({ open: null, requested: null });
         dismissTransientOverlays();
@@ -76,7 +71,7 @@ export function useRunLink(
         return;
       }
       toast(failure, "error");
-      giveAddressBack();
+      giveAddressBack(addressRef.current());
     };
     void follow();
     const stop = listenToAddress(follow);

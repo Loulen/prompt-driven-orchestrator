@@ -11,6 +11,7 @@ import { setSignInReturnLink } from "../shared/http/signIn";
 import { addressOf, isBareAddress, selectedRunOf, selectionOf, type Selection } from "./selection";
 import type { OpenRunOptions } from "./useRunNavigation";
 import { useLinkedNodeSelection, useRunLink, useSelectLeavingSurfaces } from "./useRunLink";
+import { usePageLink } from "./usePageLink";
 import { usePendingScreen, usePipelineLink } from "./usePipelineLink";
 import { useStatsTabLink } from "./useStatsTabLink";
 import type { StatsOpenIntent } from "../settings/components/SettingsSurface";
@@ -39,7 +40,7 @@ export interface ShellSelectionSources {
  * Sélection »): derived from the active tab of the canvas, it names the one row
  * highlighted, the Run the Presence is on and the address, which follows it.
  * The links (`#/runs/…`, `#/pipelines/<scope>/<id>`, `#/pipelines/<name>`, the bare address) open
- * their Sélection; the mark of the Marque and Home lead to the home.
+ * their Sélection, `#/pages/<name>` its page; the mark of the Marque and Home lead to the home.
  */
 export function useShellSelection({
   editTab,
@@ -153,6 +154,8 @@ export function useShellSelection({
   // way to the template of that Pipeline of the library, whose Sélection
   // address takes the link's place; unknown, the Sélection's stays.
   usePipelineLink(closeSurfaces, currentAddress);
+  // `#/pages/<name>`: the mounted page opens in its tab.
+  usePageLink(currentAddress);
   // `#/ext/<extension>/stats/tab/<path>`: Stats on the extension's tab, with
   // the path, over the Sélection, whose address takes the link's place.
   useStatsTabLink(openStats, currentAddress);

@@ -25,7 +25,7 @@ export interface OpenRunOptions {
 }
 
 /** The Run whose tab is the active one, if any. */
-function shownRunId(): string | null {
+export function shownRunId(): string | null {
   const { openTabs, activeTabId } = useEditStore.getState();
   return openTabs.find((t) => t.id === activeTabId)?.runId ?? null;
 }

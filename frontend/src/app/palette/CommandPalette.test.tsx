@@ -141,6 +141,39 @@ describe("CommandPalette", () => {
     expect(document.activeElement).toBe(screen.getByTestId("command-field"));
   });
 
+  // The hover bar of a row is `display: none` once the row loses the focus:
+  // its buttons take it no more. jsdom focuses a hidden element, so the test
+  // makes the button refuse.
+  const openFromHiddenAction = (rowTabIndex?: number) => {
+    render(
+      <>
+        <div data-testid="row" tabIndex={rowTabIndex}>
+          <span><button type="button">Archive</button></span>
+        </div>
+        <CommandField />
+        <CommandPalette />
+      </>,
+    );
+    const action = screen.getByRole("button", { name: "Archive" });
+    action.focus();
+    fireEvent.keyDown(action, { key: "k", ctrlKey: true });
+    action.focus = () => {};
+    const input = screen.getByTestId("command-palette-input");
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByTestId("command-palette")).toBeNull();
+  };
+
+  it("gives the focus to the row of an action that hid while the palette was open", () => {
+    openFromHiddenAction(0);
+    expect(document.activeElement).toBe(screen.getByTestId("row"));
+  });
+
+  it("gives the focus to the command field when the hidden action has no row to take it", () => {
+    openFromHiddenAction();
+    expect(document.activeElement).toBe(screen.getByTestId("command-field"));
+  });
+
   it("keeps Tab in the box", () => {
     renderPalette();
     fireEvent.click(screen.getByTestId("command-field"));

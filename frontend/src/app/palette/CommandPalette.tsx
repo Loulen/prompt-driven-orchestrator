@@ -4,6 +4,7 @@ import { followDeepLink } from "../../shared/extensions/deepLink";
 import type { EntityContext } from "../../shared/extensions/contract";
 import { usePaletteActions, useSearch, useSearchSources } from "../../shared/extensions/palette";
 import { useExtensions } from "../../shared/extensions/store";
+import { giveFocusBack } from "./giveFocusBack";
 import PaletteConfirmDialog from "./PaletteConfirmDialog";
 import { FOCUSABLE } from "../../shared/ui/kit/layer";
 import { toCss } from "../../shared/ui/zoom";
@@ -207,15 +208,11 @@ function PaletteBox() {
   const field = useRef<HTMLInputElement>(null);
   const anchor = useFieldAnchor(box);
 
-  // The focus: in the field while open; back where it was once closed, else
-  // on the command field.
+  // The focus: in the field while open; back where it was once closed.
   useEffect(() => {
     const before = document.activeElement;
     field.current?.focus();
-    return () => {
-      if (before instanceof HTMLElement && before !== document.body && before.isConnected) before.focus();
-      else document.querySelector<HTMLElement>('[data-testid="command-field"]')?.focus();
-    };
+    return () => giveFocusBack(before);
   }, []);
 
   const activeKey = active?.key ?? null;

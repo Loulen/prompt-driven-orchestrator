@@ -115,7 +115,7 @@ export default function NewRepositoryForm({
         )}
       </div>
       {error && (
-        <span className="set-cform__err" title={error} data-testid="project-new-repo-error">
+        <span className="set-cform__err" data-testid="project-new-repo-error">
           {error}
         </span>
       )}

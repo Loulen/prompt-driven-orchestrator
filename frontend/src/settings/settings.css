@@ -432,6 +432,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* The opposite: a message that reads whole, on several lines if needed. */
+  .set-wrap {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   /* Version & update › Installed: the mark of the Marque, the product and its
      version, then the core of a distribution (CORE-225). */
   .set-product {
@@ -1092,11 +1097,9 @@
   .set-cform__err {
     display: block;
     padding-left: 20px;
-    overflow: hidden;
     color: var(--color-st-failed);
     font-size: var(--fs-xs);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   .set-ok {
     color: var(--color-st-done);

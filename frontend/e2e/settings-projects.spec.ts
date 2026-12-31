@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
+import { expectReadsWhole } from "./assertions";
 import { E2E_HOME } from "./helpers";
 
 // Layer 4 (e2e) per ADR 0004 — CORE-96: Settings › Projects in a real browser over a
@@ -15,7 +16,8 @@ const PROJECT_NAME = `${PREFIX}widgets-${process.pid}`;
 const ROOT = path.join(E2E_HOME, `${PREFIX}${process.pid}-${Date.now()}`);
 const LOCAL = path.join(ROOT, "local-repo");
 const FRESH = path.join(ROOT, "fresh-repo");
-const OCCUPIED = path.join(ROOT, "occupied");
+// Long enough to need several lines in a narrow window (CORE-729).
+const OCCUPIED = path.join(ROOT, "occupied-by-the-notes-of-the-quarterly-billing-review-of-the-payments-team");
 
 function git(dir: string, args: string[]): string {
   return execFileSync("git", args, { cwd: dir }).toString().trim();
@@ -104,6 +106,10 @@ test("create a Projet, add a local and a new empty repository, choose the defaul
   await page.getByTestId("fs-browse-entry").filter({ hasText: "occupied" }).click();
   await page.getByTestId("fs-browse-select").click();
   await expect(page.getByTestId("project-detail-error")).toHaveText(`${OCCUPIED} is not a git repository`);
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 800, height: wide.height });
+  await expectReadsWhole(page.getByTestId("project-detail-error"));
+  await page.setViewportSize(wide);
   await expect(repoRow(page, OCCUPIED)).toHaveCount(0);
 
   // A folder that holds something and is not a repository is refused, by name.
@@ -112,6 +118,9 @@ test("create a Projet, add a local and a new empty repository, choose the defaul
   await page.getByTestId("project-new-repo-path").fill(OCCUPIED);
   await page.getByTestId("project-new-repo-create").click();
   await expect(page.getByTestId("project-new-repo-error")).toContainText("exists and is not a git repository");
+  await page.setViewportSize({ width: 800, height: wide.height });
+  await expectReadsWhole(page.getByTestId("project-new-repo-error"));
+  await page.setViewportSize(wide);
 
   // A new empty repository: created with its first commit, then added.
   await page.getByTestId("project-new-repo-path").fill(FRESH);

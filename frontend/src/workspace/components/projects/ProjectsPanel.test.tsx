@@ -151,6 +151,15 @@ async function addRepository(name: string | RegExp) {
   fireEvent.click(screen.getByRole("menuitem", { name }));
 }
 
+/** CORE-729: the message is all on screen, none of it left to a tooltip or an ellipsis. */
+function expectReadsWhole(error: HTMLElement, message: string) {
+  expect(error.textContent).toBe(message);
+  for (const el of [error, ...error.querySelectorAll("*")]) {
+    expect(el).not.toHaveAttribute("title");
+    expect(el).not.toHaveClass("set-ellipsis");
+  }
+}
+
 describe("ProjectsPanel", () => {
   it("lists the Projets by name and shows the one asked for, with its Runs and repositories", async () => {
     renderPanel({ entry: { projectId: "p1" } });
@@ -229,7 +238,8 @@ describe("ProjectsPanel", () => {
 
     await addRepository("Local folder…");
     fireEvent.click(screen.getByTestId("explorer-pick"));
-    expect(await screen.findByTestId("project-detail-error")).toHaveTextContent(
+    expectReadsWhole(
+      await screen.findByTestId("project-detail-error"),
       "/home/me/code/picked is not a git repository",
     );
     expect(api.addProjectMember).not.toHaveBeenCalled();
@@ -326,16 +336,12 @@ describe("ProjectsPanel", () => {
     fireEvent.click(within(job).getByTestId("project-clone-cancel"));
     await waitFor(() => expect(api.cancelClone).toHaveBeenCalledWith("c1"));
 
-    api.fetchClones.mockResolvedValue([
-      cloneJob({ state: "failed", error: "The daemon's git credentials were refused for github.com" }),
-    ]);
-    await waitFor(
-      () =>
-        expect(screen.getByTestId("project-clone-error")).toHaveTextContent(
-          "The daemon's git credentials were refused",
-        ),
-      { timeout: 2000 },
-    );
+    // The cause, git's words, then the remedy an extension gives.
+    const refused =
+      "The daemon's git credentials were refused for github.com: fatal: Authentication failed. " +
+      "Store a token for this host in your profile, then try again.";
+    api.fetchClones.mockResolvedValue([cloneJob({ state: "failed", error: refused })]);
+    expectReadsWhole(await screen.findByTestId("project-clone-error", {}, { timeout: 2000 }), refused);
     fireEvent.click(screen.getByTestId("project-clone-retry"));
     expect(screen.getByTestId("project-clone-url")).toHaveValue("https://github.com/acme/analytics.git");
   });
@@ -351,7 +357,9 @@ describe("ProjectsPanel", () => {
   });
 
   it("refuses a start the daemon refuses, naming why", async () => {
-    api.startClone.mockRejectedValue(new Error("/home/me/pdo/repos/analytics already exists and is not a clone of https://github.com/acme/analytics.git"));
+    const refused =
+      "/home/me/pdo/repos/analytics already exists and is not a clone of https://github.com/acme/analytics.git";
+    api.startClone.mockRejectedValue(new Error(refused));
     renderPanel({ entry: { projectId: "p1" } });
     await addRepository("Clone from a URL…");
     expect(screen.getByTestId("project-clone-start")).toBeDisabled();
@@ -359,7 +367,7 @@ describe("ProjectsPanel", () => {
       target: { value: "https://github.com/acme/analytics.git" },
     });
     fireEvent.click(screen.getByTestId("project-clone-start"));
-    expect(await screen.findByTestId("project-clone-error")).toHaveTextContent("already exists and is not a clone of");
+    expectReadsWhole(await screen.findByTestId("project-clone-error"), refused);
   });
 
   it("shows the daemon's refusal of a folder that holds something", async () => {
@@ -370,8 +378,9 @@ describe("ProjectsPanel", () => {
     fireEvent.change(screen.getByTestId("project-new-repo-path"), { target: { value: "/home/me/code/full" } });
     fireEvent.keyDown(screen.getByTestId("project-new-repo-path"), { key: "Enter" });
 
-    expect(await screen.findByTestId("project-new-repo-error")).toHaveTextContent(
-      "exists and is not a git repository",
+    expectReadsWhole(
+      await screen.findByTestId("project-new-repo-error"),
+      "/home/me/code/full exists and is not a git repository",
     );
     expect(api.addProjectMember).not.toHaveBeenCalled();
   });

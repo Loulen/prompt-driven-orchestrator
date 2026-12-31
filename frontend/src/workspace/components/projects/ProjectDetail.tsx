@@ -228,9 +228,7 @@ export default function ProjectDetail({
 
       {error && (
         <div className="set-row__note set-row__note--failed" role="alert" data-testid="project-detail-error">
-          <span className="set-ellipsis" title={error}>
-            {error}
-          </span>
+          <span className="set-wrap">{error}</span>
         </div>
       )}
 

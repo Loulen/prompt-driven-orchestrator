@@ -32,6 +32,7 @@ pub use provided::{
     refused_by_runner, CannotHost, Declaration, ProvidedRunner, RunnerConnector, RunnerRefusedRun,
 };
 pub use reach::HeldRun;
+pub use resume_point::FormerRunner;
 pub use sessions::run_of_session;
 
 use std::collections::HashMap;

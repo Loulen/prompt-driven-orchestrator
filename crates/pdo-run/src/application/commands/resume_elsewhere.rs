@@ -140,7 +140,8 @@ pub(super) async fn resume_elsewhere(
             .unwrap_or_else(|| "unknown".to_string()),
     };
     let now_on = runner_name_of(state, run_id);
-    let text = match left.map(|left| left.why) {
+    let why = left.map(|left| left.why);
+    let text = match why.or_else(|| moved.as_ref().map(|moved| moved.why)) {
         Some(Why::SetAside) => resumed_after_set_aside(&from, now_on.as_deref(), from_point),
         Some(Why::RunnerLost) | None => {
             resumed_after_lost_runner(&from, now_on.as_deref(), from_point)

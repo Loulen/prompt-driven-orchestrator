@@ -17,8 +17,11 @@ api: minor
   uncommitted work: the Runner no longer clears it as a Run that is gone.
 - A Runner that a Run set aside left no longer keeps its copy, nor sends its transcript again and again, once the Run
   resumed on another Runner: it is told so at once.
-- A session ended while it was set aside keeps the uncommitted work of its copy until you relaunch it, on whichever
-  Runner takes it, or archive it.
+- **A Run cancelled while it was set aside starts again where it can.** Retry, Reopen, Resume, Start and its Pipeline
+  Manager ask for a Runner first and bring its uncommitted work there; with no Runner for it, they are refused and the
+  Run stays ended. Before, it started again on the machine of the daemon, without that work. A session ended while set
+  aside does the same. The work is kept until the Run is archived.
+- An agent that resumes at once on the busy Runner it had just left is no longer taken for dead and stopped.
 - A session without a repository starts again from an empty folder on another Runner: its agent is told so, and told at
   its launch to keep what matters in its live artifacts.
 - A session whose harness does not resume a conversation by its identity keeps its place, with the reason. On the machine

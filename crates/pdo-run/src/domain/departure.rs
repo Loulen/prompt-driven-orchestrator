@@ -59,9 +59,10 @@ pub fn left_since_it_ran(
     })
 }
 
-/// The provided Runner the Run of a session ended set aside from (terminated
-/// before its Reprise): it is on none since. `None` once an Affectation
-/// followed, or when it was never set aside.
+/// The provided Runner a Run was last set aside from, when no Affectation
+/// followed: it is on none since. Of a Run that ended before its Reprise, what
+/// starting anything of it again must ask a place for. `None` when it was
+/// never set aside.
 pub fn ended_set_aside_from(events: &[Event]) -> Option<&str> {
     let last = events
         .iter()
@@ -83,6 +84,25 @@ pub fn work_still_aside(events: &[Event]) -> bool {
         )
     });
     last.is_some_and(|e| e.kind == EventKind::RunSetAside)
+}
+
+/// The iterations each Mise de côté of the Run held, once each: what they left
+/// uncommitted in a sub-worktree of their own is in their Point de reprise.
+pub fn iterations_set_aside(events: &[Event]) -> Vec<(String, i64)> {
+    let mut held = Vec::new();
+    let asides = events.iter().filter(|e| e.kind == EventKind::RunSetAside);
+    let nodes = asides.filter_map(|e| e.payload.as_ref()?.get("nodes")?.as_array());
+    for node in nodes.flatten() {
+        let Some(id) = node.get("node_id").and_then(|id| id.as_str()) else {
+            continue;
+        };
+        let iter = node.get("iter").and_then(|i| i.as_i64()).unwrap_or(1);
+        let iteration = (id.to_string(), iter);
+        if !held.contains(&iteration) {
+            held.push(iteration);
+        }
+    }
+    held
 }
 
 /// The text `event` gives under `key`.
@@ -140,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn a_session_ended_set_aside_is_on_no_runner_until_the_next_affectation() {
+    fn a_run_ended_set_aside_is_on_no_runner_until_the_next_affectation() {
         let mut events = vec![on(json!({ "runner": "r1" })), started("n")];
         assert_eq!(ended_set_aside_from(&events), None);
         events.push(ev(EventKind::RunSetAside, None, json!({ "runner": "r1" })));
@@ -167,6 +187,21 @@ mod tests {
             let events = [events.clone(), vec![back]].concat();
             assert!(!work_still_aside(&events), "its agent is back");
         }
+    }
+
+    #[test]
+    fn the_iterations_set_aside_are_those_of_every_mise_de_cote_once_each() {
+        assert_eq!(iterations_set_aside(&[started("n")]), []);
+        let aside = |nodes: serde_json::Value| {
+            let payload = json!({ "runner": "r1", "nodes": nodes });
+            ev(EventKind::RunSetAside, None, payload)
+        };
+        let events = [
+            aside(json!([{ "node_id": "a", "iter": 2 }, { "node_id": "b", "iter": 1 }])),
+            aside(json!([{ "node_id": "a", "iter": 2 }, { "node_id": "a", "iter": 3 }])),
+        ];
+        let held = [("a", 2), ("b", 1), ("a", 3)].map(|(n, i)| (n.to_string(), i));
+        assert_eq!(iterations_set_aside(&events), held);
     }
 
     #[test]

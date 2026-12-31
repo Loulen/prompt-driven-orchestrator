@@ -1,5 +1,7 @@
 //! A node relaunched after its Runner was lost: the Run moves to the Runner
-//! a new Affectation names, from the last commit the lost one pushed.
+//! a new Affectation names, from the last commit the lost one pushed. The same
+//! for a Run that ended set aside, which is on no Runner, before anything of it
+//! starts again.
 
 use std::path::PathBuf;
 
@@ -10,22 +12,43 @@ use tracing::info;
 use super::{record_assignment_with, runner_lost_since_assignment, Assigned};
 use crate::application::events::load_events;
 use crate::application::paths::effective_repo_root;
-use crate::domain::departure::ended_set_aside_from;
+use crate::domain::departure::{ended_set_aside_from, Why};
 use crate::domain::projection;
 use crate::Runs;
 
-/// Where a relaunch moved a Run whose Runner was lost.
+/// Where a relaunch moved a Run whose Runner was lost, or that ended set aside.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Moved {
-    /// The lost Runner.
+    /// The Runner it left: lost, or set aside from.
     pub lost: RunnerId,
-    /// How people read the lost Runner.
+    /// How people read that Runner.
     pub from: String,
+    /// Why it left it.
+    pub why: Why,
     /// The Point de reprise its worktree was restored from there (ADR-0133).
     pub resume_point: Option<String>,
 }
 
 impl Runs {
+    /// Before anything of a Run that ended starts again: one that ended set
+    /// aside gave its place back, and asks for one as its Reprise would have
+    /// ([`Self::relaunch_elsewhere`]), whether it did. Nothing for any other
+    /// Run. `Err` says why it has none: nothing of it may start then, least of
+    /// all on the daemon's machine, where it never was.
+    pub(crate) async fn placed_again(&self, run_id: &str) -> Result<bool, String> {
+        if self.runners().runner_of(run_id).is_some() {
+            return Ok(false);
+        }
+        let events = load_events(self, run_id)
+            .await
+            .map_err(|e| format!("{e:#}"))?;
+        if ended_set_aside_from(&events).is_none() {
+            return Ok(false);
+        }
+        let moved = Box::pin(self.relaunch_elsewhere(run_id)).await?;
+        Ok(moved.is_some())
+    }
+
     /// Before a node of `run_id` is started again: when the Runner the Run is
     /// on was lost since its last Affectation, ask for a new one (with
     /// `relaunch_of`) as the Run's creator, as a Reprise asks it (CORE-528:
@@ -33,8 +56,8 @@ impl Runs {
     /// last commit the lost Runner pushed, clone the Run on the new Runner (or
     /// keep the mirror as the embedded Runner's worktree), restore there the
     /// Point de reprise of its worktree when it is newer (ADR-0133), and
-    /// record it. The same for the ended session of a Run set aside, which is
-    /// on no Runner. `Ok(None)` with nothing done otherwise; `Err` says why the
+    /// record it. The same for a Run that ended set aside, which is on no
+    /// Runner. `Ok(None)` with nothing done otherwise; `Err` says why the
     /// Run cannot be moved.
     pub async fn relaunch_elsewhere(&self, run_id: &str) -> Result<Option<Moved>, String> {
         // The Run's turn, held to the end: what the lost Runner declares if it
@@ -46,9 +69,10 @@ impl Runs {
         let Some(state) = projection::project(&events) else {
             return Ok(None);
         };
-        // A session terminated while set aside gave its place back: it asks
-        // for one again, as its Reprise would have.
-        let aside = ended_set_aside_from(&events).filter(|_| state.session.is_some());
+        // Ended while set aside, it gave its place back: it asks for one
+        // again, as its Reprise would have. Still set aside, only its Reprise
+        // brings it back.
+        let aside = ended_set_aside_from(&events).filter(|_| state.affectation.set_aside.is_none());
         let set_aside = aside.is_some();
         let left = aside.map(String::from);
         let Some(lost) = left.or_else(|| runner_lost_since_assignment(&events)) else {
@@ -157,13 +181,27 @@ impl Runs {
         let resume_point =
             crate::application::resume_point::restore_run_worktree(self, &state, Some(&lost_id))
                 .await;
+        if set_aside {
+            crate::application::resume_point::restore_nodes_set_aside(
+                self, &events, &state, &lost_id,
+            )
+            .await;
+        }
         let moved = Moved {
             lost: lost_id.clone(),
             from: runners.name_of(&lost_id),
+            why: match set_aside {
+                true => Why::SetAside,
+                false => Why::RunnerLost,
+            },
             resume_point,
         };
         info!(
-            "run {run_id}: relaunched from lost Runner `{lost}` onto {}",
+            "run {run_id}: relaunched from {} Runner `{lost}` onto {}",
+            match set_aside {
+                true => "the former",
+                false => "lost",
+            },
             affectation
                 .runner
                 .as_ref()

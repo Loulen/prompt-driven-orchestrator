@@ -21,7 +21,7 @@ use crate::application::events::{emit_run_event, load_projected};
 use crate::application::gesture;
 use crate::application::node::prompt::RunNameHint;
 use crate::application::operations::on_run;
-use crate::application::rearm_sandbox::{put_down_unused, rearm_sandbox, Refusal};
+use crate::application::rearm_sandbox::{place_again, put_down_unused, rearm_sandbox, Refusal};
 use crate::domain::event::EventKind;
 use crate::domain::state::RunState;
 use crate::Runs;
@@ -206,7 +206,12 @@ pub async fn ensure_run_manager(
             return Err((StatusCode::CONFLICT, body));
         }
     }
-    let rearmed = Box::pin(rearm_sandbox(state, run_state.clone()))
+    // Ended set aside, it is on no Runner: its Manager starts on the one that
+    // takes the Run, never on the daemon's machine.
+    let placed = Box::pin(place_again(state, run_state.clone()))
+        .await
+        .map_err(|Refusal { status, body }| (status, body))?;
+    let rearmed = Box::pin(rearm_sandbox(state, placed))
         .await
         .map_err(|Refusal { status, body }| (status, body))?;
 

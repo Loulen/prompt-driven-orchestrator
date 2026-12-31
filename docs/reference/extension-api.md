@@ -1974,9 +1974,12 @@ the daemon reads it back as it was. A Run de session is set aside the same way s
   node's wait (a session back without an answer waits again). An answer that comes while the
   sessions are brought back waits for them, then reaches the live session. Its Pipeline Manager
   resumes only when someone writes to it or starts it, which resumes the Run first (`409` while
-  the Run waits for a Runner). Nothing else launches in a Run set aside. A Run that ends is no
-  longer set aside. `Embedded` or `Refused` refuses the Reprise:
-  the Run stays set aside, `set_aside.refusal` says why.
+  the Run waits for a Runner). Nothing else launches in a Run set aside. `Embedded` or `Refused`
+  refuses the Reprise: the Run stays set aside, `set_aside.refusal` says why.
+- **A Run that ends set aside** (cancelled, say) is no longer set aside, and is on no Runner.
+  Whatever starts it again (a Retry, a reopen, a Start, its Pipeline Manager) asks for its
+  Affectation first, with `previous_runner` as its Reprise would have, and brings its Point de
+  reprise back there. `Wait` or `Refused` refuses that gesture, and the Run stays ended.
 - **A Run without a repository** (contract 1.11) has no Point de reprise of its folder: back on
   the Runner it left, it finds its files there; on another one, an empty folder. Its conversation,
   its inputs, its outputs and its live artifacts follow in both cases. Its agents are told at

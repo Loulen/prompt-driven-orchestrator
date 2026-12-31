@@ -13,7 +13,9 @@ use tracing::{info, warn};
 use super::runs::{run_origin, RunOnRunner};
 use super::RemoteRunner;
 use crate::adapters::files;
-use crate::application::registry::{CannotHost, PortConnection, PortRefused, ProvidedRunner};
+use crate::application::registry::{
+    CannotHost, FormerRunner, PortConnection, PortRefused, ProvidedRunner,
+};
 use crate::application::relay::RunOwner;
 use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge, RunnerUnreachable};
 use crate::domain::contract::{
@@ -369,16 +371,17 @@ impl ProvidedRunner for RemoteRunner {
         run_id: &str,
         working_dir: &Path,
         refs: &[String],
+        former: &FormerRunner,
     ) -> anyhow::Result<Option<String>> {
-        self.restore_resume_point_on_daemon_of(run_id, working_dir, refs)
+        self.restore_resume_point_on_daemon_of(run_id, working_dir, refs, former)
     }
 
     fn send_conversation(&self, query: &ConversationQuery) -> anyhow::Result<bool> {
         self.send_conversation_of(query)
     }
 
-    fn delete_resume_points(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<usize> {
-        self.delete_resume_points_of(run_id, daemon_root)
+    fn delete_resume_points(&self, run_id: &str, former: &FormerRunner) -> anyhow::Result<usize> {
+        self.delete_resume_points_of(run_id, former)
     }
 
     fn reset_mirror(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<Option<String>> {

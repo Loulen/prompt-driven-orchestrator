@@ -11,3 +11,4 @@ mod delivery;
 mod diff;
 mod fakes;
 mod gestures;
+mod quick_reply;

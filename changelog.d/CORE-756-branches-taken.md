@@ -12,4 +12,4 @@ level: minor
   and the condition of a forced one ends with "forced". The Path of the Chat mode reads the same
   answer.
 - An edge no longer reads as taken because its target ran by another way.
-- `GET /runs/{run_id}/branches` gives these answers.
+- `pdo run branches <run-id>` and `GET /runs/{run_id}/branches` give the same answers.

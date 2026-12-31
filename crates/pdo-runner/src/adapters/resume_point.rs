@@ -9,10 +9,12 @@ use anyhow::Context;
 use tracing::info;
 
 use pdo_workspace::adapters::git::manifest::materialized_paths;
+use pdo_workspace::adapters::git::retention::unheld_commits;
 use pdo_workspace::domain::worktree_layout::{RUN_ARTIFACTS_RELATIVE, SESSION_PROMPTS_RELATIVE};
 
 use super::files::git;
-use crate::domain::resume_point::{is_ref_of_run, refs_of_run};
+use crate::domain::contract::{CloneCommit, CloneState};
+use crate::domain::resume_point::{folder_of_ref, is_ref_of_run, refs_of_run, AsideQuery};
 
 /// Who signs a resume point commit: it is on no branch, read by no person.
 const IDENTITY: [(&str, &str); 4] = [
@@ -185,6 +187,69 @@ pub fn restore(
     git(worktree, &["read-tree", "-u", "--reset", &sha], &[])?;
     git(worktree, &["reset", "--quiet"], &[])?;
     Ok(Some(sha))
+}
+
+/// What the Points de reprise of Run `run_id` on `url` hold that no branch
+/// does, among those `query` names: the files their nodes had not committed,
+/// from the run dir, and the commits they had not pushed. Read in `repo`, the
+/// objects of those refs fetched there. One no longer on `url` holds nothing.
+pub fn held_work(
+    repo: &Path,
+    url: &str,
+    run_id: &str,
+    query: &AsideQuery,
+    env: &[(String, String)],
+) -> anyhow::Result<CloneState> {
+    let asked = |name: &String| query.held.contains(name) || query.worktree.contains(name);
+    let points: Vec<(String, String)> = listed(repo, url, &[refs_of_run(run_id)], env)?
+        .into_iter()
+        .filter(|(name, _)| asked(name))
+        .collect();
+    let mut state = CloneState::default();
+    if points.is_empty() {
+        return Ok(state);
+    }
+    let mut fetch = vec!["fetch", "--quiet", "--no-tags", url];
+    fetch.extend(points.iter().map(|(name, _)| name.as_str()));
+    git(repo, &fetch, env).context("fetch the Points de reprise")?;
+    let (mut counted, older): (Vec<_>, Vec<_>) = points
+        .into_iter()
+        .partition(|(name, _)| query.held.contains(name));
+    let mut newest: Option<(i64, (String, String))> = None;
+    for (name, sha) in older {
+        let carries_head = query.head.as_deref().is_none_or(|head| {
+            git(repo, &["merge-base", "--is-ancestor", head, &sha], &[]).is_ok()
+        });
+        let at: i64 = git(repo, &["log", "-1", "--format=%ct", &sha], &[])?.parse()?;
+        if carries_head && newest.as_ref().is_none_or(|(t, _)| at > *t) {
+            newest = Some((at, (name, sha)));
+        }
+    }
+    counted.extend(newest.map(|(_, point)| point));
+    for (name, sha) in counted {
+        let folder = folder_of_ref(run_id, &name).unwrap_or_default();
+        let base = git(repo, &["rev-parse", &format!("{sha}^")], &[])?;
+        let changed = ["diff-tree", "-r", "-z", "--name-only", "--no-renames"];
+        let files = git(repo, &[&changed[..], &[&base, &sha]].concat(), &[])?;
+        // The Run's own `.pdo/` is its plumbing, never part of its work.
+        let files = files
+            .split('\0')
+            .filter(|path| !path.is_empty() && !path.starts_with(".pdo/"))
+            .map(|path| format!("{folder}{path}"));
+        for file in files {
+            if !state.files.contains(&file) {
+                state.files.push(file);
+            }
+        }
+        let commits = unheld_commits(repo, &base, &query.pushed)
+            .map_err(|why| anyhow::anyhow!("the commits of {name}: {}", why.trim()))?;
+        for (sha, subject) in commits {
+            if !state.commits.iter().any(|c| c.sha == sha) {
+                state.commits.push(CloneCommit { sha, subject });
+            }
+        }
+    }
+    Ok(state)
 }
 
 /// Delete every hidden ref of Run `run_id` from `url`, pushing from `repo`.

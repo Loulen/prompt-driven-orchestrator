@@ -11,6 +11,7 @@ use super::FormerRunner;
 use crate::application::relay::RunOwner;
 use crate::application::{BoxFuture, ProvidedDisk, Runner, RunnerPurge};
 use crate::domain::contract::{ConversationQuery, DeclaredSession, RunPrepared, Sequenced};
+use crate::domain::resume_point::AsideQuery;
 
 /// Why a provided Runner cannot host a Run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -228,6 +229,22 @@ pub trait ProvidedRunner: Runner {
     /// repository `former` names, for the owner it names: how many there were.
     fn delete_resume_points(&self, _run_id: &str, _former: &FormerRunner) -> anyhow::Result<usize> {
         Ok(0)
+    }
+
+    /// What the Points de reprise of the Run hold that no branch does, read
+    /// from the daemon's repository `former` names, for the owner it names, for
+    /// the **Travail retenu** of an archive. `Err` says why its remote could
+    /// not be read: never clean.
+    fn work_set_aside(
+        &self,
+        _run_id: &str,
+        _query: &AsideQuery,
+        _former: &FormerRunner,
+    ) -> Result<crate::domain::contract::CloneState, String> {
+        Err(format!(
+            "the Runner `{}` keeps no Point de reprise",
+            self.id().as_str()
+        ))
     }
 
     /// Tell the Runner it is drained (ADR-0133): one that drains on its stop

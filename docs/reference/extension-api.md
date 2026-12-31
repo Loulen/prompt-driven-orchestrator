@@ -1124,7 +1124,9 @@ was, on the Runner it left when it has a place, else on another. The core never 
   matters in its Artefacts live.
 - **Meanwhile**, `type_in_session` is `409` (it has no terminal to type in) and `relaunch_session`
   too (it is not ended). It may be configured, terminated, then relaunched as any session: its
-  uncommitted work is kept until then, and comes back as above; archived, it goes.
+  uncommitted work is kept until then, and comes back as above. Its archive deletes that work: it is
+  refused (`409 work_not_retained`, reason `set_aside`, each file and unpushed commit named) unless
+  it is forced. `forget_session` forces it.
 
 ```json
 "state": "awaiting_user",

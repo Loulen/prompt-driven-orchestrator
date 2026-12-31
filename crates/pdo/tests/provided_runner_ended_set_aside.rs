@@ -33,7 +33,7 @@ const TAIL: &str = "if [ -f untracked.txt ]; then sleep 600; else \
 
 /// The one-agent pipeline, its Run resumed on `on`; under the floor when
 /// `floored`: the daemon's machine takes no Run without a Sandbox.
-async fn fixture(yaml: &'static str, on: &str, floored: bool) -> Fixture {
+pub(crate) async fn fixture(yaml: &'static str, on: &str, floored: bool) -> Fixture {
     let prompts = vec![("w", "do it".to_string())];
     let f = fixture_of(yaml, prompts, |setup| {
         setup.tmux_cmd = Some(TAIL.to_string());
@@ -54,7 +54,7 @@ async fn fixture(yaml: &'static str, on: &str, floored: bool) -> Fixture {
 }
 
 /// `POST path`: its status and its body.
-async fn post(f: &Fixture, path: &str, body: Value) -> (u16, Value) {
+pub(crate) async fn post(f: &Fixture, path: &str, body: Value) -> (u16, Value) {
     let resp = reqwest::Client::new()
         .post(format!("{}{path}", f.daemon.url()))
         .json(&body)
@@ -65,7 +65,7 @@ async fn post(f: &Fixture, path: &str, body: Value) -> (u16, Value) {
     (status, resp.json().await.unwrap_or(Value::Null))
 }
 
-async fn command(f: &Fixture, run_id: &str, body: Value) -> (u16, Value) {
+pub(crate) async fn command(f: &Fixture, run_id: &str, body: Value) -> (u16, Value) {
     post(f, &format!("/runs/{run_id}/commands"), body).await
 }
 

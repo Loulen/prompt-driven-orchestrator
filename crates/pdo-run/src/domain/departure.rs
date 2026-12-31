@@ -90,19 +90,35 @@ pub fn work_still_aside(events: &[Event]) -> bool {
 /// uncommitted in a sub-worktree of their own is in their Point de reprise.
 pub fn iterations_set_aside(events: &[Event]) -> Vec<(String, i64)> {
     let mut held = Vec::new();
-    let asides = events.iter().filter(|e| e.kind == EventKind::RunSetAside);
-    let nodes = asides.filter_map(|e| e.payload.as_ref()?.get("nodes")?.as_array());
-    for node in nodes.flatten() {
-        let Some(id) = node.get("node_id").and_then(|id| id.as_str()) else {
-            continue;
-        };
-        let iter = node.get("iter").and_then(|i| i.as_i64()).unwrap_or(1);
-        let iteration = (id.to_string(), iter);
-        if !held.contains(&iteration) {
-            held.push(iteration);
+    for aside in events.iter().filter(|e| e.kind == EventKind::RunSetAside) {
+        for iteration in iterations_of(aside) {
+            if !held.contains(&iteration) {
+                held.push(iteration);
+            }
         }
     }
     held
+}
+
+/// The iterations the last Mise de côté of the Run held.
+pub fn iterations_last_set_aside(events: &[Event]) -> Vec<(String, i64)> {
+    let mut latest = events.iter().rev();
+    let last = latest.find(|e| e.kind == EventKind::RunSetAside);
+    last.map(iterations_of).unwrap_or_default()
+}
+
+/// The iterations the Mise de côté `aside` held.
+fn iterations_of(aside: &Event) -> Vec<(String, i64)> {
+    let nodes = aside.payload.as_ref().and_then(|p| p.get("nodes"));
+    let nodes = nodes.and_then(|nodes| nodes.as_array()).into_iter();
+    nodes
+        .flatten()
+        .filter_map(|node| {
+            let id = node.get("node_id")?.as_str()?.to_string();
+            let iter = node.get("iter").and_then(|i| i.as_i64()).unwrap_or(1);
+            Some((id, iter))
+        })
+        .collect()
 }
 
 /// The text `event` gives under `key`.
@@ -202,6 +218,9 @@ mod tests {
         ];
         let held = [("a", 2), ("b", 1), ("a", 3)].map(|(n, i)| (n.to_string(), i));
         assert_eq!(iterations_set_aside(&events), held);
+        assert_eq!(iterations_last_set_aside(&[started("n")]), []);
+        let last = [("a", 2), ("a", 3)].map(|(n, i)| (n.to_string(), i));
+        assert_eq!(iterations_last_set_aside(&events), last);
     }
 
     #[test]

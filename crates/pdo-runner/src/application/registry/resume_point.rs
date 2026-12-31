@@ -13,7 +13,8 @@ use tracing::info;
 
 use crate::application::relay::RunOwner;
 use crate::application::sandboxes::mirrored_conversation;
-use crate::domain::contract::ConversationQuery;
+use crate::domain::contract::{CloneState, ConversationQuery};
+use crate::domain::resume_point::AsideQuery;
 
 /// The provided Runner a Run left, with what it needs to act on the Run's
 /// remote once more: it forgot the Run with its Affectation (a Mise de côté,
@@ -129,6 +130,36 @@ impl super::RunnerRegistry {
             into.display()
         );
         Ok(true)
+    }
+
+    /// What the Points de reprise of a Run set aside from `last` hold that no
+    /// branch does ([`ProvidedRunner::work_set_aside`](super::ProvidedRunner::work_set_aside)).
+    /// Blocking: git over the network.
+    pub fn work_set_aside(
+        &self,
+        run_id: &str,
+        query: &AsideQuery,
+        last: &FormerRunner,
+    ) -> Result<CloneState, String> {
+        match self.provided(&last.id) {
+            Some(provided) => provided.work_set_aside(run_id, query, last),
+            None => Err(format!("no extension provides the Runner `{}`", last.id)),
+        }
+    }
+
+    /// What the copy the Runner `last` keeps of a Run set aside holds that its
+    /// remote does not ([`ProvidedRunner::clone_state`](super::ProvidedRunner::clone_state)).
+    /// Blocking: the Runner's answer.
+    pub fn copy_left_on(
+        &self,
+        run_id: &str,
+        pushed: &[String],
+        last: &RunnerId,
+    ) -> Result<CloneState, String> {
+        match self.provided(last) {
+            Some(provided) => provided.clone_state(run_id, pushed),
+            None => Err(format!("no extension provides the Runner `{last}`")),
+        }
     }
 
     /// Delete the hidden refs of a Run from its remote, with its creator's

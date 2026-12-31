@@ -367,12 +367,13 @@ async fn ended_set_aside_then_relaunched_it_has_its_uncommitted_work() {
 }
 
 /// Ended while set aside and never relaunched: its Point de reprise goes with
-/// it once it is archived.
+/// it once it is archived, which names first the uncommitted work it loses.
 #[tokio::test]
 async fn ended_set_aside_then_archived_it_leaves_no_resume_point() {
     let f = under_a_floor(|_| {}).await;
-    let (session, _) = in_a_copy(&f).await;
+    let (session, folder) = in_a_copy(&f).await;
     let run_id = session["run_id"].as_str().unwrap();
+    std::fs::write(folder.join("untracked.txt"), "in progress\n").unwrap();
     ends_its_turn(&f, &session).await;
     is_set_aside(&f, &session).await;
     let url = f.daemon.url();
@@ -381,6 +382,14 @@ async fn ended_set_aside_then_archived_it_leaves_no_resume_point() {
     assert!(resume_point(&f, run_id).is_some());
 
     let path = format!("/runs/{run_id}/commands");
+    // Only what says it loses that file archives it.
+    let archive = Some(json!({ "kind": "cleanup_run" }));
+    let (status, refusal) = post_as(&url, &path, "alice", archive).await;
+    assert_eq!(status, 409, "{refusal}");
+    let lost = &refusal["runs"][0]["repos"][0];
+    assert_eq!(lost["reason"], "set_aside", "{refusal:#}");
+    assert_eq!(lost["files"], json!(["worktree/untracked.txt"]));
+    assert!(resume_point(&f, run_id).is_some());
     let archive = Some(json!({ "kind": "cleanup_run", "force": true }));
     let (status, body) = post_as(&url, &path, "alice", archive).await;
     assert_eq!(status, 200, "{body}");

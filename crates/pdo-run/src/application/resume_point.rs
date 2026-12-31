@@ -180,7 +180,7 @@ pub async fn delete_on_end(state: &Runs, end: &Event) {
 
 /// The provided Runner `id` the Run left, with what its remote is reached with
 /// from there.
-fn former(state: &Runs, run_state: &RunState, id: RunnerId) -> FormerRunner {
+pub(crate) fn former(state: &Runs, run_state: &RunState, id: RunnerId) -> FormerRunner {
     FormerRunner {
         id,
         owner: crate::application::affectation::owner_of(run_state),
@@ -189,7 +189,7 @@ fn former(state: &Runs, run_state: &RunState, id: RunnerId) -> FormerRunner {
 }
 
 /// The last provided Runner the Run's journal assigned it to.
-fn last_provided_runner(events: &[Event]) -> Option<RunnerId> {
+pub(crate) fn last_provided_runner(events: &[Event]) -> Option<RunnerId> {
     events
         .iter()
         .filter(|e| e.kind == EventKind::RunAssigned)

@@ -206,3 +206,79 @@ fn the_end_of_a_run_deletes_its_hidden_refs_and_no_other() {
     assert!(!left.contains("refs/pdo/runs/r/"), "{left}");
     assert_eq!(delete_run(&a, &remote.url, "r", &[]).unwrap(), 0);
 }
+
+/// `query` asked of the refs of the Run `r`, from the daemon's own clone.
+fn held_by(remote: &Remote, daemon: &Path, query: &AsideQuery) -> (Vec<String>, Vec<String>) {
+    let state = held_work(daemon, &remote.url, "r", query, &[]).unwrap();
+    assert_eq!((state.more_files, &state.unreadable), (0, &None));
+    let subjects = state.commits.into_iter().map(|c| c.subject);
+    (state.files, subjects.collect())
+}
+
+#[test]
+fn the_work_only_a_resume_point_holds_is_named_from_the_run_dir() {
+    let remote = Remote::new();
+    let (daemon, a) = (remote.clone("daemon"), remote.clone("a"));
+    work_in(&a);
+    let commit = commit_work(&a, "resume point").unwrap();
+    let shared = resume_point_ref("r", "w", None);
+    let isolated = resume_point_ref("r", "x", Some(2));
+    push(&a, &remote.url, &commit, &shared, &[]).unwrap();
+    let held = |refs: &[&String]| AsideQuery {
+        held: refs.iter().map(|r| r.to_string()).collect(),
+        ..AsideQuery::default()
+    };
+    let files = |folder: &str| {
+        ["gone.txt", "tracked.txt", "untracked.txt"].map(|file| format!("{folder}{file}"))
+    };
+    let own = "the agent's own commit".to_string();
+
+    let (named, commits) = held_by(&remote, &daemon, &held(&[&shared, &isolated]));
+    assert_eq!(named, files("worktree/"), "never the Run's own .pdo/");
+    assert_eq!(commits, [own]);
+    push(&a, &remote.url, &commit, &isolated, &[]).unwrap();
+    let (named, _) = held_by(&remote, &daemon, &held(&[&isolated]));
+    assert_eq!(named, files("nodes/x/iter-2/"));
+
+    // Pushed since, as the daemon knows: only the files are left to lose.
+    let mut query = held(&[&shared]);
+    query.pushed = vec![run(&a, &["rev-parse", "HEAD"])];
+    assert_eq!(held_by(&remote, &daemon, &query).1, [""; 0]);
+    // Of a Run without a Point de reprise there, nothing.
+    let none = held(&[&resume_point_ref("r", "gone", None)]);
+    assert_eq!(held_by(&remote, &daemon, &none), (vec![], vec![]));
+    let nowhere = held_work(&daemon, "/nowhere.git", "r", &held(&[&shared]), &[]);
+    assert!(nowhere.is_err(), "never read as clean");
+}
+
+#[test]
+fn an_older_resume_point_of_the_worktree_counts_only_when_a_relaunch_would_restore_it() {
+    let remote = Remote::new();
+    let (daemon, a) = (remote.clone("daemon"), remote.clone("a"));
+    std::fs::write(a.join("untracked.txt"), "first turn\n").unwrap();
+    let commit = commit_work(&a, "resume point").unwrap();
+    let git_ref = resume_point_ref("r", "w", None);
+    push(&a, &remote.url, &commit, &git_ref, &[]).unwrap();
+    let mut query = AsideQuery {
+        worktree: vec![git_ref.clone()],
+        head: Some(run(&a, &["rev-parse", "HEAD"])),
+        ..AsideQuery::default()
+    };
+    assert_eq!(
+        held_by(&remote, &daemon, &query).0,
+        ["worktree/untracked.txt"]
+    );
+    // Delivered after it.
+    run(&a, &["add", "untracked.txt"]);
+    run(&a, &["commit", "-q", "-m", "delivered"]);
+    run(&a, &["push", "-q", &remote.url, BRANCH]);
+    run(&daemon, &["pull", "-q"]);
+    query.head = Some(run(&a, &["rev-parse", "HEAD"]));
+    assert_eq!(held_by(&remote, &daemon, &query), (vec![], vec![]));
+    // What the last Mise de côté pushed counts all the same.
+    query.held = std::mem::take(&mut query.worktree);
+    assert_eq!(
+        held_by(&remote, &daemon, &query).0,
+        ["worktree/untracked.txt"]
+    );
+}

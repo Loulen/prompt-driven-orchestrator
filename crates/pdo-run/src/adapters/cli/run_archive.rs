@@ -81,6 +81,9 @@ fn losses(run_id: &str, body: &Value) -> String {
                 };
                 out.push_str(&place);
             }
+            if repo["reason"] == "set_aside" {
+                out.push_str(": only its resume point holds it");
+            }
             if let Some(detail) = repo["detail"].as_str() {
                 out.push_str(&format!(" ({detail})"));
             }
@@ -164,6 +167,23 @@ mod tests {
              \x20   file worktree/notes.txt\n\
              \x20 r1\t/repo\trunner_unreachable: Runner aws-2 unreachable, cannot read its clone \
              (cannot reach the Runner `aws-2`)\n"
+        );
+    }
+
+    #[test]
+    fn the_losses_of_a_run_set_aside_say_that_only_its_resume_point_holds_them() {
+        let repo = json!({
+            "repo": "/repo",
+            "reason": "set_aside",
+            "commits": [],
+            "files": ["worktree/notes.txt"],
+        });
+        let body = json!({ "runs": [{ "run_id": "r1", "repos": [repo] }] });
+        assert_eq!(
+            losses("r1", &body),
+            "r1: archiving would lose work\n\
+             \x20 r1\t/repo\tset_aside: only its resume point holds it\n\
+             \x20   file worktree/notes.txt\n"
         );
     }
 }

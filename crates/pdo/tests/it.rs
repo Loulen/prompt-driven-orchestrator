@@ -284,6 +284,10 @@ mod provided_runner_set_aside;
 // can: on the Runner its provider gives it, with its uncommitted work.
 #[path = "provided_runner_ended_set_aside.rs"]
 mod provided_runner_ended_set_aside;
+// Archiving a Run whose work is set aside: refused while only its Point de
+// reprise holds a file or a commit, named.
+#[path = "provided_runner_archive_set_aside.rs"]
+mod provided_runner_archive_set_aside;
 // The background work of an agent on a provided Runner: read at its turn end,
 // it holds the wait and the Mise de côté back (CORE-532).
 #[path = "provided_runner_background_work.rs"]

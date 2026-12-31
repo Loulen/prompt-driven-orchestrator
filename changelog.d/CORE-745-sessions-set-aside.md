@@ -21,6 +21,9 @@ api: minor
   Manager ask for a Runner first and bring its uncommitted work there; with no Runner for it, they are refused and the
   Run stays ended. Before, it started again on the machine of the daemon, without that work. A session ended while set
   aside does the same. The work is kept until the Run is archived.
+- **Archiving a Run or a session set aside no longer loses its work without a word.** Its uncommitted files and unpushed
+  commits are named and the archive is refused (`409 work_not_retained`, reason `set_aside`) unless you archive it
+  anyway; so it is when its remote cannot be read. Before, the archive said that nothing was lost and deleted them.
 - An agent that resumes at once on the busy Runner it had just left is no longer taken for dead and stopped.
 - A session without a repository starts again from an empty folder on another Runner: its agent is told so, and told at
   its launch to keep what matters in its live artifacts.

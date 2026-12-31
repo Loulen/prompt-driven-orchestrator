@@ -7,6 +7,7 @@ use std::path::Path;
 
 use anyhow::Context;
 use pdo_kernel::extension_host::GitAddress;
+use pdo_workspace::domain::remote::shown_remote;
 use tracing::{debug, info};
 
 use super::runs::run_origin;
@@ -14,8 +15,11 @@ use super::RemoteRunner;
 use crate::adapters::files::{self, BranchAddress};
 use crate::adapters::resume_point;
 use crate::application::registry::FormerRunner;
-use crate::domain::contract::{ConversationQuery, FileBlob, PushedResumePoint, RunnerRequest};
+use crate::domain::contract::{
+    CloneState, ConversationQuery, FileBlob, PushedResumePoint, RunnerRequest,
+};
 use crate::domain::placement::without_repository;
+use crate::domain::resume_point::AsideQuery;
 
 impl RemoteRunner {
     /// Whether the Runner keeps a Point de reprise (revision 2): asked of
@@ -196,6 +200,22 @@ impl RemoteRunner {
         };
         let (url, env) = self.git_for_former(run_id, former, &address, &address.push);
         resume_point::delete_run(&former.repo, &url, run_id, &env)
+    }
+
+    /// What the hidden refs of the Run hold that no branch does, read in the
+    /// daemon's repository, with its creator's credentials.
+    pub(super) fn work_set_aside_of(
+        &self,
+        run_id: &str,
+        query: &AsideQuery,
+        former: &FormerRunner,
+    ) -> Result<CloneState, String> {
+        let address = self
+            .address_of_former(run_id, former)
+            .ok_or("its repository has no `origin` any more")?;
+        let (url, env) = self.git_for_former(run_id, former, &address, &address.fetch);
+        resume_point::held_work(&former.repo, &url, run_id, query, &env)
+            .map_err(|e| format!("{e:#}").replace(&url, &shown_remote(&url)))
     }
 
     /// The remote of a Run this Runner may have forgotten with its

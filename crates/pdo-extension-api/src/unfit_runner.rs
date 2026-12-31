@@ -1,5 +1,5 @@
 //! A Runner the core knows cannot carry a Run
-//! ([`AssignmentRequest::unfit`](crate::AssignmentRequest::unfit), contract 1.10).
+//! ([`AssignmentRequest::unfit`](crate::AssignmentRequest::unfit), contract 1.11).
 
 use crate::RunnerId;
 

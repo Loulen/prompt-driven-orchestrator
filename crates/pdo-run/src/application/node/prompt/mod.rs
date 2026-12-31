@@ -394,9 +394,6 @@ mod tests {
         );
     }
 
-    /// CORE-616: the preamble names the branch the Run started from, in one
-    /// line under the node's own, and says nothing of it for a Run cut from
-    /// `HEAD`.
     /// A Run without a repository: its agent reads that its folder may not
     /// last and where what matters goes, and nothing of a delivery.
     #[test]
@@ -418,6 +415,9 @@ mod tests {
         assert!(!preamble.contains("## Source code edits"), "{preamble}");
     }
 
+    /// CORE-616: the preamble names the branch the Run started from, in one
+    /// line under the node's own, and says nothing of it for a Run cut from
+    /// `HEAD`.
     #[test]
     fn the_preamble_names_the_source_branch_of_the_run() {
         let pipeline = sample_pipeline();

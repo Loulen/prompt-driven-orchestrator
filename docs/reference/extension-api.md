@@ -1408,9 +1408,9 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     relaunch after its Runner was lost. A sandboxed Run stays embedded whatever the answer, but a
     refusal that says it holds for it (`sandboxed_too`, below); a Run whose repository has no
     `origin` to push its branch to, whatever the answer; a panic is `Embedded`.
-    `without_repository` (contract 1.10) says that the Run has no repository: any Runner whose
+    `without_repository` (contract 1.11) says that the Run has no repository: any Runner whose
     `pdo` speaks the revision 12 of the runner contract makes it an empty folder. `unfit`
-    (contract 1.10, `[UnfitRunner { runner, why }]`, empty at first) names the Runners the core
+    (contract 1.11, `[UnfitRunner { runner, why }]`, empty at first) names the Runners the core
     found unable to carry this Run, such as one of an older `pdo` for a Run without a repository:
     named by your answer, the core tells you to `forget` the Run and asks again with that Runner
     in the list. Name another one or answer `Wait`: the Run then says `why` it waits, unless
@@ -1855,7 +1855,7 @@ the daemon reads it back as it was.
   the Run waits for a Runner). Nothing else launches in a Run set aside. A Run that ends is no
   longer set aside. `Embedded` or `Refused` refuses the Reprise:
   the Run stays set aside, `set_aside.refusal` says why.
-- **A Run without a repository** (contract 1.10) has no Point de reprise of its folder: back on
+- **A Run without a repository** (contract 1.11) has no Point de reprise of its folder: back on
   the Runner it left, it finds its files there; on another one, an empty folder. Its conversation,
   its inputs, its outputs and its live artifacts follow in both cases. Its agents are told at
   their launch to write what matters in their live artifacts, and in the first message of the

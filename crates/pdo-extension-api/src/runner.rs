@@ -135,12 +135,12 @@ pub struct AssignmentRequest {
     /// from a request built without it, or for a pipeline without agent
     /// node.
     pub node_models: Vec<NodeModel>,
-    /// Whether the Run has no repository (contract 1.10): the Runner clones
+    /// Whether the Run has no repository (contract 1.11): the Runner clones
     /// nothing and makes it an empty folder. A Runner carries it once its pdo
     /// is recent enough ([`Self::unfit`]).
     pub without_repository: bool,
     /// The Runners the core knows cannot carry this Run, each with why
-    /// (contract 1.10): too old for a Run without a repository. Name another
+    /// (contract 1.11): too old for a Run without a repository. Name another
     /// one, or answer [`Assignment::Wait`] or [`Assignment::Refused`]. A Runner
     /// named before the core knew it is forgotten
     /// ([`RunnerProvider::forget`]) and the Run asked again at once, with that

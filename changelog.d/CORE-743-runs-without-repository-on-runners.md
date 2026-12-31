@@ -18,5 +18,5 @@ api: minor
   "Off" waits for a provided Runner and starts there, where it used to wait forever.
 - A Runner whose `pdo` is too old for a Run without a repository is not chosen for it, and the Run that waits for that
   reason says so. Update the `pdo` of your Runners.
-- Extension API: contract 1.10. The Affectation says that the Run has no repository
+- Extension API: contract 1.11. The Affectation says that the Run has no repository
   (`AssignmentRequest::without_repository`) and which Runners cannot carry it, with why (`AssignmentRequest::unfit`).

@@ -3,6 +3,7 @@ import type { NodeState } from "../../shared/generated/NodeState";
 import { ApiError } from "../../shared/http/client";
 import { fetchPrompt } from "../api/nodes";
 import { iterationIsLive, lapNeverStarted } from "../model/iterationDuration";
+import { skippedUnrun } from "../model/lastRan";
 import { iterationStartOnShow, iterationStatusOnShow } from "../model/nodeStatus";
 
 /** How often a live iteration's prompt is asked for again while it is not there. */
@@ -21,7 +22,8 @@ const MISSING: NodePrompt = { text: null, missing: true };
 /**
  * The rendered prompt of iteration `iter` of the node, never another's: what
  * was read belongs to one start of one iteration, and is read again on a new
- * one. A lap whose launch failed has none (CORE-684).
+ * one. A lap whose launch failed has none (CORE-684), nor has one skipped
+ * without running.
  *
  * The daemon writes the prompt just after it records the start, so a live
  * iteration without its prompt is asked again, and once more when it settles.
@@ -36,7 +38,13 @@ export function useNodePrompt(runId: string, node: NodeState, iter: number, isAr
   const nodeId = node.node_id;
   const of = `${runId}/${nodeId}/${iter}@${iterationStartOnShow(node, iter)}`;
   const current = iter === node.iter;
-  const neverStarted = lapNeverStarted(node, iter);
+  const row = node.iterations?.find((it) => it.iter === iter) ?? node;
+  const unrun = skippedUnrun({
+    status: iterationStatusOnShow(node, iter),
+    startedAt: row.started_at,
+    completedAt: row.completed_at,
+  });
+  const neverStarted = unrun || lapNeverStarted(node, iter);
   const live = iterationIsLive(iterationStatusOnShow(node, iter));
   const asked = !isArchived && !neverStarted && !(current && node.status === "pending");
 

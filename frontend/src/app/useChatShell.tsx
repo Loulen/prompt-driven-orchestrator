@@ -4,6 +4,7 @@ import type { RunState } from "../shared/generated/RunState";
 import { useEditStore } from "../pipeline/store/editStore";
 import { selectedRunOf, type Selection } from "./selection";
 import { writeNodeAddress } from "./useSelectionAddress";
+import { loopAwaitingDecision, loopDecision } from "../pipeline/model/loopDecision";
 import { chatNodeOf } from "../run/model/chatNode";
 import { chosenNode, useLandedNode } from "../run/store/landedNode";
 import { lazyView } from "../shared/lib/lazyView";
@@ -38,23 +39,25 @@ export function useChatShell({
   const landed = useLandedNode((s) => s.landed);
   // A node the Run landed on by itself is no node named: the head follows the live node (CORE-489).
   const selectedNodeId = chosenNode(runOfSelection, nodeSelection.kind === "node" ? (nodeSelection.id ?? null) : null, landed);
+  const run = selectedRun?.run_id === runOfSelection ? selectedRun : null;
+  const tab = editTab?.runId === runOfSelection ? editTab : undefined;
   const shown = mode === "chat" && runOfSelection != null && !pageShown;
   return {
     shown,
     page: (runsPane: ReactNode, runsRail?: ReactNode) => (
       <ChatModePage
-        run={selectedRun?.run_id === runOfSelection ? selectedRun : null}
+        run={run}
         selectedNodeId={selectedNodeId}
         runsPane={runsPane}
         runsRail={runsRail}
         hotkeys={!surfaceOpen}
-        edges={editTab?.runId === runOfSelection ? editTab.pipeline.edges : null}
-        loops={editTab?.runId === runOfSelection ? editTab.pipeline.loops : undefined}
-        variables={editTab?.runId === runOfSelection ? editTab.pipeline.variables : undefined}
+        edges={tab?.pipeline.edges ?? null}
+        loops={tab?.pipeline.loops}
+        variables={tab?.pipeline.variables}
+        loop={run && loopDecision(tab?.pipeline, run, loopAwaitingDecision(run))}
         onOpenCanvas={() => setMode("canvas")}
         onSelectNode={(id) => {
           // The node read names itself in the address: « Back » goes back to the one before (CORE-482).
-          const run = selectedRun?.run_id === runOfSelection ? selectedRun : null;
           if (run) writeNodeAddress(run.run_id, chatNodeOf(run, selectedNodeId), id);
           if (run) useLandedNode.getState().forget(run.run_id);
           setSelection({ kind: "node", id });

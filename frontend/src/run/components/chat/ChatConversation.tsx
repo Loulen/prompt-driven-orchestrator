@@ -52,7 +52,7 @@ function NodeGestures({
 }) {
   const iter = node.iter;
   const isArchived = run.status === "archived";
-  const gestures = useNodeRun(run.run_id, node, iter, { isArchived, nodeName });
+  const gestures = useNodeRun(run.run_id, node, iter, { isArchived, nodeName, withPrompt: false });
   const refused = useNodeGestureRefusals(run.run_id, node.node_id);
   useEffect(() => onLive(gestures.live), [gestures.live, onLive]);
   const iteration = node.iterations?.find((i) => i.iter === iter);
@@ -93,6 +93,7 @@ export default function ChatConversation({
   focus,
   liveRequest,
   onScreen,
+  onReaderMove,
   onOpenCanvas,
   onOpenTerminal,
   onSelectNode,
@@ -108,6 +109,8 @@ export default function ChatConversation({
   liveRequest: number;
   /** The section on screen changed: its key, `null` at the bottom. */
   onScreen: (key: string | null) => void;
+  /** The reader moves in the thread by themselves. */
+  onReaderMove?: () => void;
   onOpenCanvas: () => void;
   /** The node's terminal, in the thread's place (CORE-488); the Mode Canvas when absent. */
   onOpenTerminal?: () => void;
@@ -228,8 +231,8 @@ export default function ChatConversation({
   );
   const extras = useCallback((section: ThreadSection) => (section.key === nodeKey ? current : undefined), [nodeKey, current]);
 
-  // The bottom of the thread, where « Back to … » goes: the last section.
-  const bottom = sections[sections.length - 1];
+  // The bottom of the thread, where « Back to … » goes: the last section, named by the last that was not skipped.
+  const bottom = sections.findLast((s) => s.status !== "skipped") ?? sections[sections.length - 1];
   const liveName = useMemo(
     () => (bottom ? { name: bottom.name, live: bottom.live } : null),
     [bottom],
@@ -254,6 +257,7 @@ export default function ChatConversation({
         sent={sent}
         liveName={liveName}
         onScreen={onScreen}
+        onReaderMove={onReaderMove}
         onOpenTerminal={openTerminal}
         extras={extras}
         note={note}

@@ -116,6 +116,24 @@ describe("useNodeRun — prompt fetch (#315 archive guard)", () => {
     expect(api.fetchPrompt).not.toHaveBeenCalled();
   });
 
+  it("asks for none of a node skipped before it ran, but reads the one of a node skipped once stopped (CORE-757)", async () => {
+    const [at, later] = ["2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z"];
+    const skipped = (completed_at: string) =>
+      makeNode({
+        status: "skipped",
+        started_at: at,
+        completed_at,
+        iterations: [{ iter: 1, status: "skipped", started_at: at, completed_at }],
+      });
+    const { result, rerender } = renderHook(({ node }) => useNodeRun("r1", node, 1, {}), { initialProps: { node: skipped(at) } });
+    await flush();
+    expect(api.fetchPrompt).not.toHaveBeenCalled();
+    expect(result.current.prompt.missing).toBe(true);
+    rerender({ node: skipped(later) });
+    await flush();
+    expect(result.current.prompt.text).toBe("PROMPT");
+  });
+
   it("does fetch the prompt of a past iteration of a pending node", async () => {
     // A pending node with a stale iter selected: the iteration on screen HAS run,
     // so its rendered prompt exists on disk.

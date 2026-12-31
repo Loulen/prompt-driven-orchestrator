@@ -410,11 +410,12 @@ mod tests {
 
     #[test]
     fn the_turn_end_of_a_session_is_the_one_of_the_node_of_its_run() {
-        let session = pdo_session::domain::names::session_run_session_name("2026-r-1");
+        let session =
+            pdo_session::domain::names::session_run_session_name("20261231-080127-5eb8cac");
         let ended = format!("/sessions/{session}/wait-user/turn-ended");
         assert_eq!(
             turn_end_of("POST", &ended),
-            Some(("2026-r-1".into(), HOSTED_NODE.into()))
+            Some(("20261231-080127-5eb8cac".into(), HOSTED_NODE.into()))
         );
         assert_eq!(turn_end_of("GET", &ended), None);
         for other in [

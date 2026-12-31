@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Copy, Pause, Pencil, Play, RotateCcw, SquareTerminal, Trash2 } from "lucide-react";
+import { Archive, Copy, Pause, Pencil, Play, RotateCcw, SquareTerminal, Trash2 } from "lucide-react";
 import { isLiveRun, isTerminalRun } from "../../model/runStatus";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import { ExtensionMenuGroups } from "../../../shared/extensions/ExtensionActions";
@@ -18,6 +18,7 @@ export type RunRowMenuPane = Pick<
   | "handlePause"
   | "handleResume"
   | "setConfirmRetryAll"
+  | "handleArchive"
   | "setConfirmCleanup"
   | "setConfirmForget"
   | "runShell"
@@ -47,6 +48,8 @@ export default function RunRowMenu({
   canResume,
   canRetryAll,
   canCleanup,
+  archiving,
+  archiveRefused,
   canForget,
   refused,
 }: {
@@ -57,14 +60,25 @@ export default function RunRowMenu({
   canResume: boolean;
   canRetryAll: boolean;
   canCleanup: boolean;
+  /** Its archive is under way: the entry does nothing more. */
+  archiving: boolean;
+  /** Why it cannot be archived (a finished Run's live child, the caller's right), or `undefined`. */
+  archiveRefused?: string;
   /** An archived Run: Forget applies. */
   canForget: boolean;
   /** CORE-42, CORE-205: the gestures the caller may not make, and why. */
   refused: RunRowRefusals;
 }) {
-  const { startRename, handlePause, handleResume, setConfirmRetryAll, setConfirmCleanup, setConfirmForget, runShell } =
-    pane;
+  const {
+    startRename, handlePause, handleResume, setConfirmRetryAll, handleArchive, setConfirmCleanup, setConfirmForget, runShell,
+  } = pane;
+  const live = isLiveRun(run.status);
   const isArchived = run.status === "archived";
+  const archiveFromMenu = (byKeyboard: boolean) => {
+    void handleArchive(run.run_id, { byKeyboard });
+    // The menu closes without giving the focus back: a keyboard user keeps their place in the list.
+    if (byKeyboard) setTimeout(() => focusRow(run.run_id), 0);
+  };
   const label = run.name || run.run_id;
   const extra = useMemo(() => ({ entity: runEntity(run) }), [run]);
   const reasons = reasonsOf(
@@ -72,7 +86,7 @@ export default function RunRowMenu({
     canPause && refused.pause,
     canResume && refused.resume,
     canRetryAll && refused.retryAll,
-    canCleanup && refused.cleanup,
+    canCleanup && archiveRefused,
     canForget && refused.forget,
   );
   return (
@@ -113,13 +127,18 @@ export default function RunRowMenu({
       {(canCleanup || canForget) && <DropdownMenuSeparator />}
       {canCleanup && (
         <RowMenuItem
-          variant="destructive"
+          // Nothing is lost of a finished Run: only what stops a live one is red.
+          variant={live ? "destructive" : "default"}
           data-testid="run-menu-cleanup"
           data-run-id={run.run_id}
-          disabledReason={refused.cleanup}
-          onClick={() => setConfirmCleanup({ runId: run.run_id, status: run.status })}
+          disabled={archiving}
+          disabledReason={archiveRefused}
+          onClick={(e) => {
+            if (live) setConfirmCleanup(run.run_id);
+            else archiveFromMenu(e.detail === 0);
+          }}
         >
-          <Trash2 /> {isLiveRun(run.status) ? "Stop and archive" : "Cleanup"}
+          <Archive /> {live ? "Stop and archive" : "Archive"}
         </RowMenuItem>
       )}
       {canForget && (
@@ -134,6 +153,10 @@ export default function RunRowMenu({
       )}
     </RowMenu>
   );
+}
+
+function focusRow(runId: string) {
+  document.querySelector<HTMLElement>(`aside [data-run-row="${CSS.escape(runId)}"]`)?.focus({ preventScroll: true });
 }
 
 /** A row's Run, as its menu's context hands it over. */

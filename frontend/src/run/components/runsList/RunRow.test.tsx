@@ -19,7 +19,7 @@ import RunTreeList from "./RunTreeList";
 import { resetAppearance } from "../../../hooks/useAppearance";
 import { ELEMENTS_STORAGE_KEY } from "../../../lib/appearance";
 import { exactDate } from "../../../shared/ui/kit/relativeDateFormat";
-import { archiveRun, resetArchiving } from "../../store/runsList/archivingRuns";
+import { archiveRuns, resetArchiving } from "../../store/runsList/archivingRuns";
 import { resetOperations } from "../../../shared/http/operations";
 import { resetToasts, useToasts } from "../../../shared/ui/toast";
 import { consumeTerminalFocus, resetTerminalFocusIntent } from "../../../session/model/terminalFocusIntent";
@@ -234,7 +234,7 @@ describe("a Run's row", () => {
     const bar = (id: string) => within(row(id)).getByTestId("run-row-actions");
     expect(within(bar("a")).getByRole("button", { name: "Pause" })).toBeInTheDocument();
     expect(within(bar("b")).getByRole("button", { name: "Resume" })).toBeInTheDocument();
-    expect(within(bar("c")).getByRole("button", { name: "Retry all" })).toBeInTheDocument();
+    expect(within(bar("c")).getByRole("button", { name: "Archive" })).toBeInTheDocument();
     for (const id of ["a", "b", "c"]) {
       expect(within(bar(id)).getAllByRole("button")).toHaveLength(2);
       expect(within(bar(id)).getByTestId("run-row-menu")).toBeInTheDocument();
@@ -275,6 +275,7 @@ describe("a Run's row", () => {
 });
 
 describe("a Run's row while it is archived (CORE-378)", () => {
+  const R1 = [{ id: "r1", label: "Add a product search", family: ["r1"] }];
   function holdArchive(): { answer: (r: Response) => void } {
     let answer!: (r: Response) => void;
     const base = vi.mocked(fetch).getMockImplementation()!;
@@ -288,7 +289,7 @@ describe("a Run's row while it is archived (CORE-378)", () => {
   it("waits, dimmed, a spinner for its status and « archiving » for its date", async () => {
     holdArchive();
     mount([entry({})]);
-    act(() => void archiveRun("r1").catch(() => {}));
+    act(() => void archiveRuns(R1));
     const r = row("r1");
     expect(r).toHaveAttribute("data-archiving");
     expect(within(r).getByTestId("run-archiving-spinner")).toBeInTheDocument();
@@ -300,9 +301,9 @@ describe("a Run's row while it is archived (CORE-378)", () => {
   it("comes back on a refusal, the daemon's message in a toast", async () => {
     const held = holdArchive();
     mount([entry({})]);
-    let failed: Promise<void>;
+    let failed: Promise<unknown>;
     act(() => {
-      failed = archiveRun("r1").catch(() => {});
+      failed = archiveRuns(R1);
     });
     await waitFor(() => expect(row("r1")).toHaveAttribute("data-archiving"));
     await act(async () => {

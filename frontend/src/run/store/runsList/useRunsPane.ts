@@ -43,7 +43,7 @@ export function useRunsPane({
   /** The selected Run is archived: the section Archived opens on it. */
   selectedRunArchived?: boolean;
 }) {
-  const actions = useRunRowActions(onSelectRun);
+  const actions = useRunRowActions(onSelectRun, runs);
 
   // #577 — multi-select. The per-tab sets live in the shared store (so a tab's
   // count survives a switch as its badge); the pending bulk action is local.

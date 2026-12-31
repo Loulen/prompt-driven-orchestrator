@@ -82,14 +82,21 @@ export function useRunTreeView(
   const [archivedOpen, setArchivedOpen] = useState(() => selectedArchivedId !== null);
   // Opened by a search alone (below): what the end of that search folds again.
   const [openedBySearch, setOpenedBySearch] = useState(false);
-  // Auto-expand when the selected-archived run *changes* (a live run archived
-  // mid-session while selected, or selecting a different archived run). React's
-  // reset-on-prop pattern fires the reveal once per transition, so a later
-  // chevron collapse sticks. Force-open only; never force-close.
+  // The selected Run as the list held it since its selection: archived from
+  // there, it stays on screen and the list does not move (CORE-773).
+  const [listedSelection, setListedSelection] = useState<string | null>(null);
+  const selectionListed =
+    selectedRunId !== null && runs.some((r) => r.run_id === selectedRunId && !isInArchivedSection(r));
+  if (selectionListed ? listedSelection !== selectedRunId : listedSelection !== null && listedSelection !== selectedRunId)
+    setListedSelection(selectionListed ? selectedRunId : null);
+  // Auto-expand when the selection *changes* to an archived Run (a link, a
+  // notification). React's reset-on-prop pattern fires the reveal once per
+  // transition, so a later chevron collapse sticks. Force-open only; never
+  // force-close.
   const [prevSelectedArchivedId, setPrevSelectedArchivedId] = useState(selectedArchivedId);
   if (prevSelectedArchivedId !== selectedArchivedId) {
     setPrevSelectedArchivedId(selectedArchivedId);
-    if (selectedArchivedId !== null) {
+    if (selectedArchivedId !== null && selectedArchivedId !== listedSelection) {
       setArchivedOpen(true);
       // A Run selected in it keeps it open past the search.
       setOpenedBySearch(false);

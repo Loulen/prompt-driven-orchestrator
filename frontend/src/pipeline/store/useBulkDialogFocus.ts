@@ -85,7 +85,8 @@ export function useBulkDialogFocus(boxRef: RefObject<HTMLElement | null>, phase:
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
-    const pane = boxRef.current?.closest(".lp-pane") ?? null;
+    // Drawn out of the list it is about (over the whole app): the left panel's.
+    const pane = boxRef.current?.closest(".lp-pane") ?? document.querySelector("aside .lp-pane");
     focusSafe.current();
     return () => giveFocusBack(opener, pane);
   }, [boxRef]);

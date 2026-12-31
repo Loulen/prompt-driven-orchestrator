@@ -15,7 +15,7 @@ export function archiveRefusal(
   return {
     isRefused: (cause) => workNotRetainedOf(cause) !== null,
     doneWord: "archived",
-    render: (refused) => <RefusedArchives refused={refused} nameOf={nameOf} />,
+    render: (refused) => <RefusedArchives refused={refused} nameOf={nameOf} staySelected />,
     overrideLabel: "Archive anyway",
     overrideRunningLabel: "Archiving",
     override: force,

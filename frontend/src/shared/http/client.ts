@@ -221,6 +221,8 @@ export interface RequestOpts {
   /** A refusal the caller says itself, told apart by its body (a `409
    *  work_not_retained` the archive dialog reopens on): not toasted. */
   quietIf?: (error: unknown) => boolean;
+  /** The caller says the outcome itself, the success as any failure: no toast. */
+  saidByCaller?: boolean;
   /**
    * Let the request outlive the document (#594). A normal `fetch` started while
    * the page is unloading is cancelled with it, so the assistant's reap on
@@ -263,13 +265,15 @@ export async function request<T = unknown>(
           .catch(() => undefined);
         end(new ApiError(apiErrorMessage(errBody, `${opts.label ?? `${method} ${path}`} failed: ${resp.status}`)));
       }
-    } else end();
+    } else end(undefined, opts.saidByCaller);
     return result;
   } catch (error) {
     const status = error instanceof ApiError ? error.status : undefined;
     end(
       error,
-      (status !== undefined && (opts.quietOn ?? []).includes(status)) || (opts.quietIf?.(error) ?? false),
+      opts.saidByCaller ||
+        (status !== undefined && (opts.quietOn ?? []).includes(status)) ||
+        (opts.quietIf?.(error) ?? false),
     );
     throw error;
   }

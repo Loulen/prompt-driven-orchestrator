@@ -87,7 +87,8 @@ Features validated while crossing the tour:
    **status icon** (the card explains the shapes and draws four Status icons: a check, a turning
    circle, a question mark, a cross; no colour is named; its footer says « Hover the status icon of
    your Run », and hovering it moves on), read *Each Run has its worktree*, **archive** the Run
-   (its row's ⋯ › Cleanup, then confirm; the row moves to the Archived section), open **Triggers** (the example Trigger is listed) and **Pipelines**
+   (hover its row, click **Archive**: no dialog, the row waits, a message says « 1 run archived », the
+   card stops for `Next` on the folded Archived section), open **Triggers** (the example Trigger is listed) and **Pipelines**
    (`tutorial-overview` is listed, without a reload), then Settings and Stats, lit but not opened.
    The gestures advance on the observed state — and stop for `Next` when the card has something new
    to say; the rest take `Next`. There is no `Previous` on the first card. **On *The left panel*,

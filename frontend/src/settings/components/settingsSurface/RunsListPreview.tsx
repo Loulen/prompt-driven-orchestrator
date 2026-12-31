@@ -24,6 +24,7 @@ function previewPane(runs: RunListEntry[], expanded: ReadonlySet<string>): RunRo
     handleResume: async () => {},
     setConfirmRetryAll: nothing,
     setConfirmForget: nothing,
+    handleArchive: async () => {},
     setConfirmCleanup: nothing,
     runsScrollRef: createRef<HTMLDivElement>(),
     selectRange: nothing,

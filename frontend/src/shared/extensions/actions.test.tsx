@@ -267,7 +267,7 @@ describe("the « ⋯ » menu of a Run's row (run/item/menu)", () => {
       "Do a",
       "Do b",
       "Do c",
-      "Cleanup",
+      "Archive",
     ]);
     expect(within(screen.getByTestId("extension-menu-run/item/menu-first")).getByText("First")).toBeInTheDocument();
     expect(within(screen.getByTestId("extension-menu-run/item/menu-second")).getByText("Second")).toBeInTheDocument();
@@ -322,7 +322,7 @@ describe("the « ⋯ » menu of a Run's row (run/item/menu)", () => {
     expect(pane.handlePause).toHaveBeenCalledWith("r1");
     fireEvent.click(screen.getByTestId("run-row-menu"));
     fireEvent.click(await screen.findByTestId("run-menu-cleanup"));
-    expect(pane.setConfirmCleanup).toHaveBeenCalledWith({ runId: "r1", status: "running" });
+    expect(pane.setConfirmCleanup).toHaveBeenCalledWith("r1");
     expect(screen.queryByTestId("run-menu-retry-all")).toBeNull();
   });
 });

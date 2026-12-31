@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { runBulk, type BulkItem, type BulkItemResult, type BulkOutcome } from "../../lib/bulk";
-import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
-import FramedDialog from "../../shared/ui/FramedDialog";
 import { Button } from "../../shared/ui/kit";
-import { useBulkDialogFocus } from "../store/useBulkDialogFocus";
+import BulkDialogFrame from "./BulkDialogFrame";
 
 /**
  * A refusal the user may override, told apart from a failure in the result:
@@ -77,7 +75,7 @@ type Phase = "confirm" | "running" | "result";
  * (mount == active), so no `open` prop is needed. A `refusal` keeps the
  * failures the user may override apart (« 2 archived, 2 refused »), with an
  * override acting on them only. The focus lives in it while it is open, first on
- * Cancel or Close, never on what destroys (`useBulkDialogFocus`).
+ * Cancel or Close, never on what destroys (`BulkDialogFrame`).
  */
 export default function BulkActionModal({
   title,
@@ -170,116 +168,86 @@ export default function BulkActionModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    function handleKey(e: KeyboardEvent) {
-      // Escape aborts the confirm and dismisses the result — never mid-run.
-      if (e.key === "Escape" && phase !== "running") onClose();
-    }
-    document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
-  }, [phase, onClose]);
-
   const shownTitle =
     phase === "result" && outcome
       ? resultTitle(outcome, refused, refusal)
       : phase === "running"
         ? `${overriding && refusal ? refusal.overrideRunningLabel : runningLabel}…`
         : title;
-  const backdrop = useBackdropDismiss(onClose, phase !== "running");
-  const boxRef = useRef<HTMLDivElement>(null);
-  const onKeyDown = useBulkDialogFocus(boxRef, phase);
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim"
-      data-testid="bulk-action-backdrop"
-      {...backdrop}
-      onKeyDown={onKeyDown}
-      // A press on the backdrop does not take the focus out of the dialog.
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) e.preventDefault();
-      }}
-    >
-      <FramedDialog
-        size={refusal ? "m" : "s"}
-        frameKey="bulk-action"
-        boxRef={boxRef}
-        role="dialog"
-        aria-modal="true"
-        tabIndex={-1}
-        aria-label={shownTitle}
-        onClick={(e) => e.stopPropagation()}
-        data-testid="bulk-action-modal"
-        icon={(phase === "confirm" && destructive) || phase === "result" ? <AlertTriangle size={14} className="shrink-0 text-st-failed" aria-hidden /> : undefined}
-        title={shownTitle}
-        onClose={onClose}
-        closeDisabledReason={phase === "running" ? "Wait for the end of the batch" : undefined}
-        bodyClassName="text-sm"
-        actions={
-          phase === "confirm" ? (
-            <>
-              <button
-                onClick={onClose}
-                data-autofocus
-                data-testid="bulk-cancel"
-                className="cursor-pointer rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={begin}
-                data-testid="bulk-confirm"
-                className={`cursor-pointer rounded-md px-3 py-1.5 text-primary-ink transition-colors ${
-                  destructive ? "bg-st-failed hover:bg-st-failed/80" : "bg-primary text-primary-ink hover:bg-primary-hi"
-                } text-xs`}
-              >
-                {confirmLabel}
-              </button>
-            </>
-          ) : phase === "result" && outcome ? (
-            <>
-              <Button size="sm" onClick={onClose} data-autofocus data-testid="bulk-result-close">
-                Close
+    <BulkDialogFrame
+      title={shownTitle}
+      phase={phase}
+      size={refusal ? "m" : "s"}
+      alert={(phase === "confirm" && destructive) || phase === "result"}
+      // Escape and the backdrop abort the confirm and dismiss the result, never mid-run.
+      lockedReason={phase === "running" ? "Wait for the end of the batch" : undefined}
+      onClose={onClose}
+      actions={
+        phase === "confirm" ? (
+          <>
+            <button
+              onClick={onClose}
+              data-autofocus
+              data-testid="bulk-cancel"
+              className="cursor-pointer rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={begin}
+              data-testid="bulk-confirm"
+              className={`cursor-pointer rounded-md px-3 py-1.5 text-primary-ink transition-colors ${
+                destructive ? "bg-st-failed hover:bg-st-failed/80" : "bg-primary text-primary-ink hover:bg-primary-hi"
+              } text-xs`}
+            >
+              {confirmLabel}
+            </button>
+          </>
+        ) : phase === "result" && outcome ? (
+          <>
+            <Button size="sm" onClick={onClose} data-autofocus data-testid="bulk-result-close">
+              Close
+            </Button>
+            {refusal && refused.length > 0 && !overriding && (
+              <Button tone="danger" size="sm" onClick={override} data-testid="bulk-override">
+                {refusal.overrideLabel} ({refused.length})
               </Button>
-              {refusal && refused.length > 0 && !overriding && (
-                <Button tone="danger" size="sm" onClick={override} data-testid="bulk-override">
-                  {refusal.overrideLabel} ({refused.length})
-                </Button>
-              )}
-            </>
-          ) : undefined
-        }
-      >
-        {phase === "confirm" && <div className="text-text-3 text-xs">{description}</div>}
+            )}
+          </>
+        ) : undefined
+      }
+    >
+      {phase === "confirm" && <div className="text-text-3 text-xs">{description}</div>}
 
-        {phase === "running" && (
-          <div className="flex flex-col items-center gap-3 py-2" data-testid="bulk-progress">
-            <Loader2 size={20} className="animate-spin text-primary" />
-            <div className="text-text-2 text-sm">
-              {overriding && refusal ? refusal.overrideRunningLabel : runningLabel}… {progress.done}/{progress.total}
-            </div>
+      {phase === "running" && (
+        <div className="flex flex-col items-center gap-3 py-2" data-testid="bulk-progress">
+          <Loader2 size={20} className="animate-spin text-primary" />
+          <div className="text-text-2 text-sm">
+            {overriding && refusal ? refusal.overrideRunningLabel : runningLabel}… {progress.done}/{progress.total}
           </div>
-        )}
+        </div>
+      )}
 
-        {phase === "result" && refusal && refused.length > 0 && (
-          <div className="flex flex-col gap-2" data-testid="bulk-refused">
-            {refusal.render(refused)}
-          </div>
-        )}
+      {phase === "result" && refusal && refused.length > 0 && (
+        <div className="flex flex-col gap-2" data-testid="bulk-refused">
+          {refusal.render(refused)}
+        </div>
+      )}
 
-        {phase === "result" && plainFailures.length > 0 && (
-          <ul
-            className="m-0 max-h-40 overflow-y-auto rounded border border-st-failed/40 bg-st-failed/10 px-2 py-1.5 text-text-2 text-xs"
-            data-testid="bulk-failures"
-          >
-            {plainFailures.map((f) => (
-              <li key={f.id} className="truncate">
-                <span className="font-medium text-text">{f.label}</span>
-                {f.error ? <span className="text-text-3"> — {f.error}</span> : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </FramedDialog>
-    </div>
+      {phase === "result" && plainFailures.length > 0 && (
+        <ul
+          className="m-0 max-h-40 overflow-y-auto rounded border border-st-failed/40 bg-st-failed/10 px-2 py-1.5 text-text-2 text-xs"
+          data-testid="bulk-failures"
+        >
+          {plainFailures.map((f) => (
+            <li key={f.id} className="truncate">
+              <span className="font-medium text-text">{f.label}</span>
+              {f.error ? <span className="text-text-3"> — {f.error}</span> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </BulkDialogFrame>
   );
 }

@@ -1,0 +1,8 @@
+---
+level: minor
+---
+
+- A finished Run is archived in one click: "Archive" shows on hover of its row, and in its menu in place of "Cleanup". Nothing is asked first: the row waits, then a message says "1 run archived" (its finished child runs counted), with "Show", which opens the section Archived. "Retry all" moves to the row's menu.
+- A dialog opens only when the work of the Run would be lost: it names that work, with the focus on Cancel and "Archive anyway". While you type, or while another dialog is open, a message waits instead, with "Review".
+- A finished Run with a live child run says why it cannot be archived yet. "Stop and archive" keeps its confirmation.
+- Archiving the Run on screen no longer unfolds the section Archived. When a row leaves, the keyboard goes on from the next one.

@@ -1,4 +1,3 @@
-import { isLiveRun } from "../../model/runStatus";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import { cascadeImpact } from "../../model/runTree";
 import CleanupConfirmModal from "../CleanupConfirmModal";
@@ -18,7 +17,7 @@ interface Props {
  */
 export default function RunsModals({ pane, runs }: Props) {
   const {
-    confirmCleanup, setConfirmCleanup, handleCleanup, confirmForget, setConfirmForget, handleForget,
+    confirmCleanup, setConfirmCleanup, handleArchive, confirmForget, setConfirmForget, handleForget,
     runShell, confirmRetryAll, setConfirmRetryAll,
     handleRetryAll,
   } = pane;
@@ -26,15 +25,11 @@ export default function RunsModals({ pane, runs }: Props) {
     <>
       {confirmCleanup && (
         <CleanupConfirmModal
-          key={`${confirmCleanup.runId}-${confirmCleanup.refused ? "refused" : "check"}`}
-          runId={confirmCleanup.runId}
-          isLive={
-            isLiveRun(confirmCleanup.status)
-          }
-          cascade={cascadeImpact(runs, [confirmCleanup.runId])}
-          refused={confirmCleanup.refused}
+          key={confirmCleanup}
+          runId={confirmCleanup}
+          cascade={cascadeImpact(runs, [confirmCleanup])}
           nameOf={(id) => runs.find((r) => r.run_id === id)?.name}
-          onConfirm={(force) => handleCleanup(confirmCleanup.runId, confirmCleanup.status, force)}
+          onConfirm={(force) => handleArchive(confirmCleanup, { force })}
           onCancel={() => setConfirmCleanup(null)}
         />
       )}

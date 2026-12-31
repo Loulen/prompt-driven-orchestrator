@@ -2,7 +2,8 @@
  * Transient messages at the bottom right of the window, one line each: the
  * kind's icon in its status colour, the text, an action, the close. Each goes
  * away after a few seconds (counted again once the pointer leaves it, so a
- * text cut short can be read in its tooltip), or on its ✕. A toast may carry a title and one
+ * text cut short can be read in its tooltip), or on its ✕; a persistent one only on its action
+ * or its ✕. A toast may carry a title and one
  * action button (« Take control »). The extensions post theirs through
  * `toast()` of `@pdo/extension-ui`, into the same stack.
  */
@@ -26,6 +27,8 @@ export interface Toast {
   /** The full text, in its tooltip, when `message` is its summary. */
   detail?: string;
   action?: ToastAction;
+  /** It has no lifetime: it stays until its action or its ✕. Internal to the core. */
+  persistent?: boolean;
 }
 
 interface ToastsState {
@@ -59,7 +62,7 @@ export const useToasts = create<ToastsState>((set) => ({
   },
   hold: stopTimer,
   release: (id) => {
-    if (useToasts.getState().toasts.some((t) => t.id === id)) startTimer(id);
+    if (useToasts.getState().toasts.some((t) => t.id === id && !t.persistent)) startTimer(id);
   },
 }));
 
@@ -68,11 +71,21 @@ export function toast(message: string, kind: ToastKind = "info"): void {
   showToast({ message, kind });
 }
 
-/** Show a toast with a title and an action, for a few seconds. */
-export function showToast(toast: Omit<Toast, "id">): void {
-  const id = nextId++;
-  useToasts.setState((s) => ({ toasts: [...s.toasts, { ...toast, id }] }));
-  startTimer(id);
+/**
+ * Show a toast with a title and an action, for a few seconds (`persistent`:
+ * until it is acted on or dismissed). `replaces`: the toast it takes the place
+ * of, when that one is still on screen. Hands back its id.
+ */
+export function showToast(toast: Omit<Toast, "id">, { replaces }: { replaces?: number } = {}): number {
+  const shown: Toast = { ...toast, id: nextId++ };
+  if (replaces !== undefined) stopTimer(replaces);
+  useToasts.setState((s) => ({
+    toasts: s.toasts.some((t) => t.id === replaces)
+      ? s.toasts.map((t) => (t.id === replaces ? shown : t))
+      : [...s.toasts, shown],
+  }));
+  if (!shown.persistent) startTimer(shown.id);
+  return shown.id;
 }
 
 /** Drop every toast (tests). */

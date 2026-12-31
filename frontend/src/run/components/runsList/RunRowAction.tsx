@@ -1,4 +1,4 @@
-import { AlertTriangle, Pause, Play, RotateCcw, Trash2 } from "lucide-react";
+import { AlertTriangle, Archive, Pause, Play, RotateCcw, Trash2 } from "lucide-react";
 import type { ArchiveIncomplete } from "../../../shared/generated/ArchiveIncomplete";
 import { Tooltip } from "../../../shared/ui/kit";
 import { RowAction } from "../../../shared/ui/leftList/HoverBar";
@@ -9,7 +9,6 @@ export interface RowRefusals {
   cleanup?: string;
   pause?: string;
   resume?: string;
-  retryAll?: string;
   forget?: string;
 }
 
@@ -19,33 +18,48 @@ interface Props {
   incomplete?: ArchiveIncomplete;
   canPause: boolean;
   canResume: boolean;
-  canRetryAll: boolean;
+  /** A finished Run, not archived yet. */
+  canArchive: boolean;
+  /** Its archive is under way: a spinner, inert. */
+  archiving: boolean;
+  /** Why it cannot be archived: a child Run still live, else the caller's right. */
+  archiveRefused?: string;
   canForget: boolean;
   refused: RowRefusals;
   onPause: () => void;
   onResume: () => void;
-  onRetryAll: () => void;
+  onArchive: (byKeyboard: boolean) => void;
   onForget: () => void;
 }
 
 /**
  * The one action of a row's hover bar its status calls for: Pause, Resume,
- * Retry all, « Retry archive cleanup » on an incomplete archive (the
+ * Archive on a finished Run, « Retry archive cleanup » on an incomplete archive (the
  * archive's right), or Forget on another archived Run.
  */
 export default function RunRowAction({
-  runId, incomplete, canPause, canResume, canRetryAll, canForget, refused, onPause, onResume, onRetryAll, onForget,
+  runId, incomplete, canPause, canResume, canArchive, archiving, archiveRefused, canForget, refused, onPause, onResume, onArchive, onForget,
 }: Props) {
   const retrying = useRetryingTeardown(runId);
+  if (archiving) {
+    return <RowAction icon={Archive} label="Archiving…" testId="archive-run-button" busy onClick={() => {}} />;
+  }
   if (canPause) {
     return <RowAction icon={Pause} label="Pause" testId="pause-run-button" disabledReason={refused.pause} onClick={onPause} />;
   }
   if (canResume) {
     return <RowAction icon={Play} label="Resume" testId="resume-run-button" disabledReason={refused.resume} onClick={onResume} />;
   }
-  if (canRetryAll) {
+  if (canArchive) {
     return (
-      <RowAction icon={RotateCcw} label="Retry all" testId="retry-all-button" disabledReason={refused.retryAll} onClick={onRetryAll} />
+      <RowAction
+        icon={Archive}
+        label="Archive"
+        testId="archive-run-button"
+        disabledReason={archiveRefused}
+        // A click made with Enter or Space has no pointer: its detail is 0.
+        onClick={(e) => onArchive(e.detail === 0)}
+      />
     );
   }
   if (incomplete) {

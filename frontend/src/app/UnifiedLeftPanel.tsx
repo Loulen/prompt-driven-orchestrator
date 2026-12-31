@@ -11,6 +11,7 @@ import { useEditStore } from "../pipeline/store/editStore";
 import { useSelectionStore } from "../stores/selectionStore";
 import RunsPane from "../run/components/runsList/RunsPane";
 import RunsModals from "../run/components/runsList/RunsModals";
+import { useArchivedShown } from "../run/store/runsList/useArchivedShown";
 import { useRunsPane } from "../run/store/runsList/useRunsPane";
 import { LeftTabsProvider, type LeftTab as LeftTabItem } from "../shared/ui/leftTabs";
 import LeftPaneBar from "../shared/ui/LeftPaneBar";
@@ -107,6 +108,16 @@ export default function UnifiedLeftPanel({
     triggers,
     selectedRunArchived,
   });
+  // CORE-773: « Show », at the end of an archive, whatever the tab shown.
+  const { setArchivedOpen, runsScrollRef, archived } = runsPane;
+  useArchivedShown(
+    () => {
+      setActiveTab("runs");
+      setArchivedOpen(true);
+    },
+    runsScrollRef,
+    archived,
+  );
 
   // #577 — per-tab selection counts, for the dot left on the tab you switch away
   // from (so an in-flight selection is never silently lost).

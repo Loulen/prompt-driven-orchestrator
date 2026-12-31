@@ -1,26 +1,37 @@
 /**
- * The Runs whose archive is under way: their confirmation closed at once
- * (`closeOnConfirm`), their row waits (dimmed, a spinner for its status,
- * « archiving ») until the daemon's event moves it to Archived. A failure
- * gives the row back; the failure itself is the operation's toast.
+ * The one way the page archives Runs (CORE-771): a row, its menu, « Stop and
+ * archive », and any gesture that takes several Runs. From the click, the row
+ * of every Run that leaves waits (dimmed, a spinner for its status,
+ * « archiving ») until the daemon's event moves it to Archived. A failure or a
+ * refusal gives the rows back. What came out of it is said by
+ * `archiveOutcome.ts`, once per gesture.
  */
 import { useEffect } from "react";
 import { create } from "zustand";
+import { runBulk } from "../../../lib/bulk";
 import { cleanupRun } from "../../api/commands";
+import type { ArchiveRoot } from "../../model/archiveRoots";
+import { workNotRetainedOf } from "../../model/retainedWork";
+import { dropReviews, sayArchiveOutcome, type ArchiveOutcome } from "./archiveOutcome";
 
 interface ArchivingState {
-  ids: ReadonlySet<string>;
+  /** The Runs whose row waits, and whether their gesture was made with the keyboard. */
+  waiting: ReadonlyMap<string, { byKeyboard: boolean }>;
 }
 
-export const useArchivingStore = create<ArchivingState>(() => ({ ids: new Set<string>() }));
+const useArchivingStore = create<ArchivingState>(() => ({ waiting: new Map() }));
 
-function mark(runId: string, on: boolean) {
+function giveBack(ids: readonly string[]) {
   useArchivingStore.setState((s) => {
-    const ids = new Set(s.ids);
-    if (on) ids.add(runId);
-    else ids.delete(runId);
-    return { ids };
+    const waiting = new Map(s.waiting);
+    for (const id of ids) waiting.delete(id);
+    return { waiting };
   });
+}
+
+/** The wait of the row of `runId`, or `undefined`: how its gesture was made. */
+export function archivingOf(runId: string): { byKeyboard: boolean } | undefined {
+  return useArchivingStore.getState().waiting.get(runId);
 }
 
 /**
@@ -28,38 +39,59 @@ function mark(runId: string, on: boolean) {
  * drawn archived. Once the daemon's event makes it archived, the wait ends.
  */
 export function useRowArchiving(runId: string, isArchived: boolean): boolean {
-  const marked = useArchivingStore((s) => s.ids.has(runId));
+  const marked = useArchivingStore((s) => s.waiting.has(runId));
   useEffect(() => {
-    if (isArchived && marked) archiveSettled(runId);
+    if (isArchived && marked) giveBack([runId]);
   }, [isArchived, marked, runId]);
   return marked && !isArchived;
 }
 
 /**
- * Archive `runId`, its row waiting meanwhile. The request is an Opération en
- * cours (the status bar counts it, its failure is toasted with the daemon's
- * message). A success leaves the row waiting until the daemon's event makes it
- * archived — its mark is then cleared when the row is drawn archived — a
- * failure gives it back. `force` archives a work not retained anyway. Hands
- * back the request's promise, its rejection included.
+ * Archive `roots` (`archiveRoots`), one request each, one after the other. A
+ * Run that already waits is not sent again. `force` loses the work the daemon
+ * refused to lose. Never rejects: the outcome is said on screen, then handed
+ * back.
  */
-export function archiveRun(runId: string, opts: { force?: boolean } = {}): Promise<void> {
-  mark(runId, true);
-  return cleanupRun(runId, opts).then(
-    () => undefined,
-    (error: unknown) => {
-      mark(runId, false);
-      throw error;
+export async function archiveRuns(
+  roots: readonly ArchiveRoot[],
+  { force = false, byKeyboard = false }: { force?: boolean; byKeyboard?: boolean } = {},
+): Promise<ArchiveOutcome> {
+  const { waiting } = useArchivingStore.getState();
+  const taken = roots
+    .filter((root) => !waiting.has(root.id))
+    // A child already on its way out is said by its own gesture.
+    .map((root) => ({ ...root, family: root.family.filter((id) => !waiting.has(id)) }));
+  if (taken.length === 0) return { archived: [], refused: [], failed: [] };
+  useArchivingStore.setState((s) => {
+    const next = new Map(s.waiting);
+    for (const id of taken.flatMap((root) => root.family)) next.set(id, { byKeyboard });
+    return { waiting: next };
+  });
+  dropReviews(taken.map((root) => root.id));
+
+  const familyOf = new Map(taken.map((root) => [root.id, root.family]));
+  const settled = await runBulk(
+    taken.map(({ id, label }) => ({ id, label })),
+    async (id) => {
+      try {
+        await cleanupRun(id, { force, saidByCaller: true });
+      } catch (error) {
+        giveBack(familyOf.get(id) ?? [id]);
+        throw error;
+      }
     },
   );
-}
-
-/** The row of `runId` is drawn archived: its wait is over. */
-export function archiveSettled(runId: string): void {
-  if (useArchivingStore.getState().ids.has(runId)) mark(runId, false);
+  const refused = settled.failed.filter((item) => workNotRetainedOf(item.cause) !== null);
+  const outcome: ArchiveOutcome = {
+    archived: settled.succeeded.flatMap((item) => familyOf.get(item.id) ?? [item.id]),
+    refused,
+    failed: settled.failed.filter((item) => !refused.includes(item)),
+  };
+  sayArchiveOutcome(outcome);
+  return outcome;
 }
 
 /** Forget every wait (tests). */
 export function resetArchiving(): void {
-  useArchivingStore.setState({ ids: new Set<string>() });
+  useArchivingStore.setState({ waiting: new Map() });
 }

@@ -281,9 +281,14 @@
     flex: none;
     color: var(--color-st-failed);
   }
-  /* CORE-378: its archive is under way, its confirmation already closed. */
-  .lp-row[data-archiving] {
+  /* CORE-378: its archive is under way. */
+  .lp-row[data-archiving] > :is(.lp-lead, .lp-l1, .lp-l2) {
     opacity: 0.5;
+  }
+  /* Its button waits too, a spinner at full strength in place of its icon. */
+  .lp-hover .d-icon[aria-busy="true"] {
+    opacity: 1;
+    cursor: default;
   }
   .lp-row[data-archiving] .lp-name {
     color: var(--text-3);
@@ -410,6 +415,14 @@
     height: 16px;
     border: 0;
     background: var(--primary);
+  }
+  /* While its archive is under way, its spinner wins over the ring, hovered or
+     ticked or not (CORE-773). */
+  .lp-row[data-archiving] .lp-mark .lp-mark__glyph {
+    visibility: visible;
+  }
+  .lp-row[data-archiving] .lp-mark .lp-mark__box {
+    display: none;
   }
   .lp-mark:focus-visible {
     outline: 1px solid var(--focus-ring);

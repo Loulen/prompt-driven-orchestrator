@@ -146,8 +146,12 @@ export function retryAll(runId: string): Promise<CreateRunResponse> {
  * daemon first checks their work is retained: a refusal (`409
  * work_not_retained`) is the caller's to say (the archive dialog reopens on
  * it), never toasted. `force` archives anyway, losing that work.
+ * `saidByCaller`: the caller says every outcome, nothing is toasted here.
  */
-export function cleanupRun(runId: string, opts: { force?: boolean } = {}): Promise<void> {
+export function cleanupRun(
+  runId: string,
+  opts: { force?: boolean; saidByCaller?: boolean } = {},
+): Promise<void> {
   return request<void>(
     "POST",
     `/runs/${encodeURIComponent(runId)}/commands`,
@@ -157,6 +161,7 @@ export function cleanupRun(runId: string, opts: { force?: boolean } = {}): Promi
       label: "Archiving run",
       done: "Run archived",
       quietIf: (error) => workNotRetainedOf(error) !== null,
+      saidByCaller: opts.saidByCaller,
     },
   );
 }

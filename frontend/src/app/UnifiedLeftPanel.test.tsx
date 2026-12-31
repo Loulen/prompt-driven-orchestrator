@@ -1016,20 +1016,17 @@ describe("UnifiedLeftPanel archived section (#136, CORE-377)", () => {
     expect(await screen.findByText("Archived One")).toBeInTheDocument();
   });
 
-  it("auto-expands when the selected run is archived mid-session", async () => {
+  it("stays folded when the selected run is archived mid-session (CORE-773)", async () => {
     daemon.archived = [archived];
     const { rerender } = render(<UnifiedLeftPanel runs={[active]} selectedRunId="run-active" {...props} />);
     await screen.findByTestId("run-archived-chevron");
-    // Section collapsed to start (selected run is active): old archived row hidden.
-    expect(screen.queryByText("Archived One")).not.toBeInTheDocument();
 
-    // The selected run flips to archived: it leaves the list for the daemon's section.
+    // The selected run flips to archived: it leaves the list for the daemon's section, on screen still.
     daemon.archived = [{ ...active, status: "archived" }, archived];
     rerender(<UnifiedLeftPanel runs={[]} selectedRunId="run-active" selectedRunArchived {...props} />);
-
-    // The transition force-opens the section — the previously-hidden row appears.
-    expect(await screen.findByText("Archived One")).toBeInTheDocument();
-    expect(screen.getByText("Active One")).toBeInTheDocument();
+    act(() => announceArchivedRunsChanged());
+    await waitFor(() => expect(screen.getByTestId("run-archived-count")).toHaveTextContent("2"));
+    expect(screen.queryByText("Archived One")).not.toBeInTheDocument();
   });
 
   it("stays collapsible while a selected archived run is present (anti-dead-lock, decision 4)", async () => {
@@ -1965,16 +1962,28 @@ describe("UnifiedLeftPanel — run-level controls (#110)", () => {
       "archived",
     ];
 
-    it.each(VISIBLE)("renders the retry-all button for a %s run", (status) => {
+    it.each(VISIBLE)("offers Retry all in the menu of a %s run", async (status) => {
       renderPanel({ runs: [runRow(status)] });
-      expect(screen.getByTestId("retry-all-button")).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("run-row-menu"));
+      expect(await screen.findByTestId("run-menu-retry-all")).toBeInTheDocument();
     });
 
-    it.each(HIDDEN)("hides the retry-all button for a %s run", (status) => {
-      renderPanel({ runs: [runRow(status)] });
-      expect(screen.queryByTestId("retry-all-button")).not.toBeInTheDocument();
+    it.each(HIDDEN)("does not offer it for a %s run", async (status) => {
+      // An archived Run is served apart, in its folded section.
+      const archived = status === "archived";
+      if (archived) daemon.archived = [runRow(status)];
+      renderPanel({ runs: archived ? [] : [runRow(status)] });
+      if (archived) fireEvent.click(await screen.findByTestId("run-archived-chevron"));
+      fireEvent.click(await screen.findByTestId("run-row-menu"));
+      expect(await screen.findByTestId("run-menu-copy-id")).toBeInTheDocument();
+      expect(screen.queryByTestId("run-menu-retry-all")).not.toBeInTheDocument();
     });
   });
+
+  async function askRetryAll() {
+    fireEvent.click(screen.getByTestId("run-row-menu"));
+    fireEvent.click(await screen.findByTestId("run-menu-retry-all"));
+  }
 
   it("clicking pause calls pauseRun with the run id", async () => {
     renderPanel({ runs: [runRow("running")] });
@@ -1988,9 +1997,9 @@ describe("UnifiedLeftPanel — run-level controls (#110)", () => {
     await waitFor(() => expect(mockResumeRun).toHaveBeenCalledWith("run-1"));
   });
 
-  it("retry-all opens a confirm dialog without calling retryAll yet", () => {
+  it("retry-all opens a confirm dialog without calling retryAll yet", async () => {
     renderPanel({ runs: [runRow("completed")] });
-    fireEvent.click(screen.getByTestId("retry-all-button"));
+    await askRetryAll();
 
     const dialog = screen.getByRole("dialog", { name: "Retry all nodes?" });
     expect(within(dialog).getByRole("button", { name: "Retry all" })).toBeInTheDocument();
@@ -2011,7 +2020,7 @@ describe("UnifiedLeftPanel — run-level controls (#110)", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId("retry-all-button"));
+    await askRetryAll();
     fireEvent.click(
       within(screen.getByRole("dialog", { name: "Retry all nodes?" })).getByRole("button", { name: "Retry all" }),
     );
@@ -2038,7 +2047,7 @@ describe("UnifiedLeftPanel — run-level controls (#110)", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId("retry-all-button"));
+    await askRetryAll();
     const dialog = screen.getByRole("dialog", { name: "Retry all nodes?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Retry all" }));
 
@@ -2049,9 +2058,9 @@ describe("UnifiedLeftPanel — run-level controls (#110)", () => {
     expect(screen.getByRole("dialog", { name: "Retry all nodes?" })).toBeInTheDocument();
   });
 
-  it("cancelling retry-all never calls retryAll and closes the modal", () => {
+  it("cancelling retry-all never calls retryAll and closes the modal", async () => {
     renderPanel({ runs: [runRow("halted")] });
-    fireEvent.click(screen.getByTestId("retry-all-button"));
+    await askRetryAll();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(mockRetryAll).not.toHaveBeenCalled();

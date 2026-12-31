@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
+import { LoaderCircle } from "lucide-react";
 import { IconButton, type Icon } from "../kit";
 
 /**
@@ -15,7 +16,13 @@ export default function HoverBar({ children, testId }: { children: ReactNode; te
   );
 }
 
-/** One icon of a `HoverBar`: its name in a tooltip; the click stays off the row. */
+/** The icon of an action under way. */
+const Waiting: Icon = (props) => <LoaderCircle {...props} className="d-spin" />;
+
+/**
+ * One icon of a `HoverBar`: its name in a tooltip; the click stays off the row.
+ * `busy`: what it started is under way, a spinner in its place, inert.
+ */
 export function RowAction({
   icon,
   label,
@@ -23,26 +30,30 @@ export function RowAction({
   danger,
   testId,
   disabledReason,
+  busy = false,
 }: {
   icon: Icon;
   label: string;
-  onClick: () => void;
+  onClick: (e: MouseEvent<HTMLButtonElement>) => void;
   danger?: boolean;
   testId?: string;
   /** Why the caller may not make it (CORE-205): greyed, its tooltip says why. */
   disabledReason?: string;
+  busy?: boolean;
 }) {
   return (
     <IconButton
-      icon={icon}
+      icon={busy ? Waiting : icon}
       label={label}
       size="sm"
       tone={danger ? "danger" : undefined}
       data-testid={testId}
-      disabledReason={disabledReason}
+      disabledReason={busy ? undefined : disabledReason}
+      aria-busy={busy || undefined}
+      aria-disabled={busy || undefined}
       onClick={(e) => {
         e.stopPropagation();
-        onClick();
+        if (!busy) onClick(e);
       }}
       onKeyDown={(e) => e.stopPropagation()}
     />

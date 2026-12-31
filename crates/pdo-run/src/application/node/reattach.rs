@@ -11,6 +11,7 @@ use crate::application::node::launch::find_launch_node_started_payload;
 use crate::application::node::launch::find_launch_session_id;
 use crate::application::node::launch::find_node_type;
 use crate::application::node::launch::node_run_isolation;
+use crate::application::node::lives_on::lives_on;
 use crate::application::node::resumed_launch::{resumed_launch, ResumedLaunch};
 use crate::application::reopen::IssuedCommand;
 use crate::application::sandbox as run_sandbox;
@@ -288,6 +289,23 @@ pub(crate) async fn enter_tentative(
     launch: Option<&ResumedLaunch>,
     issued: Option<IssuedCommand>,
 ) -> Result<pdo_runner::AttemptKey, ReattachOutcome> {
+    let key = match reentry {
+        Reentry::SameTentative | Reentry::SessionBack => {
+            crate::domain::attempt::current_key(events, run_id, node_id, iter)
+        }
+        Reentry::NewTentative => {
+            let attempt = crate::domain::attempt::next_attempt(events, node_id, iter);
+            pdo_runner::AttemptKey::new(run_id, node_id, iter, attempt)
+        }
+    };
+    let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);
+    // CORE-740: a re-attach asked while the session still lives resumes nothing
+    // (the resume below fails on it): traced as a session back, or the
+    // background work it still runs would read as killed (ADR-0113 §6).
+    let traced = match reentry {
+        Reentry::SameTentative if lives_on(state, &key, &session) => Reentry::SessionBack,
+        reentry => reentry,
+    };
     let _admission = state.admission_lock.lock().await;
     // CORE-527: the cap bounds the daemon's machine only.
     let on_daemon_machine = crate::domain::projection::project(events)
@@ -307,23 +325,6 @@ pub(crate) async fn enter_tentative(
             return Err(ReattachOutcome::CapReached { live, cap });
         }
     }
-    let key = match reentry {
-        Reentry::SameTentative | Reentry::SessionBack => {
-            crate::domain::attempt::current_key(events, run_id, node_id, iter)
-        }
-        Reentry::NewTentative => {
-            let attempt = crate::domain::attempt::next_attempt(events, node_id, iter);
-            pdo_runner::AttemptKey::new(run_id, node_id, iter, attempt)
-        }
-    };
-    let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);
-    // CORE-740: a re-attach asked while the session still lives resumes nothing
-    // (the resume below fails on it): traced as a session back, or the
-    // background work it still runs would read as killed (ADR-0113 §6).
-    let traced = match reentry {
-        Reentry::SameTentative if state.runner().session_alive(&session) => Reentry::SessionBack,
-        reentry => reentry,
-    };
     let carried = find_launch_node_started_payload(events, node_id, iter);
     let payload = reentered_payload(carried, traced, key.attempt, launch);
     let started = event::Event {

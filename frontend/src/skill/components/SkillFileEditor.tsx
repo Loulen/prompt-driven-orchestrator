@@ -38,7 +38,7 @@ export default function FileEditor({
 
   return (
     <div
-      className="flex min-h-[320px] min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-surface-2"
+      className="flex min-h-[320px] min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-surface-2 @max-[512px]:min-h-0"
       data-testid="skill-file-editor"
       data-path={editor.path}
       data-dirty={dirty || undefined}
@@ -51,13 +51,12 @@ export default function FileEditor({
           data-testid="skill-file-editor-dot"
         />
         <span className="truncate font-mono text-text">{editor.path}</span>
-        {dirty && <span className="text-text-3">· unsaved</span>}
-        <span className="flex-1" />
-        {!leave && (
-          <span className="text-text-3 text-xs">
-            plain text · ⌘S saves
-          </span>
-        )}
+        {dirty && <span className="shrink-0 whitespace-nowrap text-text-3">· unsaved</span>}
+        {/* One line high: without room beside the name, the hint wraps to a second line, out of view. */}
+        <span className="flex h-[1lh] flex-1 flex-wrap justify-end overflow-hidden">
+          <span className="h-full w-px" />
+          {!leave && <span className="whitespace-nowrap text-text-3">plain text · ⌘S saves</span>}
+        </span>
         <button
           type="button"
           onClick={() => {
@@ -67,7 +66,7 @@ export default function FileEditor({
           disabled={dirty}
           aria-label="Close editor"
           title={dirty ? "Save or revert first" : "Close"}
-          className="grid h-5 w-5 place-items-center rounded text-text-3 hover:bg-hover hover:text-text disabled:opacity-30"
+          className="grid h-5 w-5 shrink-0 place-items-center rounded text-text-3 hover:bg-hover hover:text-text disabled:opacity-30"
         >
           ✕
         </button>
@@ -137,7 +136,7 @@ export default function FileEditor({
           aria-label={`${editor.path} text`}
           aria-invalid={editor.error ? true : undefined}
           data-testid="skill-file-text"
-          className="min-h-[220px] flex-1 resize-none bg-surface-0 p-3 font-mono text-text outline-none text-xs" style={{ lineHeight: 1.55 }}
+          className="min-h-[220px] flex-1 resize-none bg-surface-0 p-3 font-mono text-text outline-none text-xs @max-[512px]:min-h-0" style={{ lineHeight: 1.55 }}
         />
       )}
 

@@ -15,6 +15,15 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.146.18
+
+- `pdo node recover` on the same Runner now tells the agent that its session was resumed: its last
+  command may have been cut, and the background tasks, services and files under `/tmp` of its node
+  may be gone. It checks them and carries on by itself, instead of sitting idle until someone writes
+  to it. A node that was waiting for a person waits again after a recover, with the same question
+  and proposed answers, and its agent is told to keep waiting; so does a node relaunched after its
+  Runner was lost.
+
 ## 2.146.17
 
 - Archiving a Run keeps the name and the status of its open tab, and End keeps its check when the Run had completed. Opening an archived Run, or reloading its page, no longer shows its pipeline's name first.

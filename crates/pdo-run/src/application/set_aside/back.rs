@@ -147,15 +147,10 @@ impl Runs {
                 }
             }
         };
-        let Some((code, mut why)) = failure else {
+        let Some((code, why)) = failure else {
             return true;
         };
         warn!("run {run_id}: {node_id} iter {iter} not resumed: {why}");
-        if answer.is_some() {
-            why.push_str(
-                "; once resumed, answer it again: the answer kept for it was not delivered",
-            );
-        }
         give_up(self, run_id, node_id, iter, code, &why).await;
         false
     }

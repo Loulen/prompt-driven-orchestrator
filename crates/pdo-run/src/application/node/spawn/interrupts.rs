@@ -7,8 +7,9 @@ use pdo_runner::application::RunnerUnreachable;
 use tracing::error;
 
 use super::*;
-use crate::application::events::append_event_with;
+use crate::application::events::{append_event_with, load_events};
 use crate::domain::event;
+use crate::domain::last_session::kept_answer_lost;
 use crate::domain::runner_loss::RUNNER_UNREACHABLE;
 
 /// The code of a spawn that failed on `error`: [`RUNNER_UNREACHABLE`] when the
@@ -121,9 +122,13 @@ pub(super) async fn interrupt_spawn_after_start(
     }
 }
 
+/// What a node says when the answer kept for it reached nobody.
+const ANSWER_LOST: &str = "once resumed, answer it again: the answer kept for it was not delivered";
+
 /// Record that the launch, or the resume, of `(node_id, iter)` is given up for
 /// `reason`: the node is `Interrupted` by it, even when an earlier cause had
-/// interrupted it already (CORE-763). #601: the reason is `<code>: <prose>`, so
+/// interrupted it already (CORE-763); an answer kept for it while its Run was
+/// set aside is told lost each time. #601: the reason is `<code>: <prose>`, so
 /// [`finalize`](crate::event_log) derives `awaiting_reason_code`.
 pub(crate) async fn give_up(
     runs: &Runs,
@@ -133,7 +138,7 @@ pub(crate) async fn give_up(
     code: &str,
     reason: &str,
 ) {
-    let interrupted = event::Event {
+    let interrupted = |reason: &str| event::Event {
         id: None,
         run_id: run_id.to_string(),
         ts: pdo_kernel::clock::now_iso(),
@@ -145,6 +150,13 @@ pub(crate) async fn give_up(
             "reason_code": code,
             "source": event::SOURCE_SPAWN,
         })),
+    };
+    let mut events = load_events(runs, run_id).await.unwrap_or_default();
+    // Read with it: it says whether the start before it ran a session.
+    events.push(interrupted(reason));
+    let interrupted = match kept_answer_lost(&events, node_id, iter) {
+        true => interrupted(&format!("{reason}; {ANSWER_LOST}")),
+        false => interrupted(reason),
     };
     if let Err(e) = append_event_with(runs, &interrupted).await {
         error!("Run {run_id}: failed to append NodeInterrupted of {node_id} ({code}): {e}");

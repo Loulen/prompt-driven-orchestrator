@@ -280,6 +280,8 @@ mod provided_runner_lost_launch;
 // never committed (CORE-507, ADR-0062).
 #[path = "provided_runner_set_aside.rs"]
 mod provided_runner_set_aside;
+#[path = "provided_runner_set_aside_conversation.rs"]
+mod provided_runner_set_aside_conversation;
 #[path = "provided_runner_set_aside_no_harness.rs"]
 mod provided_runner_set_aside_no_harness;
 // The background work of an agent on a provided Runner: read at its turn end,

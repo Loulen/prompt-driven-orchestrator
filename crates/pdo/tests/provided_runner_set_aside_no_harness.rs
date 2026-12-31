@@ -42,8 +42,9 @@ impl Machine {
     }
 
     /// `w` waits on [`RUNNER`]; its Run set aside, then resumed on `to`, where
-    /// `claude` is gone. The Run once its Reprise is done.
-    async fn resumed_without_claude(to: &str) -> (Self, String, Value) {
+    /// `claude` is gone, by `answer` or without one. The Run once its Reprise is
+    /// done.
+    async fn resumed_without_claude(to: &str, answer: Option<&str>) -> (Self, String, Value) {
         let to = to.to_string();
         let mut bin = PathBuf::new();
         let f = agent_fixture_with(|setup| {
@@ -67,8 +68,11 @@ impl Machine {
         is_set_aside(f, &run_id).await;
 
         std::fs::remove_file(&machine.claude).unwrap();
-        let resume = json!({ "kind": "resume_run" });
-        post(&f.daemon, &format!("/runs/{run_id}/commands"), resume).await;
+        let (path, body) = match answer {
+            Some(text) => ("nodes/w/reply", json!({ "text": text })),
+            None => ("commands", json!({ "kind": "resume_run" })),
+        };
+        post(&f.daemon, &format!("/runs/{run_id}/{path}"), body).await;
         let run = resumed(f, &run_id).await;
         (machine, run_id, run)
     }
@@ -88,7 +92,7 @@ impl Machine {
 /// `w` says its harness is missing on `to`, then, once it is there, waits for
 /// the same answer. What its agent read first.
 async fn its_question_outlives_the_missing_harness(to: &str) -> String {
-    let (machine, run_id, run) = Machine::resumed_without_claude(to).await;
+    let (machine, run_id, run) = Machine::resumed_without_claude(to, None).await;
     let f = &machine.f;
     let says_missing = |run: &Value| {
         assert_eq!(run["runner"], to, "{run:#}");
@@ -144,4 +148,30 @@ async fn on_another_runner_it_still_asks_and_is_told_that_it_moved() {
 async fn back_on_the_runner_it_left_it_still_asks() {
     let first = its_question_outlives_the_missing_harness(RUNNER).await;
     assert!(first.contains("in place"), "{first}");
+}
+
+/// The answer that asked for the Reprise is lost with it: the node says so for
+/// as long as its session is not back, whatever « Reopen » is refused for.
+#[tokio::test]
+async fn an_answer_not_delivered_is_told_until_the_session_is_back() {
+    let (machine, run_id, run) = Machine::resumed_without_claude(RUNNER_B, Some("blue")).await;
+    let f = &machine.f;
+    let says_lost = |run: &Value| {
+        let reason = run["nodes"]["w"]["failure_reason"].as_str().unwrap_or("");
+        assert!(reason.starts_with("harness_binary_missing: "), "{run:#}");
+        let told = "answer it again: the answer kept for it was not delivered";
+        assert_eq!(reason.matches(told).count(), 1, "{reason}");
+    };
+    says_lost(&run);
+    for _ in 0..2 {
+        let (status, body) = machine.recover(&run_id).await;
+        assert_eq!(status, 409, "{body}");
+        says_lost(&run_state(&f.daemon, &run_id).await);
+    }
+
+    machine.install_claude();
+    let (status, body) = machine.recover(&run_id).await;
+    assert_eq!(status, 200, "{body}");
+    let run = wait_node(&f.daemon, &run_id, "w", "awaiting_user").await;
+    assert_eq!(run["nodes"]["w"]["awaiting"]["message"], "which colour?");
 }

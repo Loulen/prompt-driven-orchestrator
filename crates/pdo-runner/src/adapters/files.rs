@@ -225,15 +225,7 @@ pub fn write_all(root: &Path, blobs: &[FileBlob]) -> anyhow::Result<usize> {
             std::os::unix::fs::symlink(target, &dest)
                 .with_context(|| format!("link {}", dest.display()))?;
         } else {
-            let bytes = if blob.gzip {
-                let mut out = Vec::new();
-                flate2::read::GzDecoder::new(blob.bytes.as_slice())
-                    .read_to_end(&mut out)
-                    .with_context(|| format!("decompress {}", blob.path))?;
-                out
-            } else {
-                blob.bytes.clone()
-            };
+            let bytes = content(blob)?;
             if exists && std::fs::symlink_metadata(&dest).is_ok_and(|m| m.is_symlink()) {
                 let _ = std::fs::remove_file(&dest);
             }
@@ -242,6 +234,28 @@ pub fn write_all(root: &Path, blobs: &[FileBlob]) -> anyhow::Result<usize> {
         written += 1;
     }
     Ok(written)
+}
+
+/// The bytes `blob` carries.
+fn content(blob: &FileBlob) -> anyhow::Result<Vec<u8>> {
+    if !blob.gzip {
+        return Ok(blob.bytes.clone());
+    }
+    let mut out = Vec::new();
+    flate2::read::GzDecoder::new(blob.bytes.as_slice())
+        .read_to_end(&mut out)
+        .with_context(|| format!("decompress {}", blob.path))?;
+    Ok(out)
+}
+
+/// Whether the file under `root` that `blob` would replace starts with what it
+/// carries, and is longer.
+pub(crate) fn goes_on_from(root: &Path, blob: &FileBlob) -> anyhow::Result<bool> {
+    let Ok(held) = std::fs::read(root.join(safe_relative(&blob.path)?)) else {
+        return Ok(false);
+    };
+    let received = content(blob)?;
+    Ok(held.len() > received.len() && held.starts_with(&received))
 }
 
 const ASIDE_SUFFIX: &str = ".part";
@@ -397,6 +411,28 @@ pub(crate) fn safe_relative(path: &str) -> anyhow::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_goes_on_from_what_it_starts_with_and_from_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("sid.jsonl"), "a\nb\n").unwrap();
+        let from = |path: &str, received: &str| {
+            let blob = FileBlob {
+                path: path.into(),
+                bytes: gzip(received.as_bytes()),
+                gzip: true,
+                link: None,
+                overwrite: true,
+                dir: false,
+            };
+            goes_on_from(dir.path(), &blob).unwrap()
+        };
+        assert!(from("sid.jsonl", "a\n"));
+        assert!(!from("sid.jsonl", "a\nb\n"), "the same");
+        assert!(!from("sid.jsonl", "a\nb\nc\n"), "older than what comes");
+        assert!(!from("sid.jsonl", "c\n"), "another conversation");
+        assert!(!from("absent.jsonl", ""));
+    }
 
     #[test]
     fn a_file_over_the_shipped_limit_is_left_out_and_the_others_collected() {

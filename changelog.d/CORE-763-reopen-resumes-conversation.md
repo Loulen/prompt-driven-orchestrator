@@ -13,5 +13,11 @@ level: minor
   waiting for an answer. Every gesture named "Retry" still starts afresh, and so does "Reopen" on a
   script node. `pdo node recover` does the same as the button. A role that grants "retry" but not
   "recover" on a node sees "Reopen" greyed out.
+- **A Run set aside keeps the whole conversation of its agents.** What was said in the last seconds
+  before could be missing once the Run resumed, and lost for good on the same Runner. The Runner now
+  sends all of it before the sessions stop; when it cannot, the set aside is refused and the
+  sessions go on.
+- **An answer that could not be delivered stays announced** on the node until its agent is back,
+  also after a "Reopen" that was refused.
 - **A refused `pdo complete` says the node is interrupted, not failed**, and that a person can
   reopen it: the agent no longer reports a dead end.

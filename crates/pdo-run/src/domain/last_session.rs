@@ -66,6 +66,19 @@ pub fn last_session(events: &[Event], node_id: &str, iter: i64) -> Option<LastSe
     still_open.or(ran)
 }
 
+/// Whether a person answered `(node_id, iter)` while its Run was set aside and
+/// no session took it up since: that answer reaches nobody (CORE-763).
+pub fn kept_answer_lost(events: &[Event], node_id: &str, iter: i64) -> bool {
+    let Some(ended) = last_session(events, node_id, iter).and_then(|last| last.ended) else {
+        return false;
+    };
+    events[ended..]
+        .iter()
+        .filter(|event| event.kind == EventKind::RunResumeAsked)
+        .filter_map(|event| event.payload.as_ref()?.get("answer"))
+        .any(|answer| answer["node_id"] == node_id && answer["iter"] == iter)
+}
+
 /// Whether the Mise de côté `aside` stops the session of `(node_id, iter)`.
 fn stops(aside: &Event, node_id: &str, iter: i64) -> bool {
     let payload = aside.payload.as_ref();
@@ -134,6 +147,42 @@ mod tests {
             log.extend([started(), interrupted(code)]);
             assert_eq!(last(&log), Some((0, Some(1))), "{code}");
         }
+    }
+
+    #[test]
+    fn a_kept_answer_is_lost_until_a_session_takes_it_up() {
+        let aside = Event {
+            node_id: None,
+            iter: None,
+            payload: Some(json!({ "nodes": [{ "node_id": "w", "iter": 1 }] })),
+            ..on(EventKind::RunSetAside, "")
+        };
+        let asked = |payload| Event {
+            node_id: None,
+            iter: None,
+            payload: Some(payload),
+            ..on(EventKind::RunResumeAsked, "")
+        };
+        let to = |node: &str| {
+            asked(
+                json!({ "source": "reply", "answer": { "node_id": node, "iter": 1, "text": "blue" } }),
+            )
+        };
+        let lost = |events: &[Event]| kept_answer_lost(events, "w", 1);
+        let missing = || interrupted("harness_binary_missing");
+
+        let mut log = vec![started(), aside.clone(), to("w"), missing()];
+        assert!(lost(&log), "its Reprise given up");
+        log.extend([started(), missing()]);
+        assert!(lost(&log), "a Reopen given up too");
+        log.extend([started(), interrupted("session_died")]);
+        assert!(!lost(&log), "a session came back since");
+
+        for other in [to("other"), asked(json!({ "source": "resume" }))] {
+            assert!(!lost(&[started(), aside.clone(), other, missing()]));
+        }
+        assert!(!lost(&[started(), interrupted("session_died"), missing()]));
+        assert!(!lost(&[missing()]));
     }
 
     /// The Mise de côté stops the session of `w`, and of no other node.

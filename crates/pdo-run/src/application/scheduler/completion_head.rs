@@ -71,7 +71,7 @@ pub enum CompletionHead {
 /// that way — see the module header.
 ///
 /// `None` `run_state` yields `Allow`; each caller decides whether to admit it
-/// (`node_done` and `node_skip` 404 *before* calling; `mark` forwards it).
+/// (`node_done` and `node_skip` 404 *before* calling).
 pub fn evaluate_completion_head(
     run_state: Option<&state::RunState>,
     run_id: &str,
@@ -84,14 +84,28 @@ pub fn evaluate_completion_head(
 /// The completion head for `mark_node_done`, a person or the Pipeline Manager
 /// completing a node in its agent's place: the probe carries its `source`, so
 /// a `waiting` node (CORE-527) is `Allow`ed where an agent's completion is not.
+///
+/// Decided on `reopened`, the preview of the Run once reopened. `as_found`, the
+/// Run before it, only corrects the reason of a refusal (CORE-723): don't let it
+/// turn an acceptance into a refusal, nor the reverse.
 pub fn evaluate_mark_done_head(
-    run_state: Option<&state::RunState>,
+    as_found: &state::RunState,
+    reopened: &state::RunState,
     run_id: &str,
     node_id: &str,
     iter: i64,
 ) -> CompletionHead {
+    use transition_guard::{reason_as_found, RejectReason};
+
     let payload = serde_json::json!({ "source": state::MARK_NODE_DONE_SOURCE });
-    head_of(run_state, run_id, node_id, iter, Some(payload))
+    match head_of(Some(reopened), run_id, node_id, iter, Some(payload)) {
+        CompletionHead::Reject {
+            reason: reason @ RejectReason::IterationNeverStarted { .. },
+        } => CompletionHead::Reject {
+            reason: reason_as_found(as_found, node_id, iter).unwrap_or(reason),
+        },
+        head => head,
+    }
 }
 
 /// The completion head for a **local skip** by the operator: identical to

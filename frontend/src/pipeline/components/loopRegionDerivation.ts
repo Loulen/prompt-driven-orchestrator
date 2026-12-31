@@ -7,6 +7,7 @@ import type { LoopRegion } from "../../shared/generated/LoopRegion";
 import type { RunState } from "../../shared/generated/RunState";
 import type { EditorPipelineDef } from "../model/pipeline";
 import type { Box } from "../../lib/compactLayout";
+import { fallbackNodeSpot } from "../../lib/nodePlacement";
 import { deriveRegionCost, parkedOn, regionCostText, type RegionCost } from "./loopRegionCost";
 import { regionCurrentIter, regionMaxIter, regionMaxIterText } from "../model/loopRegionLap";
 import { loopDecision, type LoopDecision } from "../model/loopDecision";
@@ -79,6 +80,9 @@ export function deriveLoopRegions(
 ): LoopRegionLayout[] {
   const regions = pipeline.loops ?? [];
   const byId = new Map(pipeline.nodes.map((n) => [n.id, n]));
+  // Where the canvas draws a node without a `view`: its rank in the document,
+  // not in the region.
+  const fallbackById = new Map(pipeline.nodes.map((n, i) => [n.id, fallbackNodeSpot(i)]));
   // A present run state means the region has executed and member iters are
   // meaningful (`i/N`); template editing passes `null` and renders `max N`.
   const live = runState != null;
@@ -158,12 +162,11 @@ export function deriveLoopRegions(
       ...money,
       badgeMemberId: null,
       box: frameAround(
-        members.map((n) => ({
-          x: cards?.[n.id]?.x ?? n.view?.x ?? 200,
-          y: cards?.[n.id]?.y ?? n.view?.y ?? 200,
-          w: cards?.[n.id]?.w ?? CARD_W,
-          h: cards?.[n.id]?.h ?? CARD_H,
-        })),
+        members.map((n) => {
+          const card = cards?.[n.id];
+          const { x, y } = card ?? n.view ?? fallbackById.get(n.id)!;
+          return { x, y, w: card?.w ?? CARD_W, h: card?.h ?? CARD_H };
+        }),
         blockBand({ exhausted, ...money }),
       ),
     });

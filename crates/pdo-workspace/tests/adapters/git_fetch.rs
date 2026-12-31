@@ -1,9 +1,13 @@
 //! The fetch verb and the date it leaves, against a real origin (#802).
 
 use pdo_workspace::adapters::git::branches::list_branches;
-use pdo_workspace::adapters::git::fetch::{fetch_all_remotes, fetch_in_flight};
-use pdo_workspace::adapters::git::repository::last_fetch_at;
+use pdo_workspace::adapters::git::fetch::{
+    fetch_all_remotes, fetch_all_remotes_within, fetch_in_flight,
+};
+use pdo_workspace::adapters::git::fetch_head::last_fetch_at;
 use pdo_workspace::domain::branches::FetchErrorKind;
+
+use std::time::{Duration, Instant};
 
 use crate::common::*;
 
@@ -206,4 +210,128 @@ async fn a_follower_takes_over_when_its_leader_is_dropped() {
         "a follower whose leader vanished fetches itself instead of failing"
     );
     assert!(no_flight_of(&path));
+}
+
+/// Point `origin` of `repo` at a server that takes the connection and never
+/// answers; it stops with the listener.
+fn silence_origin(repo: &std::path::Path) -> std::net::TcpListener {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("git://{}/repo.git", listener.local_addr().unwrap());
+    run_git(repo, &["remote", "set-url", "origin", &url]);
+    listener
+}
+
+#[tokio::test]
+async fn a_remote_that_never_answers_ends_the_fetch_at_its_bound() {
+    let (_origin, work) = init_repo_with_remote();
+    run_git(work.path(), &["fetch", "--quiet", "origin"]);
+    let dated_at = last_fetch_at(work.path()).expect("a first successful fetch");
+    let _silent = silence_origin(work.path());
+
+    let asked = Instant::now();
+    let error =
+        fetch_all_remotes_within(work.path(), &Default::default(), Duration::from_secs(1)).await;
+    let took = asked.elapsed();
+    let error = error.expect("no answer");
+    assert_eq!(error.kind, FetchErrorKind::Timeout);
+    assert_eq!(error.message, "git fetch did not finish within 1s");
+    assert!(
+        took >= Duration::from_secs(1) && took < Duration::from_secs(10),
+        "{took:?}"
+    );
+    assert_eq!(
+        last_fetch_at(work.path()).as_deref(),
+        Some(dated_at.as_str()),
+        "the last successful fetch keeps its date"
+    );
+}
+
+#[tokio::test]
+async fn a_caller_that_leaves_mid_fetch_keeps_the_previous_date() {
+    // Ctrl-C on `pdo run archive`, a page reloaded while the dialog checks: the
+    // request's future is dropped while git holds a truncated FETCH_HEAD.
+    let (_origin, work) = init_repo_with_remote();
+    run_git(work.path(), &["fetch", "--quiet", "origin"]);
+    let dated_at = last_fetch_at(work.path()).expect("a first successful fetch");
+    let _silent = silence_origin(work.path());
+
+    let env = std::collections::BTreeMap::new();
+    let fetch_head = work.path().join(".git/FETCH_HEAD");
+    let git_truncated_fetch_head = async {
+        while std::fs::metadata(&fetch_head).unwrap().len() > 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        error = fetch_all_remotes_within(work.path(), &env, Duration::from_secs(2)) => {
+            panic!("the caller leaves before the end: {error:?}")
+        }
+        () = git_truncated_fetch_head => {}
+    }
+    assert_eq!(
+        last_fetch_at(work.path()).as_deref(),
+        Some(dated_at.as_str()),
+        "while the abandoned fetch still runs too"
+    );
+
+    // The next refusal quotes this date: it must be the last success's.
+    let error = fetch_all_remotes_within(work.path(), &env, Duration::from_secs(4)).await;
+    assert_eq!(error.expect("no answer").kind, FetchErrorKind::Timeout);
+    assert_eq!(
+        last_fetch_at(work.path()).as_deref(),
+        Some(dated_at.as_str()),
+        "an abandoned fetch keeps the last successful fetch's date"
+    );
+}
+
+#[tokio::test]
+async fn a_shorter_bound_never_waits_for_a_longer_fetch_of_the_same_repo() {
+    let (_origin, work) = init_repo_with_remote();
+    let _silent = silence_origin(work.path());
+    let env = std::collections::BTreeMap::new();
+    let asked = Instant::now();
+    let fetch = |secs| {
+        let (path, env) = (work.path(), &env);
+        async move {
+            let error = fetch_all_remotes_within(path, env, Duration::from_secs(secs)).await;
+            (error.expect("no answer"), asked.elapsed())
+        }
+    };
+    // The long one asks first: it holds the repository while the short waits.
+    let ((long, long_took), (short, short_took)) = tokio::join!(fetch(4), fetch(1));
+    assert_eq!(short.message, "git fetch did not finish within 1s");
+    assert_eq!(long.message, "git fetch did not finish within 4s");
+    assert_eq!(short.kind, FetchErrorKind::Timeout);
+    assert!(short_took < Duration::from_secs(4), "{short_took:?}");
+    assert!(long_took >= Duration::from_secs(4), "{long_took:?}");
+    assert!(no_flight_of(work.path()));
+}
+
+#[tokio::test]
+async fn a_repository_and_its_worktree_never_fetch_at_once() {
+    // They share one FETCH_HEAD: the second would take the first's truncated
+    // file for the last successful fetch, and put that back.
+    let (_origin, work) = init_repo_with_remote();
+    run_git(work.path(), &["fetch", "--quiet", "origin"]);
+    let dated_at = last_fetch_at(work.path()).expect("a first successful fetch");
+    let dir = tempfile::tempdir().unwrap();
+    let linked = dir.path().join("linked");
+    let linked_arg = linked.to_string_lossy().to_string();
+    run_git(work.path(), &["worktree", "add", "--detach", &linked_arg]);
+    let _silent = silence_origin(work.path());
+
+    let env = std::collections::BTreeMap::new();
+    let (first, second) = tokio::join!(
+        fetch_all_remotes_within(work.path(), &env, Duration::from_secs(1)),
+        fetch_all_remotes_within(&linked, &env, Duration::from_secs(2)),
+    );
+    assert_eq!(first.expect("no answer").kind, FetchErrorKind::Timeout);
+    assert_eq!(second.expect("no answer").kind, FetchErrorKind::Timeout);
+    for path in [work.path(), &linked] {
+        assert_eq!(
+            last_fetch_at(path).as_deref(),
+            Some(dated_at.as_str()),
+            "{path:?}"
+        );
+    }
 }

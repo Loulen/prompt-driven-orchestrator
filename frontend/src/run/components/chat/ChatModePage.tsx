@@ -33,6 +33,7 @@ import { PanelRail } from "../../../shared/ui/PanelRail";
 import ChatPath from "./ChatPath";
 import ChatDrawer from "./ChatDrawer";
 import { ApproveSlotsContext } from "./approveSlots";
+import { useApproveSlots } from "./useApproveSlots";
 import "./chatMode.css";
 import { AGENT_MIN_ROWS } from "../../../session/model/minRows";
 import { lazyView } from "../../../shared/lib/lazyView";
@@ -185,17 +186,16 @@ export default function ChatModePage({
   const pathPanel = usePanelCollapse("path");
   const narrow = useNarrowScreen();
   usePanelHotkeys(runsPanel.toggle, pathPanel.toggle, hotkeys && !narrow);
-  // The two places of Approve, filled by the thread (`ChatApprove`).
-  const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
-  const [pathSlot, setPathSlot] = useState<HTMLElement | null>(null);
-  // The head's Approve is the bottom node's: shown only while the head names that node.
-  const headApprove = bottomId === nodeId;
-  const slots = useMemo(() => ({ head: headApprove ? headSlot : null, path: pathSlot }), [headApprove, headSlot, pathSlot]);
 
   // On a phone the Runs and the Path are full-screen drawers (CORE-465); on a
   // wide screen the same zones are side columns and these states do nothing.
   const [drawer, setDrawer] = useState<"runs" | "path" | null>(null);
   const closeDrawer = useCallback(() => setDrawer(null), []);
+  // The places of Approve and of its refusal, filled by the thread (`ChatApprove`, `ChatVerdicts`).
+  const { slots, setHeadSlot, setPathSlot, setHeadVerdict, setPathVerdict } = useApproveSlots({
+    headApprove: bottomId === nodeId,
+    pathCovers: narrow && drawer === "path",
+  });
   const runId = run?.run_id;
   const [drawerRun, setDrawerRun] = useState(runId);
   if (drawerRun !== runId) {
@@ -292,6 +292,7 @@ export default function ChatModePage({
             data-testid="chat-open-canvas"
           />
         </header>
+        <div ref={setHeadVerdict} className="chat-page__verdicts" />
         {!run || !nodeId || sections.length === 0 ? (
           <div className="chat-page__body">
             <EmptyState icon={MessageSquare} layout="row">
@@ -329,6 +330,7 @@ export default function ChatModePage({
                 run={run}
                 nodeId={bottomId ?? nodeId}
                 nodeName={bottomName || nodeId}
+                selectedNodeId={selectedNodeId}
                 sections={sections}
                 showBrief={showBrief}
                 focus={focus}
@@ -368,6 +370,7 @@ export default function ChatModePage({
           />
         }
       >
+        <div ref={setPathVerdict} className="chat-page__verdicts" />
         {run && (
           <ChatPath
             run={run}

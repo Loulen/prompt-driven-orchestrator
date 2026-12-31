@@ -15,6 +15,7 @@ import { useNarrowScreen } from "../../../hooks/usePanelCollapse";
 import { useNodeGestureRefusals } from "../../store/useNodeGestureRefusals";
 import { useNodeRun } from "../../store/useNodeRun";
 import ChatApprove from "./ChatApprove";
+import ChatVerdicts from "./ChatVerdicts";
 import type { ThreadTail } from "../nodeDetail/conversation/ConversationView";
 import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import ReplyBox from "../nodeDetail/conversation/ReplyBox";
@@ -37,39 +38,60 @@ const NO_LIVE: LiveArtifactIO[] = [];
 /**
  * The gestures of the current node (`useNodeRun`, the Rights asked once for
  * the Run), keyed by the node and its iteration: Approve in its two places,
- * and its live artifacts handed to the thread. Draws nothing else.
+ * why it was turned down, and its live artifacts handed to the thread. Of a node
+ * the thread left (`current` false), only why its Approve was turned down, once
+ * its session ended. Draws nothing else.
  */
 function NodeGestures({
   run,
   node,
   nodeName,
+  current,
+  onGesture,
   onLive,
 }: {
   run: RunState;
   node: NodeState;
   nodeName: string;
+  current: boolean;
+  /** Approve (or its menu) was just clicked on this node. */
+  onGesture: (nodeId: string) => void;
   onLive: (artifacts: LiveArtifactIO[]) => void;
 }) {
   const iter = node.iter;
   const isArchived = run.status === "archived";
   const gestures = useNodeRun(run.run_id, node, iter, { isArchived, nodeName, withPrompt: false });
   const refused = useNodeGestureRefusals(run.run_id, node.node_id);
-  useEffect(() => onLive(gestures.live), [gestures.live, onLive]);
+  useEffect(() => {
+    if (current) onLive(gestures.live);
+  }, [current, gestures.live, onLive]);
   const iteration = node.iterations?.find((i) => i.iter === iter);
   const runStatus: RunStatus = isArchived ? "archived" : run.status;
-  if (!(chatApproveShown(iteration) && approveShown(node, iter, runStatus))) return null;
+  const { markVerdict, releaseVerdict } = gestures;
+  const sessionLives = node.status === "running" || node.status === "awaiting_user";
+  const gesture = (send: () => Promise<void>) => () => {
+    onGesture(node.node_id);
+    void send();
+  };
   return (
-    <ChatApprove
-      node={node}
-      selectedIter={iter}
-      runStatus={runStatus}
-      outputs={gestures.outputsIter === iter ? gestures.outputs : null}
-      refused={refused}
-      markVerdict={gestures.markVerdict}
-      releaseVerdict={gestures.releaseVerdict}
-      markComplete={gestures.markComplete}
-      release={gestures.releaseCompletion}
-    />
+    <>
+      {(current || !sessionLives) && (
+        <ChatVerdicts status={node.status} selectedIter={iter} releaseVerdict={releaseVerdict} markVerdict={markVerdict} />
+      )}
+      {current && chatApproveShown(iteration) && approveShown(node, iter, runStatus) && (
+        <ChatApprove
+          node={node}
+          selectedIter={iter}
+          runStatus={runStatus}
+          outputs={gestures.outputsIter === iter ? gestures.outputs : null}
+          refused={refused}
+          markVerdict={markVerdict}
+          releaseVerdict={releaseVerdict}
+          markComplete={gesture(gestures.markComplete)}
+          release={gesture(gestures.releaseCompletion)}
+        />
+      )}
+    </>
   );
 }
 
@@ -88,6 +110,7 @@ export default function ChatConversation({
   run,
   nodeId,
   nodeName,
+  selectedNodeId,
   sections,
   showBrief,
   focus,
@@ -103,6 +126,8 @@ export default function ChatConversation({
   /** The node the bottom of the thread is about (the live one), started or not: its gestures and Réponse. */
   nodeId: string;
   nodeName: string;
+  /** The node the person chose to read, if any. */
+  selectedNodeId: string | null;
   sections: readonly ThreadSection[];
   showBrief: boolean;
   focus: ThreadFocus;
@@ -147,6 +172,13 @@ export default function ChatConversation({
     interruptBusy.current = false;
     setInterrupting(false);
   }, [run.run_id, nodeId, iter]);
+
+  // CORE-723: the node whose Approve was clicked last. Stopped while another one works, it is no
+  // longer the current node: its gestures stay to say why Approve was turned down, unless the
+  // person chose to read another node since.
+  const [approved, setApproved] = useState<string | null>(null);
+  const left = approved !== nodeId && (selectedNodeId === null || selectedNodeId === approved) ? approved : null;
+  const gestured = [started ? node : null, left ? run.nodes[left] : null].filter((n) => !!n);
 
   // The current node's live artifacts, as its gestures read them.
   const [liveArtifacts, setLiveArtifacts] = useState<{ key: string; items: LiveArtifactIO[] }>({ key: nodeKey, items: NO_LIVE });
@@ -263,9 +295,17 @@ export default function ChatConversation({
         note={note}
       />
       </LiveExpandContext.Provider>
-      {node && started && (
-        <NodeGestures key={nodeKey} run={run} node={node} nodeName={nodeName} onLive={onLive} />
-      )}
+      {gestured.map((n) => (
+        <NodeGestures
+          key={sectionKey(n.node_id, n.iter)}
+          run={run}
+          node={n}
+          nodeName={nodeName}
+          current={n === node}
+          onGesture={setApproved}
+          onLive={onLive}
+        />
+      ))}
       {recipient && recipientId && (
         <ReplyBox
           // Not keyed by the recipient: the Run's Brouillon stays when the person changes it.

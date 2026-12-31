@@ -104,7 +104,10 @@ retenu*): no commit since the fork, or merged into its source, or held by anothe
 branch; and no uncommitted file, nor anything the clone of a provided Runner holds
 unpushed. Otherwise it answers `409 work_not_retained` with, by run and repository,
 the commits and files that would be lost; a provided Runner that cannot be reached
-refuses it too (`runner_unreachable`). `pdo reap` never
+refuses it too (`runner_unreachable`). Before it refuses commits as `not_integrated`, it
+fetches their repository (10 s at most) and checks the whole cascade again, so a PR merged on
+the remote since the last fetch is reclaimed; when the fetch fails, the refusal's `detail`
+says so with the date of the last one. `pdo reap` never
 forces: it skips such a run and lists it at the end of its output; read the detail
 with `pdo run archive --dry-run <id>`, archive it with `pdo run archive --force <id>`
 once you know what goes.
@@ -123,7 +126,8 @@ tears them down in the background (at most 4 at a time, resumed at the daemon's 
 if it stops meanwhile), so a reclaim is quick; the budget still bounds a long list, since a
 `script` node is killed at `SCRIPT_TIMEOUT_SECS` (60 s): past the budget the
 janitor stops starting new reclaims and **still exits 0**, leaving the rest for the
-next fire — because a *failed* janitor Run leaves its own worktree behind, which a
+next fire (a remote that never answers costs 10 s per unmerged run, and the runs are taken
+one by one: four large ones can use up the default budget and defer all the others) — because a *failed* janitor Run leaves its own worktree behind, which a
 `completed`-only policy would never reclaim (monotone residue). Only a total
 inability to *list* is fatal (a silent no-op forever is worse than a visible
 failure). A `200` is not taken as proof: `pdo reap` re-lists afterwards and reports

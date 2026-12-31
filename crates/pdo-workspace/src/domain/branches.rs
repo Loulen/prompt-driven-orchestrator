@@ -84,7 +84,7 @@ pub struct BranchList {
 pub enum FetchErrorKind {
     /// The repo has no remote at all — a legitimate, purely local repo.
     NoRemote,
-    /// Exceeded `FETCH_TIMEOUT`.
+    /// Not finished within the time its caller gave it.
     Timeout,
     /// Credentials missing or refused. Never a prompt: the fetch runs
     /// non-interactive, so this is what a missing key looks like.

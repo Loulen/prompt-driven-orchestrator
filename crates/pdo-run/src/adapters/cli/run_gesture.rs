@@ -83,7 +83,8 @@ pub enum RunGesture {
         /// Archive even work that is not retained: it is lost.
         #[arg(long)]
         force: bool,
-        /// Print the verdict, archive nothing.
+        /// Print the verdict, archive nothing; may refresh the remote-tracking
+        /// refs, as the archive does before it refuses.
         #[arg(long)]
         dry_run: bool,
         #[arg(long)]

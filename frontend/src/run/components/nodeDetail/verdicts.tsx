@@ -1,5 +1,5 @@
 import type { MarkVerdict, ReleaseVerdict } from "../../store/useNodeRun";
-import { callFailureTitle, verdictHeadline, verdictTone } from "../../model/nodeStatus";
+import { callFailureTitle, completionRejected, verdictHeadline, verdictTone } from "../../model/nodeStatus";
 import type { StatusTone } from "../../../shared/ui/kit/tones";
 import NodeBanner from "./NodeBanner";
 
@@ -21,14 +21,15 @@ function split(headline: string): { title: string; text?: string } {
  *
  * `data-*` attributes rather than copy are the assertion surface: a level-5 driver
  * asserts `data-recoverable="true"` for "still your turn" and `"false"` for "the node
- * is failed now", so the journey survives a rewording.
+ * is failed now" (left as it was when `data-slug` is `completion_rejected`), so the
+ * journey survives a rewording.
  */
 export function MarkCompleteVerdict({ verdict }: { verdict: MarkVerdict }) {
   const refused = verdict.kind === "refused" ? verdict : null;
   const next =
     refused?.recoverable === true
       ? "fix the above, then approve again"
-      : refused?.recoverable === false
+      : refused?.recoverable === false && !completionRejected(refused)
         ? "resume the run to try again"
         : null;
   const { title, text } = split(verdictHeadline(verdict));

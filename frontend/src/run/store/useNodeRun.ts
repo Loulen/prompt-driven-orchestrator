@@ -9,7 +9,7 @@ import type { NodeState } from "../../shared/generated/NodeState";
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
 import type { WsMessage } from "../model/liveStream";
 import type { GestureConfirmation } from "../model/nodeGestureConfirmation";
-import { iterationStatusOnShow } from "../model/nodeStatus";
+import { completionRejected, iterationStatusOnShow } from "../model/nodeStatus";
 import type { RetriedItem } from "../model/retryItem";
 import { interruptedItem, shownItem } from "../model/retryItem";
 import { relaunchNode } from "./relaunchNode";
@@ -325,6 +325,14 @@ export function useNodeRun(
       setMarkVerdict({ iter, ...callError(e) });
     }
   }, [runId, node.node_id, selectedIter]);
+
+  // CORE-723: a Reopen runs a stopped or interrupted node again on the same
+  // iteration; why its Approve was refused meanwhile is then over. An interrupted
+  // node completes too: what its Approve gave otherwise (it failed) stays.
+  useEffect(() => {
+    if (node.status === "stopped") return () => setMarkVerdict(null);
+    if (node.status === "interrupted") return () => setMarkVerdict((v) => (v && completionRejected(v) ? null : v));
+  }, [node.status]);
 
   const releaseCompletion = useCallback(async () => {
     const iter = selectedIter;

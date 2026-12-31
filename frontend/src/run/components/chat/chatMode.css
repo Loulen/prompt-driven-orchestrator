@@ -80,6 +80,10 @@
   .ri-approve--icon .d-btn {
     padding: 0 var(--g-2);
   }
+  /* CORE-723: why Approve was turned down, one line under the head (or atop the Path's drawer). */
+  .chat-page .chat-page__verdicts {
+    flex: none;
+  }
   .chat-drawer {
     display: flex;
     flex-direction: column;
@@ -766,6 +770,17 @@
     }
     .chat-page__only-phone {
       display: inline-flex;
+    }
+    /* No tooltip on a phone: the reason reads whole, under its title. */
+    .chat-page__verdicts .d-banner {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+    .chat-page__verdicts .d-banner__text {
+      flex: 1 0 100%;
+      padding-left: calc(14px + var(--g-3));
+      overflow-wrap: anywhere;
+      white-space: normal;
     }
     .chat-page__crumb-pipe,
     .chat-page__crumb-chev,

@@ -15,6 +15,10 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.146.16
+
+- On the Review page, a sent comment stays on its line as long as the diff on screen shows that line. When the code changed since the diff was loaded, a send or a reply now brings up the "The Run tip moved since this diff was loaded" banner with its Reload button, on a finished Run too; only after Reload is the comment called outdated, or moved to its new line.
+
 ## 2.146.15
 
 - New Run: after a pipeline or an agent profile is picked with the mouse, the focus returns to its field, so Ctrl+Enter, Escape and Tab work again.

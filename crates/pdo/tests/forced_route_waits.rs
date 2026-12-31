@@ -58,7 +58,13 @@ fn seed(repo: &Path, dir: &Path) -> anyhow::Result<()> {
         )
     };
     let to_ship = BESIDE.replace("TARGET", "ship").replace("DOCS", "docs");
-    let to_end = BESIDE.replace("TARGET", "end").replace("DOCS", "result");
+    // Without `ship`: fed by nothing, it would be a root, at work and leading to `End`.
+    let to_end: String = BESIDE
+        .replace("TARGET", "end")
+        .replace("DOCS", "result")
+        .split_inclusive('\n')
+        .filter(|line| !line.contains("ship"))
+        .collect();
     for (name, yaml) in [("ship", &*to_ship), ("end", &*to_end), ("laps", LOOP)] {
         write_pipeline(repo, name, yaml)?;
         let prompts = repo.join(format!(".pdo/pipelines/{name}.prompts"));

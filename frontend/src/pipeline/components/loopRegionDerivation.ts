@@ -149,19 +149,6 @@ export function deriveLoopRegions(
       continue;
     }
 
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const n of members) {
-      const card = cards?.[n.id];
-      const x = card?.x ?? n.view?.x ?? 200;
-      const y = card?.y ?? n.view?.y ?? 200;
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x + (card?.w ?? CARD_W));
-      maxY = Math.max(maxY, y + (card?.h ?? CARD_H));
-    }
     layouts.push({
       id: region.id,
       kind: region.kind,
@@ -170,16 +157,53 @@ export function deriveLoopRegions(
       exhausted,
       ...money,
       badgeMemberId: null,
-      box: {
-        x: minX - REGION_PAD,
-        y: minY - REGION_PAD_TOP,
-        width: maxX - minX + REGION_PAD * 2,
-        height:
-          maxY - minY + REGION_PAD_TOP + REGION_PAD + (exhausted ? REGION_DECISION_BAND : money.budgetReached ? REGION_BLOCK_BAND : 0),
-      },
+      box: frameAround(
+        members.map((n) => ({
+          x: cards?.[n.id]?.x ?? n.view?.x ?? 200,
+          y: cards?.[n.id]?.y ?? n.view?.y ?? 200,
+          w: cards?.[n.id]?.w ?? CARD_W,
+          h: cards?.[n.id]?.h ?? CARD_H,
+        })),
+        blockBand({ exhausted, ...money }),
+      ),
     });
   }
-  return layouts;
+  return wrapInnerFrames(layouts);
+}
+
+type Frame = NonNullable<LoopRegionLayout["box"]>;
+
+const blockBand = (r: Pick<LoopRegionLayout, "exhausted" | "budgetReached">) =>
+  r.exhausted ? REGION_DECISION_BAND : r.budgetReached ? REGION_BLOCK_BAND : 0;
+
+/** The frame around `cards`, with `band` more under them. */
+function frameAround(cards: Box[], band: number): Frame {
+  const x = Math.min(...cards.map((c) => c.x)) - REGION_PAD;
+  const y = Math.min(...cards.map((c) => c.y)) - REGION_PAD_TOP;
+  const right = Math.max(...cards.map((c) => c.x + c.w)) + REGION_PAD;
+  const bottom = Math.max(...cards.map((c) => c.y + c.h)) + REGION_PAD + band;
+  return { x, y, width: right - x, height: bottom - y };
+}
+
+/** A loop that holds all the members of another one goes round its frame too, the
+ *  smallest first: their counters and their handles would be drawn in one place. */
+function wrapInnerFrames(layouts: LoopRegionLayout[]): LoopRegionLayout[] {
+  const frames = new Map<LoopRegionLayout, Frame>();
+  for (const outer of [...layouts].sort((a, b) => a.memberIds.length - b.memberIds.length)) {
+    if (!outer.box) continue;
+    const inner = [...frames].filter(([r]) => r.memberIds.every((id) => outer.memberIds.includes(id)));
+    const around = inner.map(([, f]) => frameAround([{ x: f.x, y: f.y, w: f.width, h: f.height }], blockBand(outer)));
+    const all = [outer.box, ...around];
+    const left = Math.min(...all.map((f) => f.x));
+    const top = Math.min(...all.map((f) => f.y));
+    frames.set(outer, {
+      x: left,
+      y: top,
+      width: Math.max(...all.map((f) => f.x + f.width)) - left,
+      height: Math.max(...all.map((f) => f.y + f.height)) - top,
+    });
+  }
+  return layouts.map((r) => ({ ...r, box: frames.get(r) ?? null }));
 }
 
 /**

@@ -137,22 +137,53 @@ describe("loops in one another", () => {
   });
 });
 
-describe("a target before the loop", () => {
-  /** `docs` leads into the loop. */
-  const upstream = () => {
+describe("a target that leads back to the loop", () => {
+  const AGAIN = { when: { verdict: { eq: "AGAIN" } } };
+  /** The loop fed by Start, and `more`. */
+  const graph = (...more: EdgeDef[]): EditorPipelineDef => {
     const pipeline = loopPipeline();
-    pipeline.edges.push(edge("docs", "coder"));
+    pipeline.nodes.unshift({ ...pipeline.nodes[0], id: "start", name: "Start", type: "start" });
+    pipeline.edges.push(edge("start", "coder"), ...more);
     return pipeline;
   };
+  const NO_LAP = /Docs leads back to this loop, which has no lap left/;
 
-  it("makes the loop the edge closes, as any drawn edge", () => {
-    const after = going(upstream(), "docs");
-    expect(loopIds(after)).toEqual(["coder+tester", "coder+tester+docs"]);
-    expect(outOfLapsTarget(after, LOOP)).toBe("docs");
+  it.each([
+    ["runs before it", [edge("start", "docs"), edge("docs", "coder")]],
+    ["runs before it, whatever it decides", [edge("start", "docs"), edge("docs", "coder", AGAIN), edge("docs", "end", { else: true })]],
+    ["comes before a node that runs before it", [edge("start", "docs"), edge("docs", "ask"), edge("ask", "coder", AGAIN)]],
+    ["runs after a node of its own start", [edge("ask", "docs"), edge("docs", "tester", AGAIN)]],
+    ["feeds it always, and nothing feeds it", [edge("docs", "coder")]],
+    ["comes after it and always goes back", [edge("tester", "docs", AGAIN), edge("docs", "coder")]],
+  ])("is refused when it %s", (_, more) => {
+    const pipeline = graph(...more);
+    expect(outOfLapsRefusal(pipeline, LOOP, "docs")).toMatch(NO_LAP);
+    expect(withOutOfLaps(pipeline, LOOP, "docs")).toBeNull();
+    expect(outOfLapsChoices(pipeline, LOOP).find((c) => c.target === "docs")?.refused).toMatch(NO_LAP);
   });
 
-  it("takes that loop away with the edge", () => {
-    expect(loopIds(going(going(upstream(), "docs"), "ask"))).toEqual(["coder+tester"]);
-    expect(loopIds(going(going(upstream(), "docs"), null))).toEqual(["coder+tester"]);
+  it.each([
+    ["runs beside the loop", [edge("start", "docs"), edge("docs", "end")]],
+    ["may go back or leave", [edge("docs", "coder", AGAIN), edge("docs", "end", { else: true })]],
+    ["comes after it, and may go back or leave", [edge("tester", "docs", AGAIN), edge("docs", "coder", AGAIN), edge("docs", "end")]],
+  ])("is taken when it %s", (_, more) => {
+    const after = going(graph(...more), "docs");
+    expect(outOfLapsTarget(after, LOOP)).toBe("docs");
+    // The edge it has now changes nothing to the answer.
+    expect(outOfLapsRefusal(after, LOOP, "docs")).toBeNull();
+  });
+
+  it("says so of an edge written by hand, which stays", () => {
+    const pipeline = graph(edge("start", "docs"), edge("docs", "coder"), edge("tester", "docs", { limit: true }));
+    expect(outOfLapsRefusal(pipeline, LOOP, "docs")).toMatch(NO_LAP);
+    expect(outOfLapsTarget(pipeline, LOOP)).toBe("docs");
+    expect(limits(going(pipeline, "ask")).map((e) => e.target.node)).toEqual(["ask"]);
+  });
+
+  it("makes the loop the edge closes, as any drawn edge, and takes it away with the edge", () => {
+    const after = going(graph(edge("docs", "coder", AGAIN)), "docs");
+    expect(loopIds(after)).toEqual(["coder+tester", "coder+tester+docs"]);
+    expect(loopIds(going(after, "ask"))).toEqual(["coder+tester"]);
+    expect(loopIds(going(after, null))).toEqual(["coder+tester"]);
   });
 });

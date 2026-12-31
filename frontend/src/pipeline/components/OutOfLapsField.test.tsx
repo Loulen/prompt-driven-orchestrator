@@ -68,6 +68,16 @@ describe("« Out of laps » in the panel of a loop", () => {
     expect(docs).toHaveAttribute("title", expect.stringContaining("runs on demand"));
   });
 
+  it("greys a node before the loop, with why", () => {
+    const pipeline = loopPipeline();
+    pipeline.edges.push({ source: { node: "docs", port: "out" }, target: { node: "coder", port: "in" } });
+    openPanel(pipeline);
+    fireEvent.click(menu());
+    const docs = screen.getByRole("option", { name: "Go to Docs" });
+    expect(docs).toHaveAttribute("aria-disabled", "true");
+    expect(docs).toHaveAttribute("title", expect.stringContaining("no lap left"));
+  });
+
   it("tells two nodes of the same name apart", () => {
     const pipeline = loopPipeline();
     pipeline.nodes.find((n) => n.id === "docs")!.name = "Ship";

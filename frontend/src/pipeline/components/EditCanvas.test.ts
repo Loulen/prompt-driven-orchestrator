@@ -581,6 +581,23 @@ describe("deriveLoopRegions — bounded region rendering (ADR-0011 / #148)", () 
     expect(box).toEqual({ x: 280, y: 174, width: 488, height: 76 });
   });
 
+  it("draws a loop around the frame of the one it holds, whichever comes first", () => {
+    const outer = { id: "outer", kind: "bounded" as const, members: ["start", "impl", "rev"], max_iter: 5 };
+    const alone = deriveLoopRegions(regionPipeline(3), null)[0].box!;
+    for (const outerFirst of [true, false]) {
+      const p = regionPipeline(3);
+      p.loops = outerFirst ? [outer, ...p.loops!] : [...p.loops!, outer];
+      const regions = deriveLoopRegions(p, null);
+      expect(regions.map((r) => r.id)).toEqual(p.loops.map((l) => l.id));
+      const box = (id: string) => regions.find((r) => r.id === id)!.box!;
+      expect(box("review_loop")).toEqual(alone);
+      // Their counters, top right, and their handles, on the right side, are apart.
+      expect(alone.y - box("outer").y).toBe(26);
+      expect(box("outer").x + box("outer").width - (alone.x + alone.width)).toBe(20);
+      expect(box("outer").y + box("outer").height - (alone.y + alone.height)).toBe(20);
+    }
+  });
+
   it("advances the counter to `i/N` on a live run, taking the max member iter", () => {
     const run = makeRunState({ impl: "running", rev: "pending" });
     run.nodes.impl.iter = 2;

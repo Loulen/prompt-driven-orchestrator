@@ -82,6 +82,8 @@ menu **« Out of laps »** says « Wait for me » (no edge) or « Go to » a nod
 On the canvas, the round handle on the right side of the loop's frame is pulled to that node; it is
 full when the edge exists. A new target replaces the former one, and one Undo takes each change back.
 A loop of one node has no frame, so the menu alone.
+A node that leads back to the loop is refused, with the reason, when it runs before the loop or always
+goes back to it: the loop has no lap left, so nothing would follow. One that may also leave is accepted.
 
 A loop that used all its laps on a verdict that leads nowhere makes the run wait for you: its Info tab
 and the loop on the canvas say so, and offer « Add laps… », « Continue to <exit> » and « Cancel run ».

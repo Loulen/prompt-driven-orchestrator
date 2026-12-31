@@ -29,6 +29,7 @@ import PipelineItemDecorations from "./PipelineItemDecorations";
 import ExtensionListFilters from "../../shared/extensions/ExtensionListFilters";
 import LeftPaneBar from "../../shared/ui/LeftPaneBar";
 import { IconButton } from "../../shared/ui/kit";
+import { usePipelineRename } from "../store/usePipelineRename";
 import { usePipelineRefusals } from "../store/usePipelineRefusals";
 import ListEmpty from "../../shared/ui/leftList/ListEmpty";
 import StarterSetupButton from "./starterSetup/StarterSetupButton";
@@ -43,11 +44,7 @@ export default function PipelinesPane({
   projects = [],
   selectedPipelineId,
 }: { projects?: Project[]; selectedPipelineId?: string | null }) {
-  // #774 — inline rename of a Pipelines-tab row. Same pattern as the run rows
-  // above: the pencil flips the row's name into an input; Enter/blur commits,
-  // Escape cancels.
-  const [renamingPipelineId, setRenamingPipelineId] = useState<string | null>(null);
-  const [pipelineRenameValue, setPipelineRenameValue] = useState("");
+  const rename = usePipelineRename();
 
   const allPipelines = useEditStore((s) => s.pipelines);
   // CORE-248: the caller may not read the pipelines: the list says why, with no New.
@@ -65,7 +62,6 @@ export default function PipelinesPane({
   const loadPipelines = useEditStore((s) => s.loadPipelines);
   const openPipeline = useEditStore((s) => s.openPipeline);
   const removePipeline = useEditStore((s) => s.removePipeline);
-  const renamePipeline = useEditStore((s) => s.renamePipeline);
   const activeTabId = useEditStore((s) => s.activeTabId);
   const highlighted = selectedPipelineId === undefined ? activeTabId : selectedPipelineId;
 
@@ -85,34 +81,6 @@ export default function PipelinesPane({
   const [deleteTarget, setDeleteTarget] = useState<PipelineListEntry | null>(null);
   // Busy guard so a double-click on a library row's Copy icon fires once (#224).
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
-
-  // #774 — inline rename of a pipeline row. The store action drives everything
-  // (daemon rename, list refresh, open-tab rekey); a refusal (409 collision,
-  // active runs) is silently swallowed like every other row action — the list
-  // simply stays as it was.
-  function startPipelineRename(p: PipelineListEntry) {
-    setRenamingPipelineId(p.id);
-    setPipelineRenameValue(p.name);
-  }
-
-  async function commitPipelineRename() {
-    const id = renamingPipelineId;
-    const name = pipelineRenameValue.trim();
-    setRenamingPipelineId(null);
-    setPipelineRenameValue("");
-    if (!id || !name) return;
-    try {
-      await renamePipeline(id, name);
-    } catch {
-      // 409 (name/file collision, active runs) and network errors: the row
-      // stays under its current name.
-    }
-  }
-
-  function cancelPipelineRename() {
-    setRenamingPipelineId(null);
-    setPipelineRenameValue("");
-  }
 
   // Runs under its confirmation, which waits for it: closed on success, the
   // daemon's refusal (a 409 while Runs use it) kept on screen.
@@ -269,6 +237,7 @@ export default function PipelinesPane({
           {pipelines.map((p) => (
             <LibraryRow
               key={p.id}
+              rowId={p.id}
               // #823: the tour's last step points at the row of the pipeline the
               // user just built — keep it or delete it, both from here.
               testId={`library-row-${p.id}`}
@@ -303,12 +272,13 @@ export default function PipelinesPane({
               }
               onOpen={() => openPipeline(p.id, p.scope)}
               onDuplicate={() => handleDuplicate(p.id)}
-              onRenameStart={() => startPipelineRename(p)}
-              renaming={renamingPipelineId === p.id}
-              renameValue={pipelineRenameValue}
-              onRenameValueChange={setPipelineRenameValue}
-              onRenameCommit={commitPipelineRename}
-              onRenameCancel={cancelPipelineRename}
+              onRenameStart={() => rename.start(p)}
+              renaming={rename.renamingId === p.id}
+              renameValue={rename.value}
+              onRenameValueChange={rename.setValue}
+              onRenameCommit={() => void rename.commit()}
+              onRenameCancel={rename.cancel}
+              onLeaveFocused={() => rename.rowLeft(p.id)}
               // Confirm-gated, because this row is a working pipeline file and
               // the delete may cascade to its Library twin (#227).
               onDelete={() => setDeleteTarget(p)}

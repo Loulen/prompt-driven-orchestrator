@@ -376,3 +376,69 @@ describe("a Run's row: the keyboard on its controls (CORE-773)", () => {
     expect(screen.getByTestId("rename-input")).toHaveFocus();
   });
 });
+
+describe("a Run's row: the focus after a rename (CORE-773)", () => {
+  /** The bodies of the renames sent to the daemon, which answers when told. */
+  function holdRename() {
+    const sent: unknown[] = [];
+    const answers: (() => void)[] = [];
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(((url: string, init?: RequestInit) => {
+      if (!String(url).includes("/commands") || init?.method !== "POST") return base(url, init);
+      sent.push(JSON.parse(String(init.body)));
+      return new Promise<Response>((res) => answers.push(() => res(new Response("{}", { status: 200 }))));
+    }) as typeof fetch);
+    return { sent, answer: () => act(async () => answers.forEach((a) => a())) };
+  }
+  async function startRename() {
+    act(() => row("a").focus());
+    await userEvent.keyboard("{F2}");
+    await waitFor(() => expect(screen.getByTestId("rename-input")).toHaveFocus());
+    await userEvent.keyboard(" v2");
+  }
+
+  it("Enter renames once and gives it back to the row, which F2 renames again", async () => {
+    const { sent, answer } = holdRename();
+    mount([entry({ run_id: "a" }), entry({ run_id: "b" })]);
+    await startRename();
+    await userEvent.keyboard("{Enter}");
+    await answer();
+    expect(screen.queryByTestId("rename-input")).toBeNull();
+    expect(row("a")).toHaveFocus();
+    expect(sent).toHaveLength(1);
+    await userEvent.keyboard("{F2}");
+    expect(screen.getByTestId("rename-input")).toBeInTheDocument();
+  });
+
+  it("Escape renames nothing and gives it back to the row", async () => {
+    const { sent } = holdRename();
+    mount([entry({ run_id: "a" }), entry({ run_id: "b" })]);
+    await startRename();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByTestId("rename-input")).toBeNull();
+    expect(row("a")).toHaveFocus();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("a click elsewhere renames too, and keeps the focus where it was made", async () => {
+    const { sent, answer } = holdRename();
+    mount([entry({ run_id: "a" }), entry({ run_id: "b" })]);
+    await startRename();
+    await userEvent.click(row("b"));
+    await answer();
+    expect(screen.queryByTestId("rename-input")).toBeNull();
+    expect(row("b")).toHaveFocus();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("a click made while the daemon answers keeps the focus too", async () => {
+    const { sent, answer } = holdRename();
+    mount([entry({ run_id: "a" }), entry({ run_id: "b" })]);
+    await startRename();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(row("b"));
+    await answer();
+    expect(row("b")).toHaveFocus();
+    expect(sent).toHaveLength(1);
+  });
+});

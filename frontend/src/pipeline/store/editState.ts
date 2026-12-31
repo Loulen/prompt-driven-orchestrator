@@ -332,9 +332,9 @@ export interface EditState {
    * #774 — rename a pipeline: the daemon moves `<id>.yaml` + its sidecar to
    * the slug of the new name and answers with the new id, so this action also
    * rekeys the open tab (and its undo history / last-saved stamp) when the
-   * stem changed.
+   * stem changed. Resolves with the id the Pipeline has from then on.
    */
-  renamePipeline: (id: string, name: string) => Promise<void>;
+  renamePipeline: (id: string, name: string) => Promise<string>;
 
   /**
    * Save the tab `id`. A tab with a shared draft freezes it as the version

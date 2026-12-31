@@ -1,4 +1,4 @@
-import { useMemo, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { CircleAlert, Copy, FolderOpen, Pencil, Trash2, Workflow } from "lucide-react";
 import { ExtensionMenuGroups } from "../../shared/extensions/ExtensionActions";
 import type { PipelineEntity } from "../../shared/extensions/contract";
@@ -7,6 +7,7 @@ import RowMenu, { ROW_MENU_EXTENSION_ITEM, RowMenuItem } from "../../shared/ui/R
 import { reasonsOf } from "../../shared/ui/menuReasons";
 import { Tooltip } from "../../shared/ui/kit";
 import StatusMark from "../../shared/ui/leftList/StatusMark";
+import RenameField from "../../shared/ui/leftList/RenameField";
 import HoverBar, { RowAction } from "../../shared/ui/leftList/HoverBar";
 import { fmtEdited } from "../../shared/ui/leftList/format";
 import type { DraftSummary } from "../../shared/generated/DraftSummary";
@@ -43,6 +44,8 @@ interface Props {
   onRenameValueChange?: (value: string) => void;
   onRenameCommit?: () => void;
   onRenameCancel?: () => void;
+  /** The row leaves the list while it holds the focus: a rename changes its id. */
+  onLeaveFocused?: () => void;
   /**
    * Fired on the trash affordance. The parent owns *how* the delete happens
    * (the confirm modal and its optional #227 cascade).
@@ -50,6 +53,8 @@ interface Props {
   onDelete: () => void;
   deleteTitle: string;
   testId?: string;
+  /** Its Pipeline's id, by which the list finds the row. */
+  rowId?: string;
   /**
    * Multi-select (#577). When `onToggleSelect` is provided the row's lead icon
    * doubles as the select control, and a `checked` row is tinted — the
@@ -103,9 +108,11 @@ export default function LibraryRow({
   onRenameValueChange,
   onRenameCommit,
   onRenameCancel,
+  onLeaveFocused,
   onDelete,
   deleteTitle,
   testId,
+  rowId,
   checked = false,
   selecting,
   onToggleSelect,
@@ -118,6 +125,18 @@ export default function LibraryRow({
   version,
   refused = {},
 }: Props) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const leaveFocused = useRef(onLeaveFocused);
+  useLayoutEffect(() => {
+    leaveFocused.current = onLeaveFocused;
+  });
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    // Runs as the row unmounts, still in the document.
+    return () => {
+      if (row?.contains(document.activeElement)) leaveFocused.current?.();
+    };
+  }, []);
   const lead = <Workflow size={14} strokeWidth={1.5} className="lp-dim" aria-hidden />;
   const preview = useAppearancePreview();
   const marksOf = useElementMarks();
@@ -142,6 +161,7 @@ export default function LibraryRow({
   const validationMarks = marksOf(PIPELINE_ROW.validation);
   return (
     <div
+      ref={rowRef}
       role="button"
       tabIndex={preview ? -1 : 0}
       className="lp-row lp-row--flat"
@@ -152,6 +172,7 @@ export default function LibraryRow({
       data-invalid={invalid ? true : undefined}
       aria-current={selected || undefined}
       data-testid={testId}
+      data-pipeline-row={rowId}
       onClick={onOpen}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
@@ -180,20 +201,14 @@ export default function LibraryRow({
       </span>
       <span className="lp-l1">
         {renaming ? (
-          <input
+          <RenameField
             autoFocus
-            className="lp-rename lp-rename--mono"
-            aria-label="Name"
+            mono
             value={renameValue}
-            onChange={(e) => onRenameValueChange?.(e.target.value)}
-            onBlur={() => onRenameCommit?.()}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Enter") onRenameCommit?.();
-              if (e.key === "Escape") onRenameCancel?.();
-            }}
-            onClick={(e) => e.stopPropagation()}
-            data-testid="library-rename-input"
+            onChange={(value) => onRenameValueChange?.(value)}
+            onCommit={() => onRenameCommit?.()}
+            onCancel={() => onRenameCancel?.()}
+            testId="library-rename-input"
           />
         ) : (
           <span className="lp-name lp-mono" title={name} data-testid="library-row-name">

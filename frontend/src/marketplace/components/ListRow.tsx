@@ -74,7 +74,7 @@ export default function ListRow({
           <span className="mk-row__source" title={listing.source}>
             <SourceName source={listing.source} />
           </span>
-          <span className="mk-row__act" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+          <span className="mk-row__act" onClick={(event) => event.stopPropagation()}>
             {listing.installed ? (
               <>
                 {changing ? (
@@ -118,7 +118,7 @@ export default function ListRow({
           </span>
         </div>
         {failure && (
-          <div className="mk-row__refused" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+          <div className="mk-row__refused" onClick={(event) => event.stopPropagation()}>
             <Banner
               tone="failed"
               title="Update refused"

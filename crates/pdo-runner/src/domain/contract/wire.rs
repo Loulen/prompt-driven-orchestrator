@@ -174,7 +174,8 @@ pub enum RunnerRequest {
     /// to the Run's remote as the hidden ref `git_ref` (ADR-0133); answered
     /// with [`PushedResumePoint`]: the commit, and the annex conversations
     /// of `conversation` (the node's, when it has one) for the daemon's
-    /// mirror. Revision 2: never sent to a Runner that did not say it
+    /// mirror, which holds that conversation whole by then: its last deltas
+    /// go before the answer (CORE-763). Revision 2: never sent to a Runner that did not say it
     /// speaks it.
     PushResumePoint {
         run_id: String,

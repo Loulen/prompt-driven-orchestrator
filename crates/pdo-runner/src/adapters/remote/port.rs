@@ -18,12 +18,6 @@ use crate::domain::contract::{
 };
 use crate::domain::placement::{run_of_path, Placement};
 
-/// What a launch on the Runner refused as a duplicate starts with.
-pub(crate) const ALREADY_LAUNCHED: &str = "already_launched: ";
-
-/// What a launch on the Runner refused for want of its harness starts with.
-pub(crate) const HARNESS_MISSING: &str = "harness_missing: ";
-
 impl RemoteRunner {
     /// `text` as the Runner reads it: its paths, its relay of the daemon.
     fn text_to_runner(&self, p: &Placement, text: &str) -> String {
@@ -216,20 +210,7 @@ impl Runner for RemoteRunner {
         match launched {
             Ok(value) => serde_json::from_value(value)
                 .map_err(|e| LaunchError::Failed(anyhow!("malformed launch reply: {e}"))),
-            Err(e) => {
-                let message = format!("{e:#}");
-                if let Some(reason) = message.strip_prefix(ALREADY_LAUNCHED) {
-                    return Err(LaunchError::AlreadyLaunched {
-                        reason: reason.to_string(),
-                    });
-                }
-                match message.strip_prefix(HARNESS_MISSING) {
-                    Some(reason) => Err(LaunchError::HarnessMissing {
-                        reason: self.as_shown(reason),
-                    }),
-                    None => Err(LaunchError::Failed(e)),
-                }
-            }
+            Err(e) => Err(self.refused(e)),
         }
     }
 
@@ -246,7 +227,7 @@ impl Runner for RemoteRunner {
         })
     }
 
-    fn resume_node(&self, command: &ResumeCommand) -> anyhow::Result<()> {
+    fn resume_node(&self, command: &ResumeCommand) -> Result<(), LaunchError> {
         // The resumed session writes its transcript again: relayed anew.
         {
             let mut state = self.state();
@@ -262,10 +243,11 @@ impl Runner for RemoteRunner {
             )?;
             Ok(())
         })
+        .map_err(|e| self.refused(e))
     }
 
-    /// The daemon's `PATH` says nothing of the Runner's: the launch checks
-    /// it there ([`HARNESS_MISSING`]).
+    /// The daemon's `PATH` says nothing of the Runner's: the launch and the
+    /// resume check it there ([`LaunchError::HarnessMissing`]).
     fn harness_binary_available(&self, _run_id: &str, _binary: &str) -> bool {
         true
     }

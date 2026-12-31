@@ -43,6 +43,10 @@ pub enum ReattachOutcome {
     /// different agent than the node was started on, corrupting its transcript and
     /// its cost attribution.
     FrozenHarnessGone { harness: String },
+    /// The binary of the frozen harness is not where the session would run
+    /// (CORE-763): nothing started, and `reason` names it. It is to be
+    /// installed there.
+    HarnessMissing { reason: String },
     /// The session cap refused the re-attach — a re-attach IS a (re)spawn.
     CapReached { live: usize, cap: usize },
     /// The `NodeStarted` resurrection trace was refused (e.g. a terminal Run) — do

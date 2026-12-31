@@ -21,7 +21,7 @@ use pdo_harness::registry::HarnessDescriptor;
 /// A `recover_node` refusal of a node whose Run could not move, or whose
 /// sub-worktree could not be made again on its new Runner.
 pub(super) fn relaunch_refused(message: &str) -> Response {
-    super::recover::recover_conflict(
+    super::recover_answer::recover_conflict(
         crate::domain::recovery::RecoveryMechanism::RestartWithArtifacts,
         "relaunch_refused",
         message,
@@ -87,7 +87,7 @@ pub(super) async fn resume_elsewhere(
     state: &Runs,
     events: &[event::Event],
     run_state: &state::RunState,
-    descriptor: &HarnessDescriptor,
+    descriptor: Option<&HarnessDescriptor>,
     (node_id, iter): (&str, i64),
     (found, standing): (Conversation, &Standing),
     (left, moved): (Option<Left>, Option<Moved>),
@@ -165,14 +165,14 @@ pub(super) async fn resume_in_place(
     state: &Runs,
     events: &[event::Event],
     run_state: &state::RunState,
-    descriptor: &HarnessDescriptor,
+    descriptor: Option<&HarnessDescriptor>,
     (node_id, iter): (&str, i64),
     (found, standing): (Conversation, &Standing),
 ) -> Result<Resumed, Box<Response>> {
     let runner = runner_name_of(state, &run_state.run_id);
     let runner = match runner.filter(|_| {
         found == Conversation::Missing
-            && descriptor.can_resume()
+            && descriptor.is_some_and(|d| d.can_resume())
             && conversation_in_mirror(state, events, run_state, node_id, iter)
                 == Conversation::OnDisk
     }) {
@@ -212,15 +212,15 @@ async fn send_from_mirror(
     state: &Runs,
     events: &[event::Event],
     run_state: &state::RunState,
-    descriptor: &HarnessDescriptor,
+    descriptor: Option<&HarnessDescriptor>,
     (node_id, iter): (&str, i64),
 ) -> Result<ResumedLaunch, Conversation> {
     let run_id = &run_state.run_id;
     let session_id =
         find_launch_session_id(events, node_id, iter).ok_or(Conversation::AbsentFromDaemon)?;
-    if !descriptor.can_resume() {
+    let Some(descriptor) = descriptor.filter(|d| d.can_resume()) else {
         return Err(Conversation::NotSent);
-    }
+    };
     let isolated = node_run_isolation(events, run_state, node_id, iter);
     let working_dir =
         crate::application::paths::node_working_dir(state, run_state, node_id, iter, isolated);

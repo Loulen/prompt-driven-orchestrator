@@ -32,7 +32,7 @@ vi.mock("../api/artifacts", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...(await import("../../settings/api/settings")),
 }));
-vi.mock("../api/commands", () => ({ killNode: vi.fn(), restartNode: vi.fn() }));
+vi.mock("../api/commands", () => ({ killNode: vi.fn(), recoverNode: vi.fn(), restartNode: vi.fn() }));
 vi.mock("../api/completion", () => ({ markNodeDone: vi.fn(), releaseNodeCompletion: vi.fn() }));
 vi.mock("../api/nodes", () => ({
   fetchPrompt: vi.fn().mockResolvedValue(""),
@@ -56,7 +56,7 @@ vi.mock("../../shared/ui/resizable", () => ({
 }));
 
 const { default: NodeDetailPanel } = await import("./NodeDetailPanel");
-const { killNode, restartNode } = await import("../api/commands");
+const { killNode, recoverNode, restartNode } = await import("../api/commands");
 const { stopNode, retryNode, retryNodePreview } = await import("../api/nodes");
 const { useGestureRightsStore } = await import("../store/gestureRightsStore");
 const { NOTHING_REFUSED } = await import("../model/runGestures");
@@ -86,6 +86,7 @@ beforeEach(() => {
   vi.mocked(stopNode).mockReset().mockResolvedValue(undefined as never);
   vi.mocked(killNode).mockReset().mockResolvedValue(undefined as never);
   vi.mocked(restartNode).mockReset().mockResolvedValue(undefined as never);
+  vi.mocked(recoverNode).mockReset().mockResolvedValue({ ok: true, mechanism: "reattach" });
   vi.mocked(retryNode).mockReset().mockResolvedValue({ ok: true, iter: 2, invalidated: [] });
   preview(0);
   useGestureRightsStore.setState({ rights: NOTHING_REFUSED, viewed: null, listed: new Set() });
@@ -270,12 +271,37 @@ describe("a Retry asks when it ends a live session or resets downstream nodes (C
     expect(retryNode).toHaveBeenCalledTimes(1);
   });
 
-  it("the interrupted banner's Reopen follows the same rule", async () => {
+  // CORE-763: it takes the conversation up again and resets nothing.
+  it("the interrupted banner's Reopen destroys nothing: it asks nothing, not even its preview", async () => {
     preview(1);
-    render(<NodeDetailPanel node={node({ status: "interrupted" })} runId="r1" nodeName="implement" />);
+    render(<NodeDetailPanel node={node({ status: "interrupted", iter: 2 })} runId="r1" nodeName="implement" />);
     await click(screen.getByTestId("interrupted-reopen-btn"));
-    await click(within(dialog("Retry node implement?")).getByRole("button", { name: "Retry" }));
+    noDialog();
+    expect(recoverNode).toHaveBeenCalledExactlyOnceWith("r1", "implement", 2);
+    expect(retryNodePreview).not.toHaveBeenCalled();
+    expect(retryNode).not.toHaveBeenCalled();
+  });
+
+  const byRetry = [
+    { what: "Relaunch on a lost Runner", isScript: false, failure_reason: "runner_lost: gone" },
+    { what: "the Reopen of a script", isScript: true, failure_reason: "script_validation_failed: x" },
+  ];
+  it.each(byRetry)("$what is still a Retry, which follows the rule", async ({ isScript, failure_reason }) => {
+    preview(1);
+    const interrupted = node({ status: "interrupted", failure_reason });
+    render(<NodeDetailPanel node={interrupted} runId="r1" nodeName="implement" isScript={isScript} />);
+    await click(screen.getByTestId("interrupted-reopen-btn"));
+    const verb = isScript ? "Retry" : "Relaunch";
+    await click(within(screen.getByRole("dialog")).getByRole("button", { name: verb }));
     expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement", undefined);
+    expect(recoverNode).not.toHaveBeenCalled();
+  });
+
+  it("the node bar's Retry of an interrupted agent still starts afresh", async () => {
+    render(<NodeDetailPanel node={node({ status: "interrupted" })} runId="r1" nodeName="implement" />);
+    await click(screen.getByTestId("play-retry-btn"));
+    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement", undefined);
+    expect(recoverNode).not.toHaveBeenCalled();
   });
 
   it("a refused Retry still renders its verdict in the panel", async () => {

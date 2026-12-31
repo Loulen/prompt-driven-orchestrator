@@ -22,11 +22,13 @@ use agent::NodeAgent;
 mod guards;
 mod harness;
 mod interrupts;
+pub(crate) use interrupts::give_up;
 mod launch;
 pub(crate) use launch::iterations_of;
 mod reserve;
 mod resolve;
 mod warnings;
+pub(crate) use warnings::{HARNESS_BINARY_MISSING_CODE, HARNESS_UNKNOWN_CODE};
 mod worktree;
 pub(crate) use worktree::deliver_skills;
 

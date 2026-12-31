@@ -13,6 +13,7 @@ mod manager_start;
 mod reads;
 mod rearm_sandbox;
 mod recover_ended;
+mod recover_refused;
 mod reopen_dead;
 mod spawn;
 mod surfaces;

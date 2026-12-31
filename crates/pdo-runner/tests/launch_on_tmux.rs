@@ -150,7 +150,8 @@ impl Bench {
             session_env: vec![],
             message: None,
         };
-        self.runner.resume_node(&command).map(|()| session)
+        let resumed = self.runner.resume_node(&command).map(|()| session);
+        resumed.map_err(|e| anyhow::anyhow!("{e}"))
     }
 
     /// Where Tentative `(node, iter, attempt)` writes the attempt it saw.

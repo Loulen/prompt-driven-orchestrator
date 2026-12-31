@@ -18,6 +18,7 @@ export function useNodeGestureRefusals(runId: string, nodeId: string): NodeGestu
       release: whyNot("release_completion"),
       kill: whyNot("kill_node"),
       restart: whyNot("restart_node"),
+      recover: whyNot("recover_node"),
     }),
     [whyNot],
   );

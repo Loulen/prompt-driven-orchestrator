@@ -2,11 +2,10 @@
 //! floor and the disk tier, its binary present (on the host, or in the
 //! sandbox image), its staging set filled into a sandboxed Run.
 
-use tracing::warn;
-
 use super::interrupts::*;
 use super::warnings::*;
 use super::*;
+use crate::application::node::harness_binary::binary_missing;
 use pdo_pipeline::domain::pipeline;
 
 /// Why a node cannot launch on the harness it resolves to.
@@ -85,33 +84,15 @@ pub(super) async fn prepare(
         // its `$HOME` exceptions — say it once, visibly. A harness WITH
         // a set gets it filled below, at this very spawn (#708).
         warn_missing_staging_set_once(run_id, harness);
-        // ADR-0063 §5: the binary must exist IN THE CONTAINER — the host's PATH says
-        // nothing about the profile's image. A `which` at spawn, never a version
-        // check; absent ⇒ said once per Run, node `Interrupted` with that reason
-        // (ADR-0049), nothing created. A probe that could not answer (docker itself
-        // failed) is not an absence: warn and let the spawn fail on its own terms.
-        match deps.runner.binary_in_sandbox(run_id, &d.binary).await {
-            Ok(true) => {}
-            Ok(false) => {
-                warn_binary_missing_in_image_once(run_id, &d.name, &d.binary);
-                let cause = format!(
-                    "harness `{}` binary `{}` is absent from the sandbox image; add `{}` \
-                     to the profile's image (ADR-0063)",
-                    d.name, d.binary, d.binary
-                );
-                return Err(HarnessRefusal {
-                    code: HARNESS_BINARY_MISSING_CODE,
-                    reason: format!("node {}: {cause}", node.id),
-                    cause,
-                });
-            }
-            Err(e) => {
-                warn!(
-                    "run {run_id}: node {}: could not probe `{}` in the sandbox container \
-                     ({e:#}); spawning anyway",
-                    node.id, d.binary
-                );
-            }
+        // ADR-0063 §5: the binary must exist IN THE CONTAINER. Absent: said once
+        // per Run, node `Interrupted` with that reason (ADR-0049), nothing created.
+        if let Some(cause) = binary_missing(deps.runner, run_id, &d, true).await {
+            warn_binary_missing_in_image_once(run_id, &d.name, &d.binary);
+            return Err(HarnessRefusal {
+                code: HARNESS_BINARY_MISSING_CODE,
+                reason: format!("node {}: {cause}", node.id),
+                cause,
+            });
         }
         // ADR-0063 §3: fill the harness's staging set NOW if this Run has not yet —
         // the first node that resolves `pi` copies `.pi/agent`, the second finds
@@ -135,22 +116,11 @@ pub(super) async fn prepare(
                 });
             }
         }
-    } else if !deps.runner.harness_binary_available(run_id, &d.binary) {
+    } else if let Some(cause) = binary_missing(deps.runner, run_id, &d, false).await {
         // As a sandbox image without it: the node is interrupted under its
         // own code, the cause visible, never a Run left `running` with no
         // node and no cause (CORE-399).
-        // The provided Runner's wording, naming the embedded one (ADR-0055:
-        // the PATH probed is the user's interactive one, not the service's).
-        let reason = format!(
-            "node {}: {}",
-            node.id,
-            pdo_runner::domain::harness_missing::harness_missing_reason(
-                &d.name,
-                &d.binary,
-                pdo_runner::adapters::embedded::EMBEDDED_RUNNER,
-                &deps.runner.harness_probe_path(),
-            )
-        );
+        let reason = format!("node {}: {cause}", node.id);
         return Err(HarnessRefusal {
             code: HARNESS_BINARY_MISSING_CODE,
             cause: reason.clone(),

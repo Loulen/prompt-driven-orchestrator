@@ -89,9 +89,8 @@ pub(super) async fn resume_elsewhere(
     run_state: &state::RunState,
     descriptor: &HarnessDescriptor,
     (node_id, iter): (&str, i64),
-    found: Conversation,
+    (found, standing): (Conversation, &Standing),
     (left, moved): (Option<Left>, Option<Moved>),
-    standing: &Standing,
 ) -> Result<Resumed, Box<Response>> {
     let run_id = &run_state.run_id;
     // The Runner may have come back while this relaunch waited for the Run's
@@ -168,8 +167,7 @@ pub(super) async fn resume_in_place(
     run_state: &state::RunState,
     descriptor: &HarnessDescriptor,
     (node_id, iter): (&str, i64),
-    found: Conversation,
-    standing: &Standing,
+    (found, standing): (Conversation, &Standing),
 ) -> Result<Resumed, Box<Response>> {
     let runner = runner_name_of(state, &run_state.run_id);
     let runner = match runner.filter(|_| {

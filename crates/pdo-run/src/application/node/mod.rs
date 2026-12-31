@@ -15,6 +15,7 @@ pub mod project_tiers;
 pub mod prompt;
 pub mod reap;
 pub mod reattach;
+pub mod reentry;
 pub mod resumed_launch;
 pub mod spawn;
 pub mod stop_at_work;

@@ -134,7 +134,7 @@ pub enum Standing {
     /// At work: it carries on.
     AtWork,
     /// It waited for a person, who has not answered: it still does.
-    Waiting(AwaitingInfo),
+    Waiting(Box<AwaitingInfo>),
     /// It waited for this secret, which the Run was given since: it carries on
     /// with it.
     SecretGiven(String),
@@ -148,7 +148,7 @@ impl Standing {
         };
         match wait.secret.as_ref().filter(|name| run.secrets.has(name)) {
             Some(name) => Self::SecretGiven(name.clone()),
-            None => Self::Waiting(wait),
+            None => Self::Waiting(Box::new(wait)),
         }
     }
 

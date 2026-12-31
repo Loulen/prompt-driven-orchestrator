@@ -250,9 +250,8 @@ pub(super) async fn recover_node(
             &run_state,
             &descriptor,
             node,
-            found,
+            (found, &standing),
             (left, moved),
-            &standing,
         )
         .await
     } else {
@@ -262,8 +261,7 @@ pub(super) async fn recover_node(
             &run_state,
             &descriptor,
             node,
-            found,
-            &standing,
+            (found, &standing),
         )
         .await
     };

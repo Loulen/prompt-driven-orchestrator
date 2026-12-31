@@ -12,6 +12,7 @@ use crate::application::node::launch::find_launch_session_id;
 use crate::application::node::launch::find_node_type;
 use crate::application::node::launch::node_run_isolation;
 use crate::application::node::lives_on::lives_on;
+use crate::application::node::reentry::reentered_payload;
 use crate::application::node::resumed_launch::{resumed_launch, ResumedLaunch};
 use crate::application::reopen::IssuedCommand;
 use crate::application::sandbox as run_sandbox;
@@ -23,54 +24,7 @@ use crate::Runs;
 use pdo_runner::domain::contract::{ResumeCommand, SandboxSpec};
 use pdo_session::domain::pane::ReattachOutcome;
 
-/// Which Tentative a resumed session runs (ADR-0050 §2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reentry {
-    /// The Tentative it resumes, keeping its attempt: a resume in place, or
-    /// on another Runner after a Mise de côté.
-    SameTentative,
-    /// A new Tentative of the iteration: a node resumed after the loss of its
-    /// Runner (« Relaunch node », ADR-0133). The Runner stops the sessions of
-    /// the earlier Tentatives before resuming, so a session an earlier one
-    /// left alive (a Runner only presumed lost) is never adopted.
-    NewTentative,
-    /// The Tentative whose session lived on, on a provided Runner back
-    /// (CORE-502): its attempt kept, its `NodeStarted` marked `back`, so its
-    /// clock runs on from its first start.
-    SessionBack,
-}
-
-impl Reentry {
-    /// A new Tentative when the node resumes after the loss of its Runner
-    /// (ADR-0050 §2), else the same.
-    pub fn after_runner_loss(lost_runner: bool) -> Self {
-        if lost_runner {
-            Self::NewTentative
-        } else {
-            Self::SameTentative
-        }
-    }
-
-    /// The key of the Tentative of `(node_id, iter)` it enters, in a Run whose
-    /// log is `events` before it does.
-    pub(crate) fn key(
-        self,
-        events: &[event::Event],
-        run_id: &str,
-        node_id: &str,
-        iter: i64,
-    ) -> pdo_runner::AttemptKey {
-        match self {
-            Self::SameTentative | Self::SessionBack => {
-                crate::domain::attempt::current_key(events, run_id, node_id, iter)
-            }
-            Self::NewTentative => {
-                let attempt = crate::domain::attempt::next_attempt(events, node_id, iter);
-                pdo_runner::AttemptKey::new(run_id, node_id, iter, attempt)
-            }
-        }
-    }
-}
+pub use crate::application::node::reentry::Reentry;
 
 /// The directory a re-attached session of `node_id` opens, or why the node
 /// cannot be re-attached: what is known before its container is brought up.
@@ -376,66 +330,4 @@ pub(crate) async fn enter_tentative(
         .map_err(|e| ReattachOutcome::TraceRefused {
             error: e.to_string(),
         })
-}
-
-/// The payload of the `NodeStarted` that enters a Tentative again, from the
-/// one it carries over. `back` says how that one was entered: only a session
-/// back is marked with it, whatever the start it carries over says.
-fn reentered_payload(
-    carried: Option<serde_json::Value>,
-    reentry: Reentry,
-    attempt: u32,
-    launch: Option<&ResumedLaunch>,
-) -> Option<serde_json::Value> {
-    let mut fields = match carried {
-        Some(serde_json::Value::Object(map)) => map,
-        other if reentry == Reentry::SameTentative => return other,
-        _ => serde_json::Map::new(),
-    };
-    fields.remove(event::BACK);
-    match reentry {
-        Reentry::SameTentative => {}
-        Reentry::SessionBack => {
-            fields.insert(event::BACK.into(), true.into());
-        }
-        Reentry::NewTentative => {
-            fields.insert("attempt".into(), attempt.into());
-            if let Some(launch) = launch {
-                launch.freeze_config_dir(&mut fields);
-            }
-        }
-    }
-    Some(serde_json::Value::Object(fields))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{reentered_payload, Reentry};
-    use serde_json::json;
-
-    #[test]
-    fn only_a_resume_after_a_runner_loss_opens_a_new_tentative() {
-        assert_eq!(Reentry::after_runner_loss(true), Reentry::NewTentative);
-        assert_eq!(Reentry::after_runner_loss(false), Reentry::SameTentative);
-    }
-
-    #[test]
-    fn only_a_session_back_is_marked_back() {
-        let entered = |reentry, attempt| {
-            let carried = json!({ "session_id": "s", "attempt": 1, "back": true });
-            reentered_payload(Some(carried), reentry, attempt, None).unwrap()
-        };
-        assert_eq!(
-            entered(Reentry::SameTentative, 1),
-            json!({ "session_id": "s", "attempt": 1 })
-        );
-        assert_eq!(
-            entered(Reentry::NewTentative, 2),
-            json!({ "session_id": "s", "attempt": 2 })
-        );
-        assert_eq!(
-            entered(Reentry::SessionBack, 1),
-            json!({ "session_id": "s", "attempt": 1, "back": true })
-        );
-    }
 }

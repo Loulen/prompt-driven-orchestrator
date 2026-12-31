@@ -205,6 +205,11 @@ describe("markerReached", () => {
     }
   });
 
+  it("follows the status an archived run ended on before its state arrives", () => {
+    expect(markerReached("end", null, "completed")).toBe(true);
+    expect(markerReached("end", null, "failed")).toBe(false);
+  });
+
   it("is false when there is no run state (library/template editing)", () => {
     expect(markerReached("start", null)).toBe(false);
     expect(markerReached("end", undefined)).toBe(false);

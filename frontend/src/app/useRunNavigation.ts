@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { RunListEntry } from "../shared/generated/RunListEntry";
 import type { RunState } from "../shared/generated/RunState";
 import { useEditStore } from "../pipeline/store/editStore";
 import { useMountedPages } from "../platform/store/mountedPages";
 import { landingNode } from "../run/model/orchestration";
 import { useLandedNode } from "../run/store/landedNode";
+import { showArchivedRow } from "../run/store/runsList/archivedRunRows";
 
 /** What a navigation to a Run clears of the shell's other selections. */
 export interface RunNavigationTargets {
   selectedRun: RunState | null;
+  /** The Runs of the list, which leaves the archived ones out. */
+  runs: RunListEntry[];
   selectRun: (runId: string | null) => void;
   setSelectedTriggerId: (triggerId: string | null) => void;
   setSelectedRunId: (runId: string | null) => void;
@@ -25,6 +29,7 @@ export interface OpenRunOptions {
  */
 export function useRunNavigation({
   selectedRun,
+  runs,
   selectRun,
   setSelectedTriggerId,
   setSelectedRunId,
@@ -51,6 +56,12 @@ export function useRunNavigation({
   // its state and its tab are the ones shown. One-shot, consumed at once.
   const landOn = useRef<string | null>(null);
   const [landingRequest, setLandingRequest] = useState(0);
+  const listed = useRef(runs);
+  useEffect(() => {
+    listed.current = runs;
+  }, [runs]);
+  // The last Run asked for: one whose row comes late no longer takes the center.
+  const lastAsked = useRef<string | null>(null);
 
   const handleSelectRun = useCallback(
     async (runId: string, options?: OpenRunOptions) => {
@@ -70,7 +81,17 @@ export function useRunNavigation({
       setSelectedRunId(runId);
       selectRun(runId);
       setSelectedNodeId(null);
-      await openRunPipeline(runId);
+      lastAsked.current = runId;
+      if (listed.current.some((r) => r.run_id === runId)) {
+        await openRunPipeline(runId);
+        return;
+      }
+      // Not listed, so archived or not known yet: its archived row says its name
+      // and what it ended on, which its tab shows from the start (CORE-706).
+      const row = showArchivedRow(runId);
+      await row.known;
+      if (lastAsked.current === runId) await openRunPipeline(runId);
+      row.release();
     },
     [
       selectRun,

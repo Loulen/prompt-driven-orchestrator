@@ -8,6 +8,14 @@ import type { OpenPipeline } from "../pipeline/store/editState";
 import { useEditStore } from "../pipeline/store/editStore";
 import { useRunNavigation } from "./useRunNavigation";
 import { useLandedNode } from "../run/store/landedNode";
+import { fetchArchivedRuns } from "../run/api/runs";
+import { resetArchivedRunRows } from "../run/store/runsList/archivedRunRows";
+import type { RunListEntry } from "../shared/generated/RunListEntry";
+
+vi.mock("../run/api/runs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../run/api/runs")>()),
+  fetchArchivedRuns: vi.fn(),
+}));
 
 const initial = useEditStore.getState();
 
@@ -46,12 +54,15 @@ function openRunPipeline(runId: string) {
   return Promise.resolve();
 }
 
-function setup() {
+const LISTED = ["r1", "r2"].map((run_id) => ({ run_id }) as RunListEntry);
+
+function setup(runs: RunListEntry[] = LISTED) {
   const selectRun = vi.fn();
   const hook = renderHook(
     ({ selectedRun }: { selectedRun: RunState | null }) =>
       useRunNavigation({
         selectedRun,
+        runs,
         selectRun,
         setSelectedTriggerId: () => {},
         setSelectedRunId: () => {},
@@ -153,5 +164,55 @@ describe("the Nœud d'atterrissage", () => {
     act(() => void openRunPipeline("r1"));
     rerender({ selectedRun: run("r1", { a: "awaiting_user" }) });
     expect(selected()).toEqual({ kind: "node", id: "a" });
+  });
+});
+
+// CORE-706: its tab has only its pipeline's name to show until its row is read.
+describe("the opening of a Run the list does not have (an archived one)", () => {
+  type Page = Awaited<ReturnType<typeof fetchArchivedRuns>>;
+  const opened = () => vi.mocked(useEditStore.getState().openRunPipeline).mock.calls.map(([id]) => id);
+  /** The answer of each read, by the id it asks for. */
+  let answers: Map<string, { resolve: (page: Page) => void; reject: (cause: Error) => void }>;
+
+  beforeEach(() => {
+    resetArchivedRunRows();
+    answers = new Map();
+    vi.mocked(fetchArchivedRuns).mockReset();
+    vi.mocked(fetchArchivedRuns).mockImplementation(
+      (query) =>
+        new Promise((resolve, reject) => answers.set(new URLSearchParams(query).get("q")!, { resolve, reject })),
+    );
+  });
+  const answer = (id: string) =>
+    act(async () => answers.get(id)!.resolve({ runs: [{ run_id: id, name: id } as RunListEntry], total: 1 }));
+
+  it("waits for its archived row, the Run selected meanwhile", async () => {
+    const { result } = setup([]);
+    await act(async () => void result.current.handleSelectRun("r1"));
+    expect(opened()).toEqual([]);
+    await answer("r1");
+    expect(opened()).toEqual(["r1"]);
+  });
+
+  it("goes on when that read fails", async () => {
+    const { result } = setup([]);
+    await act(async () => void result.current.handleSelectRun("r1"));
+    await act(async () => answers.get("r1")!.reject(new Error("unreachable")));
+    expect(opened()).toEqual(["r1"]);
+  });
+
+  it("does not read a listed Run", async () => {
+    const { result } = setup();
+    await act(() => result.current.handleSelectRun("r1"));
+    expect(opened()).toEqual(["r1"]);
+    expect(fetchArchivedRuns).not.toHaveBeenCalled();
+  });
+
+  it("does not take the center back from a Run opened meanwhile", async () => {
+    const { result } = setup(LISTED.slice(1));
+    await act(async () => void result.current.handleSelectRun("r1"));
+    await act(() => result.current.handleSelectRun("r2"));
+    await answer("r1");
+    expect(opened()).toEqual(["r2"]);
   });
 });

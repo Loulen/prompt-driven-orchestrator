@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import type { RunStatus } from "../../../shared/generated/RunStatus";
 import { fetchArchivedRuns } from "../../api/runs";
-import { resetArchivedRunRows, useArchivedRunRows, useEndedOn } from "./archivedRunRows";
+import { resetArchivedRunRows, showArchivedRow, useArchivedRunRows, useEndedOn } from "./archivedRunRows";
 import { announceArchivedRunsChanged } from "./useArchivedRuns";
 
 vi.mock("../../api/runs", async (importOriginal) => ({
@@ -114,9 +114,44 @@ describe("useArchivedRunRows", () => {
   });
 });
 
+describe("showArchivedRow", () => {
+  it("is known once the row is read, which its readers then find without a request", async () => {
+    let answer!: (found: ReturnType<typeof page>) => void;
+    fetched.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    let known = false;
+    const shown = showArchivedRow("r1");
+    void shown.known.then(() => (known = true));
+    await act(async () => {});
+    expect(known).toBe(false);
+
+    await act(async () => answer(page(row("r1"))));
+    expect(known).toBe(true);
+    const { result } = renderHook(() => useArchivedRunRows(["r1"]));
+    shown.release();
+    expect(result.current.has("r1")).toBe(true);
+    expect(fetched).toHaveBeenCalledTimes(1);
+  });
+
+  it("is known at once when the row is held, and read again all the same", async () => {
+    fetched.mockResolvedValue(page(row("r1")));
+    const first = showArchivedRow("r1");
+    await first.known;
+    await act(async () => first.release());
+    fetched.mockReturnValue(new Promise(() => {}));
+    await showArchivedRow("r1").known;
+    expect(fetched).toHaveBeenCalledTimes(2);
+  });
+
+  it("is known when the read finds nothing, or fails", async () => {
+    await showArchivedRow("r1").known;
+    fetched.mockRejectedValue(new Error("unreachable"));
+    await showArchivedRow("r2").known;
+  });
+});
+
 describe("useEndedOn", () => {
-  const endedOn = (status: RunStatus) =>
-    renderHook((run: { run_id: string; status: RunStatus }) => useEndedOn(run), {
+  const endedOn = (status?: RunStatus) =>
+    renderHook((run: { run_id: string; status: RunStatus | undefined }) => useEndedOn(run.run_id, run.status), {
       initialProps: { run_id: "r1", status },
     });
 
@@ -150,8 +185,16 @@ describe("useEndedOn", () => {
     expect(result.current).toBeUndefined();
   });
 
+  it("is what the row held says while the Run's own state is on its way", async () => {
+    expect(endedOn().result.current).toBeUndefined();
+    expect(fetched).not.toHaveBeenCalled();
+    fetched.mockResolvedValue(page(row("r1", { archived_from: "completed" })));
+    await showArchivedRow("r1").known;
+    expect(endedOn().result.current).toBe("completed");
+  });
+
   it("is undefined without a Run", () => {
-    expect(renderHook(() => useEndedOn(null)).result.current).toBeUndefined();
+    expect(renderHook(() => useEndedOn(undefined, undefined)).result.current).toBeUndefined();
     expect(fetched).not.toHaveBeenCalled();
   });
 });

@@ -61,7 +61,7 @@ export function statusForNode(
  * A running run that waits at `End` for its started nodes (ADR-0086) has
  * reached it too: its banner says so, and the card must not contradict it.
  * An archived run's status only says archived: `endedOn` is the one it was
- * archived from, when known.
+ * archived from, when known, which may be before its state arrives.
  */
 export function markerReached(
   nodeType: NodeType,
@@ -69,8 +69,9 @@ export function markerReached(
   endedOn?: RunStatus,
 ): boolean {
   if (nodeType !== "start" && nodeType !== "end") return false;
-  if (runState == null) return false;
-  return runReachedEnd(endedOn ?? runState.status) || (runState.waiting_for_started_nodes ?? 0) > 0;
+  const status = endedOn ?? runState?.status;
+  if (status == null) return false;
+  return runReachedEnd(status) || (runState?.waiting_for_started_nodes ?? 0) > 0;
 }
 
 export function deriveEditNodes(

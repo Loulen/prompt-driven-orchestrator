@@ -7,7 +7,6 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
-import type { RunState } from "../../../shared/generated/RunState";
 import type { RunStatus } from "../../../shared/generated/RunStatus";
 import { keepSame } from "../../../shared/lib/keepSame";
 import { fetchArchivedRuns } from "../../api/runs";
@@ -19,8 +18,13 @@ const useRowsStore = create<{ rows: Rows }>(() => ({ rows: new Map() }));
 
 /** How many readers show each Run. */
 const readers = new Map<string, number>();
-/** The reads under way; `again` when the archived Runs changed meanwhile. */
-const reading = new Map<string, { again: boolean }>();
+
+/** A read under way: `again` when the archived Runs changed meanwhile, `done` once nothing is left to read. */
+interface Reading {
+  again: boolean;
+  done: Promise<void>;
+}
+const reading = new Map<string, Reading>();
 
 /** Hold `row`; the same row as before changes nothing, so draws nothing. */
 function hold(row: RunListEntry): void {
@@ -30,10 +34,16 @@ function hold(row: RunListEntry): void {
   if (kept !== held) useRowsStore.setState({ rows: new Map(rows).set(row.run_id, kept) });
 }
 
-/** Read the row of `runId`. No answer, or none of that id, leaves what is held. */
-async function read(runId: string): Promise<void> {
-  const current = { again: false };
+/** Read the row of `runId`. */
+function read(runId: string): Promise<void> {
+  const current: Reading = { again: false, done: Promise.resolve() };
   reading.set(runId, current);
+  current.done = settle(runId, current);
+  return current.done;
+}
+
+/** Hold what `current` answers. No answer, or none of that id, leaves what is held. */
+async function settle(runId: string, current: Reading): Promise<void> {
   // `q` is a fuzzy search on the name and the pipeline too: other Runs may
   // come with this one, or before it.
   const query = new URLSearchParams({ archived: "only", q: runId }).toString();
@@ -45,7 +55,7 @@ async function read(runId: string): Promise<void> {
   if (reading.get(runId) !== current) return;
   reading.delete(runId);
   if (row) hold(row);
-  if (current.again && readers.has(runId)) void read(runId);
+  if (current.again && readers.has(runId)) await read(runId);
 }
 
 /** Read `runId`, or read it again once the read under way, now too old, ends. */
@@ -85,6 +95,18 @@ function show(runIds: string[]): () => void {
   };
 }
 
+/**
+ * Show the archived Run `runId` before its tab opens. `known` settles once its
+ * row is held, or its read over without one: the tab then opens under its
+ * Run's name. Released once the tab reads it, that row is not read twice.
+ */
+export function showArchivedRow(runId: string): { known: Promise<void>; release: () => void } {
+  const release = show([runId]);
+  const held = useRowsStore.getState().rows.has(runId);
+  const known = held ? undefined : reading.get(runId)?.done;
+  return { known: known ?? Promise.resolve(), release: () => queueMicrotask(release) };
+}
+
 /** The rows held of the archived Runs, by id, those of `runIds` asked for. */
 export function useArchivedRunRows(runIds: string[]): Rows {
   const asked = [...new Set(runIds)].sort().join("\n");
@@ -98,27 +120,29 @@ export function useArchivedRunRows(runIds: string[]): Rows {
 }
 
 /**
- * The status `run` ended on: its own while it is not archived, else the one it
- * was archived from, `undefined` when it was archived live or while unknown.
- * Until an archived Run's row arrives, the last status seen here stands in, so
- * that archiving a Run on screen does not blink.
+ * The status the Run `runId` ended on: its `status` while it is not archived,
+ * else the one it was archived from, `undefined` when it was archived live or
+ * while unknown. Until an archived Run's row arrives, the last status seen here
+ * stands in, so that archiving a Run on screen does not blink. Without a
+ * `status` (its state is on its way), a row already held answers.
  */
-export function useEndedOn(run: Pick<RunState, "run_id" | "status"> | null): RunStatus | undefined {
+export function useEndedOn(runId: string | undefined, status: RunStatus | undefined): RunStatus | undefined {
   const [seen, setSeen] = useState<{ runId: string; status: RunStatus } | null>(null);
-  const archived = run?.status === "archived";
-  if (run && !archived && (seen?.runId !== run.run_id || seen.status !== run.status)) {
-    setSeen({ runId: run.run_id, status: run.status });
+  const archived = status === "archived";
+  if (runId && status && !archived && (seen?.runId !== runId || seen.status !== status)) {
+    setSeen({ runId, status });
   }
-  const rows = useArchivedRunRows(run && archived ? [run.run_id] : []);
-  if (!run) return undefined;
-  if (!archived) return run.status;
-  const row = rows.get(run.run_id);
+  const rows = useArchivedRunRows(runId && archived ? [runId] : []);
+  if (!runId) return undefined;
+  if (status && !archived) return status;
+  const row = rows.get(runId);
   if (row) return row.archived_from;
-  return seen?.runId === run.run_id ? seen.status : undefined;
+  return archived && seen?.runId === runId ? seen.status : undefined;
 }
 
-/** Forget every row and every read under way (tests). */
+/** Forget every row, every reader and every read under way (tests). */
 export function resetArchivedRunRows(): void {
+  readers.clear();
   reading.clear();
   useRowsStore.setState({ rows: new Map() });
 }

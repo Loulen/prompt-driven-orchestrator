@@ -16,10 +16,10 @@ const BUILD_TO_CHECK: &str =
     "{ source: { node: build, port: code }, target: { node: check, port: code } }";
 const SIDE_TO_END: &str =
     "{ source: { node: side, port: out }, target: { node: end, port: result } }";
-const BACK: &str = "{ source: { node: check, port: review }, target: { node: build, port: review }, when: { verdict: { eq: FAIL } } }";
+pub(super) const BACK: &str = "{ source: { node: check, port: review }, target: { node: build, port: review }, when: { verdict: { eq: FAIL } } }";
 
 /// An exit `source -> target` taken on a FAIL from lap `from_lap` on.
-fn exit(source: &str, target: &str, from_lap: i64, reason: Option<&str>) -> String {
+pub(super) fn exit(source: &str, target: &str, from_lap: i64, reason: Option<&str>) -> String {
     let port = if source == "build" { "code" } else { "review" };
     let reason = reason.map_or(String::new(), |r| format!(", reason: \"{r}\""));
     format!(
@@ -29,7 +29,7 @@ fn exit(source: &str, target: &str, from_lap: i64, reason: Option<&str>) -> Stri
 }
 
 /// `build -> check` in a loop, plus the edges a case adds, in its order.
-fn pipeline(edges: &[&str]) -> PipelineDef {
+pub(super) fn pipeline(edges: &[&str]) -> PipelineDef {
     let edges: String = [START_TO_BUILD, BUILD_TO_CHECK]
         .iter()
         .chain(edges)
@@ -56,7 +56,7 @@ edges:
 }
 
 /// The Run once both members settled lap `lap`; `closed` by `end_region`.
-fn at_lap(lap: i64, max_iter: i64, closed: bool) -> RunState {
+pub(super) fn at_lap(lap: i64, max_iter: i64, closed: bool) -> RunState {
     let laps: Vec<(i64, NodeStatus)> = (1..=lap).map(|i| (i, DONE)).collect();
     let mut s = RunState::new("run-1".into(), "loop-exit-reason".into());
     s.nodes.insert("build".into(), node("build", &laps));

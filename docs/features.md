@@ -77,6 +77,11 @@ A second one in the same loop, one that leaves no bounded loop, or one with a `w
 is an error in the editor, and the launch is refused with the same words. Without this edge, a loop
 out of laps waits for you. The canvas draws it in amber, from the frame of the loop.
 
+A loop that used all its laps on a verdict that leads nowhere makes the run wait for you: its Info tab
+and the loop on the canvas say so, and offer « Add laps… », « Continue to <exit> » and « Cancel run ».
+Laps can be given earlier too, from the loop's panel (its `↻` counter), or by raising `max_iter` in
+« Edit for this run ».
+
 Each loop shows what it spent since it was entered, after its counter (`↻ 3/5 · ~$1.20`), with each
 member's share in the tooltip. A bounded loop also takes a cost cap, `max_cost_usd` (a dollar amount
 or a `$variable`): once the loop's cost reaches it, the lap in progress finishes, the next one does

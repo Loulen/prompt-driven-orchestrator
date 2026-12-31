@@ -9,6 +9,7 @@ import type { EditorPipelineDef } from "../model/pipeline";
 import type { Box } from "../../lib/compactLayout";
 import { deriveRegionCost, parkedOn, regionCostText, type RegionCost } from "./loopRegionCost";
 import { regionCurrentIter, regionMaxIter, regionMaxIterText } from "../model/loopRegionLap";
+import { loopDecision, type LoopDecision } from "../model/loopDecision";
 
 export { regionCurrentIter, regionLapText } from "../model/loopRegionLap";
 
@@ -32,15 +33,21 @@ export interface LoopRegionLayout extends RegionCost {
    */
   counterText: string;
   /**
-   * True while the Run is parked « exhausted — unrouted » on this region: never
-   * during its last lap, never after it left by its exit, never together with
-   * « budget reached ».
+   * True while the Run waits for a person on this region, out of laps or closed
+   * by hand: never during its last lap, never after it left by its exit, never
+   * together with « budget reached ».
    */
   exhausted: boolean;
   /** Translucent-box geometry. Present iff `kind` renders as a box (>= 2 members). */
   box: { x: number; y: number; width: number; height: number } | null;
   /** Single-member badge anchor (the member's id). Present iff exactly 1 member. */
   badgeMemberId: string | null;
+}
+
+/** A Run that waits for one of its loops: what the loop's buttons act on. */
+export interface RegionDecision {
+  run: RunState;
+  loop: LoopDecision;
 }
 
 // The card's footprint (px) used to bound the region box around its members:
@@ -51,10 +58,11 @@ const CARD_H = 66;
 // members for the counter in the box's top-right corner.
 const REGION_PAD = 20;
 const REGION_PAD_TOP = 26;
-// A parked region's block (`budget reached`, `exhausted · unrouted`: 20 px,
+// A parked region's block (`budget reached`, the buttons of a loop out of laps:
 // 4 px off the bottom, canvas.css `.cv-region__block`) gets a band of its own
 // under the cards, so it never covers one.
 const REGION_BLOCK_BAND = 28;
+const REGION_DECISION_BAND = 36;
 
 /**
  * Derives the on-canvas layout for every bounded loop region in the pipeline.
@@ -94,16 +102,18 @@ export function deriveLoopRegions(
     // A collection region (#151) never "exhausts" — the lap count is the
     // collection size, not a bounded cap. Idle shows the `over` driver.
     const isCollection = region.kind === "collection";
-    // « exhausted — unrouted » is a PARK, not a lap count: the last lap reads
-    // `max/max` while it runs, and so does a region that left by its exit. Only
-    // the daemon's `region_exhausted` park on THIS region marks it; a historical
-    // run without `awaiting_region_id` falls back to the counter.
+    // Out of laps is a PARK, not a lap count: the last lap reads `max/max` while
+    // it runs, and so does a region that left by its exit. Only the daemon's park
+    // on THIS region marks it (`region_exhausted`, or `region_ended_unrouted` once
+    // closed by hand); a historical run without `awaiting_region_id` falls back to
+    // the counter.
     const money = deriveRegionCost(region, pipeline, runState, currentIter, editingRun);
     const exhausted =
       !isCollection &&
       live &&
       !money.budgetReached &&
-      parkedOn(runState, "region_exhausted", region, maxNum != null && currentIter >= maxNum);
+      (parkedOn(runState, "region_exhausted", region, maxNum != null && currentIter >= maxNum) ||
+        parkedOn(runState, "region_ended_unrouted", region, false));
     // #453: on a live run the collection badge reads `laps/total`, where the
     // total is the region's RESOLVED size (`collection_states[id].total_items`),
     // not `max(iter)` across members. `max(iter)` is the last lap *reached*, so
@@ -165,7 +175,7 @@ export function deriveLoopRegions(
         y: minY - REGION_PAD_TOP,
         width: maxX - minX + REGION_PAD * 2,
         height:
-          maxY - minY + REGION_PAD_TOP + REGION_PAD + (exhausted || money.budgetReached ? REGION_BLOCK_BAND : 0),
+          maxY - minY + REGION_PAD_TOP + REGION_PAD + (exhausted ? REGION_DECISION_BAND : money.budgetReached ? REGION_BLOCK_BAND : 0),
       },
     });
   }
@@ -182,11 +192,17 @@ const REGION_CHROME_Z = 1001;
 
 /**
  * A region whose chrome asks for a click (« budget reached │ raise cap │ end
- * region », « exhausted · unrouted » and its route button) also clears the
+ * region », the buttons of a loop out of laps) also clears the
  * labels of edges drawn above the cards: an exit edge leaves the region right
  * where that block sits, and its condition pill would take the buttons' clicks.
  */
 const REGION_ACTION_CHROME_Z = EDGE_LABELS_ABOVE_NODES + 1;
+
+/** What the buttons of the loop `regionId` decide, `null` when the Run says not which loop it waits for. */
+function decisionOn(pipeline: EditorPipelineDef, run: RunState, regionId: string): RegionDecision | null {
+  const loop = loopDecision(pipeline, run, regionId);
+  return loop?.waiting ? { run, loop } : null;
+}
 
 /**
  * Builds the decorative xyflow `loopRegion` nodes that back each box-form
@@ -204,8 +220,7 @@ const REGION_ACTION_CHROME_Z = EDGE_LABELS_ABOVE_NODES + 1;
  * without `!important`), and the individual chips opt back in.
  *
  * WHY TWO NODES (#455). The box must paint BEHIND the member cards; the header
- * and the exhausted badge — which carries the #152 "route from manager" button —
- * must sit ABOVE them. Those are opposed, and one node cannot do both: a
+ * and the buttons of a loop that waits for a person must sit ABOVE them. Those are opposed, and one node cannot do both: a
  * positioned wrapper with a numeric `z-index` IS a stacking context, so no
  * descendant of the `zIndex: 0` box can ever paint above a sibling card. With
  * the chrome inside the box, any node overlapping the header band stole its
@@ -237,9 +252,9 @@ export function buildLoopRegionNodes(
         costTitle: r.cost?.title ?? null,
         costWarn: r.costWarn,
         budgetReached: r.budgetReached,
-        // The live run id (or null in a template view) so an exhausted-unrouted
-        // region can offer "route from manager" (ADR-0011 / #152).
         runId: runState?.run_id ?? null,
+        // The Run and its loop, for the buttons of a loop out of laps.
+        decision: r.exhausted && runState ? decisionOn(pipeline, runState, r.id) : null,
         // `raise cap` starts « Edit for this run » from the caps the Run applies.
         capSource: runState
           ? {

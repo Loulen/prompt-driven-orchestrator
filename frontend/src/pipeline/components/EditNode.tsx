@@ -52,6 +52,10 @@ export interface LoopBadge {
   costTitle?: string;
   costWarn?: boolean;
   budgetReached?: boolean;
+  /** The Run waits for a person on this loop, out of laps or closed by hand. */
+  waiting?: boolean;
+  /** The bounded loop whose panel the badge opens, having no frame of its own. */
+  regionId?: string;
 }
 
 export interface EditNodeData {

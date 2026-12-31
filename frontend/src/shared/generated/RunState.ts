@@ -84,18 +84,21 @@ awaiting_reason?: string,
  * `RunInterrupted` event's `reason_code` payload key, or derived in
  * [`finalize`] from an `Interrupted` node's `<code>: <prose>` reason prefix
  * (so historical logs without the explicit key still carry a code). Cleared
- * with [`awaiting_reason`] on resume / reopen. Every non-advancement thus
- * carries a reason that is machine-branchable, not only prose to grep.
+ * with [`awaiting_reason`] on resume / reopen.
  */
 awaiting_reason_code?: string, 
 /**
  * The loop region a region park is about: projected from the
  * `RunInterrupted` payload's `region_id` (`region_exhausted`,
  * `region_ended_unrouted`, `region_budget_exhausted`), cleared with
- * [`awaiting_reason_code`]. Lets the canvas mark THAT region « budget
- * reached » without parsing the prose. Absent on historical logs.
+ * [`awaiting_reason_code`]. Absent on historical logs.
  */
 awaiting_region_id?: string, 
+/**
+ * What the last lap of that loop ended on (`verdict` -> `FAIL`), when it is
+ * out of laps or closed. Derived on read: [`crate::domain::scheduler::last_verdict`].
+ */
+awaiting_verdict?: { [key in string]: string }, 
 /**
  * The « Attente des nœuds lancés » (ADR-0086) as the Run's snapshot froze
  * it: `true` ⇒ the Run waits at `End` for the nodes it launched.
@@ -177,9 +180,8 @@ sandbox: SandboxMode,
  * always together with `sandbox` or not at all, so editing (or deleting) a
  * profile can never retroactively rewrite what a Run in flight already staged.
  *
- * The `Option` is **load-bearing**: `Some(vec![])` is a legitimate resolution
- * (that IS `minimal`), so a bare `Vec` would confuse "legacy payload, re-resolve"
- * with "empty profile, stage the floor only".
+ * The `Option` is **load-bearing**: `Some(vec![])` is `minimal`, `None` a legacy
+ * payload to resolve again.
  */
 sandbox_entries?: Array<string>, 
 /**
@@ -203,16 +205,14 @@ sandbox_env?: { [key in string]: string },
  * `None` means "this Run's profile posed no image source", indistinguishable from "a
  * pre-#467 daemon created this Run": in both cases the **profile default** decides
  * (`DEFAULT_PROFILE_IMAGE` of the sandbox context), overridable by two env vars read
- * fresh at each prep. That is the one place the freeze is deliberately *not* total, and
- * it is safe: a daemon's environment does not change under a running Run.
+ * fresh at each prep: a daemon's environment does not change under a running Run.
  *
  * What IS frozen is the profile's choice: a Run cannot have its image swapped under it
  * because someone edited the profile, so two nodes of the same Run can never land in two
  * different images (ADR-0031 §6).
  *
- * Unlike [`SandboxMode`] the value is structured (`{kind, path|ref}`), affordable here
- * only because the key is new — no historical payload carries it as a bare string, so no
- * reader has to accept `String | Object` for ever.
+ * Unlike [`SandboxMode`] the value is structured (`{kind, path|ref}`): no historical
+ * payload carries it as a bare string.
  */
 sandbox_image?: SandboxProfileImage, 
 /**

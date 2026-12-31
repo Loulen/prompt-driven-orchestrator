@@ -298,18 +298,15 @@ export default function RightPane({
                 readOnly={isActiveRunArchived || runLocked}
                 {...nodeInspectorProvisioningProps}
               />
-            ) : selection.kind === "edge" || selection.kind === "region" || selection.kind === "note" ? (
+            ) : selection.kind === "region" ? (
+              // It locks its own fields: laps are given to a followed Run too.
+              <RegionInspector runState={isEditingRun ? selectedRun : null} locked={runLocked} />
+            ) : selection.kind === "edge" || selection.kind === "note" ? (
               // ADR-0085: in « pilotage » these panes are read, not edited: a
               // disabled fieldset turns every control off at once (the store
               // refuses the mutation anyway).
               <fieldset disabled={runLocked} className="contents" data-testid="inspector-locked" data-locked={runLocked}>
-                {selection.kind === "edge" ? (
-                  <EdgeDetailPanel trigger={edgeTrigger} />
-                ) : selection.kind === "region" ? (
-                  <RegionInspector runState={isEditingRun ? selectedRun : null} locked={runLocked} />
-                ) : (
-                  <NoteInspector />
-                )}
+                {selection.kind === "edge" ? <EdgeDetailPanel trigger={edgeTrigger} /> : <NoteInspector />}
               </fieldset>
             ) : null}
             {/* `"none"` reaches this on a terminal/paused run (deselect, or

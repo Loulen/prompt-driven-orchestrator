@@ -14,7 +14,7 @@ use pdo_run::domain::event::EventKind;
 
 use crate::fakes::*;
 
-async fn body(response: Response) -> (u16, serde_json::Value) {
+pub async fn body(response: Response) -> (u16, serde_json::Value) {
     let status = response.status().as_u16();
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     (

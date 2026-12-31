@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunState } from "../shared/generated/RunState";
 import type { OpenPipeline } from "../pipeline/store/editState";
 import { useEditStore } from "../pipeline/store/editStore";
+import { outOfLaps } from "../pipeline/model/loopDecision.fixture";
 import { useRunNavigation } from "./useRunNavigation";
 import { useLandedNode } from "../run/store/landedNode";
 
@@ -104,6 +105,20 @@ describe("the Nœud d'atterrissage", () => {
     const { result, rerender } = setup();
     await act(() => result.current.handleSelectRun("r1"));
     rerender({ selectedRun: run("r1", { a: "completed", b: "completed" }) });
+    expect(selected()).toEqual({ kind: "none", id: null });
+  });
+
+  it("is none for a Run out of laps, whose banner is in its panel, even with a node at work (CORE-753)", async () => {
+    const { result, rerender } = setup();
+    await act(() => result.current.handleSelectRun("run-1"));
+    rerender({ selectedRun: outOfLaps() });
+    expect(selected()).toEqual({ kind: "none", id: null });
+
+    // Back on it, on the node the app had chosen while the loop still ran.
+    act(() => useEditStore.getState().setSelection({ kind: "node", id: "docs" }));
+    act(() => useLandedNode.getState().land("run-1", "docs"));
+    vi.mocked(useEditStore.getState().openRunPipeline).mockResolvedValue(undefined);
+    await act(() => result.current.handleSelectRun("run-1"));
     expect(selected()).toEqual({ kind: "none", id: null });
   });
 

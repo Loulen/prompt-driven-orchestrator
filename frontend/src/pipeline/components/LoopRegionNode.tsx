@@ -5,6 +5,8 @@ import type { LoopKind } from "../../shared/generated/LoopKind";
 import { useEditStore } from "../store/editStore";
 import { useRaiseCap } from "../store/useRaiseCap";
 import type { RunCapSource } from "../model/runCostCaps";
+import type { RegionDecision } from "./loopRegionDerivation";
+import LoopDecisionButtons from "./LoopDecisionButtons";
 import { endRegion } from "../../run/api/commands";
 import { useWhyNotOnRun } from "../../run/store/gestureRightsStore";
 import { toastRefusal } from "../../shared/authorization/refusal";
@@ -32,7 +34,7 @@ export interface LoopRegionNodeData {
    * canvas — the bound is edited in the RegionInspector, never inline here.
    */
   counterText: string;
-  /** The Run is parked « exhausted — unrouted » on this region. */
+  /** The Run waits for a person on this region, out of laps or closed by hand. */
   exhausted: boolean;
   /**
    * The corner's money (ADR draft plafond-de-cout-de-boucle): the Coût de
@@ -46,12 +48,10 @@ export interface LoopRegionNodeData {
   costWarn?: boolean;
   /** The Run is parked « budget reached » on this region. */
   budgetReached?: boolean;
-  /**
-   * The live run this region belongs to, or `null` in a template view. Present
-   * only when a run is active; the "route from manager" affordance (#152) on an
-   * exhausted-unrouted region targets this run.
-   */
+  /** The live run this region belongs to, or `null` in a template view. */
   runId: string | null;
+  /** The Run and the loop its buttons act on, when {@link exhausted}. */
+  decision?: RegionDecision | null;
   /** What the Run says about its caps: `raise cap` starts editing from them. */
   capSource?: RunCapSource | null;
   width: number;
@@ -61,7 +61,7 @@ export interface LoopRegionNodeData {
    *
    * `"box"` — the dashed, translucent rectangle, pinned BEHIND the member cards.
    * `"chrome"` — the same rectangle, transparent, ABOVE the cards, carrying the
-   * clickable header and the exhausted badge.
+   * clickable header and the buttons of a loop that waits for a person.
    *
    * They cannot be one node: a positioned wrapper with a numeric `z-index` is a
    * stacking context, so chrome nested in the `zIndex: 0` box could never paint
@@ -76,7 +76,7 @@ export function LoopRegionNode({ data }: NodeProps<Node<LoopRegionNodeData>>) {
   const selected = useEditStore(
     (s) => s.selection.kind === "region" && s.selection.regionId === data.regionId,
   );
-  // CORE-42, CORE-205: « route from manager » greyed, with why, when the caller may not end the region.
+  // CORE-42, CORE-205: « end region » greyed, with why, when the caller may not end the region.
   const endRegionRefused = useWhyNotOnRun(data.runId as string | null | undefined)("end_region");
   const collection = data.kind === "collection";
   const budget = data.budgetReached === true;
@@ -108,7 +108,7 @@ export function LoopRegionNode({ data }: NodeProps<Node<LoopRegionNodeData>>) {
   // `pointer-events: none` throughout except on the counter and the badge.
   const title = [
     `${collection ? "Collection region" : "Loop region"} ${data.regionId} · ${data.counterText}${
-      data.exhausted ? " · limit reached" : budget ? " · budget reached" : ""
+      data.exhausted ? (data.decision?.loop.closed ? " · closed" : " · out of laps") : budget ? " · budget reached" : ""
     }`,
     data.costTitle,
   ]
@@ -182,23 +182,14 @@ export function LoopRegionNode({ data }: NodeProps<Node<LoopRegionNodeData>>) {
         </div>
       )}
       {data.exhausted && (
-        <div data-testid="loop-region-block" className="cv-region__block">
-          exhausted · unrouted
-          {data.runId != null && (
-            // The run overlay on an exhausted-unrouted region offers a "route
-            // from manager" affordance (ADR-0011 / #152): ending the region by
-            // id fires its completion and the daemon resumes the run.
-            <Button
-              size="sm"
-              data-testid="loop-region-route-from-manager"
-              disabledReason={endRegionRefused}
-              onClick={(e) => {
-                e.stopPropagation();
-                endRegion(data.runId as string, data.regionId).catch(toastRefusal);
-              }}
-            >
-              Route from manager
-            </Button>
+        <div data-testid="loop-region-block" className="cv-region__block" data-decision={data.decision ? "" : undefined}>
+          {data.decision ? (
+            // The click stays off the canvas, which would select what is under it.
+            <span className="contents" onClick={(e) => e.stopPropagation()}>
+              <LoopDecisionButtons run={data.decision.run} loop={data.decision.loop} />
+            </span>
+          ) : (
+            "out of laps"
           )}
         </div>
       )}

@@ -6,6 +6,8 @@ import { pickLatestLiveNode } from "../run/model/pickLatestLiveNode";
 import { shouldAutoSnapToLiveNode } from "../lib/autoSnap";
 import { useRecentReposStore } from "../stores/recentReposStore";
 import { useEditStore } from "../pipeline/store/editStore";
+import { loopAwaitingDecision } from "../pipeline/model/loopDecision";
+import { isAtWork } from "../run/model/cancelRun";
 
 /** What the shell refreshes at mount and on a reconnect. */
 export interface ShellRefreshTargets {
@@ -76,6 +78,14 @@ export function useShellRefresh({
   // previous live Run would otherwise lend it one of its nodes (CORE-376).
   useEffect(() => {
     if (!selectedRun || selectedRun.run_id !== shownRunId) return;
+    // A Run that waits for a loop shows its banner: no snap to a node beside the
+    // loop, and the finished node the app had chosen gives way.
+    if (loopAwaitingDecision(selectedRun)) {
+      const landed = useLandedNode.getState().landed[selectedRun.run_id];
+      const atWork = landed !== undefined && isAtWork(selectedRun.nodes[landed]?.status);
+      if (landed !== undefined && !atWork && selection.id === landed) setSelection({ kind: "none", id: null });
+      return;
+    }
     if (!shouldAutoSnapToLiveNode(selection.kind, !!selection.id, selectedRun.status)) return;
     const nodeId = pickLatestLiveNode(selectedRun);
     if (!nodeId) return;

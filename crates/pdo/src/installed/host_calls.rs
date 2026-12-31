@@ -32,6 +32,9 @@ pub(super) async fn run(host: Arc<dyn Host>, call: HostCall) -> Result<Value, St
             json(host.terminate_session(&actor, &key).await)
         }
         HostCall::RelaunchSession { actor, key } => json(host.relaunch_session(&actor, &key).await),
+        HostCall::ResumeSession { actor, key, answer } => {
+            json(host.resume_session(&actor, &key, answer.as_deref()).await)
+        }
         HostCall::ConfigureSession { actor, key, config } => {
             json(host.configure_session(&actor, &key, config).await)
         }

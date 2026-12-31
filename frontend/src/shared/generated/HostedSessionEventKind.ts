@@ -3,4 +3,4 @@
 /**
  * What happened to a Session hébergée, as its detail lists it.
  */
-export type HostedSessionEventKind = "opened" | "running" | "awaiting_user" | "resumed" | "terminated" | "exited" | "relaunched" | "configured";
+export type HostedSessionEventKind = "opened" | "running" | "awaiting_user" | "resumed" | "set_aside" | "terminated" | "exited" | "relaunched" | "configured";

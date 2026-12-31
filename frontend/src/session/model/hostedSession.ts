@@ -29,6 +29,19 @@ export type HostedFolder =
   | { kind: "repository_copy"; repository?: string; branch?: string }
   | { kind: "empty" };
 
+/** What the core says of a session set aside. */
+export interface HostedSetAside {
+  since: string;
+  phase: "set_aside" | "waiting" | "resuming";
+  /** The Runner it left, the one it resumes on. */
+  runner_name?: string | null;
+  resuming_on?: string | null;
+  /** Whether an answer is kept for its agent. */
+  answered?: boolean;
+  /** Why its last resume was refused. */
+  refusal?: string | null;
+}
+
 export interface HostedSession {
   /** Its tmux session's name: what its terminal is opened by. */
   id: string;
@@ -45,6 +58,8 @@ export interface HostedSession {
   wait_message?: string | null;
   /** Why it is not started yet, while it waits for a place. */
   waiting?: WaitReason | null;
+  /** Set aside while its agent waits: it gave its place on a Runner back. */
+  set_aside?: HostedSetAside | null;
   /** Whether a question its agent asks in its harness's own dialog puts it in
    *  `awaiting_user` by itself. */
   question_hooks?: boolean;

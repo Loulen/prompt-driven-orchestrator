@@ -38,6 +38,8 @@ fn a_list_spares_a_run_launched_after_it_never_one_launched_before() {
             interactive: false,
             session_env: vec![],
             message: None,
+            model: None,
+            hosted: None,
         })
     };
     entrusting.touch(&launch("before"));

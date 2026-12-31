@@ -150,6 +150,8 @@ impl Bench {
             interactive: false,
             session_env: vec![],
             message: None,
+            model: None,
+            hosted: None,
         };
         self.runner.resume_node(&command).map(|()| session)
     }

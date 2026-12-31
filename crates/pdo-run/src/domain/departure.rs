@@ -59,6 +59,19 @@ pub fn left_since_it_ran(
     })
 }
 
+/// The provided Runner the Run of a session ended set aside from (terminated
+/// before its Reprise): it is on none since. `None` once an Affectation
+/// followed, or when it was never set aside.
+pub fn ended_set_aside_from(events: &[Event]) -> Option<&str> {
+    let last = events
+        .iter()
+        .rev()
+        .find(|e| matches!(e.kind, EventKind::RunAssigned | EventKind::RunSetAside))?;
+    (last.kind == EventKind::RunSetAside)
+        .then(|| text(last, "runner"))
+        .flatten()
+}
+
 /// The text `event` gives under `key`.
 fn text<'a>(event: &'a Event, key: &str) -> Option<&'a str> {
     event.payload.as_ref()?.get(key)?.as_str()
@@ -111,6 +124,17 @@ mod tests {
         // Lost, and not moved yet: a relaunch moves it, it has not left.
         let lost = on(json!({ "runner": "r1", "lost": "gone" }));
         assert_eq!(left(&died_on_r1_then(vec![lost]), Some("r1")), None);
+    }
+
+    #[test]
+    fn a_session_ended_set_aside_is_on_no_runner_until_the_next_affectation() {
+        let mut events = vec![on(json!({ "runner": "r1" })), started("n")];
+        assert_eq!(ended_set_aside_from(&events), None);
+        events.push(ev(EventKind::RunSetAside, None, json!({ "runner": "r1" })));
+        events.push(ev(EventKind::RunHalted, None, json!({})));
+        assert_eq!(ended_set_aside_from(&events), Some("r1"));
+        events.push(on(json!({ "runner": "r2" })));
+        assert_eq!(ended_set_aside_from(&events), None);
     }
 
     #[test]

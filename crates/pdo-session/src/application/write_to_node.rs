@@ -25,6 +25,7 @@ use tokio::sync::Mutex;
 use tracing::{info, warn};
 
 use crate::application::declared_wait::{record_take_over, TypedInput};
+use crate::application::pilot_guard::authorize_pilot;
 use crate::application::ports::{NoRunProjects, NodeWaits, RunProjects, Tmux};
 use crate::application::session_ledger::SessionLedger;
 use crate::application::terminal_text::one_line;
@@ -108,7 +109,8 @@ impl WriteToNode {
         let operation = Operation::new(ResourceKind::Session, Verb::Action("take_control".into()))
             .on(session.as_str())
             .in_projects(self.projects.projects_of_run(&write.run_id).await);
-        authorize(self.host.as_ref(), actor, &operation)
+        authorize_pilot(self.host.as_ref(), self.projects.as_ref(), actor, &session)
+            .and_then(|()| authorize(self.host.as_ref(), actor, &operation))
             .map_err(|denied| NodeNotWritten::refused(denied.reason))?;
         let Some(facts) = facts.filter(|f| f.defined || f.node.is_some()) else {
             return Err(NodeNotWritten::not_waiting(false));

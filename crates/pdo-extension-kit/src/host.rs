@@ -303,17 +303,18 @@ impl Host for RemoteHost {
     }
 
     fn terminate_session(&self, actor: &Actor, key: &str) -> HostedGesture {
-        self.gesture(HostCall::TerminateSession {
-            actor: actor.clone(),
-            key: key.into(),
-        })
+        let (actor, key) = (actor.clone(), key.into());
+        self.gesture(HostCall::TerminateSession { actor, key })
     }
 
     fn relaunch_session(&self, actor: &Actor, key: &str) -> HostedGesture {
-        self.gesture(HostCall::RelaunchSession {
-            actor: actor.clone(),
-            key: key.into(),
-        })
+        let (actor, key) = (actor.clone(), key.into());
+        self.gesture(HostCall::RelaunchSession { actor, key })
+    }
+
+    fn resume_session(&self, actor: &Actor, key: &str, answer: Option<&str>) -> HostedGesture {
+        let (actor, key, answer) = (actor.clone(), key.into(), answer.map(str::to_string));
+        self.gesture(HostCall::ResumeSession { actor, key, answer })
     }
 
     fn configure_session(&self, actor: &Actor, key: &str, config: HostedConfig) -> HostedGesture {
@@ -341,10 +342,8 @@ impl Host for RemoteHost {
     }
 
     fn forget_session(&self, actor: &Actor, key: &str) -> HostedGesture {
-        self.gesture(HostCall::ForgetSession {
-            actor: actor.clone(),
-            key: key.into(),
-        })
+        let (actor, key) = (actor.clone(), key.into());
+        self.gesture(HostCall::ForgetSession { actor, key })
     }
 
     fn live_artifacts(&self, key: &str) -> Result<Vec<LiveArtifact>, HostedRefusal> {

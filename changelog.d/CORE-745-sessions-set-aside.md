@@ -1,0 +1,19 @@
+---
+level: minor
+api: minor
+---
+
+- **A session an extension left open gives its place back, then resumes.** On a Runner an extension provides, a session
+  that waits for you can be set aside like a Run (`pdo run set-aside`, its route, or the provider itself): a waiting Run
+  takes its place. Your answer or Resume brings it back where it was, on the same Runner if it has a place, else on
+  another, with its conversation and the uncommitted work of its copy. An answer given while every Runner is full is kept
+  and read first when it resumes. Before, a session kept its place until someone ended it.
+- **A session whose turn is over waits for you**, even when its agent does not say so. So does a session relaunched into
+  its conversation. An agent at work is never set aside.
+- A session without a repository starts again from an empty folder on another Runner: its agent is told so, and told at
+  its launch to keep what matters in its live artifacts.
+- A session whose harness does not resume a conversation by its identity keeps its place, with the reason. On the machine
+  of the daemon, nothing changes: no session is set aside there.
+- A pilot guard is asked too when someone answers a session by its Run.
+- Extension API: contract 1.15. `HostedSession::set_aside` says since when, from which Runner and how far the resume
+  went; `Host::resume_session` resumes it, with an answer or without; `Host::set_aside_run` takes the Run of a session.

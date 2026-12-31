@@ -203,6 +203,7 @@ impl Runs {
             .in_project(self.run_project(run_id))
             .by(state.created_by.clone())
             .without_repository(state.place.no_repo)
+            .of_session(state.session.is_some())
             .resuming(previous)
             .waiting(waiting)
             .excluding_embedded(self.floor_of_started(&state).excludes_embedded());

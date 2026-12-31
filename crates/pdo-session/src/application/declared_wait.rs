@@ -197,6 +197,15 @@ impl DeclareWait {
             .await
     }
 
+    /// The turn of the agent of the Run de session `run_id` ended: the rule of
+    /// [`Self::on_turn_end`], its Operation asked on the session.
+    pub(crate) async fn on_session_turn_end(
+        &self,
+        run_id: &str,
+    ) -> Result<DeclareOutcome, WaitRefusal> {
+        self.turn_end(run_id, HOSTED_NODE, 1).await
+    }
+
     /// The agent of `(node, iter)` requested the secret `name` (`pdo secret
     /// request`): the run context authorized it and knows the Run lacks it.
     pub async fn on_secret_requested(

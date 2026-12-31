@@ -11,6 +11,7 @@ const LABEL: Record<HostedSessionEventKind, string> = {
   opened: "Opened",
   running: "Running",
   awaiting_user: "Waiting for you",
+  set_aside: "Set aside",
   resumed: "Answered",
   terminated: "Terminated",
   exited: "Exited",

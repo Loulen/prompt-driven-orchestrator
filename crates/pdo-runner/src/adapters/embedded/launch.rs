@@ -11,8 +11,8 @@ use tracing::{info, warn};
 use super::EmbeddedRunner;
 use crate::application::LaunchError;
 use crate::domain::contract::{
-    AttemptKey, DeclaredSession, Iterations, NodeCommand, NodeTail, ResumeCommand, RunnerEvent,
-    Sequenced,
+    AttemptKey, DeclaredSession, HostedLaunch, Iterations, NodeCommand, NodeTail, ResumeCommand,
+    RunnerEvent, Sequenced,
 };
 use crate::domain::guarantees::Claim;
 
@@ -215,6 +215,7 @@ pub(super) fn spawn_session(
                 live_dir: &hosted.live_dir,
                 prompt: &command.prompt,
                 resume: hosted.resume,
+                message: None,
                 turn_end: command.turn_end(),
                 cmd_override: runner.options.tmux_cmd_override.as_deref(),
                 extension_env: &session_env,
@@ -265,6 +266,9 @@ pub(super) fn resume_node(runner: &EmbeddedRunner, command: &ResumeCommand) -> a
             &spec.set_env,
         )
     });
+    if let Some(hosted) = &command.hosted {
+        return resume_hosted(runner, command, hosted, &session_env, sandbox.as_ref());
+    }
     let result = pdo_session::application::launch::resume(
         runner.tmux.as_ref(),
         &command.session,
@@ -287,6 +291,41 @@ pub(super) fn resume_node(runner: &EmbeddedRunner, command: &ResumeCommand) -> a
         warn!("resume of {} failed: {e:#}", command.key);
     }
     result
+}
+
+/// The agent of a session back in its conversation, once its Run was set
+/// aside: launched as it is at its opening, without the identity of its Run.
+fn resume_hosted(
+    runner: &EmbeddedRunner,
+    command: &ResumeCommand,
+    hosted: &HostedLaunch,
+    session_env: &[(String, String)],
+    sandbox: Option<&SandboxExec>,
+) -> anyhow::Result<()> {
+    pdo_session::application::launch::spawn_hosted(
+        runner.tmux.as_ref(),
+        &pdo_session::application::launch::HostedAgent {
+            session: &command.session,
+            daemon_port: runner.options.daemon_port,
+            working_dir: &command.working_dir,
+            files_in: &hosted.files_in,
+            live_dir: &hosted.live_dir,
+            prompt: "",
+            resume: true,
+            message: command.message.as_deref(),
+            turn_end: command.turn_end(),
+            cmd_override: runner.options.tmux_cmd_override.as_deref(),
+            extension_env: session_env,
+            attempt: Some(command.key.attempt),
+        },
+        SessionTail::Agent {
+            harness: command.harness.as_ref(),
+            model: command.model.as_deref(),
+            effort: command.effort.as_deref(),
+            session_id: command.session_id.as_deref(),
+        },
+        sandbox.map(SandboxExec::wrap).as_ref(),
+    )
 }
 
 /// One session's way into its Run's container: the embedded Runner's

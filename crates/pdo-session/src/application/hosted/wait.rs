@@ -7,7 +7,7 @@ use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use tracing::info;
 
-use super::Hosted;
+use super::{Hosted, RESUME};
 use crate::application::declared_wait::DeclareWaitError;
 use crate::domain::declared_wait::{truncate_message, DeclareOutcome};
 use crate::domain::hosted::{HostedRecord, WaitDeclared};
@@ -15,10 +15,6 @@ use crate::domain::names::HOSTED_NODE;
 
 /// The action of the `session` Operation that declares a wait.
 pub const WAIT_USER: &str = "wait_user";
-
-/// The action of the `session` Operation that lifts a wait (the Enter of a
-/// person on its terminal).
-const RESUME: &str = "resume";
 
 /// Why a wait was not declared on a Session hébergée.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +80,30 @@ impl Hosted {
                 .map_err(|_| HostedWaitError::NotRunning);
         }
         self.declare_without_run(id, message)
+    }
+
+    /// The turn of the agent of the session `id` ended, as its harness tells:
+    /// the Operation `session` × `wait_user` on it, in its Projet, then it
+    /// waits for a person, whatever its agent said of it. `Noop` for a session
+    /// that already waits, or whose agent has background work open.
+    pub async fn turn_ended(
+        &self,
+        actor: &Actor,
+        id: &str,
+    ) -> Result<DeclareOutcome, HostedWaitError> {
+        let operation = Operation::new(ResourceKind::Session, Verb::Action(WAIT_USER.into()))
+            .on(id)
+            .in_projects(self.registry.projects_of(id));
+        authorize(self.host.as_ref(), actor, &operation).map_err(HostedWaitError::Refused)?;
+        let record = self.registry.by_id(id).ok_or(HostedWaitError::NotFound)?;
+        // No hook was armed in a session recorded before the Runs de session.
+        let Some(run) = &record.run else {
+            return Ok(DeclareOutcome::Noop);
+        };
+        self.declare
+            .on_session_turn_end(&run.run_id)
+            .await
+            .map_err(|_| HostedWaitError::NotRunning)
     }
 
     /// The wait of a session recorded before the Runs de session.

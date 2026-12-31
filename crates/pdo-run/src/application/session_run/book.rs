@@ -20,7 +20,7 @@ use crate::domain::projection::project;
 use crate::domain::run_summary::RunSummary;
 use crate::domain::session_run::record::{record_of, Place};
 use crate::domain::session_run::{working_dir, SESSION};
-use crate::domain::state::{RunState, RunStatus};
+use crate::domain::state::{RunState, RunStatus, SetAsidePhase};
 use crate::RunsOptions;
 
 /// Where the session of `run` works and publishes its Artefacts live, on the
@@ -91,12 +91,15 @@ impl SessionBook {
         };
         let run = project(&events)?;
         let place = place_of(&self.options.repo_root, &run)?;
+        let aside = run.affectation.set_aside.as_deref();
+        let resume_waits = aside.is_some_and(|aside| aside.phase == SetAsidePhase::Waiting);
         let wait = match run.status {
             RunStatus::WaitingForRunner => self.runner_wait(&run).await,
+            _ if resume_waits => self.runner_wait(&run).await,
             _ => None,
         };
         let seq = events.last().and_then(|e| e.id).unwrap_or(0);
-        Some((record_of(&events, place, wait)?, seq))
+        Some((record_of(&events, place, wait, aside)?, seq))
     }
 
     /// Why `run` waits for a Runner, as its provider tells its creator.

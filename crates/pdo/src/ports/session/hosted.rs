@@ -46,6 +46,15 @@ impl HostedRuns for HostedSide {
         Box::pin(async move { self.runs()?.relaunch_session(run_id, actor).await })
     }
 
+    fn resume<'a>(
+        &'a self,
+        run_id: &'a str,
+        actor: &'a Actor,
+        answer: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), HostedRefusal>> {
+        Box::pin(async move { self.runs()?.resume_session(run_id, actor, answer).await })
+    }
+
     fn terminate<'a>(
         &'a self,
         run_id: &'a str,

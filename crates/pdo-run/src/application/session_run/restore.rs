@@ -21,7 +21,10 @@ impl Runs {
             let session = &record.session;
             if installed.contains(&session.extension) {
                 let of = session_ref_of(&run.run_id, &session.extension, &session.key);
-                self.sessions().adopt(of, session.started_by.clone());
+                // Set aside, it holds no process to take back.
+                if !record.is_set_aside() {
+                    self.sessions().adopt(of, session.started_by.clone());
+                }
                 continue;
             }
             warn!(

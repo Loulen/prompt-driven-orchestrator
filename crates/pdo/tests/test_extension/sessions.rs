@@ -1,7 +1,8 @@
 //! The Sessions hébergées of the test extension (API 0.19): the core's
 //! fixture for the Host's `open_session`, `hosted_session`, `hosted_sessions`,
 //! `terminate_session`, `relaunch_session`, `configure_session`,
-//! `zoom_session`, `hosted_path_refused`, `type_in_session`, `forget_session`, `live_artifacts` and
+//! `zoom_session`, `hosted_path_refused`, `type_in_session`, `resume_session`,
+//! `forget_session`, `live_artifacts` and
 //! `live_artifact`.
 //!
 //! - `POST /ext/test/sessions` opens one on behalf of the caller (the body is
@@ -17,7 +18,8 @@
 //! - `POST /ext/test/sessions/<key>/relaunch` relaunches it, `PUT
 //!   /ext/test/sessions/<key>/config` (a [`HostedConfig`]) configures it,
 //!   `PUT /ext/test/sessions/<key>/zoom` (`{"zoom"}`, in percent) sets its
-//!   Zoom du terminal, `POST /ext/test/sessions/<key>/type` (`{"text"}`) lays a text in its
+//!   Zoom du terminal, `POST /ext/test/sessions/<key>/resume` (`{"answer"?}`)
+//!   resumes it once set aside, `POST /ext/test/sessions/<key>/type` (`{"text"}`) lays a text in its
 //!   input, `POST /ext/test/sessions/<key>/forget` forgets it, each on behalf
 //!   of the caller, answering the session or the refusal;
 //! - `GET /ext/test/sessions/<key>/live` lists its Artefacts live (`404` for
@@ -141,6 +143,9 @@ pub(super) fn routes(creation: Creation) -> Router {
             )))),
         }
     });
+    let resume = gesture(&creation, |host, actor, key, body| {
+        host.resume_session(actor, key, body["answer"].as_str())
+    });
     let (relaunch, configure, typed, forget) = (
         gesture(&creation, |host, actor, key, _| {
             host.relaunch_session(actor, key)
@@ -166,6 +171,7 @@ pub(super) fn routes(creation: Creation) -> Router {
     let (live, artifact) = (creation.clone(), creation.clone());
     let gestures = Router::new()
         .route("/sessions/{key}/relaunch", post(relaunch))
+        .route("/sessions/{key}/resume", post(resume))
         .route("/sessions/{key}/config", put(configure))
         .route("/sessions/{key}/zoom", put(zoom))
         .route("/sessions/{key}/type", post(typed))

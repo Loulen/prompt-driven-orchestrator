@@ -428,6 +428,10 @@ mod session_runs;
 #[path = "session_runs_on_runner.rs"]
 mod session_runs_on_runner;
 
+// Their Mise de côté: their place given back, then their resume.
+#[path = "session_set_aside.rs"]
+mod session_set_aside;
+
 #[path = "hosted_pilot_guard.rs"]
 mod hosted_pilot_guard;
 

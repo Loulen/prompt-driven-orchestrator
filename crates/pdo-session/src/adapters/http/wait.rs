@@ -1,7 +1,7 @@
 //! `POST /runs/{run_id}/nodes/{node_id}/wait-user` — the declared wait (#588 /
 //! ADR-0069): the agent says it is waiting on its user; and
 //! `POST /sessions/{session_id}/wait-user`, the same from the agent of a
-//! Session hébergée (ADR-0092), its `/lift` included; and
+//! Session hébergée (ADR-0092), its `/lift` and `/turn-ended` included; and
 //! `POST /runs/{run_id}/nodes/{node_id}/wait-user/lift`, the harness's hook once
 //! the user answered its native question tool (CORE-349); and
 //! `POST /runs/{run_id}/nodes/{node_id}/wait-user/turn-ended`, the harness's
@@ -181,6 +181,27 @@ pub(super) async fn lift_hosted(
         Ok(lifted) => (
             StatusCode::OK,
             Json(serde_json::json!({ "ok": true, "lifted": lifted })),
+        )
+            .into_response(),
+        Err(refusal) => hosted_wait_refused(refusal, &session_id),
+    }
+}
+
+/// `POST /sessions/{session_id}/wait-user/turn-ended`: the harness's turn end
+/// in a Session hébergée, which then waits for a person; `declared: false`
+/// for one that already waits, or whose agent has background work open.
+pub(super) async fn hosted_turn_ended(
+    State(session): State<Arc<Session>>,
+    Extension(actor): Extension<Actor>,
+    AxumPath(session_id): AxumPath<String>,
+) -> Response {
+    match session.hosted().turn_ended(&actor, &session_id).await {
+        Ok(outcome) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "ok": true,
+                "declared": outcome == DeclareOutcome::Declared,
+            })),
         )
             .into_response(),
         Err(refusal) => hosted_wait_refused(refusal, &session_id),

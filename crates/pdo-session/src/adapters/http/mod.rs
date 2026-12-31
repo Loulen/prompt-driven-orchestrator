@@ -93,6 +93,11 @@ pub fn router(session: Arc<Session>) -> Router {
             "/sessions/{session_id}/wait-user/lift",
             post(wait::lift_hosted),
         )
+        // The turn end of a session's harness.
+        .route(
+            "/sessions/{session_id}/wait-user/turn-ended",
+            post(wait::hosted_turn_ended),
+        )
         // CORE-124: the Zoom du terminal, the same on every Poste.
         .route(
             "/sessions/{session_id}/terminal-zoom",

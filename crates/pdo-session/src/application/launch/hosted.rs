@@ -25,8 +25,11 @@ pub struct HostedAgent<'a> {
     pub live_dir: &'a Path,
     /// What it reads first; nothing when blank.
     pub prompt: &'a str,
-    /// Back into the conversation of its tail: it reads nothing first.
+    /// Back into the conversation of its tail: `prompt` is not read again.
     pub resume: bool,
+    /// What it reads first back in its conversation (why it moved, the
+    /// answer kept for it); nothing for a plain relaunch.
+    pub message: Option<&'a str>,
     pub turn_end: TurnEndArming,
     /// Replaces the agent (the per-daemon test seam).
     pub cmd_override: Option<&'a str>,
@@ -52,11 +55,17 @@ pub fn spawn_hosted(
     };
     std::fs::create_dir_all(agent.live_dir)?;
     let prompts = prompt_dir(agent.files_in)?;
-    let primer = if agent.resume || agent.prompt.trim().is_empty() {
+    let (read_first, name) = if agent.resume {
+        let name = format!("{HOSTED_NODE}-iter-1.resume.md");
+        (agent.message.unwrap_or_default(), name)
+    } else {
+        (agent.prompt, prompt_file_name(HOSTED_NODE, 1))
+    };
+    let primer = if read_first.trim().is_empty() {
         None
     } else {
-        let path = prompts.join(prompt_file_name(HOSTED_NODE, 1));
-        std::fs::write(&path, agent.prompt)?;
+        let path = prompts.join(name);
+        std::fs::write(&path, read_first)?;
         Some(path)
     };
     let settings = if harness.has_settings_hole() {

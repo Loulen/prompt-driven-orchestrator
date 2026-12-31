@@ -3,7 +3,8 @@ import { useStore } from "@xyflow/react";
 import type { Point, Rect } from "../../lib/orthogonalRouter";
 import { autoEdgeRoute } from "../../lib/edgeAutoRoute";
 import { segmentHandles } from "../../lib/edgePath";
-import { anchorPoint } from "../../lib/anchorSide";
+import { anchorPoint, sideIsHorizontal } from "../../lib/anchorSide";
+import { laneShift, parallelRoute } from "../../lib/edgeTwins";
 import { limitDeparture } from "../../lib/limitEdge";
 import { enforcePerpendicularEnds, landingLeg } from "../../lib/anchorLanding";
 import { useWiringGridStep } from "../../hooks/useWiringGrid";
@@ -23,6 +24,15 @@ export interface EdgeRoute {
   tgtRect: Rect | null;
   /** Every card on the canvas, this edge's own two included. */
   cards: Rect[];
+  /** How far each lane of its twins runs from the router's path. */
+  shiftOf: (lane: number) => number;
+}
+
+/** From `p`, on a horizontal or vertical side of `rect`, to the nearest corner. */
+function toCorner(rect: Rect | null, side: PortSide, p: Point): number {
+  if (!rect) return 0;
+  const [at, from, length] = sideIsHorizontal(side) ? [p.x, rect.x, rect.width] : [p.y, rect.y, rect.height];
+  return Math.min(at - from, from + length - at);
 }
 
 /**
@@ -30,6 +40,7 @@ export interface EdgeRoute {
  * its legs kept perpendicular, or an auto edge pathfound around the other nodes
  * and snapped onto the canvas lattice (#844). Re-computed when a node moves.
  * A « limit reached » edge leaves the frame of its loop, not its source card.
+ * Among twins, the edge runs in its own lane beside that path.
  */
 export function useEdgeRoute(
   source: string,
@@ -136,7 +147,7 @@ export function useEdgeRoute(
   const step = useWiringGridStep();
   const leg = landingLeg(step);
 
-  const points: Point[] = useMemo(() => {
+  const path: Point[] = useMemo(() => {
     if (mode === "manual" && waypoints && waypoints.length > 0) {
       // NO `reanchorWaypoints` here. That helper keeps a route orthogonal after a
       // node move by sliding the endpoint-adjacent waypoints onto the ENDPOINTS'
@@ -169,6 +180,12 @@ export function useEdgeRoute(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, waypoints, sourcePt.x, sourcePt.y, targetPt.x, targetPt.y, obstacles, srcSide, tgtSide, step, leg, tgtRect, srcRect]);
 
+  const lane = data?.twins?.lane ?? 0;
+  const lanes = data?.twins?.pills.length ?? 1;
+  const room = lanes > 1 ? Math.min(toCorner(srcRect, srcSide, sourcePt), toCorner(tgtRect, tgtSide, targetPt)) : 0;
+  const shiftOf = useCallback((of: number) => laneShift(of, lanes, room), [lanes, room]);
+  const points = useMemo(() => parallelRoute(path, shiftOf(lane)), [path, shiftOf, lane]);
+
   // The first and last segments are the perpendicular legs into the two anchors:
   // structural, not user-shapable. They carry no drag handle.
   //
@@ -192,5 +209,5 @@ export function useEdgeRoute(
     [obstacles, srcRect, tgtRect, frameId],
   );
 
-  return { points, handles, targetPt, srcSide, tgtSide, step, leg, tgtRect, cards };
+  return { points, handles, targetPt, srcSide, tgtSide, step, leg, tgtRect, cards, shiftOf };
 }

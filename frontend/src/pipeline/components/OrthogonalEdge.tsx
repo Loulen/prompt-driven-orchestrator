@@ -12,10 +12,10 @@ import { arrowChevron, pathMidpoint, pathToSvg, roundedPathToSvg, segHandleStyle
 import {
   conditionPillPlacement,
   conditionPillRect,
-  conditionPillSpot,
   departureHeading,
   outputLabelPlacement,
 } from "../../lib/edgeLabels";
+import { twinPillSpot, type EdgeTwins } from "../../lib/edgeTwins";
 import { useEditStore } from "../store/editStore";
 import { storedEdgePatch, useCanvasShift } from "../store/canvasShift";
 import { selectActiveTabLocked } from "../store/editState";
@@ -23,11 +23,10 @@ import type { EdgeAnchor } from "../../shared/generated/EdgeAnchor";
 import type { EdgeDef } from "../../shared/generated/EdgeDef";
 import type { EdgeWaypoint } from "../../shared/generated/EdgeWaypoint";
 import type { PortSide } from "../../shared/generated/PortSide";
-import { EDGE_LABELS_ABOVE_NODES, EDGE_LABELS_UNDER_NODES } from "./editEdgeDerivation";
+import { EDGE_LABELS_ABOVE_NODES, EDGE_LABELS_UNDER_NODES, pillText as textOfPill } from "./editEdgeDerivation";
 import { useEdgeRoute } from "./useEdgeRoute";
 import BrokenEdgeLabel from "./BrokenEdgeLabel";
 import { useSegmentDrag } from "./useSegmentDrag";
-
 
 export interface OrthogonalEdgeData extends Record<string, unknown> {
   edgeIndex: number;
@@ -77,6 +76,8 @@ export interface OrthogonalEdgeData extends Record<string, unknown> {
   /** The pinned condition pills of the other edges: this edge's unpinned pill
    *  keeps off them. */
   otherPinnedPills?: { x: number; y: number; label: string }[];
+  /** The edges the router would draw over this one, itself included. */
+  twins?: EdgeTwins | null;
   /** First placement slot of this edge's output labels (#845): non-zero when
    *  an earlier edge leaves from the same point, so the two sets don't stack. */
   outputLabelSlot?: number;
@@ -124,7 +125,7 @@ export default function OrthogonalEdge({
   const { screenToFlowPosition } = useReactFlow();
 
   const route = useEdgeRoute(source, target, sourceX, sourceY, targetX, targetY, data);
-  const { points, handles, targetPt } = route;
+  const { points, handles, targetPt, shiftOf } = route;
   // Right angles with rounded corners, an open chevron at the arrival.
   const d = roundedPathToSvg(points, 8);
   const chevron = arrowChevron(points);
@@ -206,19 +207,18 @@ export default function OrthogonalEdge({
   // pills on shared bends — nudged clear of the stroke (#845), because a pill
   // straddling a straight edge sits exactly on the midpoint segment handle and
   // eats the pointer events that handle needs. A spot that covers another
-  // edge's pinned pill or a card moves along the wire. A dragged pill
-  // overrides all of it.
+  // pill or a card moves along the wire. A dragged pill overrides all of it.
   const mid = pathMidpoint(points) ?? targetPt;
   const pinnedCondition = data?.conditionLabelPos ?? null;
   // The icon of a « limit reached » pill takes the room of two characters.
-  const pillText = [data?.label, data?.forced ? "forced" : null].filter(Boolean).join(" · ");
+  const pillText = textOfPill(data?.label, data?.forced);
   const conditionText = data?.isLimit ? `${pillText}  ` : pillText;
-  const otherPinnedPills = data?.otherPinnedPills;
+  const { otherPinnedPills, twins = null } = data ?? {};
   const spot = useMemo(() => {
     if (!conditionText) return null;
     const taken = (otherPinnedPills ?? []).map((p) => conditionPillRect(p, route.cards, p.label));
-    return conditionPillSpot(points, route.cards, conditionText, taken);
-  }, [conditionText, otherPinnedPills, points, route.cards]);
+    return twinPillSpot(points, route.cards, conditionText, taken, twins, shiftOf);
+  }, [conditionText, otherPinnedPills, points, route.cards, twins, shiftOf]);
   const labelPoint: Point = pinnedCondition ?? spot?.at ?? mid;
   // Never wider than the room between the cards on its line: a long condition
   // on a short edge ellipsizes instead of covering a card's title; one dropped

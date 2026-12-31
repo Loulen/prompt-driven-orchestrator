@@ -9,6 +9,7 @@ import type { OrthogonalEdgeData } from "./OrthogonalEdge";
 import { anchorHandleId, landsByDrop, rimHandleId } from "../../lib/anchorSide";
 import { carriedPorts, declaredOutputs, missingCarriedPorts, primaryPort } from "../../lib/edgePorts";
 import { outputLabelSlots, resolveOutputLabels } from "../../lib/edgeLabels";
+import { edgeTwins } from "../../lib/edgeTwins";
 import { LIMIT_LABEL, limitFrameId } from "../../lib/limitEdge";
 import { lapOf } from "../../run/model/branches";
 import type { EditorPipelineDef } from "../model/pipeline";
@@ -158,6 +159,18 @@ function conditionLabel(e: EditorPipelineDef["edges"][number], value?: OperandRe
   return undefined;
 }
 
+/** The text of the condition pill: the label, and « forced » when a Run took the edge by hand. */
+export function pillText(label: string | undefined, forced: boolean | undefined): string {
+  return [label, forced ? "forced" : null].filter(Boolean).join(" · ");
+}
+
+/** What two automatic routes drawn one over the other have in common; `null` for a route shaped by hand. */
+function routeKey(pipeline: EditorPipelineDef, e: EditorPipelineDef["edges"][number]): string | null {
+  if (e.mode === "manual" && e.waypoints?.length) return null;
+  const from = limitFrameId(pipeline, e) ?? e.source.node;
+  return JSON.stringify([from, resolveSourceSide(e), e.source_anchor?.offset, e.target.node, resolveTargetSide(e), e.target_anchor?.offset]);
+}
+
 /**
  * A `when:` that is not the grammar's map (`when: "iter >= max"`) never fires:
  * the daemon warns about it (`when_clauses_never_firing`, the rule's owner),
@@ -202,6 +215,13 @@ export function deriveEditEdges(
     const label = conditionLabel(e, value);
     return label && e.condition_label_pos ? [{ edgeIndex: i, x: e.condition_label_pos.x, y: e.condition_label_pos.y, label }] : [];
   });
+
+  const twins = edgeTwins(
+    pipeline.edges.map((e, i) => ({
+      path: routeKey(pipeline, e),
+      pill: e.condition_label_pos ? null : pillText(conditionLabel(e, value), lapOf(branches[i] ?? null)?.forced) || null,
+    })),
+  );
 
   return pipeline.edges.map((e, i) => {
     const isEndEdge = endNodeId != null && e.target.node === endNodeId;
@@ -295,6 +315,7 @@ export function deriveEditEdges(
         outputLabelPos: e.output_label_pos ?? null,
         conditionLabelPos: e.condition_label_pos ?? null,
         otherPinnedPills: pinnedPills.filter((p) => p.edgeIndex !== i).map(({ x, y, label }) => ({ x, y, label })),
+        twins: twins[i],
         outputLabelSlot: labelSlots[i],
         belowNodes: e.below_nodes === true,
         // CORE-88: drawn « cassé » rather than as a wire that looks sound.

@@ -136,6 +136,30 @@ describe("deriveEditEdges — a « limit reached » edge", () => {
   });
 });
 
+describe("deriveEditEdges — twins between the same two nodes", () => {
+  type Edge = EditorPipelineDef["edges"][number];
+  const to = (target: string, extra: Partial<Edge>): Edge => ({
+    source: { node: "tester", port: "out" },
+    target: { node: target, port: "in" },
+    ...extra,
+  });
+  const lanes = (edges: Edge[]) =>
+    deriveEditEdges({ name: "p", version: "1.0", variables: {}, nodes: [node("tester", ["out"]), node("ship", []), node("fix", [])], edges }).map(
+      (e) => e.data?.twins,
+    );
+  const pass = { when: { verdict: { eq: "PASS" } } };
+
+  it("puts each in its own lane, and tells it the pills of the others", () => {
+    const pills = ["verdict = PASS", "else"];
+    expect(lanes([to("ship", pass), to("fix", pass), to("ship", { else: true })])).toEqual([{ lane: 0, pills }, null, { lane: 1, pills }]);
+  });
+
+  it("leaves alone the edges whose routes differ already", () => {
+    const byHand = { mode: "manual" as const, waypoints: [{ x: 1, y: 2 }] };
+    expect(lanes([to("ship", pass), to("ship", byHand), to("ship", { target_side: "top" })])).toEqual([null, null, null]);
+  });
+});
+
 describe("deriveEditEdges — the branches of a Run", () => {
   const pipeline: EditorPipelineDef = {
     name: "p",

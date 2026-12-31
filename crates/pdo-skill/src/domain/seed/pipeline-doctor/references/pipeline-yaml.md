@@ -152,7 +152,7 @@ lap as at any other. What follows a last lap that still fails is up to you:
   (`pdo run region <run> <region> --max <n>`, the next lap starts at once) or
   cancels the run (`pdo run cancel <run>`).
 
-Do not write it as a condition on the lap (`iter: { gte: 3 }`): that one also
+Do not write it as a condition on the lap (`iter >= 3`): that one also
 fires when the last lap passes, and does not follow a cap raised during the run.
 
 One loop per pipeline, never nested: an inner loop goes into its own pipeline,

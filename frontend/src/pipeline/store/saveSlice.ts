@@ -7,6 +7,7 @@ import type { PipelineListEntry } from "../../shared/generated/PipelineListEntry
 import type { PipelineScope } from "../model/pipeline";
 import { ApiError } from "../../shared/http/client";
 import { fetchRunPipeline, saveRunPipeline } from "../../run/api/runPipeline";
+import { rereadRunBranches } from "../../run/store/useRunBranches";
 import { appliedCostCaps, applyCostCaps, keepFollowed, type CostCapsApplied } from "./runCostCapSave";
 import type { RunCostCapBaseline } from "../model/runCostCaps";
 import { fetchPipeline, savePipeline, deletePipeline as apiDeletePipeline, renamePipeline as apiRenamePipeline } from "../api/pipelines";
@@ -198,6 +199,7 @@ export function saveSlice(set: Set, get: Get): Partial<EditState> {
         // tells which caps this save changes.
         const before = await appliedCostCaps(tab.runId, tab.pipeline);
         await saveRunPipeline(tab.runId, yaml, tab.prompts);
+        rereadRunBranches(tab.runId);
         set((s) => ({
           openTabs: s.openTabs.map((t) =>
             t.id === id ? { ...t, dirty: false, saveError: undefined } : t,
@@ -334,6 +336,7 @@ export function saveSlice(set: Set, get: Get): Partial<EditState> {
     try {
       if (tab.runId) {
         await saveRunPipeline(tab.runId, libraryYaml, tab.prompts);
+        rereadRunBranches(tab.runId);
         const detail = await fetchRunPipeline(tab.runId);
         set((s) => ({
           openTabs: s.openTabs.map((t) =>

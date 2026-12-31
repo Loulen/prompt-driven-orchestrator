@@ -4,7 +4,10 @@ import type { LoopRegion } from "../../shared/generated/LoopRegion";
 import type { LoopStateInfo } from "../../shared/generated/LoopStateInfo";
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
 import type { RunState } from "../../shared/generated/RunState";
-import { deriveEdgeTrigger } from "../../lib/edgeTrigger";
+import type { EdgeBranches } from "../../shared/generated/EdgeBranches";
+import type { LapBranch } from "../../shared/generated/LapBranch";
+import type { RunBranches } from "../../shared/generated/RunBranches";
+import { branchesOfEdges, lapOf } from "./branches";
 import { conditionLabel } from "./conditionLabel";
 import { LIMIT_LABEL } from "../../lib/limitEdge";
 import { regionLapText } from "../../pipeline/model/loopRegionLap";
@@ -22,9 +25,8 @@ export function runOperandReader(run: RunState, variables: PipelineVariables | u
 
 /**
  * The Path of Mode Chat (CONTEXT.md « Chemin », CORE-463): around the current
- * node, the node before it and the exits it can take. Same data as the canvas's
- * edge detail: the Run's pipeline edges, the Run's state. Nothing new from the
- * daemon.
+ * node, the node before it and the exits it can take. Same data as the canvas and
+ * its edge detail: the Run's pipeline edges, the Run's state, the branches it took.
  */
 
 export interface PathNode {
@@ -35,7 +37,7 @@ export interface PathNode {
 }
 
 export interface PathExit {
-  /** Stable across polls: `source.port -> target.port`. */
+  /** Stable across polls: its rank among the exits, two of which may share their ends. */
   key: string;
   edge: EdgeDef;
   target: PathNode;
@@ -44,7 +46,8 @@ export interface PathExit {
   isElse: boolean;
   /** Followed when its loop asks for one more lap and has none left. */
   isLimit: boolean;
-  /** The edge's source already evaluated it and its target started. */
+  /** What the Run did with it at the iteration read, the latest one by default; `null` until known. */
+  answer: LapBranch | null;
   taken: boolean;
   /** `2/5` on an exit that goes back to a node that already ran (the current one included), when a loop caps it. */
   loop: string | null;
@@ -127,7 +130,8 @@ function loopCounter(
 /**
  * `loops`: the pipeline's regions, which tell the current node's loop apart;
  * `variables`: its declared variables, whose defaults the conditions and the
- * loop bounds read (both the open Run tab's).
+ * loop bounds read (both the open Run tab's); `branches`: what the Run took;
+ * `iter`: the iteration read, the node's latest without it.
  */
 export function chatPathOf(
   run: RunState,
@@ -135,6 +139,7 @@ export function chatPathOf(
   edges: EdgeDef[],
   loops?: readonly LoopRegion[],
   variables?: PipelineVariables,
+  { branches = null, iter }: { branches?: RunBranches | null; iter?: number } = {},
 ): ChatPath {
   const seen = new Set<string>();
   const previous: PathNode[] = [];
@@ -148,19 +153,22 @@ export function chatPathOf(
   // on each). « Ran » counts a skipped or stale node: it was reached.
   const reached = !!run.nodes[nodeId] && run.nodes[nodeId].status !== "pending";
   const shown = reached ? previous.filter((p) => p.status !== "pending") : previous;
-  const out = edges.filter((e) => e.source.node === nodeId);
+  const answers = branchesOfEdges(edges, branches);
+  const out: [EdgeDef, EdgeBranches | null][] = edges.flatMap((e, i) => (e.source.node === nodeId ? [[e, answers[i]]] : []));
   const value = runOperandReader(run, variables);
-  const exits: PathExit[] = out.map((edge) => {
+  const exits: PathExit[] = out.map(([edge, branch], i) => {
     const target = pathNode(run, edge.target.node);
     const loop = loopCounter(run, nodeId, target, loops, variables);
+    const answer = lapOf(branch, iter);
     return {
-      key: `${edge.source.node}.${edge.source.port ?? ""}->${edge.target.node}.${edge.target.port}`,
+      key: `${nodeId}#${i}`,
       edge,
       target,
       label: edge.limit === true ? LIMIT_LABEL : conditionLabel(edge.when, edge.else === true, value),
       isElse: edge.else === true && edge.limit !== true,
       isLimit: edge.limit === true,
-      taken: deriveEdgeTrigger(run, edge)?.fired === true,
+      answer,
+      taken: answer?.outcome === "taken",
       loop,
     };
   });

@@ -3,6 +3,7 @@
  * event log, its drift from its source, and forgetting it.
  */
 
+import type { RunBranches } from "../../shared/generated/RunBranches";
 import type { RunState } from "../../shared/generated/RunState";
 import type { RunListEntry } from "../../shared/generated/RunListEntry";
 import type { DaemonEvent } from "../../shared/generated/DaemonEvent";
@@ -12,6 +13,11 @@ import { request } from "../../shared/http/client";
 /** A Run's detail: its projection, filled with what the daemon reads live. */
 export function fetchRun(runId: string): Promise<RunState> {
   return request<RunState>("GET", `/runs/${encodeURIComponent(runId)}`);
+}
+
+/** The branches a Run took, edge by edge and lap by lap. */
+export function fetchRunBranches(runId: string): Promise<RunBranches> {
+  return request<RunBranches>("GET", `/runs/${encodeURIComponent(runId)}/branches`);
 }
 
 /** Every event of a Run's log, in append order (`[]` for an unknown Run). */

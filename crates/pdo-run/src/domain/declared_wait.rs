@@ -108,7 +108,7 @@ fn wait_millis(opened_at: &str, closed_at: &str) -> Option<f64> {
 ///   thrown away is not the wait of the one that succeeded. A session back
 ///   with its Runner ([`Event::is_session_back`]) is the same attempt going
 ///   on: it resets nothing.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct DeclaredWaitLedger {
     open: HashMap<(String, i64), String>,
     waited: HashMap<(String, i64), f64>,

@@ -2,7 +2,7 @@
 //! the prose it carries: which edges were candidates and why none fired.
 
 use super::*;
-use crate::domain::state::PARK_UNROUTED;
+use crate::domain::state::{NodeStatus, PARK_UNROUTED};
 
 /// Explicit park on an unrouted convergence (ADR-0011). A convergence whose
 /// branches are ALL dead is never spawned and becomes dead itself; the cascade
@@ -372,4 +372,22 @@ pub(super) fn describe_region_exit_edges(
     } else {
         lines.join("\n")
     }
+}
+
+/// What the park of `region` adds when a person stopped some of its members: their
+/// names, a Retry of which takes the lap up again. Empty when there are none.
+pub(super) fn stopped_members(
+    run_state: &RunState,
+    region: &pdo_pipeline::domain::pipeline::LoopRegion,
+) -> String {
+    let mut stopped: Vec<&str> = region.members.iter().map(String::as_str).collect();
+    stopped.retain(|id| run_state.node_status(id) == Some(&NodeStatus::Stopped));
+    if stopped.is_empty() {
+        return String::new();
+    }
+    stopped.sort_unstable();
+    format!(
+        "\nIts lap was cut short, blocked behind: {}. Retry what was stopped to finish it.",
+        stopped.join(", ")
+    )
 }

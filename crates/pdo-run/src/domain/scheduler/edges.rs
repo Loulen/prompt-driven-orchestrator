@@ -135,20 +135,17 @@ pub(super) fn route_outgoing_edges(
         // Switch routing is handled by `matched_port`; don't double-gate.
         HashSet::new()
     } else {
-        let outgoing: Vec<(usize, &pdo_pipeline::domain::pipeline::EdgeDef)> = pipeline
-            .edges
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.source.node == completed_node_id)
-            .collect();
-        let edge_refs: Vec<&pdo_pipeline::domain::pipeline::EdgeDef> =
-            outgoing.iter().map(|(_, e)| *e).collect();
-        let fired =
-            edge_router::fired_edges(&edge_refs, frontmatter_fields, &edge_vars, source_iter);
-        outgoing
-            .iter()
+        let fired = let_through_on(
+            pipeline,
+            run_state,
+            completed_node_id,
+            frontmatter_fields,
+            resolved_vars,
+        );
+        let edges = pipeline.edges.iter().enumerate();
+        edges
             .filter(|(_, e)| fired.iter().any(|f| std::ptr::eq(*f, *e)))
-            .map(|(i, _)| *i)
+            .map(|(i, _)| i)
             .collect()
     };
 

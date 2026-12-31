@@ -1,10 +1,11 @@
-//! `pdo run events|costs|artifact|file|refs|source-drift|search|stale-health`:
+//! `pdo run events|branches|costs|artifact|file|refs|source-drift|search|stale-health`:
 //! what the run view reads of a Run, over `/runs/{id}*` and `/stale/health`.
 
 use anyhow::Result;
 use clap::Subcommand;
 use pdo_platform::adapters::cli::daemon::{print_json, segment, Daemon};
 
+use super::branch_lines::branch_lines;
 use super::run_gesture::shown;
 use super::run_render::{
     actor_names, cost_lines, event_actors, event_lines, ref_lines, search_lines, write_bytes,
@@ -19,6 +20,14 @@ pub enum RunRead {
     /// did). A `run_assigned` adds how its Runner cloned the Run (duration,
     /// reference repository).
     Events {
+        run_id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// The branches the Run took, one line per edge and per lap, the latest
+    /// first: source, target, lap (empty out of a loop), outcome, and the value
+    /// its condition read.
+    Branches {
         run_id: String,
         #[arg(long)]
         json: bool,
@@ -108,6 +117,13 @@ pub fn run_run_read(read: RunRead) -> Result<()> {
             } else {
                 print!("{}", event_lines(&events, &names_of(&daemon, &events)));
             }
+        }
+        RunRead::Branches { run_id, json } => {
+            let branches = daemon
+                .get(&format!("/runs/{}/branches", segment(&run_id)))?
+                .ok()?
+                .json()?;
+            shown(&branches, json, branch_lines);
         }
         RunRead::Costs { run_ids, json } => {
             let ids = run_ids.join(",");

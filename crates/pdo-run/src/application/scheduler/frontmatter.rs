@@ -161,6 +161,12 @@ pub fn incoming_frontmatter(
 /// Output frontmatter of every settled node in `run_state`, keyed by node id.
 /// Feeds convergence suppression (ADR-0011) so a convergence node does not stall on a branch
 /// an upstream conditional/`else` edge permanently suppressed.
+///
+/// A member of a collection whose first item is settled has a second entry,
+/// [`first_item_key`]: what it wrote for that item, which the `reason:` of the
+/// collection's exit reads.
+///
+/// [`first_item_key`]: crate::domain::scheduler::first_item_key
 pub fn resolve_completed_frontmatter(
     pipeline: &pipeline::PipelineDef,
     run_state: &state::RunState,
@@ -183,6 +189,23 @@ pub fn resolve_completed_frontmatter(
             resolve_source_frontmatter(pipeline, node_id, lap, artifacts_dir)
         };
         by_node.insert(node_id.clone(), fm);
+    }
+    let collections = pipeline
+        .loops
+        .iter()
+        .filter(|region| region.kind == pipeline::LoopKind::Collection);
+    for member in collections.flat_map(|region| &region.members) {
+        let first_item_settled = run_state.nodes.get(member).is_some_and(|node| {
+            !node.pruned
+                && node
+                    .iterations
+                    .iter()
+                    .any(|lap| lap.iter == 1 && lap.status.is_settled_complete())
+        });
+        if first_item_settled {
+            let fm = resolve_source_frontmatter(pipeline, member, 1, artifacts_dir);
+            by_node.insert(crate::domain::scheduler::first_item_key(member), fm);
+        }
     }
     by_node
 }

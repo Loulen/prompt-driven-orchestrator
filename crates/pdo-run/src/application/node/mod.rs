@@ -7,6 +7,7 @@ pub mod extension_launch;
 pub mod io;
 pub mod late_launch;
 pub mod launch;
+pub(crate) mod lives_on;
 pub mod output_validation;
 pub mod outputs;
 pub mod primitives;

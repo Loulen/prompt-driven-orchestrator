@@ -1,6 +1,7 @@
-//! Whether a Claude Code transcript tail shows **background work** still open
+//! The **background work** a Claude Code transcript shows launched and ended
 //! (CORE-496, ADR-0113): a command, a monitor or a subagent the agent launched
-//! in the background, whose end will wake it. Pure: the tail in, a fact out.
+//! in the background, whose end will wake it. Pure: a line in, the open work
+//! updated.
 //!
 //! Read off the forms measured on Claude Code 2.1.336 (the fixtures under
 //! `tests/fixtures/background_work/`):
@@ -26,8 +27,9 @@
 //!
 //! The direction of the error (ADR-0113 §4): the transcript is no documented
 //! contract, so an unrecognized launch does not count, and an unrecognized end
-//! leaves the work open. A launch outside the tail's window is not seen, so it
-//! does not count either; an end whose launch is outside closes nothing.
+//! leaves the work open. An end whose launch is not recognized closes nothing.
+
+use super::background_work::{launch_time, OpenWorks};
 
 /// The statuses of a `<task-notification>` that end the work it names.
 const TERMINAL_STATUSES: &[&str] = &["completed", "failed", "killed", "stopped"];
@@ -48,72 +50,30 @@ const STOP_TOOLS: &[(&str, &str)] = &[
     ("KillBash", "bash_id"),
 ];
 
-/// One piece of background work seen launched in the tail.
-#[derive(Debug)]
-struct Work {
-    tool_use_id: String,
-    task_id: Option<String>,
-}
-
-#[derive(Default)]
-struct OpenWork(Vec<Work>);
-
-impl OpenWork {
-    fn launch(&mut self, tool_use_id: &str, task_id: Option<String>) {
-        if !self.0.iter().any(|w| w.tool_use_id == tool_use_id) {
-            self.0.push(Work {
-                tool_use_id: tool_use_id.to_string(),
-                task_id,
-            });
+/// Fold one `line` of the transcript into the `open` work. A line that does not
+/// parse says nothing.
+pub(super) fn read_line(line: &str, open: &mut OpenWorks) {
+    let Ok(record) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+        return;
+    };
+    match record.get("type").and_then(|t| t.as_str()) {
+        Some("assistant") => read_assistant(&record, open),
+        Some("user") => read_user(&record, open),
+        Some("queue-operation") => {
+            if let Some(content) = record["content"].as_str() {
+                read_notifications(content, open);
+            }
         }
-    }
-
-    fn find(&mut self, tool_use_id: &str) -> Option<&mut Work> {
-        self.0.iter_mut().find(|w| w.tool_use_id == tool_use_id)
-    }
-
-    /// End the work named by its tool-use id or its task id.
-    fn end(&mut self, tool_use_id: Option<&str>, task_id: Option<&str>) {
-        self.0.retain(|w| {
-            let by_use = tool_use_id.is_some_and(|id| id == w.tool_use_id);
-            let by_task = task_id.is_some_and(|id| w.task_id.as_deref() == Some(id));
-            !(by_use || by_task)
-        });
-    }
-}
-
-/// Whether the transcript `tail` shows background work still open. Unparseable
-/// lines are skipped, which makes a byte-clipped tail safe.
-pub(crate) fn background_work_open(tail: &str) -> bool {
-    !open_work(tail).0.is_empty()
-}
-
-fn open_work(tail: &str) -> OpenWork {
-    let mut open = OpenWork::default();
-    for line in tail.lines() {
-        let Ok(record) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
-            continue;
-        };
-        match record.get("type").and_then(|t| t.as_str()) {
-            Some("assistant") => read_assistant(&record, &mut open),
-            Some("user") => read_user(&record, &mut open),
-            Some("queue-operation") => {
-                if let Some(content) = record["content"].as_str() {
-                    read_notifications(content, &mut open);
+        Some("attachment") => {
+            let attachment = &record["attachment"];
+            if attachment["type"] == "queued_command" {
+                if let Some(prompt) = attachment["prompt"].as_str() {
+                    read_notifications(prompt, open);
                 }
             }
-            Some("attachment") => {
-                let attachment = &record["attachment"];
-                if attachment["type"] == "queued_command" {
-                    if let Some(prompt) = attachment["prompt"].as_str() {
-                        read_notifications(prompt, &mut open);
-                    }
-                }
-            }
-            _ => {}
         }
+        _ => {}
     }
-    open
 }
 
 fn blocks(record: &serde_json::Value) -> &[serde_json::Value] {
@@ -124,7 +84,7 @@ fn blocks(record: &serde_json::Value) -> &[serde_json::Value] {
 }
 
 /// The launches and the stops the agent's own tool calls say.
-fn read_assistant(record: &serde_json::Value, open: &mut OpenWork) {
+fn read_assistant(record: &serde_json::Value, open: &mut OpenWorks) {
     for block in blocks(record) {
         if block["type"] != "tool_use" {
             continue;
@@ -134,7 +94,7 @@ fn read_assistant(record: &serde_json::Value, open: &mut OpenWork) {
         };
         let input = &block["input"];
         if input["run_in_background"] == true || name == "Monitor" {
-            open.launch(id, None);
+            open.launch(id, None, launch_time(record));
         }
         if let Some((_, field)) = STOP_TOOLS.iter().find(|(tool, _)| *tool == name) {
             if let Some(task) = input[*field].as_str() {
@@ -183,7 +143,7 @@ fn task_id_in_text(text: &str) -> Option<String> {
 }
 
 /// A user turn: the results of launches, and the notifications it delivers.
-fn read_user(record: &serde_json::Value, open: &mut OpenWork) {
+fn read_user(record: &serde_json::Value, open: &mut OpenWorks) {
     if let Some(text) = record["message"]["content"].as_str() {
         read_notifications(text, open);
         return;
@@ -198,10 +158,11 @@ fn read_user(record: &serde_json::Value, open: &mut OpenWork) {
                 let failed = block["is_error"] == true;
                 if failed {
                     open.end(Some(id), None);
-                } else if let Some(work) = open.find(id) {
-                    work.task_id = launched_task_id(record, block);
-                } else if result["backgroundTaskId"].is_string() || result["isAsync"] == true {
-                    open.launch(id, launched_task_id(record, block));
+                } else if open.holds(id)
+                    || result["backgroundTaskId"].is_string()
+                    || result["isAsync"] == true
+                {
+                    open.launch(id, launched_task_id(record, block), launch_time(record));
                 }
             }
             Some("text") => {
@@ -224,7 +185,7 @@ fn tag<'a>(notification: &'a str, name: &str) -> Option<&'a str> {
 }
 
 /// Every `<task-notification>` in `text` that ends the work it names.
-fn read_notifications(text: &str, open: &mut OpenWork) {
+fn read_notifications(text: &str, open: &mut OpenWorks) {
     const OPEN: &str = "<task-notification>";
     const CLOSE: &str = "</task-notification>";
     let mut rest = text;
@@ -255,6 +216,8 @@ fn ends_its_work(notification: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::background_work::BackgroundWork;
+    use crate::domain::registry::CLAUDE;
 
     const BASH_LAUNCHED: &str =
         include_str!("../../tests/fixtures/background_work/bash_launched.jsonl");
@@ -287,6 +250,14 @@ mod tests {
     /// A real turn that ended on an assistant text: what follows a launch when
     /// the agent gives its turn back.
     const TURN_ENDED: &str = include_str!("../../tests/fixtures/turn_state/turn_ended.jsonl");
+
+    /// Whether work is open at the end of `text`, wherever it is cut in two
+    /// reads (every existing fixture goes through here).
+    fn background_work_open(text: &str) -> bool {
+        let whole = BackgroundWork::of(CLAUDE, text);
+        crate::domain::background_work::assert_cuts_change_nothing(CLAUDE, text, &whole);
+        whole.open_since(None)
+    }
 
     fn cat(parts: &[&str]) -> String {
         parts.concat()
@@ -437,10 +408,10 @@ mod tests {
     }
 
     #[test]
-    fn a_launch_outside_the_window_does_not_count() {
-        // The tail starts after the launch: only its end is in view.
+    fn a_launch_the_transcript_does_not_hold_does_not_count() {
+        // Only its end is there.
         assert!(!background_work_open(BASH_COMPLETED));
-        // The tail clips the launch mid-record: its result alone still opens it.
+        // The launch's record is torn: its result alone still opens it.
         let clipped = &BASH_LAUNCHED[BASH_LAUNCHED.find('\n').unwrap() - 40..];
         assert!(background_work_open(clipped));
         let nothing = &BASH_LAUNCHED[10..BASH_LAUNCHED.find('\n').unwrap()];

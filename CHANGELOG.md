@@ -15,6 +15,61 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.146.7
+
+- New Run keeps the repository you click after a change of Project. For a person who cannot browse the folders, the first click could put the most recently used repository in the field instead.
+- New Run and New Trigger keep the Project you choose after you close the form and open it again. For a person who cannot browse the folders, the form could go back to the previous Project and repository by itself.
+- New Run and New Trigger keep the repository you choose while the form is still loading. It could be replaced by the main repository of the last Project once the Projects arrived.
+
+## 2.146.6
+
+- A node stays "Running" while the subagent, command or monitor its agent launched in the background
+  still works, however much the agent wrote since the launch. Past 256 KiB of transcript, PDO forgot
+  that work: it could show "Awaiting you" for nothing, complete the node or set its Run aside, which
+  cut the work short.
+- Background work launched before a stopped session was resumed no longer counts: it died with that
+  session. A job with no end, such as a dev server, now keeps its node "Running" until it ends, the
+  agent stops it or the session is resumed; the agent calls `pdo wait-user` to ask you something
+  meanwhile.
+
+## 2.146.5
+
+- Skill bank, Files: a click on the file already open, by its row or its pencil button, no longer
+  throws away its unsaved changes. It does nothing.
+- Skill bank, Files: the "Unsaved changes." question has its own line under the file's name, so Save,
+  Discard and Stay are all visible. Discard was cut and Stay was out of view.
+- Skill bank, Files: in a narrow window, the file list goes above the editor instead of squeezing it
+  until its text and buttons were out of reach.
+- Skill bank, Files: the editor shows a short file name in full and "unsaved" on one line. The hint
+  about the save shortcut gives way when there is no room for it.
+- Skill bank, Files: in a short window, the error of a refused save and the editor's Save and Revert
+  can be reached by scrolling. They were cut off.
+
+## 2.146.4
+
+- `pdo project member add`, like adding a repository to a Project in the UI, now refuses a path that
+  is not a folder on the daemon's machine (`no such folder on the daemon's machine: <path>`, exit 1,
+  a 400 over HTTP). The Project kept a repository no Run could use. A script that adds a path before
+  creating its folder must now create the folder first.
+- Settings > Projects: in a window about 1280 px wide, the list of Projects now goes above the
+  repositories, whose paths were cut to a few letters and whose "Repository" head ran under "Role".
+
+## 2.146.3
+
+- After a restart of PDO (an Update, for instance), an agent still at work on a Runner is no longer
+  taken for dead, and its session closed, when that Runner links again. PDO keeps what the Runner
+  declares alive, and waits for its first report before it calls a session dead.
+- Recover of an interrupted node resumes its conversation when its Run was moved to another Runner
+  since (set aside, or drained), and when its Runner no longer has that conversation but PDO does.
+  When it cannot, it gives the real reason. On a Run still set aside, it is refused at once and
+  leaves nothing in the journal.
+
+## 2.146.2
+
+- A collection that leads to End with a "reason:" now halts the Run with that reason, read on the
+  first item of the list. The Run used to end completed and the reason was lost. An empty list
+  halts it too; an edge with a condition is unchanged.
+
 ## 2.146.1
 
 - A Retry of a node placed before a collection now plays the whole new list, items 1 to N, then

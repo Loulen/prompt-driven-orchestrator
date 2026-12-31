@@ -16,7 +16,8 @@ use crate::domain::harness_dialog::{dialog_exit_events, exited_on_dialog};
 /// in the sweep, keyed off [`Assessment::detection`].
 pub trait NodeProbes {
     /// Is the node's tmux session still alive? The one probe on the default path
-    /// — see [`decide`].
+    /// — see [`decide`]. One its Runner said nothing of yet is: only a death
+    /// it knows ends the node (CORE-737).
     fn session_alive(&self) -> bool;
 
     /// Trailing slice + mtime of *this node's* Claude Code transcript, or `None`
@@ -34,6 +35,17 @@ pub trait NodeProbes {
     /// off this is never invoked, which is the whole of "unchecked ⇒ no transcript
     /// read" and is asserted directly through this seam.
     fn transcript_tail(&self) -> Option<TranscriptTail>;
+
+    /// Whether the node's agent has background work still open (CORE-496,
+    /// CORE-740, ADR-0113), by its whole transcript, launched since its session
+    /// was last resumed. `Some(false)` when no transcript resolves, `None` when
+    /// it cannot be read: the sweep decides nothing on it.
+    ///
+    /// Behind the same gates as [`Self::transcript_tail`], and read **before**
+    /// it: an end written between the two reads would otherwise show a finished
+    /// turn with nothing open, on an agent that is waking up. A launch written
+    /// between them makes the tail recent, which its quiet window holds.
+    fn background_work_open(&self) -> Option<bool>;
 
     /// Do the node's declared outputs validate against the pipeline? The second
     /// of the two independent auto-completion guards, consulted **only** behind a
@@ -218,8 +230,8 @@ pub(super) fn informational_event(
 /// `autocomplete_turn_end` is the resolved instance setting
 /// ([`autocomplete_turn_end_with`]), read once per sweep by the caller. When it
 /// is `false` this function **short-circuits at the head of the `Ok` path**:
-/// neither [`NodeProbes::transcript_tail`] nor [`NodeProbes::outputs_valid`] is
-/// invoked, so the default path costs one `session_exists` plus the #290 pane
+/// none of [`NodeProbes::background_work_open`], [`NodeProbes::transcript_tail`]
+/// and [`NodeProbes::outputs_valid`] is invoked, so the default path costs one `session_exists` plus the #290 pane
 /// capture and nothing else.
 ///
 /// The two guards on `TurnEnded` are independent and both mandatory:
@@ -334,13 +346,13 @@ pub fn assess_node(
     // transcript read, so an un-instrumented harness pays no transcript I/O.
     //
     // CORE-496 (ADR-0113 §2): never while background work is open — the
-    // completion would kill it. Read off the same tail as the turn end.
+    // completion would kill it. Read before the tail (see the probe).
     let turn_ended = autocomplete_turn_end
         && caps.turn_end
+        && probes.background_work_open() == Some(false)
         && probes.transcript_tail().is_some_and(|tail| {
             quiet_long_enough(tail.mtime, now)
                 && pdo_harness::probes::turn_ended(harness, &tail.text)
-                && !pdo_harness::probes::background_work_open(harness, &tail.text)
         })
         && probes.outputs_valid();
 

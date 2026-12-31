@@ -24,7 +24,8 @@
 //! - [`harness_dialog`]: a node blocked on its harness's dialog (CORE-400).
 //! - A provided Runner's loss and return: [`runner_loss`] (what the journal
 //!   says of it) and [`declared_session`] (what becomes of a session it
-//!   declares alive when its link opens again, CORE-502).
+//!   declares alive when its link opens again, CORE-502); [`departure`]:
+//!   whether a Run left the Runner one of its nodes ran on.
 //! - [`live_session`]: a node's facts for the gestures that speak to its agent.
 //! - [`secret_request`]: what an agent is told of the secret it requested.
 //! - [`merge_state`]: where the État de fusion of a Run is read;
@@ -52,6 +53,7 @@ pub mod condition;
 pub mod declared_session;
 pub mod declared_wait;
 pub mod delivery_names;
+pub mod departure;
 pub mod disk_health;
 pub mod edge_router;
 pub mod event;

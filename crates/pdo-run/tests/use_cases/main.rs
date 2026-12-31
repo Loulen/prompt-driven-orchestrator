@@ -9,6 +9,7 @@ mod agent_chain;
 mod append_event;
 mod at_rest;
 mod bump_region;
+mod collection_end_reason;
 mod commands;
 mod cut_by_end;
 mod dead_last_branch;

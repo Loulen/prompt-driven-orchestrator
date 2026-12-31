@@ -23,6 +23,8 @@ use crate::declared_wait::{
     create_run, get_json, seed, turn_ended, wait_node_status, wait_user, PARENT,
 };
 
+use crate::turn_end_background_work::long_reads;
+
 const NODE: &str = "worker";
 
 /// A real Claude Code turn that ended.
@@ -122,7 +124,8 @@ async fn background_work_seen_open_after_the_turn_end_lifts_its_wait() {
     plant_transcript(
         &daemon,
         &run_id,
-        &format!("{TURN_ENDED}\n{launched}{TURN_ENDED}"),
+        // Far from the end: the tail alone does not show it (CORE-740).
+        &format!("{TURN_ENDED}\n{launched}{}{TURN_ENDED}", long_reads()),
     )
     .await;
     daemon.run_stale_detection_tick().await;

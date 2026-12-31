@@ -14,7 +14,7 @@ use pdo::extension_api::Extension;
 use serde_json::{json, Value};
 
 use crate::common::TestDaemon;
-use crate::cut_creation::{At, Holder};
+use crate::cut_creation::{close, At, Holder};
 use crate::provided_runner::{events, run_state, PIPELINE};
 use crate::provided_runner_first_report::{daemon_at, provider, until};
 use crate::test_extension::runners::RUNNER;
@@ -85,6 +85,9 @@ impl World {
         let run_id = created["run_id"].as_str().unwrap().to_string();
         then(run_id.clone()).await;
 
+        // As in a process that is no more, a launch still in flight writes
+        // nothing: the database is closed, and it never hears of its link.
+        close(&first).await;
         self.control.runners.hold(RUNNER, true);
         drop(first);
         runtime.shutdown_background();

@@ -268,7 +268,7 @@ impl Booted {
 }
 
 /// Close the database of `daemon`, or fail: never a test that hangs.
-async fn close(daemon: &TestDaemon) {
+pub(crate) async fn close(daemon: &TestDaemon) {
     let closed = tokio::time::timeout(Duration::from_secs(30), daemon.close_db()).await;
     closed.expect("the database of the stopped daemon never closed");
 }

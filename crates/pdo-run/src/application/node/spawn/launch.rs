@@ -193,7 +193,7 @@ pub(super) async fn launch(
         // this spawn created → `RunFailed`, then return `Failed`. This lands BEFORE
         // the `Spawned` return below. (ADR-0037 §1/§3.)
         let reason = format!(
-            "failed to spawn tmux session {session_name} for node {}: {e}",
+            "failed to spawn tmux session {session_name} for node {}: {e:#}",
             node.id
         );
         interrupt_spawn_after_start(

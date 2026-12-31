@@ -423,6 +423,8 @@ pub struct FakeTmux {
     pub env: Mutex<std::collections::HashMap<String, Vec<(String, String)>>>,
     /// What the terminal of a session shows, while it is live.
     pub panes: Mutex<std::collections::HashMap<String, String>>,
+    /// Every session is refused: what failed, then its cause.
+    pub refusal: Mutex<Option<(&'static str, &'static str)>>,
 }
 
 impl Tmux for FakeTmux {
@@ -439,6 +441,9 @@ impl Tmux for FakeTmux {
         script: &str,
         _what: Option<&str>,
     ) -> anyhow::Result<()> {
+        if let Some((what, cause)) = *self.refusal.lock().unwrap() {
+            return Err(anyhow::anyhow!(cause).context(what));
+        }
         self.live.lock().unwrap().insert(name.to_string());
         self.opened.lock().unwrap().push((
             name.to_string(),

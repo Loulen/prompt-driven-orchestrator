@@ -17,6 +17,7 @@ mod cut_creation;
 mod disk_health;
 mod end_by_node;
 mod end_race;
+mod failed_launch;
 mod fakes;
 mod forced_route;
 mod gestures;

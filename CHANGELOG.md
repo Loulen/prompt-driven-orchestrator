@@ -15,6 +15,11 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.147.3
+
+- The box of a loop surrounds its own nodes on a pipeline saved without node positions, in "Edit
+  for this run", the pipeline editor and the Run view.
+
 ## 2.147.2
 
 - Archiving a Run whose pull request was merged on the remote after the last fetch is no longer

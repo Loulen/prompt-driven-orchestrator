@@ -327,6 +327,29 @@ async fn control_a_session_that_died_while_the_daemon_was_away_is_found_dead_alo
     assert_eq!(told[1]["process_alive"], true, "{text}");
 }
 
+/// Until `w`, interrupted by the loss of its Runner, runs on again. Read in
+/// the journal: a Runner that links again at once leaves `w` interrupted for
+/// less than a poll of its state.
+async fn lost_then_back(daemon: &TestDaemon, run_id: &str) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let journal = events(daemon, run_id).await;
+        let mut of_w = journal.iter().filter(|e| e["node_id"] == "w");
+        // `any` consumes up to its match: the start is looked for after the loss.
+        let back = of_w.any(|e| {
+            e["kind"] == "node_interrupted" && e["payload"]["reason_code"] == "runner_lost"
+        }) && of_w.any(|e| e["kind"] == "node_started");
+        if back && run_state(daemon, run_id).await["nodes"]["w"]["status"] == "running" {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "w was never seen lost with its Runner, then back; journal: {journal:#?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 /// The same gap with no restart of the daemon: a Runner presumed lost that
 /// links again (CORE-502) is reached by a new end, its cache empty too.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -346,8 +369,7 @@ async fn a_sweep_before_the_first_report_of_a_runner_back_from_a_loss_interrupts
     f.control.runners.hold_reports(true);
     assert!(f.control.runners.presume_lost(RUNNER));
     let run_id = &agents[0].run_id;
-    wait_node(&f.daemon, run_id, "w", "interrupted").await;
-    wait_node(&f.daemon, run_id, "w", "running").await;
+    lost_then_back(&f.daemon, run_id).await;
     eprintln!("=== back, its node runs on again");
     f.daemon.run_stale_detection_tick().await;
     all_at_work(&f.daemon, &agents, "a sweep before the first report").await;

@@ -100,9 +100,18 @@ async fn a_node_resumed_on_another_runner_awaits_the_dialog_its_harness_shows_th
     assert_eq!(run["runner"], RUNNER_B, "{run:#}");
     let on_b = runner_worktree(&f.daemon, &run_id).await;
     std::fs::write(on_b.join("ANSWER_B"), "1").unwrap();
-    wait_for(&f.daemon, &run_id, "w answered on B", WITHIN_SECONDS, |r| {
-        r["nodes"]["w"]["status"] != "awaiting_user"
-    })
+    // The dialog came before the question it asked on A, still unanswered:
+    // that one is back once the dialog is answered (CORE-563).
+    wait_for(
+        &f.daemon,
+        &run_id,
+        "w asking again on B",
+        WITHIN_SECONDS,
+        |r| {
+            let wait = &r["nodes"]["w"]["awaiting"];
+            wait["cause"] == "declared" && wait["message"] == "which colour?"
+        },
+    )
     .await;
     std::fs::write(on_b.join("FINISH"), "").unwrap();
     assert_eq!(completes(&f, &run_id).await, "done\n");

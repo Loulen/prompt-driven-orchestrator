@@ -17,6 +17,7 @@ import LaunchDraftModal from "../../pipeline/components/LaunchDraftModal";
 import OverlayDialog from "../../shared/ui/OverlayDialog";
 import { FormSection } from "../../shared/ui/FormRow";
 import { runAgentOf } from "../model/runAgent";
+import { runRepositoriesOf } from "../model/runRepositories";
 
 // `OpenIntent` / `RUN_INTENT` live in `newRun/openIntent.ts`; re-exported so the existing
 // importers (`app/App.tsx`) keep importing them from here.
@@ -61,7 +62,7 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
     input, runName, triggerName, launchProject, pendingDraft, cancelPendingDraft, handleLaunch,
     handleCreateTrigger, remoteUrl, clone, cloning, submitting, canLaunch, canCreateTrigger, validatedRepo,
     branchesLoading,
-    noRepoLaunch, agentChoice, harness, agentProfiles, inheritedAgent, settings, settingsFailed,
+    noRepoLaunch, secondaryRepos, agentChoice, harness, agentProfiles, inheritedAgent, settings, settingsFailed,
   } = form;
   // CORE-5: where a Run may be created, asked again at each open (a right may
   // have changed since the Projets were last read).
@@ -69,6 +70,11 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
   useEffect(() => {
     if (open) void refreshRights();
   }, [open, refreshRights]);
+  // CORE-760: a memo of its own, so that a section gets no new list while the prompt is typed.
+  const repositories = useMemo(
+    () => runRepositoriesOf(noRepoLaunch, targetRepo, secondaryRepos),
+    [noRepoLaunch, targetRepo, secondaryRepos],
+  );
   const sectionContext = useMemo<Omit<RunNewContext, "location" | "run" | "project">>(
     () => {
       // ADR-0087: the Projet the Run is launched in.
@@ -78,6 +84,7 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
         pipeline: selectedPipelineId || null,
         // CORE-383: a Run without repository names none.
         repository: noRepoLaunch ? "" : targetRepo,
+        repositories,
         input,
         name: mode === "trigger" ? triggerName : runName,
         targetProject: target
@@ -92,7 +99,7 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
         ),
       };
     },
-    [mode, selectedPipelineId, targetRepo, noRepoLaunch, input, runName, triggerName, editingTriggerId, launchProject, agentChoice, harness, agentProfiles, inheritedAgent, settings, settingsFailed],
+    [mode, selectedPipelineId, targetRepo, noRepoLaunch, repositories, input, runName, triggerName, editingTriggerId, launchProject, agentChoice, harness, agentProfiles, inheritedAgent, settings, settingsFailed],
   );
 
   // API 0.22: the data an extension opened the form with, for its sections only.

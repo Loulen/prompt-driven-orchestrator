@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use crate::cli_operator::pdo;
 use crate::common::flow::{create_run, wait_node_status};
 use crate::common::TestDaemon;
+use crate::embedded_runner_launch::interrupted_with_a_conversation;
 use crate::provided_runner::{
     agent_fixture_with, create_run as create_provided, events, run_state, runner_worktree,
     wait_node, Fixture,
@@ -150,6 +151,50 @@ async fn a_node_waits_for_the_secret_it_requests_then_uses_it() {
     for said in [&log, &run, &node.read("told"), &node.read("asked")] {
         assert!(!said.contains("horse"), "{said}");
     }
+}
+
+/// Its session died while it waited (CORE-563): once recovered, it is told of
+/// the secret the Run got since, else it still waits for it.
+async fn recovered_after_its_request(given: bool) -> (Value, String) {
+    let tail = "if [ ! -f ASKED ]; then pdo secret request DEMO; touch ASKED; fi; sleep 600";
+    let daemon = embedded_with(tail).await;
+    let run_id = create_run(&daemon, "solo").await;
+    wait_node_status(&daemon, &run_id, "worker", "awaiting_user").await;
+    let worktree = daemon.repo_root().join(".pdo/runs").join(&run_id);
+    let worktree = worktree.join("worktree");
+    until(|| worktree.join("ASKED").exists(), "it asked").await;
+    let session = pdo_session::domain::names::node_session_name(&run_id, "worker", 1);
+    interrupted_with_a_conversation(&daemon, &run_id, &session).await;
+    if given {
+        assert_eq!(put(&daemon, &run_id, VALUE).await, 200);
+    }
+    let recover = json!({ "kind": "recover_node", "node_id": "worker", "iter": 1 });
+    let body = post(&daemon, &format!("/runs/{run_id}/commands"), recover).await;
+    assert_eq!(body["mechanism"], "reattach", "{body}");
+    let first = worktree.join(".pdo/prompts/worker-iter-1.resume.md");
+    (
+        run_state(&daemon, &run_id).await,
+        std::fs::read_to_string(first).unwrap(),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_node_recovered_after_its_secret_was_given_is_told_and_goes_on() {
+    let (run, first) = recovered_after_its_request(true).await;
+    assert!(first.contains("The secret DEMO was given"), "{first}");
+    assert!(!first.contains("nobody answered"), "{first}");
+    assert!(!first.contains("horse"), "{first}");
+    assert_eq!(run["nodes"]["worker"]["status"], "running", "{run:#}");
+    assert_eq!(requests(&run), ["given"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_node_recovered_before_its_secret_is_given_still_waits_for_it() {
+    let (run, first) = recovered_after_its_request(false).await;
+    assert!(first.contains("nobody answered yet"), "{first}");
+    let wait = &run["nodes"]["worker"]["awaiting"];
+    assert_eq!(wait["secret"], "DEMO", "{run:#}");
+    assert_eq!(requests(&run).last(), Some(&"open"), "{run:#}");
 }
 
 #[tokio::test]

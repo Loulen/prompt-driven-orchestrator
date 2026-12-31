@@ -64,6 +64,13 @@ impl HarnessDescriptor {
         !self.resume.is_empty()
     }
 
+    /// Whether a resumed session can be handed a message to read first: its
+    /// resume template carries a `{prompt}` hole. Without one, the message is
+    /// dropped.
+    pub fn reads_a_message_on_resume(&self) -> bool {
+        self.resume.iter().any(|t| t.contains("{prompt}"))
+    }
+
     /// Whether the templates carry a `{settings}` hole — i.e. this harness accepts
     /// an injected settings file (the turn-end `Stop` hook substrate, #433/ADR-0043).
     ///

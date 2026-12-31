@@ -12,12 +12,17 @@
 //! « 2 »): its session ends on the dialog, and the node fails
 //! ([`exited_on_dialog`]), never interrupted as a session that died under its
 //! work.
+//!
+//! A wait a resume of the session declared again (CORE-563) gives way to a
+//! dialog: its harness asks before its agent reads anything, and no answer
+//! reaches the agent meanwhile. The wait comes back once the dialog is answered.
 
 use std::time::{Duration, SystemTime};
 
 use pdo_harness::probes::{DialogMoment, HarnessDialog};
 use pdo_runner::AttemptKey;
 
+use crate::domain::declared_wait::{declares, wait_before_its_start, waits_since_before_its_start};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::state::{NodeStatus, RunState, AWAITING_CAUSE_HARNESS_DIALOG};
 
@@ -65,11 +70,15 @@ pub fn exited_on_dialog(
         Open(String),
         Lifted(String, Option<SystemTime>),
     }
+    let restored = wait_before_its_start(events, node_id, iter);
+    let restores = |e: &Event| restored.as_ref().is_some_and(|wait| declares(e, wait));
     let wait = events
         .iter()
         .filter(|e| e.node_id.as_deref() == Some(node_id) && e.iter.unwrap_or(1) == iter)
         .fold(Wait::None, |wait, e| match (&e.kind, wait) {
             (EventKind::NodeStarted, _) => Wait::None,
+            // The wait the dialog covered, back once it left the screen.
+            (EventKind::NodeAwaitingUser, wait) if restores(e) => wait,
             (EventKind::NodeAwaitingUser, _) => dialog_summary(e).map_or(Wait::None, Wait::Open),
             (EventKind::NodeResumed, Wait::Open(summary)) => Wait::Lifted(summary, at(&e.ts)),
             (_, wait) => wait,
@@ -152,9 +161,10 @@ pub fn dialog_exit_events(run_id: &str, node_id: &str, iter: i64, summary: &str)
 pub enum DialogFacts {
     /// The node no longer runs this Tentative (settled, restarted, gone).
     Gone,
-    /// It runs, and already declared a dialog wait in this Tentative.
+    /// It runs, or waits as before its session was resumed, and already
+    /// declared a dialog wait in this Tentative.
     Answered,
-    /// It runs, no dialog declared yet in this Tentative.
+    /// The same, no dialog declared yet in this Tentative.
     Running,
     /// It waits on a dialog its harness shows at that moment.
     AwaitingDialog(DialogMoment),
@@ -251,11 +261,15 @@ pub fn dialog_facts(
     {
         return DialogFacts::Gone;
     }
+    let under_way = || match declared_in_tentative(events, node_id, iter) {
+        true => DialogFacts::Answered,
+        false => DialogFacts::Running,
+    };
     match status {
-        Some(NodeStatus::Running) if declared_in_tentative(events, node_id, iter) => {
-            DialogFacts::Answered
+        Some(NodeStatus::Running) => under_way(),
+        Some(NodeStatus::AwaitingUser) if waits_since_before_its_start(events, node_id, iter) => {
+            under_way()
         }
-        Some(NodeStatus::Running) => DialogFacts::Running,
         Some(NodeStatus::AwaitingUser) => match &node.awaiting {
             Some(a) if a.cause == AWAITING_CAUSE_HARNESS_DIALOG => {
                 let id = a.dialog.as_ref().map_or("", |d| d.id.as_str());
@@ -501,6 +515,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_wait_declared_again_gives_way_to_the_dialog_once() {
+        let asked = || {
+            let question = serde_json::json!({ "cause": "declared", "message": "Colour?" });
+            event(EventKind::NodeAwaitingUser, Some(question))
+        };
+        let died = event(EventKind::NodeInterrupted, None);
+        // Its session died while it waited, then a person had it resumed.
+        let mut again = asked();
+        again.payload.as_mut().unwrap()["actor"] = serde_json::json!({ "kind": "local_operator" });
+        let mut events = log(vec![asked(), died, started(1), again]);
+        assert_eq!(facts(&events, 1), DialogFacts::Running);
+        events.push(declared());
+        let awaiting = DialogFacts::AwaitingDialog(DialogMoment::Start);
+        assert_eq!(facts(&events, 1), awaiting);
+        // Answered: the wait is back, over a dialog still printed.
+        events.extend([resumed_at("2026-12-01T00:00:25Z"), asked()]);
+        assert_eq!(facts(&events, 1), DialogFacts::Answered);
+        assert_eq!(
+            next_step(&DialogFacts::Answered, sight(Some(dialog()), true, true)),
+            DialogStep::Keep
+        );
+        // The harness exited on that answer all the same.
+        let end = at_secs("2026-12-01T00:00:30Z");
+        assert!(exited_on_dialog(&events, "n", 1, end).is_some());
     }
 
     fn at_secs(ts: &str) -> SystemTime {

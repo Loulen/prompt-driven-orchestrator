@@ -252,6 +252,26 @@ describe("a Run's row", () => {
     expect(rule).toMatch(/top: 1px;/);
     expect(rule).toMatch(/transform: none;/);
   });
+
+  it("keeps room for its hover bar on its first line while the bar shows, so its Trigger's bolt stays in reach", () => {
+    // jsdom has no layout: the bolt beside the bar is measured in e2e/left-lists.spec.ts.
+    mount([entry({ run_id: "a", triggered_by: "t1" })]);
+    const line = row("a").querySelector(":scope > .lp-l1")!;
+    expect(line).toContainElement(within(row("a")).getByTestId("run-trigger-badge"));
+    expect(line.lastElementChild).toHaveClass("lp-end");
+    const css = readFileSync(join(import.meta.dirname, "..", "..", "..", "app", "leftList.css"), "utf8");
+    const rules = [...css.matchAll(/([^{}]*\.lp-row\[data-run-row\][^{}]*> \.lp-l1 > \.lp-end)\s*\{([^}]*)\}/g)];
+    const reserving = rules.filter(([, , body]) => /min-width:/.test(body));
+    expect(reserving).toHaveLength(1);
+    const [, selector, body] = reserving[0];
+    // The three states that show the bar, on a row that has one.
+    expect(selector).toContain(":has(> .lp-hover)");
+    expect(selector).toContain(":hover");
+    expect(selector).toContain(":focus-within");
+    expect(selector).toContain(":has(> .lp-hover [data-popup-open])");
+    // Two buttons, the most the bar holds (above).
+    expect(body).toContain("2 * var(--h-control-sm)");
+  });
 });
 
 describe("a Run's row while it is archived (CORE-378)", () => {

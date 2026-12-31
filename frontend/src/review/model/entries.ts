@@ -1,8 +1,10 @@
 import type { ReviewAnchorMapping } from "../../shared/generated/ReviewAnchorMapping";
 import type { ReviewComment } from "../../shared/generated/ReviewComment";
+import type { StructuredDiff } from "../../shared/generated/StructuredDiff";
 import { plural } from "./commentStatus";
 import { draftsForPair, repoOf, sameAnchor } from "./drafts";
 import type { Anchor, ReviewDraft, ReviewScope } from "./drafts";
+import type { ReviewCommentsListResponse } from "./review";
 
 // The merged list the Review page renders (#750, #752): drafts and sent
 // comments of one pair, in diff order, and what the re-map onto the displayed
@@ -29,6 +31,48 @@ export function mappingsOf(comments: (ReviewComment & Partial<ReviewAnchorMappin
     m.set(c.id, { outdated: c.outdated, mapped_line: c.mapped_line, moved: c.moved });
   }
   return m;
+}
+
+/** Whether two SHAs name different objects; an unknown one proves nothing. */
+const differs = (a?: string | null, b?: string | null) => a != null && b != null && a !== b;
+
+/** What `mappingsOnShown` decides of an answer of the daemon. */
+export interface ShownMappings {
+  /** The mapping the diff on screen takes. */
+  map: MappingMap;
+  /** The answer is about the very diff on screen. */
+  current: boolean;
+  /** The diff on screen is behind what the daemon reads now: a reload would change it. */
+  moved: boolean;
+}
+
+/**
+ * The mapping to place the comments with, on the diff on screen (CORE-695). The
+ * daemon maps onto the refs **as they are now**: an answer whose SHAs are not
+ * those of the diff on screen speaks of lines the reader does not see, so the
+ * mapping `held` for that diff stays. A comment it lacks shows where it was
+ * written.
+ *
+ * Nothing held yet: the answer serves, for the comments that existed when the
+ * diff arrived (`atLoad`) only; one sent since was written on this very diff.
+ *
+ * A three-dot diff starts from the merge base: its source moving alone (a
+ * `git fetch`) does not change it, hence no `moved`.
+ */
+export function mappingsOnShown(
+  shown: Pick<StructuredDiff, "from_sha" | "to_sha" | "three_dot">,
+  answer: ReviewCommentsListResponse,
+  held: MappingMap | undefined,
+  atLoad: ReadonlySet<string>,
+): ShownMappings {
+  const toMoved = differs(shown.to_sha, answer.to_sha);
+  const fromMoved = differs(shown.from_sha, answer.from_sha);
+  if (!toMoved && !fromMoved) return { map: mappingsOf(answer.comments), current: true, moved: false };
+  return {
+    map: held ?? mappingsOf(answer.comments.filter((c) => atLoad.has(c.id))),
+    current: false,
+    moved: toMoved || !shown.three_dot,
+  };
 }
 
 /** The sent comments written against exactly this pair, in its repository. */

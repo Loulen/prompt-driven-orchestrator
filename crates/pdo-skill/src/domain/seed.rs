@@ -42,11 +42,14 @@ pub const INTERACTIVE_SKILL_MD: &str = include_str!("seed/pdo-interactive.md");
 /// injectés sont décrits en OpenUI Lang »): the syntax of the injected
 /// components, written in a live artifact. Unlike the toggle skills it is
 /// delivered to **every agent node**, with no opt-in (see [`ALWAYS_DELIVERED`]).
-/// Bump `skill_version` when a component joins.
+/// Bump `skill_version` when a component joins or its rules change.
 ///
 /// v3 (CORE-483): the live artifact is the only write — no block in the
 /// message, no double write; the whole catalogue (Table, Chart, Architecture,
 /// Form).
+///
+/// v4 (CORE-707): the most series and slices a chart can carry, the front's
+/// `MAX_SERIES` and `MAX_PIE_SLICES` (`chartData.ts`).
 pub const COMPONENTS_SKILL_MD: &str = include_str!("seed/pdo-components.md");
 
 /// The seeded `pdo-starter-pipelines` `SKILL.md` (CORE-520, ADR draft « Les
@@ -277,7 +280,9 @@ mod tests {
     fn the_components_skill_teaches_the_live_artifact_as_the_only_write() {
         let md = COMPONENTS_SKILL_MD;
         // v3 (CORE-483): the live artifact is the only write.
-        assert!(md.contains("skill_version: 3"));
+        // v4 (CORE-707): the limits of a chart, which is not drawn above them.
+        assert!(md.contains("skill_version: 4"));
+        assert!(md.contains("At most 6 series, and 7 slices in a pie"));
         assert!(md.contains("```openui"));
         assert!(md.contains("root = Table("));
         assert!(md.contains("live/results.md"));

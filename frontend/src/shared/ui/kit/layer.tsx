@@ -132,7 +132,7 @@ export function AnchoredPanel({
   matchWidth = true,
   className,
   children,
-  ...aria
+  ...rest
 }: {
   anchor: React.RefObject<HTMLElement | null>;
   open: boolean;
@@ -144,6 +144,8 @@ export function AnchoredPanel({
   role?: string;
   id?: string;
   "aria-label"?: string;
+  /** On the whole box, its edge included: a list of a field cancels it to keep the focus there. */
+  onMouseDown?: React.MouseEventHandler<HTMLDivElement>;
   children: React.ReactNode;
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
@@ -238,7 +240,7 @@ export function AnchoredPanel({
 
   if (!open || !anchor.current) return null;
   return createPortal(
-    <div ref={ref} popover={POPOVER} className={["d-pop", className].filter(Boolean).join(" ")} {...aria}>
+    <div ref={ref} popover={POPOVER} className={["d-pop", className].filter(Boolean).join(" ")} {...rest}>
       {children}
     </div>,
     hostOf(anchor.current),

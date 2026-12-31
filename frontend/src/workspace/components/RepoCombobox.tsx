@@ -1,7 +1,8 @@
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { Check, ChevronDown, CircleCheck, FolderGit2, FolderSearch, History, LoaderCircle, Search, SquareDashed } from "lucide-react";
 import FsExplorerModal from "./FsExplorerModal";
 import { tildify } from "../../lib/homePath";
+import { isRemoteUrl } from "../model/clone";
 import { AnchoredPanel } from "../../shared/ui/kit/layer";
 import { IconButton } from "../../shared/ui/kit";
 import MidPath from "../../shared/ui/MidPath";
@@ -70,6 +71,8 @@ interface Props {
   refusal?: ReactNode;
   /** Accessible name of the field (a secondary row has no visible label). */
   ariaLabel?: string;
+  /** The input, for a host that gives it the focus. */
+  inputRef?: Ref<HTMLInputElement>;
   /** `id` of the input, for an outer `<label htmlFor>`. */
   id?: string;
   /**
@@ -108,6 +111,7 @@ export default function RepoCombobox({
   hint,
   refusal,
   ariaLabel,
+  inputRef: hostRef,
   id = "target-repo",
   searchOnly = false,
   onPick,
@@ -122,6 +126,8 @@ export default function RepoCombobox({
   const [focused, setFocused] = useState(false);
   const fieldRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Once: set again at each render, it would be empty while the effects of `hint` run.
+  useImperativeHandle(hostRef, () => inputRef.current!, []);
   // The filesystem explorer (#131, `FsExplorerModal` since #431): the picking
   // flow runs through `onChange` and its validation, like a typed path.
   const [explorerOpen, setExplorerOpen] = useState(false);
@@ -221,8 +227,9 @@ export default function RepoCombobox({
                   return;
                 }
                 onChange(next);
-                // A path typed (or pasted) whole is a pick: the list steps aside.
-                setDropdownOpen(!offered.some((g) => g.repos.includes(next)));
+                // A path typed (or pasted) whole is a pick: the list steps aside. A URL
+                // too: left open, it would show once the clone takes its place.
+                setDropdownOpen(!isRemoteUrl(next) && !offered.some((g) => g.repos.includes(next)));
               }}
               onFocus={(e) => {
                 setFocused(true);
@@ -230,10 +237,10 @@ export default function RepoCombobox({
                 if (searchOnly) e.target.select();
                 // A field that already holds one of the offered repositories
                 // opens its list on the chevron or ↓, not on a mere focus.
-                if (narrowing || (searchOnly && value.trim() === "")) setDropdownOpen(true);
+                if ((narrowing && !isRemoteUrl(shownValue)) || (searchOnly && value.trim() === "")) setDropdownOpen(true);
               }}
               onBlur={() => {
-                // The rows and the chevron keep the focus here (mousedown is
+                // The list and the chevron keep the focus here (mousedown is
                 // cancelled on them): a blur is leaving the field.
                 setFocused(false);
                 closeList();
@@ -316,6 +323,8 @@ export default function RepoCombobox({
         className="ln-repo__pop"
         role="listbox"
         aria-label="Repositories"
+        // A click beside the rows (the box's edge, a group's name, a note) keeps the focus in the field, as on a row.
+        onMouseDown={(e) => e.preventDefault()}
       >
         <div className="d-pop__list" data-testid={grouped ? "repo-groups-dropdown" : "recent-repos-dropdown"}>
           {shownGroups.map((group) => (

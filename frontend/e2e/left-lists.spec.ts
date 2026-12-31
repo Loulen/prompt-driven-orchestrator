@@ -2,12 +2,13 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { E2E_TARGET_REPO, runBody, E2E_HOME } from "./helpers";
+import { cleanupRuns, E2E_TARGET_REPO, runBody, E2E_HOME } from "./helpers";
 
 // Layer 3b — the lists of the left panel in a real browser: a Run row is two
 // lines of 46 px whose long name ends in an ellipsis; its hover bar floats over
-// the row without moving a line; the extensions' marks sit at the end of the
-// meta line without growing the row; a Trigger switches from its row and a
+// the row without moving a line, the name cut earlier so that the bolt of the
+// Run's Trigger stays clickable beside it; the extensions' marks sit at the end
+// of the meta line without growing the row; a Trigger switches from its row and a
 // Pipeline opens from its row, one gesture each; a two-line Trigger row's hover
 // bar sits on its second line, so an extension's button on its first line stays
 // clickable.
@@ -46,14 +47,37 @@ edges:
     target: { node: worker, port: task }
 `;
 
+// Start wired straight to End: the Run completes as soon as it starts.
+const DONE_PIPELINE = `${PIPELINE}-done`;
+const DONE_YAML = `name: ${DONE_PIPELINE}
+version: "1.0"
+prompt_required: false
+nodes:
+  - id: start
+    name: Start
+    type: start
+    outputs:
+      - name: user_prompt
+  - id: end
+    name: End
+    type: end
+    inputs:
+      - name: result
+edges:
+  - source: { node: start, port: user_prompt }
+    target: { node: end, port: result }
+`;
+
 test.beforeAll(async () => {
   await fs.mkdir(PIPELINE_DIR, { recursive: true });
   await fs.writeFile(path.join(PIPELINE_DIR, `${PIPELINE}.yaml`), SEED_YAML);
+  await fs.writeFile(path.join(PIPELINE_DIR, `${DONE_PIPELINE}.yaml`), DONE_YAML);
 });
 
 test.afterAll(async () => {
   await fs.rm(path.join(PIPELINE_DIR, `${PIPELINE}.yaml`), { force: true });
   await fs.rm(path.join(PIPELINE_DIR, `${PIPELINE}.prompts`), { recursive: true, force: true });
+  await fs.rm(path.join(PIPELINE_DIR, `${DONE_PIPELINE}.yaml`), { force: true });
 });
 
 const RUN_BADGE = { location: "run/item", id: "badge", label: "Badge", type: "decoration", component: "EntityBadge" };
@@ -130,17 +154,100 @@ test("a Run row is two lines of 46 px, its hover bar floats, the extensions' mar
   expect(markBox.y + markBox.height).toBeLessThanOrEqual((await box(row)).y + 46);
   expect((await box(row)).height).toBeCloseTo(46, 0);
 
-  // Hover: the bar floats over the end of the row; no line moves.
+  // Hover: the bar floats over the end of the row; no line moves, the name is
+  // only cut earlier.
   const before = await box(name);
   await row.hover();
   const bar = row.getByTestId("run-row-actions");
   await expect(bar).toBeVisible();
-  expect(await box(name)).toEqual(before);
+  const hovered = await box(name);
+  expect({ x: hovered.x, y: hovered.y, height: hovered.height }).toEqual({
+    x: before.x,
+    y: before.y,
+    height: before.height,
+  });
+  expect(hovered.width).toBeLessThan(before.width);
   expect((await box(row)).height).toBeCloseTo(46, 0);
   const barBox = await box(bar);
   expect(barBox.x + barBox.width).toBeLessThanOrEqual((await box(row)).x + (await box(row)).width);
 
   await page.request.post(`${baseURL}/runs/${runId}/commands`, { data: { kind: "cleanup_run", force: true } });
+});
+
+test("a Run's bolt stays beside its hover bar, on two lines and on one: the click opens its Trigger", async ({
+  page,
+  baseURL,
+}) => {
+  const created = await page.request.post(`${baseURL}/triggers`, {
+    data: { name: `${PIPELINE}-bolt`, pipeline_id: DONE_PIPELINE, cron: "0 3 * * *", target_repo: E2E_TARGET_REPO },
+  });
+  expect(created.status()).toBe(201);
+  const { id: triggerId } = (await created.json()) as { id: string };
+  let runId: string | undefined;
+  try {
+    const fired = await page.request.post(`${baseURL}/triggers/${triggerId}/fire`);
+    expect(fired.status()).toBe(200);
+    runId = ((await fired.json()) as { run_id?: string }).run_id;
+    expect(runId).toBeTruthy();
+    const run = async () =>
+      (await (await page.request.get(`${baseURL}/runs/${runId}`)).json()) as { status: string };
+    await expect.poll(async () => (await run()).status, { timeout: 10_000 }).toBe("completed");
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // No extension: none of their marks keeps a second line.
+    await page.route("**/ext", (route) => route.fulfill({ json: [] }));
+
+    const row = page.locator(`[data-run-row="${runId}"]`);
+    const bar = row.getByTestId("run-row-actions");
+    const bolt = row.getByTestId("run-trigger-badge");
+    const open = async (elements: Record<string, boolean> | null, lines: "1" | "2") => {
+      await page.unroute("**/actors/me/appearance");
+      await stubAppearance(page, elements);
+      await page.goto("/");
+      await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
+      await page.getByRole("tab", { name: "Runs" }).click();
+      await expect(row).toHaveAttribute("data-lines", lines, { timeout: 10_000 });
+      // The default name, too long to leave the bar any room by itself.
+      await expect(row.getByTestId("run-display-label")).toHaveText(/^Untitled run \d{8}-\d{6}$/);
+    };
+    /** Hovers the row: the bolt is whole, left of the bar, and on top at its centre. */
+    const boltInReach = async () => {
+      await row.hover();
+      await expect(bar).toBeVisible();
+      await expect(bar.getByRole("button", { name: "Retry all" })).toBeVisible();
+      const boltBox = await box(bolt);
+      expect(boltBox.x + boltBox.width).toBeLessThanOrEqual((await box(bar)).x);
+      const centre = { x: boltBox.x + boltBox.width / 2, y: boltBox.y + boltBox.height / 2 };
+      expect(
+        await page.evaluate(
+          ({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('[data-testid="run-trigger-badge"]')),
+          centre,
+        ),
+      ).toBe(true);
+      return centre;
+    };
+
+    await open(null, "2");
+    const centre = await boltInReach();
+    await page.mouse.click(centre.x, centre.y);
+    await expect(page.getByRole("tab", { name: "Triggers" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(`[data-trigger-row="${triggerId}"]`)).toHaveAttribute("data-open", "true");
+    await expect(page.getByRole("dialog", { name: "Retry all nodes?" })).toHaveCount(0);
+
+    await open(
+      {
+        "runs.list.pipeline": false,
+        "runs.list.parent": false,
+        "runs.list.duration": false,
+        "runs.list.cost": false,
+      },
+      "1",
+    );
+    await boltInReach();
+  } finally {
+    await page.request.delete(`${baseURL}/triggers/${triggerId}`);
+    await cleanupRuns(runId);
+  }
 });
 
 test("a Run row takes one line once Settings › Appearance hides its whole second line, and works the same", async ({

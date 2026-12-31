@@ -132,7 +132,7 @@ describe("the Nœud d'atterrissage", () => {
   });
 
   it("is none for a Run out of laps, whose banner is in its panel, even with a node at work (CORE-753)", async () => {
-    const { result, rerender } = setup();
+    const { result, rerender } = setup([{ run_id: "run-1" } as RunListEntry]);
     await act(() => result.current.handleSelectRun("run-1"));
     rerender({ selectedRun: outOfLaps() });
     expect(selected()).toEqual({ kind: "none", id: null });

@@ -14,6 +14,7 @@ import { deriveRegionCost, regionCapUsd } from "./loopRegionCost";
 import { regionCurrentIter } from "./loopRegionDerivation";
 import { regionMaxIter } from "../model/loopRegionLap";
 import { loopDecision } from "../model/loopDecision";
+import OutOfLapsField from "./OutOfLapsField";
 import { AppliedLapsNote, RegionLapsSection } from "./RegionLapsSection";
 import {
   CapOvershootNote,
@@ -41,6 +42,9 @@ import "./inspect.css";
  *
  * The « Laps » section gives laps to a loop of a live Run, followed or not: it
  * stands outside the fields a followed Run locks.
+ *
+ * « Out of laps » says where the loop goes when its laps run out: the same edge
+ * the handle of its frame draws (`LimitHandle`).
  *
  * `collection` regions carry no `max_iter` (their lap count is the collection
  * size, not a bound) and no cost cap; the inspector shows their `over` driver
@@ -191,6 +195,7 @@ export default function RegionInspector({
                 )}
               </Field>
               {editingRun && runState && <AppliedLapsNote run={runState} region={region} />}
+              <OutOfLapsField pipeline={tab.pipeline} regionId={region.id} />
               <CostCapField
                 key={region.id}
                 region={region}

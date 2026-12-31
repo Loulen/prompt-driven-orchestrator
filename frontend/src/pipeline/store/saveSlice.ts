@@ -13,7 +13,7 @@ import { fetchPipeline, savePipeline, deletePipeline as apiDeletePipeline, renam
 import { serializePipeline } from "../../lib/serializePipeline";
 import type { EditState, OpenPipeline } from "./editState";
 import { isRunTabLocked } from "./editState";
-import { clearedHistory, droppedHistory, rekeyTab } from "./tabHistory";
+import { clearedHistory, droppedHistory, rekeyTab, selectionAfterUndo } from "./tabHistory";
 import { draftSessionOf } from "./draftSessions";
 import type { SaveAs } from "../api/versions";
 
@@ -103,9 +103,7 @@ export function saveSlice(set: Set, get: Get): Partial<EditState> {
           lastAt: 0,
         },
       },
-      // The edge selection key is positional and goes stale after an undo that
-      // changes the edge list (subagent #5) — same reason delete clears it.
-      selection: { kind: "none", id: null },
+      selection: selectionAfterUndo(tabs[idx], s.selection),
     };
   }),
 
@@ -136,7 +134,7 @@ export function saveSlice(set: Set, get: Get): Partial<EditState> {
           lastAt: 0,
         },
       },
-      selection: { kind: "none", id: null },
+      selection: selectionAfterUndo(tabs[idx], s.selection),
     };
   }),
 

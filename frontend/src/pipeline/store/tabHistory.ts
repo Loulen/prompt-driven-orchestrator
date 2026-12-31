@@ -208,6 +208,13 @@ function stillHolds(tab: OpenPipeline, selection: Selection): boolean {
   }
 }
 
+/** The selection once Undo or Redo replaced the pipeline of `tab`: a loop still
+ *  there stays open, its panel shows the value that came back. Anything else is
+ *  dropped, an edge's index going stale with the list of edges. */
+export function selectionAfterUndo(tab: OpenPipeline, selection: Selection): Selection {
+  return selection.kind === "region" && stillHolds(tab, selection) ? selection : { kind: "none", id: null };
+}
+
 // Single-tab replace (#342): `tab` becomes the sole open tab, every `victims`
 // tab is discarded (its undo stack dropped per id — a reused `__run__<runId>`
 // must not inherit a stale stack, ADR-0014). One `set()` patch, no loop.

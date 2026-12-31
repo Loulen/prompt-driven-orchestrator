@@ -4,6 +4,7 @@ import {
   conditionPillPlacement,
   conditionPillRect,
   conditionPillSpot,
+  LIMIT_PILL_ORDER,
   conditionPillWidth,
   departureHeading,
   firstSegmentHeading,
@@ -188,6 +189,19 @@ describe("conditionPillSpot", () => {
     const box = conditionPillRect(spot.at, [], "ok");
     expect(taken.some((t) => overlaps(t, box))).toBe(false);
     expect(spot.wire.y).toBe(0);
+  });
+
+  it("« limit reached » keeps off the pill of the exit to the same node, which runs beside it", () => {
+    const [ship, y] = [600, 0];
+    const exit = [{ x: 300, y: 200 }, { x: 450, y: 200 }, { x: 450, y }, { x: ship, y }];
+    const limit = [{ x: 320, y: 220 }, { x: 450, y: 220 }, { x: 450, y: y + 4 }, { x: ship, y: y + 4 }];
+    const pass = conditionPillRect(conditionPillSpot(exit, [], "verdict = PASS", []).at, [], "verdict = PASS");
+    const text = "limit reached  ";
+    const reached = conditionPillSpot(limit, [], text, [], LIMIT_PILL_ORDER);
+    const box = conditionPillRect(reached.at, [], text);
+    expect(overlaps(box, pass)).toBe(false);
+    // Under its own wire: above it, it would read as the label of the exit.
+    expect(box.y).toBeGreaterThan(limit[0].y);
   });
 
   // A column (implementer, tester, Ship It) with End below, the first two in a

@@ -12,6 +12,7 @@ import type { EdgeDef } from "../../shared/generated/EdgeDef";
 import type { LoopRegion } from "../../shared/generated/LoopRegion";
 import type { NoteDef } from "../../shared/generated/NoteDef";
 import type { EditorNodeDef, EditorPipelineDef, PipelineScope } from "../model/pipeline";
+import type { Landing } from "../model/outOfLaps";
 import type { SaveResult } from "../api/pipelines";
 import type { SaveAs } from "../api/versions";
 import type { CostCapOverrides, RunCapSource, RunCostCapBaseline } from "../model/runCostCaps";
@@ -298,8 +299,9 @@ export interface EditState {
   // node whose input was just deleted. Canvas deletions keep the default clear.
   deleteEdge: (index: number, opts?: { keepSelection?: boolean }) => void;
 
-  // Region mutations (ADR-0011 / #150) — edit a bounded region's bound live.
+  // Region mutations (ADR-0011 / #150): the bound, live; the node it goes to out of laps, `null` to wait for the person.
   updateRegion: (regionId: string, updates: Partial<LoopRegion>) => void;
+  setOutOfLaps: (regionId: string, target: string | null, landing?: Landing) => void;
   // Explicit "fan out over a collection" gesture (#151 / #269): wraps `members`
   // in a `collection` region iterating the list field `over`. No-ops when any
   // member already belongs to a region (a node lives in at most one).
@@ -344,7 +346,6 @@ export interface EditState {
   save: (id: string, version?: SaveAs) => Promise<SaveResult | undefined>;
   /** ADR-0088: the tab whose « Save… » window is open, `null` when none. */
   saveVersionFor: string | null;
-  /** Save the tab `id`: a shared draft opens the « Save… » window first. */
   /** Save `id`, or open the « Save… » window of a shared draft; resolves once a direct save answers. */
   requestSave: (id: string) => Promise<unknown> | undefined;
   closeSaveVersion: () => void;

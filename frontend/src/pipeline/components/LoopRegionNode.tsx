@@ -6,6 +6,7 @@ import { useEditStore } from "../store/editStore";
 import { useRaiseCap } from "../store/useRaiseCap";
 import type { RunCapSource } from "../model/runCostCaps";
 import type { RegionDecision } from "./loopRegionDerivation";
+import LimitHandle from "./LimitHandle";
 import LoopDecisionButtons from "./LoopDecisionButtons";
 import { endRegion } from "../../run/api/commands";
 import { useWhyNotOnRun } from "../../run/store/gestureRightsStore";
@@ -71,7 +72,11 @@ export interface LoopRegionNodeData {
   [key: string]: unknown;
 }
 
-export function LoopRegionNode({ data }: NodeProps<Node<LoopRegionNodeData>>) {
+export function LoopRegionNode({
+  data,
+  positionAbsoluteX,
+  positionAbsoluteY,
+}: NodeProps<Node<LoopRegionNodeData>>) {
   const setSelection = useEditStore((s) => s.setSelection);
   const selected = useEditStore(
     (s) => s.selection.kind === "region" && s.selection.regionId === data.regionId,
@@ -105,7 +110,7 @@ export function LoopRegionNode({ data }: NodeProps<Node<LoopRegionNodeData>>) {
   }
 
   // The chrome layer: same rectangle, transparent (it covers the cards),
-  // `pointer-events: none` throughout except on the counter and the badge.
+  // `pointer-events: none` throughout except on the counter, the badge and the handle.
   const title = [
     `${collection ? "Collection region" : "Loop region"} ${data.regionId} · ${data.counterText}${
       data.exhausted ? (data.decision?.loop.closed ? " · closed" : " · out of laps") : budget ? " · budget reached" : ""
@@ -149,6 +154,10 @@ export function LoopRegionNode({ data }: NodeProps<Node<LoopRegionNodeData>>) {
           </>
         )}
       </button>
+      <LimitHandle
+        regionId={data.regionId}
+        frame={{ x: positionAbsoluteX, y: positionAbsoluteY, width: data.width, height: data.height }}
+      />
       {budget && (
         <div data-testid="loop-region-budget" className="cv-region__block" data-budget>
           budget reached

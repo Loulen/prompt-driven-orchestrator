@@ -13,6 +13,7 @@ import {
   conditionPillPlacement,
   conditionPillRect,
   conditionPillSpot,
+  LIMIT_PILL_ORDER,
   departureHeading,
   outputLabelPlacement,
 } from "../../lib/edgeLabels";
@@ -212,8 +213,8 @@ export default function OrthogonalEdge({
   const spot = useMemo(() => {
     if (!conditionText) return null;
     const taken = (otherPinnedPills ?? []).map((p) => conditionPillRect(p, route.cards, p.label));
-    return conditionPillSpot(points, route.cards, conditionText, taken);
-  }, [conditionText, otherPinnedPills, points, route.cards]);
+    return conditionPillSpot(points, route.cards, conditionText, taken, data?.isLimit ? LIMIT_PILL_ORDER : undefined);
+  }, [conditionText, otherPinnedPills, points, route.cards, data?.isLimit]);
   const labelPoint: Point = pinnedCondition ?? spot?.at ?? mid;
   // Never wider than the room between the cards on its line: a long condition
   // on a short edge ellipsizes instead of covering a card's title; one dropped

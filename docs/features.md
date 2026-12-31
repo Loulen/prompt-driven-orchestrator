@@ -77,6 +77,12 @@ A second one in the same loop, one that leaves no bounded loop, or one with a `w
 is an error in the editor, and the launch is refused with the same words. Without this edge, a loop
 out of laps waits for you. The canvas draws it in amber, from the frame of the loop.
 
+The editor writes it for you, in two ways that change the same edge. In the panel of the loop, the
+menu **« Out of laps »** says « Wait for me » (no edge) or « Go to » a node outside the loop, or End.
+On the canvas, the round handle on the right side of the loop's frame is pulled to that node; it is
+full when the edge exists. A new target replaces the former one, and one Undo takes each change back.
+A loop of one node has no frame, so the menu alone.
+
 A loop that used all its laps on a verdict that leads nowhere makes the run wait for you: its Info tab
 and the loop on the canvas say so, and offer « Add laps… », « Continue to <exit> » and « Cancel run ».
 Laps can be given earlier too, from the loop's panel (its `↻` counter), or by raising `max_iter` in

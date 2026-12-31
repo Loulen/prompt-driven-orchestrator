@@ -4,7 +4,7 @@ import InjectedArchitecture from "./InjectedArchitecture";
 import type { FormField } from "../../../model/formReply";
 import InjectedForm from "./InjectedForm";
 import InjectedTable from "./InjectedTable";
-import { CHART_KINDS, isDrawable, type ChartSpec } from "../../../model/chartData";
+import { CHART_KINDS, isDrawable, MAX_PIE_SLICES, MAX_SERIES, type ChartSpec } from "../../../model/chartData";
 import { lazyView } from "../../../../shared/lib/lazyView";
 
 const InjectedChart = lazyView(() => import("./InjectedChart"));
@@ -118,8 +118,8 @@ export const Chart = defineComponent({
     "A chart: bars, lines, a pie or scatter points. `labels` are the x categories (the slices of a pie, numeric x values of a scatter); each series has one value per label. A pie reads only its first series. Use it to show a trend or a share.",
   props: z.object({
     kind: z.enum(CHART_KINDS).describe("bar, line, pie or scatter"),
-    labels: z.array(z.string()).describe("One label per value"),
-    series: z.array(z.object({ name: z.string(), values: z.array(z.number()) })).describe("One entry per series, up to 6"),
+    labels: z.array(z.string()).describe(`One label per value, up to ${MAX_PIE_SLICES} for a pie`),
+    series: z.array(z.object({ name: z.string(), values: z.array(z.number()) })).describe(`One entry per series, up to ${MAX_SERIES}`),
     title: z.string().optional().describe("Short caption above the chart"),
   }),
   component: ({ props }) => <InjectedChart spec={props as ChartSpec} />,

@@ -12,6 +12,7 @@ use crate::fakes::*;
 use crate::halt_at_end::{complete, complete_lap, ends, waiting, TWO_TOPICS};
 
 const NO_TOPIC: &str = "---\ntopics: []\n---\n";
+const THREE_TOPICS: &str = "---\ntopics: [one, two, three]\n---\n";
 const ALPHA: (i64, &str) = (1, "---\nverdict: ALPHA\n---\n");
 const BETA: (i64, &str) = (2, "---\nverdict: BETA\n---\n");
 
@@ -55,6 +56,9 @@ const START_TO_SLOW: &str =
 const SLOW_TO_END: &str =
     "  - { source: { node: slow, port: out }, target: { node: end, port: result } }\n";
 
+const LIST_TO_ITEM: &str =
+    "  - { source: { node: list, port: out }, target: { node: item, port: task } }\n";
+
 /// A Run of `yaml` whose `list` gave `topics`, and whose items ended in this order.
 async fn played(yaml: &str, topics: &str, items: &[(i64, &str)]) -> World {
     let w = world();
@@ -87,6 +91,48 @@ fn assert_halted(w: &World, reason: &str) {
         "{log:?}"
     );
     assert!(at(EventKind::CollectionDone).is_some(), "{log:?}");
+}
+
+/// The Run, already halted once, halted a second time, on `reason`.
+fn assert_halted_again(w: &World, reason: &str) {
+    let log = kinds(w, "r1");
+    let run = state(w, "r1");
+    assert_eq!(run.status, RunStatus::Halted, "{log:?}");
+    assert_eq!(run.failure_reason.as_deref(), Some(reason), "{log:?}");
+    let halted = EventKind::RunHalted;
+    assert_eq!(ends(w), vec![halted.clone(), halted], "{log:?}");
+}
+
+/// Retry `node_id`, at its lap `iter` when it is an item.
+async fn retry(w: &World, node_id: &str, iter: Option<i64>) {
+    let command = RetryNode {
+        run_id: "r1".into(),
+        node_id: node_id.into(),
+        iter,
+    };
+    let answer = w.runs.retry_node(&Actor::LocalOperator, command).await;
+    assert_eq!(answer.status(), 200);
+    settle().await;
+}
+
+/// Retry `list`, which now gives `topics`. Outside a loop, a Retry opens a new lap.
+async fn retry_the_list(w: &World, topics: &str) {
+    retry(w, "list", None).await;
+    let list = &state(w, "r1").nodes["list"];
+    assert_eq!((list.iter, &list.status), (2, &NodeStatus::Running));
+    complete_lap(w, "list", 2, topics).await;
+    settle().await;
+}
+
+/// The laps `item` ran, in order, on the list it has now.
+fn items_played(w: &World) -> Vec<i64> {
+    let run = state(w, "r1");
+    let item = run.nodes.get("item").into_iter();
+    let mut laps: Vec<i64> = item
+        .flat_map(|n| n.iterations.iter().map(|lap| lap.iter))
+        .collect();
+    laps.sort_unstable();
+    laps
 }
 
 fn assert_completed(w: &World, case: &str) {
@@ -176,19 +222,68 @@ async fn a_retry_of_the_first_item_halts_again_on_what_it_writes() {
     let w = played(&fan(&[STOP], ""), TWO_TOPICS, &[ALPHA, BETA]).await;
     assert_halted(&w, "stop: ALPHA");
 
-    let command = RetryNode {
-        run_id: "r1".into(),
-        node_id: "item".into(),
-        iter: Some(1),
-    };
-    let answer = w.runs.retry_node(&Actor::LocalOperator, command).await;
-    assert_eq!(answer.status(), 200);
-    settle().await;
+    retry(&w, "item", Some(1)).await;
     complete_lap(&w, "item", 1, "---\nverdict: GAMMA\n---\n").await;
     settle().await;
 
-    let run = state(&w, "r1");
-    assert_eq!(run.status, RunStatus::Halted, "{:?}", kinds(&w, "r1"));
-    assert_eq!(run.failure_reason.as_deref(), Some("stop: GAMMA"));
-    assert_eq!(ends(&w), vec![EventKind::RunHalted, EventKind::RunHalted]);
+    assert_halted_again(&w, "stop: GAMMA");
+}
+
+#[tokio::test]
+async fn a_retry_of_the_list_plays_the_new_one_and_halts_on_its_first_item() {
+    let w = played(&fan(&[STOP], ""), TWO_TOPICS, &[ALPHA, BETA]).await;
+    assert_halted(&w, "stop: ALPHA");
+
+    retry_the_list(&w, THREE_TOPICS).await;
+    assert_eq!(items_played(&w), [1, 2, 3], "{:?}", kinds(&w, "r1"));
+
+    for (item, verdict) in [(3, "ZETA"), (1, "GAMMA"), (2, "DELTA")] {
+        assert_eq!(ends(&w).len(), 1, "before item {item} ends");
+        let output = format!("---\nverdict: {verdict}\n---\n");
+        complete_lap(&w, "item", item, &output).await;
+        settle().await;
+    }
+    assert_halted_again(&w, "stop: GAMMA");
+}
+
+#[tokio::test]
+async fn a_retry_that_empties_the_list_reads_nothing_of_the_items_before() {
+    let w = played(&fan(&[STOP], ""), TWO_TOPICS, &[ALPHA, BETA]).await;
+    assert_halted(&w, "stop: ALPHA");
+
+    retry_the_list(&w, NO_TOPIC).await;
+
+    assert_halted_again(&w, "stop: {verdict}");
+    assert!(items_played(&w).is_empty(), "{:?}", kinds(&w, "r1"));
+}
+
+/// `slow` may lead to `item` too: the empty list waits for it, and its other
+/// way out is what lets the collection go.
+#[tokio::test]
+async fn an_empty_list_released_by_a_branch_not_taken_halts() {
+    let either = "  - { source: { node: slow, port: out }, target: { node: item, port: task }, when: { verdict: { eq: PASS } } }\n  - { source: { node: slow, port: out }, target: { node: end, port: result }, else: true }\n";
+    let yaml = fan(&[STOP], &format!("{START_TO_SLOW}{either}"));
+    let w = played(&yaml, NO_TOPIC, &[]).await;
+    let log = kinds(&w, "r1");
+    assert!(!log.contains(&EventKind::CollectionDone), "{log:?}");
+    assert!(ends(&w).is_empty(), "{log:?}");
+
+    complete(&w, "slow", "---\nverdict: FAIL\n---\n").await;
+    settle().await;
+    assert_halted(&w, "stop: {verdict}");
+}
+
+#[tokio::test]
+async fn the_reason_of_a_collection_not_played_does_not_count() {
+    let on_pass = LIST_TO_ITEM.replace(" }\n", ", when: { verdict: { eq: PASS } } }\n");
+    let or_end = "  - { source: { node: list, port: out }, target: { node: end, port: result }, else: true }\n";
+    let yaml = fan(&[STOP], "");
+    assert!(yaml.contains(LIST_TO_ITEM));
+    let yaml = yaml.replace(LIST_TO_ITEM, &format!("{on_pass}{or_end}"));
+
+    let not_taken = "---\ntopics: [one, two]\nverdict: FAIL\n---\n";
+    let w = played(&yaml, not_taken, &[]).await;
+    assert_completed(&w, "collection not played");
+    let log = kinds(&w, "r1");
+    assert!(!log.contains(&EventKind::CollectionStarted), "{log:?}");
 }

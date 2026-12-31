@@ -5,8 +5,8 @@ import { execFileSync } from "node:child_process";
 import { E2E_HOME, pickPipeline } from "./helpers";
 
 // Layer 4 (e2e) per ADR 0004 — CORE-705: in New Run, a menu or a panel picked
-// from with the mouse gives the focus back to its field, so Ctrl+Enter, Escape
-// and Tab still reach the dialog. Only a real engine loses it: the closing menu
+// from with the mouse gives the focus back to its field, and Settings opened
+// over it to its button, so Ctrl+Enter, Escape and Tab still reach the dialog. Only a real engine loses it: the closing menu
 // gets a `mouseleave` that jsdom never fires. No Run is launched here.
 
 const NAME = `e2e-focus-${process.pid}-${Date.now()}`;
@@ -103,4 +103,24 @@ test("an agent profile picked with the mouse gives the focus back to its field",
 
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("new-run-modal")).toHaveCount(0);
+});
+
+test("Settings opened over New Run gives the focus back to its button", async ({ page }) => {
+  await openNewRun(page);
+  const manage = page.getByTestId("new-run-manage-staging-profiles");
+  const settings = page.getByTestId("settings-surface");
+  const dialog = page.getByTestId("new-run-modal");
+  await manage.click();
+  await settings.getByRole("button", { name: "Close settings" }).click();
+  await expect(settings).toHaveCount(0);
+  await expect(manage).toBeFocused();
+
+  // Escape from inside Settings closes Settings alone; the next one, New Run.
+  await manage.click();
+  await page.getByTestId("settings-category-agents").click();
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+  await expect(manage).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
 });

@@ -6,7 +6,7 @@ import { DEFAULT_FROM, deliverySignature } from "../../run/model/runRefs";
 import type { RefPair } from "../../run/model/runRefs";
 import { fetchReviewComments } from "../api/comments";
 import { fetchRunStructuredDiff } from "../api/diff";
-import { mappingsOf, remapSummary, sentEntriesForPair } from "../model/entries";
+import { mappingsOnShown, remapSummary, sentEntriesForPair } from "../model/entries";
 import type { MappingMap } from "../model/entries";
 
 /**
@@ -42,11 +42,14 @@ const isOf = (load: Load, pairKey: string) => "key" in load && load.key.slice(0,
 
 /**
  * The structured diff of the displayed pair (#748, #749), and the daemon's
- * re-map of every sent comment onto it (#752): once the diff is in (the
- * mapping reads the same SHAs), and again whenever the set of comments changes
- * (a send, a replay). Keyed like the diff so a pair change never shows a stale
- * mapping: a key mismatch reads as "not mapped yet". After a re-map, a note
- * says `1 comment moved · 1 outdated` for a few seconds.
+ * re-map of every sent comment onto it (#752): once the diff is in, and again
+ * whenever a comment or a reply arrives. A mapping belongs to the one loaded
+ * diff it was read for: on another, it reads as "not mapped yet". A note says
+ * `1 comment moved · 1 outdated` for a few seconds, once per loaded diff.
+ *
+ * CORE-695: the daemon maps onto the refs as they are now. When they are no
+ * longer those of the diff on screen, the comments keep their place
+ * (`mappingsOnShown`) and `tipMoved` offers the reload.
  *
  * CORE-725: a reload of the same pair leaves the diff on screen until the new
  * one is in (`reloading`); one that fails leaves it there for good.
@@ -57,7 +60,13 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
   const loadRef = useRef(load);
   const [failedReload, setFailedReload] = useState<string | null>(null);
   const [tipMoved, setTipMoved] = useState(false);
-  const [mappings, setMappings] = useState<{ key: string; map: MappingMap } | null>(null);
+  /** The last mapping taken, and the loaded diff it is for. */
+  const [mappings, setMappings] = useState<{ on: Load; map: MappingMap } | null>(null);
+  const mappingsRef = useRef(mappings);
+  /** The comments that existed when the diff on screen arrived. */
+  const atLoadRef = useRef<ReadonlySet<string>>(new Set());
+  /** The loaded diff whose re-map the note already told. */
+  const notedRef = useRef<Load | null>(null);
   const [remapNote, setRemapNote] = useState<string | null>(null);
   const remapTimer = useRef<number | undefined>(undefined);
   /** The displayed files' paths, in diff order — the page keeps it current. */
@@ -92,6 +101,7 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
         if (stale) return;
         sigAtLoad.current = runRef.current ? deliverySignature(runRef.current.nodes) : null;
         setTipMoved(false);
+        atLoadRef.current = new Set((runRef.current?.review_comments ?? []).map((c) => c.id));
         settle({ kind: "ready", key: loadKey, diff: d });
       })
       .catch((e: unknown) => {
@@ -120,35 +130,40 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
   const reloadFailed = failedReload === loadKey;
   const reloading = !isArchived && current.kind === "ready" && current.key !== loadKey && !reloadFailed;
 
-  const commentIdsSig = (run?.review_comments ?? []).map((c) => c.id).join(",");
+  /** The comments and how many replies each has: what asks for another read of them. */
+  const commentsSig = (run?.review_comments ?? []).map((c) => `${c.id}:${c.replies?.length ?? 0}`).join(",");
   /** The diff on screen, never the one still loading: comments are mapped onto what is read. */
-  const shownKey = current.kind === "ready" ? current.key : null;
-  const mappingKey = `${shownKey}|${commentIdsSig}`;
+  const shownDiff = current.kind === "ready" ? current : null;
   useEffect(() => {
-    if (shownKey === null || !commentIdsSig) return;
+    if (shownDiff === null || !commentsSig) return;
     let stale = false;
     const pair = { from: pairFrom, to: pairTo, ...(repo ? { repo } : {}) };
     fetchReviewComments(runId, pair)
       .then((res) => {
-        if (stale) return;
-        const map = mappingsOf(res.comments);
-        setMappings({ key: mappingKey, map });
-        // The header note, once per mapping: `1 comment moved · 1 outdated`, a few seconds.
+        // `loadRef` too: the next diff may be in, and not rendered yet.
+        if (stale || loadRef.current !== shownDiff) return;
+        const held = mappingsRef.current?.on === shownDiff ? mappingsRef.current.map : undefined;
+        const { map, current: isCurrent, moved } = mappingsOnShown(shownDiff.diff, res, held, atLoadRef.current);
+        mappingsRef.current = { on: shownDiff, map };
+        setMappings(mappingsRef.current);
+        if (moved) setTipMoved(true);
+        if (!isCurrent || notedRef.current === shownDiff) return;
         const summary = remapSummary(sentEntriesForPair(res.comments, pair, map, pathOrderRef.current));
         if (summary) {
+          notedRef.current = shownDiff;
           setRemapNote(summary);
           window.clearTimeout(remapTimer.current);
           remapTimer.current = window.setTimeout(() => setRemapNote(null), 5000);
         }
       })
       .catch(() => {
-        // Without a mapping the comments show where they were written.
+        // Without an answer the comments stay where they are: held, or as written.
       });
     return () => {
       stale = true;
     };
-  }, [runId, repo, pairFrom, pairTo, shownKey, commentIdsSig, mappingKey]);
-  const activeMappings = mappings && mappings.key === mappingKey ? mappings.map : undefined;
+  }, [runId, repo, pairFrom, pairTo, shownDiff, commentsSig]);
+  const activeMappings = mappings !== null && mappings.on === shownDiff ? mappings.map : undefined;
   useEffect(() => () => window.clearTimeout(remapTimer.current), []);
 
   return { shown: current, reloading, reloadFailed, isArchived, sameRef, tipMoved, setTipMoved, activeMappings, remapNote, pathOrderRef, beforeShowRef };

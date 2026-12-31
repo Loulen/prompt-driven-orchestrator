@@ -129,6 +129,7 @@ impl Bench {
             interactive: false,
             session_env: vec![],
             iterations,
+            unopened: Some(self.unopened(&session)),
         };
         self.runner.launch_node(&command).map(|_| session)
     }
@@ -151,6 +152,11 @@ impl Bench {
             message: None,
         };
         self.runner.resume_node(&command).map(|()| session)
+    }
+
+    /// The file that says `session` never opened.
+    fn unopened(&self, session: &str) -> std::path::PathBuf {
+        self.dir.path().join(format!("it's {session}"))
     }
 
     /// Where Tentative `(node, iter, attempt)` writes the attempt it saw.
@@ -215,6 +221,18 @@ fn a_tentative_session_carries_its_attempt_and_its_process_sees_it() {
     let session = bench.launch(RUN, "n", 1, 3).unwrap();
     assert_eq!(bench.attempt_of(&session).as_deref(), Some("3"));
     assert_eq!(wait_for_file(&bench.seen("n", 1, 3)), "3\n");
+}
+
+/// CORE-776: gone before its process does anything, whatever becomes of the
+/// daemon that launched it.
+#[test]
+fn a_session_deletes_the_mark_that_says_it_never_opened() {
+    let bench = Bench::new("unopened");
+    let mark = bench.unopened(&node_session_name(RUN, "n", 1));
+    std::fs::write(&mark, "").unwrap();
+    bench.launch(RUN, "n", 1, 1).unwrap();
+    wait_for_file(&bench.seen("n", 1, 1));
+    assert!(!mark.exists());
 }
 
 #[test]

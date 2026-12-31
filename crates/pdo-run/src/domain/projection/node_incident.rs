@@ -213,6 +213,14 @@ pub(super) fn node_invalidated(state: &mut RunState, event: &Event) {
     let Some(node_id) = event.node_id.as_deref() else {
         return;
     };
+    if event.gives_back_a_start() {
+        // Not a reset: no session of it ever opened.
+        if let Some(node) = state.nodes.remove(node_id) {
+            let given_back = node.iterations.len() as u64;
+            state.sessions_spawned = state.sessions_spawned.saturating_sub(given_back);
+        }
+        return;
+    }
     let field = |key: &str| event.payload.as_ref()?.get(key);
     if let Some(region_id) = field("collection").and_then(|v| v.as_str()) {
         state.collection_states.remove(region_id);

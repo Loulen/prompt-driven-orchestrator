@@ -1,6 +1,6 @@
 //! The creations a stop of the daemon cut (CORE-776): a Run whose
-//! `RunStarted` is written and none of whose nodes ever started, whoever
-//! created it. The next daemon finishes each one from where it stopped, on a
+//! `RunStarted` is written and none of whose nodes ever started, or only
+//! reserved its session ([`super::unopened_start`]), whoever created it. The next daemon finishes each one from where it stopped, on a
 //! detached task: the extensions told, the Affectation asked, the container
 //! prepared, the first nodes launched, or the Run failed with why.
 //!
@@ -119,10 +119,18 @@ impl Runs {
             let Some(run) = projection::project(&events) else {
                 continue;
             };
-            if is_unfinished(&events, &run) {
+            let reserved = !self.unopened_starts(&events, &run).is_empty();
+            if reserved || is_unfinished(&events, &run) {
                 self.starts.cut().insert(run_id.clone());
             }
-            if is_cut(&events, &run) {
+            if reserved && run.status == RunStatus::Paused {
+                // Its creation goes on once it is resumed.
+                let runs = self.clone();
+                tokio::spawn(async move {
+                    runs.give_back_unopened(&run_id).await;
+                    drop(starting);
+                });
+            } else if reserved || is_cut(&events, &run) {
                 let created_at = events.first().map(|e| e.ts.clone()).unwrap_or_default();
                 cut.push((created_at, starting));
             } else if waits_for_a_slot(&events, &run) {
@@ -166,14 +174,17 @@ impl Runs {
         let runs = self.clone();
         tokio::spawn(async move {
             runs.wait_for_its_runner(&run_id).await;
-            runs.start_placed(&run_id, Some(starting)).await;
+            if runs.give_back_unopened(&run_id).await {
+                runs.start_placed(&run_id, Some(starting)).await;
+            }
         });
     }
 
     /// Whether resuming `run` by hand is finishing the creation the last stop
     /// cut ([`Self::finish_when_free`]), not driving its nodes.
     pub(crate) fn resumes_a_cut_creation(&self, events: &[Event], run: &RunState) -> bool {
-        self.starts.cut().contains(&run.run_id) && is_unfinished(events, run)
+        self.starts.cut().contains(&run.run_id)
+            && (is_unfinished(events, run) || !self.unopened_starts(events, run).is_empty())
     }
 
     /// Finish the cut creation of `run_id`, just resumed by hand, on a detached
@@ -199,7 +210,7 @@ impl Runs {
         let Some((events, run)) = reload_run_state(self, run_id).await else {
             return false;
         };
-        if !is_cut(&events, &run) {
+        if !is_cut(&events, &run) && self.unopened_starts(&events, &run).is_empty() {
             return false;
         }
         if is_placed(&events) {

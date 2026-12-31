@@ -1,6 +1,6 @@
 //! A creation the stop of the daemon cut: its `RunStarted` is written, the
-//! first of its nodes never started. The next daemon finishes it
-//! (`application::cut_creation`).
+//! first of its nodes never started, or was only reserved. The next daemon
+//! finishes it (`application::cut_creation`).
 
 use crate::domain::event::{Event, EventKind};
 use crate::domain::state::{NodeStatus, RunState, RunStatus};
@@ -30,7 +30,57 @@ pub fn waits_for_a_slot(events: &[Event], run: &RunState) -> bool {
 }
 
 fn never_started(events: &[Event], run: &RunState) -> bool {
-    run.affectation.set_aside.is_none() && !events.iter().any(|e| e.kind == EventKind::NodeStarted)
+    run.affectation.set_aside.is_none() && starts(events).is_empty()
+}
+
+/// The `NodeStarted` of `events`, but those given back since.
+fn starts(events: &[Event]) -> Vec<&Event> {
+    let mut starts: Vec<&Event> = Vec::new();
+    for event in events {
+        if event.kind == EventKind::NodeStarted {
+            starts.push(event);
+        } else if event.gives_back_a_start() {
+            starts.retain(|start| start.node_id != event.node_id);
+        }
+    }
+    starts
+}
+
+/// The `(node, lap)` pairs `run` only reserved, when its log says no more of
+/// any of its nodes than one `NodeStarted` each: their sessions may never have
+/// opened. Empty when none is, or when one node went further. The log cannot
+/// say more: whether they opened is `application::unopened_start`'s.
+pub fn only_reserved(events: &[Event], run: &RunState) -> Vec<(String, i64)> {
+    let statuses = [
+        NodeStatus::Running,
+        NodeStatus::Waiting,
+        NodeStatus::Skipped,
+    ];
+    if !matches!(run.status, RunStatus::Running | RunStatus::Paused)
+        || run.affectation.set_aside.is_some()
+        || !run.nodes.values().all(|n| statuses.contains(&n.status))
+    {
+        return Vec::new();
+    }
+    let starts = starts(events);
+    let mut laps: Vec<(String, i64)> = Vec::new();
+    for start in &starts {
+        let Some(node_id) = start.node_id.clone() else {
+            return Vec::new();
+        };
+        let lap = (node_id, start.iter.unwrap_or(1));
+        // Another agent took the lap over, or the node said something since.
+        let went_on = events
+            .iter()
+            .rev()
+            .take_while(|e| !std::ptr::eq(*e, *start))
+            .any(|e| e.node_id == start.node_id && e.kind != EventKind::NodeStarted);
+        if went_on || laps.contains(&lap) {
+            return Vec::new();
+        }
+        laps.push(lap);
+    }
+    laps
 }
 
 /// Whether the log says the creation went past the call of the extensions and
@@ -44,6 +94,8 @@ pub fn is_placed(events: &[Event]) -> bool {
                 | EventKind::RunPreparing
                 | EventKind::RunWaitingForRunner
                 | EventKind::SandboxPrepStarted
+                // Given back since: it had been asked for before.
+                | EventKind::NodeStarted
         )
     })
 }
@@ -51,6 +103,7 @@ pub fn is_placed(events: &[Event]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::event::SESSION_OPENED;
     use crate::domain::projection::project;
 
     fn log(kinds: &[(EventKind, Option<&str>)]) -> Vec<Event> {
@@ -124,6 +177,64 @@ mod tests {
             (EventKind::NodeStarted, Some("a")),
             (EventKind::NodeInvalidated, Some("a")),
         ]));
+    }
+
+    #[test]
+    fn a_node_only_reserved_is_told_from_one_that_went_further() {
+        let reserved = |kinds: &[(EventKind, Option<&str>)]| {
+            let events = log(kinds);
+            only_reserved(&events, &project(&events).unwrap())
+        };
+        let started = |node| (EventKind::NodeStarted, Some(node));
+        let lap = |node: &str| (node.to_string(), 1);
+        assert_eq!(reserved(&[started("a")]), [lap("a")]);
+        assert_eq!(
+            reserved(&[started("a"), started("b")]),
+            [lap("a"), lap("b")]
+        );
+        assert_eq!(
+            reserved(&[(EventKind::NodeWaiting, Some("a")), started("a")]),
+            [lap("a")]
+        );
+        assert_eq!(
+            reserved(&[started("a"), (EventKind::RunPaused, None)]),
+            [lap("a")]
+        );
+        assert!(reserved(&[]).is_empty());
+        for further in [
+            started("a"),
+            (EventKind::NodeAwaitingUser, Some("a")),
+            (EventKind::NodeTyped, Some("a")),
+            (EventKind::NodeInterrupted, Some("a")),
+            (EventKind::NodeStopped, Some("a")),
+            (EventKind::RunFailed, None),
+        ] {
+            let kinds = [started("b"), started("a"), further.clone()];
+            assert!(reserved(&kinds).is_empty(), "{further:?}");
+        }
+    }
+
+    /// Its start given back, the Run is a cut creation again, whose Runner was
+    /// already asked for; started since, it no longer is.
+    #[test]
+    fn a_start_given_back_leaves_the_run_as_before_it() {
+        let mut events = log(&[
+            (EventKind::NodeStarted, Some("a")),
+            (EventKind::NodeInvalidated, Some("a")),
+        ]);
+        events[2].payload = Some(serde_json::json!({ SESSION_OPENED: false }));
+        let run = project(&events).unwrap();
+        assert!(is_cut(&events, &run) && is_placed(&events));
+        assert!(only_reserved(&events, &run).is_empty());
+        assert!(run.nodes.is_empty());
+        assert_eq!(run.sessions_spawned, 0);
+        assert_eq!(crate::domain::attempt::next_attempt(&events, "a", 1), 1);
+
+        events.push(log(&[(EventKind::NodeStarted, Some("a"))]).remove(1));
+        let run = project(&events).unwrap();
+        assert!(!is_cut(&events, &run));
+        assert_eq!(only_reserved(&events, &run), [("a".to_string(), 1)]);
+        assert_eq!(crate::domain::attempt::next_attempt(&events, "a", 1), 2);
     }
 
     #[test]

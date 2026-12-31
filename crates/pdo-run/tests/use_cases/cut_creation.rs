@@ -317,3 +317,110 @@ async fn a_cut_run_resumed_by_hand_finishes_its_creation_first() {
     assert_eq!(starts(&w, &run_id), 1);
     assert_eq!(w.host.told.lock().unwrap().len(), 1);
 }
+
+/// Cut right after the `NodeStarted` of its first node, before its session.
+async fn cut_before_the_session(w: &World) -> String {
+    let run_id = cut_after(w, EventKind::NodeStarted, request(w, Actor::LocalOperator)).await;
+    assert!(w.tmux.opened.lock().unwrap().is_empty());
+    assert!(mark(w, &run_id).exists());
+    run_id
+}
+
+/// What says that the session of the first node never opened.
+fn mark(w: &World, run_id: &str) -> std::path::PathBuf {
+    let session = pdo_session::domain::names::node_session_name(run_id, "worker", 1);
+    let run_dir = w.repo.path().join(".pdo/runs").join(run_id);
+    pdo_run::application::node::unopened::mark_path(&run_dir, &session)
+}
+
+fn interruptions(w: &World, run_id: &str) -> usize {
+    let kinds = kinds(w, run_id);
+    let interrupted = |k: &&EventKind| **k == EventKind::NodeInterrupted;
+    kinds.iter().filter(interrupted).count()
+}
+
+/// Reserved, its session never opened: the boot recovery writes nothing, and
+/// the resumption launches it, once, whatever the stops.
+#[tokio::test]
+async fn a_run_cut_before_the_session_of_its_first_node_opened_starts_one_agent() {
+    let w = world_with_repository();
+    let run_id = cut_before_the_session(&w).await;
+    let log = kinds(&w, &run_id);
+    run_boot_recovery(&w.runs).await;
+    assert_eq!(kinds(&w, &run_id), log);
+
+    // A second stop, at the same point.
+    let pause = Arc::new(Pause {
+        kind: EventKind::NodeStarted,
+        reached: Default::default(),
+        go: Default::default(),
+    });
+    *w.store.pause.lock().unwrap() = Some(pause.clone());
+    w.runs.resume_cut_creations().await;
+    pause.reached.notified().await;
+    assert!(w.tmux.opened.lock().unwrap().is_empty());
+    pause.go.notify_one();
+    settle().await;
+
+    assert_eq!(w.tmux.opened.lock().unwrap().len(), 1);
+    assert!(!mark(&w, &run_id).exists());
+    let run = state(&w, &run_id);
+    assert_eq!(run.nodes["worker"].status, NodeStatus::Running);
+    assert_eq!(run.nodes["worker"].iter, 1);
+    assert_eq!(run.sessions_spawned, 1);
+    assert_eq!(interruptions(&w, &run_id), 0);
+    // Told before its `NodeStarted`, the log says it.
+    assert_eq!(w.host.told.lock().unwrap().len(), 1);
+
+    next_daemon(&w).await;
+    settle().await;
+    assert_eq!(w.tmux.opened.lock().unwrap().len(), 1);
+}
+
+/// A session that opened then died is no cut creation, nor one alive.
+#[tokio::test]
+async fn a_first_node_whose_session_opened_is_never_launched_again() {
+    // Opened, then dead with the machine.
+    let w = world_with_repository();
+    let run_id = cut_before_the_session(&w).await;
+    std::fs::remove_file(mark(&w, &run_id)).unwrap();
+    next_daemon(&w).await;
+    settle().await;
+    assert_eq!(interruptions(&w, &run_id), 1);
+    assert_eq!(starts(&w, &run_id), 1);
+    assert!(w.tmux.opened.lock().unwrap().is_empty());
+
+    // Alive: tmux made it after the stop.
+    let w = world_with_repository();
+    let run_id = cut_before_the_session(&w).await;
+    let session = pdo_session::domain::names::node_session_name(&run_id, "worker", 1);
+    w.tmux.live.lock().unwrap().insert(session);
+    next_daemon(&w).await;
+    settle().await;
+    let run = state(&w, &run_id);
+    assert_eq!(run.nodes["worker"].status, NodeStatus::Running);
+    assert_eq!(starts(&w, &run_id), 1);
+    assert!(w.tmux.opened.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_run_paused_before_its_first_session_opened_starts_once_resumed() {
+    let w = world_with_repository();
+    let run_id = cut_before_the_session(&w).await;
+    let paused = event(&run_id, EventKind::RunPaused, None);
+    w.runs.append_event().execute(&paused).await.unwrap();
+    next_daemon(&w).await;
+    settle().await;
+    assert_eq!(state(&w, &run_id).status, RunStatus::Paused);
+    assert!(w.tmux.opened.lock().unwrap().is_empty());
+
+    let resume = serde_json::from_value(serde_json::json!({ "kind": "resume_run" })).unwrap();
+    let answer = w
+        .runs
+        .run_command(&Actor::LocalOperator, run_id.clone(), resume)
+        .await;
+    assert_eq!(answer.status(), 200);
+    settle().await;
+    assert_eq!(w.tmux.opened.lock().unwrap().len(), 1);
+    assert_eq!(state(&w, &run_id).sessions_spawned, 1);
+}

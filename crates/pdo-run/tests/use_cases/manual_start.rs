@@ -228,6 +228,15 @@ async fn launch(setup: &Setup, by_hand: bool) -> Given {
     };
 
     let (session, dir, script) = tmux.opened.lock().unwrap()[0].clone();
+    // Only the pipeline's launch is finished by the next daemon when a stop
+    // cuts it: its session first deletes what says it never opened.
+    let script = match script.split_once('\n') {
+        Some((first, rest)) if first.contains("/.unopened-") => {
+            assert!(!by_hand && first.starts_with("rm -f -- "), "{first}");
+            rest.to_string()
+        }
+        _ => script,
+    };
     let mut env = tmux.env.lock().unwrap()[&session].clone();
     env.sort();
     let prompt = dir.join(".pdo/prompts/worker-iter-1.md");

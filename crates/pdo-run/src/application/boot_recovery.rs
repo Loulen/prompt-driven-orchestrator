@@ -106,10 +106,10 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
             continue;
         }
 
-        // CORE-776: its creation was cut before its first node. It is neither
+        // CORE-776: its creation was cut before its first agent. It is neither
         // stalled nor in want of its container: `resume_cut_creations` finishes
         // it once this pass, which launches nothing, is over.
-        if is_cut(&events, &run_state) {
+        if is_cut(&events, &run_state) || state.never_opened(&events, &run_state) {
             continue;
         }
 

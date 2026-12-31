@@ -21,4 +21,5 @@ pub mod spawn;
 pub mod stop_at_work;
 pub mod transcript;
 pub mod transcript_mirror;
+pub mod unopened;
 pub(crate) mod wait_again;

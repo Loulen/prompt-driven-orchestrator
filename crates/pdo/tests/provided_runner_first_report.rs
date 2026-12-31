@@ -37,7 +37,7 @@ pub(crate) fn logged() {
         .try_init();
 }
 
-async fn daemon_at(root: &Path, control: &Control) -> TestDaemon {
+pub(crate) async fn daemon_at(root: &Path, control: &Control) -> TestDaemon {
     TestDaemon::spawn_at_with_extensions(root, TestExtension::driven_by(control).boxed())
         .await
         .unwrap()
@@ -109,7 +109,7 @@ async fn launch_answered(control: &Control) {
     tokio::time::sleep(Duration::from_millis(300)).await;
 }
 
-fn provider(root: &Path, tweak: impl FnOnce(&mut RunnerSetup)) -> Control {
+pub(crate) fn provider(root: &Path, tweak: impl FnOnce(&mut RunnerSetup)) -> Control {
     logged();
     ensure_pdo_on_path();
     seed(AGENT_YAML, vec![("w", "do it".to_string())])(root).unwrap();
@@ -121,7 +121,7 @@ fn provider(root: &Path, tweak: impl FnOnce(&mut RunnerSetup)) -> Control {
     control
 }
 
-async fn until(what: &str, done: impl Fn() -> bool) {
+pub(crate) async fn until(what: &str, done: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !done() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");

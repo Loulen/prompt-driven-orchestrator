@@ -33,7 +33,7 @@ use crate::test_extension::{Control, Refusal, TestExtension};
 
 /// Where a [`Holder`] holds the creation.
 #[derive(Clone, Copy, PartialEq)]
-enum At {
+pub(crate) enum At {
     /// In the call of the extensions: the `RunStarted` is written, nothing
     /// else.
     Creation,
@@ -43,19 +43,24 @@ enum At {
 
 /// An extension whose hook does not return while the test holds `reached`: the
 /// creation stops there.
-struct Holder {
-    at: At,
-    reached: Weak<AtomicBool>,
+pub(crate) struct Holder {
+    pub(crate) at: At,
+    pub(crate) reached: Weak<AtomicBool>,
 }
 
 impl Holder {
+    /// Out of the runtime's workers: held on one of them, it would keep the
+    /// tasks queued there, and the database waits for the connection one of
+    /// them gives back before it closes ([`close`]).
     fn hold(&self, at: At) {
         if self.at == at {
-            while let Some(reached) = self.reached.upgrade() {
-                reached.store(true, Ordering::SeqCst);
-                drop(reached);
-                std::thread::park_timeout(Duration::from_millis(50));
-            }
+            tokio::task::block_in_place(|| {
+                while let Some(reached) = self.reached.upgrade() {
+                    reached.store(true, Ordering::SeqCst);
+                    drop(reached);
+                    std::thread::park_timeout(Duration::from_millis(50));
+                }
+            });
         }
     }
 }
@@ -219,7 +224,7 @@ impl Booted {
     /// Stop it as its process killed: its database closes first, so nothing it
     /// was doing writes there any more.
     async fn kill(self) {
-        self.daemon.close_db().await;
+        close(&self.daemon).await;
         self.control.runners.stop_all();
         drop(self.daemon);
         // What it held stays held, as in a process that is no more.
@@ -260,6 +265,12 @@ impl Booted {
             "{timeline:?}"
         );
     }
+}
+
+/// Close the database of `daemon`, or fail: never a test that hangs.
+async fn close(daemon: &TestDaemon) {
+    let closed = tokio::time::timeout(Duration::from_secs(30), daemon.close_db()).await;
+    closed.expect("the database of the stopped daemon never closed");
 }
 
 async fn until(what: &str, mut holds: impl FnMut() -> bool) {
@@ -555,7 +566,7 @@ async fn an_installed_extension_is_told_of_the_run_before_its_first_node() {
     let list = first.get_json("/runs").await;
     let runs = list["runs"].as_array().or(list.as_array()).unwrap();
     let run_id = runs[0]["run_id"].as_str().unwrap().to_string();
-    first.close_db().await;
+    close(&first).await;
     drop(first);
 
     let next = TestDaemon::spawn_at_in_home(instance.root(), home.path(), vec![])

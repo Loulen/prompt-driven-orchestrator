@@ -340,6 +340,9 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
                 Some(params.run_state),
                 params.node_id,
             ),
+            // Stopped before it opened, a start asked by hand is its user's to
+            // ask again: no creation to finish.
+            unopened: None,
         },
     };
 

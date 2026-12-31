@@ -4,7 +4,8 @@ api: patch
 ---
 
 - A Run created just before PDO stopped starts by itself when PDO is back, whoever created it: by
-  hand, by a Trigger or by an extension. It used to show Running with nobody at work, then to wait
+  hand, by a Trigger or by an extension, and even when its first node was recorded as started but
+  its session had not opened yet. It used to show Running with nobody at work, then to wait
   for the user after two minutes. Its extensions are told of it and its Runner is asked for before
   its first node starts; a Run paused in between has its creation finished when it is resumed. For
   extension authors: `on_create` and `on_create_with_data` may come twice for the same Run, and the

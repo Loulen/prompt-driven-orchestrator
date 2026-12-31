@@ -24,6 +24,7 @@ use crate::hosted_sessions::{
     call_as, daemon, delete_as, env_of, get_as, in_path, open_as, pdo_in_session, post_as,
     session_when, tree_of, var,
 };
+use crate::provided_runner::wait_for;
 use crate::test_extension::Refusal;
 
 /// What a hook hands `pdo` when the agent asks in its harness's dialog.
@@ -417,8 +418,12 @@ async fn its_agent_gone_it_ends_and_relaunches() {
     let ended = session_when(&url, "x", |s| s["state"] == "ended").await;
     assert_eq!(ended["end_reason"], "exited", "{ended}");
     let run_id = session["run_id"].as_str().unwrap();
-    let run = daemon.get_json(&format!("/runs/{run_id}")).await;
-    assert_eq!(run["status"], "halted", "{run:#}");
+    // Recorded in turn: its Run ends right after its agent.
+    let limit = Duration::from_secs(10);
+    wait_for(&daemon, run_id, "its Run to end", limit, |run| {
+        run["status"] == "halted"
+    })
+    .await;
     let (status, back) = post_as(&url, "/ext/test/sessions/x/relaunch", "bob", None).await;
     assert_eq!(status, 200, "{back}");
     assert_eq!(back["state"], "running", "{back}");

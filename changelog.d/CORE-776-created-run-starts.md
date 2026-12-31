@@ -13,4 +13,7 @@ api: patch
 - A node that could not be launched says why, down to the first cause. On a Runner provided by an
   extension, the reason used to stop at `seed batch 1/1 of run ...`. A node started by hand (the
   Start button, `pdo node start`) now says it too, at once: it used to answer "started", then to
-  show "session_died" with a wrong cause.
+  show "session_died" with a wrong cause. The node's panel then reads "Launch failed", or "Launch
+  unanswered" when its Runner did not answer, instead of "Session died".
+- A node started by hand on a Runner slow to answer no longer holds back the nodes of every other
+  Run until its launch ends.

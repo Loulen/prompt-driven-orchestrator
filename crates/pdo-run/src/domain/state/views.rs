@@ -24,7 +24,7 @@ pub(super) struct RunStateView {
     #[ts(optional)]
     queue_rank: Option<u32>,
     /// Why a waiting Run waits, as its Runner provider says it to the reader
-    /// (contract 1.9); absent for any other Run, and when it says nothing.
+    /// (contract 1.10); absent for any other Run, and when it says nothing.
     #[ts(optional)]
     waiting: Option<pdo_extension_api::WaitReason>,
     /// A Run stopped while it waited for a Runner (API 0.46): nothing of it

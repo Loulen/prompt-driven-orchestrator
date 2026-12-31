@@ -320,7 +320,7 @@ pub trait RunnerProvider: Send + Sync {
     /// as `reader` reads it (`None`: nobody known): the core shows it where
     /// the Run was created (`POST /runs`, `pdo run create`), under its place
     /// in line, and on the Run itself while it waits (`GET /runs/{id}`,
-    /// contract 1.9). Asked once the Run is created and waits, then at each
+    /// contract 1.10). Asked once the Run is created and waits, then at each
     /// read of the Run. Keep it quick: it is on the creation's path. `None` by
     /// default: the Run waits for a place, nothing more to say.
     fn wait_reason(&self, _run_id: &str, _reader: Option<&Actor>) -> Option<crate::WaitReason> {
@@ -328,7 +328,7 @@ pub trait RunnerProvider: Send + Sync {
     }
 
     /// Why no Runner gives a Sandbox now, the embedded one included (contract
-    /// 1.9): the core then refuses a Run whose creation asks for one, before
+    /// 1.10): the core then refuses a Run whose creation asks for one, before
     /// [`assign`](Self::assign), and says where the choice comes from (the
     /// Run, its Trigger, the default of the instance); New Run says it under
     /// its Sandbox. A clause that ends « This Run asks for a Sandbox (full),
@@ -340,7 +340,7 @@ pub trait RunnerProvider: Send + Sync {
         None
     }
 
-    /// Whether the embedded Runner takes Runs (contract 1.9). `false`: the
+    /// Whether the embedded Runner takes Runs (contract 1.10). `false`: the
     /// core no longer keeps a Run there by itself, for want of a provided
     /// Runner: a Run the Runner named cannot host (its repository, or its pdo
     /// too old for a Run without one) is refused with its reason. Only an explicit

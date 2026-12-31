@@ -143,6 +143,12 @@ export interface RunNewContext extends LocationContext {
   pipeline: string | null;
   /** The target repository, as typed. */
   repository: string;
+  /**
+   * Every repository chosen for the Run (contract 1.9), as typed, trimmed, without
+   * blank nor duplicate: the main one first (when `repository` is not blank), then
+   * the others in the form's order. `[]` for a Run without repository.
+   */
+  repositories: string[];
   /** The prompt of the entry node, as typed (API 0.9). */
   input: string;
   /** The Run's name, as typed (`""`: none); the Trigger's name in `trigger` mode (API 0.9). */

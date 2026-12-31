@@ -3,7 +3,7 @@ import type { ContributionElement } from "../../../shared/extensions/catalogue";
 import { usePageCounter } from "../../../shared/extensions/pageCounter";
 
 /**
- * The mark of an extension's page on the rail (contract 1.9): a warning
+ * The mark of an extension's page on the rail (contract 1.10): a warning
  * triangle while the page's counter is above 0, why in its tooltip.
  */
 export default function SettingsPageMark({ page }: { page: Pick<ContributionElement, "key" | "extension" | "contribution"> }) {

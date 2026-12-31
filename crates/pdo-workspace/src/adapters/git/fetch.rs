@@ -9,66 +9,18 @@ use std::time::Duration;
 
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
-use tokio::time::Instant;
+use tokio::time::{timeout_at, Instant};
 
 use crate::application::ports::RemoteFetch;
 use crate::domain::branches::{classify_fetch_error, FetchError, FetchErrorKind};
 use crate::domain::remote_reads::leading;
 
-use super::repository::git_common_dir;
-
-/// How long a fetch may take before it is abandoned (spec #801: "de l'ordre de vingt
-/// secondes"). The form fetches on open, so an unreachable remote must not keep a
-/// spinner alive for git's own (unbounded) patience.
-const FETCH_TIMEOUT: Duration = Duration::from_secs(20);
-
-/// `FETCH_HEAD` as it stood before a fetch attempt, so a failed attempt can put it
-/// back exactly as it was (#802).
-///
-/// git opens `FETCH_HEAD` for writing at the START of a fetch, so a fetch that reaches
-/// no remote leaves it truncated and freshly dated — which would wipe out the "dernier
-/// fetch réussi" the unknown state is supposed to report, and re-date it to the moment
-/// of the failure. Restoring is not a mutation of the repo: it leaves it byte- and
-/// mtime-identical to before PDO asked.
-struct FetchHeadSnapshot {
-    path: PathBuf,
-    /// `None` when the file did not exist at all (a repo that never fetched).
-    before: Option<(Vec<u8>, std::time::SystemTime)>,
-}
-
-impl FetchHeadSnapshot {
-    fn take(repo: &Path) -> Option<Self> {
-        let path = git_common_dir(repo)?.join("FETCH_HEAD");
-        let before = std::fs::metadata(&path)
-            .ok()
-            .and_then(|m| m.modified().ok())
-            .and_then(|modified| Some((std::fs::read(&path).ok()?, modified)));
-        Some(Self { path, before })
-    }
-
-    /// Put `FETCH_HEAD` back. Best-effort throughout: a repo we cannot write to is a
-    /// reason to leave it alone, never a reason to fail a read-only fetch.
-    fn restore(&self) {
-        match &self.before {
-            Some((bytes, modified)) => {
-                if std::fs::write(&self.path, bytes).is_ok() {
-                    if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&self.path) {
-                        let _ = file.set_modified(*modified);
-                    }
-                }
-            }
-            // Nothing was there before; the failed attempt's empty husk is the only
-            // trace, and `last_fetch_at` already reads it as "never".
-            None => {
-                let _ = std::fs::remove_file(&self.path);
-            }
-        }
-    }
-}
+use super::fetch_head::{fetch_head_of, FetchAttempt};
 
 /// A fetch in flight: its repo, and a digest of the remotes it reads with the
-/// environment of each, so two callers with different credentials never share
-/// one outcome (the digest keeps no value of an environment in memory).
+/// environment of each and its bound, so two callers with different credentials,
+/// or with different patience, never share one outcome (the digest keeps no
+/// value of an environment in memory).
 pub type FlightKey = (PathBuf, u64);
 
 /// What a fetch gave: for each remote asked, `None` once read, else why not.
@@ -77,7 +29,7 @@ type Outcomes = Vec<Option<FetchError>>;
 /// The outcome slot of a fetch in flight.
 type Flight = tokio::sync::watch::Receiver<Option<Outcomes>>;
 
-/// The in-flight fetch of each repo and environments, so concurrent callers
+/// The in-flight fetch of each repo, environments and bound, so concurrent callers
 /// **join** the running one instead of starting a second (spec #801). The value
 /// is the outcome slot the leader publishes into; followers clone the receiver
 /// and await it.
@@ -90,25 +42,29 @@ pub fn fetch_in_flight() -> &'static std::sync::Mutex<std::collections::HashMap<
 }
 
 /// The lock of each repo's fetches: two flights of one repo (two Actors, two
-/// credentials) never run at once, since both write its refs and `FETCH_HEAD`.
+/// credentials, two of its worktrees) never run at once, since both write its refs
+/// and `FETCH_HEAD`, which names the repo here.
 fn repo_lock(repo: &Path) -> std::sync::Arc<tokio::sync::Mutex<()>> {
     static LOCKS: std::sync::OnceLock<
         std::sync::Mutex<
             std::collections::HashMap<PathBuf, std::sync::Arc<tokio::sync::Mutex<()>>>,
         >,
     > = std::sync::OnceLock::new();
+    // Named before the map is locked: it asks git.
+    let name = fetch_head_of(repo).unwrap_or_else(|| repo.to_path_buf());
     LOCKS
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .entry(repo.to_path_buf())
+        .entry(name)
         .or_default()
         .clone()
 }
 
-/// The flight a fetch of `remotes` in `repo` joins.
-fn flight_key(repo: &Path, remotes: &[RemoteFetch]) -> FlightKey {
+/// The flight a fetch of `remotes` in `repo`, `within` that long, joins.
+fn flight_key(repo: &Path, remotes: &[RemoteFetch], within: Duration) -> FlightKey {
     let mut hasher = DefaultHasher::new();
+    within.hash(&mut hasher);
     for remote in remotes {
         remote.name.hash(&mut hasher);
         remote.credentials.env.hash(&mut hasher);
@@ -125,24 +81,32 @@ fn flight_key(repo: &Path, remotes: &[RemoteFetch]) -> FlightKey {
 /// Read-only and **non-interactive by construction**: `GIT_TERMINAL_PROMPT=0` plus a
 /// batch-mode ssh, so a missing credential fails with git's own message instead of
 /// hanging on a prompt nobody can see (the precedent of `clone::clone_shallow`).
-/// The remotes are read side by side and `FETCH_TIMEOUT` bounds them all together:
-/// a silent host costs no more beside others than alone. Never pushes, merges or
-/// rebases — that is the whole of ADR-0070 §2.
+/// The remotes are read side by side: a silent host costs no more beside others
+/// than alone. Never pushes, merges or rebases — that is the whole of ADR-0070 §2.
 ///
-/// Only ONE fetch per repo and environments runs at a time: the form fetches on open
-/// and on repo change, and the sync popover refetches, so three overlapping asks on
-/// the same repo are routine. The second and third await the first's outcome. A
-/// fetch of the same repo with other credentials waits for it, then runs.
+/// `within` bounds the whole call: the wait for another fetch of the repo, the
+/// reads, and what is learned of the remotes after them. A caller that wants a
+/// shorter bound passes it here: dropping this future does not stop git.
+///
+/// Only ONE fetch per repo, environments and bound runs at a time: the form fetches
+/// on open and on repo change, and the sync popover refetches, so three overlapping
+/// asks on the same repo are routine. The second and third await the first's outcome.
+/// A fetch of the same repo with other credentials or another bound waits for it,
+/// then runs with what is left of its own bound.
 ///
 /// A leader whose future is dropped mid-fetch (its HTTP client went away) releases
 /// its flight on the way out, and its followers start over: one of them leads the
 /// next fetch. Without that, every later fetch of the repo would join a dead flight.
-pub async fn fetch_remotes(repo: &Path, remotes: &[RemoteFetch]) -> Outcomes {
+/// The git it started runs on in a task of its own, to its end or its bound, and
+/// keeps the repo's lock until then: killed with its caller, it would leave
+/// `FETCH_HEAD` truncated, and the date of the last successful fetch lost.
+pub async fn fetch_remotes(repo: &Path, remotes: &[RemoteFetch], within: Duration) -> Outcomes {
     enum Role {
         Leader(tokio::sync::watch::Sender<Option<Outcomes>>),
         Follower(Flight),
     }
-    let key = flight_key(repo, remotes);
+    let bound = Bound::from_now(within);
+    let key = flight_key(repo, remotes, within);
     loop {
         let role = {
             let mut map = fetch_in_flight().lock().unwrap_or_else(|p| p.into_inner());
@@ -161,9 +125,21 @@ pub async fn fetch_remotes(repo: &Path, remotes: &[RemoteFetch]) -> Outcomes {
             Role::Leader(tx) => {
                 let flight = FlightRelease(&key);
                 let outcome = {
-                    let lock = repo_lock(repo);
-                    let _one_at_a_time = lock.lock().await;
-                    read_remotes(repo, remotes, FETCH_TIMEOUT).await
+                    let turn = timeout_at(bound.deadline, repo_lock(repo).lock_owned()).await;
+                    match turn {
+                        Ok(one_at_a_time) => {
+                            let (repo, asked) = (repo.to_path_buf(), remotes.to_vec());
+                            let reads = tokio::spawn(async move {
+                                let _one_at_a_time = one_at_a_time;
+                                read_remotes(&repo, &asked, bound).await
+                            });
+                            reads.await.unwrap_or_else(|e| {
+                                vec![Some(failed(format!("git fetch failed: {e}"))); remotes.len()]
+                            })
+                        }
+                        // Before git ran: nothing to put back.
+                        Err(_) => vec![Some(bound.exceeded()); remotes.len()],
+                    }
                 };
                 // Leave the map BEFORE publishing, so a caller arriving after the result
                 // starts a fresh fetch rather than joining a finished one. Followers that
@@ -210,13 +186,34 @@ impl Drop for FlightRelease<'_> {
 /// not to be taken for a flood by a host that serves them all.
 const READ_AT_ONCE: usize = 8;
 
+/// How long a call may take, and when that ends.
+#[derive(Clone, Copy)]
+struct Bound {
+    within: Duration,
+    deadline: Instant,
+}
+
+impl Bound {
+    fn from_now(within: Duration) -> Self {
+        Self {
+            within,
+            deadline: Instant::now() + within,
+        }
+    }
+
+    fn exceeded(&self) -> FetchError {
+        FetchError {
+            kind: FetchErrorKind::Timeout,
+            message: format!("git fetch did not finish within {}s", self.within.as_secs()),
+        }
+    }
+}
+
 /// The fetch itself, with no in-flight bookkeeping: whatever was not read
-/// `within` that time is given up.
-pub async fn read_remotes(repo: &Path, remotes: &[RemoteFetch], within: Duration) -> Outcomes {
-    let deadline = Instant::now() + within;
-    // Taken BEFORE the attempt: git truncates FETCH_HEAD on its way in, so by the time
-    // we know the fetch failed the previous date is already gone.
-    let snapshot = FetchHeadSnapshot::take(repo);
+/// within `bound` is given up.
+async fn read_remotes(repo: &Path, remotes: &[RemoteFetch], bound: Bound) -> Outcomes {
+    // Whatever ends this function before `succeeded` puts `FETCH_HEAD` back.
+    let attempt = FetchAttempt::begin(repo);
     // Several reads write one FETCH_HEAD, each adding its lines to it: what
     // `git fetch --all` does, emptied once first.
     let append = remotes.len() > 1;
@@ -234,13 +231,13 @@ pub async fn read_remotes(repo: &Path, remotes: &[RemoteFetch], within: Duration
                 let _slot = slots.acquire().await;
                 fetch_one(&repo, &remote, append).await
             };
-            let error = tokio::time::timeout_at(deadline, read)
+            let error = timeout_at(bound.deadline, read)
                 .await
-                .unwrap_or_else(|_| Err(timed_out(within)))
+                .unwrap_or_else(|_| Err(bound.exceeded()))
                 .err();
             if error.is_none() {
                 let learn = learn_remote_head(&repo, &remote);
-                let _ = tokio::time::timeout_at(deadline, learn).await;
+                let _ = timeout_at(bound.deadline, learn).await;
             }
             (at, error)
         });
@@ -259,8 +256,8 @@ pub async fn read_remotes(repo: &Path, remotes: &[RemoteFetch], within: Duration
         Some(at) => outcomes[at].is_none(),
         None => outcomes.iter().any(Option::is_none),
     };
-    if let (false, Some(snapshot)) = (fresh, &snapshot) {
-        snapshot.restore();
+    if let (true, Some(attempt)) = (fresh, attempt) {
+        attempt.succeeded();
     }
     outcomes
 }
@@ -269,13 +266,6 @@ fn failed(message: String) -> FetchError {
     FetchError {
         kind: FetchErrorKind::Failed,
         message,
-    }
-}
-
-fn timed_out(within: Duration) -> FetchError {
-    FetchError {
-        kind: FetchErrorKind::Timeout,
-        message: format!("git fetch did not finish within {}s", within.as_secs()),
     }
 }
 

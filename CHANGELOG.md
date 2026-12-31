@@ -15,6 +15,137 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.148.5
+
+- "Edit project" scrolls to the reason when it refuses a Save, a variable or a local folder: with
+  many repositories or on a small screen, the message could stay out of view.
+- Saving a project that was deleted elsewhere says "no such project" instead of blaming a proxy: the
+  project routes answer an unknown project with `{"error": "no such project"}`, no longer plain text.
+
+## 2.148.4
+
+- A manager that answers or resolves a review comment as soon as it starts is no longer refused with "unknown review comment": its reply, resolve or reopen waits until the comment is recorded, five seconds at most. An id nobody is sending is still refused at once.
+
+## 2.148.3
+
+- A click on a node of a Run at work always opens the panel of that node. The cards were hidden for an instant each time the Run changed, and a click could fall on the background.
+
+## 2.148.2
+
+- In Settings, Projects, the error of a repository that cannot be added (a refused clone, a folder already taken, a folder that is not a repository) shows whole, on several lines if needed, instead of being cut with its end in a tooltip.
+- That error goes away as soon as another way to add a repository is chosen.
+- In a narrow window, a repository of a Project keeps its name and its actions on screen: its role and source branch go under its path. The folder of a new empty repository stays on one line, cut in its middle.
+
+## 2.148.1
+
+- The form of a Trigger shows the harness set with `--harness` in the row "Agent", as a Custom
+  combination with the model its Runs start with, instead of "Inherit". Picking "Inherit" or
+  another agent there replaces it; saving without touching the row keeps it.
+
+## 2.148.0
+
+- **Reopen takes the conversation up again.** On an interrupted agent node, "Reopen" resumes the
+  agent where it was, at the same iteration: it keeps the partial files and the nodes after it, and
+  asks for no confirmation. It used to start a new agent. When the node stopped because its outputs
+  were refused, its work conflicted or its delivery failed, the agent is told why, in its own
+  session if it is still there. When no conversation can be resumed, a new agent starts on the
+  partial files and a message says why. When the harness is missing or unknown, nothing starts and
+  the node says so, instead of "Session died", also when a Run set aside resumes on a Runner without
+  it: once the harness is there, "Reopen" resumes the agent, which asks its question again if it was
+  waiting for an answer. Every gesture named "Retry" still starts afresh, and so does "Reopen" on a
+  script node. `pdo node recover` does the same as the button. A role that grants "retry" but not
+  "recover" on a node sees "Reopen" greyed out.
+- **A Run set aside keeps the whole conversation of its agents.** What was said in the last seconds
+  before could be missing once the Run resumed, and lost for good on the same Runner. The Runner now
+  sends all of it before the sessions stop; when it cannot, the set aside is refused and the
+  sessions go on. A `pi` conversation is no longer damaged when its Run resumes on a Runner whose
+  path is longer or shorter.
+- **A Retry goes to its end when its page is closed or reloaded.** Its node could be left pending,
+  with nothing started and no cause shown.
+- **An answer that could not be delivered stays announced** on the node until its agent is back,
+  also after a "Reopen" that was refused.
+- **A refused `pdo complete` says the node is interrupted, not failed**, and that a person can
+  reopen it: the agent no longer reports a dead end.
+
+## 2.147.5
+
+- In a menu, a click or a tap on an entry that opens a submenu keeps that submenu open instead of closing it. The menus of the extensions follow the same rule.
+
+## 2.147.4
+
+- While a window is open, the messages at the bottom right sit above its footer, so they no longer
+  cover its buttons nor take their clicks (`Run` in an expanded New Run, for instance). Their
+  duration does not change. The messages of the extensions follow the same rule.
+
+## 2.147.3
+
+- The box of a loop surrounds its own nodes on a pipeline saved without node positions, in "Edit
+  for this run", the pipeline editor and the Run view.
+
+## 2.147.2
+
+- Archiving a Run whose pull request was merged on the remote after the last fetch is no longer
+  refused with "archiving would lose work". Before it refuses work as not merged, PDO fetches the
+  repository once (10 seconds at most, with the credentials of the person archiving, else the
+  daemon's) and checks every Run it would archive again. `pdo run archive --dry-run`,
+  `pdo run retry` and `pdo reap` do the same, so a dry run may refresh the remote-tracking refs.
+- When the remote cannot be read, the refusal stays and says how old it is, in the command line and
+  in the archive dialog: "Could not refresh from the remote (...). Verdict as of the last fetch, ...".
+
+## 2.147.1
+
+- Marking a node done is refused for its true reason once its Run is cancelled or parked: a stopped
+  node reads "is Stopped: cannot complete", an interrupted one "is Interrupted: cannot complete",
+  instead of "was never started". The node panel shows that refusal when the node stops while its
+  Approve is on its way, no longer says that the node is now failed, and forgets the refusal once the
+  node runs again.
+- The Chat view says why an Approve was refused, under its head. It said nothing before.
+
+## 2.147.0
+
+- `pdo trigger create` and `update`: a Trigger given secondary repositories (`--secondary-repo`,
+  `--read-only-repo`), or a new main one (`--repo`), now fires. Its main repository was missing
+  from the list, or was still the former one, and every fire was refused. A Trigger already stored
+  that way is repaired by `pdo trigger update <id> --repo <main>`.
+- Extensions (contract 1.9): a `run/new` section receives every repository chosen in New Run,
+  `context.repositories`: the main one first, then the others. `context.repository` is unchanged.
+  An extension that relies on the new field asks for contract 1.9.
+
+## 2.146.18
+
+- `pdo node recover` on the same Runner now tells the agent that its session was resumed: its last
+  command may have been cut, and the background tasks, services and files under `/tmp` of its node
+  may be gone. It checks them and carries on by itself, instead of sitting idle until someone writes
+  to it. A node that was waiting for a person waits again after a recover, with the same question
+  and proposed answers, and its agent is told to keep waiting; so does a node relaunched after its
+  Runner was lost.
+
+## 2.146.17
+
+- Archiving a Run keeps the name and the status of its open tab, and End keeps its check when the Run had completed. Opening an archived Run, or reloading its page, no longer shows its pipeline's name first.
+- A node still at work when its Run is archived reads stopped from then on: its timer no longer runs on.
+- A Run or a pipeline slow to open no longer takes the center back from the Run, the pipeline, the Trigger, the tab or the page opened after it. A click on the tab already in front gives up a link still opening: the address names that tab again.
+- A link to a mounted page follows the same rule: the last thing asked for keeps the center, whichever answers first. A link to a page nobody mounted gives the address back to what is on screen.
+- The way back to the parent of a child Run shows over that child Run only, no longer over a pipeline opened after it.
+
+## 2.146.16
+
+- On the Review page, a sent comment stays on its line as long as the diff on screen shows that line. When the code changed since the diff was loaded, a send or a reply now brings up the "The Run tip moved since this diff was loaded" banner with its Reload button, on a finished Run too; only after Reload is the comment called outdated, or moved to its new line.
+
+## 2.146.15
+
+- New Run: after a pipeline or an agent profile is picked with the mouse, the focus returns to its field, so Ctrl+Enter, Escape and Tab work again.
+- Settings, Stats, Marketplace and the extension pages: closing one gives the focus back to what opened it, so New Run hears Ctrl+Enter and Escape again after its "Manage staging profiles".
+- New Run: Tab, Shift+Tab and a click leave the Repo field for the control they aim at, and the field shows its shortened path again.
+- New Run: Tab and a click leave "Clone into" for the control they aim at, and Enter or Escape there goes back to "change" (to the Repo field once the repository is known to be already cloned), instead of the "Auto" checkbox.
+- New Run: Ctrl+Enter in "Clone into" clones and launches at once, instead of only ending the edit.
+- New Run and the node's prompt: a click on a heading or on the foot of the skill list keeps the focus in the prompt.
+- New Run: the repository list no longer opens by itself once a URL is cloned.
+
+## 2.146.14
+
+- In the Classic theme, the first two series of a chart in the Chat view no longer share the same green: the second one is blue. A pie has 7 slices at most, each with its own colour; with more, it is not drawn, and its file under Files shows the agent's text. The guide given to agents now states the limits of a chart: 6 series, and 7 slices in a pie.
+
 ## 2.146.13
 
 - In the Runs list, the bolt that opens a Run's Trigger stays visible and clickable while the row's

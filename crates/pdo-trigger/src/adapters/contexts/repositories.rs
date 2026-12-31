@@ -10,7 +10,7 @@ use pdo_run::application::create_run::needed_remote_refusal;
 use pdo_run::application::run_queue::refusal_text;
 use pdo_workspace::application::ports::Git;
 use pdo_workspace::application::target_repo::required_target_repo;
-use pdo_workspace::application::{cut_after, fetch_for};
+use pdo_workspace::application::{cut_after, fetch_for, FETCH_TIMEOUT};
 use pdo_workspace::domain::remote_reads::{CutOutcome, CutReads};
 use tokio::task::JoinSet;
 use tracing::warn;
@@ -136,6 +136,7 @@ impl GitRepositories {
             editor,
             GitOperationKind::TriggerFetch,
             project,
+            FETCH_TIMEOUT,
         )
         .await;
         Some(cut_after(

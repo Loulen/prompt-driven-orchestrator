@@ -1497,15 +1497,15 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     `To wait less:`, `Open:`; the reason and the remedy end on a full stop unless they already
     end on `.`, `?`, `!` or `…`). The core's test extension says one at `PUT
     /ext/test/runners/wait-reason` (the object as JSON, `null` for none, `{"panic": true}`).
-    Since contract 1.9 the Run itself says it while it waits: `GET /runs/{id}` gives the same
+    Since contract 1.10 the Run itself says it while it waits: `GET /runs/{id}` gives the same
     object as `waiting`, asked for the Actor who reads, its link left as you wrote it, and the
     banner of the Run shows the reason, the remedy and a button toward the link, named by
     `WaitReason::link_label` (« Open » without one).
     Keep it quick: it is on the creation's path. `None`
     says nothing more than « every Runner that can carry it is full »; a panic is `None`.
-  - `no_sandbox() -> Option<String>` (contract 1.9; default: `None`): why no Runner gives a
+  - `no_sandbox() -> Option<String>` (contract 1.10; default: `None`): why no Runner gives a
     Sandbox now, the embedded one included ([below](#giving-no-sandbox-contract-19)).
-  - `embedded_takes_runs() -> bool` (contract 1.9; default: `true`): `false`, and the core no
+  - `embedded_takes_runs() -> bool` (contract 1.10; default: `true`): `false`, and the core no
     longer keeps a Run on the embedded Runner by itself. A Run whose repository the Runner you
     named cannot host (no `origin` remote), or a Run without a repository of which you name an
     `unfit` Runner again, is refused with the code `not_hosted` and its reason. `Assignment::Embedded` still sends a Run there.
@@ -1800,7 +1800,7 @@ of them can carry a Run. A provider that never gives them behaves as before; one
   after a loss (`relaunch_of` set), `Wait` and `Refused` refuse the relaunch with why; the node
   stays interrupted and can be relaunched again later.
 
-### Giving no Sandbox (contract 1.9)
+### Giving no Sandbox (contract 1.10)
 
 Only the embedded Runner gives a Sandbox. A provider whose embedded Runner takes no Run says it with
 `RunnerProvider::no_sandbox()`: a clause without its full stop, such as « no Runner here gives one:

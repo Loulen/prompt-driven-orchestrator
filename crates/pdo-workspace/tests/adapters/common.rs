@@ -79,12 +79,21 @@ pub async fn fetch_all_remotes(
     repo: &Path,
     env: &std::collections::BTreeMap<String, String>,
 ) -> Option<pdo_workspace::domain::branches::FetchError> {
+    fetch_all_remotes_within(repo, env, pdo_workspace::application::FETCH_TIMEOUT).await
+}
+
+/// [`fetch_all_remotes`], given up after `within`.
+pub async fn fetch_all_remotes_within(
+    repo: &Path,
+    env: &std::collections::BTreeMap<String, String>,
+    within: std::time::Duration,
+) -> Option<pdo_workspace::domain::branches::FetchError> {
     let all = pdo_workspace::adapters::git::repository::remotes(repo).unwrap();
     let all: Vec<_> = all
         .iter()
         .map(|remote| remote_fetch(&remote.name, env))
         .collect();
-    let outcomes = pdo_workspace::adapters::git::fetch::fetch_remotes(repo, &all).await;
+    let outcomes = pdo_workspace::adapters::git::fetch::fetch_remotes(repo, &all, within).await;
     outcomes.into_iter().flatten().next()
 }
 

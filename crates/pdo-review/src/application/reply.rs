@@ -47,6 +47,10 @@ impl Review {
     /// appends `review_comment_resolved` by the same author — the human keeps
     /// Reopen either way. Replies are welcome on a resolved comment too (the
     /// thread stays open to clarification); `resolved` is then just a reply.
+    ///
+    /// A manager started by the sending can answer before its comment is
+    /// recorded: the reply then waits for the record, a few seconds at most
+    /// (CORE-696). An id nobody is sending is refused at once.
     pub async fn reply(
         &self,
         actor: &Actor,
@@ -56,6 +60,9 @@ impl Review {
     ) -> Outcome<Value> {
         self.authorize(actor, &operations::on_comment("reply", run_id, comment_id))
             .await?;
+        // Before the read: a comment recorded between a read that misses it and
+        // the wait would be refused.
+        self.announcements.settled(run_id, comment_id).await;
         let run = self.run(run_id).await?;
         let text = command.text.trim_end().to_string();
         if text.trim().is_empty() {

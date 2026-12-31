@@ -36,7 +36,7 @@ pub(super) async fn mark_node_done(
     // The invariant cannot live on `CompletionAttempt`: this arm never
     // builds one, and it is the whole UI path.
     if let Some(stop) = completion_head_gate(
-        run_advance::evaluate_mark_done_head(Some(&run_state), &run_id, &node_id, iter),
+        run_advance::evaluate_mark_done_head(&as_found, &run_state, &run_id, &node_id, iter),
         "mark_node_done",
         &run_id,
         &node_id,

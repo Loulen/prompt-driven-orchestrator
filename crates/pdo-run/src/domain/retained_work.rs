@@ -43,7 +43,9 @@ pub struct RepoLoss {
     pub commits: Vec<LostCommit>,
     pub files: Vec<String>,
     /// Why git could not tell, for [`LossReason::Unreadable`]; why the
-    /// Runner could not, for [`LossReason::RunnerUnreachable`].
+    /// Runner could not, for [`LossReason::RunnerUnreachable`]; why the refs
+    /// it was read from are old, for [`LossReason::NotIntegrated`]
+    /// ([`not_refreshed`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     /// The provided Runner whose clone it is, for
@@ -95,6 +97,24 @@ pub fn repo_loss(facts: RepoFacts) -> Option<RepoLoss> {
         detail: facts.unreadable,
         runner: None,
     })
+}
+
+/// Why a [`LossReason::NotIntegrated`] is as old as the last fetch: the one
+/// asked for it failed (`error`, on one line), the last that succeeded being
+/// of `last_fetch` (RFC 3339), `None` when the repository never fetched.
+pub fn not_refreshed(error: &str, last_fetch: Option<&str>) -> String {
+    let reason = error.split_whitespace().collect::<Vec<_>>().join(" ");
+    let as_of = match last_fetch {
+        Some(at) => {
+            let at = chrono::DateTime::parse_from_rfc3339(at).map_or_else(
+                |_| at.to_string(),
+                |at| at.to_utc().format("%Y-%m-%d %H:%M UTC").to_string(),
+            );
+            format!("Verdict as of the last fetch, {at}.")
+        }
+        None => "This repository was never fetched.".to_string(),
+    };
+    format!("Could not refresh from the remote ({reason}). {as_of}")
 }
 
 /// What a provided Runner said of the clone of a Run: the files and commits
@@ -232,6 +252,23 @@ mod tests {
         assert_eq!(
             repo_loss(files_only).unwrap().reason,
             LossReason::Uncommitted
+        );
+    }
+
+    #[test]
+    fn a_failed_refresh_is_said_on_one_line_with_the_last_fetch() {
+        assert_eq!(
+            not_refreshed(
+                "fatal: unable to access:\n  Could not resolve host\n",
+                Some("2026-12-28T14:42:31.123+01:00")
+            ),
+            "Could not refresh from the remote (fatal: unable to access: Could not resolve host). \
+             Verdict as of the last fetch, 2026-12-28 13:42 UTC."
+        );
+        assert_eq!(
+            not_refreshed("git fetch did not finish within 10s", None),
+            "Could not refresh from the remote (git fetch did not finish within 10s). \
+             This repository was never fetched."
         );
     }
 

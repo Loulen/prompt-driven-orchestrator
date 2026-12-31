@@ -1358,7 +1358,8 @@
   .d-toasts {
     position: fixed;
     right: 12px;
-    bottom: calc(var(--h-statusbar) + 8px);
+    /* Above the footer of the open window (toastClearance.ts), never below its resting place. */
+    bottom: max(calc(var(--h-statusbar) + 8px), var(--toasts-clear, 0px));
     z-index: 60;
     display: flex;
     flex-direction: column;

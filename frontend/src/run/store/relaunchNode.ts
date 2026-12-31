@@ -1,6 +1,11 @@
 import { showToast } from "../../shared/ui/toast";
 import { retryNode, type RetryNodeResult } from "../api/nodes";
 
+/** The cause of a daemon's `reason`, up to its first colon: what a toast's line holds. */
+export function causeOf(reason: string): string {
+  return reason.split(": ", 1)[0];
+}
+
 /**
  * Retry (or Relaunch) `nodeId`, the one call of every surface (node panel and
  * banners, canvas ▶, Ctrl+K palette). The Relaunch of a node whose Runner was
@@ -13,8 +18,7 @@ export async function relaunchNode(runId: string, nodeId: string, iter?: number)
   const result = await retryNode(runId, nodeId, iter);
   const reason = result?.reason;
   if (reason) {
-    const [cause] = reason.split(": ", 1);
-    showToast({ kind: "info", title: "Conversation not resumed", message: cause, detail: reason });
+    showToast({ kind: "info", title: "Conversation not resumed", message: causeOf(reason), detail: reason });
   }
   return result;
 }

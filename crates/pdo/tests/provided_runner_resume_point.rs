@@ -273,7 +273,7 @@ async fn a_node_relaunched_after_its_runner_was_lost_resumes_its_conversation_an
     assert_eq!(body["mechanism"], "reattach", "{body}");
     assert_eq!(body["iter"], 1, "the same iteration resumes: {body}");
 
-    let run = wait_node(&f.daemon, &run_id, "w", "running").await;
+    let run = run_state(&f.daemon, &run_id).await;
     assert_eq!(run["runner"], RUNNER_B, "{run:#}");
     let on_b = runner_worktree(&f.daemon, &run_id).await;
     assert_ne!(on_b, clone);
@@ -433,7 +433,7 @@ async fn the_outputs_written_before_the_runner_was_lost_come_back_with_the_relau
         json!({}),
     )
     .await;
-    let run = wait_node(&f.daemon, &run_id, "w", "running").await;
+    let run = run_state(&f.daemon, &run_id).await;
     assert_eq!(run["runner"], RUNNER_B, "{run:#}");
     let on_b = runner_worktree(&f.daemon, &run_id).await;
     assert_ne!(on_b, clone);

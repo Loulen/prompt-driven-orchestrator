@@ -1,4 +1,4 @@
-//! The mark of the test extension's Settings page (contract 1.9): the page's
+//! The mark of the test extension's Settings page (contract 1.10): the page's
 //! counter, which marks its entry of the Settings and the Settings' icon.
 //!
 //! - `GET /ext/test/attention`: the [`PageCounter`], `0` to start with;

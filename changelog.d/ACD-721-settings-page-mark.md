@@ -15,4 +15,4 @@ api: minor
 - **A waiting Run says why it waits on its own page**, in the words of the provider of Runners, with a button toward
   where to act (`WaitReason::link_label` names it). Before, only its creation said it.
 - **"Edit the Trigger"** in the banner of a Trigger whose last fire was refused.
-- Extension API: contract 1.9.
+- Extension API: contract 1.10.

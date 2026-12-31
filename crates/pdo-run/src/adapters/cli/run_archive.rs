@@ -1,7 +1,8 @@
 //! `pdo run archive [--force] [--dry-run]`: the `cleanup_run` command, and
 //! the **Travail retenu** it checks first. A refusal for a work not retained
 //! lists, by Run and repository, what archiving would lose, then exits `1`;
-//! `--dry-run` prints the same verdict and touches nothing.
+//! `--dry-run` prints the same verdict and archives nothing; like the archive,
+//! it may refresh the remote-tracking refs before it says a work is lost.
 
 use anyhow::Result;
 use pdo_platform::adapters::cli::daemon::{print_json, Daemon};
@@ -132,6 +133,31 @@ mod tests {
              \x20   commit 0123456789ab add a\n\
              \x20   file b.txt\n\
              \x20 child\t/lib\tunreadable (fork point unknown)\n"
+        );
+    }
+
+    #[test]
+    fn a_repository_that_could_not_be_refreshed_says_so_on_its_line() {
+        let body = json!({
+            "error": "work_not_retained",
+            "runs": [{
+                "run_id": "r1",
+                "repos": [{
+                    "repo": "/repo",
+                    "reason": "not_integrated",
+                    "detail": "Could not refresh from the remote (offline). \
+                               Verdict as of the last fetch, 2026-12-28 13:42 UTC.",
+                    "commits": [{ "sha": "0123456789abcdef", "subject": "add a" }],
+                    "files": [],
+                }],
+            }],
+        });
+        assert_eq!(
+            losses("r1", &body),
+            "r1: archiving would lose work\n\
+             \x20 r1\t/repo\tnot_integrated (Could not refresh from the remote (offline). \
+             Verdict as of the last fetch, 2026-12-28 13:42 UTC.)\n\
+             \x20   commit 0123456789ab add a\n"
         );
     }
 

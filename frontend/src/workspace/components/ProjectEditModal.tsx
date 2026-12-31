@@ -3,7 +3,6 @@ import type { AgentChoice } from "../../shared/generated/AgentChoice";
 import type { Project } from "../model/project";
 import type { SkillRef } from "../../shared/generated/SkillRef";
 import { addProjectMember, createProject, removeProjectMember, updateProject } from "../api/projects";
-import { ApiError } from "../../shared/http/client";
 import { useHarnessCatalog } from "../../harness/store/useHarnessCatalog";
 import { useAgentProfiles } from "../../settings/store/useAgentProfiles";
 import { useInheritedFloor } from "../../settings/store/useInheritedFloor";
@@ -12,6 +11,7 @@ import HarnessSelect from "../../harness/components/HarnessSelect";
 import PersistedProvisioningEditor from "./PersistedProvisioningEditor";
 import ProjectEnvSection from "./envVars/ProjectEnvSection";
 import { useEnvLayer, useInheritedEnv } from "../store/useEnvLayer";
+import { useRefusalInView } from "../store/useRefusalInView";
 import SkillSelector from "../../skill/components/SkillSelector";
 import { useSkillBank } from "../../skill/store/useSkillBank";
 import { announceSkillTiersChanged, useSkillTiers } from "../../skill/store/useSkillTiers";
@@ -94,6 +94,7 @@ export default function ProjectEditModal({
   // first checked candidate (the daemon's rule for a Projet that chose none).
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { formRef, envRef } = useRefusalInView(submitting, error);
   // #586: the harness options, dynamic from `/settings` (floor ∪ descriptors,
   // each installed/not). The modal holds no settings of its own, so it fetches.
   const harnessCatalog = useHarnessCatalog();
@@ -243,13 +244,7 @@ export default function ProjectEditModal({
     } catch (e) {
       // The Projet exists even though a later step failed: let the list show it.
       if (createdNow) onSaved();
-      const msg =
-        e instanceof ApiError
-          ? e.message
-          : e instanceof Error
-            ? e.message
-            : "failed to save project";
-      setError(msg);
+      setError(e instanceof Error ? e.message : "failed to save project");
       setSubmitting(false);
     }
   }
@@ -363,7 +358,7 @@ export default function ProjectEditModal({
           )}
         </div>
 
-        <ProjectEnvSection rows={env.rows} onChange={env.edit} inherited={instanceEnv} error={env.error} disabled={!env.ready} />
+        <ProjectEnvSection rows={env.rows} onChange={env.edit} inherited={instanceEnv} error={env.error} errorRef={envRef} disabled={!env.ready} />
 
         <FormSection label="Repositories">
           <ProjectMembersList
@@ -389,7 +384,7 @@ export default function ProjectEditModal({
         </div>
 
         {error && (
-          <div className="ln-alert" role="alert" data-testid="project-edit-error">
+          <div ref={formRef} className="ln-alert" role="alert" data-testid="project-edit-error">
             {error}
           </div>
         )}

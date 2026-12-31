@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRefusal } from "../../../shared/authorization/useRefusals";
 import { Briefcase, FolderPlus, Globe, Info, Link2, Plus, SquareDashed } from "lucide-react";
 import LockedRepo from "../../../trigger/components/lockedGuard/LockedRepo";
@@ -16,6 +16,7 @@ import { isRemoteUrl } from "../../../workspace/model/clone";
 import { Button } from "../../../shared/ui/kit";
 import FormRow from "../../../shared/ui/FormRow";
 import MidPath from "../../../shared/ui/MidPath";
+import { useFocusWhenGone } from "../../../shared/ui/useFocusWhenGone";
 import { tildify } from "../../../lib/homePath";
 import ProjectCombobox from "./ProjectCombobox";
 import RemoteRepoHint from "./RemoteRepoHint";
@@ -116,6 +117,9 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
   const noProjectYet = !showProject && projects !== null && projects.length === 0;
   const projectRightsAnswer = useProjectRights(projects ?? [], noProjectYet);
   const [creating, setCreating] = useState(false);
+  const repoField = useRef<HTMLInputElement>(null);
+  // The clone done, the line under the field goes, its focused control with it.
+  const holdRepoFocus = useFocusWhenGone(repoField);
   // The other Projets holding a repository (ADR-0087): than the one chosen,
   // or than the group it is listed under.
   const alsoIn = (path: string, besides = launchProject?.id) =>
@@ -191,12 +195,13 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
 
       {/* Target repository (primary — target_repos[0], #465) */}
       <FormRow label="Repo" htmlFor="target-repo" title="Target repository">
-        <div className={prefillMarked("repo") ? "ln-grow ln-prefilled-field" : "ln-grow"} data-prefilled={prefillMarked("repo") || undefined}>
+        <div className={prefillMarked("repo") ? "ln-grow ln-prefilled-field" : "ln-grow"} data-prefilled={prefillMarked("repo") || undefined} onFocus={holdRepoFocus}>
           {repoRefusal ? (
             <LockedRepo path={targetRepo} home={home} refusal={repoRefusal} error={repoError ?? outsideProjectReason} />
           ) : (
             <RepoCombobox
               ariaLabel="Target repository"
+              inputRef={repoField}
               value={targetRepo}
               onChange={chooseRepo}
               recentRepos={recentRepos}
@@ -213,7 +218,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
               home={home}
               // CORE-97: a URL is cloned first, then launched on.
               leading={remoteUrl && !withoutRepo ? <Globe size={13} strokeWidth={1.5} className="ln-field__lead ln-field__lead--url" aria-hidden /> : undefined}
-              hint={remoteUrl && !withoutRepo ? <RemoteRepoHint clone={form} home={home} /> : undefined}
+              hint={remoteUrl && !withoutRepo ? <RemoteRepoHint clone={form} home={home} repoField={repoField} /> : undefined}
               badge={isProjectDefault && !withoutRepo ? <DefaultPill of={launchProject.name} testId="project-default-badge" /> : undefined}
               rowBadge={(path, group) => (
                 <>

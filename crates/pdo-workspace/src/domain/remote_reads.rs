@@ -175,6 +175,13 @@ impl RemoteReads {
         }
     }
 
+    /// The first failure among all the remotes, for what may be on any of
+    /// them; `None` when every one was read.
+    pub fn first_failure(&self) -> Option<FetchError> {
+        let failed = || self.reads.iter().find_map(|read| read.error.clone());
+        self.nothing.clone().or_else(failed)
+    }
+
     /// The remotes that were not read, when the repository has several.
     pub fn unread(&self) -> Vec<UnreadRemote> {
         if !self.several() {

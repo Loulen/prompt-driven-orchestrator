@@ -231,7 +231,7 @@ selected Run, or when its repository belongs to no Projet.
   form: the Settings' Save footer is hidden while the page is on screen. Nothing without a
   contribution.
 - **Context**: `PageContext` ([Pages](#pages)); `navigate(path)` changes `context.path`.
-- **Mark** (contract 1.9): a page that declares a `counter` (`UiContribution::with_counter`, read as
+- **Mark** (contract 1.10): a page that declares a `counter` (`UiContribution::with_counter`, read as
   the [counter of an icon](#topbarend), for the current Actor and again at each event of the
   extension) marks its rail entry with a warning triangle while its count is above 0, `detail` as
   the mark's tooltip. The Settings' icon of the top bar then shows the sum of the counts of these
@@ -393,7 +393,8 @@ unchanged.
 - **Renders**: the New Run form, after the variable overrides, one section per contribution, in
   both of its modes (a Run, a Trigger), titled as in [`project/edit`](#projectedit).
 - **Context**: `RunNewContext` = `LocationContext` + `mode` (`"run"` or `"trigger"`) + `pipeline`
-  (the id picked, or `null`) + `repository` (the target repository, as typed) + `targetProject`
+  (the id picked, or `null`) + `repository` (the target repository, as typed) + `repositories`
+  (contract 1.9: every repository chosen for the Run, see below) + `targetProject`
   (the Projet owning that repository, compared verbatim, or `null`; CORE-5) + `input` (the
   prompt, as typed; 0.9) + `name` (the Run's name as typed, the Trigger's in `trigger` mode, `""`
   for none; 0.9) + `trigger` (the id of the Trigger being edited, or `null`) + `agent` (0.46: the
@@ -410,6 +411,15 @@ unchanged.
   extensions stamped on the create) or the Trigger saved (`{ kind: "trigger", id, name, attributes }`). The
   Run or the Trigger exists whatever the handlers answer: a failure is an error toast, and the form
   closes.
+- **Repositories** (contract 1.9): `context.repositories` lists the main repository, then the
+  others in the order they were added, whether ticked in the Projet, checked by its defaults or
+  typed by hand. Each path is as typed, trimmed; a blank row is left out and a path appears once.
+  It is `[]` for a Run without repository. The first entry is the main repository only when
+  `context.repository` is not blank: with the main field empty, the list holds the others alone.
+  Like `repository`, it does not wait for a path to be validated, and the main one may be a URL to
+  clone: it is listed as the URL, then as its path once cloned. The section receives a new
+  context at each change, in both modes; the array may be a new one with the same content (a row
+  being validated), so compare the content before an expensive call.
 - **Opened by an extension** (0.22): a section receives `context.prefill` from the first render
   of the form; it starts its draft from it (the items it lists already checked, say) and provides
   the value at Launch through `provide`, as at any other open. The core sends nothing on the

@@ -212,8 +212,11 @@ impl Runner for EmbeddedRunner {
         launch::spawn_session(self, command, None)
     }
 
-    fn resume_node(&self, command: &crate::domain::contract::ResumeCommand) -> anyhow::Result<()> {
-        launch::resume_node(self, command)
+    fn resume_node(
+        &self,
+        command: &crate::domain::contract::ResumeCommand,
+    ) -> Result<(), crate::application::LaunchError> {
+        launch::resume_node(self, command).map_err(crate::application::LaunchError::Failed)
     }
 
     fn harness_binary_available(&self, _run_id: &str, binary: &str) -> bool {

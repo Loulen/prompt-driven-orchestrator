@@ -21,7 +21,7 @@ export interface SettingsRailEntry {
   /** An extension page's icon; a core category's comes from its id. */
   icon?: ReactNode;
   dirty?: boolean;
-  /** An extension page's mark (contract 1.9), after its label. */
+  /** An extension page's mark (contract 1.10), after its label. */
   mark?: ReactNode;
   /** Starts the extensions' group, under a rule. */
   group?: boolean;

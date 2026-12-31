@@ -194,6 +194,22 @@ describe("markerReached", () => {
     expect(markerReached("agent", waiting)).toBe(false);
   });
 
+  it("follows the status an archived run ended on", () => {
+    const archived = runWith("archived");
+    expect(markerReached("start", archived, "completed")).toBe(true);
+    expect(markerReached("end", archived, "completed")).toBe(true);
+    expect(markerReached("agent", archived, "completed")).toBe(false);
+    for (const endedOn of ["failed", "halted", "skipped", undefined] as const) {
+      expect(markerReached("start", archived, endedOn)).toBe(false);
+      expect(markerReached("end", archived, endedOn)).toBe(false);
+    }
+  });
+
+  it("follows the status an archived run ended on before its state arrives", () => {
+    expect(markerReached("end", null, "completed")).toBe(true);
+    expect(markerReached("end", null, "failed")).toBe(false);
+  });
+
   it("is false when there is no run state (library/template editing)", () => {
     expect(markerReached("start", null)).toBe(false);
     expect(markerReached("end", undefined)).toBe(false);
@@ -243,8 +259,8 @@ describe("deriveEditNodes — start/end green-on-complete flag (issue #105, inli
     return { ...makeRunState({}), status };
   }
 
-  function reachedById(run: RunState | null) {
-    const nodes = deriveEditNodes(makeStartEndPipeline(), run);
+  function reachedById(run: RunState | null, endedOn?: RunStatus) {
+    const nodes = deriveEditNodes(makeStartEndPipeline(), run, undefined, undefined, undefined, endedOn);
     return Object.fromEntries(
       nodes.map((n) => [n.id, (n.data as { reached?: boolean }).reached]),
     );
@@ -254,6 +270,10 @@ describe("deriveEditNodes — start/end green-on-complete flag (issue #105, inli
     const r = reachedById(runWith("completed"));
     expect(r.start).toBe(true);
     expect(r.end).toBe(true);
+  });
+
+  it("marks start and end reached on a run archived from completed", () => {
+    expect(reachedById(runWith("archived"), "completed")).toEqual({ start: true, work: false, end: true });
   });
 
   it("never marks a regular work node reached, even when the run completed", () => {
@@ -579,6 +599,59 @@ describe("deriveLoopRegions — bounded region rendering (ADR-0011 / #148)", () 
     const cards = { impl: { x: 300, y: 200, w: 168, h: 30 }, rev: { x: 580, y: 200, w: 168, h: 30 } };
     const box = deriveLoopRegions(regionPipeline(3), null, cards)[0].box!;
     expect(box).toEqual({ x: 280, y: 174, width: 488, height: 76 });
+  });
+
+  describe("members the document gives no position for (CORE-708)", () => {
+    const CARD = { w: 208, h: 66 };
+
+    /** `start, gen, build, check, end`, written without a `view`. */
+    function unplacedPipeline(members = ["build", "check"]): EditorPipelineDef {
+      return {
+        name: "no-view",
+        version: "1.0",
+        variables: {},
+        nodes: (["start", "gen", "build", "check", "end"] as const).map((id) => ({
+          id,
+          name: id,
+          type: id === "start" || id === "end" ? id : "script",
+          inputs: [],
+          outputs: [],
+          interactive: false,
+        })),
+        edges: [],
+        loops: [{ id: "lp", kind: "bounded", members, max_iter: 3 }],
+      };
+    }
+
+    /** The nodes whose card, where the canvas draws it, touches the region's box. */
+    function touched(p: EditorPipelineDef): string[] {
+      const box = deriveLoopRegions(p, null)[0].box!;
+      return deriveEditNodes(p, null)
+        .filter(
+          ({ position: { x, y } }) =>
+            x < box.x + box.width && x + CARD.w > box.x && y < box.y + box.height && y + CARD.h > box.y,
+        )
+        .map((n) => n.id);
+    }
+
+    it("surrounds its members where the canvas draws them, and no other node", () => {
+      const p = unplacedPipeline();
+      expect(deriveLoopRegions(p, null)[0].box).toEqual({ x: 180, y: 334, width: 248, height: 252 });
+      expect(touched(p)).toEqual(["build", "check"]);
+    });
+
+    it("ranks a member by the document, not by the loop's own list", () => {
+      const p = unplacedPipeline(["check", "build"]);
+      expect(deriveLoopRegions(p, null)[0].box).toEqual({ x: 180, y: 334, width: 248, height: 252 });
+      expect(touched(p)).toEqual(["build", "check"]);
+    });
+
+    it("surrounds a placed member and an unplaced one together", () => {
+      const p = unplacedPipeline();
+      p.nodes[2].view = { x: 600, y: 360 };
+      expect(deriveLoopRegions(p, null)[0].box).toEqual({ x: 180, y: 334, width: 648, height: 252 });
+      expect(touched(p)).toEqual(["build", "check"]);
+    });
   });
 
   it("advances the counter to `i/N` on a live run, taking the max member iter", () => {

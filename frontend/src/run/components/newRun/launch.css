@@ -1551,12 +1551,10 @@
     flex: 0 1 auto;
     font-size: var(--fs-xs);
   }
+  /* Reads whole, on several lines: the remedy comes last (CORE-729). */
   .ln-cform__err {
     display: block;
-    overflow: hidden;
     padding-left: 20px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   /* ---------------------------------------------------------------- source branch and its sync */

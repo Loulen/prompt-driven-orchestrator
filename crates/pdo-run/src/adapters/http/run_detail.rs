@@ -44,7 +44,7 @@ pub(super) async fn detail(
                 if let Some(rank) = runs.queue_ranks().await.get(&run_id) {
                     response["queue_rank"] = serde_json::json!(rank);
                 }
-                // Contract 1.9: why it waits, in the reader's words.
+                // Contract 1.10: why it waits, in the reader's words.
                 if let Some(why) = runs.why_it_waits(&run_id, Some(&reader)).await {
                     response["waiting"] = serde_json::json!(why);
                 }

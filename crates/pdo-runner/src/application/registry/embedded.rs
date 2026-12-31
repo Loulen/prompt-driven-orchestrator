@@ -1,4 +1,4 @@
-//! What the provider says of the embedded Runner (contract 1.9): whether it
+//! What the provider says of the embedded Runner (contract 1.10): whether it
 //! takes Runs, why it gives no Sandbox; and the refusal of a Run that only it
 //! could take while it takes none.
 

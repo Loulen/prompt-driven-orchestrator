@@ -9,9 +9,13 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 
 use crate::domain::event::{Event, EventKind};
+use crate::domain::last_session::last_session;
+use crate::domain::projection::project;
+use crate::domain::refused_work::RefusedWork;
 use crate::domain::state::{
-    AwaitingInfo, AWAITING_CAUSE_COMPLETION_NOT_RELEASED, AWAITING_CAUSE_DECLARED,
-    AWAITING_CAUSE_HARNESS_DIALOG, AWAITING_CAUSE_SECRET_REQUESTED, AWAITING_CAUSE_TURN_ENDED,
+    AwaitingDialog, AwaitingInfo, NodeStatus, AWAITING_CAUSE_COMPLETION_NOT_RELEASED,
+    AWAITING_CAUSE_DECLARED, AWAITING_CAUSE_HARNESS_DIALOG, AWAITING_CAUSE_SECRET_REQUESTED,
+    AWAITING_CAUSE_TURN_ENDED,
 };
 
 /// The cause a `NodeAwaitingUser` carries. `declared_wait` writes `cause`; the
@@ -29,12 +33,125 @@ pub fn awaiting_cause(payload: Option<&Value>) -> Option<&str> {
 /// `AwaitingUser`: its last marker's. The node's own `awaiting` is of
 /// whichever lap waited last.
 pub fn lap_awaiting_cause<'a>(events: &'a [Event], node_id: &str, iter: i64) -> Option<&'a str> {
-    let marker = events.iter().rev().find(|e| {
+    let marker = &events[lap_marker(events, node_id, iter)?];
+    Some(awaiting_cause(marker.payload.as_ref()).unwrap_or(AWAITING_CAUSE_DECLARED))
+}
+
+/// Where the last `NodeAwaitingUser` of lap `(node_id, iter)` is in `events`.
+fn lap_marker(events: &[Event], node_id: &str, iter: i64) -> Option<usize> {
+    events.iter().rposition(|e| {
         e.kind == EventKind::NodeAwaitingUser
             && e.node_id.as_deref() == Some(node_id)
             && e.iter.is_none_or(|i| i == iter)
+    })
+}
+
+/// The wait the `NodeAwaitingUser` `event` declares.
+pub fn wait_of(event: &Event) -> AwaitingInfo {
+    // #588: the declared wait's cause and message. A legacy payload-less event
+    // (pre-#588 spawn wait) reads as `declared` without a message; the binding
+    // marker (ADR-0064) keeps its `reason` slug as the cause.
+    let payload = event.payload.as_ref();
+    let field = |key: &str| payload.and_then(|p| p.get(key));
+    let text = |key: &str| field(key).and_then(|v| v.as_str());
+    // CORE-367: the answers the wait proposes, gone with the wait.
+    let options: Vec<String> = field("options")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|o| o.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    AwaitingInfo {
+        cause: awaiting_cause(payload)
+            .unwrap_or(AWAITING_CAUSE_DECLARED)
+            .to_string(),
+        message: text("message")
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string),
+        since: event.ts.clone(),
+        child_run_id: None,
+        // CORE-400: a harness's dialog carries its words.
+        dialog: field("dialog")
+            .and_then(|d| serde_json::from_value::<AwaitingDialog>(d.clone()).ok()),
+        multi: !options.is_empty() && field("multi").and_then(|v| v.as_bool()).unwrap_or(false),
+        options,
+        secret: text("secret").map(str::to_string),
+    }
+}
+
+/// The wait of lap `(node_id, iter)` before its last start: what a resume of
+/// its session declares again. `None` when it waited for nobody then, a first
+/// start included.
+pub fn wait_before_its_start(events: &[Event], node_id: &str, iter: i64) -> Option<AwaitingInfo> {
+    let start = events.iter().rposition(|e| {
+        e.kind == EventKind::NodeStarted
+            && e.node_id.as_deref() == Some(node_id)
+            && e.iter.unwrap_or(1) == iter
     })?;
-    Some(awaiting_cause(marker.payload.as_ref()).unwrap_or(AWAITING_CAUSE_DECLARED))
+    wait_to_restore(&events[..start], node_id, iter)
+}
+
+/// Whether the `NodeAwaitingUser` `event` declares `wait` again: all it asks,
+/// not its date nor who had the session resumed (the `actor` of its payload).
+pub fn declares(event: &Event, wait: &AwaitingInfo) -> bool {
+    declared_again(&wait_of(event)) == declared_again(wait)
+}
+
+/// Whether lap `(node_id, iter)`, which waits, does so since before its last
+/// start: a resume of its session declared its wait again.
+pub fn waits_since_before_its_start(events: &[Event], node_id: &str, iter: i64) -> bool {
+    let restored = wait_before_its_start(events, node_id, iter);
+    let last = lap_marker(events, node_id, iter);
+    restored
+        .zip(last)
+        .is_some_and(|(wait, at)| declares(&events[at], &wait))
+}
+
+/// The wait for a person that lap `(node_id, iter)` was on when its session
+/// died or was set aside, or is on now when it is not interrupted: what a
+/// resume of its session declares again (CORE-563). Its own, read off its last
+/// marker: the node's `awaiting` is of whichever lap waited last. `None` when
+/// it was at work, an orchestrator waiting for its children included. A
+/// harness's dialog died with its session, and is declared again if it comes
+/// back: the wait is the one it covered ([`wait_under_dialog`]). Nor when PDO
+/// refused the work it had completed: it waited for nobody any more (CORE-763).
+pub fn wait_to_restore(events: &[Event], node_id: &str, iter: i64) -> Option<AwaitingInfo> {
+    let status = |events: &[Event]| {
+        let run = project(events)?;
+        run.nodes.get(node_id)?.lap_status(iter).cloned()
+    };
+    let mut lived = events;
+    let mut was = status(lived)?;
+    if was == NodeStatus::Interrupted {
+        if RefusedWork::of(events, node_id, iter).is_some() {
+            return None;
+        }
+        let end = last_session(events, node_id, iter)?.ended?;
+        lived = &events[..end];
+        was = status(lived)?;
+    }
+    if was != NodeStatus::AwaitingUser {
+        return None;
+    }
+    let wait = wait_of(&lived[lap_marker(lived, node_id, iter)?]);
+    if wait.cause == AWAITING_CAUSE_HARNESS_DIALOG {
+        return wait_under_dialog(lived, node_id, iter);
+    }
+    opens_declared_wait(&wait.cause).then_some(wait)
+}
+
+/// The wait for a person that the last dialog of lap `(node_id, iter)` covered,
+/// when the last thing it waited for is a dialog: a resumed harness may ask one
+/// at its start, over the wait declared again. `None` when it covered none.
+pub fn wait_under_dialog(events: &[Event], node_id: &str, iter: i64) -> Option<AwaitingInfo> {
+    let at = lap_marker(events, node_id, iter)?;
+    let cause = awaiting_cause(events[at].payload.as_ref());
+    if cause != Some(AWAITING_CAUSE_HARNESS_DIALOG) {
+        return None;
+    }
+    wait_to_restore(&events[..at], node_id, iter)
 }
 
 /// Does this cause open a declared wait? `children_pending` does not: an
@@ -142,14 +259,27 @@ impl DeclaredWaitLedger {
             | EventKind::NodeFailed
             | EventKind::NodeStopped
             | EventKind::NodeInterrupted
-            | EventKind::NodeStale => {
-                if let Some(opened_at) = self.open.remove(&key) {
-                    if let Some(millis) = wait_millis(&opened_at, &event.ts) {
-                        *self.waited.entry(key).or_insert(0.0) += millis.max(0.0);
-                    }
-                }
-            }
+            | EventKind::NodeStale => self.close(key, &event.ts),
             _ => {}
+        }
+    }
+
+    /// The archive of the Run, at `at`, ends every wait still open. Not a rule
+    /// of [`declared_waits`]: a Run that ended long before its archive did not
+    /// wait until then.
+    pub fn close_all(&mut self, at: &str) {
+        for key in self.open.keys().cloned().collect::<Vec<_>>() {
+            self.close(key, at);
+        }
+    }
+
+    /// The wait open on `key`, if any, ends at `at`.
+    fn close(&mut self, key: (String, i64), at: &str) {
+        let Some(opened_at) = self.open.remove(&key) else {
+            return;
+        };
+        if let Some(millis) = wait_millis(&opened_at, at) {
+            *self.waited.entry(key).or_insert(0.0) += millis.max(0.0);
         }
     }
 
@@ -236,6 +366,186 @@ mod tests {
             .unwrap();
             let wait = run.nodes["a"].awaiting.as_ref().unwrap();
             assert_eq!(declared_again(wait), declared);
+        }
+    }
+
+    fn of_lap(iter: i64, kind: EventKind, payload: Value) -> Event {
+        Event {
+            iter: Some(iter),
+            ..event(kind, payload)
+        }
+    }
+
+    /// What `a` waited for, once `after` followed its first start.
+    fn restored(after: Vec<Event>) -> Option<AwaitingInfo> {
+        let mut events = vec![
+            event(EventKind::RunStarted, json!({ "pipeline_name": "p" })),
+            event(EventKind::NodeStarted, json!({})),
+        ];
+        events.extend(after);
+        wait_to_restore(&events, "a", 1)
+    }
+
+    fn asks() -> Value {
+        json!({ "cause": "declared", "message": "which ones?",
+                "options": ["blue", "green"], "multi": true })
+    }
+
+    fn died() -> Event {
+        event(
+            EventKind::NodeInterrupted,
+            json!({ "reason": "session_died: gone" }),
+        )
+    }
+
+    #[test]
+    fn a_node_that_waited_when_its_session_died_waits_again_for_the_same() {
+        for asked in [
+            asks(),
+            json!({ "cause": "turn_ended" }),
+            json!({ "cause": "completion_not_released" }),
+            request_payload("DEMO"),
+        ] {
+            let waits = event(EventKind::NodeAwaitingUser, asked.clone());
+            let wait = restored(vec![waits, died()]).unwrap();
+            assert_eq!(declared_again(&wait), asked);
+        }
+    }
+
+    #[test]
+    fn a_live_session_that_waits_waits_again_for_the_same() {
+        let wait = restored(vec![event(EventKind::NodeAwaitingUser, asks())]).unwrap();
+        assert_eq!(declared_again(&wait), asks());
+    }
+
+    #[test]
+    fn a_wait_lifted_before_the_death_is_not_restored() {
+        assert_eq!(restored(vec![died()]), None, "it never waited");
+        for lifts in [EventKind::NodeResumed, EventKind::NodeCompletionReleased] {
+            let waits = event(EventKind::NodeAwaitingUser, asks());
+            let lifted = event(lifts, json!({}));
+            assert_eq!(restored(vec![waits, lifted, died()]), None);
+        }
+    }
+
+    #[test]
+    fn a_wait_for_no_person_is_not_restored() {
+        let dialog = json!({ "id": "trust", "title": "t", "hint": "h", "summary": "s" });
+        for asked in [
+            json!({ "reason": "children_pending" }),
+            json!({ "cause": "harness_dialog", "message": "trust it?", "dialog": dialog }),
+        ] {
+            let waits = event(EventKind::NodeAwaitingUser, asked);
+            assert_eq!(restored(vec![waits, died()]), None);
+        }
+    }
+
+    #[test]
+    fn a_wait_a_dialog_covered_is_the_one_restored() {
+        let started = || event(EventKind::NodeStarted, json!({}));
+        let question = || event(EventKind::NodeAwaitingUser, asks());
+        let dialog = || {
+            let payload = json!({ "cause": "harness_dialog", "message": "trust it?" });
+            event(EventKind::NodeAwaitingUser, payload)
+        };
+        let resumed = || vec![question(), died(), started(), question(), dialog()];
+        for then in [vec![], vec![died()]] {
+            let log = [resumed(), then].concat();
+            assert_eq!(declared_again(&restored(log).unwrap()), asks());
+        }
+
+        // Once the person typed their answer to it in the terminal.
+        let typed = event(EventKind::NodeResumed, json!({ "source": "pty_enter" }));
+        let first = event(EventKind::RunStarted, json!({ "pipeline_name": "p" }));
+        let mut events = vec![first, started()];
+        assert_eq!(wait_under_dialog(&events, "a", 1), None);
+        events.extend(resumed());
+        assert!(!waits_since_before_its_start(&events, "a", 1));
+        events.push(typed);
+        let under = wait_under_dialog(&events, "a", 1).unwrap();
+        assert_eq!(declared_again(&under), asks());
+        // A person had it resumed: the journal says who.
+        let mut asked = asks();
+        asked["actor"] = json!({ "kind": "local_operator" });
+        events.push(event(EventKind::NodeAwaitingUser, asked));
+        assert!(waits_since_before_its_start(&events, "a", 1));
+        assert_eq!(wait_under_dialog(&events, "a", 1), None);
+    }
+
+    #[test]
+    fn a_wait_the_agent_declares_is_not_one_from_before_its_start() {
+        let started = |payload| event(EventKind::NodeStarted, payload);
+        let mut events = vec![
+            event(EventKind::RunStarted, json!({ "pipeline_name": "p" })),
+            started(json!({})),
+            event(EventKind::NodeAwaitingUser, asks()),
+        ];
+        assert!(!waits_since_before_its_start(&events, "a", 1), "launched");
+        let other = json!({ "cause": "declared", "message": "and now?" });
+        events.extend([
+            died(),
+            started(json!({})),
+            event(EventKind::NodeAwaitingUser, other),
+        ]);
+        assert!(!waits_since_before_its_start(&events, "a", 1), "resumed");
+    }
+
+    #[test]
+    fn each_item_of_a_collection_waits_again_for_its_own() {
+        let mut opened = event(
+            EventKind::CollectionStarted,
+            json!({ "region_id": "c", "total_items": 3, "entry": "a" }),
+        );
+        (opened.node_id, opened.iter) = (None, None);
+        let first = json!({ "cause": "declared", "message": "first?" });
+        let third = json!({ "cause": "declared", "message": "third?" });
+        let events = [
+            event(EventKind::RunStarted, json!({ "pipeline_name": "p" })),
+            opened,
+            of_lap(1, EventKind::NodeStarted, json!({})),
+            of_lap(2, EventKind::NodeStarted, json!({})),
+            of_lap(3, EventKind::NodeStarted, json!({})),
+            of_lap(1, EventKind::NodeAwaitingUser, first.clone()),
+            of_lap(3, EventKind::NodeAwaitingUser, third.clone()),
+            of_lap(1, EventKind::NodeInterrupted, json!({})),
+            of_lap(2, EventKind::NodeInterrupted, json!({})),
+        ];
+        let restored = |iter| wait_to_restore(&events, "a", iter).map(|w| declared_again(&w));
+        assert_eq!(restored(1), Some(first));
+        assert_eq!(restored(2), None);
+        assert_eq!(restored(3), Some(third), "alive, it still waits");
+    }
+
+    /// CORE-763: a « Reopen » whose harness is missing opened no session.
+    #[test]
+    fn a_reopening_given_up_leaves_the_wait_to_declare_again() {
+        let given_up = || {
+            let missing = json!({ "reason_code": "harness_binary_missing" });
+            event(EventKind::NodeInterrupted, missing)
+        };
+        let started = || event(EventKind::NodeStarted, json!({}));
+        let waits = event(EventKind::NodeAwaitingUser, asks());
+        let wait = restored(vec![waits, died(), given_up(), started(), given_up()]);
+        assert_eq!(wait.map(|wait| declared_again(&wait)), Some(asks()));
+    }
+
+    /// CORE-763: nor did a Reprise whose session could not start.
+    #[test]
+    fn a_reprise_given_up_leaves_the_wait_to_declare_again() {
+        let mut aside = event(
+            EventKind::RunSetAside,
+            json!({ "runner": "r1", "nodes": [{ "node_id": "a", "iter": 1 }] }),
+        );
+        (aside.node_id, aside.iter) = (None, None);
+        for code in ["harness_binary_missing", "resume_failed"] {
+            let given_up = event(EventKind::NodeInterrupted, json!({ "reason_code": code }));
+            for started in [None, Some(event(EventKind::NodeStarted, json!({})))] {
+                let mut log = vec![event(EventKind::NodeAwaitingUser, asks()), aside.clone()];
+                log.extend(started);
+                log.push(given_up.clone());
+                let wait = restored(log);
+                assert_eq!(wait.map(|w| declared_again(&w)), Some(asks()), "{code}");
+            }
         }
     }
 

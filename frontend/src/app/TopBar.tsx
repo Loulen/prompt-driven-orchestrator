@@ -159,7 +159,7 @@ function NewRunButton({ onNewRun }: { onNewRun: () => void }) {
   );
 }
 
-/** Settings, with what the extensions' pages there ask attention for (contract 1.9). */
+/** Settings, with what the extensions' pages there ask attention for (contract 1.10). */
 function SettingsButton({ open, onClick }: { open: boolean; onClick: () => void }) {
   const { count, detail } = useSettingsAttention();
   return (

@@ -8,12 +8,14 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::provided_runner::{
-    agent_fixture_with, create_run, events, runner_worktree, wait_for, wait_node, worktree,
+    agent_fixture_with, create_run, events, run_state, runner_worktree, wait_for, wait_node,
+    worktree,
 };
 use crate::provided_runner_resume_point::{
     asks_with_its_resume_point, completes, holds_a_conversation, lose_the_runner, on_two_runners,
     post, project_dir, until, waiting_with_its_resume_point, RUNNER_B,
 };
+use crate::provided_runner_set_aside::first_message;
 use crate::test_extension::runners::RUNNER;
 
 /// Where the embedded Runner's `claude` keeps the conversations of `dir`.
@@ -52,7 +54,7 @@ async fn a_node_relaunched_on_the_embedded_runner_resumes_its_conversation_from_
     assert_eq!(body["mechanism"], "reattach", "{body}");
     assert!(body.get("reason").is_none(), "{body}");
 
-    let run = wait_node(&f.daemon, &run_id, "w", "running").await;
+    let run = run_state(&f.daemon, &run_id).await;
     assert!(
         run.get("runner").is_none(),
         "on the embedded Runner: {run:#}"
@@ -101,6 +103,42 @@ async fn a_recover_looks_for_the_conversation_in_the_mirror_before_the_run_moves
 #[tokio::test]
 async fn a_retry_of_a_node_whose_session_died_before_its_runner_was_lost_resumes_too() {
     died_then_lost_resumes_on_b("retry").await;
+}
+
+/// Resumed where its untracked file is, it waits for what is typed.
+const ASKS_AND_STILL_WAITS: &str = "if [ -f untracked.txt ]; then cat >> told; \
+     else echo 'work in progress' > untracked.txt; \
+     while [ ! -f ASK ]; do sleep 0.05; done; \
+     pdo wait-user --message 'which colour?' --option blue --option green; sleep 600; fi";
+
+/// It waited for a person when its Runner was lost: its new Tentative still
+/// does, with the same question (CORE-563).
+#[tokio::test]
+async fn a_node_that_waited_when_its_runner_was_lost_still_waits_once_relaunched() {
+    let f = agent_fixture_with(|setup| {
+        on_two_runners(setup);
+        setup.tmux_cmd = Some(ASKS_AND_STILL_WAITS.to_string());
+    })
+    .await;
+    let run_id = create_run(&f.daemon).await;
+    let clone = waiting_with_its_resume_point(&f, &run_id, true).await;
+    lose_the_runner(&f, &run_id, &clone).await;
+
+    let body = recover(&f.daemon, &run_id).await;
+    assert_eq!(body["mechanism"], "reattach", "{body}");
+    let first = first_message(&f, &run_id).await;
+    assert!(first.contains("was lost"), "{first}");
+    assert!(first.contains("nobody answered yet"), "{first}");
+    assert!(!first.contains("carry on"), "{first}");
+    let run = run_state(&f.daemon, &run_id).await;
+    assert_eq!(run["runner"], RUNNER_B, "{run:#}");
+    let node = &run["nodes"]["w"];
+    assert_eq!(node["status"], "awaiting_user", "{run:#}");
+    assert_eq!(node["awaiting"]["message"], "which colour?", "{run:#}");
+    assert_eq!(node["awaiting"]["options"], json!(["blue", "green"]));
+    let log = events(&f.daemon, &run_id).await;
+    let started = log.iter().rfind(|e| e["kind"] == "node_started").unwrap();
+    assert_eq!(started["payload"]["attempt"], 2, "{started:#}");
 }
 
 /// `w`'s session dies on [`RUNNER`], then [`RUNNER`] is lost; `gesture`
@@ -164,7 +202,7 @@ async fn died_then_lost_resumes_on_b(gesture: &str) {
     assert_eq!(body["mechanism"], "reattach", "{body}");
     assert!(body.get("reason").is_none(), "{body}");
 
-    let run = wait_node(&f.daemon, &run_id, "w", "running").await;
+    let run = run_state(&f.daemon, &run_id).await;
     assert_eq!(run["runner"], RUNNER_B, "{run:#}");
     let on_b = runner_worktree(&f.daemon, &run_id).await;
     until("the conversation on B", Duration::from_secs(10), || {

@@ -12,6 +12,7 @@ mod fake_link;
 mod first_report;
 mod frame_limit;
 mod harness_versions;
+mod moved_conversation;
 mod outputs_relay;
 mod port_open;
 mod private_dir;

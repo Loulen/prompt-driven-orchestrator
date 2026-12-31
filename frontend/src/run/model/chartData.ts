@@ -13,10 +13,25 @@ export interface ChartSpec {
   title?: string;
 }
 
-/** Most slices a pie can carry and stay legible on a phone. */
-export const MAX_PIE_SLICES = 8;
-/** Most series the palette tells apart. */
-export const MAX_SERIES = 6;
+/**
+ * Series colours: the accent, then the design system's status hues, without
+ * `--color-st-done`: the Classic Theme gives it the accent's value.
+ */
+export const SERIES_TOKENS = [
+  "--color-accent",
+  "--color-st-running",
+  "--color-st-await",
+  "--color-st-failed",
+  "--color-st-blocked",
+  "--color-st-skipped",
+] as const;
+/** Slice colours of a pie: the series colours, then one more. */
+export const PIE_TOKENS = [...SERIES_TOKENS, "--color-ink-2"] as const;
+
+/** Most series a chart can carry: one colour each. */
+export const MAX_SERIES = SERIES_TOKENS.length;
+/** Most slices a pie can carry: one colour each. */
+export const MAX_PIE_SLICES = PIE_TOKENS.length;
 
 /**
  * Whether a chart the agent described can be drawn: one value per label in

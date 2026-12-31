@@ -183,11 +183,10 @@ export function useNewRunState(open: boolean) {
   const [settings, setSettings] = useState<InstanceSettings | null>(null);
   const [settingsFailed, setSettingsFailed] = useState(false);
   const [sandbox, setSandbox] = useState<string>("");
-  // Harness (#551/#452). `harness` is the selector value in BOTH modes: `""` = "the user
-  // did not choose" (inherit), or a concrete harness name. Seeded to `""` (asserts
-  // nothing) synchronously — the inherited default is only ever the inherit option's
-  // LABEL, never copied into the field (the #452 prefill trap). `""` omits the key from
-  // the request, the only value that lets the daemon resolve its own default.
+  // Harness (#551/CORE-657). `harness` is the bare harness an edited Trigger stored
+  // (`--harness`), no longer a selector's value: `""` for a Run, a new Trigger, or once
+  // the row « Agent » was used. `""` omits the key from the request (`null` on a
+  // Trigger's), the only value that lets the daemon resolve its own default.
   const [harness, setHarness] = useState<string>("");
   const [agentChoice, setAgentChoice] = useState<AgentChoice>({ mode: "inherit" });
   // #669/ADR-0062: the Run tier of the skills selection (a Trigger stores the same

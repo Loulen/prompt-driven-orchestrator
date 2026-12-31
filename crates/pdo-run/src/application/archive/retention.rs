@@ -45,10 +45,12 @@ struct Line {
 /// What archiving `runs` together would lose, by Run, those whose work is
 /// retained left out: in the daemon's repositories, and in the clone of a
 /// provided Runner ([`super::runner_clone`]). Empty: every work is retained.
-/// Costly (git, a Runner's answer): from a route or a task.
+/// Costly (git, a fetch, a Runner's answer): from a route or a task.
 pub(super) async fn losses(state: &Runs, runs: &[&RunState]) -> Vec<RunLoss> {
     let (mut losses, clones) = tokio::join!(
-        repository_losses(state, runs),
+        // Boxed: its future must not weigh on the stack of the archive's
+        // callers (a debug build's small one).
+        Box::pin(super::refresh::refreshed_losses(state, runs)),
         super::runner_clone::clone_losses(state, runs)
     );
     for (run_id, loss) in clones {
@@ -63,8 +65,9 @@ pub(super) async fn losses(state: &Runs, runs: &[&RunState]) -> Vec<RunLoss> {
     losses
 }
 
-/// What archiving `runs` would lose in the daemon's repositories.
-async fn repository_losses(state: &Runs, runs: &[&RunState]) -> Vec<RunLoss> {
+/// What archiving `runs` would lose in the daemon's repositories, as their
+/// refs are now.
+pub(super) async fn repository_losses(state: &Runs, runs: &[&RunState]) -> Vec<RunLoss> {
     let archived: Vec<String> = runs.iter().map(|run| run.run_id.clone()).collect();
     let plans: Vec<(String, Vec<Vec<Line>>)> = runs
         .iter()

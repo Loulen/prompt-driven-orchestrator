@@ -21,7 +21,7 @@ export interface RunPayloadInput {
   autoName: boolean;
   runName: string;
   sandbox: string;
-  /** #551: the harness selector value — `""` (inherit) or a concrete name. */
+  /** #551: the bare harness an edited Trigger stored, `""` for none (CORE-657). */
   harness: string;
   /** #669: the Run tier of the skills selection. Empty ⇒ the key is omitted. */
   skills?: SkillRef[];
@@ -111,7 +111,7 @@ export interface TriggerPayloadInput {
   allowOverlap: boolean;
   maxConcurrent: string;
   sandbox: string;
-  /** #551: the harness selector value — `""` (inherit) or a concrete name. */
+  /** #551: the bare harness an edited Trigger stored, `""` for none (CORE-657). */
   harness: string;
   /** What the row « Agent » names: every fired Run's own tier. */
   agentChoice: AgentChoice;

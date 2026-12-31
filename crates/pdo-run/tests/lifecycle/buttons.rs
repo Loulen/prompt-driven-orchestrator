@@ -314,6 +314,76 @@ edges:
     );
 }
 
+/// « Reopen » takes the conversation up again (CORE-763); Retry still leaves it.
+#[tokio::test]
+async fn node_retry_of_an_interrupted_node_starts_afresh_though_its_conversation_is_held() {
+    const HELD: &str = "9d3c3a61-0000-4000-8000-000000000014";
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let build = Build {
+        home: Some(home.path().to_path_buf()),
+        ..Build::default()
+    };
+    let state = build_with(tmp.path().to_path_buf(), None, build).await;
+    write_pipeline_with_consumer(tmp.path(), "p");
+    let run_id = "retry-held";
+    let working_dir = worktree_dir_for_run(tmp.path(), run_id);
+    std::fs::create_dir_all(&working_dir).unwrap();
+    let encoded = pdo_harness::domain::claude_transcript::encode_working_dir(&working_dir);
+    let project = home.path().join(".claude/projects").join(encoded);
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join(format!("{HELD}.jsonl")), "{}\n").unwrap();
+
+    let node = |id: &str| {
+        serde_json::json!({ "id": id, "node_type": "agent", "isolated_worktree": false,
+                            "inputs": [], "outputs": [] })
+    };
+    let run = serde_json::json!({
+        "pipeline_name": "p",
+        "node_defs": [node("worker"), node("consumer")],
+        "edges": [{ "source": { "node": "worker", "port": "result" },
+                    "target": { "node": "consumer", "port": "feed" } }],
+    });
+    let started = serde_json::json!({
+        "node_type": "agent", "harness": "claude", "session_id": HELD, "attempt": 1,
+    });
+    let dead = serde_json::json!({ "reason": "session_died: gone", "reason_code": "session_died" });
+    use event_log::EventKind::{NodeCompleted, NodeInterrupted, NodeStarted, RunStarted};
+    for (kind, node, payload) in [
+        (RunStarted, None, Some(run)),
+        (NodeStarted, Some("consumer"), Some(started.clone())),
+        (NodeCompleted, Some("consumer"), None),
+        (NodeStarted, Some("worker"), Some(started)),
+        (NodeInterrupted, Some("worker"), Some(dead)),
+    ] {
+        let event = seed_event(run_id, kind, node, node.map(|_| 1), payload);
+        append_event(&state, &event).await.unwrap();
+    }
+
+    let retry = Request::builder()
+        .method("POST")
+        .uri(format!("/runs/{run_id}/nodes/worker/retry"))
+        .body(Body::empty())
+        .unwrap();
+    let resp = build_router(state.clone()).oneshot(retry).await.unwrap();
+    let status = resp.status();
+    let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let answer: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(answer["iter"], 2, "{answer}");
+    let invalidated = answer["invalidated"].as_array().unwrap();
+    assert!(invalidated.iter().any(|v| v == "consumer"), "{answer}");
+
+    let events = load_events(&state.db, run_id).await.unwrap();
+    let again = events.iter().rfind(|e| {
+        e.kind == NodeStarted && e.node_id.as_deref() == Some("worker") && e.iter == Some(2)
+    });
+    let session = &again.expect("a new iteration").payload.as_ref().unwrap()["session_id"];
+    assert_ne!(session, HELD, "a new agent, not the held conversation");
+}
+
 #[tokio::test]
 async fn node_retry_stops_running_node_first() {
     let tmp = tempfile::tempdir().unwrap();

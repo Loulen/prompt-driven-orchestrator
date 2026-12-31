@@ -11,7 +11,7 @@ import { useWhyNotOnRun } from "../store/gestureRightsStore";
  * can carry it has a free place. Neutral (nobody has to act), the hourglass
  * of a node waiting for a place; Stop ends it without starting anything, and
  * the Runs behind it move up. When the Runner provider says why it waits
- * (contract 1.9), its words replace the banner's, with a button toward its link.
+ * (contract 1.10), its words replace the banner's, with a button toward its link.
  */
 export default function WaitingForRunnerBanner({ run, onStopped }: { run: RunState | null; onStopped?: () => void }) {
   const whyNot = useWhyNotOnRun(run?.run_id);

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use pdo_workspace::adapters::git::clone::{clone_full, clone_shallow, ls_remote, CloneError};
 use pdo_workspace::adapters::git::fetch::fetch_remotes;
+use pdo_workspace::application::FETCH_TIMEOUT;
 use pdo_workspace::domain::branches::FetchErrorKind;
 use pdo_workspace::domain::clone::{is_credential_refusal, CloneFailure};
 
@@ -142,14 +143,17 @@ async fn two_remotes_on_two_hosts_are_each_read_with_their_own_credentials() {
         remote_fetch("origin", &for_first),
         remote_fetch("second", &for_second),
     ];
-    assert_eq!(fetch_remotes(&work, &own).await, [None, None]);
+    assert_eq!(
+        fetch_remotes(&work, &own, FETCH_TIMEOUT).await,
+        [None, None]
+    );
 
     // The first's credentials open nothing on the second's host.
     let shared = [
         remote_fetch("origin", &for_first),
         remote_fetch("second", &for_first),
     ];
-    let outcomes = fetch_remotes(&work, &shared).await;
+    let outcomes = fetch_remotes(&work, &shared, FETCH_TIMEOUT).await;
     assert_eq!(outcomes[0], None, "origin is read whatever second answers");
     assert_eq!(
         outcomes[1].as_ref().map(|e| e.kind),

@@ -157,8 +157,11 @@ pub struct ResumeCommand {
     #[serde(default)]
     pub session_env: Vec<(String, String)>,
     /// What the resumed agent reads first, as its harness's positional
-    /// prompt (ADR-0133: why it resumes on another Runner); `None` for a
-    /// plain resume.
+    /// prompt (ADR-0133): that its session was resumed, in place or on another
+    /// Runner, what may be gone, and whether it carries on or still waits for a
+    /// person. Set by `recover_node` and by the Reprise of a Run set aside;
+    /// `None` only when a person opens the terminal of a dead session. A
+    /// harness whose resume template has no `{prompt}` hole drops it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }

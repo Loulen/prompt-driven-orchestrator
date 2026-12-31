@@ -77,7 +77,7 @@
 //!   count it is handed, and the path of its deep link (0.45,
 //!   `#/ext/test/stats/tab/<path>`), and `Exploding`, a tab that throws; `settings/page`
 //!   (0.9): `SettingsPage`, which shows its deep link's path; its counter
-//!   (contract 1.9, `attention.rs`) marks it in the Settings.
+//!   (contract 1.10, `attention.rs`) marks it in the Settings.
 //! - `runs/empty` (0.11): `RunsEmptyNote`, a line naming itself as the test
 //!   extension's (never a reason it cannot know), and a Copy button through
 //!   `copyToClipboard` of `@pdo/extension-ui`.

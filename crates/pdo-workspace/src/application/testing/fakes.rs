@@ -41,6 +41,8 @@ pub struct FakeGit {
     held: Mutex<Vec<(PathBuf, String)>>,
     /// The URLs of the submodules of every repository.
     submodules: Mutex<Vec<String>>,
+    /// How long each fetch was given, in order.
+    bounds: Mutex<Vec<std::time::Duration>>,
     /// The clones wait for their cancel instead of ending.
     hold: std::sync::atomic::AtomicBool,
 }
@@ -68,6 +70,10 @@ impl FakeGit {
     }
     pub fn fetched(&self) -> Vec<String> {
         self.fetched.lock().unwrap().clone()
+    }
+    /// How long each fetch was given, in order.
+    pub fn bounds(&self) -> Vec<std::time::Duration> {
+        self.bounds.lock().unwrap().clone()
     }
     pub fn moved(&self) -> Vec<String> {
         self.moved.lock().unwrap().clone()
@@ -143,7 +149,9 @@ impl Git for FakeGit {
         &'a self,
         repo: &'a Path,
         remotes: &'a [RemoteFetch],
+        within: std::time::Duration,
     ) -> BoxFuture<'a, Vec<Option<FetchError>>> {
+        self.bounds.lock().unwrap().push(within);
         self.fetched
             .lock()
             .unwrap()

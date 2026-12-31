@@ -259,6 +259,18 @@ mod tests {
     }
 
     #[test]
+    fn a_wait_left_open_by_a_run_that_ended_does_not_last_until_its_archive() {
+        let mut archived = event("18:00", EventKind::RunArchived, "chat", Value::Null);
+        archived.node_id = None;
+        let events = [
+            event("10:00", EventKind::NodeStarted, "chat", Value::Null),
+            awaiting("10:01", "chat", AWAITING_CAUSE_DECLARED),
+            archived,
+        ];
+        assert_eq!(waited(&events, "chat"), 0.0);
+    }
+
+    #[test]
     fn the_three_readings_split_one_wall_clock_in_two() {
         let reading = DurationReading::new(Some(10.0 * MIN), 3.0 * MIN, None);
         assert_eq!(reading.total, Some(10.0 * MIN));

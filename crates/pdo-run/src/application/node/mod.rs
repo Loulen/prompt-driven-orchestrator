@@ -4,6 +4,7 @@
 
 pub mod declared_env;
 pub mod extension_launch;
+pub(crate) mod harness_binary;
 pub mod io;
 pub mod late_launch;
 pub mod launch;
@@ -15,8 +16,10 @@ pub mod project_tiers;
 pub mod prompt;
 pub mod reap;
 pub mod reattach;
+pub mod reentry;
 pub mod resumed_launch;
 pub mod spawn;
 pub mod stop_at_work;
 pub mod transcript;
 pub mod transcript_mirror;
+pub(crate) mod wait_again;

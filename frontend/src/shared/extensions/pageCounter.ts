@@ -89,7 +89,7 @@ export interface CounterSum {
 }
 
 /**
- * The counters of the pages of `settings/page` (contract 1.9), summed: what the
+ * The counters of the pages of `settings/page` (contract 1.10), summed: what the
  * Settings' icon shows. A page that declares none, or whose read fails, counts for 0.
  */
 export function useSettingsAttention(): CounterSum {

@@ -22,6 +22,9 @@ impl Review {
     /// session (agent) decides as itself (its headers name it in `session`
     /// when an extension identified the caller); the Review page decides as
     /// `by`, or `user`. The event carries the caller's `actor` (CORE-63).
+    ///
+    /// A comment being sent is waited for, as [`reply`](Review::reply) does
+    /// (CORE-696).
     pub async fn decide(
         &self,
         actor: &Actor,
@@ -36,6 +39,7 @@ impl Review {
             &operations::on_comment(decision.action(), run_id, comment_id),
         )
         .await?;
+        self.announcements.settled(run_id, comment_id).await;
         let run = self.run(run_id).await?;
         let comment = find_comment(&run, comment_id)?.clone();
         let by = match session_node(actor, session) {

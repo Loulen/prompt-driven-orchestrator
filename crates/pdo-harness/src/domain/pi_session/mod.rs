@@ -97,8 +97,8 @@ pub fn session_dir_name(working_dir: &Path) -> String {
 /// line, `{"type":"session",…}`) rewritten, every other byte kept. pi refuses a
 /// session whose `cwd` does not exist (measured 2026-12-08), so a conversation
 /// resumed under another working directory (another Runner's clone, ADR-0133)
-/// says the new one. A text whose first line is no session header is returned
-/// unchanged.
+/// says the new one. A text whose first line is no session header, or already
+/// says `working_dir`, is returned unchanged.
 pub fn with_working_dir(text: &[u8], working_dir: &Path) -> Vec<u8> {
     let end = text.iter().position(|b| *b == b'\n').unwrap_or(text.len());
     let Ok(mut header) = serde_json::from_slice::<serde_json::Value>(&text[..end]) else {
@@ -110,9 +110,13 @@ pub fn with_working_dir(text: &[u8], working_dir: &Path) -> Vec<u8> {
     if fields.get("type").and_then(|t| t.as_str()) != Some("session") {
         return text.to_vec();
     }
+    let cwd = working_dir.to_string_lossy();
+    if fields.get("cwd").and_then(|c| c.as_str()) == Some(&*cwd) {
+        return text.to_vec();
+    }
     fields.insert(
         "cwd".to_string(),
-        serde_json::Value::String(working_dir.to_string_lossy().into_owned()),
+        serde_json::Value::String(cwd.into_owned()),
     );
     let Ok(line) = serde_json::to_vec(&header) else {
         return text.to_vec();
@@ -389,6 +393,11 @@ mod tests {
             Some("{\"type\":\"message\",\"cwd\":\"/runner-a/wt\"}")
         );
         assert!(moved.ends_with('\n'));
+        // There already: not a byte changes, the order of its fields included.
+        assert_eq!(
+            with_working_dir(text, Path::new("/runner-a/wt")),
+            text.to_vec()
+        );
         // No header: nothing to move.
         let body = b"{\"type\":\"message\"}\n";
         assert_eq!(with_working_dir(body, Path::new("/b")), body.to_vec());

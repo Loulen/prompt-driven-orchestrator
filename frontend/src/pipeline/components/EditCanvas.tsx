@@ -12,6 +12,7 @@ import type { LibraryEntry } from "../model/library";
 import type { LibraryPipelineEntry } from "../api/libraryPipelines";
 import RunShellModal from "../../session/components/RunShellModal";
 import RetryAllConfirmModal from "../../run/components/runsList/RetryAllConfirmModal";
+import { useActiveRunState } from "../store/useActiveRunState";
 import { useCanvasNodePlay } from "../store/useCanvasNodePlay";
 import { useRegionSelectionClearsCards } from "../store/useRegionSelectionClearsCards";
 import { useCanvasChildRuns } from "../store/useCanvasChildRuns";
@@ -49,6 +50,7 @@ import { useCanvasScale } from "../store/useCanvasScale";
 import { useCanvasRunActions } from "../store/useCanvasRunActions";
 import { useCanvasWiring } from "../store/useCanvasWiring";
 import { useCanvasNodeDragStop } from "../store/useCanvasNodeDragStop";
+import { useDrawnNodes } from "../store/useDrawnNodes";
 import { useRunEditing } from "../store/useRunEditing";
 import FinishEditingConfirmModal from "./FinishEditingConfirmModal";
 import { EditNode } from "./EditNode";
@@ -139,11 +141,7 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
     setSelection,
   });
 
-  // Only apply live run status when the active tab is the run-scoped tab
-  // matching the currently loaded RunState — otherwise (template pipelines,
-  // or a different run) every node stays "pending".
-  const activeRunState =
-    tab?.runId && runState && tab.runId === runState.run_id ? runState : null;
+  const { activeRunState, endedOn } = useActiveRunState(tab, runState);
 
   // #315 / ADR-0085: an archived Run, or a Run followed in « pilotage », is
   // read-only: selection and inspection stay, every mutation is off (drag,
@@ -178,9 +176,9 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
   const cards = useMemo(
     () =>
       pipeline
-        ? deriveEditNodes(pipeline, activeRunState, agentProfileIds, agentProfiles, editingRun).map(withPlay).map(withChildren)
+        ? deriveEditNodes(pipeline, activeRunState, agentProfileIds, agentProfiles, editingRun, endedOn).map(withPlay).map(withChildren)
         : [],
-    [pipeline, activeRunState, agentProfileIds, agentProfiles, editingRun, withPlay, withChildren],
+    [pipeline, activeRunState, agentProfileIds, agentProfiles, editingRun, endedOn, withPlay, withChildren],
   );
   const { shown, cards: compactCards, placed, shift } = useCanvasCompaction(tab, pipeline, cards, activeRunState == null, shiftRef);
   const derivedNodes = useMemo(() => {
@@ -201,9 +199,7 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
   }, [shown, compactCards, placed, activeRunState, editingRun]);
   const derivedEdges = useMemo(() => (shown ? deriveEditEdges(shown, activeRunState) : []), [shown, activeRunState]);
 
-  useEffect(() => {
-    setNodes(derivedNodes);
-  }, [derivedNodes, setNodes]);
+  useDrawnNodes(derivedNodes, setNodes);
 
   useEffect(() => {
     setEdges(derivedEdges);

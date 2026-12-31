@@ -1,6 +1,6 @@
 /**
  * The Settings' icon shows what the pages of `settings/page` ask attention for
- * (contract 1.9): the sum of their counters, named in its accessible name.
+ * (contract 1.10): the sum of their counters, named in its accessible name.
  */
 
 import { render, screen, waitFor } from "@testing-library/react";

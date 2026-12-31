@@ -229,10 +229,10 @@ async fn a_teardown_a_stopped_daemon_did_not_do_resumes_at_its_next_boot() {
     let _ = std::fs::remove_dir_all(durable(&second, &run_id));
 }
 
-/// The next start marks the node `interrupted` in the background: the page of
-/// the Run must not show it running for ever.
+/// The page of the Run must not show its node running for ever: it reads
+/// `stopped` as soon as the Run is archived, and still after a restart.
 #[tokio::test]
-async fn a_run_archived_with_a_live_node_shows_it_interrupted_after_a_restart() {
+async fn a_run_archived_with_a_live_node_shows_it_stopped() {
     let root = tempfile::tempdir().unwrap();
     write_pipeline(root.path(), "solo", &solo_pipeline_yaml("solo", false)).unwrap();
     git_init(root.path()).unwrap();
@@ -248,11 +248,13 @@ async fn a_run_archived_with_a_live_node_shows_it_interrupted_after_a_restart() 
     )
     .await;
     assert_eq!(code, 200, "{body}");
+    let run = first.get_json(&format!("/runs/{run_id}")).await;
+    assert_eq!(run["nodes"]["worker"]["status"], "stopped", "{run}");
     first.teardowns_settled().await;
     drop(first);
 
     let second = TestDaemon::spawn_at(root.path()).await.unwrap();
-    wait_node_status(&second, &run_id, "worker", "interrupted").await;
+    wait_node_status(&second, &run_id, "worker", "stopped").await;
     wait_run_status(&second, &run_id, "archived").await;
     let _ = std::fs::remove_dir_all(durable(&second, &run_id));
 }

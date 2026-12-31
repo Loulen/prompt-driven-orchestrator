@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useEditStore } from "../pipeline/store/editStore";
+import { askCenterSoon } from "../pipeline/store/centerAsk";
 import { useNodeLinkFocus } from "../run/store/nodeLinkFocus";
 import { fetchRun } from "../run/api/runs";
 import type { RunState } from "../shared/generated/RunState";
 import { dismissTransientOverlays } from "../lib/overlays";
-import { formatDeepLink, parseRunLink, parseRunTarget, usePages } from "../shared/extensions/deepLink";
+import { parseRunLink, parseRunTarget, usePages } from "../shared/extensions/deepLink";
 import { ApiError } from "../shared/http/client";
 import { toast } from "../shared/ui/toast";
-import { writeAddress } from "./useSelectionAddress";
+import { giveAddressBack } from "./useSelectionAddress";
 import { listenToAddress } from "./addressListener";
 
 /**
@@ -45,6 +46,7 @@ export function useRunLink(
       if (!target) return;
       const { runId, nodeId, iter } = target;
       const attempt = ++latest;
+      const stillAsked = askCenterSoon();
       let failure: string | null = null;
       let run: RunState | null = null;
       try {
@@ -56,6 +58,8 @@ export function useRunLink(
             : `Run “${runId}” can't be opened: ${cause instanceof Error ? cause.message : String(cause)}`;
       }
       if (attempt !== latest || parseRunLink(window.location.hash) !== runId) return;
+      // Something else asked for meanwhile, still opening: the link is given up.
+      if (!stillAsked()) return giveAddressBack(addressRef.current());
       if (failure === null) {
         usePages.setState({ open: null, requested: null });
         dismissTransientOverlays();
@@ -67,9 +71,7 @@ export function useRunLink(
         return;
       }
       toast(failure, "error");
-      const open = usePages.getState().open;
-      const back = open ? formatDeepLink(open.extension, open.location, open.path) : addressRef.current();
-      writeAddress(back, "replace");
+      giveAddressBack(addressRef.current());
     };
     void follow();
     const stop = listenToAddress(follow);
@@ -116,6 +118,9 @@ export function useLinkedNodeSelection(
   const openNodeLink = useNodeLinkFocus((s) => s.open);
   return useCallback(
     (nodeId, iter, runId) => {
+      // Another Run took the center while this one opened: the node is not of its tab.
+      const { openTabs, activeTabId } = useEditStore.getState();
+      if (openTabs.find((t) => t.id === activeTabId)?.runId !== runId) return;
       closeInfo(false);
       setSelection({ kind: "node", id: nodeId });
       openNodeLink(runId, nodeId, iter);

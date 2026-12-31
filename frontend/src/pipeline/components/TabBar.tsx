@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { BadgeCheck, MessagesSquare, Save } from "lucide-react";
 import { usePageMode } from "../../hooks/usePageMode";
 import { useEditStore } from "../store/editStore";
+import { useTabRuns } from "../store/useTabRuns";
 import { hasUnsavedWork, isTabLocked } from "../store/editState";
 import type { OpenPipeline } from "../store/editState";
 import ConfirmCloseTabsModal from "./ConfirmCloseTabsModal";
@@ -120,11 +121,9 @@ export default function TabBar({
 
   // The app's Runs leave the sessions out: they are read while a tab shows one.
   const sessionOpen = openTabs.some((tab) => tab.runId != null && isSessionPipeline(tab.pipeline));
-  const tabRuns = useListedSessions(runs, sessionOpen ? "shown" : SESSIONS_HIDDEN);
+  const runsById = useTabRuns(openTabs, useListedSessions(runs, sessionOpen ? "shown" : SESSIONS_HIDDEN));
 
   if (openTabs.length === 0 && pageTabCount === 0) return null;
-
-  const runsById = new Map(tabRuns.map((r) => [r.run_id, r]));
 
   return (
     <>

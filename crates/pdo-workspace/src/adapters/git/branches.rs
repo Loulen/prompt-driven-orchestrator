@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::domain::branches::{parse_branch_refs, BranchEntry, BranchList};
 
-use super::repository::last_fetch_at;
+use super::fetch_head::last_fetch_at;
 
 /// The configured remote names, longest first so stripping a remote's `<name>/`
 /// prefix off a tracking ref is unambiguous even when a remote name itself

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { X } from "lucide-react";
 import { IconButton } from "./kit";
+import { markFocusGivenBack } from "./kit/focusGivenBack";
 import { useIsBehind } from "../lib/behindLayer";
 import { useForegroundSurface } from "../lib/useForegroundSurface";
 
@@ -98,6 +99,9 @@ interface Props {
  * Escape on `document` or on its elements, and calls `preventDefault()`, keeps the shell open.
  * The Escape the shell handles is itself `preventDefault()`ed, so a dialog its host opens on
  * that keystroke stays up. Behind New Run (`useIsBehind`), Escape is not its own.
+ *
+ * Closed with the focus in it, it gives the focus back to what opened it: a dialog it was
+ * opened over (New Run) hears Escape and Ctrl+Enter again.
  */
 export default function FullWindowShell({
   title,
@@ -126,6 +130,8 @@ export default function FullWindowShell({
   // (CORE-425); not an enlargeable surface itself.
   const behind = useIsBehind();
   useForegroundSurface({ kind: "screen", layer: "modal", shown: () => !behind });
+  const layerRef = useRef<HTMLDivElement>(null);
+  useFocusReturn(layerRef);
   useEffect(() => {
     if (behind) return;
     const onKey = (event: KeyboardEvent) => {
@@ -230,7 +236,7 @@ export default function FullWindowShell({
     // CORE-183: under the top bar, never over it — its command field, its icons and the
     // account stay on screen and usable while a surface is open. Under the extensions'
     // application banners too (`app/banner`, `--h-appbanner`), which stay visible.
-    <div className="fixed inset-x-0 top-[calc(var(--h-topbar)+var(--h-appbanner,0px))] bottom-0 z-50 bg-surface-1" data-testid={`${testId}-layer`}>
+    <div ref={layerRef} className="fixed inset-x-0 top-[calc(var(--h-topbar)+var(--h-appbanner,0px))] bottom-0 z-50 bg-surface-1" data-testid={`${testId}-layer`}>
       <div className="relative flex h-[calc(100dvh/var(--app-zoom,1)_-_var(--h-topbar)_-_var(--h-appbanner,0px))] w-[calc(100vw/var(--app-zoom,1))] flex-col bg-surface-2" data-testid={testId}>
         <header
           className="flex h-(--h-topbar) shrink-0 items-center gap-3 border-b border-line bg-surface-1 pr-2 pl-3"
@@ -302,24 +308,32 @@ function useScrollFade(
   return { maskImage: mask, WebkitMaskImage: mask };
 }
 
-/** The frame of the secondary panel: under the header, title + actions + Escape hint + ✕. */
-function SecondaryPanel({ drawer }: { drawer: ShellDrawer }) {
-  const panelRef = useRef<HTMLElement>(null);
-  // Focus return (#944): the element focused when the panel mounted is its opener (the
-  // trigger clicked or activated from the keyboard). When the panel goes — ✕, Escape or the
-  // toggle — focus goes back to it, unless the user has already moved it elsewhere or the
-  // opener is gone (tab change, programmatic entry from another surface).
+/**
+ * Focus return (#944, CORE-705): the element focused when the layer mounted is its opener (the
+ * trigger clicked or activated from the keyboard). When the layer goes — ✕, Escape or a
+ * toggle — focus goes back to it, unless the user has already moved it elsewhere or the
+ * opener is gone (tab change, programmatic entry from another surface).
+ */
+function useFocusReturn(layerRef: RefObject<HTMLElement | null>) {
   useEffect(() => {
-    const panel = panelRef.current;
+    const layer = layerRef.current;
     const opener = document.activeElement;
     return () => {
       if (!(opener instanceof HTMLElement) || !opener.isConnected) return;
-      if (panel?.contains(opener)) return;
+      if (layer?.contains(opener)) return;
       const active = document.activeElement;
-      if (active && active !== document.body && !panel?.contains(active)) return;
-      opener.focus();
+      if (active && active !== document.body && !layer?.contains(active)) return;
+      // Given back by code: the opener's tooltip stays shut.
+      markFocusGivenBack(opener);
+      opener.focus({ preventScroll: true });
     };
-  }, []);
+  }, [layerRef]);
+}
+
+/** The frame of the secondary panel: under the header, title + actions + Escape hint + ✕. */
+function SecondaryPanel({ drawer }: { drawer: ShellDrawer }) {
+  const panelRef = useRef<HTMLElement>(null);
+  useFocusReturn(panelRef);
 
   return (
     <aside

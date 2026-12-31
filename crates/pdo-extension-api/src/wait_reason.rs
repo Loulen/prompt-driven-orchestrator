@@ -23,7 +23,7 @@ pub struct WaitReason {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub link: Option<String>,
-    /// What the button toward `link` says on the Run's page (contract 1.9),
+    /// What the button toward `link` says on the Run's page (contract 1.10),
     /// « Open Runners »; « Open » without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]

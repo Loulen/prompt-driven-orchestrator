@@ -3758,7 +3758,7 @@ describe("NewRunModal — multi-repo (#465)", () => {
   });
 });
 
-describe("NewRunModal — harness selector (#551)", () => {
+describe("NewRunModal — harness (#551)", () => {
   function harnessSettings(overrides: Partial<InstanceSettings> = {}): InstanceSettings {
     return {
       session_cap: { effective: 20, source: "default", stored: null, env: null, default: 20 },
@@ -3785,66 +3785,6 @@ describe("NewRunModal — harness selector (#551)", () => {
     };
   }
 
-  /** #452 for the harness axis: the run selector NAMES the instance default on the inherit
-   *  option; it never copies it into the field. Assert on the OPTION TEXT (the muted hint)
-   *  and the presence of the concrete options — never that a concrete value was seeded (the
-   *  memory of #347/#452). #586: the picker is a custom sectioned dropdown, so open it. */
-  it("names the instance default on the inherit option without seeding the field", async () => {
-    vi.mocked(fetchSettings).mockResolvedValue(
-      harnessSettings({
-        default_harness: { effective: "opencode", source: "stored", stored: "opencode", env: null, default: null },
-      }),
-    );
-    vi.mocked(fetchPipelines).mockResolvedValue([makePipeline({ id: "p1", name: "P", scope: legacyScope("repo") })]);
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    renderModal();
-    // The closed trigger shows the inherit label — never the copied default value.
-    const trigger = await screen.findByTestId("harness-select");
-    expect(trigger).toHaveTextContent("Use instance default");
-    // Open it: the inherit row names what "" resolves to (the muted hint), and the
-    // embedded harnesses are offered as concrete options.
-    await user.click(trigger);
-    const inherit = await screen.findByTestId("harness-select-option-inherit");
-    await waitFor(() => expect(inherit).toHaveTextContent("opencode"));
-    expect(inherit).toHaveTextContent("Use instance default");
-    expect(screen.getByTestId("harness-select-option-claude")).toBeInTheDocument();
-    expect(screen.getByTestId("harness-select-option-opencode")).toBeInTheDocument();
-  });
-
-  it("names the claude floor when the instance sets no default", async () => {
-    vi.mocked(fetchSettings).mockResolvedValue(harnessSettings());
-    vi.mocked(fetchPipelines).mockResolvedValue([makePipeline({ id: "p1", name: "P", scope: legacyScope("repo") })]);
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    renderModal();
-    await user.click(await screen.findByTestId("harness-select"));
-    const inherit = await screen.findByTestId("harness-select-option-inherit");
-    await waitFor(() => expect(inherit).toHaveTextContent("claude"));
-    expect(inherit).toHaveTextContent("Use instance default");
-  });
-
-  it("passes the chosen harness to createRun", async () => {
-    vi.mocked(fetchSettings).mockResolvedValue(harnessSettings());
-    vi.mocked(fetchPipelines).mockResolvedValue([
-      makePipeline({ id: "p1", name: "Optional Pipeline", scope: legacyScope("repo"), prompt_required: false }),
-    ]);
-    renderModal();
-    await enterValidRepo();
-
-    // #586: open the custom dropdown and pick opencode (real timers keep userEvent
-    // simple; repo validation above already ran under fake timers).
-    vi.useRealTimers();
-    const user = userEvent.setup();
-    await user.click(await screen.findByTestId("harness-select"));
-    await user.click(await screen.findByTestId("harness-select-option-opencode"));
-
-    await waitFor(() => expect(screen.getByRole("button", { name: /^run/i })).toBeEnabled());
-    fireEvent.click(screen.getByRole("button", { name: /^run/i }));
-
-    await waitFor(() => {
-      expect(createRun).toHaveBeenCalledWith(expect.objectContaining({ harness: "opencode" }));
-    });
-  });
-
   it("omits the harness key when left on the inherit default", async () => {
     vi.mocked(fetchSettings).mockResolvedValue(harnessSettings());
     vi.mocked(fetchPipelines).mockResolvedValue([
@@ -3852,8 +3792,6 @@ describe("NewRunModal — harness selector (#551)", () => {
     ]);
     renderModal();
     await enterValidRepo();
-    // Leave the harness selector on "" (inherit) — never open it.
-    await screen.findByTestId("harness-select");
 
     vi.useRealTimers();
     await waitFor(() => expect(screen.getByRole("button", { name: /^run/i })).toBeEnabled());
@@ -3862,60 +3800,6 @@ describe("NewRunModal — harness selector (#551)", () => {
     await waitFor(() => expect(createRun).toHaveBeenCalled());
     // The Run names no harness — the daemon resolves through the instance default.
     expect(vi.mocked(createRun).mock.calls[0][0].harness).toBeUndefined();
-  });
-
-  it("round-trips a Trigger's harness and clears it to null on reset", async () => {
-    vi.mocked(fetchSettings).mockResolvedValue(harnessSettings());
-    vi.mocked(fetchPipelines).mockResolvedValue([
-      makePipeline({ id: "p1", name: "Auditor", scope: legacyScope("repo"), prompt_required: false }),
-    ]);
-    const trigger: Trigger = {
-      id: "trg-hns",
-      name: "Nightly",
-      pipeline_id: "p1",
-      pipeline_name: "Auditor",
-      target_repo: "/home/user/project",
-      source_branch: "dev",
-      input_template: "audit",
-      variables: {},
-      cron: "0 9 * * *",
-      guard_command: undefined,
-      overlap_policy: "skip",
-      harness: "opencode",
-      auto_name: true,
-      enabled: true,
-      next_fire_at: undefined,
-      last_fired_at: undefined,
-      last_outcome: undefined,
-    };
-    render(
-      <NewRunModal open={true} onClose={noop} onCreated={noop}
-        openIntent={{ kind: "edit-trigger", trigger }} />,
-    );
-
-    // #586: the closed trigger shows the Trigger's pinned harness by name.
-    const harnessTrigger = await screen.findByTestId("harness-select");
-    await waitFor(() => expect(harnessTrigger).toHaveTextContent("opencode"));
-
-    // Repo validation must resolve so Save is enabled.
-    await vi.advanceTimersByTimeAsync(500);
-    await waitFor(() => expect(validateRepo).toHaveBeenCalledWith("/home/user/project"));
-
-    // Reset to "use instance default" → the PATCH must clear it (null). Trigger mode
-    // exposes the inherit option; open the dropdown and pick it.
-    vi.useRealTimers();
-    const user = userEvent.setup();
-    await user.click(harnessTrigger);
-    await user.click(await screen.findByTestId("harness-select-option-inherit"));
-    await waitFor(() => expect(screen.getByTestId("save-trigger-button")).toBeEnabled());
-    fireEvent.click(screen.getByTestId("save-trigger-button"));
-
-    await waitFor(() => {
-      expect(updateTrigger).toHaveBeenCalledWith(
-        "trg-hns",
-        expect.objectContaining({ harness: null }),
-      );
-    });
   });
 });
 

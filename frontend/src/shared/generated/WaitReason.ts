@@ -20,7 +20,7 @@ remedy?: string,
  */
 link?: string, 
 /**
- * What the button toward `link` says on the Run's page (contract 1.9),
+ * What the button toward `link` says on the Run's page (contract 1.10),
  * « Open Runners »; « Open » without one.
  */
 link_label?: string, };

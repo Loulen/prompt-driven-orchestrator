@@ -12,6 +12,7 @@ pub mod clone;
 pub mod default_source;
 pub mod fast_forward;
 pub mod fetch;
+pub mod fetch_head;
 pub mod integration;
 pub mod manifest;
 pub mod repository;
@@ -21,6 +22,7 @@ pub mod scaffold;
 pub mod worktrees;
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 
@@ -49,8 +51,9 @@ impl Git for GitCli {
         &'a self,
         repo: &'a Path,
         remotes: &'a [RemoteFetch],
+        within: Duration,
     ) -> BoxFuture<'a, Vec<Option<FetchError>>> {
-        Box::pin(fetch::fetch_remotes(repo, remotes))
+        Box::pin(fetch::fetch_remotes(repo, remotes, within))
     }
 
     fn default_source(&self, repo: &Path, fixed: Option<&str>) -> DefaultSource {

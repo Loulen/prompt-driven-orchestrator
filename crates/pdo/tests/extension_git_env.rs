@@ -1,6 +1,6 @@
 //! **The environment of a network git operation of the daemon**, on a real
 //! daemon with the test extension and a remote that asks for credentials: an
-//! Actor's clone, fetch, Source de skills and Trigger fetch run with what the
+//! Actor's clone, fetch, Source de skills, archive and Trigger fetch run with what the
 //! extension provides for them (a credential helper through `GIT_CONFIG_*`),
 //! the secret never sits in an argv, and a refusal names whose credentials were
 //! refused.
@@ -11,8 +11,9 @@ use std::time::Duration;
 use pdo::extension_api::{Actor, GitOperationKind};
 use serde_json::{json, Value};
 
-use crate::common::flow::seed_solo;
+use crate::common::flow::{git, seed_solo, worktree};
 use crate::common::TestDaemon;
+use crate::extension_merge_state::{finish, launch};
 use crate::test_extension::{Control, Refusal, TestExtension, ACTOR_HEADER};
 
 #[path = "../../pdo-workspace/tests/adapters/git_http.rs"]
@@ -403,6 +404,51 @@ async fn each_remote_of_a_repository_is_read_with_its_own_identity() {
         "{error}"
     );
     assert!(!helper_log(&log).contains("leaked"));
+}
+
+#[tokio::test]
+async fn the_fetch_before_a_refused_archive_takes_the_credentials_of_who_archives() {
+    let server = AuthGitServer::start().await;
+    let scratch = tempfile::tempdir().unwrap();
+    let (daemon, control, log) = daemon_for(&server, scratch.path()).await;
+    git(
+        daemon.repo_root(),
+        &["remote", "add", "origin", &server.url],
+    );
+    let run_id = launch(&daemon, json!({})).await;
+    std::fs::write(worktree(&daemon, &run_id).join("a.txt"), "work\n").unwrap();
+    finish(&daemon, &run_id).await;
+    let before = control.launch.git_asks().len();
+
+    let mut details = Vec::new();
+    for who in ["alice", "bob"] {
+        let (status, refusal) = call(
+            &daemon,
+            who,
+            reqwest::Method::POST,
+            &format!("/runs/{run_id}/commands"),
+            Some(json!({ "kind": "cleanup_run" })),
+        )
+        .await;
+        assert_eq!(status, 409, "{refusal}");
+        details.push(refusal["runs"][0]["repos"][0]["detail"].clone());
+    }
+    let asks = control.launch.git_asks().split_off(before);
+    assert_eq!(asks.len(), 2, "one fetch by archive");
+    assert_eq!(
+        (&asks[0].actor, asks[0].kind),
+        (&alice(), GitOperationKind::Fetch)
+    );
+    assert_ne!(asks[1].actor, alice());
+    assert!(helper_log(&log).contains("called"));
+    assert!(!helper_log(&log).contains("leaked"));
+    assert_eq!(details[0], Value::Null, "Alice's fetch passed");
+    assert!(
+        details[1].as_str().unwrap().starts_with(
+            "Could not refresh from the remote (The daemon's git credentials were refused"
+        ),
+        "{details:?}"
+    );
 }
 
 fn urlencode(text: &str) -> String {

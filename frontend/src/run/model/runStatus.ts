@@ -67,7 +67,7 @@ export function waitingForRunnerTitle(rank: number | null | undefined): string {
   return rank ? `Waiting for a Runner · ${ordinal(rank)} in line` : "Waiting for a Runner";
 }
 
-/** Why a waiting Run waits: what its Runner provider says to the reader (contract 1.9), its
+/** Why a waiting Run waits: what its Runner provider says to the reader (contract 1.10), its
  *  remedy after it, else what a wait is. */
 export function waitingText(run: { waiting?: WaitReason }): string {
   const why = run.waiting;

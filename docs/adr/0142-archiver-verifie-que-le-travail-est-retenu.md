@@ -23,7 +23,13 @@ clone bare dans `/tmp`, pour savoir si un Run pouvait être archivé.
    retenu. Elle couvre aussi les sous-worktrees des nœuds isolés encore sur le disque (leurs commits
    que la branche du Run ne tient pas, leurs fichiers non commités). La source est lue en local,
    puis par la branche distante que suit sa branche locale (un travail fusionné sur le remote, la
-   source locale en retard). Un dépôt disparu a emporté la branche du Run : aucun commit n'y reste
+   source locale en retard). Ces réfs datent du dernier fetch : quand le premier verdict d'un dépôt
+   est « non fusionné » (`not_integrated`), et dans ce cas seulement, le daemon fetch ce dépôt (10 s
+   au plus, avec les identifiants de la personne qui archive, sinon les siens), puis relit le verdict
+   de **toute** la cascade, car un fetch élague les réfs et peut retirer celle qui retenait un autre
+   Run. Un fetch qui échoue garde le refus et le dit : « Could not refresh from the remote
+   (<raison>). Verdict as of the last fetch, <date>. » Un dépôt sans remote garde son verdict, sans
+   message. Un dépôt disparu a emporté la branche du Run : aucun commit n'y reste
    à perdre, seul un worktree encore présent compte.
 3. **Le Runner fourni est interrogé.** Son Espace de travail cloné peut tenir un travail jamais
    livré (nœud interrompu) que l'archivage efface. Le daemon lui demande l'état git du clone
@@ -41,7 +47,8 @@ clone bare dans `/tmp`, pour savoir si un Run pouvait être archivé.
 6. **La cascade est vérifiée en entier.** Le parent et tous ses descendants sont vérifiés avant de
    toucher quoi que ce soit ; un seul non retenu refuse toute la cascade.
 7. **Le verdict se lit sans archiver.** `pdo run archive --dry-run` (et la même route) rend le
-   verdict ; `pdo reap` ne force jamais : il saute les Runs refusés et les liste.
+   verdict de l'archivage réel, fetch compris : il n'archive rien, mais peut rafraîchir les réfs ;
+   `pdo reap` ne force jamais : il saute les Runs refusés et les liste.
 
 ## Options écartées
 
@@ -52,6 +59,10 @@ clone bare dans `/tmp`, pour savoir si un Run pouvait être archivé.
 - **Retenu = fusionné seulement** : refusait une branche poussée en attente de revue.
 - **Archiver les Runs retenus d'une cascade et laisser les autres** : un parent à moitié archivé,
   déjà le défaut de l'échec à mi-cascade.
+- **Fetch avant chaque verdict** : du réseau pour un travail déjà retenu, et un élagage qui peut
+  retirer la réf qui le retenait.
+- **Dater le refus et proposer un geste « fetch and re-check »** : un geste de plus sur le chemin
+  normal d'un Pipeline qui fusionne sa PR, et l'habitude de `--force` en attendant.
 - **Un champ « retenu » calculé sur chaque Run de la liste** : un calcul git par Run à chaque
   lecture, sur des centaines de Runs.
 
@@ -60,4 +71,5 @@ clone bare dans `/tmp`, pour savoir si un Run pouvait être archivé.
 - Archiver un Run non retenu demande un geste de plus ; les janitors cessent leurs scripts git.
 - Archiver un Run d'un Runner fourni hors ligne demande `--force`.
 - La vérification ajoute quelques commandes git par dépôt au chemin synchrone de l'archivage, et un
-  aller-retour vers le Runner d'un Run fourni.
+  aller-retour vers le Runner d'un Run fourni. Un travail non fusionné y ajoute un fetch par dépôt,
+  en parallèle : jusqu'à 10 s de plus avant le refus. Un travail retenu n'use pas du réseau.

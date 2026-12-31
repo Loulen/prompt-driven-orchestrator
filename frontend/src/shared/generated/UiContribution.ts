@@ -40,7 +40,7 @@ when?: When,
  * `extension_event`s, the events of its Sessions hébergées) and at each
  * resync. Without one, the icon shows no counter. Since 0.20, a global
  * [`UiElement::Action`] of `palette` reads its count the same way, shown
- * at the end of its row. Since contract 1.9, a [`UiElement::Page`] of
+ * at the end of its row. Since contract 1.10, a [`UiElement::Page`] of
  * `settings/page` marks its entry of the Settings' list while its count
  * is above 0, `detail` in the mark's tooltip, and the Settings' icon of
  * the top bar shows the sum of the counts of these pages.

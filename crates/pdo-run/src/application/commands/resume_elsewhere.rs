@@ -14,7 +14,7 @@ use crate::application::resume_point::{remake_missing_sub_worktree, restore_isol
 use crate::domain::departure::{Left, Why};
 use crate::domain::recovery::{
     resumed_after_lost_runner, resumed_after_set_aside, resumed_in_a_new_sub_worktree,
-    Conversation, RestoredFrom,
+    resumed_in_place, Conversation, RestoredFrom, Standing,
 };
 use crate::domain::set_aside::FolderThere;
 use pdo_harness::registry::HarnessDescriptor;
@@ -22,7 +22,7 @@ use pdo_harness::registry::HarnessDescriptor;
 /// A `recover_node` refusal of a node whose Run could not move, or whose
 /// sub-worktree could not be made again on its new Runner.
 pub(super) fn relaunch_refused(message: &str) -> Response {
-    super::recover::recover_conflict(
+    super::recover_answer::recover_conflict(
         crate::domain::recovery::RecoveryMechanism::RestartWithArtifacts,
         "relaunch_refused",
         message,
@@ -47,8 +47,8 @@ pub(super) struct Resumed {
 }
 
 impl Resumed {
-    /// What the conversation alone decides, with nothing to tell the agent.
-    fn on(conversation: Conversation) -> Self {
+    /// The node restarts: a fresh agent reads its whole prompt.
+    fn restarts(conversation: Conversation) -> Self {
         Self {
             conversation,
             first_message: None,
@@ -56,12 +56,20 @@ impl Resumed {
         }
     }
 
-    /// The conversation sent from the mirror, and what the agent reads first.
-    fn from_mirror(launch: ResumedLaunch, text: Option<String>) -> Self {
+    /// The conversation where its session reads it already; `text` is what the
+    /// agent reads first, unless this conversation makes its node restart.
+    fn where_it_is(conversation: Conversation, text: &str) -> Self {
         Self {
-            conversation: Conversation::SentFromMirror,
-            first_message: text.map(|text| pdo_harness::steering::runtime_message(&text)),
+            first_message: Some(pdo_harness::steering::runtime_message(text)),
+            ..Self::restarts(conversation)
+        }
+    }
+
+    /// The conversation sent from the mirror, and what the agent reads first.
+    fn from_mirror(launch: ResumedLaunch, text: &str) -> Self {
+        Self {
             launch: Some(launch),
+            ..Self::where_it_is(Conversation::SentFromMirror, text)
         }
     }
 }
@@ -73,16 +81,16 @@ impl Resumed {
 /// then, when its harness resumes by identity and the daemon's mirror holds
 /// its conversation (`found`, looked for before the Run was assigned again),
 /// that conversation put where its session reads it on that Runner.
-/// `SentFromMirror` with the message the resumed agent reads first and its
-/// launch when it was; `AbsentFromDaemon` or `NotSent` when the node restarts.
-/// The refusal when the sub-worktree cannot be made again.
+/// `SentFromMirror` with the message the resumed agent reads first, by its
+/// `standing`, and its launch when it was; `AbsentFromDaemon` or `NotSent`
+/// when the node restarts. The refusal when the sub-worktree cannot be made again.
 pub(super) async fn resume_elsewhere(
     state: &Runs,
     events: &[event::Event],
     run_state: &state::RunState,
-    descriptor: &HarnessDescriptor,
+    descriptor: Option<&HarnessDescriptor>,
     (node_id, iter): (&str, i64),
-    found: Conversation,
+    (found, standing): (Conversation, &Standing),
     (left, moved): (Option<Left>, Option<Moved>),
 ) -> Result<Resumed, Box<Response>> {
     let run_id = &run_state.run_id;
@@ -112,13 +120,13 @@ pub(super) async fn resume_elsewhere(
     match found {
         Conversation::OnDisk => {}
         // PDO reads no conversation of this harness: none it can move.
-        Conversation::Unknown => return Ok(Resumed::on(Conversation::Unmovable)),
-        _ => return Ok(Resumed::on(Conversation::AbsentFromDaemon)),
+        Conversation::Unknown => return Ok(Resumed::restarts(Conversation::Unmovable)),
+        _ => return Ok(Resumed::restarts(Conversation::AbsentFromDaemon)),
     }
     let sent = send_from_mirror(state, events, run_state, descriptor, (node_id, iter)).await;
     let launch = match sent {
         Ok(launch) => launch,
-        Err(conversation) => return Ok(Resumed::on(conversation)),
+        Err(conversation) => return Ok(Resumed::restarts(conversation)),
     };
     let isolated = node_run_isolation(events, run_state, node_id, iter);
     let shared = moved.as_ref().map(|m| m.resume_point.clone());
@@ -141,41 +149,40 @@ pub(super) async fn resume_elsewhere(
     };
     let now_on = runner_name_of(state, run_id);
     let text = match left.map(|left| left.why) {
-        Some(Why::SetAside) => resumed_after_set_aside(&from, now_on.as_deref(), from_point),
+        Some(Why::SetAside) => {
+            resumed_after_set_aside(&from, now_on.as_deref(), from_point, standing)
+        }
         Some(Why::RunnerLost) | None => {
-            resumed_after_lost_runner(&from, now_on.as_deref(), from_point)
+            resumed_after_lost_runner(&from, now_on.as_deref(), from_point, standing)
         }
     };
     let folders = state.folders_there(events, run_state, node_id, iter);
-    Ok(Resumed::from_mirror(
-        launch,
-        Some(format!("{text} {folders}")),
-    ))
+    Ok(Resumed::from_mirror(launch, &format!("{text} {folders}")))
 }
 
 /// A node whose Run is on the Runner it ran on, its conversation `found`
-/// there. When that provided Runner no longer has it and the daemon's mirror
-/// does, it is sent there and resumed in place (CORE-737). The node's files
-/// are left as they stand, unless its isolated sub-worktree is gone too: made
-/// again from its Point de reprise, and its agent told. The refusal when it
-/// cannot be.
+/// there: resumed in place, its agent told so, by its `standing` (CORE-563).
+/// When that provided Runner no longer has it and the daemon's mirror does, it
+/// is sent there first (CORE-737). The node's files are left as they stand,
+/// unless its isolated sub-worktree is gone too: made again from its Point de
+/// reprise, and its agent told that instead. The refusal when it cannot be.
 pub(super) async fn resume_in_place(
     state: &Runs,
     events: &[event::Event],
     run_state: &state::RunState,
-    descriptor: &HarnessDescriptor,
+    descriptor: Option<&HarnessDescriptor>,
     (node_id, iter): (&str, i64),
-    found: Conversation,
+    (found, standing): (Conversation, &Standing),
 ) -> Result<Resumed, Box<Response>> {
     let runner = runner_name_of(state, &run_state.run_id);
     let runner = match runner.filter(|_| {
         found == Conversation::Missing
-            && descriptor.can_resume()
+            && descriptor.is_some_and(|d| d.can_resume())
             && conversation_in_mirror(state, events, run_state, node_id, iter)
                 == Conversation::OnDisk
     }) {
         Some(runner) => runner,
-        None => return Ok(Resumed::on(found)),
+        None => return Ok(Resumed::where_it_is(found, &resumed_in_place(standing))),
     };
     let made = remake_missing_sub_worktree(state, events, run_state, (node_id, iter))
         .await
@@ -183,16 +190,16 @@ pub(super) async fn resume_in_place(
     let sent = send_from_mirror(state, events, run_state, descriptor, (node_id, iter)).await;
     let launch = match sent {
         Ok(launch) => launch,
-        Err(conversation) => return Ok(Resumed::on(conversation)),
+        Err(conversation) => return Ok(Resumed::restarts(conversation)),
     };
-    let text = made.map(|made| {
-        let from_point = match &made.restored {
-            Some(commit) => RestoredFrom::ResumePoint(commit),
-            None => RestoredFrom::LastPush,
-        };
-        resumed_in_a_new_sub_worktree(&runner, from_point)
-    });
-    Ok(Resumed::from_mirror(launch, text))
+    let text = match made.as_ref().map(|made| made.restored.as_deref()) {
+        Some(Some(commit)) => {
+            resumed_in_a_new_sub_worktree(&runner, RestoredFrom::ResumePoint(commit), standing)
+        }
+        Some(None) => resumed_in_a_new_sub_worktree(&runner, RestoredFrom::LastPush, standing),
+        None => resumed_in_place(standing),
+    };
+    Ok(Resumed::from_mirror(launch, &text))
 }
 
 /// The provided Runner `run_id` is on, as people read it; `None` on the
@@ -210,15 +217,15 @@ async fn send_from_mirror(
     state: &Runs,
     events: &[event::Event],
     run_state: &state::RunState,
-    descriptor: &HarnessDescriptor,
+    descriptor: Option<&HarnessDescriptor>,
     (node_id, iter): (&str, i64),
 ) -> Result<ResumedLaunch, Conversation> {
     let run_id = &run_state.run_id;
     let session_id =
         find_launch_session_id(events, node_id, iter).ok_or(Conversation::AbsentFromDaemon)?;
-    if !descriptor.can_resume() {
+    let Some(descriptor) = descriptor.filter(|d| d.can_resume()) else {
         return Err(Conversation::NotSent);
-    }
+    };
     let isolated = node_run_isolation(events, run_state, node_id, iter);
     let working_dir =
         crate::application::paths::node_working_dir(state, run_state, node_id, iter, isolated);

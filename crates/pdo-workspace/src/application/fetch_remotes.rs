@@ -1,9 +1,11 @@
 //! Fetch the remotes of a repository, each with the credentials of its own
 //! host, then answer its refreshed branch list (#802) or whether a Run may be
 //! cut from it. The ONE place the daemon talks to a remote, and only on a human
-//! intention (form opened, repo changed, sync clicked, Run created).
+//! intention (form opened, repo changed, sync clicked, Run created, a Run
+//! archived whose work reads as not merged).
 
 use std::path::Path;
+use std::time::Duration;
 
 use pdo_kernel::extension_host::{
     ExtensionHost, GitAddress, GitCredentials, GitOperation, GitOperationKind,
@@ -18,11 +20,16 @@ use super::error::{WorkspaceError, WorkspaceResult};
 use super::ports::{Git, RemoteFetch};
 use super::workspace::Workspace;
 
+/// How long a fetch may take before it is abandoned (spec #801: "de l'ordre de vingt
+/// secondes"). The form fetches on open, so an unreachable remote must not keep a
+/// spinner alive for git's own (unbounded) patience.
+pub const FETCH_TIMEOUT: Duration = Duration::from_secs(20);
+
 /// Fetch each remote of `repo` (`kind`: a gesture's fetch, a Trigger's) for
 /// `actor` in `project`, side by side: each with the credentials the
-/// extensions provide for **its** URL, else the daemon's. One that fails never
-/// keeps another from being read; a refusal names whose credentials its host
-/// refused.
+/// extensions provide for **its** URL, else the daemon's, all of them `within`
+/// that long. One that fails never keeps another from being read; a refusal
+/// names whose credentials its host refused.
 pub async fn fetch_for(
     git: &dyn Git,
     host: &dyn ExtensionHost,
@@ -30,6 +37,7 @@ pub async fn fetch_for(
     actor: &Actor,
     kind: GitOperationKind,
     project: Option<&str>,
+    within: Duration,
 ) -> RemoteReads {
     let remotes = match git.remotes(repo) {
         // A repo with no remote is a legitimate case, not a failure to report as one:
@@ -76,7 +84,7 @@ pub async fn fetch_for(
             (remote, RemoteFetch { name, credentials })
         })
         .unzip();
-    let outcomes = git.fetch(repo, &fetches).await;
+    let outcomes = git.fetch(repo, &fetches, within).await;
     let mut reads = RemoteReads::default();
     for ((mut remote, fetch), error) in remotes.into_iter().zip(&fetches).zip(outcomes) {
         // What the extension gave may have undone a rewriting: a failure
@@ -147,6 +155,7 @@ impl Workspace {
             actor,
             GitOperationKind::Fetch,
             project.as_deref(),
+            FETCH_TIMEOUT,
         )
         .await;
         let mut list = self.git.branches(&repo).map_err(WorkspaceError::Git)?;
@@ -175,6 +184,7 @@ impl Workspace {
             actor,
             GitOperationKind::Fetch,
             project,
+            FETCH_TIMEOUT,
         )
         .await;
         let source = self.git.default_source(&repo, fixed);
@@ -208,9 +218,43 @@ impl Workspace {
             actor,
             GitOperationKind::Fetch,
             project,
+            FETCH_TIMEOUT,
         )
         .await;
         Some(cut_after(&*self.git, &repo, Some(branch), &reads))
+    }
+
+    /// Refresh the remote-tracking refs of the repository at `path` for
+    /// `actor` in `project`, `within` that long; `None` once every remote was
+    /// read, else why the refs of one are as old as its last fetch. No authorization here: the archive
+    /// that asks is the gesture, already authorized.
+    pub async fn refresh_remotes(
+        &self,
+        actor: &Actor,
+        path: &str,
+        project: Option<&str>,
+        within: Duration,
+    ) -> Option<FetchError> {
+        let repo = match self.git.validate_repository(path) {
+            Ok(repo) => repo,
+            Err(message) => {
+                return Some(FetchError {
+                    kind: FetchErrorKind::Failed,
+                    message,
+                })
+            }
+        };
+        fetch_for(
+            &*self.git,
+            self.host(),
+            &repo,
+            actor,
+            GitOperationKind::Fetch,
+            project,
+            within,
+        )
+        .await
+        .first_failure()
     }
 }
 
@@ -221,6 +265,7 @@ mod tests {
     use crate::domain::branches::{FetchError, FetchErrorKind};
     use pdo_kernel::extension_host::{GitAddress, GitCredentials, GitOperationKind};
     use pdo_kernel::{Actor, Verb};
+    use std::time::Duration;
 
     #[tokio::test]
     async fn the_fetch_runs_with_the_credentials_provided_for_the_actor() {
@@ -411,6 +456,59 @@ mod tests {
             kind: FetchErrorKind::Auth,
             message: "fatal: Authentication failed".into(),
         }
+    }
+
+    #[tokio::test]
+    async fn a_refresh_runs_for_its_actor_in_its_projet_within_its_bound() {
+        let f = fixture();
+        let within = Duration::from_secs(10);
+        let error = f
+            .workspace
+            .refresh_remotes(&alice(), "/repo", Some("a"), within)
+            .await;
+        assert_eq!(error, None);
+        let asked = f.host.git_asked();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(
+            (&asked[0].actor, asked[0].kind, asked[0].project.as_deref()),
+            (&alice(), GitOperationKind::Fetch, Some("a"))
+        );
+        assert_eq!(
+            f.git.credentials()[0]
+                .env
+                .get(ALICE_GIT_ENV.0)
+                .map(String::as_str),
+            Some(ALICE_GIT_ENV.1)
+        );
+        assert!(f.host.asked().is_empty(), "the archive was authorized");
+
+        // Nobody provides any for the operator: the daemon's.
+        f.workspace
+            .refresh_remotes(&Actor::LocalOperator, "/repo", None, within)
+            .await;
+        assert_eq!(f.git.credentials()[1], GitCredentials::daemon());
+        assert_eq!(f.git.bounds(), [within, within]);
+
+        let invalid = f
+            .workspace
+            .refresh_remotes(&alice(), "relative", None, within)
+            .await;
+        assert_eq!(invalid.unwrap().kind, FetchErrorKind::Failed);
+        assert_eq!(f.git.fetched().len(), 2);
+    }
+
+    /// A branch may be merged on any remote: the archive says that one of
+    /// them was not read, though `origin` was.
+    #[tokio::test]
+    async fn a_refresh_says_the_failure_of_a_secondary_remote() {
+        let f = fixture();
+        f.git.fail_remote("second", refused());
+        let error = f
+            .workspace
+            .refresh_remotes(&alice(), "/two", None, Duration::from_secs(10))
+            .await
+            .unwrap();
+        assert!(error.message.contains("forge-b"), "{}", error.message);
     }
 
     #[tokio::test]

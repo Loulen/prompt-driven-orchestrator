@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runAgentOf } from "./runAgent";
+import { runAgentOf, shownAgentChoice } from "./runAgent";
 import type { AgentProfile } from "../../shared/generated/AgentProfile";
 import type { InheritedChain } from "../../settings/model/agentProfiles";
 
@@ -36,5 +36,42 @@ describe("runAgentOf (CORE-431)", () => {
 
   it("falls back to the inherited harness for a blank custom choice", () => {
     expect(runAgentOf({ mode: "custom", harness: "  " }, "", profiles, inherited, true)).toBe("claude");
+  });
+});
+
+describe("shownAgentChoice (CORE-657)", () => {
+  it.each([{ mode: "inherit" } as const, null, undefined])(
+    "shows the bare harness a Trigger stores as a custom combination (choice: %o)",
+    (choice) => {
+      expect(shownAgentChoice(choice, " opencode ", {})).toEqual({
+        mode: "custom",
+        harness: "opencode",
+        model: null,
+        effort: null,
+      });
+      expect(shownAgentChoice(choice, "opencode", undefined)).toMatchObject({ harness: "opencode", model: null });
+    },
+  );
+
+  it("names the instance's default model for that harness, the one it is launched with", () => {
+    const models = { opencode: "openai/gpt-demo", claude: "opus" };
+    expect(shownAgentChoice({ mode: "inherit" }, "opencode", models)).toEqual({
+      mode: "custom",
+      harness: "opencode",
+      model: "openai/gpt-demo",
+      effort: null,
+    });
+  });
+
+  it.each([
+    { mode: "profile", profile_id: "cheap" } as const,
+    { mode: "custom", harness: "claude", model: "opus", effort: "high" } as const,
+  ])("leaves an explicit choice as is: it wins over the bare harness ($mode)", (choice) => {
+    expect(shownAgentChoice(choice, "opencode", { opencode: "openai/gpt-demo" })).toBe(choice);
+  });
+
+  it.each(["", "  "])("inherits without a bare harness (%j)", (harness) => {
+    expect(shownAgentChoice({ mode: "inherit" }, harness, {})).toEqual({ mode: "inherit" });
+    expect(shownAgentChoice(null, harness, {})).toEqual({ mode: "inherit" });
   });
 });

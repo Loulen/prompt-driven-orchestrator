@@ -233,7 +233,11 @@ fn session_of(run_id: &str) -> String {
 
 /// The worker of `run_id` runs, then its session dies: interrupted, its
 /// conversation on disk, so its recovery re-attaches it (a resume).
-async fn interrupted_with_a_conversation(daemon: &TestDaemon, run_id: &str, session: &str) {
+pub(crate) async fn interrupted_with_a_conversation(
+    daemon: &TestDaemon,
+    run_id: &str,
+    session: &str,
+) {
     wait_until("the session", Duration::from_secs(20), || async {
         session_exists(daemon, session)
     })
@@ -356,6 +360,10 @@ async fn a_node_recovered_while_its_session_is_being_created_is_not_taken_for_de
     daemon.run_stale_detection_tick().await;
     assert_eq!(interruptions(&daemon, &run_id).await.len(), 1);
     assert_eq!(node(&daemon, &run_id).await["status"], "running");
+    // CORE-563: its agent was at work, and is told that its session was resumed.
+    let first = std::fs::read_to_string(resume_message(&daemon, &run_id)).unwrap();
+    assert!(first.starts_with("[pdo-runtime] "), "{first}");
+    assert!(first.contains("carry on"), "{first}");
 }
 
 /// A fake `docker`: the container is absent then created, and the node's
@@ -467,6 +475,20 @@ fn session_at(run_id: &str, iter: i64) -> String {
     pdo_session::domain::names::node_session_name(run_id, NODE, iter)
 }
 
+/// What the resumed agent of the worker reads first.
+fn resume_message(daemon: &TestDaemon, run_id: &str) -> std::path::PathBuf {
+    let worktree = daemon.repo_root().join(".pdo/runs").join(run_id);
+    worktree.join(format!("worktree/.pdo/prompts/{NODE}-iter-1.resume.md"))
+}
+
+/// The worker asks its user something.
+async fn asks(daemon: &TestDaemon, run_id: &str) {
+    let path = format!("/runs/{run_id}/nodes/{NODE}/wait-user");
+    let asked = json!({ "iter": 1, "message": "which one?" });
+    let (status, body) = posted(daemon, path, asked).await.unwrap();
+    assert_eq!(status, 200, "{body}");
+}
+
 /// A daemon at normal speed whose worker runs in a Run.
 async fn running_daemon() -> (TestDaemon, String) {
     tmux_dir();
@@ -539,6 +561,7 @@ async fn a_retry_while_a_recovery_creates_its_session_leaves_one_agent() {
     }
     let (daemon, run_id) = running_daemon().await;
     let session = session_of(&run_id);
+    asks(&daemon, &run_id).await;
     interrupted_with_a_conversation(&daemon, &run_id, &session).await;
     let slow = slow_sessions(&daemon, CREATION);
     let recover = recovery(&daemon, &run_id);
@@ -546,6 +569,8 @@ async fn a_retry_while_a_recovery_creates_its_session_leaves_one_agent() {
     retry_leaves_only_the_second_iteration(&daemon, &slow, &run_id).await;
     let (_, body) = recover.await.unwrap();
     assert_eq!(body["mechanism"], "reattach", "{body}");
+    // CORE-563: the wait its session died on is not declared on what replaced it.
+    assert_eq!(count(&daemon, &run_id, "node_awaiting_user").await, 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -555,6 +580,7 @@ async fn a_stop_while_a_recovery_creates_its_session_leaves_no_agent() {
     }
     let (daemon, run_id) = running_daemon().await;
     let session = session_of(&run_id);
+    asks(&daemon, &run_id).await;
     interrupted_with_a_conversation(&daemon, &run_id, &session).await;
     let slow = slow_sessions(&daemon, CREATION);
     let recover = recovery(&daemon, &run_id);
@@ -572,6 +598,8 @@ async fn a_stop_while_a_recovery_creates_its_session_leaves_no_agent() {
     assert_eq!(status, 200, "{body}");
     let (_, body) = recover.await.unwrap();
     assert_eq!(body["mechanism"], "reattach", "{body}");
+    // CORE-563: the wait its session died on is not declared on what replaced it.
+    assert_eq!(count(&daemon, &run_id, "node_awaiting_user").await, 1);
     wait_until("no session left", Duration::from_secs(10), || async {
         !session_exists(&daemon, &session)
     })

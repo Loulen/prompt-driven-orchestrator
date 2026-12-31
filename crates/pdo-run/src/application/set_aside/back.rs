@@ -5,17 +5,18 @@
 use std::path::PathBuf;
 
 use pdo_extension_api::RunnerId;
-use pdo_runner::AttemptKey;
+use pdo_session::domain::pane::ReattachOutcome;
 use tracing::warn;
 
 use crate::application::affectation::{record_assignment_with, Assigned};
-use crate::application::events::{append_event, load_events};
-use crate::application::node::late_launch::moved_on;
+use crate::application::events::load_events;
 use crate::application::node::launch::node_run_isolation;
+use crate::application::node::reattach::{reattach_node_session, Reentry};
+use crate::application::node::spawn::{give_up, HARNESS_BINARY_MISSING_CODE, HARNESS_UNKNOWN_CODE};
 use crate::application::paths::{effective_repo_root, node_working_dir, run_dir};
 use crate::domain::attempt::current_key;
-use crate::domain::declared_wait::declared_again;
-use crate::domain::event::{Event, EventKind};
+use crate::domain::event::Event;
+use crate::domain::last_session::RESUME_FAILED;
 use crate::domain::projection;
 use crate::domain::set_aside::{cut_message, folders_now, resumed_message, FolderThere};
 use crate::domain::state::RunState;
@@ -110,7 +111,8 @@ impl Runs {
     /// session resumed by its identity with what it reads first (the answer
     /// kept for it; for a node `cut` at work by a Drain, that its last
     /// command may have been cut). A node that cannot is interrupted, for a
-    /// person to relaunch it. Whether it resumed.
+    /// person to reopen it, under the cause a launch would give when its
+    /// harness is missing or unknown (CORE-763). Whether it resumed.
     pub(super) async fn resume_node(
         &self,
         state: &RunState,
@@ -133,8 +135,10 @@ impl Runs {
             .filter(|kept| kept.iter == iter)
             .map(|kept| kept.text);
         let news = crate::domain::secret_request::news(&fresh, node_id);
+        let not_resumed =
+            |why: &str| format!("the node could not resume on Runner `{to}` ({why}); relaunch it");
         let failure = match super::queue::bring_back(self, &events, &fresh, node_id, iter).await {
-            Err(why) => Some(why),
+            Err(why) => Some((RESUME_FAILED, not_resumed(&why))),
             Ok(()) => {
                 let folders = self.folders_there(&events, &fresh, node_id, iter);
                 let there = (folder, folders.as_str());
@@ -144,7 +148,7 @@ impl Runs {
                 };
                 let repo = effective_repo_root(self, &fresh);
                 let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);
-                let outcome = crate::application::node::reattach::reattach_node_session(
+                let outcome = reattach_node_session(
                     self,
                     &events,
                     &fresh,
@@ -154,83 +158,39 @@ impl Runs {
                     iter,
                     &session,
                     Some(message),
-                    crate::application::node::reattach::Reentry::SameTentative,
+                    Reentry::SameTentative,
                     None,
                     None,
                 )
                 .await;
                 match outcome {
-                    pdo_session::domain::pane::ReattachOutcome::Resumed => {
+                    ReattachOutcome::Resumed => {
                         // A node cut at work carries on; one that waited
                         // still waits without an answer.
                         if answer.is_none() && news.is_none() && !cut {
                             let resumed = current_key(&events, run_id, node_id, iter);
-                            self.waits_again(&fresh, &resumed).await;
+                            let node = fresh.nodes.get(node_id);
+                            let wait = node.and_then(|node| node.awaiting.as_ref());
+                            self.waits_again(&resumed, wait).await;
                         }
                         None
                     }
-                    other => Some(format!("{other:?}")),
+                    ReattachOutcome::HarnessMissing { reason } => {
+                        Some((HARNESS_BINARY_MISSING_CODE, reason))
+                    }
+                    ReattachOutcome::FrozenHarnessGone { harness } => {
+                        let reason = format!("node {node_id}: unknown harness '{harness}'");
+                        Some((HARNESS_UNKNOWN_CODE, reason))
+                    }
+                    other => Some((RESUME_FAILED, not_resumed(&format!("{other:?}")))),
                 }
             }
         };
-        let Some(why) = failure else {
+        let Some((code, why)) = failure else {
             return true;
         };
         warn!("run {run_id}: {node_id} iter {iter} not resumed: {why}");
-        let interrupted = Event {
-            id: None,
-            run_id: run_id.to_string(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: EventKind::NodeInterrupted,
-            node_id: Some(node_id.to_string()),
-            iter: Some(iter),
-            payload: Some(crate::domain::projection::interrupt_payload(
-                "resume_failed",
-                format!(
-                    "resume_failed: the node could not resume on Runner `{to}` ({why}); relaunch it{}",
-                    if answer.is_some() {
-                        ", then answer it again: the answer kept for it was not delivered"
-                    } else {
-                        ""
-                    }
-                ),
-            )),
-        };
-        if let Err(e) = append_event(self, &interrupted).await {
-            warn!("run {run_id}: {node_id} iter {iter} not interrupted: {e:#}");
-        }
+        give_up(self, run_id, node_id, iter, code, &why).await;
         false
-    }
-
-    /// A node resumed with nobody's answer still waits for one: its wait as
-    /// it was before it was set aside (its session back reads it too). Not one
-    /// that moved on while its session launched (CORE-690).
-    async fn waits_again(&self, before: &RunState, key: &AttemptKey) {
-        if let Ok(events) = load_events(self, &before.run_id).await {
-            if projection::project(&events).is_some_and(|run| moved_on(&events, &run, key)) {
-                return;
-            }
-        }
-        let (node_id, iter) = (key.node_id.as_str(), key.iter);
-        let awaiting = before.nodes.get(node_id).and_then(|n| n.awaiting.as_ref());
-        let payload = match awaiting {
-            Some(wait) => declared_again(wait),
-            None => serde_json::json!({ "cause": "declared" }),
-        };
-        let event = Event {
-            id: None,
-            run_id: before.run_id.clone(),
-            ts: pdo_kernel::clock::now_iso(),
-            kind: EventKind::NodeAwaitingUser,
-            node_id: Some(node_id.to_string()),
-            iter: Some(iter),
-            payload: Some(payload),
-        };
-        if let Err(e) = append_event(self, &event).await {
-            warn!(
-                "run {}: {node_id} iter {iter} not waiting again: {e:#}",
-                before.run_id
-            );
-        }
     }
 }

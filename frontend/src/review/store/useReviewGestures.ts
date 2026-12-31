@@ -124,8 +124,8 @@ export function useReviewGestures({
   );
 
   /**
-   * The text on screen becomes the text of its draft, for the drafts among
-   * `keys` (CORE-703); an emptied editor changes nothing. Returns the drafts.
+   * The text typed becomes the text of its draft, for the drafts among `keys`
+   * (CORE-703); an emptied editor changes nothing. Returns the drafts.
    */
   const takeTyped = useCallback(
     (keys: string[]): ReviewDraft[] => {
@@ -154,7 +154,8 @@ export function useReviewGestures({
   /**
    * Send the drafts `keys`, with the text on screen for the one being edited
    * (CORE-703). A draft leaves only once its own text was sent: what is saved,
-   * changed or deleted before the answer keeps its new state.
+   * changed or deleted before the answer keeps its new state. An edit hidden in
+   * a folded file is not on screen: the saved text goes, the edit stays a draft.
    */
   const send = useCallback(
     async (keys: string[]) => {
@@ -163,10 +164,12 @@ export function useReviewGestures({
         showToast(why, true);
         return;
       }
-      const drafts = takeTyped(keys);
+      const onScreen = keys.filter(memory.isShown);
+      const drafts = takeTyped(onScreen);
       // An emptied editor has nothing to send: it stays open, its draft stays as saved.
-      const asked = drafts.filter((d) => keys.includes(d.key) && memory.get(d.key)?.text.trim() !== "");
-      for (const d of asked) closeBox(d.key);
+      const emptied = onScreen.filter((key) => !memory.get(key)?.text.trim());
+      const asked = drafts.filter((d) => keys.includes(d.key) && !emptied.includes(d.key));
+      for (const d of asked) if (onScreen.includes(d.key)) closeBox(d.key);
       // Already on its way with this very text: its answer is awaited, not sent twice.
       const targets = dropSent(asked, batches.current.flat());
       if (targets.length === 0) return;
@@ -176,7 +179,7 @@ export function useReviewGestures({
       if (mustStart) showToast("Manager not running — starting it before sending…");
       try {
         const res = await sendReviewComments(runId, toSendInputs(targets));
-        // Reopened meanwhile, with a text not saved yet: the sent card is about to take its place.
+        // Reopened meanwhile or hidden, with a text not saved yet: the sent card is about to take its place.
         takeTyped(targets.map((d) => d.key));
         const left = changeDrafts((d) => dropSent(d, targets));
         for (const t of targets) if (!left.some((d) => d.key === t.key)) closeBox(t.key);

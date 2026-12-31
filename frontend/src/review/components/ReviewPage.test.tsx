@@ -1748,10 +1748,10 @@ describe("ReviewPage — a reload of the diff keeps what is typed and unfolded (
     fireEvent.change(el, { target: { value: el.value.slice(0, at) + text + el.value.slice(el.selectionEnd) } });
     el.setSelectionRange(at + text.length, at + text.length);
   }
-  /** The mouse on Reload: the button takes the keyboard, then the click. */
-  function clickReload() {
-    const button = screen.getByRole("button", { name: "Reload" });
-    button.focus();
+  /** The mouse on Reload: the button takes the keyboard unless it refuses it, then the click. */
+  function clickReload(name = "Reload") {
+    const button = screen.getByRole("button", { name });
+    if (fireEvent.mouseDown(button)) button.focus();
     fireEvent.click(button);
   }
   /** The next diff waits for the test to answer it. */
@@ -1807,11 +1807,11 @@ describe("ReviewPage — a reload of the diff keeps what is typed and unfolded (
     await openBox(kind);
     const diffs = holdDiff();
     clickReload();
-    // The click moved the keyboard to the button: it is back at once.
+    // A double click: the second one lands on « Reloading… ».
+    clickReload("Reloading…");
     type(" a");
     expect(screen.getAllByTestId("review-file")).toHaveLength(2);
     expect(screen.queryByTestId("review-loading")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Reloading…" }));
     await waitFor(() => expect(mockedDiff).toHaveBeenCalledTimes(2));
     await diffs.ok(diff([file({ path: "src/main.tsx" })]));
     expect(screen.getAllByTestId("review-file")).toHaveLength(1);
@@ -1963,6 +1963,66 @@ describe("ReviewPage — a reload of the diff keeps what is typed and unfolded (
     expect(mockedSend.mock.calls[0][1].map((i) => i.text)).toEqual(["half sentence"]);
     await waitFor(() => expect(texts()).toEqual([]));
     expect(box()).toBeNull();
+  });
+
+  it("Send all, the draft being edited hidden in a folded file: the saved text goes, the edit stays a draft", async () => {
+    mockedSend.mockResolvedValue({ sent: [], batch_id: "b", manager_started: false });
+    await openPage();
+    await openBox("edited draft");
+    fireEvent.click(within(screen.getAllByTestId("review-file")[0]).getByRole("button", { expanded: true }));
+    expect(box()).toBeNull();
+    fireEvent.click(screen.getByTestId("review-send-all"));
+    await waitFor(() => expect(mockedSend).toHaveBeenCalledTimes(1));
+    expect(mockedSend.mock.calls[0][1].map((i) => i.text)).toEqual(["OLD"]);
+    await waitFor(() => expect(texts()).toEqual(["half sentence"]));
+  });
+
+  it("Reload leaves the keyboard where the person put it, not in a box they left", async () => {
+    await openPage();
+    await openBox("new comment");
+    field().blur();
+    await reload(TWO);
+    expect(field()).not.toHaveFocus();
+    expect(field()).toHaveValue("half sentence");
+  });
+
+  it("a failed reload keeps the « Node delivered » banner", async () => {
+    const live = { ...WORKTREE, refs: [...WORKTREE.refs, { ...WORKTREE.refs[0], id: "live:impl", label: "live" }] };
+    mockedRefs.mockResolvedValue(live);
+    goto("?from=fork&to=live:impl");
+    await openPage();
+    act(() => {
+      for (const fn of [...socketSubscribers]) fn({ type: "event", event: { run_id: RUN_ID, kind: "node_delivered", node_id: "impl", iter: 1, ts: "x" } });
+    });
+    await screen.findByTestId("review-node-delivered");
+    // The tip moved with it: the banner offers Reload.
+    mockedRun.mockResolvedValue(running({ nodes: { impl: { delivery: { before: "a", after: "b" } } } as unknown as RunState["nodes"] }));
+    pushEvent("node_delivered");
+    await screen.findByTestId("review-tip-moved");
+    const diffs = holdDiff();
+    clickReload();
+    expect(screen.queryByTestId("review-node-delivered")).toBeNull();
+    await waitFor(() => expect(mockedDiff).toHaveBeenCalledTimes(2));
+    await diffs.fail("busy");
+    expect(screen.getByTestId("review-node-delivered")).toBeInTheDocument();
+  });
+
+  it("the edit of a draft left for another one does not come back in a new comment", async () => {
+    await openPage();
+    await openBox("edited draft");
+    fireEvent.click(within(screen.getAllByTestId("review-file")[0]).getByTestId("mock-add-old-2"));
+    await waitFor(() => expect(screen.getAllByTestId("review-comment-editor")).toHaveLength(2));
+    const second = screen.getAllByTestId("review-comment-editor").find((b) => b.dataset.anchor === "main.tsx:L2")!;
+    fireEvent.change(within(second).getByTestId("review-editor-text"), { target: { value: "second" } });
+    fireEvent.click(within(second).getByTestId("review-editor-save"));
+    fireEvent.click(await screen.findByTestId("review-comment-edit"));
+    const left = await waitFor(() => screen.getAllByTestId("review-comment").find((c) => c.dataset.anchor === "main.tsx:R2")!);
+    expect(left).toHaveTextContent("OLD");
+    fireEvent.click(within(left).getByTestId("review-comment-delete"));
+    plus();
+    await waitFor(() => expect(screen.getAllByTestId("review-comment-editor")).toHaveLength(2));
+    const fresh = screen.getAllByTestId("review-comment-editor").find((b) => b.dataset.anchor === "main.tsx:R2")!;
+    expect(within(fresh).getByTestId("review-editor-text")).toHaveValue("");
   });
 
   it.each(["cancel", "save"])("nothing of a closed box comes back: %s, then + on the same line", async (gesture) => {

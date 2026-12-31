@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import "@git-diff-view/react/styles/diff-view.css";
 import { filePath } from "../../run/model/runRefs";
 import type { RefPair } from "../../run/model/runRefs";
@@ -235,10 +235,12 @@ export default function ReviewPage({ runId }: Props) {
     if (current) toggleViewed(filePath(current));
   });
 
+  // A reload that fails leaves the diff on screen, and what the banner said of it.
+  const [deliveredBefore, setDeliveredBefore] = useState(live.nodeDelivered);
+  const nodeDelivered = live.nodeDelivered ?? (d.reloadFailed ? deliveredBefore : null);
   const reload = () => {
     if (d.reloading) return;
-    // The click took the keyboard: the sentence goes on during the reload.
-    boxes.memory.giveBackKeyboard();
+    setDeliveredBefore(nodeDelivered);
     setNodeDelivered(null);
     r.reload();
   };
@@ -339,7 +341,7 @@ export default function ReviewPage({ runId }: Props) {
             defaults={defaults}
             isArchived={d.isArchived}
             tipMoved={d.tipMoved}
-            nodeDelivered={live.nodeDelivered}
+            nodeDelivered={nodeDelivered}
             reload={reload}
             reloading={d.reloading}
             sendDisabledReason={sendDisabledReason}

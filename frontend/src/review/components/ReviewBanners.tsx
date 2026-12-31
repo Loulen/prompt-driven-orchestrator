@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import { deliveryOfPair, WORKTREE_ID } from "../../run/model/runRefs";
 import type { RunRefs } from "../../shared/generated/RunRefs";
 import type { RunState } from "../../shared/generated/RunState";
@@ -19,6 +20,9 @@ interface Props {
   notice: string | null;
   setNotice: (notice: string | null) => void;
 }
+
+/** A click on Reload leaves the keyboard where it is: a sentence being typed goes on (CORE-725). */
+const keepKeyboard = (e: MouseEvent) => e.preventDefault();
 
 /**
  * The banners above the Review page's diff (#749, #750, #835): the Run tip
@@ -57,6 +61,7 @@ export default function ReviewBanners({
           <button
             type="button"
             onClick={reload}
+            onMouseDown={keepKeyboard}
             aria-disabled={reloading || undefined}
             className="cursor-pointer rounded border border-st-running/50 px-2 py-px hover:bg-st-running/20"
           >
@@ -75,6 +80,7 @@ export default function ReviewBanners({
           <button
             type="button"
             onClick={reload}
+            onMouseDown={keepKeyboard}
             aria-disabled={reloading || undefined}
             className="cursor-pointer rounded border border-line-strong px-2 py-px hover:bg-hover"
           >

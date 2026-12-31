@@ -11,8 +11,8 @@ import type { MappingMap } from "../model/entries";
 
 /**
  * The loaded diff, tagged with the key it was fetched for
- * (`repo|from|to|reloadTick`): a key mismatch *is* the loading state, so no
- * effect ever writes "loading".
+ * (`repo|from|to|reloadTick`): another pair *is* the loading state, another
+ * `reloadTick` the reloading one, so no effect ever writes "loading".
  */
 export type Load =
   | { kind: "none" }
@@ -114,7 +114,8 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
           : { kind: "none" },
     [load, loadKey, pairKey, noRepo],
   );
-  const reloading = !isArchived && current.kind === "ready" && current.key !== loadKey && failedReload !== loadKey;
+  const reloadFailed = failedReload === loadKey;
+  const reloading = !isArchived && current.kind === "ready" && current.key !== loadKey && !reloadFailed;
 
   const commentIdsSig = (run?.review_comments ?? []).map((c) => c.id).join(",");
   /** The diff on screen, never the one still loading: comments are mapped onto what is read. */
@@ -147,5 +148,5 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
   const activeMappings = mappings && mappings.key === mappingKey ? mappings.map : undefined;
   useEffect(() => () => window.clearTimeout(remapTimer.current), []);
 
-  return { shown: current, reloading, isArchived, sameRef, tipMoved, setTipMoved, activeMappings, remapNote, pathOrderRef };
+  return { shown: current, reloading, reloadFailed, isArchived, sameRef, tipMoved, setTipMoved, activeMappings, remapNote, pathOrderRef };
 }

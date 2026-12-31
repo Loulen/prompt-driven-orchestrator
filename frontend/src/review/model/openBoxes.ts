@@ -57,18 +57,20 @@ export interface BoxMemory {
    * before the field leaves the page.
    */
   enter: (id: string, field: HTMLTextAreaElement) => () => void;
-  /** The person put the keyboard in this box. */
-  used: (id: string) => void;
+  /** Puts the keyboard in the box's field, if it is on screen. */
+  focus: (id: string) => void;
+  /** The box's editor is on screen, whatever its tab. Returns what to call as it leaves. */
+  show: (id: string) => () => void;
+  /** Whether the person sees the box: not in a folded file. */
+  isShown: (id: string) => boolean;
   /** The box is closed: nothing of it comes back. */
   forget: (id: string) => void;
-  /** The keyboard goes back to the last box used, if it is still on screen. */
-  giveBackKeyboard: () => void;
 }
 
 export function createBoxMemory(): BoxMemory {
   const typed = new Map<string, TypedText>();
   const fields = new Map<string, HTMLTextAreaElement>();
-  let lastUsed: string | null = null;
+  const shown = new Set<string>();
   /** Changes an open box; a closed one stays forgotten. */
   const change = (id: string, part: Partial<TypedText>) => {
     const box = typed.get(id);
@@ -92,14 +94,14 @@ export function createBoxMemory(): BoxMemory {
         });
       };
     },
-    used: (id) => {
-      lastUsed = id;
+    focus: (id) => fields.get(id)?.focus(),
+    show: (id) => {
+      shown.add(id);
+      return () => shown.delete(id);
     },
+    isShown: (id) => shown.has(id),
     forget: (id) => {
       typed.delete(id);
-    },
-    giveBackKeyboard: () => {
-      if (lastUsed !== null) fields.get(lastUsed)?.focus({ preventScroll: true });
     },
   };
 }

@@ -53,10 +53,7 @@ export function useReviewBoxes({ runId, scope, shown, files, isArchived, state, 
     (anchor: Anchor, shownIn: object) => {
       const id = wipKey(runId, anchor, scope);
       for (const b of newBoxes) if (b.anchor.path === anchor.path && b.id !== id) memory.forget(b.id);
-      if (memory.get(id)) {
-        memory.used(id);
-        memory.giveBackKeyboard();
-      }
+      memory.focus(id);
       setNewBoxes([...newBoxes.filter((b) => b.anchor.path !== anchor.path), { id, anchor, scope, shownIn }]);
     },
     [runId, scope, newBoxes, memory],
@@ -65,10 +62,14 @@ export function useReviewBoxes({ runId, scope, shown, files, isArchived, state, 
   /** Edits a draft, instead of the one being edited. */
   const openDraft = useCallback(
     (key: string) => {
-      if (editingKey !== null && editingKey !== key) memory.forget(editingKey);
+      const replaced = drafts.find((d) => d.key === editingKey && d.key !== key);
+      if (replaced) {
+        memory.forget(replaced.key);
+        writeWip(wipKey(runId, replaced, replaced), "");
+      }
       setEditingKey(key);
     },
-    [editingKey, memory, setEditingKey],
+    [runId, drafts, editingKey, memory, setEditingKey],
   );
 
   const closeAll = useCallback(() => {

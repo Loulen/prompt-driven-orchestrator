@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocationContext } from "../../shared/extensions/catalogue";
 import type { ReviewComposerContext } from "../../shared/extensions/contract";
 import { useCompletion, type CompletionItem } from "../../shared/extensions/useCompletion";
@@ -67,6 +67,7 @@ export default function CommentEditor({ anchor, pair, initial, boxId, memory, wi
   const composerContext = useLocationContext<ReviewComposerContext>("review/composer", composerExtra);
   const completion = useCompletion("review/composer", composerContext);
 
+  useLayoutEffect(() => memory.show(boxId), [memory, boxId]);
   // As the field enters the page and right before it leaves it: no key is lost in between.
   const field = useCallback(
     (el: HTMLTextAreaElement) => {
@@ -156,7 +157,6 @@ export default function CommentEditor({ anchor, pair, initial, boxId, memory, wi
             completion.update(e.target.value, e.target.selectionStart ?? e.target.value.length);
           }}
           onClick={(e) => completion.update(e.currentTarget.value, e.currentTarget.selectionStart ?? 0)}
-          onFocus={() => memory.used(boxId)}
           onBlur={completion.close}
           onKeyUp={(e) => {
             // The caret moved without a change: the list follows it.

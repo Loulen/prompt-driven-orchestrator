@@ -195,7 +195,8 @@ for (const kind of ["new comment", "draft being edited"] as const) {
     daemon.diffs.hold();
     daemon.files = [file("src/a.txt", [10, 30, 60]), ...FILES.slice(1)];
     await typeAcross(page, async () => {
-      await reloadButton(page).click();
+      // A double click: the second one lands on « Reloading… ».
+      await reloadButton(page).dblclick();
       await expect(reloadButton(page)).toHaveText("Reloading…");
       await expect(card(page)).toBeVisible();
       // The new diff lands while the rest is typed.

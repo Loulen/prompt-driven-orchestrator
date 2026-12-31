@@ -75,15 +75,11 @@ describe("createBoxMemory: what is typed outlives the field", () => {
     expect(memory.get("b")).toBeUndefined();
   });
 
-  it("gives the keyboard back to the last box used, wherever it went", () => {
+  it("tells a box on screen from one hidden in a folded file", () => {
     const memory = createBoxMemory();
-    const [a, b] = [field("a"), field("b")];
-    memory.enter("a", a);
-    memory.enter("b", b);
-    a.focus();
-    memory.used("a");
-    a.blur();
-    memory.giveBackKeyboard();
-    expect(document.activeElement).toBe(a);
+    const leave = memory.show("b");
+    expect(memory.isShown("b")).toBe(true);
+    leave();
+    expect(memory.isShown("b")).toBe(false);
   });
 });

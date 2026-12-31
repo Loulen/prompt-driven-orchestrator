@@ -80,6 +80,23 @@ export function projectsHolding(projects: Project[], repo: string): Project[] {
   return repo.trim() === "" ? [] : projects.filter((project) => holds(project, repo));
 }
 
+/**
+ * The Projet of a form whose repository a person chose before its Projet was
+ * settled: the one shown (`current`) if it is offered and holds `repo`, else
+ * the one the form would open on (`initial`) unless a single other one holds it.
+ */
+export function projectOfChosenRepo(
+  offered: Project[],
+  repo: string,
+  current: string | null,
+  initial: string | null,
+): string | null {
+  const holders = projectsHolding(offered, repo).map((p) => p.id);
+  if (current !== null && holders.includes(current)) return current;
+  if (initial === null || holders.includes(initial)) return initial;
+  return holders.length === 1 ? holders[0] : initial;
+}
+
 /** « Alpha », « Alpha and Beta », « Alpha, Beta and Gamma ». */
 function andList(names: string[]): string {
   return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;

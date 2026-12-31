@@ -46,6 +46,8 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
   useEffect(() => {
     if (!open) {
       openPrefillDone.current = false;
+      // At the close: the effects of the next opening must not read this choice.
+      setRepoChosen(false);
       return;
     }
     if (openPrefillDone.current) return;
@@ -67,7 +69,6 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
     setProvisioningBlockReason(undefined);
     // CORE-383: every open starts on a repository again.
     setNoRepo(false);
-    setRepoChosen(false);
 
     // One-shot reset: the `openPrefillDone` ref gates this to a single run per
     // open, so the setState cascade is bounded and does not re-fire. The

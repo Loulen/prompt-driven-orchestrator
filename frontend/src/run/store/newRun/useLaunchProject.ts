@@ -7,6 +7,7 @@ import {
   offeredProjects,
   offersNoProject,
   projectDefaultSecondaries,
+  projectOfChosenRepo,
   projectsHolding,
   projectSecondaries,
   readLastProject,
@@ -25,7 +26,8 @@ import type { NewRunState } from "./useNewRunState";
  * preselected with the repositories it includes by default checked, in their
  * mode (CONTEXT.md § *Rôle de dépôt*), and the secondaries of the Projet left
  * are dropped. A repository given by the caller (a prefill) keeps the lead:
- * then no default is checked.
+ * then no default is checked. So does the one a person chose while the Projets
+ * or the Droits were on their way: the Projet follows it.
  *
  * Search-only (the caller may not read the disk), the Projet follows the
  * repository: the form opens on the Projet last chosen, else on none; a
@@ -37,7 +39,7 @@ export function useLaunchProject(open: boolean, openIntent: OpenIntent, s: NewRu
   const rightsProjects = useRunCreationRightsStore((st) => st.projects);
   const {
     projects, projectId, setProjectId, projectChosen, setProjectChosen, targetRepo,
-    handleRepoChange, chooseRepo, setSecondaryRepos, setFromRepo, setSetFromRepo,
+    handleRepoChange, repoChosen, chooseRepo, setSecondaryRepos, setFromRepo, setSetFromRepo,
   } = s;
   const seeded = useRef(false);
   const searchOnly = searchesOnly(rights);
@@ -135,12 +137,18 @@ export function useLaunchProject(open: boolean, openIntent: OpenIntent, s: NewRu
     const prefill = prefillOf(openIntent);
     const wanted = prefill?.project;
     const primary = prefill?.repositories?.[0];
-    const initial =
+    const byDefault =
       wanted && offered.some((p) => p.id === wanted)
         ? wanted
         : ((primary ? offered.find((p) => p.members.includes(primary))?.id : undefined) ??
           initialProject(offered, rights, readLastProject(), searchOnly));
-    const keepPrimary = primary !== undefined;
+    const initial = repoChosen ? projectOfChosenRepo(offered, targetRepo, projectId, byDefault) : byDefault;
+    // The repository chosen set the Projet, as a pick under it does: the next
+    // opening starts there.
+    if (initial !== byDefault) writeLastProject(initial);
+    const keepPrimary =
+      primary !== undefined ||
+      (repoChosen && offered.find((p) => p.id === initial)?.primary_repo !== targetRepo.trim());
     if (initial !== projectId || !stillOffered) apply(initial, keepPrimary);
     else if (initial) {
       // Reopened on the same Projet: its default primary still leads.
@@ -150,7 +158,7 @@ export function useLaunchProject(open: boolean, openIntent: OpenIntent, s: NewRu
         handleRepoChange(primary);
       }
     }
-  }, [open, openIntent, projects, offered, rights, allowNone, searchOnly, projectId, projectChosen, apply, withDefaults, targetRepo, handleRepoChange]);
+  }, [open, openIntent, projects, offered, rights, allowNone, searchOnly, projectId, projectChosen, repoChosen, apply, withDefaults, targetRepo, handleRepoChange]);
 
   // Search-only, the Projet follows a repository the form put in the field
   // (its prefill): the one offered Projet holding it, unless the form's

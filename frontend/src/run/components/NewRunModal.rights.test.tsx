@@ -503,4 +503,96 @@ describe("New Run without reading the disk: the repository a person clicks stays
     expect(repoField().value).toBe("");
     expect(screen.getByTestId("project-combobox")).toHaveTextContent("Manual");
   });
+
+  describe("chosen while the form still loads the Projects", () => {
+    const modal = (open: boolean) => <NewRunModal open={open} onClose={() => {}} onCreated={() => {}} />;
+    const PROJECTS = [withPrimary(SITE, SITE_REPO), BLOG, MANUAL];
+    const allowAll = (questions: OperationQuestion[]): Decision[] => questions.map(() => ({ decision: "allow" }));
+
+    /** Opened with the rights known, « blog » prefilled; the form's Projets arrive at `arrive()`. */
+    async function openBeforeProjects(answerWith: (questions: OperationQuestion[]) => Decision[]) {
+      await given(PROJECTS);
+      const { fetchProjects } = await import("../../workspace/api/projects");
+      // The skill tiers read them too: every request held back is answered.
+      const held: (() => void)[] = [];
+      vi.mocked(fetchProjects).mockImplementation(() => new Promise((r) => held.push(() => r(PROJECTS))));
+      vi.mocked(askAuthorization).mockImplementation(async (q) => answerWith(q));
+      useRunCreationRightsStore.setState({ rights: runCreationRights(PROJECTS, answerWith(runCreationQuestions(PROJECTS))) });
+      useRecentReposStore.setState({ recentRepos: [BLOG_REPO] });
+      const view = render(modal(true));
+      expect(repoField().value).toBe(BLOG_REPO);
+      return { ...view, arrive: () => act(async () => held.splice(0).forEach((answer) => answer())) };
+    }
+
+    it.each([
+      ["the prefilled one", BLOG_REPO],
+      ["another one", DOCS_REPO],
+    ])("keeps the repository clicked, %s, and its Project", async (_, repo) => {
+      const { arrive, rerender } = await openBeforeProjects(answerInProjects);
+      clickRepo(repo);
+      await arrive();
+      expect(repoField().value).toBe(repo);
+      expect(screen.getByTestId("project-combobox")).toHaveTextContent("Blog");
+
+      // Closed and opened again, the draft is still there.
+      rerender(modal(false));
+      rerender(modal(true));
+      await arrive();
+      expect(repoField().value).toBe(repo);
+      expect(screen.getByTestId("project-combobox")).toHaveTextContent("Blog");
+    });
+
+    it("keeps the repository typed by a person who reads the disk, in the Project holding it", async () => {
+      const { arrive } = await openBeforeProjects(allowAll);
+      fireEvent.change(repoField(), { target: { value: `${BLOG_REPO}/` } });
+      await arrive();
+      expect(repoField().value).toBe(`${BLOG_REPO}/`);
+      expect(screen.getByTestId("project-combobox")).toHaveTextContent("Blog");
+    });
+
+    it("leaves the field cleared by hand empty", async () => {
+      const { arrive } = await openBeforeProjects(allowAll);
+      fireEvent.change(repoField(), { target: { value: "" } });
+      await arrive();
+      expect(screen.getByTestId("project-combobox")).toHaveTextContent("Site");
+      expect(repoField().value).toBe("");
+    });
+
+    it.each([
+      ["search-only", answerInProjects],
+      ["with the disk", allowAll],
+    ])("opens on the last Project and its primary when nobody chose, %s", async (_, answerWith) => {
+      const { arrive } = await openBeforeProjects(answerWith);
+      await arrive();
+      expect(repoField().value).toBe(SITE_REPO);
+      expect(screen.getByTestId("project-combobox")).toHaveTextContent("Site");
+    });
+
+    it("takes the primary again at the next opening, whatever was chosen in the previous one", async () => {
+      const { arrive, rerender } = await openBeforeProjects(allowAll);
+      await arrive();
+      fireEvent.change(repoField(), { target: { value: "" } });
+      rerender(modal(false));
+      rerender(modal(true));
+      expect(repoField().value).toBe(SITE_REPO);
+    });
+  });
+
+  it("keeps the repository chosen when the rights refuse the Project the form opened on", async () => {
+    await given([withPrimary(SITE, SITE_REPO), withPrimary(BLOG, BLOG_REPO), MANUAL]);
+    let answer = () => {};
+    vi.mocked(askAuthorization).mockImplementation(
+      (q) =>
+        new Promise((resolve) => {
+          // The disk, and a Run anywhere but in Site.
+          answer = () => resolve(q.map((o) => ((o.projects ?? []).includes("p1") ? { decision: "deny", reason: "no" } : { decision: "allow" })));
+        }),
+    );
+    renderModal();
+    await waitFor(() => expect(repoField().value).toBe(SITE_REPO));
+    fireEvent.change(repoField(), { target: { value: DOCS_REPO } });
+    await act(async () => answer());
+    expect(screen.getByTestId("project-combobox")).not.toHaveTextContent("Site");
+    expect(repoField().value).toBe(DOCS_REPO);
+  });
 });

@@ -1,19 +1,60 @@
+import { StrictMode, useEffect, useRef, useState } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import RunShellModal from "./RunShellModal";
 import { clickBackdrop } from "../../test/clickBackdrop";
+import { consumeTerminalFocus, resetTerminalFocusIntent } from "../model/terminalFocusIntent";
+
+/** Whether the mocked terminal waits for `openTerminal()`, as one whose code is still loading. */
+const late = vi.hoisted(() => ({ on: false, open: () => {} }));
+const openTerminal = () => act(() => late.open());
 
 // Mock the inline terminal so the test never spins up xterm.js / a real PTY
 // WebSocket in jsdom. It echoes back the `session` prop it received so the test
-// can assert the modal wires the right session through (#316).
+// can assert the modal wires the right session through (#316), and takes the
+// focus as the real one does (`useXtermSession`): at its opening, if asked to.
 vi.mock("./TmuxTerminal", () => ({
-  default: ({ session, title, expanded }: { session: string; title?: string; expanded?: boolean }) => (
-    <div data-testid="tmux-terminal" data-session={session} data-title={title} data-expanded={String(!!expanded)} />
-  ),
+  default: function MockTerminal({ session, title, expanded }: { session: string; title?: string; expanded?: boolean }) {
+    const input = useRef<HTMLTextAreaElement>(null);
+    const [open, setOpen] = useState(!late.on);
+    useEffect(() => {
+      late.open = () => setOpen(true);
+      if (open && consumeTerminalFocus()) input.current?.focus();
+    }, [open]);
+    return (
+      <div data-testid="tmux-terminal" data-session={session} data-title={title} data-expanded={String(!!expanded)}>
+        {open && <textarea ref={input} className="xterm-helper-textarea" data-testid="shell-input" />}
+      </div>
+    );
+  },
 }));
 
+/** The page: the button that opens the shell, and another one behind the window. */
+function Page() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button onClick={() => setOpen(true)}>Open shell in worktree</button>
+      <button>Fit view</button>
+      {open && <RunShellModal session="pdo-shell-x" onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function openFromThePage(page = <Page />) {
+  render(page);
+  const opener = screen.getByText("Open shell in worktree");
+  opener.focus();
+  fireEvent.click(opener);
+  return opener;
+}
+
 describe("RunShellModal", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    late.on = false;
+    resetTerminalFocusIntent();
+  });
 
   it("mounts the inline terminal with the shell session name", () => {
     render(<RunShellModal session="pdo-shell-20260704-100029-abc1234" onClose={vi.fn()} />);
@@ -45,9 +86,71 @@ describe("RunShellModal", () => {
     expect(dialog).toContainElement(screen.getByTestId("tmux-terminal"));
   });
 
+  it("opens with the keyboard in the shell, and gives it back to the opener when closed", () => {
+    const opener = openFromThePage();
+    expect(screen.getByTestId("shell-input")).toHaveFocus();
+    fireEvent.click(screen.getByTestId("run-shell-close"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  it("keeps the opener and the shell's focus when React mounts it twice", () => {
+    const opener = openFromThePage(<StrictMode><Page /></StrictMode>);
+    expect(screen.getByTestId("shell-input")).toHaveFocus();
+    fireEvent.click(screen.getByTestId("run-shell-close"));
+    expect(opener).toHaveFocus();
+  });
+
+  it("holds the focus itself until the terminal opens, then hands it over", () => {
+    late.on = true;
+    openFromThePage();
+    expect(screen.getByRole("dialog", { name: "Run shell" })).toHaveFocus();
+    openTerminal();
+    expect(screen.getByTestId("shell-input")).toHaveFocus();
+  });
+
+  it("a terminal that opens late leaves the focus the user moved to Close", () => {
+    late.on = true;
+    openFromThePage();
+    screen.getByTestId("run-shell-close").focus();
+    openTerminal();
+    expect(screen.getByTestId("run-shell-close")).toHaveFocus();
+  });
+
+  it("closed before its terminal opened, leaves no focus for the next terminal of the page", () => {
+    late.on = true;
+    openFromThePage();
+    fireEvent.click(screen.getByTestId("run-shell-close"));
+    expect(consumeTerminalFocus()).toBe(false);
+  });
+
+  it("keeps Tab in the window, from the frame and from a focus left on the page", () => {
+    late.on = true;
+    openFromThePage();
+    const close = screen.getByTestId("run-shell-close");
+    // jsdom lays nothing out: `keepTabInside` reads a control as shown by its offsetParent.
+    Object.defineProperty(close, "offsetParent", { value: document.body });
+    close.focus();
+    expect(fireEvent.keyDown(close, { key: "Tab" })).toBe(false);
+    expect(close).toHaveFocus();
+    const behind = screen.getByText("Fit view");
+    behind.focus();
+    expect(fireEvent.keyDown(behind, { key: "Tab" })).toBe(false);
+    expect(close).toHaveFocus();
+  });
+
+  it("leaves Tab to the shell when the terminal has the focus (completion)", () => {
+    openFromThePage();
+    const input = screen.getByTestId("shell-input");
+    expect(fireEvent.keyDown(input, { key: "Tab" })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: "Tab", shiftKey: true })).toBe(true);
+    expect(input).toHaveFocus();
+  });
+
   it("closes on Escape when focus is outside the terminal", () => {
     const onClose = vi.fn();
     render(<RunShellModal session="pdo-shell-x" onClose={onClose} />);
+    screen.getByTestId("run-shell-close").focus();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -55,14 +158,10 @@ describe("RunShellModal", () => {
   it("does NOT steal Escape from a focused terminal (vim/less/readline)", () => {
     const onClose = vi.fn();
     render(<RunShellModal session="pdo-shell-x" onClose={onClose} />);
-    // Simulate xterm's focusable helper textarea being the active element.
-    const ta = document.createElement("textarea");
-    ta.className = "xterm-helper-textarea";
-    document.body.appendChild(ta);
-    ta.focus();
-    fireEvent.keyDown(ta, { key: "Escape" });
+    const input = screen.getByTestId("shell-input");
+    input.focus();
+    fireEvent.keyDown(input, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
-    ta.remove();
   });
 
   it("closes on the close button", () => {

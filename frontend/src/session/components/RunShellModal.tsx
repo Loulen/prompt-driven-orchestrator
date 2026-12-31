@@ -1,7 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { terminalTitle } from "../model/terminalIdentity";
+import { armTerminalFocus, resetTerminalFocusIntent } from "../model/terminalFocusIntent";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { markFocusGivenBack } from "../../shared/ui/kit/focusGivenBack";
+import { keepTabInside } from "../../shared/ui/kit/focusTrap";
 import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 import { lazyView } from "../../shared/lib/lazyView";
 
@@ -28,6 +31,22 @@ interface Props {
 export default function RunShellModal({ session, runName, onClose }: Props) {
   // A modal made by hand: it hides what is under it from the Agrandir shortcut.
   useModalScreen();
+  const frame = useRef<HTMLDivElement>(null);
+  // The keyboard comes in at the opening, however the shell was opened: to the
+  // frame, then to the terminal once it opens (its code may still be loading),
+  // unless the user moved the focus meanwhile. Closing gives it back to the
+  // opener. A layout effect: it runs before the terminal's own effect, which
+  // consumes the intent.
+  useLayoutEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    frame.current?.focus({ preventScroll: true });
+    armTerminalFocus(frame.current);
+    return () => {
+      resetTerminalFocusIntent();
+      markFocusGivenBack(opener);
+      opener?.focus?.({ preventScroll: true });
+    };
+  }, []);
   // Escape-to-close, but not at the terminal's expense. Unlike a plain
   // confirm/markdown modal, this one wraps a live shell where Escape is a
   // load-bearing key (vim, less, readline all consume it). So:
@@ -39,12 +58,15 @@ export default function RunShellModal({ session, runName, onClose }: Props) {
   //     flow to the shell so interactive tools keep working.
   // Focus anywhere else (the Close button, the backdrop, nothing) closes the
   // modal; the X button and backdrop click are the always-on close affordances.
+  // Tab follows the same rule: the shell's completion in the terminal, kept
+  // inside the window anywhere else.
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" && e.key !== "Tab") return;
       const active = document.activeElement;
       if (active && active.classList.contains("xterm-helper-textarea")) return;
-      onClose();
+      if (e.key === "Escape") onClose();
+      else if (frame.current) keepTabInside(e, frame.current);
     }
     document.addEventListener("keydown", handleKey, true);
     return () => document.removeEventListener("keydown", handleKey, true);
@@ -59,7 +81,9 @@ export default function RunShellModal({ session, runName, onClose }: Props) {
       data-testid="run-shell-modal"
     >
       <div
-        className="flex h-[calc(80vh/var(--app-zoom,1))] w-[860px] max-w-[calc(92vw/var(--app-zoom,1))] flex-col overflow-hidden rounded-lg border border-line-strong bg-surface-1"
+        ref={frame}
+        tabIndex={-1}
+        className="flex h-[calc(80vh/var(--app-zoom,1))] w-[860px] max-w-[calc(92vw/var(--app-zoom,1))] flex-col overflow-hidden rounded-lg border border-line-strong bg-surface-1 outline-none"
         style={{ boxShadow: "0 30px 80px rgba(0,0,0,0.6)" }}
         role="dialog"
         aria-modal="true"

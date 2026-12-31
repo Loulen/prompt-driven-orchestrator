@@ -45,7 +45,7 @@ export function consumeTerminalFocus(): boolean {
   );
 }
 
-/** Test seam. */
+/** Drop an intent nobody consumed: a window closed before its terminal opened. */
 export function resetTerminalFocusIntent(): void {
   armed = null;
 }

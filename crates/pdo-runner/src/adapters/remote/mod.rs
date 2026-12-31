@@ -23,16 +23,17 @@ mod ports;
 mod private_dir;
 mod provided;
 mod purge;
+mod refused;
+pub(crate) use refused::told as refusal_told;
 mod resume_point;
 mod runs;
 mod secrets;
 mod seeded_skills;
 mod sent_files;
 mod terminal;
-mod workspaces;
-pub(crate) use port::{ALREADY_LAUNCHED, HARNESS_MISSING};
 mod timeouts;
 mod tmux;
+mod workspaces;
 
 pub use timeouts::RemoteTimeouts;
 

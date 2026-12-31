@@ -26,6 +26,7 @@
 
 use crate::domain::declared_wait::wait_to_restore;
 use crate::domain::event::{Event, EventKind};
+use crate::domain::last_session::last_session;
 use crate::domain::refused_work::RefusedWork;
 use crate::domain::secret_request::given_message;
 use crate::domain::state::{AwaitingInfo, RunState};
@@ -330,26 +331,26 @@ pub fn choose_recovery(harness_can_resume: bool, conversation: Conversation) -> 
     }
 }
 
-/// Whether no session ran the current launch of `(node_id, iter)`: it never
-/// started, or its launch was given up. It left no conversation, even on a
-/// harness whose conversations PDO does not read (CORE-763).
+/// Whether no session left a conversation that a resume of `(node_id, iter)`
+/// would name: it never started, or every launch was given up. True even on a
+/// harness whose conversations PDO does not read (CORE-763). A launch given up
+/// since the last session hides it only when it took another identity.
 pub fn no_session_ran(events: &[Event], node_id: &str, iter: i64) -> bool {
-    let last = |kind: EventKind| {
-        events.iter().rposition(|e| {
-            e.kind == kind && e.node_id.as_deref() == Some(node_id) && e.iter.unwrap_or(1) == iter
-        })
-    };
-    let Some(started) = last(EventKind::NodeStarted) else {
+    let Some(last) = last_session(events, node_id, iter) else {
         return true;
     };
-    let interrupted = last(EventKind::NodeInterrupted).filter(|at| *at > started);
-    let payload = interrupted.and_then(|at| events[at].payload.as_ref());
-    let code = payload.and_then(|p| p["reason_code"].as_str());
-    code.is_some_and(|code| LAUNCH_GIVEN_UP.contains(&code))
+    let identity = |e: &Event| {
+        e.payload
+            .as_ref()
+            .and_then(|p| p.get("session_id").cloned())
+    };
+    let launched = events.iter().rfind(|e| {
+        e.kind == EventKind::NodeStarted
+            && e.node_id.as_deref() == Some(node_id)
+            && e.iter.unwrap_or(1) == iter
+    });
+    launched.and_then(identity) != identity(&events[last.started])
 }
-
-/// The codes of an interruption that gave a launch up (`node::spawn`).
-const LAUNCH_GIVEN_UP: [&str; 3] = ["harness_binary_missing", "harness_unknown", "spawn_aborted"];
 
 /// The sentence a fallback carries: `None` for a conversation PDO does not
 /// read ([`Conversation::Unmovable`]), and for one that is resumed.
@@ -675,12 +676,20 @@ mod tests {
         let ran_none = |events: &[Event]| no_session_ran(events, "w", 1);
         assert!(ran_none(&[]));
         assert!(ran_none(&[died("harness_unknown")]));
-        for code in LAUNCH_GIVEN_UP {
-            assert!(ran_none(&[started(), died(code)]), "{code}");
-        }
+        assert!(ran_none(&[started(), died("spawn_aborted")]));
         assert!(!ran_none(&[started(), died("session_died")]));
         assert!(!ran_none(&[started(), died("spawn_aborted"), started()]));
         assert!(no_session_ran(&[started()], "w", 2));
+
+        // A reopening given up hides no conversation, unless it was to open
+        // another one.
+        let named = |id: &str| on_node(EventKind::NodeStarted, json!({ "session_id": id }));
+        let reopened_as = |id: &str| {
+            let missing = died("harness_binary_missing");
+            ran_none(&[named("a"), died("session_died"), named(id), missing])
+        };
+        assert!(!reopened_as("a"));
+        assert!(reopened_as("b"));
     }
 
     #[test]

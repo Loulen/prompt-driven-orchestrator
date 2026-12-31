@@ -7,6 +7,7 @@ use super::conversation::{conversation_in_mirror, conversation_on_disk, conversa
 use super::recover_answer::{recover_conflict, recover_response, with_recovery};
 use super::recover_live::{hand_back, session_left_alive};
 use super::*;
+use crate::application::node::spawn::{give_up, HARNESS_BINARY_MISSING_CODE};
 use crate::domain::recovery::{no_session_ran, Conversation, RecoveryMechanism, Standing};
 use crate::domain::refused_work::RefusedWork;
 
@@ -257,6 +258,11 @@ pub(super) async fn recover_node(
                 if let Some(wait) = standing.still_waits_for() {
                     state.waits_again(&entered, Some(wait)).await;
                 }
+            }
+            // Told on its banner too, whatever interrupted it before.
+            if let ReattachOutcome::HarnessMissing { reason } = &outcome {
+                let code = HARNESS_BINARY_MISSING_CODE;
+                give_up(&state, &run_id, &node_id, iter, code, reason).await;
             }
             match outcome {
                 ReattachOutcome::Resumed => rearmed.mark_ready(&state).await,

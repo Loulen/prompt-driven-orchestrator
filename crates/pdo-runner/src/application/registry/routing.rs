@@ -74,7 +74,7 @@ impl Runner for RunnerRegistry {
             .launch_infra_session(command)
     }
 
-    fn resume_node(&self, command: &ResumeCommand) -> anyhow::Result<()> {
+    fn resume_node(&self, command: &ResumeCommand) -> Result<(), LaunchError> {
         self.revived(&command.key.run_id);
         self.of_run(&command.key.run_id).resume_node(command)
     }

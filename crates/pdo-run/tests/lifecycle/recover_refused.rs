@@ -129,9 +129,18 @@ struct Worked {
     state: Arc<TestState>,
     tmux: Arc<MemoryTmux>,
     root: tempfile::TempDir,
-    _home: tempfile::TempDir,
+    home: tempfile::TempDir,
     working_dir: PathBuf,
 }
+
+/// A harness whose `binary` the test chooses, resumed as `claude` is.
+const GHOST: &str = r#"harnesses:
+  ghost:
+    binary: BINARY
+    launch: ["exec", "BINARY", "--session-id {session_id}", "{prompt}"]
+    resume: ["exec", "BINARY", "{resume}", "{prompt}"]
+    resume_by_id: "--resume"
+"#;
 
 impl Worked {
     /// `worker` in the Run's worktree, on `harness`.
@@ -178,6 +187,7 @@ impl Worked {
         let build = Build {
             tmux: Some(tmux.clone()),
             home: Some(home.path().to_path_buf()),
+            real_harnesses: harness == "ghost",
             ..Build::default()
         };
         let state = build_with(root.path().to_path_buf(), None, build).await;
@@ -201,7 +211,7 @@ impl Worked {
             state,
             tmux,
             root,
-            _home: home,
+            home,
             working_dir,
         };
         worked.log(EventKind::NodeStarted, started).await;
@@ -223,6 +233,35 @@ impl Worked {
     async fn interrupted(&self, code: &str, detail: &str) {
         let reason = json!({ "reason": format!("{code}: {detail}"), "reason_code": code });
         self.log(EventKind::NodeInterrupted, reason).await;
+    }
+
+    /// Declares `ghost`, run by `binary`.
+    fn ghost_is(&self, binary: &str) {
+        let dir = self.home.path().join(".pdo/harnesses");
+        std::fs::create_dir_all(&dir).unwrap();
+        let declared = GHOST.replace("BINARY", binary);
+        std::fs::write(dir.join("descriptors.yaml"), declared).unwrap();
+    }
+
+    /// Reopens twice, refused for `cause`: the node's banner says it, once.
+    async fn reopen_refused(&self, cause: &str) {
+        let interruptions = |events: Vec<Event>| {
+            let died = events
+                .iter()
+                .filter(|e| e.kind == EventKind::NodeInterrupted);
+            died.count()
+        };
+        let before = interruptions(self.events().await);
+        for _ in 0..2 {
+            let (status, body) = self.reopen().await;
+            assert!(!status.is_success(), "{body}");
+            assert_eq!(self.tmux.session(), None, "nothing started");
+            let worker = self.worker().await;
+            assert_eq!((worker.status, worker.iter), (NodeStatus::Interrupted, 1));
+            let reason = worker.failure_reason.unwrap();
+            assert!(reason.starts_with(cause), "{reason}");
+        }
+        assert_eq!(interruptions(self.events().await), before + 1);
     }
 
     fn session_dies(&self) {
@@ -396,6 +435,46 @@ async fn a_node_whose_harness_is_no_longer_known_restarts_and_says_why() {
     let reason = body["reason"].as_str().unwrap();
     assert!(reason.contains("no longer known: "), "{reason}");
     assert_eq!(body["spawned"], json!([{ "node_id": "worker", "iter": 1 }]));
+}
+
+/// The resume died at once and the node read « Session died ».
+#[tokio::test]
+async fn a_node_whose_harness_is_missing_says_so_and_loses_nothing() {
+    let worked = Worked::on("ghost").await;
+    worked.ghost_is("pdo-no-such-binary");
+    worked.outputs_refused().await;
+    worked.session_dies();
+    let missing = "harness_binary_missing: node worker: harness `ghost` not found on Runner";
+    worked.reopen_refused(missing).await;
+
+    // Installed: its conversation goes on, told why its work was refused.
+    worked.ghost_is("sh");
+    worked.reopened("reattach").await;
+    let first = worked.first_message();
+    assert!(first.contains("`review.verdict`"), "{first}");
+}
+
+/// The restart was refused, but the node still read « Session died ».
+#[tokio::test]
+async fn a_node_whose_harness_is_unknown_says_so_until_another_is_chosen() {
+    let worked = Worked::on("ghost").await;
+    let pipeline = worked.root.path().join(".pdo/pipelines/p.yaml");
+    let chosen = std::fs::read_to_string(&pipeline).unwrap();
+    let on = |harness: &str| {
+        let pinned = format!("type: agent\n    pin_harness: {harness}\n");
+        std::fs::write(&pipeline, chosen.replace("type: agent\n", &pinned)).unwrap();
+    };
+    on("ghost");
+    worked.session_dies();
+    worked.interrupted("session_died", "gone").await;
+    let unknown = "harness_unknown: node worker: unknown harness 'ghost'";
+    worked.reopen_refused(unknown).await;
+
+    // Another one, missing: the banner follows. Then one that is there.
+    worked.ghost_is("pdo-no-such-binary");
+    worked.reopen_refused("harness_binary_missing: ").await;
+    worked.ghost_is("sh");
+    worked.reopened("reattach").await;
 }
 
 /// PDO reads no conversation of `opencode`: it cannot tell there is none, but

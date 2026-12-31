@@ -130,6 +130,9 @@ impl Runs {
                         }
                         None
                     }
+                    pdo_session::domain::pane::ReattachOutcome::HarnessMissing { reason } => {
+                        Some(reason)
+                    }
                     other => Some(format!("{other:?}")),
                 }
             }

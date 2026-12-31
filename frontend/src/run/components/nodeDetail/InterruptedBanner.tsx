@@ -135,14 +135,14 @@ function interruptedBanner(node: NodeState): {
       ),
     };
   }
-  // No session ever ran (FP of CORE-399): « Session died » sent the reader
+  // No session started (FP of CORE-399), at the launch or at a Reopen: « Session died » sent the reader
   // looking for one. The fix is the machine's: its binary, then Reopen. Short
   // enough to stay whole on the line of a 480 px panel, beside Reopen.
   if (reason?.startsWith(HARNESS_MISSING_PREFIX)) {
     return {
       title: "Harness missing",
       text: "install it, then Reopen",
-      tip: "Harness missing · no session ran · make its binary available on the Runner, then Reopen",
+      tip: "Harness missing · no session started · make its binary available on the Runner, then Reopen",
       children: reasonDetail(reason.slice(HARNESS_MISSING_PREFIX.length)),
     };
   }
@@ -150,7 +150,7 @@ function interruptedBanner(node: NodeState): {
     return {
       title: "Unknown harness",
       text: "pick another, then Reopen",
-      tip: "Unknown harness · no session ran · give it a known harness in Edit › Edit for this run, Save, then Reopen",
+      tip: "Unknown harness · no session started · give it a known harness in Edit › Edit for this run, Save, then Reopen",
       children: reasonDetail(reason.slice(HARNESS_UNKNOWN_PREFIX.length)),
     };
   }

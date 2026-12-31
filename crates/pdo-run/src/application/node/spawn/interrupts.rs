@@ -77,26 +77,7 @@ pub(super) async fn interrupt_spawn_before_start_with_code(
         deps.runner
             .reap_orphan_sub_worktree(repo_root, sub_worktree_dir, sub_branch);
     }
-    let interrupted = event::Event {
-        id: None,
-        run_id: run_id.to_string(),
-        ts: pdo_kernel::clock::now_iso(),
-        kind: event::EventKind::NodeInterrupted,
-        node_id: Some(node_id.to_string()),
-        iter: Some(iter),
-        // #601: prefix the machine slug so the node reason is `<code>: <prose>`
-        // and [`finalize`](crate::event_log) derives `awaiting_reason_code`
-        // (`spawn_aborted`, `harness_binary_missing`). `source: "spawn"` is retained
-        // for existing readers.
-        payload: Some(serde_json::json!({
-            "reason": format!("{code}: {reason}"),
-            "reason_code": code,
-            "source": "spawn",
-        })),
-    };
-    if let Err(e) = append_event_with(deps.runs, &interrupted).await {
-        error!("Run {run_id}: failed to append NodeInterrupted after spawn abort: {e}");
-    }
+    give_up(deps.runs, run_id, node_id, iter, code, reason).await;
 }
 
 /// Interrupt a run when a node spawn aborts *after* `NodeStarted` is appended
@@ -125,23 +106,7 @@ pub(super) async fn interrupt_spawn_after_start(
 ) {
     error!("Run {run_id}: node {node_id} spawn failed after NodeStarted — {code}: {reason}");
 
-    let interrupted = event::Event {
-        id: None,
-        run_id: run_id.to_string(),
-        ts: pdo_kernel::clock::now_iso(),
-        kind: event::EventKind::NodeInterrupted,
-        node_id: Some(node_id.to_string()),
-        iter: Some(iter),
-        // #601: machine slug prefix, as in `interrupt_spawn_before_start`.
-        payload: Some(serde_json::json!({
-            "reason": format!("{code}: {reason}"),
-            "reason_code": code,
-            "source": "spawn",
-        })),
-    };
-    if let Err(e) = append_event_with(deps.runs, &interrupted).await {
-        error!("Run {run_id}: failed to append NodeInterrupted after spawn failure: {e}");
-    }
+    give_up(deps.runs, run_id, node_id, iter, code, reason).await;
 
     // Reap ONLY what this spawn created (gated; ADR-0037 §6 — a reuse loses
     // nothing). Not on a Runner that did not answer: the session may run there,
@@ -153,5 +118,35 @@ pub(super) async fn interrupt_spawn_after_start(
     if let Some((sub_worktree_dir, sub_branch)) = orphan {
         deps.runner
             .reap_orphan_sub_worktree(repo_root, sub_worktree_dir, sub_branch);
+    }
+}
+
+/// Record that the launch, or the resume, of `(node_id, iter)` is given up for
+/// `reason`: the node is `Interrupted` by it, even when an earlier cause had
+/// interrupted it already (CORE-763). #601: the reason is `<code>: <prose>`, so
+/// [`finalize`](crate::event_log) derives `awaiting_reason_code`.
+pub(crate) async fn give_up(
+    runs: &Runs,
+    run_id: &str,
+    node_id: &str,
+    iter: i64,
+    code: &str,
+    reason: &str,
+) {
+    let interrupted = event::Event {
+        id: None,
+        run_id: run_id.to_string(),
+        ts: pdo_kernel::clock::now_iso(),
+        kind: event::EventKind::NodeInterrupted,
+        node_id: Some(node_id.to_string()),
+        iter: Some(iter),
+        payload: Some(serde_json::json!({
+            "reason": format!("{code}: {reason}"),
+            "reason_code": code,
+            "source": event::SOURCE_SPAWN,
+        })),
+    };
+    if let Err(e) = append_event_with(runs, &interrupted).await {
+        error!("Run {run_id}: failed to append NodeInterrupted of {node_id} ({code}): {e}");
     }
 }

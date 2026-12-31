@@ -53,8 +53,8 @@ pub(super) fn recover_response(
             mechanism,
             "session_cap_reached",
             &format!(
-                "session cap reached ({live}/{cap}): {node_id} iter {iter} was not re-attached — \
-                 recover it again once a session ends"
+                "session cap reached ({live}/{cap}): {node_id} iter {iter} was not resumed; try \
+                 again once a session ends"
             ),
         ),
         // Honest `409`s, never a silent success. `CannotResume` is unreachable here
@@ -86,6 +86,9 @@ pub(super) fn recover_response(
                  relaunched in its place"
             ),
         ),
+        ReattachOutcome::HarnessMissing { reason } => {
+            recover_conflict(mechanism, "harness_binary_missing", &reason)
+        }
         ReattachOutcome::TraceRefused { error } => {
             recover_conflict(mechanism, "reattach_refused", &error)
         }

@@ -4,6 +4,7 @@ use tracing::warn;
 
 use crate::application::admission_count::count_global_live_sessions_excluding;
 use crate::application::events::append_event;
+use crate::application::node::harness_binary::binary_missing;
 use crate::application::node::late_launch::stop_if_moved_on;
 use crate::application::node::launch::find_launch_effort;
 use crate::application::node::launch::find_launch_harness;
@@ -21,6 +22,7 @@ use crate::application::settings::stored_session_cap;
 use crate::domain::admission;
 use crate::domain::{event, state};
 use crate::Runs;
+use pdo_runner::application::LaunchError;
 use pdo_runner::domain::contract::{ResumeCommand, SandboxSpec};
 use pdo_session::domain::pane::ReattachOutcome;
 
@@ -119,6 +121,16 @@ pub async fn reattach_node_session(
     if !descriptor.can_resume() {
         return ReattachOutcome::CannotResume;
     }
+    // CORE-763: a resume without its binary dies at once, as a launch would. A
+    // session still at work is left to the resume, which does not touch it.
+    let sandboxed = !run_state.sandbox.is_off();
+    if let Some(cause) = binary_missing(state.runner(), run_id, &descriptor, sandboxed).await {
+        let current = crate::domain::attempt::current_key(events, run_id, node_id, iter);
+        if reentry != Reentry::SameTentative || !lives_on(state, &current, session_name) {
+            let reason = format!("node {node_id}: {cause}");
+            return ReattachOutcome::HarnessMissing { reason };
+        }
+    }
     // Re-resolve turn-end auto-completion FRESH.
     let inject_hook = stored_autocomplete_turn_end(state).await;
 
@@ -203,10 +215,18 @@ pub async fn reattach_node_session(
         session_env: crate::application::node::extension_launch::env_pairs(&launch.env),
         message: first_message,
     };
-    if let Err(e) = state.runner().resume_node(&command) {
-        return ReattachOutcome::ResumeFailed {
-            error: e.to_string(),
-        };
+    match state.runner().resume_node(&command) {
+        Ok(()) => {}
+        // A provided Runner checks it itself.
+        Err(LaunchError::HarnessMissing { reason }) => {
+            let reason = format!("node {node_id}: {reason}");
+            return ReattachOutcome::HarnessMissing { reason };
+        }
+        Err(e) => {
+            return ReattachOutcome::ResumeFailed {
+                error: e.to_string(),
+            };
+        }
     }
     // CORE-690: answered once its node moved on (a Retry, a Stop), it is
     // stopped, as a launch's.

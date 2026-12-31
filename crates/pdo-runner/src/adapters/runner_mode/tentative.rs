@@ -3,7 +3,7 @@
 //! completion attributed to it, then its session created and followed.
 
 use super::RunnerSide;
-use crate::adapters::remote::{ALREADY_LAUNCHED, HARNESS_MISSING};
+use crate::adapters::remote::refusal_told;
 use crate::application::{LaunchError, Runner};
 use crate::domain::contract::{
     AttemptKey, Iterations, NodeCommand, NodeTail, Reply, ResumeCommand,
@@ -12,8 +12,11 @@ use crate::domain::guarantees::Replaced;
 
 /// `LaunchNode`: launch Tentative `command.key`.
 pub(super) fn launch(side: &RunnerSide, mut command: NodeCommand) -> Reply {
-    if let Some(reason) = super::liveness::harness_missing(side, &command) {
-        return Reply::err(format!("{HARNESS_MISSING}{reason}"));
+    if let NodeTail::Agent { harness, .. } = &command.tail {
+        let missing = super::liveness::harness_missing(side, harness, command.sandbox.is_some());
+        if let Some(missing) = missing {
+            return Reply::err(refusal_told(missing));
+        }
     }
     side.own_daemon_url(&mut command.prompt, &mut command.session_env);
     if let NodeTail::Script { env, .. } = &mut command.tail {
@@ -54,14 +57,7 @@ pub(super) fn launch(side: &RunnerSide, mut command: NodeCommand) -> Reply {
             }
             Reply::ok(launched)
         }
-        Err(LaunchError::AlreadyLaunched { reason }) => {
-            Reply::err(format!("{ALREADY_LAUNCHED}{reason}"))
-        }
-        Err(LaunchError::HarnessMissing { reason }) => {
-            Reply::err(format!("{HARNESS_MISSING}{reason}"))
-        }
-        // Nothing runs: the failure is the reply.
-        Err(LaunchError::Failed(e)) => Reply::err(e),
+        Err(refused) => Reply::err(refusal_told(refused)),
     }
 }
 
@@ -71,6 +67,11 @@ pub(super) fn launch(side: &RunnerSide, mut command: NodeCommand) -> Reply {
 /// resume after a Runner loss is a new Tentative (ADR-0050 §2): as a launch,
 /// it first stops the sessions of the earlier Tentatives of its iteration.
 pub(super) fn resume(side: &RunnerSide, mut command: ResumeCommand) -> Reply {
+    let missing =
+        super::liveness::harness_missing(side, &command.harness, command.sandbox.is_some());
+    if let Some(missing) = missing {
+        return Reply::err(refusal_told(missing));
+    }
     let mut none = String::new();
     side.own_daemon_url(&mut none, &mut command.session_env);
     let sandboxed = command.sandbox.is_some();
@@ -80,10 +81,10 @@ pub(super) fn resume(side: &RunnerSide, mut command: ResumeCommand) -> Reply {
         Ok(replaced) => replaced,
         Err(refused) => return refused,
     };
-    let resumed = side
-        .embedded
-        .resume_node(&command)
-        .and_then(|()| side.not_forgotten(&command.key.run_id, &command.session));
+    let resumed = side.embedded.resume_node(&command).and_then(|()| {
+        side.not_forgotten(&command.key.run_id, &command.session)
+            .map_err(LaunchError::Failed)
+    });
     match &resumed {
         Ok(()) => {
             side.track(&command.session, &command.key);
@@ -96,7 +97,10 @@ pub(super) fn resume(side: &RunnerSide, mut command: ResumeCommand) -> Reply {
         }
         Err(_) => give_back(side, &command.key, replaced),
     }
-    Reply::from_result(resumed)
+    match resumed {
+        Ok(()) => Reply::ok(()),
+        Err(refused) => Reply::err(refusal_told(refused)),
+    }
 }
 
 /// The sessions of the Tentatives `key` supersedes are stopped first, their
@@ -113,10 +117,10 @@ fn supersede(
     for superseded in side.untrack_superseded(key, iterations) {
         side.transcripts.unfollow(&superseded);
     }
-    if let Err(LaunchError::AlreadyLaunched { reason }) =
+    if let Err(refused @ LaunchError::AlreadyLaunched { .. }) =
         side.embedded.stop_superseded(key, iterations, sandboxed)
     {
-        return Err(Reply::err(format!("{ALREADY_LAUNCHED}{reason}")));
+        return Err(Reply::err(refusal_told(refused)));
     }
     Ok(side
         .launched

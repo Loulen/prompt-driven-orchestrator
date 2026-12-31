@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 
 use crate::domain::event::{Event, EventKind};
+use crate::domain::last_session::last_session;
 use crate::domain::projection::project;
 use crate::domain::refused_work::RefusedWork;
 use crate::domain::state::{
@@ -127,11 +128,7 @@ pub fn wait_to_restore(events: &[Event], node_id: &str, iter: i64) -> Option<Awa
         if RefusedWork::of(events, node_id, iter).is_some() {
             return None;
         }
-        let death = events.iter().rposition(|e| {
-            e.kind == EventKind::NodeInterrupted
-                && e.node_id.as_deref() == Some(node_id)
-                && e.iter.unwrap_or(1) == iter
-        })?;
+        let death = last_session(events, node_id, iter)?.interrupted?;
         lived = &events[..death];
         was = status(lived)?;
     }
@@ -517,6 +514,19 @@ mod tests {
         assert_eq!(restored(1), Some(first));
         assert_eq!(restored(2), None);
         assert_eq!(restored(3), Some(third), "alive, it still waits");
+    }
+
+    /// CORE-763: a « Reopen » whose harness is missing opened no session.
+    #[test]
+    fn a_reopening_given_up_leaves_the_wait_to_declare_again() {
+        let given_up = || {
+            let missing = json!({ "reason_code": "harness_binary_missing" });
+            event(EventKind::NodeInterrupted, missing)
+        };
+        let started = || event(EventKind::NodeStarted, json!({}));
+        let waits = event(EventKind::NodeAwaitingUser, asks());
+        let wait = restored(vec![waits, died(), given_up(), started(), given_up()]);
+        assert_eq!(wait.map(|wait| declared_again(&wait)), Some(asks()));
     }
 
     fn awaiting(clock: &str) -> Event {

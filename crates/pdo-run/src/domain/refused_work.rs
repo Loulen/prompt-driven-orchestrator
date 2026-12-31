@@ -6,6 +6,7 @@
 use serde_json::Value;
 
 use crate::domain::event::{Event, EventKind};
+use crate::domain::last_session::last_session;
 
 /// The work of an iteration PDO refused, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,8 +25,8 @@ pub enum RefusedWork {
 
 impl RefusedWork {
     /// What interrupted `(node_id, iter)`, when it is a refusal of its work
-    /// and nothing started it again since. To ask of the log before a re-open
-    /// is written in it.
+    /// and no session ran it since: a launch given up leaves it refused. To ask
+    /// of the log before a re-open is written in it.
     pub fn of(events: &[Event], node_id: &str, iter: i64) -> Option<Self> {
         let of_lap = |kind: EventKind| {
             move |e: &Event| {
@@ -34,12 +35,7 @@ impl RefusedWork {
                     && e.iter.unwrap_or(1) == iter
             }
         };
-        let at = events
-            .iter()
-            .rposition(of_lap(EventKind::NodeInterrupted))?;
-        if events[at..].iter().any(of_lap(EventKind::NodeStarted)) {
-            return None;
-        }
+        let at = last_session(events, node_id, iter)?.interrupted?;
         let payload = events[at].payload.as_ref()?;
         match payload["reason_code"].as_str()? {
             "frontmatter_retry_exhausted" => {
@@ -230,6 +226,12 @@ pub(crate) mod tests {
 
         let started_since = [started(), refusal(), started()];
         assert_eq!(RefusedWork::of(&started_since, "w", 1), None);
+
+        // A « Reopen » whose harness is missing does not lift it.
+        let missing = json!({ "reason_code": "harness_binary_missing" });
+        let given_up = on("w", 1, EventKind::NodeInterrupted, missing);
+        let reopened = [started(), refusal(), started(), given_up.clone(), given_up];
+        assert!(RefusedWork::of(&reopened, "w", 1).is_some());
 
         let another_lap = on("w", 2, EventKind::NodeStarted, json!({}));
         let events = [started(), refusal(), another_lap];

@@ -1782,7 +1782,7 @@ describe("NodeDetailPanel", () => {
       expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Harness missing");
       const message = screen.getByTestId("interrupted-banner-message");
       expect(message).toHaveTextContent("install it, then Reopen");
-      expect(message).toHaveAttribute("title", expect.stringContaining("no session ran"));
+      expect(message).toHaveAttribute("title", expect.stringContaining("no session started"));
       expect(message).not.toHaveTextContent("presumed intact");
       const detail = screen.getByTestId("interrupted-banner-reason");
       expect(detail).toHaveTextContent("harness `opencode` not found on Runner test-runner");

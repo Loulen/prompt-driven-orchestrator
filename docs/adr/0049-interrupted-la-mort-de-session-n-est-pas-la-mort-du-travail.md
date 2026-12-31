@@ -40,7 +40,8 @@ que l'écrivain est mort (#516). L'alternative « auto-retry borné, cap N » a 
   une n'a rien à reprendre, et `recover_node` passe alors au restart en disant pourquoi.
   *Amendement (CORE-763)* : « Reopen », sur le bandeau d'un nœud agent interrompu, est ce geste ; il
   était un Retry, qui perdait la conversation. Un agent encore vivant dont les sorties ont été
-  refusées reçoit la raison dans sa session, sans reprise.
+  refusées reçoit la raison dans sa session, sans reprise. Si le harnais manque ou n'est plus connu,
+  rien ne démarre et cette cause remplace celle de l'interruption.
 - **Restart avec les artefacts partiels fournis en input** (défaut, harness-agnostique) : un agent
   frais reçoit le travail partiel **en contexte**, jamais réécrit par-dessus.
 - **Abandon humain** → `Failed`.

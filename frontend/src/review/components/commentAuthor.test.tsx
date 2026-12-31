@@ -32,7 +32,7 @@ function comment(over: Partial<ReviewComment> = {}): ReviewComment {
   } as ReviewComment;
 }
 
-function card(c: ReviewComment) {
+function card(c: ReviewComment, folded = false) {
   render(
     <CommentCard
       entry={{ kind: "sent", anchor: { path: c.path, side: c.side, line: c.line }, comment: c }}
@@ -40,6 +40,7 @@ function card(c: ReviewComment) {
       startingManager={false}
       pairLabel="Fork point → Run tip"
       sendDisabledReason={null}
+      folded={folded}
       onEdit={vi.fn()}
       onDelete={vi.fn()}
       onSend={vi.fn()}
@@ -100,7 +101,6 @@ describe("the author of a sent review comment", () => {
         replies: [{ author: "manager", actor: alice, text: "Done.", at: "2026-10-09T10:01:00.000Z" }],
       }),
     );
-    screen.getByTestId("review-comment-header").click();
     expect((await screen.findByTestId("review-reply-actor")).textContent).toBe("Alice Martin (agent)");
     await waitFor(() =>
       expect(screen.getByTestId("review-comment-resolved-by").getAttribute("title")).toBe("Resolved by Bob Martin"),
@@ -111,7 +111,7 @@ describe("the author of a sent review comment", () => {
 describe("the anchor of a folded thread", () => {
   it("keeps its line number out of the part that gives way", () => {
     const file = "a-file-name-long-enough-to-be-cut-in-a-half-width-split-column.rs";
-    card(comment({ path: `src/deep/${file}`, status: "resolved", resolved_at: "2026-10-09T10:05:00.000Z" }));
+    card(comment({ path: `src/deep/${file}`, status: "resolved", resolved_at: "2026-10-09T10:05:00.000Z" }), true);
     expect(screen.getByTestId("review-comment-header")).toHaveAttribute("aria-expanded", "false");
     const anchor = screen.getByTestId("review-comment-anchor");
     expect(anchor).toHaveAttribute("title", `${file}:R3`);

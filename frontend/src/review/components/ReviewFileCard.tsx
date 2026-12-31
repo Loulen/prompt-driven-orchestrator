@@ -6,17 +6,19 @@ import type { ReviewSide } from "../../shared/generated/ReviewSide";
 import { fetchRunFileAtRef } from "../../run/api/artifacts";
 import { fileHunks, filePath, langOf } from "../../run/model/runRefs";
 import type { ViewMode } from "../../run/model/runRefs";
-import type { Anchor, ReviewScope } from "../model/drafts";
+import type { ReviewScope } from "../model/drafts";
 import type { ReviewEntry } from "../model/entries";
 import { stateCounts } from "../model/commentStatus";
 import { anchorCssOf, extendDataOf, orphanDraftsOf } from "../model/fileComments";
-import { repoOf, wipKey } from "../model/drafts";
+import type { LineSlot } from "../model/fileComments";
+import { repoOf } from "../model/drafts";
+import { showsLine } from "../model/openBoxes";
 import { entryAt } from "../model/entries";
 import type { ReviewCommentsApi } from "../model/commentsApi";
-import CommentEditor from "./CommentEditor";
 import CommentCard from "./CommentCard";
 import DraftEditor from "./DraftEditor";
 import FileCommentGroups from "./FileCommentGroups";
+import NewCommentEditor from "./NewCommentEditor";
 import ReviewFileHeader from "./ReviewFileHeader";
 
 /**
@@ -35,8 +37,8 @@ import ReviewFileHeader from "./ReviewFileHeader";
  *
  * Review comments (#750): every entry of this file (draft or sent) occupies the
  * library's **extend slot** under its line — `extendData[side][line]` — and the
- * `+` widget on a line number opens the editor (widget row) for a line without
- * a comment, re-opens the draft for edit when there is one, and only toasts on
+ * `+` widget on a line number opens the editor for a line without a comment
+ * (in the extend slot too: the page keeps the open box, CORE-725), re-opens the draft for edit when there is one, and only toasts on
  * a sent (immutable) comment: **one comment per line**. Anchored lines carry a
  * dot on the number and a 2px bar on the content cell, through a per-card
  * `<style>` scoped to the card's id: amber for a draft; for a sent comment the
@@ -113,8 +115,9 @@ export default function ReviewFileCard({
     return () => registerEl(path, null);
   }, [path, registerEl]);
 
-  // The page keys each card by (pair, path): a pair change remounts the card,
-  // so the lazily fetched content never survives the refs it was fetched at.
+  // The page keys each card by (loaded diff, path): a pair change or a reload
+  // remounts the card, so the lazily fetched content never survives the refs it
+  // was fetched at. Nothing the person typed or unfolded is kept in the card.
 
   const repo = repoOf(pair);
   const load = useCallback(() => {
@@ -180,7 +183,12 @@ export default function ReviewFileCard({
     () => entries.filter((e) => !(e.kind === "sent" && e.outdated) && !orphanDrafts.includes(e)),
     [entries, orphanDrafts],
   );
-  const extendData = useMemo(() => extendDataOf(inlineEntries, showResolved), [inlineEntries, showResolved]);
+  /** The mounted diff view: the library mounts a new one for each `data`, view and unfolding. */
+  const shownIn = useMemo(() => ({ data, view, collapsed }), [data, view, collapsed]);
+  /** CORE-725: the new comment being written in this file, under its line or above the body. */
+  const newBox = comments?.newBoxes.find((b) => b.anchor.path === path);
+  const boxInline = newBox && (newBox.shownIn === shownIn || showsLine(file.hunks, newBox.anchor)) ? newBox : undefined;
+  const extendData = useMemo(() => extendDataOf(inlineEntries, showResolved, boxInline), [inlineEntries, showResolved, boxInline]);
 
   const nDrafts = entries.filter((e) => e.kind === "draft").length;
   const nSent = entries.length - nDrafts;
@@ -194,6 +202,7 @@ export default function ReviewFileCard({
     if (!comments) return null;
     const key = entry.kind === "draft" ? entry.draft.key : null;
     const sent = entry.kind === "sent" ? entry.comment : null;
+    const outdated = entry.kind === "sent" && !!entry.outdated;
     return (
       <CommentCard
         entry={entry}
@@ -205,6 +214,8 @@ export default function ReviewFileCard({
         onEdit={() => key && comments.editDraft(key)}
         onDelete={() => key && comments.deleteDraft(key)}
         onSend={() => key && comments.sendDraft(key)}
+        folded={sent ? comments.folded(sent, outdated) : undefined}
+        onToggle={sent ? () => comments.toggleFold(sent, outdated) : undefined}
         unread={sent ? comments.unreadOf(sent) : 0}
         flash={sent ? comments.flashing.has(sent.id) : false}
         deciding={sent ? comments.deciding.has(sent.id) : false}
@@ -213,7 +224,7 @@ export default function ReviewFileCard({
         resolveRefused={sent ? comments.resolveRefused(sent) : undefined}
         reopenRefused={sent ? comments.reopenRefused(sent) : undefined}
         onSeen={sent ? () => comments.markSeen(sent) : undefined}
-        outdated={entry.kind === "sent" && entry.outdated && sent ? { writtenOn: comments.writtenOnLabel(sent) } : undefined}
+        outdated={outdated && sent ? { writtenOn: comments.writtenOnLabel(sent) } : undefined}
         movedFrom={entry.kind === "sent" ? entry.movedFrom : undefined}
         delivery={sent ? comments.delivery : undefined}
       />
@@ -221,7 +232,6 @@ export default function ReviewFileCard({
   };
 
   const anchorCss = useMemo(() => anchorCssOf(inlineEntries, cssId), [inlineEntries, cssId]);
-
 
   return (
     <div
@@ -261,6 +271,7 @@ export default function ReviewFileCard({
               comments={comments}
               outdatedEntries={outdatedEntries}
               orphanDrafts={orphanDrafts}
+              orphanBox={boxInline ? undefined : newBox}
               renderCard={renderCard}
             />
           )}
@@ -277,7 +288,7 @@ export default function ReviewFileCard({
               No content changes
             </div>
           ) : (
-            <DiffView<ReviewEntry>
+            <DiffView<LineSlot>
               data={data}
               extendData={extendData}
               diffViewMode={view === "split" ? DiffModeEnum.Split : DiffModeEnum.Unified}
@@ -291,45 +302,33 @@ export default function ReviewFileCard({
               diffViewAddWidget
               renderWidgetLine={({ side, lineNumber, onClose }) => {
                 if (!comments) return null;
-                const anchor: Anchor = { path, side: sideOf(side), line: lineNumber };
+                const anchor = { path, side: sideOf(side), line: lineNumber };
                 const existing = entryAt(inlineEntries, anchor);
-                if (existing) {
-                  return (
-                    <WidgetRedirect
-                      onMount={() => {
-                        if (existing.kind === "draft") comments.editDraft(existing.draft.key);
-                        else comments.sentLineClicked();
-                        onClose();
-                      }}
-                    />
-                  );
-                }
                 return (
-                  <CommentEditor
-                    anchor={anchor}
-                    pair={pair}
-                    wipKey={wipKey(runId, anchor, pair)}
-                    sendDisabledReason={comments.sendDisabledReason}
-        sendRefused={comments.sendRefused}
-                    onSave={(text) => {
-                      comments.saveNew(anchor, text);
+                  <WidgetRedirect
+                    onMount={() => {
+                      if (existing?.kind === "draft") comments.editDraft(existing.draft.key);
+                      else if (existing) comments.sentLineClicked();
+                      else comments.openNew(anchor, shownIn);
                       onClose();
                     }}
-                    onSend={(text) => {
-                      comments.sendNew(anchor, text);
-                      onClose();
-                    }}
-                    onCancel={onClose}
                   />
                 );
               }}
-              renderExtendLine={({ data: entry }) => {
+              renderExtendLine={({ data: slot }) => {
                 // The library probes both sides of a line; only the anchored one carries data.
-                if (!comments || !entry) return null;
-                if (entry.kind === "draft" && comments.editingKey === entry.draft.key) {
-                  return <DraftEditor key={entry.draft.key} runId={runId} draft={entry.draft} comments={comments} />;
-                }
-                return renderCard(entry);
+                if (!comments || !slot) return null;
+                const { entry, newBox: box } = slot;
+                return (
+                  <>
+                    {entry?.kind === "draft" && comments.editingKey === entry.draft.key ? (
+                      <DraftEditor key={entry.draft.key} runId={runId} draft={entry.draft} comments={comments} />
+                    ) : (
+                      entry && renderCard(entry)
+                    )}
+                    {box && <NewCommentEditor key={box.id} box={box} comments={comments} />}
+                  </>
+                );
               }}
             />
           )}
@@ -345,9 +344,9 @@ export default function ReviewFileCard({
 }
 
 /**
- * The `+` landed on a line that already carries a comment: the widget row must
- * close itself and hand over (edit the draft / explain the sent one). Done in an
- * effect — never during render — because closing is the library's state.
+ * The `+` was clicked: the widget row closes itself and hands over to the page
+ * (open a new comment, edit the draft, explain the sent one). Done in an effect,
+ * never during render, because closing is the library's state.
  */
 function WidgetRedirect({ onMount }: { onMount: () => void }) {
   const ran = useRef(false);

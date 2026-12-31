@@ -10,8 +10,10 @@ import { TimerOff } from "lucide-react";
 import type { Point } from "../../lib/orthogonalRouter";
 import { arrowChevron, pathMidpoint, pathToSvg, roundedPathToSvg, segHandleStyle } from "../../lib/edgePath";
 import {
+  acrossFromPill,
   conditionPillPlacement,
   conditionPillRect,
+  conditionPillSpot,
   departureHeading,
   outputLabelPlacement,
 } from "../../lib/edgeLabels";
@@ -125,7 +127,7 @@ export default function OrthogonalEdge({
   const { screenToFlowPosition } = useReactFlow();
 
   const route = useEdgeRoute(source, target, sourceX, sourceY, targetX, targetY, data);
-  const { points, handles, targetPt, shiftOf } = route;
+  const { points, handles, targetPt, lanes } = route;
   // Right angles with rounded corners, an open chevron at the arrival.
   const d = roundedPathToSvg(points, 8);
   const chevron = arrowChevron(points);
@@ -217,19 +219,18 @@ export default function OrthogonalEdge({
   const spot = useMemo(() => {
     if (!conditionText) return null;
     const taken = (otherPinnedPills ?? []).map((p) => conditionPillRect(p, route.cards, p.label));
-    return twinPillSpot(points, route.cards, conditionText, taken, twins, shiftOf);
-  }, [conditionText, otherPinnedPills, points, route.cards, twins, shiftOf]);
+    return twins
+      ? twinPillSpot(lanes, twins, route.cards, conditionText, taken)
+      : conditionPillSpot(points, route.cards, conditionText, taken);
+  }, [conditionText, otherPinnedPills, points, route.cards, twins, lanes]);
   const labelPoint: Point = pinnedCondition ?? spot?.at ?? mid;
   // Never wider than the room between the cards on its line: a long condition
   // on a short edge ellipsizes instead of covering a card's title; one dropped
   // against a card slides into that room instead of shrinking.
   const pill = conditionPillPlacement(labelPoint, route.cards, conditionText);
 
-  // On the wire, as in the design; pushed to the other side of it when a
-  // condition pill sits beside it, so neither hides the other.
-  const brokenAt: Point = spot
-    ? { x: 3 * spot.wire.x - 2 * spot.at.x, y: 3 * spot.wire.y - 2 * spot.at.y }
-    : mid;
+  // On the wire, as in the design; across it from the condition pill, if any.
+  const brokenAt: Point = spot ? acrossFromPill(points, spot) : mid;
 
   // Output labels (#845): one per carried port, near the departure, alternating
   // around the base of the arrow until the author drags them elsewhere.

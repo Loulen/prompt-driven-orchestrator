@@ -24,8 +24,8 @@ export interface EdgeRoute {
   tgtRect: Rect | null;
   /** Every card on the canvas, this edge's own two included. */
   cards: Rect[];
-  /** How far each lane of its twins runs from the router's path. */
-  shiftOf: (lane: number) => number;
+  /** The route of each lane, its own included, when it runs among twins. */
+  lanes: Point[][];
 }
 
 /** From `p`, on a horizontal or vertical side of `rect`, to the nearest corner. */
@@ -181,10 +181,13 @@ export function useEdgeRoute(
   }, [mode, waypoints, sourcePt.x, sourcePt.y, targetPt.x, targetPt.y, obstacles, srcSide, tgtSide, step, leg, tgtRect, srcRect]);
 
   const lane = data?.twins?.lane ?? 0;
-  const lanes = data?.twins?.pills.length ?? 1;
-  const room = lanes > 1 ? Math.min(toCorner(srcRect, srcSide, sourcePt), toCorner(tgtRect, tgtSide, targetPt)) : 0;
-  const shiftOf = useCallback((of: number) => laneShift(of, lanes, room), [lanes, room]);
-  const points = useMemo(() => parallelRoute(path, shiftOf(lane)), [path, shiftOf, lane]);
+  const laneCount = data?.twins?.pills.length ?? 1;
+  const room = laneCount > 1 ? Math.min(toCorner(srcRect, srcSide, sourcePt), toCorner(tgtRect, tgtSide, targetPt)) : 0;
+  const lanes = useMemo(
+    () => Array.from({ length: laneCount }, (_, i) => parallelRoute(path, laneShift(i, laneCount, room))),
+    [path, laneCount, room],
+  );
+  const points = lanes[lane];
 
   // The first and last segments are the perpendicular legs into the two anchors:
   // structural, not user-shapable. They carry no drag handle.
@@ -209,5 +212,5 @@ export function useEdgeRoute(
     [obstacles, srcRect, tgtRect, frameId],
   );
 
-  return { points, handles, targetPt, srcSide, tgtSide, step, leg, tgtRect, cards, shiftOf };
+  return { points, handles, targetPt, srcSide, tgtSide, step, leg, tgtRect, cards, lanes };
 }

@@ -18,7 +18,13 @@
 //! sait pas reprendre") is a one-line function a unit test pins, rather than a
 //! branch buried in the command dispatcher. The dispatcher (`POST /runs/{id}/commands`)
 //! reads `can_resume()` off the frozen harness descriptor and asks this module
-//! which mechanism to run.
+//! which mechanism to run. It also writes what a resumed agent reads first, by
+//! what its node was doing when its session died ([`Standing`]).
+
+use crate::domain::declared_wait::wait_to_restore;
+use crate::domain::event::Event;
+use crate::domain::secret_request::given_message;
+use crate::domain::state::{AwaitingInfo, RunState};
 
 /// How a `recover_node` command will recover an `Interrupted` node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,6 +128,63 @@ pub enum RestoredFrom<'a> {
     EarlierRelaunch,
 }
 
+/// What a node was doing when its session died: what it does once resumed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Standing {
+    /// At work: it carries on.
+    AtWork,
+    /// It waited for a person, who has not answered: it still does.
+    Waiting(AwaitingInfo),
+    /// It waited for this secret, which the Run was given since: it carries on
+    /// with it.
+    SecretGiven(String),
+}
+
+impl Standing {
+    /// That of `(node_id, iter)` in `run`, whose log is `events`.
+    pub fn of(events: &[Event], run: &RunState, node_id: &str, iter: i64) -> Self {
+        let Some(wait) = wait_to_restore(events, node_id, iter) else {
+            return Self::AtWork;
+        };
+        match wait.secret.as_ref().filter(|name| run.secrets.has(name)) {
+            Some(name) => Self::SecretGiven(name.clone()),
+            None => Self::Waiting(wait),
+        }
+    }
+
+    /// The wait to declare again, once its session is resumed.
+    pub fn still_waits_for(&self) -> Option<&AwaitingInfo> {
+        match self {
+            Self::Waiting(wait) => Some(wait),
+            Self::AtWork | Self::SecretGiven(_) => None,
+        }
+    }
+
+    /// How what the resumed agent reads first ends: what it does now.
+    fn what_now(&self) -> String {
+        match self {
+            Self::AtWork => "Then carry on where you were.".to_string(),
+            Self::Waiting(_) => "You were waiting for a person's answer, and nobody answered yet: \
+                                 keep waiting for it, and do not go on without it."
+                .to_string(),
+            Self::SecretGiven(name) => given_message(name),
+        }
+    }
+}
+
+/// What a node resumed where it ran reads first (CORE-563): its session
+/// ended, and whatever ran beside it may have too.
+pub fn resumed_in_place(standing: &Standing) -> String {
+    format!(
+        "Your session ended, and PDO resumes it in place, in the same working directory. Your \
+         conversation is intact. Your last command may have been cut before it finished, and \
+         whatever this node had started may have stopped: background tasks, services (servers, \
+         proxies, containers), files under `/tmp`. Check their state and start again what is \
+         still needed. {}",
+        standing.what_now()
+    )
+}
+
 /// What a node resumed after the loss of its Runner `runner` reads first
 /// (ADR-0133): its machine was lost, its files tracked by git after its
 /// Point de reprise are gone, its outputs are back as its Runner last relayed
@@ -132,6 +195,7 @@ pub fn resumed_after_lost_runner(
     runner: &str,
     now_on: Option<&str>,
     restored: RestoredFrom,
+    standing: &Standing,
 ) -> String {
     let resumes_on = if now_on == Some(runner) {
         "that Runner again"
@@ -142,7 +206,7 @@ pub fn resumed_after_lost_runner(
         "The machine this session ran on (Runner `{runner}`) was lost, and the session resumes \
          on {resumes_on}, in a new clone of the Run."
     );
-    carries_on(&why, restored, OUTPUTS_AS_LAST_RELAYED)
+    carries_on(&why, restored, OUTPUTS_AS_LAST_RELAYED, standing)
 }
 
 /// What a node interrupted on the Runner `runner` reads first when its Run
@@ -152,6 +216,7 @@ pub fn resumed_after_set_aside(
     runner: &str,
     now_on: Option<&str>,
     restored: RestoredFrom,
+    standing: &Standing,
 ) -> String {
     let resumes_on = match now_on {
         Some(name) => format!("Runner `{name}`"),
@@ -161,22 +226,26 @@ pub fn resumed_after_set_aside(
         "This session ended on Runner `{runner}`, then its Run was set aside and left that \
          Runner. The session resumes on {resumes_on}, in a new clone of the Run."
     );
-    carries_on(&why, restored, OUTPUTS_RESTORED)
+    carries_on(&why, restored, OUTPUTS_RESTORED, standing)
 }
 
 /// What an isolated node reads first when the Runner `runner` it ran on, and
 /// resumes on, no longer had its sub-worktree (CORE-737).
-pub fn resumed_in_a_new_sub_worktree(runner: &str, restored: RestoredFrom) -> String {
+pub fn resumed_in_a_new_sub_worktree(
+    runner: &str,
+    restored: RestoredFrom,
+    standing: &Standing,
+) -> String {
     let why = format!(
         "The working directory of this session no longer existed on Runner `{runner}`: the \
          session resumes there, in a new one."
     );
-    carries_on(&why, restored, OUTPUTS_RESTORED)
+    carries_on(&why, restored, OUTPUTS_RESTORED, standing)
 }
 
 /// `why` the session resumes, then what it finds: its conversation, its files
-/// `restored`, its `outputs`.
-fn carries_on(why: &str, restored: RestoredFrom, outputs: &str) -> String {
+/// `restored`, its `outputs`, and what it does now, by its `standing`.
+fn carries_on(why: &str, restored: RestoredFrom, outputs: &str, standing: &Standing) -> String {
     let restored = match restored {
         RestoredFrom::ResumePoint(commit) => format!(
             "Your files tracked by git were restored as they stood at your last turn end (Point \
@@ -195,7 +264,8 @@ fn carries_on(why: &str, restored: RestoredFrom, outputs: &str) -> String {
     };
     format!(
         "{why} Your conversation is intact. {restored} {outputs} Your last command may have been \
-         cut before it finished. Check the working directory, then carry on where you were."
+         cut before it finished. Check the working directory. {}",
+        standing.what_now()
     )
 }
 
@@ -253,7 +323,113 @@ pub fn fallback_reason(
 
 #[cfg(test)]
 mod tests {
+    use super::Standing::AtWork;
     use super::*;
+    use crate::domain::event::EventKind;
+    use crate::domain::projection::project;
+    use serde_json::json;
+
+    /// The Standing of `w`, dead after `asked` (its wait) and `then`.
+    fn dead_after(asked: Option<serde_json::Value>, then: Option<Event>) -> Standing {
+        let on_node = |kind, payload| Event {
+            id: None,
+            run_id: "r".into(),
+            ts: "2026-12-31T10:00:00Z".into(),
+            kind,
+            node_id: Some("w".into()),
+            iter: Some(1),
+            payload: Some(payload),
+        };
+        let mut events = vec![
+            on_run(EventKind::RunStarted, json!({ "pipeline_name": "p" })),
+            on_node(EventKind::NodeStarted, json!({})),
+        ];
+        events.extend(asked.map(|asked| on_node(EventKind::NodeAwaitingUser, asked)));
+        events.push(on_node(EventKind::NodeInterrupted, json!({})));
+        events.extend(then);
+        Standing::of(&events, &project(&events).unwrap(), "w", 1)
+    }
+
+    fn on_run(kind: EventKind, payload: serde_json::Value) -> Event {
+        Event {
+            id: None,
+            run_id: "r".into(),
+            ts: "2026-12-31T10:00:00Z".into(),
+            kind,
+            node_id: None,
+            iter: None,
+            payload: Some(payload),
+        }
+    }
+
+    fn waiting() -> Standing {
+        dead_after(
+            Some(json!({ "cause": "declared", "message": "which one?" })),
+            None,
+        )
+    }
+
+    #[test]
+    fn a_node_stands_as_its_session_left_it() {
+        assert_eq!(dead_after(None, None), AtWork);
+        let wait = waiting();
+        let asked = wait.still_waits_for().unwrap();
+        assert_eq!(asked.message.as_deref(), Some("which one?"));
+
+        let request = || Some(pdo_session::domain::secret_request::request_payload("DEMO"));
+        let given = |name: &str| Some(on_run(EventKind::RunSecretGiven, json!({ "name": name })));
+        assert!(dead_after(request(), None).still_waits_for().is_some());
+        assert!(dead_after(request(), given("OTHER"))
+            .still_waits_for()
+            .is_some());
+        let given = dead_after(request(), given("DEMO"));
+        assert_eq!(given, Standing::SecretGiven("DEMO".into()));
+        assert_eq!(given.still_waits_for(), None);
+    }
+
+    #[test]
+    fn a_node_resumed_in_place_is_told_what_may_have_stopped() {
+        for standing in [AtWork, waiting(), Standing::SecretGiven("DEMO".into())] {
+            let told = resumed_in_place(&standing);
+            for said in [
+                "last command may have been cut",
+                "background tasks",
+                "services",
+                "`/tmp`",
+                "conversation is intact",
+            ] {
+                assert!(told.contains(said), "{said}: {told}");
+            }
+            assert!(!told.contains("another Runner"), "{told}");
+            assert!(!told.contains("was lost"), "{told}");
+        }
+    }
+
+    #[test]
+    fn a_resumed_node_is_told_what_it_does_now() {
+        let point = RestoredFrom::LastPush;
+        let every_resume = |standing: &Standing| {
+            [
+                resumed_in_place(standing),
+                resumed_in_a_new_sub_worktree("A", point, standing),
+                resumed_after_lost_runner("A", Some("B"), point, standing),
+                resumed_after_set_aside("A", Some("B"), point, standing),
+            ]
+        };
+        for told in every_resume(&AtWork) {
+            assert!(told.ends_with("Then carry on where you were."), "{told}");
+            assert!(!told.contains("waiting"), "{told}");
+        }
+        for told in every_resume(&waiting()) {
+            assert!(told.contains("nobody answered yet"), "{told}");
+            assert!(told.contains("do not go on without it"), "{told}");
+            assert!(!told.contains("carry on"), "{told}");
+        }
+        for told in every_resume(&Standing::SecretGiven("DEMO".into())) {
+            assert!(told.ends_with(&given_message("DEMO")), "{told}");
+            assert!(!told.contains("nobody answered"), "{told}");
+        }
+    }
 
     #[test]
     fn a_resuming_harness_reattaches() {
@@ -287,6 +463,7 @@ mod tests {
             "A",
             Some("B"),
             RestoredFrom::ResumePoint("0123456789abcdef0123"),
+            &AtWork,
         );
         assert!(restored.contains("Runner `A`) was lost"), "{restored}");
         assert!(
@@ -302,9 +479,10 @@ mod tests {
             restored.contains("files tracked by git were restored"),
             "{restored}"
         );
-        let pushed = resumed_after_lost_runner("A", None, RestoredFrom::LastPush);
+        let pushed = resumed_after_lost_runner("A", None, RestoredFrom::LastPush, &AtWork);
         assert!(pushed.contains("last commit pushed"), "{pushed}");
-        let earlier = resumed_after_lost_runner("A", Some("B"), RestoredFrom::EarlierRelaunch);
+        let earlier =
+            resumed_after_lost_runner("A", Some("B"), RestoredFrom::EarlierRelaunch, &AtWork);
         assert!(earlier.contains("when the Run moved"), "{earlier}");
         assert!(restored.contains("resumes on another Runner"), "{restored}");
         for message in [&restored, &pushed, &earlier] {
@@ -319,7 +497,7 @@ mod tests {
 
     #[test]
     fn a_node_resumed_on_the_runner_it_lost_is_never_told_it_moved() {
-        let back = resumed_after_lost_runner("A", Some("A"), RestoredFrom::LastPush);
+        let back = resumed_after_lost_runner("A", Some("A"), RestoredFrom::LastPush, &AtWork);
         assert!(back.contains("Runner `A`) was lost"), "{back}");
         assert!(back.contains("resumes on that Runner again"), "{back}");
         assert!(!back.contains("another Runner"), "{back}");
@@ -329,10 +507,10 @@ mod tests {
     fn a_node_resumed_after_a_mise_de_cote_is_never_told_a_machine_was_lost() {
         let point = RestoredFrom::ResumePoint("0123456789abcdef0123");
         for message in [
-            resumed_after_set_aside("A", Some("B"), point),
-            resumed_after_set_aside("A", None, RestoredFrom::LastPush),
-            resumed_after_set_aside("A", Some("B"), RestoredFrom::EarlierRelaunch),
-            resumed_in_a_new_sub_worktree("A", point),
+            resumed_after_set_aside("A", Some("B"), point, &AtWork),
+            resumed_after_set_aside("A", None, RestoredFrom::LastPush, &AtWork),
+            resumed_after_set_aside("A", Some("B"), RestoredFrom::EarlierRelaunch, &AtWork),
+            resumed_in_a_new_sub_worktree("A", point, &AtWork),
         ] {
             assert!(!message.contains("was lost"), "{message}");
             assert!(message.contains("Runner `A`"), "{message}");
@@ -340,7 +518,7 @@ mod tests {
             assert!(message.contains("files tracked by git"), "{message}");
             assert!(message.contains(OUTPUTS_RESTORED), "{message}");
         }
-        let moved = resumed_after_set_aside("A", Some("B"), point);
+        let moved = resumed_after_set_aside("A", Some("B"), point, &AtWork);
         assert!(moved.contains("was set aside"), "{moved}");
         assert!(moved.contains("resumes on Runner `B`"), "{moved}");
         assert!(moved.contains("Point de reprise 0123456789ab)"), "{moved}");

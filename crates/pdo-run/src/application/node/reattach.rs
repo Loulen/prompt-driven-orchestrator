@@ -50,6 +50,26 @@ impl Reentry {
             Self::SameTentative
         }
     }
+
+    /// The key of the Tentative of `(node_id, iter)` it enters, in a Run whose
+    /// log is `events` before it does.
+    pub(crate) fn key(
+        self,
+        events: &[event::Event],
+        run_id: &str,
+        node_id: &str,
+        iter: i64,
+    ) -> pdo_runner::AttemptKey {
+        match self {
+            Self::SameTentative | Self::SessionBack => {
+                crate::domain::attempt::current_key(events, run_id, node_id, iter)
+            }
+            Self::NewTentative => {
+                let attempt = crate::domain::attempt::next_attempt(events, node_id, iter);
+                pdo_runner::AttemptKey::new(run_id, node_id, iter, attempt)
+            }
+        }
+    }
 }
 
 /// The directory a re-attached session of `node_id` opens, or why the node
@@ -86,11 +106,11 @@ pub(crate) fn reentry_dir(
 }
 
 /// Re-attach a node's dead-but-non-terminal session in place (ADR-0049 §3(a)).
-/// `first_message` is what the resumed agent reads first, `None` for a plain
-/// resume (ADR-0133: why it resumes on another Runner). `reentry` says
-/// whether it re-enters its Tentative or opens the next one. `issued` is the
-/// audit of the command that asked, and what it does to a Run that ended:
-/// written with the re-open it embeds (ADR-0049) once the re-attach is
+/// `first_message` is what the resumed agent reads first (ADR-0133: why its
+/// session was resumed, and what it does now), `None` when a person opens its
+/// terminal. `reentry` says whether it re-enters its Tentative or opens the
+/// next one. `issued` is the audit of the command that asked, and what it does
+/// to a Run that ended: written with the re-open it embeds (ADR-0049) once the re-attach is
 /// admitted, so a refusal writes nothing.
 /// `None`: an ended Run is not re-opened.
 ///
@@ -208,6 +228,13 @@ pub async fn reattach_node_session(
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
+    if first_message.is_some() && !descriptor.reads_a_message_on_resume() {
+        warn!(
+            "{key}: `{}` takes no message on a resume, its agent is not told that its session \
+             was resumed",
+            descriptor.name
+        );
+    }
     let command = ResumeCommand {
         key,
         session: session_name.to_string(),
@@ -289,15 +316,7 @@ pub(crate) async fn enter_tentative(
     launch: Option<&ResumedLaunch>,
     issued: Option<IssuedCommand>,
 ) -> Result<pdo_runner::AttemptKey, ReattachOutcome> {
-    let key = match reentry {
-        Reentry::SameTentative | Reentry::SessionBack => {
-            crate::domain::attempt::current_key(events, run_id, node_id, iter)
-        }
-        Reentry::NewTentative => {
-            let attempt = crate::domain::attempt::next_attempt(events, node_id, iter);
-            pdo_runner::AttemptKey::new(run_id, node_id, iter, attempt)
-        }
-    };
+    let key = reentry.key(events, run_id, node_id, iter);
     let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);
     // CORE-740: a re-attach asked while the session still lives resumes nothing
     // (the resume below fails on it): traced as a session back, or the

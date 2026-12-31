@@ -3,6 +3,9 @@
 //! the conversation is and resumes the same harness session there, in the
 //! Runner's clone; with no conversation on the Runner, the node restarts and
 //! says why. A Runner lost keeps its own path (`provided_runner.rs`).
+//!
+//! CORE-563: the resumed agent is told that its session was, and a node that
+//! waited for a person still does, its question on screen again.
 
 use std::path::Path;
 use std::time::Duration;
@@ -10,8 +13,10 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::provided_runner::{
-    agent_fixture, create_run, events, runner_worktree, wait_for, wait_node, worktree,
+    agent_fixture, create_run, events, run_state, runner_worktree, wait_for, wait_node, worktree,
 };
+use crate::provided_runner_resume_point::{post, until};
+use crate::provided_runner_set_aside::first_message;
 
 /// The tail of the agent session on the Runner. Launched: waits for `DIE`,
 /// leaves `died` in its working directory and exits 3. Re-entered in that
@@ -106,6 +111,88 @@ async fn a_node_recovered_on_its_connected_runner_resumes_its_conversation_there
     )
     .unwrap();
     assert_eq!(output, "resumed\n");
+}
+
+/// The tail of an agent that asks a question once told to (`ASK`), then dies
+/// once told to (`DIE`). Resumed in that same directory: shows the input box of
+/// `claude`, and keeps in `told` what is typed in its session.
+const ASKS_THEN_DIES: &str = "if [ -f died ]; then \
+     printf '%s\\n' '──────────────────────────────' '❯ ' '──────────────────────────────'; \
+     touch resumed; cat >> told; \
+     else while [ ! -f ASK ] && [ ! -f DIE ]; do sleep 0.05; done; \
+     if [ -f ASK ]; then \
+     pdo wait-user --message 'which colours?' --option blue --option green --multi; fi; \
+     while [ ! -f DIE ]; do sleep 0.05; done; touch died; exit 3; fi";
+
+/// `w` at work on its Runner, with a conversation there; its clone.
+async fn at_work(f: &crate::provided_runner::Fixture, run_id: &str) -> std::path::PathBuf {
+    wait_node(&f.daemon, run_id, "w", "running").await;
+    let clone = runner_worktree(&f.daemon, run_id).await;
+    let sid = f.daemon.pinned_session_id(run_id, "w").await;
+    write_conversation(&f.daemon.repo_root().join("runner-home"), &clone, &sid);
+    clone
+}
+
+#[tokio::test]
+async fn a_node_at_work_is_told_that_its_session_was_resumed() {
+    let f = agent_fixture(ASKS_THEN_DIES).await;
+    let run_id = create_run(&f.daemon).await;
+    let clone = at_work(&f, &run_id).await;
+    kill_the_session(&f.daemon, &run_id, &clone).await;
+
+    let body = recover(&f.daemon, &run_id).await;
+    assert_eq!(body["mechanism"], "reattach", "{body}");
+    let first = first_message(&f, &run_id).await;
+    assert!(first.starts_with("[pdo-runtime] "), "{first}");
+    for said in ["background tasks", "services", "`/tmp`", "carry on"] {
+        assert!(first.contains(said), "{said}: {first}");
+    }
+    let run = run_state(&f.daemon, &run_id).await;
+    assert_eq!(run["nodes"]["w"]["status"], "running", "{run:#}");
+    assert_eq!(run["status"], "running", "{run:#}");
+}
+
+#[tokio::test]
+async fn a_node_that_waited_for_a_person_still_waits_once_recovered_then_takes_the_answer() {
+    let f = agent_fixture(ASKS_THEN_DIES).await;
+    let run_id = create_run(&f.daemon).await;
+    let clone = at_work(&f, &run_id).await;
+    std::fs::write(clone.join("ASK"), "").unwrap();
+    let asked = wait_node(&f.daemon, &run_id, "w", "awaiting_user").await;
+    kill_the_session(&f.daemon, &run_id, &clone).await;
+
+    let body = recover(&f.daemon, &run_id).await;
+    assert_eq!(body["mechanism"], "reattach", "{body}");
+    let first = first_message(&f, &run_id).await;
+    assert!(first.contains("nobody answered yet"), "{first}");
+    assert!(first.contains("services"), "{first}");
+    assert!(!first.contains("carry on"), "{first}");
+
+    let run = run_state(&f.daemon, &run_id).await;
+    assert_eq!(run["status"], "awaiting_user", "{run:#}");
+    assert_eq!(run["awaiting_reason"], "which colours?", "{run:#}");
+    let node = |run: &Value| run["nodes"]["w"].clone();
+    assert_eq!(node(&run)["status"], "awaiting_user", "{run:#}");
+    for kept in ["cause", "message", "options", "multi"] {
+        assert_eq!(
+            node(&run)["awaiting"][kept],
+            node(&asked)["awaiting"][kept],
+            "{kept}: {run:#}"
+        );
+    }
+
+    until("the session resumed", Duration::from_secs(20), || {
+        clone.join("resumed").exists()
+    })
+    .await;
+    let reply = json!({ "text": "blue" });
+    post(&f.daemon, &format!("/runs/{run_id}/nodes/w/reply"), reply).await;
+    let run = wait_node(&f.daemon, &run_id, "w", "running").await;
+    assert!(node(&run)["awaiting"].is_null(), "{run:#}");
+    until("the answer read", Duration::from_secs(20), || {
+        std::fs::read_to_string(clone.join("told")).is_ok_and(|told| told.contains("blue"))
+    })
+    .await;
 }
 
 #[tokio::test]

@@ -36,9 +36,9 @@ pub fn claude() -> HarnessDescriptor {
             "--model {model}",
             "--effort {effort}",
             "--settings {settings}",
-            // ADR-0133: a session resumed on another Runner gets its first
-            // message (why it was resumed) as the positional prompt; empty on
-            // every other resume, so the token drops.
+            // ADR-0133: a resumed session gets its first message (why it was
+            // resumed) as the positional prompt; empty when a person opens its
+            // terminal, so the token drops.
             "{prompt}",
         ]
         .iter()
@@ -250,8 +250,8 @@ pub fn pi() -> HarnessDescriptor {
             "--model {model}",
             "--thinking {effort}",
             "-e {settings}",
-            // ADR-0133: the first message of a session resumed on another
-            // Runner, a positional message as at launch; dropped when empty.
+            // ADR-0133: the first message of a resumed session, a positional
+            // message as at launch; dropped when empty.
             "{prompt}",
         ]
         .iter()

@@ -242,6 +242,7 @@ pub(super) async fn recover_node(
         found = conversation_in_mirror(&state, &events, &run_state, &node_id, iter);
     }
     let node = (node_id.as_str(), iter);
+    let standing = crate::domain::recovery::Standing::of(&events, &run_state, &node_id, iter);
     let resumed = if moving {
         super::resume_elsewhere::resume_elsewhere(
             &state,
@@ -251,6 +252,7 @@ pub(super) async fn recover_node(
             node,
             found,
             (left, moved),
+            &standing,
         )
         .await
     } else {
@@ -261,6 +263,7 @@ pub(super) async fn recover_node(
             &descriptor,
             node,
             found,
+            &standing,
         )
         .await
     };
@@ -340,7 +343,7 @@ pub(super) async fn recover_node(
                 }
             };
             let run_state = projection::project(&events).unwrap_or(run_state);
-            use crate::application::node::reattach::reentry_dir;
+            use crate::application::node::reattach::{reentry_dir, Reentry};
             if let Err(refused) = reentry_dir(&state, &events, &run_state, &node_id, iter) {
                 return recover_response(mechanism, &run_id, &node_id, iter, refused);
             }
@@ -351,6 +354,8 @@ pub(super) async fn recover_node(
             };
             let run_state = rearmed.run_state.clone();
             let repo_root = effective_repo_root(&state, &run_state);
+            let reentry = Reentry::after_runner_loss(moving);
+            let entered = reentry.key(&events, &run_id, &node_id, iter);
             let outcome = crate::application::node::reattach::reattach_node_session(
                 &state,
                 &events,
@@ -361,7 +366,7 @@ pub(super) async fn recover_node(
                 iter,
                 &pdo_session::domain::names::node_session_name(&run_id, &node_id, iter),
                 first_message,
-                crate::application::node::reattach::Reentry::after_runner_loss(moving),
+                reentry,
                 launch,
                 Some(IssuedCommand {
                     event: cmd_event,
@@ -369,10 +374,15 @@ pub(super) async fn recover_node(
                 }),
             )
             .await;
-            match outcome {
-                pdo_session::domain::pane::ReattachOutcome::Resumed => {
-                    rearmed.mark_ready(&state).await;
+            use pdo_session::domain::pane::ReattachOutcome;
+            // CORE-563: both wrote the start that lifted its wait.
+            if let ReattachOutcome::Resumed | ReattachOutcome::ResumeFailed { .. } = outcome {
+                if let Some(wait) = standing.still_waits_for() {
+                    state.waits_again(&entered, Some(wait)).await;
                 }
+            }
+            match outcome {
+                ReattachOutcome::Resumed => rearmed.mark_ready(&state).await,
                 _ => rearmed.settle().await,
             }
             recover_response(mechanism, &run_id, &node_id, iter, outcome)

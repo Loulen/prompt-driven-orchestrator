@@ -1,8 +1,9 @@
 //! The creations a stop of the daemon cut (CORE-776): a Run whose
 //! `RunStarted` is written and none of whose nodes ever started, or only
-//! reserved its session ([`super::unopened_start`]), whoever created it. The next daemon finishes each one from where it stopped, on a
-//! detached task: the extensions told, the Affectation asked, the container
-//! prepared, the first nodes launched, or the Run failed with why.
+//! reserved its session ([`super::unopened_start`]), whoever created it. The
+//! next daemon finishes each one from where it stopped, on a detached task:
+//! the extensions told, the Affectation asked, the container prepared, the
+//! first nodes launched, or the Run failed with why.
 //!
 //! Never from the boot recovery, which launches nothing (ADR-0009) and leaves
 //! these Runs alone: [`Runs::resume_cut_creations`] comes after it. A Run

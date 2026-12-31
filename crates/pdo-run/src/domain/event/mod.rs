@@ -2,8 +2,10 @@
 //! fact, typed by its [`EventKind`]. The wire shape of an event is the one `/ws`
 //! and `GET /runs/{id}/events` serve (frozen contract).
 
+mod given_back;
 mod graph;
 
+pub use given_back::SESSION_OPENED;
 pub use graph::{
     edge_info_from_pipeline, node_def_from_pipeline, EdgeInfo, NodeDefInfo, PortBrief,
 };
@@ -18,11 +20,6 @@ pub const ACTOR: &str = "actor";
 /// The key of a `NodeStarted` payload marking a session back with its Runner
 /// ([`Event::is_session_back`]).
 pub const BACK: &str = "back";
-
-/// In the payload of a `NodeInvalidated`: `false` when the daemon stopped
-/// between the node's `NodeStarted` and the opening of its session
-/// ([`Event::gives_back_a_start`]).
-pub const SESSION_OPENED: &str = "session_opened";
 
 /// In the payload of a `CommandIssued` or a `LoopIterStarted`: the skipped nodes
 /// the command, or the lap, resets to « not started », their branch being open
@@ -376,18 +373,6 @@ impl Event {
     pub fn is_session_back(&self) -> bool {
         self.kind == EventKind::NodeStarted
             && self.payload.as_ref().and_then(|p| p.get(BACK)?.as_bool()) == Some(true)
-    }
-
-    /// Whether this `NodeInvalidated` gives back a start whose session never
-    /// opened ([`SESSION_OPENED`]): the Run reads as if the node had not
-    /// started.
-    pub fn gives_back_a_start(&self) -> bool {
-        self.kind == EventKind::NodeInvalidated
-            && self
-                .payload
-                .as_ref()
-                .and_then(|p| p.get(SESSION_OPENED)?.as_bool())
-                == Some(false)
     }
 
     /// Whether this event moves a node through its lifecycle, the events the

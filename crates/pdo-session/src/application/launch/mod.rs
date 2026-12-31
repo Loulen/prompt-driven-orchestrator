@@ -9,7 +9,8 @@ use tracing::info;
 
 use crate::application::ports::Tmux;
 use crate::domain::launch::{
-    build_resume_script_with, build_tmux_script, build_tmux_script_with, SandboxWrap, SessionTail,
+    build_resume_script_with, build_tmux_script, build_tmux_script_with, sh_single_quote,
+    SandboxWrap, SessionTail,
 };
 
 mod session_env;
@@ -44,7 +45,8 @@ fn prompt_dir(working_dir: &Path) -> Result<PathBuf> {
 ///
 /// `tmux_cmd_override` (per-daemon config)
 /// replaces the `claude …` tail when `Some` — how tests run a harmless command
-/// instead of launching real claude.
+/// instead of launching real claude. The session deletes the file `unopened`
+/// before anything else: still there, it says the session never ran.
 // The session identity (name + run/node/iter), working dir, daemon port, and
 // command override are all irreducible inputs to a spawn; bundling them into a
 // struct would only move the argument list, not shorten it.
@@ -64,6 +66,7 @@ pub fn spawn(
     turn_end: TurnEndArming,
     extension_env: &[(String, String)],
     attempt: Option<u32>,
+    unopened: Option<&Path>,
 ) -> Result<()> {
     let prompt_dir = prompt_dir(working_dir)?;
     let prompt_path = prompt_dir.join(crate::domain::names::prompt_file_name(node_id, iter));
@@ -130,6 +133,13 @@ pub fn spawn(
         settings_path.as_deref(),
         &node_env,
     );
+    let script = match unopened {
+        Some(mark) => format!(
+            "rm -f -- {}\n{script}",
+            sh_single_quote(&mark.to_string_lossy())
+        ),
+        None => script,
+    };
     new_attempt_session(tmux, session_name, working_dir, &script, None, attempt)?;
 
     info!("Spawned tmux session: {session_name}");
@@ -427,6 +437,7 @@ mod tests {
             TurnEndArming::default(),
             &[],
             None,
+            None,
         )
         .unwrap();
         let script = tmux.created.lock().unwrap()[0].1.clone();
@@ -462,6 +473,7 @@ mod tests {
             },
             extension_env,
             attempt,
+            None,
         )
         .unwrap();
         tmux.created.lock().unwrap().last().unwrap().1.clone()
@@ -730,6 +742,7 @@ mod tests {
             turn_end,
             &[],
             None,
+            None,
         )
         .unwrap();
         assert_eq!(tmux.created.lock().unwrap()[0].0, session);
@@ -767,6 +780,7 @@ mod tests {
                 interactive: false,
             },
             &[],
+            None,
             None,
         )
         .unwrap();
@@ -917,6 +931,7 @@ mod tests {
                 interactive: false,
             },
             &[],
+            None,
             None,
         )
         .unwrap();

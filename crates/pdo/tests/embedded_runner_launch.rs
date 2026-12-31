@@ -458,8 +458,16 @@ async fn boot_recovery_judges_a_node_in_launch_on_tmux_alone() {
     let session = session_of(&run_id);
     wait_in_launch(&daemon, &run_id, &session, 1).await;
 
-    // The pass a daemon restarted runs at boot: the mark died with the
-    // previous daemon, so it never counts here.
+    // The pass a daemon restarted runs at boot. Its session never opened, the
+    // Run's folder says so: it is no dead one, its creation is to be finished
+    // (CORE-776).
+    daemon.run_boot_recovery_tick().await;
+    assert_eq!(interruptions(&daemon, &run_id).await, Vec::<String>::new());
+
+    // Nothing says so any more: tmux alone does. The launch under way in the
+    // daemon died with the previous one, so it never counts here.
+    let run_dir = daemon.repo_root().join(".pdo/runs").join(&run_id);
+    std::fs::remove_file(run_dir.join(format!(".unopened-{session}"))).unwrap();
     daemon.run_boot_recovery_tick().await;
     let node = node(&daemon, &run_id).await;
     assert_eq!(node["status"], "interrupted", "{node}");

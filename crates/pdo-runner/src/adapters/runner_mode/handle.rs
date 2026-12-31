@@ -118,6 +118,7 @@ fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             side.options.name
         ));
     }
+    side.entrusting.wait(&request);
     match request {
         RunnerRequest::Hello(hello) => super::link::welcome(side, &hello),
         RunnerRequest::PrepareRun(prepare) => {
@@ -270,7 +271,8 @@ fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(run_id.clone());
             side.end_sessions(Some(&run_id));
-            side.tidy_run(&run_id, crate::domain::end_of_run::RunTidy::Gone);
+            let stopping = side.entrusting.stop(&run_id);
+            side.tidy_run(&run_id, crate::domain::end_of_run::RunTidy::Gone, stopping);
             info!("run {run_id}: forgotten");
             Reply::ok(())
         }

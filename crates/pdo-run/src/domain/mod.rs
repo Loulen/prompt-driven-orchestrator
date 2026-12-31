@@ -15,6 +15,7 @@
 //!   [`children_wait_retry`] (`pdo run wait` riding out a lost daemon).
 //! - [`run_stall`]: whether a Run is `running` with nothing left to move, and
 //!   [`stall_cause`]: what it waits for then.
+//! - [`cut_creation`]: a creation the stop of the daemon cut before its first node.
 //! - [`build_cache`]: the Cache de build and what its purge reports.
 //! - [`review_comment`]: the review comments a Run folds.
 //! - [`run_summary`]: the Résumé de Run the lists read (ADR-0084),
@@ -50,6 +51,7 @@ pub mod child_awaiting;
 pub mod children_wait_retry;
 pub mod completion_refusal;
 pub mod condition;
+pub mod cut_creation;
 pub mod declared_session;
 pub mod declared_wait;
 pub mod delivery_names;

@@ -813,7 +813,16 @@ pub(crate) async fn real_daemon(
     home: &Path,
     env: &[(&str, &str)],
 ) -> (std::process::Child, String) {
-    let port = free_port();
+    real_daemon_on(free_port(), home, env).await
+}
+
+/// [`real_daemon`] on `port`: a daemon started again finds the tmux sessions
+/// of the former one, whose socket is the port's.
+pub(crate) async fn real_daemon_on(
+    port: u16,
+    home: &Path,
+    env: &[(&str, &str)],
+) -> (std::process::Child, String) {
     let child = std::process::Command::new(env!("CARGO_BIN_EXE_pdo"))
         .current_dir(home)
         .args(["daemon", "--port", &port.to_string()])

@@ -3,7 +3,8 @@
 //! agent, model, effort, skills, attachments, prompt and environment.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
+use std::time::Duration;
 
 use pdo_harness::agent_choice::{AgentChoice, ResolvedCombo};
 use pdo_kernel::Actor;
@@ -11,11 +12,13 @@ use pdo_run::application::ports::InstanceDefaults;
 use pdo_run::application::scheduler::advance::advance_run;
 use pdo_run::application::start_node::StartNode;
 use pdo_run::domain::event::EventKind;
+use pdo_run::domain::state::{NodeStatus, RunStatus};
 use pdo_runner::adapters::embedded::{testing::registry_over, EmbeddedOptions};
 use pdo_workspace::domain::project::{Project, StoredSetting};
 use pretty_assertions::assert_eq;
 use serde_json::{json, Value};
 
+use crate::end_race::send;
 use crate::fakes::*;
 
 /// The harnesses of the user's descriptor file. `sh` is on every machine:
@@ -228,6 +231,15 @@ async fn launch(setup: &Setup, by_hand: bool) -> Given {
     };
 
     let (session, dir, script) = tmux.opened.lock().unwrap()[0].clone();
+    // Only the pipeline's launch is finished by the next daemon when a stop
+    // cuts it: its session first deletes what says it never opened.
+    let script = match script.split_once('\n') {
+        Some((first, rest)) if first.contains("/.unopened-") => {
+            assert!(!by_hand && first.starts_with("rm -f -- "), "{first}");
+            rest.to_string()
+        }
+        _ => script,
+    };
     let mut env = tmux.env.lock().unwrap()[&session].clone();
     env.sort();
     let prompt = dir.join(".pdo/prompts/worker-iter-1.md");
@@ -483,4 +495,199 @@ async fn a_node_started_by_hand_twice_launches_once() {
     assert_eq!(starts.count(), 1, "{log:?}");
     assert_eq!(tmux.opened.lock().unwrap().len(), 1);
     assert_eq!(w.skills.delivered.lock().unwrap().len(), 1);
+}
+
+/// Its session cannot be opened: Start says the whole cause, the history keeps
+/// it, nothing it made stays behind, and the next Start is a new lap.
+#[tokio::test]
+async fn a_start_by_hand_whose_launch_fails_says_its_whole_cause() {
+    let setup = Setup {
+        worker: "    agent_choice: { mode: custom, harness: probe }\n",
+        isolated: true,
+        ..Default::default()
+    };
+    let Seeded {
+        w,
+        tmux,
+        home: _home,
+    } = seeded(&setup).await;
+    *tmux.refusal.lock().unwrap() = Some(("seed batch 1/1", "no space left on device"));
+
+    let (status, answer) = start_by_hand(&w).await;
+    assert_eq!(status, 500, "{answer}");
+    let why = "for node worker: seed batch 1/1: no space left on device";
+    let error = answer["error"].as_str().unwrap();
+    assert!(error.ends_with(why), "{error}");
+
+    let events = w.store.events.lock().unwrap().clone();
+    let last = events.last().unwrap();
+    assert_eq!(last.kind, EventKind::NodeInterrupted);
+    assert_eq!(
+        (last.node_id.as_deref(), last.iter),
+        (Some("worker"), Some(1))
+    );
+    let payload = last.payload.as_ref().unwrap();
+    assert_eq!(payload["reason"], format!("spawn_aborted: {error}"));
+    assert_eq!(payload["reason_code"], "spawn_aborted");
+    let run = state(&w, "r1");
+    assert_eq!(run.status, RunStatus::AwaitingUser);
+    assert_eq!(run.nodes["worker"].status, NodeStatus::Interrupted);
+    let branches = git(&w, &["branch", "--format=%(refname:short)"]);
+    assert_eq!(branches, "main\npdo/run-r1");
+
+    *tmux.refusal.lock().unwrap() = None;
+    let again = start_by_hand(&w).await;
+    assert_eq!(again, (200, json!({ "ok": true, "iter": 2 })));
+    assert_eq!(state(&w, "r1").status, RunStatus::Running);
+}
+
+/// A session of this very start is already up: the node runs, and Start says
+/// so without interrupting it.
+#[tokio::test]
+async fn a_start_by_hand_that_finds_its_session_up_leaves_the_node_running() {
+    let setup = Setup {
+        worker: "    agent_choice: { mode: custom, harness: probe }\n",
+        ..Default::default()
+    };
+    let Seeded {
+        w,
+        tmux,
+        home: _home,
+    } = seeded(&setup).await;
+    let session = pdo_session::domain::names::node_session_name("r1", "worker", 1);
+    let attempt = pdo_session::domain::launch::ATTEMPT_ENV.to_string();
+    let env = vec![(attempt, "1".to_string())];
+    tmux.env.lock().unwrap().insert(session.clone(), env);
+    tmux.live.lock().unwrap().insert(session);
+    *tmux.refusal.lock().unwrap() = Some(("tmux new-session", "duplicate session"));
+
+    let answer = start_by_hand(&w).await;
+    assert_eq!(answer, (409, json!({ "error": "node is already running" })));
+    assert_eq!(kinds(&w, "r1").last(), Some(&EventKind::NodeStarted));
+    let run = state(&w, "r1");
+    assert_eq!(run.nodes["worker"].status, NodeStatus::Running);
+}
+
+/// A Pause written while the Start prepares its launch: Start says why it is
+/// refused, whichever door asked, and leaves nothing: no event, not even the
+/// audit of the command, no session, no sub-worktree. The Run resumed, the same
+/// Start goes through.
+#[tokio::test]
+async fn a_start_by_hand_overtaken_by_a_pause_is_refused_and_opens_no_session() {
+    let setup = Setup {
+        worker: "    agent_choice: { mode: custom, harness: probe }\n",
+        isolated: true,
+        ..Default::default()
+    };
+    for by_command in [false, true] {
+        let Seeded {
+            w,
+            tmux,
+            home: _home,
+        } = seeded(&setup).await;
+        let mut expected = kinds(&w, "r1");
+        expected.push(EventKind::RunPaused);
+        *w.store.overtaken_by.lock().unwrap() = vec![event("r1", EventKind::RunPaused, None)];
+
+        let (status, answer) = if by_command {
+            let start = json!({ "kind": "start_node", "node_id": "worker" });
+            send(&w, start).await.await.unwrap()
+        } else {
+            start_by_hand(&w).await
+        };
+        assert_eq!(status, 409, "{answer}");
+        let error = answer["error"].as_str().unwrap();
+        assert!(error.contains("run r1 is Paused"), "{error}");
+        assert_eq!(kinds(&w, "r1"), expected);
+        assert!(tmux.opened.lock().unwrap().is_empty());
+        let branches = git(&w, &["branch", "--format=%(refname:short)"]);
+        assert_eq!(branches, "main\npdo/run-r1");
+
+        let resumed = event("r1", EventKind::RunResumed, None);
+        w.runs.append_event().execute(&resumed).await.unwrap();
+        let again = start_by_hand(&w).await;
+        assert_eq!(again, (200, json!({ "ok": true, "iter": 1 })));
+        assert_eq!(tmux.opened.lock().unwrap().len(), 1);
+    }
+}
+
+/// The start cannot be written to the log: no session opens without it, and
+/// Start says the error.
+#[tokio::test]
+async fn a_start_by_hand_the_log_does_not_hold_opens_no_session() {
+    let setup = Setup {
+        worker: "    agent_choice: { mode: custom, harness: probe }\n",
+        isolated: true,
+        ..Default::default()
+    };
+    let Seeded {
+        w,
+        tmux,
+        home: _home,
+    } = seeded(&setup).await;
+    let before = kinds(&w, "r1");
+    *w.store.failing_summary.lock().unwrap() = true;
+
+    let (status, answer) = start_by_hand(&w).await;
+    assert_eq!(status, 500, "{answer}");
+    let error = answer["error"].as_str().unwrap();
+    assert!(error.contains("failed to write the run summary"), "{error}");
+    assert_eq!(kinds(&w, "r1"), before);
+    assert!(tmux.opened.lock().unwrap().is_empty());
+    let branches = git(&w, &["branch", "--format=%(refname:short)"]);
+    assert_eq!(branches, "main\npdo/run-r1");
+}
+
+/// A launch may take minutes on a Runner that does not answer: meanwhile the
+/// nodes of the other Runs start, and this one is reserved already.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_by_hand_whose_launch_does_not_answer_holds_no_other_run_back() {
+    let setup = Setup {
+        worker: "    agent_choice: { mode: custom, harness: probe }\n",
+        ..Default::default()
+    };
+    let Seeded {
+        w,
+        tmux,
+        home: _home,
+    } = seeded(&setup).await;
+    seed_relay(&w, "r2").await;
+    std::fs::copy(
+        w.repo.path().join(".pdo/runs/r1/pipeline.yaml"),
+        w.repo.path().join(".pdo/runs/r2/pipeline.yaml"),
+    )
+    .unwrap();
+    let (reached, launching) = tokio::sync::oneshot::channel();
+    let (answer, answered) = mpsc::channel::<()>();
+    *tmux.on_opening.lock().unwrap() = Some(Box::new(move || {
+        let _ = reached.send(());
+        // Also ends when the test fails, its sender dropped.
+        tokio::task::block_in_place(|| answered.recv()).ok();
+    }));
+
+    let runs = w.runs.clone();
+    let slow = tokio::spawn(async move {
+        let start = StartNode {
+            run_id: "r1".into(),
+            node_id: "worker".into(),
+        };
+        let answer = runs.start_node(&Actor::LocalOperator, start).await;
+        answer.status().as_u16()
+    });
+    launching.await.unwrap();
+
+    let other = tokio::time::timeout(Duration::from_secs(10), advance_run(&w.runs, "r2")).await;
+    let opened = |run: &str| {
+        let session = pdo_session::domain::names::node_session_name(run, "worker", 1);
+        let opened = tmux.opened.lock().unwrap();
+        opened.iter().filter(|(name, ..)| *name == session).count()
+    };
+    let while_launching = (other.is_ok(), opened("r2"), opened("r1"));
+    let again = tokio::time::timeout(Duration::from_secs(10), start_by_hand(&w)).await;
+    drop(answer);
+    assert_eq!(slow.await.unwrap(), 200);
+    assert_eq!(while_launching, (true, 1, 0));
+    let refused = (409, json!({ "error": "node is already running" }));
+    assert_eq!(again.ok(), Some(refused));
+    assert_eq!(opened("r1"), 1);
 }

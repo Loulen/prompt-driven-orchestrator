@@ -22,6 +22,7 @@ use agent::NodeAgent;
 mod guards;
 mod harness;
 mod interrupts;
+pub(crate) use interrupts::launch_failed;
 mod launch;
 pub(crate) use launch::iterations_of;
 mod reserve;
@@ -327,19 +328,21 @@ pub async fn spawn_node(
             deps.runs, run, &node.id, iter,
         );
     }
-    let (full_prompt, script_env) =
-        match reserve::reserve(deps, spawn_ctx, node, iter, &plan, admission_guard).await {
-            Ok(reserved) => reserved,
-            Err(outcome) => return outcome,
-        };
-    if let Err(outcome) =
-        launch::launch(deps, spawn_ctx, node, iter, &plan, full_prompt, script_env).await
+    use crate::application::node::unopened;
+    let session = pdo_session::domain::names::node_session_name(run_id, &node.id, iter);
+    unopened::mark(spawn_ctx.run_dir(), &session);
+    let launched = match reserve::reserve(deps, spawn_ctx, node, iter, &plan, admission_guard).await
     {
+        Ok((prompt, env)) => launch::launch(deps, spawn_ctx, node, iter, &plan, prompt, env).await,
+        Err(outcome) => Err(outcome),
+    };
+    unopened::clear(spawn_ctx.run_dir(), &session);
+    if let Err(outcome) = launched {
         return outcome;
     }
     // CORE-61: the session is up, started by the Run's creator.
     deps.runs.sessions().started_named(
-        &pdo_session::domain::names::node_session_name(spawn_ctx.run_id, &node.id, iter),
+        &session,
         loaded.as_ref().and_then(|(_, run)| run.created_by.clone()),
     );
 

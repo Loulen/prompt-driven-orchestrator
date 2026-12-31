@@ -165,7 +165,8 @@ impl<S: FileState> FileMemo<S> {
         evict: bool,
         f: impl FnOnce(&S) -> R,
     ) -> io::Result<R> {
-        let metadata = std::fs::metadata(path)?;
+        // Opened, not only measured: a file that cannot be takes no entry.
+        let metadata = File::open(path)?.metadata()?;
         let Some(entry) = self.entry(harness, path, evict) else {
             let mut once = Folded::<S>::new();
             once.catch_up(harness, path)?;

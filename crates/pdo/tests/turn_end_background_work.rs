@@ -384,17 +384,37 @@ async fn stopped_then_resumed(daemon: &TestDaemon, run_id: &str) {
         assert!(std::time::Instant::now() < deadline, "{run}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    let (status, body) = recover(daemon, run_id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["mechanism"], "reattach", "{body}");
+    wait_node_status(daemon, run_id, "worker", "running").await;
+}
+
+async fn recover(daemon: &TestDaemon, run_id: &str) -> (u16, serde_json::Value) {
     let resp = reqwest::Client::new()
         .post(format!("{}/runs/{run_id}/commands", daemon.url()))
         .json(&serde_json::json!({ "kind": "recover_node", "node_id": "worker", "iter": 1 }))
         .send()
         .await
         .unwrap();
-    let status = resp.status().as_u16();
-    let body: serde_json::Value = resp.json().await.unwrap();
+    (resp.status().as_u16(), resp.json().await.unwrap())
+}
+
+/// A recovery asked while the session lives resumes nothing: the work the
+/// session runs is still open.
+#[tokio::test]
+async fn a_recovery_refused_on_a_live_session_leaves_its_background_work_open() {
+    let Some((daemon, run_id)) = daemon_with_running(PARENT, "worker").await else {
+        return;
+    };
+    plant_transcript(&daemon, &run_id, "worker", &open_work(), Duration::ZERO).await;
+    let (status, body) = recover(&daemon, &run_id).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"], "reattach_failed", "{body}");
+
+    let (status, body) = turn_ended(&daemon, &run_id, "worker").await;
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body["mechanism"], "reattach", "{body}");
-    wait_node_status(daemon, run_id, "worker", "running").await;
+    assert_eq!(body["declared"], false, "{body}");
 }
 
 /// Work launched before a resume of the session died with the session, and its

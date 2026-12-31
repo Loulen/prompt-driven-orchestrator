@@ -3,7 +3,7 @@
 //! it gained: the one reader behind every decision of ADR-0113 (the wait and
 //! the completion at the end of a turn, the set-aside of a Run).
 
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::SystemTime;
@@ -50,23 +50,30 @@ impl BackgroundWorkReader {
 
     /// Whether `harness`'s transcript at `path` shows background work still
     /// open, launched since `resumed_at` when the session was resumed
-    /// ([`BackgroundWork::open_since`]). `false` for a file that is not there,
-    /// or that cannot be read: nothing seen open. A harness with nothing to
-    /// read costs no read.
-    pub fn open(&self, harness: &str, path: &Path, resumed_at: Option<SystemTime>) -> bool {
+    /// ([`BackgroundWork::open_since`]). `false` for a file that is not there:
+    /// nothing was launched. An error for one that cannot be read: the caller
+    /// says what an unknown fact is worth to it. A harness with nothing to read
+    /// costs no read.
+    pub fn open(
+        &self,
+        harness: &str,
+        path: &Path,
+        resumed_at: Option<SystemTime>,
+    ) -> io::Result<bool> {
         if matches!(
             background_work_source(harness),
             None | Some(BackgroundWorkSource::PiSettledTurn)
         ) {
-            return false;
+            return Ok(false);
         }
         self.memo
             .read(harness, path, |work| work.open_since(resumed_at))
-            .unwrap_or_else(|e| {
-                if e.kind() != ErrorKind::NotFound {
-                    warn!("background work not read in {}: {e}", path.display());
+            .or_else(|e| {
+                if e.kind() == ErrorKind::NotFound {
+                    return Ok(false);
                 }
-                false
+                warn!("background work not read in {}: {e}", path.display());
+                Err(e)
             })
     }
 
@@ -102,7 +109,7 @@ mod tests {
     }
 
     fn read(reader: &BackgroundWorkReader, path: &Path) -> bool {
-        reader.open(CLAUDE, path, None)
+        reader.open(CLAUDE, path, None).unwrap()
     }
 
     #[test]
@@ -160,11 +167,19 @@ mod tests {
         assert!(!read(&reader, Path::new("/nonexistent/transcript.jsonl")));
     }
 
+    /// A folder stands for what opens but does not read.
+    #[test]
+    fn a_file_that_cannot_be_read_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let reader = BackgroundWorkReader::new(4);
+        assert!(reader.open(CLAUDE, dir.path(), None).is_err());
+    }
+
     #[test]
     fn a_harness_with_nothing_to_read_costs_no_read() {
         let (_dir, path) = transcript(LAUNCHED);
         let reader = BackgroundWorkReader::new(4);
-        assert!(!reader.open(PI, &path, None));
+        assert!(!reader.open(PI, &path, None).unwrap());
         assert_eq!(reader.bytes_read(PI, &path), None);
     }
 }

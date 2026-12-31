@@ -321,7 +321,9 @@ impl RunTranscripts {
             return false;
         };
         let resumed_at = attempt::session_resumed_at(&self.events, node_id, iter);
-        BackgroundWorkReader::shared().open(&harness, &path, resumed_at)
+        BackgroundWorkReader::shared()
+            .open(&harness, &path, resumed_at)
+            .unwrap_or(false)
     }
 
     /// Where the transcript of `(node_id, iter)` is.

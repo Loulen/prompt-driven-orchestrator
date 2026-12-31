@@ -720,7 +720,7 @@ SwapFree:         204800 kB
     struct FakeProbes {
         session_alive: bool,
         tail: Option<TranscriptTail>,
-        background_open: bool,
+        background_open: Option<bool>,
         outputs_valid: bool,
         pane: Option<String>,
         diagnostics: SessionDeathDiagnostics,
@@ -736,7 +736,7 @@ SwapFree:         204800 kB
             Self {
                 session_alive: true,
                 tail: None,
-                background_open: false,
+                background_open: Some(false),
                 outputs_valid: false,
                 pane: None,
                 diagnostics: SessionDeathDiagnostics::default(),
@@ -779,7 +779,7 @@ SwapFree:         204800 kB
             self.reads.borrow_mut().push("tail");
             self.tail.clone()
         }
-        fn background_work_open(&self) -> bool {
+        fn background_work_open(&self) -> Option<bool> {
             self.reads.borrow_mut().push("background work");
             self.background_open
         }
@@ -1105,15 +1105,18 @@ SwapFree:         204800 kB
     }
 
     /// CORE-496 (ADR-0113 §2): a finished turn with valid outputs is not
-    /// completed while background work runs; it is once nothing is open.
+    /// completed while background work runs, nor while nobody can tell; it is
+    /// once nothing is open.
     #[test]
     fn a_finished_turn_with_background_work_open_is_not_auto_completed() {
-        let open = FakeProbes {
-            background_open: true,
-            ..FakeProbes::finished_turn()
-        };
-        assert_eq!(assess(&open, true).detection, Detection::Ok);
-        assert_eq!(open.validate_calls.get(), 0);
+        for background_open in [Some(true), None] {
+            let held = FakeProbes {
+                background_open,
+                ..FakeProbes::finished_turn()
+            };
+            assert_eq!(assess(&held, true).detection, Detection::Ok);
+            assert_eq!(held.validate_calls.get(), 0);
+        }
 
         let closed = FakeProbes::finished_turn();
         assert_eq!(assess(&closed, true).detection, Detection::TurnEnded);

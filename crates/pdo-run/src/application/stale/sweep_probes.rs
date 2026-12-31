@@ -65,11 +65,14 @@ impl NodeProbes for SweepNodeProbes<'_> {
         self.transcript().as_deref().and_then(read_transcript_tail)
     }
 
-    fn background_work_open(&self) -> bool {
-        self.transcript().is_some_and(|path| {
-            let resumed_at = session_resumed_at(self.events, self.node_id, self.iter);
-            BackgroundWorkReader::shared().open(self.harness, &path, resumed_at)
-        })
+    fn background_work_open(&self) -> Option<bool> {
+        let Some(path) = self.transcript() else {
+            return Some(false);
+        };
+        let resumed_at = session_resumed_at(self.events, self.node_id, self.iter);
+        BackgroundWorkReader::shared()
+            .open(self.harness, &path, resumed_at)
+            .ok()
     }
 
     fn outputs_valid(&self) -> bool {

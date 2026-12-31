@@ -14,9 +14,9 @@ use crate::Runs;
 
 /// Whether the sweep declares the `turn_ended` wait of `(node_id, iter)`, a
 /// running node not awaiting anyone: its harness reports no turn end by a hook,
-/// the iteration is interactive, and its journal tail shows a finished turn,
-/// quiet for the turn-end window, with no background work open, and written
-/// **after** the last lift of a wait of this attempt. A turn end older than that lift is the turn a person already
+/// the iteration is interactive, its journal shows no background work open, and
+/// the tail of that journal a finished turn, quiet for the turn-end window and
+/// written **after** the last lift of a wait of this attempt. A turn end older than that lift is the turn a person already
 /// answered: declaring it again would park the node before its agent reads
 /// the answer.
 pub fn assess_swept_turn_end(
@@ -32,7 +32,7 @@ pub fn assess_swept_turn_end(
         return false;
     }
     // Before the tail (see the probe).
-    if probes.background_work_open() {
+    if probes.background_work_open() != Some(false) {
         return false;
     }
     let Some(tail) = probes.transcript_tail() else {
@@ -129,9 +129,9 @@ mod tests {
         fn transcript_tail(&self) -> Option<TranscriptTail> {
             self.0.clone()
         }
-        fn background_work_open(&self) -> bool {
-            let tail = self.0.as_ref();
-            tail.is_some_and(|t| pdo_harness::probes::background_work_open(COPILOT, &t.text))
+        fn background_work_open(&self) -> Option<bool> {
+            let text = self.0.as_ref().map_or("", |tail| &tail.text);
+            Some(pdo_harness::probes::background_work_open(COPILOT, text))
         }
         fn outputs_valid(&self) -> bool {
             false

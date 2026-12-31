@@ -91,7 +91,7 @@ fn session_of(event: &Event) -> Option<&str> {
 /// When the session `(node, iter)` currently runs was last **resumed** after a
 /// stop, `None` when it never was: its last `NodeStarted` past the first that
 /// names it. The stop killed the background work launched before it (ADR-0113
-/// §6). A session back with its Runner (`Event::is_session_back`) was never
+/// §6). A session that lived on (`Event::is_session_back`) was never
 /// stopped; a restart pins a session of its own, which it does not resume.
 pub fn session_resumed_at(events: &[Event], node_id: &str, iter: i64) -> Option<SystemTime> {
     let current = starts_of(events, node_id, iter)

@@ -316,8 +316,16 @@ pub(crate) async fn enter_tentative(
             pdo_runner::AttemptKey::new(run_id, node_id, iter, attempt)
         }
     };
+    let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);
+    // CORE-740: a re-attach asked while the session still lives resumes nothing
+    // (the resume below fails on it): traced as a session back, or the
+    // background work it still runs would read as killed (ADR-0113 §6).
+    let traced = match reentry {
+        Reentry::SameTentative if state.runner().session_alive(&session) => Reentry::SessionBack,
+        reentry => reentry,
+    };
     let carried = find_launch_node_started_payload(events, node_id, iter);
-    let payload = reentered_payload(carried, reentry, key.attempt, launch);
+    let payload = reentered_payload(carried, traced, key.attempt, launch);
     let started = event::Event {
         id: None,
         run_id: run_id.to_string(),
@@ -338,7 +346,6 @@ pub(crate) async fn enter_tentative(
     // CORE-679: a launch follows, its session en lancement from now on, as a
     // spawn's (`reserve.rs`); a session back is not launched again.
     if !matches!(reentry, Reentry::SessionBack) {
-        let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);
         state.runner().expect_launch(&key, &session);
     }
     // The guard also enforces run-liveness on this append; a refusal means

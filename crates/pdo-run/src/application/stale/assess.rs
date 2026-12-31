@@ -37,13 +37,14 @@ pub trait NodeProbes {
 
     /// Whether the node's agent has background work still open (CORE-496,
     /// CORE-740, ADR-0113), by its whole transcript, launched since its session
-    /// was last resumed. `false` when no transcript resolves.
+    /// was last resumed. `Some(false)` when no transcript resolves, `None` when
+    /// it cannot be read: the sweep decides nothing on it.
     ///
     /// Behind the same gates as [`Self::transcript_tail`], and read **before**
     /// it: an end written between the two reads would otherwise show a finished
     /// turn with nothing open, on an agent that is waking up. A launch written
     /// between them makes the tail recent, which its quiet window holds.
-    fn background_work_open(&self) -> bool;
+    fn background_work_open(&self) -> Option<bool>;
 
     /// Do the node's declared outputs validate against the pipeline? The second
     /// of the two independent auto-completion guards, consulted **only** behind a
@@ -347,7 +348,7 @@ pub fn assess_node(
     // completion would kill it. Read before the tail (see the probe).
     let turn_ended = autocomplete_turn_end
         && caps.turn_end
-        && !probes.background_work_open()
+        && probes.background_work_open() == Some(false)
         && probes.transcript_tail().is_some_and(|tail| {
             quiet_long_enough(tail.mtime, now)
                 && pdo_harness::probes::turn_ended(harness, &tail.text)

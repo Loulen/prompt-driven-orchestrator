@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { authorKind, authorLabel, commentState, firstWords, footerStatus, lostCommentIds, sortForSidebar, stateCounts, stateCountsByPath, pendingCount, sendDisabledReason, pendingTone, reviewQuickAccessTitle } from "./commentStatus";
-import { addDraft, anchorLabel, draftsForPair, readDrafts, removeDrafts, toSendInputs, updateDraft, wipKey, writeDrafts } from "./drafts";
+import { addDraft, anchorLabel, draftsForPair, dropSent, readDrafts, removeDrafts, toSendInputs, updateDraft, wipKey, writeDrafts } from "./drafts";
 import { countsByPath, entryAt, mergeEntries, homeIds, mappingsOf, outdatedCountByPath, parseExcerpt, remapSummary, sentEntriesForPair } from "./entries";
 import { allSeen, markSeen, readSeen, unreadCommentCount, unreadReplies, writeSeen } from "./seen";
 import type { ReviewComment } from "../../shared/generated/ReviewComment";
@@ -48,6 +48,22 @@ describe("reviewComments (#750)", () => {
     expect(upd[0].text).toBe("A");
     expect(upd[1].text).toBe("b");
     expect(removeDrafts(upd, [drafts[1].key])).toHaveLength(1);
+  });
+
+  it("dropSent removes a draft only when its text is the one sent (CORE-703)", () => {
+    const at = (line: number) => ({ path: "a.ts", side: "new" as const, line });
+    const sentNow = addDraft(addDraft([], at(1), PAIR, "same"), at(2), PAIR, "before");
+    // Meanwhile: the first saved again without a change, the second changed, a third added.
+    let current = updateDraft(sentNow, sentNow[0].key, "same", new Date("2030-01-01T00:00:00Z"));
+    current = updateDraft(current, sentNow[1].key, "after");
+    current = addDraft(current, at(3), PAIR, "added");
+    expect(dropSent(current, sentNow).map((d) => d.text)).toEqual(["after", "added"]);
+  });
+
+  it("dropSent does not bring back a draft deleted meanwhile (CORE-703)", () => {
+    const sentNow = addDraft([], { path: "a.ts", side: "new", line: 1 }, PAIR, "sent");
+    const other = addDraft([], { path: "a.ts", side: "new", line: 2 }, PAIR, "other");
+    expect(dropSent(other, sentNow)).toEqual(other);
   });
 
   it("merges drafts and sent comments of the pair in diff order, sent first on a shared line", () => {

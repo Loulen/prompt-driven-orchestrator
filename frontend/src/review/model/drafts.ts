@@ -65,6 +65,23 @@ export function wipKey(runId: string, anchor: Anchor, pair: ReviewScope): string
   return `${WIP_KEY_PREFIX}${runId}|${anchor.path}|${anchor.side}|${anchor.line}|${pair.from}|${pair.to}${repo ? `|${repo}` : ""}`;
 }
 
+export function readWip(key: string): string {
+  try {
+    return sessionStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function writeWip(key: string, text: string): void {
+  try {
+    if (text) sessionStorage.setItem(key, text);
+    else sessionStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
 export function readDrafts(runId: string, storage: Pick<Storage, "getItem"> = localStorage): ReviewDraft[] {
   try {
     const raw = storage.getItem(draftsKey(runId));
@@ -137,6 +154,14 @@ export function updateDraft(drafts: ReviewDraft[], key: string, text: string, no
 export function removeDrafts(drafts: ReviewDraft[], keys: Iterable<string>): ReviewDraft[] {
   const set = new Set(keys);
   return drafts.filter((d) => !set.has(d.key));
+}
+
+/**
+ * The drafts left once `sent` was sent (CORE-703): a draft leaves only when its
+ * text is the one sent. The text, not `updated_at`: saving it unchanged keeps nothing.
+ */
+export function dropSent(drafts: ReviewDraft[], sent: ReviewDraft[]): ReviewDraft[] {
+  return drafts.filter((d) => !sent.some((s) => s.key === d.key && s.text === d.text));
 }
 
 export function sameAnchor(a: Anchor, b: Anchor): boolean {

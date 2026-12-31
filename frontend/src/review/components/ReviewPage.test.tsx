@@ -941,6 +941,258 @@ describe("ReviewPage — review comments (#750)", () => {
   });
 });
 
+// --- CORE-703: what is on screen is what is sent ------------------------------
+
+describe("ReviewPage — a sending takes the text on screen and keeps what changes meanwhile (CORE-703)", () => {
+  type Answer = Awaited<ReturnType<typeof sendReviewComments>>;
+  const DRAFTS_KEY = `pdo.review.drafts.${RUN_ID}`;
+  const stored = (): string[] => JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? "[]").map((d: { text: string }) => d.text);
+  const posted = () => mockedSend.mock.calls.map(([, inputs]) => inputs.map((i) => i.text));
+  const at = (testId: string, anchor: string) => screen.queryAllByTestId(testId).find((el) => el.dataset.anchor === anchor);
+  const card = (anchor: string) => at("review-comment", anchor)!;
+  const editorAt = (anchor: string) => at("review-comment-editor", anchor)!;
+  const plus = (file: number, testId = "mock-add-new-2") =>
+    fireEvent.click(within(screen.getAllByTestId("review-file")[file]).getByTestId(testId));
+
+  /** Every sending waits for the test to answer it, in the order they left. */
+  function holdSends() {
+    const answers: { ok: () => Promise<void>; fail: () => Promise<void> }[] = [];
+    mockedSend.mockImplementation(
+      () =>
+        new Promise<Answer>((resolve, reject) => {
+          answers.push({
+            ok: () => act(async () => resolve({ sent: [], batch_id: "b", manager_started: false })),
+            fail: () => act(async () => reject(new Error("no manager"))),
+          });
+        }),
+    );
+    return answers;
+  }
+  async function open() {
+    const view = render(<ReviewPage runId={RUN_ID} />);
+    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    return view;
+  }
+  /** Types in the editor open at `anchor`. */
+  async function type(anchor: string, text: string) {
+    await waitFor(() => expect(editorAt(anchor)).toBeDefined());
+    fireEvent.change(within(editorAt(anchor)).getByTestId("review-editor-text"), { target: { value: text } });
+  }
+  const press = (anchor: string, button: "save" | "send") =>
+    fireEvent.click(within(editorAt(anchor)).getByTestId(`review-editor-${button}`));
+  async function save(anchor: string, text: string) {
+    await type(anchor, text);
+    press(anchor, "save");
+    await waitFor(() => expect(card(anchor)).toBeDefined());
+  }
+  const edit = (anchor: string) => fireEvent.click(within(card(anchor)).getByTestId("review-comment-edit"));
+  const sendCard = (anchor: string) => fireEvent.click(within(card(anchor)).getByTestId("review-comment-send"));
+  const MAIN_NEW = "main.tsx:R2";
+  const MAIN_OLD = "main.tsx:L2";
+  const ADR_NEW = "0068.md:R2";
+
+  it("Send now on a draft being edited sends the text on screen", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "OLD");
+    const answers = holdSends();
+    edit(MAIN_NEW);
+    await type(MAIN_NEW, "NEW");
+    press(MAIN_NEW, "send");
+    expect(posted()).toEqual([["NEW"]]);
+    expect(card(MAIN_NEW)).toHaveAttribute("data-state", "sending");
+    expect(card(MAIN_NEW)).toHaveTextContent("NEW");
+    await answers[0].ok();
+    expect(localStorage.getItem(DRAFTS_KEY)).toBeNull();
+  });
+
+  it("Send now does the same on a draft whose line changed", async () => {
+    const ts = "2026-12-01T00:00:00Z";
+    localStorage.setItem(
+      DRAFTS_KEY,
+      JSON.stringify([{ key: "d-60", path: "src/main.tsx", side: "new", line: 60, from: "fork", to: "tip", text: "OLD", created_at: ts, updated_at: ts }]),
+    );
+    await open();
+    const group = await screen.findByTestId("review-orphan-drafts");
+    const answers = holdSends();
+    fireEvent.click(within(group).getByTestId("review-comment-edit"));
+    await type("main.tsx:R60", "NEW");
+    press("main.tsx:R60", "send");
+    expect(posted()).toEqual([["NEW"]]);
+    await answers[0].ok();
+    expect(localStorage.getItem(DRAFTS_KEY)).toBeNull();
+  });
+
+  it("Send all sends the text on screen of the draft being edited, and shows it on its way", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "first OLD");
+    plus(0, "mock-add-old-2");
+    await save(MAIN_OLD, "second");
+    const answers = holdSends();
+    edit(MAIN_NEW);
+    await type(MAIN_NEW, "first NEW");
+    fireEvent.click(screen.getByTestId("review-send-all"));
+    expect(posted()).toEqual([["first NEW", "second"]]);
+    expect(editorAt(MAIN_NEW)).toBeUndefined();
+    expect(card(MAIN_NEW)).toHaveAttribute("data-state", "sending");
+    expect(card(MAIN_NEW)).toHaveTextContent("first NEW");
+    await answers[0].ok();
+    expect(stored()).toEqual([]);
+  });
+
+  it("Send all leaves out a draft whose editor was emptied: it stays open, its saved text untouched", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "kept");
+    plus(0, "mock-add-old-2");
+    await save(MAIN_OLD, "second");
+    const answers = holdSends();
+    edit(MAIN_NEW);
+    await type(MAIN_NEW, "  ");
+    fireEvent.click(screen.getByTestId("review-send-all"));
+    expect(posted()).toEqual([["second"]]);
+    await answers[0].ok();
+    expect(within(editorAt(MAIN_NEW)).getByTestId("review-editor-text")).toHaveValue("  ");
+    expect(stored()).toEqual(["kept"]);
+    // The only draft left: nothing to send.
+    fireEvent.click(screen.getByTestId("review-send-all"));
+    expect(mockedSend).toHaveBeenCalledTimes(1);
+    expect(editorAt(MAIN_NEW)).toBeDefined();
+  });
+
+  it("keeps the drafts saved, changed and deleted while a sending is under way", async () => {
+    const { unmount } = await open();
+    plus(0);
+    await save(MAIN_NEW, "sent one");
+    plus(0, "mock-add-old-2");
+    await save(MAIN_OLD, "other OLD");
+    plus(1, "mock-add-old-2");
+    await save("0068.md:L2", "to delete");
+    const answers = holdSends();
+    sendCard(MAIN_NEW);
+    plus(1);
+    await save(ADR_NEW, "saved meanwhile");
+    edit(MAIN_OLD);
+    await save(MAIN_OLD, "other CHANGED");
+    fireEvent.click(within(card("0068.md:L2")).getByTestId("review-comment-delete"));
+    await answers[0].ok();
+
+    const holds = () => {
+      expect(stored()).toEqual(["other CHANGED", "saved meanwhile"]);
+      expect(screen.getAllByTestId("review-comment")).toHaveLength(2);
+      expect(card(MAIN_OLD)).toHaveTextContent("other CHANGED");
+      expect(card(ADR_NEW)).toHaveTextContent("saved meanwhile");
+    };
+    holds();
+    unmount();
+    await open();
+    await waitFor(holds);
+  });
+
+  it("a draft changed while it is being sent stays, with its new text", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "being sent");
+    const answers = holdSends();
+    sendCard(MAIN_NEW);
+    plus(0);
+    await save(MAIN_NEW, "CHANGED while sending");
+    await answers[0].ok();
+    expect(posted()).toEqual([["being sent"]]);
+    expect(stored()).toEqual(["CHANGED while sending"]);
+    expect(card(MAIN_NEW)).toHaveAttribute("data-state", "draft");
+  });
+
+  it("a text still in the editor of a draft being sent is kept when the answer comes", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "being sent");
+    const answers = holdSends();
+    sendCard(MAIN_NEW);
+    plus(0);
+    await type(MAIN_NEW, "not saved yet");
+    // The sent card takes the line, and with it the place of the editor.
+    mockedRun.mockResolvedValue(makeRun({ review_comments: [sentComment({ line: 2, text: "being sent" })] }));
+    await answers[0].ok();
+    await waitFor(() => expect(card(MAIN_NEW)).toHaveAttribute("data-state", "sent"));
+    expect(stored()).toEqual(["not saved yet"]);
+  });
+
+  it("two overlapping sendings: each card waits for its own answer, no sent draft comes back", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "one");
+    plus(0, "mock-add-old-2");
+    await save(MAIN_OLD, "two");
+    const answers = holdSends();
+    sendCard(MAIN_NEW);
+    sendCard(MAIN_OLD);
+    expect(posted()).toEqual([["one"], ["two"]]);
+    expect(card(MAIN_NEW)).toHaveAttribute("data-state", "sending");
+    expect(card(MAIN_OLD)).toHaveAttribute("data-state", "sending");
+    await answers[0].ok();
+    expect(card(MAIN_NEW)).toBeUndefined();
+    expect(card(MAIN_OLD)).toHaveAttribute("data-state", "sending");
+    await answers[1].ok();
+    expect(screen.queryByTestId("review-comment")).toBeNull();
+    expect(stored()).toEqual([]);
+  });
+
+  it("a draft being sent is not sent twice with the same text; changed, it waits for its own answer", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "one");
+    const answers = holdSends();
+    sendCard(MAIN_NEW);
+    plus(0);
+    await waitFor(() => expect(editorAt(MAIN_NEW)).toBeDefined());
+    press(MAIN_NEW, "send");
+    expect(posted()).toEqual([["one"]]);
+    plus(0);
+    await type(MAIN_NEW, "two");
+    press(MAIN_NEW, "send");
+    expect(posted()).toEqual([["one"], ["two"]]);
+    await answers[0].ok();
+    expect(card(MAIN_NEW)).toHaveAttribute("data-state", "sending");
+    expect(stored()).toEqual(["two"]);
+    await answers[1].ok();
+    expect(stored()).toEqual([]);
+  });
+
+  it.each(["Send now", "Send all"])("a failed %s keeps the draft with the text on screen, also after a reload", async (gesture) => {
+    const { unmount } = await open();
+    plus(0);
+    await save(MAIN_NEW, "OLD");
+    const answers = holdSends();
+    edit(MAIN_NEW);
+    await type(MAIN_NEW, "NEW");
+    if (gesture === "Send now") press(MAIN_NEW, "send");
+    else fireEvent.click(screen.getByTestId("review-send-all"));
+    await answers[0].fail();
+    expect(card(MAIN_NEW)).toHaveAttribute("data-state", "draft");
+    expect(card(MAIN_NEW)).toHaveTextContent("NEW");
+    unmount();
+    await open();
+    await waitFor(() => expect(card(MAIN_NEW)).toHaveTextContent("NEW"));
+  });
+
+  it("a text taken by Send all leaves nothing half-typed behind on its line", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "OLD");
+    const answers = holdSends();
+    edit(MAIN_NEW);
+    await type(MAIN_NEW, "NEW");
+    fireEvent.click(screen.getByTestId("review-send-all"));
+    await answers[0].fail();
+    fireEvent.click(within(card(MAIN_NEW)).getByTestId("review-comment-delete"));
+    plus(0);
+    await waitFor(() => expect(editorAt(MAIN_NEW)).toHaveTextContent("New comment"));
+    expect(within(editorAt(MAIN_NEW)).getByTestId("review-editor-text")).toHaveValue("");
+  });
+});
+
 // --- #751: the conversation ---------------------------------------------------
 
 const REPLY_MANAGER = { author: "manager", text: "Done: renamed it (commit `7f2b0d1`).", at: "2026-09-09T00:40:00Z" };

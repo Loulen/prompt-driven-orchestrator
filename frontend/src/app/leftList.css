@@ -4,8 +4,9 @@
  * with their count, hover actions in a floating bar, the floating bulk bar and
  * the empty states. Tokens only (`public/shared/tokens.css`), like the kit.
  *
- * A row paints an opaque `--row-bg`, so the floating hover bar covers the end
- * of its lines without moving them.
+ * A row paints an opaque `--row-bg`, under a hover bar that floats over the end
+ * of its lines without moving them. Only a Run's name is cut earlier while the
+ * bar shows, so that what follows it stays beside the bar.
  */
 
 @layer components {
@@ -604,6 +605,19 @@
   .lp-row[data-run-row][data-lines="2"] > .lp-hover {
     top: 1px;
     transform: none;
+  }
+  /* While a Run's hover bar shows, the end of its first line is at least as
+     wide as the bar: the name is cut earlier, and what follows it (the
+     Trigger's bolt, the source chip, the child counts) stays in reach. The
+     node pips stay under the bar. The states are those that show the bar
+     (`.lp-hover` above). Width: two sm buttons, the most a Run's bar holds, its
+     padding and border (4px) and its offset (4px), less the row's padding. */
+  .lp-row[data-run-row]:has(> .lp-hover):is(:hover, :focus-within, :has(> .lp-hover [data-popup-open]))
+    > .lp-l1 > .lp-end {
+    min-width: calc(2 * var(--h-control-sm) + 8px - var(--g-4));
+  }
+  .lp-row[data-run-row] > .lp-l1 > .lp-end {
+    justify-content: flex-end;
   }
 
   /* ---------------------------------------------------------------- triggers */

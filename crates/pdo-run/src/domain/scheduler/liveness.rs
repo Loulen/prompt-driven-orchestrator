@@ -24,14 +24,16 @@ pub(super) fn is_node_dead(
 ) -> bool {
     if run_state.nodes.contains_key(node_id)
         || (is_loop_node(pipeline, node_id) && body_has_started(pipeline, run_state, node_id))
-        || a_forced_route_leads_to(pipeline, run_state, node_id, frontmatter_by_node, vars)
     {
         return false;
     }
     // Asked already: what could keep it alive was found then, or is being looked
-    // for by a caller up the walk.
+    // for by a caller up the walk, or is what that caller must do without.
     if !seen.insert(node_id.to_string()) {
         return true;
+    }
+    if a_forced_route_leads_to(pipeline, run_state, node_id, frontmatter_by_node, vars) {
+        return false;
     }
 
     // ADR-0086: an edge from an on-demand node not launched yet is absent — it
@@ -54,7 +56,7 @@ pub(super) fn is_node_dead(
 }
 
 /// True when `src` is a member of a bounded loop region **still iterating** at its
-/// just-completed lap: the region has not reached its effective `max_iter`, and
+/// just-completed lap: the region has a later lap to run ([`last_lap_to_run`]), and
 /// either a back-edge fired this lap ([`Laps::goes_round_again`], one of an earlier
 /// lap says nothing of it) or the region is still in flight
 /// ([`crate::domain::loop_region::bounded_region_in_flight`]: a member at work, a
@@ -88,10 +90,11 @@ pub(super) fn bounded_loop_still_iterating(laps: Laps<'_>, src: &str) -> bool {
     }
     // Exhausted: `handle_region_reentry` owns the exit at this lap (route or park
     // "exhausted — unrouted"); no future lap will re-fire the edge.
-    let max_iter = effective_region_max_iter(run_state, region, laps.vars);
-    if run_state.nodes.get(src).map_or(1, |n| n.iter) >= max_iter {
+    let last_lap = last_lap_to_run(pipeline, run_state, region, laps.vars);
+    if run_state.nodes.get(src).map_or(1, |n| n.iter) >= last_lap {
         return false;
     }
+    let max_iter = effective_region_max_iter(run_state, region, laps.vars);
     laps.goes_round_again(region, max_iter)
         || crate::domain::loop_region::bounded_region_in_flight(pipeline, region, run_state)
         || laps.a_member_is_due(region)

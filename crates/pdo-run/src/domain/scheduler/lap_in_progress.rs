@@ -213,7 +213,7 @@ impl<'a> Laps<'a> {
             && runs
             && entry(self.pipeline, region) != Some(target)
             && !on_demand(target)
-            && lap <= effective_region_max_iter(self.run_state, region, self.vars)
+            && lap <= last_lap_to_run(self.pipeline, self.run_state, region, self.vars)
             && self.iter(target).is_none_or(|iter| {
                 // Skipped at each lap so far: as one that never ran.
                 iter < lap

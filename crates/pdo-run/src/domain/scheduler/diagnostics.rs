@@ -177,6 +177,9 @@ pub(super) fn end_is_dead(
         matches!(action, SchedulerAction::Spawn { node_id, .. }
             if !run_state.nodes.contains_key(node_id))
     };
+    if a_forced_route_goes_on(pipeline, run_state, frontmatter_by_node, vars) {
+        return false;
+    }
     pipeline
         .nodes
         .iter()

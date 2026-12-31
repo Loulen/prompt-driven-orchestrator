@@ -5,14 +5,14 @@
 use super::lap_in_progress_fuzz_tests::Dice;
 use super::lap_play_tests::play;
 
-type Edge = (&'static str, String, &'static str);
+pub(super) type Edge = (&'static str, String, &'static str);
 
-const NODES: [&str; 6] = ["a", "b", "c", "d", "e", "f"];
+pub(super) const NODES: [&str; 6] = ["a", "b", "c", "d", "e", "f"];
 
 /// 3 to 6 nodes, each fed by one to three earlier ones or `start`, most edges
 /// conditional, some inputs required; every node leads to `end`, or the
 /// Run would end without waiting for it.
-fn random_graph(dice: &mut Dice) -> Vec<Edge> {
+pub(super) fn random_graph(dice: &mut Dice) -> Vec<Edge> {
     let n = 3 + dice.roll(4);
     let mut edges: Vec<Edge> = Vec::new();
     for (t, id) in NODES.iter().enumerate().take(n) {

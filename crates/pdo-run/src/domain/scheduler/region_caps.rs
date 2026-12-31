@@ -25,6 +25,22 @@ pub fn effective_region_max_iter(
         })
 }
 
+/// The last lap the members of `region` may run: its cap, or the lap in progress
+/// when the cap was lowered under it, or a Retry opened it past the cap. A lap that
+/// started goes to its end; the cap holds back the next one. The loop itself opened
+/// that lap: a node started by hand past it opens none.
+pub(super) fn last_lap_to_run(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    region: &LoopRegion,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> i64 {
+    let opened = run_state.loop_states.get(region.id.as_str());
+    let opened = opened.map_or(1, |ls| ls.current_iter);
+    let started = opened.min(lap_in_progress(pipeline, run_state, region));
+    effective_region_max_iter(run_state, region, vars).max(started)
+}
+
 /// The bounded region's **effective** cost cap (ADR draft
 /// plafond-de-cout-de-boucle): the live `set_region_max_cost` override first,
 /// read off `run_state` (folded from the append-only log), so it beats a

@@ -10,7 +10,8 @@ use pdo_pipeline::domain::pipeline::{LoopKind, LoopRegion, NodeDef};
 /// loops ([`released_in_lap`]), and among the nodes it could have started, those
 /// that waited only for it to be decided. Its edge into them did not fire: the
 /// ones that did are replayed. `End` is evaluated again after each completion
-/// ([`end_reached_action`]). Call it on the Run as the routing of `completed`
+/// ([`end_reached_action`]), but for a route forced there that waited for
+/// `completed`. Call it on the Run as the routing of `completed`
 /// left it.
 pub fn released_by_completion(
     pipeline: &PipelineDef,
@@ -22,6 +23,7 @@ pub fn released_by_completion(
     let (by_node, run) = (frontmatter_by_node, run_state);
     let mut actions = released_in_lap(pipeline, run, completed, by_node, vars);
     let mut targets = unstarted_after(pipeline, run, &[completed]);
+    let end = forced_end(Laps::new(pipeline, run, by_node, vars), &targets);
     targets.retain(|target| {
         let is_end = |n: &NodeDef| n.id == *target && n.node_type == NodeType::End;
         let region = bounded_region_for_member(pipeline, target);
@@ -33,7 +35,8 @@ pub fn released_by_completion(
             actions.push(action);
         }
     }
-    actions
+    actions.extend(end);
+    defer_end_for_started_nodes(pipeline, run, actions, by_node, vars)
 }
 
 /// The nodes the edges of `sources` lead to that never started, a `loop` or a
@@ -83,8 +86,8 @@ pub(super) fn replayed_into(
     let empty = HashMap::new();
     let mut actions: Vec<SchedulerAction> = Vec::new();
     for target in targets {
-        // A back-edge asks for a lap: its own completion decided it. A forced
-        // route already started its target ([`owed_by_forced_routes`]).
+        // A back-edge asks for a lap: its own completion decided it. What a forced
+        // route starts comes apart ([`owed_by_forced_routes`], [`forced_end`]).
         let mut producers: Vec<&str> = pipeline
             .edges
             .iter()
@@ -243,9 +246,8 @@ impl<'a> Laps<'a> {
 
     /// The ended nodes whose edge may start `target` now. Of the members, those
     /// that ran `lap`; or, when `lap` cannot lead to `target`, those that ran one
-    /// it has not: any lap for a node after the loop. A forced route already
-    /// started its target, waiting for nobody; one into a collection is owed
-    /// ([`owed_by_forced_routes`]).
+    /// it has not: any lap for a node after the loop. The target of a forced
+    /// route is started apart ([`owed_by_forced_routes`]).
     fn producers(&self, region: &LoopRegion, lap: i64, target: &str) -> Vec<&'a str> {
         let to_come = self.still_to_come(region, lap, None).contains(target);
         let ran = self.run_state.nodes.get(target).map_or(0, |n| n.iter);

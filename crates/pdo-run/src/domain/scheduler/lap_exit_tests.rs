@@ -181,10 +181,10 @@ fn a_loop_never_entered_holds_nobody() {
     assert_eq!(p.done("y", "x"), ["ship1"]);
 }
 
-/// The bound lowered under the lap in progress: nobody starts in it any more, so
-/// nobody is waited for.
+/// The bound lowered under the lap in progress: that lap goes to its end, so its
+/// members still hold what follows the loop. No other lap starts.
 #[test]
-fn a_lap_past_the_lowered_bound_holds_nobody() {
+fn a_lap_past_the_lowered_bound_goes_to_its_end_and_is_waited_for() {
     let mut edges = TRIANGLE.to_vec();
     edges.extend([
         ("start", "y", ""),
@@ -196,8 +196,11 @@ fn a_lap_past_the_lowered_bound_holds_nobody() {
     p.all_done(&["a", "b"]);
     assert_eq!(p.done("c", "FAIL"), ["a2"]);
     p.run.region_max_iter_overrides.insert("l".into(), 1);
-    assert_eq!(p.done("a", "x"), NOTHING);
-    assert_eq!(p.done("y", "OK"), ["ship1"]);
+    assert_eq!(p.done("a", "x"), ["b2"]);
+    assert_eq!(p.done("y", "OK"), NOTHING, "b runs lap 2");
+    assert_eq!(p.done("b", "x"), ["c2", "ship1"]);
+    p.done("c", "FAIL");
+    assert!(!p.log.contains(&"a3".to_string()), "{:?}", p.log);
 }
 
 /// The readiness sweep alone, between a completion in the log and its routing.

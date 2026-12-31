@@ -11,7 +11,8 @@
 //! - [`liveness`]: the edges and nodes that are dead; [`pruning`]: the nodes the
 //!   Run skips for it, and what that releases; [`required_input`]: the inputs a
 //!   node cannot run without; [`forced_route`]: the nodes a `force_route` is about
-//!   to launch; [`untaken_branch`]: the skipped ones a loop out of laps may still
+//!   to launch; [`route_wait`]: the nodes its target waits for;
+//!   [`untaken_branch`]: the skipped ones a loop out of laps may still
 //!   lead to.
 //! - [`lap_in_progress`]: what the lap in progress of a bounded loop still owes
 //!   to the nodes that wait in it, or after it; [`lap_release`]: what starts
@@ -45,6 +46,8 @@ mod end_wait;
 mod forced_end_tests;
 mod forced_route;
 #[cfg(test)]
+mod forced_route_fuzz_tests;
+#[cfg(test)]
 mod forced_route_tests;
 mod forward;
 #[cfg(test)]
@@ -74,6 +77,7 @@ mod regions;
 mod required_input;
 #[cfg(test)]
 mod required_input_tests;
+mod route_wait;
 mod untaken_branch;
 
 pub use collection_entry::*;
@@ -94,6 +98,8 @@ pub use region_caps::*;
 use regions::*;
 pub use regions::{refused_loop, starts_a_lap};
 use required_input::*;
+use route_wait::a_forced_route_goes_on;
+pub use route_wait::awaited_by_a_route;
 pub use untaken_branch::reopened_by_a_lap;
 use untaken_branch::*;
 

@@ -19,6 +19,19 @@ fn items(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
+/// What a forced route adds to its line: `, which waits for docs, tests`, the
+/// nodes its target waits for; nothing when it waits for none.
+pub(super) fn waits(answer: &Value) -> String {
+    let nodes: Vec<&str> = items(&answer["waits_for"])
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if nodes.is_empty() {
+        return String::new();
+    }
+    format!(", which waits for {}", nodes.join(", "))
+}
+
 /// The nodes of a Run's detail, sorted by id: `id  status  iter`.
 pub(super) fn node_lines(run: &Value) -> String {
     let mut nodes: Vec<(&String, &Value)> = run["nodes"]
@@ -369,6 +382,13 @@ pub(super) fn resumed_line(run_id: &str, answer: &Value) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_forced_route_says_the_nodes_its_target_waits_for() {
+        let held = json!({ "ok": true, "noop": true, "waits_for": ["docs", "tests"] });
+        assert_eq!(waits(&held), ", which waits for docs, tests");
+        assert_eq!(waits(&json!({ "ok": true, "spawned": [] })), "");
+    }
 
     #[test]
     fn a_purge_says_what_it_freed_and_what_it_could_not_remove() {

@@ -10,7 +10,8 @@ use super::*;
 /// - already ran → re-run ONLY when the fired edge closes an emergent cycle (the
 ///   target reaches the source through forward edges), at `iter + 1`. Re-spawning
 ///   a node reached only by forward edges is the "feeder dragged into a lap" bug;
-/// - a bounded-region member is never spawned past its effective `max_iter`;
+/// - the effective `max_iter` of a bounded region holds back its next lap only: a
+///   lap that started goes to its end, though its cap was lowered under it;
 /// - a member fed by a member of its region runs its producer's lap (never run,
 ///   invalidated by a Retry, or lagging), never a lap behind or ahead of it;
 /// - a region entry a Retry upstream reset runs the region's current lap, the
@@ -56,23 +57,21 @@ pub(super) fn forward_spawn_iter(
 
     let member_region = crate::domain::loop_region::bounded_region_for_member(pipeline, target_id);
     if let Some(region) = member_region {
-        // Honour a live `set_region_max_iter` raise here too: on the YAML bound,
-        // the region head would re-enter but its body node would refuse the new lap.
-        let max = effective_region_max_iter(run_state, region, resolved_vars);
+        let last_lap = last_lap_to_run(pipeline, run_state, region, resolved_vars);
         let entry = graph_resolver::region_entry(pipeline, &region.members);
 
         // The relance de boucle (`loop_relap`): a Retry upstream reset the
         // region's entry and opened the region's next lap. The entry, fed from
         // outside, runs that lap, never lap 1 again: lap 1's back-edge would be
         // dropped as stale and the Run would stall. `invalidated` tells a reset
-        // entry from one never run.
+        // entry from one never run. That lap is open: no cap lowered since holds it.
         if Some(target_id) == entry.as_deref()
             && !region.members.iter().any(|m| m == source_id)
             && !run_state.nodes.contains_key(target_id)
             && run_state.invalidated.contains(target_id)
         {
             if let Some(ls) = run_state.loop_states.get(region.id.as_str()) {
-                return (ls.current_iter <= max).then_some(ls.current_iter);
+                return Some(ls.current_iter);
             }
         }
 
@@ -83,11 +82,7 @@ pub(super) fn forward_spawn_iter(
         if Some(target_id) != entry.as_deref() && !is_member(region, source_id) && never_ran {
             let lap = lap_in_progress(pipeline, run_state, region);
             let is_behind = run_state.nodes.get(target_id).is_none_or(|n| n.iter < lap);
-            return (is_behind && lap <= max).then_some(lap);
-        }
-
-        if proposed > max {
-            return None;
+            return (is_behind && lap <= last_lap).then_some(lap);
         }
 
         // A member fed by a member of its region runs its producer's lap, the
@@ -103,8 +98,13 @@ pub(super) fn forward_spawn_iter(
             let source_iter = run_state.nodes.get(source_id).map(|n| n.iter).unwrap_or(1);
             return match run_state.nodes.get(target_id) {
                 Some(ts) if ts.iter >= source_iter => None,
-                _ => (source_iter <= max).then_some(source_iter),
+                _ => (source_iter <= last_lap).then_some(source_iter),
             };
+        }
+
+        // A new lap, asked for from outside. Honour a live `set_region_max_iter`.
+        if proposed > effective_region_max_iter(run_state, region, resolved_vars) {
+            return None;
         }
     }
 
@@ -206,20 +206,29 @@ loops:
         );
     }
 
-    /// The producer's lap is the bound: past it (a lowered bound), no spawn.
+    /// The loop opened lap 3, then its bound was lowered to 2: the members run that
+    /// lap to its end, whether they ran before or not. A lap the loop never opened,
+    /// `w` started by hand past the bound, leads nowhere.
     #[test]
-    fn a_member_is_never_spawned_past_the_bound_of_its_region() {
+    fn a_member_runs_past_the_bound_of_its_region_the_lap_that_started_alone() {
+        for ran in [&[][..], &[(1, DONE), (2, DONE)]] {
+            for (opened, runs) in [(3, Some(3)), (2, None)] {
+                let mut s = relapped(opened);
+                s.region_max_iter_overrides.insert("lap".into(), 2);
+                s.nodes
+                    .insert("w".into(), node("w", &[(1, DONE), (2, DONE), (3, DONE)]));
+                if !ran.is_empty() {
+                    s.nodes.insert("c".into(), node("c", ran));
+                }
+                assert_eq!(
+                    forward_spawn_iter(&pipeline(), &s, "w", "c", &HashMap::new()),
+                    runs,
+                    "lap {opened} opened, `c` ran {}",
+                    ran.len()
+                );
+            }
+        }
         let mut s = RunState::new("run-1".into(), "lap-loop".into());
-        s.nodes
-            .insert("w".into(), node("w", &[(1, DONE), (2, DONE), (3, DONE)]));
-
-        assert_eq!(
-            forward_spawn_iter(&pipeline(), &s, "w", "c", &HashMap::new()),
-            None,
-            "lap 3 is past max_iter 2"
-        );
-
-        s.nodes.remove("w");
         s.nodes
             .insert("w".into(), node("w", &[(1, DONE), (2, DONE)]));
         assert_eq!(
@@ -269,11 +278,12 @@ loops:
         );
     }
 
+    /// The cap was lowered to 4 since the Retry opened lap 5: that lap runs.
     #[test]
-    fn an_entry_reset_past_the_cap_does_not_run() {
+    fn an_entry_reset_past_the_cap_runs_the_lap_the_retry_opened() {
         assert_eq!(
             forward_spawn_iter(&pipeline(), &relapped(5), "start", "w", &HashMap::new()),
-            None
+            Some(5)
         );
     }
 

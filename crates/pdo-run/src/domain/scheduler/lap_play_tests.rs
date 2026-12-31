@@ -249,6 +249,10 @@ impl Play {
             self.apply(released);
         }
         if !self.over() {
+            let owed = owed_by_forced_routes(&self.pipeline, &self.run, &self.fields, &self.vars);
+            self.apply(owed);
+        }
+        if !self.over() {
             if let Some(end) =
                 end_reached_action(&self.pipeline, &self.run, &self.fields, &self.vars)
             {
@@ -258,6 +262,32 @@ impl Play {
         if !self.over() {
             self.prune();
         }
+        if !self.over() {
+            self.sweep();
+        }
+        self.log.clone()
+    }
+
+    /// The person forces a route from `from`, a node that ended, to `target`: what
+    /// that started. The skips it makes void are taken back.
+    pub fn force(&mut self, from: &str, target: &str) -> Vec<String> {
+        self.log.clear();
+        self.run.forced_routes.insert(from.into(), target.into());
+        let mut back = graph_resolver::downstream_subgraph(&self.pipeline, target);
+        back.insert(target.into());
+        for id in back {
+            if self.run.is_pruned(&id) {
+                self.run.take_back_skip(&id);
+            }
+        }
+        let dead = unreachable_nodes(&self.pipeline, &self.run, &self.fields, &self.vars);
+        pruning::record_skips(&mut self.run, &dead);
+        let fields = self.fields.get(from).cloned().unwrap_or_default();
+        let (pipeline, run) = (&self.pipeline, &self.run);
+        let routed =
+            evaluate_outgoing_edges_full(pipeline, run, from, &self.vars, &fields, &self.fields);
+        self.apply(routed);
+        // A park held back what was ready.
         if !self.over() {
             self.sweep();
         }

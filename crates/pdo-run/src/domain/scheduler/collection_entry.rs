@@ -83,7 +83,7 @@ pub(super) fn extend_with_one_fan_out(
 }
 
 /// Did the collection already fan out, or was its branch skipped?
-fn is_decided(laps: Laps<'_>, region: &LoopRegion, entry: &str) -> bool {
+pub(super) fn is_decided(laps: Laps<'_>, region: &LoopRegion, entry: &str) -> bool {
     let fanned_out = &laps.run_state.collection_states;
     fanned_out.contains_key(region.id.as_str()) || laps.run_state.is_pruned(entry)
 }
@@ -96,10 +96,20 @@ fn is_ready(
     completed: Option<&str>,
     settled: &[&str],
 ) -> bool {
-    feeders(laps, region, entry).into_iter().all(|src| {
-        feeder_resolved(laps, src, entry, completed, settled)
-            || left_behind_by_a_route(laps, src, entry)
-    })
+    collection_held_by(laps, region, entry, completed, settled).is_empty()
+}
+
+/// The producers the entry of `region` still waits for.
+pub(super) fn collection_held_by<'a>(
+    laps: Laps<'a>,
+    region: &LoopRegion,
+    entry: &str,
+    completed: Option<&str>,
+    settled: &[&str],
+) -> Vec<&'a str> {
+    let mut held = feeders(laps, region, entry);
+    held.retain(|src| !feeder_resolved(laps, src, entry, completed, settled));
+    held
 }
 
 /// Start `entry` once per item of `list`, no list being an empty one.
@@ -209,10 +219,6 @@ pub(super) fn is_fed(laps: Laps<'_>, region: &LoopRegion) -> bool {
 /// nor a node that comes after the entry: neither can precede its first run.
 fn feeders<'a>(laps: Laps<'a>, region: &LoopRegion, entry: &str) -> Vec<&'a str> {
     let pipeline = laps.pipeline;
-    let is_start = |id: &str| {
-        let mut nodes = pipeline.nodes.iter();
-        nodes.any(|n| n.id == id && n.node_type == NodeType::Start)
-    };
     let after = graph_resolver::downstream_subgraph_excluding(
         pipeline,
         entry,
@@ -225,7 +231,7 @@ fn feeders<'a>(laps: Laps<'a>, region: &LoopRegion, entry: &str) -> Vec<&'a str>
         .filter(|e| crate::domain::on_demand::edge_counts(pipeline, laps.run_state, e))
         .map(|e| e.source.node.as_str())
         .filter(|src| !region.members.iter().any(|m| m == src))
-        .filter(|src| !is_start(src) && !after.contains(*src))
+        .filter(|src| !is_start(pipeline, src) && !after.contains(*src))
         .collect();
     let mut seen = HashSet::new();
     feeders.retain(|src| seen.insert(*src));

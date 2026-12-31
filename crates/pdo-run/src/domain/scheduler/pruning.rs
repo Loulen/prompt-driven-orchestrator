@@ -158,6 +158,10 @@ pub fn released_by_pruning(
             actions.push(owed);
         }
     }
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
+    if let Some(end) = forced_end(laps, &targets).filter(|end| !actions.contains(end)) {
+        actions.push(end);
+    }
     // The producers are replayed in no meaningful order: one that halts wins.
     if actions.iter().any(is_halt) {
         actions.retain(|a| *a != SchedulerAction::Complete);

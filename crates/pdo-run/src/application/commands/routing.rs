@@ -184,7 +184,42 @@ pub(super) async fn force_route(
 
     let summary = re_evaluate_after_command(&state, &run_id).await;
     info!("force_route: {from} -> {target} in run {run_id}");
-    (StatusCode::OK, Json(summary.into_response_body())).into_response()
+    let says_why = summary.terminal.is_some();
+    let mut answer = summary.into_response_body();
+    let awaited = match &snapshot {
+        Some(pipeline) => awaited_by(&state, &run_id, pipeline, &from).await,
+        None => Vec::new(),
+    };
+    if !awaited.is_empty() {
+        if answer.get("noop").is_some() && !says_why {
+            let nodes: Vec<String> = awaited.iter().map(|id| format!("'{id}'")).collect();
+            answer["reason"] = format!("'{target}' waits for {}", nodes.join(", ")).into();
+        }
+        answer["waits_for"] = awaited.into();
+    }
+    (StatusCode::OK, Json(answer)).into_response()
+}
+
+/// The nodes the target of the route forced from `from` waits for, on the Run as
+/// the command left it. None in a Run that is over: nothing starts there.
+async fn awaited_by(
+    state: &Runs,
+    run_id: &str,
+    pipeline: &pipeline::PipelineDef,
+    from: &str,
+) -> Vec<String> {
+    let Some((events, run_state)) = reload_run_state(state, run_id).await else {
+        return Vec::new();
+    };
+    if run_state.status.is_terminal() {
+        return Vec::new();
+    }
+    let vars = resolve_run_variables(pipeline, &events);
+    let artifacts_dir = crate::application::paths::run_worktree(state, &run_state)
+        .join(".pdo")
+        .join("artifacts");
+    let frontmatter = resolve_completed_frontmatter(pipeline, &run_state, &artifacts_dir);
+    scheduler::awaited_by_a_route(pipeline, &run_state, from, &frontmatter, &vars)
 }
 
 /// The skips a route forced from `from` to `target` takes back: `target`, when

@@ -11,7 +11,7 @@ use serde_json::json;
 
 pub(super) use super::run_answer::{command, said, shown, value};
 use super::run_pipeline_cli::{run_run_pipeline, RunPipelineAction};
-use super::run_render::{cost_cap, node_lines, purged_line, resumed_line, CostCap};
+use super::run_render::{cost_cap, node_lines, purged_line, resumed_line, waits, CostCap};
 use super::run_repos::edit_repos;
 
 /// The gestures on one Run, and what it shows. Exits **4** when the daemon
@@ -143,7 +143,8 @@ pub enum RunGesture {
         #[arg(long)]
         json: bool,
     },
-    /// Leave a node or a loop region through `--to`, past its conditions.
+    /// Leave a node or a loop region through `--to`, past its conditions. `--to`
+    /// still waits for the branches at work that lead to it, named in the answer.
     ForceRoute {
         run_id: String,
         #[arg(long)]
@@ -315,11 +316,8 @@ pub fn run_run_gesture(gesture: RunGesture) -> Result<()> {
         } => {
             let body = json!({ "kind": "force_route", "from": from, "target": to });
             let answer = command(&daemon, &run_id, body)?;
-            said(
-                &answer,
-                json,
-                &format!("{run_id} routed from {from} to {to}"),
-            );
+            let line = format!("{run_id} routed from {from} to {to}{}", waits(&answer));
+            said(&answer, json, &line);
         }
         RunGesture::Region {
             run_id,

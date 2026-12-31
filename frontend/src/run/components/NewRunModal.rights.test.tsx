@@ -12,6 +12,7 @@ import { useRunCreationRightsStore } from "../store/runCreationRightsStore";
 import { runCreationQuestions, runCreationRights, UNKNOWN_RIGHTS } from "../model/runCreationRights";
 import { useRecentReposStore } from "../../stores/recentReposStore";
 import type { Project } from "../../workspace/model/project";
+import type { Trigger } from "../../shared/generated/Trigger";
 import type { Decision, OperationQuestion } from "../../shared/authorization/api";
 
 vi.mock("../../skill/api/bank", () => ({
@@ -426,5 +427,80 @@ describe("New Run without reading the disk: the repository a person clicks stays
     await waitFor(() => expect(repoField().value).toBe(DOCS_REPO));
     await answer();
     await waitFor(() => expect(repoField().value).toBe(BLOG_REPO));
+  });
+
+  describe("opened again with a repository still in the field", () => {
+    const modal = (open: boolean) => <NewRunModal open={open} onClose={() => {}} onCreated={() => {}} />;
+
+    /** Blog and its repository chosen, then the form closed and opened again. */
+    async function reopenOnBlog() {
+      const projects = [withPrimary(SITE, SITE_REPO), BLOG, MANUAL];
+      await given(projects);
+      vi.mocked(askAuthorization).mockImplementation(async (q) => answerInProjects(q));
+      useRunCreationRightsStore.setState({
+        rights: runCreationRights(projects, answerInProjects(runCreationQuestions(projects))),
+      });
+      const { rerender } = render(modal(true));
+      await waitFor(() => expect(repoField().value).toBe(SITE_REPO));
+      chooseProject("p2");
+      clickRepo(BLOG_REPO);
+      rerender(modal(false));
+      rerender(modal(true));
+      await waitFor(() => expect(screen.getByTestId("project-combobox")).toHaveTextContent("Blog"));
+      expect(repoField().value).toBe(BLOG_REPO);
+    }
+
+    it("keeps the Project chosen, and empties the repository it lacks", async () => {
+      await reopenOnBlog();
+      chooseProject("p1");
+      expect(repoField().value).toBe("");
+      expect(screen.getByTestId("project-combobox")).toHaveTextContent("Site");
+      expect(screen.queryByTestId("project-from-repo")).toBeNull();
+    });
+
+    it("leaves the field empty when a person who may type a path clears it", async () => {
+      await given([SITE, BLOG, MANUAL]);
+      vi.mocked(askAuthorization).mockImplementation(async (q) => q.map(() => ({ decision: "allow" }) as const));
+      const { rerender } = render(modal(true));
+      await waitFor(() => expect(useRunCreationRightsStore.getState().rights.known).toBe(true));
+      expect(repoField().value).toBe(DOCS_REPO);
+      rerender(modal(false));
+      rerender(modal(true));
+      fireEvent.change(repoField(), { target: { value: "" } });
+      expect(repoField().value).toBe("");
+    });
+
+    it("still opens on a recent repository after a Trigger was edited", async () => {
+      const projects = [SITE, BLOG, MANUAL];
+      await given(projects);
+      vi.mocked(askAuthorization).mockImplementation(async (q) => answerInProjects(q));
+      useRunCreationRightsStore.setState({
+        rights: runCreationRights(projects, answerInProjects(runCreationQuestions(projects))),
+      });
+      const trigger = { id: "t1", name: "Nightly", pipeline_id: "x", cron: "0 9 * * *", project_id: "p1", target_repo: SITE_REPO } as unknown as Trigger;
+      const { rerender } = render(
+        <NewRunModal open={true} onClose={() => {}} onCreated={() => {}} openIntent={{ kind: "edit-trigger", trigger }} />,
+      );
+      await waitFor(() => expect(repoField().value).toBe(SITE_REPO));
+      rerender(modal(false));
+      rerender(modal(true));
+      await waitFor(() => expect(repoField().value).toBe(BLOG_REPO));
+    });
+  });
+
+  it("keeps the Project chosen before the recent repositories arrive", async () => {
+    const projects = [SITE, BLOG, MANUAL];
+    await given(projects);
+    useRecentReposStore.setState({ recentRepos: [] });
+    vi.mocked(askAuthorization).mockImplementation(async (q) => answerInProjects(q));
+    useRunCreationRightsStore.setState({
+      rights: runCreationRights(projects, answerInProjects(runCreationQuestions(projects))),
+    });
+    renderModal();
+    await waitFor(() => expect(screen.getByTestId("project-combobox")).toHaveTextContent("Site"));
+    chooseProject("p3");
+    act(() => useRecentReposStore.setState({ recentRepos: [BLOG_REPO] }));
+    expect(repoField().value).toBe("");
+    expect(screen.getByTestId("project-combobox")).toHaveTextContent("Manual");
   });
 });

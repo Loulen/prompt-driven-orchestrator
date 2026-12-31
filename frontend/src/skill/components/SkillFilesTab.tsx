@@ -43,7 +43,9 @@ export default function SkillFilesTab({ files, pathLabel, leaveRequest, onLeaveS
 
   const [pendingOpen, setPendingOpen] = useState<string | null>(null);
   const requestOpen = (path: string) => {
-    if (files.dirty && editor && editor.path !== path) {
+    // The file already open: its draft, and a question on screen, stay as they are.
+    if (editor?.path === path) return;
+    if (files.dirty) {
       // Ask first; the editor header shows Save / Discard / Stay.
       setPendingOpen(path);
       return;

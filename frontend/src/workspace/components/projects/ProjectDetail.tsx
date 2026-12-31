@@ -268,11 +268,11 @@ export default function ProjectDetail({
             pathRefused={browseRefused}
             initialUrl={cloneUrl}
             onClone={async (url, path) => {
+              setError(null);
               const job = await gestures.cloneRepository(url, path);
               setTypedUrls((prev) => new Map(prev).set(job.id, url));
               track(job);
               if (job.state === "done") gestures.refresh();
-              setError(null);
               setAdding(null);
             }}
             onCancel={() => setAdding(null)}
@@ -282,8 +282,8 @@ export default function ProjectDetail({
             home={home}
             browseRefused={browseRefused}
             onCreate={async (parent, name) => {
-              await gestures.createRepository(parent, name);
               setError(null);
+              await gestures.createRepository(parent, name);
               setAdding(null);
             }}
             onCancel={() => setAdding(null)}

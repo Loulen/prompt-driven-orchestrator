@@ -30,6 +30,12 @@ describe("a repository's row in a narrow panel", () => {
     expect(row).toMatch(/"\. role branch branch branch"/);
   });
 
+  it("holds the height of the actions while they hide, so a hover never moves the rows", () => {
+    expect(rule(".set-pdet__repos .set-rrow")).toMatch(
+      /"icon path path also act" minmax\(var\(--h-control-sm\), auto\)/,
+    );
+  });
+
   it("lets the role and the branch shrink with the panel", () => {
     expect(rule(".set-pdet__repos .set-rrow")).toMatch(/minmax\(0, 1fr\) minmax\(0, 1fr\)/);
     for (const column of [".set-pdet__repos .set-rrow__role", ".set-pdet__repos .set-rrow__branch"])

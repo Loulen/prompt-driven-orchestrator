@@ -447,6 +447,22 @@ describe("ProjectsPanel", () => {
       gone();
     });
 
+    it("stays when the gesture is refused while a repository is being created", async () => {
+      let created = () => {};
+      api.createRepo.mockReturnValue(new Promise<void>((resolve) => (created = resolve)));
+      api.removeProjectMember.mockRejectedValue(new Error("The primary stays"));
+      renderPanel({ entry: { projectId: "p1" } });
+      await addRepository(/New empty repository…/);
+      fireEvent.change(screen.getByTestId("project-new-repo-path"), { target: { value: "~/code/widgets" } });
+      fireEvent.click(screen.getByTestId("project-new-repo-create"));
+      fireEvent.click(within(row("/home/me/code/shop-web")).getByTestId("project-repo-remove"));
+      await screen.findByTestId("project-detail-error");
+
+      created();
+      await waitFor(() => expect(screen.queryByTestId("project-new-repo")).not.toBeInTheDocument());
+      expect(screen.getByTestId("project-detail-error")).toHaveTextContent("The primary stays");
+    });
+
     it("goes when a clone starts while it shows", async () => {
       api.startClone.mockResolvedValue(cloneJob());
       api.removeProjectMember.mockRejectedValue(new Error("The primary stays"));

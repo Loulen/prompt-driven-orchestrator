@@ -150,8 +150,8 @@ impl RemoteRunner {
             let head = self.follow(run_id)?;
             info!("run {run_id}: mirror at {head} after {}", request.key);
             if request.isolated {
-                if let Some(url) = self.run_url(run_id) {
-                    let env = self.git_env(run_id, &url, false);
+                if let Some(address) = self.run_address(run_id) {
+                    let (url, env) = self.daemon_fetch(run_id, &address);
                     if let Err(e) =
                         files::fetch_branch(&placement.daemon_root, &url, &request.sub_branch, &env)
                     {

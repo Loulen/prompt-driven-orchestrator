@@ -15,7 +15,8 @@ use super::AttemptKey;
 pub struct PrepareRun {
     pub run_id: String,
     /// Where the Run's branch was pushed, and where it is pushed again after
-    /// each node; `None` for a Run without a repository (revision 12): the
+    /// each node, as its repository writes it: no git setting of the daemon's
+    /// machine is applied, the Runner's own are. `None` for a Run without a repository (revision 12): the
     /// Runner clones nothing and makes its folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clone_url: Option<String>,

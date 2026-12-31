@@ -5,7 +5,9 @@
 
 use std::path::Path;
 
-use pdo_kernel::extension_host::{ExtensionHost, GitCredentials, GitOperation, GitOperationKind};
+use pdo_kernel::extension_host::{
+    ExtensionHost, GitAddress, GitCredentials, GitOperation, GitOperationKind,
+};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 
 use crate::domain::branches::{BranchList, FetchError, FetchErrorKind};
@@ -38,7 +40,10 @@ pub async fn fetch_for(
                 message: "this repository has no remote".into(),
             });
         }
-        Ok(remotes) => remotes.into_iter().filter(|r| !r.skipped),
+        Ok(remotes) => remotes
+            .into_iter()
+            .filter(|r| !r.skipped)
+            .collect::<Vec<_>>(),
         Err(message) => {
             return RemoteReads::nothing(FetchError {
                 kind: FetchErrorKind::Failed,
@@ -46,17 +51,25 @@ pub async fn fetch_for(
             });
         }
     };
-    let credentials_for = |url: &str| {
-        let mut operation = GitOperation::new(actor.clone(), url, kind);
+    // Every address the gesture reaches; without an extension, nobody asks.
+    let mut reached: Vec<GitAddress> = remotes.iter().filter_map(|r| r.address.clone()).collect();
+    if !host.allows_everything() {
+        reached.extend(git.submodules(repo));
+    }
+    let credentials_for = |address: &GitAddress| {
+        let mut operation = GitOperation::new(actor.clone(), address.reached(), kind)
+            .at(address.clone())
+            .beside(others(&reached, address));
         if let Some(project) = project {
             operation = operation.in_project(project);
         }
         host.git_credentials(&operation)
     };
     let (remotes, fetches): (Vec<Remote>, Vec<RemoteFetch>) = remotes
+        .into_iter()
         .map(|remote| {
-            let credentials = match &remote.url {
-                Some(url) => credentials_for(url),
+            let credentials = match &remote.address {
+                Some(address) => credentials_for(address),
                 None => GitCredentials::daemon(),
             };
             let name = remote.name.clone();
@@ -65,10 +78,30 @@ pub async fn fetch_for(
         .unzip();
     let outcomes = git.fetch(repo, &fetches).await;
     let mut reads = RemoteReads::default();
-    for ((remote, fetch), error) in remotes.iter().zip(&fetches).zip(outcomes) {
-        reads.push(remote, &fetch.credentials, error);
+    for ((mut remote, fetch), error) in remotes.into_iter().zip(&fetches).zip(outcomes) {
+        // What the extension gave may have undone a rewriting: a failure
+        // names the host git went to.
+        if let (Some(_), Some(address)) = (&error, &mut remote.address) {
+            if address.effective.is_some() && !fetch.credentials.env.is_empty() {
+                if let Some(url) = git.reached(repo, &remote.name, &fetch.credentials) {
+                    *address = GitAddress::new(&address.written).rewritten_to(url);
+                }
+            }
+        }
+        reads.push(&remote, &fetch.credentials, error);
     }
     reads
+}
+
+/// The addresses among `reached` that are not `address`, each once.
+fn others(reached: &[GitAddress], address: &GitAddress) -> Vec<GitAddress> {
+    let mut others: Vec<GitAddress> = Vec::new();
+    for other in reached {
+        if other.written != address.written && !others.contains(other) {
+            others.push(other.clone());
+        }
+    }
+    others
 }
 
 /// Whether a Run may be cut from `branch` of `repo` after `reads`: a local
@@ -186,7 +219,7 @@ mod tests {
     use crate::application::testing::{alice, denying, fixture, ALICE_GIT_ENV};
     use crate::application::WorkspaceError;
     use crate::domain::branches::{FetchError, FetchErrorKind};
-    use pdo_kernel::extension_host::{GitCredentials, GitOperationKind};
+    use pdo_kernel::extension_host::{GitAddress, GitCredentials, GitOperationKind};
     use pdo_kernel::{Actor, Verb};
 
     #[tokio::test]
@@ -253,6 +286,40 @@ mod tests {
         );
         assert_eq!(f.git.credentials().len(), 2);
         assert_eq!(f.git.fetched(), vec!["/two".to_string()], "one fetch");
+    }
+
+    #[tokio::test]
+    async fn an_operation_says_the_written_address_and_every_other_one_the_fetch_reaches() {
+        let f = fixture();
+        f.git.rewrite("https://forge-b/", "ssh://git@mirror/");
+        f.git.with_submodule("https://forge-c/lib.git");
+        f.workspace.fetch_remotes(&alice(), "/two").await.unwrap();
+        let origin = GitAddress::new("https://example.com/acme/two.git");
+        let second = GitAddress::new("https://forge-b/acme/two.git")
+            .rewritten_to("ssh://git@mirror/acme/two.git");
+        let lib = GitAddress::new("https://forge-c/lib.git");
+        let asked = f.host.git_asked();
+        assert_eq!(asked.len(), 2);
+        assert_eq!(asked[0].url, origin.written);
+        assert_eq!(asked[0].address, Some(origin.clone()));
+        assert_eq!(asked[0].other_addresses, [second.clone(), lib.clone()]);
+        // `url` stays what it was: where git goes.
+        assert_eq!(asked[1].url, "ssh://git@mirror/acme/two.git");
+        assert_eq!(asked[1].address, Some(second));
+        assert_eq!(asked[1].other_addresses, [origin, lib]);
+    }
+
+    #[tokio::test]
+    async fn a_failure_names_the_host_git_went_to() {
+        let f = fixture();
+        f.git.rewrite("https://forge-b/", "https://mirror/");
+        f.git.fail_remote("second", refused());
+        let host = async |actor: &Actor| {
+            let list = f.workspace.fetch_remotes(actor, "/two").await.unwrap();
+            list.unread_remotes[0].host.clone()
+        };
+        assert_eq!(host(&alice()).await, "forge-b", "her variables undo it");
+        assert_eq!(host(&Actor::LocalOperator).await, "mirror");
     }
 
     #[tokio::test]

@@ -5,7 +5,7 @@
 //! the cut is made from the last known state. With several, the remote the
 //! branch comes from must answer; any other one that did not is only named.
 
-use pdo_kernel::extension_host::{GitCredentials, GitRefusal};
+use pdo_kernel::extension_host::{GitAddress, GitCredentials, GitRefusal};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -17,9 +17,16 @@ use super::remote::{remote_host, shown_remote};
 pub struct Remote {
     pub name: String,
     /// `None` when git knows no URL for it.
-    pub url: Option<String>,
+    pub address: Option<GitAddress>,
     /// `remote.<name>.skipFetchAll`: left out of a fetch of every remote.
     pub skipped: bool,
+}
+
+impl Remote {
+    /// The URL git reaches it at, with the settings of this machine.
+    pub fn url(&self) -> Option<&str> {
+        self.address.as_ref().map(GitAddress::reached)
+    }
 }
 
 /// A remote that could not be read, as New Run and the Run name it.
@@ -127,7 +134,7 @@ impl RemoteReads {
         credentials: &GitCredentials,
         error: Option<FetchError>,
     ) {
-        let url = remote.url.as_deref().unwrap_or(&remote.name);
+        let url = remote.url().unwrap_or(&remote.name);
         let shown = shown_remote(url);
         let refusal = error
             .as_ref()
@@ -138,7 +145,7 @@ impl RemoteReads {
             });
         self.reads.push(RemoteRead {
             name: remote.name.clone(),
-            error: error.map(|e| match &remote.url {
+            error: error.map(|e| match remote.url() {
                 Some(url) => e.naming_credentials(url, credentials),
                 None => e,
             }),
@@ -243,7 +250,7 @@ mod tests {
     fn remote(name: &str, url: &str) -> Remote {
         Remote {
             name: name.into(),
-            url: Some(url.into()),
+            address: Some(GitAddress::new(url)),
             skipped: false,
         }
     }

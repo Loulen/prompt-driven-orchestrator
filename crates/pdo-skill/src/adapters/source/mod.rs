@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use pdo_kernel::extension_host::GitCredentials;
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 use pdo_workspace::adapters::git::clone::{clone_shallow, CloneError};
 use pdo_workspace::adapters::git::repository::resolve_commit;
 use pdo_workspace::domain::clone::credential_refusal;
@@ -199,6 +199,10 @@ impl GitSourceScanner {
 }
 
 impl SourceScanner for GitSourceScanner {
+    fn address_of(&self, url: &str) -> GitAddress {
+        pdo_workspace::adapters::git::addresses::address_of(url)
+    }
+
     fn scan<'a>(
         &'a self,
         scan_id: &'a str,

@@ -55,7 +55,9 @@ pub use live::EXTENSIONS_CHANGED;
 pub use neutral::NoExtensions;
 pub use node_write::NodeWrites;
 /// What a network git operation is, as the extensions see it.
-pub use pdo_extension_api::{GitOperation, GitOperationKind, GuardEnd, GuardOutcome, GuardRun};
+pub use pdo_extension_api::{
+    GitAddress, GitOperation, GitOperationKind, GuardEnd, GuardOutcome, GuardRun,
+};
 pub use port::ExtensionHost;
 pub use public_url::{unplugged_public_url, PublicUrls};
 use registry::{Registered, Registry};

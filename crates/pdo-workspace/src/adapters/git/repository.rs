@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use crate::domain::remote_reads::Remote;
 
+use super::addresses::remote_address;
+
 /// The refusals name the folder, never the API field: they reach the UI as is.
 pub fn validate_target_repo(path: &str) -> Result<PathBuf, String> {
     let p = PathBuf::from(path);
@@ -49,7 +51,7 @@ pub fn remote_url(repo: &Path) -> Option<String> {
     })
 }
 
-/// The remotes of `repo`, `origin` first, then by name, each with its URL;
+/// The remotes of `repo`, `origin` first, then by name, each with its address;
 /// empty without one.
 pub fn remotes(repo: &Path) -> Result<Vec<Remote>, String> {
     let mut names = super::branches::git_remote_names(repo)?;
@@ -58,7 +60,7 @@ pub fn remotes(repo: &Path) -> Result<Vec<Remote>, String> {
     Ok(names
         .into_iter()
         .map(|name| Remote {
-            url: said(repo, &["remote", "get-url", &name]),
+            address: remote_address(repo, &name, false),
             skipped: skipped.contains(&name),
             name,
         })

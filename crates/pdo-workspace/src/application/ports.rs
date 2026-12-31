@@ -5,7 +5,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use pdo_kernel::extension_host::GitCredentials;
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 
 use crate::domain::branches::{BranchList, FetchError};
 use crate::domain::browse::{BrowseEntry, BrowseRootError};
@@ -219,6 +219,14 @@ pub trait Git: Send + Sync {
     /// The remotes of `repo`, `origin` first; empty without one, `Err` when
     /// git cannot list them.
     fn remotes(&self, repo: &Path) -> Result<Vec<Remote>, String>;
+    /// The addresses of the submodules checked out in `repo`, which a fetch of
+    /// its remotes may reach too.
+    fn submodules(&self, repo: &Path) -> Vec<GitAddress>;
+    /// Where git goes for the remote named `remote` of `repo` when it runs
+    /// with `credentials`, whose settings may undo the machine's rewritings.
+    fn reached(&self, repo: &Path, remote: &str, credentials: &GitCredentials) -> Option<String>;
+    /// `url` as written, and as this machine's git settings rewrite it.
+    fn address_of(&self, url: &str) -> GitAddress;
     /// The URL of `origin`, else of the first remote; `None` without one.
     fn remote_url(&self, repo: &Path) -> Option<String>;
     /// Create (or reuse) `<parent>/<name>` as a repository holding `files`.

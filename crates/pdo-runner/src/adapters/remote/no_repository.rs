@@ -81,7 +81,7 @@ impl RemoteRunner {
         let mut state = self.state();
         let run = state.runs.entry(run_id.to_string()).or_default();
         run.placement = Some(Placement::new(run_dir, &prepared.workspace_root));
-        run.url = None;
+        run.address = None;
         run.prepared = Some(prepared);
         run.secrets_sent = false;
         Ok(())

@@ -3,11 +3,12 @@
 
 use std::sync::Mutex;
 
+use pdo_kernel::extension_host::GitAddress;
 use pdo_kernel::Actor;
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::domain::clone::CloneProgress;
+use crate::domain::clone::{same_repository, CloneProgress};
 
 /// How many finished clones the list keeps, newest first, for the pages that
 /// were closed while they ran.
@@ -43,15 +44,23 @@ pub struct CloneJob {
     pub error: Option<String>,
 }
 
+/// What a clone is made of, and with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Source {
+    pub address: GitAddress,
+    /// The fingerprint of the credentials it runs with
+    /// (`GitCredentials::fingerprint`).
+    pub credentials: u64,
+}
+
 struct Entry {
     job: CloneJob,
     /// Who asked for it: who started it, and who joined it while it ran.
     requested_by: Vec<Actor>,
     /// Fires the cancel of a running clone.
     cancel: Option<tokio::sync::oneshot::Sender<()>>,
-    /// The fingerprint of the credentials it runs with
-    /// (`GitCredentials::fingerprint`).
-    credentials: u64,
+    /// `None` for a clone recorded once finished.
+    source: Option<Source>,
 }
 
 /// What a clone into a folder finds there.
@@ -64,6 +73,9 @@ pub(super) enum Join {
     /// A clone runs into that folder with other credentials: joining it would
     /// add what they reach to Projets of an Actor who may not reach it.
     Busy(CloneJob),
+    /// A clone runs into that folder from an address not known to be the same
+    /// repository's.
+    Other,
 }
 
 /// A clone, and who asked for it (never on the wire: a clone shows to who
@@ -119,15 +131,16 @@ impl CloneJobs {
     }
 
     /// The running clone into `path`, now also asked by `actor` for
-    /// `project_ids` when it runs with the same `credentials`.
+    /// `project_ids` when it is of the same repository, with the same
+    /// credentials.
     pub(super) fn join(
         &self,
         path: &str,
         actor: &Actor,
         project_ids: &[String],
-        credentials: u64,
+        source: &Source,
     ) -> Join {
-        joined(&mut self.lock(), path, actor, project_ids, credentials)
+        joined(&mut self.lock(), path, actor, project_ids, source)
     }
 
     /// Records a running clone asked by `actor`, unless one into the same
@@ -137,26 +150,20 @@ impl CloneJobs {
         &self,
         job: CloneJob,
         actor: &Actor,
-        credentials: u64,
+        source: Source,
         cancel: tokio::sync::oneshot::Sender<()>,
     ) -> Join {
         let mut entries = self.lock();
-        let found = joined(
-            &mut entries,
-            &job.path,
-            actor,
-            &job.project_ids,
-            credentials,
-        );
+        let found = joined(&mut entries, &job.path, actor, &job.project_ids, &source);
         if found == Join::Free {
-            push(&mut entries, job, actor, Some(cancel), credentials);
+            push(&mut entries, job, actor, Some((source, cancel)));
         }
         found
     }
 
     /// Records a finished clone asked by `actor`.
     pub(super) fn push(&self, job: CloneJob, actor: &Actor) {
-        push(&mut self.lock(), job, actor, None, 0);
+        push(&mut self.lock(), job, actor, None);
     }
 
     pub(super) fn update(&self, id: &str, change: impl FnOnce(&mut CloneJob)) {
@@ -217,14 +224,14 @@ impl CloneJobs {
     }
 }
 
-/// What a clone into `path` with `credentials`, asked by `actor`, finds in
+/// What a clone of `source` into `path`, asked by `actor`, finds in
 /// `entries`.
 fn joined(
     entries: &mut [Entry],
     path: &str,
     actor: &Actor,
     project_ids: &[String],
-    credentials: u64,
+    source: &Source,
 ) -> Join {
     let Some(entry) = entries
         .iter_mut()
@@ -232,7 +239,13 @@ fn joined(
     else {
         return Join::Free;
     };
-    if entry.credentials != credentials {
+    let Some(running) = &entry.source else {
+        return Join::Other;
+    };
+    if !same_repository(&running.address, &source.address) {
+        return Join::Other;
+    }
+    if running.credentials != source.credentials {
         return Join::Busy(entry.job.clone());
     }
     entry.asked_by(actor, project_ids.iter().cloned());
@@ -245,14 +258,14 @@ fn push(
     entries: &mut Vec<Entry>,
     job: CloneJob,
     actor: &Actor,
-    cancel: Option<tokio::sync::oneshot::Sender<()>>,
-    credentials: u64,
+    running: Option<(Source, tokio::sync::oneshot::Sender<()>)>,
 ) {
+    let (source, cancel) = running.unzip();
     entries.push(Entry {
         job,
         requested_by: vec![actor.clone()],
         cancel,
-        credentials,
+        source,
     });
     let finished = entries
         .iter()
@@ -288,6 +301,14 @@ mod tests {
         }
     }
 
+    /// [`job`]'s repository, with these credentials.
+    fn with(credentials: u64) -> Source {
+        Source {
+            address: GitAddress::new("https://h/acme/app"),
+            credentials,
+        }
+    }
+
     fn person(id: &str) -> Actor {
         Actor::Identified {
             namespace: "test".into(),
@@ -300,9 +321,9 @@ mod tests {
         let jobs = CloneJobs::default();
         let (alice, bob) = (person("alice"), person("bob"));
         let (tx, _rx) = tokio::sync::oneshot::channel();
-        assert_eq!(jobs.start(job("a", "p1"), &alice, 7, tx), Join::Free);
+        assert_eq!(jobs.start(job("a", "p1"), &alice, with(7), tx), Join::Free);
         let (tx, _rx) = tokio::sync::oneshot::channel();
-        let Join::Joined(running) = jobs.start(job("b", "p2"), &bob, 7, tx) else {
+        let Join::Joined(running) = jobs.start(job("b", "p2"), &bob, with(7), tx) else {
             panic!("joined");
         };
         assert_eq!(running.id, "a");
@@ -314,7 +335,7 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].requested_by, vec![alice.clone(), bob.clone()]);
         // Joined again by who asked already: named once.
-        let again = jobs.join("/clones/app", &alice, &["p3".to_string()], 7);
+        let again = jobs.join("/clones/app", &alice, &["p3".to_string()], &with(7));
         assert!(matches!(again, Join::Joined(_)));
         let tracked = jobs.get("a").unwrap();
         assert_eq!(tracked.requested_by, vec![alice, bob]);
@@ -326,19 +347,42 @@ mod tests {
         let jobs = CloneJobs::default();
         let (alice, bob) = (person("alice"), person("bob"));
         let (tx, _rx) = tokio::sync::oneshot::channel();
-        assert_eq!(jobs.start(job("a", "p1"), &alice, 7, tx), Join::Free);
-        let Join::Busy(running) = jobs.join("/clones/app", &bob, &["p2".to_string()], 8) else {
+        assert_eq!(jobs.start(job("a", "p1"), &alice, with(7), tx), Join::Free);
+        let Join::Busy(running) = jobs.join("/clones/app", &bob, &["p2".to_string()], &with(8))
+        else {
             panic!("busy");
         };
         assert_eq!(running.project_ids, vec!["p1".to_string()], "p2 not added");
         let (tx, _rx) = tokio::sync::oneshot::channel();
         assert!(matches!(
-            jobs.start(job("b", "p2"), &bob, 8, tx),
+            jobs.start(job("b", "p2"), &bob, with(8), tx),
             Join::Busy(_)
         ));
         let listed = jobs.list();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].requested_by, vec![alice], "bob did not join it");
+    }
+
+    /// Same folder and credentials, another repository: neither way in.
+    #[test]
+    fn a_clone_of_another_repository_is_never_joined() {
+        let jobs = CloneJobs::default();
+        let (alice, bob) = (person("alice"), person("bob"));
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        assert_eq!(jobs.start(job("a", "p1"), &alice, with(7), tx), Join::Free);
+        let other = Source {
+            address: GitAddress::new("https://h/other/app"),
+            ..with(7)
+        };
+        let asked = jobs.join("/clones/app", &bob, &["p2".to_string()], &other);
+        assert_eq!(asked, Join::Other);
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        let started = jobs.start(job("b", "p2"), &bob, other, tx);
+        assert_eq!(started, Join::Other);
+        let listed = jobs.list();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].requested_by, vec![alice]);
+        assert_eq!(listed[0].job.project_ids, ["p1"]);
     }
 
     #[test]
@@ -351,7 +395,7 @@ mod tests {
         let (tx, mut rx) = tokio::sync::oneshot::channel();
         let mut running = job("b", "p");
         running.path = "/clones/other".into();
-        assert_eq!(jobs.start(running, &actor, 0, tx), Join::Free);
+        assert_eq!(jobs.start(running, &actor, with(0), tx), Join::Free);
 
         assert_eq!(jobs.cancel("a").unwrap().state, CloneState::Failed);
         assert_eq!(jobs.get("a"), None);
@@ -368,13 +412,13 @@ mod tests {
         let jobs = CloneJobs::default();
         let (alice, bob) = (person("alice"), person("bob"));
         let (tx, _rx) = tokio::sync::oneshot::channel();
-        assert_eq!(jobs.start(job("a", "p1"), &alice, 7, tx), Join::Free);
+        assert_eq!(jobs.start(job("a", "p1"), &alice, with(7), tx), Join::Free);
 
         assert_eq!(jobs.done_once_joined("a", &[]), ["p1"]);
         assert_eq!(jobs.get("a").unwrap().job.state, CloneState::Running);
 
         // Bob joins while p1 is being joined: p2 comes next, not lost.
-        jobs.join("/clones/app", &bob, &["p2".to_string()], 7);
+        jobs.join("/clones/app", &bob, &["p2".to_string()], &with(7));
         let joined = ["p1".to_string()];
         assert_eq!(jobs.done_once_joined("a", &joined), ["p2"]);
         assert_eq!(jobs.get("a").unwrap().job.state, CloneState::Running);

@@ -15,6 +15,7 @@ import { entryAt } from "../model/entries";
 import type { ReviewCommentsApi } from "../model/commentsApi";
 import CommentEditor from "./CommentEditor";
 import CommentCard from "./CommentCard";
+import DraftEditor from "./DraftEditor";
 import FileCommentGroups from "./FileCommentGroups";
 import ReviewFileHeader from "./ReviewFileHeader";
 
@@ -257,7 +258,6 @@ export default function ReviewFileCard({
           {comments && (
             <FileCommentGroups
               runId={runId}
-              pair={pair}
               comments={comments}
               outdatedEntries={outdatedEntries}
               orphanDrafts={orphanDrafts}
@@ -327,22 +327,7 @@ export default function ReviewFileCard({
                 // The library probes both sides of a line; only the anchored one carries data.
                 if (!comments || !entry) return null;
                 if (entry.kind === "draft" && comments.editingKey === entry.draft.key) {
-                  return (
-                    <CommentEditor
-                      anchor={entry.anchor}
-                      pair={pair}
-                      initial={entry.draft.text}
-                      wipKey={wipKey(runId, entry.anchor, pair)}
-                      sendDisabledReason={comments.sendDisabledReason}
-        sendRefused={comments.sendRefused}
-                      onSave={(text) => comments.updateDraft(entry.draft.key, text)}
-                      onSend={(text) => {
-                        comments.updateDraft(entry.draft.key, text);
-                        comments.sendDraft(entry.draft.key);
-                      }}
-                      onCancel={comments.cancelEdit}
-                    />
-                  );
+                  return <DraftEditor key={entry.draft.key} runId={runId} draft={entry.draft} comments={comments} />;
                 }
                 return renderCard(entry);
               }}

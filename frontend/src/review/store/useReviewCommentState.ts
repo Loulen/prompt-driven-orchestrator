@@ -31,13 +31,16 @@ function useStoredToggle(key: string): [boolean, () => void] {
 
 /**
  * What the Review page keeps about its comments (#750, #751, #752): the drafts
- * of this browser (localStorage per Run), the one opened for edit, the ones
- * travelling in a send, the Resolve / Reopen in flight, what this browser had
- * seen BEFORE the page opened (the unread dots read against it), the eye
- * toggles (resolved, outdated), the `c` / `C` cursor and the toast.
+ * of this browser (localStorage per Run), the one opened for edit and the text
+ * typed in it, the ones travelling in a send, the Resolve / Reopen in flight,
+ * what this browser had seen BEFORE the page opened (the unread dots read
+ * against it), the eye toggles (resolved, outdated), the `c` / `C` cursor and
+ * the toast.
  */
 export function useReviewCommentState(runId: string) {
   const [drafts, setDrafts] = useState<ReviewDraft[]>(() => readDrafts(runId));
+  const currentDrafts = useRef(drafts);
+  const typedText = useRef<{ key: string; text: string } | null>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [sendingKeys, setSendingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [startingManager, setStartingManager] = useState(false);
@@ -56,17 +59,31 @@ export function useReviewCommentState(runId: string) {
   }, []);
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
-  const persistDrafts = useCallback(
-    (next: ReviewDraft[]) => {
+  /**
+   * The only way to change the drafts (CORE-703): from their present content,
+   * never from a list read in an earlier render. Returns the new list.
+   */
+  const changeDrafts = useCallback(
+    (change: (current: ReviewDraft[]) => ReviewDraft[]): ReviewDraft[] => {
+      const next = change(currentDrafts.current);
+      currentDrafts.current = next;
       setDrafts(next);
       writeDrafts(runId, next);
+      return next;
     },
     [runId],
   );
+  /** The text on screen of the draft being edited; `null` once its editor is gone. */
+  const noteTyped = useCallback((key: string, text: string | null) => {
+    if (text !== null) typedText.current = { key, text };
+    else if (typedText.current?.key === key) typedText.current = null;
+  }, []);
 
   return {
     drafts,
-    persistDrafts,
+    changeDrafts,
+    typedText,
+    noteTyped,
     editingKey,
     setEditingKey,
     sendingKeys,

@@ -15,6 +15,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.146.7
+
+- New Run keeps the repository you click after a change of Project. For a person who cannot browse the folders, the first click could put the most recently used repository in the field instead.
+- New Run and New Trigger keep the Project you choose after you close the form and open it again. For a person who cannot browse the folders, the form could go back to the previous Project and repository by itself.
+- New Run and New Trigger keep the repository you choose while the form is still loading. It could be replaced by the main repository of the last Project once the Projects arrived.
+
 ## 2.146.6
 
 - A node stays "Running" while the subagent, command or monitor its agent launched in the background

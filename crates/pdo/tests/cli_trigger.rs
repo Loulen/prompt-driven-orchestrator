@@ -388,3 +388,96 @@ async fn a_trigger_the_daemon_refuses_exits_1_with_its_reason() {
     let fire = pdo(&daemon, &["trigger", "fire", "no-such-trigger"]).await;
     assert_eq!(fire.code, Some(4), "{}", fire.stderr);
 }
+
+/// The repositories of the Trigger `id`, as stored: `[0]` is the main one.
+async fn stored_repos(daemon: &TestDaemon, id: &str) -> Vec<String> {
+    let trigger = daemon.get_json(&format!("/triggers/{id}")).await;
+    let list: Vec<serde_json::Value> =
+        serde_json::from_str(trigger["target_repos"].as_str().unwrap()).unwrap();
+    list.iter()
+        .map(|r| r["repo"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Fire `id`: the secondary repositories of the Run it starts.
+async fn fired_secondaries(daemon: &TestDaemon, id: &str) -> Vec<String> {
+    let fired = pdo(daemon, &["trigger", "fire", id, "--json"]).await.json();
+    let run_id = fired["run_id"].as_str().unwrap();
+    let run = daemon.get_json(&format!("/runs/{run_id}")).await;
+    run["target_repos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["repo"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_trigger_with_secondary_repositories_fires_whichever_of_them_the_cli_changes() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let main = daemon.target_repo();
+    let dir = tempfile::tempdir().unwrap();
+    let [api, docs, web] = ["api", "docs", "web"].map(|name| {
+        let repo = dir.path().join(name);
+        std::fs::create_dir(&repo).unwrap();
+        flow::git_init(&repo).unwrap();
+        repo.display().to_string()
+    });
+
+    let created = pdo(
+        &daemon,
+        &[
+            "trigger",
+            "create",
+            "multi",
+            "--pipeline",
+            "solo",
+            "--cron",
+            "0 3 * * *",
+            "--repo",
+            &main,
+            "--secondary-repo",
+            &api,
+            "--input",
+            "go",
+            "--overlap",
+            "allow",
+            "--json",
+        ],
+    )
+    .await
+    .json();
+    let id = created["id"].as_str().unwrap();
+    assert_eq!(
+        stored_repos(&daemon, id).await,
+        [main.clone(), api.clone()],
+        "the main repository leads, as the form stores it"
+    );
+    assert_eq!(fired_secondaries(&daemon, id).await, [api.clone()]);
+
+    // The secondaries alone: the stored main repository still leads.
+    let update = ["trigger", "update", id, "--read-only-repo", &docs];
+    pdo(&daemon, &update).await.ok();
+    assert_eq!(stored_repos(&daemon, id).await, [main, docs.clone()]);
+    assert_eq!(fired_secondaries(&daemon, id).await, [docs.clone()]);
+
+    // The main repository alone: the stored secondaries follow the new one.
+    let update = ["trigger", "update", id, "--repo", &web];
+    pdo(&daemon, &update).await.ok();
+    assert_eq!(stored_repos(&daemon, id).await, [web, docs.clone()]);
+    assert_eq!(fired_secondaries(&daemon, id).await, [docs]);
+
+    // Both at once: another main repository, and no secondary left.
+    let update = [
+        "trigger",
+        "update",
+        id,
+        "--repo",
+        &api,
+        "--clear-secondary-repos",
+        "--json",
+    ];
+    let cleared = pdo(&daemon, &update).await.json();
+    assert_eq!(cleared["target_repo"], api.as_str());
+    assert!(cleared["target_repos"].is_null(), "{cleared}");
+}

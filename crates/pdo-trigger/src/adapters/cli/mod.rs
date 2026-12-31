@@ -4,6 +4,7 @@
 
 mod body;
 mod render;
+mod repos;
 
 use anyhow::{Context, Result};
 use clap::{Subcommand, ValueEnum};
@@ -194,7 +195,7 @@ pub fn run_trigger(action: TriggerAction) -> Result<()> {
             json,
         } => {
             let bank = bank_of(&daemon, &fields)?;
-            let mut body = template_body(fields, &bank)?;
+            let mut body = template_body(fields, &bank, &Value::Null)?;
             body.insert("name".into(), json!(name));
             body.insert("pipeline_id".into(), json!(pipeline));
             body.insert("cron".into(), json!(cron));
@@ -223,7 +224,9 @@ pub fn run_trigger(action: TriggerAction) -> Result<()> {
             json,
         } => {
             let bank = bank_of(&daemon, &fields)?;
-            let mut body = template_body(fields, &bank)?;
+            let stored = fields.names_repositories().then(|| read(&daemon, &id));
+            let stored = stored.transpose()?.unwrap_or_default();
+            let mut body = template_body(fields, &bank, &stored)?;
             for (key, value) in [("name", name), ("pipeline_id", pipeline), ("cron", cron)] {
                 if let Some(value) = value {
                     body.insert(key.into(), json!(value));

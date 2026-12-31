@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use pdo_extension_api::{
-    Actor, EndReason, HostedConfig, HostedFolder, HostedSession, HostedState, OpenSession,
+    Actor, EndReason, HostedConfig, HostedSession, HostedState, OpenSession, WaitReason,
     MAX_TERMINAL_ZOOM, MIN_TERMINAL_ZOOM,
 };
 use serde::{Deserialize, Serialize};
@@ -50,7 +50,7 @@ pub struct HostedSessionEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub by: Option<Actor>,
-    /// What its agent said it waits for.
+    /// What its agent said it waits for, or why it ended when its Run says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub message: Option<String>,
@@ -71,6 +71,18 @@ pub struct HostedRecord {
     /// Its journal, oldest first, the last [`JOURNAL_LENGTH`].
     #[serde(default)]
     pub journal: Vec<HostedSessionEvent>,
+    /// The Run that executes it, whose log it is read from; `None` for a
+    /// session a daemon before the Runs de session recorded.
+    #[serde(skip)]
+    pub run: Option<HostedRun>,
+}
+
+/// The Run that executes a session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostedRun {
+    pub run_id: String,
+    /// The `PDO_LIVE_DIR` of its agent, on the daemon's side.
+    pub live_dir: PathBuf,
 }
 
 impl HostedRecord {
@@ -90,7 +102,25 @@ impl HostedRecord {
             conversation_id: None,
             harness: None,
             journal: Vec::new(),
+            run: None,
         }
+    }
+
+    /// The same record, executed by the Run `run_id`, whose agent publishes
+    /// its Artefacts live in `live_dir`.
+    pub fn executed_by(mut self, run_id: &str, live_dir: PathBuf) -> Self {
+        self.session.run_id = Some(run_id.to_string());
+        self.run = Some(HostedRun {
+            run_id: run_id.to_string(),
+            live_dir,
+        });
+        self
+    }
+
+    /// It waits, before its process starts, for `reason`; `None` once it no
+    /// longer does.
+    pub fn wait_for(&mut self, reason: Option<WaitReason>) {
+        self.session.waiting = reason;
     }
 
     /// `actor` opened it, `now`: its starter, and the first entry of
@@ -154,6 +184,17 @@ impl HostedRecord {
     /// It ended, for `reason`, by the gesture of `by` when someone made it.
     /// Whether it changed, as [`Self::end`].
     pub fn end_by(&mut self, reason: EndReason, by: Option<&Actor>, now: &str) -> bool {
+        self.end_because(reason, by, None, now)
+    }
+
+    /// [`Self::end_by`], its journal saying why (`cause`) when it is known.
+    pub fn end_because(
+        &mut self,
+        reason: EndReason,
+        by: Option<&Actor>,
+        cause: Option<String>,
+        now: &str,
+    ) -> bool {
         if !self.is_live() {
             return false;
         }
@@ -162,7 +203,7 @@ impl HostedRecord {
             EndReason::Terminated => HostedSessionEventKind::Terminated,
             _ => HostedSessionEventKind::Exited,
         };
-        self.note(kind, by, None, now);
+        self.note(kind, by, cause, now);
         true
     }
 
@@ -234,6 +275,7 @@ impl HostedRecord {
         self.session.state = state;
         self.session.end_reason = reason;
         self.session.wait_message = None;
+        self.session.waiting = None;
         self.session.updated_at = now.to_string();
     }
 }
@@ -328,52 +370,8 @@ pub fn relaunch_of(
     }
 }
 
-/// Why the folder of a Session hébergée does not resolve.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FolderError {
-    /// A path that is not absolute.
-    Relative(String),
-    /// The primary repository of a Projet was asked for, with no Projet.
-    NoProject,
-}
-
-/// What the folder `folder` needs resolved: a path as it is, the primary
-/// repository of the Projet `project`, or the home folder.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FolderLookup {
-    Path(PathBuf),
-    ProjectRepo(String),
-    Home,
-}
-
-/// Read `folder` (in the Projet `project`) as what is left to look up.
-pub fn folder_lookup(
-    folder: &HostedFolder,
-    project: Option<&str>,
-) -> Result<FolderLookup, FolderError> {
-    match folder {
-        HostedFolder::Path { path } => {
-            let path = PathBuf::from(path);
-            if path.is_absolute() {
-                Ok(FolderLookup::Path(path))
-            } else {
-                Err(FolderError::Relative(path.to_string_lossy().into_owned()))
-            }
-        }
-        HostedFolder::ProjectRepo => project
-            .map(|p| FolderLookup::ProjectRepo(p.to_string()))
-            .ok_or(FolderError::NoProject),
-        _ => Ok(FolderLookup::Home),
-    }
-}
-
-/// The file the agent of a session reads first, in its state folder.
-pub fn primer_path(state_dir: &Path) -> PathBuf {
-    state_dir.join("primer.md")
-}
-
-/// The `PDO_LIVE_DIR` of a session, in its state folder: its Artefacts live,
-/// kept from one relaunch to the next.
+/// The `PDO_LIVE_DIR` of a session recorded before the Runs de session, in its
+/// state folder.
 pub fn live_dir(state_dir: &Path) -> PathBuf {
     state_dir.join("live")
 }
@@ -702,34 +700,5 @@ mod tests {
         assert_eq!(record.zoom(50, "t4"), Ok(true));
         assert_eq!(record.zoom(200, "t5"), Ok(true));
         assert_eq!(record.session.terminal_zoom, 200);
-    }
-
-    #[test]
-    fn a_folder_resolves_to_a_path_a_projet_or_the_home() {
-        let path = HostedFolder::Path {
-            path: "/srv/x".into(),
-        };
-        assert_eq!(
-            folder_lookup(&path, None),
-            Ok(FolderLookup::Path("/srv/x".into()))
-        );
-        let relative = HostedFolder::Path { path: "x".into() };
-        assert_eq!(
-            folder_lookup(&relative, None),
-            Err(FolderError::Relative("x".into()))
-        );
-        assert_eq!(
-            folder_lookup(&HostedFolder::ProjectRepo, Some("p1")),
-            Ok(FolderLookup::ProjectRepo("p1".into()))
-        );
-        assert_eq!(
-            folder_lookup(&HostedFolder::ProjectRepo, None),
-            Err(FolderError::NoProject)
-        );
-        assert_eq!(
-            folder_lookup(&HostedFolder::Home, Some("p1")),
-            Ok(FolderLookup::Home)
-        );
-        assert_eq!(primer_path(Path::new("/s")), PathBuf::from("/s/primer.md"));
     }
 }

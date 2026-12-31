@@ -20,6 +20,10 @@ impl HostedSessions for ExtensionHostedSessions {
         Box::pin(async move { hosted.open(&extension, &actor, open).await })
     }
 
+    fn path_refused(&self) -> Option<String> {
+        self.0.path_refused()
+    }
+
     fn read(&self, extension: &str, key: &str) -> Option<HostedSession> {
         self.0
             .registry()

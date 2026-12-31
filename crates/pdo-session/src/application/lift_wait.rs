@@ -14,7 +14,7 @@ use crate::application::hosted::Hosted;
 use crate::application::ports::{NoRunProjects, NodeWaits, RunProjects, TerminalGesture};
 use crate::application::typed_input::TypedInput;
 use crate::domain::declared_wait::{classify_input, liftable};
-use crate::domain::names::{parse_session_name, ParsedSession};
+use crate::domain::names::{is_hosted_session, parse_session_name, ParsedSession};
 
 /// The Enter rule: every binary frame a browser writes into a **node** session,
 /// or a Session hébergée, crosses here, after it reached the pane.
@@ -63,16 +63,16 @@ impl LiftWait {
     /// one `NodeTyped` in the Run's log, or, when it answers a wait, the
     /// `NodeResumed` its Enter writes; the keystrokes that follow write nothing.
     pub async fn note_input(&self, actor: &Actor, session: &str, bytes: &[u8]) {
+        if is_hosted_session(session) {
+            self.note_hosted_input(actor, session, bytes).await;
+            return;
+        }
         let (run_id, node_id, iter) = match parse_session_name(session) {
             Some(ParsedSession::NodeRun {
                 run_id,
                 node_id,
                 iter,
             }) => (run_id, node_id, iter),
-            Some(ParsedSession::Hosted) => {
-                self.note_hosted_input(actor, session, bytes);
-                return;
-            }
             _ => return,
         };
         let signal = classify_input(bytes);
@@ -140,7 +140,7 @@ impl LiftWait {
 
     /// The Enter rule on a Session hébergée: an Enter after a typed byte
     /// lifts its wait.
-    fn note_hosted_input(&self, actor: &Actor, session: &str, bytes: &[u8]) {
+    async fn note_hosted_input(&self, actor: &Actor, session: &str, bytes: &[u8]) {
         let Some(hosted) = &self.hosted else { return };
         let signal = classify_input(bytes);
         if !self
@@ -149,7 +149,7 @@ impl LiftWait {
         {
             return;
         }
-        if let Err(e) = hosted.lift_wait(actor, session) {
+        if let Err(e) = hosted.lift_wait(actor, session).await {
             warn!("Failed to lift the wait of hosted session {session}: {e}");
         }
     }

@@ -61,6 +61,17 @@ impl LiftOnAnswer {
             .on(node_target(run_id, node_id))
             .in_projects(self.projects.projects_of_run(run_id).await);
         authorize(self.host.as_ref(), actor, &operation).map_err(DeclareWaitError::Refused)?;
+        self.on_node(actor, run_id, node_id, iter).await
+    }
+
+    /// [`Self::execute`], its Operation asked by the caller.
+    pub(crate) async fn on_node(
+        &self,
+        actor: &Actor,
+        run_id: &str,
+        node_id: &str,
+        iter: i64,
+    ) -> Result<bool, DeclareWaitError> {
         let facts = self
             .waits
             .wait_facts(run_id, node_id)

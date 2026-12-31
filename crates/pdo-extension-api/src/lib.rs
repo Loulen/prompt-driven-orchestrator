@@ -71,6 +71,7 @@ mod harness_versions;
 mod host;
 mod hosted;
 mod hosted_event;
+mod hosted_open;
 mod intern;
 mod launch;
 mod manifest;
@@ -129,14 +130,14 @@ pub use git_operation::{GitEnv, GitOperation, GitOperationKind, GuardEnd, GuardO
 pub use harness_versions::{HarnessVersions, HarnessVersionsRead};
 pub use host::Host;
 pub use hosted::{
-    EndReason, HostedConfig, HostedFolder, HostedGesture, HostedKind, HostedRefusal, HostedSession,
-    HostedState, LiveArtifact, OpenSession, DEFAULT_TERMINAL_ZOOM, MAX_TERMINAL_ZOOM,
-    MIN_TERMINAL_ZOOM,
+    EndReason, HostedConfig, HostedGesture, HostedKind, HostedRefusal, HostedSession, HostedState,
+    LiveArtifact, DEFAULT_TERMINAL_ZOOM, MAX_TERMINAL_ZOOM, MIN_TERMINAL_ZOOM,
 };
 pub use hosted_event::{
     HostedLiveArtifactsChanged, HostedSessionChanged, HostedSessionForgotten,
     HOSTED_LIVE_ARTIFACTS_CHANGED, HOSTED_SESSION_CHANGED, HOSTED_SESSION_FORGOTTEN,
 };
+pub use hosted_open::{HostedFolder, OpenSession};
 pub use launch::{NodeEnv, NodeKind, NodeLaunch, TriggerProvenance, TriggerRef};
 pub use manifest::Manifest;
 pub use merge_state::{

@@ -290,6 +290,10 @@ impl Host for RemoteHost {
         })
     }
 
+    fn hosted_path_refused(&self) -> Option<String> {
+        self.read(HostCall::HostedPathRefused)
+    }
+
     fn hosted_session(&self, key: &str) -> Option<HostedSession> {
         self.read(HostCall::HostedSession { key: key.into() })
     }

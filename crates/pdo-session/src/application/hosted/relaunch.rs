@@ -1,19 +1,15 @@
 //! Relaunch an ended Session hébergée, and change the configuration it will
 //! relaunch with (ADR-0092).
 
-use std::sync::Arc;
-
-use pdo_extension_api::{
-    EndReason, HostedConfig, HostedKind, HostedRefusal, HostedSession, SessionKind, SessionRef,
-};
+use pdo_extension_api::{HostedConfig, HostedRefusal, HostedSession, OpenSession};
 use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use tracing::info;
 
-use super::open::Agent;
+use super::open::agent_only;
 use super::Hosted;
 use crate::application::pilot_guard::{authorize_guard, PILOTING};
-use crate::domain::hosted::{relaunch_of, HostedRecord, Relaunch, RelaunchHarness};
+use crate::domain::hosted::HostedRecord;
 
 /// The action of the `session` Operation that relaunches a Session hébergée.
 pub const RELAUNCH: &str = "relaunch";
@@ -25,14 +21,12 @@ pub const CONFIGURE: &str = "configure";
 impl Hosted {
     /// Relaunch the ended session `key` of `extension` on behalf of `actor`,
     /// who now starts it: the Operation `session` × `relaunch` on it, in its
-    /// Projet, its folder and harness resolved again, a slot of the Cap (or a
-    /// refusal at once), then `starting` **before** its tmux session exists
-    /// and launched as at its opening. An agent resumes the conversation of
-    /// its record when its harness allows it ([`relaunch_of`]), and starts a
-    /// new one otherwise; a shell starts anew. A launch that fails ends it
-    /// again (`exited`); its record stays.
+    /// Projet, then its Run starts again, at once or once there is a place for
+    /// it. Its agent resumes its conversation when its harness allows it, and
+    /// starts a new one otherwise. A launch that fails ends it again
+    /// (`exited`); its record stays.
     pub async fn relaunch(
-        self: &Arc<Self>,
+        &self,
         extension: &str,
         actor: &Actor,
         key: &str,
@@ -45,158 +39,61 @@ impl Hosted {
     /// Relaunch `record` on behalf of `actor`, once allowed: see
     /// [`Self::relaunch`].
     pub(super) async fn relaunch_record(
-        self: &Arc<Self>,
+        &self,
         actor: &Actor,
         record: HostedRecord,
     ) -> Result<HostedSession, HostedRefusal> {
-        let (extension, key) = (record.session.extension.clone(), record.session.key.clone());
-        let (extension, key) = (extension.as_str(), key.as_str());
-        if record.is_live() {
-            return Err(HostedRefusal::new(
+        agent_only(record.session.kind)?;
+        let key = &record.session.key;
+        let not_ended = || {
+            HostedRefusal::new(
                 409,
                 format!("the hosted session `{key}` is not ended: terminate it first"),
-            ));
+            )
+        };
+        if record.is_live() {
+            return Err(not_ended());
         }
-        let session = &record.session;
-        let cwd = self
-            .folder(&session.folder, session.project.as_deref())
-            .await?;
-        let agent = match session.kind {
-            HostedKind::Agent => Some(
-                self.agent(&session.config, session.project.as_deref(), actor)
-                    .await?,
-            ),
-            _ => None,
+        let Some(run) = &record.run else {
+            let taken = self
+                .registry
+                .take_ended(record.id())
+                .ok_or_else(not_ended)?;
+            return self.take_over(actor, taken).await;
         };
-        let harness = agent.as_ref().map(|agent| &agent.harness);
-        // A Cap refusal comes before the extensions are asked: a relaunch the
-        // Cap refuses gets no contribution.
-        let slot = self.admit("relaunched").await?;
-        let session_ref =
-            SessionRef::new(record.id(), SessionKind::Hosted).hosted_by(extension, key);
-        // Asked once for this launch, before its conversation is looked for:
-        // a `CLAUDE_CONFIG_DIR` moves where the relaunched harness keeps it.
-        let contribution = {
-            let (hosted, record, session_ref, actor, cwd) = (
-                self.clone(),
-                record.clone(),
-                session_ref.clone(),
-                actor.clone(),
-                cwd.clone(),
-            );
-            tokio::task::spawn_blocking(move || {
-                hosted.contribution(&record, &session_ref, &actor, &cwd)
-            })
-            .await
-            .map_err(|e| {
-                HostedRefusal::new(500, format!("the launch contribution panicked: {e}"))
-            })?
-        };
-        let relaunch = match &harness {
-            Some(harness) => {
-                let written = match &record.conversation_id {
-                    Some(id) => {
-                        let cwd = std::path::Path::new(&session.cwd);
-                        self.harnesses
-                            .conversation_written(
-                                &harness.name,
-                                cwd,
-                                id,
-                                contribution.claude_config_dir(),
-                            )
-                            .await
-                    }
-                    None => None,
-                };
-                let of = RelaunchHarness::new(
-                    &harness.name,
-                    harness.can_resume() && !harness.resume_by_id.is_empty(),
-                    harness.pins_session_id(),
-                );
-                Some(relaunch_of(&record, of, written, || {
-                    uuid::Uuid::new_v4().to_string()
-                }))
-            }
-            None => None,
-        };
-        let now = pdo_kernel::clock::now_iso();
-        let relaunched = self.registry.update(record.id(), |r| {
-            if !r.relaunch(actor, &now) {
-                return false;
-            }
-            r.session.cwd = cwd.to_string_lossy().into_owned();
-            if let Some(harness) = &harness {
-                r.harness = Some(harness.name.clone());
-            }
-            if let Some(Relaunch::Fresh { conversation_id }) = &relaunch {
-                r.conversation_id = conversation_id.clone();
-            }
-            true
-        });
-        let record = match relaunched {
-            Some((record, true)) => record,
-            // Relaunched in between by another gesture.
-            _ => {
-                return Err(HostedRefusal::new(
-                    409,
-                    format!("the hosted session `{key}` is not ended"),
-                ))
-            }
-        };
-        drop(slot);
+        self.runs.relaunch(&run.run_id, actor).await?;
+        info!("Relaunched hosted session {}", record.id());
+        self.standing(record.id())
+    }
 
-        let resume = matches!(relaunch, Some(Relaunch::Resume { .. }));
-        let launched = {
-            let (hosted, record) = (self.clone(), record.clone());
-            tokio::task::spawn_blocking(move || {
-                // An ended session whose tmux session lingers (a kill that
-                // failed) would refuse the new one by its name.
-                if hosted.tmux.session_exists(record.id()) {
-                    hosted.tmux.kill(record.id());
-                }
-                let agent = agent.as_ref().map(|agent| Agent { agent, resume });
-                hosted.launch(&record, &contribution, agent)
-            })
-            .await
-            .unwrap_or_else(|e| Err(anyhow::anyhow!("the launch panicked: {e}")))
+    /// Open the Run that takes over `record`, a session a daemon before the
+    /// Runs de session recorded: under the same key, in the same folder, with
+    /// a new conversation. The record stays as it was when no Run opens.
+    async fn take_over(
+        &self,
+        actor: &Actor,
+        record: HostedRecord,
+    ) -> Result<HostedSession, HostedRefusal> {
+        let old = &record.session;
+        let mut open = OpenSession::agent(&old.key)
+            .with_config(old.config.clone())
+            .in_folder(old.folder.clone());
+        open.project = old.project.clone();
+        open.pilot_guard = old.pilot_guard.clone();
+        let opened = match self.create(&old.extension, actor, &open).await {
+            Ok(session) => session,
+            Err(refusal) => {
+                self.registry.put_back(record);
+                return Err(refusal);
+            }
         };
-        let id = record.id().to_string();
-        let now = pdo_kernel::clock::now_iso();
-        match launched {
-            Ok(()) => {
-                info!(
-                    "Relaunched hosted session {id} of `{extension}`{}",
-                    if resume {
-                        ", resuming its conversation"
-                    } else {
-                        ""
-                    }
-                );
-                match self.registry.update(&id, |r| r.run(&now)) {
-                    Some((running, true)) => {
-                        self.ledger.started(session_ref, Some(actor.clone()));
-                        Ok(running.session)
-                    }
-                    Some((ended, false)) => {
-                        self.tmux.kill(&id);
-                        Ok(ended.session)
-                    }
-                    None => Ok(record.session),
-                }
-            }
-            Err(e) => {
-                if let Some((_, true)) = self
-                    .registry
-                    .update(&id, |r| r.end(EndReason::Exited, &now))
-                {
-                    self.admission.released();
-                }
-                Err(HostedRefusal::new(
-                    500,
-                    format!("failed to relaunch the hosted session: {e}"),
-                ))
-            }
+        if let (Some(run_id), true) = (&opened.run_id, opened.terminal_zoom != old.terminal_zoom) {
+            self.runs.zoom(run_id, actor, old.terminal_zoom).await?;
         }
+        info!("Hosted session {} is now {}", record.id(), opened.id);
+        self.forget_live(record.id());
+        self.registry.store().remove(record.id());
+        self.standing(&opened.id)
     }
 
     /// Change the configuration of the agent session `key` of `extension` on
@@ -225,22 +122,21 @@ impl Hosted {
         record: HostedRecord,
         config: HostedConfig,
     ) -> Result<HostedSession, HostedRefusal> {
-        let key = record.session.key.clone();
-        if record.session.kind != HostedKind::Agent {
-            return Err(HostedRefusal::new(
-                400,
-                format!("the hosted session `{key}` is a shell: it has no configuration"),
-            ));
+        agent_only(record.session.kind)?;
+        if let Some(name) = config.harness.as_deref() {
+            if !self.runs.knows_harness(name).await {
+                return Err(HostedRefusal::new(400, format!("unknown harness `{name}`")));
+            }
         }
-        if config.harness.is_some() {
-            self.harness(config.harness.as_deref()).await?;
+        match &record.run {
+            Some(run) => self.runs.configure(&run.run_id, actor, &config).await?,
+            None => {
+                let now = pdo_kernel::clock::now_iso();
+                self.registry
+                    .update(record.id(), |r| r.configure(config, actor, &now));
+            }
         }
-        let now = pdo_kernel::clock::now_iso();
-        let (record, _) = self
-            .registry
-            .update(record.id(), |r| r.configure(config, actor, &now))
-            .unwrap_or((record, false));
-        Ok(record.session)
+        self.standing(record.id())
     }
 
     /// The session `key` of `extension`, or `404`.

@@ -89,6 +89,7 @@ fn run_sync(host: &dyn Host, call: HostCall) -> Result<Value, String> {
         HostCall::RunNames { run_id } => json(host.run_names(&run_id)),
         HostCall::RunWorktree { run_id } => json(host.run_worktree(&run_id)),
         HostCall::HostedSession { key } => json(host.hosted_session(&key)),
+        HostCall::HostedPathRefused => json(host.hosted_path_refused()),
         HostCall::HostedSessions => json(host.hosted_sessions()),
         HostCall::LiveArtifacts { key } => json(host.live_artifacts(&key)),
         HostCall::LiveArtifact { key, path } => json(

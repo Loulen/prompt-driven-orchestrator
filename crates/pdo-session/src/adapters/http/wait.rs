@@ -1,7 +1,7 @@
 //! `POST /runs/{run_id}/nodes/{node_id}/wait-user` — the declared wait (#588 /
 //! ADR-0069): the agent says it is waiting on its user; and
 //! `POST /sessions/{session_id}/wait-user`, the same from the agent of a
-//! Session hébergée (ADR-0092); and
+//! Session hébergée (ADR-0092), its `/lift` included; and
 //! `POST /runs/{run_id}/nodes/{node_id}/wait-user/lift`, the harness's hook once
 //! the user answered its native question tool (CORE-349); and
 //! `POST /runs/{run_id}/nodes/{node_id}/wait-user/turn-ended`, the harness's
@@ -149,14 +149,13 @@ pub(super) async fn declare_hosted(
     body: Option<Json<HostedWaitRequest>>,
 ) -> Response {
     let Json(body) = body.unwrap_or_default();
-    let hosted = session.hosted().clone();
-    let id = session_id.clone();
-    let declared = tokio::task::spawn_blocking(move || {
-        hosted.declare_wait(&actor, &id, body.message.as_deref())
-    })
-    .await;
-    match declared {
-        Ok(Ok(outcome)) => (
+    let message = body.message.as_deref();
+    match session
+        .hosted()
+        .declare_wait(&actor, &session_id, message)
+        .await
+    {
+        Ok(outcome) => (
             StatusCode::OK,
             Json(serde_json::json!({
                 "ok": true,
@@ -166,24 +165,43 @@ pub(super) async fn declare_hosted(
             })),
         )
             .into_response(),
-        Ok(Err(HostedWaitError::Refused(denied))) => denied.into_response(),
-        Ok(Err(refusal)) => {
-            let status = match refusal {
-                HostedWaitError::NotFound => StatusCode::NOT_FOUND,
-                _ => StatusCode::CONFLICT,
-            };
-            (
-                status,
-                Json(serde_json::json!({
-                    "error": refusal.slug(),
-                    "recoverable": true,
-                    "message": refusal.message(&session_id),
-                })),
-            )
-                .into_response()
-        }
-        Err(e) => super::error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        Err(refusal) => hosted_wait_refused(refusal, &session_id),
     }
+}
+
+/// `POST /sessions/{session_id}/wait-user/lift`: the harness's hook after its
+/// native question tool, in a Session hébergée; lifts the wait that question
+/// declared only, `lifted: false` for anything else.
+pub(super) async fn lift_hosted(
+    State(session): State<Arc<Session>>,
+    Extension(actor): Extension<Actor>,
+    AxumPath(session_id): AxumPath<String>,
+) -> Response {
+    match session.hosted().lift_on_answer(&actor, &session_id).await {
+        Ok(lifted) => (
+            StatusCode::OK,
+            Json(serde_json::json!({ "ok": true, "lifted": lifted })),
+        )
+            .into_response(),
+        Err(refusal) => hosted_wait_refused(refusal, &session_id),
+    }
+}
+
+fn hosted_wait_refused(refusal: HostedWaitError, session_id: &str) -> Response {
+    let status = match refusal {
+        HostedWaitError::Refused(denied) => return denied.into_response(),
+        HostedWaitError::NotFound => StatusCode::NOT_FOUND,
+        HostedWaitError::NotRunning => StatusCode::CONFLICT,
+    };
+    (
+        status,
+        Json(serde_json::json!({
+            "error": refusal.slug(),
+            "recoverable": true,
+            "message": refusal.message(session_id),
+        })),
+    )
+        .into_response()
 }
 
 /// Every refusal is named; the CLI maps them to exit 3 (refused, still your

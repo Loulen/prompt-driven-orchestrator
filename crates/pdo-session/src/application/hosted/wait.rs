@@ -8,8 +8,10 @@ use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use tracing::info;
 
 use super::Hosted;
+use crate::application::declared_wait::DeclareWaitError;
 use crate::domain::declared_wait::{truncate_message, DeclareOutcome};
-use crate::domain::hosted::WaitDeclared;
+use crate::domain::hosted::{HostedRecord, WaitDeclared};
+use crate::domain::names::HOSTED_NODE;
 
 /// The action of the `session` Operation that declares a wait.
 pub const WAIT_USER: &str = "wait_user";
@@ -54,7 +56,7 @@ impl Hosted {
     /// then `awaiting_user`, published. A repeat with the same message is a
     /// no-op; a new message refreshes the wait. The Enter rule counts from
     /// here.
-    pub fn declare_wait(
+    pub async fn declare_wait(
         &self,
         actor: &Actor,
         id: &str,
@@ -74,6 +76,22 @@ impl Hosted {
         if !holds_agent || !self.tmux.session_exists(id) {
             return Err(HostedWaitError::NotRunning);
         }
+        if let Some(run) = &record.run {
+            return self
+                .declare
+                .on_session_run(&run.run_id, message)
+                .await
+                .map_err(|_| HostedWaitError::NotRunning);
+        }
+        self.declare_without_run(id, message)
+    }
+
+    /// The wait of a session recorded before the Runs de session.
+    fn declare_without_run(
+        &self,
+        id: &str,
+        message: Option<&str>,
+    ) -> Result<DeclareOutcome, HostedWaitError> {
         let message = message.map(truncate_message).filter(|m| !m.is_empty());
         let now = pdo_kernel::clock::now_iso();
         let mut declared = None;
@@ -104,7 +122,7 @@ impl Hosted {
     /// A person's Enter reached the session `id`: if it waits, the Operation
     /// `session` × `resume` on it is asked for `actor`, and it runs again,
     /// published. Whether the wait was lifted.
-    pub fn lift_wait(&self, actor: &Actor, id: &str) -> Result<bool, String> {
+    pub async fn lift_wait(&self, actor: &Actor, id: &str) -> Result<bool, String> {
         let Some(record) = self.registry.by_id(id) else {
             return Ok(false);
         };
@@ -113,14 +131,46 @@ impl Hosted {
         }
         self.authorize(actor, RESUME, &record)
             .map_err(|refusal| refusal.message)?;
-        let now = pdo_kernel::clock::now_iso();
-        let lifted = matches!(
-            self.registry.update(id, |r| r.resume(&now)),
-            Some((_, true))
-        );
+        let lifted = self.resume(actor, &record).await?;
         if lifted {
             info!("Hosted session {id} resumed on the user's Enter");
         }
         Ok(lifted)
+    }
+
+    async fn resume(&self, actor: &Actor, record: &HostedRecord) -> Result<bool, String> {
+        if let Some(run) = &record.run {
+            let payload = serde_json::json!({ "source": "pty_enter", "actor": actor });
+            self.waits
+                .record_resumed(&run.run_id, HOSTED_NODE, 1, payload)
+                .await?;
+            return Ok(true);
+        }
+        let now = pdo_kernel::clock::now_iso();
+        let resumed = self.registry.update(record.id(), |r| r.resume(&now));
+        Ok(matches!(resumed, Some((_, true))))
+    }
+
+    /// The user answered in the dialog of the harness of the session `id`: the
+    /// Operation `session` × `wait_user` on it, in its Projet, then the wait
+    /// that dialog declared is lifted, published. Whether it was: a session
+    /// that does not wait, or on something else, is left alone.
+    pub async fn lift_on_answer(&self, actor: &Actor, id: &str) -> Result<bool, HostedWaitError> {
+        let operation = Operation::new(ResourceKind::Session, Verb::Action(WAIT_USER.into()))
+            .on(id)
+            .in_projects(self.registry.projects_of(id));
+        authorize(self.host.as_ref(), actor, &operation).map_err(HostedWaitError::Refused)?;
+        let record = self.registry.by_id(id).ok_or(HostedWaitError::NotFound)?;
+        // No hook was armed in a session recorded before the Runs de session.
+        let Some(run) = &record.run else {
+            return Ok(false);
+        };
+        self.answer
+            .on_node(actor, &run.run_id, HOSTED_NODE, 1)
+            .await
+            .map_err(|e| match e {
+                DeclareWaitError::Refused(denied) => HostedWaitError::Refused(denied),
+                DeclareWaitError::Wait(_) => HostedWaitError::NotRunning,
+            })
     }
 }

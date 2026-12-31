@@ -79,6 +79,8 @@ pub enum HostCall {
     PublicUrl,
     /// -> `Result<HostedSession, HostedRefusal>`.
     OpenSession { actor: Actor, open: OpenSession },
+    /// -> `Option<String>` (contract 1.13).
+    HostedPathRefused,
     /// -> `Option<HostedSession>`.
     HostedSession { key: String },
     /// -> `Vec<HostedSession>`.

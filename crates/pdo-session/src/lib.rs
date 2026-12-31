@@ -15,10 +15,9 @@
 //!   Node that waits for a person, on behalf of an Actor (API 0.23).
 //! - **Session ledger**: who started each session, who takes control of its
 //!   terminal, when it ends, as the extensions are told (CORE-61).
-//! - **Sessions hébergées**: an agent or a shell an extension has the core
-//!   hold outside any Run (ADR-0092), recorded across restarts: relaunched,
-//!   configured, typed into, forgotten, their declared wait and their
-//!   Artefacts live.
+//! - **Sessions hébergées**: the agent of an extension the core holds in a Run
+//!   of its own (ADR-0092): opened, relaunched, configured, typed into,
+//!   forgotten, their declared wait and their Artefacts live.
 //! - **Agent de support**: one interactive agent per Actor, outside any Run,
 //!   with the rights of its Actor, opened on a choice of agent and asked
 //!   questions while it lives.
@@ -111,17 +110,14 @@ impl Session {
         let shared_terminals = Arc::new(SharedTerminalRegistry::default());
         let reaper = Arc::new(ReaperGauge::default());
         let ledger = Arc::new(SessionLedger::new(tmux.clone(), extensions.clone()));
-        let hosted = Arc::new(
-            Hosted::new(
-                hosted,
-                tmux.clone(),
-                extensions.clone(),
-                ledger.clone(),
-                options.daemon_port,
-                options.tmux_cmd_override.clone(),
-            )
-            .with_typed(typed.clone()),
-        );
+        let hosted = Arc::new(Hosted::new(
+            hosted,
+            tmux.clone(),
+            extensions.clone(),
+            ledger.clone(),
+            waits.clone(),
+            typed.clone(),
+        ));
         // A Session hébergée's Operations are in the Projet of its record.
         let projects: Arc<dyn RunProjects> = Arc::new(WithHosted {
             runs: projects,

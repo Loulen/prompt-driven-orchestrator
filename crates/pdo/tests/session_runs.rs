@@ -321,6 +321,14 @@ async fn a_question_in_the_dialog_of_its_harness_waits_a_choice_lifts_it_escape_
     let (_, before) = get_as(&url, &format!("/sessions/{id}/events"), "alice").await;
     let (code, said) = pdo_in_session(&daemon, &id, &lift, "{}").await;
     assert_eq!(code, Some(0), "{said}");
+    let (status, said) = post_as(
+        &url,
+        &format!("/sessions/{id}/wait-user/lift"),
+        "alice",
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{said}");
     let (_, after) = get_as(&url, &format!("/sessions/{id}/events"), "alice").await;
     assert_eq!(before, after);
 

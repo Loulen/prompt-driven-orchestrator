@@ -5,7 +5,8 @@ use anyhow::bail;
 
 use super::RemoteRunner;
 use crate::application::registry::CannotHost;
-use crate::domain::contract::SESSION_RUN_REVISION;
+use crate::domain::contract::{HostedLaunch, SESSION_RUN_REVISION};
+use crate::domain::placement::Placement;
 
 impl RemoteRunner {
     /// Whether the Runner launches the agent of a session. One that cannot be
@@ -17,13 +18,22 @@ impl RemoteRunner {
         }
     }
 
-    /// Refuse to launch the agent of a session on a Runner that would take it
-    /// for a node's.
-    pub(super) fn check_session_run(&self) -> anyhow::Result<()> {
-        match self.too_old_for_sessions()? {
-            Some(why) => bail!("the Runner `{}` cannot take it: {why}", self.name),
-            None => Ok(()),
+    /// The launch of the agent of a session as the Runner reads it, refused on
+    /// one that would take it for a node's; nothing for a node's own launch.
+    pub(super) fn hosted_to_runner(
+        &self,
+        p: &Placement,
+        hosted: Option<&mut HostedLaunch>,
+    ) -> anyhow::Result<()> {
+        let Some(hosted) = hosted else {
+            return Ok(());
+        };
+        if let Some(why) = self.too_old_for_sessions()? {
+            bail!("the Runner `{}` cannot take it: {why}", self.name);
         }
+        hosted.files_in = p.to_runner(&hosted.files_in);
+        hosted.live_dir = p.to_runner(&hosted.live_dir);
+        Ok(())
     }
 
     /// Why the Runner is too old for the Run of a session, its link opened when

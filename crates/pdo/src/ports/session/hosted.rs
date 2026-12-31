@@ -5,9 +5,11 @@ use std::sync::Arc;
 
 use pdo_extension_api::{HostedConfig, HostedRefusal, OpenSession};
 use pdo_kernel::Actor;
+use pdo_run::application::ports::SessionRecords;
 use pdo_run::Runs;
-use pdo_session::application::hosted::HostedRuns;
+use pdo_session::application::hosted::{HostedRegistry, HostedRuns};
 use pdo_session::application::ports::BoxFuture;
+use pdo_session::domain::hosted::HostedRecord;
 
 use crate::ports::Late;
 
@@ -109,5 +111,26 @@ impl HostedRuns for HostedSide {
                 pdo_run::application::scheduler::node_completion::retry_waiting_nodes(&runs).await
             });
         }
+    }
+}
+
+/// The records of the sessions, as the Runs that execute them keep them.
+pub(crate) struct RecordsOfRuns(pub(crate) Arc<HostedRegistry>);
+
+impl SessionRecords for RecordsOfRuns {
+    fn follow(&self, record: HostedRecord, seq: i64) {
+        self.0.follow(record, seq);
+    }
+
+    fn follow_at_boot(&self, followed: Vec<(HostedRecord, i64)>) {
+        self.0.follow_at_boot(followed);
+    }
+
+    fn by_id(&self, id: &str) -> Option<HostedRecord> {
+        self.0.by_id(id)
+    }
+
+    fn all(&self) -> Vec<HostedRecord> {
+        self.0.all()
     }
 }

@@ -3,6 +3,7 @@
 pub mod copy_mode;
 pub mod declared_wait;
 pub mod hosted;
+mod hosted_relaunch;
 pub mod input_signal;
 pub mod launch;
 pub mod names;

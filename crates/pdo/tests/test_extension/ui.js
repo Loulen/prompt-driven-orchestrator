@@ -595,7 +595,7 @@ function HostedSessions({ navigate }) {
   React.useEffect(() => {
     let alive = true;
     const read = (url, set) => callDemo("GET", url).then((got) => alive && set(got), (e) => alive && setError(e.message));
-    void read("/projects", (got) => setProjects(Array.isArray(got) ? got : (got.projects ?? [])));
+    void read("/projects", setProjects);
     const poll = () => {
       void read("/ext/test/sessions", setSessions);
       void read("/ext/test/session-folders", (got) => setPathRefused(got.path_refused));

@@ -6,7 +6,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import ExtensionContextProvider from "../../../shared/extensions/ExtensionContextProvider";
 import { resetExtensions } from "../../../shared/extensions/store";
@@ -337,5 +338,41 @@ describe("a Run's row: terminal focus intent (CORE-494)", () => {
     row("r1").focus();
     fireEvent.keyDown(row("r1"), { key: "Enter" });
     expect(consumeTerminalFocus()).toBe(false);
+  });
+});
+
+describe("a Run's row: the keyboard on its controls (CORE-773)", () => {
+  /** The app's shortcuts listen on `window`. */
+  const heard = vi.fn();
+  beforeEach(() => {
+    heard.mockClear();
+    window.addEventListener("keydown", heard);
+  });
+  afterEach(() => window.removeEventListener("keydown", heard));
+
+  it.each(["run-tree-chevron", "run-trigger-badge", "run-external-source", "run-row-menu"])(
+    "%s lets the shortcuts pass, not the keys of the row",
+    (testId) => {
+      const provenance = { extension: "ext", label: "T-1", link: "#/x" } as RunListEntry["provenance"];
+      mount([entry({ run_id: "a", triggered_by: "t1", provenance }), entry({ run_id: "b", parent_run_id: "a" })]);
+      const control = within(row("a")).getByTestId(testId);
+      fireEvent.keyDown(control, { key: "k", ctrlKey: true });
+      fireEvent.keyDown(control, { key: "/" });
+      expect(heard).toHaveBeenCalledTimes(2);
+      fireEvent.keyDown(control, { key: "ArrowLeft" });
+      expect(heard).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("chosen in the menu, Rename keeps the focus in its field", async () => {
+    mount([entry({ run_id: "a" })]);
+    act(() => within(row("a")).getByTestId("run-row-menu").focus());
+    await userEvent.keyboard("{Enter}");
+    (await screen.findByTestId("run-menu-rename")).focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByTestId("run-row-menu-content")).toBeNull());
+    await waitFor(() => expect(screen.getByTestId("rename-input")).toHaveFocus());
+    await userEvent.keyboard("x");
+    expect(screen.getByTestId("rename-input")).toHaveFocus();
   });
 });

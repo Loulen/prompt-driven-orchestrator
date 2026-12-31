@@ -7,6 +7,7 @@ import type { RunsPaneState } from "../../store/runsList/useRunsPane";
 import ExtensionDecorations from "../../../shared/extensions/ExtensionDecorations";
 import type { DecorationContext } from "../../../shared/extensions/contract";
 import HoverBar from "../../../shared/ui/leftList/HoverBar";
+import { keepRowKeys } from "../../../shared/ui/leftList/rowKeys";
 import RunRowAction, { IncompleteMark } from "./RunRowAction";
 import RunRowMenu, { type RunRowMenuPane } from "./RunRowMenu";
 import RunParentLink, { type RunParentLinkPane } from "./RunParentLink";
@@ -255,7 +256,7 @@ export default function RunRow({
               e.stopPropagation();
               setExpanded(run.run_id, !expanded);
             }}
-            onKeyDown={(e) => e.stopPropagation()}
+            onKeyDown={keepRowKeys}
           >
             {expanded ? <ChevronDown size={14} strokeWidth={1.5} /> : <ChevronRight size={14} strokeWidth={1.5} />}
           </button>

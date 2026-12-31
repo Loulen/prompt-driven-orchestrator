@@ -1,8 +1,9 @@
-import { useCallback, useId, useState, type ComponentProps, type ReactNode, type SyntheticEvent } from "react";
+import { useCallback, useId, useRef, useState, type ComponentProps, type ReactNode, type SyntheticEvent } from "react";
 import { MenuReasonsContext } from "./menuReasons";
 import { MoreHorizontal } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import { MenuReasons } from "./kit/menu";
+import { keepRowKeys } from "./leftList/rowKeys";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "./dropdown-menu";
 
-/** A row's clicks and keys stay in the menu: the row is neither selected nor driven. */
+/** The clicks and keys of the open menu stay in it: the row is neither selected nor driven. */
 const stop = (event: SyntheticEvent) => event.stopPropagation();
 
 /**
@@ -18,6 +19,7 @@ const stop = (event: SyntheticEvent) => event.stopPropagation();
  * entry of the row's hover bar (which stays while the menu is open), that
  * opens the shared `DropdownMenu`. Its entries: the row's verbs, the
  * extensions' groups (`ExtensionMenuGroups`), then the destructive entry.
+ * Escape gives the focus back to the trigger; an entry chosen decides of it.
  */
 export default function RowMenu({
   label,
@@ -46,14 +48,22 @@ export default function RowMenu({
   );
   const all = [...new Set([...reasons, ...Object.values(reported).flat()])];
   const reasonsId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open, { reason }) => {
+        // Before the menu closes: once closed, the hover bar hides with the
+        // trigger, which could take the focus no more (CORE-773).
+        if (!open && reason === "escape-key") trigger.current?.focus({ preventScroll: true });
+      }}
+    >
       <DropdownMenuTrigger
+        ref={trigger}
         aria-label={label}
         title="More actions"
         data-testid={testId}
         onClick={stop}
-        onKeyDown={stop}
+        onKeyDown={keepRowKeys}
         className="d-icon d-icon--sm"
       >
         <MoreHorizontal size={12} strokeWidth={1.5} aria-hidden />

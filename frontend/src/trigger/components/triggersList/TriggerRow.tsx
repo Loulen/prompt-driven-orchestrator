@@ -9,6 +9,7 @@ import { reasonsOf } from "../../../shared/ui/menuReasons";
 import { toast } from "../../../shared/ui/toast";
 import { StatusIcon, Tooltip } from "../../../shared/ui/kit";
 import StatusMark from "../../../shared/ui/leftList/StatusMark";
+import { keepRowKeys } from "../../../shared/ui/leftList/rowKeys";
 import HoverBar, { RowAction } from "../../../shared/ui/leftList/HoverBar";
 import { fmtUntil } from "../../../shared/ui/leftList/format";
 import { RelativeDate } from "../../../shared/ui/kit/RelativeDate";
@@ -155,7 +156,7 @@ export default function TriggerRow({
         e.stopPropagation();
         if (!refused.update) onToggle();
       }}
-      onKeyDown={(e) => e.stopPropagation()}
+      onKeyDown={keepRowKeys}
     >
       <span className="d-switch__knob" aria-hidden />
     </button>

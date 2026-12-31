@@ -333,8 +333,9 @@ impl SteeringSource {
 
 /// How a harness tells whether **background work** the agent launched is still
 /// open at a turn end (CORE-496, ADR-0113 §1): such a turn end neither declares
-/// the wait nor auto-completes the node. The reader is the declaration's own
-/// ([`Self::open`]), so the two cannot drift apart.
+/// the wait nor auto-completes the node. What it reads is folded by
+/// [`crate::domain::background_work::BackgroundWork`], dispatched on the
+/// declaration, so the two cannot drift apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackgroundWorkSource {
     /// Claude Code's background launches (`run_in_background`, `Monitor`, an
@@ -351,19 +352,6 @@ pub enum BackgroundWorkSource {
 }
 
 impl BackgroundWorkSource {
-    /// Whether the transcript `tail` shows background work still open.
-    pub fn open(self, tail: &str) -> bool {
-        match self {
-            BackgroundWorkSource::ClaudeTaskNotifications => {
-                crate::domain::claude_background::background_work_open(tail)
-            }
-            BackgroundWorkSource::CopilotJournalNotifications => {
-                crate::domain::copilot_background::background_work_open(tail)
-            }
-            BackgroundWorkSource::PiSettledTurn => false,
-        }
-    }
-
     pub fn label(self) -> &'static str {
         match self {
             BackgroundWorkSource::ClaudeTaskNotifications => {

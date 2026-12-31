@@ -220,7 +220,8 @@ agent ends while **background work** it launched still runs (a command, a monito
 detached shell) hands nothing back: the node stays running, since the end of that work wakes the agent.
 The same holds for the turn-end auto-completion of any node, which would kill that work. Work with
 no end, such as a dev server, keeps the node running: the agent declares the wait with
-`pdo wait-user`. When the
+`pdo wait-user`. Work launched before a stopped session was resumed no longer counts: it died with
+that session. When the
 agent takes up a turn again on its own, woken by the end of a job it ran in the background, that
 wait lifts by itself: within 30 s the node and its run are running again, and the event log says
 `agent_resumed`. A wait the agent declared keeps its question until you answer. The node's

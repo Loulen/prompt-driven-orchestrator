@@ -47,7 +47,7 @@ pub fn assess_turn_resume(
     let tail = probes.transcript_tail()?;
     let resumed = tail.mtime > declared_at
         && (pdo_harness::probes::turn_resumed(harness, &tail.text)
-            || pdo_harness::probes::background_work_open(harness, &tail.text));
+            || probes.background_work_open());
     resumed.then(|| {
         informational_event(
             EventKind::NodeResumed,
@@ -118,6 +118,10 @@ mod tests {
         }
         fn transcript_tail(&self) -> Option<TranscriptTail> {
             self.0.clone()
+        }
+        fn background_work_open(&self) -> bool {
+            let tail = self.0.as_ref();
+            tail.is_some_and(|t| pdo_harness::probes::background_work_open(CLAUDE, &t.text))
         }
         fn outputs_valid(&self) -> bool {
             false

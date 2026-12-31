@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use pdo_harness::adapters::background_work_reader::BackgroundWorkReader;
 use pdo_harness::adapters::transcript_reader::TranscriptReader;
 use pdo_harness::transcript::{LastQuestion, TranscriptPage};
 use pdo_runner::application::sandboxes::TranscriptLocations;
@@ -23,7 +24,7 @@ use crate::application::node::launch::{
     find_launch_session_id, find_node_type, node_run_isolation,
 };
 use crate::application::paths::run_dir;
-use crate::domain::{event, state};
+use crate::domain::{attempt, event, state};
 use crate::Runs;
 
 /// The largest page a caller may ask for.
@@ -242,8 +243,8 @@ pub async fn last_question(
 }
 
 /// Whether the agent of `(node_id, iter)` has **background work** still open,
-/// by the tail of its transcript read with its harness's own capability
-/// (CORE-496, ADR-0113): a turn end then neither declares the wait nor
+/// by its whole transcript read with its harness's own capability (CORE-496,
+/// CORE-740, ADR-0113): a turn end then neither declares the wait nor
 /// auto-completes the node. `false` when PDO reads no transcript for it, or the
 /// file is not there: nothing seen open.
 pub async fn background_work_open(state: &Runs, run_id: &str, node_id: &str, iter: i64) -> bool {
@@ -313,14 +314,14 @@ impl RunTranscripts {
     }
 
     /// Whether the agent of `(node_id, iter)` has background work still open
-    /// by the tail of its transcript ([`background_work_open`]). Reads the
-    /// disk: off the runtime's workers.
+    /// by its whole transcript ([`background_work_open`]), launched since its
+    /// session was last resumed. Reads the disk: off the runtime's workers.
     pub fn background_work_open(&self, node_id: &str, iter: i64) -> bool {
         let TranscriptSource::File { harness, path } = self.locate(node_id, iter) else {
             return false;
         };
-        crate::application::stale::detector::read_transcript_tail(&path)
-            .is_some_and(|tail| pdo_harness::probes::background_work_open(&harness, &tail.text))
+        let resumed_at = attempt::session_resumed_at(&self.events, node_id, iter);
+        BackgroundWorkReader::shared().open(&harness, &path, resumed_at)
     }
 
     /// Where the transcript of `(node_id, iter)` is.

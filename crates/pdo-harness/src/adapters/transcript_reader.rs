@@ -1,23 +1,18 @@
 //! Reading a transcript file into its normalized index
 //! ([`crate::domain::transcript`]), once.
 //!
-//! The reader keeps one [`TranscriptIndex`] per file and, on each read, feeds
-//! it **only the bytes appended since the last read** (a `seek` to where the
-//! index stopped). Turning pages, polling a live session or opening a tool
-//! call never re-reads the whole file: a page is cut from the index in memory,
-//! and a tool call's detail reads back its two lines by their byte spans. A
-//! file that shrank or was replaced (another inode) is indexed afresh.
-//!
-//! The memo is bounded ([`TranscriptReader::new`]'s capacity): past it, the
-//! least recently read file is dropped and re-indexed if read again.
+//! The reader keeps one [`TranscriptIndex`] per file ([`FileMemo`]: only the
+//! bytes a file gained are read again). Turning pages, polling a live session
+//! or opening a tool call never re-reads the whole file: a page is cut from the
+//! index in memory, and a tool call's detail reads back its two lines by their
+//! byte spans.
 
-use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::path::Path;
+use std::sync::OnceLock;
 
+use super::file_memo::{FileMemo, FileState};
 use crate::domain::probes;
 use crate::domain::transcript::{
     tool_detail, IndexSearch, Needle, Span, ToolCallDetail, TranscriptIndex, TranscriptPage,
@@ -28,33 +23,27 @@ use crate::domain::transcript::{
 /// file once, then only what it gains.
 const DAEMON_CAPACITY: usize = 64;
 
-struct Indexed {
-    index: TranscriptIndex,
-    /// The file's identity when it was first indexed: a new one restarts.
-    identity: u64,
-    /// Every byte this entry read from the file, the measure of its cost.
-    bytes_read: AtomicU64,
-    last_read: AtomicU64,
+impl FileState for TranscriptIndex {
+    fn parsed_to(&self) -> u64 {
+        TranscriptIndex::parsed_to(self)
+    }
+
+    fn feed(&mut self, harness: &str, chunk: &[u8]) {
+        TranscriptIndex::feed(self, chunk, |line| {
+            probes::transcript_records(harness, line)
+        });
+    }
 }
 
-type Key = (String, PathBuf);
-
 /// A memo of transcript indexes, keyed by harness and file.
-///
-/// Each index sits behind a read-write lock: only bringing it up to date
-/// writes; pages, tool calls and searches read it side by side.
 pub struct TranscriptReader {
-    capacity: usize,
-    entries: Mutex<HashMap<Key, Arc<RwLock<Indexed>>>>,
-    clock: AtomicU64,
+    memo: FileMemo<TranscriptIndex>,
 }
 
 impl TranscriptReader {
     pub fn new(capacity: usize) -> Self {
         TranscriptReader {
-            capacity: capacity.max(1),
-            entries: Mutex::new(HashMap::new()),
-            clock: AtomicU64::new(0),
+            memo: FileMemo::new(capacity),
         }
     }
 
@@ -95,13 +84,8 @@ impl TranscriptReader {
             .result
             .map(|span| read_span(&mut file, span))
             .transpose()?;
-        if let Some(entry) = self.entry(harness, path) {
-            let entry = entry.read().unwrap_or_else(|e| e.into_inner());
-            entry.bytes_read.fetch_add(
-                spans.call.len + spans.result.map_or(0, |s| s.len),
-                Ordering::Relaxed,
-            );
-        }
+        let read = spans.call.len + spans.result.map_or(0, |s| s.len);
+        self.memo.count_read(harness, path, read);
         Ok(tool_detail(
             &spans.call_id,
             &call,
@@ -124,9 +108,8 @@ impl TranscriptReader {
         keep: usize,
         cancelled: &dyn Fn() -> bool,
     ) -> io::Result<IndexSearch> {
-        self.read_index(harness, path, false, |index| {
-            index.search(needle, keep, cancelled)
-        })
+        self.memo
+            .read_without_evicting(harness, path, |index| index.search(needle, keep, cancelled))
     }
 
     /// Run `f` on the file's index, brought up to date first — the seam every
@@ -137,117 +120,13 @@ impl TranscriptReader {
         path: &Path,
         f: impl FnOnce(&TranscriptIndex) -> R,
     ) -> io::Result<R> {
-        self.read_index(harness, path, true, f)
+        self.memo.read(harness, path, f)
     }
 
     /// Every byte read from `path` so far for `harness`, or `None` when it is
     /// not indexed: what a read costs, measured.
     pub fn bytes_read(&self, harness: &str, path: &Path) -> Option<u64> {
-        let entry = self.entry(harness, path)?;
-        let entry = entry.read().unwrap_or_else(|e| e.into_inner());
-        Some(entry.bytes_read.load(Ordering::Relaxed))
-    }
-
-    fn entry(&self, harness: &str, path: &Path) -> Option<Arc<RwLock<Indexed>>> {
-        let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        entries
-            .get(&(harness.to_string(), path.to_path_buf()))
-            .cloned()
-    }
-
-    fn tick(&self) -> u64 {
-        self.clock.fetch_add(1, Ordering::Relaxed) + 1
-    }
-
-    /// `f` on the up-to-date index of the file. `evict`: a file not memoized
-    /// yet takes the place of the least recently read one when the memo is
-    /// full; otherwise it is indexed for this call only.
-    fn read_index<R>(
-        &self,
-        harness: &str,
-        path: &Path,
-        evict: bool,
-        f: impl FnOnce(&TranscriptIndex) -> R,
-    ) -> io::Result<R> {
-        let mut file = File::open(path)?;
-        let metadata = file.metadata()?;
-        let identity = file_identity(&metadata);
-        let len = metadata.len();
-        let now = self.tick();
-        let Some(entry) = self.memo_entry(harness, path, identity, now, evict) else {
-            let mut index = TranscriptIndex::new();
-            let mut chunk = Vec::with_capacity(len as usize);
-            file.take(len).read_to_end(&mut chunk)?;
-            index.feed(&chunk, |line| probes::transcript_records(harness, line));
-            return Ok(f(&index));
-        };
-        let stale = {
-            let indexed = entry.read().unwrap_or_else(|e| e.into_inner());
-            indexed.last_read.store(now, Ordering::Relaxed);
-            indexed.identity != identity || len != indexed.index.parsed_to()
-        };
-        if stale {
-            let mut indexed = entry.write().unwrap_or_else(|e| e.into_inner());
-            if indexed.identity != identity || len < indexed.index.parsed_to() {
-                indexed.index = TranscriptIndex::new();
-                indexed.identity = identity;
-            }
-            let from = indexed.index.parsed_to();
-            if len > from {
-                file.seek(SeekFrom::Start(from))?;
-                let mut chunk = Vec::with_capacity((len - from) as usize);
-                file.take(len - from).read_to_end(&mut chunk)?;
-                indexed
-                    .bytes_read
-                    .fetch_add(chunk.len() as u64, Ordering::Relaxed);
-                indexed
-                    .index
-                    .feed(&chunk, |line| probes::transcript_records(harness, line));
-            }
-        }
-        let indexed = entry.read().unwrap_or_else(|e| e.into_inner());
-        Ok(f(&indexed.index))
-    }
-
-    fn memo_entry(
-        &self,
-        harness: &str,
-        path: &Path,
-        identity: u64,
-        now: u64,
-        evict: bool,
-    ) -> Option<Arc<RwLock<Indexed>>> {
-        let key = (harness.to_string(), path.to_path_buf());
-        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        if !entries.contains_key(&key) && entries.len() >= self.capacity {
-            if !evict {
-                return None;
-            }
-            let oldest = entries
-                .iter()
-                .min_by_key(|(_, e)| {
-                    e.try_read()
-                        .map(|e| e.last_read.load(Ordering::Relaxed))
-                        .unwrap_or(u64::MAX)
-                })
-                .map(|(k, _)| k.clone());
-            if let Some(oldest) = oldest {
-                entries.remove(&oldest);
-            }
-        }
-        Some(
-            entries
-                .entry(key)
-                .or_insert_with(|| {
-                    Arc::new(RwLock::new(Indexed {
-                        index: TranscriptIndex::new(),
-                        identity,
-                        bytes_read: AtomicU64::new(0),
-                        last_read: AtomicU64::new(now),
-                    }))
-                })
-                .clone(),
-        )
+        self.memo.bytes_read(harness, path)
     }
 }
 
@@ -258,23 +137,13 @@ fn read_span(file: &mut File, span: Span) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-#[cfg(unix)]
-fn file_identity(metadata: &std::fs::Metadata) -> u64 {
-    use std::os::unix::fs::MetadataExt;
-    metadata.ino()
-}
-
-#[cfg(not(unix))]
-fn file_identity(_metadata: &std::fs::Metadata) -> u64 {
-    0
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::domain::registry::{CLAUDE, PI};
     use crate::domain::transcript::TranscriptEntry;
     use std::io::Write;
+    use std::path::PathBuf;
 
     const PI_FIXTURE: &str = include_str!("../../tests/fixtures/transcript/pi.jsonl");
 

@@ -47,7 +47,9 @@ pub const STALE_TICK_INTERVAL_SECS: u64 = 30;
 /// How many trailing bytes of a node's Claude Code transcript the turn-end probe
 /// reads (#469 §2). Never the whole file: a long node's `.jsonl` runs to
 /// megabytes and the sweep visits every live node every
-/// [`STALE_TICK_INTERVAL_SECS`].
+/// [`STALE_TICK_INTERVAL_SECS`]. For the state of the turn only, which the end
+/// of the file says: background work may be launched far before it
+/// ([`NodeProbes::background_work_open`]).
 ///
 /// A window that clips mid-record is a *designed-for* case, not a bug:
 /// [`parse_turn_state`] skips every unparseable line and answers
@@ -718,12 +720,15 @@ SwapFree:         204800 kB
     struct FakeProbes {
         session_alive: bool,
         tail: Option<TranscriptTail>,
+        background_open: bool,
         outputs_valid: bool,
         pane: Option<String>,
         diagnostics: SessionDeathDiagnostics,
         closed_at: Option<SystemTime>,
         tail_calls: std::cell::Cell<usize>,
         validate_calls: std::cell::Cell<usize>,
+        /// The transcript reads, in their order.
+        reads: std::cell::RefCell<Vec<&'static str>>,
     }
 
     impl FakeProbes {
@@ -731,12 +736,14 @@ SwapFree:         204800 kB
             Self {
                 session_alive: true,
                 tail: None,
+                background_open: false,
                 outputs_valid: false,
                 pane: None,
                 diagnostics: SessionDeathDiagnostics::default(),
                 closed_at: None,
                 tail_calls: std::cell::Cell::new(0),
                 validate_calls: std::cell::Cell::new(0),
+                reads: std::cell::RefCell::default(),
             }
         }
 
@@ -769,7 +776,12 @@ SwapFree:         204800 kB
         }
         fn transcript_tail(&self) -> Option<TranscriptTail> {
             self.tail_calls.set(self.tail_calls.get() + 1);
+            self.reads.borrow_mut().push("tail");
             self.tail.clone()
+        }
+        fn background_work_open(&self) -> bool {
+            self.reads.borrow_mut().push("background work");
+            self.background_open
         }
         fn outputs_valid(&self) -> bool {
             self.validate_calls.set(self.validate_calls.get() + 1);
@@ -1093,26 +1105,20 @@ SwapFree:         204800 kB
     }
 
     /// CORE-496 (ADR-0113 §2): a finished turn with valid outputs is not
-    /// completed while a background command it launched runs; it is once the
-    /// command's end is in the transcript.
+    /// completed while background work runs; it is once nothing is open.
     #[test]
     fn a_finished_turn_with_background_work_open_is_not_auto_completed() {
-        const LAUNCHED: &str = include_str!(
-            "../../../../pdo-harness/tests/fixtures/background_work/bash_launched.jsonl"
-        );
-        const COMPLETED: &str = include_str!(
-            "../../../../pdo-harness/tests/fixtures/background_work/bash_completed.jsonl"
-        );
-        let settled = TURN_END_QUIET_PERIOD + Duration::from_secs(5);
-        let open = FakeProbes::with_tail(&format!("{LAUNCHED}{FIXTURE_TURN_ENDED}"), settled, true);
+        let open = FakeProbes {
+            background_open: true,
+            ..FakeProbes::finished_turn()
+        };
         assert_eq!(assess(&open, true).detection, Detection::Ok);
+        assert_eq!(open.validate_calls.get(), 0);
 
-        let closed = FakeProbes::with_tail(
-            &format!("{LAUNCHED}{COMPLETED}{FIXTURE_TURN_ENDED}"),
-            settled,
-            true,
-        );
+        let closed = FakeProbes::finished_turn();
         assert_eq!(assess(&closed, true).detection, Detection::TurnEnded);
+        // An end written between the two reads must show in the tail.
+        assert_eq!(*closed.reads.borrow(), ["background work", "tail"]);
     }
 
     // --- setting OFF: the default path is one liveness probe (#469 §4, AC8) ---
@@ -1129,6 +1135,10 @@ SwapFree:         204800 kB
             probes.tail_calls.get(),
             0,
             "transcript_tail must NOT be called when the setting is off"
+        );
+        assert!(
+            probes.reads.borrow().is_empty(),
+            "nor the transcript read for background work"
         );
         assert_eq!(
             probes.validate_calls.get(),

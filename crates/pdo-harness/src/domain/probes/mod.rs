@@ -85,8 +85,8 @@ pub use dialogs::{
     HarnessDialog, CLAUDE_DIALOGS,
 };
 pub use dispatch::{
-    background_work_open, can_count_steering, can_read_transcript, context_peak,
-    exit_code_is_verdict, hard_error, observed_identities, steering_count,
+    background_work_open, background_work_source, can_count_steering, can_read_transcript,
+    context_peak, exit_code_is_verdict, hard_error, observed_identities, steering_count,
     sweep_declares_turn_end_wait, transcript_records, turn_ended, turn_resumed, usage_limit_shown,
 };
 pub use injection::{
@@ -207,20 +207,6 @@ pub trait HarnessProbes: Sync {
     /// [`Self::classify_turn_ended`], which also answers `false` on such a tail.
     fn classify_turn_resumed(&self, _tail: &str) -> bool {
         false
-    }
-
-    /// Whether the transcript `tail` shows **background work** still open — a
-    /// command, a monitor or a subagent the agent launched in the background,
-    /// whose end will wake it (CORE-496, ADR-0113 §1): a turn end then neither
-    /// declares the wait nor auto-completes the node.
-    ///
-    /// Read by the declared [`Self::background_work_source`], so the declaration
-    /// and the parser cannot drift apart; none declared ⇒ `false`. A reader errs
-    /// toward « open » on an end it cannot read, and toward « nothing » on a
-    /// launch it cannot read (ADR-0113 §4).
-    fn background_work_open(&self, tail: &str) -> bool {
-        self.background_work_source()
-            .is_some_and(|source| source.open(tail))
     }
 
     /// Whether the captured `pane` shows this harness's usage-limit menu.

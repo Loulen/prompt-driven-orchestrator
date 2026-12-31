@@ -31,13 +31,16 @@ pub fn assess_swept_turn_end(
     if !interactive || !pdo_harness::probes::sweep_declares_turn_end_wait(harness) {
         return false;
     }
+    // Before the tail (see the probe).
+    if probes.background_work_open() {
+        return false;
+    }
     let Some(tail) = probes.transcript_tail() else {
         return false;
     };
     quiet_long_enough(tail.mtime, now)
         && last_hand_back(events, node_id, iter).is_none_or(|at| tail.mtime > at)
         && pdo_harness::probes::turn_ended(harness, &tail.text)
-        && !pdo_harness::probes::background_work_open(harness, &tail.text)
 }
 
 /// When a wait of the current attempt of `(node_id, iter)` was last lifted:
@@ -125,6 +128,10 @@ mod tests {
         }
         fn transcript_tail(&self) -> Option<TranscriptTail> {
             self.0.clone()
+        }
+        fn background_work_open(&self) -> bool {
+            let tail = self.0.as_ref();
+            tail.is_some_and(|t| pdo_harness::probes::background_work_open(COPILOT, &t.text))
         }
         fn outputs_valid(&self) -> bool {
             false

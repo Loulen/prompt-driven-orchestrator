@@ -3,7 +3,7 @@
 //! interactive node, unless background work is open, over a real daemon.
 //!
 //! - a journal whose turn ended while a background shell runs leaves the node
-//!   `running`;
+//!   `running`, however much the agent wrote since the launch (CORE-740);
 //! - once the shell's end woke the agent and it ended its turn, one sweep turns
 //!   the interactive node `awaiting_user` (`turn_ended`), never the
 //!   non-interactive one;
@@ -113,6 +113,26 @@ async fn node_events(daemon: &TestDaemon, run_id: &str, node: &str) -> Vec<serde
         .collect()
 }
 
+/// More than the 256 KiB the turn's state is read in, of `view` calls and their
+/// results.
+fn long_views() -> String {
+    let content = "x".repeat(10_000);
+    (0..30)
+        .map(|i| {
+            let call = format!("call_view_{i}");
+            let start = serde_json::json!({
+                "type": "tool.execution_start", "timestamp": "2026-12-09T10:00:02.500Z",
+                "data": { "toolCallId": call, "toolName": "view", "arguments": {} },
+            });
+            let complete = serde_json::json!({
+                "type": "tool.execution_complete", "timestamp": "2026-12-09T10:00:02.600Z",
+                "data": { "toolCallId": call, "success": true, "result": { "content": content } },
+            });
+            format!("{start}\n{complete}\n")
+        })
+        .collect()
+}
+
 fn count(events: &[serde_json::Value], kind: &str) -> usize {
     events.iter().filter(|e| e["kind"] == kind).count()
 }
@@ -182,4 +202,39 @@ async fn the_sweep_declares_the_copilot_turn_end_wait_once_the_background_work_e
     assert!(chat
         .iter()
         .any(|e| e["kind"] == "node_resumed" && e["payload"]["source"] == "agent_resumed"));
+}
+
+/// CORE-740: the launch is further from the end of the journal than the tail
+/// the turn's state is read in.
+#[tokio::test]
+async fn work_launched_far_from_the_end_of_the_journal_holds_the_wait_back() {
+    if std::process::Command::new("tmux")
+        .arg("-V")
+        .output()
+        .is_err()
+    {
+        eprintln!("tmux not on PATH — skipping");
+        return;
+    }
+    const TURN_END: &str = r#"{"type":"assistant.turn_end","data":{"turnId":"1"}}"#;
+    let daemon = TestDaemon::spawn_with_home_override(seed, Some("exec sleep 600".into()))
+        .await
+        .unwrap();
+    let run_id = create_run(&daemon, PIPELINE, None).await;
+    wait_node_status(&daemon, &run_id, "chat", "running").await;
+
+    let far = format!("{LAUNCHED}{}{TURN_END}\n", long_views());
+    let window = pdo_run::application::stale::detector::TRANSCRIPT_TAIL_BYTES as usize;
+    assert!(far.len() - LAUNCHED.len() > window, "{}", far.len());
+    plant_journal(&daemon, &run_id, "chat", &far, settled()).await;
+    daemon.run_stale_detection_tick().await;
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert_eq!(run["nodes"]["chat"]["status"], "running", "{run}");
+
+    let woken = format!("{far}{COMPLETED}");
+    plant_journal(&daemon, &run_id, "chat", &woken, settled()).await;
+    daemon.run_stale_detection_tick().await;
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert_eq!(run["nodes"]["chat"]["status"], "awaiting_user", "{run}");
+    assert_eq!(run["nodes"]["chat"]["awaiting"]["cause"], "turn_ended");
 }

@@ -35,6 +35,16 @@ pub trait NodeProbes {
     /// read" and is asserted directly through this seam.
     fn transcript_tail(&self) -> Option<TranscriptTail>;
 
+    /// Whether the node's agent has background work still open (CORE-496,
+    /// CORE-740, ADR-0113), by its whole transcript, launched since its session
+    /// was last resumed. `false` when no transcript resolves.
+    ///
+    /// Behind the same gates as [`Self::transcript_tail`], and read **before**
+    /// it: an end written between the two reads would otherwise show a finished
+    /// turn with nothing open, on an agent that is waking up. A launch written
+    /// between them makes the tail recent, which its quiet window holds.
+    fn background_work_open(&self) -> bool;
+
     /// Do the node's declared outputs validate against the pipeline? The second
     /// of the two independent auto-completion guards, consulted **only** behind a
     /// constated [`TurnState::TurnEnded`] — so a healthy node never pays for it.
@@ -218,8 +228,8 @@ pub(super) fn informational_event(
 /// `autocomplete_turn_end` is the resolved instance setting
 /// ([`autocomplete_turn_end_with`]), read once per sweep by the caller. When it
 /// is `false` this function **short-circuits at the head of the `Ok` path**:
-/// neither [`NodeProbes::transcript_tail`] nor [`NodeProbes::outputs_valid`] is
-/// invoked, so the default path costs one `session_exists` plus the #290 pane
+/// none of [`NodeProbes::background_work_open`], [`NodeProbes::transcript_tail`]
+/// and [`NodeProbes::outputs_valid`] is invoked, so the default path costs one `session_exists` plus the #290 pane
 /// capture and nothing else.
 ///
 /// The two guards on `TurnEnded` are independent and both mandatory:
@@ -334,13 +344,13 @@ pub fn assess_node(
     // transcript read, so an un-instrumented harness pays no transcript I/O.
     //
     // CORE-496 (ADR-0113 §2): never while background work is open — the
-    // completion would kill it. Read off the same tail as the turn end.
+    // completion would kill it. Read before the tail (see the probe).
     let turn_ended = autocomplete_turn_end
         && caps.turn_end
+        && !probes.background_work_open()
         && probes.transcript_tail().is_some_and(|tail| {
             quiet_long_enough(tail.mtime, now)
                 && pdo_harness::probes::turn_ended(harness, &tail.text)
-                && !pdo_harness::probes::background_work_open(harness, &tail.text)
         })
         && probes.outputs_valid();
 

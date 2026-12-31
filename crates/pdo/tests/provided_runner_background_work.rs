@@ -9,7 +9,8 @@
 //!   once the command's end is in the transcript, the next turn end does;
 //! - a Run whose node waits for a person while its agent's background work is
 //!   open is not set aside (the work would die with the session); once the
-//!   work ended, it is.
+//!   work ended, it is. The launch counts wherever it is in the transcript
+//!   (CORE-740).
 //!
 //! The session is a shell, not a real `claude`: its transcript is written
 //! where `claude` writes it on the Runner, cut from real Claude Code
@@ -29,6 +30,7 @@ use crate::provided_runner_resume_point::{
     asks_with_its_resume_point, holds_a_conversation, on_two_runners, until,
 };
 use crate::test_extension::runners::RUNNER;
+use crate::turn_end_background_work::long_reads;
 
 /// A background command launched, then a turn that ended on a text.
 const LAUNCHED: &str =
@@ -75,7 +77,7 @@ const ENDS_TURNS: &str = "while :; do \
      done";
 
 /// `claude`'s transcript of `w` on the Runner.
-async fn runner_transcript(f: &Fixture, run_id: &str, clone: &Path) -> PathBuf {
+pub(crate) async fn runner_transcript(f: &Fixture, run_id: &str, clone: &Path) -> PathBuf {
     let sid = f.daemon.pinned_session_id(run_id, "w").await;
     let dir = f
         .daemon
@@ -87,7 +89,7 @@ async fn runner_transcript(f: &Fixture, run_id: &str, clone: &Path) -> PathBuf {
 }
 
 /// The same transcript in the daemon's mirror.
-async fn mirrored(f: &Fixture, run_id: &str) -> PathBuf {
+pub(crate) async fn mirrored(f: &Fixture, run_id: &str) -> PathBuf {
     let sid = f.daemon.pinned_session_id(run_id, "w").await;
     f.daemon
         .repo_root()
@@ -100,7 +102,7 @@ async fn mirrored(f: &Fixture, run_id: &str) -> PathBuf {
         .join(format!("{sid}.jsonl"))
 }
 
-fn append(path: &Path, text: &str) {
+pub(crate) fn append(path: &Path, text: &str) {
     use std::io::Write;
     let mut file = std::fs::OpenOptions::new()
         .create(true)
@@ -110,7 +112,7 @@ fn append(path: &Path, text: &str) {
     file.write_all(text.as_bytes()).unwrap();
 }
 
-fn open_in(path: &Path) -> bool {
+pub(crate) fn open_in(path: &Path) -> bool {
     std::fs::read_to_string(path)
         .is_ok_and(|t| pdo_harness::probes::background_work_open("claude", &t))
 }
@@ -207,7 +209,17 @@ async fn a_run_whose_waiting_node_has_background_work_open_is_not_set_aside() {
         runner_transcript(&f, &run_id, &clone).await,
         mirrored(&f, &run_id).await,
     );
-    append(&transcript, &format!("{LAUNCHED}{TURN_ENDED}"));
+    let after = format!("{}{TURN_ENDED}", long_reads());
+    let window = pdo_run::application::stale::detector::TRANSCRIPT_TAIL_BYTES as usize;
+    assert!(after.len() > window, "the launch is far from the end");
+    append(&transcript, &format!("{LAUNCHED}{after}"));
+    let written = std::fs::metadata(&transcript).unwrap().len();
+    until(
+        "the whole transcript in the mirror",
+        Duration::from_secs(20),
+        || std::fs::metadata(&mirror).is_ok_and(|m| m.len() == written),
+    )
+    .await;
     until(
         "the open work in the mirror",
         Duration::from_secs(20),

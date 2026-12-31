@@ -5,15 +5,18 @@
 //! there. The node its loss interrupted runs on, on the same Tentative,
 //! without a gesture and without a relaunch; the session of a Tentative
 //! relaunched elsewhere meanwhile is stopped; a Runner that declares nothing
-//! changes nothing.
+//! changes nothing. The background work of a session that lived on did too:
+//! its return is no resume (CORE-740).
 
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use crate::provided_runner::{
-    create_run, events, fixture_of, run_state, wait_node, Fixture, AGENT_YAML,
+    create_run, events, fixture_of, run_state, runner_worktree, wait_node, Fixture, AGENT_YAML,
 };
+use crate::provided_runner_background_work::{append, mirrored, open_in, runner_transcript};
+use crate::provided_runner_resume_point::until;
 use crate::provided_runner_tentative::{
     completes, pid_of, post, presume_lost, runs, until_stopped, TAIL,
 };
@@ -55,6 +58,33 @@ async fn reached_again(f: &Fixture) {
     }
 }
 
+/// Until `w`, interrupted by the loss of its Runner, runs again.
+async fn until_back(f: &Fixture, run_id: &str) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let log = events(&f.daemon, run_id).await;
+        let interrupted = log.iter().position(|e| {
+            e["kind"] == "node_interrupted"
+                && e["node_id"] == "w"
+                && e["payload"]["reason_code"] == "runner_lost"
+        });
+        let back = interrupted.is_some_and(|at| {
+            log[at..]
+                .iter()
+                .any(|e| e["kind"] == "node_started" && e["node_id"] == "w")
+        });
+        if back && run_state(&f.daemon, run_id).await["nodes"]["w"]["status"] == "running" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "w never ran again: {:#}",
+            run_state(&f.daemon, run_id).await
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
 #[tokio::test]
 async fn a_runner_presumed_lost_that_links_again_gets_its_node_back_on_the_same_tentative() {
     let f = fixture(|setup| setup.relink_signals = true).await;
@@ -73,29 +103,7 @@ async fn a_runner_presumed_lost_that_links_again_gets_its_node_back_on_the_same_
 
     // Lost, then linked again at once: the provider signals it.
     assert!(f.control.runners.presume_lost(RUNNER));
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        let log = events(&f.daemon, &run_id).await;
-        let interrupted = log.iter().position(|e| {
-            e["kind"] == "node_interrupted"
-                && e["node_id"] == "w"
-                && e["payload"]["reason_code"] == "runner_lost"
-        });
-        let back = interrupted.is_some_and(|at| {
-            log[at..]
-                .iter()
-                .any(|e| e["kind"] == "node_started" && e["node_id"] == "w")
-        });
-        if back && run_state(&f.daemon, &run_id).await["nodes"]["w"]["status"] == "running" {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "w never ran again: {:#}",
-            run_state(&f.daemon, &run_id).await
-        );
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
+    until_back(&f, &run_id).await;
 
     // The same Tentative, its session never stopped, nothing relaunched.
     assert!(runs(first), "the session of Tentative 1 lives on");
@@ -178,4 +186,44 @@ async fn a_runner_that_declares_nothing_when_it_comes_back_changes_nothing() {
     assert_eq!(run["nodes"]["w"]["status"], "interrupted", "{run:#}");
     assert!(runs(first), "nothing stopped");
     assert_eq!(attempts_of_w(&f, &run_id).await, vec![json!(1)]);
+}
+
+/// A background command launched, then a turn that ended on a text.
+const LAUNCHED: &str =
+    include_str!("../../pdo-harness/tests/fixtures/background_work/bash_launched.jsonl");
+const TURN_ENDED: &str =
+    include_str!("../../pdo-harness/tests/fixtures/turn_state/turn_ended.jsonl");
+
+#[tokio::test]
+async fn the_background_work_of_a_session_that_lived_on_is_still_open() {
+    let f = fixture(|setup| setup.relink_signals = true).await;
+    let run_id = create_run(&f.daemon).await;
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+    let first = pid_of(&f, "1.1").await;
+    let clone = runner_worktree(&f.daemon, &run_id).await;
+    let transcript = runner_transcript(&f, &run_id, &clone).await;
+    append(&transcript, &format!("{LAUNCHED}{TURN_ENDED}"));
+    let mirror = mirrored(&f, &run_id).await;
+    until(
+        "the open work in the mirror",
+        Duration::from_secs(20),
+        || open_in(&mirror),
+    )
+    .await;
+
+    assert!(f.control.runners.presume_lost(RUNNER));
+    until_back(&f, &run_id).await;
+    assert!(runs(first), "the session lives on, its work with it");
+
+    // Its turn end completes nothing: the work would die with the session.
+    let resp = reqwest::Client::new()
+        .post(format!("{}/runs/{run_id}/nodes/w/done", f.daemon.url()))
+        .json(&json!({ "iter": 1, "auto": true }))
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status().as_u16();
+    let body: Value = resp.json().await.unwrap_or(Value::Null);
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"], "background_work_open", "{body}");
 }

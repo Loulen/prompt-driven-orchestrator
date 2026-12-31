@@ -28,6 +28,7 @@ mod run_events;
 mod run_started;
 mod sandbox;
 mod secret_requests;
+mod session;
 mod set_aside;
 mod support;
 

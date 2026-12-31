@@ -207,6 +207,7 @@ pub async fn serve_with_config(
     if let Err(e) = tokio::task::spawn_blocking(move || hosted.restore()).await {
         warn!("the hosted sessions could not be restored: {e}");
     }
+    run.restore_sessions().await;
     // CORE-61: the sessions a previous daemon started end like the others, and
     // their end is announced to the extensions.
     let ledger = session.ledger().clone();

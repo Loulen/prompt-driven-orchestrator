@@ -104,6 +104,7 @@ pub mod sandbox;
 pub mod sandbox_prep;
 pub mod scheduler;
 pub mod session_claim;
+pub mod session_run;
 pub mod set_aside;
 pub mod settings;
 pub mod skip_node;

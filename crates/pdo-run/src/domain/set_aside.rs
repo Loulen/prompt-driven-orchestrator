@@ -128,6 +128,12 @@ pub fn check_with(
             ),
         ));
     }
+    if run.session.is_some() {
+        return Err(SetAsideRefusal::new(
+            SET_ASIDE_CANNOT_RESUME,
+            "the Run executes a session: it stays on its Runner until it ends",
+        ));
+    }
     if !run.sandbox.is_off() {
         return Err(SetAsideRefusal::new(
             SET_ASIDE_SANDBOXED,

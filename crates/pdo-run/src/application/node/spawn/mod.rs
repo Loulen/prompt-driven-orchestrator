@@ -26,6 +26,7 @@ mod launch;
 pub(crate) use launch::iterations_of;
 mod reserve;
 mod resolve;
+mod session;
 mod warnings;
 mod worktree;
 pub(crate) use worktree::deliver_skills;
@@ -171,6 +172,8 @@ struct Plan {
     secondary_repos: Vec<std::path::PathBuf>,
     /// CORE-382: the declared variables this session receives, frozen masked.
     declared_env: Vec<pdo_workspace::domain::declared_env::ResolvedVar>,
+    /// It is the agent of a Run de session.
+    hosted: Option<pdo_runner::domain::contract::HostedLaunch>,
 }
 
 /// Spawn one NodeRun (ADR-0009, layer 2): the guards before any side effect,
@@ -217,6 +220,11 @@ pub async fn spawn_node(
         Ok(reloaded) => reloaded.or(loaded),
         Err(outcome) => return outcome,
     };
+
+    if node.id == pdo_session::domain::names::HOSTED_NODE {
+        let spawned = session::spawn(deps, spawn_ctx, node, iter, &loaded, admission_guard);
+        return Box::pin(spawned).await;
+    }
 
     let canonical_path = pipeline::canonical_prompt_path(spawn_ctx.pipeline_path, &node.id);
     let role_prompt = std::fs::read_to_string(&canonical_path).unwrap_or_default();
@@ -321,6 +329,7 @@ pub async fn spawn_node(
                     .collect()
             })
             .unwrap_or_default(),
+        hosted: None,
     };
     if let Some((_, run)) = &loaded {
         crate::application::node::reap::freeze_the_previous_iteration(

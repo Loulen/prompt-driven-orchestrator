@@ -6,10 +6,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64};
 use std::sync::Arc;
 
-use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::event_bus::EventBus;
 use pdo_kernel::extension_host::ExtensionHost;
-use pdo_kernel::{Actor, Operation};
 use pdo_runner::application::{Runner, RunnerLink, RunnerRegistry};
 use pdo_sandbox::application::ports::SandboxProfileRepository;
 use pdo_session::application::session_ledger::SessionLedger;
@@ -20,9 +18,10 @@ use pdo_pipeline::application::ports::SkillBank;
 
 use super::ports::{
     BuildCaches, DeclaredWaits, EventStore, InstanceSettings, LiveFacts, ManagerSessions,
-    NodeSkills, PipelineTriggers, Projects, RunDirWatch, RunPages, SourcePipelines,
+    NodeSkills, PipelineTriggers, Projects, RunDirWatch, RunPages, SessionRecords, SourcePipelines,
 };
 use super::read_run::ReadRun;
+use super::session_run::book::SessionBook;
 use crate::domain::presence::ConnectionId;
 use crate::domain::run_names::RunNameBook;
 use crate::domain::run_projects::RunProjects;
@@ -45,6 +44,8 @@ pub struct RunsPorts {
     /// The live sessions as the extensions are told about them (the session
     /// context's ledger, CORE-61): a Run announces each session it starts.
     pub sessions: Arc<SessionLedger>,
+    /// The sessions of the extensions a Run executes (the session context).
+    pub session_records: Arc<dyn SessionRecords>,
     /// The declared wait (the session context).
     pub waits: Arc<dyn DeclaredWaits>,
     /// The Projets a Run's repositories belong to (the workspace context).
@@ -116,6 +117,10 @@ pub struct Runs {
         std::sync::Mutex<std::collections::HashSet<pdo_runner::AttemptKey>>,
     pub(crate) rebinding: crate::application::affectation::Rebinding,
     sessions: Arc<SessionLedger>,
+    /// The sessions of the extensions, which follow the log of their Run.
+    pub(crate) session_runs: Arc<SessionBook>,
+    /// The Ménages de fin de Run under way, by Run.
+    pub(crate) tidying: crate::application::run_reset::RunLocks,
     pub(crate) waits: Arc<dyn DeclaredWaits>,
     pub(crate) projects: Arc<dyn Projects>,
     pub(crate) skills: Arc<dyn NodeSkills>,
@@ -209,6 +214,7 @@ impl Runs {
             managers,
             runners,
             sessions,
+            session_records,
             waits,
             projects,
             skills,
@@ -223,6 +229,13 @@ impl Runs {
             extensions,
             build_caches,
         } = ports;
+        let session_runs = Arc::new(SessionBook {
+            store: store.clone(),
+            records: session_records,
+            runners: runners.clone(),
+            settings: settings.clone(),
+            options: options.clone(),
+        });
         let run_names = Arc::new(RunNameBook::default());
         let run_projects = Arc::new(RunProjects::default());
         let run_worktrees = Arc::new(RunWorktreeBook::default());
@@ -233,7 +246,10 @@ impl Runs {
                 run_names.clone(),
                 run_projects.clone(),
                 run_worktrees.clone(),
+                session_runs.clone(),
             ),
+            session_runs,
+            tidying: Default::default(),
             run_names,
             run_worktrees,
             run_projects,
@@ -313,13 +329,14 @@ impl Runs {
         self.run_names.get(run_id)
     }
 
-    /// Fill the names (API 0.37) and the worktrees (API 0.38) of the Runs
-    /// from their Résumés, read once: at boot, once the Résumés are current
+    /// Fill the names (API 0.37), the worktrees (API 0.38) and the sessions of
+    /// the Runs from their Résumés, read once: at boot, once the Résumés are current
     /// and before any append.
     pub async fn load_run_books(&self) -> anyhow::Result<()> {
         let summaries = self.store.summaries().await?;
         self.run_names.replace(&summaries);
         self.run_worktrees.replace(&summaries);
+        self.session_runs.load(&summaries).await;
         Ok(())
     }
 
@@ -376,14 +393,5 @@ impl Runs {
     /// The extension host: the attributes of the Runs.
     pub fn extensions(&self) -> &dyn ExtensionHost {
         self.extensions.as_ref()
-    }
-
-    /// Ask the extensions whether `actor` may run `operation`: every gesture
-    /// of an actor does, never a transition of the scheduler (D10). An
-    /// Operation on a Run or a node is asked in the Projets of its Run
-    /// ([`Runs::scoped`]).
-    pub async fn authorize(&self, actor: &Actor, operation: &Operation) -> Result<(), Denied> {
-        let operation = self.scoped(operation.clone()).await;
-        authorize(self.extensions.as_ref(), actor, &operation)
     }
 }

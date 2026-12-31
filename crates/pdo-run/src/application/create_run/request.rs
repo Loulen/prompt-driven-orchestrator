@@ -148,6 +148,19 @@ pub struct CreateRunRequest {
     /// `RunStarted` as `provenance`; a retry keeps it.
     #[serde(skip)]
     pub provenance: Option<crate::domain::provenance::RunProvenance>,
+    /// The session this Run executes (`Host::open_session`), its one agent.
+    /// `#[serde(skip)]` like `created_by`: no `POST /runs` body sets it. Frozen
+    /// into `RunStarted` as `session`.
+    #[serde(skip)]
+    pub session: Option<crate::domain::session_run::SessionRun>,
+}
+
+impl CreateRunRequest {
+    /// A request that names nothing: the daemon fills in what it creates.
+    pub(super) fn empty() -> Self {
+        serde_json::from_value(serde_json::json!({ "pipeline": "", "input": "" }))
+            .expect("every other field has a default")
+    }
 }
 
 /// The top-level keys `POST /runs` accepts, kept in lock-step with

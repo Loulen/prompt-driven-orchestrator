@@ -769,7 +769,7 @@ export function personColor(person: { name?: string; actor?: Actor | null }): st
 // ---------------------------------------------------------------- the session terminal (since 0.19)
 
 /** The core's session terminal, for any session by its id: its tmux session's
- *  name (a Session hébergée's `id`, `pdo-hosted-…`). Poste, Pilote, Spectateur
+ *  name (a Session hébergée's `id`). Poste, Pilote, Spectateur
  *  and Prise de main, resizing and reconnection are the core's; no xterm to
  *  ship, no protocol to write. Its text follows the session's Zoom du terminal
  *  (live, the same on every Poste) times the `zoom` the host imposes. It fills
@@ -808,8 +808,8 @@ export function TerminalZoom(props: { session: string }): ReactNode;
 
 // ---------------------------------------------------------------- the detail of a Session hébergée (since 0.19)
 // The bricks of a session's detail: the extension lays them out (a drawer, a
-// pane) and adds its own around them. Each takes the session's id (its `id`,
-// `pdo-hosted-…`) and follows it live; they share one subscription per session.
+// pane) and adds its own around them. Each takes the session's id (its `id`)
+// and follows it live; they share one subscription per session.
 
 export type HostedKind = "agent" | "shell";
 export type HostedState = "starting" | "running" | "awaiting_user" | "ended";
@@ -829,13 +829,27 @@ export interface HostedSession {
   key: string;
   kind: HostedKind;
   config: HostedConfig;
-  folder: { kind: "path"; path: string } | { kind: "project_repo" } | { kind: "home" };
+  /** Where it works: a folder of the daemon's machine, used as it is, or one of
+   *  its own (`repository_copy`, `empty`, since 1.13). */
+  folder:
+    | { kind: "path"; path: string }
+    | { kind: "project_repo" }
+    | { kind: "home" }
+    | { kind: "repository_copy"; repository?: string; branch?: string }
+    | { kind: "empty" };
   cwd: string;
   project: string | null;
   started_by: Actor | null;
   state: HostedState;
   end_reason: "terminated" | "exited" | null;
   wait_message?: string | null;
+  /** Why it is not started yet, while it is `starting` and waits for a place. Since 1.13. */
+  waiting?: { reason: string; remedy?: string; link?: string; link_label?: string } | null;
+  /** Whether a question its agent asks in its harness's own dialog puts it in
+   *  `awaiting_user` by itself, and its answer lifts the wait. Since 1.13. */
+  question_hooks?: boolean;
+  /** The Run that executes it. Since 1.13. */
+  run_id?: string | null;
   terminal_zoom: number;
   created_at: string;
   updated_at: string;
@@ -883,7 +897,8 @@ export function SessionHeader(props: { session: string; name?: string; context?:
  *  it lives, Relaunch once ended; a refusal shows under them and in a toast. */
 export function SessionActions(props: { session: string; children?: ReactNode }): ReactNode;
 
-/** « Waiting for you » and what its agent asked, while it waits; nothing otherwise. */
+/** « Waiting for you » and what its agent asked, while it waits; « Waiting for a
+ *  place » and why, while nothing runs it yet (since 1.13); nothing otherwise. */
 export function SessionWaiting(props: { session: string }): ReactNode;
 
 /** Its tabs: Details (`details`, what the host composes), Events, then the

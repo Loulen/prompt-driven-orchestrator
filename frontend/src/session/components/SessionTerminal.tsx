@@ -9,7 +9,7 @@ const TmuxTerminal = lazyView(() => import("./TmuxTerminal"));
 
 export interface SessionTerminalProps {
   /** The session's id: its tmux session's name (a Session hébergée's `id`,
-   *  `pdo-hosted-…`, or any other session the daemon holds). */
+   *  or any other session the daemon holds). */
   session: string;
   /** A zoom the host imposes, as a factor (`1`: none), multiplied with the
    *  session's Zoom du terminal. */

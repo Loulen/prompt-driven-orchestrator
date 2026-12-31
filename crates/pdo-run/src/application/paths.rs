@@ -173,7 +173,8 @@ pub fn run_worktree(state: &Runs, run_state: &state::RunState) -> PathBuf {
 }
 
 /// Where a node iteration works: its sub-worktree when isolated, the Run's
-/// shared tree otherwise; every node of a Run sans dépôt works in `work/`.
+/// shared tree otherwise; every node of a Run sans dépôt works in `work/`, the
+/// session opened in a folder of this machine works there.
 pub fn node_working_dir(
     state: &Runs,
     run_state: &state::RunState,
@@ -181,6 +182,9 @@ pub fn node_working_dir(
     iter: i64,
     isolated: bool,
 ) -> PathBuf {
+    if let Some(folder) = run_state.session_folder() {
+        return folder.to_path_buf();
+    }
     node_tree_in(
         &run_dir(state, run_state),
         run_state.place.no_repo,

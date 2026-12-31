@@ -175,6 +175,17 @@ impl HostedRecord {
         true
     }
 
+    /// Its Runner, thought lost, is back with its process: an ended session
+    /// runs again. Whether it changed.
+    pub fn back(&mut self, now: &str) -> bool {
+        if self.is_live() {
+            return false;
+        }
+        self.set(HostedState::Running, None, now);
+        self.note(HostedSessionEventKind::Running, None, None, now);
+        true
+    }
+
     /// It ended, for `reason`. Whether it changed: an ended session keeps
     /// the reason it ended for.
     pub fn end(&mut self, reason: EndReason, now: &str) -> bool {

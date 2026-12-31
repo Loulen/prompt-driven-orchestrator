@@ -1040,6 +1040,7 @@ fn world_built(
                     host.clone(),
                 ),
             ),
+            session_records: Arc::new(NoSessionRecords),
             waits: waits.clone(),
             projects: projects.clone(),
             skills: skills.clone(),
@@ -1316,5 +1317,19 @@ pub fn age(w: &World, secs: i64) {
         .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     for event in w.store.events.lock().unwrap().iter_mut() {
         event.ts = then.clone();
+    }
+}
+
+/// No session is executed by a Run.
+struct NoSessionRecords;
+
+impl pdo_run::application::ports::SessionRecords for NoSessionRecords {
+    fn follow(&self, _: pdo_session::domain::hosted::HostedRecord, _: i64) {}
+    fn follow_at_boot(&self, _: Vec<(pdo_session::domain::hosted::HostedRecord, i64)>) {}
+    fn by_id(&self, _: &str) -> Option<pdo_session::domain::hosted::HostedRecord> {
+        None
+    }
+    fn all(&self) -> Vec<pdo_session::domain::hosted::HostedRecord> {
+        Vec::new()
     }
 }

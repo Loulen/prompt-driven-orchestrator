@@ -180,6 +180,8 @@ pub async fn retry_all_run_with(state: &Arc<Runs>, run_id: &str, force: bool) ->
         // The twin comes from where the original came from: a retry does not
         // make an extension's Run look launched by hand.
         provenance: run_state.provenance.clone(),
+        // A session is driven from its extension, never retried as a Run.
+        session: None,
     };
 
     // A pipeline the twin cannot run (edited since) refuses the retry before the

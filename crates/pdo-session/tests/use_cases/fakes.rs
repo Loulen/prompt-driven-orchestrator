@@ -9,9 +9,7 @@ use pdo_extension_api::{Authorization, RequestParts, SessionLaunch};
 use pdo_kernel::extension_host::{ExtensionHost, NodeContribution};
 use pdo_kernel::{Actor, Operation, Verb};
 
-use pdo_session::application::hosted::{
-    AdmissionSlot, HostedHarness, HostedPlaces, HostedStore, NotAdmitted, SessionAdmission,
-};
+use pdo_session::application::hosted::HostedStore;
 use pdo_session::application::ports::*;
 use pdo_session::domain::declared_wait::WaitFacts;
 use pdo_session::domain::hosted::HostedRecord;
@@ -684,108 +682,6 @@ impl HostedStore for HostedRecords {
 
     fn state_dir(&self, id: &str) -> PathBuf {
         self.root.path().join(id)
-    }
-}
-
-/// Where a Session hébergée's folder resolves: one home, one Projet `p1`
-/// whose primary repository is `repo`.
-pub struct Places {
-    pub home: Option<PathBuf>,
-    pub repo: Option<PathBuf>,
-}
-
-impl HostedPlaces for Places {
-    fn home(&self) -> Option<PathBuf> {
-        self.home.clone()
-    }
-
-    fn project_repo<'a>(&'a self, project: &'a str) -> BoxFuture<'a, Option<PathBuf>> {
-        let repo = (project == "p1").then(|| self.repo.clone()).flatten();
-        Box::pin(async move { repo })
-    }
-}
-
-/// The harnesses: `claude` by default or by name, nothing else. Every
-/// conversation was written, but those of `unwritten`; remembers the Claude
-/// Code configuration folder each look was given.
-#[derive(Default)]
-pub struct Harnesses {
-    pub unwritten: Mutex<Vec<String>>,
-    pub looked_in: Mutex<Vec<Option<PathBuf>>>,
-    /// CORE-381: the model and effort the chain resolves to (on `claude`),
-    /// and every `(project, actor)` it was asked for.
-    pub chain: Mutex<(Option<String>, Option<String>)>,
-    pub chain_asked: Mutex<Vec<(Option<String>, Actor)>>,
-}
-
-impl HostedHarness for Harnesses {
-    fn resolve<'a>(
-        &'a self,
-        name: Option<&'a str>,
-    ) -> BoxFuture<'a, Option<pdo_harness::registry::HarnessDescriptor>> {
-        let found = match name {
-            None | Some("claude") => Some(pdo_harness::registry::claude()),
-            Some(_) => None,
-        };
-        Box::pin(async move { found })
-    }
-
-    fn resolve_chain<'a>(
-        &'a self,
-        project: Option<&'a str>,
-        actor: &'a Actor,
-    ) -> BoxFuture<'a, Option<pdo_session::application::hosted::HostedAgent>> {
-        self.chain_asked
-            .lock()
-            .unwrap()
-            .push((project.map(String::from), actor.clone()));
-        let (model, effort) = self.chain.lock().unwrap().clone();
-        Box::pin(async move {
-            Some(pdo_session::application::hosted::HostedAgent {
-                harness: pdo_harness::registry::claude(),
-                model,
-                effort,
-            })
-        })
-    }
-
-    fn conversation_written<'a>(
-        &'a self,
-        _harness: &'a str,
-        _cwd: &'a Path,
-        id: &'a str,
-        claude_config_dir: Option<&'a Path>,
-    ) -> BoxFuture<'a, Option<bool>> {
-        self.looked_in
-            .lock()
-            .unwrap()
-            .push(claude_config_dir.map(Path::to_path_buf));
-        let written = !self.unwritten.lock().unwrap().iter().any(|u| u == id);
-        Box::pin(async move { Some(written) })
-    }
-}
-
-/// The Cap: full or not, and how many slots were given back.
-#[derive(Default)]
-pub struct Cap {
-    pub full: Mutex<bool>,
-    pub released: Mutex<usize>,
-}
-
-impl SessionAdmission for Cap {
-    fn admit(&self) -> BoxFuture<'_, Result<AdmissionSlot, NotAdmitted>> {
-        let full = *self.full.lock().unwrap();
-        Box::pin(async move {
-            if full {
-                Err(NotAdmitted::CapReached { live: 2, cap: 2 })
-            } else {
-                Ok(AdmissionSlot::holding(()))
-            }
-        })
-    }
-
-    fn released(&self) {
-        *self.released.lock().unwrap() += 1;
     }
 }
 

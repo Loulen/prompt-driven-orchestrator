@@ -30,6 +30,11 @@ impl Runs {
         {
             return denied.into_response();
         }
+        self.erase_run(run_id).await
+    }
+
+    /// [`Self::forget_run`], once allowed.
+    pub(crate) async fn erase_run(self: &Arc<Self>, run_id: &str) -> Response {
         let state = self;
         let (_, run_state) = match load_projected(state, run_id).await {
             Ok(t) => t,

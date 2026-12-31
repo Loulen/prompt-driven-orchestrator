@@ -101,6 +101,7 @@ pub(crate) async fn assign_new_run(
         .in_project(new.project.map(String::from))
         .by(req.created_by.clone())
         .without_repository(req.no_repo)
+        .of_session(req.session.is_some())
         .sandboxed(new.sandboxed);
     if runs.runners().has_provider() {
         // CORE-432: the harness its Agent resolves to, the Défaut being its

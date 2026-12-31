@@ -1,15 +1,14 @@
-//! The Sessions hébergées (ADR-0092): open, terminate, the exit of their
-//! process, a restart of the daemon, the sweep and the Cap, against tmux in
-//! memory.
+//! The Sessions hébergées (ADR-0092): each gesture asks its Operation, then
+//! reaches the Run that executes the session; the records a daemon before the
+//! Runs de session left stay readable and are watched to their end.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use pdo_extension_api::{
-    EndReason, HostedConfig, HostedFolder, HostedSessionChanged, HostedState, OpenSession,
-    SessionKind,
+    EndReason, HostedConfig, HostedFolder, HostedRefusal, HostedSessionChanged, HostedState,
+    OpenSession,
 };
-use pdo_kernel::extension_host::{NodeContribution, CLAUDE_CONFIG_DIR};
 use pdo_kernel::{Actor, ResourceKind, Verb};
 use pdo_session::application::declared_wait::{LiftWait, TypedInput};
 use pdo_session::application::hosted::{
@@ -17,9 +16,11 @@ use pdo_session::application::hosted::{
 };
 use pdo_session::application::session_ledger::SessionLedger;
 use pdo_session::application::sweep::{ReaperGauge, SweepOrphans};
+use pdo_session::domain::hosted::HostedRecord;
 use pdo_session::domain::reaper::SweepTtls;
 
-use crate::fakes::{Cap, FakeTmux, Harnesses, Host, HostedRecords, Owners, Places};
+use crate::fake_runs::FakeRuns;
+use crate::fakes::{FakeTmux, Host, HostedRecords, Owners, Waits};
 
 const EXT: &str = "fake";
 
@@ -30,47 +31,34 @@ struct World {
     host: Arc<Host>,
     ledger: Arc<SessionLedger>,
     store: Arc<HostedRecords>,
-    cap: Arc<Cap>,
-    harnesses: Arc<Harnesses>,
-    home: tempfile::TempDir,
-    repo: tempfile::TempDir,
+    runs: Arc<FakeRuns>,
 }
 
 impl World {
     fn new() -> Self {
-        Self::over(
-            Arc::new(HostedRecords::default()),
-            Arc::new(FakeTmux::default()),
-            Host::allowing(),
-        )
+        Self::with(Host::allowing())
+    }
+
+    fn with(host: Arc<Host>) -> Self {
+        Self::over(Arc::default(), Arc::default(), host)
     }
 
     fn over(store: Arc<HostedRecords>, tmux: Arc<FakeTmux>, host: Arc<Host>) -> Self {
-        let home = tempfile::tempdir().unwrap();
-        let repo = tempfile::tempdir().unwrap();
         let ledger = Arc::new(SessionLedger::new(tmux.clone(), host.clone()));
-        let cap = Arc::new(Cap::default());
         let typed = Arc::new(TypedInput::default());
-        let harnesses = Arc::new(Harnesses::default());
-        let hosted = Arc::new(
-            Hosted::new(
-                HostedPorts {
-                    store: store.clone(),
-                    places: Arc::new(Places {
-                        home: Some(home.path().to_path_buf()),
-                        repo: Some(repo.path().to_path_buf()),
-                    }),
-                    harness: harnesses.clone(),
-                    admission: cap.clone(),
-                },
-                tmux.clone(),
-                host.clone(),
-                ledger.clone(),
-                6172,
-                None,
-            )
-            .with_typed(typed.clone()),
-        );
+        let runs = FakeRuns::over(tmux.clone());
+        let hosted = Arc::new(Hosted::new(
+            HostedPorts {
+                store: store.clone(),
+                runs: runs.clone(),
+            },
+            tmux.clone(),
+            host.clone(),
+            ledger.clone(),
+            Arc::new(Waits::default()),
+            typed.clone(),
+        ));
+        let _ = runs.registry.set(hosted.registry().clone());
         Self {
             hosted,
             typed,
@@ -78,57 +66,40 @@ impl World {
             host,
             ledger,
             store,
-            cap,
-            harnesses,
-            home,
-            repo,
+            runs,
         }
     }
 
-    /// The same records and tmux, under a daemon that just started.
-    fn restarted(&self) -> Self {
-        let mut world = Self::over(self.store.clone(), self.tmux.clone(), self.host.clone());
-        world.home = tempfile::tempdir().unwrap();
-        world
-    }
-
-    fn script_of(&self, id: &str) -> (PathBuf, String) {
-        let created = self.tmux.created.lock().unwrap();
-        let (_, dir, script) = created.iter().find(|(name, _, _)| name == id).unwrap();
-        (dir.clone(), script.clone())
-    }
-
-    /// The script of the last launch of `id`.
-    fn last_script_of(&self, id: &str) -> String {
-        let created = self.tmux.created.lock().unwrap();
-        let (_, _, script) = created
-            .iter()
-            .rev()
-            .find(|(name, _, _)| name == id)
-            .unwrap();
-        script.clone()
-    }
-
-    fn launches_of(&self, id: &str) -> usize {
-        let created = self.tmux.created.lock().unwrap();
-        created.iter().filter(|(name, _, _)| name == id).count()
+    /// A daemon that starts on `records`, left by one before the Runs de
+    /// session, the process of each of `alive` still there.
+    fn started_on(records: Vec<HostedRecord>, alive: &[&str]) -> Self {
+        let store = HostedRecords::default();
+        *store.records.lock().unwrap() = records;
+        let tmux = FakeTmux::default();
+        for id in alive {
+            let mut sessions = tmux.sessions.lock().unwrap();
+            sessions.insert(id.to_string(), String::new());
+        }
+        Self::over(Arc::new(store), Arc::new(tmux), Host::allowing())
     }
 
     /// The Terminals' Enter rule over these Sessions hébergées.
     fn lift(&self) -> LiftWait {
         LiftWait::new(
-            Arc::new(crate::fakes::Waits::default()),
+            Arc::new(Waits::default()),
             self.typed.clone(),
             self.host.clone(),
         )
         .with_hosted(self.hosted.clone())
     }
 
-    /// Open `open` and end it (terminated).
-    async fn ended(&self, open: OpenSession) -> pdo_extension_api::HostedSession {
-        let key = open.key.clone();
-        self.hosted.open(EXT, &alice(), open).await.unwrap();
-        self.hosted.terminate(EXT, &alice(), &key).await.unwrap()
+    /// Open `open`, in a Run.
+    async fn opened(&self, open: OpenSession) -> pdo_extension_api::HostedSession {
+        self.hosted.open(EXT, &alice(), open).await.unwrap()
+    }
+
+    fn session(&self, key: &str) -> pdo_extension_api::HostedSession {
+        self.hosted.registry().find(EXT, key).unwrap().session
     }
 
     fn changes(&self) -> Vec<(HostedState, Option<EndReason>)> {
@@ -148,490 +119,6 @@ fn alice() -> Actor {
     }
 }
 
-fn in_folder(open: OpenSession, dir: &Path) -> OpenSession {
-    open.in_folder(HostedFolder::Path {
-        path: dir.to_string_lossy().into_owned(),
-    })
-}
-
-#[tokio::test]
-async fn an_agent_opens_running_without_a_byte_in_its_folder_nor_a_run() {
-    let w = World::new();
-    *w.host.contribution.lock().unwrap() = NodeContribution {
-        env: [("FIXTURE_HELLO".to_string(), "monde".to_string())].into(),
-        preamble: Some("Ligne de fixture".into()),
-    };
-    let folder = tempfile::tempdir().unwrap();
-    let open = in_folder(OpenSession::agent("n1"), folder.path())
-        .in_project("p1")
-        .with_config(HostedConfig::default().with_prompt("Bonjour"));
-
-    let session = w.hosted.open(EXT, &alice(), open).await.unwrap();
-
-    assert_eq!(session.state, HostedState::Running);
-    assert_eq!(session.key, "n1");
-    assert_eq!(session.extension, EXT);
-    assert_eq!(session.started_by, Some(alice()));
-    assert!(session.id.starts_with("pdo-hosted-"), "{}", session.id);
-    assert_eq!(
-        std::fs::read_dir(folder.path()).unwrap().count(),
-        0,
-        "the core writes nothing into the session's folder"
-    );
-    let (dir, script) = w.script_of(&session.id);
-    assert_eq!(dir, folder.path());
-    assert!(script.contains("PDO_SESSION_ID"), "{script}");
-    assert!(script.contains(&session.id), "{script}");
-    assert!(script.contains("PDO_DAEMON_URL"), "{script}");
-    assert!(!script.contains("export PDO_RUN_ID"), "{script}");
-    assert!(!script.contains("export PDO_NODE_ID"), "{script}");
-    assert!(script.contains("FIXTURE_HELLO"), "{script}");
-    let primer = w.store.state_dir(&session.id).join("primer.md");
-    assert_eq!(
-        std::fs::read_to_string(primer).unwrap(),
-        "Ligne de fixture\n\nBonjour",
-        "the extensions' text, then the prompt, and nothing of the core"
-    );
-
-    let launches = w.host.launches.lock().unwrap().clone();
-    assert_eq!(launches.len(), 1);
-    assert_eq!(launches[0].session.kind, SessionKind::Hosted);
-    assert_eq!(launches[0].session.extension.as_deref(), Some(EXT));
-    assert_eq!(launches[0].session.key.as_deref(), Some("n1"));
-    assert_eq!(launches[0].started_by, Some(alice()));
-    assert_eq!(launches[0].projects, ["p1"]);
-    assert_eq!(
-        launches[0].working_dir.as_deref(),
-        Some(folder.path().to_str().unwrap()),
-        "the extensions see the folder the session runs in"
-    );
-
-    let asked = w.host.asked();
-    assert_eq!(asked[0].resource, ResourceKind::Session);
-    assert_eq!(asked[0].verb, Verb::Action("open".into()));
-    assert_eq!(asked[0].projects, ["p1"]);
-    assert_eq!(
-        w.changes(),
-        [(HostedState::Starting, None), (HostedState::Running, None)]
-    );
-    let events = w.host.events();
-    assert!(
-        events
-            .iter()
-            .filter(|(_, e)| e["type"] == "hosted_session_changed")
-            .all(|(on_bus, _)| *on_bus),
-        "the changes ride the bus, hence /ws"
-    );
-    let started = events
-        .iter()
-        .find(|(_, e)| e["type"] == "session_started")
-        .unwrap();
-    assert_eq!(started.1["session"]["kind"], "hosted");
-    assert_eq!(started.1["session"]["key"], "n1");
-    assert_eq!(started.1["actor"]["id"], "alice");
-    assert_eq!(w.ledger.hosted_live(), 1);
-    assert_eq!(w.hosted.registry().list(EXT), vec![session]);
-}
-
-#[tokio::test]
-async fn a_shell_gets_the_contribution_too_and_runs_bash_in_the_home_folder() {
-    let w = World::new();
-    *w.host.contribution.lock().unwrap() = NodeContribution {
-        env: [("PDO_TOKEN".to_string(), "t-alice".to_string())].into(),
-        preamble: None,
-    };
-    let session = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::shell("sh"))
-        .await
-        .unwrap();
-    let (dir, script) = w.script_of(&session.id);
-    assert_eq!(dir, w.home.path());
-    assert!(script.contains("bash -i"), "{script}");
-    assert!(script.contains("t-alice"), "{script}");
-    assert!(!w.store.state_dir(&session.id).join("primer.md").exists());
-    assert_eq!(w.host.launches.lock().unwrap()[0].started_by, Some(alice()));
-}
-
-#[tokio::test]
-async fn the_primary_repository_of_the_projet_is_a_folder_and_nothing_else_resolves_silently() {
-    let w = World::new();
-    let session = w
-        .hosted
-        .open(
-            EXT,
-            &alice(),
-            OpenSession::shell("r")
-                .in_project("p1")
-                .in_folder(HostedFolder::ProjectRepo),
-        )
-        .await
-        .unwrap();
-    assert_eq!(session.cwd, w.repo.path().to_string_lossy());
-
-    for (open, words) in [
-        (
-            OpenSession::shell("a").in_folder(HostedFolder::ProjectRepo),
-            "needs the session's Project",
-        ),
-        (
-            OpenSession::shell("b")
-                .in_project("p9")
-                .in_folder(HostedFolder::ProjectRepo),
-            "has no primary repository",
-        ),
-        (
-            OpenSession::shell("c").in_folder(HostedFolder::Path {
-                path: "relative".into(),
-            }),
-            "not an absolute path",
-        ),
-        (
-            in_folder(OpenSession::shell("d"), Path::new("/nowhere/at/all")),
-            "does not exist",
-        ),
-        (
-            OpenSession::agent("e").with_config(HostedConfig::default().on_harness("nope")),
-            "unknown harness `nope`",
-        ),
-        (OpenSession::shell(" "), "needs a key"),
-    ] {
-        let refused = w.hosted.open(EXT, &alice(), open).await.unwrap_err();
-        assert_eq!(refused.status, 400, "{refused}");
-        assert!(refused.message.contains(words), "{refused}");
-    }
-    assert_eq!(w.tmux.created.lock().unwrap().len(), 1);
-}
-
-#[tokio::test]
-async fn a_refused_open_opens_nothing() {
-    let w = World::over(
-        Arc::new(HostedRecords::default()),
-        Arc::new(FakeTmux::default()),
-        Host::refusing(),
-    );
-    let refused = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::shell("s"))
-        .await
-        .unwrap_err();
-    assert_eq!(refused.status, 403);
-    assert!(refused.message.contains("admins only"), "{refused}");
-    assert!(w.tmux.created.lock().unwrap().is_empty());
-    assert!(w.hosted.registry().all().is_empty());
-    assert!(w.host.events().is_empty());
-}
-
-#[tokio::test]
-async fn a_full_cap_refuses_at_once_and_a_taken_key_is_refused() {
-    let w = World::new();
-    w.hosted
-        .open(EXT, &alice(), OpenSession::shell("s"))
-        .await
-        .unwrap();
-    let taken = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::shell("s"))
-        .await
-        .unwrap_err();
-    assert_eq!(taken.status, 409);
-    assert!(taken.message.contains("exists already"), "{taken}");
-    let other = w
-        .hosted
-        .open("other", &alice(), OpenSession::shell("s"))
-        .await;
-    assert!(other.is_ok(), "a key is the extension's own");
-
-    *w.cap.full.lock().unwrap() = true;
-    let refused = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::agent("more"))
-        .await
-        .unwrap_err();
-    assert_eq!(refused.status, 409);
-    assert!(
-        refused.message.contains("session cap reached (2/2"),
-        "{refused}"
-    );
-    assert_eq!(w.tmux.created.lock().unwrap().len(), 2);
-    assert_eq!(w.hosted.registry().all().len(), 2);
-}
-
-#[tokio::test]
-async fn a_launch_that_fails_leaves_no_record_and_gives_its_slot_back() {
-    let w = World::new();
-    *w.tmux.fail_next_spawn.lock().unwrap() = Some("no server".into());
-    let refused = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::shell("s"))
-        .await
-        .unwrap_err();
-    assert_eq!(refused.status, 500);
-    assert!(refused.message.contains("no server"), "{refused}");
-    assert!(w.hosted.registry().all().is_empty());
-    assert_eq!(w.ledger.hosted_live(), 0);
-    assert_eq!(*w.cap.released.lock().unwrap(), 1);
-    assert_eq!(
-        w.changes(),
-        [
-            (HostedState::Starting, None),
-            (HostedState::Ended, Some(EndReason::Exited))
-        ]
-    );
-}
-
-#[tokio::test]
-async fn terminate_ends_it_kills_its_session_and_keeps_its_record() {
-    let w = World::new();
-    let session = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::shell("s").in_project("p1"))
-        .await
-        .unwrap();
-    let ended = w.hosted.terminate(EXT, &alice(), "s").await.unwrap();
-    assert_eq!(ended.state, HostedState::Ended);
-    assert_eq!(ended.end_reason, Some(EndReason::Terminated));
-    assert!(!w.tmux.has(&session.id));
-    assert_eq!(w.ledger.hosted_live(), 0);
-    assert_eq!(*w.cap.released.lock().unwrap(), 1);
-    let asked = w.host.asked();
-    let terminate = asked.last().unwrap();
-    assert_eq!(terminate.verb, Verb::Action("terminate".into()));
-    assert_eq!(terminate.target.as_deref(), Some(session.id.as_str()));
-    assert_eq!(terminate.projects, ["p1"]);
-    assert_eq!(
-        w.changes().last(),
-        Some(&(HostedState::Ended, Some(EndReason::Terminated)))
-    );
-    assert_eq!(w.hosted.registry().find(EXT, "s").unwrap().session, ended);
-    assert_eq!(
-        w.store.load()[0].session.state,
-        HostedState::Ended,
-        "stored"
-    );
-
-    let again = w.hosted.terminate(EXT, &alice(), "s").await.unwrap();
-    assert_eq!(again, ended, "an ended session is answered as it is");
-    assert_eq!(
-        w.hosted
-            .terminate(EXT, &alice(), "never")
-            .await
-            .unwrap_err()
-            .status,
-        404
-    );
-}
-
-#[tokio::test]
-async fn a_refused_terminate_leaves_it_running() {
-    let store = Arc::new(HostedRecords::default());
-    let tmux = Arc::new(FakeTmux::default());
-    let w = World::over(store.clone(), tmux.clone(), Host::allowing());
-    let session = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::shell("s"))
-        .await
-        .unwrap();
-    let refusing = World::over(store, tmux.clone(), Host::refusing());
-    let refused = refusing
-        .hosted
-        .terminate(EXT, &alice(), "s")
-        .await
-        .unwrap_err();
-    assert_eq!(refused.status, 403);
-    assert!(tmux.has(&session.id));
-}
-
-#[tokio::test]
-async fn a_session_whose_process_exits_ends_exited() {
-    let w = World::new();
-    let session = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::agent("a"))
-        .await
-        .unwrap();
-    w.hosted.reconcile();
-    assert_eq!(
-        w.hosted.registry().find(EXT, "a").unwrap().session.state,
-        HostedState::Running,
-        "alive: nothing changes"
-    );
-    w.tmux.sessions.lock().unwrap().remove(&session.id);
-    w.hosted.reconcile();
-    let ended = w.hosted.registry().find(EXT, "a").unwrap().session;
-    assert_eq!(ended.state, HostedState::Ended);
-    assert_eq!(ended.end_reason, Some(EndReason::Exited));
-    assert_eq!(*w.cap.released.lock().unwrap(), 1);
-    w.hosted.reconcile();
-    assert_eq!(*w.cap.released.lock().unwrap(), 1, "ended once");
-}
-
-#[tokio::test]
-async fn a_restart_takes_back_the_live_sessions_with_their_starter() {
-    let w = World::new();
-    let alive = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::agent("alive"))
-        .await
-        .unwrap();
-    let gone = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::shell("gone"))
-        .await
-        .unwrap();
-    w.tmux.sessions.lock().unwrap().remove(&gone.id);
-
-    let after = w.restarted();
-    assert_eq!(after.ledger.hosted_live(), 2, "counted as soon as loaded");
-    after.hosted.restore();
-    let alive_now = after.hosted.registry().find(EXT, "alive").unwrap().session;
-    assert_eq!(alive_now.state, HostedState::Running);
-    assert_eq!(alive_now.started_by, Some(alice()));
-    assert_eq!(after.ledger.started_by(&alive.id), Some(alice()));
-    let gone_now = after.hosted.registry().find(EXT, "gone").unwrap().session;
-    assert_eq!(gone_now.state, HostedState::Ended);
-    assert_eq!(gone_now.end_reason, Some(EndReason::Exited));
-    assert_eq!(after.ledger.hosted_live(), 1);
-}
-
-#[tokio::test]
-async fn a_relaunch_publishes_the_folder_it_resolves_again_not_the_recorded_one() {
-    let w = World::new();
-    w.ended(OpenSession::shell("s")).await;
-    assert_eq!(
-        w.host.launches.lock().unwrap()[0].working_dir.as_deref(),
-        Some(w.home.path().to_str().unwrap())
-    );
-    // The daemon restarts with another home folder: the recorded one is stale.
-    let after = World::over(w.store.clone(), w.tmux.clone(), w.host.clone());
-    after.hosted.restore();
-
-    let session = after.hosted.relaunch(EXT, &bob(), "s").await.unwrap();
-
-    let launches = after.host.launches.lock().unwrap().clone();
-    let relaunched = launches.last().unwrap();
-    assert_eq!(
-        relaunched.working_dir.as_deref(),
-        Some(after.home.path().to_str().unwrap()),
-        "the folder resolved for this launch"
-    );
-    let created = after.tmux.created.lock().unwrap();
-    let (_, dir, _) = created
-        .iter()
-        .rev()
-        .find(|(n, _, _)| n == &session.id)
-        .unwrap();
-    assert_eq!(dir, after.home.path(), "tmux runs in the same folder");
-}
-
-#[tokio::test]
-async fn the_sweep_keeps_a_recorded_session_and_kills_any_other_of_the_prefix() {
-    let w = World::new();
-    let live = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::agent("live"))
-        .await
-        .unwrap();
-    let ended = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::shell("ended"))
-        .await
-        .unwrap();
-    w.hosted.terminate(EXT, &alice(), "ended").await.unwrap();
-    // Still in tmux though ended, and one nobody recorded.
-    for name in [ended.id.as_str(), "pdo-hosted-stray"] {
-        w.tmux
-            .sessions
-            .lock()
-            .unwrap()
-            .insert(name.to_string(), String::new());
-    }
-    let sweep = SweepOrphans::new(
-        w.tmux.clone(),
-        Arc::new(Owners {
-            facts: Default::default(),
-            unreadable: false,
-            ttls: SweepTtls {
-                node_run: std::time::Duration::ZERO,
-            },
-            asked: Default::default(),
-        }),
-        Arc::new(ReaperGauge::default()),
-    )
-    .with_hosted(w.hosted.registry().clone());
-    let tally = sweep
-        .run_with(SweepTtls {
-            node_run: std::time::Duration::ZERO,
-        })
-        .await
-        .unwrap();
-    assert_eq!(tally.killed, 2);
-    assert!(
-        w.tmux.has(&live.id),
-        "a recorded live session is never swept"
-    );
-    assert!(!w.tmux.has(&ended.id));
-    assert!(!w.tmux.has("pdo-hosted-stray"));
-}
-
-#[tokio::test]
-async fn terminated_while_it_is_launched_it_stays_ended_and_its_process_is_killed() {
-    use futures_util::FutureExt;
-    let w = World::new();
-    let hosted = w.hosted.clone();
-    *w.tmux.on_next_spawn.lock().unwrap() = Some(Box::new(move || {
-        let ended = hosted
-            .terminate(EXT, &alice(), "s")
-            .now_or_never()
-            .unwrap()
-            .unwrap();
-        assert_eq!(ended.end_reason, Some(EndReason::Terminated));
-    }));
-    let session = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::shell("s"))
-        .await
-        .unwrap();
-    assert_eq!(session.state, HostedState::Ended);
-    assert_eq!(session.end_reason, Some(EndReason::Terminated));
-    assert!(!w.tmux.has(&session.id), "its process is killed");
-    assert_eq!(w.ledger.hosted_live(), 0);
-    assert_eq!(
-        *w.cap.released.lock().unwrap(),
-        1,
-        "its slot given back once"
-    );
-    assert_eq!(
-        w.changes(),
-        [
-            (HostedState::Starting, None),
-            (HostedState::Ended, Some(EndReason::Terminated))
-        ],
-        "never `running` after `ended`"
-    );
-}
-
-#[tokio::test]
-async fn a_session_that_exited_keeps_its_reason_when_it_is_terminated() {
-    let w = World::new();
-    let session = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::shell("s"))
-        .await
-        .unwrap();
-    w.tmux.sessions.lock().unwrap().remove(&session.id);
-    w.hosted.reconcile();
-    let ended = w.hosted.terminate(EXT, &alice(), "s").await.unwrap();
-    assert_eq!(ended.end_reason, Some(EndReason::Exited));
-    assert_eq!(*w.cap.released.lock().unwrap(), 1);
-    let ends = w
-        .changes()
-        .into_iter()
-        .filter(|(state, _)| *state == HostedState::Ended)
-        .count();
-    assert_eq!(ends, 1, "ended once");
-}
-
 fn bob() -> Actor {
     Actor::Identified {
         namespace: "test".into(),
@@ -639,283 +126,236 @@ fn bob() -> Actor {
     }
 }
 
+/// The running session `key` of a daemon before the Runs de session.
+fn legacy(extension: &str, open: OpenSession) -> HostedRecord {
+    let id = format!("pdo-hosted-{}", open.key);
+    let mut record = HostedRecord::opening(&id, extension, &open, Path::new("/home/me"), "t");
+    record.opened_by(&alice(), "t");
+    record.run("t");
+    record
+}
+
+/// The same, ended.
+fn legacy_ended(open: OpenSession) -> HostedRecord {
+    let mut record = legacy(EXT, open);
+    record.end(EndReason::Exited, "t");
+    record
+}
+
 #[tokio::test]
-async fn a_relaunched_agent_resumes_its_conversation_with_who_relaunched_it() {
+async fn a_session_opens_as_a_run_once_its_operation_is_allowed_in_its_projet() {
     let w = World::new();
-    let open = OpenSession::agent("a")
+    let open = OpenSession::agent("n1")
         .in_project("p1")
         .with_config(HostedConfig::default().with_prompt("Bonjour"));
-    let ended = w.ended(open).await;
-    let conversation = w.store.load()[0].conversation_id.clone().unwrap();
-    assert!(w.last_script_of(&ended.id).contains(&conversation));
-    std::fs::remove_file(w.store.state_dir(&ended.id).join("primer.md")).unwrap();
-
-    let session = w.hosted.relaunch(EXT, &bob(), "a").await.unwrap();
+    let session = w.opened(open).await;
 
     assert_eq!(session.state, HostedState::Running);
-    assert_eq!(session.end_reason, None);
-    assert_eq!(session.started_by, Some(bob()));
-    assert_eq!(session.id, ended.id, "the same session");
-    let script = w.last_script_of(&session.id);
-    assert!(
-        script.contains(&format!("--resume '{conversation}'")),
-        "{script}"
-    );
-    assert!(!script.contains("--session-id"), "{script}");
-    assert!(
-        !script.contains("primer.md"),
-        "nothing is read again: {script}"
-    );
-    assert!(
-        !w.store.state_dir(&session.id).join("primer.md").exists(),
-        "no primer written for a resumed conversation"
-    );
-    assert_eq!(w.store.load()[0].conversation_id, Some(conversation));
-    let relaunch = w.host.asked().last().unwrap().clone();
-    assert_eq!(relaunch.verb, Verb::Action("relaunch".into()));
-    assert_eq!(relaunch.target.as_deref(), Some(session.id.as_str()));
-    assert_eq!(relaunch.projects, ["p1"]);
-    let launches = w.host.launches.lock().unwrap().clone();
-    assert_eq!(launches.len(), 2, "asked once per launch");
     assert_eq!(
-        launches.last().unwrap().started_by,
-        Some(bob()),
-        "the Contribution au lancement is asked for who relaunches"
+        (session.key.as_str(), session.extension.as_str()),
+        ("n1", EXT)
     );
+    assert_eq!(session.started_by, Some(alice()));
+    let run_id = session.run_id.clone().unwrap();
+    assert_eq!(w.runs.gestures(), [format!("open {run_id}")]);
+    let asked = w.host.asked();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].resource, ResourceKind::Session);
+    assert_eq!(asked[0].verb, Verb::Action("open".into()));
+    assert_eq!(asked[0].projects, ["p1"]);
     assert_eq!(
-        w.changes()[w.changes().len() - 2..],
+        w.changes(),
         [(HostedState::Starting, None), (HostedState::Running, None)]
     );
-    assert_eq!(w.ledger.started_by(&session.id), Some(bob()));
-    assert_eq!(w.ledger.hosted_live(), 1);
-}
-
-#[tokio::test]
-async fn an_agent_nobody_spoke_to_relaunches_on_a_new_conversation() {
-    let w = World::new();
-    let ended = w
-        .ended(OpenSession::agent("a").with_config(HostedConfig::default().with_prompt("Un")))
-        .await;
-    let before = w.store.load()[0].conversation_id.clone().unwrap();
-    w.harnesses.unwritten.lock().unwrap().push(before.clone());
-    w.hosted.relaunch(EXT, &alice(), "a").await.unwrap();
-    let after = w.store.load()[0].conversation_id.clone().unwrap();
-    assert_ne!(after, before);
-    let script = w.last_script_of(&ended.id);
-    assert!(!script.contains("--resume"), "{script}");
-    assert!(script.contains(&after), "{script}");
-    assert!(script.contains("primer.md"), "its prompt is read: {script}");
-}
-
-#[tokio::test]
-async fn a_relaunch_looks_for_its_conversation_where_its_claude_config_dir_moves_it() {
-    let w = World::new();
-    let ended = w.ended(OpenSession::agent("a")).await;
-    let conversation = w.store.load()[0].conversation_id.clone().unwrap();
-    w.host.contribution.lock().unwrap().env =
-        [(CLAUDE_CONFIG_DIR.to_string(), "/x".to_string())].into();
-
-    w.hosted.relaunch(EXT, &alice(), "a").await.unwrap();
-
-    assert_eq!(
-        *w.harnesses.looked_in.lock().unwrap(),
-        [Some(PathBuf::from("/x"))],
-        "looked for under the folder the relaunch runs with"
-    );
-    let script = w.last_script_of(&ended.id);
     assert!(
-        script.contains(&format!("--resume '{conversation}'")),
-        "{script}"
+        w.host
+            .events()
+            .iter()
+            .filter(|(_, e)| e["type"] == "hosted_session_changed")
+            .all(|(on_bus, _)| *on_bus),
+        "the changes ride the bus, hence /ws"
     );
-    assert!(script.contains("export CLAUDE_CONFIG_DIR="), "{script}");
+    assert!(w.store.load().is_empty(), "its Run keeps it, nothing else");
+    assert_eq!(w.hosted.registry().list(EXT), vec![session]);
 }
 
 #[tokio::test]
-async fn a_relaunched_shell_is_new_and_only_an_ended_session_relaunches() {
+async fn a_shell_a_blank_key_and_a_taken_key_open_nothing() {
     let w = World::new();
-    let shell = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::shell("s"))
-        .await
-        .unwrap();
-    let refused = w.hosted.relaunch(EXT, &alice(), "s").await.unwrap_err();
-    assert_eq!(refused.status, 409, "{refused}");
-    assert!(refused.message.contains("not ended"), "{refused}");
-    assert_eq!(
-        w.hosted
-            .relaunch(EXT, &alice(), "never")
-            .await
-            .unwrap_err()
-            .status,
-        404
-    );
-
-    w.hosted.terminate(EXT, &alice(), "s").await.unwrap();
-    let again = w.hosted.relaunch(EXT, &alice(), "s").await.unwrap();
-    assert_eq!(again.state, HostedState::Running);
-    assert_eq!(w.launches_of(&shell.id), 2);
-    assert!(w.last_script_of(&shell.id).contains("bash -i"));
-    assert!(w.tmux.has(&shell.id));
+    w.opened(OpenSession::agent("s")).await;
+    for (open, status, words) in [
+        (OpenSession::shell("sh"), 400, "a shell is no longer opened"),
+        (OpenSession::agent(" "), 400, "needs a key"),
+        (OpenSession::agent("s"), 409, "exists already"),
+    ] {
+        let refused = w.hosted.open(EXT, &alice(), open).await.unwrap_err();
+        assert_eq!(refused.status, status, "{refused}");
+        assert!(refused.message.contains(words), "{refused}");
+    }
+    assert_eq!(w.runs.gestures().len(), 1);
+    let me = alice();
+    let other = w.hosted.open("other", &me, OpenSession::agent("s"));
+    assert!(other.await.is_ok(), "a key is the extension's own");
 }
 
 #[tokio::test]
-async fn a_full_cap_or_a_refused_operation_relaunches_nothing() {
-    let store = Arc::new(HostedRecords::default());
-    let tmux = Arc::new(FakeTmux::default());
-    let w = World::over(store.clone(), tmux.clone(), Host::allowing());
-    let ended = w.ended(OpenSession::agent("a")).await;
-
-    *w.cap.full.lock().unwrap() = true;
-    let refused = w.hosted.relaunch(EXT, &alice(), "a").await.unwrap_err();
-    assert_eq!(refused.status, 409);
-    assert!(
-        refused.message.contains("session cap reached (2/2"),
-        "{refused}"
-    );
-    assert!(refused.message.contains("relaunched"), "{refused}");
-    assert_eq!(w.launches_of(&ended.id), 1);
-    assert_eq!(
-        w.host.launches.lock().unwrap().len(),
-        1,
-        "a refused relaunch asks the extensions nothing"
-    );
-    assert_eq!(
-        w.hosted.registry().find(EXT, "a").unwrap().session.state,
-        HostedState::Ended
-    );
-
-    let refusing = World::over(store, tmux, Host::refusing());
-    let refused = refusing
-        .hosted
-        .relaunch(EXT, &alice(), "a")
-        .await
-        .unwrap_err();
+async fn a_refused_open_opens_nothing() {
+    let w = World::with(Host::refusing());
+    let refused = w.hosted.open(EXT, &alice(), OpenSession::agent("s")).await;
+    let refused = refused.unwrap_err();
     assert_eq!(refused.status, 403);
-    assert_eq!(refusing.launches_of(&ended.id), 1);
+    assert!(refused.message.contains("admins only"), "{refused}");
+    assert!(w.runs.gestures().is_empty());
+    assert!(w.hosted.registry().all().is_empty());
+    assert!(w.host.events().is_empty());
 }
 
 #[tokio::test]
-async fn a_configuration_applies_at_the_next_relaunch_and_not_before() {
+async fn a_run_that_is_not_created_says_why_and_leaves_the_key_free() {
     let w = World::new();
-    let open = OpenSession::agent("a").with_config(HostedConfig::default().with_prompt("Un"));
-    let session = w.hosted.open(EXT, &alice(), open).await.unwrap();
-    let first = w.last_script_of(&session.id);
+    *w.runs.refuse_next.lock().unwrap() = Some(HostedRefusal::new(409, "a floor is imposed"));
+    let open = || OpenSession::agent("s").in_folder(HostedFolder::Path { path: "/w".into() });
+    let refused = w.hosted.open(EXT, &alice(), open()).await.unwrap_err();
+    assert_eq!(
+        (refused.status, refused.message.as_str()),
+        (409, "a floor is imposed")
+    );
+    assert_eq!(w.opened(open()).await.state, HostedState::Running);
 
-    let configured = w
-        .hosted
-        .configure(
-            EXT,
-            &alice(),
-            "a",
-            HostedConfig::default()
-                .with_model("opus")
-                .with_effort("high")
-                .with_prompt("Deux"),
-        )
-        .await
-        .unwrap();
-    assert_eq!(configured.config.model.as_deref(), Some("opus"));
-    assert_eq!(configured.state, HostedState::Running, "still running");
-    assert_eq!(w.launches_of(&session.id), 1, "not relaunched");
-    assert_eq!(w.last_script_of(&session.id), first);
+    assert_eq!(w.hosted.path_refused(), None);
+    *w.runs.path_refused.lock().unwrap() = Some("a floor is imposed".into());
     assert_eq!(
-        w.host.asked().last().unwrap().verb,
-        Verb::Action("configure".into())
+        w.hosted.path_refused().as_deref(),
+        Some("a floor is imposed")
     );
+}
+
+#[tokio::test]
+async fn a_session_without_a_place_waits_and_says_why() {
+    let w = World::new();
+    *w.runs.full.lock().unwrap() = true;
+    let session = w.opened(OpenSession::agent("a")).await;
+    assert_eq!(session.state, HostedState::Starting);
+    assert_eq!(session.waiting.unwrap().reason, "The machine is full");
+    assert!(
+        w.hosted.reconcile().is_empty(),
+        "without a process yet, it is not gone"
+    );
+}
+
+#[tokio::test]
+async fn terminate_reaches_its_run_and_keeps_its_record() {
+    let w = World::new();
+    let session = w.opened(OpenSession::agent("s").in_project("p1")).await;
+    let run_id = session.run_id.clone().unwrap();
+    let ended = w.hosted.terminate(EXT, &alice(), "s").await.unwrap();
+    assert_eq!(ended.end_reason, Some(EndReason::Terminated));
+    assert_eq!(w.runs.gestures()[1], format!("terminate {run_id}"));
+    let terminate = w.host.asked().last().unwrap().clone();
+    assert_eq!(terminate.verb, Verb::Action("terminate".into()));
+    assert_eq!(terminate.target.as_deref(), Some(session.id.as_str()));
+    assert_eq!(terminate.projects, ["p1"]);
+    assert_eq!(w.session("s"), ended);
+
+    let again = w.hosted.terminate(EXT, &alice(), "s").await.unwrap();
+    assert_eq!(again, ended, "an ended session is answered as it is");
+    assert_eq!(w.runs.gestures().len(), 2);
+    let never = w.hosted.terminate(EXT, &alice(), "never").await;
+    assert_eq!(never.unwrap_err().status, 404);
+}
+
+#[tokio::test]
+async fn a_refused_gesture_never_reaches_the_run() {
+    let refused = [
+        "terminate",
+        "relaunch",
+        "configure",
+        "type",
+        "zoom",
+        "forget",
+    ]
+    .map(|action| Verb::Action(action.into()));
+    let w = World::with(Host::refusing_verbs(&refused));
+    let id = w.opened(OpenSession::agent("s")).await.id;
+    let (h, me) = (&w.hosted, alice());
+    let config = HostedConfig::default();
+    for refusal in [
+        h.terminate(EXT, &me, "s").await.unwrap_err(),
+        h.relaunch(EXT, &me, "s").await.unwrap_err(),
+        h.configure(EXT, &me, "s", config).await.unwrap_err(),
+        h.type_text(EXT, &me, "s", "rm -rf").await.unwrap_err(),
+        h.zoom(EXT, &me, "s", 150).await.unwrap_err(),
+        h.forget(EXT, &me, "s").await.unwrap_err(),
+    ] {
+        assert_eq!(refusal.status, 403, "{refusal}");
+    }
+    assert_eq!(w.runs.gestures().len(), 1, "only its opening");
+    assert!(w.tmux.has(&id));
+    assert!(w.tmux.pasted_without_enter.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_run_of_a_session_whose_process_is_gone_is_told() {
+    let w = World::new();
+    let session = w.opened(OpenSession::agent("a")).await;
+    assert!(w.hosted.reconcile().is_empty(), "alive: nothing changes");
+    w.tmux.sessions.lock().unwrap().remove(&session.id);
+    assert_eq!(w.hosted.reconcile(), [session.run_id.unwrap()]);
     assert_eq!(
-        w.hosted
-            .registry()
-            .find(EXT, "a")
-            .unwrap()
-            .session
-            .config
-            .prompt
-            .as_deref(),
-        Some("Deux"),
-        "recorded"
+        w.session("a").state,
+        HostedState::Running,
+        "its Run ends it, not the watch"
     );
-    assert_eq!(
-        w.changes().last().map(|c| c.0),
-        Some(HostedState::Running),
-        "the change is published"
-    );
+}
+
+#[tokio::test]
+async fn a_relaunch_reaches_the_run_of_an_ended_session_only() {
+    let w = World::new();
+    let session = w.opened(OpenSession::agent("a").in_project("p1")).await;
+    let run_id = session.run_id.clone().unwrap();
+    let live = w.hosted.relaunch(EXT, &bob(), "a").await.unwrap_err();
+    assert_eq!(live.status, 409);
+    assert!(live.message.contains("not ended"), "{live}");
+    let never = w.hosted.relaunch(EXT, &bob(), "never").await;
+    assert_eq!(never.unwrap_err().status, 404);
 
     w.hosted.terminate(EXT, &alice(), "a").await.unwrap();
-    w.hosted.relaunch(EXT, &alice(), "a").await.unwrap();
-    let script = w.last_script_of(&session.id);
-    assert!(script.contains("--resume"), "{script}");
-    assert!(script.contains("opus"), "the new model: {script}");
-    assert!(script.contains("high"), "the new effort: {script}");
+    let again = w.hosted.relaunch(EXT, &bob(), "a").await.unwrap();
+    assert_eq!(again.id, session.id, "the same session");
+    assert_eq!(again.state, HostedState::Running);
+    assert_eq!(again.started_by, Some(bob()));
+    assert_eq!(
+        w.runs.gestures().last().unwrap(),
+        &format!("relaunch {run_id}")
+    );
+    let relaunch = w.host.asked().last().unwrap().clone();
+    assert_eq!(relaunch.verb, Verb::Action("relaunch".into()));
+    assert_eq!(relaunch.projects, ["p1"]);
 }
 
 #[tokio::test]
-async fn another_harness_starts_a_new_conversation_with_the_new_prompt() {
+async fn a_configuration_reaches_the_run_unless_its_harness_is_unknown() {
     let w = World::new();
-    let ended = w.ended(OpenSession::agent("a")).await;
-    let before = w.store.load()[0].conversation_id.clone().unwrap();
-    // Its conversation ran on another harness than the one it relaunches on.
-    w.hosted.registry().update(&ended.id, |r| {
-        r.harness = Some("elsewhere".into());
-        true
-    });
-    w.hosted
-        .configure(
-            EXT,
-            &alice(),
-            "a",
-            HostedConfig::default()
-                .on_harness("claude")
-                .with_prompt("Deux"),
-        )
-        .await
-        .unwrap();
-    w.hosted.relaunch(EXT, &alice(), "a").await.unwrap();
-    let after = w.store.load()[0].conversation_id.clone().unwrap();
-    assert_ne!(after, before, "a new conversation");
-    let script = w.last_script_of(&ended.id);
-    assert!(script.contains("--session-id"), "{script}");
-    assert!(script.contains(&after), "{script}");
-    assert!(!script.contains("--resume"), "{script}");
-    assert_eq!(
-        std::fs::read_to_string(w.store.state_dir(&ended.id).join("primer.md")).unwrap(),
-        "Deux"
+    w.opened(OpenSession::agent("a")).await;
+    let unknown = HostedConfig::default().on_harness("nope");
+    let refused = w.hosted.configure(EXT, &alice(), "a", unknown).await;
+    let refused = refused.unwrap_err();
+    assert_eq!(refused.status, 400, "{refused}");
+    assert!(
+        refused.message.contains("unknown harness `nope`"),
+        "{refused}"
     );
-    assert_eq!(w.store.load()[0].harness.as_deref(), Some("claude"));
-}
+    assert_eq!(w.session("a").config, HostedConfig::default());
 
-#[tokio::test]
-async fn a_shell_has_no_configuration_and_an_unknown_harness_is_refused() {
-    let w = World::new();
-    w.hosted
-        .open(EXT, &alice(), OpenSession::shell("s"))
-        .await
-        .unwrap();
-    let refused = w
-        .hosted
-        .configure(EXT, &alice(), "s", HostedConfig::default().with_model("x"))
-        .await
-        .unwrap_err();
-    assert_eq!(refused.status, 400, "{refused}");
-    w.hosted
-        .open(EXT, &alice(), OpenSession::agent("a"))
-        .await
-        .unwrap();
-    let refused = w
-        .hosted
-        .configure(
-            EXT,
-            &alice(),
-            "a",
-            HostedConfig::default().on_harness("nope"),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(refused.status, 400, "{refused}");
-    assert!(refused.message.contains("unknown harness"), "{refused}");
-    assert_eq!(
-        w.hosted.registry().find(EXT, "a").unwrap().session.config,
-        HostedConfig::default()
-    );
+    let config = HostedConfig::default()
+        .on_harness("claude")
+        .with_model("opus");
+    let configured = w.hosted.configure(EXT, &alice(), "a", config.clone()).await;
+    let configured = configured.unwrap();
+    assert_eq!(configured.config, config);
+    assert_eq!(configured.state, HostedState::Running, "still running");
+    let asked = w.host.asked().last().unwrap().clone();
+    assert_eq!(asked.verb, Verb::Action("configure".into()));
 }
 
 #[tokio::test]
@@ -969,25 +409,6 @@ async fn a_text_is_laid_in_the_input_without_enter_and_the_gesture_is_an_operati
 }
 
 #[tokio::test]
-async fn a_refused_text_is_not_laid() {
-    let store = Arc::new(HostedRecords::default());
-    let tmux = Arc::new(FakeTmux::default());
-    let w = World::over(store.clone(), tmux.clone(), Host::allowing());
-    w.hosted
-        .open(EXT, &alice(), OpenSession::shell("s"))
-        .await
-        .unwrap();
-    let refusing = World::over(store, tmux.clone(), Host::refusing());
-    let refused = refusing
-        .hosted
-        .type_text(EXT, &alice(), "s", "rm -rf")
-        .await
-        .unwrap_err();
-    assert_eq!(refused.status, 403);
-    assert!(tmux.pasted_without_enter.lock().unwrap().is_empty());
-}
-
-#[tokio::test]
 async fn the_artefacts_live_are_listed_read_published_kept_and_forgotten() {
     let w = World::new();
     let session = w
@@ -995,11 +416,8 @@ async fn the_artefacts_live_are_listed_read_published_kept_and_forgotten() {
         .open(EXT, &alice(), OpenSession::agent("a"))
         .await
         .unwrap();
-    let live = w.store.state_dir(&session.id).join("live");
-    let script = w.last_script_of(&session.id);
-    assert!(script.contains("PDO_LIVE_DIR"), "{script}");
-    assert!(script.contains(&*live.to_string_lossy()), "{script}");
-    assert!(live.is_dir(), "created before the launch");
+    let run_id = session.run_id.clone().unwrap();
+    let live = w.runs.live_dir(&run_id);
     assert!(w.hosted.live_artifacts(EXT, "a").unwrap().is_empty());
     assert_eq!(
         w.hosted.live_artifacts(EXT, "never").unwrap_err().status,
@@ -1070,6 +488,10 @@ async fn the_artefacts_live_are_listed_read_published_kept_and_forgotten() {
     let refused = w.hosted.forget(EXT, &alice(), "a").await.unwrap_err();
     assert_eq!(refused.status, 409, "a live session is not forgotten");
     w.hosted.terminate(EXT, &alice(), "a").await.unwrap();
+    *w.runs.refuse_next.lock().unwrap() = Some(HostedRefusal::new(409, "relaunched since"));
+    let kept = w.hosted.forget(EXT, &alice(), "a").await.unwrap_err();
+    assert_eq!(kept.message, "relaunched since");
+    assert_eq!(w.session("a").id, session.id, "its Run stays, so does it");
     let forgotten = w.hosted.forget(EXT, &alice(), "a").await.unwrap();
     assert_eq!(forgotten.id, session.id);
     assert_eq!(
@@ -1077,10 +499,10 @@ async fn the_artefacts_live_are_listed_read_published_kept_and_forgotten() {
         Verb::Action("forget".into())
     );
     assert!(w.hosted.registry().find(EXT, "a").is_none());
-    assert!(w.store.load().is_empty());
-    assert!(
-        !w.store.state_dir(&session.id).exists(),
-        "its state is erased"
+    assert_eq!(
+        w.runs.gestures().last().unwrap(),
+        &format!("forget {run_id}"),
+        "its Run is erased"
     );
     assert_eq!(w.hosted.live_artifacts(EXT, "a").unwrap_err().status, 404);
     assert!(w
@@ -1101,16 +523,16 @@ async fn the_artefacts_live_are_listed_read_published_kept_and_forgotten() {
 }
 
 #[tokio::test]
-async fn a_declared_wait_is_published_and_lifted_by_an_enter_after_typing() {
-    let w = World::new();
-    let session = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::agent("a").in_project("p1"))
-        .await
-        .unwrap();
+async fn a_wait_of_a_session_without_a_run_is_published_and_lifted_by_an_enter_after_typing() {
+    let session = legacy(EXT, OpenSession::agent("a").in_project("p1")).session;
+    let w = World::started_on(
+        vec![legacy(EXT, OpenSession::agent("a").in_project("p1"))],
+        &[&session.id],
+    );
     let declared = w
         .hosted
         .declare_wait(&alice(), &session.id, Some("Which DB?"))
+        .await
         .unwrap();
     assert_eq!(
         declared,
@@ -1126,6 +548,7 @@ async fn a_declared_wait_is_published_and_lifted_by_an_enter_after_typing() {
     assert_eq!(
         w.hosted
             .declare_wait(&alice(), &session.id, Some("Which DB?"))
+            .await
             .unwrap(),
         pdo_session::domain::declared_wait::DeclareOutcome::Noop
     );
@@ -1149,7 +572,10 @@ async fn a_declared_wait_is_published_and_lifted_by_an_enter_after_typing() {
     );
 
     // A text laid by the extension counts as typed: its Enter lifts.
-    w.hosted.declare_wait(&alice(), &session.id, None).unwrap();
+    w.hosted
+        .declare_wait(&alice(), &session.id, None)
+        .await
+        .unwrap();
     w.hosted.type_text(EXT, &alice(), "a", "oui").await.unwrap();
     lift.note_input(&bob(), &session.id, b"\r").await;
     assert_eq!(
@@ -1160,110 +586,153 @@ async fn a_declared_wait_is_published_and_lifted_by_an_enter_after_typing() {
 
 #[tokio::test]
 async fn a_wait_needs_a_running_hosted_session() {
-    let w = World::new();
-    assert_eq!(
-        w.hosted
-            .declare_wait(&alice(), "pdo-hosted-nobody", None)
-            .unwrap_err(),
-        HostedWaitError::NotFound
+    let gone = legacy(EXT, OpenSession::agent("gone"));
+    let ended = legacy_ended(OpenSession::agent("ended"));
+    let w = World::started_on(vec![gone.clone(), ended.clone()], &[ended.id()]);
+    for (id, why) in [
+        ("pdo-hosted-nobody", HostedWaitError::NotFound),
+        (gone.id(), HostedWaitError::NotRunning),
+        (ended.id(), HostedWaitError::NotRunning),
+    ] {
+        let refused = w.hosted.declare_wait(&alice(), id, None).await;
+        assert_eq!(refused.unwrap_err(), why, "{id}");
+    }
+    let w = World::with(Host::refusing());
+    let me = alice();
+    let refused = w.hosted.declare_wait(&me, "pdo-hosted-nobody", None);
+    let refused = refused.await.unwrap_err();
+    assert!(
+        matches!(refused, HostedWaitError::Refused(_)),
+        "{refused:?}"
     );
-    let session = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::agent("a"))
-        .await
-        .unwrap();
-    w.tmux.sessions.lock().unwrap().remove(&session.id);
-    assert_eq!(
-        w.hosted
-            .declare_wait(&alice(), &session.id, None)
-            .unwrap_err(),
-        HostedWaitError::NotRunning,
-        "its process is gone"
-    );
+}
+
+#[tokio::test]
+async fn a_daemon_takes_back_the_sessions_of_one_before_the_runs_de_session() {
+    let alive = legacy(EXT, OpenSession::agent("alive"));
+    let mut waits = legacy(EXT, OpenSession::agent("waits"));
+    waits.await_user(Some("?".into()), "t");
+    let gone = legacy(EXT, OpenSession::shell("gone"));
+    let orphan = legacy("uninstalled", OpenSession::agent("orphan"));
+    let records = vec![alive.clone(), waits.clone(), gone, orphan.clone()];
+    let w = World::started_on(records, &[alive.id(), waits.id(), orphan.id()]);
+    assert_eq!(w.ledger.hosted_live(), 4, "counted as soon as loaded");
+    w.hosted.restore();
+
+    assert_eq!(w.session("alive").state, HostedState::Running);
+    assert_eq!(w.session("alive").started_by, Some(alice()));
+    assert_eq!(w.ledger.started_by(alive.id()), Some(alice()));
+    assert_eq!(w.session("waits").state, HostedState::AwaitingUser);
+    assert_eq!(w.session("gone").end_reason, Some(EndReason::Exited));
+    let of_absent = w.hosted.registry().find("uninstalled", "orphan").unwrap();
+    assert_eq!(of_absent.session.end_reason, Some(EndReason::Terminated));
+    assert!(!w.tmux.has(orphan.id()), "its process is killed");
+    assert_eq!(w.ledger.hosted_live(), 2);
+}
+
+#[tokio::test]
+async fn a_session_without_a_run_ends_once_and_gives_its_place_back() {
+    let exits = legacy(EXT, OpenSession::agent("exits"));
+    let stopped = legacy(EXT, OpenSession::agent("stopped"));
+    let ids = [exits.id().to_string(), stopped.id().to_string()];
+    let w = World::started_on(vec![exits, stopped], &[&ids[0], &ids[1]]);
+    let ended = w.hosted.terminate(EXT, &alice(), "stopped").await.unwrap();
+    assert_eq!(ended.end_reason, Some(EndReason::Terminated));
+    assert!(!w.tmux.has(&ids[1]));
+    assert_eq!(*w.runs.freed.lock().unwrap(), 1);
+
+    w.tmux.sessions.lock().unwrap().remove(&ids[0]);
+    assert!(w.hosted.reconcile().is_empty(), "no Run is told");
+    assert_eq!(w.session("exits").end_reason, Some(EndReason::Exited));
     w.hosted.reconcile();
+    let again = w.hosted.terminate(EXT, &alice(), "exits").await.unwrap();
     assert_eq!(
-        w.hosted
-            .declare_wait(&alice(), &session.id, None)
-            .unwrap_err(),
-        HostedWaitError::NotRunning
+        again.end_reason,
+        Some(EndReason::Exited),
+        "it keeps its reason"
     );
-    let refusing = World::over(w.store.clone(), w.tmux.clone(), Host::refusing());
-    let other = refusing
-        .hosted
-        .declare_wait(&alice(), &session.id, None)
-        .unwrap_err();
-    assert!(matches!(other, HostedWaitError::Refused(_)), "{other:?}");
+    assert_eq!(*w.runs.freed.lock().unwrap(), 2, "once each");
 }
 
 #[tokio::test]
-async fn an_awaiting_session_is_taken_back_awaiting_after_a_restart() {
+async fn a_session_without_a_run_relaunches_as_a_run_under_its_key() {
+    let open = OpenSession::agent("a")
+        .in_project("p1")
+        .with_config(HostedConfig::default().with_model("opus"));
+    let mut record = legacy_ended(open);
+    record.zoom(150, "t").unwrap();
+    let old = record.id().to_string();
+    let shell = legacy_ended(OpenSession::shell("sh"));
+    let w = World::started_on(vec![record, shell], &[]);
+
+    *w.runs.refuse_next.lock().unwrap() = Some(HostedRefusal::new(409, "no"));
+    let refused = w.hosted.relaunch(EXT, &bob(), "a").await.unwrap_err();
+    assert_eq!(refused.message, "no");
+    assert_eq!(w.session("a").id, old, "it stays as it was");
+
+    let taken = w.hosted.relaunch(EXT, &bob(), "a").await.unwrap();
+    assert_ne!(taken.id, old);
+    assert!(taken.run_id.is_some());
+    assert_eq!(taken.state, HostedState::Running);
+    assert_eq!(taken.started_by, Some(bob()));
+    assert_eq!(taken.config.model.as_deref(), Some("opus"));
+    assert_eq!(taken.project.as_deref(), Some("p1"));
+    assert_eq!(taken.terminal_zoom, 150);
+    assert!(w.hosted.registry().by_id(&old).is_none());
+    assert_eq!(w.store.load().len(), 1, "only the shell is left");
+
+    let refused = w.hosted.relaunch(EXT, &bob(), "sh").await.unwrap_err();
+    assert_eq!(refused.status, 400, "{refused}");
+    assert!(refused.message.contains("shell"), "{refused}");
+}
+
+#[tokio::test]
+async fn the_sweep_keeps_a_recorded_session_and_kills_any_other_of_the_prefix() {
+    let live = legacy(EXT, OpenSession::agent("live"));
+    let ended = legacy_ended(OpenSession::agent("ended"));
+    let w = World::started_on(vec![live.clone(), ended.clone()], &[live.id()]);
+    // Still in tmux though ended, and one nobody recorded.
+    for name in [ended.id(), "pdo-hosted-stray"] {
+        w.tmux
+            .sessions
+            .lock()
+            .unwrap()
+            .insert(name.to_string(), String::new());
+    }
+    let sweep = SweepOrphans::new(
+        w.tmux.clone(),
+        Arc::new(Owners {
+            facts: Default::default(),
+            unreadable: false,
+            ttls: SweepTtls {
+                node_run: std::time::Duration::ZERO,
+            },
+            asked: Default::default(),
+        }),
+        Arc::new(ReaperGauge::default()),
+    )
+    .with_hosted(w.hosted.registry().clone());
+    let tally = sweep
+        .run_with(SweepTtls {
+            node_run: std::time::Duration::ZERO,
+        })
+        .await
+        .unwrap();
+    assert_eq!(tally.killed, 2);
+    assert!(
+        w.tmux.has(live.id()),
+        "a recorded live session is never swept"
+    );
+    assert!(!w.tmux.has(ended.id()));
+    assert!(!w.tmux.has("pdo-hosted-stray"));
+}
+
+#[tokio::test]
+async fn the_zoom_of_a_session_is_an_operation_recorded_and_published() {
     let w = World::new();
     let session = w
         .hosted
-        .open(EXT, &alice(), OpenSession::agent("a"))
-        .await
-        .unwrap();
-    w.hosted
-        .declare_wait(&alice(), &session.id, Some("?"))
-        .unwrap();
-    let after = w.restarted();
-    after.hosted.restore();
-    assert_eq!(
-        after
-            .hosted
-            .registry()
-            .find(EXT, "a")
-            .unwrap()
-            .session
-            .state,
-        HostedState::AwaitingUser
-    );
-}
-
-#[tokio::test]
-async fn the_sessions_of_an_absent_extension_are_terminated_at_restart_and_kept() {
-    let w = World::new();
-    let gone = w
-        .hosted
-        .open("uninstalled", &alice(), OpenSession::agent("a"))
-        .await
-        .unwrap();
-    let kept = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::shell("s"))
-        .await
-        .unwrap();
-    let after = w.restarted();
-    after.hosted.restore();
-    let record = after
-        .hosted
-        .registry()
-        .find("uninstalled", "a")
-        .unwrap()
-        .session;
-    assert_eq!(record.state, HostedState::Ended);
-    assert_eq!(record.end_reason, Some(EndReason::Terminated));
-    assert!(!after.tmux.has(&gone.id), "its process is killed");
-    assert_eq!(
-        after
-            .hosted
-            .registry()
-            .find(EXT, "s")
-            .unwrap()
-            .session
-            .state,
-        HostedState::Running
-    );
-    assert!(after.tmux.has(&kept.id));
-    assert_eq!(after.ledger.hosted_live(), 1);
-}
-
-#[tokio::test]
-async fn the_zoom_of_a_session_is_an_operation_recorded_published_and_kept_after_a_restart() {
-    let w = World::new();
-    let session = w
-        .hosted
-        .open(EXT, &alice(), OpenSession::shell("s"))
+        .open(EXT, &alice(), OpenSession::agent("s"))
         .await
         .unwrap();
     assert_eq!(session.terminal_zoom, 100, "a new session is at 100 %");
@@ -1282,7 +751,7 @@ async fn the_zoom_of_a_session_is_an_operation_recorded_published_and_kept_after
         .next_back()
         .unwrap();
     assert_eq!(published.session.terminal_zoom, 150, "every Poste follows");
-    assert_eq!(w.store.load()[0].session.terminal_zoom, 150, "recorded");
+    assert_eq!(w.session("s").terminal_zoom, 150, "recorded");
     assert_eq!(w.hosted.zoom_of(&alice(), &session.id), Ok(Some(150)));
     assert_eq!(
         w.hosted.zoom_of(&alice(), "pdo-run1-impl-iter-1"),
@@ -1292,25 +761,17 @@ async fn the_zoom_of_a_session_is_an_operation_recorded_published_and_kept_after
 
     // From any Poste, by its name; an ended session keeps its zoom.
     w.hosted.terminate(EXT, &alice(), "s").await.unwrap();
-    let by_id = w.hosted.zoom_by_id(&bob(), &session.id, 75).unwrap();
+    let by_id = w.hosted.zoom_by_id(&bob(), &session.id, 75).await.unwrap();
     assert_eq!(by_id.terminal_zoom, 75);
     assert_eq!(by_id.state, HostedState::Ended);
-
-    let restarted = w.restarted();
-    assert_eq!(
-        restarted.hosted.zoom_of(&alice(), &session.id),
-        Ok(Some(75))
-    );
 }
 
 #[tokio::test]
 async fn a_zoom_out_of_range_or_refused_changes_nothing() {
-    let store = Arc::new(HostedRecords::default());
-    let tmux = Arc::new(FakeTmux::default());
-    let w = World::over(store.clone(), tmux.clone(), Host::allowing());
+    let w = World::new();
     let session = w
         .hosted
-        .open(EXT, &alice(), OpenSession::shell("s"))
+        .open(EXT, &alice(), OpenSession::agent("s"))
         .await
         .unwrap();
     for zoom in [0, 49, 201] {
@@ -1318,7 +779,7 @@ async fn a_zoom_out_of_range_or_refused_changes_nothing() {
         assert_eq!(refused.status, 400, "{zoom}");
     }
     assert!(matches!(
-        w.hosted.zoom_by_id(&alice(), &session.id, 300),
+        w.hosted.zoom_by_id(&alice(), &session.id, 300).await,
         Err(HostedZoomError::OutOfRange(_))
     ));
     assert_eq!(
@@ -1339,53 +800,28 @@ async fn a_zoom_out_of_range_or_refused_changes_nothing() {
         404
     );
     assert!(matches!(
-        w.hosted.zoom_by_id(&alice(), "pdo-hosted-none", 100),
+        w.hosted.zoom_by_id(&alice(), "pdo-hosted-none", 100).await,
         Err(HostedZoomError::NotFound(_))
     ));
 
-    let refusing = World::over(store, tmux, Host::refusing());
+    let w = World::with(Host::refusing());
+    let refused = w.hosted.zoom_by_id(&alice(), "pdo-hosted-none", 999).await;
     assert!(
-        matches!(
-            refusing.hosted.zoom_by_id(&alice(), "pdo-hosted-none", 999),
-            Err(HostedZoomError::Refused(_))
-        ),
+        matches!(refused, Err(HostedZoomError::Refused(_))),
         "a refused caller learns nothing of the session, nor of its zoom"
     );
-    assert_eq!(
-        refusing
-            .hosted
-            .zoom(EXT, &alice(), "s", 150)
-            .await
-            .unwrap_err()
-            .status,
-        403
-    );
-    assert!(matches!(
-        refusing.hosted.zoom_by_id(&alice(), &session.id, 150),
-        Err(HostedZoomError::Refused(_))
-    ));
+    let w = World::with(Host::refusing_verbs(&[Verb::Read]));
+    let id = w.opened(OpenSession::agent("s")).await.id;
     assert!(
-        refusing.hosted.zoom_of(&alice(), &session.id).is_err(),
+        w.hosted.zoom_of(&alice(), &id).is_err(),
         "who may not read the session does not read its zoom"
-    );
-    assert_eq!(
-        refusing
-            .hosted
-            .registry()
-            .find(EXT, "s")
-            .unwrap()
-            .session
-            .terminal_zoom,
-        100
     );
 }
 
 #[tokio::test]
 async fn the_detail_reads_and_drives_a_session_by_its_id_with_the_extensions_gestures() {
     use pdo_session::domain::hosted::HostedSessionEventKind::*;
-    let store = Arc::new(HostedRecords::default());
-    let tmux = Arc::new(FakeTmux::default());
-    let w = World::over(store.clone(), tmux.clone(), Host::allowing());
+    let w = World::new();
     let session = w
         .hosted
         .open(EXT, &alice(), OpenSession::agent("a"))
@@ -1408,7 +844,7 @@ async fn the_detail_reads_and_drives_a_session_by_its_id_with_the_extensions_ges
         Verb::Action("configure".into())
     );
 
-    let ended = w.hosted.terminate_by_id(&bob(), id).unwrap();
+    let ended = w.hosted.terminate_by_id(&bob(), id).await.unwrap();
     assert_eq!(ended.state, HostedState::Ended);
     assert_eq!(ended.end_reason, Some(EndReason::Terminated));
     assert_eq!(
@@ -1432,7 +868,7 @@ async fn the_detail_reads_and_drives_a_session_by_its_id_with_the_extensions_ges
     assert_eq!(events[0].by, Some(alice()));
     assert_eq!(events[3].by, Some(bob()), "terminated by bob");
 
-    let live = w.store.state_dir(id).join("live");
+    let live = w.runs.live_dir(session.run_id.as_deref().unwrap());
     std::fs::write(live.join("progress.md"), "# 50 %").unwrap();
     let listed = w.hosted.live_by_id(&alice(), id).unwrap();
     assert_eq!(listed[0].path, "progress.md");
@@ -1461,86 +897,23 @@ async fn the_detail_reads_and_drives_a_session_by_its_id_with_the_extensions_ges
             .unwrap_err(),
         w.hosted
             .terminate_by_id(&alice(), "pdo-hosted-none")
+            .await
             .unwrap_err(),
     ] {
         assert_eq!(unknown.status(), 404);
     }
 
-    let refusing = World::over(store, tmux, Host::refusing());
+    let w = World::with(Host::refusing());
+    let none = "pdo-hosted-none";
     for refused in [
-        refusing.hosted.read_by_id(&alice(), id).unwrap_err(),
-        refusing.hosted.events_by_id(&alice(), id).unwrap_err(),
-        refusing.hosted.live_by_id(&alice(), id).unwrap_err(),
-        refusing.hosted.terminate_by_id(&alice(), id).unwrap_err(),
-        refusing
-            .hosted
-            .terminate_by_id(&alice(), "pdo-hosted-none")
-            .unwrap_err(),
-        refusing
-            .hosted
-            .read_by_id(&alice(), "pdo-hosted-none")
-            .unwrap_err(),
+        w.hosted.read_by_id(&alice(), none).unwrap_err(),
+        w.hosted.events_by_id(&alice(), none).unwrap_err(),
+        w.hosted.live_by_id(&alice(), none).unwrap_err(),
+        w.hosted.terminate_by_id(&alice(), none).await.unwrap_err(),
     ] {
         assert!(
             matches!(refused, HostedByIdError::Refused(_)),
             "a refused caller learns nothing: {refused:?}"
         );
     }
-    assert_eq!(
-        refusing.hosted.registry().by_id(id).unwrap().session.state,
-        HostedState::Running,
-        "a refused terminate leaves it running"
-    );
-}
-
-#[tokio::test]
-async fn an_agent_named_no_harness_runs_on_the_chain_of_who_opens_and_relaunches_it() {
-    // CORE-381: the Projet it works in, then the Défaut of the Actor who opens
-    // it, then the instance — model and effort included.
-    let w = World::new();
-    *w.harnesses.chain.lock().unwrap() = (Some("claude-haiku-5-5".into()), Some("high".into()));
-    let folder = tempfile::tempdir().unwrap();
-    let open = in_folder(OpenSession::agent("chained"), folder.path()).in_project("p1");
-
-    let session = w.hosted.open(EXT, &alice(), open).await.unwrap();
-
-    let (_, script) = w.script_of(&session.id);
-    assert!(script.contains("claude-haiku-5-5"), "{script}");
-    assert!(script.contains("high"), "{script}");
-    assert_eq!(
-        w.harnesses.chain_asked.lock().unwrap().clone(),
-        vec![(Some("p1".to_string()), alice())]
-    );
-
-    // Relaunched by Bob: his chain, read again.
-    *w.harnesses.chain.lock().unwrap() = (Some("opus".into()), None);
-    w.hosted.terminate(EXT, &alice(), "chained").await.unwrap();
-    w.hosted.relaunch(EXT, &bob(), "chained").await.unwrap();
-    let script = w.last_script_of(&session.id);
-    assert!(script.contains("opus"), "{script}");
-    assert_eq!(
-        w.harnesses.chain_asked.lock().unwrap().last().cloned(),
-        Some((Some("p1".to_string()), bob()))
-    );
-}
-
-#[tokio::test]
-async fn an_extension_naming_its_agent_keeps_it_whole_and_the_chain_is_not_asked() {
-    let w = World::new();
-    *w.harnesses.chain.lock().unwrap() = (Some("chain-model".into()), Some("low".into()));
-    let folder = tempfile::tempdir().unwrap();
-    let named = in_folder(OpenSession::agent("named"), folder.path())
-        .with_config(HostedConfig::default().on_harness("claude"));
-    let session = w.hosted.open(EXT, &alice(), named).await.unwrap();
-    let (_, script) = w.script_of(&session.id);
-    assert!(!script.contains("chain-model"), "{script}");
-
-    // A model without a harness: today's rule, never mixed with the chain's.
-    let modelled = in_folder(OpenSession::agent("modelled"), folder.path())
-        .with_config(HostedConfig::default().with_model("own-model"));
-    let session = w.hosted.open(EXT, &alice(), modelled).await.unwrap();
-    let (_, script) = w.script_of(&session.id);
-    assert!(script.contains("own-model"), "{script}");
-    assert!(!script.contains("chain-model"), "{script}");
-    assert!(w.harnesses.chain_asked.lock().unwrap().is_empty());
 }

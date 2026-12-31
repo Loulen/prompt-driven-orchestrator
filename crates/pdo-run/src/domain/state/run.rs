@@ -340,6 +340,10 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub parent_node_id: Option<String>,
+    /// What a Run de session was opened with; `None` for any other Run.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub session: Option<Box<crate::domain::session_run::SessionRun>>,
     /// The Projet the Run was launched in (ADR-0087): chosen at launch, or
     /// inherited from the parent Run, frozen into `RunStarted` and never
     /// recomputed. `None` for a Run launched in no Projet. The Projet of
@@ -361,18 +365,14 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub pipeline_version: Option<pdo_pipeline::domain::version::PipelineVersionRef>,
-    /// Cumulative count of `NodeStarted` events for this Run — i.e. how many
-    /// Claude Code NodeRun sessions it spawned (issue #100). A **raw** count,
-    /// not deduplicated by `(node, iter)`: a legal re-spawn at the same
-    /// `(node, iter)` (restart/recovery) counts again, so this is always ≥ the
-    /// number of distinct iterations shown. The Pipeline Manager emits no
-    /// `NodeStarted`, so it is excluded by construction.
     /// Sent review comments (#750, ADR-0067 §2), in send order, with their
     /// replies and resolution state. Folded from `review_comment_*` events; drafts
-    /// never reach here (browser-only). Empty — and byte-identically absent — for
-    /// every Run nobody reviewed.
+    /// never reach here (browser-only). Absent for every Run nobody reviewed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub review_comments: Vec<crate::domain::review_comment::ReviewComment>,
+    /// How many `NodeStarted` this Run logged (issue #100): a **raw** count, a
+    /// re-spawn at the same `(node, iter)` counts again. The Pipeline Manager
+    /// emits none.
     #[serde(default)]
     pub sessions_spawned: u64,
     /// Lines changed for the Run (issue #100). `None` (not `Some(0)`) when the

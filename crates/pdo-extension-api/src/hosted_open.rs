@@ -24,7 +24,6 @@ pub enum HostedFolder {
     /// The primary repository of the session's Projet.
     ProjectRepo,
     /// The home folder of the daemon's user.
-    #[default]
     Home,
     /// A copy of a repository of the session's Projet, on a branch of its own
     /// (contract 1.13).
@@ -39,6 +38,11 @@ pub enum HostedFolder {
     },
     /// An empty folder of its own, without repository (contract 1.13).
     Empty,
+    /// None chosen (contract 1.13): [`ProjectRepo`](Self::ProjectRepo) in a
+    /// Projet that has a repository, else [`Home`](Self::Home). The session
+    /// opened says which.
+    #[default]
+    Unset,
 }
 
 impl HostedFolder {
@@ -90,13 +94,14 @@ pub struct OpenSession {
 }
 
 impl OpenSession {
-    /// An agent session `key`, on the instance's defaults, in the home folder,
-    /// in no Projet.
+    /// An agent session `key`, on the instance's defaults, in no Projet; in the
+    /// home folder unless another is chosen, or a Projet gives its own
+    /// ([`HostedFolder::Unset`]).
     pub fn agent(key: impl Into<String>) -> Self {
         Self::of(key, HostedKind::Agent)
     }
 
-    /// A shell `key`, in the home folder, in no Projet: refused since contract
+    /// A shell `key`, in no Projet: refused since contract
     /// 1.13, a session is the work of an agent.
     pub fn shell(key: impl Into<String>) -> Self {
         Self::of(key, HostedKind::Shell)
@@ -156,6 +161,10 @@ mod tests {
                 serde_json::json!({"kind": "repository_copy", "repository": "/r"}),
             ),
             (HostedFolder::Empty, serde_json::json!({"kind": "empty"})),
+            (
+                HostedFolder::default(),
+                serde_json::json!({"kind": "unset"}),
+            ),
         ] {
             assert_eq!(serde_json::to_value(&folder).unwrap(), json);
             assert_eq!(

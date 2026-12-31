@@ -195,7 +195,11 @@ pub(super) async fn run_started(state: &Runs, frozen: Frozen<'_>) -> Started {
     // bank never reaches this Run (its content is snapshotted below). Written only
     // when non-empty so a Run selecting nothing keeps the historical payload shape.
     // An id the bank does not know is a warning on the Run, never a refusal.
-    let frozen_skills = {
+    // A Run de session receives none: its agent reads what its extension says.
+    let frozen_skills = if let Some(session) = &req.session {
+        run_payload[crate::domain::session_run::SESSION] = serde_json::json!(session);
+        Vec::new()
+    } else {
         let instance_skills = defaults.skills.clone();
         let project_skills = project_skills(state, project).await.unwrap_or_default();
         let bank = state.skills.bank_names().await;

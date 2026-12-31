@@ -158,6 +158,7 @@ fn request(fire: RunFromTrigger) -> CreateRunRequest {
         trigger_editor: trigger.last_editor.clone(),
         // A Trigger's Run says where it comes from by `triggered_by`.
         provenance: None,
+        session: None,
     }
 }
 

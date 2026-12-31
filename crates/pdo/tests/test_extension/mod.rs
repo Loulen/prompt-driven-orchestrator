@@ -153,14 +153,15 @@
 //!   …/<key>/config`, `PUT …/<key>/zoom`, `POST …/<key>/type` and `POST
 //!   …/<key>/forget` relaunch, configure, zoom, type into and forget it, `GET
 //!   …/<key>/live[/<path>]` lists and reads its Artefacts live. Its page, at
-//!   the path `hosted` (`#/ext/test/topbar/end/hosted`), opens the shell
-//!   `demo` (`hosted/agent`: the agent `demo-agent`) and shows it with the
-//!   core's exported terminal, and its detail composed of the core's bricks
+//!   the path `hosted` (`#/ext/test/topbar/end/hosted`), opens one, with where
+//!   it works and in which Projet, and lists them; `hosted/<key>` shows one
+//!   (`hosted/agent`: the agent `demo-agent`, opened on the first visit) with
+//!   the core's exported terminal, and its detail composed of the core's bricks
 //!   in a 400 px drawer (API 0.19). The page's icon carries a counter (`GET
 //!   /ext/test/counter`): the live sessions the caller started, accented
 //!   while one waits. A Session hébergée gets a `PDO_TOKEN`
-//!   naming who started it, which `identify` recognises, so a `pdo` typed in
-//!   a hosted shell acts as that Actor.
+//!   naming who started it, which `identify` recognises, so its `pdo`
+//!   acts as that Actor.
 //! - **`Host::write_to_node`** / **`node_link`** (API 0.23,
 //!   `node_write.rs`): `POST /ext/test/runs/<id>/nodes/<node>/write`
 //!   (`{"text", "iter"?}`) answers a Node that waits for a person on behalf

@@ -95,6 +95,7 @@ pub mod run_worktrees;
 pub mod runner_loss;
 pub mod scheduler;
 pub mod secret_request;
+pub mod session_run;
 pub mod set_aside;
 pub mod stall_cause;
 pub mod state;

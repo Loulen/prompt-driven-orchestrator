@@ -90,7 +90,7 @@ fn named_secondaries(req: &CreateRunRequest) -> impl Iterator<Item = &str> {
 
 /// Whether `project` holds `repo`, under any of its spellings (`/repo/` and
 /// `/repo/.` stand for `/repo`).
-fn holds(project: &Project, repo: &str) -> bool {
+pub(super) fn holds(project: &Project, repo: &str) -> bool {
     member_spellings(repo)
         .iter()
         .any(|spelling| project.has_member(spelling))

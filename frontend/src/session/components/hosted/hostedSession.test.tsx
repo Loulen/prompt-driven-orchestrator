@@ -378,6 +378,35 @@ describe("what a session is, its configuration, its events", () => {
     expect(info).toHaveTextContent("Driving");
   });
 
+  it("says what the folder of its own holds", async () => {
+    const own = { cwd: "/r/.pdo/runs/r1/worktree", run_id: "r1" };
+    for (const [folder, label] of [
+      [{ kind: "repository_copy", repository: "/work/shop", branch: "develop" }, "A copy of shop, from develop"],
+      [{ kind: "project_repo" }, "A copy of its project's repository"],
+      [{ kind: "home" }, "An empty folder"],
+      [{ kind: "empty" }, "An empty folder"],
+    ] as const) {
+      api.fetchHostedSession.mockResolvedValue(hosted({ ...own, folder }));
+      const { unmount } = render(<SessionInfo session={ID} />);
+      await waitFor(() => expect(screen.getByTestId("hosted-session-info")).toHaveTextContent(label));
+      unmount();
+    }
+  });
+
+  it("says why it waits for a place, with the way to one", async () => {
+    const waiting = { reason: "Every Runner is full.", remedy: "Add one.", link: "#/runners", link_label: "Open Runners" };
+    api.fetchHostedSession.mockResolvedValue(hosted({ state: "starting", waiting }));
+    render(<SessionWaiting session={ID} />);
+    const banner = await screen.findByTestId("hosted-session-waiting-place");
+    expect(banner).toHaveTextContent("Waiting for a place");
+    expect(banner).toHaveTextContent("Every Runner is full. Add one.");
+    fireEvent.click(screen.getByText("Open Runners"));
+    expect(window.location.hash).toBe("#/runners");
+    window.location.hash = "";
+    emit({ type: "hosted_session_changed", session: { ...hosted(), state: "running", updated_at: new Date().toISOString() } });
+    expect(screen.queryByTestId("hosted-session-waiting-place")).toBeNull();
+  });
+
   it("changes the initial prompt for the next relaunch; a shell says it has none", async () => {
     api.configureHostedSession.mockImplementation(async (_id: string, config: HostedSession["config"]) => hosted({ config }));
     const { unmount } = render(<SessionConfig session={ID} />);

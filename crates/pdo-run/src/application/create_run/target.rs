@@ -246,6 +246,8 @@ pub(crate) struct Launchable {
     pub pipeline_path: PathBuf,
     /// The version that file is (ADR-0088); `None` outside the registry.
     pub version: Option<PipelineVersionRef>,
+    /// The YAML itself, for a pipeline no file holds (a Run de session's).
+    pub written: Option<String>,
 }
 
 /// The version of the registry pipeline the request names: the last one,
@@ -267,6 +269,9 @@ pub(super) async fn version_of(state: &Runs, req: &CreateRunRequest) -> Option<P
 /// cost cap whose `$var` does not resolve to a positive amount, a required
 /// prompt missing.
 pub(crate) fn load_pipeline(state: &Runs, req: &CreateRunRequest) -> Result<Launchable, Refusal> {
+    if let Some(session) = &req.session {
+        return super::session::launchable(session);
+    }
     let (yaml, pipeline_path) = if let Some(ref pipeline_id) = req.pipeline_id {
         let path = resolve_pipeline_path(&state.repo_root, pipeline_id);
         match std::fs::read_to_string(&path) {
@@ -346,5 +351,6 @@ pub(crate) fn load_pipeline(state: &Runs, req: &CreateRunRequest) -> Result<Laun
         pipeline,
         pipeline_path,
         version: None,
+        written: None,
     })
 }

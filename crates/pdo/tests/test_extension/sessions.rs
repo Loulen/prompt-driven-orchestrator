@@ -1,12 +1,14 @@
 //! The Sessions hébergées of the test extension (API 0.19): the core's
 //! fixture for the Host's `open_session`, `hosted_session`, `hosted_sessions`,
 //! `terminate_session`, `relaunch_session`, `configure_session`,
-//! `zoom_session`, `type_in_session`, `forget_session`, `live_artifacts` and
+//! `zoom_session`, `hosted_path_refused`, `type_in_session`, `forget_session`, `live_artifacts` and
 //! `live_artifact`.
 //!
 //! - `POST /ext/test/sessions` opens one on behalf of the caller (the body is
-//!   an [`OpenSession`]: `{"key", "kind": "agent"|"shell", "config"?,
-//!   "folder"?, "project"?, "pilot_guard"?}`) and answers the session (`201`) or the
+//!   an [`OpenSession`]: `{"key", "kind": "agent", "config"?, "folder"?,
+//!   "project"?, "pilot_guard"?}`, the `folder` one of `{"kind": "home"}`,
+//!   `{"kind": "project_repo"}`, `{"kind": "path", "path"}`, `{"kind":
+//!   "repository_copy", "repository"?, "branch"?}`, `{"kind": "empty"}`) and answers the session (`201`) or the
 //!   refusal: the core's body for a refused Operation (`operation_refused`,
 //!   its `reason` and `sentence`), `{"error"}` with its status otherwise;
 //! - `GET /ext/test/sessions` lists them, `GET /ext/test/sessions/<key>`
@@ -21,13 +23,15 @@
 //! - `GET /ext/test/sessions/<key>/live` lists its Artefacts live (`404` for
 //!   a key it never gave), `GET /ext/test/sessions/<key>/live/<path>` reads
 //!   one;
+//! - `GET /ext/test/session-folders` answers `{"path_refused"}`: why no session
+//!   opens in a folder of the machine now, `null` when one can;
 //! - `GET /ext/test/counter` is the counter of the test page's icon
 //!   ([`counter_of`]): the live sessions the caller started, accented while
 //!   one waits for a person.
 //!
 //! A Session hébergée gets, in its environment, a `PDO_TOKEN` naming who
 //! started it ([`token_of`]), which the test extension identifies
-//! ([`identify`]): a `pdo` typed in a hosted shell acts as that Actor.
+//! ([`identify`]): its `pdo` acts as that Actor.
 
 use pdo::extension_api::axum::extract::Path;
 use pdo::extension_api::axum::http::StatusCode;
@@ -224,7 +228,8 @@ pub fn counter_of(sessions: &[HostedSession], actor: &Actor) -> PageCounter {
 }
 
 fn sessions(creation: Creation) -> Router {
-    let (open, list, read, terminate, count) = (
+    let (open, list, read, terminate, count, folders) = (
+        creation.clone(),
         creation.clone(),
         creation.clone(),
         creation.clone(),
@@ -232,6 +237,13 @@ fn sessions(creation: Creation) -> Router {
         creation,
     );
     Router::new()
+        .route(
+            "/session-folders",
+            get(move || {
+                let refused = folders.host().and_then(|h| h.hosted_path_refused());
+                async move { Json(json!({ "path_refused": refused })) }
+            }),
+        )
         .route(
             "/counter",
             get(move |Extension(actor): Extension<Actor>| {

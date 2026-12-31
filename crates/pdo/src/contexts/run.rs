@@ -110,6 +110,7 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
             managers: Arc::new(RunnerManagerSessions(runners.clone())),
             runners,
             sessions: w.session.ledger().clone(),
+            session_records: w.session.hosted().registry().clone(),
             waits: Arc::new(SessionWaits(w.session.clone())),
             projects: Arc::new(WorkspaceProjects(w.workspace.clone())),
             skills: Arc::new(ContextSkills(w.skills.clone())),

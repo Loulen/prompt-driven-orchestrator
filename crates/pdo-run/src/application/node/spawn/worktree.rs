@@ -30,6 +30,23 @@ pub(super) struct Worktree {
         Option<pdo_workspace::domain::provisioning::ProvisioningPlan>,
 }
 
+impl Worktree {
+    /// Where the agent of a Run de session works: `working_dir` as it is.
+    pub(super) fn of_session(working_dir: PathBuf, no_repo: bool) -> Self {
+        Self {
+            working_dir,
+            has_sub_worktree: false,
+            no_repo,
+            orphan_to_reap: None,
+            spawn_base_sha: None,
+            reused_sub_worktree: false,
+            interrupted_git_ops: Vec::new(),
+            node_provisioning: Default::default(),
+            node_provisioning_plan: None,
+        }
+    }
+}
+
 pub(super) async fn prepare(
     deps: SpawnDeps<'_>,
     spawn_ctx: &SpawnContext<'_>,

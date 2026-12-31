@@ -85,11 +85,13 @@ pub(crate) async fn follow_turn(
         super::turn_resume::lift_resumed_turn(state, probes, run, node_id, iter, harness).await;
         return;
     }
-    let interactive = run
-        .nodes
-        .get(node_id)
-        .and_then(|n| n.iterations.iter().find(|i| i.iter == iter))
-        .is_some_and(|i| i.interactive);
+    // Nor does a session wait because its turn ended.
+    let interactive = run.session.is_none()
+        && run
+            .nodes
+            .get(node_id)
+            .and_then(|n| n.iterations.iter().find(|i| i.iter == iter))
+            .is_some_and(|i| i.interactive);
     if assess_swept_turn_end(probes, events, node_id, iter, interactive, harness, now) {
         state
             .waits

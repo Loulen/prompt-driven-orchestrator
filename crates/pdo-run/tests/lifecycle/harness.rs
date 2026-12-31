@@ -399,6 +399,7 @@ pub async fn build_with(
                 ),
             ),
             runners,
+            session_records: Arc::new(NoSessionRecords),
             waits: Arc::new(NoWaits),
             projects: Arc::new(NoProjects),
             skills: Arc::new(NoSkills),
@@ -490,4 +491,18 @@ pub async fn append_event(state: &TestState, event: &Event) -> anyhow::Result<()
 /// Every event of `run_id`, in append order.
 pub async fn load_events(db: &sqlx::SqlitePool, run_id: &str) -> anyhow::Result<Vec<Event>> {
     sqlite_event_store::load(db, run_id).await
+}
+
+/// No session is executed by a Run.
+struct NoSessionRecords;
+
+impl pdo_run::application::ports::SessionRecords for NoSessionRecords {
+    fn follow(&self, _: pdo_session::domain::hosted::HostedRecord, _: i64) {}
+    fn follow_at_boot(&self, _: Vec<(pdo_session::domain::hosted::HostedRecord, i64)>) {}
+    fn by_id(&self, _: &str) -> Option<pdo_session::domain::hosted::HostedRecord> {
+        None
+    }
+    fn all(&self) -> Vec<pdo_session::domain::hosted::HostedRecord> {
+        Vec::new()
+    }
 }

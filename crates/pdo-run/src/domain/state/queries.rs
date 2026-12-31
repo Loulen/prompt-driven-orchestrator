@@ -29,6 +29,13 @@ impl RunState {
                     && n.awaiting.as_ref().is_some_and(|a| a.message.is_some())
             })
     }
+
+    /// The folder of this machine the session of this Run was opened in, if it
+    /// was opened in one: its agent works there, outside the Run's own tree.
+    pub fn session_folder(&self) -> Option<&std::path::Path> {
+        self.session.as_ref()?.in_place.as_deref()
+    }
+
     pub fn new(run_id: String, pipeline_name: String) -> Self {
         Self {
             run_id,
@@ -94,6 +101,7 @@ impl RunState {
             cost: None,
             tree_cost: None,
             loop_costs: HashMap::new(),
+            session: None,
         }
     }
 

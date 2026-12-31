@@ -101,9 +101,10 @@ and unit tests beside the code.
   (`application/ports.rs`, adapter `adapters/tmux/`) — every tmux call of the daemon goes through
   it, never through `Command::new("tmux")` —, the PTY bridge, the shared terminal, the declared
   wait, the reaper, the support agent, the Sessions hébergées (ADR-0092: `application/hosted/`,
-  their records under `~/.pdo/hosted/` by `adapters/hosted_store.rs`, reached by the extensions'
-  Host through `adapters/extension_hosted.rs`; their folder, harness and Cap are ports the
-  composition root implements, `crates/pdo/src/ports/session/hosted.rs`). What it reads of the Runs (the declared wait's facts, a
+  reached by the extensions' Host through `adapters/extension_hosted.rs`; a Run executes each, behind
+  the port `HostedRuns` the composition root implements, `crates/pdo/src/ports/session/hosted.rs`,
+  and its record is read from that Run's log; the records of an older version stay under
+  `~/.pdo/hosted/`, `adapters/hosted_store.rs`). What it reads of the Runs (the declared wait's facts, a
   pane's iteration, the run shell's worktree, the sweep's owners, the status bar's gauges) are
   ports the composition root implements (`crates/pdo/src/ports/session/`).
 - `runner` (`crates/pdo-runner`, CORE-387): the **runner contract** between the decision side of a
@@ -157,7 +158,10 @@ and unit tests beside the code.
   tmux, git or Docker (the runner boundary above); the Tentative of an iteration is read off its
   `NodeStarted` events (`domain/attempt.rs`), and what the Runner sends unasked is ruled by
   `application/runner_events.rs`; where a Run runs, a lost Runner and the relaunch elsewhere are
-  `application/affectation.rs`. The agent CLI (`pdo complete`, `fail`, `skip`, `wait-user`, `run`,
+  `application/affectation.rs`. A Run de session (a session an extension opened) is
+  `domain/session_run/` (its synthetic pipeline, its record folded from the log),
+  `application/session_run/` (its gestures, its end) and `application/node/spawn/session.rs` (its
+  launch). The agent CLI (`pdo complete`, `fail`, `skip`, `wait-user`, `run`,
   `reap`) is `adapters/cli/`.
 - `review` (`crates/pdo-review`, `frontend/src/review/`): a Run's diff as data and the parser of the
   unified patch (`domain/diff/`), the rules of the review comments (`domain/comments/`). The

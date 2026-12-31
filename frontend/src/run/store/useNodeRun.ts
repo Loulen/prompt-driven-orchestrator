@@ -83,6 +83,8 @@ export type ActionVerdict = {
 
 export interface UseNodeRunOptions {
   isArchived?: boolean;
+  /** Read the prompt too (default); the Mode Chat shows none, so asks for none. */
+  withPrompt?: boolean;
   /** The node's name, said in the Retry's confirmation; its id when absent. */
   nodeName?: string | null;
   /** The node runs once per item of a list: a Retry replays one (`runsPerItem`). */
@@ -120,9 +122,9 @@ export function useNodeRun(
   runId: string,
   node: NodeState,
   selectedIter: number,
-  { isArchived, nodeName, perItem = false, onRetryStarted }: UseNodeRunOptions,
+  { isArchived, withPrompt = true, nodeName, perItem = false, onRetryStarted }: UseNodeRunOptions,
 ) {
-  const prompt = useNodePrompt(runId, node, selectedIter, isArchived);
+  const prompt = useNodePrompt(runId, node, selectedIter, isArchived || !withPrompt);
   const [inputs, setInputs] = useState<PortIO[]>([]);
   const [outputs, setOutputs] = useState<PortIO[]>([]);
   // The iteration `outputs` were read for: until it is the one on screen, the

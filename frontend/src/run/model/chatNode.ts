@@ -1,6 +1,6 @@
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
 import type { RunState } from "../../shared/generated/RunState";
-import { landingNode } from "./orchestration";
+import { lastRanOf } from "./lastRan";
 
 /** A node whose session lives: running, or waiting for someone. */
 const isActive = (status: NodeStatus | undefined) =>
@@ -24,12 +24,35 @@ function mostRecent(run: RunState, ids: string[]): string | null {
 }
 
 /**
- * The node whose conversation the Mode Chat shows (CONTEXT.md « Mode Chat »,
- * « Nœud courant »): the node of the Sélection (the address names it, or a
- * click chose it, started or not) always wins. Else, among the interactive
- * nodes, the most recent running one, then the most recent awaiting_user one;
- * else the node that needs a look (the landing node); else the last node that
- * started; else the first. `null` for a Run without a node.
+ * The node at work, or that waits for the person (CONTEXT.md « Nœud courant »):
+ * among the interactive ones, the most recent running, then the most recent
+ * awaiting_user; else the first awaiting_user, then the first running. `null`
+ * when none is, or on an archived Run.
+ */
+export function currentNodeOf(run: RunState): string | null {
+  if (run.status === "archived") return null;
+  const ids = run.node_defs.map((d) => d.id);
+  const interactive = ids.filter((id) => isInteractive(run, id));
+  for (const status of ["running", "awaiting_user"] as const) {
+    const pick = mostRecent(
+      run,
+      interactive.filter((id) => run.nodes[id]?.status === status),
+    );
+    if (pick) return pick;
+  }
+  for (const status of ["awaiting_user", "running"] as const) {
+    const pick = ids.find((id) => run.nodes[id]?.status === status);
+    if (pick) return pick;
+  }
+  return null;
+}
+
+/**
+ * The node whose conversation the Mode Chat shows (CONTEXT.md « Mode Chat »):
+ * the node of the Sélection (the address names it, or a click chose it, started
+ * or not) always wins. Else the current node; else the last node that ran, a
+ * skipped one only when no other ran; else the first. `null` for a Run without
+ * a node.
  */
 export function chatNodeOf(
   run: RunState,
@@ -40,21 +63,13 @@ export function chatNodeOf(
     (selectedId in run.nodes || run.node_defs.some((d) => d.id === selectedId))
   )
     return selectedId;
+  const found = currentNodeOf(run) ?? lastRanOf(run)?.id;
+  if (found) return found;
   const ids = run.node_defs.map((d) => d.id);
-  const interactive = ids.filter((id) => isInteractive(run, id));
-  for (const status of ["running", "awaiting_user"] as const) {
-    const pick = mostRecent(
-      run,
-      interactive.filter((id) => run.nodes[id]?.status === status),
-    );
-    if (pick) return pick;
-  }
-  const landing = landingNode(run);
-  if (landing) return landing;
-  const started = ids.filter(
+  const reached = ids.filter(
     (id) => run.nodes[id] && run.nodes[id].status !== "pending",
   );
-  return started[started.length - 1] ?? ids[0] ?? null;
+  return reached[reached.length - 1] ?? ids[0] ?? null;
 }
 
 /** A node of the Run whose session lives, and so can read a Réponse. */

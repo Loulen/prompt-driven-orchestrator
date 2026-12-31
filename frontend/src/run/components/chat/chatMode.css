@@ -283,6 +283,11 @@
   .chat-flow__current .cv-n {
     width: 100%;
   }
+  /* The last node that ran keeps its compact card: centred on the arrows (CORE-757). */
+  .chat-flow__current > .chat-path__pick,
+  .chat-flow__current > .cv-n[data-compact] {
+    align-self: center;
+  }
   /* Approve right under the card, no frame of its own (CORE-489). */
   .chat-flow__approve:not(:empty) {
     display: flex;
@@ -359,10 +364,12 @@
   .chat-flow__cond:hover {
     color: var(--text);
   }
-  /* The exits share the column's width, never overlapping (CORE-484). */
+  /* An exit's card sits under its arrow, never wider than its column (CORE-484). */
+  .chat-flow__exit .chat-path__pick {
+    width: auto;
+  }
   .chat-flow__exit .chat-path__pick,
   .chat-flow__exit .cv-n {
-    width: 100%;
     min-width: 0;
     max-width: 100%;
   }
@@ -396,6 +403,39 @@
   }
   .chat-flow .chat-path__detail {
     margin-top: var(--g-2);
+  }
+  /* The arrow of the last node that ran leads to the sentence. */
+  .chat-flow[data-last] {
+    padding-bottom: var(--g-1);
+  }
+  /* How the Run ended, or what it waits for, under the last node that ran (CORE-757). */
+  .chat-path__end {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--g-2);
+    padding: 0 var(--pad-x) var(--g-3);
+  }
+  .chat-path__end .loop-decision {
+    justify-content: center;
+  }
+  .chat-path__sentence {
+    display: flex;
+    align-items: center;
+    gap: var(--g-2);
+    margin: 0;
+    color: var(--text);
+    font-size: var(--fs-sm);
+  }
+  .chat-path__why {
+    margin: 0;
+    color: var(--text-3);
+    font-size: var(--fs-sm);
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .chat-flow__current > .chat-path__why {
+    padding-top: var(--g-2);
   }
   .chat-path__others {
     padding: 0 var(--pad-x) var(--g-2);
@@ -749,6 +789,7 @@
     }
     .chat-page__head .ri-approve .d-btn,
     .chat-flow__approve button,
+    .chat-path__end button,
     .chat-working .d-icon,
     .chat-page .ri-cv__briefline {
       min-width: 44px;

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import BulkActionModal, { type BulkRefusal } from "./BulkActionModal";
+import BulkActionModal from "./BulkActionModal";
 import StatusMark from "../../shared/ui/leftList/StatusMark";
 import { Tooltip } from "../../shared/ui/kit";
 
@@ -27,16 +27,7 @@ afterAll(() => {
 const onPageKey = vi.fn();
 const onSelect = vi.fn();
 
-const refusal: BulkRefusal = {
-  isRefused: () => true,
-  doneWord: "archived",
-  render: () => <Tooltip label="Why it is refused"><button type="button">why</button></Tooltip>,
-  overrideLabel: "Archive anyway",
-  overrideRunningLabel: "Archiving",
-  override: async () => {},
-};
-
-function Page({ run, rows = true, withRefusal, skipConfirm }: { run: () => Promise<void>; rows?: boolean; withRefusal?: boolean; skipConfirm?: boolean }) {
+function Page({ run, rows = true, skipConfirm }: { run: () => Promise<void>; rows?: boolean; skipConfirm?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="lp-pane">
@@ -50,11 +41,10 @@ function Page({ run, rows = true, withRefusal, skipConfirm }: { run: () => Promi
           skipConfirm={skipConfirm}
           runningLabel="Deleting"
           title="Delete 1 row?"
-          description="gone"
+          description={<Tooltip label="Its file is deleted too"><button type="button">why</button></Tooltip>}
           confirmLabel="Delete"
           items={[{ id: "a", label: "A" }]}
           run={run}
-          refusal={withRefusal ? refusal : undefined}
           onClose={() => setOpen(false)}
           onSettled={() => {}}
         />
@@ -64,7 +54,7 @@ function Page({ run, rows = true, withRefusal, skipConfirm }: { run: () => Promi
 }
 
 /** Opens the dialog with `Delete` from the ticked row; `end` settles its only item. */
-function open(props: { withRefusal?: boolean; skipConfirm?: boolean } = {}) {
+function open(props: { skipConfirm?: boolean } = {}) {
   let resolve!: () => void;
   let reject!: (e: Error) => void;
   const item = new Promise<void>((ok, ko) => ((resolve = ok), (reject = ko)));
@@ -97,7 +87,7 @@ describe("the focus of the bulk dialog", () => {
   });
 
   it("goes round with Tab and Shift+Tab in the confirmation, the progress and the result", async () => {
-    const { fail } = open({ withRefusal: true });
+    const { fail } = open();
     const round = async () => {
       for (const keys of ["{Tab}", "{Shift>}{Tab}{/Shift}"]) {
         const seen = new Set<Element | null>();
@@ -113,19 +103,18 @@ describe("the focus of the bulk dialog", () => {
     fireEvent.click(screen.getByTestId("bulk-confirm"));
     await round();
     await fail();
-    expect(await screen.findByTestId("bulk-override")).toBeInTheDocument();
+    expect(await screen.findByTestId("bulk-result-close")).toBeInTheDocument();
     await round();
   });
 
-  it("stays in the dialog when the focused button leaves, then goes to Close, never to the override", async () => {
-    const { fail } = open({ withRefusal: true });
+  it("stays in the dialog when the focused button leaves, then goes to Close", async () => {
+    const { fail } = open();
     act(() => screen.getByTestId("bulk-confirm").focus());
     await userEvent.keyboard("{Enter}");
     expect(screen.getByTestId("bulk-progress")).toBeInTheDocument();
     expect(dialog()).toHaveFocus();
     await fail();
     expect(await screen.findByTestId("bulk-result-close")).toHaveFocus();
-    expect(screen.getByTestId("bulk-override")).not.toHaveFocus();
   });
 
   it("leaves the focus on a control that is still there from one phase to the next", async () => {
@@ -223,9 +212,7 @@ describe("the keys of the bulk dialog", () => {
   });
 
   it("closes on Escape; an open tooltip closes first, alone", async () => {
-    const { fail } = open({ withRefusal: true });
-    fireEvent.click(screen.getByTestId("bulk-confirm"));
-    await fail();
+    open();
     act(() => screen.getByRole("button", { name: "why" }).focus());
     expect(await screen.findByRole("tooltip")).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");

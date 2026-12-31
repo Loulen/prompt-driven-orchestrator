@@ -8,6 +8,7 @@
  * nothing is greyed.
  */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Decision, OperationQuestion } from "../../../shared/authorization/api";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
@@ -18,6 +19,7 @@ import { useRunsPane } from "../../store/runsList/useRunsPane";
 import { useGestureRightsStore } from "../../store/gestureRightsStore";
 import { NOTHING_REFUSED } from "../../model/runGestures";
 import { resetToasts, useToasts } from "../../../shared/ui/toast";
+import { resetArchiving } from "../../store/runsList/archivingRuns";
 import RunRow from "./RunRow";
 import RunsBulkActions from "./RunsBulkActions";
 
@@ -43,6 +45,8 @@ function runEntry(id: string, status: string): RunListEntry {
 
 /** `mine` is a Run of a Projet where the caller is Developer, `theirs` one where Reader. */
 const RUNS = [runEntry("mine", "running"), runEntry("theirs", "running"), runEntry("old", "archived")];
+/** A finished Run of each. */
+const FINISHED = [runEntry("mine", "completed"), runEntry("theirs", "completed")];
 
 const SENTENCE = "You can't change Runs in Project P. Ask an administrator of P.";
 
@@ -53,11 +57,11 @@ function answerAsReaderOfTheirs(questions: OperationQuestion[]): Decision[] {
   );
 }
 
-function List() {
-  const pane = useRunsPane({ runs: RUNS, selectedRunId: null, onSelectRun: vi.fn(), projects: [] });
+function List({ runs = RUNS }: { runs?: RunListEntry[] }) {
+  const pane = useRunsPane({ runs, selectedRunId: null, onSelectRun: vi.fn(), projects: [] });
   return (
     <>
-      {RUNS.map((run) => (
+      {runs.map((run) => (
         <div key={run.run_id} data-testid={`row-${run.run_id}`}>
           <RunRow
             node={{ run, children: [], depth: 0, counts: { running: 0, awaiting: 0, done: 0, failed: 0 } } as never}
@@ -74,11 +78,11 @@ function List() {
   );
 }
 
-function renderList() {
+function renderList(runs = RUNS) {
   return render(
     <>
-      <ExtensionContextProvider selectedRun={null} runs={RUNS} projects={[]}>
-        <List />
+      <ExtensionContextProvider selectedRun={null} runs={runs} projects={[]}>
+        <List runs={runs} />
       </ExtensionContextProvider>
     </>,
   );
@@ -106,8 +110,15 @@ async function menuItems(runId: string): Promise<string[]> {
   return (await menuOf(runId)).items;
 }
 
+/** The Runs whose archive was sent. */
+const archived = () =>
+  vi.mocked(fetch).mock.calls
+    .filter(([, init]) => String(init?.body ?? "").includes("cleanup_run"))
+    .map(([url]) => /runs\/([^/]+)\/commands/.exec(String(url))?.[1]);
+
 beforeEach(() => {
   asked.mockReset();
+  resetArchiving();
   resetExtensions();
   useGestureRightsStore.setState({ rights: NOTHING_REFUSED, viewed: null, listed: new Set() });
   useSelectionStore.getState().clear("runs");
@@ -168,20 +179,23 @@ describe("the gestures of the Runs list (CORE-42, CORE-205)", () => {
 
   it("greys a bulk action no selected Run allows, and acts only on the Runs that allow it", async () => {
     asked.mockImplementation(async (q) => answerAsReaderOfTheirs(q));
-    renderList();
+    renderList(FINISHED);
     await waitFor(() => expect(asked).toHaveBeenCalled());
     act(() => useSelectionStore.getState().toggle("runs", "theirs"));
     await waitFor(() => expect(screen.getByTestId("bulk-action-pause")).toHaveAttribute("aria-disabled", "true"));
-    expect(screen.getByTestId("bulk-action-cleanup")).toHaveAttribute("aria-disabled", "true");
+    const archive = screen.getByTestId("bulk-action-archive");
+    expect(archive).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByTestId("bulk-action-retry")).toHaveAttribute("aria-disabled", "true");
-    fireEvent.click(screen.getByTestId("bulk-action-cleanup"));
-    expect(screen.queryByTestId("bulk-action-modal")).toBeNull();
+    await userEvent.hover(archive);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(SENTENCE);
+    fireEvent.click(archive);
+    expect(archived()).toEqual([]);
 
     act(() => useSelectionStore.getState().toggle("runs", "mine"));
-    fireEvent.click(await screen.findByTestId("bulk-action-cleanup"));
-    // Of the two selected Runs, only the one the caller may archive.
-    const dialog = await screen.findByTestId("bulk-action-modal");
-    expect(dialog).toHaveTextContent("Cleanup 1 run?");
+    // Of the two selected Runs, only the one the caller may archive: not counted, not sent.
+    expect(archive).toHaveAccessibleName("Archive 1 run");
+    fireEvent.click(archive);
+    await waitFor(() => expect(archived()).toEqual(["mine"]));
   });
 
   it("greys nothing without an extension that restricts", async () => {
@@ -194,7 +208,7 @@ describe("the gestures of the Runs list (CORE-42, CORE-205)", () => {
     expect(await menuItems("old")).toEqual(["run-menu-rename", "run-menu-copy-id", "run-menu-forget"]);
     act(() => useSelectionStore.getState().toggle("runs", "theirs"));
     expect(await screen.findByTestId("bulk-action-pause")).toBeInTheDocument();
-    expect(screen.getByTestId("bulk-action-cleanup")).toBeInTheDocument();
+    expect(screen.getByTestId("bulk-action-archive")).toBeInTheDocument();
   });
 
   it("says it when the daemon refuses a gesture shown (a right changed since the question)", async () => {

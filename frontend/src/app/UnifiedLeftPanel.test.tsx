@@ -2799,30 +2799,12 @@ describe("UnifiedLeftPanel run multi-select (#577)", () => {
     expect(onSelectRun).toHaveBeenCalledWith("r1");
   });
 
-  it("warns that running runs will stop and cleans up every selected run on confirm", async () => {
-    renderPanel({ runs: twoRuns });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select Run One" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select Run Two" }));
-    expect(screen.getByTestId("bulk-count")).toHaveTextContent("2 selected");
-    expect(screen.getByTestId("bulk-note")).toHaveAccessibleName("1 running will stop");
-
-    fireEvent.click(screen.getByTestId("bulk-action-cleanup"));
-    expect(screen.getByText("Cleanup 2 runs?")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("bulk-confirm"));
-
-    await waitFor(() => expect(mockCleanupRun).toHaveBeenCalledTimes(2));
-    expect(mockCleanupRun).toHaveBeenCalledWith("r1");
-    expect(mockCleanupRun).toHaveBeenCalledWith("r2");
-    // full success ⇒ selection cleared, bar gone
-    await waitFor(() => expect(screen.queryByTestId("bulk-action-bar")).not.toBeInTheDocument());
-  });
-
   it("disables Pause when no selected run is live", () => {
     renderPanel({ runs: twoRuns });
     fireEvent.click(screen.getByRole("checkbox", { name: "Select Run One" })); // completed
     expect(screen.getByTestId("bulk-action-pause")).toBeDisabled();
     expect(screen.getByTestId("bulk-action-retry")).not.toBeDisabled();
-    expect(screen.getByTestId("bulk-action-cleanup")).not.toBeDisabled();
+    expect(screen.getByTestId("bulk-action-archive")).not.toBeDisabled();
   });
 
   it("pauses only the live selection immediately (no confirm)", async () => {
@@ -2831,23 +2813,6 @@ describe("UnifiedLeftPanel run multi-select (#577)", () => {
     fireEvent.click(screen.getByTestId("bulk-action-pause"));
     await waitFor(() => expect(mockPauseRun).toHaveBeenCalledWith("r2"));
     expect(mockPauseRun).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps failed runs selected and surfaces the reason on a partial cleanup", async () => {
-    mockCleanupRun.mockImplementation(async (id: string) => {
-      if (id === "r2") throw new Error("worktree busy");
-    });
-    renderPanel({ runs: twoRuns });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select Run One" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select Run Two" }));
-    fireEvent.click(screen.getByTestId("bulk-action-cleanup"));
-    fireEvent.click(screen.getByTestId("bulk-confirm"));
-
-    const failures = await screen.findByTestId("bulk-failures");
-    expect(failures).toHaveTextContent("worktree busy");
-    fireEvent.click(screen.getByTestId("bulk-result-close"));
-    // r1 succeeded → deselected; r2 failed → stays selected
-    expect(screen.getByTestId("bulk-count")).toHaveTextContent("1 selected");
   });
 
   it("leaves a dot naming the count on the Runs tab after switching away", () => {
@@ -2865,42 +2830,6 @@ describe("UnifiedLeftPanel run multi-select (#577)", () => {
     expect(screen.getByTestId("bulk-count")).toHaveTextContent("2 selected");
     fireEvent.keyDown(screen.getByText("Run One"), { key: "Escape" });
     expect(screen.queryByTestId("bulk-action-bar")).not.toBeInTheDocument();
-  });
-
-  it("Delete opens the cleanup confirm for the current selection", () => {
-    renderPanel({ runs: twoRuns });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select Run One" }));
-    fireEvent.keyDown(screen.getByText("Run One"), { key: "Delete" });
-    expect(screen.getByText("Cleanup 1 run?")).toBeInTheDocument();
-  });
-
-  it("Enter in the cleanup confirm goes to Cancel, not to the ticked row behind (CORE-772)", async () => {
-    renderPanel({ runs: twoRuns });
-    const mark = screen.getByRole("checkbox", { name: "Select Run One" });
-    await userEvent.click(mark);
-    await userEvent.keyboard("{Delete}");
-    expect(screen.getByTestId("bulk-cancel")).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
-    expect(screen.queryByTestId("bulk-action-modal")).toBeNull();
-    expect(mockCleanupRun).not.toHaveBeenCalled();
-    expect(mark).toHaveAttribute("aria-checked", "true");
-    expect(mark).toHaveFocus();
-  });
-
-  it("the cleanup confirm counts the finished child runs the daemon archives with the parent (#815)", () => {
-    const family: RunListEntry[] = [
-      { stalled: false, run_id: "p1", pipeline_name: "p", status: "completed", started_at: null, name: "Parent", effective_repo: "/repo/a" },
-      { stalled: false, run_id: "c1", pipeline_name: "p", status: "completed", started_at: null, name: "Kid One", effective_repo: "/repo/a", parent_run_id: "p1" },
-      { stalled: false, run_id: "c2", pipeline_name: "p", status: "failed", started_at: null, name: "Kid Two", effective_repo: "/repo/a", parent_run_id: "p1" },
-      { stalled: false, run_id: "c3", pipeline_name: "p", status: "running", started_at: null, name: "Kid Live", effective_repo: "/repo/a", parent_run_id: "p1" },
-    ];
-    renderPanel({ runs: family });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select Parent" }));
-    fireEvent.keyDown(screen.getByText("Parent"), { key: "Delete" });
-    expect(screen.getByText("Cleanup 1 run and 2 finished child runs?")).toBeInTheDocument();
-    expect(
-      screen.getByText(/1 child run is still live: the daemon will refuse/),
-    ).toBeInTheDocument();
   });
 
   it("group-header select-all toggles the whole repo group", () => {

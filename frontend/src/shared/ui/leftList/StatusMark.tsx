@@ -18,6 +18,8 @@ interface Props {
   /** Shift-click extends a range: the event goes to the caller. */
   onSelect: (e: MouseEvent | KeyboardEvent) => void;
   testId?: string;
+  /** The row cannot be ticked for now: the click does nothing. */
+  inert?: boolean;
 }
 
 /**
@@ -27,12 +29,13 @@ interface Props {
  * a check once ticked. Round, as `SelectControl` draws it. One target: the
  * click selects, it never opens the row.
  */
-export default function StatusMark({ glyph, tone = "neutral", selected, selecting, label, title, onSelect, testId }: Props) {
+export default function StatusMark({ glyph, tone = "neutral", selected, selecting, label, title, onSelect, testId, inert }: Props) {
   return (
     <span
       role="checkbox"
       aria-checked={selected}
       aria-label={label}
+      aria-disabled={inert || undefined}
       title={title ?? label}
       tabIndex={0}
       className="lp-mark"
@@ -42,13 +45,13 @@ export default function StatusMark({ glyph, tone = "neutral", selected, selectin
       data-testid={testId}
       onClick={(e) => {
         e.stopPropagation();
-        onSelect(e);
+        if (!inert) onSelect(e);
       }}
       onKeyDown={(e) => {
         if (e.key !== " " && e.key !== "Enter") return;
         e.preventDefault();
         e.stopPropagation();
-        onSelect(e);
+        if (!inert) onSelect(e);
       }}
     >
       <span className="lp-mark__glyph">{glyph}</span>

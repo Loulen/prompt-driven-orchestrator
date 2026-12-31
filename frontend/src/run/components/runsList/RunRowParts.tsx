@@ -152,7 +152,7 @@ export function RunStatusMark({
   selected: boolean;
   selecting: boolean;
   onSelect: (e: MouseEvent | KeyboardEvent) => void;
-  /** Its archive is under way: a spinner in place of its status. */
+  /** Its archive is under way: a spinner in place of its status, and no ticking. */
   archiving?: boolean;
 }) {
   return (
@@ -172,8 +172,9 @@ export function RunStatusMark({
       selected={selected}
       selecting={selecting}
       label={selected ? `Deselect ${name}` : `Select ${name}`}
-      title={`${archiving ? "Archiving" : `${word}${reason ? `: ${reason}` : ""}`}\nClick to select, Shift+click for a range`}
+      title={archiving ? "Archiving" : `${word}${reason ? `: ${reason}` : ""}\nClick to select, Shift+click for a range`}
       testId="run-select-control"
+      inert={archiving}
       onSelect={onSelect}
     />
   );

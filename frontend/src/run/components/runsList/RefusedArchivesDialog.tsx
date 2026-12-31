@@ -20,7 +20,7 @@ export default function RefusedArchivesDialog({ refused, nameOf, onClose, onArch
   const one = refused.length === 1;
   return (
     <BulkDialogFrame
-      title={one ? "Archive this run and lose its work?" : `Archive these ${refused.length} runs and lose their work?`}
+      title={one ? "Archive this run and lose its work?" : `Archive ${refused.length} runs and lose their work?`}
       phase="refused"
       size="m"
       alert
@@ -39,7 +39,7 @@ export default function RefusedArchivesDialog({ refused, nameOf, onClose, onArch
             }}
             data-testid="refused-archives-force"
           >
-            Archive anyway
+            {one ? "Archive anyway" : `Archive anyway (${refused.length})`}
           </Button>
         </>
       }

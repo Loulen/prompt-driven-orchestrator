@@ -34,6 +34,8 @@ interface SelectionState {
   /** Group-header "select all in this repo": toggle the whole group — union
    *  when any is unselected, clear them when all are already selected. */
   selectGroup: (tab: SelectTab, ids: string[]) => void;
+  /** Tick specific ids again, the anchor unmoved (the ones an archive gives back). */
+  selectMore: (tab: SelectTab, ids: string[]) => void;
   /** Drop specific ids (e.g. the ones a bulk action just consumed). */
   deselect: (tab: SelectTab, ids: string[]) => void;
   /** Esc / the bar's Clear: empty one tab's selection. */
@@ -98,6 +100,8 @@ export const useSelectionStore = create<SelectionState>((set) => ({
       const allSelected = ids.every((id) => have.has(id));
       return { [tab]: allSelected ? withoutIds(s[tab], ids) : withUnion(s[tab], ids) };
     }),
+
+  selectMore: (tab, ids) => set((s) => ({ [tab]: withUnion(s[tab], ids) })),
 
   deselect: (tab, ids) => set((s) => ({ [tab]: withoutIds(s[tab], ids) })),
 

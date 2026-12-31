@@ -6,14 +6,19 @@ import type { Project } from "../../../workspace/model/project";
 import { useSelectionStore } from "../../../stores/selectionStore";
 import { type BulkItem, type BulkOutcome } from "../../../lib/bulk";
 import { groupByProject } from "../../../lib/groupByRepo";
-import { cascadeImpact, flattenAll, flattenVisible, type RunTreeNode } from "../../model/runTree";
+import { flattenAll, flattenVisible, type RunTreeNode } from "../../model/runTree";
 import { projectsEntryOf, type ProjectsEntry } from "../../../workspace/model/projectsSettings";
 import { RETRYABLE } from "../../components/runsList/runsListTables";
+import { archiveOfSelection } from "../../model/archiveRoots";
+import { archiveRuns, useArchiveBatch, useArchivingRuns } from "./archivingRuns";
 import { useRunRowActions } from "./useRunRowActions";
 import { useRunTreeView } from "./useRunTreeView";
 import { useGestureRightsStore, useListedRunGestures } from "../gestureRightsStore";
 import { whyNotOnRun, type RunGesture } from "../../model/runGestures";
 import { loadCollapsedRunGroups, saveCollapsedRunGroups } from "../../../lib/uiPrefs";
+
+/** The batch of « Archive N », counted by the bar of the selection. */
+const SELECTION_BATCH = "selection";
 
 /**
  * All the state of the Runs tab. It lives in `UnifiedLeftPanel` (not in the
@@ -55,7 +60,7 @@ export function useRunsPane({
   const deselect = useSelectionStore((s) => s.deselect);
   const clearSel = useSelectionStore((s) => s.clear);
   const runSel = useMemo(() => new Set(runSelIds), [runSelIds]);
-  const [runBulkKind, setRunBulkKind] = useState<"cleanup" | "retry" | "pause" | null>(null);
+  const [runBulkKind, setRunBulkKind] = useState<"retry" | "pause" | null>(null);
 
   const view = useRunTreeView(runs, selectedRunId, projects, deletedProjects, triggers, selectedRunArchived);
 
@@ -125,12 +130,13 @@ export function useRunsPane({
   // #577 — Runs multi-select derivations. `visibleRunIds` is the flattened visible
   // order (grouped active list, then the archived section only when expanded),
   // collapsed subtrees excluded (#783) — the basis for a shift-range and for
-  // select-all-visible.
+  // select-all-visible. A row waiting on its archive cannot be ticked (CORE-774).
+  const archivingIds = useArchivingRuns();
   const visibleRunIds = [
     ...flattenVisible(orderedActive, isExpanded).map((n) => n.run.run_id),
     ...(archivedOpen ? flattenVisible(archivedTree, isExpanded).map((n) => n.run.run_id) : []),
-  ];
-  const selectedRuns = filteredRuns.filter((r) => runSel.has(r.run_id));
+  ].filter((id) => !archivingIds.has(id));
+  const selectedRuns = useMemo(() => filteredRuns.filter((r) => runSel.has(r.run_id)), [filteredRuns, runSel]);
   const asRunItem = (r: RunListEntry): BulkItem => ({ id: r.run_id, label: r.name || r.run_id });
   // Each bulk action targets the subset of the selection it is valid for (mirror
   // of the per-row gates); an action whose subset is empty is disabled.
@@ -138,7 +144,6 @@ export function useRunsPane({
   // action no selected Run allows is greyed with the refusal's sentence
   // (`bulkRefused`).
   const allowing = (gesture: RunGesture) => selectedRuns.filter((r) => !whyNotOnRow(r.run_id, gesture));
-  const cleanupItems = allowing("cleanup_run").filter((r) => r.status !== "archived").map(asRunItem);
   const retryItems = allowing("retry_all").filter((r) => RETRYABLE.includes(r.status)).map(asRunItem);
   const pauseItems = allowing("pause_run")
     .filter((r) => r.status === "running" || r.status === "awaiting_user")
@@ -146,15 +151,19 @@ export function useRunsPane({
   const refusedToAll = (gesture: RunGesture) =>
     selectedRuns.length > 0 && allowing(gesture).length === 0 ? whyNotOnRow(selectedRuns[0].run_id, gesture) : undefined;
   const bulkRefused = {
-    cleanup: refusedToAll("cleanup_run"),
     retry: refusedToAll("retry_all"),
     pause: refusedToAll("pause_run"),
   };
-  // Live runs the cleanup would stop (running/awaiting/paused) — the bar's caveat.
-  const runningWillStop = selectedRuns.filter((r) => isLiveRun(r.status)).length;
-  // #815 — the daemon's cleanup cascades to terminated descendants and refuses
-  // a parent whose subtree still has a live run; the dialog says so upfront.
-  const cleanupCascade = cascadeImpact(runs, cleanupItems.map((i) => i.id));
+  const liveSelected = selectedRuns.filter((r) => isLiveRun(r.status)).length;
+  // CORE-774 — « Archive N » and `Delete`: the finished Runs of the selection,
+  // nothing asked first. One batch at a time: the button counts it meanwhile.
+  const selectionArchive = useMemo(
+    () => archiveOfSelection(runs, selectedRuns, { whyNot: (id) => whyNotOnRow(id, "cleanup_run"), waiting: archivingIds }),
+    [runs, selectedRuns, whyNotOnRow, archivingIds],
+  );
+  const archiveBatch = useArchiveBatch(SELECTION_BATCH);
+  const archiveSelection = (byKeyboard: boolean) =>
+    void archiveRuns(selectionArchive.roots, { byKeyboard, batch: SELECTION_BATCH });
   const handleRunsSettled = useCallback(
     (o: BulkOutcome) => deselect("runs", o.succeeded.map((r) => r.id)),
     [deselect],
@@ -183,13 +192,15 @@ export function useRunsPane({
     isGroupCollapsed,
     toggleGroup,
     visibleRunIds,
-    cleanupItems,
+    archivingIds,
+    selectionArchive,
+    archiveBatch,
+    archiveSelection,
     retryItems,
     pauseItems,
     bulkRefused,
     whyNotOnRow,
-    runningWillStop,
-    cleanupCascade,
+    liveSelected,
     handleRunsSettled,
   };
 }

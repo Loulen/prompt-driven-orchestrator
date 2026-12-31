@@ -790,6 +790,11 @@
     min-width: 0;
     overflow: hidden;
   }
+  /* A batch under way: its spinner and its count at full strength. */
+  .lp-bulk .d-btn[aria-busy="true"] {
+    opacity: 1;
+    cursor: default;
+  }
   .lp-bulk__sep {
     flex: none;
     width: 1px;

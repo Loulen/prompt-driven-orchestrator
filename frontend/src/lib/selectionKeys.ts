@@ -8,7 +8,8 @@ import type { SelectTab } from "../stores/selectionStore";
  *
  * - Ctrl/Cmd-A → select every currently-visible row.
  * - Escape     → clear the tab's selection (only when something is selected).
- * - Delete     → open the tab's destructive bulk confirm (only when selected).
+ * - Delete     → the tab's bulk action on that key: archive the Runs, open the
+ *                delete confirm of Triggers and Pipelines (only when selected).
  *
  * A no-op when focus is in a text input / textarea / contenteditable.
  */
@@ -19,7 +20,7 @@ interface SelectionKeyHandlers {
   hasSelection: boolean;
   selectVisible: (tab: SelectTab, ids: string[]) => void;
   clear: (tab: SelectTab) => void;
-  /** Opens the destructive bulk confirm for this tab. */
+  /** The tab's bulk action on `Delete`. */
   onBulkDelete: () => void;
 }
 
@@ -43,6 +44,7 @@ export function handleSelectionKeydown(
   }
   if (e.key === "Delete" && h.hasSelection) {
     e.preventDefault();
-    h.onBulkDelete();
+    // Held, it acts once: what comes back ticked is not taken again.
+    if (!e.repeat) h.onBulkDelete();
   }
 }

@@ -74,7 +74,7 @@ export default function RunTreeList({
   onNewRun,
 }: Props) {
   const {
-    runsScrollRef, visibleRunIds, runSelIds, selectVisible, clearSel, cleanupItems, setRunBulkKind,
+    runsScrollRef, visibleRunIds, runSelIds, selectVisible, clearSel, archiveSelection, archivingIds,
     filterActive, clearFilters, runGroups, activeTree, isExpanded, runSel, selectGroup,
     openProjectSettings, canOpenProjectSettings, archivedCount, archivedIncomplete, archivedOpen, setArchivedOpen, archivedTree,
     isGroupCollapsed, toggleGroup, archived, searching, clearFilterAndSearch,
@@ -121,9 +121,7 @@ export default function RunTreeList({
           hasSelection: runSelIds.length > 0,
           selectVisible,
           clear: clearSel,
-          onBulkDelete: () => {
-            if (cleanupItems.length > 0) setRunBulkKind("cleanup");
-          },
+          onBulkDelete: () => archiveSelection(true),
         })
       }
     >
@@ -162,6 +160,8 @@ export default function RunTreeList({
             const collapsed = isGroupCollapsed(group.key);
             const groupRuns = flattenAll(group.items);
             const visible = flattenVisible(group.items, isExpanded);
+            // A row waiting on its archive cannot be ticked.
+            const tickable = visible.map((n) => n.run.run_id).filter((id) => !archivingIds.has(id));
             const awaiting = groupRuns.filter((r) => r.status === "awaiting_user").length;
             return (
               <section
@@ -180,8 +180,8 @@ export default function RunTreeList({
                   onToggle={() => toggleGroup(group.key)}
                   awaiting={awaiting}
                   // #577 — "select all in this Projet" (on header hover).
-                  allSelected={visible.length > 0 && visible.every((n) => runSel.has(n.run.run_id))}
-                  onSelectAll={() => selectGroup("runs", visible.map((n) => n.run.run_id))}
+                  allSelected={tickable.length > 0 && tickable.every((id) => runSel.has(id))}
+                  onSelectAll={() => selectGroup("runs", tickable)}
                   // #552 — the pencil: Settings › Projects on this group (CORE-96).
                   onEdit={!group.deleted && canOpenProjectSettings ? () => openProjectSettings(group) : undefined}
                   editLabel={group.kind === "project" ? "Edit project" : "Name project"}

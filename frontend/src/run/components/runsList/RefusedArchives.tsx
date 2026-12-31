@@ -5,12 +5,10 @@ import UnretainedWork from "../UnretainedWork";
 interface Props {
   refused: BulkItemResult[];
   nameOf: (runId: string) => string | undefined;
-  /** Closing leaves them ticked: said (the bulk Cleanup). */
-  staySelected?: boolean;
 }
 
 /** What the refused archives would lose, and the way to archive them anyway. */
-export default function RefusedArchives({ refused, nameOf, staySelected = false }: Props) {
+export default function RefusedArchives({ refused, nameOf }: Props) {
   const one = refused.length === 1;
   // A parent and its child both selected and refused list the child twice: once each.
   const seen = new Set<string>();
@@ -26,8 +24,7 @@ export default function RefusedArchives({ refused, nameOf, staySelected = false 
     <>
       <p className="m-0 text-text-3 text-xs" data-testid="bulk-refused-intro">
         {holder} work no other branch keeps
-        {summary ? ` (${summary})` : ""}. Archive anyway archives {one && !childOnly ? "it" : "them"} and deletes that work
-        {staySelected ? `; Close leaves ${one ? "it" : "them"} selected.` : "."}
+        {summary ? ` (${summary})` : ""}. Archive anyway archives {one && !childOnly ? "it" : "them"} and deletes that work.
       </p>
       <UnretainedWork
         losses={losses}

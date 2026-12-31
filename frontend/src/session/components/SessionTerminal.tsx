@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { useDaemonSocket } from "../../run/store/useDaemonSocket";
+import type { ReactNode } from "react";
+import { useSessionLaunch } from "../store/useSessionLaunch";
 import { useTerminalZoom } from "../store/useTerminalZoom";
 import { terminalFontFactor } from "../model/terminalZoom";
 import "../../run/components/inspector.css";
@@ -21,6 +21,9 @@ export interface SessionTerminalProps {
   /** At the very end of the toolbar, after a separator. The core's own (the
    *  support agent's « End session »): not in the extensions' contract. */
   toolbarEnd?: ReactNode;
+  /** `false`: the caller knows it is no Session hébergée (the support agent),
+   *  so its state is not asked. The core's own as well. */
+  hosted?: boolean;
   /** Shows the « collapse » button instead of « expand ». */
   expanded?: boolean;
   /** Adds the expand button to the toolbar. */
@@ -36,39 +39,19 @@ export interface SessionTerminalProps {
  * the core's own, for any session by its id. Poste, Pilote, Spectateur and
  * Prise de main, resizing and reconnection are the core's; its text follows
  * the session's Zoom du terminal, live, times the zoom the host imposes. A
- * Session hébergée relaunched after it ended is connected to anew.
+ * Session hébergée is connected to once it is started, and anew when it is
+ * relaunched after it ended.
  */
-export default function SessionTerminal({ session, zoom = 1, ...rest }: SessionTerminalProps) {
+export default function SessionTerminal({ session, zoom = 1, hosted = true, ...rest }: SessionTerminalProps) {
   const { zoom: sessionZoom } = useTerminalZoom(session);
-  const launch = useLaunchCount(session);
+  const { unattached, count } = useSessionLaunch(session, hosted);
   return (
     <TmuxTerminal
-      key={`${session}:${launch}`}
+      key={`${session}:${count}`}
       session={session}
       fontScale={terminalFontFactor(sessionZoom, zoom)}
+      unattached={unattached}
       {...rest}
     />
   );
-}
-
-/** How many times the Session hébergée `session` came up again after a
- *  relaunch (CORE-125): its terminal connects anew to the relaunched process
- *  instead of staying on the closed one. A relaunch publishes `starting`
- *  (recorded before its process exists), then `running`; an ended session the
- *  page opened on counts as well. */
-function useLaunchCount(session: string): number {
-  const { subscribe } = useDaemonSocket();
-  const [count, setCount] = useState(0);
-  useEffect(() => {
-    let relaunching = false;
-    return subscribe((msg) => {
-      if (msg.type !== "hosted_session_changed" || msg.session?.id !== session) return;
-      if (msg.session.state === "ended" || msg.session.state === "starting") relaunching = true;
-      else if (relaunching && msg.session.state === "running") {
-        relaunching = false;
-        setCount((n) => n + 1);
-      }
-    });
-  }, [session, subscribe]);
-  return count;
 }

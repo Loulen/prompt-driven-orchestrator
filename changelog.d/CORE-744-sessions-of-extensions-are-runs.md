@@ -5,7 +5,8 @@ api: minor
 
 - **The sessions an extension opens take a place like a Run**: they go to the Runner a Run would go to, and with no
   place free they wait for one, say why, and start by themselves. Before, they always ran on the machine of the daemon,
-  and a full instance refused them. Their page, their gestures and their key are the same.
+  and a full instance refused them. Their page, their gestures and their key are the same; their terminal says it
+  waits for them to start, then opens by itself.
 - **They work where the extension chooses**: a folder of the machine, by default the main repository of their Project,
   where PDO writes nothing (no file, no hook, no branch, no worktree); a copy of a repository on a branch of its own; or
   an empty folder.

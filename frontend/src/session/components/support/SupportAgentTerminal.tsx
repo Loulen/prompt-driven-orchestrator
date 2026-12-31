@@ -57,6 +57,7 @@ export default function SupportAgentTerminal({ session, agent }: { session: stri
       >
         <SessionTerminal
           session={session}
+          hosted={false}
           expanded
           onExpand={stableCollapse}
           toolbarIdentity={

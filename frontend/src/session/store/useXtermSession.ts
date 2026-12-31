@@ -141,7 +141,7 @@ export function useXtermSession(
 
   useEffect(() => {
     if (!containerRef.current) return;
-    if (mode === "probing") return;
+    if (mode === "probing" || mode === "starting") return;
     const container = containerRef.current;
 
     const isFrozen = mode === "frozen";

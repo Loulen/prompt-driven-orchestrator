@@ -194,6 +194,17 @@ describe("markerReached", () => {
     expect(markerReached("agent", waiting)).toBe(false);
   });
 
+  it("follows the status an archived run ended on", () => {
+    const archived = runWith("archived");
+    expect(markerReached("start", archived, "completed")).toBe(true);
+    expect(markerReached("end", archived, "completed")).toBe(true);
+    expect(markerReached("agent", archived, "completed")).toBe(false);
+    for (const endedOn of ["failed", "halted", "skipped", undefined] as const) {
+      expect(markerReached("start", archived, endedOn)).toBe(false);
+      expect(markerReached("end", archived, endedOn)).toBe(false);
+    }
+  });
+
   it("is false when there is no run state (library/template editing)", () => {
     expect(markerReached("start", null)).toBe(false);
     expect(markerReached("end", undefined)).toBe(false);

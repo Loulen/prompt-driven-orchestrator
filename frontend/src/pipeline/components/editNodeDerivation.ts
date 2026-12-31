@@ -60,14 +60,17 @@ export function statusForNode(
  * a library/template pipeline (no run state) never colours the markers.
  * A running run that waits at `End` for its started nodes (ADR-0086) has
  * reached it too: its banner says so, and the card must not contradict it.
+ * An archived run's status only says archived: `endedOn` is the one it was
+ * archived from, when known.
  */
 export function markerReached(
   nodeType: NodeType,
   runState: RunState | null | undefined,
+  endedOn?: RunStatus,
 ): boolean {
   if (nodeType !== "start" && nodeType !== "end") return false;
   if (runState == null) return false;
-  return runReachedEnd(runState.status) || (runState.waiting_for_started_nodes ?? 0) > 0;
+  return runReachedEnd(endedOn ?? runState.status) || (runState.waiting_for_started_nodes ?? 0) > 0;
 }
 
 export function deriveEditNodes(
@@ -77,6 +80,8 @@ export function deriveEditNodes(
   agentProfiles: readonly AgentProfile[] = [],
   /** The Run is edited for itself: a loop badge's cap reads the tab, edits included. */
   editingRun = false,
+  /** The status an archived Run ended on, for its Start and End. */
+  endedOn?: RunStatus,
 ): Node[] {
   // A single-member loop region renders as a compact badge on the member's card
   // instead of a box (ADR-0011 / #148, #151; the LoopRegion type's "compact
@@ -124,7 +129,7 @@ export function deriveEditNodes(
         // edit that has not launched yet moved the document, not the session.
         isolated: runState?.nodes?.[n.id]?.isolated_worktree ?? isNodeIsolated(n),
         status,
-        reached: markerReached(n.type, runState),
+        reached: markerReached(n.type, runState, endedOn),
         inputs: n.inputs.map((p) => ({ name: p.name, description: p.description })),
         // The card lists each output with its type's icon.
         outputs: n.outputs.map((p) => ({ name: p.name, description: p.description, port_type: p.port_type ?? "markdown" })),

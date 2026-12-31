@@ -110,13 +110,13 @@ pub fn waits_since_before_its_start(events: &[Event], node_id: &str, iter: i64) 
 }
 
 /// The wait for a person that lap `(node_id, iter)` was on when its session
-/// died, or is on now when it is not interrupted: what a resume of its session
-/// declares again (CORE-563). Its own, read off its last marker: the node's
-/// `awaiting` is of whichever lap waited last. `None` when it was at work, an
-/// orchestrator waiting for its children included. A harness's dialog died with
-/// its session, and is declared again if it comes back: the wait is the one it
-/// covered ([`wait_under_dialog`]). Nor when PDO refused the work it had
-/// completed: it waited for nobody any more (CORE-763).
+/// died or was set aside, or is on now when it is not interrupted: what a
+/// resume of its session declares again (CORE-563). Its own, read off its last
+/// marker: the node's `awaiting` is of whichever lap waited last. `None` when
+/// it was at work, an orchestrator waiting for its children included. A
+/// harness's dialog died with its session, and is declared again if it comes
+/// back: the wait is the one it covered ([`wait_under_dialog`]). Nor when PDO
+/// refused the work it had completed: it waited for nobody any more (CORE-763).
 pub fn wait_to_restore(events: &[Event], node_id: &str, iter: i64) -> Option<AwaitingInfo> {
     let status = |events: &[Event]| {
         let run = project(events)?;
@@ -128,8 +128,8 @@ pub fn wait_to_restore(events: &[Event], node_id: &str, iter: i64) -> Option<Awa
         if RefusedWork::of(events, node_id, iter).is_some() {
             return None;
         }
-        let death = last_session(events, node_id, iter)?.interrupted?;
-        lived = &events[..death];
+        let end = last_session(events, node_id, iter)?.ended?;
+        lived = &events[..end];
         was = status(lived)?;
     }
     if was != NodeStatus::AwaitingUser {
@@ -527,6 +527,26 @@ mod tests {
         let waits = event(EventKind::NodeAwaitingUser, asks());
         let wait = restored(vec![waits, died(), given_up(), started(), given_up()]);
         assert_eq!(wait.map(|wait| declared_again(&wait)), Some(asks()));
+    }
+
+    /// CORE-763: nor did a Reprise whose session could not start.
+    #[test]
+    fn a_reprise_given_up_leaves_the_wait_to_declare_again() {
+        let mut aside = event(
+            EventKind::RunSetAside,
+            json!({ "runner": "r1", "nodes": [{ "node_id": "a", "iter": 1 }] }),
+        );
+        (aside.node_id, aside.iter) = (None, None);
+        for code in ["harness_binary_missing", "resume_failed"] {
+            let given_up = event(EventKind::NodeInterrupted, json!({ "reason_code": code }));
+            for started in [None, Some(event(EventKind::NodeStarted, json!({})))] {
+                let mut log = vec![event(EventKind::NodeAwaitingUser, asks()), aside.clone()];
+                log.extend(started);
+                log.push(given_up.clone());
+                let wait = restored(log);
+                assert_eq!(wait.map(|w| declared_again(&w)), Some(asks()), "{code}");
+            }
+        }
     }
 
     fn awaiting(clock: &str) -> Event {

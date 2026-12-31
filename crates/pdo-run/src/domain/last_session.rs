@@ -1,20 +1,29 @@
 //! The last session that ran an iteration, as the journal says it. A « Reopen »
 //! whose launch is given up (its harness missing or unknown, CORE-763) records
 //! why, but ends no session: the conversation, the refused work and the wait of
-//! the session before it are still those of the iteration.
+//! the session before it are still those of the iteration. So does the Reprise
+//! of a Run set aside that could not bring its session back.
 
 use crate::domain::event::{Event, EventKind};
 
-/// The codes of an interruption that gave a launch up (`node::spawn`).
-pub const LAUNCH_GIVEN_UP: [&str; 3] =
-    ["harness_binary_missing", "harness_unknown", "spawn_aborted"];
+/// The code of a node its Reprise could not bring back (`set_aside::back`).
+pub const RESUME_FAILED: &str = "resume_failed";
+
+/// The codes of an interruption that gave a launch up (`node::spawn`), or a
+/// Reprise.
+pub const LAUNCH_GIVEN_UP: [&str; 4] = [
+    "harness_binary_missing",
+    "harness_unknown",
+    "spawn_aborted",
+    RESUME_FAILED,
+];
 
 /// Where a journal starts the last session that ran an iteration, and where it
-/// is interrupted, if it is.
+/// ends, if it does: its interruption, or the Mise de côté that stopped it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LastSession {
     pub started: usize,
-    pub interrupted: Option<usize>,
+    pub ended: Option<usize>,
 }
 
 /// The last session that ran `(node_id, iter)`. `None` when none did: never
@@ -23,6 +32,15 @@ pub fn last_session(events: &[Event], node_id: &str, iter: i64) -> Option<LastSe
     let mut ran = None;
     let mut open = None;
     for (at, event) in events.iter().enumerate() {
+        if event.kind == EventKind::RunSetAside && stops(event, node_id, iter) {
+            if let Some(started) = open.take() {
+                ran = Some(LastSession {
+                    started,
+                    ended: Some(at),
+                });
+            }
+            continue;
+        }
         if event.node_id.as_deref() != Some(node_id) || event.iter.unwrap_or(1) != iter {
             continue;
         }
@@ -35,7 +53,7 @@ pub fn last_session(events: &[Event], node_id: &str, iter: i64) -> Option<LastSe
                 };
                 ran = Some(LastSession {
                     started,
-                    interrupted: Some(at),
+                    ended: Some(at),
                 });
             }
             _ => {}
@@ -43,9 +61,19 @@ pub fn last_session(events: &[Event], node_id: &str, iter: i64) -> Option<LastSe
     }
     let still_open = open.map(|started| LastSession {
         started,
-        interrupted: None,
+        ended: None,
     });
     still_open.or(ran)
+}
+
+/// Whether the Mise de côté `aside` stops the session of `(node_id, iter)`.
+fn stops(aside: &Event, node_id: &str, iter: i64) -> bool {
+    let payload = aside.payload.as_ref();
+    let nodes = payload.and_then(|p| p["nodes"].as_array());
+    nodes
+        .into_iter()
+        .flatten()
+        .any(|node| node["node_id"] == node_id && node["iter"].as_i64().unwrap_or(1) == iter)
 }
 
 fn gives_a_launch_up(event: &Event) -> bool {
@@ -80,7 +108,7 @@ mod tests {
     }
 
     fn last(events: &[Event]) -> Option<(usize, Option<usize>)> {
-        last_session(events, "w", 1).map(|last| (last.started, last.interrupted))
+        last_session(events, "w", 1).map(|last| (last.started, last.ended))
     }
 
     #[test]
@@ -104,6 +132,28 @@ mod tests {
             let mut log = vec![started(), interrupted("session_died"), interrupted(code)];
             assert_eq!(last(&log), Some((0, Some(1))), "{code}");
             log.extend([started(), interrupted(code)]);
+            assert_eq!(last(&log), Some((0, Some(1))), "{code}");
+        }
+    }
+
+    /// The Mise de côté stops the session of `w`, and of no other node.
+    #[test]
+    fn a_set_aside_ends_the_session_it_stops() {
+        let aside = |node: &str| Event {
+            node_id: None,
+            iter: None,
+            payload: Some(json!({ "nodes": [{ "node_id": node, "iter": 1 }] })),
+            ..on(EventKind::RunSetAside, "")
+        };
+        assert_eq!(last(&[started(), aside("w")]), Some((0, Some(1))));
+        assert_eq!(last(&[started(), aside("other")]), Some((0, None)));
+        let resumed = [started(), aside("w"), started()];
+        assert_eq!(last(&resumed), Some((2, None)));
+        for code in LAUNCH_GIVEN_UP {
+            // Its Reprise given up: before its session starts, then once started.
+            let mut log = vec![started(), aside("w"), interrupted(code)];
+            assert_eq!(last(&log), Some((0, Some(1))), "{code}");
+            log = vec![started(), aside("w"), started(), interrupted(code)];
             assert_eq!(last(&log), Some((0, Some(1))), "{code}");
         }
     }

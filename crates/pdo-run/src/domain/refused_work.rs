@@ -35,7 +35,7 @@ impl RefusedWork {
                     && e.iter.unwrap_or(1) == iter
             }
         };
-        let at = last_session(events, node_id, iter)?.interrupted?;
+        let at = last_session(events, node_id, iter)?.ended?;
         let payload = events[at].payload.as_ref()?;
         match payload["reason_code"].as_str()? {
             "frontmatter_retry_exhausted" => {

@@ -280,6 +280,8 @@ mod provided_runner_lost_launch;
 // never committed (CORE-507, ADR-0062).
 #[path = "provided_runner_set_aside.rs"]
 mod provided_runner_set_aside;
+#[path = "provided_runner_set_aside_no_harness.rs"]
+mod provided_runner_set_aside_no_harness;
 // The background work of an agent on a provided Runner: read at its turn end,
 // it holds the wait and the Mise de côté back (CORE-532).
 #[path = "provided_runner_background_work.rs"]

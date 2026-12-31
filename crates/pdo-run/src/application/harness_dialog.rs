@@ -21,6 +21,7 @@ use pdo_runner::AttemptKey;
 use tracing::{info, warn};
 
 use crate::application::events::{append_event, load_events};
+use crate::domain::declared_wait::wait_under_dialog;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::harness_dialog::{
     awaiting_payload, dialog_facts, next_step, DialogFacts, DialogStep, Sight,
@@ -302,6 +303,12 @@ async fn watch_one(runs: &Runs, session: &str, watched: &Watched) {
             w.declared = false;
             w.read_at = None;
         });
+        // Typed in the terminal: what the dialog covered is waited for again.
+        let lap = run.nodes.get(&key.node_id);
+        let lap = lap.and_then(|node| node.lap_status(key.iter));
+        if lap == Some(&NodeStatus::Running) {
+            covered_wait_is_back(runs, &events, key).await;
+        }
     }
     match next_step(&facts, sight) {
         DialogStep::Keep => {}
@@ -325,10 +332,19 @@ async fn watch_one(runs: &Runs, session: &str, watched: &Watched) {
                 Ok(_) => {
                     info!("{key}: its harness's dialog is answered: resumed");
                     watch.update(session, key, |w| w.declared = false);
+                    covered_wait_is_back(runs, &events, key).await;
                 }
                 Err(e) => warn!("{key}: the answered dialog did not lift the wait: {e}"),
             }
         }
+    }
+}
+
+/// The dialog of `key` is answered (`events`, up to it): the wait a resume had
+/// declared again, which that dialog covered, is declared again (CORE-563).
+async fn covered_wait_is_back(runs: &Runs, events: &[Event], key: &AttemptKey) {
+    if let Some(wait) = wait_under_dialog(events, &key.node_id, key.iter) {
+        runs.waits_again(key, Some(&wait)).await;
     }
 }
 

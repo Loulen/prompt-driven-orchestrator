@@ -86,7 +86,10 @@ fn tmux_available() -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
-async fn daemon_with_running(pipeline: &str, node: &str) -> Option<(TestDaemon, String)> {
+pub(crate) async fn daemon_with_running(
+    pipeline: &str,
+    node: &str,
+) -> Option<(TestDaemon, String)> {
     if !tmux_available() {
         eprintln!("tmux not on PATH — skipping");
         return None;
@@ -101,7 +104,7 @@ async fn daemon_with_running(pipeline: &str, node: &str) -> Option<(TestDaemon, 
 
 /// Plant the node's Claude Code transcript under the daemon's home, last
 /// written `age` ago.
-async fn plant_transcript(
+pub(crate) async fn plant_transcript(
     daemon: &TestDaemon,
     run_id: &str,
     node: &str,
@@ -390,7 +393,7 @@ async fn stopped_then_resumed(daemon: &TestDaemon, run_id: &str) {
     wait_node_status(daemon, run_id, "worker", "running").await;
 }
 
-async fn recover(daemon: &TestDaemon, run_id: &str) -> (u16, serde_json::Value) {
+pub(crate) async fn recover(daemon: &TestDaemon, run_id: &str) -> (u16, serde_json::Value) {
     let resp = reqwest::Client::new()
         .post(format!("{}/runs/{run_id}/commands", daemon.url()))
         .json(&serde_json::json!({ "kind": "recover_node", "node_id": "worker", "iter": 1 }))

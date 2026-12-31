@@ -8,6 +8,8 @@ use clap::{Args, ValueEnum};
 use pdo_platform::adapters::cli::daemon::{absolute_path, agent_choice, bank_skill_ref};
 use serde_json::{json, Map, Value};
 
+use super::repos::target_repos;
+
 /// The fields of the Run template `create` and `update` share.
 #[derive(Args, Debug, Default)]
 pub struct TemplateFields {
@@ -78,9 +80,23 @@ pub enum Overlap {
     Allow,
 }
 
+impl TemplateFields {
+    /// Whether a flag changes the repositories: `update` then reads the
+    /// Trigger, whose main and secondary ones are sent together.
+    pub(super) fn names_repositories(&self) -> bool {
+        self.repo.is_some() || !self.secondary_repos.is_empty() || !self.read_only_repos.is_empty()
+    }
+}
+
 /// The template fields given, as the create and patch bodies name them; each
-/// `--skill` resolved against `bank` (the skills `GET /settings/skills` lists).
-pub(super) fn template_body(fields: TemplateFields, bank: &Value) -> Result<Map<String, Value>> {
+/// `--skill` resolved against `bank` (the skills `GET /settings/skills` lists),
+/// the repositories completed from `stored`, the Trigger updated (`Null` for a
+/// new one).
+pub(super) fn template_body(
+    fields: TemplateFields,
+    bank: &Value,
+    stored: &Value,
+) -> Result<Map<String, Value>> {
     let mut body = Map::new();
     let input = match (fields.input, fields.input_file) {
         (Some(input), _) => Some(input),
@@ -91,7 +107,7 @@ pub(super) fn template_body(fields: TemplateFields, bank: &Value) -> Result<Map<
     };
     let repo = fields.repo.as_deref().map(absolute_path).transpose()?;
     for (key, value) in [
-        ("target_repo", repo),
+        ("target_repo", repo.clone()),
         ("project_id", fields.project),
         ("source_branch", fields.source_branch),
         ("input_template", input),
@@ -135,17 +151,19 @@ pub(super) fn template_body(fields: TemplateFields, bank: &Value) -> Result<Map<
     ) {
         body.insert("agent_choice".into(), choice);
     }
-    if !fields.secondary_repos.is_empty() || !fields.read_only_repos.is_empty() {
-        let mut repos = Vec::new();
-        for (raw, read_only) in fields
-            .secondary_repos
-            .iter()
-            .map(|r| (r, false))
-            .chain(fields.read_only_repos.iter().map(|r| (r, true)))
-        {
-            repos.push(secondary_repo(raw, read_only)?);
-        }
-        body.insert("target_repos".into(), json!(repos));
+    let secondaries = fields
+        .secondary_repos
+        .iter()
+        .map(|raw| secondary_repo(raw, false))
+        .chain(
+            fields
+                .read_only_repos
+                .iter()
+                .map(|raw| secondary_repo(raw, true)),
+        )
+        .collect::<Result<Vec<_>>>()?;
+    if let Some(repos) = target_repos(repo.as_deref(), secondaries, stored)? {
+        body.insert("target_repos".into(), repos);
     }
     Ok(body)
 }
@@ -195,7 +213,7 @@ mod tests {
             skills: vec!["tdd".into()],
             ..TemplateFields::default()
         };
-        let body = template_body(fields, &Value::Null).unwrap();
+        let body = template_body(fields, &Value::Null, &Value::Null).unwrap();
         assert_eq!(
             Value::Object(body),
             json!({
@@ -207,25 +225,30 @@ mod tests {
                 "skills": [{ "id": "tdd", "name": "tdd" }]
             })
         );
-        assert!(template_body(TemplateFields::default(), &Value::Null)
-            .unwrap()
-            .is_empty());
+        assert!(
+            template_body(TemplateFields::default(), &Value::Null, &Value::Null)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
     fn secondary_repos_labels_and_an_agent_travel_as_the_form_sends_them() {
         let fields = TemplateFields {
+            repo: Some("/srv/web".into()),
             secondary_repos: vec!["/srv/api=develop".into()],
             read_only_repos: vec!["/srv/docs/".into()],
             skills: vec!["tdd=TDD".into()],
             profile: Some("reviewer".into()),
             ..TemplateFields::default()
         };
-        let body = template_body(fields, &Value::Null).unwrap();
+        let body = template_body(fields, &Value::Null, &Value::Null).unwrap();
         assert_eq!(
             Value::Object(body),
             json!({
+                "target_repo": "/srv/web",
                 "target_repos": [
+                    { "repo": "/srv/web" },
                     { "repo": "/srv/api", "base_branch": "develop" },
                     { "repo": "/srv/docs", "read_only": true }
                 ],
@@ -250,7 +273,7 @@ mod tests {
             ],
             ..TemplateFields::default()
         };
-        let body = template_body(fields, &bank).unwrap();
+        let body = template_body(fields, &bank, &Value::Null).unwrap();
         assert_eq!(
             body["skills"],
             json!([

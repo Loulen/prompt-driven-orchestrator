@@ -20,4 +20,5 @@ pub mod run_cost;
 pub mod run_dir_watch;
 pub mod sqlite_event_store;
 pub mod sqlite_event_windows;
+pub mod sqlite_legacy_projects;
 mod sqlite_run_summaries;

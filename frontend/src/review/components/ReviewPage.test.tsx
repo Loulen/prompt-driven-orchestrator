@@ -57,8 +57,8 @@ vi.mock("../../run/store/useDaemonSocket", () => ({
 // The body mock exposes the two seams #750 plugs into: a `+` per side/line that
 // opens `renderWidgetLine`, and one extend slot per `extendData` entry rendered
 // through `renderExtendLine`. Like the library (0.1.7), a new `data` mounts the
-// whole view again, whose rows come one effect later: whatever lives inside is
-// gone, and out of the page for a moment (CORE-725).
+// whole view again, whose rows come in a second render of the same task:
+// whatever lives inside is gone (CORE-725).
 vi.mock("@git-diff-view/react", async () => {
   const React = await import("react");
   const SplitSide = { old: 1, new: 2 } as const;
@@ -78,7 +78,7 @@ vi.mock("@git-diff-view/react", async () => {
   };
   const View = (props: Props) => {
     const [built, setBuilt] = React.useState(false);
-    React.useEffect(() => setBuilt(true), []);
+    React.useLayoutEffect(() => setBuilt(true), []);
     const [widget, setWidget] = React.useState<{ side: number; line: number } | null>(null);
     const slots: React.ReactNode[] = [];
     for (const [sideName, side] of [["old", SplitSide.old], ["new", SplitSide.new]] as const) {

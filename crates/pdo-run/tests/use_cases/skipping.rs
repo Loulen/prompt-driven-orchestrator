@@ -1,6 +1,7 @@
 //! The operator's skip of a node that ended without its result (CORE-658):
 //! stopped or interrupted, it is skipped at once, whatever the other nodes of
-//! the Run do. And the end of a node by the operator (a skip, a mark done) whose
+//! the Run do. A mark done of such a node is refused, for its true reason
+//! (CORE-723). And the end of a node by the operator (a skip, a mark done) whose
 //! request is abandoned: the Run goes on all the same.
 
 use std::sync::Arc;
@@ -125,6 +126,26 @@ async fn skip(w: &World, node_id: &str, iter: i64) {
     assert_eq!(status, 200, "skip of {node_id} refused: {body}");
 }
 
+/// The Run is cancelled, its live nodes stopped.
+async fn cancel(w: &World) {
+    let (code, body) = command(w, serde_json::json!({ "kind": "cancel_run" })).await;
+    assert_eq!(code, 200, "cancel refused: {body}");
+    assert_eq!(state(w, "r1").status, RunStatus::Halted);
+}
+
+/// Marking lap 1 of `node_id` done is refused with `message`, and changes
+/// neither the Run nor its log.
+async fn mark_done_is_refused(w: &World, node_id: &str, message: &str) {
+    let (before, run) = (kinds(w, "r1"), state(w, "r1").status);
+    let mark = serde_json::json!({ "kind": "mark_node_done", "node_id": node_id, "iter": 1 });
+    let (code, body) = command(w, mark).await;
+    assert_eq!(code, 409, "{body}");
+    assert_eq!(body["error"], "completion_rejected");
+    assert_eq!(body["message"], message);
+    assert_eq!(kinds(w, "r1"), before, "a refusal writes nothing");
+    assert_eq!(state(w, "r1").status, run);
+}
+
 fn status(w: &World, node_id: &str) -> Option<NodeStatus> {
     state(w, "r1").nodes.get(node_id).map(|n| n.status.clone())
 }
@@ -174,20 +195,58 @@ async fn a_stopped_node_is_skipped_while_another_works_and_the_run_goes_on() {
     assert!(!issued(&w, "reopen_run"));
 }
 
+const A_IS_STOPPED: &str = "node a iter 1 is Stopped: cannot complete";
+const A_IS_INTERRUPTED: &str = "node a iter 1 is Interrupted: cannot complete";
+
+fn never_started(node_id: &str) -> String {
+    format!("node {node_id} iter 1 was never started (no node_started event): cannot complete")
+}
+
 #[tokio::test]
 async fn a_stopped_node_is_not_marked_done() {
     let w = started(JOIN).await;
     stop(&w, "a").await;
-    let before = kinds(&w, "r1");
+    mark_done_is_refused(&w, "a", A_IS_STOPPED).await;
+    assert_eq!(state(&w, "r1").status, RunStatus::Running);
+}
 
-    let (code, body) = command(
-        &w,
-        serde_json::json!({ "kind": "mark_node_done", "node_id": "a", "iter": 1 }),
-    )
-    .await;
-    assert_eq!(code, 409);
-    assert_eq!(body["error"], "completion_rejected");
-    assert_eq!(kinds(&w, "r1"), before, "a refusal writes nothing");
+#[tokio::test]
+async fn a_node_stopped_by_the_cancel_of_its_run_is_not_marked_done() {
+    let w = started(JOIN).await;
+    cancel(&w).await;
+    assert_eq!(status(&w, "a"), Some(NodeStatus::Stopped));
+    mark_done_is_refused(&w, "a", A_IS_STOPPED).await;
+    mark_done_is_refused(&w, "c", &never_started("c")).await;
+}
+
+#[tokio::test]
+async fn a_stopped_node_is_not_marked_done_once_its_run_is_parked() {
+    let w = started(JOIN).await;
+    stop(&w, "a").await;
+    complete(&w, "b", 1, "b\n").await;
+    reconcile_run_level_stall(&w.runs, "r1", StallPass::Live).await;
+    let parked = state(&w, "r1");
+    assert_eq!(parked.awaiting_reason_code.as_deref(), Some("run_stalled"));
+    mark_done_is_refused(&w, "a", A_IS_STOPPED).await;
+}
+
+#[tokio::test]
+async fn an_interrupted_node_of_a_cancelled_run_is_not_marked_done() {
+    let w = started(JOIN).await;
+    interrupt(&w, "a").await;
+    cancel(&w).await;
+    assert_eq!(status(&w, "a"), Some(NodeStatus::Interrupted));
+    mark_done_is_refused(&w, "a", A_IS_INTERRUPTED).await;
+}
+
+#[tokio::test]
+async fn a_node_interrupted_before_it_started_was_never_started() {
+    let w = world();
+    seed_frozen(&w, "r1", JOIN).await;
+    interrupt(&w, "a").await;
+    cancel(&w).await;
+    assert_eq!(status(&w, "a"), Some(NodeStatus::Interrupted));
+    mark_done_is_refused(&w, "a", &never_started("a")).await;
 }
 
 #[tokio::test]

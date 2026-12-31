@@ -43,6 +43,10 @@ describe("the Travail retenu as the UI reads it", () => {
   });
 
   it("says each reason for a person", () => {
+    expect(reasonText(repo())).toBe("not merged, no other branch holds its head");
+    expect(reasonText(repo({ detail: "Could not refresh from the remote (offline). This repository was never fetched." }))).toBe(
+      "not merged, no other branch holds its head. Could not refresh from the remote (offline). This repository was never fetched.",
+    );
     expect(reasonText(repo({ reason: "uncommitted" }))).toBe("files not committed");
     expect(reasonText(repo({ reason: "unreadable", detail: "fork point unknown" }))).toBe("git could not tell: fork point unknown");
     expect(reasonText(repo({ reason: "runner_unreachable", runner: "aws-1" }))).toBe(

@@ -161,7 +161,6 @@ export default function ChatModePage({
   const [pathSlot, setPathSlot] = useState<HTMLElement | null>(null);
   // The head's Approve is the bottom node's: shown only while the head names that node.
   const headApprove = bottomId === nodeId;
-  const slots = useMemo(() => ({ head: headApprove ? headSlot : null, path: pathSlot }), [headApprove, headSlot, pathSlot]);
 
   // On a phone the Runs and the Path are full-screen drawers (CORE-465); on a
   // wide screen the same zones are side columns and these states do nothing.
@@ -174,6 +173,14 @@ export default function ChatModePage({
     setArchivedSeen(archivedAsked);
     if (narrow) setDrawer("runs");
   }
+  // Where a refusal of Approve reads: under the head, or in the Path's drawer while it covers the head.
+  const [headVerdict, setHeadVerdict] = useState<HTMLElement | null>(null);
+  const [pathVerdict, setPathVerdict] = useState<HTMLElement | null>(null);
+  const verdictSlot = narrow && drawer === "path" ? pathVerdict : headVerdict;
+  const slots = useMemo(
+    () => ({ head: headApprove ? headSlot : null, path: pathSlot, verdict: verdictSlot }),
+    [headApprove, headSlot, pathSlot, verdictSlot],
+  );
   const runId = run?.run_id;
   const [drawerRun, setDrawerRun] = useState(runId);
   if (drawerRun !== runId) {
@@ -270,6 +277,7 @@ export default function ChatModePage({
             data-testid="chat-open-canvas"
           />
         </header>
+        <div ref={setHeadVerdict} className="chat-page__verdicts" />
         {!run || !nodeId || sections.length === 0 ? (
           <div className="chat-page__body">
             <EmptyState icon={MessageSquare} layout="row">
@@ -308,6 +316,7 @@ export default function ChatModePage({
                 run={run}
                 nodeId={bottomId ?? nodeId}
                 nodeName={bottomName || nodeId}
+                selectedNodeId={selectedNodeId}
                 sections={sections}
                 showBrief={showBrief}
                 focus={focus}
@@ -340,6 +349,7 @@ export default function ChatModePage({
           />
         }
       >
+        <div ref={setPathVerdict} className="chat-page__verdicts" />
         {run && nodeId && (
           <ChatPath
             run={run}

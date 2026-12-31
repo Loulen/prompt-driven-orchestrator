@@ -1,22 +1,29 @@
 //! Fetch every remote of a repository, then answer its refreshed branch list
 //! (#802). The ONE place the daemon talks to a remote, and only on a human
-//! intention (form opened, repo changed, sync clicked).
+//! intention (form opened, repo changed, sync clicked, a Run archived whose
+//! work reads as not merged).
 
 use std::path::Path;
+use std::time::Duration;
 
 use pdo_kernel::extension_host::{ExtensionHost, GitCredentials, GitOperation, GitOperationKind};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 
-use crate::domain::branches::{BranchList, FetchError};
+use crate::domain::branches::{BranchList, FetchError, FetchErrorKind};
 use crate::domain::default_source::DefaultSource;
 
 use super::error::{WorkspaceError, WorkspaceResult};
 use super::ports::Git;
 use super::workspace::Workspace;
 
+/// How long a fetch may take before it is abandoned (spec #801: "de l'ordre de vingt
+/// secondes"). The form fetches on open, so an unreachable remote must not keep a
+/// spinner alive for git's own (unbounded) patience.
+pub const FETCH_TIMEOUT: Duration = Duration::from_secs(20);
+
 /// Fetch every remote of `repo` (`kind`: a gesture's fetch, a Trigger's) for
 /// `actor` in `project`: with the credentials the extensions provide for its
-/// remote's URL, else the daemon's. `None` on success; a refusal names whose
+/// remote's URL, else the daemon's, `within` that long. `None` on success; a refusal names whose
 /// credentials were refused.
 pub async fn fetch_for(
     git: &dyn Git,
@@ -25,6 +32,7 @@ pub async fn fetch_for(
     actor: &Actor,
     kind: GitOperationKind,
     project: Option<&str>,
+    within: Duration,
 ) -> Option<FetchError> {
     let url = git.remote_url(repo);
     let credentials = match &url {
@@ -37,7 +45,7 @@ pub async fn fetch_for(
         }
         None => GitCredentials::daemon(),
     };
-    let error = git.fetch(repo, &credentials).await?;
+    let error = git.fetch(repo, &credentials, within).await?;
     Some(match &url {
         Some(url) => error.naming_credentials(url, &credentials),
         None => error,
@@ -76,6 +84,7 @@ impl Workspace {
             actor,
             GitOperationKind::Fetch,
             project.as_deref(),
+            FETCH_TIMEOUT,
         )
         .await;
         let mut list = self.git.branches(&repo).map_err(WorkspaceError::Git)?;
@@ -103,9 +112,42 @@ impl Workspace {
             actor,
             GitOperationKind::Fetch,
             project,
+            FETCH_TIMEOUT,
         )
         .await;
         Some((self.git.default_source(&repo, fixed), error))
+    }
+
+    /// Refresh the remote-tracking refs of the repository at `path` for
+    /// `actor` in `project`, `within` that long; `None` on success, else why
+    /// they are as old as the last fetch. No authorization here: the archive
+    /// that asks is the gesture, already authorized.
+    pub async fn refresh_remotes(
+        &self,
+        actor: &Actor,
+        path: &str,
+        project: Option<&str>,
+        within: Duration,
+    ) -> Option<FetchError> {
+        let repo = match self.git.validate_repository(path) {
+            Ok(repo) => repo,
+            Err(message) => {
+                return Some(FetchError {
+                    kind: FetchErrorKind::Failed,
+                    message,
+                })
+            }
+        };
+        fetch_for(
+            &*self.git,
+            self.host(),
+            &repo,
+            actor,
+            GitOperationKind::Fetch,
+            project,
+            within,
+        )
+        .await
     }
 }
 
@@ -116,6 +158,7 @@ mod tests {
     use crate::domain::branches::{FetchError, FetchErrorKind};
     use pdo_kernel::extension_host::{GitCredentials, GitOperationKind};
     use pdo_kernel::{Actor, Verb};
+    use std::time::Duration;
 
     #[tokio::test]
     async fn the_fetch_runs_with_the_credentials_provided_for_the_actor() {
@@ -164,6 +207,45 @@ mod tests {
             .message
             .starts_with("The daemon's git credentials were refused for example.com: "));
         assert_eq!(f.git.credentials()[1], GitCredentials::daemon());
+    }
+
+    #[tokio::test]
+    async fn a_refresh_runs_for_its_actor_in_its_projet_within_its_bound() {
+        let f = fixture();
+        let within = Duration::from_secs(10);
+        let error = f
+            .workspace
+            .refresh_remotes(&alice(), "/repo", Some("a"), within)
+            .await;
+        assert_eq!(error, None);
+        let asked = f.host.git_asked();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(
+            (&asked[0].actor, asked[0].kind, asked[0].project.as_deref()),
+            (&alice(), GitOperationKind::Fetch, Some("a"))
+        );
+        assert_eq!(
+            f.git.credentials()[0]
+                .env
+                .get(ALICE_GIT_ENV.0)
+                .map(String::as_str),
+            Some(ALICE_GIT_ENV.1)
+        );
+        assert!(f.host.asked().is_empty(), "the archive was authorized");
+
+        // Nobody provides any for the operator: the daemon's.
+        f.workspace
+            .refresh_remotes(&Actor::LocalOperator, "/repo", None, within)
+            .await;
+        assert_eq!(f.git.credentials()[1], GitCredentials::daemon());
+        assert_eq!(f.git.bounds(), [within, within]);
+
+        let invalid = f
+            .workspace
+            .refresh_remotes(&alice(), "relative", None, within)
+            .await;
+        assert_eq!(invalid.unwrap().kind, FetchErrorKind::Failed);
+        assert_eq!(f.git.fetched().len(), 2);
     }
 
     #[tokio::test]

@@ -11,6 +11,7 @@ use crate::domain::state::{NodeState, NodeStatus, RunState, RunStatus};
 
 mod lifecycle;
 
+pub use lifecycle::reason_as_found;
 use lifecycle::{
     validate_completion, validate_fail, validate_interrupt, validate_run_completed, validate_stale,
     validate_start,

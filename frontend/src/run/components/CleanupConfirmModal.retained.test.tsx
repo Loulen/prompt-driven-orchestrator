@@ -143,6 +143,19 @@ describe("CleanupConfirmModal checks the work is retained (CORE-584)", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("Loses an unchecked clone");
   });
 
+  it("says the verdict is as old as the last fetch when the remote could not be read", async () => {
+    const detail = "Could not refresh from the remote (timed out). Verdict as of the last fetch, 2026-12-28 13:42 UTC.";
+    mockCheck.mockResolvedValue({
+      retained: false,
+      losses: [{ run_id: RUN_ID, repos: [{ ...lost[0].repos[0], detail }] }],
+    });
+    render(<CleanupConfirmModal runId={RUN_ID} onConfirm={vi.fn()} onCancel={vi.fn()} />);
+    expect(await screen.findByTestId("unretained-reason")).toHaveTextContent(
+      `not merged, no other branch holds its head. ${detail}`,
+    );
+    expect(screen.getAllByTestId("unretained-commit")).toHaveLength(2);
+  });
+
   it("lets the archive go when the check itself fails, the daemon checking again", async () => {
     mockCheck.mockRejectedValue(new Error("network down"));
     const onConfirm = vi.fn(() => Promise.resolve());

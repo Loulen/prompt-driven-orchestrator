@@ -15,6 +15,7 @@ import {
 import { resolveOutputLabels } from "../../lib/edgeLabels";
 import { OutputsSection, RoutingSection, TriggerStatusView } from "./EdgeDetailSections";
 import { ConditionsSection } from "./EdgeConditionsSection";
+import { LimitSection } from "./EdgeLimitSection";
 import { Switch } from "./EdgeWhenControls";
 
 interface Props {
@@ -105,14 +106,18 @@ export default function EdgeDetailPanel({ trigger = null }: Props) {
         <OutputsSection declared={declared} carried={ports} targetName={toName} onToggle={handleTogglePort} />
       </Section>
 
-      <ConditionsSection
-        tabId={tab.id}
-        pipeline={tab.pipeline}
-        edge={edge}
-        edgeIndex={edgeIndex}
-        ports={ports}
-        updateEdge={updateEdge}
-      />
+      {edge.limit === true ? (
+        <LimitSection edge={edge} onRemoveCondition={() => updateEdge(edgeIndex, { when: null, else: false })} />
+      ) : (
+        <ConditionsSection
+          tabId={tab.id}
+          pipeline={tab.pipeline}
+          edge={edge}
+          edgeIndex={edgeIndex}
+          ports={ports}
+          updateEdge={updateEdge}
+        />
+      )}
 
       {/* Routing — orthogonal edge shaping (#154, design screen 14). The
           per-edge "Re-route automatically" reset lives here, not on the canvas. */}

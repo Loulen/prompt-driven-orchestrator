@@ -6,6 +6,7 @@ import type { NodeStatus } from "../../shared/generated/NodeStatus";
 import type { RunState } from "../../shared/generated/RunState";
 import { deriveEdgeTrigger } from "../../lib/edgeTrigger";
 import { conditionLabel } from "./conditionLabel";
+import { LIMIT_LABEL } from "../../lib/limitEdge";
 import { regionLapText } from "../../pipeline/model/loopRegionLap";
 import type { OperandReader } from "../../lib/conditionText";
 import { resolveOperand, runVariableLookup, type WithVariables } from "../../pipeline/model/runVariables";
@@ -41,6 +42,8 @@ export interface PathExit {
   /** The readable condition, shown on one line. */
   label: string;
   isElse: boolean;
+  /** Followed when its loop asks for one more lap and has none left. */
+  isLimit: boolean;
   /** The edge's source already evaluated it and its target started. */
   taken: boolean;
   /** `2/5` on an exit that goes back to a node that already ran (the current one included), when a loop caps it. */
@@ -154,8 +157,9 @@ export function chatPathOf(
       key: `${edge.source.node}.${edge.source.port ?? ""}->${edge.target.node}.${edge.target.port}`,
       edge,
       target,
-      label: conditionLabel(edge.when, edge.else === true, value),
-      isElse: edge.else === true,
+      label: edge.limit === true ? LIMIT_LABEL : conditionLabel(edge.when, edge.else === true, value),
+      isElse: edge.else === true && edge.limit !== true,
+      isLimit: edge.limit === true,
       taken: deriveEdgeTrigger(run, edge)?.fired === true,
       loop,
     };

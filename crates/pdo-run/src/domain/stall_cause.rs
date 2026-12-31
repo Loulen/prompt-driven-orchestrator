@@ -8,9 +8,13 @@ use crate::domain::graph_resolver::reaches;
 use crate::domain::loop_region::{bounded_region_for_member, bounded_region_reentered_by_edge};
 use crate::domain::on_demand::is_unlaunched;
 use crate::domain::run_stall::{blocked_behind, nothing_can_start};
-use crate::domain::scheduler::{awaited_by_a_route, effective_region_max_iter, unreachable_nodes};
+use crate::domain::scheduler::{
+    awaited_by_a_route, effective_region_max_iter, is_followed_past_the_limit, unreachable_nodes,
+};
 use crate::domain::state::{LoopState, NodeState, NodeStatus, RunState};
-use pdo_pipeline::domain::pipeline::{EdgeDef, LoopKind, NodeDef, NodeType, PipelineDef};
+use pdo_pipeline::domain::pipeline::{
+    limit_edge_of, EdgeDef, LoopKind, NodeDef, NodeType, PipelineDef,
+};
 
 /// The causes said at most: the first ones explain the others.
 const MAX_CAUSES: usize = 3;
@@ -158,8 +162,8 @@ impl Stalled<'_> {
     }
 
     /// Did the routing leave this loop? Its state stays open then (see
-    /// [`LoopState::done`]): a route was forced out of it, or its current lap
-    /// fired an edge out and none back.
+    /// [`LoopState::done`]): a route was forced out of it, it ran out of laps and has
+    /// a « limit reached » edge, or its current lap fired an edge out and none back.
     fn was_left(&self, state: &LoopState) -> bool {
         let Some(region) = self
             .pipeline
@@ -174,6 +178,9 @@ impl Stalled<'_> {
         if forced.contains_key(&region.id)
             || forced.iter().any(|(s, t)| is_member(s) && !is_member(t))
         {
+            return true;
+        }
+        if limit_edge_of(self.pipeline, region).is_some_and(|e| self.fired(e)) {
             return true;
         }
         let of_the_lap = |id: &str| {
@@ -315,8 +322,7 @@ impl Stalled<'_> {
         }
         self.edges_into(id).find(|e| {
             let source = e.source.node.as_str();
-            e.when.is_none()
-                && !e.is_else
+            !e.is_guarded()
                 && !self.run_state.nodes.contains_key(source)
                 && (source == id || reaches(self.pipeline, id, source))
         })
@@ -324,6 +330,11 @@ impl Stalled<'_> {
 
     /// Did this edge fire at the last lap of its source, a node that settled?
     fn fired(&self, edge: &EdgeDef) -> bool {
+        if edge.limit {
+            let (pipeline, run_state) = (self.pipeline, self.run_state);
+            let by_node = self.frontmatter_by_node;
+            return is_followed_past_the_limit(pipeline, run_state, edge, by_node, self.vars);
+        }
         let source = edge.source.node.as_str();
         let settled = |n: &&NodeState| n.status.is_settled_complete() && !n.pruned;
         let Some(node) = self.run_state.nodes.get(source).filter(settled) else {

@@ -99,6 +99,17 @@ describe("ChatPath", () => {
     expect(screen.queryByRole("heading", { name: "Path" })).toBeNull();
   });
 
+  it("draws the exit a loop out of laps follows as the canvas does, and says when it is", () => {
+    render(<ChatPath run={run} nodeId="test" edges={[edge("test", "ship", { limit: true })]} live={false} />);
+    const pill = screen.getByTestId("chat-exit-condition");
+    expect(pill).toHaveTextContent("limit reached");
+    expect(pill).toHaveAttribute("data-limit");
+    fireEvent.click(pill);
+    expect(screen.getByTestId("chat-exit-detail")).toHaveTextContent(
+      "Followed when the loop asks for one more lap and has none left.",
+    );
+  });
+
   it("draws each condition as the canvas's edge pill, above its target", () => {
     renderPath();
     const exits = screen.getAllByTestId("chat-exit");

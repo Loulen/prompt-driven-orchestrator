@@ -192,6 +192,26 @@ pub fn resolved_iters_as_of(
     (single, pooled)
 }
 
+/// The last lap each of `sources` had completed when the iteration `iter` of
+/// `node_id` read its inputs, as [`resolved_iters_as_of`] tells it; now for one still
+/// running, or yet to start. A source with none is left out.
+pub fn last_completed_laps_as_of(
+    run_state: &RunState,
+    sources: &[&str],
+    node_id: &str,
+    iter: i64,
+) -> HashMap<String, i64> {
+    let read_at = iteration_read_at(run_state, node_id, iter);
+    let last = |source: &str| {
+        read_at
+            .and_then(|at| completed_iters_by(run_state, source, at).pop())
+            .or_else(|| run_state.latest_completed_iter(source))
+    };
+    let laps = sources.iter();
+    laps.filter_map(|source| Some((source.to_string(), last(source)?)))
+        .collect()
+}
+
 /// One consumer input, fully resolved to concrete Blackboard path(s).
 ///
 /// The neutral shape all three consumers project over (#370): the inspector

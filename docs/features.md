@@ -60,11 +60,28 @@ forever. A **collection loop** fans a node out over a list field of its input, w
 parallel. Each lap gets its own item: an agent reads it in its preamble, a `script` in `$PDO_ITEM`
 (and the number of laps in `$PDO_ITEM_TOTAL`).
 
+A bounded loop may have one **« limit reached » edge**, written `limit: true` on an edge from a
+node of the loop to a node outside it, or to `End`:
+
+```yaml
+  - source: { node: tester, port: review }
+    target: { node: ask-a-person, port: review }
+    limit: true
+```
+
+It is followed when the loop asks for one more lap and has none left, and its target reads the
+output of the node that asked. A verdict that leaves the loop follows its own edge alone, at the
+last lap too. The edge follows the cap in force: laps given during the Run are played first. It
+takes no condition, and it is not followed when the loop reaches its cost cap or is closed by hand.
+A second one in the same loop, one that leaves no bounded loop, or one with a `when:` or an `else:`
+is an error in the editor, and the launch is refused with the same words. Without this edge, a loop
+out of laps waits for you. The canvas draws it in amber, from the frame of the loop.
+
 Each loop shows what it spent since it was entered, after its counter (`↻ 3/5 · ~$1.20`), with each
 member's share in the tooltip. A bounded loop also takes a cost cap, `max_cost_usd` (a dollar amount
 or a `$variable`): once the loop's cost reaches it, the lap in progress finishes, the next one does
 not start, and the run waits « budget reached » for you to raise the cap or end the region. It never
-follows the loop's exhaustion exit and never fails the run. The cap changes live: « raise cap »
+follows the loop's « limit reached » edge and never fails the run. The cap changes live: « raise cap »
 opens « Edit for this run » on it, and saving a higher cap starts the next lap at once; a cap
 lowered under what the loop already spent stops it at its next re-entry, never mid-lap. The same
 lever is `pdo run region <run> <region> --max-cost <usd|none>` and the `set_region_max_cost` run

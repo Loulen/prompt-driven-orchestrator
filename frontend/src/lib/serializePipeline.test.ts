@@ -843,6 +843,21 @@ describe("serializePipeline persists edge when/else (ADR-0011)", () => {
     expect(yaml).toContain("else: true");
   });
 
+  it("emits limit: true and the reason of an edge, as they were", () => {
+    const yaml = serializePipeline(
+      makeEdgePipeline([
+        {
+          source: { node: "reviewer", port: "verdict" },
+          target: { node: "impl", port: "review" },
+          reason: "out of laps",
+          limit: true,
+        },
+      ]),
+    );
+    expect(yaml).toContain("limit: true");
+    expect(yaml).toContain("reason: out of laps");
+  });
+
   it("omits when/else on an unconditional edge", () => {
     const yaml = serializePipeline(
       makeEdgePipeline([

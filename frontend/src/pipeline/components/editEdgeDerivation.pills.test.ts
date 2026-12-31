@@ -109,3 +109,28 @@ describe("deriveEditEdges — a `$var` operand on a Run (CORE-624)", () => {
     expect(deriveEditEdges(pipeline, { variables: {} })[0].data?.label).toBe("iter ≥ 5");
   });
 });
+
+describe("deriveEditEdges — a « limit reached » edge", () => {
+  const pipeline = (members: string[]): EditorPipelineDef => ({
+    name: "p",
+    version: "1.0",
+    variables: {},
+    nodes: [node("impl", ["out"]), node("tester", ["out"]), node("ask", [])],
+    edges: [
+      { source: { node: "tester", port: "out" }, target: { node: "ask", port: "in" }, limit: true },
+      { source: { node: "tester", port: "out" }, target: { node: "impl", port: "in" } },
+    ],
+    loops: [{ id: "laps", kind: "bounded", members, max_iter: 2 }],
+  });
+
+  it("is labelled, and leaves the frame of its loop", () => {
+    const [limit, back] = deriveEditEdges(pipeline(["impl", "tester"]));
+    expect(limit.data).toMatchObject({ label: "limit reached", isLimit: true, isConditional: true, isElse: false, frameId: "region-laps" });
+    expect(back.data).toMatchObject({ isLimit: false, frameId: null });
+  });
+
+  it("leaves its source card when the loop has no frame", () => {
+    const [limit] = deriveEditEdges(pipeline(["tester"]));
+    expect(limit.data).toMatchObject({ label: "limit reached", isLimit: true, frameId: null });
+  });
+});

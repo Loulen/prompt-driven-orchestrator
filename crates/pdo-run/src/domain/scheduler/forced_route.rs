@@ -8,27 +8,38 @@ use pdo_pipeline::domain::pipeline::{EdgeDef, LoopKind, LoopRegion};
 
 /// The edges `source`, a node that settled, fired when it last ended: those into
 /// the target of its forced route when it has one, those its `when:` let through
-/// otherwise.
+/// otherwise, with the « limit reached » edge its loop follows.
 pub(super) fn edges_fired_by<'a>(
     pipeline: &'a PipelineDef,
-    run_state: &RunState,
+    run_state: &'a RunState,
     source: &str,
-    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
-    vars: &HashMap<String, serde_yaml::Value>,
+    frontmatter_by_node: &'a HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &'a HashMap<String, serde_yaml::Value>,
 ) -> Vec<&'a EdgeDef> {
     let from_source = pipeline.edges.iter().filter(|e| e.source.node == source);
     if let Some(target) = run_state.forced_routes.get(source) {
         return from_source.filter(|e| e.target.node == *target).collect();
     }
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
+    let limits = from_source.clone().filter(|e| e.limit);
+    let mut fired = let_through(laps, source);
+    fired.extend(limits.filter(|e| laps.follows_the_limit(e)));
+    fired
+}
+
+/// The edges the `when:` of `source` let through when it last ended.
+pub(super) fn let_through<'a>(laps: Laps<'a>, source: &str) -> Vec<&'a EdgeDef> {
+    let (pipeline, run_state) = (laps.pipeline, laps.run_state);
     // Skipped at every lap so far: it fired nothing.
     if run_state.delivers_nothing(source) {
         return Vec::new();
     }
-    let outgoing: Vec<&EdgeDef> = from_source.collect();
+    let edges = pipeline.edges.iter();
+    let outgoing: Vec<&EdgeDef> = edges.filter(|e| e.source.node == source).collect();
     let empty = HashMap::new();
-    let fields = frontmatter_by_node.get(source).unwrap_or(&empty);
+    let fields = laps.frontmatter_by_node.get(source).unwrap_or(&empty);
     let iter = run_state.delivered_lap(source);
-    let vars = vars_read_by(pipeline, run_state, source, vars);
+    let vars = vars_read_by(pipeline, run_state, source, laps.vars);
     edge_router::fired_edges(&outgoing, fields, &vars, iter)
 }
 

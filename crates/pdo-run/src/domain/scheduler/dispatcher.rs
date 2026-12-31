@@ -97,7 +97,7 @@ fn loop_exit_pending_into(
     pipeline
         .edges
         .iter()
-        .filter(|e| e.target.node == node_id && (e.when.is_some() || e.is_else))
+        .filter(|e| e.target.node == node_id && e.is_guarded())
         .map(|e| e.source.node.as_str())
         .filter(|src| *src != node_id && !graph_resolver::reaches(pipeline, node_id, src))
         .filter(|src| {

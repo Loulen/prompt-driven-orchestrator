@@ -6,6 +6,7 @@ import type { RunState } from "../shared/generated/RunState";
 import { formatWhenPill } from "../pipeline/components/editEdgeDerivation";
 import type { OperandReader } from "./conditionText";
 import { emergentInputs, primaryPort } from "./edgePorts";
+import { LIMIT_LABEL } from "./limitEdge";
 
 /**
  * Projects an edge's runtime trigger status (ADR-0011, #147) from the run state.
@@ -37,8 +38,9 @@ export function deriveEdgeTrigger(
 
   const runEdge = findRunEdge(runState.edges, edge);
   const whenClause = runEdge?.when_clause ?? edge.when ?? null;
-  const condition =
-    whenClause && typeof whenClause === "object"
+  const condition = edge.limit
+    ? LIMIT_LABEL
+    : whenClause && typeof whenClause === "object"
       ? formatWhenPill(whenClause, value)
       : edge.else
         ? "else"

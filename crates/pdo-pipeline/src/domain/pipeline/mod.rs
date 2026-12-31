@@ -11,6 +11,7 @@ mod end;
 mod field_type;
 mod interface_template;
 mod legacy_ports;
+mod limit_edge;
 mod node;
 mod node_env;
 mod normalize;
@@ -35,6 +36,7 @@ pub use interface_template::{
 pub use legacy_ports::{
     convert_legacy_ports, node_has_legacy_port_key, strip_legacy_port_keys, LegacyPortsReport,
 };
+pub use limit_edge::{limit_edge_errors, limit_edge_of, limited_loop};
 pub use node::{
     is_image_file, FrontmatterFieldDecl, LiveArtifact, NodeDef, NodeType, Port, PortSide, PortType,
     ViewPosition, IMAGE_EXTENSIONS, LIVE_DIR,
@@ -684,7 +686,7 @@ edges:
             "names the edge and its clause: {}",
             told[0]
         );
-        assert!(told[0].contains("{ iter: { gte: $max } }"), "{}", told[0]);
+        assert!(told[0].contains("{ iter: { gte: 5 } }"), "{}", told[0]);
     }
 
     #[test]

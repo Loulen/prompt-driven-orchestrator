@@ -194,6 +194,10 @@ impl<'a> Laps<'a> {
     fn arrival(self, edge: &EdgeDef) -> Arrival {
         let (pipeline, run_state) = (self.pipeline, self.run_state);
         let (source, target) = (edge.source.node.as_str(), edge.target.node.as_str());
+        // Followed for another member: its own source may never have run.
+        if edge.limit && self.fired(edge) {
+            return Arrival::Arrived;
+        }
         let Some(region) = shared_region(pipeline, source, target) else {
             return self.arrival_from_outside(edge);
         };

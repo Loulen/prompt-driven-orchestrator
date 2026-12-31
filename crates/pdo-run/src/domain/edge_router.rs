@@ -4,7 +4,9 @@
 //! edge whose `when:` clause is satisfied fires — multi-match fan-out, no
 //! first-match ordering. An `else` edge fires iff **no sibling edge on the same
 //! source port** matched. An edge with neither `when:` nor `else` is
-//! unconditional and always fires.
+//! unconditional and always fires. A `limit: true` edge never fires here: it is no
+//! condition on the output, its loop follows it when it runs out of laps
+//! (`scheduler::limit_reached`).
 //!
 //! An edge may carry SEVERAL output ports of its source (ADR-0073 / #843) and is
 //! still one edge here: it appears at most once in the fired set, and its verdict
@@ -63,7 +65,9 @@ pub fn fired_edges<'a>(
 
     let mut fired = Vec::new();
     for (edge, &matched) in outgoing.iter().zip(&guard_matched) {
-        let fires = if edge.when.is_some() {
+        let fires = if edge.limit {
+            false
+        } else if edge.when.is_some() {
             matched
         } else if edge.is_else {
             // Symmetrically: a fallback edge fires iff NONE of the ports it

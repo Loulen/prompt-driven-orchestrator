@@ -359,6 +359,19 @@
   }
 
   /* ---------------------------------------------------------------- toggles, notes */
+  /* what a « limit reached » edge says in place of its conditions */
+  .ei-limit {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--g-2);
+    padding: 2px var(--pad-x) var(--g-3);
+    color: var(--text-3);
+    font-size: var(--fs-sm);
+  }
+  .ei-limit > svg {
+    flex: none;
+    margin-top: 2px;
+  }
   .ei-note {
     display: flex;
     align-items: flex-start;

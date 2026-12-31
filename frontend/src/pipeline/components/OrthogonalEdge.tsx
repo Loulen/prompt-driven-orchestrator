@@ -6,6 +6,7 @@ import {
   type EdgeProps,
   type Edge,
 } from "@xyflow/react";
+import { TimerOff } from "lucide-react";
 import type { Point } from "../../lib/orthogonalRouter";
 import { arrowChevron, pathMidpoint, pathToSvg, roundedPathToSvg, segHandleStyle } from "../../lib/edgePath";
 import {
@@ -50,6 +51,10 @@ export interface OrthogonalEdgeData extends Record<string, unknown> {
   targetAnchor?: EdgeAnchor | null;
   isConditional: boolean;
   isElse: boolean;
+  /** `limit: true`: followed when its loop asks for one more lap and has none left. */
+  isLimit?: boolean;
+  /** The frame of that loop, which the edge leaves from; absent ⇒ its source card. */
+  frameId?: string | null;
   label?: string;
   /** The `when:` is not a mapping of predicates: it never fires (the daemon's
    *  warning), and the pill says so. */
@@ -201,7 +206,8 @@ export default function OrthogonalEdge({
   // overrides all of it.
   const mid = pathMidpoint(points) ?? targetPt;
   const pinnedCondition = data?.conditionLabelPos ?? null;
-  const conditionText = data?.label ?? "";
+  // The icon of a « limit reached » pill takes the room of two characters.
+  const conditionText = data?.isLimit ? `${data.label}  ` : (data?.label ?? "");
   const otherPinnedPills = data?.otherPinnedPills;
   const spot = useMemo(() => {
     if (!conditionText) return null;
@@ -241,6 +247,7 @@ export default function OrthogonalEdge({
         className="cv-edge"
         data-selected={isSelected || undefined}
         data-broken={broken || undefined}
+        data-limit={data?.isLimit || undefined}
       >
         <BaseEdge
           id={id}
@@ -325,11 +332,12 @@ export default function OrthogonalEdge({
             className="nodrag nopan cv-pill"
             data-testid={`edge-condition-label-${id}`}
             data-else={data.isElse || undefined}
+            data-limit={data.isLimit || undefined}
             data-never-fires={data.whenNeverFires || undefined}
             data-selected={isSelected || undefined}
             title={
               data.whenNeverFires
-                ? `${data.label}: never fires. Write the condition as a mapping, e.g. when: { iter: { gte: $max } }`
+                ? `${data.label}: never fires. Write the condition as a mapping, e.g. when: { iter: { gte: 5 } }`
                 : data.label
             }
             onPointerDown={onLabelDrag((p) =>
@@ -348,6 +356,7 @@ export default function OrthogonalEdge({
               zIndex: labelZ,
             }}
           >
+            {data.isLimit && <TimerOff size={9} strokeWidth={1.75} aria-hidden />}
             {data.label}
           </div>
         )}

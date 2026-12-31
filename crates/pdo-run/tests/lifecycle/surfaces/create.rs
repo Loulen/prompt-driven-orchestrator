@@ -645,6 +645,71 @@ fn run_name_hint_matrix() {
     );
 }
 
+/// The words of the refusal are the ones the editor shows for the same pipeline.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn create_run_refuses_a_misused_limit_reached_edge_in_the_words_of_the_editor() {
+    let _home = FakeHome::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let pipelines_dir = tmp.path().join(".pdo").join("pipelines");
+    std::fs::create_dir_all(&pipelines_dir).unwrap();
+    let agent = |id: &str| {
+        format!("  - {{ id: {id}, name: {id}, type: agent, isolated_worktree: false, outputs: [{{ name: out }}] }}\n")
+    };
+    let edge = |from: &str, to: &str, more: &str| {
+        format!("  - {{ source: {{ node: {from}, port: out }}, target: {{ node: {to}, port: in }}{more} }}\n")
+    };
+    let yaml = |limits: &str| {
+        format!(
+            "name: limits\nversion: \"1.0\"\nnodes:\n{START_END_YAML}{}{}{}edges:\n{}{}{limits}loops:\n  - {{ id: laps, kind: bounded, max_iter: 2, members: [a, b] }}\n",
+            agent("a"),
+            agent("b"),
+            agent("c"),
+            edge("a", "b", ""),
+            edge("b", "a", ", when: { verdict: { eq: FAIL } }"),
+        )
+    };
+    let cases = [
+        [
+            edge("b", "c", ", limit: true"),
+            edge("a", "c", ", limit: true"),
+        ]
+        .concat(),
+        edge("c", "a", ", limit: true"),
+        edge("b", "c", ", limit: true, else: true"),
+    ];
+    init_test_repo(tmp.path());
+    let state = test_state_with_dir(tmp.path()).await;
+    for limits in cases {
+        let yaml = yaml(&limits);
+        std::fs::write(pipelines_dir.join("limits.yaml"), &yaml).unwrap();
+        let shown = pdo_pipeline::domain::pipeline::parse_pipeline(&yaml).unwrap();
+        let shown: Vec<String> = shown
+            .diagnostics
+            .into_iter()
+            .map(|d| d.message)
+            .filter(|message| message.contains("limit reached"))
+            .collect();
+
+        let request = Request::builder()
+            .method("POST")
+            .uri("/runs")
+            .header("content-type", "application/json")
+            .body(Body::from(format!(
+                r#"{{"pipeline": "limits", "input": "do the thing", "target_repo": "{}"}}"#,
+                tmp.path().display()
+            )))
+            .unwrap();
+        let resp = build_router(state.clone()).oneshot(request).await.unwrap();
+
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{limits}");
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await;
+        let body: serde_json::Value = serde_json::from_slice(&body.unwrap()).unwrap();
+        assert_eq!(shown.len(), 1, "{limits}");
+        assert_eq!(body["error"], shown[0], "{limits}");
+    }
+}
+
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn create_run_refuses_pipeline_with_dangling_port() {

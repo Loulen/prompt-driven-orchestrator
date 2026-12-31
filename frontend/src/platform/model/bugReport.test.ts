@@ -104,6 +104,12 @@ describe("reportFields", () => {
     expect(reportFields(input({ facts: null }))).toMatchObject({ version: "unknown", os: "unknown", harnesses: "unknown" });
   });
 
+  it("says which edge a loop out of laps follows", () => {
+    const [edge] = PIPELINE.edges;
+    const pipeline = { ...PIPELINE, edges: [{ source: edge.source, target: edge.target, limit: true }] };
+    expect(reportFields(input({ pipeline })).pipeline).toContain("(limit reached)");
+  });
+
   it("joins the run and the pipeline details only when given", () => {
     const fields = reportFields(input({ run: run(), pipeline: PIPELINE }));
     expect(fields.run).toContain("Run 20261120-100000-abcd · nightly · failed · 1h 30m");

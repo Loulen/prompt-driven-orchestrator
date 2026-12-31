@@ -46,11 +46,17 @@ pub(super) fn closing_members<'a>(
     laps: Laps<'a>,
     region: &pdo_pipeline::domain::pipeline::LoopRegion,
 ) -> Vec<(&'a crate::domain::state::NodeState, &'a str)> {
+    let state = laps.run_state.loop_states.get(region.id.as_str());
+    asking_for_a_lap_after(laps, region, state.map_or(1, |ls| ls.current_iter))
+}
+
+/// The members that ran `lap` and whose back-edge asks for the next one.
+pub(super) fn asking_for_a_lap_after<'a>(
+    laps: Laps<'a>,
+    region: &pdo_pipeline::domain::pipeline::LoopRegion,
+    lap: i64,
+) -> Vec<(&'a crate::domain::state::NodeState, &'a str)> {
     let (pipeline, run_state, empty) = (laps.pipeline, laps.run_state, HashMap::new());
-    let lap = run_state
-        .loop_states
-        .get(region.id.as_str())
-        .map_or(1, |ls| ls.current_iter);
     let settled = region.members.iter().filter_map(|member| {
         run_state.nodes.get(member.as_str()).filter(|n| {
             n.status.is_settled_complete()
@@ -62,28 +68,10 @@ pub(super) fn closing_members<'a>(
     settled
         .filter_map(|node| {
             let fields = laps.frontmatter_by_node.get(&node.node_id);
-            let outgoing: Vec<_> = pipeline
-                .edges
-                .iter()
-                .filter(|e| e.source.node == node.node_id)
-                .collect();
-            let guard_vars = vars_under_cap(run_state, region, laps.vars);
-            let fired = edge_router::fired_edges(
-                &outgoing,
-                fields.unwrap_or(&empty),
-                &guard_vars,
-                node.iter,
-            );
-            let back_edge = fired.into_iter().find(|e| {
-                // `None` for a collection: its barrier is replayed apart.
-                crate::domain::loop_region::bounded_region_reentered_by_edge(
-                    pipeline,
-                    &node.node_id,
-                    &e.target.node,
-                )
-                .is_some_and(|r| r.id == region.id)
-            });
-            back_edge.map(|e| (node, e.target.node.as_str()))
+            let (id, own) = (&node.node_id, fields.unwrap_or(&empty));
+            let vars = laps.vars;
+            back_edge_fired_by(pipeline, run_state, region, id, node.iter, own, vars)
+                .map(|e| (node, e.target.node.as_str()))
         })
         .collect()
 }

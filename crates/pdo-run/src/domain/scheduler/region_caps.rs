@@ -79,9 +79,9 @@ pub fn region_has_cost_cap(run_state: &RunState, region: &LoopRegion) -> bool {
 }
 
 /// The variables the edges of `region`'s members read, `when:` and `reason:`:
-/// `vars`, where the one its `max_iter` names is the cap in force. Its exhaustion exit
-/// (`iter: { gte: $max }`) then fires at the last lap, not at the one the pipeline
-/// declared. Only for these edges: another region may read the same variable.
+/// `vars`, where the one its `max_iter` names is the cap in force. A condition that
+/// names it too (`max_iter: $laps`, `iter: { gte: $laps }`) then holds at the last
+/// lap, not at the one the pipeline declared. Only for these edges: another region may read the same variable.
 pub(super) fn vars_under_cap<'a>(
     run_state: &RunState,
     region: &LoopRegion,

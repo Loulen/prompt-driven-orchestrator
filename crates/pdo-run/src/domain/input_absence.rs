@@ -174,7 +174,22 @@ fn absence_of(
         let edges = edge_router::fired_edges(&outgoing, fm, vars, src_iter);
         edges.iter().any(|e| e.target.node == consumer)
     };
-    not_taken(fired(&in_force) || (already_ran && fired(routing.vars)))
+    let past_the_limit = || {
+        let mut limits = into_consumer.iter().filter(|e| e.limit);
+        limits.any(|e| {
+            let vars = routing.vars;
+            scheduler::delivers_past_the_limit(
+                pipeline,
+                run_state,
+                e,
+                src_iter,
+                fm,
+                vars,
+                already_ran,
+            )
+        })
+    };
+    not_taken(fired(&in_force) || (already_ran && fired(routing.vars)) || past_the_limit())
 }
 
 /// Is `src` a member of a collection that found its list empty?

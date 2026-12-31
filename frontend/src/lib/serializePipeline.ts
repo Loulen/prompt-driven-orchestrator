@@ -210,11 +210,15 @@ export function pipelineToYamlObject(p: EditorPipelineDef): Record<string, unkno
       source: e.source,
       target: e.target,
     };
+    // What an edge into End halts the Run on.
+    if (e.reason) edge.reason = e.reason;
     // Conditional routing (ADR-0011): a guarded edge carries `when:`, a
-    // fallback edge carries `else: true`. Both live on the edge now, not on a
+    // fallback edge carries `else: true`, the edge a loop out of laps follows
+    // `limit: true`. They live on the edge now, not on a
     // Switch node's output ports.
     if (e.when && Object.keys(e.when).length > 0) edge.when = e.when;
     if (e.else === true) edge.else = true;
+    if (e.limit === true) edge.limit = true;
     // Loop accumulation (#149): the edge is the only place it lives, a port has
     // no `repeated`. Dropping it here lost it on every editor save.
     if (e.repeated === true) edge.repeated = true;

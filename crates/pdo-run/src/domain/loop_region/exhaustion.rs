@@ -1,8 +1,9 @@
 //! Where an exhausted bounded region leaves to: the exit edges that fire at its
-//! last lap, with the `reason:` of the ones into `End`.
+//! last lap, with the `reason:` of the ones into `End`, and its « limit reached »
+//! edge when it asked for a lap it does not have.
 
 use super::RegionRuntime;
-use pdo_pipeline::domain::pipeline::{EdgeDef, LoopRegion, PipelineDef};
+use pdo_pipeline::domain::pipeline::{limit_edge_of, EdgeDef, LoopRegion, PipelineDef};
 
 /// A fired edge that leaves an exhausted region: `source` is the member it
 /// starts from, `reason` the `reason:` an edge into `End` halts the Run on.
@@ -11,6 +12,8 @@ pub struct RegionExit {
     pub source: String,
     pub target: String,
     pub reason: Option<String>,
+    /// The « limit reached » edge: it brings the output that asked for a lap.
+    pub limit: bool,
 }
 
 /// The outcome of an exhausted bounded region (ADR-0011 / #148).
@@ -26,9 +29,11 @@ pub enum ExhaustionOutcome {
 }
 
 /// The edges of `member` that fire when its region is exhausted, judged on the
-/// `frontmatter` of the member that closed the last lap.
+/// `frontmatter` of the member that closed the last lap, and the « limit reached »
+/// edge out of it when `runtime` ran out of laps.
 pub fn leaves_exhausted<'a>(
     pipeline: &'a PipelineDef,
+    region: &LoopRegion,
     member: &str,
     runtime: &RegionRuntime,
     frontmatter: &std::collections::HashMap<String, serde_yaml::Value>,
@@ -36,7 +41,11 @@ pub fn leaves_exhausted<'a>(
 ) -> Vec<&'a EdgeDef> {
     let edges = pipeline.edges.iter();
     let outgoing: Vec<&EdgeDef> = edges.filter(|e| e.source.node == member).collect();
-    crate::domain::edge_router::fired_edges(&outgoing, frontmatter, vars, runtime.current_iter)
+    let iter = runtime.current_iter;
+    let mut fired = crate::domain::edge_router::fired_edges(&outgoing, frontmatter, vars, iter);
+    let limit = limit_edge_of(pipeline, region).filter(|e| e.source.node == member);
+    fired.extend(limit.filter(|_| runtime.exhausted));
+    fired
 }
 
 /// Decides what happens when a bounded region reaches `max_iter` with re-entry
@@ -57,7 +66,7 @@ pub fn exhaustion_outcome(
     let mut exits: Vec<RegionExit> = Vec::new();
 
     for member in &region.members {
-        for e in leaves_exhausted(pipeline, member, runtime, frontmatter, vars) {
+        for e in leaves_exhausted(pipeline, region, member, runtime, frontmatter, vars) {
             if member_set.contains(e.target.node.as_str()) {
                 continue;
             }
@@ -65,6 +74,7 @@ pub fn exhaustion_outcome(
                 source: member.clone(),
                 target: e.target.node.clone(),
                 reason: e.reason.clone(),
+                limit: e.limit,
             };
             match exits.iter_mut().find(|x| x.target == exit.target) {
                 None => exits.push(exit),

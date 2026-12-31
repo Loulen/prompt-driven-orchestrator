@@ -26,6 +26,8 @@ pub use pdo_pipeline::domain::loops::resolve_region_max_iter;
 pub struct RegionRuntime {
     pub current_iter: i64,
     pub max_iter: i64,
+    /// It asked for one more lap than `max_iter` allows: its « limit reached » edge
+    /// is followed. Not when it was closed by hand.
     pub exhausted: bool,
 }
 
@@ -643,6 +645,7 @@ mod tests {
                 source: "rev".into(),
                 target: "end".into(),
                 reason: None,
+                limit: false,
             }])
         );
     }

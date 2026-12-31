@@ -112,6 +112,7 @@ the condition holds.
   it, but `SKILL.md` asks for **one field per condition**: prefer two edges.
 - `when` and `else` are exclusive on one edge. Give every conditional edge an
   `else` sibling, so the run never ends unrouted.
+- `limit: true` is no condition: see « Bounded loops ».
 
 ## Bounded loops
 
@@ -126,13 +127,33 @@ loops:
 The `else` edge from a member back to the region's first node closes the loop;
 `max_iter` bounds it.
 
-Wire no exhaustion edge: the loop leaves through its success edge
-(`Verdict: { eq: Pass }`) or not at all. When the last lap still fails, the
-region stops re-entering and parks the run, awaiting the user, with the reason
-`region_exhausted`: never a silent stall, never an end. That is the intended
-state: a human reads why the loop did not converge, then raises the cap
-(`pdo run region <run> <region> --max <n>`, the next lap starts at once) or
-cancels the run (`pdo run cancel <run>`).
+The loop leaves through its success edge (`Verdict: { eq: Pass }`), at the last
+lap as at any other. What follows a last lap that still fails is up to you:
+
+- **An edge with `limit: true`**, the « limit reached » edge: it is followed when
+  the loop asks for one more lap and has none left, and only then.
+
+  ```yaml
+    - source: { node: review, port: out }
+      target: { node: ask-a-person, port: in }
+      limit: true
+  ```
+
+  It goes from a member of a bounded loop to a node outside it, or to `end`. It
+  takes no `when` and no `else`, and a loop has one at most: anything else is an
+  error, shown in the editor, and the launch is refused. Its target reads the
+  output of the member that asked for one more lap. It follows the cap in force:
+  laps given during the run are played first. It is not followed when
+  `max_cost_usd` is reached, nor when the loop is closed by hand
+  (`pdo run region <run> <region> --end`).
+- **No such edge**: the region stops re-entering and parks the run, awaiting the
+  user, with the reason `region_exhausted`: never a silent stall, never an end. A
+  human reads why the loop did not converge, then raises the cap
+  (`pdo run region <run> <region> --max <n>`, the next lap starts at once) or
+  cancels the run (`pdo run cancel <run>`).
+
+Do not write it as a condition on the lap (`iter: { gte: 3 }`): that one also
+fires when the last lap passes, and does not follow a cap raised during the run.
 
 One loop per pipeline, never nested: an inner loop goes into its own pipeline,
 which the outer one orchestrates.
@@ -158,7 +179,7 @@ change how the canvas draws the pipeline, never how it runs.
     target_anchor: { side: left, offset: 32 }   # where on that side
     mode: manual                                 # routing pinned to the waypoints
     waypoints: [ { x: 280, y: 205 }, { x: 280, y: 105 } ]
-    condition_label_pos: { x: 300, y: 150 }     # where the when / else pill sits
+    condition_label_pos: { x: 300, y: 150 }     # where the when / else / limit pill sits
     show_output_labels: true                     # name the carried outputs on the canvas
     output_label_pos: { out: { x: 330, y: 190 } }
 ```

@@ -173,7 +173,7 @@ fn collection_halt(
         .edges
         .iter()
         .filter(|e| e.target.node == end.id && region.members.contains(&e.source.node))
-        .filter(|e| e.when.is_none() && !e.is_else)
+        .filter(|e| !e.is_guarded())
         .find_map(|e| Some((e.source.node.as_str(), e.reason.as_deref()?)))?;
     // No state yet: this very pass found the list empty.
     let has_items = run_state
@@ -323,6 +323,10 @@ fn decided(
         .into_iter()
         .collect();
     pipeline.edges.iter().filter(from_src).all(|edge| {
+        // Followed for another member: its own source may never have run.
+        if edge.limit && laps.follows_the_limit(edge) {
+            return true;
+        }
         let (by_node, mut seen) = (frontmatter_by_node, without.clone());
         edge_is_dead(pipeline, run_state, edge, by_node, vars, &mut seen)
     })

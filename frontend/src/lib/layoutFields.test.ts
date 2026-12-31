@@ -97,6 +97,7 @@ const EDGE: Complete<EdgeDef> = {
   reason: "r",
   when: { verdict: "PASS" },
   else: true,
+  limit: true,
   repeated: true,
   mode: "manual",
   waypoints: [WAYPOINT],
@@ -171,7 +172,7 @@ describe("serializer field-partition exhaustiveness guard (#355)", () => {
   // Sanity: assert the leaf scopes most prone to under-population are actually
   // maximal, so the set-equality above can't pass on an accidentally-thin fixture.
   it("fixture is maximal at edge/output-port scope", () => {
-    expect(sortedKeys(edge)).toHaveLength(14);
+    expect(sortedKeys(edge)).toHaveLength(16);
     expect(sortedKeys(output)).toHaveLength(6);
   });
 });

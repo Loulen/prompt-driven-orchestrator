@@ -2,6 +2,7 @@
 // layout and label of each region, and the xyflow nodes that draw it.
 import type { Node } from "@xyflow/react";
 import { EDGE_LABELS_ABOVE_NODES } from "./editEdgeDerivation";
+import { regionFrameId } from "../../lib/limitEdge";
 import type { LoopRegion } from "../../shared/generated/LoopRegion";
 import type { RunState } from "../../shared/generated/RunState";
 import type { EditorPipelineDef } from "../model/pipeline";
@@ -261,7 +262,7 @@ export function buildLoopRegionNodes(
       return [
         {
           ...inert,
-          id: `region-${r.id}`,
+          id: regionFrameId(r.id),
           data: { ...data, layer: "box" as const },
           zIndex: 0,
           style: { zIndex: 0, pointerEvents: "none" },

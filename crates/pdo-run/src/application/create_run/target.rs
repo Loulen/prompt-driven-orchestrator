@@ -233,9 +233,9 @@ pub(super) async fn version_of(state: &Runs, req: &CreateRunRequest) -> Option<P
 }
 
 /// Load the pipeline and refuse one a Run cannot run: unreadable or
-/// unparsable, a node of a retired type, a dangling edge, an empty script, a
-/// cost cap whose `$var` does not resolve to a positive amount, a required
-/// prompt missing.
+/// unparsable, a node of a retired type, a misused `limit: true` edge, a dangling
+/// edge, an empty script, a cost cap whose `$var` does not resolve to a positive
+/// amount, a required prompt missing.
 pub(crate) fn load_pipeline(state: &Runs, req: &CreateRunRequest) -> Result<Launchable, Refusal> {
     let (yaml, pipeline_path) = if let Some(ref pipeline_id) = req.pipeline_id {
         let path = resolve_pipeline_path(&state.repo_root, pipeline_id);
@@ -263,6 +263,11 @@ pub(crate) fn load_pipeline(state: &Runs, req: &CreateRunRequest) -> Result<Laun
     let retired = pipeline::retired_node_refusals(&pipeline);
     if !retired.is_empty() {
         return Err(bad_request(retired.join(" ")));
+    }
+
+    let misused = pipeline::limit_edge_errors(&pipeline);
+    if !misused.is_empty() {
+        return Err(bad_request(misused.join(" ")));
     }
 
     // Dangling edge references are info-only warnings at EDIT time (ADR-0001) but

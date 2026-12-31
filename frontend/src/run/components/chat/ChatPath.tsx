@@ -120,7 +120,9 @@ function ExitDetail({ run, exit, variables }: { run: RunState; exit: PathExit; v
   const trigger = deriveEdgeTrigger(run, exit.edge);
   return (
     <div className="chat-path__detail" data-testid="chat-exit-detail">
-      {exit.isElse ? (
+      {exit.isLimit ? (
+        <p>Followed when the loop asks for one more lap and has none left.</p>
+      ) : exit.isElse ? (
         <p>Fallback: taken when no other exit of this output matched.</p>
       ) : predicates.length === 0 ? (
         <p>No condition: always taken.</p>
@@ -298,6 +300,7 @@ export default function ChatPath({
                         type="button"
                         className="cv-pill chat-flow__cond"
                         data-else={x.isElse || undefined}
+                        data-limit={x.isLimit || undefined}
                         data-selected={on || undefined}
                         aria-expanded={on}
                         title={x.label}

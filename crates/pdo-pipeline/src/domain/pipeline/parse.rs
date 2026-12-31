@@ -5,6 +5,7 @@ use super::diagnostic::{Diagnostic, ParseError, ParseResult, Severity};
 use super::end::end_unreachable;
 use super::field_type::unknown_field_types;
 use super::legacy_ports::convert_legacy_ports;
+use super::limit_edge::limit_edge_errors;
 use super::node::{NodeDef, NodeType, Port, PortType};
 use super::normalize::normalize_node_value;
 use super::references::{
@@ -260,6 +261,14 @@ pub fn parse_pipeline(yaml: &str) -> Result<ParseResult, ParseError> {
     pipeline
         .loops
         .extend(crate::domain::loops::materialize_missing_regions(&pipeline));
+
+    // Once every loop is known. An error a launch refuses, shown while it is edited.
+    for message in limit_edge_errors(&pipeline) {
+        diagnostics.push(Diagnostic {
+            severity: Severity::Error,
+            message,
+        });
+    }
 
     // Legacy control nodes are the carve-out above (a `type: loop` node governs its
     // own laps, so no region is materialized over it). Warn rather than leave the

@@ -57,6 +57,13 @@ describe("deriveEdgeTrigger", () => {
     expect(t.iter).toBe(2);
   });
 
+  it("names the condition of a « limit reached » edge", () => {
+    const rs = runState({
+      nodes: { reviewer: nodeState("reviewer", "completed", 2), impl: nodeState("impl", "running") },
+    });
+    expect(deriveEdgeTrigger(rs, { ...edge, limit: true })!.condition).toBe("limit reached");
+  });
+
   it("reports not fired when the source completed but the target stayed pending", () => {
     const rs = runState({
       nodes: {

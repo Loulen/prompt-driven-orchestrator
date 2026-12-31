@@ -432,6 +432,31 @@ describe("EdgeDetailPanel", () => {
     });
   });
 
+  describe("a « limit reached » edge", () => {
+    it("says when it is followed in place of the conditions", () => {
+      seedEdge({ ...baseEdge, limit: true });
+      render(<EdgeDetailPanel />);
+
+      expect(screen.getByTestId("limit-note")).toHaveTextContent(
+        "Limit reached: followed when the loop asks for one more lap and has none left. It takes no condition.",
+      );
+      expect(screen.queryByTestId("else-toggle")).toBeNull();
+      expect(screen.queryByTestId("add-condition")).toBeNull();
+      expect(screen.queryByTestId("kept-condition")).toBeNull();
+    });
+
+    it("shows the condition a hand wrote on it, and removes it", () => {
+      seedEdge({ ...baseEdge, limit: true, when: { verdict: { eq: "FAIL" } } });
+      render(<EdgeDetailPanel />);
+
+      fireEvent.click(screen.getByTestId("delete-kept-condition"));
+
+      const edge = useEditStore.getState().openTabs[0].pipeline.edges[0];
+      expect(edge.when).toBeNull();
+      expect(edge.limit).toBe(true);
+    });
+  });
+
   it("deletes a condition row, clearing the when clause", () => {
     seedEdge({ ...baseEdge, when: { verdict: { eq: "FAIL" } } });
     render(<EdgeDetailPanel />);

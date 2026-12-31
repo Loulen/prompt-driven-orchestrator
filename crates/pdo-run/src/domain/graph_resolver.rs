@@ -47,7 +47,7 @@ pub fn ready_nodes(pipeline: &PipelineDef, run_state: &RunState) -> Vec<String> 
             }
         }
 
-        // A conditional edge (`when:`/`else`, ADR-0011) only fires when the
+        // A conditional edge (`when:`/`else`/`limit`, ADR-0011) only fires when the
         // producer completes and the condition is evaluated — never on upstream
         // completion alone. So entry-point readiness considers ONLY unconditional
         // incoming edges. A node that *has* incoming edges but whose edges are all
@@ -68,10 +68,8 @@ pub fn ready_nodes(pipeline: &PipelineDef, run_state: &RunState) -> Vec<String> 
         if wired && incoming.is_empty() {
             continue;
         }
-        let unconditional_in: Vec<&&pdo_pipeline::domain::pipeline::EdgeDef> = incoming
-            .iter()
-            .filter(|e| e.when.is_none() && !e.is_else)
-            .collect();
+        let unconditional_in: Vec<&&pdo_pipeline::domain::pipeline::EdgeDef> =
+            incoming.iter().filter(|e| !e.is_guarded()).collect();
 
         if !incoming.is_empty() && unconditional_in.is_empty() {
             continue;
@@ -116,7 +114,7 @@ pub fn ready_nodes(pipeline: &PipelineDef, run_state: &RunState) -> Vec<String> 
         // a self-edge) is no precondition of the node's first run.
         let conditional_undecided = incoming
             .iter()
-            .filter(|e| e.when.is_some() || e.is_else)
+            .filter(|e| e.is_guarded())
             .map(|e| e.source.node.as_str())
             .filter(|src| *src != node.id && !reaches(pipeline, &node.id, src))
             .any(|src| conditional_source_undecided(pipeline, run_state, src, &node.id));

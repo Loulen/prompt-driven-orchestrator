@@ -4,6 +4,7 @@ import type { Point, Rect } from "../../lib/orthogonalRouter";
 import { autoEdgeRoute } from "../../lib/edgeAutoRoute";
 import { segmentHandles } from "../../lib/edgePath";
 import { anchorPoint } from "../../lib/anchorSide";
+import { limitDeparture } from "../../lib/limitEdge";
 import { enforcePerpendicularEnds, landingLeg } from "../../lib/anchorLanding";
 import { useWiringGridStep } from "../../hooks/useWiringGrid";
 import type { PortSide } from "../../shared/generated/PortSide";
@@ -28,6 +29,7 @@ export interface EdgeRoute {
  * The route of an {@link OrthogonalEdge}: a manual edge's stored waypoints with
  * its legs kept perpendicular, or an auto edge pathfound around the other nodes
  * and snapped onto the canvas lattice (#844). Re-computed when a node moves.
+ * A « limit reached » edge leaves the frame of its loop, not its source card.
  */
 export function useEdgeRoute(
   source: string,
@@ -38,14 +40,16 @@ export function useEdgeRoute(
   targetY: number,
   data: OrthogonalEdgeData | undefined,
 ): EdgeRoute {
-  // Obstacle rects: every node except this edge's own source and target. Read
+  const frameId = data?.frameId ?? null;
+  // Obstacle rects: every node except where this edge leaves from and lands. Read
   // from the flow store so a node move re-renders the edge with fresh bounds.
+  const departure = frameId ?? source;
   const obstacles = useStore(
     useCallback(
       (s): (Rect & { region: boolean })[] => {
         const rects: (Rect & { region: boolean })[] = [];
         for (const [, node] of s.nodeLookup) {
-          if (node.id === source || node.id === target) continue;
+          if (node.id === departure || node.id === target) continue;
           const w = node.measured?.width ?? node.width ?? 0;
           const h = node.measured?.height ?? node.height ?? 0;
           if (w === 0 || h === 0) continue;
@@ -59,7 +63,7 @@ export function useEdgeRoute(
         }
         return rects;
       },
-      [source, target],
+      [departure, target],
     ),
   );
 
@@ -83,16 +87,17 @@ export function useEdgeRoute(
             height,
           };
         };
-        return { source: read(source), target: read(target) };
+        return { source: read(departure), target: read(target) };
       },
-      [source, target],
+      [departure, target],
     ),
     (a, b) =>
       JSON.stringify(a.source) === JSON.stringify(b.source) &&
       JSON.stringify(a.target) === JSON.stringify(b.target),
   );
 
-  const sourceAnchor = data?.sourceAnchor ?? null;
+  // The anchor is a point of the source card: a frame has none.
+  const sourceAnchor = (frameId ? null : data?.sourceAnchor) ?? null;
   const targetAnchor = data?.targetAnchor ?? null;
   const srcRect = endpointRects.source;
   const tgtRect = endpointRects.target;
@@ -100,7 +105,9 @@ export function useEdgeRoute(
   // the card — never off xyflow's handle position: the rim strip reaches outside
   // the card by a width that depends on the zoom (CORE-88), and the wire would
   // start further out the more one dezooms.
-  const srcAnchored = srcRect
+  const srcAnchored = srcRect && frameId
+    ? limitDeparture(srcRect)
+    : srcRect
     ? anchorPoint(srcRect, sourceAnchor, sourceAnchor?.side ?? data?.sourceSide ?? "right")
     : null;
   const tgtAnchored =
@@ -122,7 +129,7 @@ export function useEdgeRoute(
   // The sides the wire leaves and arrives on. An edge drawn before #844 has no
   // source anchor and leaves by its output's declared side, like the shipped
   // canvas always did (the dot sat there).
-  const srcSide: PortSide = sourceAnchor?.side ?? data?.sourceSide ?? "right";
+  const srcSide: PortSide = frameId ? "right" : (sourceAnchor?.side ?? data?.sourceSide ?? "right");
   const tgtSide: PortSide = targetAnchor?.side ?? data?.targetSide ?? "left";
   // The active pipeline's grid step (#877): it sets the legs, the auto-route
   // snap and the segment-drag snap. Stored waypoints are never re-snapped by it.
@@ -181,8 +188,8 @@ export function useEdgeRoute(
   // The cards a label must not cover: every node but the loop regions, drawn
   // behind the cards and holding the edges themselves.
   const cards = useMemo(
-    () => [...obstacles.filter((r) => !r.region), ...(srcRect ? [srcRect] : []), ...(tgtRect ? [tgtRect] : [])],
-    [obstacles, srcRect, tgtRect],
+    () => [...obstacles.filter((r) => !r.region), ...(srcRect && !frameId ? [srcRect] : []), ...(tgtRect ? [tgtRect] : [])],
+    [obstacles, srcRect, tgtRect, frameId],
   );
 
   return { points, handles, targetPt, srcSide, tgtSide, step, leg, tgtRect, cards };

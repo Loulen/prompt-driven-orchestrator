@@ -17,6 +17,8 @@
 //! - [`lap_in_progress`]: what the lap in progress of a bounded loop still owes
 //!   to the nodes that wait in it, or after it; [`lap_release`]: what starts
 //!   when it no longer does, and when the last branch of a join is not taken.
+//! - [`limit_reached`]: the « limit reached » edge of a loop that asks for a lap it
+//!   does not have.
 //! - [`end_wait`]: the end of a Run whose started nodes are still alive
 //!   (ADR-0086).
 //! - [`dispatcher`]: the nodes ready to spawn, and the ones the session cap
@@ -64,6 +66,7 @@ mod lap_in_progress_tests;
 mod lap_play_tests;
 mod lap_release;
 mod left_loops;
+mod limit_reached;
 mod liveness;
 #[cfg(test)]
 mod loop_exit_reason_tests;
@@ -94,6 +97,9 @@ use forward::*;
 use lap_in_progress::*;
 pub use lap_release::*;
 use left_loops::*;
+use limit_reached::*;
+pub(crate) use limit_reached::{delivers_past_the_limit, is_followed_past_the_limit};
+pub use limit_reached::{limited_loops_into, read_past_the_limit};
 use liveness::*;
 pub use loops::*;
 pub use pruning::*;

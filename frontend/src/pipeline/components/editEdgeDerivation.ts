@@ -8,6 +8,7 @@ import type { OrthogonalEdgeData } from "./OrthogonalEdge";
 import { anchorHandleId, landsByDrop, rimHandleId } from "../../lib/anchorSide";
 import { carriedPorts, declaredOutputs, missingCarriedPorts, primaryPort } from "../../lib/edgePorts";
 import { outputLabelSlots, resolveOutputLabels } from "../../lib/edgeLabels";
+import { LIMIT_LABEL, limitFrameId } from "../../lib/limitEdge";
 import type { EditorPipelineDef } from "../model/pipeline";
 import { clauseText, type OperandReader } from "../../lib/conditionText";
 import { resolveOperand, runVariableLookup, type RunVariableSource } from "../model/runVariables";
@@ -60,7 +61,8 @@ export const EDGE_LABELS_UNDER_NODES = 0;
 /**
  * Derives xyflow edges from a pipeline. Conditional edges (ADR-0011) carry an
  * always-visible condition pill at their midpoint: the rendered `when:` clause
- * for guarded edges, the literal "else" for fallback edges. The pill is the
+ * for guarded edges, the literal "else" for fallback edges, « limit reached » for
+ * the edge a loop out of laps follows. The pill is the
  * edge's `label` (xyflow renders it at the midpoint, not gated on hover/select).
  * Unconditional edges carry no label.
  */
@@ -143,8 +145,9 @@ export function resolveSourceSide(edge: EditorPipelineDef["edges"][number]): Por
   return edge.source_anchor?.side ?? "right";
 }
 
-/** The condition pill's text: `else`, the formatted `when`, or none. */
+/** The condition pill's text: « limit reached », `else`, the formatted `when`, or none. */
 function conditionLabel(e: EditorPipelineDef["edges"][number], value?: OperandReader): string | undefined {
+  if (e.limit === true) return LIMIT_LABEL;
   if (e.else === true) return "else";
   // Typed as the grammar's map, but the YAML may hold anything (a bare string).
   const when: unknown = e.when;
@@ -178,7 +181,7 @@ export function deriveEditEdges(pipeline: EditorPipelineDef, run?: RunVariableSo
   // number their labels across the group, so their tags do not stack.
   const labelSlots = outputLabelSlots(
     pipeline.edges.map((e) => ({
-      departure: `${e.source.node}\u0000${primaryPort(e.source)}`,
+      departure: `${limitFrameId(pipeline, e) ?? e.source.node}\u0000${primaryPort(e.source)}`,
       labelCount: resolveOutputLabels(e.show_output_labels, declaredOutputs(pipeline, e).length)
         ? carriedPorts(e.source).length
         : 0,
@@ -211,9 +214,10 @@ export function deriveEditEdges(pipeline: EditorPipelineDef, run?: RunVariableSo
     const geometrySide: PortSide = targetNode
       ? resolveTargetGeometrySide(targetNode, targetSide)
       : targetSide;
-    const isElse = e.else === true;
+    const isLimit = e.limit === true;
+    const isElse = e.else === true && !isLimit;
     const hasWhen = e.when != null && Object.keys(e.when).length > 0;
-    const isConditional = isElse || hasWhen;
+    const isConditional = isLimit || isElse || hasWhen;
 
     const isDashed = isEndEdge;
     // Edge stroke color is no longer keyed on type (#177): every edge renders
@@ -221,7 +225,8 @@ export function deriveEditEdges(pipeline: EditorPipelineDef, run?: RunVariableSo
     // dynamically in `OrthogonalEdge` (selection is the dominant visual signal,
     // PRD #143 — the prior conditional-green / end-orange tinting is dropped).
     // The dash pattern still distinguishes the end edge; that's a separate
-    // signal carried by `isDashed`, untouched here.
+    // signal carried by `isDashed`, untouched here. A « limit reached » edge is
+    // amber, on a Run too (`canvas.css`).
     const strokeColor = "var(--text-3)";
 
     const label = conditionLabel(e, value);
@@ -267,8 +272,11 @@ export function deriveEditEdges(pipeline: EditorPipelineDef, run?: RunVariableSo
         targetAnchor: e.target_anchor ?? null,
         isConditional,
         isElse,
+        isLimit,
+        // It leaves its loop, not the card of the member it is drawn from.
+        frameId: limitFrameId(pipeline, e),
         label,
-        whenNeverFires: !isElse && whenNeverFires(e.when),
+        whenNeverFires: !isElse && !isLimit && whenNeverFires(e.when),
         strokeColor,
         dashed: isDashed,
         ports,

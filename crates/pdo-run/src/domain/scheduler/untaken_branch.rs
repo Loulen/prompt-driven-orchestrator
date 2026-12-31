@@ -71,9 +71,11 @@ fn waits_for_more_laps(laps: Laps<'_>, region: &LoopRegion) -> bool {
     let (run_state, empty) = (laps.run_state, HashMap::new());
     let vars = vars_under_cap(run_state, region, laps.vars);
     let is_refused = |settled: &NodeState| {
+        let max_iter = effective_region_max_iter(run_state, region, laps.vars);
         let runtime = RegionRuntime {
             current_iter: settled.iter,
-            ..RegionRuntime::new(effective_region_max_iter(run_state, region, laps.vars))
+            max_iter,
+            exhausted: settled.iter >= max_iter,
         };
         let fields = laps.frontmatter_by_node.get(&settled.node_id);
         let fields = fields.unwrap_or(&empty);

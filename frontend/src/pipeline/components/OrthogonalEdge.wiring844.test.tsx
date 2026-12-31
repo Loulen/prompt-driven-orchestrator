@@ -198,6 +198,17 @@ describe("OrthogonalEdge — anchored geometry (#844)", () => {
     expect(pts[pts.length - 1]).toEqual({ x: 480, y: 400 });
   });
 
+  it("draws a « limit reached » edge from the frame of its loop, not from the card", () => {
+    const frame: Node = { id: "region-laps", type: "card", position: { x: 20, y: 10 }, width: 200, height: 80, data: {} };
+    harness(edgeData({ mode: null, waypoints: null, isLimit: true, frameId: "region-laps", label: "limit reached" }), [...nodes, frame]);
+    const pts = drawnPoints();
+    // The right side of a frame at (20,10) 200x80, 36px above its bottom.
+    expect(pts[0]).toEqual({ x: 220, y: 54 });
+    expect(pts[1].y).toBe(54);
+    expect(pts[1].x).toBeGreaterThan(220);
+    expect(pts[pts.length - 1]).toEqual({ x: 480, y: 400 });
+  });
+
   it("leaves and arrives perpendicular, so the arrowhead enters the card straight", () => {
     harness();
     const pts = drawnPoints();

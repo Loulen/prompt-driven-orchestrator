@@ -269,7 +269,20 @@ describe("condition label (#845)", () => {
     const pill = label(container, "edge-condition-label-e-0");
     expect(pill).toHaveAttribute("data-never-fires");
     expect(pill.title).toContain("never fires");
-    expect(pill.title).toContain("{ iter: { gte: $max } }");
+    expect(pill.title).toContain("{ iter: { gte: 5 } }");
+  });
+
+  it("draws « limit reached » with its icon and its own look", () => {
+    seedEdge({ limit: true });
+    const { container } = render(
+      <OrthogonalEdge {...edgeProps({ isConditional: true, isLimit: true, label: "limit reached" })} />,
+      { wrapper: Wrapper },
+    );
+    const pill = label(container, "edge-condition-label-e-0");
+    expect(pill).toHaveTextContent("limit reached");
+    expect(pill).toHaveAttribute("data-limit");
+    expect(pill.querySelector("svg")).not.toBeNull();
+    expect(container.querySelector(".cv-edge")).toHaveAttribute("data-limit");
   });
 
   it("leaves a firing condition unmarked", () => {

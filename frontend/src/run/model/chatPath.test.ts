@@ -56,6 +56,11 @@ describe("chatPathOf", () => {
     ]);
   });
 
+  it("names the exit a loop out of laps follows", () => {
+    const [exit] = chatPathOf(r, "test", [edge("test", "ship", { limit: true })]).exits;
+    expect(exit).toMatchObject({ label: "limit reached", isLimit: true, isElse: false });
+  });
+
   it("counts the loop on the exit going back", () => {
     expect(path.exits.map((x) => x.loop)).toEqual([null, "2/5", null]);
   });

@@ -26,6 +26,7 @@ mod gestures;
 mod halt_at_end;
 mod import_files;
 mod late_verdicts;
+mod limit_reached;
 mod loop_laps;
 mod loop_node_not_entered;
 mod lowered_cap;

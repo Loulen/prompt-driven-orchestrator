@@ -214,6 +214,16 @@ pub(super) fn yaml_token(v: &serde_yaml::Value) -> String {
     }
 }
 
+/// What lets `edge` fire, as the diagnostics name it.
+fn guard_of(edge: &pdo_pipeline::domain::pipeline::EdgeDef) -> String {
+    match &edge.when {
+        _ if edge.limit => "limit reached".to_string(),
+        _ if edge.is_else => "else".to_string(),
+        Some(when) => format!("when {}", yaml_token(when)),
+        None => "(unconditional)".to_string(),
+    }
+}
+
 /// The field names a `when:` clause reads (its mapping keys, `any:` flattened one
 /// level). Used to name, in the `unrouted` diagnostic, exactly which fields the
 /// operator should look at — and what value was actually read for each.
@@ -256,13 +266,7 @@ pub(super) fn describe_candidate_edges(
         if edge.source.node != source_node_id {
             continue;
         }
-        let guard = if edge.is_else {
-            "else".to_string()
-        } else if let Some(when) = &edge.when {
-            format!("when {}", yaml_token(when))
-        } else {
-            "(unconditional)".to_string()
-        };
+        let guard = guard_of(edge);
         let fired = fired_indices.contains(&idx);
         // The values the routing read: the edge's own view, carried outputs first.
         let fields = edge_router::edge_fields(frontmatter_fields, edge);
@@ -325,13 +329,7 @@ pub(super) fn describe_region_exit_edges(
         {
             continue;
         }
-        let guard = if edge.is_else {
-            "else".to_string()
-        } else if let Some(when) = &edge.when {
-            format!("when {}", yaml_token(when))
-        } else {
-            "(unconditional)".to_string()
-        };
+        let guard = guard_of(edge);
         let single = [edge];
         let fired =
             !edge_router::fired_edges(&single, frontmatter_fields, resolved_vars, current_iter)

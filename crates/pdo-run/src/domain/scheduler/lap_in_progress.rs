@@ -252,7 +252,7 @@ impl<'a> Laps<'a> {
     /// when nothing decides on the way, or neither would ever start.
     pub(super) fn leads_back_to(&self, region: &LoopRegion, source: &str, target: &str) -> bool {
         let entry = entry(self.pipeline, region);
-        let guarded = |e: &EdgeDef| e.when.is_some() || e.is_else;
+        let guarded = EdgeDef::is_guarded;
         let edges = &self.pipeline.edges;
         let conditional = edges
             .iter()
@@ -291,15 +291,14 @@ impl<'a> Laps<'a> {
 
     /// Did `edge` fire when its source last ended?
     pub(super) fn fired(&self, edge: &EdgeDef) -> bool {
-        edges_fired_by(
-            self.pipeline,
-            self.run_state,
-            &edge.source.node,
-            self.frontmatter_by_node,
-            self.vars,
-        )
-        .iter()
-        .any(|e| std::ptr::eq(*e, edge))
+        let source = edge.source.node.as_str();
+        match self.run_state.forced_routes.get(source) {
+            Some(target) => edge.target.node == *target,
+            None if edge.limit => self.follows_the_limit(edge),
+            None => let_through(*self, source)
+                .iter()
+                .any(|e| std::ptr::eq(*e, edge)),
+        }
     }
 }
 

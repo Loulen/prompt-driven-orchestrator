@@ -132,7 +132,8 @@ fn cut_short_before(laps: Laps<'_>, region: &LoopRegion, src: &str) -> bool {
 /// `target` fired at its latest lap, and the region is still iterating
 /// ([`bounded_loop_still_iterating`]). Such an edge is **not resolved** yet
 /// (ADR-0082): a convergence it feeds waits for the loop's exit — PASS or
-/// exhaustion — instead of starting on the FAIL of an intermediate lap.
+/// exhaustion — instead of starting on the FAIL of an intermediate lap. A « limit
+/// reached » edge is pending as long as any member may ask for a lap too many.
 pub(super) fn loop_exit_pending(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -151,10 +152,14 @@ pub(super) fn loop_exit_pending(
     if fired.iter().any(|e| e.target.node == target) {
         return false;
     }
-    bounded_loop_still_iterating(
-        Laps::new(pipeline, run_state, frontmatter_by_node, vars),
-        src,
-    )
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
+    let may_run_out = |e: &pdo_pipeline::domain::pipeline::EdgeDef| {
+        e.limit
+            && e.source.node == src
+            && e.target.node == target
+            && !limit_edge_is_dead(laps, e, &mut HashSet::new())
+    };
+    bounded_loop_still_iterating(laps, src) || pipeline.edges.iter().any(may_run_out)
 }
 
 /// Is a single incoming `edge` **dead** — permanently unable to deliver its
@@ -183,6 +188,10 @@ pub(super) fn edge_is_dead(
     vars: &HashMap<String, serde_yaml::Value>,
     seen: &mut HashSet<String>,
 ) -> bool {
+    if edge.limit {
+        let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
+        return limit_edge_is_dead(laps, edge, seen);
+    }
     let src = edge.source.node.as_str();
     if run_state.is_pruned(src) && !leaves_its_loop(pipeline, src, &edge.target.node) {
         return true;

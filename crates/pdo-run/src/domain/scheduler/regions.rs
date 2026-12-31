@@ -163,6 +163,11 @@ pub(super) fn handle_region_reentry(
                 let producer = (completed_member, frontmatter_fields);
                 return launch_forced(laps, &region.id, &target, producer);
             }
+            // Closed by hand, it did not run out of laps.
+            let runtime = crate::domain::loop_region::RegionRuntime {
+                exhausted: !ended,
+                ..runtime
+            };
             let guard_vars = vars_under_cap(run_state, region, resolved_vars);
             match crate::domain::loop_region::exhaustion_outcome(
                 pipeline,
@@ -185,6 +190,7 @@ pub(super) fn handle_region_reentry(
                             && !run_state.delivers_nothing(source)
                             && crate::domain::loop_region::leaves_exhausted(
                                 pipeline,
+                                region,
                                 source,
                                 &runtime,
                                 frontmatter_fields,
@@ -195,12 +201,22 @@ pub(super) fn handle_region_reentry(
                     };
                     for exit in exits {
                         let into_end = end_node_id == Some(exit.target.as_str());
+                        // A loop is out of laps once its last one is over: another
+                        // member may still ask, and what follows reads one of them.
+                        if exit.limit && laps.asked_past_the_limit(region).is_empty() {
+                            continue;
+                        }
+                        // The « limit reached » edge brings the output that asked.
+                        let source = match exit.limit {
+                            true => completed_member,
+                            false => exit.source.as_str(),
+                        };
                         // A `reason:` halts at once, without waiting for the other
                         // branches into `End`: a blocked exit, not a completion.
                         if let Some(reason) = exit.reason.as_deref().filter(|_| into_end) {
                             actions.push(halt_at_end(
                                 reason,
-                                &exit.source,
+                                source,
                                 current_iter,
                                 &guard_vars,
                                 frontmatter_fields,
@@ -209,8 +225,8 @@ pub(super) fn handle_region_reentry(
                         }
                         // A collection starts every item of its list, as when the
                         // edge fires from its own node, once that one has ended.
-                        let source = exit.source.as_str();
-                        if let Some(next) = collection_started_at(pipeline, source, &exit.target) {
+                        let next = collection_started_at(pipeline, &exit.source, &exit.target);
+                        if let Some(next) = next {
                             let own = match source == completed_member {
                                 true => Some(frontmatter_fields),
                                 false => frontmatter_by_node.get(source),
@@ -239,13 +255,17 @@ pub(super) fn handle_region_reentry(
                         ) {
                             continue;
                         }
-                        actions.push(if into_end {
-                            SchedulerAction::Complete
-                        } else {
-                            SchedulerAction::Spawn {
-                                node_id: exit.target,
-                                iter: 1,
-                            }
+                        if into_end {
+                            actions.push(SchedulerAction::Complete);
+                            continue;
+                        }
+                        if exit.limit {
+                            actions.extend(laps.start_past_the_limit(region, &exit.target));
+                            continue;
+                        }
+                        actions.push(SchedulerAction::Spawn {
+                            node_id: exit.target,
+                            iter: 1,
                         });
                     }
                 }

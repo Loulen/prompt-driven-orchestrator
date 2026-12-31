@@ -2,8 +2,6 @@
 //! that builds the node's prompt and appends its `NodeStarted` (#279), then
 //! releases the admission lock.
 
-use std::collections::HashMap;
-
 use anyhow::Context;
 use tracing::{info, warn};
 
@@ -12,11 +10,11 @@ use super::*;
 use crate::application::append_event::TransitionRejected;
 use crate::application::events::{append_event_with, reload_run_state_with};
 use crate::application::node::prompt as prompt_augmenter;
-use crate::application::scheduler::frontmatter::incoming_frontmatter;
+use crate::application::scheduler::inputs_read::{inputs_read, InputsRead};
 use crate::application::supervision::panic_payload_message;
+use crate::domain::event;
 use crate::domain::state::RunStatus;
 use crate::domain::transition_guard::RejectReason;
-use crate::domain::{event, input_resolution};
 use pdo_pipeline::domain::pipeline;
 
 use super::Plan;
@@ -101,60 +99,30 @@ pub(super) async fn reserve(
         // #465: the secondary repos come from the SAME fresh projection, resolved to
         // absolute snapshot paths for injection (the sub-worktree does not inherit
         // the snapshot files).
-        let (source_iters, repeated_iters, absent_sources, secondary_repos, run_started_at) =
+        let (inputs, secondary_repos, run_started_at) =
             match reload_run_state_with(deps.runs, run_id).await {
-                Some((_, fresh_state)) => {
-                    let source_iters = input_resolution::resolved_source_iters(
+                Some((_, fresh_state)) => (
+                    inputs_read(
                         spawn_ctx.pipeline,
                         &fresh_state,
                         &node.id,
                         iter,
-                    );
-                    // ADR-0082: a source counts as delivered only if its edge
-                    // into this node fired at the iteration read (CORE-651).
-                    let absent_sources = input_resolution::absent_sources(
-                        spawn_ctx.pipeline,
-                        &fresh_state,
-                        &node.id,
-                        iter,
-                        &input_resolution::Routing {
-                            source_iters: &source_iters,
-                            frontmatter_by_node: &incoming_frontmatter(
-                                spawn_ctx.pipeline,
-                                &source_iters,
-                                spawn_ctx.artifacts_dir,
-                            ),
-                            vars: spawn_ctx.resolved_vars,
-                        },
-                    );
-                    (
-                        source_iters,
-                        input_resolution::resolved_repeated_iters(
-                            spawn_ctx.pipeline,
-                            &fresh_state,
-                            &node.id,
-                        ),
-                        absent_sources,
-                        prompt_augmenter::secondary_repo_contexts(
-                            spawn_ctx.run_dir(),
-                            &fresh_state.target_repos,
-                        ),
-                        // #796: the run's own start, to tell an interrupted attempt's
-                        // output from one inherited through git.
-                        fresh_state.started_at.as_deref().and_then(|ts| {
-                            chrono::DateTime::parse_from_rfc3339(ts)
-                                .ok()
-                                .map(|dt| dt.with_timezone(&chrono::Utc))
-                        }),
-                    )
-                }
-                None => (
-                    HashMap::new(),
-                    HashMap::new(),
-                    Default::default(),
-                    Vec::new(),
-                    None,
+                        spawn_ctx.artifacts_dir,
+                        spawn_ctx.resolved_vars,
+                    ),
+                    prompt_augmenter::secondary_repo_contexts(
+                        spawn_ctx.run_dir(),
+                        &fresh_state.target_repos,
+                    ),
+                    // #796: the run's own start, to tell an interrupted attempt's
+                    // output from one inherited through git.
+                    fresh_state.started_at.as_deref().and_then(|ts| {
+                        chrono::DateTime::parse_from_rfc3339(ts)
+                            .ok()
+                            .map(|dt| dt.with_timezone(&chrono::Utc))
+                    }),
                 ),
+                None => (InputsRead::nothing(spawn_ctx.pipeline), Vec::new(), None),
             };
 
         // Precompute whether the Start prompt carries content so `build_preamble`
@@ -193,7 +161,7 @@ pub(super) async fn reserve(
         );
 
         let aug_ctx = prompt_augmenter::AugmentContext {
-            pipeline: spawn_ctx.pipeline,
+            pipeline: &inputs.pipeline,
             node,
             run_id,
             iter,
@@ -211,9 +179,9 @@ pub(super) async fn reserve(
             input_images,
             input_files,
             start_prompt_present,
-            source_iters,
-            absent_sources,
-            repeated_iters,
+            source_iters: inputs.source_iters,
+            absent_sources: inputs.absent_sources,
+            repeated_iters: inputs.repeated_iters,
             secondary_repos,
             // #516: borrowed read-only so `build_preamble` can route the
             // interrupted-git-op notice; the `Vec` moves into

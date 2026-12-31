@@ -6,6 +6,7 @@ import type { LoopRegion } from "../../shared/generated/LoopRegion";
 import type { RunState } from "../../shared/generated/RunState";
 import type { EditorPipelineDef } from "../model/pipeline";
 import type { Box } from "../../lib/compactLayout";
+import { fallbackNodeSpot } from "../../lib/nodePlacement";
 import { deriveRegionCost, parkedOn, regionCostText, type RegionCost } from "./loopRegionCost";
 import { regionCurrentIter, regionMaxIter, regionMaxIterText } from "../model/loopRegionLap";
 
@@ -70,6 +71,9 @@ export function deriveLoopRegions(
 ): LoopRegionLayout[] {
   const regions = pipeline.loops ?? [];
   const byId = new Map(pipeline.nodes.map((n) => [n.id, n]));
+  // Where the canvas draws a node without a `view`: its rank in the document,
+  // not in the region.
+  const fallbackById = new Map(pipeline.nodes.map((n, i) => [n.id, fallbackNodeSpot(i)]));
   // A present run state means the region has executed and member iters are
   // meaningful (`i/N`); template editing passes `null` and renders `max N`.
   const live = runState != null;
@@ -144,8 +148,7 @@ export function deriveLoopRegions(
     let maxY = -Infinity;
     for (const n of members) {
       const card = cards?.[n.id];
-      const x = card?.x ?? n.view?.x ?? 200;
-      const y = card?.y ?? n.view?.y ?? 200;
+      const { x, y } = card ?? n.view ?? fallbackById.get(n.id)!;
       minX = Math.min(minX, x);
       minY = Math.min(minY, y);
       maxX = Math.max(maxX, x + (card?.w ?? CARD_W));

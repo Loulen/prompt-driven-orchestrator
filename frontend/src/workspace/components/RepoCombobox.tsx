@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { Check, ChevronDown, CircleCheck, FolderGit2, FolderSearch, History, LoaderCircle, Search, SquareDashed } from "lucide-react";
 import FsExplorerModal from "./FsExplorerModal";
 import { tildify } from "../../lib/homePath";
@@ -70,6 +70,8 @@ interface Props {
   refusal?: ReactNode;
   /** Accessible name of the field (a secondary row has no visible label). */
   ariaLabel?: string;
+  /** The input, for a host that gives it the focus. */
+  inputRef?: Ref<HTMLInputElement>;
   /** `id` of the input, for an outer `<label htmlFor>`. */
   id?: string;
   /**
@@ -108,6 +110,7 @@ export default function RepoCombobox({
   hint,
   refusal,
   ariaLabel,
+  inputRef: hostRef,
   id = "target-repo",
   searchOnly = false,
   onPick,
@@ -122,6 +125,8 @@ export default function RepoCombobox({
   const [focused, setFocused] = useState(false);
   const fieldRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Once: set again at each render, it would be empty while the effects of `hint` run.
+  useImperativeHandle(hostRef, () => inputRef.current!, []);
   // The filesystem explorer (#131, `FsExplorerModal` since #431): the picking
   // flow runs through `onChange` and its validation, like a typed path.
   const [explorerOpen, setExplorerOpen] = useState(false);

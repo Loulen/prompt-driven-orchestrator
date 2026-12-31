@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRefusal } from "../../../shared/authorization/useRefusals";
 import { Briefcase, FolderPlus, Globe, Info, Link2, Plus, SquareDashed } from "lucide-react";
 import RepoCombobox from "../../../workspace/components/RepoCombobox";
@@ -115,6 +115,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
   const noProjectYet = !showProject && projects !== null && projects.length === 0;
   const projectRightsAnswer = useProjectRights(projects ?? [], noProjectYet);
   const [creating, setCreating] = useState(false);
+  const repoField = useRef<HTMLInputElement>(null);
   // The other Projets holding a repository (ADR-0087): than the one chosen,
   // or than the group it is listed under.
   const alsoIn = (path: string, besides = launchProject?.id) =>
@@ -193,6 +194,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
         <div className={prefillMarked("repo") ? "ln-grow ln-prefilled-field" : "ln-grow"} data-prefilled={prefillMarked("repo") || undefined}>
           <RepoCombobox
             ariaLabel="Target repository"
+            inputRef={repoField}
             value={targetRepo}
             onChange={chooseRepo}
             recentRepos={recentRepos}
@@ -209,7 +211,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
             home={home}
             // CORE-97: a URL is cloned first, then launched on.
             leading={remoteUrl && !withoutRepo ? <Globe size={13} strokeWidth={1.5} className="ln-field__lead ln-field__lead--url" aria-hidden /> : undefined}
-            hint={remoteUrl && !withoutRepo ? <RemoteRepoHint clone={form} home={home} /> : undefined}
+            hint={remoteUrl && !withoutRepo ? <RemoteRepoHint clone={form} home={home} repoField={repoField} /> : undefined}
             badge={isProjectDefault && !withoutRepo ? <DefaultPill of={launchProject.name} testId="project-default-badge" /> : undefined}
             rowBadge={(path, group) => (
               <>

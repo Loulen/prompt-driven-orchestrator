@@ -4,7 +4,7 @@
  * clones, then launches the Run on the clone; a URL already cloned is reused.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import NewRunModal from "./NewRunModal";
 import { useRunCreationRightsStore } from "../store/runCreationRightsStore";
 import { UNKNOWN_RIGHTS } from "../model/runCreationRights";
@@ -291,5 +291,33 @@ describe("New Run on a URL (CORE-97)", () => {
     );
     expect(repoField().value).toBe(URL_);
     expect(api.createRun).not.toHaveBeenCalled();
+  });
+
+  // CORE-705: « change » clicked before PDO knows the URL is already cloned.
+  it("gives the focus to the Repo field when « change » is gone at the end of the edit", async () => {
+    let answer!: (target: unknown) => void;
+    api.fetchCloneTarget.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    renderModal();
+    fireEvent.change(repoField(), { target: { value: URL_ } });
+    fireEvent.click(await screen.findByTestId("remote-repo-change"));
+    await waitFor(() => expect(api.fetchCloneTarget).toHaveBeenCalled());
+    await act(async () => answer({ name: "shop-web", path: CLONE, cloned: true }));
+    await act(async () => void fireEvent.keyDown(screen.getByTestId("remote-repo-path"), { key: "Enter" }));
+    expect(screen.getByTestId("remote-repo-hint")).toHaveTextContent("Already cloned");
+    expect(repoField()).toHaveFocus();
+  });
+
+  it("clones into the folder being typed on Ctrl+Enter", async () => {
+    api.startClone.mockResolvedValue(job({ path: "/home/bob/src/shop-web" }));
+    api.fetchClone.mockResolvedValue(job({ path: "/home/bob/src/shop-web" }));
+    renderModal();
+    fireEvent.change(repoField(), { target: { value: URL_ } });
+    fireEvent.click(await screen.findByTestId("remote-repo-change"));
+    const folder = screen.getByTestId("remote-repo-path");
+    fireEvent.change(folder, { target: { value: "~/src/shop-web" } });
+    fireEvent.keyDown(folder, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(api.startClone).toHaveBeenCalledWith({ url: URL_, path: "~/src/shop-web" }));
+    await screen.findByTestId("remote-repo-progress");
+    expect(repoField()).toHaveFocus();
   });
 });

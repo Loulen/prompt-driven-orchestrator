@@ -161,3 +161,42 @@ for (const gesture of ["Tab", "a click"] as const) {
     await expect(page.getByTestId("auto-name-checkbox")).not.toBeFocused();
   });
 }
+
+test('Enter in "Clone into" goes to the Repo field once the repository is known to be already cloned', async ({ page }) => {
+  let answer!: () => void;
+  const asked = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(/clone-target/, async (route) => {
+    await asked;
+    await route.fulfill({ json: { name: "shop-web", path: `${E2E_HOME}/shop-web`, cloned: true } });
+  });
+  await openNewRun(page);
+  const field = page.getByTestId("target-repo-input");
+  await field.fill("https://example.com/acme/shop-web");
+  await page.getByTestId("remote-repo-change").click();
+  const folder = page.getByTestId("remote-repo-path");
+  await expect(folder).toBeFocused();
+  // The button's name says the answer is in: the line itself is being edited.
+  answer();
+  await expect(page.getByTestId("clone-launch-button")).toHaveText("Launch");
+
+  await page.keyboard.press("Enter");
+  await expect(folder).toHaveCount(0);
+  await expect(field).toBeFocused();
+});
+
+test('Ctrl+Enter in "Clone into" clones into the folder typed', async ({ page }) => {
+  const posted: unknown[] = [];
+  await page.route(/\/repos\/clones$/, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    posted.push(route.request().postDataJSON());
+    await route.fulfill({ status: 400, json: { error: "no clone in this test" } });
+  });
+  await openNewRun(page);
+  await page.getByTestId("target-repo-input").fill("https://example.com/acme/shop-web");
+  await page.getByTestId("remote-repo-change").click();
+  await page.getByTestId("remote-repo-path").fill("~/src/shop-web");
+  await page.keyboard.press("Control+Enter");
+  await expect(page.getByTestId("remote-repo-error")).toBeVisible();
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).toMatchObject({ path: "~/src/shop-web" });
+});

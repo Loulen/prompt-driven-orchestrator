@@ -1967,11 +1967,11 @@ it). The clone captures its Actor's environment with the request: it runs in the
   secret through a credential helper: `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and
   `GIT_CONFIG_VALUE_<n>` (the helper), and the secret under a name of its own that the helper
   reads. Never write it inside the helper's command, which git hands to a shell.
-- **One operation per remote (contract 1.10).** A repository with several remotes is fetched one
+- **One operation per remote (contract 1.12).** A repository with several remotes is fetched one
   remote at a time, side by side: `git_env` is asked for each, with **its** `url`, and what it
   gives reaches that remote only. A remote that refuses does not keep the others from being read.
-  Before 1.10 it was asked once, for `origin`, and git read every remote with the answer.
-- **Scope the helper to its host.** A remote may redirect to another host, and a PDO before 1.10
+  Before 1.12 it was asked once, for `origin`, and git read every remote with the answer.
+- **Scope the helper to its host.** A remote may redirect to another host, and a PDO before 1.12
   reads every remote with one environment. Key the helper by URL
   (`credential.https://git.example.com.helper`), or have it answer only for the `host=` it is
   asked about, so a secret never reaches another host.

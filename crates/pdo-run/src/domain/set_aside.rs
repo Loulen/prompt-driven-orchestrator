@@ -178,7 +178,7 @@ pub fn check_with(
     if let Some(throttled) = run
         .nodes
         .values()
-        .find(|node| !draining && node.status == NodeStatus::Waiting)
+        .find(|node| !draining && !node.waiting_laps().is_empty())
     {
         return Err(SetAsideRefusal::new(
             SET_ASIDE_NODE_WORKING,

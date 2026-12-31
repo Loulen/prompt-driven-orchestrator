@@ -243,7 +243,7 @@ export default function TerminalSection({
             <Lock size={12} strokeWidth={1.5} aria-hidden />
             <span className="ri-term-bar__session">no session</span>
           </div>
-          <div className="ri-term-empty">{terminalPlaceholder(node)}</div>
+          <div className="ri-term-empty">{terminalPlaceholder(node, selectedIterStatus)}</div>
         </div>
       )}
       {expanded && (

@@ -63,10 +63,7 @@ fn assert_out_of_laps(w: &World, lap: i64) {
     assert!(!reason.contains("=> FIRED"), "{reason}");
     assert!(reason.contains(&format!("iter={lap}")) || reason.contains("verdict=FAIL"));
     let last = format!("a{lap}");
-    assert_eq!(
-        starts(w).iter().filter(|s| s.starts_with('a')).last(),
-        Some(&last)
-    );
+    assert_eq!(starts(w).iter().rfind(|s| s.starts_with('a')), Some(&last));
 }
 
 #[tokio::test]

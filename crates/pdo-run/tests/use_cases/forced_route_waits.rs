@@ -360,3 +360,26 @@ async fn a_route_waits_for_a_branch_the_park_held() {
         assert_eq!(end(&w, sweep_first, "docs", 1, "x").await, ["ship1"]);
     }
 }
+
+/// `check`, fed by `Start` too, starts after `docs`: between the two, the Run is
+/// not parked to ask for a route the person has forced.
+#[tokio::test]
+async fn a_route_out_of_a_dead_end_is_not_parked_before_the_next_node_it_waits_for() {
+    let edges = [
+        ("start", "review", ""),
+        ("start", "docs", ""),
+        ("docs", "check", ""),
+        ("start", "check", ""),
+        ("check", "ship", "OK"),
+        ("review", "end", "PASS"),
+    ];
+    for sweep_first in [false, true] {
+        let w = refused(&edges, "review, docs, check, ship", "", sweep_first).await;
+        assert_waits_for(&command(&w, force("review", "ship")).await, &["docs"]);
+
+        assert_eq!(end(&w, sweep_first, "docs", 1, "x").await, ["check1"]);
+
+        assert_eq!(run(&w).status, RunStatus::Running, "{sweep_first}");
+        assert_eq!(end(&w, sweep_first, "check", 1, "KO").await, ["ship1"]);
+    }
+}

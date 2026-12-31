@@ -62,17 +62,20 @@ pub fn awaited_by_a_route(
         .collect()
 }
 
-/// Is the target of a forced route about to start, now or after a node at work?
-/// The person has routed the Run already: it is not parked to ask for a route.
+/// Is the target of a forced route about to start, now or after a node at work or
+/// ready to start? The person has routed the Run already: it is not parked to ask
+/// for a route.
 pub(super) fn a_forced_route_goes_on(
     pipeline: &PipelineDef,
     run_state: &RunState,
     frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     vars: &HashMap<String, serde_yaml::Value>,
 ) -> bool {
-    let is_at_work = |id: &String| {
-        let node = run_state.nodes.get(id);
-        node.is_some_and(|n| !n.status.is_settled_complete())
+    // One fed by `Start` too is started by the readiness sweep, after the routing.
+    let ready = dispatcher::compute_ready_to_spawn(pipeline, run_state);
+    let is_at_work = |id: &String| match run_state.nodes.get(id) {
+        Some(node) => !node.status.is_settled_complete(),
+        None => ready.iter().any(|r| r.node_id == *id),
     };
     let mut sources = run_state.forced_routes.keys();
     !owed_by_forced_routes(pipeline, run_state, frontmatter_by_node, vars).is_empty()

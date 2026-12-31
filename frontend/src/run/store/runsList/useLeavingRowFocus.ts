@@ -8,6 +8,28 @@ function unheld(list: Element): boolean {
 }
 
 /**
+ * The focus when what holds it leaves the list, a group's header or a button of
+ * it: `heir`, while it is on screen, else the list.
+ */
+export function useLeavingFocus(ref: RefObject<HTMLElement | null>, heir: () => HTMLElement | null = () => null): void {
+  const latest = useRef(heir);
+  useLayoutEffect(() => {
+    latest.current = heir;
+  });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    return () => {
+      const list = el?.closest<HTMLElement>(".lp-scroll");
+      if (!list || !el?.contains(document.activeElement)) return;
+      const next = latest.current();
+      queueMicrotask(() => {
+        if (list.isConnected && unheld(list)) (next?.isConnected ? next : list).focus({ preventScroll: true });
+      });
+    };
+  }, [ref]);
+}
+
+/**
  * The focus when the row of an archived Run leaves the list (CORE-773): held
  * by the row, or by nothing, it goes to the next row after a gesture made with
  * the keyboard, to the list after one made with the mouse. A focus the person

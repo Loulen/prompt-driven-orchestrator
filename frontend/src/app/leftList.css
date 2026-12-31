@@ -606,6 +606,15 @@
   .lp-hover:has([data-popup-open]) {
     display: inline-flex;
   }
+  /* « Archive N completed runs »: at the size of the pencil, greyed too. */
+  .lp-group .d-icon {
+    width: var(--h-control-sm);
+    height: var(--h-control-sm);
+  }
+  .lp-group :is(.d-btn, .d-icon) svg {
+    width: 12px;
+    height: 12px;
+  }
   .lp-group .lp-hover-in {
     display: none;
   }
@@ -791,7 +800,7 @@
     overflow: hidden;
   }
   /* A batch under way: its spinner and its count at full strength. */
-  .lp-bulk .d-btn[aria-busy="true"] {
+  :is(.lp-bulk, .lp-group) .d-btn[aria-busy="true"] {
     opacity: 1;
     cursor: default;
   }

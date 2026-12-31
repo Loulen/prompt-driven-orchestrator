@@ -1,4 +1,5 @@
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Pencil } from "lucide-react";
+import type { ReactNode } from "react";
 import { Tooltip } from "../kit";
 
 interface Props {
@@ -20,6 +21,8 @@ interface Props {
   /** Every row of the group is ticked. */
   allSelected: boolean;
   onSelectAll: () => void;
+  /** One more action, before the pencil; it decides when it shows. */
+  action?: ReactNode;
   /** The pencil: Settings › Projects on this group; absent ⇒ none. */
   onEdit?: () => void;
   editLabel?: string;
@@ -31,8 +34,8 @@ interface Props {
 
 /**
  * The header of a Projet group in a list of the left panel: caret, name in
- * capitals, the count in a chip; the pencil and « select all » on hover. The
- * whole bar folds the group.
+ * capitals, the count in a chip; its action, the pencil and « select all » on
+ * hover. The whole bar folds the group.
  */
 export default function GroupHeader({
   label,
@@ -45,6 +48,7 @@ export default function GroupHeader({
   incomplete,
   allSelected,
   onSelectAll,
+  action,
   onEdit,
   editLabel = "Edit project",
   testPrefix,
@@ -97,6 +101,7 @@ export default function GroupHeader({
         </Tooltip>
       )}
       <span className="lp-group__push" />
+      {action}
       {onEdit && (
         <Tooltip label={editLabel}>
           <button

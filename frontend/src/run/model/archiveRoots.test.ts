@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunListEntry } from "../../shared/generated/RunListEntry";
-import { archiveOfSelection, archiveRoots, liveChildrenReason } from "./archiveRoots";
+import { archiveOfProject, archiveOfSelection, archiveRoots, liveChildrenReason } from "./archiveRoots";
 
 const run = (run_id: string, status: string, parent_run_id?: string) =>
   ({ run_id, status, parent_run_id, name: run_id.toUpperCase(), pipeline_name: "p", stalled: false }) as RunListEntry;
@@ -77,5 +77,60 @@ describe("what « Archive N » takes of a selection", () => {
     const whyNot = (id: string) => (id === "over" ? undefined : `No right on ${id}.`);
     expect(pick(["solo", "gone"], { whyNot }).nothing).toBe("No right on solo.");
     expect(pick(["live"], { whyNot }).nothing).toBe("No right on live.");
+  });
+});
+
+describe("what « Archive N completed runs » takes of a Project", () => {
+  /** A live parent with finished children, a failed one, and a failed Run alone, beside `RUNS`. */
+  const PROJECT = [
+    ...RUNS,
+    run("boss", "running"),
+    run("part", "completed", "boss"),
+    run("piece", "completed", "part"),
+    run("flop", "failed"),
+    run("spare", "completed", "flop"),
+    run("lone", "completed"),
+  ];
+  const pick = (kept: string[], opts?: Parameters<typeof archiveOfProject>[2]) =>
+    archiveOfProject(PROJECT, PROJECT.filter((r) => kept.includes(r.run_id)), opts);
+  const ALL = PROJECT.map((r) => r.run_id);
+
+  it.each<[string, string[], [string, string[]][], number, string | undefined]>([
+    [
+      "the completed ones of the whole Project, families included",
+      ALL,
+      [["epic", ["epic", "done", "grand", "broken"]], ["over", ["over"]], ["spare", ["spare"]], ["lone", ["lone"]]],
+      7,
+      "Includes 1 failed child run",
+    ],
+    ["a completed parent, with the children the filter hides", ["epic"], [["epic", ["epic", "done", "grand", "broken"]]], 4, "Includes 1 failed child run"],
+    ["a matching child, not the parent shown as its path", ["done"], [["done", ["done", "grand"]]], 2, undefined],
+    ["a completed child of a failed parent, for itself", ["flop", "spare"], [["spare", ["spare"]]], 1, undefined],
+  ])("%s", (_, kept, roots, count, note) => {
+    const got = pick(kept)!;
+    expect([got.roots.map((r) => [r.id, r.family]), got.count, got.note, got.refused]).toEqual([roots, count, note, undefined]);
+  });
+
+  it.each<[string, string[]]>([
+    ["a live, failed, halted, skipped or archived Run", ["live", "boss", "broken", "flop", "solo", "grand", "gone"]],
+    ["the finished children of a live parent, at any depth", ["boss", "part", "piece"]],
+    ["a completed Run with a live child", ["busy"]],
+    ["anything the filter does not keep", []],
+  ])("nothing at all: %s", (_, kept) => {
+    expect(pick(kept)).toBeUndefined();
+  });
+
+  it("skips a Run the caller may not archive, and says why when they are all refused", () => {
+    const whyNot = (id: string) => (id === "lone" || id === "busy" ? `No right on ${id}.` : undefined);
+    const some = pick(["lone", "over"], { whyNot });
+    expect([some?.roots.map((r) => r.id), some?.refused]).toEqual([["over"], undefined]);
+    expect(pick(["lone", "busy", "flop"], { whyNot })).toEqual({ roots: [], count: 0, refused: "No right on lone." });
+    // Not archivable anyway: no right to talk about.
+    expect(pick(["busy", "flop"], { whyNot })).toBeUndefined();
+  });
+
+  it("does not count a Run on its way out", () => {
+    expect(pick(["epic", "lone"], { waiting: new Set(["lone", "broken"]) })).toMatchObject({ count: 3, note: undefined });
+    expect(pick(["lone"], { waiting: new Set(["lone"]) })).toBeUndefined();
   });
 });

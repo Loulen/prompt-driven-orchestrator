@@ -8,7 +8,9 @@ import { useSyncExternalStore } from "react";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
+import type { OperationQuestion } from "../shared/authorization/api";
 import type { RunListEntry } from "../shared/generated/RunListEntry";
+import type { Project } from "../workspace/model/project";
 import ArchiveHost from "../run/components/runsList/ArchiveHost";
 import { resetArchivedSinceLoad } from "../run/store/runsList/archivedSinceLoad";
 import { resetArchiving } from "../run/store/runsList/archivingRuns";
@@ -35,8 +37,12 @@ type Answer = { status: number; body: unknown };
 /** The daemon: its Runs, what it received, how it answers an archive. */
 export const daemon = {
   runs: [] as RunListEntry[],
+  /** Its Projects: the list is grouped by them (`project_id`). */
+  projects: [] as Project[],
   sent: [] as Command[],
   answer: (() => undefined) as (c: Command) => Answer | undefined,
+  /** Why the caller may not archive a Run, by its id. */
+  refused: {} as Record<string, string>,
   /** Archives wait here until `release`. */
   hold: null as null | (() => void)[],
 };
@@ -70,7 +76,7 @@ export const LOSS = (id: string) => ({
 
 /** A daemon with nothing in it, a page with nothing on it; `vi.unstubAllGlobals()` ends it. */
 export function startDaemon() {
-  Object.assign(daemon, { runs: [], sent: [], answer: () => undefined, hold: null });
+  Object.assign(daemon, { runs: [], projects: [], sent: [], answer: () => undefined, refused: {}, hold: null });
   localStorage.clear();
   resetPanelCollapse();
   resetArchiving();
@@ -94,6 +100,15 @@ export function startDaemon() {
         if (answer) return json(answer.status, answer.body);
         archiveFamily(c.runId);
         return json(200, { status: "archived" });
+      }
+      if (String(url).endsWith("/authorize")) {
+        const { operations } = JSON.parse(String(init?.body)) as { operations: OperationQuestion[] };
+        return json(200, {
+          decisions: operations.map(({ verb, target }) => {
+            const sentence = typeof verb === "object" && verb.action === "cleanup_run" ? daemon.refused[target ?? ""] : undefined;
+            return sentence ? { decision: "deny", reason: "rights", sentence } : { decision: "allow" };
+          }),
+        });
       }
       if (String(url).includes("archived=only")) {
         const archived = daemon.runs.filter((r) => r.status === "archived");
@@ -120,7 +135,10 @@ export function Page({ selected }: { selected: string | null }) {
   return (
     <>
       {!collapsed && (
-        <UnifiedLeftPanel runs={runs} selectedRunId={selected} selectedRunArchived={archived} onSelectRun={() => {}} onNewRun={() => {}} />
+        <UnifiedLeftPanel
+          runs={runs} projects={daemon.projects} selectedRunId={selected} selectedRunArchived={archived}
+          onSelectRun={() => {}} onNewRun={() => {}}
+        />
       )}
       <CommandField />
       <textarea aria-label="Reply" />

@@ -4,6 +4,7 @@ import { useExtensionBulkActions } from "../../../shared/extensions/useActions";
 import { pauseRun, retryAll } from "../../api/commands";
 import BulkActionBar, { type BulkAction } from "../../../pipeline/components/BulkActionBar";
 import BulkActionModal from "../../../pipeline/components/BulkActionModal";
+import { batchLabel } from "../../store/runsList/archivingRuns";
 import type { RunsPaneState } from "../../store/runsList/useRunsPane";
 
 const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
@@ -26,7 +27,7 @@ export default function RunsBulkActions({ pane }: { pane: RunsPaneState }) {
     // A click made with Enter or Space has no pointer: its detail is 0.
     onClick: (e) => archiveSelection(e.detail === 0),
     ...(archiveBatch
-      ? { label: `Archiving ${plural(archiveBatch.total, "run")}`, progress: archiveBatch }
+      ? { label: batchLabel(archiveBatch), progress: archiveBatch }
       : selectionArchive.nothing
         ? { label: "Archive", kbd: "Del", disabledReason: selectionArchive.nothing }
         : { label: `Archive ${plural(taken, "run")}`, kbd: "Del", count: taken, description: selectionArchive.note }),

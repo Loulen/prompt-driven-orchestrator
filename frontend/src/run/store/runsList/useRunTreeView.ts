@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import {
-  ancestorIds, buildRunTree, filterRunTree, flattenAll, isInArchivedSection, parentIds,
+  ancestorIds, buildRunTree, filterRunTree, flattenAll, isInArchivedSection, parentIds, pathOnlyIds,
 } from "../../model/runTree";
 import { runMatchesFilter } from "../../model/runFilter";
 import { runMatchesSearch } from "../../model/runListSearch";
@@ -60,7 +60,7 @@ export function useRunTreeView(
       return project !== undefined && matchesAttributes(project.attributes, projectFilter);
     });
   }, [fullTree, projects, projectFilter]);
-  const activeTree = useMemo(() => {
+  const { activeTree, pathOnly } = useMemo(() => {
     // The Date axis places its presets from now: re-read at each change of
     // the Runs, which a live list sees often.
     const now = new Date();
@@ -68,7 +68,9 @@ export function useRunTreeView(
       runMatchesFilter(r, runFilter, projectOfRun, now) &&
       matchesAttributes(r.attributes, attributeFilter) &&
       runMatchesSearch(r, search);
-    return filterRunTree(tree, match);
+    const kept = filterRunTree(tree, match);
+    // The parents kept as a path alone: no gesture on a whole group takes them.
+    return { activeTree: kept, pathOnly: new Set(pathOnlyIds(kept, match)) };
   }, [tree, runFilter, attributeFilter, projectOfRun, search]);
 
   // #136 — the archived Runs, in their own collapsible section below the
@@ -228,6 +230,7 @@ export function useRunTreeView(
     ...filters,
     projectOfRun,
     activeTree,
+    pathOnly,
     archivedTree,
     filteredRuns,
     runById,

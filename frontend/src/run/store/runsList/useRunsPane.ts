@@ -9,7 +9,7 @@ import { groupByProject } from "../../../lib/groupByRepo";
 import { flattenAll, flattenVisible, type RunTreeNode } from "../../model/runTree";
 import { projectsEntryOf, type ProjectsEntry } from "../../../workspace/model/projectsSettings";
 import { RETRYABLE } from "../../components/runsList/runsListTables";
-import { archiveOfSelection } from "../../model/archiveRoots";
+import { archiveOfProject, archiveOfSelection, type ProjectArchive } from "../../model/archiveRoots";
 import { archiveRuns, useArchiveBatch, useArchivingRuns } from "./archivingRuns";
 import { useRunRowActions } from "./useRunRowActions";
 import { useRunTreeView } from "./useRunTreeView";
@@ -19,6 +19,9 @@ import { loadCollapsedRunGroups, saveCollapsedRunGroups } from "../../../lib/uiP
 
 /** The batch of « Archive N », counted by the bar of the selection. */
 const SELECTION_BATCH = "selection";
+
+/** The batch of the group `key`, counted by its header: one per Projet at a time. */
+export const groupBatch = (key: string) => `group ${key}`;
 
 /**
  * All the state of the Runs tab. It lives in `UnifiedLeftPanel` (not in the
@@ -78,17 +81,21 @@ export function useRunsPane({
     (runId: string, gesture: RunGesture) => whyNotOnRun(gestureRights, runId, gesture),
     [gestureRights],
   );
-  const { activeTree, archivedTree, filteredRuns, isExpanded, archivedOpen } = view;
+  const { activeTree, pathOnly, archivedTree, filteredRuns, isExpanded, archivedOpen } = view;
 
   // Group the active Runs list by the Projet each Run was launched in (#552,
   // ADR-0087), falling back to the #258 per-path grouping for a Run in no
   // Projet; `null` ⇒ the flat list. #783: the grouping key is the ROOT's — a
   // child follows its parent whatever its own repo.
   const { projectOfRun } = view;
-  const runGroups = groupByProject(
-    activeTree,
-    (n) => n.run.effective_repo,
-    (n) => projectOfRun(n.run.project_id),
+  const runGroups = useMemo(
+    () =>
+      groupByProject(
+        activeTree,
+        (n) => n.run.effective_repo,
+        (n) => projectOfRun(n.run.project_id),
+      ),
+    [activeTree, projectOfRun],
   );
   // The Projet groups folded by their header's chevron: per browser, kept in
   // the local storage, so a fold survives a reload and a new tab.
@@ -164,6 +171,16 @@ export function useRunsPane({
   const archiveBatch = useArchiveBatch(SELECTION_BATCH);
   const archiveSelection = (byKeyboard: boolean) =>
     void archiveRuns(selectionArchive.roots, { byKeyboard, batch: SELECTION_BATCH });
+  // CORE-775 — « Archive N completed runs » of a group's header, folded or not.
+  const groupArchives = useMemo(() => {
+    const limits = { whyNot: (id: string) => whyNotOnRow(id, "cleanup_run"), waiting: archivingIds };
+    const kept = (nodes: RunTreeNode[]) => flattenAll(nodes).filter((r) => !pathOnly.has(r.run_id));
+    return new Map<string, ProjectArchive | undefined>(
+      runGroups?.map((g) => [g.key, archiveOfProject(runs, kept(g.items), limits)]),
+    );
+  }, [runs, runGroups, pathOnly, whyNotOnRow, archivingIds]);
+  const archiveGroup = (key: string, byKeyboard: boolean) =>
+    void archiveRuns(groupArchives.get(key)?.roots ?? [], { byKeyboard, batch: groupBatch(key) });
   const handleRunsSettled = useCallback(
     (o: BulkOutcome) => deselect("runs", o.succeeded.map((r) => r.id)),
     [deselect],
@@ -196,6 +213,8 @@ export function useRunsPane({
     selectionArchive,
     archiveBatch,
     archiveSelection,
+    groupArchives,
+    archiveGroup,
     retryItems,
     pauseItems,
     bulkRefused,

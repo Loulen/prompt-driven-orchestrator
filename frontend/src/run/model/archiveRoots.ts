@@ -40,13 +40,13 @@ function familiesOf(runs: readonly RunListEntry[]) {
       walk(rootId);
       return out;
     },
-    hasAncestorIn(run: RunListEntry, ids: ReadonlySet<string>): boolean {
+    hasAncestor(run: RunListEntry, is: (ancestor: RunListEntry) => boolean): boolean {
       const seen = new Set([run.run_id]);
-      let parent = run.parent_run_id;
-      while (parent && !seen.has(parent)) {
-        if (ids.has(parent)) return true;
-        seen.add(parent);
-        parent = byId.get(parent)?.parent_run_id;
+      let parent = byId.get(run.parent_run_id ?? "");
+      while (parent && !seen.has(parent.run_id)) {
+        if (is(parent)) return true;
+        seen.add(parent.run_id);
+        parent = byId.get(parent.parent_run_id ?? "");
       }
       return false;
     },
@@ -65,7 +65,7 @@ export function archiveRoots(runs: RunListEntry[], chosen: Iterable<string>): Ar
   const listed = runs.filter((r) => ids.has(r.run_id) && r.status !== "archived");
   const taken = new Set(listed.map((r) => r.run_id));
   return listed
-    .filter((r) => !families.hasAncestorIn(r, taken))
+    .filter((r) => !families.hasAncestor(r, (a) => taken.has(a.run_id)))
     .map((r) => ({
       id: r.run_id,
       label: r.name || r.run_id,
@@ -83,6 +83,19 @@ export function archiveRoots(runs: RunListEntry[], chosen: Iterable<string>): Ar
 export function liveChildrenReason(live: number): string | undefined {
   if (live === 0) return undefined;
   return `${live} child run${live === 1 ? "" : "s"} still running`;
+}
+
+/** What bounds an archive besides the Runs it is asked for. */
+interface ArchiveLimits {
+  /** Why the caller may not archive a Run, or `undefined`. */
+  whyNot?: (runId: string) => string | undefined;
+  /** The Runs already on their way out. */
+  waiting?: { has(runId: string): boolean };
+}
+
+/** `archiveRoots` without the Runs already on their way out. */
+function rootsNotWaiting(runs: RunListEntry[], chosen: string[], waiting: { has(runId: string): boolean }): ArchiveRoot[] {
+  return archiveRoots(runs, chosen).map((root) => ({ ...root, family: root.family.filter((id) => !waiting.has(id)) }));
 }
 
 /** What « Archive N » does with the ticked Runs (CORE-774). */
@@ -113,10 +126,7 @@ const counted = (parts: [count: number, one: string, many: string][]): string =>
 export function archiveOfSelection(
   runs: RunListEntry[],
   ticked: readonly RunListEntry[],
-  {
-    whyNot = () => undefined,
-    waiting = new Set(),
-  }: { whyNot?: (runId: string) => string | undefined; waiting?: { has(runId: string): boolean } } = {},
+  { whyNot = () => undefined, waiting = new Set() }: ArchiveLimits = {},
 ): SelectionArchive {
   const families = familiesOf(runs);
   const left = { live: 0, held: 0, archived: 0 };
@@ -131,7 +141,7 @@ export function archiveOfSelection(
     else if (refusal) refusals.push(refusal);
     else chosen.push(run.run_id);
   }
-  const roots = archiveRoots(runs, chosen).map((root) => ({ ...root, family: root.family.filter((id) => !waiting.has(id)) }));
+  const roots = rootsNotWaiting(runs, chosen, waiting);
   const leaving = roots.flatMap((root) => root.family);
   const live: [number, string, string][] = [
     [left.live, "live run", "live runs"],
@@ -148,4 +158,49 @@ export function archiveOfSelection(
   const leaves = counted(live);
   const note = [includes && `Includes ${includes}`, leaves && `Leaves ${leaves}`].filter(Boolean).join(". ");
   return { roots, count: leaving.length, note: note || undefined };
+}
+
+/** What « Archive N completed runs » does with a Project (CORE-775). */
+export interface ProjectArchive {
+  /** The requests to send; none when every Run is refused. */
+  roots: ArchiveRoot[];
+  /** N: every Run that leaves, children included. */
+  count: number;
+  /** The failed children that leave with their parent; absent without any. */
+  note?: string;
+  /** The refusal's sentence, when the caller may archive none of them. */
+  refused?: string;
+}
+
+/**
+ * What the archive of a Project takes of `kept`, the Runs of its group that
+ * match the filter and the search themselves (not a parent shown as the path
+ * to a matching child): its completed Runs, each with its finished children,
+ * failed and hidden ones included. It leaves alone the finished children of a
+ * live parent, which may still read them, a Run with a live child, those on
+ * their way out (`waiting`) and those the caller may not archive (`whyNot`).
+ * `runs`: the whole list, unfiltered. `undefined`: nothing to offer.
+ */
+export function archiveOfProject(
+  runs: RunListEntry[],
+  kept: readonly RunListEntry[],
+  { whyNot = () => undefined, waiting = new Set() }: ArchiveLimits = {},
+): ProjectArchive | undefined {
+  const families = familiesOf(runs);
+  const live = (r: RunListEntry) => isLiveRun(r.status);
+  const archivable = kept.filter(
+    (r) =>
+      r.status === "completed" &&
+      !waiting.has(r.run_id) &&
+      !families.hasAncestor(r, live) &&
+      !families.descendants(r.run_id).some(live),
+  );
+  if (archivable.length === 0) return undefined;
+  const chosen = archivable.map((r) => r.run_id).filter((id) => !whyNot(id));
+  if (chosen.length === 0) return { roots: [], count: 0, refused: whyNot(archivable[0].run_id) };
+  const roots = rootsNotWaiting(runs, chosen, waiting);
+  const leaving = new Set(roots.flatMap((root) => root.family));
+  const failed = runs.filter((r) => r.status === "failed" && leaving.has(r.run_id)).length;
+  const includes = counted([[failed, "failed child run", "failed child runs"]]);
+  return { roots, count: leaving.size, note: includes ? `Includes ${includes}` : undefined };
 }

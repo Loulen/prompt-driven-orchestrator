@@ -12,7 +12,7 @@ export interface BulkAction {
   description?: string;
   /** How many items it takes, shown beside its icon. */
   count?: number;
-  /** Its batch is under way: a spinner and « 2/6 » in its place, inert. */
+  /** Its batch is under way: a spinner and « 2/6 » in its place, inert; its label says it too. */
   progress?: { done: number; total: number };
   /** Red on hover for a destructive action (Delete). */
   destructive?: boolean;
@@ -38,8 +38,8 @@ interface Props {
   labelled?: boolean;
 }
 
-/** One action of the bar: its icon, with its number or its progress beside it, or its name (`labelled`). */
-function BulkButton({ action: a, labelled }: { action: BulkAction; labelled?: boolean }) {
+/** One action of the bar, or of a group's header: its icon, with its number or its progress beside it, or its name (`labelled`). */
+export function BulkButton({ action: a, labelled }: { action: BulkAction; labelled?: boolean }) {
   const busy = a.progress !== undefined;
   const inert = busy || a.disabledReason !== undefined;
   const wide = labelled || busy || a.count !== undefined;
@@ -52,7 +52,7 @@ function BulkButton({ action: a, labelled }: { action: BulkAction; labelled?: bo
         aria-disabled={inert || undefined}
         aria-busy={busy || undefined}
         onClick={inert ? undefined : a.onClick}
-        aria-label={labelled ? undefined : busy ? `${a.label}, ${figure}` : a.label}
+        aria-label={labelled ? undefined : a.label}
         data-testid={`bulk-action-${a.key}`}
         className={
           wide

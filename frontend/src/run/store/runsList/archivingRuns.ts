@@ -24,6 +24,11 @@ export interface BatchProgress {
   total: number;
 }
 
+/** What the control of a batch says meanwhile: « Archiving 2 of 6 runs ». */
+export function batchLabel({ done, total }: BatchProgress): string {
+  return `Archiving ${done} of ${total} run${total === 1 ? "" : "s"}`;
+}
+
 interface ArchivingState {
   /** The Runs whose row waits, and whether their gesture was made with the keyboard. */
   waiting: ReadonlyMap<string, { byKeyboard: boolean }>;

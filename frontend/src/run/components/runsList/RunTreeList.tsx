@@ -3,9 +3,10 @@ import { Funnel, Loader2, Play, Plus } from "lucide-react";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import type { TriggerListEntry } from "../../../shared/generated/TriggerListEntry";
 import { handleSelectionKeydown } from "../../../lib/selectionKeys";
-import { flattenAll, flattenVisible, type RunTreeNode } from "../../model/runTree";
+import { flattenVisible, type RunTreeNode } from "../../model/runTree";
 import GroupHeader from "../../../shared/ui/leftList/GroupHeader";
 import ListEmpty from "../../../shared/ui/leftList/ListEmpty";
+import RunGroup from "./RunGroup";
 import RunRow from "./RunRow";
 import type { RunsPaneState } from "../../store/runsList/useRunsPane";
 import type { ArchivedRuns } from "../../store/runsList/useArchivedRuns";
@@ -74,10 +75,10 @@ export default function RunTreeList({
   onNewRun,
 }: Props) {
   const {
-    runsScrollRef, visibleRunIds, runSelIds, selectVisible, clearSel, archiveSelection, archivingIds,
+    runsScrollRef, visibleRunIds, runSelIds, selectVisible, clearSel, archiveSelection,
     filterActive, clearFilters, runGroups, activeTree, isExpanded, runSel, selectGroup,
-    openProjectSettings, canOpenProjectSettings, archivedCount, archivedIncomplete, archivedOpen, setArchivedOpen, archivedTree,
-    isGroupCollapsed, toggleGroup, archived, searching, clearFilterAndSearch,
+    archivedCount, archivedIncomplete, archivedOpen, setArchivedOpen, archivedTree,
+    archived, searching, clearFilterAndSearch,
   } = pane;
   const archivedVisible = archivedOpen ? flattenVisible(archivedTree, isExpanded) : [];
   // A page whose rows do not fill the pane (folded children, a short list)
@@ -156,42 +157,7 @@ export default function RunTreeList({
       )}
       {runGroups === null
         ? rows(flattenVisible(activeTree, isExpanded))
-        : runGroups.map((group) => {
-            const collapsed = isGroupCollapsed(group.key);
-            const groupRuns = flattenAll(group.items);
-            const visible = flattenVisible(group.items, isExpanded);
-            // A row waiting on its archive cannot be ticked.
-            const tickable = visible.map((n) => n.run.run_id).filter((id) => !archivingIds.has(id));
-            const awaiting = groupRuns.filter((r) => r.status === "awaiting_user").length;
-            return (
-              <section
-                key={group.key}
-                className="lp-section"
-                data-testid="run-repo-group"
-                data-project={group.kind === "project" ? "true" : "false"}
-                data-collapsed={collapsed ? "true" : "false"}
-              >
-                <GroupHeader
-                  label={group.label}
-                  title={group.title}
-                  count={groupRuns.length}
-                  deleted={group.deleted}
-                  collapsed={collapsed}
-                  onToggle={() => toggleGroup(group.key)}
-                  awaiting={awaiting}
-                  // #577 — "select all in this Projet" (on header hover).
-                  allSelected={tickable.length > 0 && tickable.every((id) => runSel.has(id))}
-                  onSelectAll={() => selectGroup("runs", tickable)}
-                  // #552 — the pencil: Settings › Projects on this group (CORE-96).
-                  onEdit={!group.deleted && canOpenProjectSettings ? () => openProjectSettings(group) : undefined}
-                  editLabel={group.kind === "project" ? "Edit project" : "Name project"}
-                  testPrefix="run-group"
-                  labelTestId="run-repo-label"
-                />
-                {!collapsed && rows(visible)}
-              </section>
-            );
-          })}
+        : runGroups.map((group) => <RunGroup key={group.key} group={group} pane={pane} rows={rows} />)}
       {/* #136 — archived runs in their own collapsible section below the
           active list, rendered as a tree like the active one. The rendered
           gate is `archivedOpen` ALONE — never `archivedOpen || some(selected)`,

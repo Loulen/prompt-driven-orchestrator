@@ -9,9 +9,11 @@ use pdo_kernel::Actor;
 use pdo_run::application::retry_node::RetryNode;
 use pdo_run::application::run_pipeline::SaveRunPipelineRequest;
 use pdo_run::application::stop_node::StopNode;
+use pdo_run::domain::event::EventKind;
 use pdo_run::domain::state::{NodeStatus, RunStatus};
 
-use crate::end_race::{cancel_run, command};
+use crate::end_race::{cancel_run, command, pause_run};
+use crate::failed_lap::fail;
 use crate::fakes::*;
 use crate::loop_laps::{end, launch, starts, yaml_of, Edge};
 use crate::surfaces::body;
@@ -229,6 +231,130 @@ async fn a_member_stopped_in_the_lap_in_progress_stays_so() {
         let build = retry(&w, "build").await;
         assert_eq!(end(&w, false, "build", build, "x").await, ["review2"]);
         assert_eq!(end(&w, false, "review", 2, "PASS").await, ["ship1"]);
+    }
+}
+
+/// `docs` failed, not stopped: nothing else can run either, and the Run says so as
+/// soon as the command returns, whoever its reason named before.
+#[tokio::test]
+async fn a_failed_node_holds_the_run_at_once_too() {
+    let route = serde_json::json!({ "kind": "force_route", "from": "review", "target": "ship" });
+    let reopen = serde_json::json!({ "kind": "reopen_run" });
+    for gesture in [cap(5), bump(1), cost(), close(), route, reopen] {
+        let w = launch(&ship(2)).await;
+        fail(&w, "docs", 1).await;
+        assert_eq!(lap(&w, 1, "PASS").await, NOTHING);
+        let before = starts(&w);
+
+        for _ in 0..2 {
+            let answer = command(&w, gesture.clone()).await;
+
+            assert_eq!(answer["run_status"], "awaiting_user", "{gesture} {answer}");
+            let run = state(&w, "r1");
+            let reason = run.awaiting_reason.clone().unwrap_or_default();
+            assert!(
+                reason.contains("blocked behind: docs"),
+                "{gesture} {reason}"
+            );
+            assert_eq!(run.node_status("docs"), Some(&NodeStatus::Failed));
+            assert_eq!(starts(&w), before, "{gesture}");
+        }
+
+        let docs = retry(&w, "docs").await;
+        assert_eq!(end(&w, false, "docs", docs, "x").await, ["ship1"]);
+    }
+}
+
+/// A pause lifted the wait: the resume puts the Run back behind the failed node.
+#[tokio::test]
+async fn a_run_resumed_with_a_failed_node_waits_for_it_at_once() {
+    let w = launch(&ship(2)).await;
+    fail(&w, "docs", 1).await;
+    assert_eq!(lap(&w, 1, "PASS").await, NOTHING);
+    command(&w, pause_run()).await;
+
+    let resume = serde_json::json!({ "kind": "resume_run" });
+    let answer = command(&w, resume).await;
+
+    assert_eq!(answer["run_status"], "awaiting_user", "{answer}");
+    let reason = answer["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("blocked behind: docs"), "{answer}");
+}
+
+/// The lap given is played though `docs` failed, and its end leaves the Run
+/// waiting for it.
+#[tokio::test]
+async fn the_laps_given_past_a_failed_node_end_on_that_node() {
+    let w = launch(&ship(1)).await;
+    fail(&w, "docs", 1).await;
+    assert_eq!(lap(&w, 1, "FAIL").await, NOTHING);
+    command(&w, cap(2)).await;
+    assert_eq!(starts(&w).last().unwrap(), "build2");
+    assert_eq!(state(&w, "r1").status, RunStatus::Running);
+
+    assert_eq!(lap(&w, 2, "PASS").await, NOTHING);
+
+    let run = state(&w, "r1");
+    let reason = run.awaiting_reason.clone().unwrap_or_default();
+    assert_eq!(run.status, RunStatus::AwaitingUser, "{reason}");
+    assert!(reason.contains("blocked behind: docs"), "{reason}");
+}
+
+/// The node that failed is in the lap in progress of another loop: that loop, still
+/// open, does not delay the wait.
+#[tokio::test]
+async fn a_node_that_failed_in_another_loop_holds_the_run_at_once() {
+    let mut edges = SHIP[..5].to_vec();
+    edges.extend([
+        ("docs", "check", ""),
+        ("check", "docs", "FAIL"),
+        ("check", "ship", "PASS"),
+        ("ship", "end", ""),
+    ]);
+    let loops = "  - { id: lp, kind: bounded, members: [build, review], max_iter: 2 }\n  \
+                 - { id: other, kind: bounded, members: [docs, check], max_iter: 2 }\n";
+    for gesture in [cap(5), bump(1), cost(), close()] {
+        let w = launch(&yaml_of(&edges, "build, review, docs, check, ship", loops)).await;
+        end(&w, false, "docs", 1, "x").await;
+        assert_eq!(end(&w, false, "check", 1, "FAIL").await, ["docs2"]);
+        fail(&w, "docs", 2).await;
+        assert_eq!(lap(&w, 1, "PASS").await, NOTHING);
+
+        command(&w, gesture.clone()).await;
+
+        let run = state(&w, "r1");
+        let reason = run.awaiting_reason.clone().unwrap_or_default();
+        assert_eq!(run.status, RunStatus::AwaitingUser, "{gesture}");
+        assert!(
+            reason.contains("blocked behind: docs"),
+            "{gesture} {reason}"
+        );
+    }
+}
+
+/// `docs` asks its user something: the answer quotes the question, no incident,
+/// whether `review` is at work or not.
+#[tokio::test]
+async fn a_run_whose_node_asks_a_question_is_not_said_interrupted() {
+    let resume = serde_json::json!({ "kind": "resume_run" });
+    for gesture in [cap(5), cost(), close(), resume] {
+        for at_work in [true, false] {
+            let w = launch(&ship(2)).await;
+            let mut asks = event("r1", EventKind::NodeAwaitingUser, Some("docs"));
+            asks.payload = Some(serde_json::json!({ "message": "Which docs?" }));
+            w.runs.append_event().execute(&asks).await.unwrap();
+            end(&w, false, "build", 1, "x").await;
+            if !at_work {
+                end(&w, false, "review", 1, "PASS").await;
+            }
+
+            let answer = command(&w, gesture.clone()).await;
+
+            assert_eq!(answer["run_status"], "awaiting_user", "{gesture} {answer}");
+            let said = "a node waits for its user: Which docs?";
+            assert_eq!(answer["reason"], said, "{gesture} {at_work}");
+            assert_eq!(answer["noop"], true, "{gesture} {at_work}");
+        }
     }
 }
 

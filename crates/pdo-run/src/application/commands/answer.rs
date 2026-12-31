@@ -74,6 +74,10 @@ impl ReEvalSummary {
             Some(ReEvalTerminal::Asked(end)) => end.to_string(),
             None if !self.skipped.is_empty() => self.skipped.join("; "),
             None => match after.awaiting_reason.as_deref() {
+                // A question is no incident: the Run may even be at work.
+                Some(asked) if after.is_declared_wait() => {
+                    format!("a node waits for its user: {asked}")
+                }
                 Some(why) if after.status == AwaitingUser => parked(why),
                 _ => "no eligible spawn".to_string(),
             },
@@ -107,6 +111,25 @@ mod tests {
         run.awaiting_reason_code = Some(code.into());
         run.awaiting_reason = Some(format!("{code}: why"));
         run
+    }
+
+    /// A node asks its user `question`: no incident, so no code.
+    fn asking(question: &str) -> RunState {
+        let log = [
+            (event::EventKind::RunStarted, None),
+            (event::EventKind::NodeStarted, None),
+            (event::EventKind::NodeAwaitingUser, Some(question)),
+        ];
+        let log = log.map(|(kind, message)| event::Event {
+            id: None,
+            run_id: "r1".into(),
+            ts: "2026-12-31T00:00:00Z".into(),
+            node_id: (kind != event::EventKind::RunStarted).then(|| "docs".into()),
+            iter: Some(1),
+            kind,
+            payload: Some(serde_json::json!({ "pipeline_name": "p", "message": message })),
+        });
+        projection::project(&log).unwrap()
     }
 
     fn with(spawned: &[(&str, i64)], skipped: &[&str]) -> ReEvalSummary {
@@ -211,6 +234,11 @@ mod tests {
                 parked_on("run_stalled"),
                 with(&[], &[]),
                 "run interrupted (awaiting user): run_stalled: why",
+            ),
+            (
+                asking("Which docs?"),
+                with(&[], &[]),
+                "a node waits for its user: Which docs?",
             ),
             (
                 run(RunStatus::Completed),

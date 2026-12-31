@@ -34,22 +34,31 @@ pub fn is_at_work(run_state: &state::RunState) -> bool {
 }
 
 /// Has a `Running` Run come to rest, so that its end can be read off its
-/// routing: nothing at work, nothing to start, no collection to close, and no
-/// node that failed, whose Run waits for its user instead?
+/// routing: nothing at work, nothing to start and no collection to close? With a
+/// node that failed, it waits for its user instead of ending ([`has_failure`]).
 pub fn nothing_moves(
     run_state: &state::RunState,
     ready: &[scheduler_dispatcher::ReadySpawn],
     loop_seed: &[scheduler::SchedulerAction],
 ) -> bool {
-    use state::NodeStatus::{Failed, Stale};
-    let failed = |n: &state::NodeState| matches!(n.status, Failed | Stale);
     run_state.status == state::RunStatus::Running
         && !is_at_work(run_state)
         && run_state.sandbox_spawn_block().is_none()
         && ready.is_empty()
         && loop_seed.is_empty()
         && run_state.collection_states.values().all(|c| c.done)
-        && !run_state.nodes.values().any(failed)
+}
+
+/// Did a node of this Run fail? Its Run does not end by itself: a failure is not
+/// buried under an end reached besides.
+pub fn has_failure(run_state: &state::RunState) -> bool {
+    run_state.nodes.values().any(is_failed)
+}
+
+/// Did `node` fail, and wait for a person to start it again?
+pub fn is_failed(node: &state::NodeState) -> bool {
+    use state::NodeStatus::{Failed, Stale};
+    matches!(node.status, Failed | Stale)
 }
 
 /// Is the last event old enough for what it started to have shown up? An
@@ -202,12 +211,7 @@ pub fn run_stall_reason(
     let mut blockers: Vec<&str> = run_state
         .nodes
         .values()
-        .filter(|n| {
-            matches!(
-                n.status,
-                state::NodeStatus::Failed | state::NodeStatus::Stale | state::NodeStatus::Stopped
-            )
-        })
+        .filter(|n| is_failed(n) || n.status == state::NodeStatus::Stopped)
         .map(|n| n.node_id.as_str())
         .collect();
     if !blockers.is_empty() && (past_grace || !run_state.has_open_region()) {
@@ -655,10 +659,12 @@ mod tests {
     fn a_run_moves_while_something_is_at_work_or_can_start() {
         use event_log::NodeStatus::*;
         let of = |status| run_state_with_node("20261224-moves", "a", "agent", status, 1);
-        for still in [Completed, Skipped, Stopped] {
+        for still in [Completed, Skipped, Stopped, Failed, Stale] {
             assert!(nothing_moves(&of(still.clone()), &[], &[]), "{still:?}");
+            let failed = matches!(still, Failed | Stale);
+            assert_eq!(has_failure(&of(still)), failed);
         }
-        for moving in [Running, Waiting, AwaitingUser, Failed, Stale] {
+        for moving in [Running, Waiting, AwaitingUser] {
             assert!(!nothing_moves(&of(moving.clone()), &[], &[]), "{moving:?}");
         }
         let ready = scheduler_dispatcher::ReadySpawn {

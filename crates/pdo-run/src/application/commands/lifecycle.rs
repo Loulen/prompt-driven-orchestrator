@@ -1,8 +1,10 @@
 //! The commands on the Run itself: pause, resume, reopen, rename, and the
 //! artifact the Manager injects into its blackboard.
 
+use super::reeval::wait_if_at_rest;
 use super::relaunch_dead::relaunch_dead_nodes;
 use super::*;
+use crate::domain::run_stall::has_failure;
 
 pub(super) async fn pause_run(state: Arc<Runs>, run_id: String) -> Response {
     let found = match pause_if_running(&state, &run_id).await {
@@ -148,6 +150,7 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
 
     let summary = re_evaluate_after_resume(&state, &run_id).await;
     let summary = drive_after_reopen(&state, &run_id, summary).await;
+    wait_behind_a_failure(&state, &run_id, &summary).await;
 
     info!("resume_run: run {run_id}");
     summary.answer(&state, &run_id, &before).await
@@ -176,6 +179,16 @@ pub(super) async fn drive_after_reopen(
         }
     }
     summary
+}
+
+/// Neither gesture starts a failed node again: with nothing else to run, the Run
+/// waits for its user behind it at once. Without one, a Run re-opened with
+/// nothing left to do stays open for what its user starts next.
+async fn wait_behind_a_failure(state: &Runs, run_id: &str, summary: &ReEvalSummary) {
+    let run = reload_run_state(state, run_id).await;
+    if run.is_some_and(|(_, run)| has_failure(&run)) {
+        wait_if_at_rest(state, run_id, summary).await;
+    }
 }
 
 /// The `409` of a Run `reopen_run` has nothing to re-open in.
@@ -261,6 +274,7 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
     let relaunched = Box::pin(relaunch_dead_nodes(&state, &run_id)).await;
     let summary = re_evaluate_after(&state, &run_id, relaunched).await;
     let summary = drive_after_reopen(&state, &run_id, summary).await;
+    wait_behind_a_failure(&state, &run_id, &summary).await;
 
     info!("reopen_run: run {run_id}");
     summary.answer(&state, &run_id, &before).await

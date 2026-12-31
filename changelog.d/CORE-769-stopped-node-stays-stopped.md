@@ -12,3 +12,8 @@ level: patch
 - One of these commands on a cancelled Run starts again at once the nodes the cancel stopped.
 - A command on the routing (`region`, `force-route`, `resume`) that starts nothing in a Run already
   waiting for its user answers with what the Run waits for, no longer "no eligible spawn".
+  When a node only asks its user a question, the answer quotes that question and calls it no
+  incident.
+- With a failed node and nothing else to run, a command on the routing (`resume` and `reopen`
+  included), or the end of the last node at work, has the Run wait at once on "blocked behind: ..."
+  that node. It read "running" for up to half a minute, with nothing at work.

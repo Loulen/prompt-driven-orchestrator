@@ -48,7 +48,7 @@ async fn cut_short(edges: &[Edge], nodes: &str, how: Undone) -> World {
     end(&w, false, "build", 1, "x").await;
     assert_eq!(end(&w, false, "review", 1, "FAIL").await, ["build2"]);
     match how {
-        Undone::Failed => fail(&w, "build").await,
+        Undone::Failed => fail(&w, "build", 2).await,
         Undone::Stopped => {
             let stop = StopNode {
                 run_id: "r1".into(),
@@ -62,12 +62,12 @@ async fn cut_short(edges: &[Edge], nodes: &str, how: Undone) -> World {
     w
 }
 
-/// `node` fails its lap 2.
-async fn fail(w: &World, node: &str) {
+/// `node` fails its lap `lap`.
+pub async fn fail(w: &World, node: &str, lap: i64) {
     let fail = FailNode {
         run_id: "r1".into(),
         node_id: node.into(),
-        iter: Some(2),
+        iter: Some(lap),
         reason: "boom".into(),
     };
     let answer = w.runs.fail_node(&Actor::LocalOperator, fail).await;
@@ -207,7 +207,7 @@ async fn a_node_that_fails_in_the_middle_of_a_lap_is_named_too() {
         end(&w, false, node, 1, verdict).await;
     }
     assert_eq!(end(&w, false, "build", 2, "x").await, ["check2"]);
-    fail(&w, "check").await;
+    fail(&w, "check", 2).await;
 
     command(&w, cap(1)).await;
 

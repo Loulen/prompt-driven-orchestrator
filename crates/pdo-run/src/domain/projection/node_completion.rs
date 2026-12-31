@@ -1,6 +1,7 @@
 //! A node completes (or is auto-completed), declares a wait, is released or
 //! resumed.
 
+use super::support::settled_row;
 use crate::domain::event::Event;
 use crate::domain::state::*;
 use crate::domain::transition_guard::operator_skip;
@@ -78,20 +79,6 @@ fn skip_ended_iteration(state: &mut RunState, node_id: &str, event: &Event) -> b
     node.frontmatter_violations = Vec::new();
     node.missing_outputs = Vec::new();
     true
-}
-
-/// The row of an iteration settled by `event` without having started.
-fn settled_row(iter: i64, status: NodeStatus, event: &Event) -> IterationInfo {
-    IterationInfo {
-        iter,
-        status,
-        started_at: None,
-        completed_at: Some(event.ts.clone()),
-        interactive: false,
-        completion_released: false,
-        waited_ms: 0,
-        open_wait_since: None,
-    }
 }
 
 fn payload_reason(event: &Event) -> Option<String> {

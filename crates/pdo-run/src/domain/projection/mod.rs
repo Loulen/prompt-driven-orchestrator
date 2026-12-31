@@ -1846,6 +1846,107 @@ mod tests {
         );
     }
 
+    /// The log of a Run of `nodes`, archived at 00:05 by its last event.
+    fn archived_at_five(nodes: Vec<Event>) -> Vec<Event> {
+        let mut events = vec![make_event_with_payload(
+            EventKind::RunStarted,
+            None,
+            serde_json::json!({ "pipeline_name": "archival-test" }),
+        )];
+        events.extend(nodes);
+        events.push(Event {
+            ts: "2026-01-01T00:05:00.000Z".into(),
+            ..make_event(EventKind::RunArchived, None, None)
+        });
+        events
+    }
+
+    #[test]
+    fn what_was_at_work_in_an_archived_run_stops_with_it() {
+        let state = project(&archived_at_five(vec![
+            make_event(EventKind::NodeStarted, Some("runs"), Some(1)),
+            make_event(EventKind::NodeStarted, Some("asks"), Some(1)),
+            Event {
+                payload: Some(serde_json::json!({ "cause": "declared", "message": "which?" })),
+                ..make_event(EventKind::NodeAwaitingUser, Some("asks"), Some(1))
+            },
+        ]))
+        .unwrap();
+
+        let end = Some("2026-01-01T00:05:00.000Z");
+        for id in ["runs", "asks"] {
+            let node = &state.nodes[id];
+            assert_eq!(node.status, NodeStatus::Stopped, "{id}");
+            assert_eq!(node.completed_at.as_deref(), end, "{id}");
+            assert_eq!(
+                node.failure_reason.as_deref(),
+                Some("the Run was archived before this node ended"),
+                "{id}"
+            );
+            assert_eq!(node.iterations[0].status, NodeStatus::Stopped, "{id}");
+            assert_eq!(node.iterations[0].completed_at.as_deref(), end, "{id}");
+        }
+        assert!(state.laps_at_work().is_empty());
+        // Its wait ends with it: the panel counts no more time.
+        let asks = &state.nodes["asks"];
+        assert!(asks.awaiting.is_none());
+        assert_eq!(asks.iterations[0].open_wait_since, None);
+        assert_eq!(asks.iterations[0].waited_ms, 5 * 60 * 1000);
+    }
+
+    #[test]
+    fn a_node_waiting_for_a_slot_in_an_archived_run_stops_at_the_lap_it_waited_for() {
+        let state = project(&archived_at_five(vec![
+            make_event(EventKind::NodeStarted, Some("w"), Some(1)),
+            make_event(EventKind::NodeCompleted, Some("w"), Some(1)),
+            make_event(EventKind::NodeWaiting, Some("w"), Some(2)),
+        ]))
+        .unwrap();
+
+        let node = &state.nodes["w"];
+        assert_eq!((&node.status, node.iter), (&NodeStatus::Stopped, 2));
+        let laps: Vec<_> = node
+            .iterations
+            .iter()
+            .map(|l| (l.iter, &l.status))
+            .collect();
+        assert_eq!(
+            laps,
+            [(1, &NodeStatus::Completed), (2, &NodeStatus::Stopped)]
+        );
+        assert_eq!(node.iterations[1].started_at, None);
+    }
+
+    #[test]
+    fn a_node_that_ended_before_the_archive_keeps_its_end() {
+        let state = project(&archived_at_five(vec![
+            make_event(EventKind::NodeStarted, Some("done"), Some(1)),
+            make_event(EventKind::NodeCompleted, Some("done"), Some(1)),
+            make_event(EventKind::NodeStarted, Some("failed"), Some(1)),
+            Event {
+                payload: Some(serde_json::json!({ "reason": "boom" })),
+                ..make_event(EventKind::NodeFailed, Some("failed"), Some(1))
+            },
+            make_event(EventKind::NodeStarted, Some("died"), Some(1)),
+            make_event(EventKind::NodeInterrupted, Some("died"), Some(1)),
+        ]))
+        .unwrap();
+
+        assert_eq!(state.nodes["done"].status, NodeStatus::Completed);
+        assert_eq!(state.nodes["failed"].status, NodeStatus::Failed);
+        assert_eq!(
+            state.nodes["failed"].failure_reason.as_deref(),
+            Some("boom")
+        );
+        assert_eq!(state.nodes["died"].status, NodeStatus::Interrupted);
+        for id in ["done", "failed"] {
+            assert_eq!(
+                state.nodes[id].completed_at.as_deref(),
+                Some("2026-01-01T00:00:00.000Z")
+            );
+        }
+    }
+
     #[test]
     fn a_finished_run_archived_later_keeps_its_end() {
         let completed = Event {

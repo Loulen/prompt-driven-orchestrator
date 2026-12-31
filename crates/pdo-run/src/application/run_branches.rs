@@ -15,7 +15,7 @@ use crate::application::scheduler::frontmatter::{
     completed_frontmatter_read_by, resolve_run_variables, resolve_source_frontmatter,
 };
 use crate::domain::blackboard::artifact_path;
-use crate::domain::branches::{Fields, Outputs, Reader};
+use crate::domain::branches::{Fields, LastEdit, Outputs, Reader};
 use crate::domain::state::RunState;
 use crate::Runs;
 use pdo_pipeline::domain::pipeline::{parse_pipeline, PipelineDef, PortType};
@@ -32,6 +32,8 @@ pub async fn run_branches(runs: &Runs, run_id: &str) -> Response {
         let yaml = std::fs::read_to_string(&yaml_path).ok()?;
         let pipeline = parse_pipeline(&yaml).ok()?.pipeline;
         let vars = resolve_run_variables(&pipeline, &events);
+        let file = std::fs::metadata(&yaml_path).and_then(|file| file.modified());
+        let edit = LastEdit::of(&pipeline, &events, &run_state, file.ok());
         let mut outputs = Artifacts {
             pipeline: &pipeline,
             dir: artifacts_dir,
@@ -42,6 +44,7 @@ pub async fn run_branches(runs: &Runs, run_id: &str) -> Response {
             events: &events,
             run_state: &run_state,
             vars: &vars,
+            edit,
             outputs: &mut outputs,
         };
         Some(reader.read())

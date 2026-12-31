@@ -3,6 +3,7 @@
 //! when it is read, with the routing function of the scheduler, from the log and
 //! the artifacts: nothing is written for it, so a Run of the past has its answer.
 
+mod edit;
 mod laps;
 mod reading;
 
@@ -16,9 +17,10 @@ use crate::domain::projection::project_along;
 use crate::domain::scheduler::{
     awaited_by_a_branch, branch_taken, AskedLap, HeldBack, Judged, Taken,
 };
-use crate::domain::state::RunState;
+use crate::domain::state::{RunState, RunStatus};
+pub use edit::{LastEdit, Rules, RULES_KEY};
 use laps::{questions, Question};
-use pdo_pipeline::domain::pipeline::{EdgeDef, PipelineDef};
+use pdo_pipeline::domain::pipeline::{EdgeDef, LoopRegion, PipelineDef};
 
 /// The frontmatter fields of one node.
 pub type Fields = HashMap<String, serde_yaml::Value>;
@@ -103,6 +105,7 @@ pub struct Reader<'a, O> {
     /// The state of the Run now.
     pub run_state: &'a RunState,
     pub vars: &'a Fields,
+    pub edit: Option<LastEdit>,
     pub outputs: &'a mut O,
 }
 
@@ -198,7 +201,9 @@ impl<O: Outputs> Reader<'_, O> {
         if let Some(lost) = self.lost(question, edge, &judged, then, fields) {
             answer.outcome = BranchOutcome::Unknown;
             answer.reason = Some(lost);
-            answer.read.retain(|read| read.value.is_some());
+            // What a condition written since reads says nothing of that lap.
+            let is_read = lost != BranchReason::PipelineChanged;
+            answer.read.retain(|read| is_read && read.value.is_some());
         }
         answer
     }
@@ -216,12 +221,6 @@ impl<O: Outputs> Reader<'_, O> {
             _ => false,
         };
         self.events[from..to].iter().any(started)
-    }
-
-    /// Did the pipeline change after `position`?
-    fn changed_since(&self, position: usize) -> bool {
-        let mut events = self.events[position..].iter();
-        events.any(|e| e.kind == EventKind::PipelineModified)
     }
 }
 

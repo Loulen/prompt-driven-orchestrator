@@ -346,28 +346,137 @@ async fn an_output_that_is_gone_can_no_longer_be_judged() {
     assert_eq!(laps(&w, "coder", "tester").await, ["2 taken", "1 taken"]);
 }
 
+/// Rewrite the pipeline of the Run on disk. The events of these tests are older than
+/// any file: every lap over is a lap played before.
+fn rewrite(w: &World, edited: impl Fn(String) -> String) {
+    let path = w.repo.path().join(".pdo/runs/r1/pipeline.yaml");
+    let yaml = std::fs::read_to_string(&path).unwrap();
+    let after = edited(yaml.clone());
+    assert_ne!(after, yaml);
+    std::fs::write(&path, after).unwrap();
+}
+
+const CHANGED: &str = "unknown (pipeline_changed)";
+
 #[tokio::test]
-async fn a_condition_rewritten_on_a_field_nobody_wrote_can_no_longer_be_judged() {
+async fn a_condition_rewritten_since_can_no_longer_be_judged() {
     let w = review(3).await;
     lap(&w, 1, "FAIL").await;
     lap(&w, 2, "PASS").await;
-    let path = w.repo.path().join(".pdo/runs/r1/pipeline.yaml");
-    let yaml = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(
-        &path,
-        yaml.replace("verdict: { eq: PASS }", "score: { gte: 4 }"),
-    )
-    .unwrap();
-    let modified = event("r1", EventKind::PipelineModified, None);
-    w.runs.append_event().execute(&modified).await.unwrap();
+    let before = laps(&w, "tester", "coder").await;
+    rewrite(&w, |yaml| yaml.replace("{ eq: PASS }", "{ eq: FAIL }"));
 
     assert_eq!(
         laps(&w, "tester", "ship").await,
+        [format!("2 {CHANGED}"), format!("1 {CHANGED}")]
+    );
+    assert_eq!(laps(&w, "tester", "coder").await, before);
+    assert_eq!(laps(&w, "coder", "tester").await, ["2 taken", "1 taken"]);
+
+    // Written before the laps were played, it is the condition they were judged on.
+    written(&w, std::time::UNIX_EPOCH);
+    assert_eq!(
+        laps(&w, "tester", "ship").await,
+        ["2 not_taken verdict=PASS", "1 taken verdict=FAIL"]
+    );
+}
+
+#[tokio::test]
+async fn an_edge_drawn_since_was_not_there_to_be_taken() {
+    let w = review(3).await;
+    lap(&w, 1, "FAIL").await;
+    rewrite(&w, |yaml| {
+        let drawn = "  - source: { node: tester, port: out }\n    target: { node: ship, port: other }\nloops:";
+        yaml.replace("loops:", drawn)
+    });
+    assert_eq!(
+        all(&w, "tester", "ship").await,
         [
-            "2 unknown (pipeline_changed)",
-            "1 unknown (pipeline_changed)"
+            vec!["2 pending".to_string(), "1 not_taken verdict=FAIL".into()],
+            vec!["2 pending".to_string(), format!("1 {CHANGED}")],
         ]
     );
+}
+
+/// An `else` is decided by its sisters: one rewritten, or gone, decides otherwise.
+#[tokio::test]
+async fn an_else_whose_sister_changed_can_no_longer_be_judged() {
+    let mut edges = REVIEW;
+    edges[3] = ("tester", "ship", "ELSE");
+    for (sister, other) in [("{ eq: FAIL }", "{ eq: OK }"), ("when:", "reason: x #")] {
+        let w = launch(&review_of(&edges, "coder, tester, ship", 3)).await;
+        lap(&w, 1, "OK").await;
+        assert_eq!(laps(&w, "tester", "ship").await, ["1 taken verdict=OK"]);
+        rewrite(&w, |yaml| yaml.replace(sister, other));
+        assert_eq!(
+            laps(&w, "tester", "ship").await,
+            [format!("1 {CHANGED}")],
+            "{other}"
+        );
+    }
+}
+
+/// Another number of laps does not say how the loop ended: only the laps it moves the
+/// end of are concerned, and none that opened another one.
+#[tokio::test]
+async fn a_number_of_laps_changed_since_blurs_the_end_of_the_loop_only() {
+    let w = limited(2).await;
+    lap(&w, 1, "FAIL").await;
+    lap(&w, 2, "FAIL").await;
+    end(&w, false, "ask", 1, "x").await;
+    rewrite(&w, |yaml| yaml.replace("max_iter: 2", "max_iter: 4"));
+
+    assert_eq!(
+        laps(&w, "tester", "coder").await,
+        [format!("2 {CHANGED}"), "1 taken verdict=FAIL".into()]
+    );
+    assert_eq!(
+        laps(&w, "tester", "ask").await,
+        [format!("2 {CHANGED}"), "1 not_taken".into()]
+    );
+    assert_eq!(
+        laps(&w, "tester", "ship").await,
+        ["2 not_taken verdict=FAIL", "1 not_taken verdict=FAIL"]
+    );
+}
+
+/// Date the pipeline of the Run.
+fn written(w: &World, at: std::time::SystemTime) {
+    let path = w.repo.path().join(".pdo/runs/r1/pipeline.yaml");
+    let file = std::fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(at).unwrap();
+}
+
+/// A Run launched before its rules were kept: once its pipeline is written again,
+/// what its conditions were is lost.
+#[tokio::test]
+async fn an_older_run_edited_since_says_what_no_condition_decided() {
+    let w = review(3).await;
+    lap(&w, 1, "FAIL").await;
+    let forget = |e: &mut pdo_run::domain::event::Event| {
+        if let Some(payload) = e.payload.as_mut().and_then(|p| p.as_object_mut()) {
+            payload.remove("routing_rules");
+        }
+    };
+    w.store.events.lock().unwrap().iter_mut().for_each(forget);
+    written(&w, std::time::SystemTime::now());
+    assert_eq!(
+        laps(&w, "tester", "ship").await,
+        ["2 pending".to_string(), format!("1 {CHANGED}")]
+    );
+    assert_eq!(laps(&w, "coder", "tester").await, ["2 pending", "1 taken"]);
+
+    written(&w, std::time::UNIX_EPOCH);
+    let judged = ["2 pending", "1 not_taken verdict=FAIL"];
+    assert_eq!(laps(&w, "tester", "ship").await, judged);
+
+    // The watcher's own announcement dates an edit too, unless a prompt was written.
+    for (kind, expected) in [("prompt", judged[1]), ("yaml", &format!("1 {CHANGED}"))] {
+        let mut modified = event("r1", EventKind::PipelineModified, None);
+        modified.payload = Some(serde_json::json!({ "kind": kind }));
+        w.runs.append_event().execute(&modified).await.unwrap();
+        assert_eq!(laps(&w, "tester", "ship").await[1], expected);
+    }
 }
 
 /// A lap played again counts once, by its last outcome.

@@ -146,6 +146,73 @@ async fn a_forced_route_is_said_with_the_branch_its_target_waits_for() {
     wait_run_status(&daemon, &run_id, "completed").await;
 }
 
+/// Save `yaml` as the pipeline of the Run, as « Edit for this run » does.
+async fn save_for_this_run(daemon: &TestDaemon, run_id: &str, yaml: &str) {
+    let answer = reqwest::Client::new()
+        .put(format!("{}/runs/{run_id}/pipeline", daemon.url()))
+        .json(&json!({ "yaml": yaml }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), 200, "{}", answer.text().await.unwrap());
+}
+
+/// Once its laps are over, a Run gets another edge from `review` to `ship`, and the
+/// condition of the first one is rewritten: neither can be said of those laps.
+#[tokio::test]
+async fn an_edge_edited_after_its_laps_can_no_longer_be_judged() {
+    ensure_pdo_on_path();
+    let dir = tempfile::tempdir().unwrap();
+    let hold = dir.path().join("hold");
+    std::fs::write(&hold, "").unwrap();
+    let held = hold.clone();
+    let daemon = TestDaemon::spawn(move |repo| seed(repo, &held, 9))
+        .await
+        .unwrap();
+    let run_id = create_run(&daemon, "laps").await;
+    let last_lap = |run: &Value| {
+        let review = &run["nodes"]["review"];
+        review["iter"] == 5 && review["status"] == "completed"
+    };
+    crate::common::flow::wait_run(&daemon, &run_id, "lap 5 is over", last_lap).await;
+    wait_node_status(&daemon, &run_id, "docs", "running").await;
+    let before = branches(&daemon, &run_id).await;
+    assert_eq!(laps(&before, REVIEW_TO_SHIP)[0][1], "not_taken");
+
+    let added = "  - { source: { node: review, port: out }, target: { node: ship, port: extra }, when: { verdict: { eq: FAIL } } }\nloops:";
+    let edited = LAPS
+        .replace("verdict: { eq: PASS }", "score: { gte: 4 }")
+        .replace("loops:", added);
+    save_for_this_run(&daemon, &run_id, &edited).await;
+
+    let after = branches(&daemon, &run_id).await;
+    for edge in [REVIEW_TO_SHIP, REVIEW_TO_SHIP + 3] {
+        let laps = after["edges"][edge]["laps"].as_array().unwrap();
+        assert_eq!(laps.len(), 5);
+        for lap in laps {
+            assert_eq!(lap["outcome"], "unknown", "{after:#}");
+            assert_eq!(lap["reason"], "pipeline_changed", "{after:#}");
+            assert_eq!(lap["read"], json!([]), "{after:#}");
+        }
+        assert_eq!(after["edges"][edge]["waits_for"], json!([]));
+    }
+    // The others are the ones the Run was launched with.
+    for edge in [0, 1, 2, 3, 5, 6] {
+        assert_eq!(after["edges"][edge], before["edges"][edge], "edge {edge}");
+    }
+
+    let path = format!("/runs/{run_id}/commands");
+    let cleanup = json!({ "kind": "cleanup_run", "force": true });
+    let (status, answer) = post_json(&daemon, &path, cleanup).await;
+    assert!((200..300).contains(&status), "{answer}");
+    daemon.teardowns_settled().await;
+    std::fs::remove_file(&hold).unwrap();
+    let archived = branches(&daemon, &run_id).await;
+    for edge in 1..5 {
+        assert_eq!(archived["edges"][edge], after["edges"][edge], "edge {edge}");
+    }
+}
+
 #[tokio::test]
 async fn an_unknown_run_has_no_branches() {
     let daemon = TestDaemon::spawn(git_init).await.unwrap();

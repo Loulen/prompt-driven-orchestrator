@@ -60,13 +60,16 @@ impl<O: Outputs> Reader<'_, O> {
         if !decided {
             return None;
         }
-        if !question.is_last && self.is_new(edge) && self.changed_since(question.cut) {
+        let read_on = judged
+            .read
+            .map_or(edge.source.node.as_str(), |(node, _)| node);
+        if then.forced_routes.contains_key(read_on) {
+            return None;
+        }
+        if self.is_rewritten(question, edge, judged, then) {
             return Some(BranchReason::PipelineChanged);
         }
         let (node, by) = judged.read?;
-        if then.forced_routes.contains_key(node) {
-            return None;
-        }
         let nodes = &self.pipeline.nodes;
         let declared = nodes.iter().find(|n| n.id == node)?.outputs.iter();
         let declared: Vec<String> = declared.map(|port| port.name.clone()).collect();
@@ -86,9 +89,7 @@ impl<O: Outputs> Reader<'_, O> {
                 if ports.iter().any(is_missing) || (!is_read && !missing.is_empty()) {
                     return Some(BranchReason::MissingOutput);
                 }
-                if ports.iter().any(|port| !declared.contains(port))
-                    || (!is_read && self.changed_since(question.settled))
-                {
+                if ports.iter().any(|port| !declared.contains(port)) {
                     return Some(BranchReason::PipelineChanged);
                 }
             }
@@ -97,7 +98,7 @@ impl<O: Outputs> Reader<'_, O> {
     }
 
     /// Was `edge` drawn after the Run started?
-    fn is_new(&self, edge: &EdgeDef) -> bool {
+    pub(super) fn is_new(&self, edge: &EdgeDef) -> bool {
         let frozen = &self.run_state.edges;
         !frozen.is_empty()
             && !frozen.iter().any(|e| {

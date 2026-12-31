@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { X } from "lucide-react";
 import { IconButton } from "./kit";
+import { useIsBehind } from "../lib/behindLayer";
 import { useForegroundSurface } from "../lib/useForegroundSurface";
 
 export interface RailItem {
@@ -96,7 +97,7 @@ interface Props {
  * It listens on `window`, so a layer inside (an extension page's own dialog) that handles
  * Escape on `document` or on its elements, and calls `preventDefault()`, keeps the shell open.
  * The Escape the shell handles is itself `preventDefault()`ed, so a dialog its host opens on
- * that keystroke stays up.
+ * that keystroke stays up. Behind New Run (`useIsBehind`), Escape is not its own.
  */
 export default function FullWindowShell({
   title,
@@ -123,8 +124,10 @@ export default function FullWindowShell({
 }: Props) {
   // Over the whole app: hides the node's terminal from the Agrandir shortcut
   // (CORE-425); not an enlargeable surface itself.
-  useForegroundSurface({ kind: "screen", layer: "modal" });
+  const behind = useIsBehind();
+  useForegroundSurface({ kind: "screen", layer: "modal", shown: () => !behind });
   useEffect(() => {
+    if (behind) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (
@@ -142,7 +145,7 @@ export default function FullWindowShell({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onEscape, onClose]);
+  }, [behind, onEscape, onClose]);
 
   const top = railPlacement === "top";
   const navRef = useRef<HTMLElement>(null);

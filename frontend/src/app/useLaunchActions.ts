@@ -5,6 +5,7 @@ import { useEditStore } from "../pipeline/store/editStore";
 import { showToast } from "../shared/ui/toast";
 import { errorAlreadyShown } from "../shared/http/operations";
 import { registerNewRunOpener } from "../shared/extensions/newRun";
+import { layersBehind, type SurfaceOrder } from "./frontLayer";
 
 /** What selecting a Trigger clears and opens. */
 export interface LaunchTargets {
@@ -15,7 +16,12 @@ export interface LaunchTargets {
   setSelectedRunId: (runId: string | null) => void;
   setSelectedNodeId: (nodeId: string | null) => void;
   setTriggerOpenedTabId: (tabId: string | null) => void;
+  /** The surfaces under the top bar, which New Run can be in front of or behind. */
+  surfaces: SurfaceOrder;
 }
+
+/** « New run », as its button asks for it: nothing prefilled. */
+const isPlainRun = (intent: OpenIntent) => intent.kind === "run" && !intent.prefill && !intent.pipelineId;
 
 /** The New Run modal (a Run, or a Trigger to create or edit), the selection of
  *  a Trigger, and its manual « Run now » (#341). */
@@ -27,6 +33,7 @@ export function useLaunchActions({
   setSelectedRunId,
   setSelectedNodeId,
   setTriggerOpenedTabId,
+  surfaces: { front, surfaceOpen, raiseNewRun },
 }: LaunchTargets) {
   const openPipeline = useEditStore((s) => s.openPipeline);
   const [newRunModalOpen, setNewRunModalOpen] = useState(false);
@@ -35,13 +42,22 @@ export function useLaunchActions({
   // "New run" / "New trigger". Defaults to a plain run.
   const [openIntent, setOpenIntent] = useState<OpenIntent>(RUN_INTENT);
 
-  const openNewRunModal = useCallback((intent: OpenIntent) => {
-    setOpenIntent(intent);
-    setNewRunModalOpen(true);
-  }, []);
+  const behind = layersBehind({ front, newRunOpen: newRunModalOpen, surfaceOpen });
+  const newRunBehind = behind.newRun;
+
+  const openNewRunModal = useCallback(
+    (intent: OpenIntent) => {
+      raiseNewRun();
+      // Open behind a surface: it comes back with its draft, which a new intent would reset.
+      if (newRunBehind && isPlainRun(intent)) return;
+      setOpenIntent(intent);
+      setNewRunModalOpen(true);
+    },
+    [newRunBehind, raiseNewRun],
+  );
 
   // API 0.22: an extension's UI opens this New Run, prefilled or not; never
-  // over one already open, whose draft would be half replaced.
+  // over one already open, whose draft would be half replaced: that one comes in front.
   const openRef = useRef(newRunModalOpen);
   useEffect(() => {
     openRef.current = newRunModalOpen;
@@ -49,12 +65,15 @@ export function useLaunchActions({
   useEffect(
     () =>
       registerNewRunOpener((prefill, pipelineId) => {
-        if (openRef.current) return false;
+        if (openRef.current) {
+          raiseNewRun();
+          return false;
+        }
         openRef.current = true;
         openNewRunModal(prefill || pipelineId ? { kind: "run", prefill, ...(pipelineId ? { pipelineId } : {}) } : RUN_INTENT);
         return true;
       }),
-    [openNewRunModal],
+    [openNewRunModal, raiseNewRun],
   );
 
   const handleSelectTrigger = useCallback(
@@ -124,6 +143,8 @@ export function useLaunchActions({
 
   return {
     newRunModalOpen,
+    /** Which of New Run and the surface on screen is behind the other. */
+    behind,
     openIntent,
     openNewRunModal,
     handleSelectTrigger,

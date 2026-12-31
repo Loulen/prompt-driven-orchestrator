@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use crate::cli_operator::pdo;
 use crate::common::flow::{self, wait_run, wait_run_status};
 use crate::common::{ensure_pdo_on_path, lock_session_cap, TestDaemon};
 
@@ -279,6 +280,27 @@ async fn the_run_waits_until_the_last_dead_item_is_recovered() {
     f.assert_completes().await;
     assert_eq!(f.count("node_started", 1).await, 2);
     assert_eq!(f.count("node_started", 3).await, 1, "a done item runs once");
+}
+
+/// `pdo node recover` without `--iter` started the item its node speaks for
+/// again, at work, and left the dead one.
+#[tokio::test]
+async fn the_cli_recovers_the_dead_item_without_naming_it() {
+    let f = Fanout::three().await;
+    f.kill(2);
+    f.sweep().await;
+    pdo(&f.daemon, &["node", "recover", &f.run_id, "item"])
+        .await
+        .ok();
+    f.wait_at_work(2, 2).await;
+    let run = f.run().await;
+    assert_eq!(run["status"], "running", "nothing is dead: {run:#}");
+    for iter in [1, 3] {
+        assert_eq!(f.count("node_started", iter).await, 1, "item {iter}");
+        f.finish(iter).await;
+    }
+    f.finish(2).await;
+    f.assert_completes().await;
 }
 
 /// The relaunch of the last item answers while an earlier one is still dead:

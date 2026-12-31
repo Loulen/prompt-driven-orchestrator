@@ -65,6 +65,28 @@ describe("a loop's lap and bound on a Run", () => {
   });
 });
 
+describe("how many items a collection reached (CORE-676)", () => {
+  const fan: LoopRegion = { id: "fan", kind: "collection", members: ["item"], over: "topics" };
+  const lap = (iter: number, status: NodeStatus, started_at: string | null = "2026-12-31T10:00:00Z") => ({ iter, status, started_at, completed_at: null });
+  const speaking = (iter: number, status: NodeStatus, laps: ReturnType<typeof lap>[]) =>
+    run({ nodes: { item: { ...member("item", iter, status), iterations: laps } } });
+
+  it("does not go back when its node speaks for an earlier item that asks", () => {
+    const asks = speaking(1, "awaiting_user", [lap(1, "awaiting_user"), lap(2, "running"), lap(3, "completed")]);
+    expect(regionCurrentIter(fan, asks)).toBe(3);
+  });
+
+  it("does not count an item that waits for its first session slot", () => {
+    const capped = speaking(1, "awaiting_user", [lap(1, "awaiting_user"), lap(2, "running"), lap(3, "waiting", null)]);
+    expect(regionCurrentIter(fan, capped)).toBe(2);
+  });
+
+  it("still counts an item that waits for a slot to start again", () => {
+    const again = speaking(1, "awaiting_user", [lap(1, "awaiting_user"), lap(2, "running"), lap(3, "waiting")]);
+    expect(regionCurrentIter(fan, again)).toBe(3);
+  });
+});
+
 describe("the canvas's loop corner after a Retry upstream (CORE-681)", () => {
   const pipeline: EditorPipelineDef = {
     name: "relap",

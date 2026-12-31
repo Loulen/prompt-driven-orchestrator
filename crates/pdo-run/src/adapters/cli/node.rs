@@ -16,6 +16,7 @@ use pdo_platform::adapters::cli::daemon::{print_json, segment, Daemon};
 use serde_json::{json, Value};
 
 use super::node_answer::{run_node_answer, AnswerArgs};
+use super::node_iteration::{interrupted_iteration, iteration};
 use super::node_read::{run_node_read, NodeRead};
 use super::node_session::{attach, reply};
 use super::run_gesture::{command, said, value};
@@ -92,7 +93,7 @@ pub enum NodeAction {
     Recover {
         run_id: String,
         node_id: String,
-        /// The iteration (default: the node's latest).
+        /// The iteration (default: the interrupted one).
         #[arg(long)]
         iter: Option<i64>,
         #[arg(long)]
@@ -255,15 +256,18 @@ pub fn run_node(action: NodeAction) -> Result<()> {
             node_id,
             iter,
             json,
-        } => node_command(
-            &daemon,
-            &run_id,
-            "recover_node",
-            &node_id,
-            iter,
-            "recovered",
-            json,
-        )?,
+        } => {
+            let iter = interrupted_iteration(&daemon, &run_id, &node_id, iter)?;
+            node_command(
+                &daemon,
+                &run_id,
+                "recover_node",
+                &node_id,
+                Some(iter),
+                "recovered",
+                json,
+            )?
+        }
         NodeAction::Done {
             run_id,
             node_id,
@@ -357,24 +361,6 @@ fn done_line(node_id: &str, verb: &str, answer: &Value) -> String {
         Some(reason) => format!("{node_id} {verb}: {reason}"),
         None => format!("{node_id} {verb}"),
     }
-}
-
-/// The iteration a gesture targets: the one given, else the node's latest,
-/// the one the node panel shows first (`1` for a node not started yet).
-pub(super) fn iteration(
-    daemon: &Daemon,
-    run_id: &str,
-    node_id: &str,
-    given: Option<i64>,
-) -> Result<i64> {
-    if let Some(iter) = given {
-        return Ok(iter);
-    }
-    let run = daemon
-        .get(&format!("/runs/{}", segment(run_id)))?
-        .ok()?
-        .json()?;
-    Ok(run["nodes"][node_id]["iter"].as_i64().unwrap_or(1))
 }
 
 /// `port=content` pairs, as the skip's overrides.

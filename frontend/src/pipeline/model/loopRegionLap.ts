@@ -1,6 +1,7 @@
 // A bounded loop region's lap on a Run (ADR-0011 / #148), as the canvas's corner and
 // the Mode Chat's counters read it (CORE-484).
 import type { LoopRegion } from "../../shared/generated/LoopRegion";
+import type { NodeState } from "../../shared/generated/NodeState";
 import type { RunState } from "../../shared/generated/RunState";
 import { runVariableValue, type WithVariables } from "./runVariables";
 
@@ -47,14 +48,24 @@ export function regionMaxIterText(region: BoundedRegion, bound?: RegionBound): s
 }
 
 /**
+ * The latest lap `node` reached. The node of a collection speaks for one of its
+ * items, not always the latest (CORE-676): its laps say how far it went, but one
+ * that waits for its first session slot.
+ */
+function latestLapReached(node: NodeState | undefined): number {
+  const started = (node?.iterations ?? []).filter((lap) => lap.status !== "waiting" || lap.started_at != null);
+  return started.reduce((max, lap) => Math.max(max, lap.iter), node?.iter ?? 0);
+}
+
+/**
  * A region's lap on a Run: the lap the daemon tracks for it (`loop_states`), or
- * the max `iter` across its members (the daemon stamps every member with the
+ * the latest lap its members reached (the daemon stamps every member with the
  * region's lap), whichever is higher; `0` before any ran. The tracked lap
  * counts while the members are reset: a Retry upstream of the loop opens its
  * next lap before any member runs again (CORE-681).
  */
 export function regionCurrentIter(region: Pick<LoopRegion, "id" | "members">, runState: RunState): number {
-  const members = region.members.reduce((max, id) => Math.max(max, runState.nodes[id]?.iter ?? 0), 0);
+  const members = region.members.reduce((max, id) => Math.max(max, latestLapReached(runState.nodes[id])), 0);
   return Math.max(members, runState.loop_states?.[region.id]?.current_iter ?? 0);
 }
 

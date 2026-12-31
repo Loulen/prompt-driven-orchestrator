@@ -5,7 +5,7 @@ use anyhow::Result;
 use clap::Subcommand;
 use pdo_platform::adapters::cli::daemon::{print_json, segment, Daemon};
 
-use super::node::iteration;
+use super::node_iteration::iteration;
 use super::run_gesture::shown;
 use super::run_render::transcript_lines;
 

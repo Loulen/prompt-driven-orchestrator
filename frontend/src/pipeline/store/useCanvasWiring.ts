@@ -10,6 +10,7 @@ import { type Node, type Connection, type FinalConnectionState } from "@xyflow/r
 import { resolveTargetGeometrySide } from "../components/editEdgeDerivation";
 import { CARD_HEIGHT, CARD_WIDTH } from "../../lib/nodePlacement";
 import { anchorFromPoint, anchorPoint, anchorsByDropOnBody, landsByDrop, dropAnchor, sideFromRimHandle } from "../../lib/anchorSide";
+import { inputOfNewEdge } from "../../lib/edgePorts";
 import { drawnEdgeLayout } from "../../lib/drawnEdge";
 import { pendingSource, resetWiringSession, wiringGesture, wiringTrace } from "../../lib/wiringSession";
 import { droppedPath } from "../../lib/wiringGesture";
@@ -62,7 +63,7 @@ export function useCanvasWiring({
       const declaredHandle = anchorsByDropOnBody(connection.targetHandle)
         ? null
         : connection.targetHandle;
-      const targetPort = declaredHandle ?? targetNode?.inputs[0]?.name ?? sourcePort;
+      const targetPort = declaredHandle ?? inputOfNewEdge(targetNode, sourcePort);
 
       pendingEdgeIndexRef.current = pipeline.edges.length;
       addEdgeToStore({

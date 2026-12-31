@@ -25,6 +25,8 @@ import type { Project } from "../workspace/model/project";
 import { resolveNodeInspector } from "../lib/structuralMarkers";
 import { markerReached } from "../pipeline/components/editNodeDerivation";
 import { useRunBranches } from "../run/store/useRunBranches";
+import { edgesOfRunState } from "../run/model/chatPath";
+import { skipReason } from "../run/model/skipReason";
 import { runsPerItem } from "../run/model/retryItem";
 import { useInspectorTab } from "../hooks/useInspectorTab";
 import { useOnHitChosen } from "../run/store/runSearchStore";
@@ -113,6 +115,11 @@ export default function RightPane({
   const branches = useRunBranches(selectedRun?.run_id);
 
   const isEditingRun = editTab?.scope === "run";
+  const drawn = isEditingRun ? editTab.pipeline : null;
+  const whySkipped = (run: RunState, node: NodeState) =>
+    node.status === "skipped"
+      ? skipReason(run, node.node_id, node.iter, { edges: drawn?.edges ?? edgesOfRunState(run), branches: branches.branches, loops: drawn?.loops })
+      : undefined;
   // ADR-0085: a Run tab in « pilotage » (or archived): the inspector reads,
   // never writes — Config instead of Edit. ADR-0088: so does a pipeline tab
   // that only reads its shared draft.
@@ -175,6 +182,7 @@ export default function RightPane({
           setAside={selectedRun.set_aside ?? null}
           lastResume={selectedRun.last_resume ?? null}
           secretRequests={selectedRun.secrets?.requests}
+          skipReason={whySkipped(selectedRun, runNode)}
           initialDetailTab={landOnOrchestration === runNode.node_id ? "orchestration" : "io"}
         />
       );
@@ -362,6 +370,7 @@ export default function RightPane({
                 setAside={selectedRun.set_aside ?? null}
                 lastResume={selectedRun.last_resume ?? null}
                 secretRequests={selectedRun.secrets?.requests}
+                skipReason={whySkipped(selectedRun, selectedNode)}
                 initialDetailTab={landOnOrchestration === selectedNode.node_id ? "orchestration" : "io"}
               />
             )}

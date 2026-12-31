@@ -372,6 +372,23 @@
     font-family: var(--font-code);
     font-size: var(--fs-xs);
   }
+  /* « If it never comes »: under the source, its choice at the right */
+  .ei-input__missing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px var(--g-3);
+    padding: 3px 0 2px 20px;
+    color: var(--text-2);
+  }
+  /* read-only, the choice made still reads: only the other one is dimmed */
+  .ei-input__missing .d-seg[aria-disabled] {
+    opacity: 1;
+  }
+  .ei-input__missing .d-seg__btn:disabled:not([aria-checked="true"]) {
+    color: var(--text-3);
+  }
   .ei-input__src {
     display: inline-flex;
     align-items: center;

@@ -25,6 +25,20 @@ describe("the words of a change", () => {
     expect(describeChange(before, after)).toBe("rename output spec");
   });
 
+  it("says what a node does without an input, both ways", () => {
+    const required = pipeline([node("a", { inputs: [{ name: "in" }, { name: "spec", required: true }] })]);
+    const [bare, typed] = [[{ name: "in" }], [{ name: "in" }, { name: "spec" }]].map((inputs) => pipeline([node("a", { inputs })]));
+    expect(describeChange(bare, required)).toBe("skip a without spec");
+    expect(describeChange(typed, required)).toBe("skip a without spec");
+    expect(describeChange(required, bare)).toBe("start a without spec");
+  });
+
+  it("names the output renamed, not the input that follows it in a node listed before", () => {
+    const at = (name: string) =>
+      pipeline([node("b", { inputs: [{ name, required: true }] }), node("a", { outputs: [{ name }] })]);
+    expect(describeChange(at("out"), at("spec"))).toBe("rename output spec");
+  });
+
   it("names an edge, then a field of the pipeline", () => {
     const edge = { source: { node: "a", port: "o" }, target: { node: "b", port: "i" } };
     expect(describeChange(pipeline([]), pipeline([], { edges: [edge] }))).toBe("add edge");

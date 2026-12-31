@@ -7,12 +7,14 @@ import {
   defaultConditionPort,
   emergentInputs,
   inDeclarationOrder,
+  inputOfNewEdge,
   missingCarriedPorts,
   outputRenameImpact,
   primaryPort,
   withCarriedPorts,
 } from "./edgePorts";
 import type { EdgeDef } from "../shared/generated/EdgeDef";
+import type { PortDef } from "../shared/generated/PortDef";
 import type { EditorNodeDef, EditorPipelineDef } from "../pipeline/model/pipeline";
 
 const single: EdgeDef = {
@@ -100,6 +102,23 @@ describe("emergentInputs", () => {
       { port: "out", input: "out" },
       { port: "spec", input: "spec" },
     ]);
+  });
+});
+
+describe("inputOfNewEdge", () => {
+  const target = (type: string, inputs: PortDef[]) => ({ id: "t", type, inputs, outputs: [] }) as unknown as EditorNodeDef;
+
+  it("is the declared input, else one named after the output", () => {
+    expect(inputOfNewEdge(target("agent", [{ name: "in" }]), "notes")).toBe("in");
+    expect(inputOfNewEdge(target("agent", []), "notes")).toBe("notes");
+    expect(inputOfNewEdge(undefined, "notes")).toBe("notes");
+  });
+
+  it("is not an input the node is skipped without: that says nothing of the other wires", () => {
+    const spec = { name: "spec", required: true };
+    expect(inputOfNewEdge(target("script", [spec]), "notes")).toBe("notes");
+    expect(inputOfNewEdge(target("agent", [spec, { name: "in" }]), "notes")).toBe("in");
+    expect(inputOfNewEdge(target("end", [{ name: "result", required: true }]), "notes")).toBe("result");
   });
 });
 

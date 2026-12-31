@@ -2,12 +2,12 @@ import { useState, useRef, useEffect, useMemo } from "react";
 import { useEditStore } from "../store/editStore";
 import type { NodeState } from "../../shared/generated/NodeState";
 import { FormRow } from "./InspectorPrimitives";
-import { Bot, Copy, Inbox, SquareTerminal } from "lucide-react";
-import { Chip, EmptyState, Field, IconButton, Section } from "../../shared/ui/kit";
+import { Bot, Copy, SquareTerminal } from "lucide-react";
+import { Chip, Field, IconButton, Section } from "../../shared/ui/kit";
 import "./inspect.css";
+import InputsSection from "./nodeInspector/InputsSection";
 import OutputsSection from "./nodeInspector/OutputsSection";
 import { NodeTypeIcon } from "./NodeTypeIcon";
-import PooledInputRow from "./PooledInputRow";
 import { useHarnessCatalog } from "../../harness/store/useHarnessCatalog";
 import { useAgentProfiles } from "../../settings/store/useAgentProfiles";
 import { useInheritedFloor } from "../../settings/store/useInheritedFloor";
@@ -27,7 +27,6 @@ import StarButton from "./nodeInspector/StarButton";
 import WorkspaceSection from "./nodeInspector/WorkspaceSection";
 import LiveArtifactsSection from "./nodeInspector/LiveArtifactsSection";
 import { NodeConfigSections } from "./ExtensionInspectorSections";
-import { derivePooledInputs } from "../../lib/derivePooledInputs";
 import type { PooledInputSource } from "../../lib/derivePooledInputs";
 import { carriedPorts, withCarriedPorts } from "../../lib/edgePorts";
 import { requalifyWhen } from "../../lib/whenClause";
@@ -58,9 +57,9 @@ export default function NodeInspector({
    *  `isolated_worktree` is what the Workspace section reads in run mode —
    *  where the iteration ACTUALLY works, which an edit no longer moves. */
   runNode?: NodeState | null;
-  /** #339: hides the per-source input × — set for archived runs only
-   * (mirrors the canvas readOnly, #315/ADR-0020). Scoped to the × alone;
-   * the rest of the inspector's archived story is the #315 gap. */
+  /** #339: hides the per-source input × and locks « If it never comes » — set for
+   * archived runs only (mirrors the canvas readOnly, #315/ADR-0020); the rest of
+   * the inspector's archived story is the #315 gap. */
   readOnly?: boolean;
   provisioningRepository?: string;
   provisioningFrozenAt?: string;
@@ -146,10 +145,6 @@ export default function NodeInspector({
   // the offer is authoritative, a stored effort outside it renders as an
   // unsupported passthrough — warned, kept, never silently deleted (ADR-0001).
   const effort = effortOffer(harnessOption, node.model);
-
-  // Inputs are emergent (#149): derived from the pipeline's incoming edges,
-  // not declared on the node. Same-named edges pool into one list input.
-  const pooledInputs = derivePooledInputs(tab.pipeline, node.id);
 
   // #248: a `script` node runs deterministic bash, not an agent — so it has no
   // model, and its "prompt" is a bash body whose I/O arrives as PDO_* env vars,
@@ -347,29 +342,13 @@ export default function NodeInspector({
         frozenSkills={runNode?.skills}
       />
 
-      {/* Inputs — emergent (#149): derived from incoming edges, read-only.
-          Same-named edges pool into one logical list input that spells out
-          every contributing source node (e.g. `review ← sec-reviewer,
-          perf-reviewer`). The node declares no inputs. */}
-      <Section title="Inputs" count={pooledInputs.length} flush>
-        {pooledInputs.length === 0 ? (
-          <div title="Wire an output into this node to create one">
-            <EmptyState icon={Inbox} layout="row">
-              Not wired
-            </EmptyState>
-          </div>
-        ) : (
-          pooledInputs.map((input, i) => (
-            <PooledInputRow
-              key={input.name}
-              input={input}
-              highlighted={highlightedPort === input.name}
-              isLast={i === pooledInputs.length - 1}
-              onDeleteSource={readOnly ? undefined : handleDeleteSource}
-            />
-          ))
-        )}
-      </Section>
+      <InputsSection
+        pipeline={tab.pipeline}
+        node={node}
+        highlightedPort={highlightedPort}
+        onDeleteSource={readOnly ? undefined : handleDeleteSource}
+        onChange={readOnly ? undefined : (inputs) => updateNode(node.id, { inputs })}
+      />
 
       <DestroyLoopModal
         open={pendingDestroy != null}

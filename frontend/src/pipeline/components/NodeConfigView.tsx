@@ -13,13 +13,14 @@ import { useSkillTiers } from "../../skill/store/useSkillTiers";
 import type { InheritedTier } from "../../skill/model/skillSelection";
 import NodeEnvSection from "./NodeEnvSection";
 import NodeAgentSection from "./NodeAgentSection";
+import InputsSection from "./nodeInspector/InputsSection";
 import { useAgentProfiles } from "../../settings/store/useAgentProfiles";
 import { NodeConfigSections } from "./ExtensionInspectorSections";
 
 /**
  * ADR-0085: the inspector's « Config » tab while a Run is followed
  * (« pilotage ») or archived: what the node runs with, its prompt, its
- * skills and the extensions' `node/config` sections, read-only. Changing
+ * skills, its inputs and the extensions' `node/config` sections, read-only. Changing
  * it goes through « Edit for this run », never through this pane.
  */
 export default function NodeConfigView({
@@ -153,6 +154,8 @@ export default function NodeConfigView({
         ownSkills={node.skills}
         frozenSkills={runNode?.skills}
       />
+
+      <InputsSection pipeline={tab.pipeline} node={node} />
     </aside>
   );
 }

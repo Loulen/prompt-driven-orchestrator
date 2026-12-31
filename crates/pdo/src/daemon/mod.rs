@@ -271,5 +271,6 @@ pub async fn serve_with_config(
         platform,
         triggers,
         settings,
+        db,
     })
 }

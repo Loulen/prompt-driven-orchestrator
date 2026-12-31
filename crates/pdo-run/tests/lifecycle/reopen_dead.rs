@@ -382,7 +382,8 @@ async fn reopening_or_resuming_a_finished_run_names_the_node_it_starts() {
 }
 
 /// `start → turn → w → turn → end`, `turn` a legacy `type: loop` node: the tick
-/// opens its first lap, no edge does.
+/// opens its first lap, no edge does. A launch refuses such a pipeline today:
+/// this covers a Run created before.
 #[tokio::test]
 async fn reopening_a_finished_run_names_the_body_of_the_loop_it_opens() {
     const EDGES: &str = r#"

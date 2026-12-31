@@ -1,5 +1,6 @@
 //! Switch routing and the loop, for-each and collection regions.
 
+use super::node_incident::skips_taken_back;
 use super::support::upsert_iteration;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::state::*;
@@ -106,6 +107,8 @@ pub(super) fn apply_loop_event(state: &mut RunState, event: &Event) {
                         ls.done = false;
                     }
                 }
+                // What the loop led to and was skipped, this lap may run.
+                skips_taken_back(state, payload);
             }
         }
         EventKind::LoopBreakReceived => {

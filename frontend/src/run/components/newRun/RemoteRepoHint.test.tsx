@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import OverlayDialog from "../../../shared/ui/OverlayDialog";
 import type { RepoClone } from "../../store/newRun/useRepoClone";
 import RemoteRepoHint from "./RemoteRepoHint";
@@ -30,14 +30,19 @@ function edit() {
 }
 
 describe("RemoteRepoHint in New Run: the focus after « Clone into » (CORE-705)", () => {
+  afterEach(() => void vi.useRealTimers());
+
   it("goes to the control the user leaves for, not to the first of the form", async () => {
+    // Only the test runs the timers: none can fire while the focus is on the page.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const folder = edit();
     // A browser leaves the focus on the page between the blur and the next
     // focus, and runs the microtasks then: jsdom's own Tab does neither.
     await act(async () => folder.blur());
     expect(document.body).toHaveFocus();
     act(() => screen.getByLabelText("Prompt").focus());
-    await waitFor(() => expect(screen.queryByTestId("remote-repo-path")).toBeNull());
+    await act(async () => void vi.runAllTimers());
+    expect(screen.queryByTestId("remote-repo-path")).toBeNull();
     expect(screen.getByLabelText("Prompt")).toHaveFocus();
   });
 

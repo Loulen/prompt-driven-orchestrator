@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { BadgeCheck, MessagesSquare, Save } from "lucide-react";
 import { usePageMode } from "../../hooks/usePageMode";
 import { useEditStore } from "../store/editStore";
+import { useTabRuns } from "../store/useTabRuns";
 import { hasUnsavedWork, isTabLocked } from "../store/editState";
 import type { OpenPipeline } from "../store/editState";
 import ConfirmCloseTabsModal from "./ConfirmCloseTabsModal";
@@ -115,9 +116,9 @@ export default function TabBar({
   // The active tab stays in view: a Run, a pipeline or a mounted page.
   useActiveTabInView(listRef, activePage != null ? `page:${activePage}` : activeTabId);
 
-  if (openTabs.length === 0 && pageTabCount === 0) return null;
+  const runsById = useTabRuns(openTabs, runs);
 
-  const runsById = new Map(runs.map((r) => [r.run_id, r]));
+  if (openTabs.length === 0 && pageTabCount === 0) return null;
 
   return (
     <>

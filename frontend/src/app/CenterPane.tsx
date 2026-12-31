@@ -100,7 +100,7 @@ export default function CenterPane({
       {!hasEditTab && !activePage && placeholder}
       {hasEditTab && (
         <div hidden={activePage != null} className="flex min-h-0 flex-1 flex-col">
-          {orchestratorReturn && selectedRun?.run_id === orchestratorReturn.childRunId && (
+          {orchestratorReturn && (
             <ChildRunBar
               parentRunName={orchestratorReturn.parentRunName}
               nodeName={orchestratorReturn.nodeName}

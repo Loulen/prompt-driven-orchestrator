@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { DEEP_LINK_PREFIX, formatNodeLink, parsePipelineLink, parseRunTarget, type PipelineTarget } from "../shared/extensions/deepLink";
+import { useFrontAsked } from "../pipeline/store/useFrontAsked";
+import { DEEP_LINK_PREFIX, formatDeepLink, formatNodeLink, parsePipelineLink, parseRunTarget, usePages, type PipelineTarget } from "../shared/extensions/deepLink";
 import { forgetPipelineReturn } from "../shared/extensions/pipelineLinkReturn";
 import { toast } from "../shared/ui/toast";
 import { addressShows, isBareAddress } from "./selection";
@@ -15,6 +16,15 @@ export function writeAddress(address: string, mode: "push" | "replace"): void {
     window.history.pushState(window.history.state, "", next);
   }
   else window.history.replaceState(window.history.state, "", next);
+}
+
+/**
+ * Give the address bar back, in place, to what is on screen (a link unknown, or
+ * given up): the extension page still open, else the Sélection's `address`.
+ */
+export function giveAddressBack(address: string): void {
+  const open = usePages.getState().open;
+  writeAddress(open ? formatDeepLink(open.extension, open.location, open.path) : address, "replace");
 }
 
 /**
@@ -38,24 +48,28 @@ export function writeNodeAddress(runId: string, from: string | null, to: string)
  * extension page on screen owns the address meanwhile (`#/ext/…`); once it
  * closes, the address of the Sélection under it takes its place, in place.
  * Nothing is written while the Sélection stays put: a link pasted in the
- * address bar is still being followed.
+ * address bar is still being followed. The tab in front asked for again (a
+ * page's included) gives that link up: its address takes the link's place
+ * (CORE-706).
  */
 export function useAddressFollowsSelection(address: string, pageOwnsAddress: boolean): void {
-  const last = useRef<{ address: string; pageOwnsAddress: boolean } | null>(null);
+  const frontAsked = useFrontAsked();
+  const last = useRef<{ address: string; pageOwnsAddress: boolean; frontAsked: number } | null>(null);
   useEffect(() => {
     const previous = last.current;
-    last.current = { address, pageOwnsAddress };
+    last.current = { address, pageOwnsAddress, frontAsked };
     if (previous === null || pageOwnsAddress) return;
     const moved = previous.address !== address;
     const pageClosed = previous.pageOwnsAddress;
-    if (!moved && !pageClosed) return;
+    const askedAgain = previous.frontAsked !== frontAsked;
+    if (!moved && !pageClosed && !askedAgain) return;
     const hash = window.location.hash;
     if (addressShows(hash, address)) return;
     // A page closed by a link toward a Run or a Pipeline: that link is being
     // followed, and its Sélection will say it. Only the page's own trace goes.
-    if (!moved && !isBareAddress(hash) && !hash.startsWith(DEEP_LINK_PREFIX)) return;
+    if (!moved && !askedAgain && !isBareAddress(hash) && !hash.startsWith(DEEP_LINK_PREFIX)) return;
     writeAddress(address, moved ? "push" : "replace");
-  }, [address, pageOwnsAddress]);
+  }, [address, pageOwnsAddress, frontAsked]);
 }
 
 /**

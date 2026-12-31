@@ -21,6 +21,12 @@ export function announceArchivedRunsChanged(): void {
   window.dispatchEvent(new Event(ARCHIVED_CHANGED));
 }
 
+/** Call `listener` at each change of the archived Runs; hands back the way to stop. */
+export function onArchivedRunsChanged(listener: () => void): () => void {
+  window.addEventListener(ARCHIVED_CHANGED, listener);
+  return () => window.removeEventListener(ARCHIVED_CHANGED, listener);
+}
+
 /**
  * The archived parents the listed Runs name (`parent_name`, `parent_status`):
  * not listed, but their children's rows link to them.
@@ -86,11 +92,7 @@ export function useArchivedRuns(query: ArchivedQuery, open: boolean) {
   const shown = useRef({ asked: "", count: 0 });
   const more = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    const onChange = () => setChanges((n) => n + 1);
-    window.addEventListener(ARCHIVED_CHANGED, onChange);
-    return () => window.removeEventListener(ARCHIVED_CHANGED, onChange);
-  }, []);
+  useEffect(() => onArchivedRunsChanged(() => setChanges((n) => n + 1)), []);
 
   useEffect(() => {
     const abort = new AbortController();

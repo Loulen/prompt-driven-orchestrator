@@ -3,6 +3,7 @@
 
 use tracing::warn;
 
+use super::node_incident::stopped_by_archive;
 use super::reasons::{run_event_reason, run_event_reason_code};
 use super::run_started::apply_run_started;
 use crate::domain::event::{Event, EventKind};
@@ -203,6 +204,7 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
             state.completed_at.get_or_insert_with(|| event.ts.clone());
             state.start_node = None;
             state.end_node = None;
+            stopped_by_archive(state, event);
         }
         EventKind::RunArchiveIncomplete => {
             state.archive_incomplete = Some(Box::new(ArchiveIncomplete::of_payload(

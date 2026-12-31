@@ -22,6 +22,7 @@ mod sent_files;
 mod stopped_session;
 mod terminal;
 mod transcript_relay;
+mod transcript_set_aside;
 
 use fake::*;
 

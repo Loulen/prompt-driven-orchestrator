@@ -28,10 +28,19 @@ export interface BranchesRead {
 
 const useHeldBranches = create<HeldBranches>(() => ({ runId: null, branches: null, failed: false }));
 
+/** Readings in the order they started, and the latest that answered. */
+let started = 0;
+let answered = 0;
+
 async function read(runId: string) {
-  // The reader may leave for another Run meanwhile.
-  const settle = (answer: (held: HeldBranches) => Partial<HeldBranches>) =>
+  const order = ++started;
+  // The reader may leave for another Run meanwhile, and a reading started before a save may
+  // answer after the one that follows it.
+  const settle = (answer: (held: HeldBranches) => Partial<HeldBranches>) => {
+    if (order < answered) return;
+    answered = order;
     useHeldBranches.setState((held) => (held.runId === runId ? answer(held) : held));
+  };
   try {
     const next = await fetchRunBranches(runId);
     settle((held) => ({ branches: keepSame(held.branches, next), failed: false }));
@@ -39,6 +48,12 @@ async function read(runId: string) {
     // The last answer stays; the next event reads again.
     settle(() => ({ failed: true }));
   }
+}
+
+/** Read the branches of `runId` again, if it is on screen: a save of its pipeline changes the
+ *  answer and sends no event. */
+export function rereadRunBranches(runId: string) {
+  if (useHeldBranches.getState().runId === runId) void read(runId);
 }
 
 const branchesHeld = (held: HeldBranches, runId: string | null | undefined) =>

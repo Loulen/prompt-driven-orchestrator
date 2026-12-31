@@ -8,7 +8,7 @@ vi.mock("../api/runs", async (importOriginal) => ({
   fetchRunBranches: (id: string) => fetchRunBranches(id),
 }));
 
-const { useFollowedRunBranches, useRunBranches } = await import("./useRunBranches");
+const { rereadRunBranches, useFollowedRunBranches, useRunBranches } = await import("./useRunBranches");
 
 const of = (target: string): RunBranches => ({
   edges: [{ source_node: "a", source_ports: ["out"], target_node: target, target_port: "in", laps: [], waits_for: [] }],
@@ -55,6 +55,28 @@ describe("useFollowedRunBranches", () => {
     fetchRunBranches.mockRejectedValueOnce(new Error("500"));
     act(() => result.current.retry());
     await waitFor(() => expect(result.current).toMatchObject({ branches: of("b"), failed: true }));
+  });
+
+  it("reads again on demand the Run on screen, and only that one", async () => {
+    fetchRunBranches.mockResolvedValueOnce(of("b"));
+    const { result } = renderHook(() => useFollowedRunBranches("r6"));
+    await waitFor(() => expect(result.current).toEqual(of("b")));
+    rereadRunBranches("r7");
+    expect(fetchRunBranches).toHaveBeenCalledTimes(1);
+    fetchRunBranches.mockResolvedValueOnce(of("c"));
+    act(() => rereadRunBranches("r6"));
+    await waitFor(() => expect(result.current).toEqual(of("c")));
+  });
+
+  it("drops the answer of a reading started before the last one that answered", async () => {
+    let late: (b: RunBranches) => void = () => {};
+    fetchRunBranches.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    const { result } = renderHook(() => useFollowedRunBranches("r8"));
+    fetchRunBranches.mockResolvedValueOnce(of("saved"));
+    act(() => rereadRunBranches("r8"));
+    await waitFor(() => expect(result.current).toEqual(of("saved")));
+    await act(async () => late(of("before the save")));
+    expect(result.current).toEqual(of("saved"));
   });
 
   it("asks nothing for a pipeline shown without a Run", () => {

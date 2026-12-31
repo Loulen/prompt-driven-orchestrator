@@ -247,6 +247,38 @@ async fn a_remote_that_never_answers_ends_the_fetch_at_its_bound() {
 }
 
 #[tokio::test]
+async fn a_caller_that_leaves_mid_fetch_keeps_the_previous_date() {
+    // Ctrl-C on `pdo run archive`, a page reloaded while the dialog checks: the
+    // request's future is dropped while git holds a truncated FETCH_HEAD.
+    let (_origin, work) = init_repo_with_remote();
+    run_git(work.path(), &["fetch", "--quiet", "origin"]);
+    let dated_at = last_fetch_at(work.path()).expect("a first successful fetch");
+    let _silent = silence_origin(work.path());
+
+    let env = std::collections::BTreeMap::new();
+    let git_truncated_fetch_head = async {
+        while last_fetch_at(work.path()).is_some() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        error = fetch_all_remotes_within(work.path(), &env, Duration::from_secs(2)) => {
+            panic!("the caller leaves before the end: {error:?}")
+        }
+        () = git_truncated_fetch_head => {}
+    }
+
+    // The next refusal quotes this date: it must be the last success's.
+    let error = fetch_all_remotes_within(work.path(), &env, Duration::from_secs(4)).await;
+    assert_eq!(error.expect("no answer").kind, FetchErrorKind::Timeout);
+    assert_eq!(
+        last_fetch_at(work.path()).as_deref(),
+        Some(dated_at.as_str()),
+        "an abandoned fetch keeps the last successful fetch's date"
+    );
+}
+
+#[tokio::test]
 async fn a_shorter_bound_never_waits_for_a_longer_fetch_of_the_same_repo() {
     let (_origin, work) = init_repo_with_remote();
     let _silent = silence_origin(work.path());

@@ -123,8 +123,7 @@ pub async fn fetch_all_remotes(repo: &Path, env: &BTreeMap<String, String>) -> O
 ///
 /// `within` bounds the whole call: the wait for another fetch of the repo, the
 /// fetch, and what is learned of its remotes after it. A caller that wants a
-/// shorter bound passes it here, never by dropping this future: a dropped
-/// fetch kills git without putting `FETCH_HEAD` back.
+/// shorter bound passes it here: dropping this future does not stop git.
 ///
 /// Only ONE fetch per repo, environment and bound runs at a time: the form
 /// fetches on open and on repo change, and the sync popover refetches, so three
@@ -135,6 +134,9 @@ pub async fn fetch_all_remotes(repo: &Path, env: &BTreeMap<String, String>) -> O
 /// A leader whose future is dropped mid-fetch (its HTTP client went away) releases
 /// its flight on the way out, and its followers start over: one of them leads the
 /// next fetch. Without that, every later fetch of the repo would join a dead flight.
+/// The git it started runs on in a task of its own, to its end or its bound, and
+/// keeps the repo's lock until then: killed with its caller, it would leave
+/// `FETCH_HEAD` truncated, and the date of the last successful fetch lost.
 pub async fn fetch_all_remotes_within(
     repo: &Path,
     env: &BTreeMap<String, String>,
@@ -167,10 +169,21 @@ pub async fn fetch_all_remotes_within(
             Role::Leader(tx) => {
                 let flight = FlightRelease(&key);
                 let outcome = {
-                    let lock = repo_lock(repo);
-                    let turn = timeout_at(bound.deadline, lock.lock()).await;
+                    let turn = timeout_at(bound.deadline, repo_lock(repo).lock_owned()).await;
                     match turn {
-                        Ok(_one_at_a_time) => run_git_fetch(repo, env, bound).await,
+                        Ok(one_at_a_time) => {
+                            let (repo, env) = (repo.to_path_buf(), env.clone());
+                            let fetch = tokio::spawn(async move {
+                                let _one_at_a_time = one_at_a_time;
+                                run_git_fetch(&repo, &env, bound).await
+                            });
+                            fetch.await.unwrap_or_else(|e| {
+                                Some(FetchError {
+                                    kind: FetchErrorKind::Failed,
+                                    message: format!("git fetch failed: {e}"),
+                                })
+                            })
+                        }
                         // Before git ran: nothing to put back.
                         Err(_) => Some(bound.exceeded()),
                     }

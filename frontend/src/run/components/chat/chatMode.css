@@ -397,6 +397,39 @@
   .chat-flow .chat-path__detail {
     margin-top: var(--g-2);
   }
+  /* The arrow of the last node that ran leads to the sentence. */
+  .chat-flow[data-last] {
+    padding-bottom: var(--g-1);
+  }
+  /* How the Run ended, or what it waits for, under the last node that ran (CORE-757). */
+  .chat-path__end {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--g-2);
+    padding: 0 var(--pad-x) var(--g-3);
+  }
+  .chat-path__end .loop-decision {
+    justify-content: center;
+  }
+  .chat-path__sentence {
+    display: flex;
+    align-items: center;
+    gap: var(--g-2);
+    margin: 0;
+    color: var(--text);
+    font-size: var(--fs-sm);
+  }
+  .chat-path__why {
+    margin: 0;
+    color: var(--text-3);
+    font-size: var(--fs-sm);
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .chat-flow__current > .chat-path__why {
+    padding-top: var(--g-2);
+  }
   .chat-path__others {
     padding: 0 var(--pad-x) var(--g-2);
   }

@@ -45,6 +45,7 @@ export default function ChatThread({
   sent,
   liveName,
   onScreen,
+  onReaderMove,
   onOpenTerminal,
   extras,
   note,
@@ -66,6 +67,8 @@ export default function ChatThread({
   liveName: { name: string; live: boolean } | null;
   /** The section on screen changed: its key, `null` at the bottom. */
   onScreen: (key: string | null) => void;
+  /** The reader moves in the thread by themselves (wheel, touch, keys). */
+  onReaderMove?: () => void;
   onOpenTerminal: () => void;
   /** What the page adds to a section. */
   extras: (section: ThreadSection) => SectionExtras | undefined;
@@ -270,6 +273,10 @@ export default function ChatThread({
   const release = () => {
     heldRef.current = null;
   };
+  const move = () => {
+    release();
+    onReaderMove?.();
+  };
   const onScroll = () => {
     const el = scrollRef.current;
     if (el && heldRef.current && Math.abs(el.scrollTop - heldRef.current.top) > 1) release();
@@ -291,9 +298,9 @@ export default function ChatThread({
         <div
           ref={scrollRef}
           onScroll={onScroll}
-          onWheel={release}
-          onTouchMove={release}
-          onKeyDown={release}
+          onWheel={move}
+          onTouchMove={move}
+          onKeyDown={move}
           className="ri-cv__scroll"
           data-testid="conversation-scroll"
         >

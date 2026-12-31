@@ -127,11 +127,20 @@ function loopCounter(
   return ownLap(run, current, loops, variables);
 }
 
+/** Whether `source` led on by an edge: the daemon says it was taken, or does not say, and the node was not skipped. */
+function ledOn(run: RunState, source: string, answer: EdgeBranches | null): boolean {
+  if (answer?.laps.some((l) => l.outcome === "taken")) return true;
+  const untaken = !!answer?.laps.length && answer.laps.every((l) => l.outcome === "not_taken");
+  return !untaken && run.nodes[source]?.status !== "skipped";
+}
+
 /**
  * `loops`: the pipeline's regions, which tell the current node's loop apart;
  * `variables`: its declared variables, whose defaults the conditions and the
  * loop bounds read (both the open Run tab's); `branches`: what the Run took;
- * `iter`: the iteration read, the node's latest without it.
+ * `iter`: the iteration read, the node's latest without it; `settled`: the
+ * node is the last that ran, so its previous nodes are those that led to it,
+ * by the branches taken.
  */
 export function chatPathOf(
   run: RunState,
@@ -139,12 +148,14 @@ export function chatPathOf(
   edges: EdgeDef[],
   loops?: readonly LoopRegion[],
   variables?: PipelineVariables,
-  { branches = null, iter }: { branches?: RunBranches | null; iter?: number } = {},
+  { branches = null, iter, settled = false }: { branches?: RunBranches | null; iter?: number; settled?: boolean } = {},
 ): ChatPath {
+  const answers = branchesOfEdges(edges, branches);
   const seen = new Set<string>();
   const previous: PathNode[] = [];
-  for (const e of edges) {
+  for (const [i, e] of edges.entries()) {
     if (e.target.node !== nodeId || e.source.node === nodeId || seen.has(e.source.node)) continue;
+    if (settled && !ledOn(run, e.source.node, answers[i])) continue;
     seen.add(e.source.node);
     previous.push(pathNode(run, e.source.node));
   }
@@ -153,7 +164,6 @@ export function chatPathOf(
   // on each). « Ran » counts a skipped or stale node: it was reached.
   const reached = !!run.nodes[nodeId] && run.nodes[nodeId].status !== "pending";
   const shown = reached ? previous.filter((p) => p.status !== "pending") : previous;
-  const answers = branchesOfEdges(edges, branches);
   const out: [EdgeDef, EdgeBranches | null][] = edges.flatMap((e, i) => (e.source.node === nodeId ? [[e, answers[i]]] : []));
   const value = runOperandReader(run, variables);
   const exits: PathExit[] = out.map(([edge, branch], i) => {

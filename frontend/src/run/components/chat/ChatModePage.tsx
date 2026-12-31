@@ -17,7 +17,11 @@ import { useChatTerminal } from "./useChatTerminal";
 import type { RunState } from "../../../shared/generated/RunState";
 import { chatNodeOf } from "../../model/chatNode";
 import { chatPathOf, edgesOfRunState, nodeCounter, type PipelineVariables } from "../../model/chatPath";
+import { lastRanOf } from "../../model/lastRan";
+import { skippedText } from "../../model/skipReason";
 import { sectionKey, threadSections } from "../../model/threadSections";
+import { useRunBranches } from "../../store/useRunBranches";
+import type { LoopDecision } from "../../../pipeline/model/loopDecision";
 import { useChatBrief } from "../../../hooks/useChatBrief";
 import ChatConversation from "./ChatConversation";
 import type { ThreadFocus } from "./ChatThread";
@@ -64,6 +68,7 @@ export default function ChatModePage({
   edges = null,
   loops,
   variables,
+  loop = null,
   onOpenCanvas,
   onSelectNode,
 }: {
@@ -83,6 +88,8 @@ export default function ChatModePage({
   loops?: readonly LoopRegion[];
   /** The pipeline's variables (the open Run tab), whose defaults the conditions and loop bounds read. */
   variables?: PipelineVariables;
+  /** The loop the Run waits a decision on: its buttons are in the Path. */
+  loop?: LoopDecision | null;
   /** « Canvas view »: the Mode Canvas, same address. */
   onOpenCanvas: () => void;
   /** A node chosen in the thread or the Path becomes the Sélection's node. */
@@ -113,7 +120,17 @@ export default function ChatModePage({
   );
 
   // CORE-489: the thread of the whole Run, one section per (node, iteration).
-  const sections = useMemo(() => (run ? threadSections(run) : []), [run]);
+  // A skipped one says why, by the branches the Run took (the Path follows them).
+  const { branches } = useRunBranches(run?.run_id);
+  const whySkipped = useCallback(
+    (id: string, iter: number) => (run ? skippedText(run, id, iter, { edges: edges ?? edgesOfRunState(run), branches, loops }) : ""),
+    [run, edges, branches, loops],
+  );
+  const sections = useMemo(
+    () => (run ? threadSections(run) : []).map((s) => (s.status === "skipped" ? { ...s, skipped: whySkipped(s.nodeId, s.iter) } : s)),
+    [run, whySkipped],
+  );
+  const nodeSkipped = node?.status === "skipped" ? whySkipped(node.node_id, node.iter) : null;
   const { shown: showBrief } = useChatBrief();
   // The node whose last section the thread brings into view: the address's, then a Path card's.
   const [focus, setFocus] = useState<ThreadFocus>({ nodeId: selectedNodeId, n: 0 });
@@ -136,19 +153,32 @@ export default function ChatModePage({
   const bottomNode = run && bottomId ? run.nodes[bottomId] : undefined;
   const bottomLive =
     !!bottomNode && run?.status !== "archived" && (bottomNode.status === "running" || bottomNode.status === "awaiting_user");
-  const bottomKey = bottomNode && bottomId ? sectionKey(bottomId, bottomNode.iter) : null;
+  // With none at work, the Path is about the last node that ran, at the lap it ran; about none when none did.
+  const lastRan = useMemo(() => (run && !bottomLive ? lastRanOf(run) : null), [run, bottomLive]);
+  const bottomKey = lastRan ? sectionKey(lastRan.id, lastRan.iter) : bottomNode && bottomId ? sectionKey(bottomId, bottomNode.iter) : null;
   const bottomName = (run && bottomId && run.node_defs.find((d) => d.id === bottomId)?.name) || bottomId;
   // The section on screen (`null`: the bottom): the Path follows it; the bottom node's own section reads as the bottom.
   const [shownKey, setShownKey] = useState<string | null>(null);
-  const shown = shownKey && shownKey !== bottomKey ? sections.find((s) => s.key === shownKey) : undefined;
-  const pathNodeId = shown?.nodeId ?? bottomId ?? "";
+  // A skipped node opened by hand has a line in the thread, or none: the Path stays on it until the
+  // reader moves in the thread, goes back to the end or opens another node.
+  const [left, setLeft] = useState<number | null>(null);
+  const leave = useCallback(() => setLeft(focus.n), [focus.n]);
+  const opened =
+    node && nodeSkipped !== null && nodeId === selectedNodeId && left !== focus.n
+      ? { key: sectionKey(node.node_id, node.iter), nodeId: node.node_id, iter: node.iter, live: false }
+      : undefined;
+  const shown = opened ?? (shownKey && shownKey !== bottomKey ? sections.find((s) => s.key === shownKey) : undefined);
+  const pathNodeId = shown?.nodeId ?? (bottomLive ? bottomId : (lastRan?.id ?? null));
   const pathKey = shown?.key ?? null;
   // The Path's mini flow slides down when the reader goes up the thread, up when they go down.
   const order = (key: string | null) => (key === null ? sections.length : sections.findIndex((s) => s.key === key));
   const [slide, setSlide] = useState<{ key: string | null; dir: "up" | "down" | null }>({ key: null, dir: null });
   if (slide.key !== pathKey) setSlide({ key: pathKey, dir: order(pathKey) < order(slide.key) ? "down" : "up" });
   const [liveRequest, setLiveRequest] = useState(0);
-  const toLive = useCallback(() => setLiveRequest((n) => n + 1), []);
+  const toLive = useCallback(() => {
+    leave();
+    setLiveRequest((n) => n + 1);
+  }, [leave]);
 
   // CORE-481: the Runs and the Path collapse to a rail on a wide screen.
   const runsPanel = usePanelCollapse("runs");
@@ -269,9 +299,8 @@ export default function ChatModePage({
                 ? "Loading the Run…"
                 : !nodeId
                   ? "This Run has no node"
-                  : isScript
-                    ? "A script node has no conversation"
-                    : "Not started yet, no conversation to show"}
+                  : (nodeSkipped ??
+                    (isScript ? "A script node has no conversation" : "Not started yet, no conversation to show"))}
             </EmptyState>
           </div>
         ) : (
@@ -305,10 +334,17 @@ export default function ChatModePage({
                 focus={focus}
                 liveRequest={liveRequest}
                 onScreen={setShownKey}
+                onReaderMove={leave}
                 onOpenCanvas={onOpenCanvas}
                 onOpenTerminal={terminal.openTerminal}
                 onSelectNode={pickNode}
-                note={notStarted ? `${nodeName} has not started yet` : isScript ? `${nodeName} is a script node: no conversation` : null}
+                note={
+                  notStarted
+                    ? `${nodeName} has not started yet`
+                    : isScript
+                      ? `${nodeName}${nodeSkipped ? `: ${nodeSkipped}` : " is a script node: no conversation"}`
+                      : null
+                }
               />
             </div>
           </>
@@ -332,16 +368,19 @@ export default function ChatModePage({
           />
         }
       >
-        {run && nodeId && (
+        {run && (
           <ChatPath
             run={run}
             nodeId={pathNodeId}
-            iter={shown?.iter}
+            iter={shown?.iter ?? lastRan?.iter}
             edges={edges}
             loops={loops}
             variables={variables}
             counter={shown || bottomId !== nodeId ? undefined : counter}
             live={shown ? shown.live : bottomLive}
+            settled={!bottomLive}
+            loop={loop}
+            skipped={shown ? whySkipped(shown.nodeId, shown.iter) : undefined}
             onScreen={!!shown}
             onLive={toLive}
             slide={slide}

@@ -15,6 +15,7 @@ import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import { useSectionLive } from "../../store/useSectionLive";
 import { formatClock } from "../../model/nodeDetailFormat";
 import { formatDuration, useRunDuration } from "../../model/runDuration";
+import { skippedUnrun } from "../../model/lastRan";
 import type { ThreadSection } from "../../model/threadSections";
 import { olderRemaining } from "../../model/transcript";
 import { useTranscript } from "../../store/useTranscript";
@@ -119,7 +120,12 @@ export default function NodeSection({
       data-testid="chat-node-section"
     >
       <SectionSeparator section={section} runStatus={runStatus} />
-      {loaded ? (
+      {skippedUnrun(section) ? (
+        // It never ran: no Transcript to read, no live artifact.
+        <div className="chat-node__body" data-testid="chat-node-body">
+          <SkippedNote text={section.skipped} />
+        </div>
+      ) : loaded ? (
         <SectionBody
           runId={runId}
           section={section}
@@ -135,6 +141,17 @@ export default function NodeSection({
         <SectionSkeleton name={section.name} />
       )}
     </section>
+  );
+}
+
+/** « Skipped. » and why, in the place of the messages. */
+function SkippedNote({ text = "Skipped." }: { text?: string }) {
+  return (
+    <div data-testid="chat-node-skipped">
+      <EmptyState icon={MessageSquare} layout="row">
+        {text}
+      </EmptyState>
+    </div>
   );
 }
 
@@ -241,7 +258,7 @@ function SectionBody({
           <span className="min-w-0 truncate">{error}</span>
         </div>
       )}
-      {loaded && !error && !unreadable && view.total === 0 && (
+      {loaded && !error && !unreadable && view.total === 0 && section.status !== "skipped" && (
         <div data-testid="conversation-empty">
           <EmptyState icon={live ? LoaderCircle : MessageSquare} layout="row" spin={live}>
             {live ? "Waiting for the first message" : "No message"}
@@ -277,6 +294,7 @@ function SectionBody({
           </Fragment>
         ))}
       </InjectedReplyContext.Provider>
+      {section.status === "skipped" && <SkippedNote text={section.skipped} />}
       {showTerminalCard && <OpenTerminalCard onOpen={onOpenTerminal} />}
       {anchors.foot}
       {extras?.renderTail?.({ action: currentAction(view.entries), since: workingSince(view.entries, null) })}

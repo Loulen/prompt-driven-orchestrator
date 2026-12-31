@@ -255,7 +255,8 @@ export interface EditState {
   /** ADR-0088: the shared draft of the listed pipeline `id`, as announced. */
   showListedDraft: (id: string, draft: DraftSummary) => void;
   openPipeline: (id: string, scope?: PipelineScope) => Promise<void>;
-  openRunPipeline: (runId: string) => Promise<void>;
+  /** Dropped once something else is asked for, or if `ready`, awaited before the tab shows, says no. */
+  openRunPipeline: (runId: string, ready?: () => Promise<boolean>) => Promise<void>;
   closeRunPipeline: (runId: string) => void;
   closeTab: (id: string) => void;
   // Atomic mass-close (#342): removes every id in ONE `set()`. Never loop

@@ -1257,6 +1257,57 @@ describe("#315 archived run tab (read-only, ADR-0020)", () => {
   });
 });
 
+// CORE-706: a Run slow to open must not take the center back.
+describe("a Run still opening when the user opens something else", () => {
+  let answer: () => void;
+
+  beforeEach(async () => {
+    const detail = await fetchRunPipeline("r1");
+    vi.mocked(fetchRunPipeline).mockReturnValueOnce(new Promise((resolve) => (answer = () => resolve(detail))));
+    seedTab("open", false);
+  });
+
+  const store = () => useEditStore.getState();
+  it.each<[string, string | null, () => unknown]>([
+    ["a pipeline", "pipe-x", () => store().openPipeline("pipe-x")],
+    ["a pipeline already open", "open", () => store().openPipeline("open")],
+    ["another Run", "__run__r2", () => store().openRunPipeline("r2")],
+    ["a tab of the bar", "open", () => store().setActiveTab("open")],
+    ["the home", null, () => store().leaveTabs()],
+  ])("leaves the center to %s", async (_what, shown, gesture) => {
+    const opening = store().openRunPipeline("r1");
+    await gesture();
+    answer();
+    await opening;
+    expect(store().activeTabId).toBe(shown);
+    expect(store().openTabs.some((t) => t.runId === "r1")).toBe(false);
+  });
+
+  it("opens it when it is the last one asked for", async () => {
+    const opening = store().openRunPipeline("r1");
+    await store().openPipeline("pipe-x");
+    await store().openRunPipeline("r1");
+    answer();
+    await opening;
+    expect(store().activeTabId).toBe("__run__r1");
+    expect(store().openTabs.filter((t) => t.runId === "r1")).toHaveLength(1);
+  });
+
+  it.each([
+    [true, "__run__r1"],
+    [false, "open"],
+  ])("waits until its caller is ready, which may give up (still wanted: %s)", async (wanted, shown) => {
+    let ready!: (wanted: boolean) => void;
+    const opening = store().openRunPipeline("r1", () => new Promise((resolve) => (ready = resolve)));
+    answer();
+    await vi.waitFor(() => expect(ready).toBeDefined());
+    expect(store().activeTabId).toBe("open");
+    ready(wanted);
+    await opening;
+    expect(store().activeTabId).toBe(shown);
+  });
+});
+
 describe("mutations set dirty without auto-saving", () => {
   it("addNode sets dirty but does not trigger save", async () => {
     seedTab("p1", false);

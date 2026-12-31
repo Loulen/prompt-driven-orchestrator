@@ -60,8 +60,6 @@ export function useRunNavigation({
   useEffect(() => {
     listed.current = runs;
   }, [runs]);
-  // The last Run asked for: one whose row comes late no longer takes the center.
-  const lastAsked = useRef<string | null>(null);
 
   const handleSelectRun = useCallback(
     async (runId: string, options?: OpenRunOptions) => {
@@ -81,17 +79,15 @@ export function useRunNavigation({
       setSelectedRunId(runId);
       selectRun(runId);
       setSelectedNodeId(null);
-      lastAsked.current = runId;
-      if (listed.current.some((r) => r.run_id === runId)) {
-        await openRunPipeline(runId);
-        return;
-      }
       // Not listed, so archived or not known yet: its archived row says its name
       // and what it ended on, which its tab shows from the start (CORE-706).
-      const row = showArchivedRow(runId);
-      await row.known;
-      if (lastAsked.current === runId) await openRunPipeline(runId);
-      row.release();
+      const row = listed.current.some((r) => r.run_id === runId) ? null : showArchivedRow(runId);
+      await openRunPipeline(runId, async () => {
+        await row?.known;
+        // A mounted page opened meanwhile keeps the center.
+        return useMountedPages.getState().active === null;
+      });
+      row?.release();
     },
     [
       selectRun,
@@ -144,8 +140,9 @@ export function useRunNavigation({
     if (!orchestratorReturn) return;
     const { parentRunId, nodeId } = orchestratorReturn;
     await handleSelectRun(parentRunId, { land: false });
-    // Another Run asked for while the parent opened took the center.
-    if (lastAsked.current !== parentRunId) return;
+    // Something else opened while the parent loaded keeps the center.
+    const { openTabs, activeTabId } = useEditStore.getState();
+    if (openTabs.find((t) => t.id === activeTabId)?.runId !== parentRunId) return;
     // One-shot landing: the panel remounts on this selection and seeds its
     // detail tab from it — two gestures deep, two gestures back.
     setLandOnOrchestration(nodeId);

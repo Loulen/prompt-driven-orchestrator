@@ -12,7 +12,14 @@ import { useLandedNode } from "../run/store/landedNode";
 import { fetchArchivedRuns } from "../run/api/runs";
 import { resetArchivedRunRows } from "../run/store/runsList/archivedRunRows";
 import type { RunListEntry } from "../shared/generated/RunListEntry";
+import { fetchRunPipeline } from "../run/api/runPipeline";
+import { useMountedPages } from "../platform/store/mountedPages";
+import type { ListedPageMount } from "../platform/api/pages";
 
+vi.mock("../run/api/runPipeline", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../run/api/runPipeline")>()),
+  fetchRunPipeline: vi.fn(),
+}));
 vi.mock("../run/api/runs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../run/api/runs")>()),
   fetchArchivedRuns: vi.fn(),
@@ -171,12 +178,15 @@ describe("the Nœud d'atterrissage", () => {
 // CORE-706: its tab has only its pipeline's name to show until its row is read.
 describe("the opening of a Run the list does not have (an archived one)", () => {
   type Page = Awaited<ReturnType<typeof fetchArchivedRuns>>;
-  const opened = () => vi.mocked(useEditStore.getState().openRunPipeline).mock.calls.map(([id]) => id);
+  const opened = () => useEditStore.getState().openTabs.map((t) => t.runId ?? t.id);
   /** The answer of each read, by the id it asks for. */
   let answers: Map<string, { resolve: (page: Page) => void; reject: (cause: Error) => void }>;
 
   beforeEach(() => {
     resetArchivedRunRows();
+    // The editor's own opening, which holds the center for the last one asked for.
+    useEditStore.setState({ openRunPipeline: initial.openRunPipeline });
+    vi.mocked(fetchRunPipeline).mockResolvedValue({ pipeline: { nodes: [], edges: [] }, prompts: {} } as never);
     answers = new Map();
     vi.mocked(fetchArchivedRuns).mockReset();
     vi.mocked(fetchArchivedRuns).mockImplementation(
@@ -227,5 +237,24 @@ describe("the opening of a Run the list does not have (an archived one)", () => 
 
     act(() => select("x", null, "r2"));
     expect(selected()).toEqual({ kind: "node", id: "x" });
+  });
+
+  it("does not take the center back from a pipeline opened meanwhile", async () => {
+    useEditStore.setState({ openTabs: [{ ...runTab("p"), id: "p", runId: undefined, scope: "instance" }] });
+    const { result } = setup([]);
+    await act(async () => void result.current.handleSelectRun("r1"));
+    await act(() => useEditStore.getState().openPipeline("p"));
+    await answer("r1");
+    expect(opened()).toEqual(["p"]);
+    expect(useEditStore.getState().activeTabId).toBe("p");
+  });
+
+  it("does not take the center back from a mounted page opened meanwhile", async () => {
+    const { result } = setup([]);
+    await act(async () => void result.current.handleSelectRun("r1"));
+    act(() => useMountedPages.getState().openPage({ name: "page" } as ListedPageMount));
+    await answer("r1");
+    expect(opened()).toEqual([]);
+    act(() => useMountedPages.getState().reset());
   });
 });

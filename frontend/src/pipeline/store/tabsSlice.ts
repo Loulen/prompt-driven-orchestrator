@@ -19,7 +19,9 @@ type Set = StoreApi<EditState>["setState"];
 type Get = StoreApi<EditState>["getState"];
 
 export function tabsSlice(set: Set, get: Get): Partial<EditState> {
-  void get;
+  // The tab last asked for, `null` for the home: a Run that loads after the
+  // user went elsewhere no longer takes the center (CORE-706).
+  let asked: string | null = null;
   return {
   pipelines: [],
   pipelinesRefused: null,
@@ -50,6 +52,7 @@ export function tabsSlice(set: Set, get: Get): Partial<EditState> {
   },
 
   openPipeline: async (id: string, scope?: PipelineScope) => {
+    asked = id;
     const existing = get().openTabs.find((t) => t.id === id);
     if (existing) {
       set((s) => switchedTab(s, id));
@@ -78,8 +81,9 @@ export function tabsSlice(set: Set, get: Get): Partial<EditState> {
     }
   },
 
-  openRunPipeline: async (runId: string) => {
+  openRunPipeline: async (runId: string, ready?: () => Promise<boolean>) => {
     const tabId = `__run__${runId}`;
+    asked = tabId;
     const existing = get().openTabs.find((t) => t.id === tabId);
     if (existing) {
       set((s) => switchedTab(s, tabId));
@@ -87,6 +91,8 @@ export function tabsSlice(set: Set, get: Get): Partial<EditState> {
     }
     try {
       const detail = await fetchRunPipeline(runId);
+      const wanted = ready ? await ready() : true;
+      if (!wanted || asked !== tabId) return;
       const tab: OpenPipeline = {
         id: tabId,
         scope: "run",
@@ -109,6 +115,7 @@ export function tabsSlice(set: Set, get: Get): Partial<EditState> {
 
   openPipelineVersion: async (pipelineId: string, number: number) => {
     const tabId = versionTabId(pipelineId, number);
+    asked = tabId;
     if (get().openTabs.some((t) => t.id === tabId)) {
       set((s) => switchedTab(s, tabId));
       return;
@@ -230,10 +237,12 @@ export function tabsSlice(set: Set, get: Get): Partial<EditState> {
   cancelPendingSingleTab: () => set({ pendingSingleTab: null }),
 
   setActiveTab: (id: string) => {
+    asked = id;
     set((s) => switchedTab(s, id));
   },
 
   leaveTabs: () => {
+    asked = null;
     set((s) => leftTabs(s));
   },
 

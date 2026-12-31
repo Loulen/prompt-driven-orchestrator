@@ -57,15 +57,13 @@ export function claudeLoginWarning({ demoHome, env }) {
  * `bind`: the address it listens on (`demoEnv`), loopback unless given.
  * `build`: run cargo's incremental build of `pdo` first, so a branch that moved
  * since the last build is not tested on a stale binary (false: build only if
- * the binary is missing). Resolves to `{ url, pdo, pid, paths, env }`.
+ * the binary is missing). Another demo may start on `port` during that build:
+ * the port is checked again after it, before its folder is wiped. Resolves to
+ * `{ url, pdo, pid, paths, env }`.
  */
 export async function startDemo({ port, testExt = false, defaultSources = false, extra = {}, bind, build = true, repoRoot, tmpRoot = "/tmp", env = process.env, log = console.log }) {
   const paths = demoPaths(port, tmpRoot);
-  const running = readPid(paths.pidfile);
-  if (running && isAlive(running)) {
-    throw new Error(`a demo daemon is already running on port ${port} (pid ${running}): make demo-daemon-stop PORT=${port}`);
-  }
-  if (!(await portFree(port))) throw new Error(`port ${port} is taken: pick another (6400 to 6999)`);
+  await refuseTaken(port, paths);
   if (await portBlocked(port)) {
     throw new Error(`port ${port} is blocked by fetch and the browsers (a "bad port" of the Fetch standard), nobody could open the demo: pick another (6400 to 6999)`);
   }
@@ -73,29 +71,32 @@ export async function startDemo({ port, testExt = false, defaultSources = false,
   const pdo = path.join(targetDir(repoRoot, env), "debug", "pdo");
   if (build || !fs.existsSync(pdo)) {
     log(`building ${pdo} (incremental)`);
-    execFileSync("cargo", ["build", "-p", "pdo-daemon", "--bin", "pdo"], { cwd: repoRoot, stdio: ["ignore", "inherit", "inherit"] });
+    execFileSync("cargo", ["build", "-p", "pdo-daemon", "--bin", "pdo"], { cwd: repoRoot, env, stdio: ["ignore", "inherit", "inherit"] });
   }
   // `IT_HOST_ENV_SCRUBBED`, this process's PID as the spawned binary's parent:
   // the `it` binary keeps the `PDO_*` set here instead of stripping them as a
   // node's (crates/pdo/tests/common/host_env.rs).
   const [command, args, own] = testExt
-    ? [testExtensionBinary(repoRoot), ["demo_daemon::demo_daemon", "--exact", "--ignored", "--nocapture"], { PDO_DEMO_PORT: String(port), PDO_DEMO_ROOT: paths.cwd, IT_HOST_ENV_SCRUBBED: String(process.pid) }]
+    ? [testExtensionBinary(repoRoot, env), ["demo_daemon::demo_daemon", "--exact", "--ignored", "--nocapture"], { PDO_DEMO_PORT: String(port), PDO_DEMO_ROOT: paths.cwd, IT_HOST_ENV_SCRUBBED: String(process.pid) }]
     : [pdo, ["daemon"], {}];
 
-  fs.rmSync(paths.root, { recursive: true, force: true });
-  for (const dir of [paths.home, paths.cwd, paths.bin]) fs.mkdirSync(dir, { recursive: true });
-  fs.symlinkSync(pdo, path.join(paths.bin, "pdo"));
-  const staged = stageHarnessCredentials({ hostHome: env.HOME, demoHome: paths.home });
-  fs.writeFileSync(path.join(paths.root, STAGED_LIST), staged.map((file) => `${file}\n`).join(""));
+  const { child, daemonEnv } = await claimed(port, paths, () => {
+    fs.rmSync(paths.root, { recursive: true, force: true });
+    for (const dir of [paths.home, paths.cwd, paths.bin]) fs.mkdirSync(dir, { recursive: true });
+    fs.symlinkSync(pdo, path.join(paths.bin, "pdo"));
+    const staged = stageHarnessCredentials({ hostHome: env.HOME, demoHome: paths.home });
+    fs.writeFileSync(path.join(paths.root, STAGED_LIST), staged.map((file) => `${file}\n`).join(""));
 
-  const daemonEnv = demoEnv({ env, paths, port, bind, defaultSources, extra: { ...extra, ...own } });
-  const loginWarning = claudeLoginWarning({ demoHome: paths.home, env: daemonEnv });
-  if (loginWarning) log(loginWarning);
-  const logFile = fs.openSync(paths.log, "a");
-  const child = spawn(command, args, { cwd: paths.cwd, env: daemonEnv, detached: true, stdio: ["ignore", logFile, logFile] });
-  fs.closeSync(logFile);
-  child.unref();
-  fs.writeFileSync(paths.pidfile, `${child.pid}\n`);
+    const daemonEnv = demoEnv({ env, paths, port, bind, defaultSources, extra: { ...extra, ...own } });
+    const loginWarning = claudeLoginWarning({ demoHome: paths.home, env: daemonEnv });
+    if (loginWarning) log(loginWarning);
+    const logFile = fs.openSync(paths.log, "a");
+    const child = spawn(command, args, { cwd: paths.cwd, env: daemonEnv, detached: true, stdio: ["ignore", logFile, logFile] });
+    fs.closeSync(logFile);
+    child.unref();
+    fs.writeFileSync(paths.pidfile, `${child.pid}\n`);
+    return { child, daemonEnv };
+  });
 
   const url = `http://127.0.0.1:${port}`;
   try {
@@ -106,6 +107,38 @@ export async function startDemo({ port, testExt = false, defaultSources = false,
     throw new Error(`${error.message}\n--- ${paths.log} (kept) ---\n${tail}`);
   }
   return { url, pdo, pid: child.pid, paths, env: daemonEnv };
+}
+
+/** Refuse a port a demo daemon runs on, or anything else listens on. */
+async function refuseTaken(port, paths) {
+  const running = readPid(paths.pidfile);
+  if (running && isAlive(running)) {
+    throw new Error(`a demo daemon is already running on port ${port} (pid ${running}): make demo-daemon-stop PORT=${port}`);
+  }
+  if (!(await portFree(port))) throw new Error(`port ${port} is taken: pick another (6400 to 6999)`);
+}
+
+/**
+ * Run `start`, which wipes the demo folder of `port` and writes the new pidfile,
+ * with the port to itself: checked under the port's lock, a file beside the
+ * folder. From two starts at once, the second reads the first's lock or its
+ * pidfile, and wipes nothing. `start` is synchronous and short, so only a
+ * process killed inside it leaves a lock: it is then removed by hand, never
+ * taken over, which would reopen the race.
+ */
+async function claimed(port, paths, start) {
+  try {
+    fs.writeFileSync(paths.lock, `${process.pid}\n`, { flag: "wx" });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    throw new Error(`another demo daemon is starting on port ${port} (pid ${readPid(paths.lock)}): pick another port, or remove ${paths.lock} if that process is gone`);
+  }
+  try {
+    await refuseTaken(port, paths);
+    return start();
+  } finally {
+    fs.rmSync(paths.lock, { force: true });
+  }
 }
 
 /**
@@ -194,9 +227,10 @@ function targetDir(repoRoot, env) {
 }
 
 /** The `it` test binary that holds the test extension's demo daemon, built if needed. */
-function testExtensionBinary(repoRoot) {
+function testExtensionBinary(repoRoot, env) {
   const out = execFileSync("cargo", ["test", "-p", "pdo-daemon", "--test", "it", "--no-run", "--message-format=json-render-diagnostics"], {
     cwd: repoRoot,
+    env,
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
     stdio: ["ignore", "pipe", "inherit"],

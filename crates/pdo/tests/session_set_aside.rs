@@ -11,7 +11,7 @@
 //!   state, its events and its journal;
 //! - its answer is kept while every Runner is full, then it resumes on another
 //!   one with its conversation, its uncommitted file and the answer; resumed
-//!   without one, it waits again;
+//!   without one, it waits again; the Runner it left keeps no copy of it;
 //! - without a repository, its agent is told its folder is empty;
 //! - a restart of the daemon reads it back set aside;
 //! - a harness that does not resume by identity, the embedded Runner and a
@@ -101,6 +101,15 @@ async fn elsewhere_than(f: &Fixture, before: &Path) -> PathBuf {
     panic!("it still works in {}", before.display());
 }
 
+/// The Runner the session left is told that it runs elsewhere, while it still
+/// runs: the copy `folder` is gone from there.
+async fn no_copy_left_in(folder: &Path) {
+    until("the copy left behind", Duration::from_secs(30), || {
+        !folder.exists()
+    })
+    .await;
+}
+
 /// The session `k` in a copy of the repository of its Projet on [`RUNNER`],
 /// its conversation kept by the daemon; and the folder it works in.
 async fn in_a_copy(f: &Fixture) -> (Value, PathBuf) {
@@ -168,6 +177,7 @@ async fn answered_while_every_runner_is_full_it_resumes_elsewhere_with_its_work_
     let there = elsewhere_than(&f, &folder).await;
     let work = std::fs::read_to_string(there.join("untracked.txt")).unwrap();
     assert_eq!(work, "in progress\n");
+    no_copy_left_in(&folder).await;
     let spoken = conversation(&f, run_id, &there).await;
     assert!(spoken.to_string_lossy().contains(&conversation_id));
     let spoken = std::fs::read_to_string(&spoken).unwrap();
@@ -302,6 +312,25 @@ async fn resumed_without_an_answer_it_waits_again_and_ended_set_aside_it_relaunc
     let run = run_state(&f.daemon, run_id).await;
     assert_eq!(run["runner"], RUNNER, "it has a place again: {run:#}");
     assert_eq!(folder_of(&live(&f, "k", "where.md").await), folder);
+}
+
+#[tokio::test]
+async fn ended_set_aside_then_relaunched_elsewhere_it_leaves_no_copy_behind() {
+    let f = under_a_floor(|setup| setup.resume_to = Some(RUNNER_B.to_string())).await;
+    let url = f.daemon.url();
+    let (session, folder) = in_a_copy(&f).await;
+    ends_its_turn(&f, &session).await;
+    is_set_aside(&f, &session).await;
+    let (status, ended) = delete_as(&url, K, "alice").await;
+    assert_eq!(status, 200, "{ended}");
+    assert!(folder.is_dir(), "kept for a relaunch there");
+
+    let (status, back) = post_as(&url, &format!("{K}/relaunch"), "alice", None).await;
+    assert_eq!(status, 200, "{back}");
+    let run = run_state(&f.daemon, session["run_id"].as_str().unwrap()).await;
+    assert_eq!(run["runner"], RUNNER_B, "{run:#}");
+    no_copy_left_in(&folder).await;
+    assert!(elsewhere_than(&f, &folder).await.is_dir());
 }
 
 #[tokio::test]

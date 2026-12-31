@@ -182,6 +182,8 @@ impl Runs {
         };
         let provenance = serde_json::json!({ from: lost_id.as_str() });
         Box::pin(record_assignment_with(self, run_id, &assigned, provenance)).await;
+        // Set aside before: the Runner it left keeps nothing of it.
+        runners.runs_again(run_id);
         Ok(Some(moved))
     }
 }

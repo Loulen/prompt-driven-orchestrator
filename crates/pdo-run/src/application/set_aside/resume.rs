@@ -340,6 +340,8 @@ impl Runs {
             done["folder_empty"] = true.into();
         }
         emit_run_event(self, run_id, EventKind::RunResumeDone, Some(done)).await;
+        // All it needed is here: the Runner it left keeps nothing of it.
+        self.runners().runs_again(run_id);
         info!(
             "run {run_id}: resumed on Runner `{to}` ({} node(s))",
             resumed.len()

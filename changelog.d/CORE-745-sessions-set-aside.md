@@ -15,6 +15,8 @@ api: minor
   session, or the interactive node, waits for you instead of showing as running.
 - A Run that comes back to a Runner seconds after it left it, a session or a Pipeline's, keeps its agent and its
   uncommitted work: the Runner no longer clears it as a Run that is gone.
+- A Runner that a Run set aside left no longer keeps its copy, nor sends its transcript again and again, once the Run
+  resumed on another Runner: it is told so at once.
 - A session without a repository starts again from an empty folder on another Runner: its agent is told so, and told at
   its launch to keep what matters in its live artifacts.
 - A session whose harness does not resume a conversation by its identity keeps its place, with the reason. On the machine

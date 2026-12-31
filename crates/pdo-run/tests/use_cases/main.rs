@@ -13,6 +13,7 @@ mod collection_end_reason;
 mod collection_slots;
 mod commands;
 mod cut_by_end;
+mod cut_creation;
 mod disk_health;
 mod end_by_node;
 mod end_race;

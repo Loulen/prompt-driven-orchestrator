@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::application::cut_creation::Starting;
 use crate::application::events::{emit_run_event, reload_run_state};
 use crate::application::manager::spawn_manager_session;
 use crate::application::node::prompt::RunNameHint;
@@ -16,7 +17,8 @@ use crate::application::scheduler::node_completion::spawn_ready_after_event;
 use crate::domain::event::EventKind;
 use crate::Runs;
 
-/// Start the Run `run_id` just created in `worktree_dir`.
+/// Start the Run `run_id` just created in `worktree_dir`. `starting` says its
+/// start is under way until its first nodes are launched, container included.
 pub(crate) async fn launch(
     state: &Arc<Runs>,
     run_id: &str,
@@ -24,10 +26,12 @@ pub(crate) async fn launch(
     sandboxed: bool,
     name_hint: RunNameHint,
     manager_enabled: bool,
+    starting: Option<Starting>,
 ) {
     if !sandboxed {
         // Host path — inline, no docker.
         spawn_ready_after_event(state, run_id).await;
+        drop(starting);
         if manager_enabled {
             spawn_manager_session(state, run_id, worktree_dir, name_hint, false, None, None).await;
         }
@@ -41,6 +45,7 @@ pub(crate) async fn launch(
         let task_run_id = run_id.to_string();
         let task_worktree = worktree_dir.to_path_buf();
         tokio::spawn(async move {
+            let _starting = starting;
             // Emitted at the HEAD of the detached task, before the long
             // `ensure_ready`, so the UI shows "préparation du sandbox…" instead of a
             // seemingly-stuck Run.

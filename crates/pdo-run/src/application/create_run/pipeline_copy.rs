@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use pdo_pipeline::domain::pipeline::{referenced_templates, template_path_beside, PipelineDef};
 
 use crate::application::paths::{run_scoped_pipeline_path, run_scoped_prompts_dir};
+use crate::application::run_pipeline::launch_source_path;
 
 /// Copy the pipeline file `pipeline_path` (read as `pipeline`) into `run_dir`:
 /// `pipeline.yaml`, its prompts in `pipeline.prompts/`, and in
@@ -53,6 +54,14 @@ pub(crate) fn copy_pipeline_to_run(
         }
     }
     copy_templates(pipeline_path, &dest_yaml, pipeline)
+}
+
+/// Take back what [`copy_pipeline_to_run`] and `record_launch_source` wrote in
+/// `run_dir`, the folder of a Run refused after them.
+pub(super) fn remove_pipeline_copy(run_dir: &Path) {
+    let _ = std::fs::remove_file(run_scoped_pipeline_path(run_dir));
+    let _ = std::fs::remove_dir_all(run_scoped_prompts_dir(run_dir));
+    let _ = std::fs::remove_file(launch_source_path(run_dir));
 }
 
 /// The templates `pipeline` names, from beside `from` to beside `to`. One

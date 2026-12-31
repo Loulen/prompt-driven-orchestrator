@@ -121,6 +121,9 @@ mod cli_wait_exit_codes;
 #[path = "cost_prices.rs"]
 mod cost_prices;
 
+#[path = "cut_creation.rs"]
+mod cut_creation;
+
 #[path = "declared_wait.rs"]
 mod declared_wait;
 

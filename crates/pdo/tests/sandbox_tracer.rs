@@ -479,6 +479,8 @@ async fn boot_recovery_reensures_sandbox_container() {
         "initial prep must create+start pdo-sbx-{run_id}; log:\n{}",
         log_text(&log)
     );
+    // Its node started: a Run cut before that is not the boot recovery's.
+    wait_node_status(&daemon, &run_id, "running").await;
     let creates_before = count_creates(&log);
 
     daemon.run_boot_recovery_tick().await;

@@ -28,7 +28,7 @@ default, and with no extension the daemon behaves as if none existed.
 | `authorize(actor, operation)` | before every mutation of an actor, and every guarded read (0.8, below); the first refusal wins, a panic refuses; also by `pdo service install` / `refresh` / `uninstall`, unstarted (below) | allow |
 | `on_create(actor, entity)` | after a creation; attributes prefixed `<id>/` | none |
 | `validate_create(actor, kind, value)` (0.9) | before a creation carrying a value for this extension, after the authorization; `Err(reason)` refuses with `400`, a panic refuses | accept |
-| `on_create_with_data(actor, entity, data)` (0.9) | in place of `on_create`, with the value the creation carried (`None` without one); a Run's before its first Node | `on_create(actor, entity)` |
+| `on_create_with_data(actor, entity, data)` (0.9) | in place of `on_create`, with the value the creation carried (`None` without one); a Run's before its first Node; may come twice for the same Run ([below](#the-creation-of-a-run-09)) | `on_create(actor, entity)` |
 | `on_event(event)` | off the request path, on the extension's own thread | ignore |
 | `routes()` | once; nested under `/ext/<id>/` | none |
 | `ui()` | on every `GET /ext` | none |
@@ -1175,6 +1175,13 @@ non-empty), and each extension receives its value in `on_create_with_data(actor,
 gesture, a Trigger's fire (no data), a `retry_all` (the twin carries the original's data, not
 checked again). An extension that only overrides `on_create` keeps working: the default of
 `on_create_with_data` calls it.
+
+**The call may come twice for the same Run**, with the same actor and the same value. A daemon that
+stopped before the Run's first Node started finishes the creation at its next start: it calls the
+extensions again, since nothing says whether the first call was made, asks the Affectation again
+if none was recorded (`RunnerProvider::assign`), then launches the first Node. Key what the call
+records by the Run's id, so that the second one changes nothing. An installed extension is called
+once its process is back; the Run waits up to a minute for it.
 
 The surfaces that fill `extensions`:
 

@@ -96,6 +96,10 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
         return Box::pin(state.resume_gesture(&run_id, paused)).await;
     }
 
+    if state.resumes_a_cut_creation(&events, &run_state) {
+        return resume_cut_creation(&state, &run_state).await;
+    }
+
     // Before anything is written: a resume its container refuses leaves the Run
     // as it was.
     let rearmed = match rearm_sandbox(&state, run_state).await {
@@ -105,21 +109,8 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
 
     match rearmed.run_state.status {
         state::RunStatus::Paused => {
-            let resume_event = event::Event {
-                id: None,
-                run_id: run_id.clone(),
-                ts: pdo_kernel::clock::now_iso(),
-                kind: event::EventKind::RunResumed,
-                node_id: None,
-                iter: None,
-                payload: None,
-            };
-            if let Err(e) = append_event(&state, &resume_event).await {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({ "error": format!("error: {e}") })),
-                )
-                    .into_response();
+            if let Err(failed) = append_resumed(&state, &run_id).await {
+                return *failed;
             }
         }
         state::RunStatus::Halted | state::RunStatus::Failed => {
@@ -149,6 +140,36 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
 
     info!("resume_run: run {run_id}");
     (StatusCode::OK, Json(summary.into_response_body())).into_response()
+}
+
+async fn append_resumed(state: &Runs, run_id: &str) -> Result<(), Box<Response>> {
+    let resume_event = event::Event {
+        id: None,
+        run_id: run_id.to_string(),
+        ts: pdo_kernel::clock::now_iso(),
+        kind: event::EventKind::RunResumed,
+        node_id: None,
+        iter: None,
+        payload: None,
+    };
+    let appended = append_event(state, &resume_event).await;
+    appended.map(|_| ()).map_err(|e| {
+        let why = Json(serde_json::json!({ "error": format!("error: {e}") }));
+        Box::new((StatusCode::INTERNAL_SERVER_ERROR, why).into_response())
+    })
+}
+
+/// Resume a Run whose creation the last stop cut (CORE-776): its creation is
+/// finished first, the extensions told and its Affectation asked.
+async fn resume_cut_creation(state: &Arc<Runs>, run: &state::RunState) -> Response {
+    if run.status == state::RunStatus::Paused {
+        if let Err(failed) = append_resumed(state, &run.run_id).await {
+            return *failed;
+        }
+    }
+    state.finish_when_free(&run.run_id);
+    let body = ReEvalSummary::default().into_response_body();
+    (StatusCode::OK, Json(body)).into_response()
 }
 
 /// The readiness tick after a resume or a reopen re-evaluated the edges of
